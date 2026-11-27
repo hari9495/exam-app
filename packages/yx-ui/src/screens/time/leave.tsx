@@ -1661,7 +1661,53 @@ export function TeamLeaveCalendarScreen({ persona = 'mgr', view = 'team', state 
 }
 
 /** Phone: a "who's away" list by day instead of a grid that only fits two days. */
-export function TeamLeaveCalendarPhone() {
+/** T2-H: who in my team is away, on a phone, with the leave calendar's own call; Review opens Approvals. */
+function LiveWhosAwayPhone({ live }: { live: LiveTeamLeave }) {
+  const d = live.data;
+  const absences = d ? [...liveAbsences(d)].sort((a, b) => a.start.getTime() - b.start.getTime()) : [];
+  const nameOf = (id: string) => d?.people.find((p) => p.id === id)?.name ?? '';
+  return (
+    <PhoneFrame tab="time" title="Who's away">
+      <LiveStates state={live.state} onRetry={live.onRetry} what="Team leave">
+        {d && (
+          <div className="yx-tim-stack">
+            <p className="yx-tim-muted">{`${SCOPE_TEXT[d.scope]} · ${isoSpan(d.from, d.to)}`}</p>
+            {absences.length ? (
+              <ul className="yx-tim-list" aria-label="Away">
+                {absences.map((a) => (
+                  <li key={`${a.memberId}-${a.start.getTime()}`}>
+                    <span className="yx-tim-list__main" style={MAIN}>
+                      <PersonLabel name={nameOf(a.memberId)} secondary={`${a.name} · ${span(a.start, a.end)}`} />
+                    </span>
+                    {a.pending ? (
+                      <Button variant="review" size="sm" onClick={() => live.onNavigate(live.approvalsHref)}>
+                        Review
+                      </Button>
+                    ) : (
+                      <Badge tone="success">Approved</Badge>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState compact title={`No one is away ${isoSpan(d.from, d.to)}`} description="Leave shows here as soon as someone requests it." />
+            )}
+            <Button fullWidth onClick={() => live.onRange(d.from, isoAdd(d.to, 14))}>
+              Next 2 weeks
+            </Button>
+          </div>
+        )}
+      </LiveStates>
+    </PhoneFrame>
+  );
+}
+
+export function TeamLeaveCalendarPhone({ live }: { live?: LiveTeamLeave } = {}) {
+  if (live) return <LiveWhosAwayPhone live={live} />;
+  return <SampleTeamLeaveCalendarPhone />;
+}
+
+function SampleTeamLeaveCalendarPhone() {
   const [days, setDays] = useState(14);
   const [review, setReview] = useState<LeaveRequestRow | null>(null);
   const [gone, setGone] = useState<string[]>([]);

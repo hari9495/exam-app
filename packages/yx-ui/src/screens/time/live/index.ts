@@ -1,7 +1,7 @@
 // Time and leave, wired to the API (M02 step 4 batch 1): Me › Leave, Me › Attendance, team leave, the muster,
 // leave balances, and HR set-up. Import the stylesheet once: '@yukthix/ui/styles.css'.
 export * from './types';
-export { LeaveHomeScreen, LeaveHomePhone, TeamLeaveCalendarScreen, LeaveCardScreen, type LiveLeaveHome, type LiveTeamLeave, type LiveLeaveCard, type LiveHrLeaveHome, type LiveMgrLeaveHome, type LiveMyLeaveCard, type LiveCompOff, type LiveEncash, type LiveApplyFor, type LiveAdjust } from '../leave';
+export { LeaveHomeScreen, LeaveHomePhone, TeamLeaveCalendarPhone, TeamLeaveCalendarScreen, LeaveCardScreen, type LiveLeaveHome, type LiveTeamLeave, type LiveLeaveCard, type LiveHrLeaveHome, type LiveMgrLeaveHome, type LiveMyLeaveCard, type LiveCompOff, type LiveEncash, type LiveApplyFor, type LiveAdjust } from '../leave';
 // Batch A item 2 (C2): my full leave history.
 export { LeaveHistoryDrawer, type LeaveHistoryPage, type LeaveHistoryQuery } from '../leave-history-live';
 // Me › Attendance (calendar + today's clock), Home's clock card and the muster: the designed screens, each with `live`.
@@ -10,7 +10,7 @@ export { AttendanceCalendarScreen, AttendanceCalendarPhone, DayCardPhone, DayCar
 export { HolidayFeedScreen, type LiveHolidayFeeds } from '../leave-admin';
 export { GeofenceEditorScreen, HolidayCalendarsScreen, LeavePoliciesScreen, LeaveTypeEditorScreen, YearEndWizard, type LeaveTypeInput, type LiveHolidayCalendars, type LiveBlockDates, type LiveLeavePolicies, type LiveLeaveTypeEditor, type LiveLocations, type LiveYearEnd, type LocationRuleInput, type SetupLive } from '../leave-admin';
 // Batch 2: rosters and shifts, overtime, timesheets, periods, registers and the payroll feed.
-export { RosterScreen, ShiftEditorScreen, BlockLeavePlannerScreen, type LiveRoster, type LiveBlockLeave, type LiveStaffRoster } from '../roster';
+export { MyShiftsPhone, RosterScreen, ShiftEditorScreen, BlockLeavePlannerScreen, type LiveRoster, type LiveBlockLeave, type LiveStaffRoster } from '../roster';
 export { ShiftSwapSheet, type LiveMyShifts } from '../requests';
 export { type LiveShiftSetup } from './shifts-setup';
 export { LeaveReportsScreen, type LiveLeaveReports } from '../ops';

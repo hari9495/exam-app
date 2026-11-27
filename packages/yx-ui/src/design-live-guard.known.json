@@ -148,10 +148,8 @@
     "time: HomeClockScreen",
     "time: HybridPhone",
     "time: MobileCheckInSheet",
-    "time: MyShiftsPhone",
     "time: OpenShiftsPhone",
     "time: PrefillPhone",
-    "time: StandbyPhone",
-    "time: TeamLeaveCalendarPhone"
+    "time: StandbyPhone"
   ]
 }

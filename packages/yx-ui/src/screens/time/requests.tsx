@@ -1005,7 +1005,24 @@ const hours = (week: ShiftCode[]) => week.filter((x) => x !== 'OFF').length * SH
 
 // TIM-08: the story shows the Hosur plant sample; the app's Me › My shifts passes `live` (my published shifts and swaps).
 export function ShiftSwapSheet({ view = 'request', surface = 'desk', blocked, live }: { view?: 'request' | 'consent' | 'accepted'; surface?: 'desk' | 'phone'; blocked?: 'rest' | 'night'; live?: LiveMyShifts }) {
-  return live ? <LiveMyShiftsPage live={live} /> : <SampleShiftSwap view={view} surface={surface} blocked={blocked} />;
+  return live ? <LiveMyShiftsPage live={live} phone={surface === 'phone'} /> : <SampleShiftSwap view={view} surface={surface} blocked={blocked} />;
+}
+
+/** T2-H: My shifts on a desk (the time page and its header) or on a phone (the designed MyShiftsPhone frame). */
+function ShiftsFrame({ phone, children }: { phone?: boolean; children: ReactNode }) {
+  if (phone)
+    return (
+      <PhoneFrame tab="time" title="My shifts">
+        <p className="yx-tim-muted">Your shifts for the next two weeks, as published.</p>
+        {children}
+      </PhoneFrame>
+    );
+  return (
+    <TimePage active="My shifts">
+      <PageHeader title="My shifts" description="Your shifts for the next two weeks, as published. Swap one with a teammate who has the same manager." />
+      {children}
+    </TimePage>
+  );
 }
 
 function SampleShiftSwap({ view, surface, blocked }: { view: 'request' | 'consent' | 'accepted'; surface: 'desk' | 'phone'; blocked?: 'rest' | 'night' }) {
@@ -1231,7 +1248,7 @@ const swapDay = (iso: string) => dm(swapDate(iso));
 const minText = (m: number) => fmt12(`${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`).replace(':00', '');
 const swapShift = (s: MyShifts['days'][number]['shift']) => (s ? `${s.name} ${minText(s.start)} – ${minText(s.end)}` : 'Weekly off');
 
-function LiveMyShiftsPage({ live: p }: { live: LiveMyShifts }) {
+function LiveMyShiftsPage({ live: p, phone }: { live: LiveMyShifts; phone?: boolean }) {
   const d = p.data;
   const { busy, error, run } = useRun();
   const send = useRun();
@@ -1266,8 +1283,12 @@ function LiveMyShiftsPage({ live: p }: { live: LiveMyShifts }) {
   const pending = (d?.swaps ?? []).filter((s) => s.status === 'pending');
   const decided = (d?.swaps ?? []).filter((s) => s.status !== 'pending');
   return (
-    <TimePage active="My shifts">
-      <PageHeader title="My shifts" description="Your shifts for the next two weeks, as published. Swap one with a teammate who has the same manager." />
+    <ShiftsFrame phone={phone}>
+      {phone && swappable.length > 0 && Boolean(d?.colleagues.length) && (
+        <Button fullWidth onClick={() => ask(swappable.find((x) => !pendingOn(x.on))?.on ?? swappable[0]!.on)}>
+          Ask to swap a shift
+        </Button>
+      )}
       <LiveGate state={p.state} onRetry={p.onRetry} what="your shifts">
         {d && (
           <div className="yx-tim-stack">
@@ -1341,7 +1362,7 @@ function LiveMyShiftsPage({ live: p }: { live: LiveMyShifts }) {
           </div>
         )}
       </LiveGate>
-    </TimePage>
+    </ShiftsFrame>
   );
 }
 

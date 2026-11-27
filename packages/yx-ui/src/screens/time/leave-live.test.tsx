@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { YxI18nProvider } from '../../i18n';
-import { LeaveCardScreen, LeaveHomePhone, LeaveHomeScreen, TeamLeaveCalendarScreen, type LiveLeaveCard, type LiveLeaveHome, type LiveTeamLeave } from './leave';
+import { LeaveCardScreen, LeaveHomePhone, LeaveHomeScreen, TeamLeaveCalendarPhone, TeamLeaveCalendarScreen, type LiveLeaveCard, type LiveLeaveHome, type LiveTeamLeave } from './leave';
 import type { HrBalances, LeavePlan, MyLeave, TeamCalendar } from './live/types';
 
 // The designed leave screens (TIM-17 … TIM-23) with the live app's data: what /yx/time/leave, /team and /balances do.
@@ -356,5 +356,21 @@ describe('T2-G 84b: My leave in Hindi', () => {
     render(<LeaveHomeScreen live={home()} />);
     expect(screen.getByRole('heading', { name: 'My leave', level: 1 })).toBeInTheDocument();
     expect(screen.getByText('Upcoming holidays')).toBeInTheDocument();
+  });
+});
+
+// T2-H (answer 2741): who is away on a phone, the same calendar call; Review goes to Approvals.
+describe("Who's away phone (TIM-20 phone, live)", () => {
+  it('waiting leave has Review; Next 2 weeks asks for the next range; nobody away says so', async () => {
+    const live = team();
+    const { unmount } = render(<TeamLeaveCalendarPhone live={live} />);
+    expect(screen.getByText(/Kavya Reddy/)).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Review' }));
+    expect(live.onNavigate).toHaveBeenCalledWith('/yx/approvals');
+    await ue.click(screen.getByRole('button', { name: 'Next 2 weeks' }));
+    expect(live.onRange).toHaveBeenCalledWith('2026-10-12', '2026-11-08');
+    unmount();
+    render(<TeamLeaveCalendarPhone live={team({ data: { ...CAL, people: [{ ...CAL.people[0]!, days: [] }] } })} />);
+    expect(screen.getByText(/No one is away/)).toBeInTheDocument();
   });
 });

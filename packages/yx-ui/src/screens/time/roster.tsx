@@ -49,6 +49,7 @@ import { type LiveStandby, LiveStandbyScreen } from './standby-live';
 import { type LiveAutoRoster, LiveAutoRosterScreen } from './auto-roster-live';
 import { type LiveLicences, LiveLicencesScreen } from './licences-live';
 import './time.css';
+import { ShiftSwapSheet, type LiveMyShifts } from './requests';
 
 /** Founder rule: no greyed-out button. Pressed too early it says why in a toast; otherwise it runs `go`. */
 function useWhy() {
@@ -549,7 +550,8 @@ export function BulkChangeDrawer({ change, names, shifts, onSend, onClose, from:
 }
 
 /** Employee phone: My shifts (published roster, read-only) with swap entry. Rekha's row of the published roster. */
-export function MyShiftsPhone() {
+export function MyShiftsPhone({ live }: { /** T2-H: my published shifts and swaps on a phone, the same calls as My shifts. */ live?: LiveMyShifts } = {}) {
+  if (live) return <ShiftSwapSheet live={live} surface="phone" />;
   return (
     <PhoneFrame tab="time" title="My shifts" user={LINE_OPERATOR}>
       <p className="yx-tim-muted">Week of 5 Oct · Line 2 · published 28 Sep</p>
