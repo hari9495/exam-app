@@ -1049,3 +1049,6 @@ Because of its size, the batch is built in five parts, each with its own commits
 - 2910: 84a renamed terms in sentences inside screens, not only labels. Suggested answer: no, labels only, to avoid odd grammar.
 - 2911: 84b dialogs and drawers opened from the translated self-service pages (Apply leave, request details, regularise, raise ticket, payslip query). Suggested answer: yes, next, Apply leave and the request details first.
 - 2912: 84b bell kinds without a Hindi line show their English text. Suggested answer: keep it; add each kind's Hindi line as its page is translated.
+- 2913: 84b the remaining drawers (Cancel some days, Extend, leave history, comp-off, encashment, optional holidays, the day card, the approval decision sheet). Suggested answer: yes, next, in that order.
+- 2914: 84b My requests status words come from the server in English. Suggested answer: map the known statuses to Hindi in the kit, as for the leave statuses.
+- 2915: 84b on a phone, the live app's top bar and tab labels are outside the translated screens. Suggested answer: translate them in the phone shell next.
