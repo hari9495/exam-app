@@ -32,7 +32,7 @@ import { NumberField, TextArea } from './inputs';
 import { Checkbox } from './choice';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 import { useControllable } from './overlay';
-import { useYxT } from '../i18n';
+import { formatDateIn, useYxLocale, useYxT } from '../i18n';
 
 /* ======================= Toasts (§25) ======================= */
 
@@ -366,6 +366,9 @@ export function NotificationCentre({ items, onMarkAllRead, onOpenItem, settingsH
   // T2-G 84b: the bell's words in the reader's language.
   const t = useYxT('bell');
   const label = unread ? t('unreadLabel', { n: unread }) : t('title');
+  // 2911: an older day reads with Hindi month names for a Hindi reader.
+  const locale = useYxLocale();
+  const dayWord = (g: { label: string; items: NotificationItem[] }) => (g.label === 'Today' ? t('today') : g.label === 'Yesterday' ? t('yesterday') : formatDateIn(locale, g.items[0]!.at));
 
   const list = (shown: NotificationItem[], empty: string) =>
     loading ? (
@@ -378,8 +381,8 @@ export function NotificationCentre({ items, onMarkAllRead, onOpenItem, settingsH
       <EmptyState compact title={empty} />
     ) : (
       groupByDay(shown, ref).map((g) => (
-        <section key={g.label} className="yx-notif__group" aria-label={g.label}>
-          <h3 className="yx-notif__day">{g.label === 'Today' ? t('today') : g.label === 'Yesterday' ? t('yesterday') : g.label}</h3>
+        <section key={g.label} className="yx-notif__group" aria-label={dayWord(g)}>
+          <h3 className="yx-notif__day">{dayWord(g)}</h3>
           <ul className="yx-notif__list">
             {g.items.map((it) => (
               <NotificationRow

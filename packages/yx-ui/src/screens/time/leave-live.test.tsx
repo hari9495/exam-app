@@ -358,3 +358,44 @@ describe('T2-G 84b: My leave in Hindi', () => {
     expect(screen.getByText('Upcoming holidays')).toBeInTheDocument();
   });
 });
+
+// T2-G 84b (2911): the dialogs, drawers and cards opened from My leave in Hindi; English without the reader language.
+describe('T2-G 84b: My leave dialogs and cards in Hindi', () => {
+  const hi = (live = home()) => render(<YxI18nProvider locale="hi"><LeaveHomeScreen live={live} /></YxI18nProvider>);
+  it('the balance cards and Apply leave read in Hindi', async () => {
+    hi();
+    expect(screen.getByText(/दिन इस साल लिए/)).toBeInTheDocument();
+    await ue.click(screen.getAllByRole('button', { name: 'छुट्टी के लिए आवेदन करें' })[0]!);
+    const drawer = await screen.findByRole('dialog', { name: 'छुट्टी के लिए आवेदन करें' });
+    expect(within(drawer).getByText('छुट्टी का प्रकार')).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'अनुरोध भेजें' })).toBeInTheDocument();
+  });
+  it('the request drawer and the cancel dialog read in Hindi; the reason is still required', async () => {
+    const live = home();
+    hi(live);
+    await ue.click(within(screen.getByRole('list', { name: 'मेरे छुट्टी अनुरोध' })).getByRole('button', { name: 'रद्द करने को कहें' }));
+    const dialog = screen.getByRole('dialog', { name: /मंज़ूर छुट्टी रद्द करने को कहें/ });
+    await ue.click(within(dialog).getByRole('button', { name: 'रद्द करने को कहें' }));
+    expect(within(dialog).getByText('बताएँ कि आप क्यों रद्द कर रहे हैं।')).toBeInTheDocument();
+    expect(live.onCancel).not.toHaveBeenCalled();
+  });
+  it('negative: the same dialogs stay English without the reader language', async () => {
+    render(<LeaveHomeScreen live={home()} />);
+    await ue.click(screen.getAllByRole('button', { name: 'Apply leave' })[0]!);
+    expect(await screen.findByRole('dialog', { name: 'Apply leave' })).toBeInTheDocument();
+  });
+});
+
+// 2911: My leave on a phone reads the same Hindi words.
+describe('T2-G 84b: LeaveHomePhone in Hindi', () => {
+  it('a Hindi reader sees the phone page in Hindi', () => {
+    render(<YxI18nProvider locale="hi"><LeaveHomePhone live={home()} /></YxI18nProvider>);
+    expect(screen.getByRole('heading', { name: 'छुट्टी', level: 1 })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'छुट्टी के लिए आवेदन करें' }).length).toBeGreaterThan(0);
+    expect(screen.getByText('आने वाली छुट्टियाँ')).toBeInTheDocument();
+  });
+  it('negative: English without the reader language', () => {
+    render(<LeaveHomePhone live={home()} />);
+    expect(screen.getByRole('heading', { name: 'Leave', level: 1 })).toBeInTheDocument();
+  });
+});

@@ -36,6 +36,7 @@ import type { DeviceBatch, DeviceDayView, DevicePreview, IndustrialEvent, Indust
 import { useSaveErrors } from '../../components/field';
 import type { MyShifts } from './live/types';
 import './time.css';
+import { useYxT } from '../../i18n';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -706,11 +707,16 @@ const isoDay = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.sli
 const isoOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const minuteOf = (hhmm: string | null) => (hhmm ? Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)) : null);
 const LIVE_FIX: Record<string, LiveFixKind> = { in: 'missed_in', out: 'missed_out', wrong: 'wrong_time', full: 'full_day' };
+const NOW_KEY = { present: 'nPresent', half_day: 'nHalf', absent: 'nAbsent', leave: 'nLeave', holiday: 'nHoliday', weekly_off: 'nWo', missing_in: 'nMi', missing_out: 'nMo', no_timesheet: 'nNoTs', not_started: 'nNotStarted', strike: 'nStrike', lockout: 'nLockout', layoff: 'nLayoff' } as const;
+const TYPE_KEY = { regularise: 'kRegularise', wfh: 'kWfh', on_duty: 'kOnDuty', ot: 'kOt', permission: 'kPermission' } as const;
+const FIX_KEY = { in: 'fIn', out: 'fOut', wrong: 'fWrong', full: 'fFull' } as const;
 const STATUS_NOW: Record<DayRow['status'], string> = { present: 'Present', half_day: 'Half day', absent: 'Absent', leave: 'On leave', holiday: 'Holiday', weekly_off: 'Weekly off', missing_in: 'Missing check-in', missing_out: 'Missing check-out', no_timesheet: 'No timesheet yet', not_started: 'Not worked out yet', strike: 'Strike', lockout: 'Lockout', layoff: 'Lay-off' };
 /** The time of day in the person's zone as "HH:MM". */
 const zoneHm = (iso: string | null | undefined, zone: string) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: zone }) : null);
 
 function LiveAttendanceRequestDrawer({ live }: { live: LiveAttendanceRequest }) {
+  // T2-G 84b (2911): the request drawer in the reader's language.
+  const ta = useYxT('attRequest');
   const d = live.data;
   const today = isoDay(d.today);
   type T = 'regularise' | 'wfh' | 'on_duty' | 'ot' | 'permission';
@@ -772,18 +778,18 @@ function LiveAttendanceRequestDrawer({ live }: { live: LiveAttendanceRequest }) 
   const pm = type === 'permission';
   const pmMin = minuteOf(pmTo) !== null && minuteOf(pmFrom) !== null ? minuteOf(pmTo)! - minuteOf(pmFrom)! : 0;
   const errors = [
-    ...(!on ? [{ fieldId: 'ar-date', message: 'Pick a date' }] : dateErr ? [{ fieldId: 'ar-date', message: dateErr }] : []),
-    ...(!nothing && needIn && !inT ? [{ fieldId: 'ar-in', message: 'Enter the check-in time' }] : []),
-    ...(!nothing && needOut && !outT ? [{ fieldId: 'ar-out', message: 'Enter the check-out time' }] : []),
-    ...(!nothing && needIn && needOut && inT && outT && outT <= inT ? [{ fieldId: 'ar-out', message: 'Enter a check-out time after check-in' }] : []),
+    ...(!on ? [{ fieldId: 'ar-date', message: ta('eDate') }] : dateErr ? [{ fieldId: 'ar-date', message: dateErr }] : []),
+    ...(!nothing && needIn && !inT ? [{ fieldId: 'ar-in', message: ta('eIn') }] : []),
+    ...(!nothing && needOut && !outT ? [{ fieldId: 'ar-out', message: ta('eOut') }] : []),
+    ...(!nothing && needIn && needOut && inT && outT && outT <= inT ? [{ fieldId: 'ar-out', message: ta('eOutAfter') }] : []),
     ...(type === 'ot' && !otHours ? [{ fieldId: 'ar-ot', message: 'Enter the planned hours' }] : type === 'ot' && otMin < 30 ? [{ fieldId: 'ar-ot', message: 'Enter at least 0.5 h' }] : type === 'ot' && otMin % 15 ? [{ fieldId: 'ar-ot', message: 'Use quarter hours (e.g. 1.25 or 1.5)' }] : type === 'ot' && otMin > 720 ? [{ fieldId: 'ar-ot', message: 'Enter at most 12 h' }] : []),
-    ...(od && where.trim().length < 2 ? [{ fieldId: 'ar-where', message: 'Enter where you will be' }] : []),
-    ...(od && (!odFrom || !odTo) ? [{ fieldId: !odFrom ? 'ar-from' : 'ar-to', message: 'Enter the From and To times' }] : []),
-    ...(od && odFrom && odTo && odTo <= odFrom ? [{ fieldId: 'ar-to', message: 'Enter a To time after From' }] : []),
+    ...(od && where.trim().length < 2 ? [{ fieldId: 'ar-where', message: ta('eWhere') }] : []),
+    ...(od && (!odFrom || !odTo) ? [{ fieldId: !odFrom ? 'ar-from' : 'ar-to', message: ta('eTimes') }] : []),
+    ...(od && odFrom && odTo && odTo <= odFrom ? [{ fieldId: 'ar-to', message: ta('eToAfter') }] : []),
     ...(od && odFrom && odTo && odTo > odFrom && minuteOf(odTo)! - minuteOf(odFrom)! < 30 ? [{ fieldId: 'ar-to', message: 'On duty is at least 30 minutes' }] : []),
-    ...(pm && (!pmFrom || !pmTo) ? [{ fieldId: !pmFrom ? 'ar-from' : 'ar-to', message: 'Enter the From and To times' }] : pm && pmMin <= 0 ? [{ fieldId: 'ar-to', message: 'Enter a To time after From' }] : pm && pmMin > pmRules.maxMinutes ? [{ fieldId: 'ar-to', message: `A permission can be at most ${minutesText(pmRules.maxMinutes)}. Apply for leave for a longer time.` }] : []),
+    ...(pm && (!pmFrom || !pmTo) ? [{ fieldId: !pmFrom ? 'ar-from' : 'ar-to', message: ta('eTimes') }] : pm && pmMin <= 0 ? [{ fieldId: 'ar-to', message: ta('eToAfter') }] : pm && pmMin > pmRules.maxMinutes ? [{ fieldId: 'ar-to', message: `A permission can be at most ${minutesText(pmRules.maxMinutes)}. Apply for leave for a longer time.` }] : []),
     ...(late && shouldBe === 'leave' && !lateLeave ? [{ fieldId: 'ar-leave', message: 'Choose the leave type' }] : []),
-    ...(!reason.trim() ? [{ fieldId: 'ar-reason', message: 'Enter a reason' }] : (late || !(type === 'ot' || pm || od)) && reason.trim().length < 10 ? [{ fieldId: 'ar-reason', message: late ? 'Give the reason in a sentence (at least 10 letters).' : 'Please say why, in at least 10 characters, so your manager can check it.' }] : []),
+    ...(!reason.trim() ? [{ fieldId: 'ar-reason', message: ta('eReason') }] : (late || !(type === 'ot' || pm || od)) && reason.trim().length < 10 ? [{ fieldId: 'ar-reason', message: late ? 'Give the reason in a sentence (at least 10 letters).' : ta('eReasonLong') }] : []),
   ];
   const early = useTooEarly(errors);
   const regLeft = Math.max(0, d.regularise.limit - d.regularise.used);
@@ -798,87 +804,87 @@ function LiveAttendanceRequestDrawer({ live }: { live: LiveAttendanceRequest }) 
       else if (type === 'wfh') await live.onWfh!({ on, reason: reason.trim() });
       else if (late) await live.onLateCorrection!({ on, kind: 'attendance', shouldBe: shouldBe === 'leave' ? `leave:${lateLeave}` : shouldBe, reason: reason.trim() });
       else await live.onFix({ on, kind: LIVE_FIX[fix], ...(needIn ? { inMinute: minuteOf(inT)! } : {}), ...(needOut ? { outMinute: minuteOf(outT)! } : {}), reason: reason.trim() });
-      toast({ tone: 'success', title: late ? 'Sent to your manager, then HR and payroll' : hr ? 'Sent to your manager, then HR' : 'Sent to your manager', description: `${type === 'ot' ? 'Overtime pre-approval' : pm ? 'Hourly permission' : od ? 'On duty' : type === 'wfh' ? 'Work from home' : late ? 'Late request' : 'Regularisation'} for ${when}. You will get a notification when it is decided.` });
+      toast({ tone: 'success', title: late ? ta('sentLate') : hr ? ta('sentHr') : ta('sentMgr'), description: ta('sentText', { what: type === 'ot' ? ta('wOt') : pm ? ta('wPm') : od ? ta('wOd') : type === 'wfh' ? ta('wWfh') : late ? ta('wLateReq') : ta('wReg'), day: when }) });
       live.onClose();
     });
   };
   const timeText = (t: string | null) => (t ? fmt12(t) : '…');
-  const after = type === 'ot' ? (takeAs === 'pay' ? `Up to ${dur(otMin)} OT · paid at the overtime rate` : `Up to ${dur(otMin)} OT · comp-off credit`) : od ? `On duty at ${where.trim() || '…'}, ${timeText(odFrom)} – ${timeText(odTo)}` : pm ? `Permission ${timeText(pmFrom)} – ${timeText(pmTo)} · the day stays present` : type === 'wfh' ? 'Work from home · counts as present' : fix === 'full' ? 'Present all day' : `Present ${timeText(needIn ? inT : recIn)} – ${timeText(needOut ? outT : recOut)}`;
+  const after = type === 'ot' ? (takeAs === 'pay' ? `Up to ${dur(otMin)} OT · paid at the overtime rate` : `Up to ${dur(otMin)} OT · comp-off credit`) : od ? ta('aOd', { where: where.trim() || '…', from: timeText(odFrom), to: timeText(odTo) }) : pm ? ta('aPm', { from: timeText(pmFrom), to: timeText(pmTo) }) : type === 'wfh' ? ta('aWfh') : fix === 'full' ? ta('aFull') : ta('aPresent', { from: timeText(needIn ? inT : recIn), to: timeText(needOut ? outT : recOut) });
   const monthName = date ? MONTH[date.getMonth()] : '';
   return (
     <Drawer
       open
       onOpenChange={(o) => !o && live.onClose()}
-      title={live.resend ? 'Change and send again' : type === 'wfh' ? 'Request work from home' : type === 'ot' ? 'Overtime pre-approval' : od ? 'On duty request' : pm ? 'Hourly permission' : 'New attendance request'}
-      subtitle={late ? 'Goes to your manager, HR and payroll' : hr ? 'Goes to your manager, then HR' : 'Goes to your manager'}
+      title={live.resend ? ta('tResend') : type === 'wfh' ? ta('tWfh') : type === 'ot' ? ta('tOt') : od ? ta('tOd') : pm ? ta('tPm') : ta('tNew')}
+      subtitle={late ? ta('sLate') : hr ? ta('sHr') : ta('sMgr')}
       dirty={Boolean(reason)}
       footer={
         <>
           {errors[0] && <FootReason>{errors[0].message}</FootReason>}
-          <Button onClick={live.onClose}>Cancel</Button>
-          <Button variant="primary" loading={busy === 'send'} onClick={send}>Send request</Button>
+          <Button onClick={live.onClose}>{ta('cancel')}</Button>
+          <Button variant="primary" loading={busy === 'send'} onClick={send}>{ta('send')}</Button>
         </>
       }
     >
       <div className="yx-tim-form">
-        {error && <InlineAlert tone="danger" title="Not sent">{error}</InlineAlert>}
-        {live.resend?.sentBack && <InlineAlert tone="warning" title="Your manager asked for changes">{live.resend.sentBack}</InlineAlert>}
+        {error && <InlineAlert tone="danger" title={ta('notSent')}>{error}</InlineAlert>}
+        {live.resend?.sentBack && <InlineAlert tone="warning" title={ta('askedChanges')}>{live.resend.sentBack}</InlineAlert>}
         {/* OT pre-approval is not in the app yet: only the requests it can send. */}
         {choices.length > 1 && !live.resend && (
-          <FormField label="Request type" required>
-            <Segment label="Request type" value={type} onChange={setType} options={TYPE_SHORT.filter((o) => offered(o.value))} />
+          <FormField label={ta('type')} required>
+            <Segment label={ta('type')} value={type} onChange={setType} options={TYPE_SHORT.filter((o) => offered(o.value)).map((o) => ({ ...o, label: ta(TYPE_KEY[o.value]) }))} />
           </FormField>
         )}
-        <FormField id="ar-date" label="Date" required error={early.errorOf('ar-date')} helper={type === 'ot' ? `Today or up to ${otAhead} days ahead. Overtime already worked is claimed on My overtime.` : od || pm ? `Up to ${odWindow.aheadDays} days ahead or ${odWindow.backDays} days back.` : type === 'wfh' ? 'Pick the day you will work from home.' : late ? `${monthName} is locked, so this goes as a late request.` : 'Pick the day to fix.'}>
-          <DatePicker value={date} onChange={setDate} min={type === 'wfh' || type === 'ot' ? today : undefined} max={type === 'regularise' ? today : undefined} aria-label="Date" />
+        <FormField id="ar-date" label={ta('date')} required error={early.errorOf('ar-date')} helper={type === 'ot' ? ta('hOt', { n: otAhead }) : od || pm ? ta('hOdPm', { ahead: odWindow.aheadDays, back: odWindow.backDays }) : type === 'wfh' ? ta('hWfh') : late ? ta('hLate', { month: monthName }) : ta('hFix')}>
+          <DatePicker value={date} onChange={setDate} min={type === 'wfh' || type === 'ot' ? today : undefined} max={type === 'regularise' ? today : undefined} aria-label={ta('date')} />
         </FormField>
         {late && (
-          <FormField id="ar-should" label="What the day should have been" required>
-            <Segment label="What the day should have been" value={shouldBe} onChange={(v) => setShouldBe(v)} options={[{ value: 'present' as const, label: 'Present' }, { value: 'half_day' as const, label: 'Half day' }, ...(live.leaveTypes?.length ? [{ value: 'leave' as const, label: 'Leave' }] : []), { value: 'unpaid' as const, label: 'Unpaid' }]} />
+          <FormField id="ar-should" label={ta('shouldBe')} required>
+            <Segment label={ta('shouldBe')} value={shouldBe} onChange={(v) => setShouldBe(v)} options={[{ value: 'present' as const, label: ta('present') }, { value: 'half_day' as const, label: ta('halfDay') }, ...(live.leaveTypes?.length ? [{ value: 'leave' as const, label: ta('leave') }] : []), { value: 'unpaid' as const, label: ta('unpaid') }]} />
           </FormField>
         )}
         {late && shouldBe === 'leave' && (
-          <FormField id="ar-leave" label="Leave type" required error={early.errorOf('ar-leave')}>
-            <Select value={lateLeave} onChange={setLateLeave} options={(live.leaveTypes ?? []).map((t) => ({ value: t.code, label: t.name }))} placeholder="Choose the leave type" />
+          <FormField id="ar-leave" label={ta('leaveType')} required error={early.errorOf('ar-leave')}>
+            <Select value={lateLeave} onChange={setLateLeave} options={(live.leaveTypes ?? []).map((t) => ({ value: t.code, label: t.name }))} placeholder={ta('chooseLeave')} />
           </FormField>
         )}
         {type === 'ot' && (
           <FieldRow>
-            <FormField id="ar-ot" label="Planned OT (hours)" required error={early.errorOf('ar-ot')} helper="Min 0.5 h, in quarter hours"><NumberField decimals value={otHours} onChange={setOtHours} placeholder="e.g. 1.25" /></FormField>
-            <FormField label="Take as">
-              <Select value={takeAs} onChange={(v) => v && setTakeAs(v as 'pay' | 'comp_off')} options={[{ value: 'pay', label: 'Paid overtime' }, { value: 'comp_off', label: 'Comp-off credit' }]} />
+            <FormField id="ar-ot" label={ta('otHours')} required error={early.errorOf('ar-ot')} helper={ta('otHelp')}><NumberField decimals value={otHours} onChange={setOtHours} placeholder="e.g. 1.25" /></FormField>
+            <FormField label={ta('takeAs')}>
+              <Select value={takeAs} onChange={(v) => v && setTakeAs(v as 'pay' | 'comp_off')} options={[{ value: 'pay', label: ta('paidOt') }, { value: 'comp_off', label: ta('compOff') }]} />
             </FormField>
           </FieldRow>
         )}
         {od && (
           <>
-            <FormField id="ar-where" label="Where" required error={early.errorOf('ar-where')}><TextField value={where} onChange={setWhere} maxLength={120} /></FormField>
+            <FormField id="ar-where" label={ta('where')} required error={early.errorOf('ar-where')}><TextField value={where} onChange={setWhere} maxLength={120} /></FormField>
             <FieldRow>
-              <FormField id="ar-from" label="From" required error={early.errorOf('ar-from')}><TimeField value={odFrom} onChange={setOdFrom} placeholder="--:--" /></FormField>
-              <FormField id="ar-to" label="To" required error={early.errorOf('ar-to')}><TimeField value={odTo} onChange={setOdTo} placeholder="--:--" /></FormField>
+              <FormField id="ar-from" label={ta('from')} required error={early.errorOf('ar-from')}><TimeField value={odFrom} onChange={setOdFrom} placeholder="--:--" /></FormField>
+              <FormField id="ar-to" label={ta('to')} required error={early.errorOf('ar-to')}><TimeField value={odTo} onChange={setOdTo} placeholder="--:--" /></FormField>
             </FieldRow>
           </>
         )}
         {pm && (
           <FieldRow>
-            <FormField id="ar-from" label="From" required error={early.errorOf('ar-from')}><TimeField value={pmFrom} onChange={setPmFrom} placeholder="--:--" /></FormField>
-            <FormField id="ar-to" label="To" required error={early.errorOf('ar-to')} helper={`Up to ${minutesText(pmRules.maxMinutes)}`}><TimeField value={pmTo} onChange={setPmTo} placeholder="--:--" /></FormField>
+            <FormField id="ar-from" label={ta('from')} required error={early.errorOf('ar-from')}><TimeField value={pmFrom} onChange={setPmFrom} placeholder="--:--" /></FormField>
+            <FormField id="ar-to" label={ta('to')} required error={early.errorOf('ar-to')} helper={ta('upTo', { time: minutesText(pmRules.maxMinutes) })}><TimeField value={pmTo} onChange={setPmTo} placeholder="--:--" /></FormField>
           </FieldRow>
         )}
         {type === 'regularise' && !nothing && (
           <>
-            <FormField label="What needs fixing" required helper={recIn ? `Recorded check-in on this day: ${fmt12(recIn)}.` : undefined}>
-              <RadioGroup aria-label="What needs fixing" value={fix} onChange={setFix} options={options} />
+            <FormField label={ta('fixWhat')} required helper={recIn ? ta('recordedIn', { time: fmt12(recIn) }) : undefined}>
+              <RadioGroup aria-label={ta('fixWhat')} value={fix} onChange={setFix} options={options.map((o) => ({ ...o, label: ta(FIX_KEY[o.value as keyof typeof FIX_KEY]) }))} />
             </FormField>
             {(needIn || needOut) && (
               <FieldRow>
                 {needIn && (
-                  <FormField id="ar-in" label="Check-in" required error={early.errorOf('ar-in')}>
+                  <FormField id="ar-in" label={ta('checkIn')} required error={early.errorOf('ar-in')}>
                     <TimeField value={inT} onChange={setIn} placeholder="--:--" />
                   </FormField>
                 )}
                 {needOut && (
-                  <FormField id="ar-out" label="Check-out" required error={early.errorOf('ar-out')}>
+                  <FormField id="ar-out" label={ta('checkOut')} required error={early.errorOf('ar-out')}>
                     <TimeField value={outT} onChange={setOut} placeholder="--:--" />
                   </FormField>
                 )}
@@ -886,13 +892,13 @@ function LiveAttendanceRequestDrawer({ live }: { live: LiveAttendanceRequest }) 
             )}
           </>
         )}
-        <FormField id="ar-reason" label="Reason" required error={early.errorOf('ar-reason')}>
+        <FormField id="ar-reason" label={ta('reason')} required error={early.errorOf('ar-reason')}>
           <TextArea rows={2} value={reason} onChange={setReason} maxLength={500} />
         </FormField>
-        <section className="yx-tim-effect" aria-live="polite" aria-label="Effect before you send">
-          <strong>Effect on {date ? dm(date) : 'the day'}</strong>
-          <div className="yx-tim-effect__line"><span className="yx-tim-muted">Now</span><Badge tone={late ? 'danger' : 'neutral'}>{type === 'ot' ? 'No OT approved' : type === 'wfh' || od || pm ? 'Expected in office' : day ? STATUS_NOW[day.status] : 'Nothing recorded'}</Badge></div>
-          <div className="yx-tim-effect__line"><span className="yx-tim-muted">After</span>{nothing ? <Badge tone="neutral">Pick a day that needs fixing</Badge> : od && (!where.trim() || !odFrom || !odTo) ? <Badge tone="neutral">Add the place and times to see the result</Badge> : pm && (!pmFrom || !pmTo) ? <Badge tone="neutral">Add the times to see the result</Badge> : type === 'ot' && !otHours ? <Badge tone="neutral">Add the planned hours to see the result</Badge> : <Badge tone="success">{after}</Badge>}</div>
+        <section className="yx-tim-effect" aria-live="polite" aria-label={ta('effectLabel')}>
+          <strong>{ta('effectOn', { day: date ? dm(date) : ta('theDay') })}</strong>
+          <div className="yx-tim-effect__line"><span className="yx-tim-muted">{ta('now')}</span><Badge tone={late ? 'danger' : 'neutral'}>{type === 'ot' ? ta('noOt') : type === 'wfh' || od || pm ? ta('expectedOffice') : day ? ta(NOW_KEY[day.status]) : ta('nothingRecorded')}</Badge></div>
+          <div className="yx-tim-effect__line"><span className="yx-tim-muted">{ta('after')}</span>{nothing ? <Badge tone="neutral">{ta('pickFixDay')}</Badge> : od && (!where.trim() || !odFrom || !odTo) ? <Badge tone="neutral">{ta('addPlace')}</Badge> : pm && (!pmFrom || !pmTo) ? <Badge tone="neutral">{ta('addTimes')}</Badge> : type === 'ot' && !otHours ? <Badge tone="neutral">{ta('addHours')}</Badge> : <Badge tone="success">{after}</Badge>}</div>
           {pm && on && pmUsed < pmRules.limit && <p className="yx-tim-muted">This will be permission {pmUsed + 1} of {pmRules.limit} in {monthName}. It does not use leave.</p>}
           {od && <p className="yx-tim-muted">Once approved, the time counts as worked: a full day is present, part of one adds to your office hours.</p>}
           {type === 'ot' && <p className="yx-tim-muted">After the work, claim it on My overtime; the claim shows it was pre-approved. Factory overtime is always paid.</p>}
@@ -902,9 +908,9 @@ function LiveAttendanceRequestDrawer({ live }: { live: LiveAttendanceRequest }) 
             </p>
           )}
           {type === 'wfh' && <p className="yx-tim-muted">On the day you can check in from anywhere: your location is recorded, not checked.</p>}
-          <p className="yx-tim-muted">Approval: {late ? 'Your manager → HR → Payroll' : hr ? 'Your manager → HR' : 'Your manager'}</p>
+          <p className="yx-tim-muted">{ta('approval', { who: late ? ta('wLate') : hr ? ta('wHr') : ta('wMgr') })}</p>
           {late && <p className="yx-tim-muted">Late requests also go to HR and payroll. They don't count towards your monthly limit. The fix is paid in the next payroll.</p>}
-          {type === 'regularise' && !late && <p className="yx-tim-muted">{regLeft === 0 ? `Limit reached (${d.regularise.used} of ${d.regularise.limit}): HR approves too.` : `${regLeft} of ${d.regularise.limit} regularisations left this month.`}</p>}
+          {type === 'regularise' && !late && <p className="yx-tim-muted">{regLeft === 0 ? ta('regLimit', { used: d.regularise.used, limit: d.regularise.limit }) : ta('regLeft', { left: regLeft, limit: d.regularise.limit })}</p>}
         </section>
       </div>
     </Drawer>

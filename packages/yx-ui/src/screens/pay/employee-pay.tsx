@@ -274,6 +274,8 @@ export const UNEXPLAINED: PayDiff = { id: 'other', line: 'Canteen recovery', cha
 
 /** PAY-40 · diff cards per changed line; anything without a payroll record is "not explained" with a query action. */
 export function PayDiffPanel({ diffs, previous, current, onQuery, chat, labels = { previous: 'August', current: 'September' } }: { diffs: PayDiff[]; previous: number; current: number; onQuery: (line: string) => void; chat?: boolean; /** Month names of the two payslips (live: from the payslips). */ labels?: { previous: string; current: string } }) {
+  // T2-G 84b (2911): the difference in the reader's language (the AI chat sample stays English).
+  const td = useYxT('payDiff');
   const [messages, setMessages] = useState([
     { id: 'm1', role: 'user' as const, text: 'Why did my pay go down this month?' },
     {
@@ -291,17 +293,17 @@ export function PayDiffPanel({ diffs, previous, current, onQuery, chat, labels =
     <div className="yx-pay-stack">
       <FactRow
         items={[
-          { label: `${labels.previous} net`, value: formatINR(previous) },
-          { label: `${labels.current} net`, value: formatINR(current) },
-          { label: 'Difference', value: <Amount value={total} signed /> },
+          { label: td('net', { month: labels.previous }), value: formatINR(previous) },
+          { label: td('net', { month: labels.current }), value: formatINR(current) },
+          { label: td('difference'), value: <Amount value={total} signed /> },
         ]}
       />
       {diffs.length === 0 ? (
-        <InlineAlert tone="info" title="Your pay is the same as last month">
-          No line changed between {labels.previous} and {labels.current}.
+        <InlineAlert tone="info" title={td('same')}>
+          {td('sameText', { prev: labels.previous, cur: labels.current })}
         </InlineAlert>
       ) : (
-        <ul className="yx-pay-diff" aria-label="Changed lines">
+        <ul className="yx-pay-diff" aria-label={td('changed')}>
           {diffs.map((x) => (
             <li key={x.id} data-unexplained={x.cause ? undefined : true}>
               <strong>{x.line}</strong>
@@ -312,7 +314,7 @@ export function PayDiffPanel({ diffs, previous, current, onQuery, chat, labels =
                   {x.source && x.to && (
                     <div className="yx-pay-diff__acts">
                       <Link href={storyHref(x.to)} target="_top">
-                        See {x.source}
+                        {td('see', { source: x.source })}
                       </Link>
                     </div>
                   )}
@@ -320,11 +322,11 @@ export function PayDiffPanel({ diffs, previous, current, onQuery, chat, labels =
               ) : (
                 <>
                   <p className="yx-pay-diff__cause">
-                    <Badge tone="warning">Not explained</Badge> No payroll record explains this change. Ask payroll and they will reply in the app.
+                    <Badge tone="warning">{td('notExplained')}</Badge> {td('notExplainedText')}
                   </p>
                   <div className="yx-pay-diff__acts">
                     <Button size="sm" icon={MessageSquare} onClick={() => onQuery(x.line)}>
-                      Raise payslip query
+                      {td('raise')}
                     </Button>
                   </div>
                 </>
@@ -333,7 +335,7 @@ export function PayDiffPanel({ diffs, previous, current, onQuery, chat, labels =
           ))}
         </ul>
       )}
-      <p className="yx-pay-note">Causes come only from payroll records (attendance, arrears, tax projection, component changes, loans, one-time pay). Only you can see this.</p>
+      <p className="yx-pay-note">{td('causes')}</p>
       {chat && (
         <section className="yx-pay-panel" data-tone="ai" aria-label="Ask about your payslip">
           <SectionTitle actions={<AiBadge />}>Ask about your payslip</SectionTitle>
@@ -1936,6 +1938,7 @@ function LivePayslipViewer({ live }: { live: LivePayslips }) {
   const { toast } = useToast();
   // T2-G 84b: the page's words in the reader's language.
   const t = useYxT('myPayslips');
+  const tq = useYxT('payQuery');
   const slips = live.payslips ?? [];
   const [openId, setOpenId] = useState<string | null>(null);
   const slip = slips.find((s) => s.id === openId) ?? slips[0] ?? null;
@@ -2162,14 +2165,14 @@ function LivePayslipViewer({ live }: { live: LivePayslips }) {
       <ConfirmDialog
         open={!!withdraw}
         onOpenChange={(o) => !o && setWithdraw(null)}
-        title="Withdraw this query?"
-        consequence="Payroll stops working on it and it closes. You can raise a new one any time."
-        confirmLabel="Withdraw query"
+        title={tq('withdrawTitle')}
+        consequence={tq('withdrawText')}
+        confirmLabel={tq('withdraw')}
         onConfirm={async () => {
           if (!withdraw || !live.onWithdraw) return;
           await live.onWithdraw(withdraw);
           setWithdraw(null);
-          toast({ title: 'Query withdrawn', description: 'It is closed. Raise a new one any time.', tone: 'success' });
+          toast({ title: tq('withdrawn'), description: tq('withdrawnText'), tone: 'success' });
         }}
       />
     </MyPayFrame>
@@ -2180,29 +2183,31 @@ function LivePayslipViewer({ live }: { live: LivePayslips }) {
 const daysText = (x: string) => String(Number(x));
 
 function QueryDrawer({ slip, period, lines, lineCode, onClose, onSend }: { slip: MyPayslip; period: string; lines: PayslipLine[]; lineCode: string; onClose: () => void; onSend: LivePayslips['onQuery'] }) {
+  // T2-G 84b (2911): the query form in the reader's language.
+  const tq = useYxT('payQuery');
   const [about, setAbout] = useState<string | null>(lineCode || 'whole');
   const [text, setText] = useState('');
   const seen = new Set<string>();
   const options = [
-    { value: 'whole', label: 'Whole payslip' },
+    { value: 'whole', label: tq('whole') },
     ...lines.filter((l) => l.kind !== 'employer' && l.kind !== 'info' && !seen.has(l.code) && seen.add(l.code)).map((l) => ({ value: l.code, label: l.name })),
   ];
   return (
     <PayFormDrawer
-      title="Raise a query on this payslip"
-      subtitle={`${period}. Your question goes to payroll; the reply stays in the app.`}
-      confirm="Send query"
-      done="Query sent to payroll. You get the reply in the app."
-      errors={text.trim().length < 5 ? [{ fieldId: 'q-text', message: 'Write your question (at least 5 letters).' }] : []}
+      title={tq('title')}
+      subtitle={tq('subtitle', { period })}
+      confirm={tq('send')}
+      done={tq('done')}
+      errors={text.trim().length < 5 ? [{ fieldId: 'q-text', message: tq('eText') }] : []}
       onClose={onClose}
       onSave={() => onSend(slip.id, text.trim(), about && about !== 'whole' ? about : undefined)}
     >
       {(errorOf) => (
         <>
-          <FormField id="q-about" label="About">
+          <FormField id="q-about" label={tq('about')}>
             <Select value={about} onChange={setAbout} options={options} />
           </FormField>
-          <FormField id="q-text" label="Your question" required helper="Say what you expected, for example the leave you applied for." error={errorOf('q-text')}>
+          <FormField id="q-text" label={tq('question')} required helper={tq('questionHelp')} error={errorOf('q-text')}>
             <TextArea rows={4} value={text} onChange={setText} maxLength={1000} />
           </FormField>
         </>

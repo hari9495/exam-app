@@ -60,7 +60,7 @@ import { AttendanceRequestSheet, LateMarksDrawer, OnDutySentBackSheet, OtPreAppr
 import { MODE_TEXT } from './live/kit';
 import type { DayCard, DayRow, ExceptionsList, LateCorrectionInput, TodayBoard, FixInput, FixRow, LoadState, Muster, MyAttendance, MyNightWork, NightCodeSent, PersonAttendance, Pin, PunchKind, PunchResult, PunchRow, ResolveInput, WfhInput, OnDutyInput, PermissionInput, OtPlanInput, OtPlanRow, LateMarks } from './live/types';
 import './time.css';
-import { useYxT } from '../../i18n';
+import { formatDateIn, useYxLocale, useYxT } from '../../i18n';
 
 export type ViewState = 'ready' | 'loading' | 'error' | 'empty';
 export type Persona = 'emp' | 'mgr' | 'hr';
@@ -2940,6 +2940,9 @@ function LiveAttendanceCalendar({ live }: { live: LiveMyAttendance }) {
 
 /** T2-H: the phone calendar with the desk calendar's live data and calls (fixes, requests, day cards, withdrawals). */
 function LiveAttendanceCalendarPhone({ live, openOn: first }: { live: LiveMyAttendance; openOn?: string }) {
+  // T2-G 84b (2911): the phone calendar's words in the reader's language.
+  const tp = useYxT('attPhone');
+  const locale = useYxLocale();
   const d = live.data;
   const say = useSay();
   const [openOn, setOpenOn] = useState<string | null>(first ?? null);
@@ -2954,34 +2957,34 @@ function LiveAttendanceCalendarPhone({ live, openOn: first }: { live: LiveMyAtte
   const nowMin = d ? zoneTime(live.now ?? new Date(), d.zone).minute : undefined;
   const goMonth = (n: number) => {
     if (!d) return;
-    if (n > 0 && live.month >= d.today.slice(0, 7)) return say(`${monthLong(shiftMonth(live.month, 1))} has not started yet.`, 'default');
+    if (n > 0 && live.month >= d.today.slice(0, 7)) return say(tp('notStarted', { month: monthLong(shiftMonth(live.month, 1)) }), 'default');
     setOpenOn(null);
     live.onMonth(shiftMonth(live.month, n));
   };
   return (
-    <PhoneFrame tab="time" title="My attendance">
+    <PhoneFrame tab="time" title={tp('title')}>
       {live.state === 'ready' && d && (
         <div className="yx-tim-row yx-tim-monthnav">
-          <IconButton icon={ChevronLeft} label="Previous month" variant="secondary" onClick={() => goMonth(-1)} />
+          <IconButton icon={ChevronLeft} label={tp('prev')} variant="secondary" onClick={() => goMonth(-1)} />
           <h2 className="yx-tim-h2" aria-live="polite">{monthLong(live.month)}</h2>
-          <IconButton icon={ChevronRight} label="Next month" variant="secondary" onClick={() => goMonth(1)} />
+          <IconButton icon={ChevronRight} label={tp('next')} variant="secondary" onClick={() => goMonth(1)} />
         </div>
       )}
       {live.state === 'ready' && <FixAlert days={toFix} onFix={(on) => reqs.open('regularise', on)} />}
-      <LiveStates state={live.state} onRetry={live.onRetry} what="your attendance">
+      <LiveStates state={live.state} onRetry={live.onRetry} what={tp('what')}>
         {d && (
           <>
             <AttendanceMonth month={isoDay(`${live.month}-01`)} days={days} compact selected={open?.date} onDayClick={(x) => setOpenOn(isoOf(x.date))} />
             <AttendanceLegend days={days} />
             {waiting.length > 0 && (
-              <Card title="Waiting for approval">
-                <ul className="yx-tim-list" aria-label="Waiting for approval">
+              <Card title={tp('waiting')}>
+                <ul className="yx-tim-list" aria-label={tp('waiting')}>
                   {waiting.map((r) => (
                     <li key={r.id}>
-                      <span className="yx-tim-list__main"><strong>{shortIso(r.on)} · {requestWord(r)}</strong><span className="yx-tim-muted">With your manager</span></span>
+                      <span className="yx-tim-list__main"><strong>{shortIso(r.on)} · {requestWord(r)}</strong><span className="yx-tim-muted">{tp('withManager')}</span></span>
                       <span className="yx-tim-row">
-                        {!NOT_FIX.has(r.kind) && r.on.startsWith(live.month) && <Button size="sm" onClick={() => setOpenOn(r.on)}>View</Button>}
-                        <Button size="sm" onClick={() => reqs.withdraw(r)}>Withdraw</Button>
+                        {!NOT_FIX.has(r.kind) && r.on.startsWith(live.month) && <Button size="sm" onClick={() => setOpenOn(r.on)}>{tp('view')}</Button>}
+                        <Button size="sm" onClick={() => reqs.withdraw(r)}>{tp('withdraw')}</Button>
                       </span>
                     </li>
                   ))}
@@ -2991,7 +2994,7 @@ function LiveAttendanceCalendarPhone({ live, openOn: first }: { live: LiveMyAtte
           </>
         )}
       </LiveStates>
-      <BottomSheet open={!!open && !!d} onOpenChange={(o) => !o && setOpenOn(null)} title={open ? formatDate(open.date) : ''}>
+      <BottomSheet open={!!open && !!d} onOpenChange={(o) => !o && setOpenOn(null)} title={open ? formatDateIn(locale, open.date) : ''}>
         {open && d && openOn && (
           <DayPanel
             key={openOn}
