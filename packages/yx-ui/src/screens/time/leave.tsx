@@ -2764,8 +2764,8 @@ function LiveLeaveHomeScreen({ live, phone }: { live: LiveLeaveHome; phone?: boo
   // T2-H: the phone layout (TIM-17 phone) with the same data, sheets and calls.
   if (phone)
     return (
-      <PhoneFrame tab="time" title="Leave">
-        <LiveStates state={live.state} onRetry={live.onRetry} what="Your leave">
+      <PhoneFrame tab="time" title={t('phoneTitle')}>
+        <LiveStates state={live.state} onRetry={live.onRetry} what={t('what')}>
           {d && (
             <div className="yx-tim-stack">
               <Button variant="primary" fullWidth icon={CalendarPlus} onClick={() => setApply(true)}>{t('apply')}</Button>

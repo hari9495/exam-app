@@ -38,6 +38,7 @@ import { EWA_STARTER, ewaAvailable } from '../pay/pay-logic';
 import { NudgeButton, partOfDay, type TeamToday } from '../platform-a/shell-home';
 import { BackButton, MCard, MList, MPin, MRow, MSection, Segment } from './mobile-kit';
 import './settings.css';
+import { useYxT } from '../../i18n';
 
 const d = (day: number, month = 8) => new Date(2026, month, day);
 
@@ -276,35 +277,37 @@ export function MobileHomeScreen({ manager, defaultSegment = 'me', todos = TODOS
 }
 
 function LiveMobileHomeBody({ live, state, seg, setSeg }: { live: LiveMobileHome; state: NonNullable<MobileHomeProps['state']>; seg: 'me' | 'team'; setSeg: (s: 'me' | 'team') => void }) {
+  // T2-G 84b (2911): the phone Home in the reader's language (the same words as the desk Home).
+  const t = useYxT('home');
   const go = (href: string) => () => live.onNavigate(href);
   const ready = state === 'ready' || state === 'offline';
   return (
-    <PhoneFrame tab="home" title={`Good ${partOfDay(new Date())}, ${live.firstName}`}>
-      {state === 'offline' && <PageBanner tone="warning">You're offline. Check-in and requests are saved and sent when you reconnect.</PageBanner>}
-      {live.team && <Segment label="Show" value={seg} onChange={setSeg} options={[{ value: 'me', label: 'Me' }, { value: 'team', label: 'Team' }]} />}
+    <PhoneFrame tab="home" title={t(partOfDay(new Date()), { name: live.firstName })}>
+      {state === 'offline' && <PageBanner tone="warning">{t('offline')}</PageBanner>}
+      {live.team && <Segment label={t('show')} value={seg} onChange={setSeg} options={[{ value: 'me', label: t('me') }, { value: 'team', label: t('teamSeg') }]} />}
       {state === 'loading' && (
-        <div role="status" aria-busy="true" aria-label="Loading home" className="yx-m-actions">
+        <div role="status" aria-busy="true" aria-label={t('loadingHome')} className="yx-m-actions">
           <Skeleton height={120} />
           <Skeleton height={64} />
         </div>
       )}
-      {state === 'error' && <ErrorState title="We couldn't load your home." description="Try again in a moment. Your check-in still works." onRetry={live.onRetry} />}
+      {state === 'error' && <ErrorState title={t('loadError')} description={t('loadErrorText')} onRetry={live.onRetry} />}
       {ready && seg === 'me' && (
         <>
           {live.clock}
-          <MSection title={`To do (${live.todos.length})`}>
+          <MSection title={t('todo', { n: live.todos.length })}>
             {live.todos.length ? (
-              <MList label="To do">
-                {live.todos.map((t) => (
-                  <MRow key={t.id} title={t.title} sub={t.sub} onClick={go(t.href)} end={t.due && <Badge tone={t.dueToday ? 'warning' : 'neutral'}>{t.due}</Badge>} />
+              <MList label={t('todoLabel')}>
+                {live.todos.map((x) => (
+                  <MRow key={x.id} title={x.title} sub={x.sub} onClick={go(x.href)} end={x.due && <Badge tone={x.dueToday ? 'warning' : 'neutral'}>{x.due}</Badge>} />
                 ))}
               </MList>
             ) : (
-              <EmptyState compact title="Nothing to do right now." description="Approvals, proofs and acknowledgements appear here when they are due." />
+              <EmptyState compact title={t('nothing')} description={t('nothingText')} />
             )}
           </MSection>
           {(live.celebrations?.length ?? 0) > 0 && (
-            <MSection title="Celebrations">
+            <MSection title={t('celebrations')}>
               <div className="yx-m-strip">
                 {live.celebrations!.map((c) => (
                   <div key={c.id}>
@@ -318,16 +321,16 @@ function LiveMobileHomeBody({ live, state, seg, setSeg }: { live: LiveMobileHome
                 <div className="yx-m-grid2">
                   {live.kudosHref && (
                     <Button icon={Gift} onClick={go(live.kudosHref)}>
-                      Give kudos
+                      {t('kudos')}
                     </Button>
                   )}
-                  {live.surveyHref && <Button onClick={go(live.surveyHref)}>Take pulse survey</Button>}
+                  {live.surveyHref && <Button onClick={go(live.surveyHref)}>{t('survey')}</Button>}
                 </div>
               )}
             </MSection>
           )}
           {live.quickActions.length > 0 && (
-            <MSection title="Quick actions">
+            <MSection title={t('quick')}>
               <div className="yx-m-grid2">
                 {live.quickActions.map((a) => (
                   <Button key={a.href} icon={QUICK_ICON[a.kind]} onClick={go(a.href)}>

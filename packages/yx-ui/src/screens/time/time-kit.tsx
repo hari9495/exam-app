@@ -34,6 +34,7 @@ import {
 } from './time-logic';
 import { AUGUST, LATE_PAYROLL, LOCATIONS, ME, NOW_MIN, OT_ROWS, SEPTEMBER, TODAY, myReports, seesEveryone, timeCounts, timeScope, type TimeUser } from './time-data';
 import './time-kit.css';
+import { useYxT } from '../../i18n';
 
 /* ---------------- frame ---------------- */
 
@@ -858,6 +859,9 @@ const LEGEND_ORDER: DayCode[] = ['P', 'L', 'HD', 'A', 'LOP', 'CL', 'EL', 'SL', '
 
 /** Legend with counts per code and the month totals. */
 export function AttendanceLegend({ days, onFixDay, locked }: { days: AttendanceDay[]; /** Opens the fix (regularise) flow for a day that needs it. */ onFixDay?: (d: AttendanceDay) => void; /** Locked (paid) month: nothing left to fix, so "Days to fix" is not shown. */ locked?: boolean }) {
+  // T2-G 84b (2911): the month summary in the reader's language.
+  const tg = useYxT('attLegend');
+  const tc = useYxT('dayCode');
   const s = monthSummary(days);
   const short = (d: AttendanceDay) => formatDate(d.date);
   // Today's late check-in is a late mark too (the "Late days" KPI counts it), though its cell reads "Today".
@@ -866,34 +870,34 @@ export function AttendanceLegend({ days, onFixDay, locked }: { days: AttendanceD
     <div className="yx-tim-legend">
       <Kpis
         items={[
-          { label: 'Days present', value: s.present, note: 'incl. WFH, on duty, half days' },
-          { label: 'Leave days', value: s.leave },
-          { label: 'Unpaid leave days', value: s.lop },
+          { label: tg('present'), value: s.present, note: tg('presentNote') },
+          { label: tg('leave'), value: s.leave },
+          { label: tg('lop'), value: s.lop },
           // An absence in an open month can still be fixed: not unpaid until the month locks.
-          ...(s.absent ? [{ label: 'Absent', value: s.absent, note: 'not fixed yet' }] : []),
-          { label: 'Late days', value: s.lateMarks, note: '3 allowed a month' },
-          { label: 'Overtime', value: s.otMin ? fmtDuration(s.otMin) : 'None', note: 'approved only' },
-          ...(s.compOffMin ? [{ label: 'Taken as comp-off', value: fmtDuration(s.compOffMin), note: 'overtime not paid' }] : []),
+          ...(s.absent ? [{ label: tg('absent'), value: s.absent, note: tg('absentNote') }] : []),
+          { label: tg('late'), value: s.lateMarks, note: tg('lateNote') },
+          { label: tg('ot'), value: s.otMin ? fmtDuration(s.otMin) : tg('none'), note: tg('otNote') },
+          ...(s.compOffMin ? [{ label: tg('compOff'), value: fmtDuration(s.compOffMin), note: tg('compOffNote') }] : []),
           ...(locked ? [] : [{
-            label: 'Days to fix',
+            label: tg('toFix'),
             value: s.toFix.length,
             // The fix buttons sit in this KPI, so they read as its action (not the next one's).
             note: s.toFix.length ? (
               onFixDay ? (
                 <span className="yx-tim-row">
-                  {s.toFix.map((d) => <Button key={d.date.getTime()} size="sm" onClick={() => onFixDay(d)}>Fix {short(d)}</Button>)}
+                  {s.toFix.map((d) => <Button key={d.date.getTime()} size="sm" onClick={() => onFixDay(d)}>{tg('fix', { day: short(d) })}</Button>)}
                 </span>
               ) : s.toFix.map(short).join(', ')
             ) : undefined,
           }]),
-          ...(s.waiting ? [{ label: 'Waiting for approval', value: s.waiting, note: `${s.waiting === 1 ? 'request' : 'requests'} sent` }] : []),
+          ...(s.waiting ? [{ label: tg('waiting'), value: s.waiting, note: s.waiting === 1 ? tg('sentOne') : tg('sentMany') }] : []),
         ]}
       />
-      <ul className="yx-tim-legend__list" aria-label="Legend">
+      <ul className="yx-tim-legend__list" aria-label={tg('legend')}>
         {/* Only codes that occur this month; a row of zeros adds nothing. */}
         {LEGEND_ORDER.filter((c) => legendCount(c) > 0).map((c) => (
           <li key={c}>
-            <span className="yx-tim-legend__chip" data-code={c}>{c}</span> {DAY_CODE_LABEL[c]} <span className="yx-tim-muted">{legendCount(c)}</span>
+            <span className="yx-tim-legend__chip" data-code={c}>{c}</span> {tc(c)} <span className="yx-tim-muted">{legendCount(c)}</span>
           </li>
         ))}
       </ul>

@@ -385,3 +385,17 @@ describe('T2-G 84b: My leave dialogs and cards in Hindi', () => {
     expect(await screen.findByRole('dialog', { name: 'Apply leave' })).toBeInTheDocument();
   });
 });
+
+// 2911: My leave on a phone reads the same Hindi words.
+describe('T2-G 84b: LeaveHomePhone in Hindi', () => {
+  it('a Hindi reader sees the phone page in Hindi', () => {
+    render(<YxI18nProvider locale="hi"><LeaveHomePhone live={home()} /></YxI18nProvider>);
+    expect(screen.getByRole('heading', { name: 'छुट्टी', level: 1 })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'छुट्टी के लिए आवेदन करें' }).length).toBeGreaterThan(0);
+    expect(screen.getByText('आने वाली छुट्टियाँ')).toBeInTheDocument();
+  });
+  it('negative: English without the reader language', () => {
+    render(<LeaveHomePhone live={home()} />);
+    expect(screen.getByRole('heading', { name: 'Leave', level: 1 })).toBeInTheDocument();
+  });
+});
