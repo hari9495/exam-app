@@ -1053,3 +1053,5 @@ Because of its size, the batch is built in five parts, each with its own commits
 - 2913: 84b the remaining drawers (Cancel some days, Extend, leave history, comp-off, encashment, optional holidays, the day card, the approval decision sheet). Suggested answer: yes, next, in that order.
 - 2914: 84b My requests status words come from the server in English. Suggested answer: map the known statuses to Hindi in the kit, as for the leave statuses.
 - 2915: 84b on a phone, the live app's top bar and tab labels are outside the translated screens. Suggested answer: translate them in the phone shell next.
+- 2930: T2-H MobileProfileScreen needs section links into the person record. Suggested answer: yes, add them when the profile page is next touched.
+- 2931: T2-H an employee Open shifts page using the existing claim API, with its phone screen. Suggested answer: yes, in the next time batch.
