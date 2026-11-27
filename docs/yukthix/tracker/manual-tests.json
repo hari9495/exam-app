@@ -30358,5 +30358,97 @@
                               "Components/Notification centre"
                     ],
                     "note": "Positive and negative (kit i18n/hindi-screens.test, leave-live and attendance-live tests: Hindi under the reader language, English without it; guard: every Hindi key exists in English; web yx-i18n.test for the bell lines). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2911-HI-LEAVE-DIALOGS",
+                    "area": "2911 (answer 2743): Apply leave, a leave request and the balance cards in Hindi",
+                    "screen": "Apply leave, a leave request and the balance cards",
+                    "url": "http://localhost:3000/yx/time/leave",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "Open My leave and read the balance cards.",
+                              "Press Apply leave: read the form, pick dates and read the summary; press Send request with no type chosen.",
+                              "Open a request (View): read the drawer; press Withdraw request and read the dialog; on an approved one press Ask to cancel and send with no reason.",
+                              "Negative: the same steps as the English reader."
+                    ],
+                    "expected": "Step 1: दिन बाकी, इस साल … ली गई, शेष. Step 2: छुट्टी के लिए आवेदन करें with छुट्टी का प्रकार, से, तक, सार, गिने गए दिन; errors stop the send. Step 3: यह अनुरोध वापस लें?, मंज़ूर छुट्टी रद्द करने को कहें? and बताएँ कि आप क्यों रद्द कर रहे हैं। (nothing sent). Step 4: English. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2911-HI-ATTENDANCE-REQUESTS",
+                    "area": "2911 (answer 2743): Regularise, work from home and on duty requests in Hindi",
+                    "screen": "Regularise, work from home and on duty requests",
+                    "url": "http://localhost:3000/yx/time/attendance",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "Open My attendance and press Regularise another day.",
+                              "Switch Request type to WFH and On duty; read the fields and the Effect box.",
+                              "Press Send request with no reason.",
+                              "Negative: the same steps as the English reader."
+                    ],
+                    "expected": "Steps 1-2: हाज़िरी का नया अनुरोध, घर से काम का अनुरोध, ड्यूटी पर बाहर का अनुरोध; क्या सुधारना है, आने का समय, जाने का समय; भेजने से पहले असर with अभी / बाद में; मंज़ूरी: आपके मैनेजर. Step 3: कारण लिखें and nothing sent. Step 4: English. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2911-HI-RAISE-TICKET",
+                    "area": "2911 (answer 2743): Raise a ticket in Hindi",
+                    "screen": "Raise a ticket",
+                    "url": "http://localhost:3000/yx/desk/help",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "Open Help centre and press Raise a ticket.",
+                              "Read the form; type a subject to see suggested articles.",
+                              "Press Raise ticket with the subject and details empty.",
+                              "Negative: the same steps as the English reader."
+                    ],
+                    "expected": "Steps 1-2: टिकट दर्ज करें; यह किस बारे में है?, विषय, जानकारी, संलग्न फ़ाइलें, इसे निजी रखें; ये लेख आपके सवाल का जवाब दे सकते हैं. Step 3: विषय लिखें। / पूरी जानकारी लिखें। and nothing sent. Step 4: English. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2911-HI-PAYSLIP-QUERY",
+                    "area": "2911 (answer 2743): Payslip query and Why is my pay different in Hindi",
+                    "screen": "Payslip query and Why is my pay different",
+                    "url": "http://localhost:3000/yx/me/payslips",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "Open Payslips and press Raise a query; press Send query with nothing written.",
+                              "Close it and press Why is my pay different?.",
+                              "Withdraw one of your queries.",
+                              "Negative: the same steps as the English reader."
+                    ],
+                    "expected": "Step 1: इस वेतन पर्ची पर सवाल पूछें, किस बारे में, आपका सवाल; अपना सवाल लिखें (कम से कम 5 अक्षर)। and nothing sent. Step 2: शुद्ध, अंतर, बदली पंक्तियाँ or आपका वेतन पिछले महीने जितना ही है; amounts stay ₹12,34,567. Step 3: यह सवाल वापस लें?. Step 4: English. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2911-HI-BELL-DAYS",
+                    "area": "2911 (answer 2743): The bell day labels in Hindi",
+                    "screen": "The bell day labels",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "Open the bell with notices older than yesterday.",
+                              "Negative: the same as the English reader."
+                    ],
+                    "expected": "Step 1: आज, कल, then dates with Hindi month names (e.g. 3 सित॰ 2026). Step 2: Today, Yesterday, 3 Sep 2026. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2911-HI-PHONE",
+                    "area": "2911 (answer 2743): The phone screens: My leave, My attendance (calendar and day card), My requests, Approvals and Home in Hindi",
+                    "screen": "The phone screens: My leave, My attendance (calendar and day card), My requests, Approvals and Home",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "On a phone (or the browser at phone width) open Home, My leave, My attendance and a day on it, My requests and Approvals.",
+                              "Negative: the same as the English reader."
+                    ],
+                    "expected": "Step 1: each phone page reads in Hindi (the same words as the desk pages): झटपट काम, छुट्टी, मेरी हाज़िरी with पिछला महीना / अगला महीना and the month summary (उपस्थित दिन), the day card's date in Hindi, मेरे अनुरोध, अनुमोदन with मंज़ूर करें. Step 2: English. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
           }
 ]

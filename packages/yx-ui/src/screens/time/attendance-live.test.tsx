@@ -564,3 +564,41 @@ describe('T2-G 84b: My attendance in Hindi', () => {
     expect(screen.getByText('Your rules')).toBeInTheDocument();
   });
 });
+
+// T2-G 84b (2911): the regularise, work-from-home and on-duty request drawer in Hindi; English without the reader language.
+describe('T2-G 84b: attendance requests in Hindi', () => {
+  it('a Hindi reader: the drawer, its fields and its errors in Hindi; nothing is sent without a reason', async () => {
+    const onFix = vi.fn();
+    render(<YxI18nProvider locale="hi"><MyAttendanceTodayScreen live={live({ onFix })} /></YxI18nProvider>);
+    await ue.click(screen.getByRole('button', { name: 'किसी और दिन को सुधारें' }));
+    const drawer = await screen.findByRole('dialog', { name: 'हाज़िरी का नया अनुरोध' });
+    expect(within(drawer).getByText('क्या सुधारना है')).toBeInTheDocument();
+    await ue.click(within(drawer).getByRole('button', { name: 'अनुरोध भेजें' }));
+    expect(within(drawer).getAllByText('कारण लिखें').length).toBeGreaterThan(0);
+    expect(onFix).not.toHaveBeenCalled();
+  });
+  it('negative: English without the reader language', async () => {
+    render(<MyAttendanceTodayScreen live={live()} />);
+    await ue.click(screen.getByRole('button', { name: 'Regularise another day' }));
+    expect(await screen.findByRole('dialog', { name: 'New attendance request' })).toBeInTheDocument();
+  });
+});
+
+// 2911: the phone calendar and its day card read the same Hindi words.
+describe('T2-G 84b: AttendanceCalendarPhone and DayCardPhone in Hindi', () => {
+  it('a Hindi reader sees the phone calendar and its month summary in Hindi', () => {
+    render(<YxI18nProvider locale="hi"><AttendanceCalendarPhone live={live()} /></YxI18nProvider>);
+    expect(screen.getByRole('heading', { name: 'मेरी हाज़िरी', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'पिछला महीना' })).toBeInTheDocument();
+    expect(screen.getByText('उपस्थित दिन')).toBeInTheDocument();
+  });
+  it('a Hindi reader sees a day card opened in Hindi (its date with Hindi month names)', () => {
+    render(<YxI18nProvider locale="hi"><DayCardPhone live={live()} on="2026-10-06" /></YxI18nProvider>);
+    expect(screen.getByRole('dialog', { name: /^6 .+ 2026$/ })).not.toHaveAccessibleName(/Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec/);
+  });
+  it('negative: English without the reader language', () => {
+    render(<AttendanceCalendarPhone live={live()} />);
+    expect(screen.getByRole('heading', { name: 'My attendance', level: 1 })).toBeInTheDocument();
+    expect(screen.getByText('Days present')).toBeInTheDocument();
+  });
+});
