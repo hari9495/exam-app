@@ -201,7 +201,7 @@ function LiveProfileChangeRequest({ today, live, phone }: { today: Date; live: L
         </InlineAlert>
       )}
       <FormField label="What do you want to change?" required>
-        <RadioGroup value={kind} onChange={(v) => pick(v as RequestKind)} orientation="horizontal" options={LIVE_KINDS.map((k) => ({ ...k, disabled: waiting.includes(k.value), description: waiting.includes(k.value) ? 'A change is already waiting' : undefined }))} />
+        <RadioGroup value={kind} onChange={(v) => pick(v as RequestKind)} orientation={phone ? 'vertical' : 'horizontal'} options={LIVE_KINDS.map((k) => ({ ...k, disabled: waiting.includes(k.value), description: waiting.includes(k.value) ? 'A change is already waiting' : undefined }))} />
       </FormField>
       <div className="yx-ppl__form">
         <PlainTable
