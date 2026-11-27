@@ -2599,27 +2599,29 @@ type LiveBalance = MyLeave['balances'][number];
 
 /** The design's balance cards with the ledger's figures; unpaid types show "taken this year" (YX-LV-14). */
 function LiveBalanceCards({ balances, onViewPending }: { balances: LiveBalance[]; onViewPending?: (leaveTypeId: string) => void }) {
+  // T2-G 84b (2911): the cards' words in the reader's language.
+  const t = useYxT('leaveBalance');
   // Maternity and paternity are per event (no balance), so they are only in the apply list.
   const shown = balances.filter((b) => b.hasBalance || b.kind === 'lop');
-  if (!shown.length) return <EmptyState compact title="No leave types yet" description="HR has not given you a leave policy yet." />;
+  if (!shown.length) return <EmptyState compact title={t('none')} description={t('noneText')} />;
   return (
     <div className="yx-tim-cards">
       {shown.map((b) => (
-        <Card key={b.leaveTypeId} title={b.name} actions={b.paid ? undefined : <Badge tone="neutral">Unpaid</Badge>}>
+        <Card key={b.leaveTypeId} title={b.name} actions={b.paid ? undefined : <Badge tone="neutral">{t('unpaid')}</Badge>}>
           {b.hasBalance ? (
             <>
-              <p className="yx-tim-big">{b.available} <span className="yx-tim-muted">{b.available === 1 ? 'day' : 'days'} available</span></p>
-              {b.entitlement !== null && <Meter label={`${b.name} taken`} value={b.takenThisYear} max={Math.max(b.entitlement, b.takenThisYear, 1)} valueText={`${b.takenThisYear} taken this year · ${b.entitlement} a year`} />}
-              <p className="yx-tim-note">Balance {b.balance}</p>
+              <p className="yx-tim-big">{b.available} <span className="yx-tim-muted">{t('available', { n: b.available })}</span></p>
+              {b.entitlement !== null && <Meter label={t('taken', { name: b.name })} value={b.takenThisYear} max={Math.max(b.entitlement, b.takenThisYear, 1)} valueText={t('takenText', { taken: b.takenThisYear, total: b.entitlement })} />}
+              <p className="yx-tim-note">{t('balance', { n: b.balance })}</p>
               {b.pending > 0 && (
                 <div className="yx-tim-row">
-                  <span className="yx-tim-muted">Pending {daysWord(b.pending)}</span>
-                  {onViewPending && <Button size="sm" onClick={() => onViewPending(b.leaveTypeId)}>View request</Button>}
+                  <span className="yx-tim-muted">{t('pending', { days: daysWord(b.pending) })}</span>
+                  {onViewPending && <Button size="sm" onClick={() => onViewPending(b.leaveTypeId)}>{t('viewRequest')}</Button>}
                 </div>
               )}
             </>
           ) : (
-            <p className="yx-tim-big">{b.takenThisYear} <span className="yx-tim-muted">{b.takenThisYear === 1 ? 'day' : 'days'} taken this year</span></p>
+            <p className="yx-tim-big">{b.takenThisYear} <span className="yx-tim-muted">{t('takenYear', { n: b.takenThisYear })}</span></p>
           )}
         </Card>
       ))}
@@ -2855,6 +2857,9 @@ function LiveLeaveHomeScreen({ live, phone }: { live: LiveLeaveHome; phone?: boo
 type LiveRequestProps = { r: LiveRequest; data: MyLeave; action?: 'withdraw' | 'cancel'; live: LiveLeaveHome; onClose: () => void; /** Sent back: open Apply leave from this request. */ onResend?: () => void };
 /** TIM-19 in the app: the request in a drawer; withdraw (pending) or ask to cancel with a reason (approved). */
 function LiveLeaveRequestView({ r, data, action, live, onClose, onResend }: LiveRequestProps) {
+  // T2-G 84b (2911): the drawer and its dialogs in the reader's language.
+  const t = useYxT('leaveRequest');
+  const ts = useYxT('leaveStatus');
   const [dlg, setDlg] = useState<'withdraw' | 'cancel' | 'cancel_days' | 'extend' | undefined>(action);
   const [note, setNote] = useState('');
   const [tried, setTried] = useState(false);
@@ -2865,31 +2870,31 @@ function LiveLeaveRequestView({ r, data, action, live, onClose, onResend }: Live
     setTried(false);
   };
   const footer =
-    r.status === 'pending' ? <DrawerFoot rest={<Button onClick={onClose}>Close</Button>} main={<Button variant="danger" onClick={() => setDlg('withdraw')}>Withdraw request</Button>} />
-    : r.status === 'sent_back' && onResend && live.onResend ? <DrawerFoot main={<Button variant="primary" onClick={onResend}>Change and send again</Button>} rest={<><Button onClick={() => setDlg('withdraw')}>Withdraw</Button><Button onClick={onClose}>Close</Button></>} />
-    : cancellable(r, data.today) ? <DrawerFoot rest={<>{r.leaveDays && live.onCancelDays && !r.changeWaiting && r.leaveDays.length > 1 && <Button onClick={() => setDlg('cancel_days')}>Cancel some days</Button>}{r.leaveDays && live.onExtend && r.toHalf === 'full' && <Button onClick={() => setDlg('extend')}>Extend</Button>}<Button onClick={onClose}>Close</Button></>} main={<Button variant="danger" onClick={() => setDlg('cancel')}>Ask to cancel</Button>} />
-    : <DrawerFoot hint={`${LEAVE_STATUS[r.status].label}${r.decidedAt ? ` on ${formatDate(new Date(r.decidedAt))}` : ''}`} rest={<Button onClick={onClose}>Close</Button>} />;
+    r.status === 'pending' ? <DrawerFoot rest={<Button onClick={onClose}>{t('close')}</Button>} main={<Button variant="danger" onClick={() => setDlg('withdraw')}>{t('withdrawRequest')}</Button>} />
+    : r.status === 'sent_back' && onResend && live.onResend ? <DrawerFoot main={<Button variant="primary" onClick={onResend}>{t('resend')}</Button>} rest={<><Button onClick={() => setDlg('withdraw')}>{t('withdraw')}</Button><Button onClick={onClose}>{t('close')}</Button></>} />
+    : cancellable(r, data.today) ? <DrawerFoot rest={<>{r.leaveDays && live.onCancelDays && !r.changeWaiting && r.leaveDays.length > 1 && <Button onClick={() => setDlg('cancel_days')}>{t('cancelSome')}</Button>}{r.leaveDays && live.onExtend && r.toHalf === 'full' && <Button onClick={() => setDlg('extend')}>{t('extend')}</Button>}<Button onClick={onClose}>{t('close')}</Button></>} main={<Button variant="danger" onClick={() => setDlg('cancel')}>{t('askCancel')}</Button>} />
+    : <DrawerFoot hint={r.decidedAt ? t('on', { status: ts(r.status), date: formatDate(new Date(r.decidedAt)) }) : ts(r.status)} rest={<Button onClick={onClose}>{t('close')}</Button>} />;
   return (
     <>
-      <Drawer open={!dlg} onOpenChange={(o) => !o && onClose()} title={`${r.type?.name ?? 'Leave'} · ${data.employee.name}`} subtitle={isoSpan(r.from, r.to)} footer={footer}>
+      <Drawer open={!dlg} onOpenChange={(o) => !o && onClose()} title={`${r.type?.name ?? t('leave')} · ${data.employee.name}`} subtitle={isoSpan(r.from, r.to)} footer={footer}>
         <div className="yx-tim-stack">
           <div className="yx-tim-row">
             <LeaveStatusBadge status={r.status} />
-            {r.from >= data.today && <DueBadge date={isoDate(r.from)} today={isoDate(data.today)} prefix="Starts" />}
+            {r.from >= data.today && <DueBadge date={isoDate(r.from)} today={isoDate(data.today)} prefix={t('starts')} />}
           </div>
           <Kpis
             items={[
-              { label: 'Type', value: r.type?.name ?? 'Leave' },
-              { label: 'Dates', value: `${isoSpan(r.from, r.to)}${halvesText(r)}` },
-              { label: 'Days', value: r.days },
-              { label: bal?.hasBalance ? `${bal.name} available now` : 'Balance', value: bal?.hasBalance ? bal.available : 'Not counted' },
+              { label: t('type'), value: r.type?.name ?? t('leave') },
+              { label: t('dates'), value: `${isoSpan(r.from, r.to)}${halvesText(r)}` },
+              { label: t('days'), value: r.days },
+              { label: bal?.hasBalance ? t('availableNow', { name: bal.name }) : t('balance'), value: bal?.hasBalance ? bal.available : t('notCounted') },
             ]}
           />
-          {r.sentBack && <InlineAlert tone="warning" title={`${r.sentBack.by ?? 'Your approver'} sent it back for changes`}>{r.sentBack.reason}</InlineAlert>}
-          {r.changeWaiting && <InlineAlert tone="info" title="Cancel some days: waiting for approval">{r.changeWaiting.map((on) => formatDate(dayOfIso(on))).join(', ')}</InlineAlert>}
-          <p><strong>Reason:</strong> {r.reason || 'None given'}</p>
-          {r.certificate !== 'none' && <div className="yx-tim-row"><Badge tone={r.certificate === 'verified' ? 'success' : 'neutral'}>{r.certificate === 'verified' ? 'Certificate verified by HR' : 'Certificate to give HR'}</Badge></div>}
-          <p className="yx-tim-muted">Sent {formatDate(new Date(r.createdAt || Date.now()))}{r.decidedAt ? ` · decided ${formatDate(new Date(r.decidedAt))}` : ''}</p>
+          {r.sentBack && <InlineAlert tone="warning" title={t('sentBack', { who: r.sentBack.by ?? t('yourApprover') })}>{r.sentBack.reason}</InlineAlert>}
+          {r.changeWaiting && <InlineAlert tone="info" title={t('cancelWaiting')}>{r.changeWaiting.map((on) => formatDate(dayOfIso(on))).join(', ')}</InlineAlert>}
+          <p><strong>{t('reason')}</strong> {r.reason || t('noReason')}</p>
+          {r.certificate !== 'none' && <div className="yx-tim-row"><Badge tone={r.certificate === 'verified' ? 'success' : 'neutral'}>{r.certificate === 'verified' ? t('certVerified') : t('certToGive')}</Badge></div>}
+          <p className="yx-tim-muted">{t('sent', { date: formatDate(new Date(r.createdAt || Date.now())) })}{r.decidedAt ? t('decided', { date: formatDate(new Date(r.decidedAt)) }) : ''}</p>
         </div>
       </Drawer>
       {dlg === 'cancel_days' && r.leaveDays && live.onCancelDays && <CancelSomeDaysDrawer days={r.leaveDays} today={data.today} onSend={(x) => live.onCancelDays!(r.id, x)} onClose={onClose} />}
@@ -2897,10 +2902,10 @@ function LiveLeaveRequestView({ r, data, action, live, onClose, onResend }: Live
       <ConfirmDialog
         open={dlg === 'withdraw'}
         onOpenChange={(o) => !o && close()}
-        title="Withdraw this request?"
-        consequence={r.status === 'sent_back' ? 'It was sent back, so it holds no days. Withdrawn, it stays in your history.' : `It hasn't been approved yet, so it's withdrawn at once and your ${plural(r.days, 'pending day')} ${r.days === 1 ? 'returns' : 'return'} to your balance.`}
-        confirmLabel="Withdraw request"
-        cancelLabel="Keep request"
+        title={t('withdrawTitle')}
+        consequence={r.status === 'sent_back' ? t('withdrawSentBack') : t(r.days === 1 ? 'withdrawPendingOne' : 'withdrawPendingMany', { n: r.days, days: plural(r.days, 'pending day') })}
+        confirmLabel={t('withdrawRequest')}
+        cancelLabel={t('keepRequest')}
         destructive
         onConfirm={async () => {
           await live.onWithdraw(r.id);
@@ -2910,10 +2915,10 @@ function LiveLeaveRequestView({ r, data, action, live, onClose, onResend }: Live
       <ConfirmDialog
         open={dlg === 'cancel'}
         onOpenChange={(o) => !o && close()}
-        title="Ask to cancel approved leave?"
-        consequence={`Your manager approves the cancellation. Once approved, the ${daysWord(r.days)} ${r.days === 1 ? 'goes' : 'go'} back to your balance.`}
-        confirmLabel="Ask to cancel"
-        cancelLabel="Keep leave"
+        title={t('cancelTitle')}
+        consequence={t(r.days === 1 ? 'cancelTextOne' : 'cancelTextMany', { n: r.days, days: daysWord(r.days) })}
+        confirmLabel={t('askCancel')}
+        cancelLabel={t('keepLeave')}
         destructive
         onConfirm={async () => {
           setTried(true);
@@ -2925,8 +2930,8 @@ function LiveLeaveRequestView({ r, data, action, live, onClose, onResend }: Live
           onClose();
         }}
       >
-        <FormField id="lv-cancel-reason" label="Why" required error={tried && !note.trim() ? 'Say why you are cancelling.' : null}>
-          <TextArea rows={3} value={note} onChange={setNote} maxLength={500} placeholder="For example: the client visit moved to December" />
+        <FormField id="lv-cancel-reason" label={t('why')} required error={tried && !note.trim() ? t('whyError') : null}>
+          <TextArea rows={3} value={note} onChange={setNote} maxLength={500} placeholder={t('whyHint')} />
         </FormField>
       </ConfirmDialog>
     </>
@@ -2940,7 +2945,7 @@ const MATERNITY_CASES: { value: MaternityCase; label: string }[] = [
   { value: 'miscarriage', label: 'Miscarriage' },
   { value: 'tubectomy', label: 'Tubectomy' },
 ];
-const COUNTED_AS: Record<LeavePlan['days'][number]['countedAs'], string> = { leave: 'Leave', sandwich: 'Between leave days · counted', holiday: 'Holiday · not counted', weekly_off: 'Weekly off · not counted' };
+const COUNTED_KEY = { leave: 'cLeave', sandwich: 'cSandwich', holiday: 'cHoliday', weekly_off: 'cWeeklyOff' } as const;
 
 /** TIM-18 in the app: the design's form and summary; the summary comes from the server's own rules. */
 /**
@@ -2948,6 +2953,8 @@ const COUNTED_AS: Record<LeavePlan['days'][number]['countedAs'], string> = { lea
  * first field picks the person, then the same form with their leave types, balances and the server's summary.
  */
 function LiveApplyLeavePanel({ data, live, forSomeone, resend, startOn, onClose }: { data?: MyLeave; live?: LiveLeaveHome; forSomeone?: LiveApplyFor; /** Sent back for changes: starts from that request; Send sends it again. */ resend?: LiveRequest; startOn?: string; onClose: () => void }) {
+  // T2-G 84b (2911): the form and its summary in the reader's language.
+  const tl = useYxT('applyLeave');
   const [personId, setPersonId] = useState<string | null>(null);
   const [target, setTarget] = useState<ApplyForForm | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -3046,101 +3053,101 @@ function LiveApplyLeavePanel({ data, live, forSomeone, resend, startOn, onClose 
     <Drawer
       open
       onOpenChange={(o) => !o && onClose()}
-      title={forSomeone ? 'Apply leave for someone' : resend ? 'Change and send again' : 'Apply leave'}
+      title={forSomeone ? tl('titleFor') : resend ? tl('titleResend') : tl('title')}
       size="lg"
       dirty={Boolean(f || reason || personId)}
-      footer={<DrawerFoot rest={<Button onClick={onClose}>Cancel</Button>} main={<Button variant="primary" loading={busy === 'apply'} onClick={send}>{resend ? 'Send again' : 'Send request'}</Button>} />}
+      footer={<DrawerFoot rest={<Button onClick={onClose}>{tl('cancel')}</Button>} main={<Button variant="primary" loading={busy === 'apply'} onClick={send}>{resend ? tl('sendAgain') : tl('send')}</Button>} />}
     >
       <div className="yx-tim-editor">
         <div className="yx-tim-form">
-          <ErrorSummary errors={saveErrors.shownErrors} title="Check these before sending" />
-          {resend?.sentBack && <InlineAlert tone="warning" title={`${resend.sentBack.by ?? 'Your approver'} asked for changes`}>{resend.sentBack.reason}</InlineAlert>}
-          {error && <InlineAlert tone="danger" title="Not sent">{error}</InlineAlert>}
+          <ErrorSummary errors={saveErrors.shownErrors} title={tl('check')} />
+          {resend?.sentBack && <InlineAlert tone="warning" title={tl('askedChanges', { who: resend.sentBack.by ?? tl('yourApprover') })}>{resend.sentBack.reason}</InlineAlert>}
+          {error && <InlineAlert tone="danger" title={tl('notSent')}>{error}</InlineAlert>}
           {forSomeone && (
-            <FormField id="lv-person" label="Employee" required error={errorOf('lv-person')}>
-              <LivePicker kind="people" label="Employee" value={personId} onChange={setPersonId} onPick={(_k, q) => forSomeone.onFindPeople(q)} />
+            <FormField id="lv-person" label={tl('employee')} required error={errorOf('lv-person')}>
+              <LivePicker kind="people" label={tl('employee')} value={personId} onChange={setPersonId} onPick={(_k, q) => forSomeone.onFindPeople(q)} />
             </FormField>
           )}
-          {forSomeone && loadError && <InlineAlert tone="danger" title="Their leave did not load">{loadError} Pick the person again.</InlineAlert>}
-          {forSomeone && !target ? <p className="yx-tim-muted">Pick the employee to see their leave types and balances.</p> : (
+          {forSomeone && loadError && <InlineAlert tone="danger" title={tl('theirFailed')}>{tl('pickAgain', { error: loadError })}</InlineAlert>}
+          {forSomeone && !target ? <p className="yx-tim-muted">{tl('pickFirst')}</p> : (
           <>
-          <FormField id="lv-type" label="Leave type" required error={errorOf('lv-type')}>
-            <Select value={typeId} onChange={setTypeId} options={types.map((t) => ({ value: t.leaveTypeId, label: t.name, description: t.hasBalance ? `${daysWord(t.available)} available` : t.kind === 'lop' ? `${t.takenThisYear} taken this year` : undefined }))} />
+          <FormField id="lv-type" label={tl('type')} required error={errorOf('lv-type')}>
+            <Select value={typeId} onChange={setTypeId} options={types.map((b) => ({ value: b.leaveTypeId, label: b.name, description: b.hasBalance ? tl('available', { days: daysWord(b.available) }) : b.kind === 'lop' ? tl('takenYear', { n: b.takenThisYear }) : undefined }))} />
           </FormField>
           {maternity && (
             <>
-              <FormField id="lv-expected" label="Expected date of delivery (or of the event)" required helper="Eligibility counts the days you worked in the 12 months before it.">
+              <FormField id="lv-expected" label={tl('expected')} required helper={tl('expectedHelp')}>
                 <DatePicker value={expectedOn} onChange={setExpectedOn} />
               </FormField>
-              <FormField id="lv-case" label="Kind of maternity leave">
-                <Segment label="Kind of maternity leave" value={mCase} onChange={setMCase} options={MATERNITY_CASES} />
+              <FormField id="lv-case" label={tl('maternityKind')}>
+                <Segment label={tl('maternityKind')} value={mCase} onChange={setMCase} options={MATERNITY_CASES} />
               </FormField>
             </>
           )}
           <FieldRow>
-            <FormField id="lv-from" label="From" required error={errorOf('lv-from')}>
+            <FormField id="lv-from" label={tl('from')} required error={errorOf('lv-from')}>
               <DatePicker value={from} onChange={setFrom} min={today ? addDays(isoDate(today), -60) : undefined} />
             </FormField>
-            <FormField id="lv-to" label="To" helper="Leave empty for one day" error={errorOf('lv-to')}>
+            <FormField id="lv-to" label={tl('to')} helper={tl('toHelp')} error={errorOf('lv-to')}>
               <DatePicker value={to} onChange={setTo} min={from ?? undefined} />
             </FormField>
           </FieldRow>
           {halves && (oneDay ? (
-            <FormField label="Part of the day">
+            <FormField label={tl('part')}>
               <Select
                 value={fromHalf === 'second' ? 'second' : toHalf === 'first' ? 'first' : 'full'}
                 onChange={(v) => {
                   setFromHalf(v === 'second' ? 'second' : 'full');
                   setToHalf(v === 'first' ? 'first' : 'full');
                 }}
-                options={[{ value: 'full', label: 'Full day' }, { value: 'first', label: 'First half only' }, { value: 'second', label: 'Second half only' }]}
+                options={[{ value: 'full', label: tl('full') }, { value: 'first', label: tl('firstHalf') }, { value: 'second', label: tl('secondHalf') }]}
               />
             </FormField>
           ) : end > f ? (
             <FieldRow>
-              <FormField label="First day"><Select value={fromHalf} onChange={(v) => v && setFromHalf(v as 'full' | 'second')} options={[{ value: 'full', label: 'Full day' }, { value: 'second', label: 'Second half only' }]} /></FormField>
-              <FormField label="Last day"><Select value={toHalf} onChange={(v) => v && setToHalf(v as 'full' | 'first')} options={[{ value: 'full', label: 'Full day' }, { value: 'first', label: 'First half only' }]} /></FormField>
+              <FormField label={tl('firstDay')}><Select value={fromHalf} onChange={(v) => v && setFromHalf(v as 'full' | 'second')} options={[{ value: 'full', label: tl('full') }, { value: 'second', label: tl('secondHalf') }]} /></FormField>
+              <FormField label={tl('lastDay')}><Select value={toHalf} onChange={(v) => v && setToHalf(v as 'full' | 'first')} options={[{ value: 'full', label: tl('full') }, { value: 'first', label: tl('firstHalf') }]} /></FormField>
             </FieldRow>
           ) : null)}
-          <FormField id="lv-reason" label="Reason" optional helper={plan?.type.rules.medical ? their('Only you and HR can read this.', 'Only they and HR can read this.') : their('Your approvers see this.', 'Their approvers see this.')}>
+          <FormField id="lv-reason" label={tl('reason')} optional helper={plan?.type.rules.medical ? their(tl('reasonMedical'), tl('reasonMedicalThem')) : their(tl('reasonSeen'), tl('reasonSeenThem'))}>
             <TextArea rows={2} value={reason} onChange={setReason} maxLength={1000} />
           </FormField>
           {plan?.certificateNeeded && (
-            <FormField id="lv-cert" label="Medical certificate" error={errorOf('lv-cert')}>
-              <Checkbox label={their('I will give a certificate to HR', 'They will give a certificate to HR')} description={their("Only HR sees it; your manager sees only whether it's in and verified.", "Only HR sees it; their manager sees only whether it's in and verified.")} checked={certificate} onChange={setCertificate} />
+            <FormField id="lv-cert" label={tl('certificate')} error={errorOf('lv-cert')}>
+              <Checkbox label={their(tl('certMine'), tl('certThem'))} description={their(tl('certHelp'), tl('certHelpThem'))} checked={certificate} onChange={setCertificate} />
             </FormField>
           )}
           {!forSomeone && (
-            <FormField id="lv-notify" label="Notify colleagues" optional helper={NOTIFY_HELP}>
+            <FormField id="lv-notify" label={tl('notify')} optional helper={NOTIFY_HELP}>
               <NotifyColleagues value={notify} onChange={setNotify} onFind={(q) => live!.onFindPeople(q)} />
             </FormField>
           )}
           {!forSomeone && (
-            <FormField id="lv-delegate" label="Delegate to" optional helper="If you approve requests, they go to this person on your leave days. Otherwise they go to your manager.">
-              <LivePicker kind="people" label="Colleague" value={delegate} onChange={setDelegate} onPick={(_k, q) => live!.onFindPeople(q)} />
+            <FormField id="lv-delegate" label={tl('delegate')} optional helper={tl('delegateHelp')}>
+              <LivePicker kind="people" label={tl('colleague')} value={delegate} onChange={setDelegate} onPick={(_k, q) => live!.onFindPeople(q)} />
             </FormField>
           )}
           </>
           )}
         </div>
         <div className="yx-tim-sticky" style={{ maxWidth: 'var(--yx-form-max)', minWidth: 0 }}>
-          <section className="yx-tim-effect" aria-live="polite" aria-label="Leave summary">
-            <strong>Summary</strong>
-            {!plan ? <p className="yx-tim-muted">{forSomeone && !target ? 'Pick the person, then the dates, to see the days counted and their balance after.' : `Pick the dates to see the days counted and ${their('your', 'their')} balance after.`}</p> : (
+          <section className="yx-tim-effect" aria-live="polite" aria-label={tl('summaryLabel')}>
+            <strong>{tl('summary')}</strong>
+            {!plan ? <p className="yx-tim-muted">{forSomeone && !target ? tl('pickPerson') : their(tl('pickDates'), tl('pickDatesThem'))}</p> : (
               <>
                 <dl className="yx-tim-stack">
-                  <div className="yx-tim-effect__row"><dt>Days counted</dt><dd>{plan.total}{plan.sandwichDays > 0 ? ` (incl. ${plural(plan.sandwichDays, 'day')} between leave days)` : ''}</dd></div>
-                  {plan.holidaysExcluded > 0 && <div className="yx-tim-effect__row"><dt>Holidays / weekly offs not counted</dt><dd>{plan.holidaysExcluded}</dd></div>}
-                  {plan.balanceAfter !== null && <div className="yx-tim-effect__row"><dt>Balance after</dt><dd>{plan.balanceAfter < 0 ? <Badge tone="danger">{`${plan.balanceAfter}`}</Badge> : plan.balanceAfter}</dd></div>}
-                  {plan.balanceAfter === null && chosen && !chosen.paid && <div className="yx-tim-effect__row"><dt>Unpaid days this year (with this)</dt><dd>{chosen.takenThisYear + plan.total}</dd></div>}
-                  {plan.notice && <div className="yx-tim-effect__row"><dt>Last working day</dt><dd>{plan.notice.newLastDay === plan.notice.lastDay ? `Stays ${fd(plan.notice.lastDay)}` : `${fd(plan.notice.lastDay)} → ${fd(plan.notice.newLastDay)}`}</dd></div>}
-                  {plan.noticeSkipped && <div className="yx-tim-effect__row"><dt>Notice</dt><dd>Applied by HR: {daysWord(plan.noticeDays ?? 0)}' notice not needed</dd></div>}
-                  <div className="yx-tim-effect__row"><dt>{their('Your team', 'Their team')}</dt><dd>{plan.othersOff ? `${plan.othersOff} ${plan.othersOff === 1 ? 'other is' : 'others are'} off then` : 'No one else is off then'}</dd></div>
+                  <div className="yx-tim-effect__row"><dt>{tl('counted')}</dt><dd>{plan.total}{plan.sandwichDays > 0 ? tl('between', { days: plural(plan.sandwichDays, 'day') }) : ''}</dd></div>
+                  {plan.holidaysExcluded > 0 && <div className="yx-tim-effect__row"><dt>{tl('notCounted')}</dt><dd>{plan.holidaysExcluded}</dd></div>}
+                  {plan.balanceAfter !== null && <div className="yx-tim-effect__row"><dt>{tl('after')}</dt><dd>{plan.balanceAfter < 0 ? <Badge tone="danger">{`${plan.balanceAfter}`}</Badge> : plan.balanceAfter}</dd></div>}
+                  {plan.balanceAfter === null && chosen && !chosen.paid && <div className="yx-tim-effect__row"><dt>{tl('unpaidYear')}</dt><dd>{chosen.takenThisYear + plan.total}</dd></div>}
+                  {plan.notice && <div className="yx-tim-effect__row"><dt>{tl('lastWorking')}</dt><dd>{plan.notice.newLastDay === plan.notice.lastDay ? tl('stays', { date: fd(plan.notice.lastDay) }) : `${fd(plan.notice.lastDay)} → ${fd(plan.notice.newLastDay)}`}</dd></div>}
+                  {plan.noticeSkipped && <div className="yx-tim-effect__row"><dt>{tl('notice')}</dt><dd>{tl('noticeSkipped', { days: daysWord(plan.noticeDays ?? 0) })}</dd></div>}
+                  <div className="yx-tim-effect__row"><dt>{their(tl('team'), tl('teamThem'))}</dt><dd>{plan.othersOff ? tl(plan.othersOff === 1 ? 'offOne' : 'offMany', { n: plan.othersOff }) : tl('noneOff')}</dd></div>
                 </dl>
-                {plan.sandwichDays > 0 && <p className="yx-tim-note">Weekends and holidays between leave days count as leave under {their('your', 'the')} policy.</p>}
+                {plan.sandwichDays > 0 && <p className="yx-tim-note">{their(tl('sandwich'), tl('sandwichThem'))}</p>}
                 {plan.days.length > 0 && (
                   <ul className="yx-tim-days">
-                    {plan.days.map((x) => <li key={x.on}><DayDate date={isoDate(x.on)} /><span>{x.countedAs === 'leave' && x.portion === 0.5 ? 'Half day' : COUNTED_AS[x.countedAs]}</span></li>)}
+                    {plan.days.map((x) => <li key={x.on}><DayDate date={isoDate(x.on)} /><span>{x.countedAs === 'leave' && x.portion === 0.5 ? tl('halfDay') : tl(COUNTED_KEY[x.countedAs])}</span></li>)}
                   </ul>
                 )}
                 {plan.warnings.map((w) => <InlineAlert key={w} tone="warning">{w}</InlineAlert>)}
