@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { ResignationSheet, type LiveResignation } from './exits';
+import { ResignationPhone, ResignationSheet, type LiveResignation } from './exits';
 import type { MyResignation } from './live/types';
 
 // PPL-18 live: Me › Resign is the designed sheet with the API's notice, my resignation and its withdrawal.
@@ -80,5 +80,21 @@ describe('Me › Resign (PPL-18)', () => {
     const live = page({ state: 'error', data: null });
     await ue.click(screen.getByRole('button', { name: 'Retry' }));
     expect(live.onRetry).toHaveBeenCalled();
+  });
+});
+
+// T2-H (answer 2741): the same form and calls in the phone layout.
+describe('Me › Resign phone (PPL-18 phone)', () => {
+  it('Send explains what is missing and sends nothing; with the resignation sent, the status and Withdraw show', async () => {
+    const live: LiveResignation = { state: 'ready', onRetry: vi.fn(), data: DATA, onResign: vi.fn(async () => ({})), onWithdraw: vi.fn(async () => ({})), interviewHref: '/i' };
+    const { unmount } = render(<ResignationPhone today={new Date(2026, 9, 9)} live={live} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Resign' })).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Send resignation' }));
+    expect(screen.getByText('Choose the main reason.')).toBeInTheDocument();
+    expect(live.onResign).not.toHaveBeenCalled();
+    unmount();
+    render(<ResignationPhone today={new Date(2026, 9, 9)} live={{ ...live, data: { ...DATA, current: CURRENT } }} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Your resignation' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Withdraw resignation' })).toBeInTheDocument();
   });
 });

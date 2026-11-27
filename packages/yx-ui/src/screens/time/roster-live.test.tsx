@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { RosterScreen, type LiveRoster } from './roster';
+import { MyShiftsPhone, RosterScreen, type LiveRoster } from './roster';
 import { ShiftEditorScreen } from './roster';
 import { ShiftSwapSheet, type LiveMyShifts } from './requests';
 import type { LiveShiftSetup } from './live/shifts-setup';
@@ -362,5 +362,30 @@ describe('TIM-05 rules, notice and Staff, live (feature sheet rules 1–6)', () 
     render(<RosterScreen staffLive={staff({ state: 'no-record', data: null })} />);
     expect(screen.getByText('You have no employee record here')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Ask to swap a shift' })).toBeNull();
+  });
+});
+
+// T2-H (answer 2741): My shifts on a phone, the same list and swap calls.
+describe('TIM-08 My shifts phone (live)', () => {
+  it('my shifts; Ask to swap a shift opens the swap sheet, which says what is missing and sends nothing', async () => {
+    const live = mine();
+    render(<MyShiftsPhone live={live} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'My shifts' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'My shifts' })).toHaveTextContent('Morning 6 am – 2 pm');
+    await ue.click(screen.getByRole('button', { name: 'Ask to swap a shift' }));
+    const dialog = screen.getByRole('dialog');
+    await ue.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(within(dialog).getByText('Choose the colleague.')).toBeInTheDocument();
+    expect(live.onSwap).not.toHaveBeenCalled();
+  });
+
+  it('no teammate: no Ask to swap; a failed load retries', async () => {
+    const { unmount } = render(<MyShiftsPhone live={mine({ data: { ...MINE, colleagues: [] } })} />);
+    expect(screen.queryByRole('button', { name: 'Ask to swap a shift' })).not.toBeInTheDocument();
+    unmount();
+    const onRetry = vi.fn();
+    render(<MyShiftsPhone live={mine({ state: 'error', data: null, onRetry })} />);
+    await ue.click(screen.getByRole('button', { name: /Try again|Retry/ }));
+    expect(onRetry).toHaveBeenCalled();
   });
 });

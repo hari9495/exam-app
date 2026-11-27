@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { CertificateRequest, type MyCertificateKind } from '@yukthix/ui/frame';
+import { CertificateRequest, type MyCertificateKind, CertificateRequestPhone, type LiveCertificateRequest } from '@yukthix/ui/frame';
+import { usePhone } from '../../../../../../lib/yx-phone';
 import type { Letter } from '@yukthix/ui/lifecycle';
 import { API_BASE, apiFetchBlob } from '../../../../../../lib/api-client';
 import { useAuth } from '../../../../../../lib/auth-context';
@@ -17,26 +18,24 @@ export default function YxCertificateRequestPage() {
   const download = useLetterDownload();
   const shown = useRef<string | null>(null);
   useEffect(() => () => void (shown.current && URL.revokeObjectURL(shown.current)), []);
-  return (
-    <CertificateRequest
-      today={new Date()}
-      live={{
-        state: loadState(kinds),
-        onRetry: () => void kinds.refetch(),
-        kinds: kinds.data ?? [],
-        backHref: '/yx/me/documents',
-        onRequest: (x) => write<Letter>('POST', '/letters/me/certificates', x),
-        onOpen: async (l) => {
-          const { blob } = await apiFetchBlob(`/letters/${encodeURIComponent(l.id)}/file?which=letter`, {}, accessToken ?? undefined);
-          if (shown.current) URL.revokeObjectURL(shown.current);
-          return (shown.current = URL.createObjectURL(blob));
-        },
-        onDownload: (l) => download(l.id, 'letter', `${l.referenceNo ?? 'certificate'}.pdf`),
-        onShare: async (source, id, days) => {
-          const s = await write<{ path: string }>('POST', '/documents/shares', { source, id, days });
-          return new URL(`${API_BASE}${s.path}`, window.location.origin).href;
-        },
-      }}
-    />
-  );
+  const phone = usePhone();
+  const live: LiveCertificateRequest = {
+    state: loadState(kinds),
+    onRetry: () => void kinds.refetch(),
+    kinds: kinds.data ?? [],
+    backHref: '/yx/me/documents',
+    onRequest: (x) => write<Letter>('POST', '/letters/me/certificates', x),
+    onOpen: async (l) => {
+      const { blob } = await apiFetchBlob(`/letters/${encodeURIComponent(l.id)}/file?which=letter`, {}, accessToken ?? undefined);
+      if (shown.current) URL.revokeObjectURL(shown.current);
+      return (shown.current = URL.createObjectURL(blob));
+    },
+    onDownload: (l) => download(l.id, 'letter', `${l.referenceNo ?? 'certificate'}.pdf`),
+    onShare: async (source, id, days) => {
+      const s = await write<{ path: string }>('POST', '/documents/shares', { source, id, days });
+      return new URL(`${API_BASE}${s.path}`, window.location.origin).href;
+    },
+  };
+  // T2-H: on a phone, the designed phone screen with the same data and calls.
+  return phone ? <CertificateRequestPhone today={new Date()} live={live} /> : <CertificateRequest today={new Date()} live={live} />;
 }

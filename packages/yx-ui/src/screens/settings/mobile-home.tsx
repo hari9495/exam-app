@@ -36,6 +36,11 @@ import { PhoneFrame } from '../_kit/frames';
 import { EWA_INPUT } from '../pay/pay-data';
 import { EWA_STARTER, ewaAvailable } from '../pay/pay-logic';
 import { NudgeButton, partOfDay, type TeamToday } from '../platform-a/shell-home';
+import { MessageBody } from '../desk/desk-kit';
+import { BottomSheet } from '../../components/overlay';
+import { FileUpload } from '../../components/upload';
+import { DatePicker } from '../../components/date';
+import { useToast } from '../../components/notify';
 import { BackButton, MCard, MList, MPin, MRow, MSection, Segment } from './mobile-kit';
 import './settings.css';
 import { useYxT } from '../../i18n';
@@ -469,8 +474,80 @@ export function MobileTodosScreen({ todos = TODOS }: { todos?: TodoItem[] }) {
   );
 }
 
+/** T2-H: one announcement on a phone with the feed's own acknowledge call. */
+export interface LiveMobileAnnouncement {
+  /** null while it loads; undefined when it is not one of mine. */
+  post: { id: string; title: string; body: string; author: string; at: string; ack: { due: string | null; done: boolean } | null } | null | undefined;
+  onAck: (id: string) => Promise<unknown>;
+}
+
+function LiveAnnouncement({ live }: { live: LiveMobileAnnouncement }) {
+  const p = live.post;
+  const [read, setRead] = useState(false);
+  const [tried, setTried] = useState(false);
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (p === null)
+    return (
+      <PhoneFrame tab="home" title="Announcement" back={<BackButton />}>
+        <Skeleton height={160} />
+      </PhoneFrame>
+    );
+  if (!p)
+    return (
+      <PhoneFrame tab="home" title="Announcement" back={<BackButton />}>
+        <EmptyState compact title="This announcement is not for you, or it was taken down." />
+      </PhoneFrame>
+    );
+  const acked = done || Boolean(p.ack?.done);
+  const ack = async () => {
+    setTried(true);
+    if (!read) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      await live.onAck(p.id);
+      setDone(true);
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : 'Not acknowledged. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <PhoneFrame tab="home" title="Announcement" back={<BackButton />}>
+      <h2 className="yx-m-card__title">{p.title}</h2>
+      <p className="yx-m-muted">
+        {p.author} · {formatDate(new Date(p.at))}
+      </p>
+      <MessageBody html={p.body} />
+      {p.ack &&
+        (acked ? (
+          <InlineAlert tone="success" title="Acknowledged" />
+        ) : (
+          <MPin>
+            <FormField label="Read and understood" hideLabel error={tried && !read ? 'Tick that you have read and understood it.' : undefined}>
+              <Checkbox checked={read} onChange={setRead} label="I have read and understood this announcement" />
+            </FormField>
+            {failed && <InlineAlert tone="danger" title="Not acknowledged">{failed}</InlineAlert>}
+            <Button variant="primary" fullWidth loading={busy} onClick={() => void ack()}>
+              Acknowledge
+            </Button>
+            {p.ack.due && <p className="yx-m-muted">{`Acknowledge by ${formatDate(new Date(`${p.ack.due.slice(0, 10)}T00:00:00`))}`}</p>}
+          </MPin>
+        ))}
+    </PhoneFrame>
+  );
+}
+
 /** Home › Announcement with acknowledgement (P04 Q8). */
-export function MobileAnnouncementScreen({ acknowledged }: { acknowledged?: boolean }) {
+export function MobileAnnouncementScreen({ acknowledged, live }: { acknowledged?: boolean; live?: LiveMobileAnnouncement }) {
+  if (live) return <LiveAnnouncement live={live} />;
+  return <SampleAnnouncement acknowledged={acknowledged} />;
+}
+
+function SampleAnnouncement({ acknowledged }: { acknowledged?: boolean }) {
   const [read, setRead] = useState(Boolean(acknowledged));
   const [done, setDone] = useState(Boolean(acknowledged));
   return (
@@ -717,7 +794,7 @@ export interface ClaimRow {
   title: string;
   amount: number;
   date: Date;
-  status: 'Draft' | 'In review' | 'Approved' | 'Paid' | 'Sent back';
+  status: 'Draft' | 'In review' | 'Approved' | 'Paid' | 'Sent back' | 'Not approved' | 'Withdrawn';
 }
 
 export const CLAIMS: ClaimRow[] = [
@@ -726,10 +803,94 @@ export const CLAIMS: ClaimRow[] = [
   { id: 'c3', title: 'Cab to airport', amount: 1150, date: d(8), status: 'Paid' },
   { id: 'c4', title: 'Mobile bill · August', amount: 799, date: d(3), status: 'Approved' },
 ];
-const CLAIM_TONE = { Draft: 'neutral', 'In review': 'info', Approved: 'success', Paid: 'success', 'Sent back': 'warning' } as const;
+const CLAIM_TONE = { Draft: 'neutral', 'In review': 'info', Approved: 'success', Paid: 'success', 'Sent back': 'warning', 'Not approved': 'danger', Withdrawn: 'neutral' } as const;
+
+/** T2-H (item 97): Pay › Expenses on a phone with the Expenses page's own calls. The camera is the only way to add a receipt; nothing is read from the photo (98 waits on 2749), so the amount and date are typed. */
+export interface LiveMobileExpenses {
+  state: 'ready' | 'loading' | 'error';
+  onRetry: () => void;
+  claims: { id: string; title: string; amount: number; date: Date | null; status: ClaimRow['status'] }[];
+  onOpen: (id: string) => void;
+  /** Saves the expense with its photo to "Saved expenses" (POST /expenses/me/items), to put on a claim later. */
+  onSnap: (x: { receipt: File; amount: string; spentOn: string; merchant: string }) => Promise<unknown>;
+  rows: { id: 'trips' | 'advances'; title: string; href: string }[];
+  onNavigate: (href: string) => void;
+}
+
+function LiveExpenses({ live }: { live: LiveMobileExpenses }) {
+  const { toast } = useToast();
+  const [snap, setSnap] = useState(false);
+  const [amount, setAmount] = useState('');
+  const [spent, setSpent] = useState<Date | null>(null);
+  const [merchant, setMerchant] = useState('');
+  const [round, setRound] = useState(0);
+  const amountOk = /^\d+(\.\d{1,2})?$/.test(amount.trim()) && Number(amount) > 0;
+  return (
+    <PhoneFrame tab="pay" title="Expenses" back={<BackButton />}>
+      <MPin>
+        <Button variant="primary" fullWidth icon={Camera} onClick={() => setSnap(true)}>
+          Snap a receipt
+        </Button>
+      </MPin>
+      {live.state === 'loading' ? (
+        <Skeleton height={120} />
+      ) : live.state === 'error' ? (
+        <ErrorState title="We couldn't load your claims." description="Try again in a moment." onRetry={live.onRetry} />
+      ) : live.claims.length ? (
+        <MList label="My claims">
+          {live.claims.map((c) => (
+            <MRow key={c.id} title={c.title} sub={`${c.date ? `${formatDate(c.date)} · ` : ''}${formatINR(c.amount)}`} end={<Badge tone={CLAIM_TONE[c.status]}>{c.status}</Badge>} onClick={() => live.onOpen(c.id)} />
+          ))}
+        </MList>
+      ) : (
+        <EmptyState compact title="No expense claims yet." description="Snap a receipt to save the expense, then put it on a claim." />
+      )}
+      {live.rows.length > 0 && (
+        <MList label="More">
+          {live.rows.map((r) => (
+            <MRow key={r.id} icon={r.id === 'trips' ? Globe2 : HandCoins} title={r.title} onClick={() => live.onNavigate(r.href)} />
+          ))}
+        </MList>
+      )}
+      <BottomSheet open={snap} onOpenChange={setSnap} title="Snap a receipt" footer={<Button onClick={() => setSnap(false)}>Close</Button>}>
+        <div className="yx-m-actions">
+          <FormField label="Amount (₹)" required error={amount && !amountOk ? 'Enter the amount in rupees, for example 450 or 450.50.' : undefined}>
+            <TextField value={amount} onChange={setAmount} inputMode="decimal" />
+          </FormField>
+          <FormField label="Date spent" required>
+            <DatePicker value={spent} onChange={setSpent} max={new Date()} />
+          </FormField>
+          <FormField label="Shop or merchant" optional>
+            <TextField value={merchant} onChange={setMerchant} maxLength={120} />
+          </FormField>
+          <FormField label="Photo of the receipt" required helper="Opens the camera. The amount and date are what you typed above.">
+            <FileUpload
+              key={round}
+              accept={['.jpg', '.jpeg', '.png', '.heic']}
+              multiple={false}
+              capture="environment"
+              upload={async (file) => {
+                if (!amountOk) throw new Error('Enter the amount first.');
+                if (!spent) throw new Error('Choose the date spent first.');
+                await live.onSnap({ receipt: file, amount: amount.trim(), spentOn: `${spent.getFullYear()}-${String(spent.getMonth() + 1).padStart(2, '0')}-${String(spent.getDate()).padStart(2, '0')}`, merchant: merchant.trim() });
+                toast({ tone: 'success', title: 'Expense saved', description: 'Put it on a claim from Expenses when you are ready.' });
+                setAmount('');
+                setSpent(null);
+                setMerchant('');
+                setRound((n) => n + 1);
+                setSnap(false);
+              }}
+            />
+          </FormField>
+        </div>
+      </BottomSheet>
+    </PhoneFrame>
+  );
+}
 
 /** Pay › Expenses (camera-first claims). The claim composer itself is EXP-02. */
-export function MobileExpensesScreen({ claims = CLAIMS }: { claims?: ClaimRow[] }) {
+export function MobileExpensesScreen({ claims = CLAIMS, live }: { claims?: ClaimRow[]; live?: LiveMobileExpenses }) {
+  if (live) return <LiveExpenses live={live} />;
   return (
     <PhoneFrame tab="pay" title="Expenses" back={<BackButton />}>
       <MPin>

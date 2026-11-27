@@ -39,7 +39,12 @@ import { TextArea, TextField } from '../../components/inputs';
 import { Select } from '../../components/select';
 import { TimesheetApprovalCard } from '../../components/notify';
 import { ConfirmDialog } from '../../components/overlay';
-import { formatINR } from '../../lib/format';
+import { formatDate, formatINR } from '../../lib/format';
+import { useYxT } from '../../i18n';
+import { StatusBadge as DeskStatusBadge } from '../desk/desk-kit';
+import type { MyTicketRow } from '../desk/types';
+import { MessageBody } from '../desk/desk-kit';
+import { LiveAcknowledge, type LivePolicyLibrary } from '../ops/helpdesk-policy-live';
 import { ME } from '../_kit/data';
 import { PhoneFrame } from '../_kit/frames';
 import { BackButton, MCard, MList, MPin, MRow, MSection, Segment } from './mobile-kit';
@@ -457,9 +462,42 @@ export function MobileDocumentsScreen() {
   );
 }
 
+/** T2-H: one policy on a phone with the policy library's own calls and acknowledgement (click, typed name or code). */
+function LivePolicyAck({ live }: { live: LivePolicyLibrary }) {
+  const [full, setFull] = useState(false);
+  const p = live.policy;
+  if (!p)
+    return (
+      <PhoneFrame tab="me" title="Policy" back={<BackButton />}>
+        {live.policyState === 'error' || live.policyState === 'no-access' ? <ErrorState title="We couldn't open this policy." description="It may no longer apply to you. Try again in a moment." onRetry={live.onRetry} /> : <Skeleton height={160} />}
+      </PhoneFrame>
+    );
+  return (
+    <PhoneFrame tab="me" title={`${p.title} ${p.version}`} back={<BackButton />}>
+      {p.status !== 'acknowledged' && p.dueOn && <Badge tone={p.status === 'overdue' ? 'danger' : 'warning'}>{`Acknowledge by ${formatDate(new Date(`${p.dueOn}T00:00:00`))}`}</Badge>}
+      {p.changeSummary && (
+        <MCard title="What changed">
+          <p className="yx-m-muted">{p.changeSummary}</p>
+        </MCard>
+      )}
+      <Button fullWidth icon={FileText} onClick={() => setFull(!full)} aria-expanded={full}>
+        {full ? 'Hide the policy' : 'Read full policy'}
+      </Button>
+      {full && <MessageBody html={p.bodyHtml} />}
+      {p.files.map((f) => (
+        <Button key={f.id} fullWidth icon={FileText} onClick={() => live.onOpenFile(p.id, f.id)}>
+          {f.name}
+        </Button>
+      ))}
+      <LiveAcknowledge live={live} policy={p} />
+    </PhoneFrame>
+  );
+}
+
 /** Me › Policies and acknowledgement (click or OTP, M08 Q6). */
-export function MobilePolicyAckScreen({ method = 'click', done }: { method?: 'click' | 'otp'; done?: boolean }) {
+export function MobilePolicyAckScreen({ method = 'click', done, live }: { method?: 'click' | 'otp'; done?: boolean; live?: LivePolicyLibrary }) {
   const [read, setRead] = useState(false);
+  if (live) return <LivePolicyAck live={live} />;
   return (
     <PhoneFrame tab="me" title="POSH policy v3" back={<BackButton />}>
       <Badge tone="warning">Acknowledge by 30 Sep 2026</Badge>
@@ -544,8 +582,73 @@ export function MobileLearningScreen() {
   );
 }
 
+/** T2-H: the Help centre on a phone with its own calls; the words are the Help centre's (in Hindi for a Hindi reader). */
+export interface LiveMobileHelp {
+  state: 'ready' | 'loading' | 'error' | 'no-access';
+  onRetry: () => void;
+  tickets: MyTicketRow[];
+  /** Help articles matching the words (the Help centre's suggest call). */
+  onSearch: (q: string) => Promise<{ id: string; number: number; title: string; href?: string }[]>;
+  articleHref: (number: number) => string;
+  ticketHref: (id: string) => string;
+  raiseHref: string;
+  onNavigate: (href: string) => void;
+}
+
+function LiveHelpTickets({ live }: { live: LiveMobileHelp }) {
+  const t = useYxT('helpCentre');
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState<{ id: string; number: number; title: string; href?: string }[] | null>(null);
+  const search = (v: string) => {
+    setQ(v);
+    if (v.trim().length < 2) return setHits(null);
+    void live.onSearch(v.trim()).then(setHits).catch(() => setHits([]));
+  };
+  return (
+    <PhoneFrame tab="me" title={t('title')} back={<BackButton />}>
+      <FormField label={t('searchLabel')} hideLabel>
+        <TextField type="search" value={q} onChange={search} placeholder={t('search')} />
+      </FormField>
+      {hits && (
+        <MSection title={t('results')}>
+          {hits.length ? (
+            <MList>
+              {hits.map((h) => (
+                <MRow key={h.id} title={h.title} onClick={() => live.onNavigate(h.href ?? live.articleHref(h.number))} />
+              ))}
+            </MList>
+          ) : (
+            <EmptyState compact title={t('noMatch')} description={t('noMatchText')} />
+          )}
+        </MSection>
+      )}
+      <MSection title={t('tickets')}>
+        {live.state === 'loading' ? (
+          <Skeleton height={96} />
+        ) : live.state === 'error' ? (
+          <ErrorState title={t('loadError')} description={t('loadErrorText')} onRetry={live.onRetry} />
+        ) : live.tickets.length ? (
+          <MList>
+            {live.tickets.map((tk) => (
+              <MRow key={tk.id} title={tk.subject} sub={`${tk.number} · ${tk.desk} · ${t('raised', { date: formatDate(new Date(tk.createdAt)) })}`} end={<DeskStatusBadge label={tk.status} state={tk.systemState} />} onClick={() => live.onNavigate(live.ticketHref(tk.id))} />
+            ))}
+          </MList>
+        ) : (
+          <EmptyState compact title={t('none')} description={t('noneText')} />
+        )}
+      </MSection>
+      <MPin>
+        <Button variant="primary" fullWidth onClick={() => live.onNavigate(live.raiseHref)}>
+          {t('raise')}
+        </Button>
+      </MPin>
+    </PhoneFrame>
+  );
+}
+
 /** Me › Help centre and my tickets (M08). */
-export function MobileHelpTicketsScreen({ empty }: { empty?: boolean }) {
+export function MobileHelpTicketsScreen({ empty, live }: { empty?: boolean; live?: LiveMobileHelp }) {
+  if (live) return <LiveHelpTickets live={live} />;
   return (
     <PhoneFrame tab="me" title="Help centre" back={<BackButton />}>
       <FormField label="Search help" hideLabel>
@@ -706,8 +809,51 @@ export function MobileMyExitScreen() {
   );
 }
 
+/** T2-H: Me › Privacy on a phone with the Privacy page's own calls. */
+export interface LiveMobilePrivacy {
+  state: 'ready' | 'loading' | 'error' | 'no-record';
+  onRetry: () => void;
+  /** The newest views of my sensitive data (the access log). */
+  recent: { id: string; title: string; sub: string }[];
+  onDownload: () => Promise<unknown>;
+  allHref: string;
+  onNavigate: (href: string) => void;
+}
+
 /** Me › Privacy: My data, Who accessed my data (P02 §7, P08 Q6). */
-export function MobilePrivacyScreen() {
+export function MobilePrivacyScreen({ live }: { live?: LiveMobilePrivacy } = {}) {
+  const { toast } = useToast();
+  if (live)
+    return (
+      <PhoneFrame tab="me" title="Privacy" back={<BackButton />}>
+        {live.state === 'loading' && <Skeleton height={120} />}
+        {live.state === 'error' && <ErrorState title="We couldn't load your privacy page." description="Try again in a moment." onRetry={live.onRetry} />}
+        {live.state === 'no-record' && <EmptyState compact title="You have no employee record here." />}
+        {live.state === 'ready' && (
+          <>
+            <MList label="My data">
+              <MRow
+                title="Download my data"
+                sub="A copy of everything we hold about you"
+                onClick={() => void live.onDownload().catch((e: unknown) => toast({ tone: 'error', title: 'Not downloaded', description: e instanceof Error ? e.message : 'Try again in a moment.' }))}
+              />
+            </MList>
+            <MSection title="Who accessed my data">
+              {live.recent.length ? (
+                <MList>
+                  {live.recent.map((r) => (
+                    <MRow key={r.id} nav={false} title={r.title} sub={r.sub} />
+                  ))}
+                </MList>
+              ) : (
+                <EmptyState compact title="No one has viewed your sensitive data." />
+              )}
+              <MRow title="See everyone who viewed it" onClick={() => live.onNavigate(live.allHref)} />
+            </MSection>
+          </>
+        )}
+      </PhoneFrame>
+    );
   return (
     <PhoneFrame tab="me" title="Privacy" back={<BackButton />}>
       <MList label="My data">

@@ -143,14 +143,19 @@ function RequestCard({ r, now }: { r: ProfileRequest; now: Date }) {
   );
 }
 
-function LiveProfileChangeRequest({ today, live }: { today: Date; live: LiveProfileChange }) {
+function LiveProfileChangeRequest({ today, live, phone }: { today: Date; live: LiveProfileChange; phone?: boolean }) {
   const [kind, setKind] = useState<RequestKind>('bank_salary');
   const [value, setValue] = useState<Record<string, string>>({});
   const [proof, setProof] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const [round, setRound] = useState(0);
   const { busy, error, run } = useRun();
-  const frame = (body: ReactNode) => (
+  // T2-H: the phone layout (PPL-32 phone): the same form in the phone frame, one full-width Send.
+  const frame = (body: ReactNode) => phone ? (
+    <PhoneFrame tab="me" title={kind === 'pan' ? 'Change PAN' : kind === 'bank_salary' ? 'Change bank account' : 'Change your details'}>
+      {body}
+    </PhoneFrame>
+  ) : (
     <MeFrame active="Change requests">
       <PageHeader title="Change identity or bank details" description="PAN, bank account and legal name need HR approval with proof. Personal details like address and phone you edit directly on your profile." />
       {body}
@@ -196,7 +201,7 @@ function LiveProfileChangeRequest({ today, live }: { today: Date; live: LiveProf
         </InlineAlert>
       )}
       <FormField label="What do you want to change?" required>
-        <RadioGroup value={kind} onChange={(v) => pick(v as RequestKind)} orientation="horizontal" options={LIVE_KINDS.map((k) => ({ ...k, disabled: waiting.includes(k.value), description: waiting.includes(k.value) ? 'A change is already waiting' : undefined }))} />
+        <RadioGroup value={kind} onChange={(v) => pick(v as RequestKind)} orientation={phone ? 'vertical' : 'horizontal'} options={LIVE_KINDS.map((k) => ({ ...k, disabled: waiting.includes(k.value), description: waiting.includes(k.value) ? 'A change is already waiting' : undefined }))} />
       </FormField>
       <div className="yx-ppl__form">
         <PlainTable
@@ -236,19 +241,25 @@ function LiveProfileChangeRequest({ today, live }: { today: Date; live: LiveProf
             : 'HR approves this change. We tell your old contact when it is done.'}
         </InlineAlert>
       </div>
-      <div className="yx-ppl__row">
-        <Button onClick={live.onCancel}>Cancel</Button>
-        <Button variant="primary" loading={busy === 'send'} onClick={() => void send()}>
+      {phone ? (
+        <Button variant="primary" fullWidth loading={busy === 'send'} onClick={() => void send()}>
           Send for approval
         </Button>
-      </div>
+      ) : (
+        <div className="yx-ppl__row">
+          <Button onClick={live.onCancel}>Cancel</Button>
+          <Button variant="primary" loading={busy === 'send'} onClick={() => void send()}>
+            Send for approval
+          </Button>
+        </div>
+      )}
     </div>,
   );
 }
 
 // PPL-32
-export function ProfileChangeRequest(props: { kind?: ProfileChangeKind; submitted?: boolean; today: Date; defaultValue?: string; live?: LiveProfileChange }) {
-  return props.live ? <LiveProfileChangeRequest today={props.today} live={props.live} /> : <SampleProfileChangeRequest {...props} />;
+export function ProfileChangeRequest(props: { kind?: ProfileChangeKind; submitted?: boolean; today: Date; defaultValue?: string; live?: LiveProfileChange; /** T2-H: the phone layout (ProfileChangePhone). */ phone?: boolean }) {
+  return props.live ? <LiveProfileChangeRequest today={props.today} live={props.live} phone={props.phone} /> : <SampleProfileChangeRequest {...props} />;
 }
 
 function SampleProfileChangeRequest({ kind: initial = 'bank', submitted = false, today, defaultValue }: { kind?: ProfileChangeKind; submitted?: boolean; today: Date; defaultValue?: string }) {
@@ -288,7 +299,12 @@ function SampleProfileChangeRequest({ kind: initial = 'bank', submitted = false,
 }
 
 // PPL-32 · phone
-export function ProfileChangePhone({ kind = 'bank' }: { kind?: ProfileChangeKind }) {
+export function ProfileChangePhone({ kind = 'bank', live, today }: { kind?: ProfileChangeKind; /** T2-H: Me › Change requests on a phone, the same form and calls. */ live?: LiveProfileChange; today?: Date }) {
+  if (live) return <ProfileChangeRequest today={today ?? new Date()} live={live} phone />;
+  return <SampleProfileChangePhone kind={kind} />;
+}
+
+function SampleProfileChangePhone({ kind }: { kind: ProfileChangeKind }) {
   const [value, setValue] = useState(kind === 'pan' ? 'BRGPR7712' : '3890 1122 4410');
   const [ifsc, setIfsc] = useState('SBIN0012765');
   return (
@@ -617,7 +633,47 @@ function SampleMyDataScreen({ tab = 'data', viewOff = false, dialog }: { tab?: '
 }
 
 // PPL-33 · phone
-export function WhoAccessedPhone() {
+/** T2-H: the live access log (Me › Privacy's own call) and Download my data. */
+export interface LiveWhoAccessed {
+  state: LiveMyData['state'];
+  onRetry: () => void;
+  log: AccessLog | null;
+  onDownload: (format: 'pdf' | 'json') => Promise<unknown>;
+}
+
+export function WhoAccessedPhone({ live }: { live?: LiveWhoAccessed } = {}) {
+  const run = useRun();
+  if (live)
+    return (
+      <PhoneFrame tab="me" title="Who accessed my data">
+        {live.state === 'loading' ? (
+          <ListSkeleton label="Loading the access log" />
+        ) : live.state === 'error' ? (
+          <ErrorState title="We couldn't load who accessed your data." description="Try again in a moment." onRetry={live.onRetry} />
+        ) : live.state === 'no-record' ? (
+          <EmptyState compact title="You have no employee record here." />
+        ) : live.log && live.log.entries.length ? (
+          <ul className="yx-ppl__phone-list" aria-label="Access log">
+            {live.log.entries.map((a) => (
+              <li key={a.id} className="yx-ppl__phone-row">
+                <div className="yx-ppl__phone-btn">
+                  <span>
+                    <strong>{a.who}</strong> viewed {a.what.toLowerCase()}
+                    <Text size="sm" tone="secondary" as="div">{[a.role, a.context, formatDate(new Date(a.at))].filter(Boolean).join(' · ')}</Text>
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState compact title="No one has viewed your sensitive data." description="Views of your pay, identity, bank details and Confidential documents show here." />
+        )}
+        {run.error && <InlineAlert tone="danger" title="Not downloaded">{run.error}</InlineAlert>}
+        <Button fullWidth icon={Download} loading={run.busy === 'pdf'} onClick={() => void run.run('pdf', () => live.onDownload('pdf'))}>
+          Download my data
+        </Button>
+      </PhoneFrame>
+    );
   return (
     <PhoneFrame tab="me" title="Who accessed my data">
       <ul className="yx-ppl__phone-list" aria-label="Access log">
