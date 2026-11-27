@@ -1,6 +1,7 @@
 'use client';
 
-import { MyDocuments, type MyLetter, type MyPayDocument } from '@yukthix/ui/frame';
+import { MyDocuments, MyDocumentsPhone, type LiveMyDocuments, type MyLetter, type MyPayDocument } from '@yukthix/ui/frame';
+import { usePhone } from '../../../../../lib/yx-phone';
 import type { MyDocuments as MyUploads } from '@yukthix/ui/lifecycle';
 import { API_BASE } from '../../../../../lib/api-client';
 import { loadState } from '../../../../../lib/yx-org';
@@ -27,40 +28,38 @@ export default function YxMyDocumentsPage() {
   const downloadPay = usePayDownload();
   const write = useLifeWrite();
   const state = loadState(uploads, letters, pay, shares);
-  return (
-    <MyDocuments
-      rows={[]}
-      live={{
-        state: state === 'no-access' ? 'error' : state,
-        onRetry: () => void Promise.all([uploads.refetch(), letters.refetch(), pay.refetch(), shares.refetch()]),
-        uploads: uploads.data?.documents ?? [],
-        letters: letters.data?.letters ?? [],
-        pay: pay.data ?? [],
-        esignAccepted: letters.data?.esignAccepted ?? false,
-        uploadTypes: (types.data ?? []).filter((t) => t.uploadBy.includes('person')),
-        shares: shares.data ?? [],
-        onDownload: (d, which) =>
-          d.kind === 'upload'
-            ? downloadUpload(d.doc.id, d.doc.file?.name ?? `${d.doc.typeKey}.pdf`)
-            : d.kind === 'letter'
-              ? downloadLetter(d.letter.id, which ?? 'letter', `${d.letter.referenceNo ?? 'letter'}.pdf`)
-              : downloadPay(`/payroll/documents/${encodeURIComponent(d.doc.id)}/file`, `${d.doc.referenceNo}.pdf`),
-        onUpload: (typeKey, file, expiresOn) => {
-          const form = new FormData();
-          form.append('file', file);
-          if (expiresOn) form.append('expiresOn', expiresOn);
-          return write('POST', `/documents/people/${encodeURIComponent(uploads.data?.personId ?? '')}/${encodeURIComponent(typeKey)}`, form);
-        },
-        certificateHref: '/yx/me/documents/certificate',
-        onShare: async (source, id, days) => {
-          const s = await write<{ path: string }>('POST', '/documents/shares', { source, id, days });
-          return new URL(`${API_BASE}${s.path}`, window.location.origin).href;
-        },
-        onStopSharing: (ids) => Promise.all(ids.map((id) => write('POST', `/documents/shares/${encodeURIComponent(id)}/revoke`))),
-        onSignCode: (l) => write('POST', `/letters/${encodeURIComponent(l.id)}/sign/code`),
-        onSign: (l, x) => write('POST', `/letters/${encodeURIComponent(l.id)}/sign`, x),
-        verifyUrl,
-      }}
-    />
-  );
+  const phone = usePhone();
+  const live: LiveMyDocuments = {
+    state: state === 'no-access' ? 'error' : state,
+    onRetry: () => void Promise.all([uploads.refetch(), letters.refetch(), pay.refetch(), shares.refetch()]),
+    uploads: uploads.data?.documents ?? [],
+    letters: letters.data?.letters ?? [],
+    pay: pay.data ?? [],
+    esignAccepted: letters.data?.esignAccepted ?? false,
+    uploadTypes: (types.data ?? []).filter((t) => t.uploadBy.includes('person')),
+    shares: shares.data ?? [],
+    onDownload: (d, which) =>
+      d.kind === 'upload'
+        ? downloadUpload(d.doc.id, d.doc.file?.name ?? `${d.doc.typeKey}.pdf`)
+        : d.kind === 'letter'
+          ? downloadLetter(d.letter.id, which ?? 'letter', `${d.letter.referenceNo ?? 'letter'}.pdf`)
+          : downloadPay(`/payroll/documents/${encodeURIComponent(d.doc.id)}/file`, `${d.doc.referenceNo}.pdf`),
+    onUpload: (typeKey, file, expiresOn) => {
+      const form = new FormData();
+      form.append('file', file);
+      if (expiresOn) form.append('expiresOn', expiresOn);
+      return write('POST', `/documents/people/${encodeURIComponent(uploads.data?.personId ?? '')}/${encodeURIComponent(typeKey)}`, form);
+    },
+    certificateHref: '/yx/me/documents/certificate',
+    onShare: async (source, id, days) => {
+      const s = await write<{ path: string }>('POST', '/documents/shares', { source, id, days });
+      return new URL(`${API_BASE}${s.path}`, window.location.origin).href;
+    },
+    onStopSharing: (ids) => Promise.all(ids.map((id) => write('POST', `/documents/shares/${encodeURIComponent(id)}/revoke`))),
+    onSignCode: (l) => write('POST', `/letters/${encodeURIComponent(l.id)}/sign/code`),
+    onSign: (l, x) => write('POST', `/letters/${encodeURIComponent(l.id)}/sign`, x),
+    verifyUrl,
+  };
+  // T2-H: on a phone, the designed phone list with camera upload (item 97), the same calls.
+  return phone ? <MyDocumentsPhone rows={[]} live={live} /> : <MyDocuments rows={[]} live={live} />;
 }

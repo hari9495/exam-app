@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
-import { CertificateRequest, type LiveCertificateRequest, type MyCertificateKind } from './documents';
+import { CertificateRequest, CertificateRequestPhone, type LiveCertificateRequest, type MyCertificateKind } from './documents';
 import type { Letter } from './live/types';
 
 // PPL-31 live: the kinds the company switched on (instant or HR first), purpose and addressee, the issued certificate
@@ -123,5 +123,18 @@ describe('PPL-31 request a certificate, live', () => {
     view.unmount();
     page();
     expect(screen.queryByRole('radio', { name: 'Bonafide certificate' })).toBeNull();
+  });
+});
+
+// T2-H (answer 2741): the same form and calls in the phone layout.
+describe('Me › Request a certificate phone (PPL-31 phone)', () => {
+  it('the kinds the company switched on; nothing is asked for when none is on', () => {
+    const live: LiveCertificateRequest = { state: 'ready', onRetry: vi.fn(), kinds: KINDS, backHref: '/yx/me/documents', onRequest: vi.fn(async () => letter({})), onOpen: vi.fn(async () => 'blob:pdf'), onDownload: vi.fn(async () => {}), onShare: vi.fn(async () => 'https://x.test/s') };
+    const { unmount } = render(<ToastProvider><CertificateRequestPhone today={new Date('2026-10-26T10:00:00')} live={live} /></ToastProvider>);
+    expect(screen.getByRole('heading', { level: 1, name: 'Certificate' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Cancel' })).not.toBeInTheDocument();
+    unmount();
+    render(<ToastProvider><CertificateRequestPhone today={new Date('2026-10-26T10:00:00')} live={{ ...live, kinds: [] }} /></ToastProvider>);
+    expect(screen.getByText('No certificates to ask for yet')).toBeInTheDocument();
   });
 });

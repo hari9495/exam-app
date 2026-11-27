@@ -30358,5 +30358,51 @@
                               "Components/Notification centre"
                     ],
                     "note": "Positive and negative (kit i18n/hindi-screens.test, leave-live and attendance-live tests: Hindi under the reader language, English without it; guard: every Hindi key exists in English; web yx-i18n.test for the bell lines). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2H-PHONE-ME",
+                    "area": "T2-H phone, part 4 and 5 (answer 2741, item 97): Me, documents, help, policies, announcements, exits and expenses on a phone",
+                    "screen": "At phone width (390 x 844): Privacy (MobilePrivacyScreen) and Who accessed my data, Documents (MyDocumentsPhone, camera upload), Change requests (ProfileChangePhone), Help centre (MobileHelpTicketsScreen), a policy (MobilePolicyAckScreen), an announcement (MobileAnnouncementScreen), Resign (ResignationPhone), Exit interview (ExitInterviewPhone), Certificate (CertificateRequestPhone), Clearance sign-offs (ClearancePhone), Expenses (MobileExpensesScreen)",
+                    "url": "http://localhost:3000/yx/me/privacy, /yx/me/privacy?view=access, /yx/me/documents, /yx/me/change-requests, /yx/desk/help, /yx/desk/policies?policy=<id>, /yx/engage?announcement=<id>, /yx/me/resignation, /yx/me/exit-interview, /yx/me/documents/certificate, /yx/people/clearance, /yx/expenses",
+                    "account": "Employee arjun@demo-org.test (has a demo exit); IT or admin owner with clearance items (it-lead@demo-org.test); a Hindi reader (Me › Language: हिन्दी).",
+                    "steps": [
+                              "As Arjun at 390 x 844 open Me › Privacy: press Download my data; press See everyone who viewed it.",
+                              "Open Documents: press the camera button, pick Driving licence, take the photo without the valid-until date; then with it.",
+                              "Open Change requests: press Send for approval with nothing filled; then fill a bank account with proof and send.",
+                              "Open the Help centre: search 'payslip', open an article; open one of my tickets; press Raise a ticket.",
+                              "Open a policy to acknowledge from Policies: press Acknowledge without ticking; tick and acknowledge.",
+                              "Open /yx/engage?announcement=<an announcement to acknowledge>: Acknowledge without the tick; then with it; open ?announcement=nonsense.",
+                              "Open Resign (or My exit when an exit exists), Exit interview (Send with no answers), Request a certificate.",
+                              "As the IT owner open People › Clearance at phone width; press Sign off on one item.",
+                              "Open Expenses: Snap a receipt with no amount, then with amount, date and a camera photo.",
+                              "Switch Arjun to Hindi and open the Help centre at phone width.",
+                              "Widen past 768 px on each page."
+                    ],
+                    "expected": "Step 1: the PDF downloads; the full log lists who viewed what and when. Step 2: the camera opens (no file list on a phone); without the date: 'Choose the date it is valid until first.' and nothing sent; with it, toast 'Driving licence uploaded' and the row shows Pending verification. Step 3: 'Fill this in.' under each field and nothing sent; then toast '<label> change sent for approval'. Step 4: the article opens in the Help centre; the ticket page opens; the raise form opens. Step 5: 'Tick that you have read and understood the policy.' and nothing sent; then the acknowledged message. Step 6: 'Tick that you have read and understood it.'; then 'Acknowledged'; nonsense says it is not for you. Step 7: the same forms and checks as on the desk, one full-width button. Step 8: the sign-off dialog; toast '<item> signed off for <person>'. Step 9: 'Enter the amount first.' (nothing saved); then toast 'Expense saved' and it is in Saved expenses on the desk page. Step 10: the Help centre words are Hindi (सहायता केंद्र, मेरे टिकट, टिकट दर्ज करें). Step 11: the desk pages. Rows and buttons at least 44 px; the tab bar stays fixed.",
+                    "stories": [
+                              "Screens/Mobile/Requests and Me tabs (Privacy, Help centre, Policy acknowledgement)",
+                              "Screens/Mobile/Home tab, first run, Time and Pay (Announcement, Expenses)",
+                              "Screens/People/PPL-18, PPL-20, PPL-21, PPL-30, PPL-31, PPL-32, PPL-33 (phone)"
+                    ],
+                    "note": "No new API: each phone screen takes its desk page's live props (POST /expenses/me/items for a receipt; nothing is read from the photo, 98 waits on 2749). Kit: mobile-live-2 10, people phone cases 4; web yx-phone-me 4. Not built: MobileProfileScreen (2930), MobileDocumentsScreen (duplicate of MyDocumentsPhone), the HR 'by leaver' clearance view (stays the desk page)."
+          },
+          {
+                    "id": "MT-T2H-PHONE-TIME-2",
+                    "area": "T2-H phone, part 6 (answer 2741): who is away and my shifts on a phone",
+                    "screen": "At phone width (390 x 844): Who's away (TeamLeaveCalendarPhone) and My shifts (MyShiftsPhone)",
+                    "url": "http://localhost:3000/yx/time/team, /yx/time/shifts (phone width 390 x 844)",
+                    "account": "Manager panel@demo-org.test (Divya, 7 reports); a rostered employee with a published week and a teammate.",
+                    "steps": [
+                              "As Divya open /yx/time/team at phone width: press Review on waiting leave; press Next 2 weeks.",
+                              "As the rostered employee open /yx/time/shifts: press Ask to swap a shift, then Send request with nothing chosen; choose a colleague and a reason and send; withdraw it.",
+                              "As someone with no teammate under the same manager open My shifts.",
+                              "Widen past 768 px."
+                    ],
+                    "expected": "Step 1: Review opens Approvals; the list grows by two weeks; nobody away says 'No one is away <dates>'. Step 2: 'Choose the colleague.' and 'Say why you want to swap.' and nothing sent; then toast 'Swap sent to your colleague', the day shows Swap pending; Withdraw gives 'Swap withdrawn'. Step 3: no Ask to swap button and the note that a swap is with someone under the same manager. Step 4: the desk leave calendar and My shifts.",
+                    "stories": [
+                              "Screens/Time/TIM-20 Team leave calendar (phone)",
+                              "Screens/Time/TIM-08 My shifts (phone)"
+                    ],
+                    "note": "No new API: /time/team/calendar; /time/me/shifts, POST /time/me/swaps and withdraw. Kit: leave-live +1, roster-live +2. OpenShiftsPhone not built: the employee's open-shift claim API exists (GET /time/me/open-shifts, claim, withdraw) but no live web page uses it (2931)."
           }
 ]

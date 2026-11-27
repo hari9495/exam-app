@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { ExitInterview, type LiveExitInterview } from './exits';
+import { ExitInterview, ExitInterviewPhone, type LiveExitInterview } from './exits';
 import type { FormDef } from './live/types';
 
 // PPL-21 live: the leaver answers the designed exit interview from the API's form; HR reads the answers on the
@@ -73,5 +73,19 @@ describe('HR › Exit interview (PPL-21)', () => {
     hr({ state: 'no-access', data: null });
     expect(screen.queryByRole('button', { name: 'Save notes' })).toBeNull();
     expect(screen.getByText(/confidential exit key/)).toBeInTheDocument();
+  });
+});
+
+// T2-H (answer 2741): the leaver's interview in the phone layout, the same form and call.
+describe('Me › Exit interview phone (PPL-21 phone)', () => {
+  it('Send explains a missing answer and sends nothing; answered, it says so', async () => {
+    const live: Extract<LiveExitInterview, { kind: 'mine' }> = { kind: 'mine', state: 'ready', onRetry: vi.fn(), data: { form: FORM, status: 'sent', lastDay: '2026-10-31' }, onSubmit: vi.fn(async () => ({})) };
+    const { unmount } = render(<ExitInterviewPhone live={live} />);
+    await ue.click(screen.getByRole('button', { name: 'Send answers' }));
+    expect(screen.getByText('Answer this question.')).toBeInTheDocument();
+    expect(live.onSubmit).not.toHaveBeenCalled();
+    unmount();
+    render(<ExitInterviewPhone live={{ ...live, data: { form: FORM, status: 'submitted', lastDay: null } }} />);
+    expect(screen.getByText('Your answers are in. Thank you.')).toBeInTheDocument();
   });
 });

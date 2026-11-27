@@ -2,6 +2,8 @@
 
 import { Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { MobileExpensesScreen } from '@yukthix/ui/frame';
+import { usePhone } from '../../../../lib/yx-phone';
 import { ExpensesHomeScreen, EXP_LINKS, claimQuery, parseClaimQuery, type AdvanceSummary, type ClaimSummary, type ExpenseHome, type MyCardLines, type MyClaimsPage, type SavedExpense, type ToPayData, type TripSummary } from '@yukthix/ui/expenses';
 import { loadState, todayIst, useYxPermissions } from '../../../../lib/yx-org';
 import { useExp, useExpWrite } from '../../../../lib/yx-expenses';
@@ -43,6 +45,33 @@ function ExpensesHome() {
   const saved = useExp<{ items: SavedExpense[] }>('/me/items', Boolean(h));
   const myClaims = useExp<MyClaimsPage>(`/me/claims${claimQuery(filter)}`, Boolean(h));
   const someApprovals = (trips.data?.trips.length ?? 0) + (advances.data?.advances.length ?? 0) > 0;
+  const phone = usePhone();
+  // T2-H (item 97): on a phone, the designed camera-first Expenses screen; a receipt is saved with the Saved expenses
+  // call; a claim opens its own page. ?new=1 (the new-claim dialog) stays the desk page's.
+  if (phone && !startNew) {
+    const st = loadState(home);
+    const LABEL = { draft: 'Draft', submitted: 'In review', sent_back: 'Sent back', approved: 'Approved', partly_approved: 'Approved', rejected: 'Not approved', withdrawn: 'Withdrawn' } as const;
+    return (
+      <MobileExpensesScreen
+        live={{
+          state: st === 'ready' ? 'ready' : st === 'loading' ? 'loading' : 'error',
+          onRetry: () => void home.refetch(),
+          claims: (h?.claims ?? []).map((c) => ({ id: c.id, title: c.title, amount: Number(c.netPayable), date: c.submittedAt ? new Date(c.submittedAt) : null, status: c.paymentStatus === 'paid' ? 'Paid' : LABEL[c.status] })),
+          onOpen: (cid) => router.push(EXP_LINKS.claim(cid)),
+          onSnap: async (x) => {
+            const body = new FormData();
+            body.append('spentOn', x.spentOn);
+            body.append('amount', x.amount);
+            if (x.merchant) body.append('merchant', x.merchant);
+            body.append('file', x.receipt);
+            await write('POST', '/me/items', body);
+          },
+          rows: [{ id: 'trips', title: 'Trips', href: EXP_LINKS.trips }, { id: 'advances', title: 'Advances', href: '/yx/expenses/advances' }],
+          onNavigate: (href) => router.push(href),
+        }}
+      />
+    );
+  }
   return (
     <ExpensesHomeScreen
       live={{

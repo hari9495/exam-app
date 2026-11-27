@@ -48,12 +48,12 @@ export { BulkChangesWizard, ChangeActionSheet, ChangeActionDrawer, ScheduledChan
 export type { IncrementInput, IncrementResult, LiveIncrement } from '../people/increment';
 export { ExitCasesList, type ExitRow as ExitListRow, type LiveExits } from '../people/exits';
 export { ExitCaseWorkspace } from '../people/exits';
-export { ResignationSheet, type LiveResignation } from '../people/exits';
-export { ExitInterview, type LiveExitInterview } from '../people/exits';
+export { ResignationPhone, ResignationSheet, type LiveResignation } from '../people/exits';
+export { ExitInterview, ExitInterviewPhone, type LiveExitInterview } from '../people/exits';
 export { DeathInServiceFlow, type LiveDeath } from '../people/exits';
-export { ProfileChangeRequest, type LiveProfileChange } from '../people/selfservice';
-export { MyDataScreen, type CorrectionInput, type LiveMyData, type NomineeInput, type PrivacyNominee } from '../people/selfservice';
-export { ClearanceSignoffs, type LiveClearance } from '../people/exits';
+export { ProfileChangePhone, ProfileChangeRequest, type LiveProfileChange } from '../people/selfservice';
+export { MyDataScreen, WhoAccessedPhone, type LiveWhoAccessed, type CorrectionInput, type LiveMyData, type NomineeInput, type PrivacyNominee } from '../people/selfservice';
+export { ClearancePhone, ClearanceSignoffs, type LiveClearance } from '../people/exits';
 export { AbscondingTimeline, type LiveAbsconding } from '../people/exits';
 // PPL-22 F&F calculator with the live settlements (Payroll › Full and final).
 export { FnfCalculator, type LiveFnf } from '../people/exits';
@@ -66,9 +66,9 @@ export { DocumentVerificationQueue, type LiveDocQueue } from '../people/document
 export { BulkLetterWizard, IssuedLettersRegister, type LiveBulkLetters, type LiveLetters } from '../people/documents';
 export { LetterTemplatesList, type LiveLetterTemplates, type TemplateSpec } from '../people/documents';
 // PPL-30 Me › Documents and letters: uploads, letters and pay documents in one list, with expiring share links.
-export { MyDocuments, type LiveMyDocuments, type MyDocSource, type MyLetter, type MyPayDocument } from '../people/documents';
+export { MyDocuments, MyDocumentsPhone, type LiveMyDocuments, type MyDocSource, type MyLetter, type MyPayDocument } from '../people/documents';
 // PPL-31 Me › Request a certificate: the kinds the company switched on, made at once or sent to HR.
-export { CertificateRequest, type LiveCertificateRequest, type MyCertificateKind } from '../people/documents';
+export { CertificateRequest, CertificateRequestPhone, type LiveCertificateRequest, type MyCertificateKind } from '../people/documents';
 export { AssetRegister, type Asset as AssetListRow, type LiveAssets } from '../people/assets';
 export { AssetPageScreen, type AssetPageData, type AssetDetailsInput, type LiveAssetPage } from '../people/asset-page';
 // IT assets part 3 (answer 2716): the IT and Admin supplier list.
@@ -160,6 +160,6 @@ export { HomeReminderCards, dismissedToday, dismissForToday, type HomeReminder }
 // T2-F 82 (answer 2887): the stub an in-app moved page shows for 6 months.
 export { AccessDeniedState, AvailabilityState, MovedPageState, NotFoundState } from '../settings/help';
 // T2-H (answer 2741): the designed phone screens, live at phone width (the tab landings, Home, search, settings).
-export { MobileHomeScreen, MobilePayTabScreen, MobileTimeTabScreen, type LiveMobileHome, type LiveMobilePay, type LiveMobileTime } from '../settings/mobile-home';
-export { MobileMeTabScreen, MobileMoreScreen, MobileRequestTypePickerScreen, MobileRequestsTabScreen, MobileSettingsScreen, type LiveRequestTypePicker, type LiveMobileMe, type LiveMobileMore, type LiveMobileRequests, type LiveMobileSettings } from '../settings/mobile-me';
+export { MobileAnnouncementScreen, MobileExpensesScreen, type LiveMobileAnnouncement, type LiveMobileExpenses, MobileHomeScreen, MobilePayTabScreen, MobileTimeTabScreen, type LiveMobileHome, type LiveMobilePay, type LiveMobileTime } from '../settings/mobile-home';
+export { MobileHelpTicketsScreen, MobilePolicyAckScreen, type LiveMobileHelp, MobileMeTabScreen, MobileMoreScreen, MobilePrivacyScreen, type LiveMobilePrivacy, MobileRequestTypePickerScreen, MobileRequestsTabScreen, MobileSettingsScreen, type LiveRequestTypePicker, type LiveMobileMe, type LiveMobileMore, type LiveMobileRequests, type LiveMobileSettings } from '../settings/mobile-me';
 export { MobileSearchScreen, type LiveMobileSearch } from '../platform-a/shell-home';

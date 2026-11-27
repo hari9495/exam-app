@@ -31,7 +31,8 @@ import type { FieldClass,  } from './people-logic';
 import type { BulkLetterCheck, BulkLetterQuery, EditorParagraph, EditorRun, Letter as LiveLetter, LetterTemplate, LetterTemplates, QueueDocument } from './live/types';
 import { useToast } from '../../components/notify';
 import { ISSUED_LETTERS, MY_DOCS, TEMPLATES, VERIFY_QUEUE } from './people-data';
-import { ClassBadge, exportCsv, MeFrame, PeopleFrame, useSay } from './people-kit';
+import { ClassBadge, exportCsv, ListSkeleton, MeFrame, MePageFrame, PeopleFrame, useSay } from './people-kit';
+import { MList, MRow } from '../settings/mobile-kit';
 import { AcceptDialog } from './live/joining';
 
 const SCAN = (title: string) =>
@@ -2077,7 +2078,78 @@ function SampleMyDocuments({ rows, shareOpen }: { rows: Doc[]; shareOpen: boolea
 }
 
 // PPL-30 · phone
-export function MyDocumentsPhone({ rows, cameraOpen = false }: { rows: Doc[]; cameraOpen?: boolean }) {
+const UPLOAD_STATUS: Record<QueueDocument['status'], string> = { requested: 'HR asked for it', uploaded: 'Pending verification', verified: 'Verified', rejected: 'Rejected', expired: 'Expired' };
+
+/** T2-H: Me › Documents on a phone with the desk page's own calls; the camera is the only way in (answer 2741, item 97). */
+function LiveMyDocumentsPhone({ live }: { live: LiveMyDocuments }) {
+  const [camera, setCamera] = useState(false);
+  const [typeKey, setTypeKey] = useState<string | null>(live.uploadTypes[0]?.key ?? null);
+  const [until, setUntil] = useState<Date | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const { toast } = useToast();
+  const type = live.uploadTypes.find((t) => t.key === typeKey);
+  const letters = live.letters.filter((l) => l.status === 'issued' || l.status === 'awaiting_signature');
+  const open = (d: MyDocSource) => {
+    setFailed(null);
+    void live.onDownload(d).catch((e: unknown) => setFailed(e instanceof Error ? e.message : 'That did not open. Try again.'));
+  };
+  return (
+    <PhoneFrame tab="me" title="Documents" actions={live.uploadTypes.length ? <IconButton icon={Camera} label="Upload with camera" onClick={() => setCamera(true)} /> : undefined}>
+      {live.state === 'loading' ? (
+        <ListSkeleton label="Loading your documents" />
+      ) : live.state === 'error' ? (
+        <ErrorState title="We couldn't load your documents." description="Try again in a moment." onRetry={live.onRetry} />
+      ) : live.uploads.length || letters.length ? (
+        <MList label="My documents">
+          {[
+            ...live.uploads.map((d) => (
+              <MRow key={d.id} nav={Boolean(d.file)} onClick={d.file ? () => open({ kind: 'upload', doc: d }) : undefined} title={d.typeName} sub={d.file ? `${d.file.name}${d.uploadedAt ? ` · ${formatDate(new Date(d.uploadedAt))}` : ''}` : 'Not uploaded yet'} end={<Badge tone={docTone(UPLOAD_STATUS[d.status])}>{UPLOAD_STATUS[d.status]}</Badge>} />
+            )),
+            ...letters.map((l) => (
+              <MRow key={l.id} onClick={() => open({ kind: 'letter', letter: l })} title={l.title} sub={l.issuedAt ? `Letter · ${formatDate(new Date(l.issuedAt))}` : 'Letter'} end={<Badge tone={l.status === 'issued' ? 'success' : 'warning'}>{l.status === 'issued' ? 'Issued' : 'To sign'}</Badge>} />
+            )),
+          ]}
+        </MList>
+      ) : (
+        <EmptyState compact title="No documents yet" description="Take a photo of your PAN or bank proof to upload." action={live.uploadTypes.length ? <Button variant="primary" onClick={() => setCamera(true)}>Upload with camera</Button> : undefined} />
+      )}
+      {failed && <InlineAlert tone="danger" title="Not opened">{failed}</InlineAlert>}
+      <BottomSheet open={camera} onOpenChange={setCamera} title="Upload with camera" footer={<Button onClick={() => setCamera(false)}>Close</Button>}>
+        <div className="yx-ppl__stack">
+          <FormField label="Document type" required>
+            <Select options={live.uploadTypes.map((t) => ({ value: t.key, label: t.name }))} value={typeKey} onChange={setTypeKey} />
+          </FormField>
+          {type?.expiryTracked && (
+            <FormField label="Valid until" required>
+              <DatePicker value={until} onChange={setUntil} />
+            </FormField>
+          )}
+          <FormField label="Photo of the document" required helper="Hold the card inside the frame. The photo is checked for viruses before HR sees it.">
+            <FileUpload
+              key={typeKey ?? ''}
+              accept={['.jpg', '.jpeg', '.png', '.heic']}
+              multiple={false}
+              capture="environment"
+              upload={async (file) => {
+                if (!typeKey) throw new Error('Choose the document type first.');
+                if (type?.expiryTracked && !until) throw new Error('Choose the date it is valid until first.');
+                await live.onUpload(typeKey, file, until ? dayKey(until) : null);
+                toast({ tone: 'success', title: `${type?.name ?? 'Document'} uploaded`, description: 'HR verifies it next.' });
+              }}
+            />
+          </FormField>
+        </div>
+      </BottomSheet>
+    </PhoneFrame>
+  );
+}
+
+export function MyDocumentsPhone({ rows, cameraOpen = false, live }: { rows: Doc[]; cameraOpen?: boolean; live?: LiveMyDocuments }) {
+  if (live) return <LiveMyDocumentsPhone live={live} />;
+  return <SampleMyDocumentsPhone rows={rows} cameraOpen={cameraOpen} />;
+}
+
+function SampleMyDocumentsPhone({ rows, cameraOpen }: { rows: Doc[]; cameraOpen: boolean }) {
   const [camera, setCamera] = useState(cameraOpen);
   return (
     <PhoneFrame tab="me" title="Documents" actions={<IconButton icon={Camera} label="Upload with camera" onClick={() => setCamera(true)} />}>
@@ -2195,7 +2267,7 @@ function certText(kinds: MyCertificateKind[]) {
     : 'HR approves each certificate first. It comes with the company signatory and a QR code anyone can verify.';
 }
 
-function LiveCertificatePage({ live, today }: { live: LiveCertificateRequest; today: Date }) {
+function LiveCertificatePage({ live, today, phone }: { live: LiveCertificateRequest; today: Date; phone?: boolean }) {
   const { toast } = useToast();
   const free = live.kinds.find((k) => !k.pending);
   const [form, setForm] = useState<CertForm>({ type: null, purpose: null, to: '' });
@@ -2279,28 +2351,33 @@ function LiveCertificatePage({ live, today }: { live: LiveCertificateRequest; to
       <>
         <CertFields options={options} form={{ ...form, type }} onChange={setForm} errors={errors} />
         {error && <InlineAlert tone="danger" title={error} />}
-        <div className="yx-ppl__row">
-          <Button asChild>
-            <a href={live.backHref}>Cancel</a>
-          </Button>
-          <Button variant="primary" loading={busy} onClick={() => void send()}>
+        {phone ? (
+          <Button variant="primary" fullWidth loading={busy} onClick={() => void send()}>
             {kind?.requiresApproval ? 'Send to HR' : 'Generate certificate'}
           </Button>
-        </div>
+        ) : (
+          <div className="yx-ppl__row">
+            <Button asChild>
+              <a href={live.backHref}>Cancel</a>
+            </Button>
+            <Button variant="primary" loading={busy} onClick={() => void send()}>
+              {kind?.requiresApproval ? 'Send to HR' : 'Generate certificate'}
+            </Button>
+          </div>
+        )}
       </>
     );
   };
   return (
-    <MeFrame active="Documents & letters">
-      <PageHeader title="Request a certificate" description={certText(live.kinds)} />
+    <MePageFrame phone={phone} active="Documents & letters" title={phone ? 'Certificate' : 'Request a certificate'} description={certText(live.kinds)}>
       {body()}
-    </MeFrame>
+    </MePageFrame>
   );
 }
 
 // PPL-31
-export function CertificateRequest({ type: initial = 'salary', generated = false, today, live }: { type?: CertType; generated?: boolean; today: Date; live?: LiveCertificateRequest }) {
-  if (live) return <LiveCertificatePage live={live} today={today} />;
+export function CertificateRequest({ type: initial = 'salary', generated = false, today, live, phone }: { type?: CertType; generated?: boolean; today: Date; live?: LiveCertificateRequest; /** T2-H: the phone layout (CertificateRequestPhone). */ phone?: boolean }) {
+  if (live) return <LiveCertificatePage live={live} today={today} phone={phone} />;
   return <SampleCertificateRequest initial={initial} generated={generated} today={today} />;
 }
 
@@ -2351,7 +2428,12 @@ function SampleCertificateRequest({ initial, generated, today }: { initial: Cert
 }
 
 // PPL-31 · phone
-export function CertificateRequestPhone() {
+export function CertificateRequestPhone({ live, today }: { /** T2-H: Me › Request a certificate on a phone, the same form and calls. */ live?: LiveCertificateRequest; today?: Date } = {}) {
+  if (live) return <CertificateRequest live={live} today={today ?? new Date()} phone />;
+  return <SampleCertificateRequestPhone />;
+}
+
+function SampleCertificateRequestPhone() {
   const [form, setForm] = useState<CertForm>({ type: 'address', purpose: 'Home loan', to: 'The Branch Manager, Canara Bank, Hosur' });
   return (
     <PhoneFrame tab="requests" title="Certificate">
