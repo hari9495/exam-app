@@ -25,6 +25,7 @@ import { IrreversibleSheet } from '../../components/irreversible';
 import type { Confirmation, LoadState } from './live/types';
 import type { SetupEntity } from './live/types-5b';
 import type { Certificate197Input, ConsultantBatch, ConsultantInput, ConsultantInvoice, ConsultantInvoiceStatus, ConsultantMe, ConsultantRow, ConsultantSection, InvoiceInput } from './live/types-5h';
+import { useYxT } from '../../i18n';
 
 /* ------------------------------------------------------------------ money, exact (the API sends decimal strings) */
 
@@ -77,6 +78,8 @@ export function PayPageState({ state, onRetry, what, grantedBy = 'your payroll a
  * field takes focus. Done is a 5-second toast; a failure stays in the drawer.
  */
 export function PayFormDrawer({ title, subtitle, confirm, done, errors, onClose, onSave, size, children }: { title: string; subtitle?: ReactNode; confirm: string; done: string; errors: FormErrorItem[]; onClose: () => void; onSave: () => Promise<unknown>; size?: 'md' | 'lg'; children: (errorOf: (id: string) => string | undefined) => ReactNode }) {
+  // T2-G 84b (2911): the shared pay form drawer's own words in the reader's language.
+  const tq = useYxT('payQuery');
   const { toast } = useToast();
   const early = useTooEarly(errors);
   const { busy, error, run } = useRun();
@@ -97,14 +100,14 @@ export function PayFormDrawer({ title, subtitle, confirm, done, errors, onClose,
       size={size}
       notice={
         error && (
-          <InlineAlert tone="danger" title="That did not work">
+          <InlineAlert tone="danger" title={tq('failed')}>
             {error}
           </InlineAlert>
         )
       }
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{tq('cancel')}</Button>
           <Button variant="primary" loading={busy === 'save'} onClick={save}>
             {confirm}
           </Button>
