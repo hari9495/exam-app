@@ -1,11 +1,12 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { YxI18nProvider } from './index';
 import { RoleHomeScreen } from '../screens/platform-a/shell-home';
-import { ApprovalsInboxScreen } from '../screens/platform-a/inbox';
-import { APPROVALS, SENT_BY_ME } from '../screens/platform-a/platform-data';
+import { ApprovalsInboxPhone, ApprovalsInboxScreen, MyRequestsPhone } from '../screens/platform-a/inbox';
+import { MobileHomeScreen } from '../screens/settings/mobile-home';
+import { APPROVALS, MY_REQUESTS, SENT_BY_ME } from '../screens/platform-a/platform-data';
 import { PayslipViewerScreen } from '../screens/pay/employee-pay';
 import { DETAIL, MY_PAYSLIPS, PREVIOUS } from '../screens/pay/live/fixtures-5j';
 import { HelpCentreScreen } from '../screens/ops/helpdesk';
@@ -87,5 +88,90 @@ describe('The bell', () => {
   it('negative: English without the provider', () => {
     render(<NotificationCentre items={items} onMarkAllRead={() => undefined} />);
     expect(screen.getByRole('button', { name: 'Notifications, 1 unread' })).toBeInTheDocument();
+  });
+});
+
+// 2911: the dialogs and drawers opened from those pages, and older day labels in the bell.
+describe('Raise a ticket', () => {
+  it('a Hindi reader: the drawer, its fields and its errors in Hindi; nothing is sent while required fields are empty', async () => {
+    const live = liveHelp({ onRaise: vi.fn() });
+    hi(<HelpCentreScreen live={live} />);
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    await u.click(screen.getAllByRole('button', { name: 'टिकट दर्ज करें' })[0]!);
+    const drawer = await screen.findByRole('dialog', { name: 'टिकट दर्ज करें' });
+    expect(within(drawer).getByText('यह किस बारे में है?')).toBeInTheDocument();
+    await u.click(within(drawer).getByRole('button', { name: 'टिकट दर्ज करें' }));
+    expect(within(drawer).getAllByText('विषय लिखें।').length).toBeGreaterThan(0);
+    expect(live.onRaise).not.toHaveBeenCalled();
+  });
+  it('negative: English without the provider', async () => {
+    render(<HelpCentreScreen live={liveHelp()} />);
+    await userEvent.setup({ pointerEventsCheck: 0 }).click(screen.getAllByRole('button', { name: 'Raise a ticket' })[0]!);
+    expect(await screen.findByRole('dialog', { name: 'Raise a ticket' })).toBeInTheDocument();
+  });
+});
+
+describe('Payslip query and Why is my pay different', () => {
+  const live = { state: 'ready' as const, payslips: MY_PAYSLIPS, onOpen: async (id: string) => (id === 's0' ? PREVIOUS : DETAIL), onPdf: vi.fn(), onQuery: vi.fn() };
+  it('a Hindi reader: the query drawer and the difference drawer in Hindi; a short question is not sent', async () => {
+    hi(<PayslipViewerScreen live={live} />);
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    await u.click(screen.getByRole('button', { name: /सवाल पूछें/ }));
+    const drawer = await screen.findByRole('dialog', { name: 'इस वेतन पर्ची पर सवाल पूछें' });
+    await u.click(within(drawer).getByRole('button', { name: 'सवाल भेजें' }));
+    expect(within(drawer).getAllByText(/अपना सवाल लिखें/).length).toBeGreaterThan(0);
+    expect(live.onQuery).not.toHaveBeenCalled();
+    await u.click(within(drawer).getByRole('button', { name: 'रद्द करें' }));
+    await u.click(await screen.findByRole('button', { name: /मेरा वेतन अलग क्यों है/ }));
+    expect(await screen.findByText('अंतर')).toBeInTheDocument();
+  });
+  it('negative: English without the provider', async () => {
+    render(<PayslipViewerScreen live={live} />);
+    await userEvent.setup({ pointerEventsCheck: 0 }).click(screen.getByRole('button', { name: /Raise a query/ }));
+    expect(await screen.findByRole('dialog', { name: 'Raise a query on this payslip' })).toBeInTheDocument();
+  });
+});
+
+describe('Bell day labels', () => {
+  const old = [{ id: 'n2', actor: { name: 'Divya' }, text: 'Leave approved', at: new Date(2026, 8, 3, 10), read: true }];
+  it('a Hindi reader: an older day has Hindi month names', async () => {
+    hi(<NotificationCentre items={old} onMarkAllRead={() => undefined} now={new Date(2026, 8, 20)} />);
+    await userEvent.setup({ pointerEventsCheck: 0 }).click(screen.getByRole('button', { name: 'सूचनाएँ' }));
+    expect(screen.getByRole('heading', { name: /^3 .+ 2026$/ })).not.toHaveTextContent('Sep');
+  });
+  it('negative: English readers see 3 Sep 2026', async () => {
+    render(<NotificationCentre items={old} onMarkAllRead={() => undefined} now={new Date(2026, 8, 20)} />);
+    await userEvent.setup({ pointerEventsCheck: 0 }).click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(screen.getByRole('heading', { name: '3 Sep 2026' })).toBeInTheDocument();
+  });
+});
+
+// 2911: the phone screens reuse the same Hindi words.
+describe('Phone: Approvals, My requests and Home', () => {
+  it('ApprovalsInboxPhone in Hindi; English without the provider', () => {
+    const { unmount } = hi(<ApprovalsInboxPhone waiting={APPROVALS} />);
+    expect(screen.getByRole('heading', { name: 'अनुमोदन', level: 1 })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /मंज़ूर करें|देखें|जानकारी/ }).length).toBeGreaterThan(0);
+    unmount();
+    render(<ApprovalsInboxPhone waiting={APPROVALS} />);
+    expect(screen.getByRole('heading', { name: 'Approvals', level: 1 })).toBeInTheDocument();
+  });
+  it('MyRequestsPhone in Hindi; English without the provider', () => {
+    const live = { state: 'ready' as const, newHref: '/yx/requests/new', onNavigate: vi.fn() };
+    const { unmount } = hi(<MyRequestsPhone rows={MY_REQUESTS} live={live} />);
+    expect(screen.getByRole('heading', { name: 'मेरे अनुरोध', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'नया अनुरोध' })).toBeInTheDocument();
+    unmount();
+    render(<MyRequestsPhone rows={[]} live={live} />);
+    expect(screen.getByText("You haven't raised any requests yet.")).toBeInTheDocument();
+  });
+  it('MobileHomeScreen in Hindi; English without the provider', () => {
+    const live = { firstName: 'Arjun', todos: [], quickActions: [{ label: 'छुट्टी के लिए आवेदन करें', href: '/yx/time/leave', kind: 'leave' as const }], onNavigate: vi.fn() } as never;
+    const { unmount } = hi(<MobileHomeScreen live={live} />);
+    expect(screen.getByText('अभी करने को कुछ नहीं।')).toBeInTheDocument();
+    expect(screen.getByText('झटपट काम')).toBeInTheDocument();
+    unmount();
+    render(<MobileHomeScreen live={live} />);
+    expect(screen.getByText('Nothing to do right now.')).toBeInTheDocument();
   });
 });
