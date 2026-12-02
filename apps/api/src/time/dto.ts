@@ -1040,6 +1040,13 @@ export class UnlockDto extends PeriodDto {
   reason!: string;
 }
 
+/** Tier 3 89: the year of the leave chart (default this year). */
+export class OptionalYearQueryDto {
+  @IsOptional()
+  @Matches(/^\d{4}$/)
+  year?: string;
+}
+
 export class YearQueryDto {
   @Matches(/^\d{4}$/)
   year!: string;

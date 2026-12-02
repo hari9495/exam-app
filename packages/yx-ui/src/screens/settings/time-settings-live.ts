@@ -120,6 +120,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Request rules', key: 'leave.notice_days.default', synonyms: ['notice', 'apply ahead'] },
       { section: 'Request rules', key: 'leave.on_behalf.approval' },
       { section: 'Request rules', key: 'leave.send_back' },
+      // Tier 3 item 88: the team's average beside one's own on My attendance and My leave.
+      { section: 'What people see', key: 'leave.team_compare', synonyms: ['team average', 'me vs team', 'compare'] },
       { section: 'Year end', key: 'leave.encashment.window', synonyms: ['encashment', 'cash in'] },
       { section: 'Year end', key: 'leave.year_end.encash_excess' },
       { section: 'Year end', key: 'leave.liability.divisor', synonyms: ['leave liability'] },
@@ -128,6 +130,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Company choices', key: 'leave.comp_off.expiry_days', synonyms: ['comp-off'] },
       { section: 'Company choices', key: 'leave.comp_off.auto_from_roster', synonyms: ['comp-off', 'roster'] },
       { section: 'Company choices', key: 'leave.overview.no_leave_days', synonyms: ['no leave taken', 'team overview'] },
+      // Tier 3 item 90 (answer 2748): each person's private calendar link (Me › Calendar link).
+      { section: 'Company choices', key: 'leave.calendar_feed', synonyms: ['calendar', 'calendar sync', 'ics', 'google calendar', 'outlook'] },
       { section: 'Company choices', key: 'leave.block_leave.days' },
       { section: 'Company choices', key: 'leave.block_leave.next_year_days', synonyms: ['block leave', 'next year'] },
     ],

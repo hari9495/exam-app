@@ -62,7 +62,7 @@ export const LIVE_LINE_APPROVALS: import('./projects').LiveApprovalsData = {
       week: '2026-11-02',
       clientApproval: 'Nilgiri Retail',
       items: [
-        { id: 's1:p1', timesheetId: 's1', employeeId: 'e1', employee: 'Priya Nair', allocationPercent: 100, allocatedHours: 40, unallocated: false, bulk: true, lines: [{ id: 'l1', task: 'Build', hours: 34, billable: true, days: [8, 8, 6, 6, 6, 0, 0], version: 2 }, { id: 'l2', task: 'Testing', hours: 6, billable: true, days: [0, 0, 2, 2, 2, 0, 0], version: 2 }] },
+        { id: 's1:p1', timesheetId: 's1', employeeId: 'e1', employee: 'Priya Nair', allocationPercent: 100, allocatedHours: 40, unallocated: false, bulk: true, files: [{ id: 'f1', name: 'client-signoff.pdf', scanStatus: 'clean' }], lines: [{ id: 'l1', task: 'Build', hours: 34, billable: true, days: [8, 8, 6, 6, 6, 0, 0], version: 2 }, { id: 'l2', task: 'Testing', hours: 6, billable: true, days: [0, 0, 2, 2, 2, 0, 0], version: 2 }] },
         { id: 's2:p1', timesheetId: 's2', employeeId: 'e2', employee: 'Rohit Bhat', allocationPercent: 50, allocatedHours: 20, unallocated: false, bulk: false, lines: [{ id: 'l3', task: 'Build', hours: 26, billable: true, comments: ['', 'Release week', '', '', '', '', ''], days: [6, 8, 4, 4, 4, 0, 0], version: 2 }] },
         { id: 's3:p1', timesheetId: 's3', employeeId: 'e4', employee: 'Meera Iyer', allocationPercent: null, allocatedHours: 0, unallocated: true, bulk: false, lines: [{ id: 'l4', task: 'Testing', hours: 8, billable: true, days: [0, 0, 0, 4, 4, 0, 0], version: 2 }] },
       ],

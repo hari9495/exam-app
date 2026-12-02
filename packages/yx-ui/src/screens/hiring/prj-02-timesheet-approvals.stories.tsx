@@ -26,7 +26,7 @@ export const Phone: S = { name: 'phone', globals: PHONE, render: () => <Timeshee
 
 // Projects P-2 (answers 1406 to 1408, 1442): the live states.
 const ok = async () => undefined;
-const live = (over: Partial<LiveTimesheetApprovals> = {}): LiveTimesheetApprovals => ({ state: 'ready', data: LIVE_LINE_APPROVALS, onDecide: ok, onBulk: ok, ...over });
+const live = (over: Partial<LiveTimesheetApprovals> = {}): LiveTimesheetApprovals => ({ state: 'ready', data: LIVE_LINE_APPROVALS, onDecide: ok, onBulk: ok, onOpenFile: ok, ...over });
 export const LiveByProject: S = { name: 'Live · my lines by project and week', render: () => <TimesheetApprovalsScreen live={live()} /> };
 export const LiveByPerson: S = { name: 'Live · by person', render: () => <TimesheetApprovalsScreen live={live({ defaultBy: 'person' })} /> };
 export const LiveBulk: S = { name: 'Live · bulk approve within allocation', render: () => <TimesheetApprovalsScreen live={live({ defaultBulk: true })} /> };

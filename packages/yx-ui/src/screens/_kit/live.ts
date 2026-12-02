@@ -19,6 +19,7 @@ export { PreclearancePhone, PreclearanceQueue, TradingPreclearance, type LivePre
 export { BfsiComplianceList, BfsiDeclarations, type BfsiHolding, type BfsiRelated, type LiveBfsi, type LiveBfsiRegister } from '../people/selfservice';
 // PPL-38: the disability declaration (the person's own, and the HR diversity role's list).
 export { DeclarationsSwitch, DisabilityDeclaration, DisabilityPhone, type DeclarationsPage, type DisabilityInput, type LiveDisability, type LiveDisabilityList } from '../people/selfservice';
+export { CalendarLinkScreen, type LiveCalendarLink } from '../people/calendar-link';
 // PPL-46: the salary account abroad (HR's page and the person's own).
 export { InternationalBankPhone, InternationalBankTab, type LiveIntlBank, type LiveSplit, type SplitLineInput } from '../people/record';
 export { PersonWorkspace, type LiveRecord, type LiveRecordPay, type RecordAsset, type RecordDoc, type RecordSeat, type RecordEvent, type RecordFact, type RecordLearning, type RecordPerformance, type RecordRole, type RecordTab } from '../people/record';

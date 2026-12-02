@@ -796,7 +796,7 @@ export function accountLinks(n: Pick<NavInput, 'support' | 'employee'>): NavLink
   return [
     ...when(!n.support, L('delegation', 'Delegation', '/yx/me/delegation'), L('notification-prefs', 'Notification preferences', '/yx/me/notifications')),
     // IT assets answer 2715: booking a spare laptop or projector sits with my assets (my own things, not a Helpdesk request).
-    ...when(n.employee, L('my-assets', 'My assets', '/yx/me/assets'), L('my-bookings', 'Asset bookings', '/yx/me/bookings'), L('my-language', 'Language', '/yx/me/language')),
+    ...when(n.employee, L('my-assets', 'My assets', '/yx/me/assets'), L('my-bookings', 'Asset bookings', '/yx/me/bookings'), L('my-language', 'Language', '/yx/me/language'), L('my-calendar-link', 'Calendar link', '/yx/me/calendar-link')),
     L('me', 'My security', ME_SECURITY),
   ];
 }

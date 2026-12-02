@@ -13,6 +13,7 @@ import { sevenComments } from './line-rules';
 import { attendanceMismatch } from '../projects/capacity';
 import { asDate, dateOf, hrApprovers, type Facts } from './time-core';
 import { addDays } from './time-maths';
+import { TimesheetFilesService } from './timesheet-files.service';
 
 // Projects P-2 (PRJ-02, founder answers 1406 to 1408, 1442; parked item 914). With Projects on, a submitted week is
 // decided line by line: each line's approver (the project's manager; else the person's manager; else HR, never the
@@ -104,6 +105,8 @@ export class LineApprovalsService {
         const days = worked.filter((d) => d.employeeId === s.employeeId && d.workOn >= s.weekStart && d.workOn.getTime() <= s.weekStart.getTime() + 6 * 86_400_000);
         return days.length ? attendanceMismatch(sum(allLines.filter((l) => l.timesheetId === s.id).flatMap((l) => l.minutes)), sum(days.map((d) => d.workedMinutes!))) : null;
       };
+      // Tier 3 item 94: the files on each week, for its approvers.
+      const files = await TimesheetFilesService.listIn(tx, org, sheets.map((s) => s.id));
       const groups = new Map<string, { projectId: string; project: string; projectName: string; week: string; clientApproval: string | null; items: unknown[] }>();
       for (const s of sheets) {
         const week = dateOf(s.weekStart);
@@ -126,6 +129,7 @@ export class LineApprovalsService {
             allocatedHours: a ? hrs(Math.round((a.percent / 100) * 40 * 60)) : 0,
             unallocated: mine.some((l) => l.unallocated),
             mismatch: mismatchOf(s),
+            files: files.get(s.id) ?? [],
             bulk: mine.every((l) => bulkOk({ unallocated: l.unallocated, weekMinutesOnProject: total, allocationPercent: a?.percent ?? null, withinAllocation: within })),
             // T2-D 59 (2870): lines the project manager already decided, waiting for me as the second approver.
             second: mine.some((l) => l.level === 2) ? { approvedHours: hrs(sum(mine.flatMap((l) => (l.approvedMinutes.length === l.minutes.length ? l.approvedMinutes : l.minutes)))), bookedHours: hrs(total) } : null,

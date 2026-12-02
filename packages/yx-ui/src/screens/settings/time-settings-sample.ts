@@ -405,6 +405,14 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "on"
   },
+  "leave.team_compare": {
+    "label": "People see their team's average beside their own (hours a day, leave taken)",
+    "values": [
+      "on",
+      "off"
+    ],
+    "default": "on"
+  },
   "leave.encashment.window": {
     "label": "Leave can be cashed in while working",
     "values": [
@@ -480,6 +488,14 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
       "180"
     ],
     "default": "90"
+  },
+  "leave.calendar_feed": {
+    "label": "People may add their leave, holidays, 1:1s and training to their own calendar app (a private link)",
+    "values": [
+      "off",
+      "on"
+    ],
+    "default": "on"
   },
   "leave.comp_off.expiry_days": {
     "label": "Comp-off must be used within (days of the work)",

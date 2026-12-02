@@ -4720,6 +4720,17 @@ model SdCalendarFeed {
   @@map("sd_calendar_feeds")
 }
 
+/// Tier 3 item 90 (answer 2748): a person's private calendar feed link (ICS); the secret only as a keyed hash.
+model CalendarFeed {
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  tokenHash      String   @map("token_hash") @db.Char(64)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([organizationId, userId])
+  @@map("calendar_feeds")
+}
+
 model SdSensitiveValue {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid
@@ -6960,6 +6971,18 @@ model TimesheetLine {
   version         Int       @default(1)
 
   @@map("timesheet_lines")
+}
+
+/// Tier 3 item 94: a file on a timesheet week (the shared files pipeline); approvers of the week read it.
+model TimesheetFile {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  timesheetId    String   @map("timesheet_id") @db.Uuid
+  fileId         String   @map("file_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, timesheetId], map: "timesheet_files_sheet_idx")
+  @@map("timesheet_files")
 }
 
 /// P08 pay periods (batch 5a, the one lock model; step 4's attendance locks carried over). Pay groups arrive in 5b.

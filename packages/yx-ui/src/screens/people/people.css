@@ -12,6 +12,8 @@
 
 .yx-ppl__stack { display: flex; flex-direction: column; gap: var(--yx-space-4); }
 .yx-ppl__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--yx-space-2); }
+/* A short bulleted list in a card (PPL-52: what the calendar link shows). */
+.yx-ppl__bullets { margin: 0; padding-inline-start: var(--yx-space-5); display: flex; flex-direction: column; gap: var(--yx-space-1); }
 .yx-ppl__row--between { justify-content: space-between; }
 .yx-ppl__row--tight { row-gap: var(--yx-space-1); }
 .yx-ppl__form { display: flex; flex-direction: column; gap: var(--yx-space-4); max-width: var(--yx-form-max); }

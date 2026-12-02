@@ -57,6 +57,8 @@ import { DueBadge, Kpis, NoRecordState, TimePage } from './time-kit';
 import { countLeaveDays, daysUntil, encashAmount, fmt12, fmtDuration, leaveWarnings, type Half } from './time-logic';
 import { LoadingBlock, type ViewState } from './attendance';
 import './time.css';
+import { LeaveUsageChart, MeVsTeamStrip } from './me-vs-team';
+import type { MyInsights } from './live/types';
 import { formatDateIn, useYxLocale, useYxT } from '../../i18n';
 
 type LeavePersona = 'emp' | 'mgr' | 'hr';
@@ -2521,6 +2523,8 @@ export interface LiveLeaveHome {
   peers?: { data: PeersAway | null };
   /** Batch A item 2 (C2): my full leave history, a page at a time. */
   onHistory?: (q: LeaveHistoryQuery) => Promise<LeaveHistoryPage>;
+  /** Tier 3 items 88 and 89: my leave this year against my team's average, and the year's leave by type. */
+  insights?: { data: MyInsights | null };
 }
 
 export interface LiveCompOff {
@@ -2887,6 +2891,7 @@ function LiveLeaveHomeScreen({ live, phone }: { live: LiveLeaveHome; phone?: boo
                 },
               }}
             />
+            {live.insights?.data?.compare && <MeVsTeamStrip label="Leave taken this year" unit="days" data={live.insights.data.compare.leaveDays} />}
             <div className="yx-tim-grid">
               <div data-span="7">
                 {requestsCard}
@@ -2896,6 +2901,7 @@ function LiveLeaveHomeScreen({ live, phone }: { live: LiveLeaveHome; phone?: boo
                 {holidaysCard}
               </div>
             </div>
+            {live.insights?.data && <LeaveUsageChart data={live.insights.data} />}
             {sheets}
 
           </>

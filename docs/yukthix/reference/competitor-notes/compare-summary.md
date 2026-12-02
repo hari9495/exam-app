@@ -138,13 +138,13 @@ Notes:
 
 ### 3. Later
 
-88. Attendance and leave A5: me vs team stats (S).
-89. Attendance and leave C3: leave charts (S).
+88. Attendance and leave A5: me vs team stats (S). Built: a quiet strip on My attendance (hours a day) and My leave (leave taken) beside the team's average (3 or more others, never one person's numbers); setting leave.team_compare on Settings 3.6 (feat/yukthix-tier3-small).
+89. Attendance and leave C3: leave charts (S). Built: the year's leave by type on My leave (kit BarChart with its table view), and a manager's team totals (3 or more reports) (feat/yukthix-tier3-small).
 90. Attendance and leave D14: calendar sync (M).
 91. Team C4: leaderboards (M).
 92. Team C9: team reports in the library (L, with item 14).
 93. Approvals A9: WhatsApp approvals (M).
-94. Timesheet A7: attach a file (S).
+94. Timesheet A7: attach a file (S). Built: up to 5 files on a timesheet week through the shared file pipeline (type check, 10 MB, virus scan), removable until approved; the week's approvers open them on Projects › Timesheet approvals; migration 980 timesheet_files with RLS (feat/yukthix-tier3-small).
 95. Timesheet B5: phone approvals (M).
 96. Timesheet C3: add several people at once (S).
 97. Expenses A15: phone capture live (M).
@@ -1075,3 +1075,12 @@ T2-H phone part 4 questions (builder 2) and 84b follow-up questions (builder 1),
 - 3010: step names typed by HR (e.g. "Finance review") in Hindi. Suggested answer: no, keep them as typed.
 - 3011: a nightly run of web and kit tests with the clock moved, as the 2952 sweep did. Suggested answer: yes, in the nightly full run, at month start and on a Sunday.
 - Founder answer (2 Dec 2026): "ok for 2990-2998 and 3010-3011" (suggested answers accepted).
+
+Tier 3 part 1 questions (builders 1 and 2), 2 Dec 2026:
+- 3012: when Projects is off, the Approvals inbox shows "Files: N attached" on a timesheet week with no way to open them. Suggested answer: add "Open" links for the files in the inbox request.
+- 3013: the me-vs-team strip and leave chart are desk only. Suggested answer: add the strip (not the chart) to the phone pages in the next phone pass.
+- 3014: the leave chart runs January to December. Suggested answer: follow the company's leave year setting (leave.year_start_month).
+- 3030: the calendar link is shown once (only its hash is stored); to see it again, make a new one. Suggested answer: yes, keep it so.
+- 3031: pending leave in the calendar feed. Suggested answer: no, approved leave only.
+- 3032: a typed grid on Add employee for a few people, besides People › Import. Suggested answer: no.
+- Founder answer (2 Dec 2026): "ok for 3012-3014 and 3030-3032" (suggested answers accepted).

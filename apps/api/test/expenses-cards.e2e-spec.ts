@@ -212,7 +212,7 @@ describe('Expenses: card statements (EXP-08)', () => {
     expect(res.fullNumbersDropped).toBe(1);
     const rows = await inA((tx) => tx.expenseCardLine.findMany({ where: { statementId: res.id }, orderBy: { rowNo: 'asc' } }));
     expect(rows.map((r) => [r.cardLast4, r.status])).toEqual([['1234', 'open'], ['1234', 'open'], ['1234', 'open'], ['9999', 'open'], ['7777', 'open'], ['1234', 'refund']]);
-    expect(JSON.stringify(rows)).not.toContain('4111');
+    expect(JSON.stringify(rows)).not.toMatch(/4111[ -]?1111/); // the full number in any spacing; a bare '4111' also turns up in random uuids
     const st = await inA((tx) => tx.expenseCardStatement.findFirstOrThrow({ where: { id: res.id } }));
     expect(st).toMatchObject({ rowCount: 6, revision: 1, status: 'open' });
     expect(st.debitTotal.toFixed(2)).toBe('14689.50');

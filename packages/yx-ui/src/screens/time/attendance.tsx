@@ -58,8 +58,9 @@ import { VISITS } from '../ops/visitors-data';
 import { useRun } from '../org/org-kit';
 import { AttendanceRequestSheet, LateMarksDrawer, OnDutySentBackSheet, OtPreApproveSheet, SAMPLE_TEAM_LATE, TeamLateMarks, type OtPreApproveSample } from './requests';
 import { MODE_TEXT } from './live/kit';
-import type { DayCard, DayRow, ExceptionsList, LateCorrectionInput, TodayBoard, FixInput, FixRow, LoadState, Muster, MyAttendance, MyNightWork, NightCodeSent, PersonAttendance, Pin, PunchKind, PunchResult, PunchRow, ResolveInput, WfhInput, OnDutyInput, PermissionInput, OtPlanInput, OtPlanRow, LateMarks } from './live/types';
+import type { DayCard, DayRow, ExceptionsList, LateCorrectionInput, TodayBoard, FixInput, FixRow, LoadState, Muster, MyAttendance, MyNightWork, NightCodeSent, PersonAttendance, Pin, PunchKind, PunchResult, PunchRow, ResolveInput, WfhInput, OnDutyInput, PermissionInput, OtPlanInput, OtPlanRow, LateMarks, TeamCompare } from './live/types';
 import './time.css';
+import { MeVsTeamStrip } from './me-vs-team';
 import { formatDateIn, useYxLocale, useYxT } from '../../i18n';
 
 export type ViewState = 'ready' | 'loading' | 'error' | 'empty';
@@ -2321,6 +2322,8 @@ export interface LiveMyAttendance {
   monthHref?: string;
   /** The time now (tests); default the real clock. */
   now?: Date;
+  /** Tier 3 item 88: my hours a day (last 30 days) against my team's average; absent when the company turned it off. */
+  compare?: TeamCompare | null;
 }
 
 /** Manager · one person (Extra · Attendance calendar): one of my team's months; the server answers 404 outside my scope. */
@@ -2865,6 +2868,7 @@ function LiveAttendanceCalendar({ live }: { live: LiveMyAttendance }) {
             <div data-span="4" className="yx-tim-stack">
               <Card title={`${label} totals`}>
                 <AttendanceLegend days={days} />
+                {live.compare && <MeVsTeamStrip label="Hours a day, last 30 days" unit="h" data={live.compare} />}
               </Card>
               {(waiting.length > 0 || waitingPlans.length > 0) && (
                 <Card title="Waiting for approval">

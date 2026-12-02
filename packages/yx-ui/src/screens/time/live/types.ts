@@ -799,6 +799,8 @@ export interface MyTimesheet {
   recent: { id: string; week: string; status: string; totalMinutes: number }[];
   /** T2-D 62: what happened to the week, newest first (from the audit log). */
   activity?: TimesheetActivity[];
+  /** Tier 3 item 94: the files on this week (only once it is saved). */
+  files?: SheetFile[];
   /** Answer 1787: the company's comment rule, per day with hours (absent from an older API: none asked). */
   noteRule?: { required: boolean; minWords: number };
 }
@@ -1280,4 +1282,33 @@ export interface MyProject {
   approvedMinutes: number;
   /** Answer 2900: on a project I am on now, who else is away in the next 14 days (days only, never the leave type). */
   away?: { from: string; to: string; people: { person: string; days: string[] }[] } | null;
+}
+
+/** Tier 3 item 88: me and my team's average (null when fewer than 3 others: never one person's numbers). */
+export interface TeamCompare {
+  me: number;
+  team: number | null;
+  teamSize: number;
+}
+
+/** Tier 3 item 89: leave days by type, a row of 12 months per type. */
+export interface LeaveUsage {
+  types: { id: string; name: string }[];
+  months: number[][];
+}
+
+/** GET /time/me/insights: the strip (null when the company turned it off) and the year's leave (me; my team's totals). */
+export interface MyInsights {
+  year: number;
+  compare: { hoursPerDay: TeamCompare; leaveDays: TeamCompare } | null;
+  usage: { me: LeaveUsage; team: (LeaveUsage & { size: number }) | null };
+}
+
+/** Tier 3 item 94: a file on a timesheet week; it opens once the virus check says clean. */
+export interface SheetFile {
+  id: string;
+  name: string;
+  size: number;
+  at: string;
+  scanStatus: 'pending' | 'clean' | 'infected' | string;
 }

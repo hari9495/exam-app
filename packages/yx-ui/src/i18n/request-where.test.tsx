@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { YxI18nProvider } from './index';
+import { YxI18nProvider, formatIndiaDateIn } from './index';
+import { formatDateIndia } from '../lib/format';
 import { MyRequestsPhone, MyRequestsScreen } from '../screens/platform-a/inbox';
 import { MY_REQUESTS, type MyRequest } from '../screens/platform-a/platform-data';
 import { MobileRequestsTabScreen } from '../screens/settings/mobile-me';
@@ -56,5 +57,17 @@ describe('2951: where a request is, in the reader\'s language', () => {
   it('negative: rows without parts still show the web words', () => {
     render(<MyRequestsScreen rows={[{ ...MY_REQUESTS[1], id: 'x' }]} />);
     expect(screen.getAllByText(MY_REQUESTS[1].latestStep).length).toBeGreaterThan(0);
+  });
+});
+
+describe("2951 follow-up: request dates are the India date, whatever the viewer's time zone", () => {
+  it('19:00 UTC on 30 Nov is 1 Dec in India, in English and Hindi', () => {
+    const at = new Date('2026-11-30T19:00:00Z');
+    expect(formatDateIndia(at)).toBe('1 Dec 2026');
+    expect(formatIndiaDateIn('en', at)).toBe('1 Dec 2026');
+    expect(formatIndiaDateIn('hi', at)).toMatch(/^1 .+ 2026$/);
+  });
+  it('negative: 18:29 UTC is still the same India day (30 Nov)', () => {
+    expect(formatDateIndia(new Date('2026-11-30T18:29:00Z'))).toBe('30 Nov 2026');
   });
 });
