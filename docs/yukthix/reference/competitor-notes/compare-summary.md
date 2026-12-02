@@ -1084,3 +1084,10 @@ Tier 3 part 1 questions (builders 1 and 2), 2 Dec 2026:
 - 3031: pending leave in the calendar feed. Suggested answer: no, approved leave only.
 - 3032: a typed grid on Add employee for a few people, besides People › Import. Suggested answer: no.
 - Founder answer (2 Dec 2026): "ok for 3012-3014 and 3030-3032" (suggested answers accepted).
+
+Exit, team member and leave-year questions (builder 1), 2 Dec 2026:
+- 3015: the desk resignation page lacks the leaver's clearance and assets to return (the phone My exit has them). Suggested answer: yes, a read-only card on the desk resignation page, designed in the kit first.
+- 3016: no desk team member summary. Suggested answer: My team rows open the same summary in a side drawer.
+- 3017: the phone team member "Send a nudge" button is not wired. Suggested answer: wire it to the existing check-in nudge, shown only when the person is not in yet.
+- 3018: the leave chart follows leave.year_start_month only, not a mid-year leave-year change record. Suggested answer: leave as is until a company changes its leave year; the year-end wizard covers that case.
+- Founder answer (2 Dec 2026): "ok for 3015-3018" (suggested answers accepted).
