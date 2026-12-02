@@ -5,7 +5,6 @@
     "growth: MyTestsScreen",
     "growth: PerksScreen",
     "growth: RewardsScreen",
-    "growth: SkillsLibraryScreen",
     "hiring: AiInterviewReviewScreen",
     "ops: StatutorySetupScreen",
     "pay: GroupHealthScreen",

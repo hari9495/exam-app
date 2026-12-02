@@ -1,6 +1,6 @@
 // Learning, L&D side: course builder + paths (LRN-03), sessions + session page + trainer master (LRN-04, trainer portal),
 // trainer QR attendance (LRN-05), assignment rules (LRN-07), compliance dashboard (LRN-08), team skills matrix (LRN-09),
-// training needs + budgets (LRN-11), skills library admin (LRN-14), AI course draft review (LRN-16).
+// training needs + budgets (LRN-11), AI course draft review (LRN-16).
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Download, FileText, GitMerge, MoreHorizontal, Plus, QrCode, RefreshCw, Trash2, UserCheck, Video } from 'lucide-react';
 import { Button, IconButton, Link } from '../../components/button';
@@ -981,101 +981,6 @@ function TrainingNeedsDesign({ persona, needs, budgets, tab = 'needs', state = '
         </TabsContent>
         <TabsContent value="budgets">{budgetView}</TabsContent>
       </Tabs>
-    </GrowthFrame>
-  );
-}
-
-/* ================================================================== LRN-14 · Skills library admin */
-
-export interface LibrarySkill {
-  id: string;
-  domain: string;
-  skill: string;
-  sub?: string;
-  synonyms: string[];
-  starter: boolean;
-  status: 'Active' | 'Retired' | 'Merged';
-  views: { competency: boolean; tag: boolean; scorecard: boolean };
-  people: number;
-  roles: string[];
-}
-
-/** LRN-14 Skills library admin (T2 / T3): one company library (starter + own), synonyms, proficiency scale, role requirements; retire or merge only when in use. */
-export function SkillsLibraryScreen({ persona = 'hr', skills, openId, mergeOpen }: { persona?: 'hr' | 'ld'; skills: LibrarySkill[]; openId?: string; mergeOpen?: boolean }) {
-  const [open, setOpen] = useState<string | null>(openId ?? null);
-  const [merge, setMerge] = useState(!!mergeOpen);
-  const [q, setQ] = useState('');
-  const cur = skills.find((s) => s.id === open);
-  const shown = skills.filter((s) => !q || `${s.skill} ${s.synonyms.join(' ')}`.toLowerCase().includes(q.toLowerCase()));
-  return (
-    <GrowthFrame area="learning" active="Skills" persona={persona}>
-      <PageHeader title="Skills library" description="Domain → skill → sub-skill. Used by competencies, test question tags and hiring scorecards." facts={`${skills.length} skills · ${skills.filter((s) => s.starter).length} from the starter taxonomy`} actions={<><Button>Proficiency scale</Button><Button variant="primary" icon={Plus}>Add skill</Button></>} />
-      <DataTable
-        label="Skills library"
-        rows={shown}
-        getRowId={(r) => r.id}
-        defaultGroupBy="domain"
-        onRowClick={(r) => setOpen(r.id)}
-        activeRowId={open}
-        toolbar={<FilterBar fields={[]} value={[]} onChange={() => {}} search={q} onSearchChange={setQ} searchPlaceholder="Search skills and synonyms" />}
-        columns={[
-          { key: 'skill', header: 'Skill', value: (r) => (r.sub ? `${r.skill} › ${r.sub}` : r.skill), width: 240 },
-          { key: 'domain', header: 'Domain', value: (r) => r.domain, groupable: true, width: 160 },
-          { key: 'syn', header: 'Synonyms', value: (r) => r.synonyms.join(', ') || '—', width: 200 },
-          { key: 'views', header: 'Used as', value: (r) => [r.views.competency && 'Competency', r.views.tag && 'Question tag', r.views.scorecard && 'Scorecard'].filter(Boolean).join(', ') || 'Not used', width: 240 },
-          { key: 'people', header: 'People', type: 'number', value: (r) => r.people, width: 100 },
-          { key: 'status', header: 'Status', type: 'status', value: (r) => (r.starter ? `${r.status} · starter` : r.status), statusTone: (v) => (String(v).startsWith('Active') ? 'success' : 'neutral'), width: 150 },
-        ]}
-      />
-      {cur && (
-        <Drawer
-          open
-          onOpenChange={(o) => !o && setOpen(null)}
-          title={cur.sub ? `${cur.skill} › ${cur.sub}` : cur.skill}
-          subtitle={cur.domain}
-          footer={
-            <div className="yx-growth-foot" data-split="">
-              <Button icon={GitMerge} onClick={() => setMerge(true)}>
-                Merge into…
-              </Button>
-              <Button variant="primary">Save skill</Button>
-            </div>
-          }
-        >
-          <div className="yx-growth-stack">
-            {cur.starter && <InlineAlert tone="info">From the YukthiX starter taxonomy. Edit it freely; your changes stay with your company.</InlineAlert>}
-            <FormField label="Synonyms" helper="Comma separated. Used to match CVs, courses and tests.">
-              <TextField defaultValue={cur.synonyms.join(', ')} />
-            </FormField>
-            <FormField label="Required by role">
-              <Text>{cur.roles.join(', ') || 'No role requires this yet.'}</Text>
-            </FormField>
-            <DescriptionList
-              items={[
-                { label: 'Competency view', value: cur.views.competency ? 'Yes' : 'No' },
-                { label: 'Question tag', value: cur.views.tag ? 'Yes' : 'No' },
-                { label: 'Hiring scorecard', value: cur.views.scorecard ? 'Yes' : 'No' },
-                { label: 'People with this skill', value: cur.people },
-              ]}
-            />
-            {cur.people > 0 && <Text size="sm" tone="secondary">In use, so it can’t be deleted. Retire it, or merge it into another skill and every view follows.</Text>}
-          </div>
-        </Drawer>
-      )}
-      {cur && (
-        <ConfirmDialog
-          open={merge}
-          onOpenChange={setMerge}
-          title={`Merge ${cur.skill} into another skill?`}
-          consequence={`${cur.people} people, their evidence and every mapped view move to the skill you pick. The old name becomes a synonym.`}
-          confirmLabel="Merge skill"
-          onConfirm={() => setMerge(false)}
-        >
-          <FormField label="Merge into" required>
-            <Select value="s2" onChange={() => {}} options={skills.filter((s) => s.id !== cur.id).map((s) => ({ value: s.id, label: s.skill }))} />
-          </FormField>
-        </ConfirmDialog>
-      )}
     </GrowthFrame>
   );
 }
