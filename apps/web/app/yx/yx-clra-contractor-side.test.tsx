@@ -8,6 +8,7 @@ import { useAuth } from '../../lib/auth-context';
 import YxClientSitesPage from './(app)/contract-labour/client-sites/page';
 import YxOwnLicencesPage from './(app)/contract-labour/own-licences/page';
 import YxClientPacksPage from './(app)/contract-labour/client-packs/page';
+import { todayIndia } from '../../lib/yx-time';
 
 jest.mock('next/navigation', () => ({ useRouter: jest.fn(), usePathname: jest.fn(), useSearchParams: jest.fn(), useParams: jest.fn() }));
 jest.mock('../../lib/api-client', () => ({ API_BASE: 'http://api', apiFetch: jest.fn(), apiFetchBlob: jest.fn() }));
@@ -25,7 +26,13 @@ const api = apiFetch as jest.Mock;
 const calls: [string, string][] = [];
 const SITES = { canManage: true, clients: [{ id: 'c1', name: 'Nilgiri Pharma Ltd' }], sites: [{ id: 's1', clientId: 'c1', client: 'Nilgiri Pharma Ltd', site: 'Ambattur unit', principal: 'Nilgiri Pharma Ltd', registrationNo: 'TN/OSH/REG/2025/77410', state: 'IN-TN', address: null, packChannel: 'Vendor portal', packDueDay: 10, deployed: 2, max: 50, licenceNo: 'TN/1' }] };
 const LICS = { canManage: true, today: '2026-11-11', entities: [{ value: 'e1', label: 'Kaveri Foods' }], sites: [{ value: 's1', label: 'Ambattur unit', state: 'IN-TN' }], licences: [{ id: 'l1', licenceNo: 'TN/OSH/CL/2026/2211', scope: 'Guards', clientSiteId: 's1', site: 'Ambattur unit', states: ['IN-TN'], maxWorkers: 50, deployed: 2, validFrom: '2026-01-01', validTo: '2027-03-31', authority: null, entity: 'Kaveri Foods' }] };
-const PACKS = { canManage: true, today: '2026-11-11', sites: [{ value: 's1', label: 'Nilgiri Pharma Ltd · Ambattur unit' }], packs: [{ id: 'p1', client: 'Nilgiri Pharma Ltd', site: 'Ambattur unit', clientSiteId: 's1', month: '2026-10', employees: 2, due: '2026-11-10', channel: 'Vendor portal', status: 'Overdue', uploadedOn: null, reference: null, version: 1, missing: [], challans: true }] };
+// The page offers last month first (by today's date in India): the pack is last month's, so the test holds in any month.
+const LAST_MONTH = (() => {
+  const d = new Date(`${todayIndia().slice(0, 7)}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  return d.toISOString().slice(0, 7);
+})();
+const PACKS = { canManage: true, today: '2026-11-11', sites: [{ value: 's1', label: 'Nilgiri Pharma Ltd · Ambattur unit' }], packs: [{ id: 'p1', client: 'Nilgiri Pharma Ltd', site: 'Ambattur unit', clientSiteId: 's1', month: LAST_MONTH, employees: 2, due: '2026-11-10', channel: 'Vendor portal', status: 'Overdue', uploadedOn: null, reference: null, version: 1, missing: [], challans: true }] };
 
 beforeEach(() => {
   api.mockReset();
