@@ -66,6 +66,7 @@ import { Avatar, Tag } from './display';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 import { Select, type SelectProps } from './select';
 import { useFieldControl } from './field';
+import { useYxT } from '../i18n';
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -537,7 +538,7 @@ export interface TopBarProps {
 export function TopBar({
   start,
   onSearch,
-  searchText = 'Search people, requests, actions',
+  searchText: searchTextProp,
   shortcut = 'Ctrl K',
   entity,
   onAsk,
@@ -548,10 +549,13 @@ export function TopBar({
   accessibility,
   onNew,
 }: TopBarProps) {
+  // T2-G 2915: the top bar in the reader's language (desk and phone share it).
+  const tw = useYxT('shell');
+  const searchText = searchTextProp ?? tw('search');
   const shell = useContext(ShellContext);
   return (
     <header className="yx-topbar">
-      {shell && <IconButton icon={MenuIcon} label="Open navigation" className="yx-topbar__menu" onClick={shell.openNav} />}
+      {shell && <IconButton icon={MenuIcon} label={tw('openNav')} className="yx-topbar__menu" onClick={shell.openNav} />}
       {start}
       {/* Below 600 px the search collapses to its icon (the label stays as the accessible name). */}
       {onSearch && (
@@ -565,18 +569,18 @@ export function TopBar({
       )}
       <div className="yx-topbar__end">
         {onNew && (
-          <Button size="sm" variant="primary" icon={Plus} onClick={onNew} aria-haspopup="dialog" aria-label="New" className="yx-topbar__new">
-            New
+          <Button size="sm" variant="primary" icon={Plus} onClick={onNew} aria-haspopup="dialog" aria-label={tw('new')} className="yx-topbar__new">
+            {tw('new')}
           </Button>
         )}
         {entity && <div className="yx-topbar__entity">{entity}</div>}
         {/* Ask AI sits in the bar with the other tools, never floating over the page (R8). */}
-        {onAsk && <IconButton icon={MessageCircleQuestionMark} label="Ask AI" variant="secondary" className="yx-ask-fab" onClick={onAsk} />}
+        {onAsk && <IconButton icon={MessageCircleQuestionMark} label={tw('ask')} variant="secondary" className="yx-ask-fab" onClick={onAsk} />}
         {accessibility ?? <AccessibilityMenu />}
         {notifications}
         {onHelp && (
           <span className="yx-topbar__help">
-            <IconButton icon={CircleHelp} label={helpUnread ? "Help, new in What's new" : 'Help'} onClick={onHelp} />
+            <IconButton icon={CircleHelp} label={helpUnread ? tw('helpNew') : tw('help')} onClick={onHelp} />
             {helpUnread && <span className="yx-topbar__help-dot" aria-hidden="true" />}
           </span>
         )}
@@ -633,12 +637,14 @@ export function ProfileMenu({
   defaultOpen,
   links = [],
 }: ProfileMenuProps) {
+  // 2950: the account menu in the reader's language.
+  const tp = useYxT('profileMenu');
   // The menu hands focus back to the avatar when it closes; that focus must not pop the tooltip up (founder AF-08).
   const [quiet, setQuiet] = useState(false);
   return (
     <Menu defaultOpen={defaultOpen} modal={false} onOpenChange={(o) => !o && setQuiet(true)}>
-      <Tooltip content="Your account" open={quiet ? false : undefined}>
-        <MenuTrigger className="yx-topbar__profile" aria-label={`Account menu for ${name}`} onPointerLeave={() => setQuiet(false)} onBlur={() => setQuiet(false)}>
+      <Tooltip content={tp('yours')} open={quiet ? false : undefined}>
+        <MenuTrigger className="yx-topbar__profile" aria-label={tp('menuFor', { name })} onPointerLeave={() => setQuiet(false)} onBlur={() => setQuiet(false)}>
           <Avatar name={name} src={photoUrl} size={32} />
         </MenuTrigger>
       </Tooltip>
@@ -649,7 +655,7 @@ export function ProfileMenu({
         </div>
         <MenuSeparator />
         <MenuItem icon={User} onSelect={onProfile}>
-          My profile
+          {tp('profile')}
         </MenuItem>
         {links.map((l) => (
           <MenuItem key={l.label} icon={l.icon} onSelect={l.onSelect}>
@@ -657,24 +663,24 @@ export function ProfileMenu({
           </MenuItem>
         ))}
         <MenuItem icon={SlidersHorizontal} onSelect={onPreferences}>
-          Preferences
+          {tp('preferences')}
         </MenuItem>
         <MenuSeparator />
-        <MenuLabel>Density</MenuLabel>
+        <MenuLabel>{tp('density')}</MenuLabel>
         <DM.RadioGroup value={density} onValueChange={(v) => onDensityChange?.(v as DensityChoice)}>
-          <RadioItem value="comfortable">Comfortable</RadioItem>
-          <RadioItem value="compact">Compact</RadioItem>
+          <RadioItem value="comfortable">{tp('comfortable')}</RadioItem>
+          <RadioItem value="compact">{tp('compact')}</RadioItem>
         </DM.RadioGroup>
         <MenuSeparator />
-        <MenuLabel>Theme</MenuLabel>
+        <MenuLabel>{tp('theme')}</MenuLabel>
         <DM.RadioGroup value={theme} onValueChange={(v) => onThemeChange?.(v as ThemeChoice)}>
-          <RadioItem value="light">Light</RadioItem>
-          <RadioItem value="dark">Dark</RadioItem>
-          <RadioItem value="system">Same as system</RadioItem>
+          <RadioItem value="light">{tp('light')}</RadioItem>
+          <RadioItem value="dark">{tp('dark')}</RadioItem>
+          <RadioItem value="system">{tp('system')}</RadioItem>
         </DM.RadioGroup>
         <MenuSeparator />
         <MenuItem icon={LogOut} onSelect={onSignOut}>
-          Sign out
+          {tp('signOut')}
         </MenuItem>
       </MenuContent>
     </Menu>
@@ -1221,6 +1227,7 @@ export interface MobileTab {
   href?: string;
 }
 
+const TAB_IDS = ['home', 'time', 'requests', 'pay', 'me'];
 export const MOBILE_TABS: MobileTab[] = [
   { id: 'home', label: 'Home', icon: House },
   { id: 'time', label: 'Time', icon: Clock },
@@ -1239,8 +1246,10 @@ export interface MobileTabBarProps {
 
 /** Bottom tabs on phones: Home · Time · Requests · Pay · Me. The rail's areas live under Me › More. */
 export function MobileTabBar({ items = MOBILE_TABS, activeId, onSelect, badges = {} }: MobileTabBarProps) {
+  // T2-G 2915: the phone tabs in the reader's language (a tab this kit does not know keeps its own label).
+  const tw = useYxT('shell');
   return (
-    <nav className="yx-mobile-tabs" aria-label="Main">
+    <nav className="yx-mobile-tabs" aria-label={tw('main')}>
       <ul className="yx-mobile-tabs__list">
         {items.map((t) => {
           const active = t.id === activeId;
@@ -1255,8 +1264,8 @@ export function MobileTabBar({ items = MOBILE_TABS, activeId, onSelect, badges =
                   </span>
                 )}
               </span>
-              <span className="yx-mobile-tabs__label">{t.label}</span>
-              {n != null && n > 0 && <span className="yx-visually-hidden">, {n} new</span>}
+              <span className="yx-mobile-tabs__label">{TAB_IDS.includes(t.id) ? tw(t.id as never) : t.label}</span>
+              {n != null && n > 0 && <span className="yx-visually-hidden">{tw('newCount', { n })}</span>}
             </>
           );
           const common = {

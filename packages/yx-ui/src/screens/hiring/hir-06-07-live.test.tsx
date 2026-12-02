@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
-import { CandidateRecordScreen, InterviewCalendarScreen, ScorecardScreen, myInterviewItems, type LiveCandidateRecord, type LiveInterviewCalendar, type LiveScorecard } from './hiring-pipeline';
+import { CandidateRecordScreen, InterviewCalendarScreen, ScorecardPhone, ScorecardScreen, myInterviewItems, type LiveCandidateRecord, type LiveInterviewCalendar, type LiveScorecard } from './hiring-pipeline';
 import { istWall, istWhen } from './hiring-logic';
 import { sampleInterview, sampleLive } from './hir-07-scorecard.stories';
 import type { CandidateProfileView, InterviewView, MyInterviewRow } from './live/types';
@@ -251,5 +251,31 @@ describe('HIR-05 record: Schedule interview and Move to next stage (answer 274)'
     expect(screen.getByText('29 Sep 2026, 11:00 am IST')).toBeInTheDocument();
     await ue.click(screen.getByRole('button', { name: 'Open scorecards' }));
     expect(live.onOpenInterview).toHaveBeenCalledWith('v1');
+  });
+});
+
+// T2-H part 4: the HIR-07 phone screen takes the same live props (positive and negative).
+describe('HIR-07 scorecard on a phone (live)', () => {
+  it('the phone frame with the candidate; Submit too early sends nothing; Save sends the same input', async () => {
+    const live = scorecard();
+    show(<ScorecardPhone live={live} />);
+    expect(screen.getByRole('heading', { name: 'Scorecard' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Ananya Iyer' })).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Submit scorecard' }));
+    expect(screen.getByText('Rate Communication.')).toBeInTheDocument();
+    expect(live.onSubmit).not.toHaveBeenCalled();
+    await ue.click(within(screen.getByRole('radiogroup', { name: 'Communication rating' })).getByRole('radio', { name: '3' }));
+    await ue.click(screen.getByRole('button', { name: 'Save draft' }));
+    await toasted('Draft saved');
+    expect(live.onSave).toHaveBeenCalledWith({ ratings: [{ itemId: 'a', rating: 4, notes: 'Good' }, { itemId: 'b', rating: 3, notes: null }], recommendation: null, summary: null });
+  });
+
+  it('not on the panel: the no-access state; not found: the empty state', () => {
+    const r = show(<ScorecardPhone live={scorecard({ state: 'denied', view: null })} />);
+    expect(screen.getAllByText(/this interview/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Submit scorecard' })).not.toBeInTheDocument();
+    r.unmount();
+    show(<ScorecardPhone live={scorecard({ state: 'not-found', view: null })} />);
+    expect(screen.getByText('Not found')).toBeInTheDocument();
   });
 });

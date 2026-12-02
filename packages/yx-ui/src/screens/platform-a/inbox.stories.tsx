@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { APPROVALS, MY_REQUESTS, NOTIFICATIONS, SENT_BY_ME, d } from './platform-data';
+import { APPROVALS, MY_REQUESTS, NOTIFICATIONS, SENT_BY_ME, d, type MyRequest } from './platform-data';
+import { YxI18nProvider, type RequestWhere } from '../../i18n';
 import {
   ApprovalsInboxPhone, ApprovalsInboxScreen, DelegationPhone, DelegationScreen, MyRequestsPhone, MyRequestsScreen, NotificationsInboxPhone, NotificationsInboxScreen, RequestSheetPhone, RequestSheetScreen,
 } from './inbox';
@@ -70,6 +71,19 @@ export const PLT06Empty: S = { name: 'PLT-06 · My requests · empty', render: (
 export const PLT06Loading: S = { name: 'PLT-06 · My requests · loading', render: () => <MyRequestsScreen rows={MY_REQUESTS} state="loading" /> };
 export const PLT06Error: S = { name: 'PLT-06 · My requests · error', render: () => <MyRequestsScreen rows={MY_REQUESTS} state="error" /> };
 export const PLT06Phone: S = { name: 'PLT-06 · My requests · phone', ...phone, render: () => <MyRequestsPhone rows={MY_REQUESTS} /> };
+// 2951: the web passes the parts of "where it is"; the kit words them in the reader's language.
+const WHERE: Record<string, RequestWhere> = {
+  r1: { state: 'approved', on: d(28) },
+  r2: { state: 'pending', step: { name: 'Finance review', index: 2, of: 3 } },
+  r3: { state: 'sent_back' },
+  r4: { state: 'pending', step: { name: 'HR review', index: 1, of: 2 } },
+  r5: { state: 'approved', on: d(3) },
+  r6: { state: 'rejected', on: d(13) },
+  r7: { state: 'withdrawn' },
+};
+const WITH_PARTS: MyRequest[] = MY_REQUESTS.map((r) => ({ ...r, where: WHERE[r.id] }));
+export const PLT06Hindi: S = { name: 'PLT-06 · My requests · Hindi (where it is in the reader\'s language)', render: () => <YxI18nProvider locale="hi"><MyRequestsScreen rows={WITH_PARTS} /></YxI18nProvider> };
+export const PLT06PhoneHindi: S = { name: 'PLT-06 · My requests · phone · Hindi', ...phone, render: () => <YxI18nProvider locale="hi"><MyRequestsPhone rows={WITH_PARTS} /></YxI18nProvider> };
 
 /* PLT-07 */
 export const PLT07Form: S = { name: 'PLT-07 · Delegation · new', render: () => <DelegationScreen defaultFrom={d(5, 9)} defaultTo={d(9, 9)} /> };

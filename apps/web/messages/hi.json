@@ -35,7 +35,10 @@
     "my-language": "भाषा",
     "my-learning": "मेरा प्रशिक्षण",
     "my-skills": "मेरे कौशल",
-    "my-tasks": "मेरे चेकलिस्ट कार्य"
+    "my-tasks": "मेरे चेकलिस्ट कार्य",
+    "delegation": "काम सौंपना",
+    "notification-prefs": "सूचना की पसंद",
+    "me": "मेरी सुरक्षा"
   },
   "bell": {
     "mention": "{who} ने आपका ज़िक्र किया{on}",

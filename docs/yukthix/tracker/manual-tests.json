@@ -30358,5 +30358,435 @@
                               "Components/Notification centre"
                     ],
                     "note": "Positive and negative (kit i18n/hindi-screens.test, leave-live and attendance-live tests: Hindi under the reader language, English without it; guard: every Hindi key exists in English; web yx-i18n.test for the bell lines). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2911-HI-LEAVE-DIALOGS",
+                    "area": "2911 (answer 2743): Apply leave, a leave request and the balance cards in Hindi",
+                    "screen": "Apply leave, a leave request and the balance cards",
+                    "url": "http://localhost:3000/yx/time/leave",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "Open My leave and read the balance cards.",
+                              "Press Apply leave: read the form, pick dates and read the summary; press Send request with no type chosen.",
+                              "Open a request (View): read the drawer; press Withdraw request and read the dialog; on an approved one press Ask to cancel and send with no reason.",
+                              "Negative: the same steps as the English reader."
+                    ],
+                    "expected": "Step 1: दिन बाकी, इस साल … ली गई, शेष. Step 2: छुट्टी के लिए आवेदन करें with छुट्टी का प्रकार, से, तक, सार, गिने गए दिन; errors stop the send. Step 3: यह अनुरोध वापस लें?, मंज़ूर छुट्टी रद्द करने को कहें? and बताएँ कि आप क्यों रद्द कर रहे हैं। (nothing sent). Step 4: English. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2911-HI-ATTENDANCE-REQUESTS",
+                    "area": "2911 (answer 2743): Regularise, work from home and on duty requests in Hindi",
+                    "screen": "Regularise, work from home and on duty requests",
+                    "url": "http://localhost:3000/yx/time/attendance",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "Open My attendance and press Regularise another day.",
+                              "Switch Request type to WFH and On duty; read the fields and the Effect box.",
+                              "Press Send request with no reason.",
+                              "Negative: the same steps as the English reader."
+                    ],
+                    "expected": "Steps 1-2: हाज़िरी का नया अनुरोध, घर से काम का अनुरोध, ड्यूटी पर बाहर का अनुरोध; क्या सुधारना है, आने का समय, जाने का समय; भेजने से पहले असर with अभी / बाद में; मंज़ूरी: आपके मैनेजर. Step 3: कारण लिखें and nothing sent. Step 4: English. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2911-HI-RAISE-TICKET",
+                    "area": "2911 (answer 2743): Raise a ticket in Hindi",
+                    "screen": "Raise a ticket",
+                    "url": "http://localhost:3000/yx/desk/help",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "Open Help centre and press Raise a ticket.",
+                              "Read the form; type a subject to see suggested articles.",
+                              "Press Raise ticket with the subject and details empty.",
+                              "Negative: the same steps as the English reader."
+                    ],
+                    "expected": "Steps 1-2: टिकट दर्ज करें; यह किस बारे में है?, विषय, जानकारी, संलग्न फ़ाइलें, इसे निजी रखें; ये लेख आपके सवाल का जवाब दे सकते हैं. Step 3: विषय लिखें। / पूरी जानकारी लिखें। and nothing sent. Step 4: English. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2911-HI-PAYSLIP-QUERY",
+                    "area": "2911 (answer 2743): Payslip query and Why is my pay different in Hindi",
+                    "screen": "Payslip query and Why is my pay different",
+                    "url": "http://localhost:3000/yx/me/payslips",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "Open Payslips and press Raise a query; press Send query with nothing written.",
+                              "Close it and press Why is my pay different?.",
+                              "Withdraw one of your queries.",
+                              "Negative: the same steps as the English reader."
+                    ],
+                    "expected": "Step 1: इस वेतन पर्ची पर सवाल पूछें, किस बारे में, आपका सवाल; अपना सवाल लिखें (कम से कम 5 अक्षर)। and nothing sent. Step 2: शुद्ध, अंतर, बदली पंक्तियाँ or आपका वेतन पिछले महीने जितना ही है; amounts stay ₹12,34,567. Step 3: यह सवाल वापस लें?. Step 4: English. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2911-HI-BELL-DAYS",
+                    "area": "2911 (answer 2743): The bell day labels in Hindi",
+                    "screen": "The bell day labels",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "Open the bell with notices older than yesterday.",
+                              "Negative: the same as the English reader."
+                    ],
+                    "expected": "Step 1: आज, कल, then dates with Hindi month names (e.g. 3 सित॰ 2026). Step 2: Today, Yesterday, 3 Sep 2026. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2911-HI-PHONE",
+                    "area": "2911 (answer 2743): The phone screens: My leave, My attendance (calendar and day card), My requests, Approvals and Home in Hindi",
+                    "screen": "The phone screens: My leave, My attendance (calendar and day card), My requests, Approvals and Home",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "On a phone (or the browser at phone width) open Home, My leave, My attendance and a day on it, My requests and Approvals.",
+                              "Negative: the same as the English reader."
+                    ],
+                    "expected": "Step 1: each phone page reads in Hindi (the same words as the desk pages): झटपट काम, छुट्टी, मेरी हाज़िरी with पिछला महीना / अगला महीना and the month summary (उपस्थित दिन), the day card's date in Hindi, मेरे अनुरोध, अनुमोदन with मंज़ूर करें. Step 2: English. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). English is the fallback for any word not yet in Hindi. Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2H-PHONE-ME",
+                    "area": "T2-H phone, part 4 and 5 (answer 2741, item 97): Me, documents, help, policies, announcements, exits and expenses on a phone",
+                    "screen": "At phone width (390 x 844): Privacy (MobilePrivacyScreen) and Who accessed my data, Documents (MyDocumentsPhone, camera upload), Change requests (ProfileChangePhone), Help centre (MobileHelpTicketsScreen), a policy (MobilePolicyAckScreen), an announcement (MobileAnnouncementScreen), Resign (ResignationPhone), Exit interview (ExitInterviewPhone), Certificate (CertificateRequestPhone), Clearance sign-offs (ClearancePhone), Expenses (MobileExpensesScreen)",
+                    "url": "http://localhost:3000/yx/me/privacy, /yx/me/privacy?view=access, /yx/me/documents, /yx/me/change-requests, /yx/desk/help, /yx/desk/policies?policy=<id>, /yx/engage?announcement=<id>, /yx/me/resignation, /yx/me/exit-interview, /yx/me/documents/certificate, /yx/people/clearance, /yx/expenses",
+                    "account": "Employee arjun@demo-org.test (has a demo exit); IT or admin owner with clearance items (it-lead@demo-org.test); a Hindi reader (Me › Language: हिन्दी).",
+                    "steps": [
+                              "As Arjun at 390 x 844 open Me › Privacy: press Download my data; press See everyone who viewed it.",
+                              "Open Documents: press the camera button, pick Driving licence, take the photo without the valid-until date; then with it.",
+                              "Open Change requests: press Send for approval with nothing filled; then fill a bank account with proof and send.",
+                              "Open the Help centre: search 'payslip', open an article; open one of my tickets; press Raise a ticket.",
+                              "Open a policy to acknowledge from Policies: press Acknowledge without ticking; tick and acknowledge.",
+                              "Open /yx/engage?announcement=<an announcement to acknowledge>: Acknowledge without the tick; then with it; open ?announcement=nonsense.",
+                              "Open Resign (or My exit when an exit exists), Exit interview (Send with no answers), Request a certificate.",
+                              "As the IT owner open People › Clearance at phone width; press Sign off on one item.",
+                              "Open Expenses: Snap a receipt with no amount, then with amount, date and a camera photo.",
+                              "Switch Arjun to Hindi and open the Help centre at phone width.",
+                              "Widen past 768 px on each page."
+                    ],
+                    "expected": "Step 1: the PDF downloads; the full log lists who viewed what and when. Step 2: the camera opens (no file list on a phone); without the date: 'Choose the date it is valid until first.' and nothing sent; with it, toast 'Driving licence uploaded' and the row shows Pending verification. Step 3: 'Fill this in.' under each field and nothing sent; then toast '<label> change sent for approval'. Step 4: the article opens in the Help centre; the ticket page opens; the raise form opens. Step 5: 'Tick that you have read and understood the policy.' and nothing sent; then the acknowledged message. Step 6: 'Tick that you have read and understood it.'; then 'Acknowledged'; nonsense says it is not for you. Step 7: the same forms and checks as on the desk, one full-width button. Step 8: the sign-off dialog; toast '<item> signed off for <person>'. Step 9: 'Enter the amount first.' (nothing saved); then toast 'Expense saved' and it is in Saved expenses on the desk page. Step 10: the Help centre words are Hindi (सहायता केंद्र, मेरे टिकट, टिकट दर्ज करें). Step 11: the desk pages. Rows and buttons at least 44 px; the tab bar stays fixed.",
+                    "stories": [
+                              "Screens/Mobile/Requests and Me tabs (Privacy, Help centre, Policy acknowledgement)",
+                              "Screens/Mobile/Home tab, first run, Time and Pay (Announcement, Expenses)",
+                              "Screens/People/PPL-18, PPL-20, PPL-21, PPL-30, PPL-31, PPL-32, PPL-33 (phone)"
+                    ],
+                    "note": "No new API: each phone screen takes its desk page's live props (POST /expenses/me/items for a receipt; nothing is read from the photo, 98 waits on 2749). Kit: mobile-live-2 10, people phone cases 4; web yx-phone-me 4. Not built: MobileProfileScreen (2930), MobileDocumentsScreen (duplicate of MyDocumentsPhone), the HR 'by leaver' clearance view (stays the desk page)."
+          },
+          {
+                    "id": "MT-T2H-PHONE-TIME-2",
+                    "area": "T2-H phone, part 6 (answer 2741): who is away and my shifts on a phone",
+                    "screen": "At phone width (390 x 844): Who's away (TeamLeaveCalendarPhone) and My shifts (MyShiftsPhone)",
+                    "url": "http://localhost:3000/yx/time/team, /yx/time/shifts (phone width 390 x 844)",
+                    "account": "Manager panel@demo-org.test (Divya, 7 reports); a rostered employee with a published week and a teammate.",
+                    "steps": [
+                              "As Divya open /yx/time/team at phone width: press Review on waiting leave; press Next 2 weeks.",
+                              "As the rostered employee open /yx/time/shifts: press Ask to swap a shift, then Send request with nothing chosen; choose a colleague and a reason and send; withdraw it.",
+                              "As someone with no teammate under the same manager open My shifts.",
+                              "Widen past 768 px."
+                    ],
+                    "expected": "Step 1: Review opens Approvals; the list grows by two weeks; nobody away says 'No one is away <dates>'. Step 2: 'Choose the colleague.' and 'Say why you want to swap.' and nothing sent; then toast 'Swap sent to your colleague', the day shows Swap pending; Withdraw gives 'Swap withdrawn'. Step 3: no Ask to swap button and the note that a swap is with someone under the same manager. Step 4: the desk leave calendar and My shifts.",
+                    "stories": [
+                              "Screens/Time/TIM-20 Team leave calendar (phone)",
+                              "Screens/Time/TIM-08 My shifts (phone)"
+                    ],
+                    "note": "No new API: /time/team/calendar; /time/me/shifts, POST /time/me/swaps and withdraw. Kit: leave-live +1, roster-live +2. OpenShiftsPhone not built: the employee's open-shift claim API exists (GET /time/me/open-shifts, claim, withdraw) but no live web page uses it (2931)."
+          },
+          {
+                    "id": "MT-T2G-2913-HI-DRAWERS",
+                    "area": "2913: the remaining drawers in Hindi (answer 2743)",
+                    "screen": "Cancel some days, Extend leave, leave history, comp-off claim, encashment, optional holidays, the day card, the approval decision sheet, the resolved-ticket rating card, the rarer attendance-request errors",
+                    "url": "http://localhost:3000/yx/time/leave",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); his manager (Divya) for the decision sheet; the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "As Arjun open an approved leave and press Cancel some days; press Send to approver with no day ticked. Then Extend and Send request with no date.",
+                              "Open All requests (leave history), Claim comp-off (send with no reason), Encash leave (type 8 days and send), Optional holidays (tick to the limit).",
+                              "Open My attendance › a day on the calendar (day card); in the request drawer pick a weekly off or a date too far back to see the date errors.",
+                              "Open Help centre with a resolved ticket: read the rating card.",
+                              "As Divya open Approvals, open a request and press Do not approve with no reason.",
+                              "Negative: the same steps as the English reader."
+                    ],
+                    "expected": "Steps 1-5: every drawer, label, button and error reads in Hindi (e.g. कुछ दिन रद्द करें, छुट्टी बढ़ाएँ, मेरी छुट्टी का इतिहास, प्रतिपूरक छुट्टी माँगें, छुट्टी के बदले पैसा, वैकल्पिक छुट्टियाँ, शिफ़्ट / काम / देर / ओवरटाइम, हल हुआ: …, मंज़ूर न करें with कारण बताएँ, ताकि माँगने वाले को पता चले।); nothing is sent while required fields are empty. Step 6: English. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests in cancel-days-extend, leave-history-live, leave-v2-live, leave-live, attendance-live, inbox and i18n/hindi-screens: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2914-HI-REQUEST-STATUS",
+                    "area": "2914: My requests status words in Hindi (answer 2743)",
+                    "screen": "My requests (desk and phone)",
+                    "url": "http://localhost:3000/yx/me/requests",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); his manager (Divya) for the decision sheet; the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "As Arjun open My requests with requests that are pending, approved, rejected, sent back and withdrawn (desk, then a phone).",
+                              "Negative: the same as the English reader; a status the kit does not know stays as sent."
+                    ],
+                    "expected": "Step 1: the status badges read इंतज़ार में, मंज़ूर, नामंज़ूर, बदलाव के लिए लौटाया, वापस लिया (and मसौदा for drafts). Step 2: English (Pending, Approved, …). No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests in cancel-days-extend, leave-history-live, leave-v2-live, leave-live, attendance-live, inbox and i18n/hindi-screens: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2915-HI-PHONE-SHELL",
+                    "area": "2915: the phone shell's top bar and tabs in Hindi (answer 2743)",
+                    "screen": "The phone top bar and bottom tabs",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); his manager (Divya) for the decision sheet; the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "On a phone (or the browser at phone width) as Arjun look at the bottom tabs and the top bar (search, the bell, the menu).",
+                              "Negative: the same as the English reader."
+                    ],
+                    "expected": "Step 1: the tabs read होम, समय, अनुरोध, वेतन, मैं and the top bar buttons have Hindi names. Step 2: English (Home, Time, Requests, Pay, Me). No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests in cancel-days-extend, leave-history-live, leave-v2-live, leave-live, attendance-live, inbox and i18n/hindi-screens: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2H-PHONE-CHECKIN",
+                    "area": "T2-H phone part 3, item 1 (answer 2927): the phone check-in page",
+                    "screen": "At phone width (390 x 844): /yx/time/attendance?view=today is the designed check-in sheet (TIM-12, MobileCheckInSheet) with the live clock card",
+                    "url": "http://localhost:3000/yx/time/attendance?view=today (phone width 390 x 844; allow location when asked)",
+                    "account": "Employee arjun@demo-org.test (Bengaluru head office geofence); an employee on a weekly off; a company with approved devices required.",
+                    "steps": [
+                              "As Arjun on a working day open Time › Clock in or out (Home's clock card link) at phone width. Allow location from inside the office area and press Clock in.",
+                              "Press Clock in again from outside the geofence (or with location refused).",
+                              "Before the shift's clock-in opens, open the page.",
+                              "On a weekly off or a holiday, open the page.",
+                              "With 'approved devices only' on and an unapproved phone, press Clock in, then Ask HR to approve.",
+                              "Close the sheet, press Check in to open it again, then press Regularise today.",
+                              "Widen past 768 px."
+                    ],
+                    "expected": "Step 1: the sheet titled 'Check in' with the shift line; 'In recorded.' and today's punch names the office. Step 2: the refusal with the distance and Retry location / Clock in as WFH or on duty as the company allows; nothing is recorded. Step 3: 'Your shift has not started yet' with the time clock-in opens. Step 4: 'Weekly off today' (or 'Holiday today') and no clock button. Step 5: nothing is recorded; 'Request sent to HR'. Step 6: the sheet reopens; the regularise request opens. Step 7: the desk 'My attendance today' page. Same punch call as Home and the desk page (POST /time/me/punch).",
+                    "stories": [
+                              "Screens/Time/TIM-12 Mobile check-in sheet"
+                    ],
+                    "note": "No new API and no second punch path: the sheet renders the clock card built by liveClock (the desk page's and Home's). Kit: attendance-live +2 (positive and negative)."
+          },
+          {
+                    "id": "MT-T2H-EXCEPTIONS-REMIND",
+                    "area": "T2-H phone part 3, item 2 (answer 2926): Remind on the attendance exceptions (phone and desk)",
+                    "screen": "Time › Exceptions: the desk list (TIM-04) with Remind per row and Remind all; at phone width the designed ExceptionsPhone",
+                    "url": "http://localhost:3000/yx/time/exceptions (desk, then 390 x 844)",
+                    "account": "HR hr-tester@demo-org.test (attendance.view); manager panel@demo-org.test (no attendance.view key); employee arjun@demo-org.test; another company's HR.",
+                    "steps": [
+                              "As HR open Time › Exceptions on the desk with open days for Arjun. Press Remind on Arjun's row.",
+                              "Press Remind on Arjun's row again (reload the page first so the button shows again).",
+                              "Press Remind all; then search one name and look at the button.",
+                              "At 390 x 844 open the same page: Remind on a row, then Remind all.",
+                              "As Arjun look at the bell and the email (mailpit).",
+                              "As Divya (manager without the attendance.view key) open the page; call POST /api/v1/time/people/<Arjun's id>/remind-exceptions with her token.",
+                              "As another company's HR call the same address with Arjun's id."
+                    ],
+                    "expected": "Step 1: toast 'Reminder sent to Arjun', the row shows Reminded. Step 2: 'Arjun Kulkarni was already reminded today. You can remind them again tomorrow.' (409), nothing sent. Step 3: one reminder per person (refusals say why); the search narrows it to 'Remind 1'. Step 4: the phone list with '<n> open', Remind per person and Remind all; the same call. Step 5: 'HR reminded you to fix N days of attendance before payroll.' linking to My attendance; the email if his preferences allow it. Step 6: no Remind buttons; 403. Step 7: 404. The audit log has attendance.exceptions.reminded for each one sent.",
+                    "stories": [
+                              "Screens/Time/TIM-04 Attendance exceptions (desk and phone)"
+                    ],
+                    "note": "New route POST /time/people/:employeeId/remind-exceptions (attendance.view, checked per person against the grant's scope; once a person per India day in the nudges table, item 'exceptions', migration 944 widens its check); notification type attendance.exceptions.reminder (registered); audited. API e2e time-ops +1 (positive; 409 repeat; 403 manager and employee; 404 company B; 400 bad id). Kit time-ops-live +2."
+          },
+          {
+                    "id": "MT-T2H-PHONE-FIRST-RUN",
+                    "area": "T2-H phone part 3, item 3 (answer 2928): the first-run steps on a person's first phone sign-in",
+                    "screen": "At phone width (390 x 844), right after sign-in: MOB-01 first run (language, notifications and push, add to home screen) in place of the page, once a person",
+                    "url": "http://localhost:3000/yx/sign-in on a phone (or 390 x 844), then any /yx page",
+                    "account": "Employee arjun@demo-org.test (first phone sign-in); manager panel@demo-org.test; HR acting as someone (impersonation).",
+                    "steps": [
+                              "As Arjun sign in at phone width for the first time. Choose हिन्दी (Hindi) and press Continue; press Allow notifications and accept the browser prompt; press Add to home screen (or Go to Home).",
+                              "Sign out and sign in again on another phone or browser at phone width.",
+                              "As Divya sign in at phone width and press Skip setting up; sign in again.",
+                              "Sign in at desk width as someone who has not seen it.",
+                              "As HR start acting as an employee at phone width.",
+                              "With the network off, press Skip setting up."
+                    ],
+                    "expected": "Step 1: Step 1 of 3 · Language; the app switches to Hindi; push is on in Notification preferences; the page opens after the last step. On an iPhone the last step says to use Share › Add to Home Screen. Step 2: no first-run steps (kept on the server for the person). Step 3: Skip counts: not shown again. Step 4: no first-run steps on a desk (they show the first time that person uses a phone). Step 5: never shown while acting. Step 6: 'Not saved' with why; the steps stay. No code sign-in or phone-linking steps.",
+                    "stories": [
+                              "Screens/Mobile/Home tab, first run, Time and Pay (MOB-01 First run)"
+                    ],
+                    "note": "Routes GET and PUT /help/tours/phone-first-run (every signed-in person, own record only; 403 while acting); kept in tour_progress (tour id phone_first_run; migration 945 widens its check). Language and push use Me › Language's and Notification preferences' calls. API e2e help-tours +1 (and acting 403), kit mobile-live-2 +2."
+          },
+          {
+                    "id": "MT-T2H-PHONE-PROFILE",
+                    "area": "T2-H phone part 3, item 4 (answer 2930): section anchors on the person record and the phone profile",
+                    "screen": "At phone width (390 x 844): Me › Profile is the designed MobileProfileScreen; each row opens its section of the record (#rec-personal, #rec-identity, #rec-family, the Job tab)",
+                    "url": "http://localhost:3000/yx/people/profile (390 x 844), then /yx/people/profile?section=bank#rec-identity on a desk too",
+                    "account": "Employee arjun@demo-org.test (with a bank change waiting); a person whose company hides family details from them; HR viewing someone else's record.",
+                    "steps": [
+                              "As Arjun at 390 x 844 open the Me tab › Profile.",
+                              "Press Bank; go back; press Family and nominees; go back; press Job.",
+                              "Open /yx/people/profile?section=family#rec-family on a desk.",
+                              "As HR open another person's record at phone width (/yx/people/directory/<id>).",
+                              "As a person without family details (Personal hidden) open Profile at phone width."
+                    ],
+                    "expected": "Step 1: the phone profile: name, designation and department; 'Salary bank account waiting for approval' while it waits; rows Personal, Contact, Bank, Family and nominees, Emergency contact, Job (Reports to …). Step 2: the record opens scrolled to Identity and bank, then to the family cards; Job opens the Job tab. Step 3: the desk record scrolls to the family cards. Step 4: the full record (the phone profile is only one's own). Step 5: no Family or Emergency rows. The tab bar stays fixed; rows are at least 44 px.",
+                    "stories": [
+                              "Screens/Mobile/Requests and Me tabs (Me › Profile)",
+                              "Screens/People/PPL-03 Person record"
+                    ],
+                    "note": "No new API: the record's own data (person-record.tsx). Anchors rec-personal, rec-identity, rec-family on the Overview tab; ?section=job opens the Job tab. Kit mobile-live-2 +2; record tests unchanged (705 passing)."
+          },
+          {
+                    "id": "MT-T2H-OPEN-SHIFTS-TO-TAKE",
+                    "area": "T2-H phone part 3, item 5 (answer 2931): an employee's Open shifts to take (desk) and OpenShiftsPhone",
+                    "screen": "Time › Open shifts to take (TIM-35 employee, desk) and the designed OpenShiftsPhone at phone width",
+                    "url": "http://localhost:3000/yx/time/my-open-shifts (desk, then 390 x 844); the manager offers shifts at /yx/time/open-shifts",
+                    "account": "Manager panel@demo-org.test (offers open shifts at the location); two employees at that location (arjun@demo-org.test and one more); an employee at another location; someone with no employee record.",
+                    "steps": [
+                              "As Divya offer two open shifts at Arjun's location: one first come, one manager picks with a closing time.",
+                              "As Arjun open Time › Open shifts to take: press Claim on the first-come shift; press Claim on the manager-picks shift, then Withdraw claim, then Claim again.",
+                              "As the second employee press Claim on the first-come shift Arjun already took (refresh first).",
+                              "Offer a shift that clashes with Arjun's rest rule (a morning right after his night) and open the page as Arjun.",
+                              "As an employee at another location, and as someone with no employee record, open the page; look at the menu.",
+                              "At 390 x 844 open the Time tab › Open shifts to take as Arjun and claim one."
+                    ],
+                    "expected": "Step 2: 'Shift is yours' and the row shows Yours; 'Shift claimed · Your manager picks from the claims.' and the row shows Waiting for manager with Withdraw claim; 'Claim withdrawn'. Step 3: 'Someone else got this shift first.' and nothing changes. Step 4: the clashing shift shows why it is not open, with no Claim. Step 5: no shifts from another location ('No open shifts for you' with See my shifts); without a record the menu has no Open shifts to take and the page says so. Step 6: the designed phone list with the same Claim and Withdraw; the tab bar stays fixed.",
+                    "stories": [
+                              "Screens/Time/TIM-35 · Open shifts and bids (Employee · open shifts to take (desk), Phone stories)"
+                    ],
+                    "note": "No new API: GET /time/me/open-shifts, POST /time/me/open-shifts/:id/claim and /withdraw (own record only; the API checks location, eligibility and the row lock). Menu entry Time › My time › Open shifts to take (yx-nav + test); the phone Time tab row now opens it. Kit roster-live +2; web yx-nav +1."
+          },
+          {
+                    "id": "MT-T2H-PHONE-4-PEOPLE",
+                    "area": "T2-H phone part 4, people: My assets, disability declaration and trading pre-clearance on a phone",
+                    "screen": "At phone width (390 x 844): AssetAcknowledgePhone (/yx/me/assets), DisabilityPhone (/yx/me/declarations), PreclearancePhone (/yx/me/declarations/pre-clearance)",
+                    "url": "http://localhost:3000/yx/me/assets, /yx/me/declarations, /yx/me/declarations/pre-clearance (390 x 844)",
+                    "account": "Employee arjun@demo-org.test (an asset issued and not yet acknowledged); a designated person for pre-clearance; an employee who is not designated.",
+                    "steps": [
+                              "As Arjun open My assets: press Acknowledge receipt on the waiting asset; press Report a problem.",
+                              "Open the asset again after IT took it back (or acknowledge twice in two browsers).",
+                              "Open Declarations › Disability: press Save declaration without the consent tick; tick it and answer Yes without a category; then complete it and save.",
+                              "As the designated person open Pre-clearance: press Request pre-clearance with nothing filled; fill and send; once approved, report the trade.",
+                              "As someone not designated open Pre-clearance at phone width.",
+                              "Widen past 768 px."
+                    ],
+                    "expected": "Step 1: toast 'You confirmed you have the <asset>' and the card says Acknowledged on <date>; Report a problem opens a new helpdesk ticket. Step 2: the refusal says why. Step 3: 'Tick the consent box first. Nothing is recorded without it.' and nothing saved; then the field errors; then saved (the toast). Step 4: field errors and nothing sent; then the request waits for the compliance officer; the trade report form after approval. Step 5: the not-designated message. Step 6: the desk pages. One full-width primary button on each phone form; tab bar fixed.",
+                    "stories": [
+                              "Screens/People/PPL-25 asset acknowledge (phone)",
+                              "Screens/People/PPL-38 disability declaration (phone)",
+                              "Screens/People/PPL-44 trading pre-clearance (phone)"
+                    ],
+                    "note": "No new API: each phone screen takes its desk page's live props. BfsiPhone not built: its design is a code-of-conduct attestation by OTP that the desk BFSI page does not have (question 2990). Kit: assets-phone 2, disability-live +1, preclearance-live +1. Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API): every screen loaded with no page errors, no sideways scroll and the tab bar fixed at the bottom; the only console errors were the expected refusals (404 not found, 403 not designated). Touch targets: radio and checkbox hit areas, short breadcrumb links and the notice bar's 'Set it up' link were under 44 px on phones and are fixed in the kit (phone CSS, same commit). Arjun: My assets, Acknowledge receipt on an issued phone showed the toast and 'Acknowledged on 2 Dec 2026' (Report a problem links to a new helpdesk ticket); Disability, Save without the consent tick gave 'Tick the consent box first', then saved ('Declaration saved') and Withdraw consent worked; Pre-clearance, not designated shows 'No pre-clearance for you' (the API's 403). Not walked: a pre-clearance request, because no demo user holds the compliance officer key to designate someone (kit tests cover it)."
+          },
+          {
+                    "id": "MT-T2H-PHONE-4-HIRING",
+                    "area": "T2-H phone part 4, hiring: scorecard, internal jobs and referrals on a phone",
+                    "screen": "At phone width (390 x 844): ScorecardPhone (/yx/hiring/interviews/<id>), InternalJobsPhone (/yx/hiring/internal-jobs), ReferralsPhone (/yx/hiring/referrals)",
+                    "url": "http://localhost:3000/yx/hiring/interviews/<id>, /yx/hiring/internal-jobs, /yx/hiring/referrals (390 x 844)",
+                    "account": "Panellist panel@demo-org.test (Divya) on an interview; employee arjun@demo-org.test for internal jobs and referrals; an employee not on the interview's panel.",
+                    "steps": [
+                              "As Divya open an interview she is on the panel for: press Submit scorecard with nothing rated; rate one skill and press Save draft; complete it and submit.",
+                              "As someone not on that panel open the same interview link.",
+                              "As Arjun open Internal jobs: press Apply on an opening, then Send application with no note; write a note and send.",
+                              "As an employee not yet eligible (moved role within 12 months) press Send application.",
+                              "As Arjun open Referrals: press Refer someone, then Send referral with nothing filled; fill name, email, a 5-digit mobile and send; fix the mobile, tick consent and send; refer the same person for the same job again.",
+                              "Widen past 768 px on each page."
+                    ],
+                    "expected": "Step 1: 'Rate Communication.' (the first missing skill) and nothing sent; then the toast 'Draft saved'; after the confirm the toast 'Scorecard submitted' and the form becomes read-only. Step 2: the no-access message, no form. Step 3: 'Say why you are interested in this job.' and nothing sent; then the toast 'Applied for <job>', the sheet closes and the application shows under My applications. Step 4: the reason (not eligible yet) and nothing sent. Step 5: field errors and nothing sent; 'Enter a 10-digit mobile number.'; then the toast '<name> referred'; the repeat shows 'Already in our system' with no toast. Step 6: the desk pages. Phone frame with the full-width primary button; the tab bar stays fixed (scorecard hides it, as designed).",
+                    "stories": [
+                              "Screens/Hiring/HIR-07 scorecard (phone)",
+                              "Screens/Hiring/HIR-13 internal jobs (phone, phone · apply)",
+                              "Screens/Hiring/HIR-12 referrals (phone, phone · refer)"
+                    ],
+                    "note": "No new API: each phone screen takes its desk page's live props and the same calls. Kit: hir-06-07-live +2, hir-13-live +2, hir-11-12-live +2. Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API): every screen loaded with no page errors, no sideways scroll and the tab bar fixed at the bottom; the only console errors were the expected refusals (404 not found, 403 not designated). Touch targets: radio and checkbox hit areas, short breadcrumb links and the notice bar's 'Set it up' link were under 44 px on phones and are fixed in the kit (phone CSS, same commit). Arjun: Internal jobs, Send with no note gave 'Say why you are interested in this job.'; sending was refused with the 12-month rule (not eligible yet). Divya: applying sent it ('Applied for Stores assistant ...'); applying again was refused ('You have already applied for this job'). Referrals: empty Send gave the field errors; a full referral gave 'Walk Friend referred'. Scorecard: Arjun on an interview he is not on shows Not found with no form; Divya's Back to interviews opens the list. Not walked: filling a scorecard, because the demo company has no interviews with a panel (kit tests cover it)."
+          },
+          {
+                    "id": "MT-T2H-PHONE-4-TIME",
+                    "area": "T2-H phone part 4, time: office days and timesheet pre-fill on a phone",
+                    "screen": "At phone width (390 x 844): HybridPhone (/yx/time/hybrid), PrefillPhone (/yx/time/timesheet, Pre-fill from my tools)",
+                    "url": "http://localhost:3000/yx/time/hybrid, /yx/time/timesheet (390 x 844)",
+                    "account": "Employee arjun@demo-org.test with an office-day rule (hybrid policy set for his group) and timesheets on, with Pre-fill suggestions turned on for the company; a login with no employee record (admin@demo-org.test).",
+                    "steps": [
+                              "As Arjun open Office days: press Save plan without changing anything; pick Office on a free day and save; open the next week and the arrows.",
+                              "As admin (no employee record) open Office days at phone width.",
+                              "As Arjun open My timesheet: press Pre-fill from my tools; Accept a suggestion that has no project; Accept one with a project; press Back to timesheet; then Save.",
+                              "Turn Pre-fill off for the company (HR setting) and press Pre-fill from my tools again.",
+                              "Widen past 768 px on each page."
+                    ],
+                    "expected": "Step 1: 'No changes yet: pick office days first' and nothing saved; then the toast 'Plan for week of <date> saved' and the count goes up; anchor and holiday days cannot be changed. Step 2: 'You have no employee record here'. Step 3: the phone Pre-fill page (back arrow, no drawer); 'Choose a project first' on the line with no project; 'Added to <day> · <project>' on the other; Back shows the week with the accepted hours, not yet saved; Save stores them. Step 4: 'Not set up for your company'. Step 5: the desk pages (the pre-fill drawer on desk). Full-width buttons on the phone page; the tab bar stays fixed.",
+                    "stories": [
+                              "Screens/Time/TIM-41 hybrid (phone)",
+                              "Screens/Time/TIM-43 pre-fill (phone)"
+                    ],
+                    "note": "No new API: each phone screen takes its desk page's live props. FieldVisitPhone and StandbyPhone not built: their designs are the employee's own field day and own standby, and no live employee page exists for either (desk pages are the manager's field-force map and standby planner); questions 2991 and 2992. Kit: hybrid-prefill-live +4. Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API): every screen loaded with no page errors, no sideways scroll and the tab bar fixed at the bottom; the only console errors were the expected refusals (404 not found, 403 not designated). Touch targets: radio and checkbox hit areas, short breadcrumb links and the notice bar's 'Set it up' link were under 44 px on phones and are fixed in the kit (phone CSS, same commit). Arjun (company set to 2 office days for the walk, then reset): Office days, Save with no change gave 'No changes yet: pick office days first'; picking Office and saving gave 'Plan for week of 30 Nov 2026 saved'. Timesheet: Pre-fill from my tools opened the phone Pre-fill page ('Not set up for your company', since tools are off) and Back to timesheet returned to the week."
+          },
+          {
+                    "id": "MT-T2H-PHONE-4-ME",
+                    "area": "T2-H phone part 4, Me and Requests: presence consent, my visitors, give kudos, probation review and learning on a phone",
+                    "screen": "At phone width (390 x 844): MobilePresenceConsentScreen (/yx/time/presence?view=me), MobileVisitorsScreen (/yx/visitors/invites), MobileKudosScreen (/yx/engage/recognition/give), MobileProbationReviewScreen (/yx/people/probation), MobileLearningScreen (/yx/learning)",
+                    "url": "http://localhost:3000/yx/time/presence?view=me, /yx/visitors/invites, /yx/engage/recognition/give, /yx/people/probation, /yx/learning (390 x 844)",
+                    "account": "Employee arjun@demo-org.test (presence on for his group, a course assigned); manager panel@demo-org.test (Divya) with a direct report whose probation review is due; HR admin@demo-org.test acting for someone else (for the negative visitors step).",
+                    "steps": [
+                              "As Arjun open Attendance presence: press Give consent, read the notice, confirm; then press Withdraw consent and choose Keep it; then withdraw.",
+                              "As Arjun open My visitors: press Invite a visitor, then Send invite with nothing filled; fill name, mobile, email, date and times and send; cancel the expected visit.",
+                              "As admin acting for Arjun open My visitors.",
+                              "As Arjun open Give kudos: press Send kudos with nothing chosen; choose a colleague, a value and a message and send.",
+                              "As Divya open Probation: press Review on the due card; press Confirm with no comments; choose Extend, 3 months and a comment and press Extend probation; press the back arrow on another review.",
+                              "As Arjun open Learning: press Continue on the course; go back and press Catalogue.",
+                              "Widen past 768 px on each page."
+                    ],
+                    "expected": "Step 1: the notice in the confirm; the toast 'Consent given' and the status shows the date; Keep it changes nothing; withdrawing shows the toast and 'Not given'. Step 2: field errors and nothing sent; then the toast 'Invite sent' and the visitor in the list; the cancel toast. Step 3: no Invite or Cancel buttons. Step 4: 'Choose at least one person to thank.' and nothing sent; then the toast 'Kudos sent to <name>.' and back to Recognition. Step 5: the comments error and nothing sent; then the toast '<name>'s probation extended by 3 months'; back shows the cards. Step 6: the course player; the catalogue page. Step 7: the desk pages. One full-width primary button on each phone form; the tab bar stays fixed.",
+                    "stories": [
+                              "Screens/Settings/Mobile app/Me (presence consent, my visitors, learning)",
+                              "Screens/Settings/Mobile app/Home (give kudos)",
+                              "Screens/Settings/Mobile app/Requests (probation review)",
+                              "Screens/Ops/VIS-02 my visitors (phone)"
+                    ],
+                    "note": "No new API: each phone screen takes its desk page's live props and calls. My visitors on a phone is the VIS-02 phone design made live. Not built (desk page not live, or a duplicate): Careers (duplicate of the internal jobs and referrals phones), Custom request (no custom request types live), Growth (goals, reviews, PIP and 1:1s on one phone hub: no single desk page), My exit (no clearance or asset-return view for the employee), Rewards (points and catalogue not live), Speak up (HLP-06 already renders its phone layout live), Team member (no manager member page), To-dos (no full to-do list page); questions 2993-2998. Kit: mobile-live-4 10 tests. Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API): every screen loaded with no page errors, no sideways scroll and the tab bar fixed at the bottom; the only console errors were the expected refusals (404 not found, 403 not designated). Touch targets: radio and checkbox hit areas, short breadcrumb links and the notice bar's 'Set it up' link were under 44 px on phones and are fixed in the kit (phone CSS, same commit). Arjun (presence on for the walk, then reset): Give consent showed the notice and gave the toast 'Consent given'; Withdraw then Keep it changed nothing. My visitors: Send invite empty gave \"Enter the visitor's name.\"; a full invite gave 'Invite sent ... pass V-... for 4 Dec 2026'. Give kudos: Send empty gave 'Choose at least one person to thank.'; a full one gave 'Kudos sent to Anitha Rao.' and returned to Recognition. Learning: nothing assigned shows the empty state; Catalogue opens the catalogue. Divya: Probation, Confirm with no comments was refused with the comments error; with a comment, \"Nikhil Rao's confirmation sent to HR for approval\". Admin (no employee record) sees the no-record state."
+          },
+          {
+                    "id": "MT-T2G-2950-HI-ACCOUNT-MENUS",
+                    "area": "Hindi screens (84b follow-up 2950): the top-bar account menu and accessibility menu in the reader's language",
+                    "screen": "Top bar: account menu (avatar) and Accessibility menu, desk",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "Employee (demo org) with language set to Hindi in My preferences; the same employee with English.",
+                    "steps": [
+                              "With the language set to Hindi, press the avatar in the top bar. Read every item, then open Density and Theme.",
+                              "Press the Accessibility button in the top bar. Read the panel; press Bigger text, turn on Big cursor, then press Reset all.",
+                              "Open the account menu's My security, Delegation and Notification preferences entries.",
+                              "Negative: set the language back to English and open both menus again.",
+                              "Negative: with Hindi on, look for any English word left in either menu (only your name and the product name may stay)."
+                    ],
+                    "expected": "Step 1: 'मेरी प्रोफ़ाइल', 'पसंद', 'घनत्व' (खुला / सघन), 'रंग-रूप' (हल्का / गहरा / सिस्टम जैसा), 'साइन आउट करें'. Step 2: heading 'सुगमता'; 'बड़े अक्षर' raises the size note 'अक्षरों का आकार 110 %'; Big cursor shows 'चालू'; 'सब पहले जैसा करें' gives the toast 'सुगमता पसंद फिर से सामान्य है'. Step 3: menu words 'मेरी सुरक्षा', 'काम सौंपना', 'सूचना की पसंद'. Step 4: all words are English again ('My profile', 'Sign out', 'Accessibility'). Step 5: no English words left. No page scroll at 1278 x 635.",
+                    "stories": [
+                              "Components/Accessibility (In top bar · Hindi, Profile menu · Hindi)"
+                    ],
+                    "note": "Positive and negative (kit hindi-screens 'Account and accessibility menus': Hindi words shown, English 'Sign out' and 'Accessibility' absent; i18n guard HI keys are a subset of EN). Kit namespaces profileMenu and a11y through useYxT; web nav keys me, delegation, notification-prefs in en.json and hi.json."
+          },
+          {
+                    "id": "MT-T2G-2951-HI-REQUEST-WHERE",
+                    "area": "Hindi screens (84b follow-up 2951): the \"where it is\" line on My requests, worded by the kit in the reader's language",
+                    "screen": "Me › My requests (desk list and phone list) and the phone Requests tab › Mine",
+                    "url": "http://localhost:3000/yx/me/requests",
+                    "account": "Employee (demo org) with one pending request at a step, one approved and one rejected; language Hindi, then English.",
+                    "steps": [
+                              "With Hindi on, open My requests on the desk. Read the Where it is column for the pending, approved and rejected requests.",
+                              "On a phone (or a narrow window) open the Requests tab › Mine. Read the line under each request.",
+                              "Open the phone My requests list (/yx/me/requests on the phone) and read the same lines.",
+                              "Negative: switch the language to English and open the same pages.",
+                              "Negative: with Hindi on, look for any English left in those lines (only people's and step names may stay as typed)."
+                    ],
+                    "expected": "Step 1: pending 'Manager (चरण 2 में से 1)' with '<name> के पास'; approved '<date> को मंज़ूर'; rejected '<date> को नामंज़ूर'; withdrawn 'वापस लिया'. Step 2: pending '<date> से <name> के पास' (or '<date> को भेजा' when nobody holds it); approved '<date> को मंज़ूर'. Step 3: same as step 1. Step 4: 'Manager (step 1 of 2)', 'With <name>', 'Approved on 3 Dec 2026', 'With <name> since 1 Dec 2026'. Step 5: none. Dates use Hindi month names. No page scroll at 1278 x 635.",
+                    "stories": [
+                              "Screens/Platform/Inbox & requests (PLT-06 · My requests · Hindi; PLT-06 · My requests · phone · Hindi)",
+                              "Screens/Mobile/Requests and Me tabs (Requests tab · mine · Hindi)"
+                    ],
+                    "note": "Positive and negative (kit request-where.test 5: English and Hindi on desk, phone list and Requests tab, English lines absent in Hindi, rows without parts keep the web words; web yx-me-pages and yx-phone tests check the parts passed). The web passes status, date, step and who (RequestWhere); the kit's useRequestWhere words them (namespace requestWhere, en + hi)."
+          },
+          {
+                    "id": "MT-T2G-2952-TEST-DATES-SWEEP",
+                    "area": "Test health (84b follow-up 2952): tests that hid a fixed month or date and would break as the calendar moves",
+                    "screen": "No screen: the test suites (api e2e, web jest, kit vitest, web Playwright)",
+                    "url": "http://localhost:3000/yx/hiring/bias-audits",
+                    "account": "HR Admin (bias audits page); an employee who referred a hire (My referrals); an employee with geofenced clock-in (My attendance).",
+                    "steps": [
+                              "As HR open Hiring › Bias audits with an audit valid for a year: read the status and the valid-until date.",
+                              "As the referrer open My referrals for a person joining tomorrow; as HR try to mark their bonus paid.",
+                              "Clock in from inside the second check-in point just after midnight on the 1st of a month (India time), then open My attendance for this month.",
+                              "Negative: as HR open Bias audits when the audit has expired.",
+                              "Negative: clock in from outside every check-in point."
+                    ],
+                    "expected": "Step 1: 'Audit valid' and the date a year ahead. Step 2: joined on tomorrow's Indian date, bonus due 60 days later, marking it paid refused with 'The bonus is due on <date>. Mark it paid after that.'. Step 3: the punch shows in this month's attendance (not last month's). Step 4: the blocked message for New York City jobs. Step 5: refused and recorded as outside.",
+                    "stories": [],
+                    "note": "Sweep: web jest run with the clock moved to 1 Apr 2027 00:15 IST (UTC still 31 Mar) found hir23; run again at Sunday 1 Aug 2027 00:20 IST: 266/266 suites pass. Kit vitest at 1 Apr 2027 00:15 IST: 371 files, 7197 tests pass. API e2e by search (the database clock cannot be moved): hir11-12 hire on a fixed 1 Dec 2026 (bonus 'waiting' broke on 30 Jan 2027) now joins tomorrow in India time; time-points-devices used the UTC month (wrong 00:00-05:30 IST on the 1st) now India time. Playwright time-leave missed 2027 seed holidays (29 Oct, 1 Nov 2027). Earlier fixes on their own branches: clra LAST_MONTH (54a4deec2), payroll-5f December (ea80ae817)."
           }
 ]

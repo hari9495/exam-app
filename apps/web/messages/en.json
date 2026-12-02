@@ -35,7 +35,10 @@
     "my-language": "Language",
     "my-learning": "My learning",
     "my-skills": "My skills",
-    "my-tasks": "My checklist tasks"
+    "my-tasks": "My checklist tasks",
+    "delegation": "Delegation",
+    "notification-prefs": "Notification preferences",
+    "me": "My security"
   },
   "bell": {
     "mention": "{who} mentioned you{on}",

@@ -30,6 +30,7 @@ import { useLife } from '../../../lib/yx-lifecycle';
 import { ME_SECURITY, accountLinks, pageLink, buildNav, panelOf, samePersonInMenu, withAccount, type NavArea } from '../../../lib/yx-nav';
 import { ScopeProvider, YxNavContext, recentMonths, useScope, useWorkspaceCounts } from '../../../lib/yx-shell';
 import { DeskHelp } from './desk-help';
+import { PhoneFirstRun, usePhoneFirstRun } from './phone-first-run';
 import { YxPageHelp } from '../../../lib/yx-access-requests';
 import { useWhatsNew } from '../../../lib/yx-whats-new';
 import { inCompanyOrder, moduleOfHref, pageOff, type CompanyModule } from '../../../lib/yx-modules';
@@ -108,6 +109,8 @@ function Frame({ children }: { children: React.ReactNode }) {
   const moduleOrder = useMemo(() => companyModules.data?.modules?.map((m) => m.id), [companyModules.data]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const phone = usePhone();
+  // T2-H (answer 2928): the first-run steps on a person's first phone sign-in (never in a support or acting session).
+  const firstRun = usePhoneFirstRun(phone === true && !actingSuperAdmin && !impersonating);
   const [newOpen, setNewOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   // T2-G 84a (answer 2743): the company's own words for department, grade and the rest, on every screen and in the menu.
@@ -322,7 +325,9 @@ function Frame({ children }: { children: React.ReactNode }) {
   const meHref = (id: string) => nav.flatMap((a) => a.sections.flatMap((s) => s.items)).find((l) => l.id === id)?.href;
   // The avatar menu holds the personal settings (founder 15 and 26 Oct 2026); the Me side menu is the designed short one.
   const ICON = { delegation: UserCheck, 'notification-prefs': Bell, 'my-assets': Laptop, 'my-bookings': CalendarClock, 'my-language': Languages, me: ShieldCheck } as const;
-  const account = accountLinks({ support, employee }).map((l) => ({ label: l.label, icon: ICON[l.id as keyof typeof ICON], onSelect: () => go(l.href) }));
+  // 2950: the avatar menu's own pages in the reader's language too.
+  const accountWord = navLabel(locale);
+  const account = accountLinks({ support, employee }).map((l) => ({ label: accountWord(l.id, l.label), icon: ICON[l.id as keyof typeof ICON], onSelect: () => go(l.href) }));
   const profileHref = meHref('profile') ?? '/profile';
 
   return (
@@ -396,8 +401,9 @@ function Frame({ children }: { children: React.ReactNode }) {
                 go(`/yx/search?q=${encodeURIComponent(q.trim().replace(/^[@#>?]\s*/, ''))}`);
               }}
             />
-            {!support && (
-              // Help H-5 (answer 944): first-run tours float on their page; Help › Tours reads them (useToursPanel).
+            {!support && !firstRun.data?.show && (
+              // Help H-5 (answer 944): first-run tours float on their page; Help › Tours reads them (useToursPanel). T2-H
+              // (2928): they wait until the phone first-run steps are done, so the two never show at once.
               <TourHost pathname={pathname}>
                 <DeskHelp open={helpOpen} onOpenChange={setHelpOpen} />
               </TourHost>
@@ -414,7 +420,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         {downForMaintenance(availability.data?.maintenance, availability.isError) ? (
           <AvailabilityState kind="maintenance" feature="YukthiX" until={new Date(availability.data!.maintenance!.endsAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} action={null} />
         ) : (
-          <YxNavContext.Provider value={{ nav, ready: perms.isSuccess }}>{pageOff(pathname, modulesOff) ? <EmptyState title={`${companyModules.data?.modules?.find((m) => m.id === moduleOfHref(pathname))?.label ?? 'This module'} is switched off`} description="Your company does not use it now. Its data is kept. Your System Admin can switch it on in Settings › Modules." /> : children}</YxNavContext.Provider>
+          <YxNavContext.Provider value={{ nav, ready: perms.isSuccess }}>{pageOff(pathname, modulesOff) ? <EmptyState title={`${companyModules.data?.modules?.find((m) => m.id === moduleOfHref(pathname))?.label ?? 'This module'} is switched off`} description="Your company does not use it now. Its data is kept. Your System Admin can switch it on in Settings › Modules." /> : firstRun.data?.show ? <PhoneFirstRun /> : firstRun.isLoading ? <Spinner label="Loading" size="md" /> : children}</YxNavContext.Provider>
         )}
       </YxPageHelp>
     </DesktopFrame>

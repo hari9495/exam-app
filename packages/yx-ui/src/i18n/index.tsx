@@ -46,3 +46,37 @@ export function formatDateIn(locale: YxLocale, d: Date): string {
 export function formatNumberIn(locale: YxLocale, n: number): string {
   return new Intl.NumberFormat(locale === 'hi' ? 'hi-IN' : 'en-IN').format(n);
 }
+
+/** 2914: the request status words the server sends, in the reader's language; a status not known here stays as sent. */
+const REQ_STATUS_KEY: Record<string, string> = { Pending: 'pending', Approved: 'approved', Rejected: 'rejected', 'Sent back': 'sentBack', Withdrawn: 'withdrawn', Draft: 'draft', Waiting: 'waiting' };
+export function useRequestStatus() {
+  const t = useYxT('reqStatus');
+  return (status: string) => (REQ_STATUS_KEY[status] ? t(REQ_STATUS_KEY[status] as never) : status);
+}
+
+/** 2951: where a request is, as parts the web passes (status, date, step); the kit words them in the reader's language. */
+export interface RequestWhere {
+  state: 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'sent_back';
+  /** Decided on (approved, rejected), or sent on (pending). */
+  on?: Date;
+  /** The step a pending request is at. */
+  step?: { name: string; index: number; of: number };
+  /** Who has it now (pending). */
+  waitingOn?: string;
+}
+
+/** `line`: the desk's "where it is" ("Approved on 3 Dec 2026"); `short`: the phone's line ("With Divya since 1 Dec 2026"). */
+export function useRequestWhere() {
+  const t = useYxT('requestWhere');
+  const locale = useYxLocale();
+  const day = (d: Date) => formatDateIn(locale, d);
+  const line = (w: RequestWhere): string =>
+    w.state === 'pending' ? (w.step ? t('step', { step: w.step.name, index: w.step.index, of: w.step.of }) : t('waiting'))
+    : w.state === 'approved' ? (w.on ? t('approvedOn', { date: day(w.on) }) : t('approved'))
+    : w.state === 'rejected' ? (w.on ? t('rejectedOn', { date: day(w.on) }) : t('rejected'))
+    : w.state === 'sent_back' ? t('sentBack') : t('withdrawn');
+  const short = (w: RequestWhere): string =>
+    w.state === 'pending' ? (w.waitingOn ? (w.on ? t('withSince', { who: w.waitingOn, date: day(w.on) }) : t('with', { who: w.waitingOn })) : w.on ? t('sent', { date: day(w.on) }) : t('waiting'))
+    : w.state === 'approved' || w.state === 'rejected' ? (w.on ? t('decidedOn', { status: t(w.state), date: day(w.on) }) : t(w.state)) : line(w);
+  return { line, short, with: (who: string) => t('with', { who }) };
+}

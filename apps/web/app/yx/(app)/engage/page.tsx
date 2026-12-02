@@ -1,7 +1,9 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { MobileAnnouncementScreen } from '@yukthix/ui/frame';
+import { usePhone } from '../../../../lib/yx-phone';
 import { FeedScreen, type Celebration, type FeedComment, type LiveFeedPost, type LiveSpace, type LiveUpdate } from '@yukthix/ui/engage';
 import { engageState, useEngage, useEngageWrite } from '../../../../lib/yx-engage';
 import { useAuth } from '../../../../lib/auth-context';
@@ -12,8 +14,10 @@ const id = encodeURIComponent;
 // Engage › Feed: the designed ENG-01 feed with `live` (batch G2 items 12 and 100): the company announcements for me
 // (reading marks them read), the updates in my spaces with likes, comments and reports, and the spaces directory (a
 // moderator turns approval on or off there). The API checks the audience and the spaces again.
-export default function YxEngageFeedPage() {
+function EngageFeed() {
   const router = useRouter();
+  const phone = usePhone();
+  const announcement = useSearchParams()?.get('announcement');
   const { accessToken } = useAuth();
   const [space, setSpace] = useState<string | null>(null);
   const posts = useEngage<LiveFeedPost[]>('/my/announcements');
@@ -24,6 +28,9 @@ export default function YxEngageFeedPage() {
   const mine = useEngage<{ birthday: boolean; anniversary: boolean; newJoiner: boolean }>('/my/celebrations/mine');
   const write = useEngageWrite();
   const state = engageState(posts, feed);
+  // T2-H: on a phone, ?announcement=<id> is the designed announcement screen with the feed's acknowledge call.
+  if (phone && announcement)
+    return <MobileAnnouncementScreen live={{ post: posts.data ? posts.data.find((x) => x.id === announcement) : posts.isError ? undefined : null, onAck: (p) => write('POST', `/my/announcements/${id(p)}/acknowledge`) }} />;
   return (
     <FeedScreen
       live={{
@@ -54,5 +61,13 @@ export default function YxEngageFeedPage() {
         onMyCelebrations: (v) => write('PUT', '/my/celebrations/mine', v),
       }}
     />
+  );
+}
+
+export default function YxEngageFeedPage() {
+  return (
+    <Suspense>
+      <EngageFeed />
+    </Suspense>
   );
 }

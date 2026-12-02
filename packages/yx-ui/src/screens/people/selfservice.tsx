@@ -24,7 +24,7 @@ import { formatDate, formatINR } from '../../lib/format';
 import { dayKey } from '../../lib/dates';
 import { addDays, daysBetween, ifscBank, isIfsc, isPan, preclearanceState } from './people-logic';
 import { ACCESS_LOG } from './people-data';
-import { ClassBadge, ListSkeleton, MeFrame, PeopleFrame, Segment, StatusBadge, useSay } from './people-kit';
+import { ClassBadge, ListSkeleton, MeFrame, MePageFrame, PeopleFrame, Segment, StatusBadge, useSay } from './people-kit';
 import { useRun } from '../org/org-kit';
 import { KIND_FIELDS } from '../access/profile';
 import type { AccessLog, ChangeForm, ProfileRequest, ProfileRequestInput, RequestKind } from '../access/types';
@@ -143,14 +143,19 @@ function RequestCard({ r, now }: { r: ProfileRequest; now: Date }) {
   );
 }
 
-function LiveProfileChangeRequest({ today, live }: { today: Date; live: LiveProfileChange }) {
+function LiveProfileChangeRequest({ today, live, phone }: { today: Date; live: LiveProfileChange; phone?: boolean }) {
   const [kind, setKind] = useState<RequestKind>('bank_salary');
   const [value, setValue] = useState<Record<string, string>>({});
   const [proof, setProof] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const [round, setRound] = useState(0);
   const { busy, error, run } = useRun();
-  const frame = (body: ReactNode) => (
+  // T2-H: the phone layout (PPL-32 phone): the same form in the phone frame, one full-width Send.
+  const frame = (body: ReactNode) => phone ? (
+    <PhoneFrame tab="me" title={kind === 'pan' ? 'Change PAN' : kind === 'bank_salary' ? 'Change bank account' : 'Change your details'}>
+      {body}
+    </PhoneFrame>
+  ) : (
     <MeFrame active="Change requests">
       <PageHeader title="Change identity or bank details" description="PAN, bank account and legal name need HR approval with proof. Personal details like address and phone you edit directly on your profile." />
       {body}
@@ -196,7 +201,7 @@ function LiveProfileChangeRequest({ today, live }: { today: Date; live: LiveProf
         </InlineAlert>
       )}
       <FormField label="What do you want to change?" required>
-        <RadioGroup value={kind} onChange={(v) => pick(v as RequestKind)} orientation="horizontal" options={LIVE_KINDS.map((k) => ({ ...k, disabled: waiting.includes(k.value), description: waiting.includes(k.value) ? 'A change is already waiting' : undefined }))} />
+        <RadioGroup value={kind} onChange={(v) => pick(v as RequestKind)} orientation={phone ? 'vertical' : 'horizontal'} options={LIVE_KINDS.map((k) => ({ ...k, disabled: waiting.includes(k.value), description: waiting.includes(k.value) ? 'A change is already waiting' : undefined }))} />
       </FormField>
       <div className="yx-ppl__form">
         <PlainTable
@@ -236,19 +241,25 @@ function LiveProfileChangeRequest({ today, live }: { today: Date; live: LiveProf
             : 'HR approves this change. We tell your old contact when it is done.'}
         </InlineAlert>
       </div>
-      <div className="yx-ppl__row">
-        <Button onClick={live.onCancel}>Cancel</Button>
-        <Button variant="primary" loading={busy === 'send'} onClick={() => void send()}>
+      {phone ? (
+        <Button variant="primary" fullWidth loading={busy === 'send'} onClick={() => void send()}>
           Send for approval
         </Button>
-      </div>
+      ) : (
+        <div className="yx-ppl__row">
+          <Button onClick={live.onCancel}>Cancel</Button>
+          <Button variant="primary" loading={busy === 'send'} onClick={() => void send()}>
+            Send for approval
+          </Button>
+        </div>
+      )}
     </div>,
   );
 }
 
 // PPL-32
-export function ProfileChangeRequest(props: { kind?: ProfileChangeKind; submitted?: boolean; today: Date; defaultValue?: string; live?: LiveProfileChange }) {
-  return props.live ? <LiveProfileChangeRequest today={props.today} live={props.live} /> : <SampleProfileChangeRequest {...props} />;
+export function ProfileChangeRequest(props: { kind?: ProfileChangeKind; submitted?: boolean; today: Date; defaultValue?: string; live?: LiveProfileChange; /** T2-H: the phone layout (ProfileChangePhone). */ phone?: boolean }) {
+  return props.live ? <LiveProfileChangeRequest today={props.today} live={props.live} phone={props.phone} /> : <SampleProfileChangeRequest {...props} />;
 }
 
 function SampleProfileChangeRequest({ kind: initial = 'bank', submitted = false, today, defaultValue }: { kind?: ProfileChangeKind; submitted?: boolean; today: Date; defaultValue?: string }) {
@@ -288,7 +299,12 @@ function SampleProfileChangeRequest({ kind: initial = 'bank', submitted = false,
 }
 
 // PPL-32 · phone
-export function ProfileChangePhone({ kind = 'bank' }: { kind?: ProfileChangeKind }) {
+export function ProfileChangePhone({ kind = 'bank', live, today }: { kind?: ProfileChangeKind; /** T2-H: Me › Change requests on a phone, the same form and calls. */ live?: LiveProfileChange; today?: Date }) {
+  if (live) return <ProfileChangeRequest today={today ?? new Date()} live={live} phone />;
+  return <SampleProfileChangePhone kind={kind} />;
+}
+
+function SampleProfileChangePhone({ kind }: { kind: ProfileChangeKind }) {
   const [value, setValue] = useState(kind === 'pan' ? 'BRGPR7712' : '3890 1122 4410');
   const [ifsc, setIfsc] = useState('SBIN0012765');
   return (
@@ -617,7 +633,47 @@ function SampleMyDataScreen({ tab = 'data', viewOff = false, dialog }: { tab?: '
 }
 
 // PPL-33 · phone
-export function WhoAccessedPhone() {
+/** T2-H: the live access log (Me › Privacy's own call) and Download my data. */
+export interface LiveWhoAccessed {
+  state: LiveMyData['state'];
+  onRetry: () => void;
+  log: AccessLog | null;
+  onDownload: (format: 'pdf' | 'json') => Promise<unknown>;
+}
+
+export function WhoAccessedPhone({ live }: { live?: LiveWhoAccessed } = {}) {
+  const run = useRun();
+  if (live)
+    return (
+      <PhoneFrame tab="me" title="Who accessed my data">
+        {live.state === 'loading' ? (
+          <ListSkeleton label="Loading the access log" />
+        ) : live.state === 'error' ? (
+          <ErrorState title="We couldn't load who accessed your data." description="Try again in a moment." onRetry={live.onRetry} />
+        ) : live.state === 'no-record' ? (
+          <EmptyState compact title="You have no employee record here." />
+        ) : live.log && live.log.entries.length ? (
+          <ul className="yx-ppl__phone-list" aria-label="Access log">
+            {live.log.entries.map((a) => (
+              <li key={a.id} className="yx-ppl__phone-row">
+                <div className="yx-ppl__phone-btn">
+                  <span>
+                    <strong>{a.who}</strong> viewed {a.what.toLowerCase()}
+                    <Text size="sm" tone="secondary" as="div">{[a.role, a.context, formatDate(new Date(a.at))].filter(Boolean).join(' · ')}</Text>
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState compact title="No one has viewed your sensitive data." description="Views of your pay, identity, bank details and Confidential documents show here." />
+        )}
+        {run.error && <InlineAlert tone="danger" title="Not downloaded">{run.error}</InlineAlert>}
+        <Button fullWidth icon={Download} loading={run.busy === 'pdf'} onClick={() => void run.run('pdf', () => live.onDownload('pdf'))}>
+          Download my data
+        </Button>
+      </PhoneFrame>
+    );
   return (
     <PhoneFrame tab="me" title="Who accessed my data">
       <ul className="yx-ppl__phone-list" aria-label="Access log">
@@ -762,7 +818,7 @@ const noConsent = (say: (why: string) => void) => {
 };
 
 // PPL-38
-export function DisabilityDeclaration({ declared = false, persona = 'emp', live, liveList, switcher }: { declared?: boolean; persona?: 'emp' | 'hr'; live?: LiveDisability; liveList?: LiveDisabilityList; switcher?: ReactNode }) {
+export function DisabilityDeclaration({ declared = false, persona = 'emp', live, liveList, switcher, phone }: { declared?: boolean; persona?: 'emp' | 'hr'; live?: LiveDisability; liveList?: LiveDisabilityList; switcher?: ReactNode; /** T2-H: the person's own form in the phone layout (DisabilityPhone). */ phone?: boolean }) {
   const [consent, setConsent] = useState(declared);
   const [form, setForm] = useState<DisabilityForm>({ answer: 'yes', category: null, percent: null, validUntil: null, certificateId: null, adjustments: '' });
   const [withdrawing, setWithdrawing] = useState(false);
@@ -867,7 +923,7 @@ export function DisabilityDeclaration({ declared = false, persona = 'emp', live,
     );
   }
   if (live && live.state !== 'ready')
-    return <MeFrame active="Declarations">{live.state === 'error' ? <ErrorState title="We couldn't load your declaration" description="Check your connection and try again." onRetry={live.onRetry} /> : <ListSkeleton label="Loading your declaration" />}</MeFrame>;
+    return <MePageFrame phone={phone} active="Declarations" title="Disability declaration">{live.state === 'error' ? <ErrorState title="We couldn't load your declaration" description="Check your connection and try again." onRetry={live.onRetry} /> : <ListSkeleton label="Loading your declaration" />}</MePageFrame>;
   const d = live?.declaration;
   const isDeclared = live ? Boolean(d) : declared;
   const verified = live ? d?.certificate?.status === 'verified' : true;
@@ -878,8 +934,7 @@ export function DisabilityDeclaration({ declared = false, persona = 'emp', live,
     void run('save', async () => (await live!.onSave({ consent: true, answer: form.answer, ...(form.answer === 'yes' ? { category: form.category!, percent: form.percent!, certificateDocumentId: form.certificateId!, ...(form.adjustments.trim() ? { adjustments: form.adjustments.trim() } : {}) } : {}) }), toast({ tone: 'success', title: 'Declaration saved' })));
   };
   return (
-    <MeFrame active="Declarations">
-      <PageHeader title="Disability declaration" status={isDeclared && (!d || d.answer === 'yes') ? <StatusBadge status={verified ? 'Verified' : rejected ? 'Rejected' : 'Waiting'} /> : undefined} />
+    <MePageFrame phone={phone} active="Declarations" title="Disability declaration" status={isDeclared && (!d || d.answer === 'yes') ? <StatusBadge status={verified ? 'Verified' : rejected ? 'Rejected' : 'Waiting'} /> : undefined}>
       {switcher}
       {isDeclared ? (
         <Card title="Your declaration" actions={<Button variant="danger" onClick={live ? () => setWithdrawing(true) : undefined}>Withdraw consent</Button>}>
@@ -914,9 +969,9 @@ export function DisabilityDeclaration({ declared = false, persona = 'emp', live,
           {sv.showErrors && <ErrorSummary errors={sv.shownErrors} />}
           <DisabilityFields consent={consent} setConsent={setConsent} company={live?.company} live={live ? { form, set: (x) => setForm((o) => ({ ...o, ...x })), errorOf: sv.errorOf, onUpload: live.onUpload } : undefined} />
           {error && <InlineAlert tone="danger" title="Not saved">{error}</InlineAlert>}
-          <div className="yx-ppl__row">
-            <Button onClick={live?.onSkip}>Skip</Button>
-            <Button variant="primary" loading={busy === 'save'} onClick={live ? save : () => !consent && noConsent(say)}>
+          <div className={phone ? 'yx-ppl__stack' : 'yx-ppl__row'}>
+            {!phone && <Button onClick={live?.onSkip}>Skip</Button>}
+            <Button variant="primary" fullWidth={phone} loading={busy === 'save'} onClick={live ? save : () => !consent && noConsent(say)}>
               Save declaration
             </Button>
           </div>
@@ -925,12 +980,17 @@ export function DisabilityDeclaration({ declared = false, persona = 'emp', live,
       {live && (
         <ConfirmDialog open={withdrawing} onOpenChange={setWithdrawing} title="Withdraw your consent?" consequence="What you declared is cleared and nobody sees it any more. The audit trail keeps only that you withdrew." confirmLabel="Withdraw consent" destructive onConfirm={() => live.onWithdraw()} />
       )}
-    </MeFrame>
+    </MePageFrame>
   );
 }
 
 // PPL-38 · phone
-export function DisabilityPhone() {
+export function DisabilityPhone({ live }: { /** T2-H: my declaration on a phone, the same form and calls. */ live?: LiveDisability } = {}) {
+  if (live) return <DisabilityDeclaration live={live} phone />;
+  return <SampleDisabilityPhone />;
+}
+
+function SampleDisabilityPhone() {
   const [consent, setConsent] = useState(false);
   const { say } = useSay();
   return (
@@ -1473,13 +1533,12 @@ function TradeReport({ item, today, live }: { item: PreclearanceItem; today: Dat
   );
 }
 
-function LivePreclearancePage({ today, live, switcher }: { today: Date; live: LivePreclearance; switcher?: ReactNode }) {
+function LivePreclearancePage({ today, live, switcher, phone }: { today: Date; live: LivePreclearance; switcher?: ReactNode; phone?: boolean }) {
   const [asking, setAsking] = useState(false);
   const item = live.requests[0];
   const state = (i: PreclearanceItem) => (i.status === 'Done' ? 'trade reported' : i.status === 'Expired' ? 'expired: report or re-apply' : 'valid');
   return (
-    <MeFrame active="Declarations">
-      <PageHeader title="Trading pre-clearance" description={preclearDescription(live.rules)} actions={item && !asking && item.status !== 'Pending' ? <Button onClick={() => setAsking(true)}>New request</Button> : undefined} />
+    <MePageFrame phone={phone} active="Declarations" title={phone ? 'Pre-clearance' : 'Trading pre-clearance'} description={preclearDescription(live.rules)} actions={item && !asking && item.status !== 'Pending' ? <Button fullWidth={phone} onClick={() => setAsking(true)}>New request</Button> : undefined}>
       {switcher}
       {live.window && (
         <InlineAlert tone="danger" title={`Trading window closed until ${formatDate(live.window.endsOn)}`}>
@@ -1507,14 +1566,14 @@ function LivePreclearancePage({ today, live, switcher }: { today: Date; live: Li
           </div>
         </Card>
       )}
-    </MeFrame>
+    </MePageFrame>
   );
 }
 
 // PPL-44
-export function TradingPreclearance({ view = 'request', today, live, switcher, notDesignated = false }: { view?: PreclearView; today: Date; live?: LivePreclearance; switcher?: ReactNode; notDesignated?: boolean }) {
+export function TradingPreclearance({ view = 'request', today, live, switcher, notDesignated = false, phone }: { view?: PreclearView; today: Date; live?: LivePreclearance; switcher?: ReactNode; notDesignated?: boolean; /** T2-H: the phone layout (PreclearancePhone). */ phone?: boolean }) {
   if (notDesignated || live?.state === 'not-designated') return <NotDesignated what="preclearance" />;
-  if (live) return <LivePreclearancePage today={today} live={live} switcher={switcher} />;
+  if (live) return <LivePreclearancePage today={today} live={live} switcher={switcher} phone={phone} />;
   const approvedOn = view === 'expired' ? new Date(2026, 8, 14) : new Date(2026, 8, 28);
   const state = preclearanceState(approvedOn, 7, today, view === 'report', view === 'blocked');
   const validUntil = addDays(approvedOn, 6);
@@ -1698,7 +1757,12 @@ export function PreclearanceQueue({ live, closingOpen = false }: { live?: LivePr
 }
 
 // PPL-44 · phone
-export function PreclearancePhone({ today }: { today: Date }) {
+export function PreclearancePhone({ today, live }: { today: Date; /** T2-H: my pre-clearances on a phone, the same form and calls. */ live?: LivePreclearance }) {
+  if (live) return <TradingPreclearance today={today} live={live} phone />;
+  return <SamplePreclearancePhone today={today} />;
+}
+
+function SamplePreclearancePhone({ today }: { today: Date }) {
   const state = preclearanceState(new Date(2026, 8, 28), 7, today, false, false);
   return (
     <PhoneFrame tab="requests" title="Pre-clearance">

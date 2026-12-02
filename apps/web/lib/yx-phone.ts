@@ -113,7 +113,7 @@ export function timeTab(nav: NavArea[], attendance: MyAttendance | undefined, le
   const attendanceRows: LiveMobileTime['attendance'] = [
     ...(att ? [{ id: 'attendance' as const, title: 'My attendance', href: att, ...(attendance ? { sub: `${plural(late, 'late mark')} · ${plural(missing, 'missing punch', 'missing punches')} this month` } : {}), ...(missing ? { fix: missing } : {}) }] : []),
     ...(att ? [{ id: 'requests' as const, title: 'Regularise, WFH, on-duty, OT', href: `${att}?request=regularise` }] : []),
-    ...rows(nav, [['shifts', 'my-shifts', 'My shifts and swaps'], ['timesheet', 'my-timesheet', 'Timesheets'], ['open-shifts', 'open-shifts', 'Open shifts']]),
+    ...rows(nav, [['shifts', 'my-shifts', 'My shifts and swaps'], ['timesheet', 'my-timesheet', 'Timesheets'], ['open-shifts', 'my-open-shifts', 'Open shifts to take']]),
   ];
   const myLeave = navHref(nav, 'my-leave');
   return {
@@ -149,6 +149,8 @@ export function mineRows(rows: MineRow[]): LiveMobileRequests['mine'] {
       id: r.requestId,
       title: r.title,
       sub: r.status === 'pending' ? (r.waitingOn.length ? `With ${r.waitingOn.join(', ')} since ${onDay(r.submittedAt)}` : `Sent ${onDay(r.submittedAt)}`) : r.decidedAt ? `${REQ_LABEL[r.status] ?? 'Decided'} ${onDay(r.decidedAt)}` : `Sent ${onDay(r.submittedAt)}`,
+      // 2951: the parts; the kit words them in the reader's language (sub stays the English fallback).
+      where: r.status === 'pending' || !r.decidedAt ? { state: 'pending' as const, on: new Date(r.submittedAt), ...(r.status === 'pending' && r.waitingOn.length ? { waitingOn: r.waitingOn.join(', ') } : {}) } : { state: (r.status === 'approved' || r.status === 'rejected' ? r.status : 'withdrawn') as 'approved' | 'rejected' | 'withdrawn', on: new Date(r.decidedAt) },
       status: REQ_LABEL[r.status] ?? 'Pending',
       tone: REQ_TONE[r.status] ?? 'info',
       href: '/yx/me/requests',

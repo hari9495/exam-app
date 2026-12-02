@@ -68,7 +68,7 @@ export interface LivePolicyLibrary {
   start?: { tab?: 'pending' | 'all'; codeSentTo?: string; newer?: string };
 }
 
-function LiveAcknowledge({ live, policy }: { live: LivePolicyLibrary; policy: MyPolicy }) {
+export function LiveAcknowledge({ live, policy }: { live: LivePolicyLibrary; policy: MyPolicy }) {
   const [read, setRead] = useState(false);
   const [typed, setTyped] = useState('');
   const [sent, setSent] = useState<{ to: string; minutes: number } | null>(live.start?.codeSentTo ? { to: live.start.codeSentTo, minutes: 5 } : null);

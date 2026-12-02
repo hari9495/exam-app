@@ -324,6 +324,8 @@ function MyTickets({ live }: { live: LiveHelp }) {
 
 /** The design's resolved-ticket card: when it closes, until when a reply reopens it, and the 1–5 rating. */
 function ResolvedCard({ ticket: t, onRate, onReopen }: { ticket: MyTicketRow; onRate: (score: number, reason?: string) => Promise<unknown>; onReopen: () => void }) {
+  // T2-G 2913: the rating card in the reader's language.
+  const tr = useYxT('rating');
   const [score, setScore] = useState('');
   const [reason, setReason] = useState<string | null>(null);
   const reasons = t.ratingReasons ?? [];
@@ -331,37 +333,37 @@ function ResolvedCard({ ticket: t, onRate, onReopen }: { ticket: MyTicketRow; on
   const { busy, error, run } = useRun();
   const { toast } = useSay();
   const id = useId();
-  const early = useTooEarly(score ? [] : [{ fieldId: id, message: 'Choose a rating from 1 to 5.' }]);
+  const early = useTooEarly(score ? [] : [{ fieldId: id, message: tr('eRate') }]);
   const canReopen = Boolean(t.reopenUntil && new Date(t.reopenUntil) >= new Date());
-  const closing = t.systemState === 'closed' ? `Closed on ${day(t.closedAt ?? t.updatedAt)}.` : t.closesOn ? `Closes on ${day(t.closesOn)} if you don't reply.` : '';
+  const closing = t.systemState === 'closed' ? tr('closed', { date: day(t.closedAt ?? t.updatedAt) }) : t.closesOn ? tr('closes', { date: day(t.closesOn) }) : '';
   return (
-    <Card title={`Resolved: ${t.subject}`}>
+    <Card title={tr('title', { subject: t.subject })}>
       <div className="yx-ops-stack">
         <p className="yx-ops-muted">
-          {closing} {canReopen ? `You can reopen it until ${day(t.reopenUntil)}: open it and reply to say what is still wrong.` : 'It can no longer be reopened. A reply starts a new ticket.'}
+          {closing} {canReopen ? tr('reopen', { date: day(t.reopenUntil) }) : tr('noReopen')}
         </p>
-        {error && <InlineAlert tone="danger" title="The rating was not saved">{error}</InlineAlert>}
+        {error && <InlineAlert tone="danger" title={tr('notSaved')}>{error}</InlineAlert>}
         {sent ? (
-          <p>You rated the help {sent} of 5. Thank you.</p>
+          <p>{tr('rated', { n: sent })}</p>
         ) : t.canRate ? (
-          <FormField id={id} label="How was the help you got?" error={early.errorOf(id)}>
+          <FormField id={id} label={tr('how')} error={early.errorOf(id)}>
             <RadioGroup
               orientation="horizontal"
               value={score}
               onChange={setScore}
               options={[
-                { value: '1', label: '1 Poor' },
+                { value: '1', label: tr('poor') },
                 { value: '2', label: '2' },
                 { value: '3', label: '3' },
                 { value: '4', label: '4' },
-                { value: '5', label: '5 Very good' },
+                { value: '5', label: tr('good') },
               ]}
             />
           </FormField>
         ) : null}
         {!sent && t.canRate && reasons.length > 0 && (
-          <FormField label="The main reason" optional>
-            <Select value={reason} onChange={setReason} clearable placeholder="Choose a reason" options={reasons.map((r) => ({ value: r, label: r }))} />
+          <FormField label={tr('reason')} optional>
+            <Select value={reason} onChange={setReason} clearable placeholder={tr('chooseReason')} options={reasons.map((r) => ({ value: r, label: r }))} />
           </FormField>
         )}
         <Actions>
@@ -373,14 +375,14 @@ function ResolvedCard({ ticket: t, onRate, onReopen }: { ticket: MyTicketRow; on
                 void run('rate', async () => {
                   await onRate(Number(score), reason ?? undefined);
                   setSent(Number(score));
-                  toast({ tone: 'success', title: 'Thanks. Your rating is saved.' });
+                  toast({ tone: 'success', title: tr('saved') });
                 })
               }
             >
-              Send rating
+              {tr('send')}
             </Button>
           )}
-          {canReopen && <Button onClick={onReopen}>Reopen ticket</Button>}
+          {canReopen && <Button onClick={onReopen}>{tr('reopenButton')}</Button>}
         </Actions>
       </div>
     </Card>
@@ -405,6 +407,8 @@ interface RaiseFormProps {
 
 /** The design's raise form: topic (which says the team), subject, articles that may answer it, details, files, private. */
 function RaiseForm(p: RaiseFormProps) {
+  // T2-G 84b (2911): the form in the reader's language.
+  const tr = useYxT('raiseTicket');
   const options = topicOptions(p.desks);
   const [topic, setTopic] = useState<string | null>(options.length === 1 ? options[0].value : null);
   const [subject, setSubject] = useState('');
@@ -443,10 +447,10 @@ function RaiseForm(p: RaiseFormProps) {
   const category = desk?.categories.find((c) => c.id === categoryId);
   const suggestions = useSuggestions(`${subject} ${details.slice(0, 200)}`, p.onSuggest);
   const early = useTooEarly([
-    ...(forOther && !forPerson ? [{ fieldId: fid('for'), message: 'Choose who it is for.' }] : []),
-    ...(topic ? [] : [{ fieldId: fid('topic'), message: 'Choose what it is about.' }]),
-    ...(subject.trim() ? [] : [{ fieldId: fid('subject'), message: 'Write a subject.' }]),
-    ...(details.trim() ? [] : [{ fieldId: fid('details'), message: 'Add the details.' }]),
+    ...(forOther && !forPerson ? [{ fieldId: fid('for'), message: tr('eFor') }] : []),
+    ...(topic ? [] : [{ fieldId: fid('topic'), message: tr('eTopic') }]),
+    ...(subject.trim() ? [] : [{ fieldId: fid('subject'), message: tr('eSubject') }]),
+    ...(details.trim() ? [] : [{ fieldId: fid('details'), message: tr('eDetails') }]),
   ]);
   const clear = () => {
     setSubject('');
@@ -474,25 +478,25 @@ function RaiseForm(p: RaiseFormProps) {
   const accept = desk?.attachmentTypes.length ? desk.attachmentTypes.map((x) => (x.startsWith('.') ? x : `.${x}`)) : ['.pdf', '.jpg', '.png'];
   const body: ReactNode = (
     <div className="yx-ops-stack">
-      {error && <InlineAlert tone="danger" title="The ticket was not raised">{error}</InlineAlert>}
+      {error && <InlineAlert tone="danger" title={tr('notRaised')}>{error}</InlineAlert>}
       {p.onBehalf && (
-        <FormField id={fid('for')} label="Who is this for" error={early.errorOf(fid('for'))} helper={forOther ? 'You can raise tickets for the people in your team.' : undefined}>
+        <FormField id={fid('for')} label={tr('forWho')} error={early.errorOf(fid('for'))} helper={forOther ? tr('forHelp') : undefined}>
           <div className="yx-ops-stack" data-gap="sm">
-            <Segment label="Who is this for" options={[{ value: 'me', label: 'For me' }, { value: 'other', label: 'On behalf of someone' }]} value={forOther ? 'other' : 'me'} onChange={(v) => { setForOther(v === 'other'); if (v === 'me') setForPerson(null); }} />
-            {forOther && <LivePicker kind="people" label="Colleague" value={forPerson} onChange={setForPerson} onPick={(_k, q) => p.onBehalf!.onPickPeople(q)} />}
+            <Segment label={tr('forWho')} options={[{ value: 'me', label: tr('forMe') }, { value: 'other', label: tr('forOther') }]} value={forOther ? 'other' : 'me'} onChange={(v) => { setForOther(v === 'other'); if (v === 'me') setForPerson(null); }} />
+            {forOther && <LivePicker kind="people" label={tr('colleague')} value={forPerson} onChange={setForPerson} onPick={(_k, q) => p.onBehalf!.onPickPeople(q)} />}
           </div>
         </FormField>
       )}
-      <FormField id={fid('topic')} label="What is it about?" required error={early.errorOf(fid('topic'))}>
-        <Select value={topic} onChange={(v) => { if ((v ?? '|').split('|')[0] !== deskId) { setFieldValues({}); setFieldErrors({}); setBuilding(null); setArea(null); } setTopic(v); }} options={options} placeholder="Choose a topic" />
+      <FormField id={fid('topic')} label={tr('topic')} required error={early.errorOf(fid('topic'))}>
+        <Select value={topic} onChange={(v) => { if ((v ?? '|').split('|')[0] !== deskId) { setFieldValues({}); setFieldErrors({}); setBuilding(null); setArea(null); } setTopic(v); }} options={options} placeholder={tr('chooseTopic')} />
       </FormField>
       {desk?.closed && <DeskClosedNotice closed={desk.closed} />}
-      <FormField id={fid('subject')} label="Subject" required helper="One line, e.g. “LOP on my September payslip”" error={early.errorOf(fid('subject'))}>
+      <FormField id={fid('subject')} label={tr('subject')} required helper={tr('subjectHelp')} error={early.errorOf(fid('subject'))}>
         <TextField value={subject} onChange={setSubject} maxLength={200} />
       </FormField>
       {suggestions.length > 0 && (
-        <section className="yx-ops-stack" data-gap="sm" aria-live="polite" aria-label="Articles that may answer this">
-          <p className="yx-ops-muted">These articles may answer your question</p>
+        <section className="yx-ops-stack" data-gap="sm" aria-live="polite" aria-label={tr('mayAnswerLabel')}>
+          <p className="yx-ops-muted">{tr('mayAnswer')}</p>
           <ul className="yx-ops-list">
             {suggestions.slice(0, 3).map((a) => (
               <li key={a.id} className="yx-ops-list__item">
@@ -503,7 +507,7 @@ function RaiseForm(p: RaiseFormProps) {
                   {a.summary && <span className="yx-ops-list__sub">{a.summary}</span>}
                 </span>
                 <Button size="sm" onClick={() => p.onDeflected(a)}>
-                  This answers it
+                  {tr('answers')}
                 </Button>
               </li>
             ))}
@@ -511,53 +515,53 @@ function RaiseForm(p: RaiseFormProps) {
         </section>
       )}
       {askPlace && (
-        <FormField label="Where is it?" optional helper="The building, and the floor or area if you know it.">
+        <FormField label={tr('where')} optional helper={tr('whereHelp')}>
           <div className="yx-ops-stack" data-gap="sm">
-            <LivePicker kind="locations" label="Building" value={building} onChange={(v) => { setBuilding(v); setArea(null); }} onPick={(_k, q) => p.onPickPlace!('locations', q)} />
-            {building && <LivePicker key={building} kind="areas" label="Floor or area" value={area} onChange={setArea} onPick={(_k, q) => p.onPickPlace!('areas', q, building)} />}
+            <LivePicker kind="locations" label={tr('building')} value={building} onChange={(v) => { setBuilding(v); setArea(null); }} onPick={(_k, q) => p.onPickPlace!('locations', q)} />
+            {building && <LivePicker key={building} kind="areas" label={tr('area')} value={area} onChange={setArea} onPick={(_k, q) => p.onPickPlace!('areas', q, building)} />}
           </div>
         </FormField>
       )}
       {appChoices.length > 0 && (
-        <FormField label="Which application?" optional helper="If the problem is with one of the company's applications.">
-          <Select value={appId} onChange={setAppId} clearable placeholder="Choose" options={appChoices.map((x) => ({ value: x.id, label: x.name }))} />
+        <FormField label={tr('app')} optional helper={tr('appHelp')}>
+          <Select value={appId} onChange={setAppId} clearable placeholder={tr('choose')} options={appChoices.map((x) => ({ value: x.id, label: x.name }))} />
         </FormField>
       )}
       {askDevice && p.onPickDevice && (
-        <FormField label="Which device?" optional helper="One of the devices assigned to you, if the problem is with it.">
-          <LivePicker key={whom ?? 'me'} kind="assets" label="Which device?" value={assetId} onChange={setAssetId} onPick={(_k, q) => p.onPickDevice!(q, whom)} />
+        <FormField label={tr('device')} optional helper={tr('deviceHelp')}>
+          <LivePicker key={whom ?? 'me'} kind="assets" label={tr('device')} value={assetId} onChange={setAssetId} onPick={(_k, q) => p.onPickDevice!(q, whom)} />
         </FormField>
       )}
       <RaiseFields key={deskId} fields={deskFields} values={fieldValues} onChange={setFieldValues} errors={fieldErrors} />
-      <FormField id={fid('details')} label="Details" required helper="Add dates, amounts or screenshots so the team can help faster" error={early.errorOf(fid('details'))}>
+      <FormField id={fid('details')} label={tr('details')} required helper={tr('detailsHelp')} error={early.errorOf(fid('details'))}>
         <TextArea value={details} onChange={setDetails} rows={4} maxLength={20000} />
       </FormField>
-      <FormField label="Attachments" optional helper="Sent with the ticket and checked for viruses before the team opens them.">
+      <FormField label={tr('attachments')} optional helper={tr('attachmentsHelp')}>
         <FileUpload key={formKey} accept={accept} maxSize={(desk?.attachmentMaxMb ?? 10) * 1024 * 1024} multiple upload={async () => undefined} onItemsChange={(items) => setFiles(items.filter((i) => i.status === 'done'))} />
       </FormField>
       {category?.sensitive ? (
-        <InlineAlert tone="info" title="Private by default">
-          Only the {desk?.name} agents can see tickets about {category.name.toLowerCase()}.
+        <InlineAlert tone="info" title={tr('privateDefault')}>
+          {tr('privateText', { desk: desk?.name ?? '', topic: category.name.toLowerCase() })}
         </InlineAlert>
       ) : (
-        <Checkbox checked={isPrivate} onChange={setPrivate} label="Keep this private" description="Only the team's agents can see it, not their admins." />
+        <Checkbox checked={isPrivate} onChange={setPrivate} label={tr('keepPrivate')} description={tr('keepPrivateText')} />
       )}
     </div>
   );
   const footer = (
     <>
-      <Button onClick={p.onCancel}>Cancel</Button>
+      <Button onClick={p.onCancel}>{tr('cancel')}</Button>
       <Button variant="primary" loading={busy === 'raise'} onClick={submit}>
-        Raise ticket
+        {tr('raise')}
       </Button>
     </>
   );
   return p.sheet ? (
-    <BottomSheet open={p.open} onOpenChange={p.onOpenChange} title="Raise a ticket" footer={footer}>
+    <BottomSheet open={p.open} onOpenChange={p.onOpenChange} title={tr('title')} footer={footer}>
       {body}
     </BottomSheet>
   ) : (
-    <Drawer open={p.open} onOpenChange={p.onOpenChange} title="Raise a ticket" subtitle="We route it to the right team. You can follow it in My tickets." dirty={Boolean(subject || details)} footer={footer}>
+    <Drawer open={p.open} onOpenChange={p.onOpenChange} title={tr('title')} subtitle={tr('subtitle')} dirty={Boolean(subject || details)} footer={footer}>
       {body}
     </Drawer>
   );

@@ -6,7 +6,7 @@ import { ArrowLeft, Check, LogIn, LogOut, Printer, QrCode, ScanLine, Send, UserP
 import { KioskFrame, PhoneFrame } from '../_kit/frames';
 import { Button, IconButton } from '../../components/button';
 import { Badge, type BadgeTone } from '../../components/display';
-import { EmptyState, InlineAlert } from '../../components/feedback';
+import { EmptyState, ErrorState, InlineAlert, Skeleton } from '../../components/feedback';
 import { Drawer } from '../../components/drawer';
 import { FieldRow, FormField, useTooEarly } from '../../components/field';
 import { TextField, TimeField } from '../../components/inputs';
@@ -832,23 +832,32 @@ export function PreRegisterScreen({ device = 'desk', visits: sample, today, form
       </div>
     </Card>
   ));
-  if (device === 'phone' && !live)
+  // VIS-02 phone; with live (T2-H) the same calls as the desk page: my visitors, the invite and walk-ins asking for me.
+  if (device === 'phone')
     return (
-      <PhoneFrame tab="me" title={open ? 'Invite a visitor' : 'My visitors'} back={<IconButton icon={ArrowLeft} label="Back" onClick={() => setOpen(false)} />}>
-        {open ? (
+      <PhoneFrame tab="me" title={open ? 'Invite a visitor' : 'My visitors'} back={<IconButton icon={ArrowLeft} label="Back" onClick={() => (setOpen(false), clearError())} />}>
+        {live && live.state === 'loading' ? (
+          <Skeleton height={160} />
+        ) : live && live.state !== 'ready' ? (
+          <ErrorState title="We couldn't load your visitors." description="Try again in a moment." onRetry={live.onRetry} />
+        ) : open ? (
           <>
+            {error && <InlineAlert tone="danger" title="Not sent">{error}</InlineAlert>}
             {form}
-            <Button variant="primary" icon={Send} fullWidth onClick={send}>
+            <Button variant="primary" icon={Send} fullWidth loading={busy === 'send'} onClick={send}>
               Send invite
             </Button>
           </>
         ) : (
           <>
-            {approvalCard}
+            {error && <InlineAlert tone="danger" title="Not done">{error}</InlineAlert>}
+            {live ? liveCards : approvalCard}
             {sendDialog}
-            <Button variant="primary" icon={UserPlus} fullWidth onClick={() => setOpen(true)}>
-              Invite a visitor
-            </Button>
+            {(!live || live.canChange) && (
+              <Button variant="primary" icon={UserPlus} fullWidth onClick={() => setOpen(true)}>
+                Invite a visitor
+              </Button>
+            )}
             {list}
           </>
         )}

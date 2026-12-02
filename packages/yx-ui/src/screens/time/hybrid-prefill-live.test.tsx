@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { HybridPlannerScreen } from './roster';
+import { HybridPhone, HybridPlannerScreen } from './roster';
 import { TimesheetScreen, type LiveTimesheet } from './ops';
 import type { HybridCompliance, HybridDay, HybridMe, HybridTeam, LiveHybrid } from './hybrid-live';
 import type { LivePrefill, PrefillSuggestions, PrefillTools } from './prefill-live';
@@ -164,5 +164,59 @@ describe('Timesheet pre-fill from my tools (TIM-43 live)', () => {
     expect(live.onSave).not.toHaveBeenCalled();
     await ue.click(within(drawer).getByRole('button', { name: 'Revoke' }));
     await waitFor(() => expect(live.prefill!.onDisconnect).toHaveBeenCalledWith('calendar'));
+  });
+  // T2-H part 4: at phone width Pre-fill is the TIM-43 phone page over the same unsaved week (positive and negative).
+  it('phone: Pre-fill opens the phone page; accept changes the week, Back returns to the grid; nothing saved', async () => {
+    const live = sheet(prefill());
+    render(<TimesheetScreen live={live} phone />);
+    await ue.click(screen.getByRole('button', { name: 'Pre-fill from my tools' }));
+    expect(screen.getByRole('heading', { name: 'Pre-fill' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const items = screen.getAllByRole('listitem').filter((li) => within(li).queryByRole('button', { name: 'Accept' }));
+    await ue.click(within(items[1]).getByRole('button', { name: 'Accept' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a project first');
+    await ue.click(within(items[0]).getByRole('button', { name: 'Accept' }));
+    expect(screen.getByText('Added to Wed · FSSAI')).toBeInTheDocument();
+    await ue.click(screen.getAllByRole('button', { name: 'Back to timesheet' })[0]);
+    expect(screen.getByRole('heading', { name: 'My timesheet' })).toBeInTheDocument();
+    expect(live.onSave).not.toHaveBeenCalled();
+  });
+
+  it('phone: not set up for the company says so; tools that fail to load offer a retry', async () => {
+    const r = render(<TimesheetScreen live={sheet(prefill({ tools: { state: 'ready', data: TOOLS(false, false) } }))} phone />);
+    await ue.click(screen.getByRole('button', { name: 'Pre-fill from my tools' }));
+    expect(screen.getByText('Not set up for your company')).toBeInTheDocument();
+    r.unmount();
+    const retry = vi.fn();
+    render(<TimesheetScreen live={sheet(prefill({ tools: { state: 'error', data: null, onRetry: retry } }))} phone />);
+    await ue.click(screen.getByRole('button', { name: 'Pre-fill from my tools' }));
+    await ue.click(screen.getByRole('button', { name: /Try again|Retry/ }));
+    expect(retry).toHaveBeenCalled();
+  });
+});
+
+// T2-H part 4: the TIM-41 phone screen takes the same live props (positive and negative).
+describe('Hybrid office days on a phone (TIM-41 live)', () => {
+  it('the day list: Save with no change says why; a pick saves the same plan with a toast', async () => {
+    const live = hybrid();
+    render(<HybridPhone live={live} />);
+    expect(screen.getByRole('heading', { name: 'My office days' })).toBeInTheDocument();
+    expect(screen.getByText('You: 1 of 3 office days')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Save plan' }));
+    expect((await screen.findAllByText('No changes yet: pick office days first'))[0]).toBeInTheDocument();
+    expect(live.onPlan).not.toHaveBeenCalled();
+    await ue.click(within(screen.getByRole('radiogroup', { name: '2 Nov 2026' })).getByRole('radio', { name: 'Office' }));
+    await ue.click(screen.getByRole('button', { name: 'Save plan' }));
+    await waitFor(() => expect(live.onPlan).toHaveBeenCalledWith({ days: [{ on: NW, place: 'office' }] }));
+  });
+
+  it('a failed load retries; no employee record says so', async () => {
+    const retry = vi.fn();
+    const r = render(<HybridPhone live={hybrid({ me: { state: 'error', data: null, onRetry: retry } })} />);
+    await ue.click(screen.getByRole('button', { name: /Try again|Retry/ }));
+    expect(retry).toHaveBeenCalled();
+    r.unmount();
+    render(<HybridPhone live={hybrid({ me: { state: 'ready', data: { ...ME, employee: null, rule: null }, onRetry: vi.fn() } })} />);
+    expect(screen.getByText('You have no employee record here')).toBeInTheDocument();
   });
 });

@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
-import { InternalJobsScreen, JobWorkspaceScreen, type InternalApplication, type LiveInternalJobs, type LiveJobWorkspace } from './hiring-plan';
+import { InternalJobsPhone, InternalJobsScreen, JobWorkspaceScreen, type InternalApplication, type LiveInternalJobs, type LiveJobWorkspace } from './hiring-plan';
 import { JOBS, POSTINGS } from './hiring-data';
 
 // HIR-13 internal jobs, the designed screen with `live`, and the job workspace's "Referrals & internal" tab (answer 226):
@@ -143,5 +143,40 @@ describe('Answer 226: the job workspace "Referrals & internal" tab (live)', () =
     show(<InternalJobsScreen jobs={OPEN} applications={[{ ...APPS[0]!, waitingForManager: true }, ...APPS.slice(1).map((a) => ({ ...a, waitingForManager: false }))]} />);
     const card = screen.getByText('My applications').closest('section, div')!.parentElement!;
     expect(within(card).getAllByText(/Waiting for your manager/)).toHaveLength(1);
+  });
+});
+
+// T2-H part 4: the HIR-13 phone screen takes the same live props (positive and negative).
+describe('HIR-13 Internal jobs on a phone (live)', () => {
+  it('applies from the bottom sheet with a toast; too early sends nothing', async () => {
+    const l = live();
+    show(<InternalJobsPhone jobs={OPEN} applications={APPS} live={l} />);
+    expect(screen.getByText('Assessment')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: `Apply for ${OPEN[0]!.title}` }));
+    await ue.click(screen.getByRole('button', { name: 'Send application' }));
+    expect(await screen.findByText('Say why you are interested in this job.')).toBeInTheDocument();
+    expect(l.onApply).not.toHaveBeenCalled();
+    await ue.type(screen.getByRole('textbox', { name: /Why are you interested/ }), 'I led QA on Line 3.');
+    await ue.click(screen.getByRole('button', { name: 'Send application' }));
+    expect(l.onApply).toHaveBeenCalledWith({ jobId: OPEN[0]!.id, note: 'I led QA on Line 3.', resumeBase64: null });
+    expect((await screen.findAllByText(`Applied for ${OPEN[0]!.title}`)).length).toBeGreaterThan(0);
+  });
+
+  it('not eligible yet: pressing says why and sends nothing; nothing open says so; error retries', async () => {
+    const l = live({ eligibility: { eligible: false, title: 'You can apply after 12 months in your current role', detail: 'Company rule.' } });
+    const r = show(<InternalJobsPhone jobs={OPEN} applications={[]} live={l} />);
+    await ue.click(screen.getByRole('button', { name: `Apply for ${OPEN[0]!.title}` }));
+    await ue.click(screen.getByRole('button', { name: 'Send application' }));
+    expect(screen.getAllByText('You can apply after 12 months in your current role').length).toBeGreaterThan(0);
+    expect(l.onApply).not.toHaveBeenCalled();
+    r.unmount();
+    const r2 = show(<InternalJobsPhone jobs={[]} applications={[]} live={live()} />);
+    expect(screen.getByText('No internal openings right now.')).toBeInTheDocument();
+    expect(screen.getByText(/applied to any internal job yet/)).toBeInTheDocument();
+    r2.unmount();
+    const l3 = live({ state: 'error' });
+    show(<InternalJobsPhone jobs={[]} applications={[]} live={l3} />);
+    await ue.click(screen.getByRole('button', { name: /Try again|Retry/ }));
+    expect(l3.onRetry).toHaveBeenCalled();
   });
 });

@@ -1,7 +1,8 @@
 // Reusable pieces for the People screens (M01, P02, P05, P06). Token-only CSS in people.css.
 import { useState, type ReactNode } from 'react';
 import { ChevronDown, Eye, EyeOff, Lock } from 'lucide-react';
-import { DesktopFrame, type PanelSection } from '../_kit/frames';
+import { DesktopFrame, PhoneFrame, type PanelSection } from '../_kit/frames';
+import { PageHeader } from '../../components/shell';
 import { PlainTable } from '../../components/plain-table';
 import { useTerm } from '../../lib/terms';
 import { Badge, PersonLabel, type BadgeTone } from '../../components/display';
@@ -68,6 +69,32 @@ export function MeFrame({ active, children }: { active: MePage; children: ReactN
     <DesktopFrame area="people" panelTitle="Me" panel={[{ items: items.map((label) => ({ label, active: label === active })) }]}>
       {children}
     </DesktopFrame>
+  );
+}
+
+/**
+ * T2-H (answer 2741): a Me page, on a desk in the Me frame with its page header, on a phone in the designed phone frame
+ * (the title in the phone header, then the description and the header's actions). The page's own body is the same.
+ */
+export function MePageFrame({ phone, active, title, status, description, actions, children }: { phone?: boolean; active: MePage; title: string; status?: ReactNode; description?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  if (phone)
+    return (
+      <PhoneFrame tab="me" title={title}>
+        {status}
+        {description && (
+          <Text as="p" size="sm" tone="secondary">
+            {description}
+          </Text>
+        )}
+        {actions}
+        {children}
+      </PhoneFrame>
+    );
+  return (
+    <MeFrame active={active}>
+      <PageHeader title={title} status={status} description={description} actions={actions} />
+      {children}
+    </MeFrame>
   );
 }
 

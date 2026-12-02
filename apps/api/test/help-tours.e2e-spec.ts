@@ -116,6 +116,19 @@ describe('Help H-5: first-run tours (944)', () => {
     expect((await api('hrA', 'put', '/help/tours/stopped').send({ stopped: false }).expect(200)).body.stopped).toBe(false);
   });
 
+  it('T2-H 2928: the phone first-run shows once a person; Skip counts; it follows the person; bad input refused', async () => {
+    expect((await api('plainA', 'get', '/help/tours/phone-first-run').expect(200)).body).toEqual({ show: true, status: null });
+    await api('plainA', 'put', '/help/tours/phone-first-run').send({ status: 'in_progress' }).expect(400);
+    expect((await api('plainA', 'put', '/help/tours/phone-first-run').send({ status: 'skipped' }).expect(200)).body).toEqual({ show: false, status: 'skipped' });
+    // Server side: a new sign-in (another phone) still sees it as shown; someone else in the company still gets it.
+    const again = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: `tour-a-${run}`, email: `plaina-${run}@tour.test`, password: PASSWORD }).expect(200)).body.accessToken;
+    expect((await api(again, 'get', '/help/tours/phone-first-run').expect(200)).body.show).toBe(false);
+    expect((await api('hrA', 'get', '/help/tours/phone-first-run').expect(200)).body.show).toBe(true);
+    expect((await api('hrA', 'put', '/help/tours/phone-first-run').send({ status: 'completed' }).expect(200)).body.status).toBe('completed');
+    // The phone first-run is not one of the four tours.
+    expect(((await api('plainA', 'get', '/help/tours').expect(200)).body.tours as { id: string }[]).some((t) => t.id === 'phone_first_run')).toBe(false);
+  });
+
   it("the company setting 'First-run tours' off stops them for everyone there; acting is refused", async () => {
     await api('adminA', 'put', '/org/settings').send({ key: 'help.tours.show', scopeType: 'tenant', value: 'off' }).expect(200);
     expect((await api('hrA', 'get', '/help/tours').expect(200)).body).toEqual({ show: false, stopped: false, tours: [] });
@@ -123,6 +136,7 @@ describe('Help H-5: first-run tours (944)', () => {
     await api('adminA', 'put', '/org/settings').send({ key: 'help.tours.show', scopeType: 'tenant', value: 'on' }).expect(200);
     token.acting = (await api('adminA', 'post', `/auth/impersonate/${users.setupA}`).expect(200)).body.accessToken;
     await api('acting', 'get', '/help/tours').expect(403);
+    await api('acting', 'get', '/help/tours/phone-first-run').expect(403);
     await api('acting', 'put', '/help/tours/admin').send({ version: 2, status: 'completed', step: 2 }).expect(403);
   });
 });

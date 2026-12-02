@@ -22,7 +22,7 @@ import { Text } from '../../components/foundations';
 import { formatDate, formatINR } from '../../lib/format';
 import { abscondingState, addWorkingDays, daysBetween, fnfTotals, gratuity, splitByShares, type FnfLine, type Persona } from './people-logic';
 import { CLEARANCE, DEATH_PAYEES, DEPROVISIONING, EXIT_CASES, HOLIDAYS, ME, MEERA, MEERA_FNF, TODAY } from './people-data';
-import { DueCountdown, exportCsv, ExplainedLines, ListSkeleton, MeFrame, PeopleFrame, StatusBadge, StatusChecklist, useSay, type ChecklistRow } from './people-kit';
+import { DueCountdown, exportCsv, ExplainedLines, ListSkeleton, MeFrame, MePageFrame, PeopleFrame, StatusBadge, StatusChecklist, useSay, type ChecklistRow } from './people-kit';
 import { HandoffCard, HrFactsDialog, NoticeDialog, SignOffDialog, WithdrawExitDialog, type ExitCaseScreenProps } from './live/exits';
 import { PayeesDialog } from './live/special';
 import { VrsApply } from './relations';
@@ -111,21 +111,21 @@ function ResignationFields({ data, draft, setDraft, tried = false }: { data: MyR
   );
 }
 
-function ResignationForm({ data, live, initial }: { data: MyResignation; live: LiveResignation; initial: ResignDraft }) {
+function ResignationForm({ data, live, initial, phone }: { data: MyResignation; live: LiveResignation; initial: ResignDraft; phone?: boolean }) {
   const [draft, setDraft] = useState(initial);
   const [tried, setTried] = useState(false);
   const [asking, setAsking] = useState(false);
   const n = data.notice;
   const wanted = draft.lwd ? dayKey(draft.lwd) : null;
   return (
-    <MeFrame active="My exit">
-      <PageHeader title="Resign" description={RESIGN_TEXT} />
+    <MePageFrame phone={phone} active="My exit" title="Resign" description={RESIGN_TEXT}>
       {live.vrs && <VrsApply schemes={live.vrs.schemes} today={data.today} onApply={live.vrs.onApply} />}
       {n ? (
         <>
           <ResignationFields data={data} draft={draft} setDraft={setDraft} tried={tried} />
-          <div className="yx-ppl__row">
+          <div className={phone ? 'yx-ppl__stack' : 'yx-ppl__row'}>
             <Button
+              fullWidth={phone}
               onClick={() => {
                 setDraft(NO_DRAFT);
                 setTried(false);
@@ -135,6 +135,7 @@ function ResignationForm({ data, live, initial }: { data: MyResignation; live: L
             </Button>
             <Button
               variant="primary"
+              fullWidth={phone}
               onClick={() => {
                 setTried(true);
                 if (draft.reason && draft.text.trim().length >= 3) setAsking(true);
@@ -160,7 +161,7 @@ function ResignationForm({ data, live, initial }: { data: MyResignation; live: L
           }}
         />
       )}
-    </MeFrame>
+    </MePageFrame>
   );
 }
 
@@ -190,15 +191,14 @@ function WithdrawResignationDialog({ accepted, onClose, onWithdraw }: { accepted
   );
 }
 
-function ResignationStatus({ k, today, live }: { k: MyExit; today: string; live: LiveResignation }) {
+function ResignationStatus({ k, today, live, phone }: { k: MyExit; today: string; live: LiveResignation; phone?: boolean }) {
   const [withdrawing, setWithdrawing] = useState(false);
   const s = RESIGN_STATUS[k.status];
   const canWithdraw = (k.status === 'submitted' || k.status === 'accepted') && !k.pendingChange && k.initiatedBy === 'employee';
   const day = (iso: string) => formatDate(isoDay(iso));
   const facts = [`Submitted ${day(k.submittedOn)}`, `notice ${k.noticeLabel}`, `last working day ${day(k.lastDay)}${k.status === 'submitted' ? ' (by notice)' : ''}`, ...(k.requestedLwd ? [`you asked to leave on ${day(k.requestedLwd)}`] : [])];
   return (
-    <MeFrame active="My exit">
-      <PageHeader title="Your resignation" status={<Badge tone={s.tone}>{s.label}</Badge>} description={facts.join(' · ')} actions={canWithdraw ? <Button onClick={() => setWithdrawing(true)}>Withdraw resignation</Button> : undefined} />
+    <MePageFrame phone={phone} active="My exit" title="Your resignation" status={<Badge tone={s.tone}>{s.label}</Badge>} description={facts.join(' · ')} actions={canWithdraw ? <Button fullWidth={phone} onClick={() => setWithdrawing(true)}>Withdraw resignation</Button> : undefined}>
       {k.pendingChange?.kind === 'withdrawal' && (
         <InlineAlert tone="info" title="Withdrawal asked for">
           Your manager and HR decide on it.
@@ -233,16 +233,15 @@ function ResignationStatus({ k, today, live }: { k: MyExit; today: string; live:
         />
       </Card>
       {withdrawing && <WithdrawResignationDialog accepted={k.status === 'accepted'} onClose={() => setWithdrawing(false)} onWithdraw={live.onWithdraw} />}
-    </MeFrame>
+    </MePageFrame>
   );
 }
 
-function LiveResignationSheet({ live, initial }: { live: LiveResignation; initial: ResignDraft }) {
+function LiveResignationSheet({ live, initial, phone }: { live: LiveResignation; initial: ResignDraft; phone?: boolean }) {
   const d = live.data;
   if (live.state !== 'ready' || !d)
     return (
-      <MeFrame active="My exit">
-        <PageHeader title="Resign" description={RESIGN_TEXT} />
+      <MePageFrame phone={phone} active="My exit" title="Resign" description={RESIGN_TEXT}>
         {live.state === 'error' ? (
           <ErrorState title="We couldn't load your resignation" description="Check your connection and try again." onRetry={live.onRetry} />
         ) : live.state === 'no-access' ? (
@@ -250,9 +249,9 @@ function LiveResignationSheet({ live, initial }: { live: LiveResignation; initia
         ) : (
           <ListSkeleton label="Loading your resignation" />
         )}
-      </MeFrame>
+      </MePageFrame>
     );
-  return d.current ? <ResignationStatus k={d.current} today={d.today} live={live} /> : <ResignationForm data={d} live={live} initial={initial} />;
+  return d.current ? <ResignationStatus k={d.current} today={d.today} live={live} phone={phone} /> : <ResignationForm data={d} live={live} initial={initial} phone={phone} />;
 }
 
 const plusDays = (date: Date, n: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + n);
@@ -296,12 +295,17 @@ function sampleResignation(today: Date, current: Partial<MyExit> | null, vrs: bo
 }
 
 // PPL-18: the story shows the sample (`current`: the resignation as sent); the app passes `live`.
-export function ResignationSheet({ today = TODAY, requested = null, current = null, vrs = false, live }: { today?: Date; requested?: Date | null; current?: Partial<MyExit> | null; vrs?: boolean; live?: LiveResignation }) {
-  return <LiveResignationSheet live={live ?? sampleResignation(today, current, vrs)} initial={live ? NO_DRAFT : { reason: 'better_opportunity', text: '', lwd: requested }} />;
+export function ResignationSheet({ today = TODAY, requested = null, current = null, vrs = false, live, phone }: { today?: Date; requested?: Date | null; current?: Partial<MyExit> | null; vrs?: boolean; live?: LiveResignation; /** T2-H: the phone layout (ResignationPhone). */ phone?: boolean }) {
+  return <LiveResignationSheet live={live ?? sampleResignation(today, current, vrs)} initial={live ? NO_DRAFT : { reason: 'better_opportunity', text: '', lwd: requested }} phone={phone} />;
 }
 
 // PPL-18 · phone
-export function ResignationPhone({ today, requested = null }: { today: Date; requested?: Date | null }) {
+export function ResignationPhone({ today, requested = null, live }: { today: Date; requested?: Date | null; /** T2-H: Me › Resign on a phone, the same form, status and calls. */ live?: LiveResignation }) {
+  if (live) return <ResignationSheet live={live} phone />;
+  return <SampleResignationPhone today={today} requested={requested} />;
+}
+
+function SampleResignationPhone({ today, requested }: { today: Date; requested: Date | null }) {
   const [draft, setDraft] = useState<ResignDraft>({ reason: 'better_opportunity', text: '', lwd: requested });
   return (
     <PhoneFrame tab="me" title="Resign">
@@ -1013,7 +1017,44 @@ export function ClearanceSignoffs({ owner, live }: { owner?: string; live?: Live
 }
 
 // PPL-20 · phone
-export function ClearancePhone() {
+/** T2-H: my open sign-offs on a phone (the Clearance page's own call), each signed off in the same dialog. */
+function LiveClearancePhone({ live }: { live: LiveClearance }) {
+  const [signing, setSigning] = useState<MyClearanceItem | null>(null);
+  const open = live.rows.filter((r) => r.status === 'open');
+  return (
+    <PhoneFrame tab="requests" title="Clearance">
+      {live.state === 'loading' ? (
+        <ListSkeleton label="Loading your sign-offs" />
+      ) : live.state === 'error' ? (
+        <ErrorState title="We couldn't load your sign-offs." description="Try again in a moment." onRetry={live.onRetry} />
+      ) : live.state === 'no-access' ? (
+        <NoAccessState what="clearance sign-offs" grantedBy="HR" />
+      ) : open.length ? (
+        <ul className="yx-ppl__checklist" aria-label="Your sign-offs">
+          {open.map((c) => (
+            <li key={c.id} className="yx-ppl__check-row">
+              <div className="yx-ppl__check-main">
+                <span className="yx-ppl__check-title">{`${c.person} · ${LIVE_DEPT[c.department]}`}</span>
+                <Text size="sm" tone="secondary">{`${c.blockedReason ? `${c.title} · blocked: ${c.blockedReason}` : c.title} · leaves ${formatDate(isoDay(c.lastDay))}`}</Text>
+              </div>
+              <div className="yx-ppl__check-action">
+                <Button size="sm" fullWidth onClick={() => setSigning(c)}>
+                  Sign off
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState compact title="No sign-offs waiting for you." description="Items for people leaving that you or your team look after show here." />
+      )}
+      {signing && <SignOffDialog item={signing} onClose={() => setSigning(null)} onSignOff={live.onSignOff} />}
+    </PhoneFrame>
+  );
+}
+
+export function ClearancePhone({ live }: { live?: LiveClearance } = {}) {
+  if (live) return <LiveClearancePhone live={live} />;
   return (
     <PhoneFrame tab="requests" title="Clearance">
       <Text as="p">Meera Iyer · leaves {formatDate(MEERA.lwd)}</Text>
@@ -1062,7 +1103,7 @@ const INTERVIEW_FORM: FormDef = {
 const MEERA_ANSWERS = { main_reason: 'growth', would_return: 'yes', rating: 4, keep: 'The lab team and the day-30 check-ins.', change: "I wanted a lead role and it wasn't open this year." };
 const blank = (v: unknown) => v === undefined || v === null || v === '';
 
-function MyExitInterview({ live, initial }: { live: Extract<LiveExitInterview, { kind: 'mine' }>; initial: Record<string, unknown> }) {
+function MyExitInterview({ live, initial, phone }: { live: Extract<LiveExitInterview, { kind: 'mine' }>; initial: Record<string, unknown>; phone?: boolean }) {
   const [answers, setAnswers] = useState(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<string | null>(null);
@@ -1085,8 +1126,7 @@ function MyExitInterview({ live, initial }: { live: Extract<LiveExitInterview, {
     }
   };
   return (
-    <MeFrame active="My exit">
-      <PageHeader title="Exit interview" description="About 5 minutes. Only HR reads your answers; your manager only learns that you answered." />
+    <MePageFrame phone={phone} active="My exit" title="Exit interview" description="About 5 minutes. Only HR reads your answers; your manager only learns that you answered.">
       {live.state !== 'ready' || !d ? (
         live.state === 'error' ? (
           <ErrorState title="We couldn't load your exit interview" description="Check your connection and try again." onRetry={live.onRetry} />
@@ -1106,13 +1146,13 @@ function MyExitInterview({ live, initial }: { live: Extract<LiveExitInterview, {
           )}
           <TaskForm form={d.form} answers={answers} onChange={setAnswers} errors={errors} />
           <div className="yx-ppl__row">
-            <Button variant="primary" loading={busy} onClick={() => void send()}>
+            <Button variant="primary" fullWidth={phone} loading={busy} onClick={() => void send()}>
               Send answers
             </Button>
           </div>
         </>
       )}
-    </MeFrame>
+    </MePageFrame>
   );
 }
 
@@ -1184,18 +1224,23 @@ function ExitInterviewAnswers({ live }: { live: Extract<LiveExitInterview, { kin
 }
 
 // PPL-21: the story shows the sample (the API's starter form, Meera's answers); the app passes `live`.
-export function ExitInterview({ persona = 'emp', live }: { persona?: Persona; live?: LiveExitInterview }) {
+export function ExitInterview({ persona = 'emp', live, phone }: { persona?: Persona; live?: LiveExitInterview; /** T2-H: the leaver's form in the phone layout (ExitInterviewPhone). */ phone?: boolean }) {
   const none = async () => {};
   const shown: LiveExitInterview =
     live ??
     (persona === 'hr'
       ? { kind: 'hr', state: 'ready', onRetry: () => {}, name: MEERA.name, data: { form: INTERVIEW_FORM, status: 'submitted', submittedAt: '2026-09-26T10:00:00Z', answers: MEERA_ANSWERS, hrNotes: 'Wants a lead role; open to returning in 2027 if the Chennai quality manager role is approved. Rehire eligible.' }, onNotes: none, onBack: () => {} }
       : { kind: 'mine', state: 'ready', onRetry: () => {}, data: { form: INTERVIEW_FORM, status: 'sent', lastDay: '2026-10-19' }, onSubmit: none });
-  return shown.kind === 'hr' ? <ExitInterviewAnswers key={shown.data ? 'loaded' : 'loading'} live={shown} /> : <MyExitInterview live={shown} initial={live ? {} : MEERA_ANSWERS} />;
+  return shown.kind === 'hr' ? <ExitInterviewAnswers key={shown.data ? 'loaded' : 'loading'} live={shown} /> : <MyExitInterview live={shown} initial={live ? {} : MEERA_ANSWERS} phone={phone} />;
 }
 
 // PPL-21 · phone
-export function ExitInterviewPhone() {
+export function ExitInterviewPhone({ live }: { /** T2-H: the leaver's own interview on a phone, the same form and call. */ live?: LiveExitInterview } = {}) {
+  if (live) return <ExitInterview live={live} phone />;
+  return <SampleExitInterviewPhone />;
+}
+
+function SampleExitInterviewPhone() {
   const [answers, setAnswers] = useState<Record<string, unknown>>(MEERA_ANSWERS);
   return (
     <PhoneFrame tab="me" title="Exit interview" hideTabs>

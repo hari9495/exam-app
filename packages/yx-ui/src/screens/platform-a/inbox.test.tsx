@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ToastProvider } from '../../components/notify';
+import { YxI18nProvider } from '../../i18n';
 import { ApprovalsInboxPhone, ApprovalsInboxScreen, DelegationPhone, MyRequestsScreen, NotificationsInboxScreen, RequestSheetScreen, type LiveApprovals } from './inbox';
 import { APPROVALS, MY_REQUESTS, NOTIFICATIONS, SENT_BY_ME, type ApprovalRow } from './platform-data';
 
@@ -439,5 +440,28 @@ describe('PLT-04 / PLT-07 phone live', () => {
   it('DelegationPhone live shows who delegated to me', () => {
     render(<DelegationPhone live={delegation} />);
     expect(screen.getByText('Karthik S')).toBeInTheDocument();
+  });
+});
+
+// T2-G 2913: the approval decision sheet in Hindi; English without the reader language.
+describe('T2-G 2913: the decision sheet in Hindi', () => {
+  const today = new Date(2026, 10, 3);
+  const row = (id: string): ApprovalRow => ({ id, ref: id.toUpperCase(), type: 'Service request', requester: 'Arjun Kulkarni', requesterRole: '', summary: `Laptop ${id}`, detail: 'Step 1 of 2: Manager', submitted: today, due: null, step: 'Manager', lowRisk: true, policy: { ok: true }, status: 'Waiting', context: ['Item: New laptop'] });
+  const delegation = { meId: 'me', meName: 'Divya', today, people: [], onFindPeople: () => undefined, current: null, waiting: 2, onSave: vi.fn(), onEnd: vi.fn(), delegatedToYou: [], approvalsHref: '/yx/approvals' };
+  const live = (): LiveApprovals => ({ today, onDecide: vi.fn(async () => undefined), onBulkApprove: vi.fn(async () => []), delegation, onDone: vi.fn() });
+  it('a Hindi reader: Do not approve needs a reason, said in Hindi; nothing is sent', async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const l = live();
+    render(<YxI18nProvider locale="hi"><ApprovalsInboxScreen waiting={[row('a')]} sent={[]} history={[]} openId="a" live={l} /></YxI18nProvider>);
+    const panel = await screen.findByRole('dialog');
+    expect(within(panel).getByText('संदर्भ')).toBeInTheDocument();
+    await u.click(within(panel).getByRole('button', { name: 'मंज़ूर न करें' }));
+    await u.click(within(panel).getByRole('button', { name: 'मंज़ूर न करें' }));
+    expect(within(panel).getByText('कारण बताएँ, ताकि माँगने वाले को पता चले।')).toBeInTheDocument();
+    expect(l.onDecide).not.toHaveBeenCalled();
+  });
+  it('negative: English without the reader language', async () => {
+    render(<ApprovalsInboxScreen waiting={[row('a')]} sent={[]} history={[]} openId="a" live={live()} />);
+    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Do not approve' })).toBeInTheDocument();
   });
 });

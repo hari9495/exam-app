@@ -26,7 +26,7 @@ import { DesktopFrame, PhoneFrame } from '../_kit/frames';
 import { HOLIDAYS_2026, ME, TODAY } from '../_kit/data';
 import { ListPage, bulkApprovable, bulkNotApprovable, homePanel, leaveEffect, toneFor, validateDelegation } from './platform-kit';
 import { PEOPLE, type ApprovalRow, type MyRequest, type NotifCategory, type PlatformNotification } from './platform-data';
-import { useYxT } from '../../i18n';
+import { useRequestStatus, useRequestWhere, useYxT } from '../../i18n';
 
 /* ================================================================ PLT-03 Notifications inbox */
 
@@ -494,6 +494,8 @@ export interface LiveReassign {
 type LiveDecision = { decide: LiveDecide; today: Date; reassign?: LiveReassign; onlyReassign?: boolean };
 
 function useApprovalDecision(row: ApprovalRow, defaultDecision: Decision, onDone: (text: string) => void, actionable: boolean, live?: LiveDecision) {
+  // T2-G 2913: the decision sheet in the reader's language (the design's sample path stays English).
+  const td = useYxT('decision');
   const [decision, setDecision] = useState<Decision>(defaultDecision);
   const [reason, setReason] = useState('');
   const [to, setTo] = useState<string | null>(null);
@@ -512,9 +514,9 @@ function useApprovalDecision(row: ApprovalRow, defaultDecision: Decision, onDone
     setFailed(null);
     try {
       await live.decide(d, reason.trim());
-      onDone(d === 'approve' ? 'Approved' : d === 'send_back' ? LIVE_SENDBACK.done : 'Not approved');
+      onDone(d === 'approve' ? td('approved') : d === 'send_back' ? td('sentBack') : td('notApproved'));
     } catch (e) {
-      setFailed(e instanceof Error && e.message ? e.message : 'That did not work. Try again.');
+      setFailed(e instanceof Error && e.message ? e.message : td('failed'));
     } finally {
       setBusy(null);
     }
@@ -526,9 +528,9 @@ function useApprovalDecision(row: ApprovalRow, defaultDecision: Decision, onDone
     setFailed(null);
     try {
       await live.reassign.onReassign(row, to, reason.trim());
-      onDone(`Reassigned to ${people.find((p) => p.id === to)?.name ?? 'them'}`);
+      onDone(td('reassigned', { who: people.find((p) => p.id === to)?.name ?? td('them') }));
     } catch (e) {
-      setFailed(e instanceof Error && e.message ? e.message : 'That did not work. Try again.');
+      setFailed(e instanceof Error && e.message ? e.message : td('failed'));
     } finally {
       setBusy(null);
     }
@@ -551,21 +553,24 @@ function useApprovalDecision(row: ApprovalRow, defaultDecision: Decision, onDone
     if (live) return void send(decision === 'sendback' ? 'send_back' : 'reject');
     onDone(decision ? DECISION_TEXT[decision].done : 'Approved');
   };
-  const text = decision ? (live ? (decision === 'sendback' ? LIVE_SENDBACK : decision === 'reassign' ? DECISION_TEXT.reassign : LIVE_REJECT) : DECISION_TEXT[decision]) : null;
+  const liveSendBack = { title: td('sendBackTitle'), field: td('whatToChange'), confirm: td('sendBack'), done: td('sentBack') };
+  const liveReject = { title: td('rejectTitle'), field: td('reason'), confirm: td('doNotApprove'), done: td('notApproved') };
+  const liveReassign = { ...DECISION_TEXT.reassign, title: td('reassignTitle'), field: td('reassignTo'), confirm: td('reassign') };
+  const text = decision ? (live ? (decision === 'sendback' ? liveSendBack : decision === 'reassign' ? liveReassign : liveReject) : DECISION_TEXT[decision]) : null;
   const body = (
     <div className="yx-plt-stack">
       {failed && (
-        <InlineAlert tone="danger" title="Not decided">
+        <InlineAlert tone="danger" title={td('notDecided')}>
           {failed}
         </InlineAlert>
       )}
       {!row.policy.ok && (
-        <InlineAlert tone="warning" title="Policy flag">
+        <InlineAlert tone="warning" title={td('policyFlag')}>
           {row.policy.reason}
         </InlineAlert>
       )}
       {row.receipt && (
-        <Card title="Receipt">
+        <Card title={td('receipt')}>
           <div className="yx-plt-receipt">
             <div className="yx-plt-receipt__thumb" aria-hidden="true">
               <Icon icon={Receipt} size="md" />
@@ -576,16 +581,16 @@ function useApprovalDecision(row: ApprovalRow, defaultDecision: Decision, onDone
                 <span key={l}>{l}</span>
               ))}
               <span>
-                <Button size="sm" icon={FileText}>View receipt</Button>
+                <Button size="sm" icon={FileText}>{td('viewReceipt')}</Button>
               </span>
             </div>
           </div>
         </Card>
       )}
       {row.teamOff && (
-        <Card title="Team on these days" actions={<Link href="#leave-calendar">Team calendar</Link>}>
+        <Card title={td('teamOff')} actions={<Link href="#leave-calendar">{td('teamCalendar')}</Link>}>
           {row.teamOff.length === 0 ? (
-            <p className="yx-plt-muted">Nobody else in the team is off.</p>
+            <p className="yx-plt-muted">{td('nobodyOff')}</p>
           ) : (
             <ul className="yx-plt-list">
               {row.teamOff.map((t) => (
@@ -597,7 +602,7 @@ function useApprovalDecision(row: ApprovalRow, defaultDecision: Decision, onDone
           )}
         </Card>
       )}
-      <Card title="Context">
+      <Card title={td('context')}>
         <ul className="yx-plt-list">
           {row.context.map((c) => (
             <li key={c}>{c}</li>
@@ -609,10 +614,10 @@ function useApprovalDecision(row: ApprovalRow, defaultDecision: Decision, onDone
         <Card title={text.title}>
           {decision === 'reassign' ? (
             <div className="yx-plt-stack">
-              <FormField id="ap-reassign-to" label={text.field} required error={tried && !to ? 'Choose who approves it instead.' : null} helper="Never the person who asked. YukthiX checks they can approve this step.">
+              <FormField id="ap-reassign-to" label={text.field} required error={tried && !to ? td('eTo') : null} helper={td('toHelp')}>
                 <PersonPicker people={people} value={to} onChange={setTo} onSearchChange={live?.reassign?.onFindPeople} />
               </FormField>
-              <FormField id="ap-reassign-reason" label="Reason" required error={tried && reason.trim().length < 10 ? 'Say why you are moving it in at least 10 characters, so both approvers know.' : null} helper="Both approvers see it; it is kept in the request's history.">
+              <FormField id="ap-reassign-reason" label={td('reason')} required error={tried && reason.trim().length < 10 ? td('eReassignWhy') : null} helper={td('reassignHelp')}>
                 <TextArea value={reason} onChange={setReason} rows={2} />
               </FormField>
             </div>
@@ -621,8 +626,8 @@ function useApprovalDecision(row: ApprovalRow, defaultDecision: Decision, onDone
               id="ap-reason"
               label={text.field}
               required
-              error={tried && reason.trim().length < (live ? 1 : 5) ? (live ? (decision === 'sendback' ? 'Say what to change, so the person who asked knows.' : 'Say why, so the person who asked knows.') : decision === 'exception' ? 'Say why this is fine; it is kept in the audit trail.' : 'Write a reason the requester can act on.') : null}
-              helper={decision === 'sendback' ? (live ? 'They change the request and send it again.' : 'The requester edits and resubmits. Unchanged requests resume at your step.') : decision === 'exception' ? 'Kept with the request for finance and audit.' : undefined}
+              error={tried && reason.trim().length < (live ? 1 : 5) ? (live ? (decision === 'sendback' ? td('eChange') : td('eWhy')) : decision === 'exception' ? 'Say why this is fine; it is kept in the audit trail.' : 'Write a reason the requester can act on.') : null}
+              helper={decision === 'sendback' ? (live ? td('changeHelp') : 'The requester edits and resubmits. Unchanged requests resume at your step.') : decision === 'exception' ? 'Kept with the request for finance and audit.' : undefined}
             >
               <TextArea value={reason} onChange={setReason} rows={3} />
             </FormField>
@@ -633,15 +638,15 @@ function useApprovalDecision(row: ApprovalRow, defaultDecision: Decision, onDone
   );
   const footer = !actionable || row.status !== 'Waiting' ? undefined : live && row.decideAt ? (
     <div className="yx-plt-decide">
-      <span className="yx-plt-muted">Decided on its own page, with a fresh sign-in check.</span>
+      <span className="yx-plt-muted">{td('ownPage')}</span>
       <span className="yx-plt-decide__gap" />
       <Button asChild variant="primary">
-        <a href={row.decideAt}>Open to decide</a>
+        <a href={row.decideAt}>{td('openDecide')}</a>
       </Button>
     </div>
   ) : decision && text ? (
     <div className="yx-plt-decide">
-      <Button onClick={() => pick(null)}>Cancel</Button>
+      <Button onClick={() => pick(null)}>{td('cancel')}</Button>
       <Button variant={decision === 'reject' ? 'danger' : 'primary'} loading={busy === 'reject' || busy === 'send_back' || busy === 'reassign'} onClick={confirm}>
         {text.confirm}
       </Button>
@@ -649,21 +654,21 @@ function useApprovalDecision(row: ApprovalRow, defaultDecision: Decision, onDone
   ) : live?.onlyReassign || (!live && row.approver) ? (
     // "Everyone's pending" (HR): HR is not the approver, so moving it is the only action.
     <div className="yx-plt-decide">
-      <span className="yx-plt-muted">{row.approver ? `Waiting for ${row.approver}` : 'Waiting for its approver'}</span>
+      <span className="yx-plt-muted">{row.approver ? td('waitingFor', { who: row.approver }) : td('waitingApprover')}</span>
       <span className="yx-plt-decide__gap" />
       <Button variant="primary" onClick={() => pick('reassign')}>
-        Reassign
+        {td('reassign')}
       </Button>
     </div>
   ) : live ? (
     // Live: the engine approves, does not approve, sends back (where the type has it) or moves it to someone else.
     <div className="yx-plt-decide">
-      {live.reassign && <Button onClick={() => pick('reassign')}>Reassign</Button>}
+      {live.reassign && <Button onClick={() => pick('reassign')}>{td('reassign')}</Button>}
       <span className="yx-plt-decide__gap" />
-      {row.canSendBack && <Button onClick={() => pick('sendback')}>Send back</Button>}
-      <Button onClick={() => pick('reject')}>Do not approve</Button>
+      {row.canSendBack && <Button onClick={() => pick('sendback')}>{td('sendBack')}</Button>}
+      <Button onClick={() => pick('reject')}>{td('doNotApprove')}</Button>
       <Button variant="approve" icon={Check} loading={busy === 'approve'} onClick={() => void send('approve')}>
-        Approve
+        {td('approve')}
       </Button>
     </div>
   ) : (
@@ -1128,6 +1133,7 @@ export function ApprovalsInboxScreen({ waiting, sent, history, defaultTab = 'wai
 
 /** Mobile approval card (UI brief §5). */
 function ApprovalCardMobile({ r, onApprove, onOpen }: { r: ApprovalRow; onApprove: () => void; onOpen: () => void }) {
+  const t = useYxT('approvals');
   return (
     <Card>
       <div className="yx-plt-stack" data-gap="sm">
@@ -1138,7 +1144,7 @@ function ApprovalCardMobile({ r, onApprove, onOpen }: { r: ApprovalRow; onApprov
         <strong>{r.summary}</strong>
         <span className="yx-plt-muted">
           {r.detail}
-          {r.onBehalfOf ? ` · for ${r.onBehalfOf}` : ''}
+          {r.onBehalfOf ? t('forWhom', { who: r.onBehalfOf }) : ''}
         </span>
         <span>
           <DueCell due={r.due} />
@@ -1146,10 +1152,10 @@ function ApprovalCardMobile({ r, onApprove, onOpen }: { r: ApprovalRow; onApprov
         {r.context[0] && <span className="yx-plt-muted">{r.context[0]}</span>}
         {!r.policy.ok && <Badge tone="warning">{r.policy.reason}</Badge>}
         <div className="yx-plt-card-actions">
-          <Button variant="review" onClick={onOpen}>{r.lowRisk ? 'Details' : 'Review'}</Button>
+          <Button variant="review" onClick={onOpen}>{r.lowRisk ? t('details') : t('review')}</Button>
           {r.lowRisk && (
             <Button variant="approve" onClick={onApprove}>
-              Approve
+              {t('approve')}
             </Button>
           )}
         </div>
@@ -1169,13 +1175,15 @@ function ApprovalSheet({ row, defaultDecision, onDone, onClose, live }: { row: A
 
 // PLT-04 · Approvals inbox (phone: Requests › Approvals cards).
 export function ApprovalsInboxPhone({ waiting, openId, defaultDecision, state = 'ready', live: liveApprovals }: { waiting: ApprovalRow[]; openId?: string; defaultDecision?: Decision; state?: 'ready' | 'loading' | 'error'; /** T2-H: the approvals engine (the desk inbox's own calls); the list is the server's. */ live?: LiveApprovals }) {
+  // T2-G 84b (2911): the phone list in the reader's language.
+  const t = useYxT('approvals');
   const [own, setItems] = useState(() => byUrgency(waiting));
   const items = liveApprovals ? byUrgency(waiting) : own;
   const [open, setOpen] = useState<string | null>(openId ?? null);
   const [live, setLive] = useState('');
   const { toast } = useToast();
   const current = items.find((r) => r.id === open);
-  const approve = (id: string, text = 'Approved') => {
+  const approve = (id: string, text = t('approved')) => {
     if (!liveApprovals) setItems((xs) => xs.filter((x) => x.id !== id));
     setOpen(null);
     setLive(text);
@@ -1186,9 +1194,9 @@ export function ApprovalsInboxPhone({ waiting, openId, defaultDecision, state = 
     if (!liveApprovals) return approve(r.id);
     try {
       await liveApprovals.onDecide(r, 'approve', '');
-      approve(r.id, `Approved: ${r.summary}`);
+      approve(r.id, t('approvedOne', { what: r.summary }));
     } catch (e) {
-      toast({ tone: 'error', title: 'Not approved', description: e instanceof Error ? e.message : 'Try again in a moment.' });
+      toast({ tone: 'error', title: t('notApproved'), description: e instanceof Error ? e.message : t('retry') });
     }
   };
   const lowRiskLeave = items.filter((i) => i.lowRisk && i.type === 'Leave');
@@ -1196,25 +1204,25 @@ export function ApprovalsInboxPhone({ waiting, openId, defaultDecision, state = 
     if (!liveApprovals) return lowRiskLeave.forEach((i) => approve(i.id));
     const refused = await liveApprovals.onBulkApprove(lowRiskLeave);
     const ok = lowRiskLeave.length - refused.length;
-    if (ok) approve('', `${ok} leave ${ok === 1 ? 'request' : 'requests'} approved`);
-    if (refused.length) toast({ tone: 'error', title: `${refused.length} not approved`, description: refused[0].message });
+    if (ok) approve('', ok === 1 ? t('approvedLeaveOne') : t('approvedLeave', { n: ok }));
+    if (refused.length) toast({ tone: 'error', title: t('notApprovedN', { n: refused.length }), description: refused[0].message });
   };
   return (
-    <PhoneFrame tab="requests" title="Approvals">
+    <PhoneFrame tab="requests" title={t('title')}>
       <span className="yx-visually-hidden" aria-live="polite">
         {live}
       </span>
       {lowRiskLeave.length > 1 && (
         <Button variant="approve" fullWidth onClick={() => void approveAll()}>
-          Approve {lowRiskLeave.length} leave requests
+          {t('approveLeave', { n: lowRiskLeave.length })}
         </Button>
       )}
       {state === 'loading' ? (
         <Skeleton height={160} />
       ) : state === 'error' ? (
-        <ErrorState title="We couldn't load your approvals." description="Try again in a moment." onRetry={liveApprovals?.onRetry} />
+        <ErrorState title={t('loadError')} description={t('retry')} onRetry={liveApprovals?.onRetry} />
       ) : items.length === 0 ? (
-        <EmptyState compact title="Nothing is waiting for you." />
+        <EmptyState compact title={t('emptyWaiting')} />
       ) : (
         items.map((r) => <ApprovalCardMobile key={r.id} r={r} onApprove={() => void approveOne(r)} onOpen={() => setOpen(r.id)} />)
       )}
@@ -1752,10 +1760,12 @@ const RANK: Record<MyRequest['status'], number> = { 'Sent back': 0, Draft: 1, Pe
 const byNeed = (rows: MyRequest[]) => [...rows].sort((a, b) => RANK[a.status] - RANK[b.status] || b.submitted.getTime() - a.submitted.getTime());
 
 function WhereItIs({ r }: { r: MyRequest }) {
+  // 2951: worded in the reader's language from the parts the web passes.
+  const where = useRequestWhere();
   return (
     <span className="yx-plt-list__main">
-      <span className={r.status === 'Sent back' ? 'yx-plt-warn' : undefined}>{r.latestStep}</span>
-      {r.waitingOn && r.status === 'Pending' && <span className="yx-plt-muted">With {r.waitingOn}</span>}
+      <span className={r.status === 'Sent back' ? 'yx-plt-warn' : undefined}>{r.where ? where.line(r.where) : r.latestStep}</span>
+      {r.waitingOn && r.status === 'Pending' && <span className="yx-plt-muted">{where.with(r.waitingOn)}</span>}
     </span>
   );
 }
@@ -1824,6 +1834,8 @@ export interface LiveMyRequests {
 
 // PLT-06 · My requests: In progress / Completed, what needs you first, where each request is. Personal page: no company button.
 export function MyRequestsScreen({ rows, state = 'ready', withdrawId, live }: { rows: MyRequest[]; state?: 'ready' | 'loading' | 'error'; withdrawId?: string; live?: LiveMyRequests }) {
+  // T2-G 2914: the status words in the reader's language (the column keeps the English word for sorting and filters).
+  const sw = useRequestStatus();
   const [own, setItems] = useState(() => byNeed(rows));
   const items = live ? byNeed(rows) : own;
   const [tab, setTab] = useState('open');
@@ -1846,12 +1858,12 @@ export function MyRequestsScreen({ rows, state = 'ready', withdrawId, live }: { 
         tab={tab}
         onTabChange={setTab}
         label="My requests"
-        columns={myColumns}
+        columns={myColumns.map((c) => (c.key === 'status' ? { ...c, render: (r: MyRequest) => <Badge tone={toneFor(r.status)}>{sw(r.status)}</Badge> } : c))}
         rows={tab === 'open' ? open : done}
         getRowId={(r) => r.id}
         filters={[
           { key: 'type', label: 'Type', type: 'multi', options: ['Leave', 'Expense', 'Regularisation', 'Work from home', 'Profile change'].map((v) => ({ value: v, label: v })) },
-          { key: 'status', label: 'Status', type: 'multi', options: ['Pending', 'Approved', 'Rejected', 'Sent back', 'Withdrawn'].map((v) => ({ value: v, label: v })) },
+          { key: 'status', label: 'Status', type: 'multi', options: ['Pending', 'Approved', 'Rejected', 'Sent back', 'Withdrawn'].map((v) => ({ value: v, label: sw(v) })) },
         ]}
         searchPlaceholder="Search reference or type"
         state={state}
@@ -1890,6 +1902,9 @@ export interface LiveMyRequestsPhone {
 }
 
 export function MyRequestsPhone({ rows, live }: { rows: MyRequest[]; live?: LiveMyRequestsPhone }) {
+  const sw = useRequestStatus();
+  // T2-G 84b (2911): the phone list in the reader's language.
+  const t = useYxT('myRequests');
   const [own, setItems] = useState(() => byNeed(rows));
   const items = live ? byNeed(rows) : own;
   const [openId, setOpenId] = useState<string | null>(null);
@@ -1897,13 +1912,13 @@ export function MyRequestsPhone({ rows, live }: { rows: MyRequest[]; live?: Live
   const current = items.find((r) => r.id === openId);
   const newRequest = live ? (live.newHref ? () => live.onNavigate(live.newHref!) : undefined) : () => {};
   return (
-    <PhoneFrame tab="requests" title="My requests" actions={newRequest && <IconButton icon={Plus} label="New request" onClick={newRequest} />}>
+    <PhoneFrame tab="requests" title={t('title')} actions={newRequest && <IconButton icon={Plus} label={t('new')} onClick={newRequest} />}>
       {live?.state === 'loading' ? (
         <Skeleton height={120} />
       ) : live?.state === 'error' ? (
-        <ErrorState title="We couldn't load your requests." description="Try again in a moment." onRetry={live.onRetry} />
+        <ErrorState title={t('loadError')} description={t('retry')} onRetry={live.onRetry} />
       ) : items.length === 0 ? (
-        <EmptyState compact title="You haven't raised any requests yet." action={newRequest && <Button variant="primary" onClick={newRequest}>New request</Button>} />
+        <EmptyState compact title={t('none')} action={newRequest && <Button variant="primary" onClick={newRequest}>{t('new')}</Button>} />
       ) : (
         <ul className="yx-plt-myreq">
           {items.map((r) => (
@@ -1913,7 +1928,7 @@ export function MyRequestsPhone({ rows, live }: { rows: MyRequest[]; live?: Live
                   <strong>{r.summary}</strong>
                   <WhereItIs r={r} />
                 </span>
-                <Badge tone={toneFor(r.status)}>{r.status}</Badge>
+                <Badge tone={toneFor(r.status)}>{sw(r.status)}</Badge>
                 <Icon icon={ChevronRight} />
               </button>
             </li>
@@ -1925,15 +1940,15 @@ export function MyRequestsPhone({ rows, live }: { rows: MyRequest[]; live?: Live
           open
           onOpenChange={(o) => !o && setOpenId(null)}
           title={current.summary}
-          description={`${current.ref} · ${current.type} · submitted ${shortDate(current.submitted)}`}
+          description={t('submitted', { ref: current.ref, type: current.type, date: shortDate(current.submitted) })}
           footer={live ? undefined : (myButton(current, setAction) ?? undefined)}
         >
           <div className="yx-plt-stack" data-gap="sm">
             <span>
-              <Badge tone={toneFor(current.status)}>{current.status}</Badge>
+              <Badge tone={toneFor(current.status)}>{sw(current.status)}</Badge>
             </span>
             <WhereItIs r={current} />
-            {current.raisedBy && <span className="yx-plt-muted">Raised by {current.raisedBy} on your behalf</span>}
+            {current.raisedBy && <span className="yx-plt-muted">{t('raisedBy', { who: current.raisedBy })}</span>}
           </div>
         </BottomSheet>
       )}

@@ -10,6 +10,9 @@ import { EmailService } from '../src/email/email.service';
 import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
 
+// 2952: this month in India time (the punches land on the Indian day; 00:00-05:30 IST on the 1st is last month in UTC).
+const monthIst = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7);
+
 // TIM-31 Multi (several check-in points per location) and Extra · My attendance today · DeviceNotApproved (web clock-in
 // only from a computer HR approved) end to end against the real database: positive paths and the negatives (wrong
 // role, another company, bad input, someone else's change first, outside every point, an unapproved computer).
@@ -164,7 +167,7 @@ describe('Time: check-in points and approved computers', () => {
     const inside = await api('emp', 'post', '/time/me/punch').send({ kind: 'in', ...ANNEXE, accuracyM: 20 }).expect(200);
     expect(inside.body).toMatchObject({ accepted: true, verdict: 'inside' });
     expect(inside.body.message).toMatch(/Inside Hosur · Annexe/);
-    const me = (await api('emp', 'get', `/time/me/attendance?month=${new Date().toISOString().slice(0, 7)}`).expect(200)).body;
+    const me = (await api('emp', 'get', `/time/me/attendance?month=${monthIst()}`).expect(200)).body;
     expect(me.fences.map((f: { point?: string }) => f.point)).toEqual(['Main block', 'Annexe']);
     expect(me.punches.filter((p: { accepted: boolean }) => !p.accepted)).toHaveLength(1);
   });
@@ -188,7 +191,7 @@ describe('Time: check-in points and approved computers', () => {
   });
 
   it('clock in again: refused after clocking out while off (the default); allowed once HR turns it on for the place', async () => {
-    const month = new Date().toISOString().slice(0, 7);
+    const month = monthIst();
     await api('emp', 'post', '/time/me/punch').send({ kind: 'out', ...ANNEXE, accuracyM: 20 }).expect(200);
     const refused = await api('emp', 'post', '/time/me/punch').send({ kind: 'in', ...ANNEXE, accuracyM: 20 }).expect(409);
     expect(refused.body.message).toBe("You have already clocked out today. To change today's times, regularise the day.");
@@ -210,7 +213,7 @@ describe('Time: check-in points and approved computers', () => {
   // ------------------------------------------------------------------------------------------ DeviceNotApproved
 
   it('off by default: any computer clocks in, and there is nothing to ask for', async () => {
-    const me = (await api('peer', 'get', `/time/me/attendance?month=${new Date().toISOString().slice(0, 7)}`).set('Cookie', on(pcX)).expect(200)).body;
+    const me = (await api('peer', 'get', `/time/me/attendance?month=${monthIst()}`).set('Cookie', on(pcX)).expect(200)).body;
     expect(me.device).toEqual({ required: false, approved: true, requested: false });
     await api('peer', 'post', '/time/me/web-device').set('Cookie', on(pcX)).expect(409);
   });
@@ -223,11 +226,11 @@ describe('Time: check-in points and approved computers', () => {
     expect(r.body).toMatchObject({ code: 'DEVICE_NOT_APPROVED', message: "This computer isn't approved for clock-in. Use your approved device, or ask HR to approve this one." });
     expect(await inA((tx) => tx.punch.count({ where: { employeeId: ids.peer } }))).toBe(before);
     expect((await auditOf('time.web_device.punch_refused')).length).toBeGreaterThan(0);
-    expect((await api('peer', 'get', `/time/me/attendance?month=${new Date().toISOString().slice(0, 7)}`).set('Cookie', on(pcX)).expect(200)).body.device).toEqual({ required: true, approved: false, requested: false });
+    expect((await api('peer', 'get', `/time/me/attendance?month=${monthIst()}`).set('Cookie', on(pcX)).expect(200)).body.device).toEqual({ required: true, approved: false, requested: false });
   });
 
   it('a browser with no device cookie gets one (the same cookie sign-in uses)', async () => {
-    const r = await api('peer', 'get', `/time/me/attendance?month=${new Date().toISOString().slice(0, 7)}`).expect(200);
+    const r = await api('peer', 'get', `/time/me/attendance?month=${monthIst()}`).expect(200);
     expect(String(r.headers['set-cookie'])).toMatch(/yx_device=[A-Za-z0-9_-]{43};.*HttpOnly/);
   });
 
@@ -239,7 +242,7 @@ describe('Time: check-in points and approved computers', () => {
     const row = await inA((tx) => tx.timeDevice.findFirst({ where: { id: request1 } }));
     expect(row).toMatchObject({ kind: 'web', status: 'pending', model: 'Chrome on Windows', installHash: sha(pcX) });
     expect(JSON.stringify(row)).not.toContain(pcX);
-    expect((await api('peer', 'get', `/time/me/attendance?month=${new Date().toISOString().slice(0, 7)}`).set('Cookie', on(pcX)).expect(200)).body.device.requested).toBe(true);
+    expect((await api('peer', 'get', `/time/me/attendance?month=${monthIst()}`).set('Cookie', on(pcX)).expect(200)).body.device.requested).toBe(true);
     expect((await auditOf('time.web_device.requested')).length).toBe(1);
     // Founder answer 4: HR admins hear of it once (not for the repeat); the person asking does not.
     const told = await noticesFor('hrAdmin');
@@ -263,7 +266,7 @@ describe('Time: check-in points and approved computers', () => {
   });
 
   it('the approved computer clocks in; another computer is still refused', async () => {
-    expect((await api('peer', 'get', `/time/me/attendance?month=${new Date().toISOString().slice(0, 7)}`).set('Cookie', on(pcX)).expect(200)).body.device).toEqual({ required: true, approved: true, requested: false });
+    expect((await api('peer', 'get', `/time/me/attendance?month=${monthIst()}`).set('Cookie', on(pcX)).expect(200)).body.device).toEqual({ required: true, approved: true, requested: false });
     const ok = await api('peer', 'post', '/time/me/punch').set('Cookie', on(pcX)).send({ kind: 'in', ...MAIN, accuracyM: 20 }).expect(200);
     expect(ok.body.accepted).toBe(true);
     await api('peer', 'post', '/time/me/punch').set('Cookie', on(pcY)).send({ kind: 'out', ...MAIN, accuracyM: 20 }).expect(403);
@@ -295,7 +298,7 @@ describe('Time: check-in points and approved computers', () => {
     const w = (await api('hrAdmin', 'get', '/time/devices').expect(200)).body.webApproval;
     expect(w.company).toBe('on');
     expect(w.overrides).toEqual([expect.objectContaining({ scopeType: 'location', scopeId: ids.locA, name: 'Hosur', value: 'off' })]);
-    expect((await api('peer', 'get', `/time/me/attendance?month=${new Date().toISOString().slice(0, 7)}`).set('Cookie', on(pcY)).expect(200)).body.device.required).toBe(false);
+    expect((await api('peer', 'get', `/time/me/attendance?month=${monthIst()}`).set('Cookie', on(pcY)).expect(200)).body.device.required).toBe(false);
     expect(JSON.stringify(await auditOf('org.setting.changed'), (_k, v) => (typeof v === 'bigint' ? String(v) : v))).toContain('attendance.web_device_approval');
     // Another company sees only its own rule and cannot remove this one; a wrong id is 404.
     expect((await api('adminB', 'get', '/time/devices').expect(200)).body.webApproval).toEqual({ company: 'off', overrides: [] });
@@ -304,7 +307,7 @@ describe('Time: check-in points and approved computers', () => {
     await api('hrExec', 'post', `/time/devices/web-approval/${w.overrides[0].id}/remove`).expect(403);
     await api('hrAdmin', 'post', `/time/devices/web-approval/${w.overrides[0].id}/remove`).expect(200);
     expect((await api('hrAdmin', 'get', '/time/devices').expect(200)).body.webApproval.overrides).toEqual([]);
-    expect((await api('peer', 'get', `/time/me/attendance?month=${new Date().toISOString().slice(0, 7)}`).set('Cookie', on(pcY)).expect(200)).body.device.required).toBe(true);
+    expect((await api('peer', 'get', `/time/me/attendance?month=${monthIst()}`).set('Cookie', on(pcY)).expect(200)).body.device.required).toBe(true);
   });
 
   it('HR refuses a request with a reason; another company with the setting off clocks in as before', async () => {

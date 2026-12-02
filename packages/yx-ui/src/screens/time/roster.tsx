@@ -49,6 +49,8 @@ import { type LiveStandby, LiveStandbyScreen } from './standby-live';
 import { type LiveAutoRoster, LiveAutoRosterScreen } from './auto-roster-live';
 import { type LiveLicences, LiveLicencesScreen } from './licences-live';
 import './time.css';
+import { ShiftSwapSheet, type LiveMyShifts } from './requests';
+import { LiveMyOpenShiftsPhone, type LiveMyOpenShifts } from './open-shifts-live';
 
 /** Founder rule: no greyed-out button. Pressed too early it says why in a toast; otherwise it runs `go`. */
 function useWhy() {
@@ -549,7 +551,8 @@ export function BulkChangeDrawer({ change, names, shifts, onSend, onClose, from:
 }
 
 /** Employee phone: My shifts (published roster, read-only) with swap entry. Rekha's row of the published roster. */
-export function MyShiftsPhone() {
+export function MyShiftsPhone({ live }: { /** T2-H: my published shifts and swaps on a phone, the same calls as My shifts. */ live?: LiveMyShifts } = {}) {
+  if (live) return <ShiftSwapSheet live={live} surface="phone" />;
   return (
     <PhoneFrame tab="time" title="My shifts" user={LINE_OPERATOR}>
       <p className="yx-tim-muted">Week of 5 Oct · Line 2 · published 28 Sep</p>
@@ -2338,7 +2341,12 @@ const PHONE_SLOTS = [
   { id: 'm', name: 'Morning', time: '6 am – 2 pm', detail: 'Line operator · Hosur plant · Line 2' },
 ];
 const SHIFT_DAY = new Date(2026, 9, 7);
-export function OpenShiftsPhone({ view = 'list' }: { view?: 'list' | 'claimed' | 'bid' | 'none' }) {
+export function OpenShiftsPhone({ view = 'list', live }: { view?: 'list' | 'claimed' | 'bid' | 'none'; /** T2-H (2931): the employee's open shifts, the same calls as Open shifts to take. */ live?: LiveMyOpenShifts }) {
+  if (live) return <LiveMyOpenShiftsPhone live={live} />;
+  return <SampleOpenShiftsPhone view={view} />;
+}
+
+function SampleOpenShiftsPhone({ view }: { view: 'list' | 'claimed' | 'bid' | 'none' }) {
   const [order, setOrder] = useState(['4 on / 2 off · Morning', 'Rotating: Morning, Evening, Night', '4 on / 2 off · Night']);
   const [daysOff, setDaysOff] = useState<Date[]>([new Date(2026, 10, 14), new Date(2026, 10, 15)]);
   const [claimed, setClaimed] = useState<string[]>(view === 'claimed' ? ['n'] : []);
@@ -3050,8 +3058,8 @@ function DayChoice({ label, anchor, office, onChange }: { label: string; anchor:
     : <Segment label={label} value={office ? 'office' : 'home'} onChange={(v) => onChange(v === 'office')} options={[{ value: 'home', label: 'Home' }, { value: 'office', label: 'Office' }]} />;
 }
 
-export function HybridPlannerScreen({ live, ...story }: { persona?: 'hr' | 'mgr' | 'emp'; tab?: 'plan' | 'compliance' | 'policy'; /** The live app's /time/hybrid. */ live?: LiveHybrid }) {
-  return live ? <LiveHybridScreen live={live} /> : <SampleHybridPlanner {...story} />;
+export function HybridPlannerScreen({ live, phone, ...story }: { persona?: 'hr' | 'mgr' | 'emp'; tab?: 'plan' | 'compliance' | 'policy'; /** The live app's /time/hybrid. */ live?: LiveHybrid; /** With live: the TIM-41 phone screen. */ phone?: boolean }) {
+  return live ? <LiveHybridScreen live={live} phone={phone} /> : <SampleHybridPlanner {...story} />;
 }
 function SampleHybridPlanner({ persona = 'mgr', tab = 'plan' }: { persona?: 'hr' | 'mgr' | 'emp'; tab?: 'plan' | 'compliance' | 'policy' }) {
   const [baseline, setBaseline] = useState(initialPlan);
@@ -3269,7 +3277,11 @@ function SampleHybridPlanner({ persona = 'mgr', tab = 'plan' }: { persona?: 'hr'
 }
 
 /** Arun Prakash's phone plan for the week of 5 Oct. */
-export function HybridPhone() {
+export function HybridPhone({ live }: { /** T2-H: the live /time/hybrid data and calls, in the phone frame. */ live?: LiveHybrid } = {}) {
+  if (live) return <HybridPlannerScreen live={live} phone />;
+  return <SampleHybridPhone />;
+}
+function SampleHybridPhone() {
   const team = useMemo(initialPlan, []);
   const [baseline, setBaseline] = useState(() => team[HYBRID_EMP.name]);
   const [office, setOffice] = useState(() => team[HYBRID_EMP.name]);

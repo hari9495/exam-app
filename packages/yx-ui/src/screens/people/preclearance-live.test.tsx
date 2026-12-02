@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { PreclearanceQueue, TradingPreclearance, type LivePreclearance, type LivePreclearanceQueue, type PreclearanceItem } from './selfservice';
+import { PreclearancePhone, PreclearanceQueue, TradingPreclearance, type LivePreclearance, type LivePreclearanceQueue, type PreclearanceItem } from './selfservice';
 
 // PPL-44 live: asking for pre-clearance, the decision and its validity, reporting the trade; the officer's queue.
 
@@ -83,5 +83,19 @@ describe('PPL-44 compliance officer queue, live', () => {
     await ue.type(within(dialog).getByRole('textbox'), 'Results week');
     await ue.click(within(dialog).getByRole('button', { name: 'Reject' }));
     await waitFor(() => expect(live.onDecide).toHaveBeenCalledWith('p1', false, 'Results week'));
+  });
+});
+
+// T2-H part 4: my pre-clearances on a phone, the same form and calls.
+describe('PPL-44 pre-clearance phone (live)', () => {
+  it('a request needs every field (nothing sent); an approved one shows its report form', async () => {
+    const live = mine();
+    const { unmount } = render(<PreclearancePhone today={day('2026-09-29')} live={live} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Pre-clearance' })).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Request pre-clearance' }));
+    expect(live.onRequest).not.toHaveBeenCalled();
+    unmount();
+    render(<PreclearancePhone today={day('2026-09-30')} live={mine({ requests: [item()] })} />);
+    expect(screen.getByRole('button', { name: 'New request' })).toBeInTheDocument();
   });
 });

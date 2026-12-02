@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
-import { ProfileChangeRequest, type LiveProfileChange } from './selfservice';
+import { ProfileChangePhone, ProfileChangeRequest, type LiveProfileChange } from './selfservice';
 import type { ChangeForm, ProfileRequest } from '../access/types';
 
 // PPL-32 live: my own change with the designed Now → Change to table, the checks, the proof, the cooling period, and
@@ -86,5 +86,18 @@ describe('PPL-32 profile change request, live', () => {
     expect(await screen.findByText('That is already the value on file.')).toBeInTheDocument();
     await ue.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(live.onCancel).toHaveBeenCalled();
+  });
+});
+
+// T2-H (answer 2741): the same form and calls in the phone layout.
+describe('Me › Change requests phone (PPL-32 phone)', () => {
+  it('Send too early says what to fill and sends nothing; no Cancel on the phone', async () => {
+    const live: LiveProfileChange = { state: 'ready', onRetry: () => {}, form: FORM, requests: [], onProof: vi.fn(async () => 'doc1'), onSend: vi.fn(async () => {}), onCancel: vi.fn() };
+    render(<ToastProvider><ProfileChangePhone today={new Date(2026, 9, 27)} live={live} /></ToastProvider>);
+    expect(screen.getByRole('heading', { level: 1, name: 'Change bank account' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Send for approval' }));
+    expect(screen.getAllByText('Fill this in.').length).toBeGreaterThan(0);
+    expect(live.onSend).not.toHaveBeenCalled();
   });
 });

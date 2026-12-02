@@ -21,6 +21,8 @@ async function signedIn(browser: import('@playwright/test').Browser, email: stri
 
 test('Murugan claims overtime → Kavya approves → it is paid at 2× (Factories Act); HR locks last month → its days are frozen', async ({ browser }) => {
   test.setTimeout(300_000);
+  // shortcut: on the 1st (India time) this month has no worked day yet and last month is locked, so nothing can be claimed; run on any other day.
+  test.skip(new Date(Date.now() + 330 * 60_000).toISOString().slice(8, 10) === '01', 'No claimable day on the 1st of a month');
 
   // 1. Murugan claims a recent day with overtime.
   const murugan = await signedIn(browser, 'murugan@demo-org.test');

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { YxI18nProvider } from '../../i18n';
+import { MobileCheckInSheet } from './field';
 import { AttendanceCalendarPhone, AttendanceCalendarScreen, DayCardPhone, DayCardScreen, MusterScreen, MyAttendanceTodayScreen, type LiveMusterData, type LiveMyAttendance, type LivePersonAttendance } from './attendance';
 import type { DayCard, MyAttendance, Muster, PersonAttendance } from './live/types';
 
@@ -562,5 +563,81 @@ describe('T2-G 84b: My attendance in Hindi', () => {
     render(<MyAttendanceTodayScreen live={live()} />);
     expect(screen.getByRole('heading', { name: 'My attendance today', level: 1 })).toBeInTheDocument();
     expect(screen.getByText('Your rules')).toBeInTheDocument();
+  });
+});
+
+// T2-G 84b (2911): the regularise, work-from-home and on-duty request drawer in Hindi; English without the reader language.
+describe('T2-G 84b: attendance requests in Hindi', () => {
+  it('a Hindi reader: the drawer, its fields and its errors in Hindi; nothing is sent without a reason', async () => {
+    const onFix = vi.fn();
+    render(<YxI18nProvider locale="hi"><MyAttendanceTodayScreen live={live({ onFix })} /></YxI18nProvider>);
+    await ue.click(screen.getByRole('button', { name: 'किसी और दिन को सुधारें' }));
+    const drawer = await screen.findByRole('dialog', { name: 'हाज़िरी का नया अनुरोध' });
+    expect(within(drawer).getByText('क्या सुधारना है')).toBeInTheDocument();
+    await ue.click(within(drawer).getByRole('button', { name: 'अनुरोध भेजें' }));
+    expect(within(drawer).getAllByText('कारण लिखें').length).toBeGreaterThan(0);
+    expect(onFix).not.toHaveBeenCalled();
+  });
+  it('negative: English without the reader language', async () => {
+    render(<MyAttendanceTodayScreen live={live()} />);
+    await ue.click(screen.getByRole('button', { name: 'Regularise another day' }));
+    expect(await screen.findByRole('dialog', { name: 'New attendance request' })).toBeInTheDocument();
+  });
+});
+
+// 2911: the phone calendar and its day card read the same Hindi words.
+describe('T2-G 84b: AttendanceCalendarPhone and DayCardPhone in Hindi', () => {
+  it('a Hindi reader sees the phone calendar and its month summary in Hindi', () => {
+    render(<YxI18nProvider locale="hi"><AttendanceCalendarPhone live={live()} /></YxI18nProvider>);
+    expect(screen.getByRole('heading', { name: 'मेरी हाज़िरी', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'पिछला महीना' })).toBeInTheDocument();
+    expect(screen.getByText('उपस्थित दिन')).toBeInTheDocument();
+  });
+  it('a Hindi reader sees a day card opened in Hindi (its date with Hindi month names)', () => {
+    render(<YxI18nProvider locale="hi"><DayCardPhone live={live()} on="2026-10-06" /></YxI18nProvider>);
+    expect(screen.getByRole('dialog', { name: /^6 .+ 2026$/ })).not.toHaveAccessibleName(/Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec/);
+  });
+  it('negative: English without the reader language', () => {
+    render(<AttendanceCalendarPhone live={live()} />);
+    expect(screen.getByRole('heading', { name: 'My attendance', level: 1 })).toBeInTheDocument();
+    expect(screen.getByText('Days present')).toBeInTheDocument();
+  });
+});
+
+// T2-G 2913: the day card panel in Hindi; English without the reader language.
+describe('T2-G 2913: the day card in Hindi', () => {
+  it('a Hindi reader: the day card KPIs read in Hindi', async () => {
+    render(<YxI18nProvider locale="hi"><DayCardPhone live={live()} on="2026-10-06" /></YxI18nProvider>);
+    const sheet = screen.getByRole('dialog');
+    expect(await within(sheet).findByText('शिफ़्ट')).toBeInTheDocument();
+    expect(within(sheet).getByText('काम')).toBeInTheDocument();
+  });
+  it('negative: English without the reader language', async () => {
+    render(<DayCardPhone live={live()} on="2026-10-06" />);
+    expect((await within(screen.getByRole('dialog')).findAllByText('Shift')).length).toBeGreaterThan(0);
+  });
+});
+
+// T2-H (answer 2927): the phone check-in page is the live clock card in the designed sheet, one punch path.
+describe('Phone check-in sheet (TIM-12, live)', () => {
+  it('Clock in calls the same punch API with the location; a refusal says why', async () => {
+    const onPunch = vi.fn(async () => ({ accepted: false, duplicate: false, kind: 'in' as const, message: 'Outside Bengaluru head office, 850 m away', verdict: 'outside', distanceM: 850 }));
+    const getLocation = vi.fn(async () => ({ pin: { lat: 12.9, lng: 77.6, accuracyM: 20 } }));
+    render(<MobileCheckInSheet live={live({ onPunch, getLocation })} />);
+    const sheet = screen.getByRole('dialog', { name: 'Check in' });
+    await ue.click(within(sheet).getByRole('button', { name: 'Clock in' }));
+    expect(onPunch).toHaveBeenCalledWith('in', { lat: 12.9, lng: 77.6, accuracyM: 20 });
+    expect(await within(sheet).findByText('Outside Bengaluru head office, 850 m away')).toBeInTheDocument();
+  });
+
+  it('an unapproved device blocks before the punch; a weekly off shows no clock button', async () => {
+    const onPunch = vi.fn();
+    const { unmount } = render(<MobileCheckInSheet live={live({ onPunch, data: { ...ATT, device: { required: true, approved: false, requested: false } } })} />);
+    await ue.click(screen.getByRole('button', { name: 'Clock in' }));
+    expect(onPunch).not.toHaveBeenCalled();
+    unmount();
+    render(<MobileCheckInSheet live={live({ data: { ...ATT, shift: { ...ATT.shift, off: true } } })} />);
+    expect(screen.getByText('Weekly off today')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clock in' })).not.toBeInTheDocument();
   });
 });

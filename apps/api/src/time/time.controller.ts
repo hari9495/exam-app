@@ -208,6 +208,15 @@ export class TimeController {
     return this.attendance.nudge(ctx, this.user(req), employeeId);
   }
 
+  /** T2-H (2926): remind someone in the attendance.view scope to fix this month's exceptions; once a day per person. */
+  @Post('people/:employeeId/remind-exceptions')
+  @HttpCode(200)
+  @RequirePermissions('attendance.view')
+  @Throttle(MODERATE_UPLOAD_THROTTLE)
+  remindExceptions(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('employeeId', ParseUUIDPipe) employeeId: string) {
+    return this.attendance.remindExceptions(ctx, this.user(req), employeeId);
+  }
+
   // Keka ideas (2026-11): my direct reports today (Home's "My team today").
   @Get('team-today')
   teamToday(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {

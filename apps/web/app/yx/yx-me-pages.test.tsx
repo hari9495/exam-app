@@ -57,6 +57,10 @@ describe('adapters', () => {
     const pending = toMyRequest({ ...base, status: 'pending', decidedAt: null, step: { name: 'Manager', index: 1, of: 2 }, waitingOn: ['Karthik S'] });
     expect(pending).toMatchObject({ ref: 'ABCDEF12', status: 'Pending', latestStep: 'Manager (step 1 of 2)', waitingOn: 'Karthik S' });
     expect(toMyRequest({ ...base, status: 'rejected', decidedAt: '2026-10-12T05:00:00Z', step: null, waitingOn: [] }).latestStep).toBe('Rejected on 12 Oct 2026');
+    // 2951: the parts go to the kit, which words them in the reader's language.
+    expect(pending.where).toEqual({ state: 'pending', step: { name: 'Manager', index: 1, of: 2 } });
+    expect(toMyRequest({ ...base, status: 'rejected', decidedAt: '2026-10-12T05:00:00Z', step: null, waitingOn: [] }).where).toEqual({ state: 'rejected', on: new Date('2026-10-12T05:00:00Z') });
+    expect(toMyRequest({ ...base, status: 'cancelled', decidedAt: null, step: null, waitingOn: [] }).where).toEqual({ state: 'withdrawn' });
   });
 
   it('turns search sections into designed results that keep their links', () => {

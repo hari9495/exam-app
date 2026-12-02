@@ -39,9 +39,18 @@ import { TextArea, TextField } from '../../components/inputs';
 import { Select } from '../../components/select';
 import { TimesheetApprovalCard } from '../../components/notify';
 import { ConfirmDialog } from '../../components/overlay';
-import { formatINR } from '../../lib/format';
+import { formatDate, formatINR } from '../../lib/format';
+import { useRequestStatus, useRequestWhere, useYxT, type RequestWhere } from '../../i18n';
+import { StatusBadge as DeskStatusBadge } from '../desk/desk-kit';
+import type { MyTicketRow } from '../desk/types';
+import { MessageBody } from '../desk/desk-kit';
+import { LiveAcknowledge, type LivePolicyLibrary } from '../ops/helpdesk-policy-live';
 import { ME } from '../_kit/data';
 import { PhoneFrame } from '../_kit/frames';
+import { WithdrawConsentDialog } from '../time/field';
+import { PreRegisterScreen, type LivePreRegister } from '../ops/visitors';
+import { ProbationQueue, type LiveProbation, type ProbRow } from '../people/onboarding';
+import type { LiveEnrolment } from '../growth/learn-live';
 import { BackButton, MCard, MList, MPin, MRow, MSection, Segment } from './mobile-kit';
 import './settings.css';
 
@@ -49,7 +58,8 @@ import './settings.css';
 
 /** T2-H: the Requests tab with My requests and the approvals waiting for the person (the same calls as their pages). */
 export interface LiveMobileRequests {
-  mine: { id: string; title: string; sub: string; status: string; tone: BadgeTone; href: string }[];
+  /** `where` (2951): the parts of the line under the title; the kit words them (`sub` is the fallback). */
+  mine: { id: string; title: string; sub: string; where?: RequestWhere; status: string; tone: BadgeTone; href: string }[];
   /** Waiting for the person to decide; null when they approve nothing. */
   team: { id: string; title: string; sub: string; due?: string; dueSoon?: boolean; href: string }[] | null;
   /** New request (the request type picker), when the person can raise one. */
@@ -61,6 +71,9 @@ export interface LiveMobileRequests {
 
 export function MobileRequestsTabScreen({ defaultSegment = 'mine', manager = true, live }: { defaultSegment?: 'mine' | 'team'; manager?: boolean; live?: LiveMobileRequests }) {
   const [seg, setSeg] = useState(defaultSegment);
+  // T2-G 2914: the status words in the reader's language.
+  const sw = useRequestStatus();
+  const where = useRequestWhere();
   if (live) {
     const go = (href: string) => () => live.onNavigate(href);
     const list = seg === 'mine' || !live.team ? live.mine : null;
@@ -82,7 +95,7 @@ export function MobileRequestsTabScreen({ defaultSegment = 'mine', manager = tru
           list.length ? (
             <MList label="My requests">
               {list.map((r) => (
-                <MRow key={r.id} title={r.title} sub={r.sub} onClick={go(r.href)} end={<Badge tone={r.tone}>{r.status}</Badge>} />
+                <MRow key={r.id} title={r.title} sub={r.where ? where.short(r.where) : r.sub} onClick={go(r.href)} end={<Badge tone={r.tone}>{sw(r.status)}</Badge>} />
               ))}
             </MList>
           ) : (
@@ -217,8 +230,20 @@ export function MobileCustomRequestScreen({ sent }: { sent?: boolean }) {
   );
 }
 
-/** Requests › Team › Probation review form (manager, M01 §3.4). */
-export function MobileProbationReviewScreen({ decision = 'confirm', errors }: { decision?: 'confirm' | 'extend' | 'terminate'; errors?: boolean }) {
+/** T2-H: the Probation page's queue and review call, on a phone. */
+export interface LiveMobileProbation {
+  rows: ProbRow[];
+  today: Date;
+  persona: 'hr' | 'mgr';
+  live: LiveProbation;
+}
+
+/** Requests › Team › Probation review form (manager, M01 §3.4). With live: the Probation page's queue, then this review. */
+export function MobileProbationReviewScreen({ decision = 'confirm', errors, live }: { decision?: 'confirm' | 'extend' | 'terminate'; errors?: boolean; live?: LiveMobileProbation }) {
+  if (live) return <ProbationQueue rows={live.rows} today={live.today} persona={live.persona} live={live.live} phone />;
+  return <SampleProbationReview decision={decision} errors={errors} />;
+}
+function SampleProbationReview({ decision = 'confirm', errors }: { decision?: 'confirm' | 'extend' | 'terminate'; errors?: boolean }) {
   const [value, setValue] = useState(decision);
   return (
     <PhoneFrame tab="requests" title="Probation review" back={<BackButton />}>
@@ -413,8 +438,51 @@ export function MobileMoreScreen({ live }: { live?: LiveMobileMore } = {}) {
   );
 }
 
+/** T2-H (answer 2930): my profile on a phone from my own record; each row opens that section of the record. */
+export interface LiveMobileProfile {
+  name: string;
+  secondary: string;
+  /** Changes waiting for approval (the record's own list). */
+  pending: { id: string; label: string; detail: string }[];
+  rows: { id: 'personal' | 'contact' | 'bank' | 'family' | 'emergency'; title: string; sub?: string; href: string }[];
+  /** "Reports to …", opening the Job tab. */
+  job: { text: string; href: string } | null;
+  state?: 'ready' | 'loading' | 'error';
+  onRetry?: () => void;
+  onNavigate: (href: string) => void;
+}
+
+function LiveProfile({ live }: { live: LiveMobileProfile }) {
+  const go = (href: string) => () => live.onNavigate(href);
+  return (
+    <PhoneFrame tab="me" title="Profile" back={<BackButton />}>
+      {live.state === 'loading' ? (
+        <Skeleton height={160} />
+      ) : live.state === 'error' ? (
+        <ErrorState title="We couldn't load your profile." description="Try again in a moment." onRetry={live.onRetry} />
+      ) : (
+        <>
+          <PersonLabel name={live.name} secondary={live.secondary} size={64} />
+          {live.pending.map((p) => (
+            <InlineAlert key={p.id} tone="info" title={`${p.label} waiting for approval`}>
+              {p.detail}
+            </InlineAlert>
+          ))}
+          <MList label="Details">
+            {[
+              ...live.rows.map((r) => <MRow key={r.id} title={r.title} sub={r.sub} onClick={go(r.href)} />),
+              ...(live.job ? [<MRow key="job" title="Job" sub={live.job.text} onClick={go(live.job.href)} />] : []),
+            ]}
+          </MList>
+        </>
+      )}
+    </PhoneFrame>
+  );
+}
+
 /** Me › Profile and change requests (profile change sheet is PPL-32). */
-export function MobileProfileScreen({ pending = true }: { pending?: boolean }) {
+export function MobileProfileScreen({ pending = true, live }: { pending?: boolean; live?: LiveMobileProfile }) {
+  if (live) return <LiveProfile live={live} />;
   return (
     <PhoneFrame tab="me" title="Profile" back={<BackButton />}>
       <PersonLabel name={ME.name} secondary={`${ME.role} · ${ME.department}`} size={64} />
@@ -457,9 +525,42 @@ export function MobileDocumentsScreen() {
   );
 }
 
+/** T2-H: one policy on a phone with the policy library's own calls and acknowledgement (click, typed name or code). */
+function LivePolicyAck({ live }: { live: LivePolicyLibrary }) {
+  const [full, setFull] = useState(false);
+  const p = live.policy;
+  if (!p)
+    return (
+      <PhoneFrame tab="me" title="Policy" back={<BackButton />}>
+        {live.policyState === 'error' || live.policyState === 'no-access' ? <ErrorState title="We couldn't open this policy." description="It may no longer apply to you. Try again in a moment." onRetry={live.onRetry} /> : <Skeleton height={160} />}
+      </PhoneFrame>
+    );
+  return (
+    <PhoneFrame tab="me" title={`${p.title} ${p.version}`} back={<BackButton />}>
+      {p.status !== 'acknowledged' && p.dueOn && <Badge tone={p.status === 'overdue' ? 'danger' : 'warning'}>{`Acknowledge by ${formatDate(new Date(`${p.dueOn}T00:00:00`))}`}</Badge>}
+      {p.changeSummary && (
+        <MCard title="What changed">
+          <p className="yx-m-muted">{p.changeSummary}</p>
+        </MCard>
+      )}
+      <Button fullWidth icon={FileText} onClick={() => setFull(!full)} aria-expanded={full}>
+        {full ? 'Hide the policy' : 'Read full policy'}
+      </Button>
+      {full && <MessageBody html={p.bodyHtml} />}
+      {p.files.map((f) => (
+        <Button key={f.id} fullWidth icon={FileText} onClick={() => live.onOpenFile(p.id, f.id)}>
+          {f.name}
+        </Button>
+      ))}
+      <LiveAcknowledge live={live} policy={p} />
+    </PhoneFrame>
+  );
+}
+
 /** Me › Policies and acknowledgement (click or OTP, M08 Q6). */
-export function MobilePolicyAckScreen({ method = 'click', done }: { method?: 'click' | 'otp'; done?: boolean }) {
+export function MobilePolicyAckScreen({ method = 'click', done, live }: { method?: 'click' | 'otp'; done?: boolean; live?: LivePolicyLibrary }) {
   const [read, setRead] = useState(false);
+  if (live) return <LivePolicyAck live={live} />;
   return (
     <PhoneFrame tab="me" title="POSH policy v3" back={<BackButton />}>
       <Badge tone="warning">Acknowledge by 30 Sep 2026</Badge>
@@ -522,8 +623,58 @@ export function MobileGrowthScreen({ pip }: { pip?: boolean }) {
   );
 }
 
-/** Me › Learning, My tests, skills (M07, T03 D2). */
-export function MobileLearningScreen() {
+/** T2-H: Me › Learning on a phone with the My learning page's own data (GET /learning/me). */
+export interface LiveMobileLearning {
+  state: 'ready' | 'loading' | 'error';
+  onRetry: () => void;
+  data: { today: string; employee: boolean; enrolments: LiveEnrolment[]; catalogue: { id: string }[] } | null;
+  /** Opens an enrolment (the course player). */
+  onOpen: (enrolmentId: string) => void;
+  catalogueHref: string;
+  skillsHref: string;
+  onNavigate: (href: string) => void;
+}
+
+const dueDay = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`);
+
+function LiveLearning({ live }: { live: LiveMobileLearning }) {
+  const d = live.data;
+  // What is still to do, the soonest due first (no due date last).
+  const open = (d?.enrolments ?? []).filter((e) => e.status !== 'Completed' && e.status !== 'Requested').sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'));
+  return (
+    <PhoneFrame tab="me" title="Learning" back={<BackButton />}>
+      {live.state === 'loading' || (live.state === 'ready' && !d) ? (
+        <Skeleton height={160} />
+      ) : live.state === 'error' || !d ? (
+        <ErrorState title="We couldn't load your learning." description="Try again in a moment." onRetry={live.onRetry} />
+      ) : (
+        <>
+          {open.length ? (
+            open.map((e) => (
+              <MCard key={e.id} title={e.course.title} end={e.status === 'Overdue' ? <Badge tone="danger">Overdue</Badge> : e.due ? <Badge tone="warning">{`Due ${formatDate(dueDay(e.due))}`}</Badge> : undefined}>
+                <Meter value={e.progress} max={100} label={`${e.course.title} progress`} valueText={`${e.progress}% done`} />
+                {e.nextSession && <p className="yx-m-muted">{e.nextSession}</p>}
+                <Button fullWidth onClick={() => live.onOpen(e.id)}>
+                  {e.progress > 0 ? 'Continue' : 'Start'}
+                </Button>
+              </MCard>
+            ))
+          ) : (
+            <EmptyState compact title="Nothing assigned to you right now." description="Courses you are enrolled in appear here with their due dates." />
+          )}
+          <MList label="Skills">
+            <MRow title="Skills" onClick={() => live.onNavigate(live.skillsHref)} />
+            <MRow title="Catalogue" sub={`${d.catalogue.length} ${d.catalogue.length === 1 ? 'course' : 'courses'}`} onClick={() => live.onNavigate(live.catalogueHref)} />
+          </MList>
+        </>
+      )}
+    </PhoneFrame>
+  );
+}
+
+/** Me › Learning, My tests, skills (M07, T03 D2). With live (T2-H): my courses from the My learning page (tests are on their own page). */
+export function MobileLearningScreen({ live }: { live?: LiveMobileLearning } = {}) {
+  if (live) return <LiveLearning live={live} />;
   return (
     <PhoneFrame tab="me" title="Learning" back={<BackButton />}>
       <MCard title="Food safety refresher" end={<Badge tone="warning">Due 15 Oct</Badge>}>
@@ -544,8 +695,73 @@ export function MobileLearningScreen() {
   );
 }
 
+/** T2-H: the Help centre on a phone with its own calls; the words are the Help centre's (in Hindi for a Hindi reader). */
+export interface LiveMobileHelp {
+  state: 'ready' | 'loading' | 'error' | 'no-access';
+  onRetry: () => void;
+  tickets: MyTicketRow[];
+  /** Help articles matching the words (the Help centre's suggest call). */
+  onSearch: (q: string) => Promise<{ id: string; number: number; title: string; href?: string }[]>;
+  articleHref: (number: number) => string;
+  ticketHref: (id: string) => string;
+  raiseHref: string;
+  onNavigate: (href: string) => void;
+}
+
+function LiveHelpTickets({ live }: { live: LiveMobileHelp }) {
+  const t = useYxT('helpCentre');
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState<{ id: string; number: number; title: string; href?: string }[] | null>(null);
+  const search = (v: string) => {
+    setQ(v);
+    if (v.trim().length < 2) return setHits(null);
+    void live.onSearch(v.trim()).then(setHits).catch(() => setHits([]));
+  };
+  return (
+    <PhoneFrame tab="me" title={t('title')} back={<BackButton />}>
+      <FormField label={t('searchLabel')} hideLabel>
+        <TextField type="search" value={q} onChange={search} placeholder={t('search')} />
+      </FormField>
+      {hits && (
+        <MSection title={t('results')}>
+          {hits.length ? (
+            <MList>
+              {hits.map((h) => (
+                <MRow key={h.id} title={h.title} onClick={() => live.onNavigate(h.href ?? live.articleHref(h.number))} />
+              ))}
+            </MList>
+          ) : (
+            <EmptyState compact title={t('noMatch')} description={t('noMatchText')} />
+          )}
+        </MSection>
+      )}
+      <MSection title={t('tickets')}>
+        {live.state === 'loading' ? (
+          <Skeleton height={96} />
+        ) : live.state === 'error' ? (
+          <ErrorState title={t('loadError')} description={t('loadErrorText')} onRetry={live.onRetry} />
+        ) : live.tickets.length ? (
+          <MList>
+            {live.tickets.map((tk) => (
+              <MRow key={tk.id} title={tk.subject} sub={`${tk.number} · ${tk.desk} · ${t('raised', { date: formatDate(new Date(tk.createdAt)) })}`} end={<DeskStatusBadge label={tk.status} state={tk.systemState} />} onClick={() => live.onNavigate(live.ticketHref(tk.id))} />
+            ))}
+          </MList>
+        ) : (
+          <EmptyState compact title={t('none')} description={t('noneText')} />
+        )}
+      </MSection>
+      <MPin>
+        <Button variant="primary" fullWidth onClick={() => live.onNavigate(live.raiseHref)}>
+          {t('raise')}
+        </Button>
+      </MPin>
+    </PhoneFrame>
+  );
+}
+
 /** Me › Help centre and my tickets (M08). */
-export function MobileHelpTicketsScreen({ empty }: { empty?: boolean }) {
+export function MobileHelpTicketsScreen({ empty, live }: { empty?: boolean; live?: LiveMobileHelp }) {
+  if (live) return <LiveHelpTickets live={live} />;
   return (
     <PhoneFrame tab="me" title="Help centre" back={<BackButton />}>
       <FormField label="Search help" hideLabel>
@@ -655,8 +871,9 @@ export function MobileRewardsScreen() {
   );
 }
 
-/** Me › My visitors: pre-register, arrival alert (M02 §B11; invite sheet is VIS-02). */
-export function MobileVisitorsScreen({ arrived }: { arrived?: boolean }) {
+/** Me › My visitors: pre-register, arrival alert (M02 §B11; invite sheet is VIS-02). With live (T2-H): the VIS-02 phone screen with the My visitors page's calls. */
+export function MobileVisitorsScreen({ arrived, live }: { arrived?: boolean; live?: LivePreRegister }) {
+  if (live) return <PreRegisterScreen device="phone" visits={[]} today={live.today} live={live} />;
   return (
     <PhoneFrame tab="me" title="My visitors" back={<BackButton />}>
       {arrived && (
@@ -676,8 +893,55 @@ export function MobileVisitorsScreen({ arrived }: { arrived?: boolean }) {
   );
 }
 
+/** T2-H: my presence consent on a phone with the Presence days page's own data and call (/me/presence). */
+export interface LiveMobilePresenceConsent {
+  state: 'ready' | 'loading' | 'error' | 'no-access' | 'no-record';
+  onRetry?: () => void;
+  mine: { enabled: boolean; notice: string; consent: { givenAt: string } | null } | null;
+  onConsent: (action: 'give' | 'withdraw') => Promise<unknown>;
+}
+
+function LivePresenceConsent({ live }: { live: LiveMobilePresenceConsent }) {
+  const [ask, setAsk] = useState<'give' | 'withdraw' | null>(null);
+  const m = live.mine;
+  const given = Boolean(m?.consent);
+  return (
+    <PhoneFrame tab="me" title="Attendance presence" back={<BackButton />}>
+      {live.state === 'loading' || (live.state === 'ready' && !m) ? (
+        <Skeleton height={160} />
+      ) : live.state === 'error' ? (
+        <ErrorState title="We couldn't load your presence settings." description="Try again in a moment." onRetry={live.onRetry} />
+      ) : live.state === 'no-access' || live.state === 'no-record' || !m ? (
+        <EmptyState compact title="You have no employee record here." />
+      ) : !m.enabled && !given ? (
+        <EmptyState compact title="Presence attendance is not used at your company." description="You check in from the app as usual." />
+      ) : (
+        <>
+          <p>Your company can mark you present from the desktop agent on your work laptop. It reads only sign-in and idle times, never screens or keystrokes.</p>
+          <MCard title="Status" end={<Badge tone={given ? 'success' : 'neutral'}>{given ? `Consent given ${formatDate(new Date(m.consent!.givenAt))}` : 'Not given'}</Badge>}>
+            <p className="yx-m-muted">If you withdraw, you check in from the app instead. Nothing else changes.</p>
+          </MCard>
+          <MPin>{given ? <Button variant="danger" fullWidth onClick={() => setAsk('withdraw')}>Withdraw consent</Button> : <Button variant="primary" fullWidth onClick={() => setAsk('give')}>Give consent</Button>}</MPin>
+          <ConfirmDialog
+            open={ask === 'give'}
+            onOpenChange={(o) => !o && setAsk(null)}
+            title="Let presence decide your work-from-home days?"
+            consequence={`${m.notice}. You can withdraw it at any time; from then on nothing more is read.`}
+            confirmLabel="Give consent"
+            onConfirm={async () => {
+              await live.onConsent('give');
+            }}
+          />
+          <WithdrawConsentDialog open={ask === 'withdraw'} onOpenChange={(o) => !o && setAsk(null)} kind="presence" onConfirm={() => live.onConsent('withdraw')} />
+        </>
+      )}
+    </PhoneFrame>
+  );
+}
+
 /** Me › Attendance presence consent (desktop agent / chat presence), withdraw (M02 §B10). */
-export function MobilePresenceConsentScreen({ given = true }: { given?: boolean }) {
+export function MobilePresenceConsentScreen({ given = true, live }: { given?: boolean; live?: LiveMobilePresenceConsent }) {
+  if (live) return <LivePresenceConsent live={live} />;
   return (
     <PhoneFrame tab="me" title="Attendance presence" back={<BackButton />}>
       <p>Your company can mark you present from the desktop agent on your work laptop. It reads only sign-in and idle times, never screens or keystrokes.</p>
@@ -706,8 +970,51 @@ export function MobileMyExitScreen() {
   );
 }
 
+/** T2-H: Me › Privacy on a phone with the Privacy page's own calls. */
+export interface LiveMobilePrivacy {
+  state: 'ready' | 'loading' | 'error' | 'no-record';
+  onRetry: () => void;
+  /** The newest views of my sensitive data (the access log). */
+  recent: { id: string; title: string; sub: string }[];
+  onDownload: () => Promise<unknown>;
+  allHref: string;
+  onNavigate: (href: string) => void;
+}
+
 /** Me › Privacy: My data, Who accessed my data (P02 §7, P08 Q6). */
-export function MobilePrivacyScreen() {
+export function MobilePrivacyScreen({ live }: { live?: LiveMobilePrivacy } = {}) {
+  const { toast } = useToast();
+  if (live)
+    return (
+      <PhoneFrame tab="me" title="Privacy" back={<BackButton />}>
+        {live.state === 'loading' && <Skeleton height={120} />}
+        {live.state === 'error' && <ErrorState title="We couldn't load your privacy page." description="Try again in a moment." onRetry={live.onRetry} />}
+        {live.state === 'no-record' && <EmptyState compact title="You have no employee record here." />}
+        {live.state === 'ready' && (
+          <>
+            <MList label="My data">
+              <MRow
+                title="Download my data"
+                sub="A copy of everything we hold about you"
+                onClick={() => void live.onDownload().catch((e: unknown) => toast({ tone: 'error', title: 'Not downloaded', description: e instanceof Error ? e.message : 'Try again in a moment.' }))}
+              />
+            </MList>
+            <MSection title="Who accessed my data">
+              {live.recent.length ? (
+                <MList>
+                  {live.recent.map((r) => (
+                    <MRow key={r.id} nav={false} title={r.title} sub={r.sub} />
+                  ))}
+                </MList>
+              ) : (
+                <EmptyState compact title="No one has viewed your sensitive data." />
+              )}
+              <MRow title="See everyone who viewed it" onClick={() => live.onNavigate(live.allHref)} />
+            </MSection>
+          </>
+        )}
+      </PhoneFrame>
+    );
   return (
     <PhoneFrame tab="me" title="Privacy" back={<BackButton />}>
       <MList label="My data">

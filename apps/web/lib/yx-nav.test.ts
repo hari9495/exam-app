@@ -12,6 +12,13 @@ const meOf = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'people'
 const ME6 = ['Profile', 'Documents & letters', 'Change requests', 'Declarations', 'Privacy', 'My exit'];
 
 describe('buildNav: areas', () => {
+  it('T2-H 2931: Open shifts to take is in My time for someone with a record; never without one or in a support session', () => {
+    const link = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'time')?.sections.flatMap((x) => x.items).find((l) => l.id === 'my-open-shifts');
+    expect(link(nav([], { employee: true }))).toMatchObject({ label: 'Open shifts to take', href: '/yx/time/my-open-shifts' });
+    expect(link(nav([]))).toBeUndefined();
+    expect(link(nav([], { employee: true, support: true }))).toBeUndefined();
+  });
+
   it('someone with no keys and no record: Home (Home, Approvals, Notifications, Search, My requests) and the Helpdesk; nothing unbuilt', () => {
     const n = nav();
     expect(areas(n)).toEqual(['home', 'helpdesk']);
@@ -188,7 +195,7 @@ describe('buildNav: People', () => {
 
 describe('buildNav: Time, Pay, Compliance', () => {
   it('an employee has My time; a manager adds the team pages', () => {
-    expect(labels(nav([], { employee: true }), 'time')).toEqual(['My attendance', 'My leave', 'My shifts', 'Team roster', 'Office days', 'My timesheet', 'My overtime', 'My work-from-home days']);
+    expect(labels(nav([], { employee: true }), 'time')).toEqual(['My attendance', 'My leave', 'My shifts', 'Open shifts to take', 'Team roster', 'Office days', 'My timesheet', 'My overtime', 'My work-from-home days']);
     expect(labels(nav([], { employee: true, manager: true }), 'time').slice(0, 6)).toEqual(['Today', 'Muster', 'Exceptions', 'Roster', 'Open shifts', 'Auto-roster']);
     expect(sections(nav(['leave.settings.manage']), 'time')).toEqual(['Time settings']);
     // Founder answer A: Payroll with leave.liability.view alone gets one link, "Leave liability"; HR keeps "Leave balances".

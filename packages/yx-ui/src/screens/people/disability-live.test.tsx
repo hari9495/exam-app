@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
-import { DisabilityDeclaration, type LiveDisability, type LiveDisabilityList } from './selfservice';
+import { DisabilityDeclaration, DisabilityPhone, type LiveDisability, type LiveDisabilityList } from './selfservice';
 
 // PPL-38 live: the voluntary disability declaration, consent first, withdrawable; the HR diversity role's list.
 
@@ -136,5 +136,18 @@ describe('PPL-38 HR diversity role list, live', () => {
     render(<DisabilityDeclaration persona="hr" liveList={l} />);
     await ue.click(screen.getByRole('button', { name: /Retry|Try again/ }));
     expect(l.onRetry).toHaveBeenCalled();
+  });
+});
+
+// T2-H part 4: the same form and calls on a phone.
+describe('PPL-38 disability declaration phone (live)', () => {
+  it('nothing is saved before consent; one full-width Save, no Skip on the phone', async () => {
+    const live = mine();
+    render(<ToastProvider><DisabilityPhone live={live} /></ToastProvider>);
+    expect(screen.getByRole('heading', { level: 1, name: 'Disability declaration' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Save declaration' }));
+    expect((await screen.findAllByText('Tick the consent box first. Nothing is recorded without it.')).length).toBeGreaterThan(0);
+    expect(live.onSave).not.toHaveBeenCalled();
   });
 });

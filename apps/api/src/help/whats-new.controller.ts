@@ -8,7 +8,7 @@ import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequirePermissions } from '../rbac/permissions.decorator';
 import { ownSession } from '../org-structure/org-structure.controller';
 import { PlatformStaffGuard } from '../platform/platform-staff.guard';
-import { TourProgressDto, ToursStoppedDto, WhatsNewEntryDto, WhatsNewReadDto, WhatsNewUpdateDto } from './whats-new.dto';
+import { FirstRunDto, TourProgressDto, ToursStoppedDto, WhatsNewEntryDto, WhatsNewReadDto, WhatsNewUpdateDto } from './whats-new.dto';
 import { ToursService } from './tours.service';
 import { WhatsNewService, type NewsReader } from './whats-new.service';
 
@@ -82,6 +82,17 @@ export class ToursController {
   @Put('stopped')
   setStopped(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: ToursStoppedDto) {
     return this.tours.setStopped(ctx, reader(req), dto.stopped);
+  }
+
+  /** T2-H (2928): show the phone first-run steps? Once a person; finished or skipped both count. */
+  @Get('phone-first-run')
+  firstRun(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.tours.firstRun(ctx, reader(req));
+  }
+
+  @Put('phone-first-run')
+  firstRunDone(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: FirstRunDto) {
+    return this.tours.firstRunDone(ctx, reader(req), dto.status);
   }
 
   @Put(':id')

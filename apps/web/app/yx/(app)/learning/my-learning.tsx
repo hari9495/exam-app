@@ -2,11 +2,12 @@
 
 import { useRouter } from 'next/navigation';
 import { useToast } from '@yukthix/ui';
-import { MyLearningScreen, type LearningCourse, type LiveCertificate, type LiveEnrolment, type LiveExternal, type SessionOption } from '@yukthix/ui/frame';
+import { MobileLearningScreen, MyLearningScreen, type LearningCourse, type LiveCertificate, type LiveEnrolment, type LiveExternal, type SessionOption } from '@yukthix/ui/frame';
 import { apiFetch } from '../../../../lib/api-client';
 import { useAuth } from '../../../../lib/auth-context';
 import { loadState } from '../../../../lib/yx-org';
 import { useLearning, useLearningFiles, useLearningWrite } from '../../../../lib/yx-learning';
+import { usePhone } from '../../../../lib/yx-phone';
 
 type Me = { today: string; employee: boolean; enrolments: LiveEnrolment[]; certificates: LiveCertificate[]; catalogue: LearningCourse[]; external: LiveExternal[] };
 const ROUTE = { mine: '/yx/learning', catalogue: '/yx/learning/catalogue', certificates: '/yx/learning/certificates' } as const;
@@ -24,6 +25,22 @@ export function MyLearningPage({ tab }: { tab: 'mine' | 'catalogue' | 'certifica
   const { accessToken } = useAuth();
   // A manager nominates their team from the catalogue.
   const team = useLearning<{ people: { employeeId: string; name: string; role: string }[] }>('/team');
+  const phone = usePhone();
+  // T2-H: on a phone, My learning is the designed Me › Learning screen with the same data.
+  if (phone && tab === 'mine')
+    return (
+      <MobileLearningScreen
+        live={{
+          state: learnState(loadState(me)),
+          onRetry: () => void me.refetch(),
+          data: me.data ?? null,
+          onOpen: (id) => router.push(`/yx/learning/enrolments/${encodeURIComponent(id)}`),
+          catalogueHref: ROUTE.catalogue,
+          skillsHref: '/yx/learning/skills',
+          onNavigate: (href) => router.push(href),
+        }}
+      />
+    );
   return (
     <MyLearningScreen
       enrolments={[]}

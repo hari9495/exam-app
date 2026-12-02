@@ -21,6 +21,8 @@ export const TOUR_DEFS: Record<TourId, { version: number; page: string; steps: n
   admin: { version: 2, page: '/yx/settings/setup-hub', steps: 3 },
 };
 const ORDER: TourId[] = ['admin', 'employee', 'manager', 'payroll'];
+/** T2-H (2928): the phone first-run steps, shown once a person (not a tour of the four). */
+const PHONE_FIRST_RUN = 'phone_first_run';
 const PAYROLL_KEYS = ['payroll.run.prepare', 'payroll.run.view'];
 /** Who sets up the company: the set-up hub's own key (answer 952). */
 const SETUP_KEY = 'org.settings.manage';
@@ -82,6 +84,25 @@ export class ToursService {
       await tx.tourProgress.upsert({ where: { organizationId_userId_tourId_version: key }, create: { ...key, status: dto.status, step: dto.step }, update: { status: dto.status, step: dto.step } });
     });
     return this.mine(ctx, me);
+  }
+
+  /**
+   * T2-H (answer 2928): the phone first-run steps (language, notifications and push, add to Home Screen) show once a
+   * person, on their first phone sign-in; finishing or skipping both count. Kept here so it follows them to every phone.
+   */
+  firstRun(ctx: TenantContext, me: NewsReader) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const row = await tx.tourProgress.findFirst({ where: { organizationId: c.organizationId, userId: me.userId, tourId: PHONE_FIRST_RUN, version: 1 }, select: { status: true } });
+      return { show: !row, status: row?.status ?? null };
+    });
+  }
+
+  async firstRunDone(ctx: TenantContext, me: NewsReader, status: 'completed' | 'skipped') {
+    await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const key = { organizationId: c.organizationId, userId: me.userId, tourId: PHONE_FIRST_RUN, version: 1 };
+      await tx.tourProgress.upsert({ where: { organizationId_userId_tourId_version: key }, create: { ...key, status }, update: { status } });
+    });
+    return this.firstRun(ctx, me);
   }
 
   /** The person stops tours for themselves (or starts them again). Replay from Help still works while stopped. */

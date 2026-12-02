@@ -7,7 +7,8 @@ import { Plus } from 'lucide-react';
 import { Segment } from '../people/people-kit';
 import { Button } from '../../components/button';
 import { Badge, DayDate } from '../../components/display';
-import { EmptyState, ErrorState, InlineAlert, NoAccessState } from '../../components/feedback';
+import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
+import { PhoneFrame } from '../_kit/frames';
 import { useToast } from '../../components/notify';
 import { ConfirmDialog, Dialog } from '../../components/overlay';
 import { PageHeader } from '../../components/shell';
@@ -276,5 +277,126 @@ export function LiveOpenShiftsScreen({ live }: { live: LiveOpenShifts }) {
       <PageHeader title="Open shifts and bids" description={`${where ? `${where} · ` : ''}offered only to people who pass the licence, leave, rest and hour checks`} actions={live.state === 'ready' && live.data ? <Button variant="primary" icon={Plus} onClick={() => setOffer(true)}>Offer an open shift</Button> : undefined} />
       <OpenShiftsPanel live={live} offer={offer} onOffer={setOffer} />
     </TimePage>
+  );
+}
+
+/* ---------------- T2-H (answer 2931): an employee's open shifts (GET /time/me/open-shifts, claim, withdraw) ---------------- */
+
+/** One open shift I can take, have bid for, or won (only shifts at my location; refusals say why). */
+export interface MyOpenShiftRow {
+  id: string;
+  on: string;
+  location: string;
+  shift: OpenShiftShift;
+  rule: OpenShiftRule;
+  status: 'open' | 'awarded' | 'cancelled';
+  closesAt: string | null;
+  note: string | null;
+  /** waiting, won, lost or withdrawn; null: no bid. */
+  myBid: string | null;
+  eligible: boolean;
+  why: string | null;
+}
+export interface MyOpenShifts { today: string; rows: MyOpenShiftRow[] }
+export interface LiveMyOpenShifts {
+  state: LoadState;
+  onRetry?: () => void;
+  data: MyOpenShifts | null;
+  onClaim: (id: string) => Promise<unknown>;
+  onWithdraw: (id: string) => Promise<unknown>;
+  myShiftsHref: string;
+}
+
+/** The design's sample (TIM-35 employee): three shifts at my plant, one I bid for, one that clashes. */
+export const SAMPLE_MY_OPEN: MyOpenShifts = {
+  today: '2026-11-12',
+  rows: [
+    { id: 'm', on: '2026-11-14', location: 'Hosur plant', shift: { id: 's1', name: 'Morning', start: '06:00', end: '14:00', night: false }, rule: 'first_come', status: 'open', closesAt: null, note: 'Line 2 packing', myBid: null, eligible: true, why: null },
+    { id: 'n', on: '2026-11-15', location: 'Hosur plant', shift: { id: 's3', name: 'Night', start: '22:00', end: '06:00', night: true }, rule: 'manager_picks', status: 'open', closesAt: '2026-11-13T12:30:00Z', note: null, myBid: 'waiting', eligible: true, why: null },
+    { id: 'e', on: '2026-11-16', location: 'Hosur plant', shift: { id: 's2', name: 'Evening', start: '14:00', end: '22:00', night: false }, rule: 'first_come', status: 'open', closesAt: null, note: null, myBid: null, eligible: false, why: 'It clashes with your night claim (8 h rest).' },
+  ],
+};
+
+/** The rows with Claim / Withdraw claim; the server decides each (first come takes it; manager picks waits). */
+function MyOpenShiftList({ data, onClaim, onWithdraw }: { data: MyOpenShifts; onClaim: (id: string) => Promise<unknown>; onWithdraw: (id: string) => Promise<unknown> }) {
+  const { toast } = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const act = async (id: string, fn: () => Promise<unknown>, done: string, sub?: string) => {
+    setBusy(id);
+    try {
+      await fn();
+      toast({ tone: 'success', title: done, ...(sub ? { description: sub } : {}) });
+    } catch (e) {
+      toast({ tone: 'error', title: 'Not done', description: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <ul className="yx-tim-list" aria-label="Open shifts">
+      {data.rows.map((r) => {
+        const day = new Date(`${r.on}T00:00:00`);
+        return (
+          <li key={r.id}>
+            <span className="yx-tim-list__main">
+              <span className="yx-tim-row"><strong><DayDate date={day} /></strong><DueBadge date={day} today={new Date(`${data.today}T00:00:00`)} /></span>
+              <span>{shiftLabel(r.shift)} · {r.location}</span>
+              <span className="yx-tim-muted">{r.rule === 'first_come' ? 'First come' : `Your manager picks${r.closesAt ? ` · bids close ${formatDate(new Date(r.closesAt))}` : ''}`}{r.note ? ` · ${r.note}` : ''}</span>
+              {!r.eligible && r.why && r.myBid !== 'waiting' && <span className="yx-tim-muted">{r.why}</span>}
+            </span>
+            {r.myBid === 'won' ? (
+              <Badge tone="success">Yours</Badge>
+            ) : r.myBid === 'waiting' ? (
+              <span className="yx-tim-stack">
+                <Badge tone="neutral">Waiting for manager</Badge>
+                <Button size="sm" loading={busy === r.id} onClick={() => void act(r.id, () => onWithdraw(r.id), 'Claim withdrawn')}>Withdraw claim</Button>
+              </span>
+            ) : r.status === 'open' && r.eligible ? (
+              <Button size="sm" loading={busy === r.id} onClick={() => void act(r.id, () => onClaim(r.id), r.rule === 'first_come' ? 'Shift is yours' : 'Shift claimed', r.rule === 'first_come' ? undefined : 'Your manager picks from the claims.')}>Claim</Button>
+            ) : (
+              <Badge tone="neutral">{r.status === 'cancelled' ? 'Cancelled' : 'Not open to you'}</Badge>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** TIM-35 (employee, desk): the open shifts I can take at my location. Stories show the sample; the app passes `live`. */
+export function MyOpenShiftsScreen({ live }: { live?: LiveMyOpenShifts } = {}) {
+  const l: LiveMyOpenShifts = live ?? { state: 'ready', data: SAMPLE_MY_OPEN, onClaim: async () => {}, onWithdraw: async () => {}, myShiftsHref: '#my-shifts' };
+  return (
+    <TimePage active="My shifts">
+      <PageHeader title="Open shifts to take" description="Extra shifts at your location you can claim. First come takes it at once; otherwise your manager picks from the claims." />
+      {l.state === 'no-access' ? (
+        <NoAccessState grantedBy="HR" what="open shifts" />
+      ) : l.state === 'error' ? (
+        <ErrorState title="We couldn't load open shifts." description="Try again in a moment." onRetry={l.onRetry} />
+      ) : !l.data ? (
+        <Skeleton height={160} />
+      ) : l.data.rows.length ? (
+        <MyOpenShiftList data={l.data} onClaim={l.onClaim} onWithdraw={l.onWithdraw} />
+      ) : (
+        <EmptyState title="No open shifts for you" description="You see a shift here only when you are eligible: right skill, no clash, enough rest." action={<Button asChild><a href={l.myShiftsHref}>See my shifts</a></Button>} />
+      )}
+    </TimePage>
+  );
+}
+
+/** T2-H (2931): OpenShiftsPhone live, the same rows and calls. */
+export function LiveMyOpenShiftsPhone({ live }: { live: LiveMyOpenShifts }) {
+  return (
+    <PhoneFrame tab="time" title="Open shifts">
+      {live.state === 'error' || live.state === 'no-access' ? (
+        <ErrorState title="We couldn't load open shifts." description="Try again in a moment." onRetry={live.onRetry} />
+      ) : !live.data ? (
+        <Skeleton height={160} />
+      ) : live.data.rows.length ? (
+        <MyOpenShiftList data={live.data} onClaim={live.onClaim} onWithdraw={live.onWithdraw} />
+      ) : (
+        <EmptyState title="No open shifts for you" description="You see a shift here only when you are eligible: right skill, no clash, enough rest." action={<Button asChild><a href={live.myShiftsHref}>See my shifts</a></Button>} />
+      )}
+    </PhoneFrame>
   );
 }

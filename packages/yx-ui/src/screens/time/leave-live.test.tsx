@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { YxI18nProvider } from '../../i18n';
-import { LeaveCardScreen, LeaveHomePhone, LeaveHomeScreen, TeamLeaveCalendarScreen, type LiveLeaveCard, type LiveLeaveHome, type LiveTeamLeave } from './leave';
+import { LeaveCardScreen, LeaveHomePhone, LeaveHomeScreen, TeamLeaveCalendarPhone, TeamLeaveCalendarScreen, type LiveLeaveCard, type LiveLeaveHome, type LiveTeamLeave } from './leave';
 import type { HrBalances, LeavePlan, MyLeave, TeamCalendar } from './live/types';
 
 // The designed leave screens (TIM-17 … TIM-23) with the live app's data: what /yx/time/leave, /team and /balances do.
@@ -356,5 +356,74 @@ describe('T2-G 84b: My leave in Hindi', () => {
     render(<LeaveHomeScreen live={home()} />);
     expect(screen.getByRole('heading', { name: 'My leave', level: 1 })).toBeInTheDocument();
     expect(screen.getByText('Upcoming holidays')).toBeInTheDocument();
+  });
+});
+
+// T2-G 84b (2911): the dialogs, drawers and cards opened from My leave in Hindi; English without the reader language.
+describe('T2-G 84b: My leave dialogs and cards in Hindi', () => {
+  const hi = (live = home()) => render(<YxI18nProvider locale="hi"><LeaveHomeScreen live={live} /></YxI18nProvider>);
+  it('the balance cards and Apply leave read in Hindi', async () => {
+    hi();
+    expect(screen.getByText(/दिन इस साल लिए/)).toBeInTheDocument();
+    await ue.click(screen.getAllByRole('button', { name: 'छुट्टी के लिए आवेदन करें' })[0]!);
+    const drawer = await screen.findByRole('dialog', { name: 'छुट्टी के लिए आवेदन करें' });
+    expect(within(drawer).getByText('छुट्टी का प्रकार')).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'अनुरोध भेजें' })).toBeInTheDocument();
+  });
+  it('the request drawer and the cancel dialog read in Hindi; the reason is still required', async () => {
+    const live = home();
+    hi(live);
+    await ue.click(within(screen.getByRole('list', { name: 'मेरे छुट्टी अनुरोध' })).getByRole('button', { name: 'रद्द करने को कहें' }));
+    const dialog = screen.getByRole('dialog', { name: /मंज़ूर छुट्टी रद्द करने को कहें/ });
+    await ue.click(within(dialog).getByRole('button', { name: 'रद्द करने को कहें' }));
+    expect(within(dialog).getByText('बताएँ कि आप क्यों रद्द कर रहे हैं।')).toBeInTheDocument();
+    expect(live.onCancel).not.toHaveBeenCalled();
+  });
+  it('negative: the same dialogs stay English without the reader language', async () => {
+    render(<LeaveHomeScreen live={home()} />);
+    await ue.click(screen.getAllByRole('button', { name: 'Apply leave' })[0]!);
+    expect(await screen.findByRole('dialog', { name: 'Apply leave' })).toBeInTheDocument();
+  });
+});
+
+// 2911: My leave on a phone reads the same Hindi words.
+describe('T2-G 84b: LeaveHomePhone in Hindi', () => {
+  it('a Hindi reader sees the phone page in Hindi', () => {
+    render(<YxI18nProvider locale="hi"><LeaveHomePhone live={home()} /></YxI18nProvider>);
+    expect(screen.getByRole('heading', { name: 'छुट्टी', level: 1 })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'छुट्टी के लिए आवेदन करें' }).length).toBeGreaterThan(0);
+    expect(screen.getByText('आने वाली छुट्टियाँ')).toBeInTheDocument();
+  });
+  it('negative: English without the reader language', () => {
+    render(<LeaveHomePhone live={home()} />);
+    expect(screen.getByRole('heading', { name: 'Leave', level: 1 })).toBeInTheDocument();
+  });
+});
+
+// T2-H (answer 2741): who is away on a phone, the same calendar call; Review goes to Approvals.
+describe("Who's away phone (TIM-20 phone, live)", () => {
+  it('waiting leave has Review; Next 2 weeks asks for the next range; nobody away says so', async () => {
+    const live = team();
+    const { unmount } = render(<TeamLeaveCalendarPhone live={live} />);
+    expect(screen.getByText(/Kavya Reddy/)).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Review' }));
+    expect(live.onNavigate).toHaveBeenCalledWith('/yx/approvals');
+    await ue.click(screen.getByRole('button', { name: 'Next 2 weeks' }));
+    expect(live.onRange).toHaveBeenCalledWith('2026-10-12', '2026-11-08');
+    unmount();
+    render(<TeamLeaveCalendarPhone live={team({ data: { ...CAL, people: [{ ...CAL.people[0]!, days: [] }] } })} />);
+    expect(screen.getByText(/No one is away/)).toBeInTheDocument();
+  });
+});
+
+// T2-G 2913: optional holidays in Hindi; English without the reader language.
+describe('T2-G 2913: optional holidays in Hindi', () => {
+  it('a Hindi reader: the sheet, its limit reason and its count in Hindi', async () => {
+    render(<YxI18nProvider locale="hi"><LeaveHomeScreen live={home()} /></YxI18nProvider>);
+    await ue.click(screen.getByRole('button', { name: /वैकल्पिक छुट्टियाँ · 0 चुनी · 1 बाकी/ }));
+    const sheet = screen.getByRole('dialog', { name: 'वैकल्पिक छुट्टियाँ' });
+    await ue.click(within(sheet).getByRole('checkbox', { name: /Karthigai Deepam/ }));
+    expect(within(sheet).getByText('सीमा पूरी · बदलने के लिए एक हटाएँ')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'चुनाव सहेजें' })).toBeInTheDocument();
   });
 });

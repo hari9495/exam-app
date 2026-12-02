@@ -1,10 +1,11 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { InternalJobsScreen, type InternalApplication, type InternalApplyInput } from '@yukthix/ui/hiring';
+import { InternalJobsPhone, InternalJobsScreen, type InternalApplication, type InternalApplyInput } from '@yukthix/ui/hiring';
 import { apiFetch } from '../../../../../lib/api-client';
 import { useAuth } from '../../../../../lib/auth-context';
 import { loadState } from '../../../../../lib/yx-org';
+import { usePhone } from '../../../../../lib/yx-phone';
 import { useOrgBranding } from '../../../../../lib/hooks/useBranding';
 import { internalJob, type ApiInternalJob } from '../../../../../lib/yx-internal-jobs';
 
@@ -23,8 +24,10 @@ export default function YxInternalJobsPage() {
   const mine = useQuery(get<Mine[]>('/internal-applications/mine'));
   const rule = useQuery(get<Eligibility>('/internal-applications/eligibility'));
   const state = loadState(jobs, mine, rule);
+  // T2-H: on a phone, the designed phone screen with the same data and calls.
+  const Screen = usePhone() ? InternalJobsPhone : InternalJobsScreen;
   return (
-    <InternalJobsScreen
+    <Screen
       jobs={(jobs.data ?? []).map(internalJob)}
       applications={(mine.data ?? []).map((a) => ({ id: a.entryId, job: a.jobTitle, applied: new Date(a.appliedAt), status: a.status, waitingForManager: Boolean(a.waitingForManager) }))}
       live={{

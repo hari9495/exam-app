@@ -7,6 +7,8 @@ import { HelpCentreScreen, type DevOutboxItem, type MyChannels, type KbArticleVi
 import { apiFetch } from '../../../../../lib/api-client';
 import { useAuth } from '../../../../../lib/auth-context';
 import { deskState, useDesk, useDeskUpload, useDeskWrite } from '../../../../../lib/yx-desk';
+import { usePhone } from '../../../../../lib/yx-phone';
+import { MobileHelpTicketsScreen } from '@yukthix/ui/frame';
 import { useYxPermissions } from '../../../../../lib/yx-org';
 
 // Helpdesk › Help centre: the designed HLP-01 screen with `live` (Helpdesk design wiring, round 1). Open to everyone in
@@ -34,6 +36,26 @@ function YxDeskHelpPageInner() {
   const channels = useDesk<MyChannels>('/my/messaging');
   const outbox = useDesk<DevOutboxItem[]>(channels.data?.devTransport ? '/my/messaging/dev-outbox' : null, { refetchInterval: 3000 });
 
+  const phone = usePhone();
+  // T2-H: on a phone, the designed Help centre phone screen; an article (?article=) and raising (?new=1) stay the Help
+  // centre's own (the same calls).
+  if (phone && !params?.get('article') && params?.get('new') !== '1') {
+    const st = deskState(desks, tickets);
+    return (
+      <MobileHelpTicketsScreen
+        live={{
+          state: st === 'ready' || st === 'loading' || st === 'error' || st === 'no-access' ? st : 'error',
+          onRetry: () => void Promise.all([desks.refetch(), tickets.refetch()]),
+          tickets: tickets.data ?? [],
+          onSearch: (q) => apiFetch(`/desk/my/kb/suggest?q=${encodeURIComponent(q)}`, {}, token) as Promise<KbSuggestion[]>,
+          articleHref: (n) => `/yx/desk/help?article=${n}`,
+          ticketHref: (id) => `/yx/desk/help/${encodeURIComponent(id)}`,
+          raiseHref: '/yx/desk/help?new=1',
+          onNavigate: (href) => router.push(href),
+        }}
+      />
+    );
+  }
   return (
     <HelpCentreScreen
       live={{

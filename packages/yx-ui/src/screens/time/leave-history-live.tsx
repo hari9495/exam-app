@@ -10,6 +10,7 @@ import { formatDate } from '../../lib/format';
 import type { FilterValue } from '../../lib/table';
 import { LEAVE_STATUS, LeaveStatusBadge } from './live/kit';
 import type { LeaveRequestRow, LeaveStatus } from './live/types';
+import { useYxT } from '../../i18n';
 
 export interface LeaveHistoryQuery {
   page: number;
@@ -45,6 +46,9 @@ export function LeaveHistoryDrawer({
   load: (q: LeaveHistoryQuery) => Promise<LeaveHistoryPage>;
   onOpenRequest: (r: LeaveRequestRow) => void;
 }) {
+  // T2-G 2913: the drawer in the reader's language.
+  const th = useYxT('leaveHistory');
+  const ts = useYxT('leaveStatus');
   const [filters, setFilters] = useState<FilterValue[]>([]);
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
@@ -71,20 +75,20 @@ export function LeaveHistoryDrawer({
   }, [open, key, tick]);
 
   const fields: FilterFieldDef[] = [
-    { key: 'type', label: 'Leave type', type: 'multi', options: types.map((t) => ({ value: t.id, label: t.name })) },
-    { key: 'status', label: 'Status', type: 'multi', options: (Object.keys(LEAVE_STATUS) as LeaveStatus[]).map((s) => ({ value: s, label: LEAVE_STATUS[s].label })) },
-    { key: 'dates', label: 'Dates', type: 'date' },
+    { key: 'type', label: th('type'), type: 'multi', options: types.map((t) => ({ value: t.id, label: t.name })) },
+    { key: 'status', label: th('status'), type: 'multi', options: (Object.keys(LEAVE_STATUS) as LeaveStatus[]).map((s) => ({ value: s, label: ts(s) })) },
+    { key: 'dates', label: th('dates'), type: 'date' },
   ];
   const columns: TableColumn<LeaveRequestRow>[] = [
-    { key: 'type', header: 'Leave type', value: (r) => r.type?.name ?? 'Leave', width: 180 },
-    { key: 'dates', header: 'Dates', value: (r) => span(r.from, r.to), width: 220 },
-    { key: 'days', header: 'Days', type: 'number', value: (r) => r.days, render: (r) => days(r.days), width: 90 },
-    { key: 'status', header: 'Status', value: (r) => LEAVE_STATUS[r.status].label, render: (r) => <LeaveStatusBadge status={r.status} />, width: 190 },
-    { key: 'applied', header: 'Applied', value: (r) => formatDate(new Date(r.createdAt)), width: 130 },
+    { key: 'type', header: th('type'), value: (r) => r.type?.name ?? th('leave'), width: 180 },
+    { key: 'dates', header: th('dates'), value: (r) => span(r.from, r.to), width: 220 },
+    { key: 'days', header: th('days'), type: 'number', value: (r) => r.days, render: (r) => days(r.days), width: 90 },
+    { key: 'status', header: th('status'), value: (r) => ts(r.status), render: (r) => <LeaveStatusBadge status={r.status} />, width: 190 },
+    { key: 'applied', header: th('applied'), value: (r) => formatDate(new Date(r.createdAt)), width: 130 },
   ];
   const filtered = filters.length > 0 || q.trim() !== '';
   return (
-    <Drawer open={open} onOpenChange={(o) => !o && onClose()} size="lg" title="My leave history" subtitle="Every request, newest first">
+    <Drawer open={open} onOpenChange={(o) => !o && onClose()} size="lg" title={th('title')} subtitle={th('sub')}>
       <div className="yx-tim-stack">
         <FilterBar
           fields={fields}
@@ -98,15 +102,15 @@ export function LeaveHistoryDrawer({
             setQ(s);
             setPage(1);
           }}
-          searchPlaceholder="Search the reason"
+          searchPlaceholder={th('search')}
         />
         <DataTable
-          label="My leave history"
+          label={th('title')}
           columns={columns}
           rows={data?.rows ?? []}
           getRowId={(r) => r.id}
           state={state}
-          errorTitle="Your leave history didn't load"
+          errorTitle={th('error')}
           onRetry={() => setTick((t) => t + 1)}
           filtered={filtered}
           onClearFilters={() => {
@@ -114,7 +118,7 @@ export function LeaveHistoryDrawer({
             setQ('');
             setPage(1);
           }}
-          empty={<EmptyState compact title="No leave requests yet" description="Requests you send show here, with their status." />}
+          empty={<EmptyState compact title={th('none')} description={th('noneText')} />}
           onRowClick={onOpenRequest}
           rowNoun={['request', 'requests']}
         />
