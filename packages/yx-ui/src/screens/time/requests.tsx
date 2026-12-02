@@ -756,7 +756,7 @@ function LiveAttendanceRequestDrawer({ live }: { live: LiveAttendanceRequest }) 
   const pmUsed = on && on.slice(0, 7) === d.today.slice(0, 7) ? pmRules.used : 0;
   const odWindow = d.onDuty ?? { aheadDays: 30, backDays: 60 };
   const ago = on ? Math.round((isoDay(d.today).getTime() - isoDay(on).getTime()) / 86_400_000) : 0;
-  const nothing = type !== 'regularise' || !day ? null : pending ? `${when} already has a request waiting` : ['weekly_off', 'holiday', 'leave'].includes(day.status) ? `${when} is ${day.status === 'leave' ? 'on approved leave' : day.status === 'holiday' ? 'a holiday' : 'a weekly off'}: nothing to fix` : null;
+  const nothing = type !== 'regularise' || !day ? null : pending ? ta('ePending', { day: when }) : ['weekly_off', 'holiday', 'leave'].includes(day.status) ? ta('eNothing', { day: when, what: day.status === 'leave' ? ta('onApproved') : day.status === 'holiday' ? ta('holiday') : ta('aWeeklyOff') }) : null;
   // A day of a frozen or locked month goes as a late request (P08 Q4), up to the company's limit in days.
   const late = type === 'regularise' && !!on && !!live.onLateCorrection && (d.locked ?? []).includes(on);
   // Answer 2282: what the day should have been, a fixed choice (the server accepts only these).
@@ -768,12 +768,12 @@ function LiveAttendanceRequestDrawer({ live }: { live: LiveAttendanceRequest }) 
   const dateErr = !on
     ? null
     : type === 'ot'
-      ? on < d.today ? 'Pick today or a later date' : -ago > otAhead ? `Pick a date in the next ${otAhead} days` : (d.otPlans ?? []).some((p) => p.on === on && (p.status === 'pending' || p.status === 'approved')) ? `${when} already has overtime asked for` : null
+      ? on < d.today ? ta('eOtToday') : -ago > otAhead ? ta('eOtAhead', { n: otAhead }) : (d.otPlans ?? []).some((p) => p.on === on && (p.status === 'pending' || p.status === 'approved')) ? ta('eOtHas', { day: when }) : null
     : type === 'permission'
-      ? -ago > odWindow.aheadDays ? `Pick a date in the next ${odWindow.aheadDays} days` : ago > odWindow.backDays ? `Pick a date in the last ${odWindow.backDays} days` : (d.locked ?? []).includes(on) ? `${when} is in a locked month. Ask HR to record a correction.` : pmUsed >= pmRules.limit ? (pmRules.limit === 0 ? 'Your company does not allow hourly permission. Apply for leave instead.' : `You have used all ${pmRules.limit} permissions for ${MONTH[date!.getMonth()]}. Apply for leave instead.`) : day && ['weekly_off', 'holiday', 'leave'].includes(day.status) ? `${when} is ${day.status === 'leave' ? 'on leave' : day.status === 'holiday' ? 'a holiday' : 'your weekly off'}: no permission needed` : null
+      ? -ago > odWindow.aheadDays ? ta('eOtAhead', { n: odWindow.aheadDays }) : ago > odWindow.backDays ? ta('eBack', { n: odWindow.backDays }) : (d.locked ?? []).includes(on) ? ta('eLocked', { day: when }) : pmUsed >= pmRules.limit ? (pmRules.limit === 0 ? ta('ePmNone') : ta('ePmUsed', { n: pmRules.limit, month: MONTH[date!.getMonth()] ?? '' })) : day && ['weekly_off', 'holiday', 'leave'].includes(day.status) ? ta('ePmOff', { day: when, what: day.status === 'leave' ? ta('onLeave') : day.status === 'holiday' ? ta('holiday') : ta('weeklyOff') }) : null
     : type === 'on_duty'
-      ? -ago > odWindow.aheadDays ? `Pick a date in the next ${odWindow.aheadDays} days` : ago > odWindow.backDays ? `Pick a date in the last ${odWindow.backDays} days` : (d.locked ?? []).includes(on) ? `${when} is in a locked month. Ask HR to record a correction.` : null
-      : type === 'regularise' ? (on > d.today ? 'Pick today or an earlier date' : tooLate ? `${when} is more than ${d.lateRequestMaxDays} days ago, so only HR can correct it now. Ask HR.` : nothing) : on < d.today ? 'Pick today or a later date' : pending ? `${when} already has a request waiting` : null;
+      ? -ago > odWindow.aheadDays ? ta('eOtAhead', { n: odWindow.aheadDays }) : ago > odWindow.backDays ? ta('eBack', { n: odWindow.backDays }) : (d.locked ?? []).includes(on) ? ta('eLocked', { day: when }) : null
+      : type === 'regularise' ? (on > d.today ? ta('eRegFuture') : tooLate ? ta('eTooLate', { day: when, n: d.lateRequestMaxDays ?? 0 }) : nothing) : on < d.today ? ta('eOtToday') : pending ? ta('ePending', { day: when }) : null;
   const od = type === 'on_duty';
   const pm = type === 'permission';
   const pmMin = minuteOf(pmTo) !== null && minuteOf(pmFrom) !== null ? minuteOf(pmTo)! - minuteOf(pmFrom)! : 0;
@@ -782,14 +782,14 @@ function LiveAttendanceRequestDrawer({ live }: { live: LiveAttendanceRequest }) 
     ...(!nothing && needIn && !inT ? [{ fieldId: 'ar-in', message: ta('eIn') }] : []),
     ...(!nothing && needOut && !outT ? [{ fieldId: 'ar-out', message: ta('eOut') }] : []),
     ...(!nothing && needIn && needOut && inT && outT && outT <= inT ? [{ fieldId: 'ar-out', message: ta('eOutAfter') }] : []),
-    ...(type === 'ot' && !otHours ? [{ fieldId: 'ar-ot', message: 'Enter the planned hours' }] : type === 'ot' && otMin < 30 ? [{ fieldId: 'ar-ot', message: 'Enter at least 0.5 h' }] : type === 'ot' && otMin % 15 ? [{ fieldId: 'ar-ot', message: 'Use quarter hours (e.g. 1.25 or 1.5)' }] : type === 'ot' && otMin > 720 ? [{ fieldId: 'ar-ot', message: 'Enter at most 12 h' }] : []),
+    ...(type === 'ot' && !otHours ? [{ fieldId: 'ar-ot', message: ta('eOtNone') }] : type === 'ot' && otMin < 30 ? [{ fieldId: 'ar-ot', message: ta('eOtMin') }] : type === 'ot' && otMin % 15 ? [{ fieldId: 'ar-ot', message: ta('eOtQuarter') }] : type === 'ot' && otMin > 720 ? [{ fieldId: 'ar-ot', message: ta('eOtMax') }] : []),
     ...(od && where.trim().length < 2 ? [{ fieldId: 'ar-where', message: ta('eWhere') }] : []),
     ...(od && (!odFrom || !odTo) ? [{ fieldId: !odFrom ? 'ar-from' : 'ar-to', message: ta('eTimes') }] : []),
     ...(od && odFrom && odTo && odTo <= odFrom ? [{ fieldId: 'ar-to', message: ta('eToAfter') }] : []),
-    ...(od && odFrom && odTo && odTo > odFrom && minuteOf(odTo)! - minuteOf(odFrom)! < 30 ? [{ fieldId: 'ar-to', message: 'On duty is at least 30 minutes' }] : []),
-    ...(pm && (!pmFrom || !pmTo) ? [{ fieldId: !pmFrom ? 'ar-from' : 'ar-to', message: ta('eTimes') }] : pm && pmMin <= 0 ? [{ fieldId: 'ar-to', message: ta('eToAfter') }] : pm && pmMin > pmRules.maxMinutes ? [{ fieldId: 'ar-to', message: `A permission can be at most ${minutesText(pmRules.maxMinutes)}. Apply for leave for a longer time.` }] : []),
-    ...(late && shouldBe === 'leave' && !lateLeave ? [{ fieldId: 'ar-leave', message: 'Choose the leave type' }] : []),
-    ...(!reason.trim() ? [{ fieldId: 'ar-reason', message: ta('eReason') }] : (late || !(type === 'ot' || pm || od)) && reason.trim().length < 10 ? [{ fieldId: 'ar-reason', message: late ? 'Give the reason in a sentence (at least 10 letters).' : ta('eReasonLong') }] : []),
+    ...(od && odFrom && odTo && odTo > odFrom && minuteOf(odTo)! - minuteOf(odFrom)! < 30 ? [{ fieldId: 'ar-to', message: ta('eOd30') }] : []),
+    ...(pm && (!pmFrom || !pmTo) ? [{ fieldId: !pmFrom ? 'ar-from' : 'ar-to', message: ta('eTimes') }] : pm && pmMin <= 0 ? [{ fieldId: 'ar-to', message: ta('eToAfter') }] : pm && pmMin > pmRules.maxMinutes ? [{ fieldId: 'ar-to', message: ta('ePmMax', { time: minutesText(pmRules.maxMinutes) }) }] : []),
+    ...(late && shouldBe === 'leave' && !lateLeave ? [{ fieldId: 'ar-leave', message: ta('eLeave') }] : []),
+    ...(!reason.trim() ? [{ fieldId: 'ar-reason', message: ta('eReason') }] : (late || !(type === 'ot' || pm || od)) && reason.trim().length < 10 ? [{ fieldId: 'ar-reason', message: late ? ta('eLateWhy') : ta('eReasonLong') }] : []),
   ];
   const early = useTooEarly(errors);
   const regLeft = Math.max(0, d.regularise.limit - d.regularise.used);

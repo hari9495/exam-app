@@ -175,3 +175,16 @@ describe('Phone: Approvals, My requests and Home', () => {
     expect(screen.getByText('Nothing to do right now.')).toBeInTheDocument();
   });
 });
+
+// T2-G 2913: the resolved-ticket rating card.
+describe('Rating card', () => {
+  it('a Hindi reader: the resolved ticket card in Hindi', () => {
+    hi(<HelpCentreScreen live={liveHelp()} />);
+    expect(screen.getByText(/^हल हुआ: Laptop battery drains fast/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'रेटिंग भेजें' })).toBeInTheDocument();
+  });
+  it('negative: English without the provider', () => {
+    render(<HelpCentreScreen live={liveHelp()} />);
+    expect(screen.getByText('Resolved: Laptop battery drains fast')).toBeInTheDocument();
+  });
+});

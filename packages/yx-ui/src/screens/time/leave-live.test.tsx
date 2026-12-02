@@ -415,3 +415,15 @@ describe("Who's away phone (TIM-20 phone, live)", () => {
     expect(screen.getByText(/No one is away/)).toBeInTheDocument();
   });
 });
+
+// T2-G 2913: optional holidays in Hindi; English without the reader language.
+describe('T2-G 2913: optional holidays in Hindi', () => {
+  it('a Hindi reader: the sheet, its limit reason and its count in Hindi', async () => {
+    render(<YxI18nProvider locale="hi"><LeaveHomeScreen live={home()} /></YxI18nProvider>);
+    await ue.click(screen.getByRole('button', { name: /वैकल्पिक छुट्टियाँ · 0 चुनी · 1 बाकी/ }));
+    const sheet = screen.getByRole('dialog', { name: 'वैकल्पिक छुट्टियाँ' });
+    await ue.click(within(sheet).getByRole('checkbox', { name: /Karthigai Deepam/ }));
+    expect(within(sheet).getByText('सीमा पूरी · बदलने के लिए एक हटाएँ')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'चुनाव सहेजें' })).toBeInTheDocument();
+  });
+});

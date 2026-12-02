@@ -988,6 +988,9 @@ export function DayCardBody({
   lateFree = 3,
   place,
 }: DayCardBodyProps) {
+  // T2-G 2913: the day card in the reader's language (the HR and manager notes stay English).
+  const td = useYxT('dayCard');
+  const tc = useYxT('dayCode');
   // Refused punches are listed with their reason but never counted.
   const punches = listed.filter((p) => !p.refusal);
   // A9: the server's day place (by the company's rule for mixed days); stories work it out with the default rule.
@@ -1009,10 +1012,10 @@ export function DayCardBody({
   const dw = dayWorked(dayPunches);
   const open = dayPunches.length > 0 && !dw;
   const workedKpi = open
-    ? { label: 'Worked', value: 'Not known' }
+    ? { label: td('worked'), value: td('notKnown') }
     : dw
-      ? { label: 'Worked', value: fmtDuration(dw.worked), note: outCounted ? `out set to ${fmt12(shift.end)} by HR` : dw.punchedBreak ? `${fmtDuration(dw.breakMin)} break punched` : dw.breakMin ? `${dw.breakMin} min break deducted (over 5 h)` : undefined }
-      : { label: 'Worked', value: day.workedMin ? fmtDuration(day.workedMin) : '—' };
+      ? { label: td('worked'), value: fmtDuration(dw.worked), note: outCounted ? `out set to ${fmt12(shift.end)} by HR` : dw.punchedBreak ? `${fmtDuration(dw.breakMin)} break punched` : dw.breakMin ? `${dw.breakMin} min break deducted (over 5 h)` : undefined }
+      : { label: td('worked'), value: day.workedMin ? fmtDuration(day.workedMin) : '—' };
   // Overtime just decided on this card wins over the stored status.
   const otStatus = outcome.ot ?? day.otStatus;
   const otPending = !!day.otMin && otStatus !== 'approved' && otStatus !== 'comp-off' && otStatus !== 'rejected' && otStatus !== 'unclaimed';
@@ -1020,9 +1023,9 @@ export function DayCardBody({
   const noData = punches.length === 0 && !day.workedMin;
   // A holiday or weekly off has no shift: no late mark, and every worked minute is overtime.
   const offDay = day.code === 'H' || day.code === 'WO';
-  const otState = otPending ? 'pending approval' : otStatus === 'unclaimed' ? 'not claimed yet' : otStatus === 'comp-off' ? 'taken as comp-off' : otStatus === 'rejected' ? 'rejected, not paid' : 'approved';
-  const otValue = open || noData ? '—' : day.otMin ? `${fmtDuration(day.otMin)} · ${otState}` : 'None';
-  const lateValue = noData || offDay ? '—' : day.lateMin ? `${day.lateMin} min` : 'No';
+  const otState = otPending ? td('otPending') : otStatus === 'unclaimed' ? td('otUnclaimed') : otStatus === 'comp-off' ? td('otComp') : otStatus === 'rejected' ? td('otRejected') : td('otApproved');
+  const otValue = open || noData ? '—' : day.otMin ? `${fmtDuration(day.otMin)} · ${otState}` : td('none');
+  const lateValue = noData || offDay ? '—' : day.lateMin ? td('min', { n: day.lateMin }) : td('no');
   // The OT review row for this day (category, pre-approval, quarter hours): the facts the approve decision needs.
   const otRow = OT_ROWS.find((r) => r.person === person && r.date.toDateString() === day.date.toDateString());
 
@@ -1064,7 +1067,7 @@ export function DayCardBody({
     ) : viewer === 'mgr' ? (
       <Button variant="primary" onClick={onFix}>Nudge to fix</Button>
     ) : (
-      <Button variant="primary" onClick={onFix}>{locked ? `Raise late request for ${shortDate(day.date)}` : 'Fix this day'}</Button>
+      <Button variant="primary" onClick={onFix}>{locked ? td('lateRequest', { date: shortDate(day.date) }) : td('fixDay')}</Button>
     );
   // A pending request's note ("Request sent 23 Sep: out was …"): the sent date goes on the request line below, the reason stays up top.
   const sentOn = day.code === 'R' ? /sent (\d{1,2} \w{3})/.exec(day.note ?? '')?.[1] : undefined;
@@ -1078,7 +1081,7 @@ export function DayCardBody({
   const sentDate = sentOn ? new Date(day.date.getFullYear(), ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(sentOn.split(' ')[1]), Number(sentOn.split(' ')[0])) : undefined;
   const sentAge = sentDate ? relativeDue(sentDate, TODAY) : undefined;
   const fixAsk =
-    viewer === 'hr' ? 'Resolve it with a reason, or remind the employee.' : viewer === 'mgr' ? `Ask ${first} to regularise it.` : day.code === 'A' ? 'Apply leave for it or regularise it.' : 'Regularise it with your actual out time.';
+    viewer === 'hr' ? 'Resolve it with a reason, or remind the employee.' : viewer === 'mgr' ? `Ask ${first} to regularise it.` : day.code === 'A' ? td('askLeave') : td('askOut');
 
   return (
     <div className="yx-tim-stack">
@@ -1086,31 +1089,31 @@ export function DayCardBody({
       {!(needsFix && !locked) && (
         <div className="yx-tim-row">
           <span className="yx-tim-legend__chip" data-code={headCode}>{codeText(headCode)}</span>
-          <strong>{DAY_CODE_LABEL[headCode]}</strong>
-          {resolved ? <Badge tone="success">Resolved by HR</Badge> : headerNote && <span className="yx-tim-muted yx-tim-daynote">{headerNote}</span>}
-          {dayWhere !== 'unknown' && <Badge tone={dayWhere === 'office' ? 'success' : 'info'}>{dayWhere === 'office' ? 'Worked from the office' : 'Worked remotely'}</Badge>}
+          <strong>{tc(headCode)}</strong>
+          {resolved ? <Badge tone="success">{td('resolvedHr')}</Badge> : headerNote && <span className="yx-tim-muted yx-tim-daynote">{headerNote}</span>}
+          {dayWhere !== 'unknown' && <Badge tone={dayWhere === 'office' ? 'success' : 'info'}>{dayWhere === 'office' ? td('office') : td('remote')}</Badge>}
         </div>
       )}
       {locked && (
-        <InlineAlert tone="info" title={`${monthYear} is locked`}>
+        <InlineAlert tone="info" title={td('locked', { month: monthYear })}>
           <p>
-            {viewer === 'hr' ? 'Changes to this day go as a late request.' : 'Changes to this day go as a late request, which HR also approves.'} The effect lands in the {openPayroll} payroll.
+            {viewer === 'hr' ? `Changes to this day go as a late request. The effect lands in the ${openPayroll} payroll.` : td('lockedText', { payroll: openPayroll })}
           </p>
           {canLate && fixButtons && <div className="yx-tim-row">{fixButtons}</div>}
         </InlineAlert>
       )}
       {needsFix && !locked && (
-        <InlineAlert tone="danger" title={alertNote ? `${DAY_CODE_LABEL[day.code]} · ${alertNote}` : DAY_CODE_LABEL[day.code]}>
-          <p>Payroll for {monthLong} can't be approved until this day is fixed. {onFix ? fixAsk : ''}</p>
+        <InlineAlert tone="danger" title={alertNote ? `${tc(day.code)} · ${alertNote}` : tc(day.code)}>
+          <p>{td('payrollBlocked', { month: monthLong })} {onFix ? fixAsk : ''}</p>
           {fixButtons && <div className="yx-tim-row">{fixButtons}</div>}
         </InlineAlert>
       )}
       <Kpis
         items={[
-          { label: 'Shift', value: offDay ? `None (${DAY_CODE_LABEL[day.code].toLowerCase()})` : `${shift.name} · ${fmt12(shift.start)} – ${fmt12(shift.end)}` },
+          { label: td('shift'), value: offDay ? td('offShift', { day: tc(day.code).toLowerCase() }) : `${shift.name} · ${fmt12(shift.start)} – ${fmt12(shift.end)}` },
           workedKpi,
-          { label: 'Late', value: lateValue },
-          { label: 'Overtime', value: otValue },
+          { label: td('late'), value: lateValue },
+          { label: td('overtime'), value: otValue },
         ]}
       />
       {punches.length > 0 && (
@@ -1120,26 +1123,26 @@ export function DayCardBody({
         </>
       )}
       {/* On an on-duty day the header says "On duty", so field punches don't repeat it as a chip. */}
-      <PunchList punches={listed} showMapIndex={!hideMap} showNetwork={viewer === 'hr'} emptyText="No punches on this day." hideSource={day.code === 'OD' ? ['field'] : []} />
+      <PunchList punches={listed} showMapIndex={!hideMap} showNetwork={viewer === 'hr'} emptyText={td('noPunches')} hideSource={day.code === 'OD' ? ['field'] : []} />
       {lateN > 0 && (
         <p className="yx-tim-note">
-          {lateN <= lateFree ? `Late mark ${lateN} of ${lateFree} free this month, so no penalty.` : `Late mark ${lateN} this month: over the ${lateFree} free, so a late penalty posts.`}
+          {lateN <= lateFree ? td('lateFree', { n: lateN, free: lateFree }) : td('latePenalty', { n: lateN, free: lateFree })}
         </p>
       )}
       {/* Withdrawn: the success alert already says so; offer the next step instead of repeating it. */}
-      {withdrawn && viewer === 'emp' && onFix && <div className="yx-tim-row"><Button size="sm" onClick={onFix}>Regularise again</Button></div>}
+      {withdrawn && viewer === 'emp' && onFix && <div className="yx-tim-row"><Button size="sm" onClick={onFix}>{td('again')}</Button></div>}
       {day.code === 'R' && !withdrawn && (
         <div className="yx-tim-row">
           {/* The header already says it is a regularisation; this one line says when it went and who has it. */}
-          <span className="yx-tim-muted">{sentOn ? `Request sent ${sentOn} · waiting for ${waitingOn}` : `Waiting for ${waitingOn}`}</span>
+          <span className="yx-tim-muted">{sentOn ? td('sentWaiting', { date: sentOn, who: waitingOn }) : td('waiting', { who: waitingOn })}</span>
           {/* Neutral while within the 3-day approval time, amber after. ponytail: fixed 3 days, read the policy's SLA when one exists. */}
           {sentAge && sentAge.days < 0 && <Badge tone={sentAge.days < -3 ? 'warning' : 'neutral'}>{sentAge.text.charAt(0).toUpperCase() + sentAge.text.slice(1)}</Badge>}
           {/* The buttons wrap together, never one alone. */}
           <span className="yx-tim-row">
             {viewer === 'emp' ? (
               <>
-                {onViewRequest && <Button size="sm" onClick={onViewRequest}>View request</Button>}
-                {onWithdraw && <Button size="sm" onClick={onWithdraw}>Withdraw</Button>}
+                {onViewRequest && <Button size="sm" onClick={onViewRequest}>{td('viewRequest')}</Button>}
+                {onWithdraw && <Button size="sm" onClick={onWithdraw}>{td('withdraw')}</Button>}
               </>
             ) : (
               onViewRequest && <Button size="sm" variant="review" onClick={onViewRequest}>Review request</Button>

@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { YxI18nProvider } from '../../i18n';
 import { LeaveHistoryDrawer, type LeaveHistoryPage } from './leave-history-live';
 import type { LeaveRequestRow } from './live/types';
 
@@ -37,5 +38,21 @@ describe('C2 my leave history', () => {
     const load = vi.fn();
     render(<LeaveHistoryDrawer open={false} onClose={vi.fn()} types={TYPES} load={load} onOpenRequest={vi.fn()} />);
     expect(load).not.toHaveBeenCalled();
+  });
+});
+
+// T2-G 2913: my leave history in Hindi; English without the reader language.
+describe('T2-G 2913: leave history in Hindi', () => {
+  it('a Hindi reader: title, column headers and statuses in Hindi', async () => {
+    const load = vi.fn(async (): Promise<LeaveHistoryPage> => ({ rows: [row(1)], total: 1, page: 1, pageSize: 25 }));
+    render(<YxI18nProvider locale="hi"><LeaveHistoryDrawer open onClose={vi.fn()} types={TYPES} load={load} onOpenRequest={vi.fn()} /></YxI18nProvider>);
+    expect(await screen.findByRole('dialog', { name: 'मेरी छुट्टी का इतिहास' })).toBeInTheDocument();
+    expect(await screen.findByText('मंज़ूर')).toBeInTheDocument();
+    expect(screen.getAllByRole('columnheader', { name: /छुट्टी का प्रकार/ }).length).toBeGreaterThan(0);
+  });
+  it('negative: English without the reader language', async () => {
+    const load = vi.fn(async (): Promise<LeaveHistoryPage> => ({ rows: [], total: 0, page: 1, pageSize: 25 }));
+    render(<LeaveHistoryDrawer open onClose={vi.fn()} types={TYPES} load={load} onOpenRequest={vi.fn()} />);
+    expect(await screen.findByText('No leave requests yet')).toBeInTheDocument();
   });
 });

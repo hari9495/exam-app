@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { YxI18nProvider } from '../../i18n';
 import { CancelSomeDaysDrawer, ExtendLeaveDrawer, LeaveRequestDetail } from './leave';
 
 // Batch A D12 (answer 2311): TIM-19 "Cancel some days" and "Extend", design and the shared drawers the app uses.
@@ -60,5 +61,27 @@ describe('Extend leave', () => {
     await ue.click(within(dlg).getByRole('button', { name: 'Send request' }));
     await waitFor(() => expect(onSend).toHaveBeenCalledWith({ to: '2026-10-23', toHalf: 'full' }));
     expect(await screen.findByText('Extension sent to your manager')).toBeInTheDocument();
+  });
+});
+
+// T2-G 2913: Cancel some days and Extend leave in Hindi; English without the reader language.
+describe('T2-G 2913: Cancel some days and Extend leave in Hindi', () => {
+  it('a Hindi reader: the drawers, their fields and their errors in Hindi; nothing sent too early', async () => {
+    const onSend = vi.fn(async () => ({}));
+    const { unmount } = render(<YxI18nProvider locale="hi"><CancelSomeDaysDrawer days={DAYS} today="2026-10-20" onSend={onSend} onClose={vi.fn()} /></YxI18nProvider>);
+    const dlg = screen.getByRole('dialog', { name: 'कुछ दिन रद्द करें' });
+    await ue.click(within(dlg).getByRole('button', { name: 'अनुमोदक को भेजें' }));
+    expect(within(dlg).getAllByText('रद्द करने के लिए कम से कम एक दिन चुनें।').length).toBeGreaterThan(0);
+    expect(onSend).not.toHaveBeenCalled();
+    unmount();
+    render(<YxI18nProvider locale="hi"><ExtendLeaveDrawer lastDay="2026-10-21" typeName="Earned leave" onSend={onSend} onClose={vi.fn()} /></YxI18nProvider>);
+    const ext = screen.getByRole('dialog', { name: 'छुट्टी बढ़ाएँ' });
+    await ue.click(within(ext).getByRole('button', { name: 'अनुरोध भेजें' }));
+    expect(within(ext).getAllByText('नया आखिरी दिन चुनें।').length).toBeGreaterThan(0);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+  it('negative: English without the reader language', () => {
+    render(<CancelSomeDaysDrawer days={DAYS} today="2026-10-20" onSend={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByRole('dialog', { name: 'Cancel some days' })).toBeInTheDocument();
   });
 });

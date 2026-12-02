@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { YxI18nProvider } from '../../i18n';
 import { LeaveCardScreen, LeaveHomeScreen, type LiveLeaveHome } from './leave';
 import { LeaveReportsScreen } from './ops';
 import { BlockLeavePlannerScreen } from './roster';
@@ -174,5 +175,35 @@ describe('Leave reports, block leave, holiday feeds (live)', () => {
     await ue.click(screen.getByRole('button', { name: 'Ignore' }));
     await ue.click(screen.getByRole('button', { name: 'Publish 1 change' }));
     await waitFor(() => expect(onDecide).toHaveBeenCalledWith(['c1'], ['c2']));
+  });
+});
+
+// T2-G 2913: comp-off claim and encashment in Hindi; English without the reader language.
+describe('T2-G 2913: comp-off and encashment in Hindi', () => {
+  it('a Hindi reader: the comp-off drawer and its errors in Hindi; nothing sent without a reason', async () => {
+    const onClaim = vi.fn(async () => ({}));
+    render(<YxI18nProvider locale="hi"><LeaveHomeScreen live={home({ compOff: { data: CO, onClaim, onWithdraw: vi.fn() } })} /></YxI18nProvider>);
+    await ue.click(screen.getByRole('button', { name: 'प्रतिपूरक छुट्टी माँगें' }));
+    const drawer = screen.getByRole('dialog', { name: 'प्रतिपूरक छुट्टी माँगें' });
+    await ue.click(within(drawer).getByRole('button', { name: 'माँग भेजें' }));
+    expect(within(drawer).getByText('कारण लिखें।')).toBeInTheDocument();
+    expect(onClaim).not.toHaveBeenCalled();
+  });
+  it('a Hindi reader: the encashment drawer in Hindi; over the cap is refused', async () => {
+    const onRequest = vi.fn(async () => ({}));
+    render(<YxI18nProvider locale="hi"><LeaveHomeScreen live={home({ encash: { data: EN, onRequest, onWithdraw: vi.fn() } })} /></YxI18nProvider>);
+    await ue.click(screen.getByRole('button', { name: 'छुट्टी के बदले पैसा लें' }));
+    const drawer = screen.getByRole('dialog', { name: 'छुट्टी के बदले पैसा' });
+    const days = within(drawer).getByLabelText('दिन');
+    await ue.clear(days);
+    await ue.type(days, '8');
+    await ue.click(within(drawer).getByRole('button', { name: 'अनुरोध भेजें' }));
+    expect(within(drawer).getByText(/ज़्यादा से ज़्यादा/)).toBeInTheDocument();
+    expect(onRequest).not.toHaveBeenCalled();
+  });
+  it('negative: English without the reader language', async () => {
+    render(<LeaveHomeScreen live={home({ compOff: { data: CO, onClaim: vi.fn(), onWithdraw: vi.fn() } })} />);
+    await ue.click(screen.getByRole('button', { name: 'Claim comp-off' }));
+    expect(screen.getByRole('dialog', { name: 'Claim comp-off' })).toBeInTheDocument();
   });
 });
