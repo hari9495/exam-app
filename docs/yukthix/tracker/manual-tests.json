@@ -30788,5 +30788,23 @@
                     "expected": "Step 1: 'Audit valid' and the date a year ahead. Step 2: joined on tomorrow's Indian date, bonus due 60 days later, marking it paid refused with 'The bonus is due on <date>. Mark it paid after that.'. Step 3: the punch shows in this month's attendance (not last month's). Step 4: the blocked message for New York City jobs. Step 5: refused and recorded as outside.",
                     "stories": [],
                     "note": "Sweep: web jest run with the clock moved to 1 Apr 2027 00:15 IST (UTC still 31 Mar) found hir23; run again at Sunday 1 Aug 2027 00:20 IST: 266/266 suites pass. Kit vitest at 1 Apr 2027 00:15 IST: 371 files, 7197 tests pass. API e2e by search (the database clock cannot be moved): hir11-12 hire on a fixed 1 Dec 2026 (bonus 'waiting' broke on 30 Jan 2027) now joins tomorrow in India time; time-points-devices used the UTC month (wrong 00:00-05:30 IST on the 1st) now India time. Playwright time-leave missed 2027 seed holidays (29 Oct, 1 Nov 2027). Earlier fixes on their own branches: clra LAST_MONTH (54a4deec2), payroll-5f December (ea80ae817)."
+          },
+          {
+                    "id": "MT-T2G-2951B-REQUEST-INDIA-DATE",
+                    "area": "Hindi screens (2951 follow-up): dates on My requests are the India date on desk and phone, wherever the viewer is",
+                    "screen": "Me › My requests (desk and phone) and the phone Requests tab › Mine",
+                    "url": "http://localhost:3000/yx/me/requests",
+                    "account": "Employee (demo org) with a request sent or decided between 00:00 and 05:30 India time.",
+                    "steps": [
+                              "Open My requests on the desk and the Requests tab on a phone; read the date of a request sent at 00:30 India time.",
+                              "Change the computer's time zone to UTC (or open on a phone set to London) and read the same request again.",
+                              "Switch the language to Hindi and read it again.",
+                              "Negative: a request sent at 23:59 India time still shows that day, not the next."
+                    ],
+                    "expected": "Step 1: the India date (e.g. 'Sent 1 Dec 2026'). Step 2: the same India date, not the day before. Step 3: the same date in Hindi month words. Step 4: the same day.",
+                    "stories": [
+                              "Screens/Platform/Inbox & requests (PLT-06 · My requests · Hindi)"
+                    ],
+                    "note": "Positive and negative (kit request-where.test: 30 Nov 19:00 UTC is 1 Dec in India in English and Hindi; 18:29 UTC stays 30 Nov). One shared helper: formatDateIndia (lib/format) and formatIndiaDateIn (i18n), used by useRequestWhere for desk and phone."
           }
 ]
