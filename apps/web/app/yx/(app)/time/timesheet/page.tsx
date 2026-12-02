@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { TimesheetScreen, type MyProject, type NotSentWeek, type MyTimesheet, type PrefillSuggestions, type PrefillTools, type TimeSummaryWeek } from '@yukthix/ui/time';
-import { mondayOf, timeState, todayIndia, useTime, useTimeWrite } from '../../../../../lib/yx-time';
+import { mondayOf, timeState, todayIndia, useSheetFiles, useTime, useTimeWrite } from '../../../../../lib/yx-time';
 import { usePhone } from '../../../../../lib/yx-phone';
 import { useMyLeaveLive } from '../../../../../lib/yx-my-leave';
 
@@ -24,6 +24,8 @@ export default function YxTimesheetPage() {
   // T2-D 55: my projects with my hours.
   const myProjects = useTime<MyProject[]>('/me/timesheet/projects');
   const write = useTimeWrite();
+  // Tier 3 item 94: files on the week.
+  const sheetFiles = useSheetFiles();
   // Batch D A8: Request leave opens My leave's drawer here, so unsaved hours stay on the grid.
   const leave = useMyLeaveLive();
   const queryClient = useQueryClient();
@@ -48,6 +50,7 @@ export default function YxTimesheetPage() {
         today,
         lastWeek: lastWeek.data ?? null,
         leave: { data: leave.data, live: leave },
+        files: sheetFiles,
         myProjects: { state: timeState(myProjects), data: myProjects.data ?? null, onRetry: () => void myProjects.refetch() },
         notSent: { state: timeState(notSent), data: notSent.data ?? null, onShowOlder: notSentWeeks < 52 ? () => setNotSentWeeks(52) : undefined },
         onWeek: setWeek,

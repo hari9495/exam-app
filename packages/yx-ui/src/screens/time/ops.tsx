@@ -30,13 +30,14 @@ import { relativeDue } from './time-logic';
 import { balancesFor, CLAIM, HR_ADMIN, ME, myReports, NEGATIVE_BALANCES, PAYROLL_ADMIN, TEAM, TODAY, type TimeUser } from './time-data';
 import type { ViewState } from './attendance';
 import { ApplyLeavePanel, type LiveLeaveHome } from './leave';
-import type { AttendanceReport, LeaveReport as LiveLeaveReport, LeaveReportKind, LeaveReportQuery, LeaveReportRow, LoadState, MyLeave, MyProject, MyTimesheet, TimesheetActivity, HoursReport, NightRegister, PayrollFeed, Registers, TimesheetLineInput } from './live/types';
+import type { AttendanceReport, LeaveReport as LiveLeaveReport, LeaveReportKind, LeaveReportQuery, LeaveReportRow, LoadState, MyLeave, MyProject, MyTimesheet, SheetFile, TimesheetActivity, HoursReport, NightRegister, PayrollFeed, Registers, TimesheetLineInput } from './live/types';
 import { useRun } from '../org/org-kit';
 import { LiveDevicesScreen, RevokeKioskDialog, RevokedKiosksTable, ShowRevoked, type RevokedKiosk, WebApprovalDialog, computerWords, type LiveDevices, type WebApproval } from './devices-live';
 import { TrainingTab, type TrainingRow, type TrainingTabProps } from './training-tab';
 import { LivePrefillDrawer, type LivePrefill, type PrefillProject } from './prefill-live';
 import { TimeSummary, type TimeSummaryWeek } from './time-summary';
 import './time.css';
+import { FileUpload } from '../../components/upload';
 
 /** End of the open period (September freezes after 30 Sep). */
 const SEP_LOCK = new Date(2026, 8, 30);
@@ -639,6 +640,74 @@ export interface LiveTimesheet {
   notSent?: { state: LoadState; data: { weeks: NotSentWeek[] } | null; onShowOlder?: () => void };
   /** T2-D 55: the projects I am or was on, with my hours (GET /time/me/timesheet/projects). */
   myProjects?: { state: LoadState; data: MyProject[] | null; onRetry?: () => void };
+  /** Tier 3 item 94: files on the week (POST/DELETE /time/me/timesheet/:id/files; open one once it is checked). */
+  files?: LiveSheetFiles;
+}
+
+export interface LiveSheetFiles {
+  onAdd: (sheetId: string, file: File) => Promise<{ files: SheetFile[] }>;
+  onRemove: (sheetId: string, fileId: string) => Promise<{ files: SheetFile[] }>;
+  onOpen: (sheetId: string, file: SheetFile) => Promise<unknown>;
+}
+
+const MAX_SHEET_FILES = 5;
+
+/** Tier 3 item 94: the week's files: open, remove (until approved) and add (PDF, JPG or PNG, up to 10 MB, 5 a week). */
+export function TimesheetFilesCard({ sheetId, files: initial, editable, live }: { sheetId: string | null; files: SheetFile[]; editable: boolean; live: LiveSheetFiles }) {
+  const [files, setFiles] = useState(initial);
+  const [round, setRound] = useState(0);
+  const [failed, setFailed] = useState<string | null>(null);
+  const act = async (fn: () => Promise<{ files: SheetFile[] }>) => {
+    setFailed(null);
+    try {
+      setFiles((await fn()).files);
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : 'That did not work. Try again.');
+    }
+  };
+  return (
+    <Card title="Files">
+      {!sheetId ? (
+        <p className="yx-tim-muted">Save the week to attach files, such as a client sign-off.</p>
+      ) : (
+        <div className="yx-tim-stack">
+          {files.length === 0 ? (
+            <p className="yx-tim-muted">No files on this week.</p>
+          ) : (
+            <ul className="yx-tim-list" aria-label="Files on this week">
+              {files.map((f) => (
+                <li key={f.id}>
+                  <span className="yx-tim-list__main">
+                    <strong>{f.name}</strong>
+                    <span className="yx-tim-muted">{f.scanStatus === 'clean' ? `${Math.max(1, Math.round(f.size / 1024))} KB` : f.scanStatus === 'infected' ? 'Failed the virus check; it cannot be opened' : 'Being checked for viruses'}</span>
+                  </span>
+                  <span className="yx-tim-row">
+                    {f.scanStatus === 'clean' && <Button size="sm" onClick={() => void live.onOpen(sheetId, f).catch((e: unknown) => setFailed(e instanceof Error ? e.message : 'The file could not be opened.'))}>Open</Button>}
+                    {editable && <Button size="sm" onClick={() => void act(() => live.onRemove(sheetId, f.id))}>Remove</Button>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {failed && <InlineAlert tone="danger">{failed}</InlineAlert>}
+          {editable && files.length < MAX_SHEET_FILES && (
+            <FileUpload
+              key={round}
+              accept={['.pdf', '.jpg', '.jpeg', '.png']}
+              multiple={false}
+              upload={async (file, h) => {
+                h.onScanning();
+                const out = await live.onAdd(sheetId, file);
+                setFiles(out.files);
+                setRound((n) => n + 1);
+              }}
+            />
+          )}
+          {editable && files.length >= MAX_SHEET_FILES && <p className="yx-tim-muted">A week takes up to {MAX_SHEET_FILES} files. Remove one to add another.</p>}
+        </div>
+      )}
+    </Card>
+  );
 }
 
 const ACTIVITY_TEXT: Record<string, string> = {
@@ -850,6 +919,7 @@ function LiveTimesheetScreen({ live, phone }: { live: LiveTimesheet; phone?: boo
           })()}
           {st === 'approved' && <p className="yx-tim-muted">Approved by the project manager.</p>}
           <TimesheetActivityCard activity={d.activity ?? []} projects={d.projects} />
+          {live.files && <TimesheetFilesCard key={d.sheet?.id ?? d.week} sheetId={d.sheet?.id ?? null} files={d.files ?? []} editable={st !== 'approved'} live={live.files} />}
         </div>
       )}
     </LiveGate>

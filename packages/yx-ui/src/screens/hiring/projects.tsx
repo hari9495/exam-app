@@ -959,7 +959,7 @@ export interface LiveApprovalsData {
     week: string;
     /** 1408: the client who approves this project's hours after the PM (null: none). */
     clientApproval: string | null;
-    items: { id: string; timesheetId: string; /** Batch D B1: the person (By person regroups these same lines). */ employeeId: string; employee: string; allocationPercent: number | null; allocatedHours: number; unallocated: boolean; bulk: boolean; /** 1541: the week against attendance. */ mismatch?: string | null; /** T2-D 59: waiting for me as the second approver. */ second?: { approvedHours: number; bookedHours: number } | null; lines: { id: string; task: string | null; hours: number; billable: boolean; /** Answer 1787: a comment per day. */ comments?: string[]; /** B1: hours Monday to Sunday. */ days?: number[]; version: number }[] }[];
+    items: { id: string; timesheetId: string; /** Batch D B1: the person (By person regroups these same lines). */ employeeId: string; employee: string; allocationPercent: number | null; allocatedHours: number; unallocated: boolean; bulk: boolean; /** 1541: the week against attendance. */ mismatch?: string | null; /** Tier 3 item 94: the files on the person's week. */ files?: { id: string; name: string; scanStatus: string }[]; /** T2-D 59: waiting for me as the second approver. */ second?: { approvedHours: number; bookedHours: number } | null; lines: { id: string; task: string | null; hours: number; billable: boolean; /** Answer 1787: a comment per day. */ comments?: string[]; /** B1: hours Monday to Sunday. */ days?: number[]; version: number }[] }[];
   }[];
 }
 export type LiveLineDecision = { lineId: string; status: 'approved' | 'reduced' | 'rejected'; hours?: number; reason?: string; version: number };
@@ -973,6 +973,8 @@ export interface LiveTimesheetApprovals {
   defaultBulk?: boolean;
   /** Story: start grouped by person (batch D B1). */
   defaultBy?: 'project' | 'person';
+  /** Tier 3 item 94: open a file on the person's week (GET /time/timesheets/:id/files/:fileId). */
+  onOpenFile?: (timesheetId: string, file: { id: string; name: string }) => Promise<unknown>;
   /** Batch D answer 2535: people on my projects with weeks not sent (GET /time/line-approvals/not-sent). */
   notSent?: { state: 'ready' | 'loading' | 'error'; data: { people: NotSentPerson[] } | null; onRetry?: () => void; onRemind: (employeeId: string) => Promise<void> };
 }
@@ -1197,6 +1199,18 @@ function LiveTimesheetApprovalsView({ live }: { live: LiveTimesheetApprovals }) 
                   {g.items.map((i) => (
                     <div key={i.id} className="yx-hire-stack">
                       {i.mismatch && <InlineAlert tone="warning">{i.mismatch}. Pay is unchanged; check before approving.</InlineAlert>}
+                      {!!i.files?.length && (
+                        <div className="yx-hire-row" role="group" aria-label={`Files from ${i.employee}`}>
+                          <Text size="sm" tone="secondary">Files:</Text>
+                          {i.files.map((f) =>
+                            f.scanStatus === 'clean' && live.onOpenFile ? (
+                              <Button key={f.id} size="sm" onClick={() => void live.onOpenFile!(i.timesheetId, f)}>{f.name}</Button>
+                            ) : (
+                              <Text key={f.id} size="sm" tone="secondary">{f.name} (being checked for viruses)</Text>
+                            ),
+                          )}
+                        </div>
+                      )}
                       {i.second && (
                         <InlineAlert tone="info" title="Second approval">
                           The project manager approved {i.second.approvedHours} h of the {i.second.bookedHours} h booked. You decide after them.

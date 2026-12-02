@@ -138,13 +138,13 @@ Notes:
 
 ### 3. Later
 
-88. Attendance and leave A5: me vs team stats (S).
-89. Attendance and leave C3: leave charts (S).
+88. Attendance and leave A5: me vs team stats (S). Built: a quiet strip on My attendance (hours a day) and My leave (leave taken) beside the team's average (3 or more others, never one person's numbers); setting leave.team_compare on Settings 3.6 (feat/yukthix-tier3-small).
+89. Attendance and leave C3: leave charts (S). Built: the year's leave by type on My leave (kit BarChart with its table view), and a manager's team totals (3 or more reports) (feat/yukthix-tier3-small).
 90. Attendance and leave D14: calendar sync (M).
 91. Team C4: leaderboards (M).
 92. Team C9: team reports in the library (L, with item 14).
 93. Approvals A9: WhatsApp approvals (M).
-94. Timesheet A7: attach a file (S).
+94. Timesheet A7: attach a file (S). Built: up to 5 files on a timesheet week through the shared file pipeline (type check, 10 MB, virus scan), removable until approved; the week's approvers open them on Projects › Timesheet approvals; migration 980 timesheet_files with RLS (feat/yukthix-tier3-small).
 95. Timesheet B5: phone approvals (M).
 96. Timesheet C3: add several people at once (S).
 97. Expenses A15: phone capture live (M).

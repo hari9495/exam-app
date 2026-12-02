@@ -30842,5 +30842,25 @@
                               "Screens/Time/Tier 3 · Me vs team and leave charts (Leave chart · a manager; · an employee; · no leave yet)"
                     ],
                     "note": "Positive and negative (api tier3-small e2e: my month and type, a manager of 4 sees 2.5 days this month, an empty past year, year 26 refused 400, a manager of 2 gets no team; kit me-vs-team.test: switch and table view, no switch for an employee, empty line). Kit BarChart (tokens, table view)."
+          },
+          {
+                    "id": "MT-T3-94-TIMESHEET-FILES",
+                    "area": "Tier 3 item 94: attach files to a timesheet week; approvers open them",
+                    "screen": "Me › Timesheet (Files card under the week's activity); Projects › Timesheet approvals (Files on a person's week)",
+                    "url": "http://localhost:3000/yx/time/timesheet",
+                    "account": "Employee who books time; their approver (project manager, or their manager when Projects is off); a colleague; another company's admin.",
+                    "steps": [
+                              "As the employee open a week not saved yet and read the Files card; save the week; add a PDF client sign-off.",
+                              "Add a renamed .exe as 'note.pdf'; add files until there are 5; press Remove on one.",
+                              "Send the week. As the project manager open Projects › Timesheet approvals and open the file; as a manager approving a whole week (Projects off) read the request in the Approvals inbox.",
+                              "Negative: as a colleague, and as another company's admin, open /api/v1/time/timesheets/<week id>/files/<file id>.",
+                              "Negative: once the week is approved, try to add or remove a file."
+                    ],
+                    "expected": "Step 1: 'Save the week to attach files, such as a client sign-off.'; after saving the upload box; the file shows 'Being checked for viruses', then its size with Open. Step 2: '<name> was not added. ...' (refused, type does not match); at 5 'A week takes up to 5 files. Remove one to add another.'; Remove takes it off. Step 3: Projects › Timesheet approvals lists 'Files:' with the file name and it opens (audited); the inbox request says 'Files: N attached' (opening from the inbox is question 3012). Step 4: not found (404). Step 5: refused (409) and no upload box. Unsaved hours on the grid stay while adding files.",
+                    "stories": [
+                              "Screens/Time/Tier 3 · Timesheet files (with files, none yet, not saved, approved)",
+                              "Screens/Projects/PRJ-02 timesheet approvals (live, a file on Priya's week)"
+                    ],
+                    "note": "Positive and negative (api tier3-small e2e: add, bad type 400, others 404, 6th 409, remove, unscanned 400, approver opens 200 audited, peer / other manager / company B 404, approved 409; kit timesheet-files.test 3). Migration 980 timesheet_files (RLS tenant_isolation + support_session_excluded; in rls-isolation's list); files through FilesService (type sniffing, 10 MB, SHA-256, virus scan); routes POST/DELETE/GET /time/me/timesheet/:id/files[/:fileId] (own) and GET /time/timesheets/:id/files/:fileId (the week's approver, checked by the service)."
           }
 ]
