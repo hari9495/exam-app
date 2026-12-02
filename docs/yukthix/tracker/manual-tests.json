@@ -31116,5 +31116,24 @@
                               "Screens/People/PPL-18 · Resignation (Accepted · clearance and assets to return (3015); clearance not added yet)"
                     ],
                     "note": "Positive and negative (kit exit-steps-card.test 2: steps, teams, statuses, assets; no buttons or fields; nothing yet; web yx-me-exit.test: the desk card for an accepted resignation, none without an exit). Uses GET /lifecycle/me/exit (own only, no notes or amounts; its e2e is exit-team-summary)."
+          },
+          {
+                    "id": "MT-3016-MY-TEAM-MEMBER-DRAWER",
+                    "area": "3016: My team (desk) rows open the team member summary in a side drawer",
+                    "screen": "People › My team › a row",
+                    "url": "http://localhost:3000/yx/people/team",
+                    "account": "Manager (panel@, Divya) with direct reports and a lead under her; a lead's report; a joiner on her list; HR Admin without a reporting line.",
+                    "steps": [
+                              "As the manager open My team and press a direct report's row. Read the drawer.",
+                              "Press a row of someone who reports to one of her leads (if listed) or open /yx/people/team and pick an indirect report.",
+                              "Press 'Open full record' in the drawer.",
+                              "Negative: press a joiner's row (not started yet).",
+                              "Negative: as HR without a reporting line, call GET /api/v1/time/team/<that id>/summary; look for pay, bank, ID, address or medical details in the drawer."
+                    ],
+                    "expected": "Step 1: a drawer with the name, role · team · location, Today (In, Late N min, On leave...), Checked in, This month, Leave balance and Open requests (leave and attendance fixes) or 'Nothing waiting'. Step 2: also 'Reports to <lead>'. Step 3: the person's record opens. Step 4: the onboarding journey opens (as before), no drawer. Step 5: 404; none of those details anywhere.",
+                    "stories": [
+                              "Screens/People/PPL-08 · Team page (Manager · a member in the side drawer (3016); member drawer, not in my team)"
+                    ],
+                    "note": "Positive and negative (kit team-member-drawer.test 2: the summary, the full record, not in my team, no personal words, closed without a person). Same call and manager-chain rule as the phone page (GET /time/team/:employeeId/summary; e2e exit-team-summary)."
           }
 ]
