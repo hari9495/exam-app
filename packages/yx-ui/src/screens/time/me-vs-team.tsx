@@ -1,0 +1,51 @@
+// Tier 3 items 88 and 89 (Keka A5, C3). Metrics demoted (AGENTS.md design voice): a quiet strip beside the month or the
+// balances, never KPI tiles; the year's leave as a stacked bar chart (kit charts: tokens, a table view, accessible).
+// Only averages and totals reach here: the team's average is null when the team is too small to hide one person.
+import { useState } from 'react';
+import { BarChart } from '../../components/charts';
+import { Segment } from '../../components/segment';
+import type { MyInsights, TeamCompare } from './live/types';
+import './time.css';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+/** "Hours a day, last 30 days: you 8.4 h · team average 8.1 h (6 others)". */
+export function MeVsTeamStrip({ label, unit, data }: { label: string; /** e.g. "h" or "days" */ unit: string; data: TeamCompare }) {
+  return (
+    <p className="yx-tim-mvt" aria-label={label}>
+      <span className="yx-tim-mvt__label">{label}</span>
+      <span>
+        You <strong>{num(data.me)} {unit}</strong>
+      </span>
+      {data.team === null ? (
+        <span className="yx-tim-muted">The team average shows once your team has 3 or more others.</span>
+      ) : (
+        <span>
+          Team average <strong>{num(data.team)} {unit}</strong> <span className="yx-tim-muted">({data.teamSize} others)</span>
+        </span>
+      )}
+    </p>
+  );
+}
+
+/** My leave over a year by type (and, for a manager, the team's totals), month by month. */
+export function LeaveUsageChart({ data }: { data: MyInsights }) {
+  const [who, setWho] = useState<'me' | 'team'>('me');
+  const team = data.usage.team;
+  const u = who === 'team' && team ? team : data.usage.me;
+  const empty = u.types.length === 0;
+  return (
+    <BarChart
+      title={`Leave taken in ${data.year}`}
+      description={who === 'team' && team ? `Your team of ${team.size}, all of them together, by type.` : 'Your approved leave, by type.'}
+      xLabel="Month"
+      categories={MONTHS}
+      series={u.types.map((t, i) => ({ name: t.name, values: u.months[i] }))}
+      stacked
+      height={180}
+      emptyText={empty ? (who === 'team' ? 'No leave taken by your team this year.' : 'No leave taken this year.') : undefined}
+      actions={team ? <Segment label="Whose leave" value={who} onChange={setWho} options={[{ value: 'me', label: 'You' }, { value: 'team', label: 'Your team' }]} /> : undefined}
+    />
+  );
+}

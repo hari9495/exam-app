@@ -30806,5 +30806,41 @@
                               "Screens/Platform/Inbox & requests (PLT-06 · My requests · Hindi)"
                     ],
                     "note": "Positive and negative (kit request-where.test: 30 Nov 19:00 UTC is 1 Dec in India in English and Hindi; 18:29 UTC stays 30 Nov). One shared helper: formatDateIndia (lib/format) and formatIndiaDateIn (i18n), used by useRequestWhere for desk and phone."
+          },
+          {
+                    "id": "MT-T3-88-ME-VS-TEAM",
+                    "area": "Tier 3 item 88: me vs my team on My attendance and My leave (a quiet strip; averages only)",
+                    "screen": "Me › Attendance (month totals) and Me › Leave (under the balances); Settings 3.6 Leave › What people see",
+                    "url": "http://localhost:3000/yx/time/leave",
+                    "account": "Employee whose manager has 4 or more reports; an employee whose manager has 2 reports; HR Admin.",
+                    "steps": [
+                              "As the employee open My attendance: read the strip in the month totals. Open My leave: read the strip under the balances.",
+                              "As the employee whose manager has 2 reports, open My leave.",
+                              "As HR open Settings › Leave › What people see, turn 'People see their team's average beside their own' off and save; open My leave as the employee again.",
+                              "Negative: look for any colleague's name or own number anywhere in the strip."
+                    ],
+                    "expected": "Step 1: 'Hours a day, last 30 days · You 8.4 h · Team average 8.1 h (N others)' and 'Leave taken this year · You 3 days · Team average 4.5 days (N others)': a small line, no tiles. Step 2: 'You n days' and 'The team average shows once your team has 3 or more others.'. Step 3: toast on save; the strip is gone from both pages (the chart stays). Step 4: none. No page scroll added at 1278 x 635.",
+                    "stories": [
+                              "Screens/Time/Tier 3 · Me vs team and leave charts (Strip · hours a day; Strip · leave taken; Strip · team too small)"
+                    ],
+                    "note": "Positive and negative (api tier3-small e2e: averages 8 h and 0.5 days for 3 others, one other gives no average, setting off gives none, no names in the answer, no employee record 404; unit compareOf; kit me-vs-team.test; web yx-time-insights.test). Setting leave.team_compare (default on) on Settings 3.6; route GET /time/me/insights (the caller's own, no key)."
+          },
+          {
+                    "id": "MT-T3-89-LEAVE-CHARTS",
+                    "area": "Tier 3 item 89: leave used over the year by type, mine and (a manager) my team's totals",
+                    "screen": "Me › Leave: 'Leave taken in <year>' chart under the requests and holidays",
+                    "url": "http://localhost:3000/yx/time/leave",
+                    "account": "Employee with leave taken this year; a manager of 3 or more; a manager of 2.",
+                    "steps": [
+                              "As the employee open My leave and read the chart; press 'View as table'.",
+                              "As the manager of 3 or more, press 'Your team' on the chart; then the table view.",
+                              "Negative: as the manager of 2, look for the 'Your team' switch.",
+                              "Negative: as someone with no leave this year, read the chart."
+                    ],
+                    "expected": "Step 1: stacked bars Jan to Dec, one colour per leave type from the kit's palette, a legend, and the table with the same days per month and type. Step 2: 'Your team of N, all of them together, by type.'; no one's name anywhere. Step 3: no switch (team too small to show totals without giving one person away). Step 4: 'No leave taken this year.'.",
+                    "stories": [
+                              "Screens/Time/Tier 3 · Me vs team and leave charts (Leave chart · a manager; · an employee; · no leave yet)"
+                    ],
+                    "note": "Positive and negative (api tier3-small e2e: my month and type, a manager of 4 sees 2.5 days this month, an empty past year, year 26 refused 400, a manager of 2 gets no team; kit me-vs-team.test: switch and table view, no switch for an employee, empty line). Kit BarChart (tokens, table view)."
           }
 ]

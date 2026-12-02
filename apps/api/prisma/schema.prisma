@@ -6962,6 +6962,18 @@ model TimesheetLine {
   @@map("timesheet_lines")
 }
 
+/// Tier 3 item 94: a file on a timesheet week (the shared files pipeline); approvers of the week read it.
+model TimesheetFile {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  timesheetId    String   @map("timesheet_id") @db.Uuid
+  fileId         String   @map("file_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, timesheetId], map: "timesheet_files_sheet_idx")
+  @@map("timesheet_files")
+}
+
 /// P08 pay periods (batch 5a, the one lock model; step 4's attendance locks carried over). Pay groups arrive in 5b.
 model PayPeriod {
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

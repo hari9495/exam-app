@@ -3,7 +3,7 @@
 import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Spinner, useToast } from '@yukthix/ui';
-import { AttendanceCalendarPhone, AttendanceCalendarScreen, DayCardPhone, MobileCheckInSheet, MyAttendanceTodayScreen, type DayCard, type LiveMyAttendance, type MyAttendance, type MyNightWork, type NightCodeSent, type PunchResult } from '@yukthix/ui/time';
+import { AttendanceCalendarPhone, AttendanceCalendarScreen, DayCardPhone, MobileCheckInSheet, MyAttendanceTodayScreen, type DayCard, type LiveMyAttendance, type MyAttendance, type MyInsights, type MyNightWork, type NightCodeSent, type PunchResult } from '@yukthix/ui/time';
 import { usePhone } from '../../../../../lib/yx-phone';
 import { browserLocation, timeState, todayIndia, useOtherWrite, useTime, useTimeRead, useTimeWrite } from '../../../../../lib/yx-time';
 
@@ -22,6 +22,8 @@ function YxMyAttendanceInner() {
   const [month, setMonth] = useState((day ?? todayIndia()).slice(0, 7));
   const att = useTime<MyAttendance>(`/me/attendance?month=${today ? todayIndia().slice(0, 7) : month}`);
   const night = useTime<MyNightWork>(today ? null : '/me/night-work');
+  // Tier 3 item 88: my hours a day against my team's average (the month page only).
+  const insights = useTime<MyInsights>(today ? null : '/me/insights');
   // Answer 2282: a late request may say which leave the day was (the person's own leave types).
   const leave = useTime<{ balances: { code: string; name: string }[] }>(today ? null : '/me/leave');
   const write = useTimeWrite();
@@ -34,6 +36,7 @@ function YxMyAttendanceInner() {
     data: att.data ?? null,
     month,
     onMonth: setMonth,
+    compare: insights.data?.compare?.hoursPerDay ?? null,
     getLocation: browserLocation,
     onPunch: (kind, pin, opts) => write<PunchResult>('/me/punch', 'POST', { kind, ...(pin ?? {}), ...(opts?.wfh ? { wfh: true } : {}), ...(opts?.note ? { note: opts.note } : {}) }),
     // DeviceNotApproved: the card says "Request sent to HR · this computer"; a failure puts the button back.

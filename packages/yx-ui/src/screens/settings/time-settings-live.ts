@@ -120,6 +120,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Request rules', key: 'leave.notice_days.default', synonyms: ['notice', 'apply ahead'] },
       { section: 'Request rules', key: 'leave.on_behalf.approval' },
       { section: 'Request rules', key: 'leave.send_back' },
+      // Tier 3 item 88: the team's average beside one's own on My attendance and My leave.
+      { section: 'What people see', key: 'leave.team_compare', synonyms: ['team average', 'me vs team', 'compare'] },
       { section: 'Year end', key: 'leave.encashment.window', synonyms: ['encashment', 'cash in'] },
       { section: 'Year end', key: 'leave.year_end.encash_excess' },
       { section: 'Year end', key: 'leave.liability.divisor', synonyms: ['leave liability'] },
