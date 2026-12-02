@@ -43,7 +43,6 @@
     "platform-b: LookupTablesScreen",
     "platform-b: NoticeOfChangePanel",
     "platform-b: PayoutReadinessScreen",
-    "platform-b: QuickStartPanel",
     "platform-b: ReferralScreen",
     "platform-b: RegionMoveScreen",
     "platform-b: RunDetailScreen",

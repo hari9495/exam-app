@@ -31268,5 +31268,24 @@
                               "Screens/Platform B/PLT-41 Talk to us"
                     ],
                     "note": "Builder walk 3 Dec 2026 (headless Chrome, own servers and database, real API; desk 1278 x 635 and phone 390 x 844): Arjun desk: Help › What's new showed the walk entry; Mark all read stored the read (whats_new_reads 1); a second run showed no Mark all read. Phone: the same entry in the Help sheet. Talk to us: covered by kit tests (no nudge in the demo data). WhatsNewDrawer/WhatsNewSheet/TalkToUsDialog take `live`; the old WhatsNewPanel and TalkToUsLiveDialog are now their insides. Guard: 3 fewer."
+          },
+          {
+                    "id": "MT-PLAT1-PLT39-QUICKSTART",
+                    "area": "Platform tools part 1 (group 10): the Quick start (PLT-39) on the live Set-up hub",
+                    "screen": "Settings › Set-up hub: Quick start button in the header opens the lanes (QuickStartPanel with live)",
+                    "url": "http://localhost:3000/yx/settings/setup-hub",
+                    "account": "System Admin admin@demo-org.test (Company rules); employee arjun@demo-org.test.",
+                    "steps": [
+                              "Open the Set-up hub: read the header button 'Quick start · next: …'.",
+                              "Press it: one tab per area; press Skip for now, then Resume quick start; press Start.",
+                              "With every area done, open the hub.",
+                              "As Arjun open the Set-up hub."
+                    ],
+                    "expected": "Step 1: the button names the next step; the hub keeps its readiness cards and areas. Step 2: the drawer lists each area's own checks (done first), Skip hides the lane for you only (this browser), Resume brings it back, Start opens that check's set-up page. Step 3: no Quick start button. Step 4: no access, no Quick start.",
+                    "stories": [
+                              "Screens/Platform B/PLT-39 Quick start",
+                              "Screens/Platform A/PLT-08 Set-up hub"
+                    ],
+                    "note": "Builder walk 3 Dec 2026 (headless Chrome, own servers and database, real API; desk 1278 x 635 and phone 390 x 844): admin: the header button showed 'Quick start · next: Company rules reviewed'; the drawer opened; Skip showed 'You skipped the quick start', Resume brought the lane back; Start went to /yx/settings/company-rules. Arjun: 403 from the API, no Quick start. A card under the header was tried first and moved the go-live cards down; the button keeps them where they were. The hub itself scrolls at 1278 x 635 for an admin while the MFA set-up banner shows (existing, not from this change). Skip is kept in this browser only, not a company setting."
           }
 ]

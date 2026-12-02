@@ -166,56 +166,101 @@ export interface Lane {
   sampleData?: boolean;
 }
 
-// PLT-39
-export function QuickStartPanel({ lanes, defaultProduct }: { lanes: Lane[]; defaultProduct?: string }) {
+/**
+ * PLT-39 live: the quick start of each area of the live set-up hub (PLT-08, answer 952). Its steps are the area's own
+ * checks, done ones first; Start opens the next one's set-up page. Skip only hides the lane for this person.
+ */
+export interface LiveQuickStart {
+  areas: { id: string; name: string; checks: { id: string; label: string; done: boolean }[] }[];
+  /** Areas this person skipped. */
+  skipped: string[];
+  onStart: (areaId: string, checkId: string) => void;
+  onSkip: (areaId: string, skip: boolean) => void;
+}
+
+/** The lanes of the live quick start: done checks first, the next one current (null when the area is done). */
+export const quickStartLanes = (live: LiveQuickStart): (Lane & { id: string })[] =>
+  live.areas.map((a) => ({
+    id: a.id,
+    product: a.name,
+    steps: [...a.checks.filter((c) => c.done), ...a.checks.filter((c) => !c.done)].map((c) => ({ id: c.id, title: c.label, description: '', estimate: '' })),
+    current: a.checks.find((c) => !c.done)?.id ?? null,
+    skipped: live.skipped.includes(a.id),
+  }));
+
+// PLT-39. Live: the Quick start card on the live Set-up hub, which draws the header and the go-live checks itself.
+export function QuickStartPanel(props: { lanes: Lane[]; defaultProduct?: string } | { live: LiveQuickStart }) {
+  if ('live' in props) return <QuickStartCard lanes={quickStartLanes(props.live)} live={props.live} />;
   return (
     <SettingsFrame active="Set-up hub">
       <PageHeader title="Set-up hub" description="Reach first value in minutes with the quick start, then finish every go-live check." facts="Setup 18% · 4 of 22 cards done" />
-      <Card title="Quick start">
-        <Tabs defaultValue={defaultProduct ?? lanes[0].product}>
-          <TabsList aria-label="Products">
-            {lanes.map((l) => (
-              <TabsTrigger key={l.product} value={l.product}>
-                {l.product}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          {lanes.map((l) => {
-            const done = l.current == null;
-            const idx = done ? l.steps.length : l.steps.findIndex((s) => s.id === l.current);
-            return (
-              <TabsContent key={l.product} value={l.product}>
-                <div className="yxp-stack">
-                  {l.sampleData && <Badge tone="warning">Sample data: labelled on every screen, removed in one click</Badge>}
-                  {done ? (
-                    <InlineAlert tone="success" title={`First value reached for ${l.product}`}>
-                      The quick start is done. Your go-live checks below are still open; the quick start never marks a module live.
-                    </InlineAlert>
-                  ) : l.skipped ? (
-                    <InlineAlert tone="info" title="You skipped the quick start" actions={<Button size="sm">Resume quick start</Button>}>
-                      You can come back to it any time from Help.
-                    </InlineAlert>
-                  ) : (
-                    <>
-                      <p className="yxp-muted">
-                        Step {idx + 1} of {l.steps.length} · starter templates are applied for you
-                      </p>
-                      <QuickStartLane title={`${l.product} quick start`} steps={l.steps} current={l.current!} actionLabel="Start" />
-                      <div className="yxp-row">
-                        <Button>Skip for now</Button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </TabsContent>
-            );
-          })}
-        </Tabs>
-      </Card>
+      <QuickStartCard lanes={props.lanes} defaultProduct={props.defaultProduct} />
       <Card title="Go-live checks">
         <p className="yxp-muted">Statutory set-up, bank account, payroll parallel run and 19 more cards. Open the checklist to continue.</p>
       </Card>
     </SettingsFrame>
+  );
+}
+
+function QuickStartCard({ lanes, defaultProduct, live }: { lanes: (Lane & { id?: string })[]; defaultProduct?: string; live?: LiveQuickStart }) {
+  const [open, setOpen] = useState(false);
+  // Live: once every area has reached first value the go-live checks say it all.
+  if (!lanes.length || (live && lanes.every((l) => l.current == null))) return null;
+  const first = live ? (lanes.find((l) => l.current && !l.skipped) ?? lanes[0]).product : (defaultProduct ?? lanes[0].product);
+  const act = (l: Lane & { id?: string }, skip: boolean) => (live && l.id ? () => live.onSkip(l.id!, skip) : undefined);
+  const tabs = (
+    <Tabs defaultValue={first}>
+      <TabsList aria-label="Products">
+        {lanes.map((l) => (
+          <TabsTrigger key={l.product} value={l.product}>
+            {l.product}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      {lanes.map((l) => {
+        const done = l.current == null;
+        const idx = done ? l.steps.length : l.steps.findIndex((s) => s.id === l.current);
+        return (
+          <TabsContent key={l.product} value={l.product}>
+            <div className="yxp-stack">
+              {l.sampleData && <Badge tone="warning">Sample data: labelled on every screen, removed in one click</Badge>}
+              {done ? (
+                <InlineAlert tone="success" title={`First value reached for ${l.product}`}>
+                  The quick start is done. Your go-live checks below are still open; the quick start never marks a module live.
+                </InlineAlert>
+              ) : l.skipped ? (
+                <InlineAlert tone="info" title="You skipped the quick start" actions={<Button size="sm" onClick={act(l, false)}>Resume quick start</Button>}>
+                  {live ? 'You can come back to it any time here.' : 'You can come back to it any time from Help.'}
+                </InlineAlert>
+              ) : (
+                <>
+                  <p className="yxp-muted">
+                    Step {idx + 1} of {l.steps.length} · {live ? 'each step opens its set-up page' : 'starter templates are applied for you'}
+                  </p>
+                  <QuickStartLane title={`${l.product} quick start`} steps={l.steps} current={l.current!} actionLabel="Start" onAction={live && l.id ? (step) => live.onStart(l.id!, step) : undefined} />
+                  <div className="yxp-row">
+                    <Button onClick={act(l, true)}>Skip for now</Button>
+                  </div>
+                </>
+              )}
+            </div>
+          </TabsContent>
+        );
+      })}
+    </Tabs>
+  );
+  if (!live) return <Card title="Quick start">{tabs}</Card>;
+  // Live: the hub header's Quick start button opens the lanes in a drawer, so the go-live checks keep to one screen
+  // (1278 x 635); the button names the next step.
+  const next = lanes.find((l) => l.current && !l.skipped);
+  const step = next?.steps.find((s) => s.id === next.current);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>{step ? `Quick start · next: ${step.title}` : 'Quick start'}</Button>
+      <Drawer open={open} onOpenChange={setOpen} title="Quick start" subtitle="The fastest way to first value in each area">
+        {tabs}
+      </Drawer>
+    </>
   );
 }
 
