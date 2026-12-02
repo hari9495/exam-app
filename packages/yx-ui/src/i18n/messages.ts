@@ -973,6 +973,20 @@ export const EN = {
     resetDone: "Accessibility choices are back to normal",
     title: "Accessibility",
   },
+  requestWhere: {
+    step: "{step} (step {index} of {of})",
+    waiting: "Waiting",
+    approvedOn: "Approved on {date}",
+    approved: "Approved",
+    rejectedOn: "Rejected on {date}",
+    rejected: "Rejected",
+    withdrawn: "Withdrawn",
+    sentBack: "Sent back for changes",
+    with: "With {who}",
+    withSince: "With {who} since {date}",
+    sent: "Sent {date}",
+    decidedOn: "{status} {date}",
+  },
 } as const;
 
 type Words<T> = { readonly [K in keyof T]?: T[K] extends string ? string : Words<T[K]> };
@@ -1946,5 +1960,19 @@ export const HI: Words<typeof EN> = {
     reset: "सब पहले जैसा करें",
     resetDone: "सुगमता पसंद फिर से सामान्य है",
     title: "सुगमता",
+  },
+  requestWhere: {
+    step: "{step} (चरण {of} में से {index})",
+    waiting: "इंतज़ार में",
+    approvedOn: "{date} को मंज़ूर",
+    approved: "मंज़ूर",
+    rejectedOn: "{date} को नामंज़ूर",
+    rejected: "नामंज़ूर",
+    withdrawn: "वापस लिया",
+    sentBack: "बदलाव के लिए लौटाया",
+    with: "{who} के पास",
+    withSince: "{date} से {who} के पास",
+    sent: "{date} को भेजा",
+    decidedOn: "{date} को {status}",
   },
 };

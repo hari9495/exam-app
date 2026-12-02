@@ -30663,5 +30663,25 @@
                               "Components/Accessibility (In top bar · Hindi, Profile menu · Hindi)"
                     ],
                     "note": "Positive and negative (kit hindi-screens 'Account and accessibility menus': Hindi words shown, English 'Sign out' and 'Accessibility' absent; i18n guard HI keys are a subset of EN). Kit namespaces profileMenu and a11y through useYxT; web nav keys me, delegation, notification-prefs in en.json and hi.json."
+          },
+          {
+                    "id": "MT-T2G-2951-HI-REQUEST-WHERE",
+                    "area": "Hindi screens (84b follow-up 2951): the \"where it is\" line on My requests, worded by the kit in the reader's language",
+                    "screen": "Me › My requests (desk list and phone list) and the phone Requests tab › Mine",
+                    "url": "http://localhost:3000/yx/me/requests",
+                    "account": "Employee (demo org) with one pending request at a step, one approved and one rejected; language Hindi, then English.",
+                    "steps": [
+                              "With Hindi on, open My requests on the desk. Read the Where it is column for the pending, approved and rejected requests.",
+                              "On a phone (or a narrow window) open the Requests tab › Mine. Read the line under each request.",
+                              "Open the phone My requests list (/yx/me/requests on the phone) and read the same lines.",
+                              "Negative: switch the language to English and open the same pages.",
+                              "Negative: with Hindi on, look for any English left in those lines (only people's and step names may stay as typed)."
+                    ],
+                    "expected": "Step 1: pending 'Manager (चरण 2 में से 1)' with '<name> के पास'; approved '<date> को मंज़ूर'; rejected '<date> को नामंज़ूर'; withdrawn 'वापस लिया'. Step 2: pending '<date> से <name> के पास' (or '<date> को भेजा' when nobody holds it); approved '<date> को मंज़ूर'. Step 3: same as step 1. Step 4: 'Manager (step 1 of 2)', 'With <name>', 'Approved on 3 Dec 2026', 'With <name> since 1 Dec 2026'. Step 5: none. Dates use Hindi month names. No page scroll at 1278 x 635.",
+                    "stories": [
+                              "Screens/Platform/Inbox & requests (PLT-06 · My requests · Hindi; PLT-06 · My requests · phone · Hindi)",
+                              "Screens/Mobile/Requests and Me tabs (Requests tab · mine · Hindi)"
+                    ],
+                    "note": "Positive and negative (kit request-where.test 5: English and Hindi on desk, phone list and Requests tab, English lines absent in Hindi, rows without parts keep the web words; web yx-me-pages and yx-phone tests check the parts passed). The web passes status, date, step and who (RequestWhere); the kit's useRequestWhere words them (namespace requestWhere, en + hi)."
           }
 ]

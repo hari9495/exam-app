@@ -24,6 +24,7 @@ import {
   MobileVisitorsScreen,
 } from './mobile-me';
 import './settings.css';
+import { YxI18nProvider } from '../../i18n';
 
 const meta: Meta = {
   title: 'Screens/Mobile/Requests and Me tabs',
@@ -36,6 +37,20 @@ type S = StoryObj;
 export const RequestsMine: S = { name: 'Requests tab · mine', render: () => <MobileRequestsTabScreen /> };
 export const RequestsTeam: S = { name: 'Requests tab · team (manager)', render: () => <MobileRequestsTabScreen defaultSegment="team" /> };
 export const RequestsEmployee: S = { name: 'Requests tab · employee (no team)', render: () => <MobileRequestsTabScreen manager={false} /> };
+// 2951: the line under each request worded by the kit from the parts the web passes.
+const MINE_PARTS = [
+  { id: 'm1', title: 'Earned leave · 6–8 Oct', sub: '', where: { state: 'pending' as const, waitingOn: 'Karthik Subramanian', on: new Date(2026, 8, 24) }, status: 'Pending', tone: 'info' as const, href: '#' },
+  { id: 'm2', title: 'Internet reimbursement · ₹1,000', sub: '', where: { state: 'approved' as const, on: new Date(2026, 8, 28) }, status: 'Approved', tone: 'success' as const, href: '#' },
+  { id: 'm3', title: 'Address change', sub: '', where: { state: 'rejected' as const, on: new Date(2026, 8, 13) }, status: 'Rejected', tone: 'danger' as const, href: '#' },
+];
+export const RequestsMineHindi: S = {
+  name: 'Requests tab · mine · Hindi',
+  render: () => (
+    <YxI18nProvider locale="hi">
+      <MobileRequestsTabScreen manager={false} live={{ mine: MINE_PARTS, team: null, onNavigate: () => undefined }} />
+    </YxI18nProvider>
+  ),
+};
 export const TypePicker: S = { name: 'Requests · type picker with custom types', render: () => <MobileRequestTypePickerScreen /> };
 export const CustomRequest: S = { name: 'Requests · custom request type form', render: () => <MobileCustomRequestScreen /> };
 export const CustomRequestSent: S = { name: 'Requests · custom request sent', render: () => <MobileCustomRequestScreen sent /> };
