@@ -98,6 +98,7 @@ export { DispatchProofDialog, StartAbscondingDialog, StopAbscondingDialog } from
 export { SetupHubScreen, type LiveSetupHub, type ModuleCard, type SetupHubProps } from '../platform-a/setup-admin';
 export { QuickStartPanel, quickStartLanes, type LiveQuickStart } from '../platform-b/growth-screens';
 export { SwitchOnScreen, type LiveSwitchOn } from '../platform-b/growth-screens';
+export { FeatureRequestsScreen, type LiveFeatureRequests } from '../platform-b/growth-screens';
 export { AccessStatePhone, AccessStateScreen, type LiveAccessState } from '../platform-a/shell-home';
 export { ModulesScreen, type LiveModules, type ModuleRow, type ModulesChange, type ModulesScreenProps } from '../platform-a/modules';
 // Learning (the core): My learning and catalogue, the player, courses and the builder, assignment rules, compliance, the team.

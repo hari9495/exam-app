@@ -31306,5 +31306,24 @@
                               "Screens/Platform A/PLT-18 Access states"
                     ],
                     "note": "Builder walk 3 Dec 2026 (headless Chrome, own servers and database, real API; desk 1278 x 635 and phone 390 x 844): Arjun desk and phone: 'Visitors isn't turned on for your company', no Switch on; admin: the Switch on card, Switch on turned Visitors on and the page showed Today's visitors; modules put back after. Both pages fit with no page scroll. The page's own visitor calls still answer 403 in the background while it is off (as before). PLT-18's denied and not-found kinds stay as the app's NoAccessState and 6.3 Not found (question 3043)."
+          },
+          {
+                    "id": "MT-PLAT1-PLT51-FEATURE-REQUESTS",
+                    "area": "Platform tools part 1 (group 10): my feature requests (PLT-51)",
+                    "screen": "Helpdesk › Feature requests (FeatureRequestsScreen with live)",
+                    "url": "http://localhost:3000/yx/me/feature-requests",
+                    "account": "Any employee (arjun@demo-org.test); a colleague (hr@demo-org.test); YukthiX staff (Customer success).",
+                    "steps": [
+                              "Open Helpdesk › Feature requests on a desk and a phone.",
+                              "Press Raise a request with nothing typed; then type a need and raise it.",
+                              "As a colleague open the page.",
+                              "Raise a sixth request in one day.",
+                              "Staff: open the console Feature requests list."
+                    ],
+                    "expected": "Step 1: my requests with status (Under review, Planned, Not planned, Shipped) and YukthiX's note; Beta programmes says none are open. Step 2: 'Say what you need, in at least 5 characters.' and nothing sent; then the toast and the request listed Under review (audited). Step 3: they do not see mine. Step 4: refused with 'Try again tomorrow'. Step 5: the request is on the staff list as from a chat. No voting: a person sees only their own requests.",
+                    "stories": [
+                              "Screens/Platform B/PLT-51 Feature requests & betas"
+                    ],
+                    "note": "Builder walk 3 Dec 2026 (headless Chrome, own servers and database, real API; desk 1278 x 635 and phone 390 x 844): Arjun desk: the empty raise was refused with the field message; the request was listed Under review; phone: the page fits with the tab bar fixed. API e2e (ask-followups): own list only, other company and colleague see nothing, audited, five a day, staff refused. New API: GET and POST /help/assistant/feature-requests (no new table; the table's owner-only RLS stays)."
           }
 ]

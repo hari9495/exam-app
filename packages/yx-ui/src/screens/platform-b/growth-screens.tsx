@@ -709,8 +709,105 @@ export interface Beta {
   on: boolean;
 }
 
+/**
+ * PLT-51 live: the person's own feature requests (to YukthiX, as from Ask YukthiX) and where each stands. A person sees
+ * only their own requests, so there is nothing of others' to vote on; YukthiX runs no beta programmes yet.
+ */
+export interface LiveFeatureRequests {
+  state: 'loading' | 'ready' | 'error';
+  onRetry: () => void;
+  requests: { id: string; number: number; title: string; details: string; status: 'new' | 'planned' | 'not_now' | 'done'; filedUnder: boolean; staffNote: string | null; createdAt: string }[];
+  onRaise: (input: { title: string; details: string }) => Promise<unknown>;
+}
+const LIVE_STATUS: Record<LiveFeatureRequests['requests'][number]['status'], RequestStatus> = { new: 'Under review', planned: 'Planned', not_now: 'Not planned', done: 'Shipped' };
+
+function LiveFeatureRequestsScreen({ live, raiseOpen }: { live: LiveFeatureRequests; raiseOpen?: boolean }) {
+  const [raise, setRaise] = useState(Boolean(raiseOpen));
+  const [title, setTitle] = useState('');
+  const [details, setDetails] = useState('');
+  const { busy, error, run } = useRun();
+  const { toast } = useToast();
+  const early = useTooEarly(title.trim().length >= 5 ? [] : [{ fieldId: 'fr-title', message: 'Say what you need, in at least 5 characters.' }]);
+  type Row = LiveFeatureRequests['requests'][number];
+  const cols: TableColumn<Row>[] = [
+    { key: 'title', header: 'Request', value: (r) => r.title, render: (r) => <strong>{r.title}</strong> },
+    { key: 'status', header: 'Status', type: 'status', value: (r) => LIVE_STATUS[r.status], statusTone: (v) => REQ_TONE[v as RequestStatus] },
+    { key: 'raised', header: 'Raised', type: 'date', value: (r) => r.createdAt, render: (r) => formatDate(new Date(r.createdAt)) },
+    { key: 'note', header: 'Note from YukthiX', value: (r) => r.staffNote ?? (r.filedUnder ? 'Filed with a similar request' : ''), width: 320 },
+  ];
+  const close = () => {
+    setRaise(false);
+    early.reset();
+  };
+  const send = () =>
+    void (async () => {
+      if (early.stop()) return;
+      if (await run('raise', () => live.onRaise({ title: title.trim(), details: details.trim() }))) {
+        toast({ tone: 'success', title: 'Request sent to YukthiX', description: 'You are told here when it is decided.' });
+        setTitle('');
+        setDetails('');
+        close();
+      }
+    })();
+  return (
+    <SettingsFrame active="Plan & add-ons">
+      <PageHeader title="Feature requests & betas" description="Tell YukthiX what you need. Only you see your requests here; YukthiX tells you when one is done." actions={<Button variant="primary" onClick={() => setRaise(true)}>Raise a request</Button>} />
+      <Tabs defaultValue="requests">
+        <TabsList aria-label="Feature requests and betas">
+          <TabsTrigger value="requests" count={live.requests.length}>
+            Requests
+          </TabsTrigger>
+          <TabsTrigger value="betas" count={0}>
+            Beta programmes
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="requests">
+          {live.state === 'error' ? (
+            <ErrorState title="Your feature requests could not load" description="Check your connection and try again." onRetry={live.onRetry} />
+          ) : live.state === 'loading' ? (
+            <Skeleton height={160} />
+          ) : (
+            <DataTable label="Feature requests" columns={cols} rows={live.requests} getRowId={(r) => r.id} empty={<EmptyState title="No requests yet." description="Raise one, or ask Ask YukthiX and send it from the chat." action={<Button variant="primary" onClick={() => setRaise(true)}>Raise a request</Button>} />} />
+          )}
+        </TabsContent>
+        <TabsContent value="betas">
+          <EmptyState title="No beta programmes are open now." description="When YukthiX opens one, your System Admin can join it for the company here." />
+        </TabsContent>
+      </Tabs>
+      <Drawer
+        open={raise}
+        onOpenChange={(o) => (o ? setRaise(true) : close())}
+        title="Raise a feature request"
+        footer={
+          <>
+            <Button onClick={close}>Cancel</Button>
+            <Button variant="primary" loading={busy === 'raise'} onClick={send}>
+              Raise request
+            </Button>
+          </>
+        }
+      >
+        <div className="yxp-stack">
+          {error && <InlineAlert tone="danger" title="That did not go through">{error}</InlineAlert>}
+          <FormField id="fr-title" label="What do you need?" required error={early.errorOf('fr-title')}>
+            <TextField value={title} onChange={setTitle} maxLength={200} />
+          </FormField>
+          <FormField label="Why does it matter?" optional helper="Say who it helps and what they do today instead.">
+            <TextArea rows={4} value={details} onChange={setDetails} maxLength={2000} />
+          </FormField>
+        </div>
+      </Drawer>
+    </SettingsFrame>
+  );
+}
+
 // PLT-51
-export function FeatureRequestsScreen({ requests, betas, isAdmin, defaultTab = 'requests', raiseOpen }: { requests: FeatureRequest[]; betas: Beta[]; isAdmin: boolean; defaultTab?: string; raiseOpen?: boolean }) {
+export function FeatureRequestsScreen(props: { requests: FeatureRequest[]; betas: Beta[]; isAdmin: boolean; defaultTab?: string; raiseOpen?: boolean } | { live: LiveFeatureRequests; raiseOpen?: boolean }) {
+  if ('live' in props) return <LiveFeatureRequestsScreen live={props.live} raiseOpen={props.raiseOpen} />;
+  return <FeatureRequestsDesign {...props} />;
+}
+
+function FeatureRequestsDesign({ requests, betas, isAdmin, defaultTab = 'requests', raiseOpen }: { requests: FeatureRequest[]; betas: Beta[]; isAdmin: boolean; defaultTab?: string; raiseOpen?: boolean }) {
   const [list, setList] = useState(requests);
   const [raise, setRaise] = useState(Boolean(raiseOpen));
   const vote = (id: string) => setList((l) => l.map((r) => (r.id === id && !r.voted ? { ...r, voted: true, votes: r.votes + 1 } : r)));

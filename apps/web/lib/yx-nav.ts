@@ -578,6 +578,8 @@ export function buildNav(n: NavInput): NavArea[] {
           ...when(has('policy.manage'), L('desk-policy-writer', 'Write policies with AI', '/yx/desk/policy-writer')),
           L('desk-catalog', 'Service catalogue', '/yx/desk/catalog'),
           L('desk-chat', 'Chat with us', '/yx/desk/chat'),
+          // PLT-51: one's own feature requests to YukthiX (the API serves a person in their own session only).
+          ...when(!support, L('feature-requests', 'Feature requests', '/yx/me/feature-requests')),
           ...when(has('desk.chat.work'), L('desk-live-chat', 'Live chat', '/yx/desk/live-chat')),
           ...when(has('desk.ticket.view'), L('desk-calendar', 'My calendar', '/yx/desk/calendar'), L('desk-known-issues', 'Known issues', '/yx/desk/known-issues')),
           ...when(any('desk.ticket.work', 'desk.report.view'), L('desk-team', 'Team and shifts', '/yx/desk/team')),

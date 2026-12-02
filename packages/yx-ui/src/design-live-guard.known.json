@@ -35,7 +35,6 @@
     "platform-b: CopilotActionWeb",
     "platform-b: EntityDataRegionScreen",
     "platform-b: EorConnectorSetup",
-    "platform-b: FeatureRequestsScreen",
     "platform-b: ImpactPreviewDrawer",
     "platform-b: JobsErrorsScreen",
     "platform-b: LookupTablesScreen",

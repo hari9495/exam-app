@@ -144,6 +144,18 @@ export class AssistantController {
     return this.assistant.sendSalesRequest(me(req), id, dto);
   }
 
+  /** PLT-51: my own feature requests and their status. */
+  @Get('feature-requests')
+  myFeatureRequests(@Req() req: Request) {
+    return this.assistant.myFeatureRequests(me(req));
+  }
+
+  /** PLT-51: raise one without a chat (no key: anyone in the company, in their own session, a few a day). */
+  @Post('feature-requests')
+  raiseFeatureRequest(@Req() req: Request, @Body() dto: FeatureRequestDto) {
+    return this.assistant.raiseFeatureRequest(me(req), dto.title, dto.details ?? '');
+  }
+
   @Post('conversations/:id/feature-request')
   featureRequest(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body() dto: FeatureRequestDto) {
     return this.assistant.sendFeatureRequest(me(req), id, dto.title, dto.details ?? '');
