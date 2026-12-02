@@ -14,6 +14,7 @@ import {
   Landmark,
   MapPin,
   Megaphone,
+  Moon,
   Receipt,
   Repeat,
   Search,
@@ -737,7 +738,7 @@ export function MobileKudosScreen({ sent, live }: { sent?: boolean; live?: LiveG
 export interface LiveMobileTime {
   /** "Today": the live Attendance today card; left out without an attendance record. */
   clock?: ReactNode;
-  attendance: { id: 'attendance' | 'requests' | 'shifts' | 'timesheet' | 'field' | 'open-shifts'; title: string; sub?: string; fix?: number; href: string }[];
+  attendance: { id: 'attendance' | 'requests' | 'shifts' | 'timesheet' | 'field' | 'open-shifts' | 'standby'; title: string; sub?: string; fix?: number; href: string }[];
   /** Leave balances (the first four types that keep one). */
   balances: { name: string; value: number }[];
   applyLeaveHref?: string;
@@ -747,7 +748,7 @@ export interface LiveMobileTime {
   onNavigate: (href: string) => void;
 }
 
-const TIME_ICON = { attendance: CalendarDays, requests: Repeat, shifts: Clock, timesheet: Timer, field: MapPin, 'open-shifts': Users, leave: Sun, holidays: Gift };
+const TIME_ICON = { attendance: CalendarDays, requests: Repeat, shifts: Clock, timesheet: Timer, field: MapPin, 'open-shifts': Users, standby: Moon, leave: Sun, holidays: Gift };
 
 /** Time tab: every flow lives in a TIM screen; this landing only routes to them. */
 export function MobileTimeTabScreen({ longLeave, live }: { longLeave?: boolean; live?: LiveMobileTime }) {

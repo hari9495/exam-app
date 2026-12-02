@@ -126,7 +126,6 @@
     "settings: MobileTeamMemberScreen",
     "settings: MobileTimesheetApprovalsScreen",
     "time: D",
-    "time: FieldVisitPhone",
     "time: HomeClockScreen"
   ],
   "retired": {

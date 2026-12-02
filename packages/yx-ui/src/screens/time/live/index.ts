@@ -28,7 +28,8 @@ export type { LiveDevices, DevicesData, KioskKey } from '../devices-live';
 export type { TrainingRow, TrainingInput, TrainingPerson } from '../training-tab';
 export type { LiveKiosk, KioskInfo, KioskToday, KioskPunched, KioskLeave, KioskTraining } from '../kiosk-live';
 // Field force (TIM-32): the designed map with `live`.
-export { FieldForceScreen } from '../field';
+export { FieldForceScreen, FieldVisitPhone } from '../field';
+export type { LiveFieldDay, MyFieldDay, MyFieldVisit } from '../field-day-live';
 export type { LiveFieldForce, FieldMap, FieldMapPerson, FieldMapVisit, FieldPersonDay, FieldFence } from '../field-force-live';
 // Hybrid office days (TIM-41) and timesheet pre-fill from my tools (TIM-43): the designed screens with `live`.
 export { HybridPhone, HybridPlannerScreen } from '../roster';

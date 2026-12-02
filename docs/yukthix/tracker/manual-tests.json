@@ -30854,5 +30854,24 @@
                               "Screens/Time/TIM-38 standby (phone)"
                     ],
                     "note": "GET /time/me/standby reads only the signed-in person's rows (no id is taken). API e2e time-open-standby.e2e-spec.ts (another person, another company, no record), kit phone-5-live.test.tsx (2), web yx-phone-5.test.tsx (2)."
+          },
+          {
+                    "id": "MT-PHONE5-2991-FIELD-DAY",
+                    "area": "Phone batch 5, 2991: the employee's own field day (FieldVisitPhone live) on the existing /time/me/field calls",
+                    "screen": "My time › My field day (phone first; on a desk the same screen)",
+                    "url": "http://localhost:3000/yx/time/my-field-day (390 x 844)",
+                    "account": "A field employee with visits planned for today by their manager and field tracking on for their group; an employee with no visits.",
+                    "steps": [
+                              "Phone width 390 x 844. Press Turn tracking on, read the notice and agree; press Withdraw consent, then Keep it; then withdraw.",
+                              "Press Check in on the first visit with location blocked in the browser; allow location and check in again.",
+                              "Press Check out of visit with no outcome; pick an outcome, add notes and check out.",
+                              "Press Add unplanned visit while a visit is open; check out; add an unplanned visit with no shop name, then with one.",
+                              "As an employee with no visits, open the page."
+                    ],
+                    "expected": "Step 1: 'Location tracking is on' toast and banner; Keep it changes nothing; withdrawing says the trail is deleted. Step 2: the plain location reason and nothing sent; then 'Checked in' and the visit On site (inside or outside site). Step 3: 'Choose how the visit went.'; then 'Checked out of the visit' and the visit Done with the outcome. Step 4: 'Check out of <shop> first.'; 'Type the shop name.'; then checked in at the new shop. Step 5: 'No visits planned for today.' with Add unplanned visit.",
+                    "stories": [
+                              "Screens/Time/TIM-31 field visit (phone)"
+                    ],
+                    "note": "Photo and the distance / mileage views have no API yet, so they are left out of the live page. The browser page does not send the moving location trail (that needs the app). Kit phone-5-live.test.tsx (4), web yx-phone-5.test.tsx (2)."
           }
 ]

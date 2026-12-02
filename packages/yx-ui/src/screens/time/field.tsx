@@ -23,6 +23,7 @@ import { LiveCheckInSheet, LoadingBlock, type LiveMyAttendance } from './attenda
 import { useRun } from '../org/org-kit';
 import { teamDrawing, trailDrawing, visitRow, type FieldPerson, type FieldVisit, type LiveFieldForce, type VisitStatus } from './field-force-live';
 import { LiveKioskScreen, type LiveKiosk } from './kiosk-live';
+import { LiveFieldVisitPhone, type LiveFieldDay } from './field-day-live';
 import './time.css';
 
 /** Never a greyed-out button (founder rule): pressed when it cannot act, it says why in a toast. */
@@ -860,7 +861,11 @@ const startMin = (t: string) => {
   return (Number(m[1]) % 12) * 60 + Number(m[2]) + (/(am|pm)/.exec(t)?.[1] === 'pm' ? 720 : 0);
 };
 
-export function FieldVisitPhone({ view = 'beat' }: { view?: FieldPhoneView }) {
+export function FieldVisitPhone({ view = 'beat', live }: { view?: FieldPhoneView; /** 2991: my own field day (/time/me/field). */ live?: LiveFieldDay }) {
+  if (live) return <LiveFieldVisitPhone live={live} />;
+  return <SampleFieldVisitPhone view={view} />;
+}
+function SampleFieldVisitPhone({ view }: { view: FieldPhoneView }) {
   const { say, toast } = useSay();
   // 'withdraw': the beat plan with the withdraw dialog open.
   const [v, setV] = useState<FieldPhoneView>(view === 'withdraw' ? 'beat' : view);
