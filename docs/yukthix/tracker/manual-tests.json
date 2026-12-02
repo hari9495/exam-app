@@ -30884,5 +30884,43 @@
                               "Screens/People/PPL-52 · Calendar link (no link yet, just made, link on, company turned off, phone)"
                     ],
                     "note": "The secret is 32 random bytes kept only as a keyed hash (shown once; regenerate to get a new one); compared in constant time; the feed reads as the person with an owner-only RLS policy on calendar_feeds; rate-limited (60 a minute per address); no cookie or session; the token opens nothing else. Company setting leave.calendar_feed, on by default. Two-way Google and Microsoft sync stays for later (2748). API e2e calendar-feed.e2e-spec.ts, unit calendar-feed.spec.ts, kit calendar-link.test.tsx, web yx-me-calendar-link.test.tsx."
+          },
+          {
+                    "id": "MT-3012-INBOX-TIMESHEET-FILES",
+                    "area": "3012: a timesheet week's files in the Approvals inbox request (Projects off), with Open",
+                    "screen": "Approvals › a timesheet week request (side panel; phone sheet)",
+                    "url": "http://localhost:3000/yx/approvals",
+                    "account": "Employee who books time and attaches files (Projects off); their manager (the week's approver); a colleague; HR with Everyone's pending.",
+                    "steps": [
+                              "As the employee, attach a PDF and a PNG to a week and send it.",
+                              "As the manager, open Approvals and the week's request. Read the Files card; press Open on the PDF.",
+                              "Open the request again while a just-added file is still being virus-checked.",
+                              "Negative: as HR in Everyone's pending, open the same request; as a colleague call GET /api/v1/time/timesheets/<week id>/files.",
+                              "Negative: have the file refused (e.g. infected, or open after the week moved to someone else) and press Open."
+                    ],
+                    "expected": "Step 2: 'Files' lists both names; Open on a checked file downloads it (audited, as on Projects › Timesheet approvals). Step 3: that file shows 'Being checked for viruses' with no Open. Step 4: HR sees no Files card (not an approver of the week); the colleague gets 404. Step 5: 'The file did not open' with the server's plain reason. Other request types show no Files card.",
+                    "stories": [
+                              "Screens/Platform/Inbox & requests (PLT-04, the live side panel)"
+                    ],
+                    "note": "Positive and negative (kit inbox.test 3012: listed, Open only when clean, refused list shows nothing, refused open says why, other requests ask nothing; api tier3-small e2e: the inbox item names the week, the approver lists its files, a peer, another manager, company B and the owner get 404). The inbox item now carries subject {type, id}; route GET /time/timesheets/:id/files (the same approver check as opening one)."
+          },
+          {
+                    "id": "MT-3014-LEAVE-CHART-LEAVE-YEAR",
+                    "area": "3014: the leave chart follows the company's leave year (leave.year_start_month)",
+                    "screen": "Me › Leave: 'Leave taken in <leave year>' chart; Settings 3.9 Leave year",
+                    "url": "http://localhost:3000/yx/time/leave",
+                    "account": "Employee with leave taken this year; a manager of 3 or more; HR Admin.",
+                    "steps": [
+                              "With the leave year starting in January (the default), open My leave and read the chart's title and months; open the table view.",
+                              "As HR set Settings › Leave year to start in April; open My leave again as the employee and as the manager (Your team).",
+                              "Call GET /api/v1/time/me/insights?year=<this leave year's start + 1>.",
+                              "Negative: call ?year=26.",
+                              "Negative: in January to March with an April start, check which leave year is shown."
+                    ],
+                    "expected": "Step 1: 'Leave taken in 2026', Jan to Dec. Step 2: 'Leave taken in 2026-27', Apr to Mar in the bars and the table; the strip counts leave taken this leave year. Step 3: that next leave year, empty. Step 4: 400 'Give a year such as 2026.'. Step 5: the year that started last April.",
+                    "stories": [
+                              "Screens/Time/Tier 3 · Me vs team and leave charts (Leave chart · a leave year from April (2026-27))"
+                    ],
+                    "note": "Positive and negative (api unit leaveYearSpan/leaveYearOf: January and April starts, a March start ending on a leap 29 Feb; api tier3-small e2e: January default and April with today's month in place and ?year=; kit me-vs-team.test: January and April order and labels, no leave year falls back to the calendar year)."
           }
 ]

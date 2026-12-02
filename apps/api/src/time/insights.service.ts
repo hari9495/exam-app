@@ -19,6 +19,27 @@ export type Usage = { types: { id: string; name: string }[]; months: number[][] 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
+const pad = (n: number) => String(n).padStart(2, '0');
+/**
+ * 3014: the company's leave year (leave.year_start_month) that starts in `year`: its first and last day, its months in
+ * order (1 = January) and its label ("2026" from January, "2026-27" when it crosses a January).
+ */
+export function leaveYearSpan(startMonth: number, year: number) {
+  // The day before the same month a year on (day 0 of that month).
+  const last = new Date(Date.UTC(year + 1, startMonth - 1, 0)).toISOString().slice(0, 10);
+  return {
+    year,
+    startMonth,
+    from: `${year}-${pad(startMonth)}-01`,
+    to: last,
+    months: Array.from({ length: 12 }, (_, i) => ((startMonth - 1 + i) % 12) + 1),
+    label: startMonth === 1 ? String(year) : `${year}-${String(year + 1).slice(2)}`,
+  };
+}
+
+/** The leave year (by its starting year) that holds a day. */
+export const leaveYearOf = (startMonth: number, day: string) => (Number(day.slice(5, 7)) >= startMonth ? Number(day.slice(0, 4)) : Number(day.slice(0, 4)) - 1);
+
 /** The averages for a strip: me, and the others' average only when there are enough of them. */
 export function compareOf(mine: number, others: number[]): Compare {
   return { me: round1(mine), team: others.length >= MIN_OTHERS ? round1(mean(others)) : null, teamSize: others.length };
@@ -59,37 +80,41 @@ export class TimeInsightsService {
       GROUP BY 1, 2, 3`;
   }
 
-  private async usage(tx: Tx, org: string, rows: { type: string; month: number; days: number }[]): Promise<Usage> {
+  /** Days per type, a value per month in the leave year's order (`months`, 1 = January). */
+  private async usage(tx: Tx, org: string, rows: { type: string; month: number; days: number }[], months: number[]): Promise<Usage> {
     const typeIds = [...new Set(rows.map((r) => r.type))];
     const types = await tx.leaveType.findMany({ where: { organizationId: org, id: { in: typeIds } }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
-    return { types, months: types.map((t) => Array.from({ length: 12 }, (_, m) => round1(rows.filter((r) => r.type === t.id && r.month === m + 1).reduce((a, r) => a + r.days, 0)))) };
+    return { types, months: types.map((t) => months.map((m) => round1(rows.filter((r) => r.type === t.id && r.month === m).reduce((a, r) => a + r.days, 0)))) };
   }
 
-  /** GET /time/me/insights?year=YYYY: my strip (hours a day, leave taken this year) and the year's leave by type. */
+  /**
+   * GET /time/me/insights?year=YYYY: my strip (hours a day, leave taken this leave year) and a leave year's leave by type.
+   * 3014: the company's leave year; `year` is the leave year starting in that year (default: the one holding today).
+   */
   mine(ctx: TenantContext, yearIn?: number) {
     const today = todayIst();
-    const year = yearIn ?? Number(today.slice(0, 4));
-    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new BadRequestException('Give a year such as 2026.');
+    if (yearIn !== undefined && (!Number.isInteger(yearIn) || yearIn < 2000 || yearIn > 2100)) throw new BadRequestException('Give a year such as 2026.');
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       const me = await myEmployeeId(tx, org, c.userId);
       const f = await factsOn(tx, org, me, today);
+      const startMonth = Number(await settingFor(tx, c, 'leave.year_start_month', { legalEntityId: f?.legalEntityId ?? '' })) || 1;
+      const current = leaveYearSpan(startMonth, leaveYearOf(startMonth, today));
+      const span = leaveYearSpan(startMonth, yearIn ?? current.year);
       const on = (await settingFor(tx, c, 'leave.team_compare', { legalEntityId: f?.legalEntityId ?? '' })) !== 'off';
       const peers = on && f?.managerEmployeeId ? (await this.reportsOf(tx, org, f.managerEmployeeId, today)).filter((id) => id !== me) : [];
-      // Hours: the last 30 days up to yesterday; leave: this year so far.
+      // Hours: the last 30 days up to yesterday; leave: this leave year so far.
       const hours = await this.hoursPerDay(tx, org, [me, ...peers], addDays(today, -30), addDays(today, -1));
-      const yearStart = `${today.slice(0, 4)}-01-01`;
-      const taken = await this.leaveRows(tx, org, [me, ...peers], yearStart, today);
+      const taken = await this.leaveRows(tx, org, [me, ...peers], current.from, today);
       const daysOf = (id: string) => taken.filter((r) => r.id === id).reduce((a, r) => a + r.days, 0);
       const compare = on
         ? { hoursPerDay: compareOf(hours.get(me) ?? 0, peers.filter((p) => hours.has(p)).map((p) => hours.get(p)!)), leaveDays: compareOf(daysOf(me), peers.map(daysOf)) }
         : null;
       // The chart: my year, and my team's (my reports, totals only) when I manage enough people.
-      const from = `${year}-01-01`;
-      const to = `${year}-12-31`;
+      const { from, to, months } = span;
       const reports = await this.reportsOf(tx, org, me, today);
-      const team = reports.length >= MIN_OTHERS ? { size: reports.length, ...(await this.usage(tx, org, await this.leaveRows(tx, org, reports, from, to))) } : null;
-      return { year, compare, usage: { me: await this.usage(tx, org, await this.leaveRows(tx, org, [me], from, to)), team } };
+      const team = reports.length >= MIN_OTHERS ? { size: reports.length, ...(await this.usage(tx, org, await this.leaveRows(tx, org, reports, from, to), months)) } : null;
+      return { year: span.year, startMonth, label: span.label, compare, usage: { me: await this.usage(tx, org, await this.leaveRows(tx, org, [me], from, to), months), team } };
     });
   }
 }

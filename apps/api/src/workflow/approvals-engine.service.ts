@@ -296,6 +296,8 @@ export interface InboxItem {
   approver?: string;
   /** T2-E 49 (2872): the requester is in my direct team or my whole team (for the Asked by filter). */
   requesterTeam?: 'direct' | 'whole' | null;
+  /** 3012: what the request is about (e.g. a timesheet week), so the inbox can list its files for the approver. */
+  subject?: { type: string; id: string } | null;
 }
 
 /**
@@ -963,6 +965,7 @@ export class ApprovalsEngine {
             quickApprove: Boolean(this.types.get(r.requestType)?.quickApprove && !this.types.get(r.requestType)?.decideOnlyVia),
             note: notes.get(r.id) ?? null,
             approver: names.get(t.assigneeUserId) ?? '',
+            subject: r.subjectType && r.subjectId ? { type: r.subjectType, id: r.subjectId } : null,
           };
         });
   }

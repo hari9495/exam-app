@@ -200,7 +200,7 @@ describe('timesheet routes (T2-D)', () => {
   });
   it("tier 3 (88, 89, 94): insights and my week's files are the caller's own; a week's approver is checked by the service", () => {
     const proto = TimeOpsController.prototype as unknown as Record<string, object>;
-    const paths: Record<string, string> = { myInsights: 'me/insights', addSheetFile: 'me/timesheet/:id/files', removeSheetFile: 'me/timesheet/:id/files/:fileId', mySheetFile: 'me/timesheet/:id/files/:fileId', approverSheetFile: 'timesheets/:id/files/:fileId' };
+    const paths: Record<string, string> = { myInsights: 'me/insights', addSheetFile: 'me/timesheet/:id/files', removeSheetFile: 'me/timesheet/:id/files/:fileId', mySheetFile: 'me/timesheet/:id/files/:fileId', approverSheetFile: 'timesheets/:id/files/:fileId', approverSheetFiles: 'timesheets/:id/files' };
     for (const [m, path] of Object.entries(paths)) {
       expect(Reflect.getMetadata(PERMISSIONS_KEY, proto[m])).toBeUndefined();
       expect(Reflect.getMetadata(PATH_METADATA, proto[m])).toBe(path);

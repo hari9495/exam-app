@@ -135,6 +135,43 @@ describe('PLT-04 live (the approvals engine)', () => {
     expect(l.onDone).toHaveBeenCalledWith(expect.stringMatching(/^Approved: Laptop a/));
   });
 
+  // 3012: a timesheet week's files in the request, with Open, for its approver.
+  const sheet = (over: Partial<ApprovalRow> = {}) => row('t', { type: 'Timesheet', summary: 'Week of 30 Nov', subject: { type: 'timesheet', id: 's1' }, ...over });
+  const FILES = [{ id: 'f1', name: 'client-signoff.pdf', scanStatus: 'clean' }, { id: 'f2', name: 'ticket.png', scanStatus: 'pending' }];
+  it("3012: the week's files are listed; a checked one opens; one being checked has no Open", async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const files = { load: vi.fn((r: ApprovalRow) => (r.subject?.type === 'timesheet' ? Promise.resolve(FILES) : null)), open: vi.fn(async () => undefined) };
+    render(<ApprovalsInboxScreen waiting={[sheet()]} sent={[]} history={[]} openId="t" live={live({ files })} />);
+    const panel = await screen.findByRole('dialog');
+    const list = await within(panel).findByRole('list', { name: 'Files' });
+    expect(within(list).getByText('ticket.png')).toBeInTheDocument();
+    expect(within(list).getByText('Being checked for viruses')).toBeInTheDocument();
+    expect(within(list).getAllByRole('button', { name: 'Open' })).toHaveLength(1);
+    await u.click(within(list).getByRole('button', { name: 'Open' }));
+    expect(files.open).toHaveBeenCalledWith(expect.objectContaining({ id: 't' }), FILES[0]);
+  });
+  it('negative 3012: not the approver (the list is refused): no files; a refused open says so plainly; other requests ask nothing', async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const refused = { load: vi.fn(() => Promise.reject(Object.assign(new Error('No such timesheet.'), { status: 404 }))), open: vi.fn() };
+    const { unmount } = render(<ApprovalsInboxScreen waiting={[sheet()]} sent={[]} history={[]} openId="t" live={live({ files: refused })} />);
+    const panel = await screen.findByRole('dialog');
+    await waitFor(() => expect(refused.load).toHaveBeenCalled());
+    expect(within(panel).queryByRole('list', { name: 'Files' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Open' })).toBeNull();
+    unmount();
+    const files = { load: vi.fn(() => Promise.resolve(FILES)), open: vi.fn(() => Promise.reject(new Error('This file is still being checked for viruses. Try again in a minute.'))) };
+    const r = render(<ApprovalsInboxScreen waiting={[sheet()]} sent={[]} history={[]} openId="t" live={live({ files })} />);
+    const p2 = await screen.findByRole('dialog');
+    await u.click(await within(p2).findByRole('button', { name: 'Open' }));
+    expect(await within(p2).findByText('This file is still being checked for viruses. Try again in a minute.')).toBeInTheDocument();
+    expect(within(p2).getByText('The file did not open')).toBeInTheDocument();
+    r.unmount();
+    const none = { load: vi.fn(() => null), open: vi.fn() };
+    render(<ApprovalsInboxScreen waiting={[row('a')]} sent={[]} history={[]} openId="a" live={live({ files: none })} />);
+    await screen.findByRole('dialog');
+    expect(screen.queryByRole('list', { name: 'Files' })).toBeNull();
+  });
+
   it('the side panel: Do not approve pressed with no reason says why and sends nothing; with one it is sent', async () => {
     const u = userEvent.setup({ pointerEventsCheck: 0 });
     const l = live();
