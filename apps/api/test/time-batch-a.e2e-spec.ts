@@ -311,7 +311,9 @@ describe('Time batch A', () => {
       // A month with at least three working days in the next 30.
       const ahead = Array.from({ length: 30 }, (_, i) => d(i + 1)).filter((x) => !sun(x));
       const month = [...new Set(ahead.map((x) => x.slice(0, 7)))].find((m) => ahead.filter((x) => x.startsWith(m)).length >= 4)!;
-      const days = ahead.filter((x) => x.startsWith(month));
+      // Skip days other tests in this file put the employee on leave (a permission on a leave day is refused for that reason).
+      const onLeave = new Set((await inA((tx) => tx.$queryRaw<{ on: string }[]>`SELECT to_char(d.leave_on, 'YYYY-MM-DD') AS on FROM leave_request_days d WHERE d.organization_id = ${org.A.id}::uuid AND d.employee_id = ${ids.empEmp}::uuid AND d.active AND d.portion > 0`)).map((r) => r.on));
+      const days = ahead.filter((x) => x.startsWith(month) && !onLeave.has(x));
       let used = month === past.slice(0, 7) ? 1 : 0;
       let k = 0;
       while (used < 2) { await api('emp', 'post', '/time/me/permission').send(body({ on: days[k++] })).expect(201); used++; }
@@ -737,7 +739,7 @@ describe('Time batch A', () => {
       expect(credits.length).toBeGreaterThan(0);
       expect(lapses.length).toBeGreaterThan(0);
       expect(lapses[0].reason).toMatch(/Over the 3-day ceiling/);
-      expect(cp.reduce((n, e) => n + Number(e.days), 0)).toBe(3);
+      expect(cp.reduce((n, e) => n + Number(e.days), 0)).toBeCloseTo(3, 6); // decimal day amounts summed as floats
       // Run again: nothing is posted twice.
       await leave.accrue(org.A.id);
       expect(await entries(ids.cp)).toHaveLength(cp.length);
