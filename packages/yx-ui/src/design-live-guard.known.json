@@ -127,8 +127,7 @@
     "settings: MobileTimesheetApprovalsScreen",
     "time: D",
     "time: FieldVisitPhone",
-    "time: HomeClockScreen",
-    "time: StandbyPhone"
+    "time: HomeClockScreen"
   ],
   "retired": {
     "settings: MobileCareersScreen": "retired as duplicate (2997): InternalJobsPhone (HIR-13) and ReferralsPhone (HIR-12) are the live phone screens",

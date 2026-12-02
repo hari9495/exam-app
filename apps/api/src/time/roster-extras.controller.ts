@@ -16,6 +16,7 @@ import { StandbyService } from './standby.service';
 //     GET /time/open-shifts, POST /time/open-shifts, /:id/award, /:id/cancel
 //     GET /time/standby, POST /time/standby/slots, /slots/:id/cancel, /call-outs, /move
 //   the signed-in person only (not while acting for someone): GET /time/me/open-shifts, POST /time/me/open-shifts/:id/claim, /withdraw
+//   the signed-in person's own rows, read-only (2992): GET /time/me/standby
 @Controller('time')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class RosterExtrasController {
@@ -74,6 +75,12 @@ export class RosterExtrasController {
   }
 
   // ------------------------------------------------------------------------------------------ TIM-38
+
+  /** 2992: my own standby slots and call-outs, read-only (no id is taken: only the signed-in person's rows). */
+  @Get('me/standby')
+  myStandby(@CurrentTenant() ctx: TenantContext) {
+    return this.standby.mine(ctx);
+  }
 
   @Get('standby')
   week(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query() q: StandbyQueryDto) {

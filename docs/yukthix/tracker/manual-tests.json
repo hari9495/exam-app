@@ -30836,5 +30836,23 @@
                               "Screens/Settings/Mobile app · Home to-dos (Segment)"
                     ],
                     "note": "The same items as Home (one source). Hindi: \"See all\" has en and hi keys. Kit mobile-live-5.test.tsx (3), web yx-phone.test.ts (kind)."
+          },
+          {
+                    "id": "MT-PHONE5-2992-MY-STANDBY",
+                    "area": "Phone batch 5, 2992: a read-only \"my standby\" call and StandbyPhone live",
+                    "screen": "My time › My standby",
+                    "url": "http://localhost:3000/yx/time/my-standby (390 x 844)",
+                    "account": "An employee with a planned standby slot and a call-out logged by their manager; another employee with none; HR admin (no employee record).",
+                    "steps": [
+                              "Phone width 390 x 844. As the employee open My standby.",
+                              "As the other employee open it.",
+                              "As HR admin open it.",
+                              "Try POST /api/v1/time/me/standby (no write exists)."
+                    ],
+                    "expected": "Step 1: the next slot (Planned or On now), the last call-out with paid hours ('(minimum)' when the 2 h minimum applied) and, if the rest is short, the rest card with the rule; no Start call-out button (the manager logs call-outs). Step 2: 'No standby is planned for you.' and 'No call-outs in the last 30 days.' (never someone else's). Step 3: 'You have no employee record here.'. Step 4: 404.",
+                    "stories": [
+                              "Screens/Time/TIM-38 standby (phone)"
+                    ],
+                    "note": "GET /time/me/standby reads only the signed-in person's rows (no id is taken). API e2e time-open-standby.e2e-spec.ts (another person, another company, no record), kit phone-5-live.test.tsx (2), web yx-phone-5.test.tsx (2)."
           }
 ]

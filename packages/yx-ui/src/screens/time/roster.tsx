@@ -45,7 +45,7 @@ import { COLOURS, NightWorkTab, OvertimeRulesTab, ProjectsTab, SCOPES, fromMinut
 import type { BlockLeaveList, LoadState, RosterWeek, ShiftRow, ShiftSetup, TeamRosterWeek } from './live/types';
 import { type LiveHybrid, LiveHybridScreen } from './hybrid-live';
 import { type LiveOpenShifts, LiveOpenShiftsScreen, OpenShiftsPanel } from './open-shifts-live';
-import { type LiveStandby, LiveStandbyScreen } from './standby-live';
+import { type LiveMyStandby, type LiveStandby, LiveStandbyPhone, LiveStandbyScreen } from './standby-live';
 import { type LiveAutoRoster, LiveAutoRosterScreen } from './auto-roster-live';
 import { type LiveLicences, LiveLicencesScreen } from './licences-live';
 import './time.css';
@@ -2572,7 +2572,11 @@ function SampleStandbyScreen({ dialog = false, moved = false }: { dialog?: boole
 }
 
 /** Anil Kumar's phone on Tue 29 Sep: today's shift (moved for rest after the night call-out), then his next standby on Thu 8 Oct. */
-export function StandbyPhone({ moved = false }: { moved?: boolean }) {
+export function StandbyPhone({ moved = false, live }: { moved?: boolean; /** 2992: my own standby (GET /time/me/standby), read-only. */ live?: LiveMyStandby }) {
+  if (live) return <LiveStandbyPhone live={live} />;
+  return <SampleStandbyPhone moved={moved} />;
+}
+function SampleStandbyPhone({ moved }: { moved: boolean }) {
   const next = new Date(2026, 9, 8);
   const why = useWhy();
   return (
