@@ -229,12 +229,17 @@ describe('Payroll batch 5g (off-cycle, arrears, F&F)', () => {
           })
           .expect(201)
       ).body.id as string;
+    // E3: arrears draft themselves after a back-dated salary change; off here so the hand-made worksheets below are the only
+    // ones (the E3 test switches it on). Off before the hires, so their joining events draft nothing whenever they run.
+    await inA((tx) => tx.setting.create({ data: { organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key: 'payroll.arrears.auto_draft', value: 'off' } }));
     ids.emp1 = await hire('emp1', 'P5G-001', first);
     ids.emp2 = await hire('emp2', 'P5G-002', first);
     ids.emp3 = await hire('emp3', 'P5G-003', prevFirst);
-    // E3: arrears draft themselves after a back-dated salary change; off here so the hand-made worksheets below are the only
-    // ones (the E3 test switches it on).
-    await inA((tx) => tx.setting.create({ data: { organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key: 'payroll.arrears.auto_draft', value: 'off' } }));
+    // The outbox dispatcher takes the oldest 200 events of every company each 5 s, so behind other files' leftovers these
+    // joining events could reach the arrears trigger only after the E3 test switches it on: it would then draft emp3's
+    // joining arrears itself (made by adminA) before the test's own trigger, which gets null (CI 46084069126). Marked as
+    // handled here, the E3 test's trigger is the only one.
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.eventOutbox.updateMany({ where: { organizationId: org.A.id, eventType: 'employee.joined', automationAt: null }, data: { automationAt: new Date() } }));
     await api('payAdmin', 'post', '/payroll/components/starter').expect(201);
     ids.version = ((await api('payAdmin', 'get', '/payroll/templates').expect(200)).body as { versions: { id: string }[] }[])[0].versions[0].id;
     ids.group = (await api('payAdmin', 'post', '/payroll/pay-groups').send({ legalEntityId: ids.entity, name: 'Monthly', cutOffDay: 25, payDay: 0 }).expect(201)).body.id;
