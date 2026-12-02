@@ -382,7 +382,7 @@ describe('activeLink and meLinks', () => {
   it('the designed Me menu (PPL-30), and the personal settings in the avatar menu', () => {
     expect(meOf(n)).toEqual(ME6);
     expect(activeLink(n, '/yx/me/letters')).toBeNull();
-    expect(accountLinks({ support: false, employee: true }).map((l) => l.label)).toEqual(['Delegation', 'Notification preferences', 'My assets', 'Asset bookings', 'Language', 'My security']);
+    expect(accountLinks({ support: false, employee: true }).map((l) => l.label)).toEqual(['Delegation', 'Notification preferences', 'My assets', 'Asset bookings', 'Language', 'Calendar link', 'My security']);
     expect(accountLinks({ support: true, employee: false }).map((l) => l.label)).toEqual(['My security']);
   });
 });
@@ -509,6 +509,9 @@ describe('IT assets (answer 2710): one register, also reached from the Helpdesk'
     expect(labels(nav(['desk.ticket.view'], { employee: true }), 'helpdesk')).not.toContain('IT bookings');
     expect(labels(nav([], { employee: true }), 'people')).not.toContain('Asset bookings');
     expect(accountLinks({ support: false, employee: false }).map((l) => l.label)).not.toContain('Asset bookings');
+    // Tier 3 item 90: the calendar link shows one's own leave and 1:1s, so only people with an employee record have it.
+    expect(accountLinks({ support: false, employee: true }).find((l) => l.label === 'Calendar link')?.href).toBe('/yx/me/calendar-link');
+    expect(accountLinks({ support: false, employee: false }).map((l) => l.label)).not.toContain('Calendar link');
   });
 });
 
