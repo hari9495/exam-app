@@ -30517,5 +30517,26 @@
                               "Screens/Time/TIM-12 Mobile check-in sheet"
                     ],
                     "note": "No new API and no second punch path: the sheet renders the clock card built by liveClock (the desk page's and Home's). Kit: attendance-live +2 (positive and negative)."
+          },
+          {
+                    "id": "MT-T2H-EXCEPTIONS-REMIND",
+                    "area": "T2-H phone part 3, item 2 (answer 2926): Remind on the attendance exceptions (phone and desk)",
+                    "screen": "Time › Exceptions: the desk list (TIM-04) with Remind per row and Remind all; at phone width the designed ExceptionsPhone",
+                    "url": "http://localhost:3000/yx/time/exceptions (desk, then 390 x 844)",
+                    "account": "HR hr-tester@demo-org.test (attendance.view); manager panel@demo-org.test (no attendance.view key); employee arjun@demo-org.test; another company's HR.",
+                    "steps": [
+                              "As HR open Time › Exceptions on the desk with open days for Arjun. Press Remind on Arjun's row.",
+                              "Press Remind on Arjun's row again (reload the page first so the button shows again).",
+                              "Press Remind all; then search one name and look at the button.",
+                              "At 390 x 844 open the same page: Remind on a row, then Remind all.",
+                              "As Arjun look at the bell and the email (mailpit).",
+                              "As Divya (manager without the attendance.view key) open the page; call POST /api/v1/time/people/<Arjun's id>/remind-exceptions with her token.",
+                              "As another company's HR call the same address with Arjun's id."
+                    ],
+                    "expected": "Step 1: toast 'Reminder sent to Arjun', the row shows Reminded. Step 2: 'Arjun Kulkarni was already reminded today. You can remind them again tomorrow.' (409), nothing sent. Step 3: one reminder per person (refusals say why); the search narrows it to 'Remind 1'. Step 4: the phone list with '<n> open', Remind per person and Remind all; the same call. Step 5: 'HR reminded you to fix N days of attendance before payroll.' linking to My attendance; the email if his preferences allow it. Step 6: no Remind buttons; 403. Step 7: 404. The audit log has attendance.exceptions.reminded for each one sent.",
+                    "stories": [
+                              "Screens/Time/TIM-04 Attendance exceptions (desk and phone)"
+                    ],
+                    "note": "New route POST /time/people/:employeeId/remind-exceptions (attendance.view, checked per person against the grant's scope; once a person per India day in the nudges table, item 'exceptions', migration 944 widens its check); notification type attendance.exceptions.reminder (registered); audited. API e2e time-ops +1 (positive; 409 repeat; 403 manager and employee; 404 company B; 400 bad id). Kit time-ops-live +2."
           }
 ]
