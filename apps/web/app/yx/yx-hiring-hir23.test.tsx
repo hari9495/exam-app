@@ -15,12 +15,15 @@ jest.mock('../../lib/auth-context', () => ({ useAuth: jest.fn() }));
 // HIR-23 Bias audits on the API (founder decision 2, question 7): positive and negative.
 const wrap = (ui: React.ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ToastProvider>{ui}</ToastProvider></QueryClientProvider>);
 const api = apiFetch as jest.Mock;
+// 2952: valid until a year from today (India time), so the audit stays valid as the calendar moves.
+const UNTIL = (() => { const d = new Date(Date.now() + 330 * 60_000); d.setUTCFullYear(d.getUTCFullYear() + 1); return d.toISOString().slice(0, 10); })();
+const UNTIL_WORDS = `${Number(UNTIL.slice(8))} ${'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[Number(UNTIL.slice(5, 7)) - 1]} ${UNTIL.slice(0, 4)}`;
 const VIEW = (over: Record<string, unknown> = {}) => ({
   canEdit: true,
   nycOn: true,
   law: { name: 'NYC Local Law 144', categories: { sex: ['Female', 'Male'], race: ['Asian'] } },
   valid: true,
-  validUntil: '2027-03-12',
+  validUntil: UNTIL,
   tools: { rediscoveryAi: true, aiDraft: false },
   audits: [{ id: 'a1', auditedOn: '2026-03-12', auditor: 'Hudson Fairness Auditors LLC', summaryUrl: 'https://example.com/a', results: { sex: [{ label: 'Female', assessed: 100, selected: 30 }, { label: 'Male', assessed: 120, selected: 40 }], race: [{ label: 'Asian', assessed: 220, selected: 70 }] } }],
   ...over,
@@ -41,7 +44,7 @@ describe('HIR-23 Bias audits page', () => {
     wrap(<YxBiasAuditsPage />);
     expect(await screen.findByText('Audit valid')).toBeInTheDocument();
     expect(screen.getByText('Bias audit · AI notes on past candidates')).toBeInTheDocument();
-    expect(screen.getByText('12 Mar 2027')).toBeInTheDocument();
+    expect(screen.getByText(UNTIL_WORDS)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Open audit report' }));
     await waitFor(() => expect(open).toHaveBeenCalledWith('https://blob.test/a.pdf', '_blank', 'noopener'));
     open.mockRestore();

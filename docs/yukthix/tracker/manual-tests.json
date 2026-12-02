@@ -30683,5 +30683,22 @@
                               "Screens/Mobile/Requests and Me tabs (Requests tab · mine · Hindi)"
                     ],
                     "note": "Positive and negative (kit request-where.test 5: English and Hindi on desk, phone list and Requests tab, English lines absent in Hindi, rows without parts keep the web words; web yx-me-pages and yx-phone tests check the parts passed). The web passes status, date, step and who (RequestWhere); the kit's useRequestWhere words them (namespace requestWhere, en + hi)."
+          },
+          {
+                    "id": "MT-T2G-2952-TEST-DATES-SWEEP",
+                    "area": "Test health (84b follow-up 2952): tests that hid a fixed month or date and would break as the calendar moves",
+                    "screen": "No screen: the test suites (api e2e, web jest, kit vitest, web Playwright)",
+                    "url": "http://localhost:3000/yx/hiring/bias-audits",
+                    "account": "HR Admin (bias audits page); an employee who referred a hire (My referrals); an employee with geofenced clock-in (My attendance).",
+                    "steps": [
+                              "As HR open Hiring › Bias audits with an audit valid for a year: read the status and the valid-until date.",
+                              "As the referrer open My referrals for a person joining tomorrow; as HR try to mark their bonus paid.",
+                              "Clock in from inside the second check-in point just after midnight on the 1st of a month (India time), then open My attendance for this month.",
+                              "Negative: as HR open Bias audits when the audit has expired.",
+                              "Negative: clock in from outside every check-in point."
+                    ],
+                    "expected": "Step 1: 'Audit valid' and the date a year ahead. Step 2: joined on tomorrow's Indian date, bonus due 60 days later, marking it paid refused with 'The bonus is due on <date>. Mark it paid after that.'. Step 3: the punch shows in this month's attendance (not last month's). Step 4: the blocked message for New York City jobs. Step 5: refused and recorded as outside.",
+                    "stories": [],
+                    "note": "Sweep: web jest run with the clock moved to 1 Apr 2027 00:15 IST (UTC still 31 Mar) found hir23; run again at Sunday 1 Aug 2027 00:20 IST: 266/266 suites pass. Kit vitest at 1 Apr 2027 00:15 IST: 371 files, 7197 tests pass. API e2e by search (the database clock cannot be moved): hir11-12 hire on a fixed 1 Dec 2026 (bonus 'waiting' broke on 30 Jan 2027) now joins tomorrow in India time; time-points-devices used the UTC month (wrong 00:00-05:30 IST on the 1st) now India time. Playwright time-leave missed 2027 seed holidays (29 Oct, 1 Nov 2027). Earlier fixes on their own branches: clra LAST_MONTH (54a4deec2), payroll-5f December (ea80ae817)."
           }
 ]

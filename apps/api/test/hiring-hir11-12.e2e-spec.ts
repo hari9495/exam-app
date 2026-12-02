@@ -309,12 +309,17 @@ describe('Hiring HIR-11 costs and HIR-12 referrals', () => {
     });
 
     it('a hire not yet due cannot be marked paid; the joining day is the Indian date; cost per hire counts it', async () => {
-      // 1 Dec 2026 00:30 IST is still 30 Nov in UTC: the joining day must be the Indian date.
-      await hire(ids.referral, new Date('2026-11-30T19:00:00Z'));
+      // 2952: joining tomorrow (India time), so the 60-day bonus is never due yet, whatever today is.
+      // 00:30 IST is still the day before in UTC: the joining day must be the Indian date.
+      const day = (n: number) => new Date(Date.now() + 330 * 60_000 + n * 86_400_000).toISOString().slice(0, 10);
+      const joinedOn = day(1);
+      const eligibleOn = day(61);
+      await hire(ids.referral, new Date(`${joinedOn}T00:30:00+05:30`));
       const [row] = (await api('emp', 'get', '/referrals/mine').expect(200)).body.filter((r: { id: string }) => r.id === ids.referral);
-      expect(row).toMatchObject({ stage: 'Hired', joinedOn: '2026-12-01', eligibleOn: '2027-01-30', bonusInr: 20000, bonusDue: 'waiting' });
+      expect(row).toMatchObject({ stage: 'Hired', joinedOn, eligibleOn, bonusInr: 20000, bonusDue: 'waiting' });
       const early = await api('hr', 'patch', `/referrals/${ids.referral}/reward`).send({ rewardStatus: 'paid' }).expect(409);
-      expect(early.body.message).toBe('The bonus is due on 30 Jan 2027. Mark it paid after that.');
+      const dueWords = `${Number(eligibleOn.slice(8))} ${'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[Number(eligibleOn.slice(5, 7)) - 1]} ${eligibleOn.slice(0, 4)}`;
+      expect(early.body.message).toBe(`The bonus is due on ${dueWords}. Mark it paid after that.`);
 
       expect((await api('hr', 'get', '/hiring/costs/overview').expect(200)).body).toMatchObject({ from: Q.from, to: Q.to, hires: 1, jobs: expect.arrayContaining([{ id: ids.job, title: 'Senior QA Engineer' }]) });
       expect((await api('hrB', 'get', '/hiring/costs/overview').expect(200)).body.hires).toBe(0);
