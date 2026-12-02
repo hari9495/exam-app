@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatDate, type ActionItem, type BadgeTone } from '@yukthix/ui';
 import type { ApprovalTask } from '@yukthix/ui/desk';
-import type { LiveHome, LiveMobileHome, LiveRequestTypePicker, LiveMobileMe, LiveMobileMore, LiveMobilePay, LiveMobileRequests, LiveMobileTime } from '@yukthix/ui/frame';
+import type { LiveHome, LiveMobileHome, LiveMobileTodos, LiveRequestTypePicker, LiveMobileMe, LiveMobileMore, LiveMobilePay, LiveMobileRequests, LiveMobileTime } from '@yukthix/ui/frame';
 import type { MyAttendance, MyLeave } from '@yukthix/ui/time';
 import type { MineRow } from './yx-me-pages';
 import type { NavArea } from './yx-nav';
@@ -179,13 +179,16 @@ export function teamRows(tasks: ApprovalTask[], now: Date): NonNullable<LiveMobi
 
 
 /** Home's To do: what waits for the person (Needs your action), then their own tasks, each opening its page. */
-export function homeTodos(actions: ActionItem[], tasks: LiveHome['tasks'], now: Date): LiveMobileHome['todos'] {
+/** 2996: what kind each to-do is, for the full list's filter (a waiting item by its type, my own tasks as tasks). */
+export const todoKind = (type: string): LiveMobileTodos['todos'][number]['kind'] => (/polic/i.test(type) ? 'policy' : /proof|declar/i.test(type) ? 'proof' : /review/i.test(type) ? 'review' : 'approval');
+
+export function homeTodos(actions: ActionItem[], tasks: LiveHome['tasks'], now: Date): LiveMobileTodos['todos'] {
   return [
     ...actions.map((a) => {
       const today = a.due ? istDay(a.due) <= istDay(now) : false;
-      return { id: a.id, title: `${a.type} · ${a.who}`, sub: a.title, href: a.href ?? '/yx/approvals', ...(a.due ? { due: today ? 'Due today' : `Due ${formatDate(a.due)}`, dueToday: today } : {}) };
+      return { id: a.id, title: `${a.type} · ${a.who}`, sub: a.title, href: a.href ?? '/yx/approvals', kind: todoKind(a.type), ...(a.due ? { due: today ? 'Due today' : `Due ${formatDate(a.due)}`, dueToday: today } : {}) };
     }),
-    ...(tasks ?? []).map((t, i) => ({ id: `task-${i}`, title: t.text, href: t.href })),
+    ...(tasks ?? []).map((t, i) => ({ id: `task-${i}`, title: t.text, href: t.href, kind: 'task' as const })),
   ];
 }
 

@@ -30818,5 +30818,23 @@
                               "Screens/Settings/Mobile app · Me growth hub (and with an improvement plan)"
                     ],
                     "note": "Each row only when its page is in the person's menu; the plan from /performance/pips?view=mine (active or extended). Kit mobile-live-5.test.tsx (2), web yx-phone-5.test.tsx (2)."
+          },
+          {
+                    "id": "MT-PHONE5-2996-TODOS",
+                    "area": "Phone batch 5, 2996: Home's to-do list becomes the full list page; the filter is the single-choice Segment",
+                    "screen": "Home › To do › See all (MobileTodosScreen)",
+                    "url": "http://localhost:3000/yx/home/todos (390 x 844)",
+                    "account": "A manager with more than five things waiting (approvals, a policy to acknowledge, a self-review); an employee with nothing to do.",
+                    "steps": [
+                              "Phone width 390 x 844. Open Home: count the to-dos and press See all (n).",
+                              "Pick each choice in Show; press a row.",
+                              "As the employee with nothing to do, open /yx/home/todos.",
+                              "Widen past 768 px."
+                    ],
+                    "expected": "Step 1: Home shows five and See all (n) opens the full list. Step 2: one choice at a time (only the kinds there are), the list follows; a row opens its page. Step 3: 'Nothing to do right now.' with no Segment. Step 4: the desk Home.",
+                    "stories": [
+                              "Screens/Settings/Mobile app · Home to-dos (Segment)"
+                    ],
+                    "note": "The same items as Home (one source). Hindi: \"See all\" has en and hi keys. Kit mobile-live-5.test.tsx (3), web yx-phone.test.ts (kind)."
           }
 ]

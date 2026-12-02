@@ -1,6 +1,6 @@
 import type { ApprovalTask } from '@yukthix/ui/desk';
 import type { MyAttendance, MyLeave } from '@yukthix/ui/time';
-import { homeQuickActions, homeTodos, meGroups, mineRows, moreAreas, payRows, phoneTab, pickerRows, teamRows, timeTab } from './yx-phone';
+import { homeQuickActions, homeTodos, todoKind, meGroups, mineRows, moreAreas, payRows, phoneTab, pickerRows, teamRows, timeTab } from './yx-phone';
 import type { NavArea } from './yx-nav';
 
 // T2-H (answer 2741): the phone tab landings list only pages the person's own menu has.
@@ -86,11 +86,13 @@ describe('requests and Home', () => {
   it('Home to-dos and quick actions', () => {
     const todos = homeTodos([{ id: 'x', type: 'Leave', title: 'Casual leave', who: 'Arjun', due: new Date('2026-11-10T10:00:00Z') }], [{ text: 'Self-review', href: '/yx/performance/reviews' }], now);
     expect(todos).toEqual([
-      { id: 'x', title: 'Leave · Arjun', sub: 'Casual leave', href: '/yx/approvals', due: 'Due today', dueToday: true },
-      { id: 'task-0', title: 'Self-review', href: '/yx/performance/reviews' },
+      { id: 'x', title: 'Leave · Arjun', sub: 'Casual leave', href: '/yx/approvals', kind: 'approval', due: 'Due today', dueToday: true },
+      { id: 'task-0', title: 'Self-review', href: '/yx/performance/reviews', kind: 'task' },
     ]);
     expect(homeQuickActions(nav([['my-leave', '/yx/time/leave'], ['my-payslips', '/yx/me/payslips']])).map((a) => a.kind)).toEqual(['leave', 'payslip']);
     expect(homeQuickActions(nav([]))).toEqual([]);
+    // 2996: the kind each waiting item is, for the full list's Segment.
+    expect(['Policy acknowledgement', 'Tax proof', 'Self-review', 'Leave'].map(todoKind)).toEqual(['policy', 'proof', 'review', 'approval']);
   });
 });
 

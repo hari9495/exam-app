@@ -294,6 +294,8 @@ export interface LiveMobileHome {
   clock?: ReactNode;
   /** Needs your action and my tasks, each opening the page that handles it. */
   todos: { id: string; title: string; sub?: string; due?: string; dueToday?: boolean; href: string }[];
+  /** 2996: the full to-do list page; Home then shows the first five and "See all". */
+  todosHref?: string;
   /** Birthdays and work anniversaries this week in the person's circle. */
   celebrations?: { id: string; name: string; text: string }[];
   /** Give kudos and the pulse survey, where those pages are open to the person. */
@@ -416,9 +418,10 @@ function LiveMobileHomeBody({ live, state, seg, setSeg }: { live: LiveMobileHome
           <MSection title={t('todo', { n: live.todos.length })}>
             {live.todos.length ? (
               <MList label={t('todoLabel')}>
-                {live.todos.map((x) => (
+                {(live.todosHref ? live.todos.slice(0, 5) : live.todos).map((x) => (
                   <MRow key={x.id} title={x.title} sub={x.sub} onClick={go(x.href)} end={x.due && <Badge tone={x.dueToday ? 'warning' : 'neutral'}>{x.due}</Badge>} />
                 ))}
+                {live.todosHref && live.todos.length > 5 && <MRow title={t('seeAll', { n: live.todos.length })} onClick={go(live.todosHref)} />}
               </MList>
             ) : (
               <EmptyState compact title={t('nothing')} description={t('nothingText')} />
@@ -561,27 +564,39 @@ export function MobileTeamMemberScreen() {
   );
 }
 
-/** Home › To-dos, full list with filter chips. */
-export function MobileTodosScreen({ todos = TODOS }: { todos?: TodoItem[] }) {
+/** 2996: the kinds of to-do the full list filters by (one choice at a time: the Segment, never chips). */
+const TODO_KIND: Record<TodoItem['kind'], string> = { approval: 'Approvals', policy: 'Policies', proof: 'Proofs', review: 'Reviews', task: 'My tasks' };
+
+/** 2996: Home's to-do list as the full list, with the desk Home's own items (each opens the page that handles it). */
+export interface LiveMobileTodos {
+  todos: { id: string; title: string; sub?: string; due?: string; dueToday?: boolean; href: string; kind: TodoItem['kind'] }[];
+  state?: 'ready' | 'loading';
+  onNavigate: (href: string) => void;
+}
+
+/** Home › To-dos, the full list, filtered by kind with the single-choice Segment (founder answer 2996). */
+export function MobileTodosScreen({ todos = TODOS, live }: { todos?: TodoItem[]; live?: LiveMobileTodos }) {
   const [kind, setKind] = useState<'all' | TodoItem['kind']>('all');
-  const shown = todos.filter((t) => kind === 'all' || t.kind === kind);
+  const rows: { id: string; title: string; sub?: string; due?: string; dueToday?: boolean; href?: string; kind: TodoItem['kind'] }[] = live ? live.todos : todos;
+  // Only the kinds there are: a choice that would show nothing is never offered.
+  const kinds = (Object.keys(TODO_KIND) as TodoItem['kind'][]).filter((k) => rows.some((t) => t.kind === k));
+  const current = kind !== 'all' && !kinds.includes(kind) ? 'all' : kind;
+  const shown = rows.filter((t) => current === 'all' || t.kind === current);
   return (
     <PhoneFrame tab="home" title="To do" back={<BackButton />}>
-      <div className="yx-m-strip" role="group" aria-label="Filter to-dos">
-        {(['all', 'approval', 'policy', 'proof', 'review'] as const).map((k) => (
-          <Button key={k} size="sm" variant={k === kind ? 'primary' : 'secondary'} onClick={() => setKind(k)} aria-pressed={k === kind}>
-            {k === 'all' ? 'All' : k === 'approval' ? 'Approvals' : k === 'policy' ? 'Policies' : k === 'proof' ? 'Proofs' : 'Reviews'}
-          </Button>
-        ))}
-      </div>
-      {shown.length ? (
-        <MList label="To do">
-          {shown.map((t) => (
-            <MRow key={t.id} title={t.title} sub={t.sub} end={t.due} />
-          ))}
-        </MList>
+      {live?.state === 'loading' ? (
+        <Skeleton height={160} />
+      ) : rows.length === 0 ? (
+        <EmptyState compact title="Nothing to do right now." description="Approvals, proofs and acknowledgements appear here when they are due." />
       ) : (
-        <EmptyState compact title="No to-dos of this type." action={<Button onClick={() => setKind('all')}>Show all</Button>} />
+        <>
+          {kinds.length > 1 && <Segment label="Show" value={current} onChange={setKind} options={[{ value: 'all', label: 'All' }, ...kinds.map((k) => ({ value: k, label: TODO_KIND[k] }))]} />}
+          <MList label="To do">
+            {shown.map((t) => (
+              <MRow key={t.id} title={t.title} sub={t.sub} onClick={live && t.href ? () => live.onNavigate(t.href!) : undefined} end={t.due && (live ? <Badge tone={t.dueToday ? 'warning' : 'neutral'}>{t.due}</Badge> : t.due)} />
+            ))}
+          </MList>
+        </>
       )}
     </PhoneFrame>
   );
