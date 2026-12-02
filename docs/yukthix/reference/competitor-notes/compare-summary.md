@@ -1075,3 +1075,12 @@ T2-H phone part 4 questions (builder 2) and 84b follow-up questions (builder 1),
 - 3010: step names typed by HR (e.g. "Finance review") in Hindi. Suggested answer: no, keep them as typed.
 - 3011: a nightly run of web and kit tests with the clock moved, as the 2952 sweep did. Suggested answer: yes, in the nightly full run, at month start and on a Sunday.
 - Founder answer (2 Dec 2026): "ok for 2990-2998 and 3010-3011" (suggested answers accepted).
+
+Tier 3 part 1 questions (builders 1 and 2), 2 Dec 2026:
+- 3012: when Projects is off, the Approvals inbox shows "Files: N attached" on a timesheet week with no way to open them. Suggested answer: add "Open" links for the files in the inbox request.
+- 3013: the me-vs-team strip and leave chart are desk only. Suggested answer: add the strip (not the chart) to the phone pages in the next phone pass.
+- 3014: the leave chart runs January to December. Suggested answer: follow the company's leave year setting (leave.year_start_month).
+- 3030: the calendar link is shown once (only its hash is stored); to see it again, make a new one. Suggested answer: yes, keep it so.
+- 3031: pending leave in the calendar feed. Suggested answer: no, approved leave only.
+- 3032: a typed grid on Add employee for a few people, besides People › Import. Suggested answer: no.
+- Founder answer (2 Dec 2026): "ok for 3012-3014 and 3030-3032" (suggested answers accepted).
