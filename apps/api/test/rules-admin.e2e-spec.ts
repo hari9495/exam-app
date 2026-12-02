@@ -31,7 +31,7 @@ describe('Platform tools group 3: rules admin', () => {
   const server = () => app.getHttpServer();
   let planId: string;
   const org = { A: { id: '', slug: '' }, B: { id: '', slug: '' } };
-  type Who = 'admin' | 'emp' | 'adminB';
+  type Who = 'admin' | 'emp' | 'adminB' | 'scoped';
   const token: Partial<Record<Who, string>> = {};
   const users: Partial<Record<Who, string>> = {};
   const ids: Record<string, string> = {};
@@ -266,6 +266,53 @@ describe('Platform tools group 3: rules admin', () => {
       // Negative: no settings key 403; another company 404.
       await api('emp', 'post', `/rules/lookup-tables/${ids.table}/impact`).send({ keyId: ids.blr, value: '1', validFrom: `${Y + 3}-01-01` }).expect(403);
       await api('adminB', 'post', `/rules/lookup-tables/${ids.table}/impact`).send({ keyId: ids.blr, value: '1', validFrom: `${Y + 3}-01-01` }).expect(404);
+    });
+
+    it('security: an admin whose employee scope is one location sees only those people, by name and by count', async () => {
+      // A System admin (settings key company-wide) who may see employee records only at the Bengaluru office.
+      await inA(async (tx) => {
+        const o = { organizationId: org.A.id };
+        const base = await tx.permissionProfile.create({ data: { ...o, name: `rla-settings-${run}`, permissionsJson: JSON.stringify(['org.settings.manage']) } });
+        const view = await tx.permissionProfile.create({ data: { ...o, name: `rla-blr-view-${run}`, permissionsJson: JSON.stringify(['employee.profile.view']) } });
+        users.scoped = (await tx.user.create({ data: { ...o, email: `scoped@rla-${run}.test`, name: `scoped ${run}`, passwordHash: await argon2.hash(PASSWORD), role: 'panel', permissionProfileId: base.id } })).id;
+        await tx.roleGrant.create({ data: { ...o, userId: users.scoped, permissionProfileId: view.id, scopeType: 'location', locationId: ids.blr, validFrom: new Date('2020-01-01T00:00:00Z'), status: 'active', reason: 'Bengaluru HR', grantedBy: users.admin } });
+      });
+      token.scoped = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org.A.slug, email: `scoped@rla-${run}.test`, password: PASSWORD }).expect(200)).body.accessToken;
+      const chennai = ['Draft', 'Anyway', 'Warned'].map((n) => `${n} ${run}`);
+      const never = (body: unknown) => chennai.forEach((n) => expect(JSON.stringify(body)).not.toContain(n));
+
+      // Impact preview: Chennai holders are counted and named for the full admin, never for the scoped one.
+      const row = (keyId: string) => ({ keyId, value: '9999', validFrom: `${Y + 5}-01-01` });
+      expect((await api('admin', 'post', `/rules/lookup-tables/${ids.table}/impact`).send(row(ids.maa)).expect(200)).body.inScope).toBe(3);
+      const outside = (await api('scoped', 'post', `/rules/lookup-tables/${ids.table}/impact`).send(row(ids.maa)).expect(200)).body;
+      expect(outside).toMatchObject({ inScope: 0, rows: [], notice: { workersAffected: 0 } });
+      never(outside);
+      const inside = (await api('scoped', 'post', `/rules/lookup-tables/${ids.table}/impact`).send(row(ids.blr)).expect(200)).body;
+      expect(inside.rows.map((r: { name: string }) => r.name)).toEqual([`Bengaluru ${run}`]);
+
+      // "Existing records that fail": a rule everyone fails (all joined last year), counted and listed within scope.
+      const all = (await api('admin', 'post', '/rules/validation').send({ name: 'Joined after 2000', condition: { id: 'g0', join: 'and', items: [{ id: 'c1', field: 'joined_on', operator: 'gt', value: '2000-01-01' }] }, message: 'Everyone fails this one.', mode: 'warn' }).expect(201)).body;
+      const full = (await api('admin', 'get', `/rules/validation/${all.id}`).expect(200)).body;
+      expect(full.invalidExisting).toBe(4);
+      const mine = (await api('scoped', 'get', `/rules/validation/${all.id}`).expect(200)).body;
+      expect(mine.invalidExisting).toBe(1);
+      expect(mine.invalid.map((x: { name: string }) => x.name)).toEqual([`Bengaluru ${run}`]);
+      never(mine);
+      const list = (await api('scoped', 'get', '/rules/validation').expect(200)).body;
+      expect(list.rules.find((x: { id: string }) => x.id === all.id).invalidExisting).toBe(1);
+      never(list);
+
+      // Why: a run on a record nobody can open (gone or private) shows its steps without the values it saw.
+      await inA((tx) => tx.automationRun.create({ data: { organizationId: org.A.id, ruleId: ids.rule, ruleVersion: 1, recordType: 'desk.ticket', recordId: randomUUID(), trigger: 'created', chainId: randomUUID(), outcome: 'matched', trace: [{ id: 'c1', field: 'subject', label: 'Subject', operator: 'contains', expected: 'laptop', actual: 'Salary of Divya Raman', pass: true }] } }));
+      for (const who of ['admin', 'scoped'] as const) {
+        const d = (await api(who, 'get', `/rules/automations/${ids.rule}`).expect(200)).body;
+        const run1 = d.runs.find((x: { steps: { text: string }[] }) => x.steps.length);
+        expect(run1.record).toBeNull();
+        expect(run1.steps).toEqual([{ kind: 'rule', text: 'Subject contains laptop: yes.' }]);
+        expect(JSON.stringify(d)).not.toContain('Divya');
+      }
+      // Negative: the employee holds neither key.
+      await api('emp', 'post', `/rules/lookup-tables/${ids.table}/impact`).send(row(ids.blr)).expect(403);
     });
   });
 });
