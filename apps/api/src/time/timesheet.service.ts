@@ -19,6 +19,7 @@ import { mondayOf } from './time-rules';
 import { doneTaskGrowth } from '../projects/task-stages';
 import { NotificationsService } from '../notifications/notifications.service';
 import { escapeHtml } from '../notifications/notification-email-render';
+import { TimesheetFilesService } from './timesheet-files.service';
 
 // M02 §B7 basic timesheets: simple projects with activities (no M12 project accounting), a weekly grid per person,
 // submitted through P03 to the project managers (D4; else the person's manager). Approved hours set the day in the
@@ -95,6 +96,8 @@ export class TimesheetService implements OnModuleInit {
         recent: recent.map((s) => ({ id: s.id, week: dateOf(s.weekStart), status: s.status, totalMinutes: s.totalMinutes })),
         noteRule: await TimesheetService.noteRule(tx, c),
         activity: sheet ? await this.activity(tx, org, sheet.id, lines) : [],
+        // Tier 3 item 94: the files on this week.
+        files: sheet ? ((await TimesheetFilesService.listIn(tx, org, [sheet.id])).get(sheet.id) ?? []) : [],
       };
     });
   }
@@ -497,6 +500,8 @@ export class TimesheetService implements OnModuleInit {
           { label: 'Week', value: `${fmt(week)} to ${fmt(addDays(week, 6))}` },
           { label: 'Hours', value: hours(sheet.totalMinutes) },
           { label: 'By project', value: byProject.slice(0, 300) },
+          // Tier 3 item 94: how many files the week has, so the approver knows to open them.
+          ...(await tx.timesheetFile.count({ where: { organizationId: org, timesheetId: sheet.id } }).then((n) => (n ? [{ label: 'Files', value: `${n} attached` }] : []))),
         ],
         subjectPersonId: f.personId,
         requesterUserId: c.userId ?? null,

@@ -405,6 +405,14 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "on"
   },
+  "leave.team_compare": {
+    "label": "People see their team's average beside their own (hours a day, leave taken)",
+    "values": [
+      "on",
+      "off"
+    ],
+    "default": "on"
+  },
   "leave.encashment.window": {
     "label": "Leave can be cashed in while working",
     "values": [

@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { createTranslator } from 'use-intl';
 import { EN, HI } from './messages';
-import { formatDate } from '../lib/format';
+import { formatDate, formatDateIndia } from '../lib/format';
 
 // T2-G 84b (answer 2743): Hindi for the self-service screens, on next-intl's core (use-intl): the web sets the reader's
 // language once (YxI18nProvider beside next-intl's NextIntlClientProvider); a kit screen reads its words with useYxT.
@@ -37,6 +37,11 @@ export function useYxT<N extends YxNamespace>(namespace: N) {
 }
 
 /** A date in Indian style in the reader's language: "3 Dec 2026" or "3 दिस॰ 2026". */
+/** An instant's India date in the reader's language (requests: the same day on the desk and the phone, wherever the viewer is). */
+export function formatIndiaDateIn(locale: YxLocale, d: Date): string {
+  return locale === 'hi' ? new Intl.DateTimeFormat('hi-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }).format(d) : formatDateIndia(d);
+}
+
 export function formatDateIn(locale: YxLocale, d: Date): string {
   // English is the kit's own date words (formatDate); Hindi the browser's Hindi month names, the same local day.
   return locale === 'hi' ? new Intl.DateTimeFormat('hi-IN', { day: 'numeric', month: 'short', year: 'numeric' }).format(d) : formatDate(d);
@@ -69,7 +74,7 @@ export interface RequestWhere {
 export function useRequestWhere() {
   const t = useYxT('requestWhere');
   const locale = useYxLocale();
-  const day = (d: Date) => formatDateIn(locale, d);
+  const day = (d: Date) => formatIndiaDateIn(locale, d);
   const line = (w: RequestWhere): string =>
     w.state === 'pending' ? (w.step ? t('step', { step: w.step.name, index: w.step.index, of: w.step.of }) : t('waiting'))
     : w.state === 'approved' ? (w.on ? t('approvedOn', { date: day(w.on) }) : t('approved'))

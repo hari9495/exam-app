@@ -30788,5 +30788,79 @@
                     "expected": "Step 1: 'Audit valid' and the date a year ahead. Step 2: joined on tomorrow's Indian date, bonus due 60 days later, marking it paid refused with 'The bonus is due on <date>. Mark it paid after that.'. Step 3: the punch shows in this month's attendance (not last month's). Step 4: the blocked message for New York City jobs. Step 5: refused and recorded as outside.",
                     "stories": [],
                     "note": "Sweep: web jest run with the clock moved to 1 Apr 2027 00:15 IST (UTC still 31 Mar) found hir23; run again at Sunday 1 Aug 2027 00:20 IST: 266/266 suites pass. Kit vitest at 1 Apr 2027 00:15 IST: 371 files, 7197 tests pass. API e2e by search (the database clock cannot be moved): hir11-12 hire on a fixed 1 Dec 2026 (bonus 'waiting' broke on 30 Jan 2027) now joins tomorrow in India time; time-points-devices used the UTC month (wrong 00:00-05:30 IST on the 1st) now India time. Playwright time-leave missed 2027 seed holidays (29 Oct, 1 Nov 2027). Earlier fixes on their own branches: clra LAST_MONTH (54a4deec2), payroll-5f December (ea80ae817)."
+          },
+          {
+                    "id": "MT-T2G-2951B-REQUEST-INDIA-DATE",
+                    "area": "Hindi screens (2951 follow-up): dates on My requests are the India date on desk and phone, wherever the viewer is",
+                    "screen": "Me › My requests (desk and phone) and the phone Requests tab › Mine",
+                    "url": "http://localhost:3000/yx/me/requests",
+                    "account": "Employee (demo org) with a request sent or decided between 00:00 and 05:30 India time.",
+                    "steps": [
+                              "Open My requests on the desk and the Requests tab on a phone; read the date of a request sent at 00:30 India time.",
+                              "Change the computer's time zone to UTC (or open on a phone set to London) and read the same request again.",
+                              "Switch the language to Hindi and read it again.",
+                              "Negative: a request sent at 23:59 India time still shows that day, not the next."
+                    ],
+                    "expected": "Step 1: the India date (e.g. 'Sent 1 Dec 2026'). Step 2: the same India date, not the day before. Step 3: the same date in Hindi month words. Step 4: the same day.",
+                    "stories": [
+                              "Screens/Platform/Inbox & requests (PLT-06 · My requests · Hindi)"
+                    ],
+                    "note": "Positive and negative (kit request-where.test: 30 Nov 19:00 UTC is 1 Dec in India in English and Hindi; 18:29 UTC stays 30 Nov). One shared helper: formatDateIndia (lib/format) and formatIndiaDateIn (i18n), used by useRequestWhere for desk and phone."
+          },
+          {
+                    "id": "MT-T3-88-ME-VS-TEAM",
+                    "area": "Tier 3 item 88: me vs my team on My attendance and My leave (a quiet strip; averages only)",
+                    "screen": "Me › Attendance (month totals) and Me › Leave (under the balances); Settings 3.6 Leave › What people see",
+                    "url": "http://localhost:3000/yx/time/leave",
+                    "account": "Employee whose manager has 4 or more reports; an employee whose manager has 2 reports; HR Admin.",
+                    "steps": [
+                              "As the employee open My attendance: read the strip in the month totals. Open My leave: read the strip under the balances.",
+                              "As the employee whose manager has 2 reports, open My leave.",
+                              "As HR open Settings › Leave › What people see, turn 'People see their team's average beside their own' off and save; open My leave as the employee again.",
+                              "Negative: look for any colleague's name or own number anywhere in the strip."
+                    ],
+                    "expected": "Step 1: 'Hours a day, last 30 days · You 8.4 h · Team average 8.1 h (N others)' and 'Leave taken this year · You 3 days · Team average 4.5 days (N others)': a small line, no tiles. Step 2: 'You n days' and 'The team average shows once your team has 3 or more others.'. Step 3: toast on save; the strip is gone from both pages (the chart stays). Step 4: none. No page scroll added at 1278 x 635.",
+                    "stories": [
+                              "Screens/Time/Tier 3 · Me vs team and leave charts (Strip · hours a day; Strip · leave taken; Strip · team too small)"
+                    ],
+                    "note": "Positive and negative (api tier3-small e2e: averages 8 h and 0.5 days for 3 others, one other gives no average, setting off gives none, no names in the answer, no employee record 404; unit compareOf; kit me-vs-team.test; web yx-time-insights.test). Setting leave.team_compare (default on) on Settings 3.6; route GET /time/me/insights (the caller's own, no key)."
+          },
+          {
+                    "id": "MT-T3-89-LEAVE-CHARTS",
+                    "area": "Tier 3 item 89: leave used over the year by type, mine and (a manager) my team's totals",
+                    "screen": "Me › Leave: 'Leave taken in <year>' chart under the requests and holidays",
+                    "url": "http://localhost:3000/yx/time/leave",
+                    "account": "Employee with leave taken this year; a manager of 3 or more; a manager of 2.",
+                    "steps": [
+                              "As the employee open My leave and read the chart; press 'View as table'.",
+                              "As the manager of 3 or more, press 'Your team' on the chart; then the table view.",
+                              "Negative: as the manager of 2, look for the 'Your team' switch.",
+                              "Negative: as someone with no leave this year, read the chart."
+                    ],
+                    "expected": "Step 1: stacked bars Jan to Dec, one colour per leave type from the kit's palette, a legend, and the table with the same days per month and type. Step 2: 'Your team of N, all of them together, by type.'; no one's name anywhere. Step 3: no switch (team too small to show totals without giving one person away). Step 4: 'No leave taken this year.'.",
+                    "stories": [
+                              "Screens/Time/Tier 3 · Me vs team and leave charts (Leave chart · a manager; · an employee; · no leave yet)"
+                    ],
+                    "note": "Positive and negative (api tier3-small e2e: my month and type, a manager of 4 sees 2.5 days this month, an empty past year, year 26 refused 400, a manager of 2 gets no team; kit me-vs-team.test: switch and table view, no switch for an employee, empty line). Kit BarChart (tokens, table view)."
+          },
+          {
+                    "id": "MT-T3-94-TIMESHEET-FILES",
+                    "area": "Tier 3 item 94: attach files to a timesheet week; approvers open them",
+                    "screen": "Me › Timesheet (Files card under the week's activity); Projects › Timesheet approvals (Files on a person's week)",
+                    "url": "http://localhost:3000/yx/time/timesheet",
+                    "account": "Employee who books time; their approver (project manager, or their manager when Projects is off); a colleague; another company's admin.",
+                    "steps": [
+                              "As the employee open a week not saved yet and read the Files card; save the week; add a PDF client sign-off.",
+                              "Add a renamed .exe as 'note.pdf'; add files until there are 5; press Remove on one.",
+                              "Send the week. As the project manager open Projects › Timesheet approvals and open the file; as a manager approving a whole week (Projects off) read the request in the Approvals inbox.",
+                              "Negative: as a colleague, and as another company's admin, open /api/v1/time/timesheets/<week id>/files/<file id>.",
+                              "Negative: once the week is approved, try to add or remove a file."
+                    ],
+                    "expected": "Step 1: 'Save the week to attach files, such as a client sign-off.'; after saving the upload box; the file shows 'Being checked for viruses', then its size with Open. Step 2: '<name> was not added. ...' (refused, type does not match); at 5 'A week takes up to 5 files. Remove one to add another.'; Remove takes it off. Step 3: Projects › Timesheet approvals lists 'Files:' with the file name and it opens (audited); the inbox request says 'Files: N attached' (opening from the inbox is question 3012). Step 4: not found (404). Step 5: refused (409) and no upload box. Unsaved hours on the grid stay while adding files.",
+                    "stories": [
+                              "Screens/Time/Tier 3 · Timesheet files (with files, none yet, not saved, approved)",
+                              "Screens/Projects/PRJ-02 timesheet approvals (live, a file on Priya's week)"
+                    ],
+                    "note": "Positive and negative (api tier3-small e2e: add, bad type 400, others 404, 6th 409, remove, unscanned 400, approver opens 200 audited, peer / other manager / company B 404, approved 409; kit timesheet-files.test 3). Migration 980 timesheet_files (RLS tenant_isolation + support_session_excluded; in rls-isolation's list); files through FilesService (type sniffing, 10 MB, SHA-256, virus scan); routes POST/DELETE/GET /time/me/timesheet/:id/files[/:fileId] (own) and GET /time/timesheets/:id/files/:fileId (the week's approver, checked by the service)."
           }
 ]

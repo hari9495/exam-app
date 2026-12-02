@@ -44,7 +44,7 @@ const DAY_HOURS = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 
 export const LEAVE_PAGE_KEYS: ReadonlySet<string> = new Set([
   'leave.notice_days.default', 'leave.on_behalf.approval', 'leave.send_back', 'leave.encashment.window', 'leave.year_end.encash_excess',
   'leave.liability.divisor', 'leave.probation.leave', 'leave.comp_off.claim_within_days', 'leave.comp_off.expiry_days', 'leave.comp_off.auto_from_roster', 'leave.overview.no_leave_days', 'leave.block_leave.days', 'leave.block_leave.next_year_days',
-  'leave.optional_holiday.prorate_on_move', 'leave.year_start_month', 'leave.block_dates.mode',
+  'leave.optional_holiday.prorate_on_move', 'leave.year_start_month', 'leave.block_dates.mode', 'leave.team_compare',
 ]);
 
 /** The module key that may change a setting besides HR's settings key (answer 1485; S-8, answer 1323), or null. */
@@ -645,6 +645,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // TIM-39: people in these designations or departments take a block of consecutive working days off each leave year.
   // Founder (30 Oct 2026): a manager may send a leave request back for changes (with what to change) instead of rejecting it.
   'leave.send_back': { label: 'Approvers can send leave back for changes', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on' },
+  // Tier 3 item 88: a quiet strip on My attendance and My leave with the team's average beside one's own (never another
+  // person's numbers; hidden when fewer than 3 others).
+  'leave.team_compare': { label: "People see their team's average beside their own (hours a day, leave taken)", scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on' },
   'leave.block_leave.required': { label: 'Block leave is required', scopes: ['tenant', 'legal_entity', 'location', 'department', 'designation'], dated: false, values: ['no', 'yes'], default: 'no' },
   'leave.block_leave.days': { label: 'Block leave length (working days in a row)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['5', '10', '15'], default: '10' },
   // Answer 2629: a block may run into the next leave year when it starts within this many days.

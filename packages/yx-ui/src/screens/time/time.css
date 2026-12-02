@@ -41,3 +41,7 @@
 
 /* T2-A (D8): the weekday ticks of a leave type. */
 .yx-time-row { display: flex; flex-wrap: wrap; gap: var(--yx-space-2) var(--yx-space-4); align-items: center; }
+/* Tier 3 item 88: me vs my team, a quiet strip (metrics demoted: small, secondary, tabular). */
+.yx-tim-mvt { display: flex; flex-wrap: wrap; gap: var(--yx-space-2) var(--yx-space-4); align-items: baseline; margin: 0; font-size: var(--yx-text-sm); line-height: var(--yx-leading-sm); font-variant-numeric: tabular-nums; }
+.yx-tim-mvt__label { color: var(--yx-color-text-secondary); }
+.yx-tim-mvt strong { font-weight: var(--yx-weight-semibold); }

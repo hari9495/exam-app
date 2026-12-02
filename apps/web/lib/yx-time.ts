@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@yukthix/ui';
-import type { LoadState, Pin } from '@yukthix/ui/time';
+import type { LiveSheetFiles, LoadState, Pin, SheetFile } from '@yukthix/ui/time';
 import { apiFetch, apiFetchBlob } from './api-client';
 import { useAuth } from './auth-context';
 
@@ -111,6 +111,22 @@ export function useTimeDownload() {
     a.download = filename ?? fallbackName;
     a.click();
     URL.revokeObjectURL(url);
+  };
+}
+
+/** Tier 3 item 94: files on my timesheet week (the card keeps its own list, so unsaved hours on the grid stay). */
+export function useSheetFiles(): LiveSheetFiles {
+  const { accessToken } = useAuth();
+  const download = useTimeDownload();
+  const at = (sheetId: string) => `/time/me/timesheet/${encodeURIComponent(sheetId)}/files`;
+  return {
+    onAdd: (sheetId, file) => {
+      const body = new FormData();
+      body.append('file', file);
+      return apiFetch(at(sheetId), { method: 'POST', body }, accessToken ?? undefined) as Promise<{ files: SheetFile[] }>;
+    },
+    onRemove: (sheetId, fileId) => apiFetch(`${at(sheetId)}/${encodeURIComponent(fileId)}`, { method: 'DELETE' }, accessToken ?? undefined) as Promise<{ files: SheetFile[] }>,
+    onOpen: (sheetId, f) => download(`/me/timesheet/${encodeURIComponent(sheetId)}/files/${encodeURIComponent(f.id)}`, f.name),
   };
 }
 

@@ -1,4 +1,6 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, StreamableFile, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { TenantContext } from '@exam-platform/shared';
@@ -9,7 +11,7 @@ import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequireAnyPermission, RequirePermissions } from '../rbac/permissions.decorator';
 import { MODERATE_UPLOAD_THROTTLE, STRICT_AUTH_THROTTLE } from '../rate-limit-tiers';
 import type { ScopeUser } from '../access/scope';
-import { ActiveDto, ConsentDto, EligibilityOverrideDto, MonthQueryDto, NightConfirmDto, NightOptInDto, OtClaimDto, OtPlanDto, OtRuleDto, OverrideDto, PatternAssignDto, PatternDto, PeriodDto, RegisterQueryDto, RosterBulkDto, RosterCellsDto, RosterCopyDto, SafeguardDto, ShiftDetailsDto, ShiftDto, ShiftTimesDto, SwapDto, TimesheetDto, UnlockDto, WeekQueryDto, WithdrawConsentDto, YearQueryDto, MonthEntityQueryDto, YearEntityQueryDto, NotSentQueryDto } from './dto';
+import { ActiveDto, OptionalYearQueryDto, ConsentDto, EligibilityOverrideDto, MonthQueryDto, NightConfirmDto, NightOptInDto, OtClaimDto, OtPlanDto, OtRuleDto, OverrideDto, PatternAssignDto, PatternDto, PeriodDto, RegisterQueryDto, RosterBulkDto, RosterCellsDto, RosterCopyDto, SafeguardDto, ShiftDetailsDto, ShiftDto, ShiftTimesDto, SwapDto, TimesheetDto, UnlockDto, WeekQueryDto, WithdrawConsentDto, YearQueryDto, MonthEntityQueryDto, YearEntityQueryDto, NotSentQueryDto } from './dto';
 import { LeaveService } from './leave.service';
 import { RosterPublishDto } from './roster-ops.dto';
 import { NightWorkService } from './night-work.service';
@@ -17,6 +19,14 @@ import { OvertimeService } from './overtime.service';
 import { PeriodsService } from './periods.service';
 import { RosterService } from './roster.service';
 import { TimesheetService } from './timesheet.service';
+import { TimesheetFilesService } from './timesheet-files.service';
+import { TimeInsightsService } from './insights.service';
+
+const ATTACHMENT = FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+const sendFile = (res: Response, out: { file: Buffer; name: string; contentType: string }) => {
+  res.set({ 'Content-Type': out.contentType, 'Content-Disposition': `inline; filename="${out.name.replace(/[^A-Za-z0-9._-]/g, '_')}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; sandbox" });
+  return new StreamableFile(out.file);
+};
 
 // M02 Time and leave, batch 2. Permissions (P02 YX-SEC-01), checked again in the services:
 //   no key (self)                  my shifts and swaps, my overtime claims, my timesheet, my night-work protection
@@ -36,6 +46,8 @@ export class TimeOpsController {
     private readonly roster: RosterService,
     private readonly overtime: OvertimeService,
     private readonly timesheets: TimesheetService,
+    private readonly sheetFiles: TimesheetFilesService,
+    private readonly insights: TimeInsightsService,
     private readonly periods: PeriodsService,
     private readonly leave: LeaveService,
     private readonly night: NightWorkService,
@@ -256,6 +268,37 @@ export class TimeOpsController {
   @HttpCode(200)
   withdrawClaim(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.overtime.withdraw(ctx, this.user(req), id);
+  }
+
+  // Tier 3 items 88 and 89: my strip against my team's average and the year's leave by type (no key: the caller's own;
+  // a manager's team chart is totals only, never one person's numbers).
+  @Get('me/insights')
+  myInsights(@CurrentTenant() ctx: TenantContext, @Query() q: OptionalYearQueryDto) {
+    return this.insights.mine(ctx, q.year ? Number(q.year) : undefined);
+  }
+
+  // Tier 3 item 94: files on my week (no key: the caller's own week only).
+  @Post('me/timesheet/:id/files')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @UseInterceptors(ATTACHMENT)
+  addSheetFile(@CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @UploadedFile() file: Express.Multer.File | undefined) {
+    return this.sheetFiles.add(ctx, id, file);
+  }
+
+  @Delete('me/timesheet/:id/files/:fileId')
+  removeSheetFile(@CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string) {
+    return this.sheetFiles.remove(ctx, id, fileId);
+  }
+
+  @Get('me/timesheet/:id/files/:fileId')
+  async mySheetFile(@Res({ passthrough: true }) res: Response, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string) {
+    return sendFile(res, await this.sheetFiles.mineFile(ctx, id, fileId));
+  }
+
+  // The week's approvers (implicit: a line's approver or a holder of its approval task; the service checks).
+  @Get('timesheets/:id/files/:fileId')
+  async approverSheetFile(@Req() req: Request, @Res({ passthrough: true }) res: Response, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string) {
+    return sendFile(res, await this.sheetFiles.approverFile(ctx, this.user(req), id, fileId));
   }
 
   @Get('me/timesheet')

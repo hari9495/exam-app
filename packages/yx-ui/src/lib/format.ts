@@ -34,6 +34,13 @@ export function countText(n: number, one: string, many = `${one}s`): string {
   return `${groupIndian(n)} ${n === 1 ? one : many}`;
 }
 
+/** The India calendar date of an instant (UTC+5:30), whatever the viewer's time zone, e.g. 30 Nov 19:00 UTC → "1 Dec 2026". */
+export function formatDateIndia(date: Date | null | undefined): string {
+  if (!date || Number.isNaN(date.getTime())) return '';
+  const d = new Date(date.getTime() + 330 * 60_000);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
 export function formatDate(date: Date | null | undefined): string {
   if (!date || Number.isNaN(date.getTime())) return '';
   return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;

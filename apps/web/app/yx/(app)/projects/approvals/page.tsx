@@ -6,6 +6,7 @@ import { usePhone } from '../../../../../lib/yx-phone';
 import { apiFetch } from '../../../../../lib/api-client';
 import { useAuth } from '../../../../../lib/auth-context';
 import { loadState } from '../../../../../lib/yx-org';
+import { useTimeDownload } from '../../../../../lib/yx-time';
 
 // Projects › Timesheet approvals (PRJ-02), Projects P-2 (answers 1406, 1407, 1442): the lines waiting for me, by
 // project and week. The API lets each person decide only the lines they approve.
@@ -25,12 +26,15 @@ export default function YxTimesheetApprovalsPage() {
   };
   const state = loadState(data);
   const phone = usePhone();
+  const download = useTimeDownload();
   const live: LiveTimesheetApprovals = {
     state: state === 'no-access' ? 'no-access' : state === 'error' ? 'error' : state === 'loading' ? 'loading' : 'ready',
     onRetry: () => void data.refetch(),
     data: data.data ?? null,
     onDecide: (decisions) => post('decide', { decisions }),
     onBulk: (items) => post('bulk', { items }),
+    // Tier 3 item 94: a file on the person's week (the API checks I approve that week).
+    onOpenFile: (sheetId, f) => download(`/timesheets/${encodeURIComponent(sheetId)}/files/${encodeURIComponent(f.id)}`, f.name),
     notSent: { state: notSent.isError ? 'error' : notSent.data ? 'ready' : 'loading', data: notSent.data ?? null, onRetry: () => void notSent.refetch(), onRemind: (employeeId) => post(`not-sent/${encodeURIComponent(employeeId)}/remind`, {}) },
   };
   // T2-H (items 95): on a phone, the designed one-week-at-a-time cards with the same decide call.
