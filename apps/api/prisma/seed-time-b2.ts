@@ -164,7 +164,8 @@ export async function seedTimeB2(tx: Tx, organizationId: string, passwordHash: s
       const s = (await book.day(f, on)).shift;
       if (!s || holidays.has(on)) continue;
       const end = s.shiftEnd > s.shiftStart ? s.shiftEnd : s.shiftEnd + 1440;
-      const extra = key === 'murugan' && [1, 4].includes(new Date(`${on}T00:00:00Z`).getUTCDay()) ? 90 : 0;
+      // Also the last days before today in this month, so early in a month (last month locked) he still has a day to claim.
+      const extra = key === 'murugan' && ([1, 4].includes(new Date(`${on}T00:00:00Z`).getUTCDay()) || (on.slice(0, 7) === today.slice(0, 7) && on >= addDays(today, -3))) ? 90 : 0;
       // One early leave for Murugan last month (a half day he can try to fix once the month is locked).
       if (key === 'murugan' && on.slice(0, 7) === prevMonth && !halfDone) {
         halfDone = true;
