@@ -30922,5 +30922,21 @@
                               "Screens/Time/Tier 3 · Me vs team and leave charts (Leave chart · a leave year from April (2026-27))"
                     ],
                     "note": "Positive and negative (api unit leaveYearSpan/leaveYearOf: January and April starts, a March start ending on a leap 29 Feb; api tier3-small e2e: January default and April with today's month in place and ?year=; kit me-vs-team.test: January and April order and labels, no leave year falls back to the calendar year)."
+          },
+          {
+                    "id": "MT-2751-LRN14-DROPPED",
+                    "area": "Small leftovers (2 Dec order): LRN-14 Skills library admin dropped (answers 2671, 2751: one library, edited in Settings › Performance)",
+                    "screen": "Performance › Skills & competencies (the one skills library); Storybook Screens/Learning",
+                    "url": "http://localhost:3000/yx/performance/competencies",
+                    "account": "HR Admin (perf.setup.manage); an L&D admin with learning.manage only.",
+                    "steps": [
+                              "As HR open Performance › Skills & competencies; add a skill and rename it.",
+                              "Open Learning › My skills as an employee and check the renamed skill shows there.",
+                              "Negative: in Storybook look for 'Screens/Learning/LRN-14 · Skills library admin'.",
+                              "Negative: as the L&D admin without perf.setup.manage, look for a second skills editor under Learning."
+                    ],
+                    "expected": "Step 1: saved with the toast. Step 2: the same skill name (one library). Step 3: gone (the dropped design). Step 4: none; Learning reads the one library and does not edit it.",
+                    "stories": [],
+                    "note": "Negative only in the kit: the design-live guard and story guards pass without the screen (full kit vitest). The LRN-14 extras (usage counts per skill) join Settings › Performance later, as 2671 says."
           }
 ]
