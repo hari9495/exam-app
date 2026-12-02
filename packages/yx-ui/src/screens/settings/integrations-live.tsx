@@ -33,6 +33,8 @@ export interface IntegrationsState {
   apiKeyPrefix: string | null;
   apiKeyCreatedAt: string | null;
   webhookConfigured: boolean;
+  /** PLT-15: a signing secret exists (older APIs leave it out). */
+  webhookSecretConfigured?: boolean;
   webhookUrl: string | null;
   hrisExportConfigured: boolean;
   hrisExportEnabled: boolean;
@@ -65,6 +67,7 @@ export interface DeliveryRow {
   eventType: string;
   status: string;
   httpStatusCode: number | null;
+  attemptCount?: number;
   createdAt: string;
 }
 export interface ApiUsage {

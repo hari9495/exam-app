@@ -82,6 +82,8 @@ const LATER_SUPPORT_EXCLUDED = [
   'home_layouts',
   // Tier 3 item 90 (answer 2748): a person's own calendar feed link (keyed hash only; owner-only policy too).
   'calendar_feeds',
+  // Platform group 7 part 1 (PLT-15): named company API keys (hash and prefix only).
+  'api_keys',
   // T2-G 45 (answer 2744): where the company's scheduled export goes (its secret encrypted).
   'company_export_destinations',
   // T2-G 2903: the company's person tags and the tags on each person.

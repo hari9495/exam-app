@@ -31325,5 +31325,48 @@
                               "Screens/Platform B/PLT-51 Feature requests & betas"
                     ],
                     "note": "Builder walk 3 Dec 2026 (headless Chrome, own servers and database, real API; desk 1278 x 635 and phone 390 x 844): Arjun desk: the empty raise was refused with the field message; the request was listed Under review; phone: the page fits with the tab bar fixed. API e2e (ask-followups): own list only, other company and colleague see nothing, audited, five a day, staff refused. New API: GET and POST /help/assistant/feature-requests (no new table; the table's owner-only RLS stays)."
+          },
+          {
+                    "id": "MT-PLAT7-PLT15-DEVELOPERS",
+                    "area": "Platform tools group 7 part 1: Developers (PLT-15): named API keys, webhook signing and replay, usage",
+                    "screen": "Settings › Integrations & Developers › Developers (DevelopersScreen with live)",
+                    "url": "http://localhost:3000/yx/settings/integrations/developers",
+                    "account": "System Admin admin@demo-org.test (with the security key); an IT person holding Integrations and the exam key only; employee arjun@demo-org.test.",
+                    "steps": [
+                              "Press Create API key with nothing filled; then name it, choose Exams and results, 90 days, create.",
+                              "Copy the key; call GET /api/v1/public/exams and /public/candidates with it.",
+                              "Press I have copied it; reload the page.",
+                              "Rotate the key; call with the old key and with the new one.",
+                              "Revoke the new key; call with it again.",
+                              "As the IT person create a key that reads Candidates.",
+                              "Webhooks tab: set an address and a signing secret, Send test event; replay a failed delivery; try a delivered one (API).",
+                              "As Arjun open Developers.",
+                              "While acting for someone else open Developers."
+                    ],
+                    "expected": "Step 1: 'Name the key after the system that uses it.' and nothing sent; then the full key once in a yellow notice. Step 2: exams 200, candidates 403 (needs the candidates.read scope). Step 3: the key is gone; the list shows only its prefix. Step 4: old key 401, new key 200 (audited). Step 5: 401 (audited). Step 6: refused: 'You cannot give a key more than you hold: candidates.read.' Step 7: the test event arrives signed (X-YukthiX-Signature t=…,v1=… over time and body, X-YukthiX-Timestamp, X-YukthiX-Delivery); Replay only on a failed one (audited); a delivered one is refused. Step 8: no access. Step 9: nothing to change. No key lives over a year; at most 20 active keys.",
+                    "stories": [
+                              "Screens/Platform A/PLT-15 Developers"
+                    ],
+                    "note": "Builder walk 3 Dec 2026 (headless Chrome, desk 1278 x 635, own servers and database, real API; the session's second factor marked as the e2e fixture does): admin: the empty create was refused; the key was shown once; exams 200 and candidates 403 with it; after 'I have copied it' it was gone; revoke gave the toast and the key then got 401. Webhooks and Usage tabs opened. Arjun: no access (API 403). The page fits with no page scroll, except while a just-made key is shown above a long key list. API e2e developers-keys (8 tests: shown once and hashed, scopes, least privilege, bad requests, rotate/revoke final and enforced by the database, expired, other company 404, step-up, replay rules) plus public-api and S-10. Field classes and a per-key IP list are not offered (the public API has no field classes; the company API IP allow-list applies to every key); the OAuth 'Connected apps' tab says no outside app signs in yet."
+          },
+          {
+                    "id": "MT-PLAT7-PLT14-INTEGRATIONS",
+                    "area": "Platform tools group 7 part 1: Integrations (PLT-14) on the live connections",
+                    "screen": "Settings › Integrations & Developers › Integrations (IntegrationsScreen with live): connected tiles, catalogue by area, an app's run log",
+                    "url": "http://localhost:3000/yx/settings/integrations/integrations",
+                    "account": "System Admin admin@demo-org.test; IT with Integrations; employee arjun@demo-org.test.",
+                    "steps": [
+                              "Open Integrations: read the connected tiles and the Chat tab.",
+                              "Press Connect Slack and save with no name; then add a Slack app with its incoming webhook address and events.",
+                              "Open the app: read its run log; Send test; Change; Disconnect (confirm).",
+                              "Open the Attendance devices and Sign-in tabs and press Open.",
+                              "Mail server, SMS, WhatsApp, HR system export: Connect opens their drawers.",
+                              "As Arjun open Integrations; while acting for someone open it."
+                    ],
+                    "expected": "Step 1: '<n> connected · <n> need attention'; a failing app shows Degraded. Step 2: 'Enter the name.' and nothing sent; then the app is listed (its address never shown again). Step 3: deliveries listed; the test arrives; Disconnect stops it after a confirm. Step 4: the devices page and the identity providers page. Step 5: the same checked drawers as before. Step 6: no access; nothing to change. Accounting, banking and job boards are not offered (they wait for partners).",
+                    "stories": [
+                              "Screens/Platform A/PLT-14 Integrations"
+                    ],
+                    "note": "Builder walk 3 Dec 2026 (headless Chrome, desk 1278 x 635, own servers and database, real API; the session's second factor marked as the e2e fixture does): admin: Integrations fits with no page scroll (one area at a time; All is a tab away); Connect Slack with no name refused; Open Attendance devices went to /yx/time/setup/devices. The connected-app run log, test and disconnect are covered by the kit and web tests (no connected app in the demo data)."
           }
 ]

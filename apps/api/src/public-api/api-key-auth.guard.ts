@@ -7,7 +7,10 @@ import { NETWORK_NOT_ALLOWED_MESSAGE, TenantPrismaService, ipAllowedForSurface, 
  * carry ('payroll-write'); a key without it is refused. P03 approvals, maker ≠ checker and period locks still apply.
  */
 export const API_SCOPE = 'yx:api-scope';
-export const RequireApiScope = (scope: 'payroll-write') => SetMetadata(API_SCOPE, scope);
+/** PLT-15: a route (or a whole controller) names the scope a key must carry; read scopes are on the named keys. */
+export const RequireApiScope = (scope: 'payroll-write' | 'candidates.read' | 'exams.read' | 'invitations.read') => SetMetadata(API_SCOPE, scope);
+/** The older single company key (organizations.api_key_hash) reads everything it always could. */
+const LEGACY_READ = ['candidates.read', 'exams.read', 'invitations.read'];
 
 @Injectable()
 export class ApiKeyAuthGuard implements CanActivate {
@@ -28,8 +31,13 @@ export class ApiKeyAuthGuard implements CanActivate {
     // exactly what this lookup is for, so it uses the same super-admin-bootstrap
     // pattern established for resolving tenant from an opaque credential elsewhere
     // (e.g. AttemptService.resolveContext() in exam-runtime).
-    const organization = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) =>
-      tx.organization.findFirst({ where: { apiKeyHash } }),
+    // PLT-15: a named key first (not revoked, not past its last day), then the older single company key.
+    const SUPER = { organizationId: null, isSuperAdmin: true };
+    const named = await this.tenantPrisma.forTenant(SUPER, (tx) => tx.apiKey.findUnique({ where: { keyHash: apiKeyHash } }));
+    const now = new Date();
+    if (named && (named.revokedAt || named.expiresAt <= now)) throw new UnauthorizedException('Invalid API key');
+    const organization = await this.tenantPrisma.forTenant(SUPER, (tx) =>
+      named ? tx.organization.findUnique({ where: { id: named.organizationId } }) : tx.organization.findFirst({ where: { apiKeyHash } }),
     );
     if (!organization) {
       throw new UnauthorizedException('Invalid API key');
@@ -39,9 +47,16 @@ export class ApiKeyAuthGuard implements CanActivate {
     if (!ipAllowedForSurface(await loadTenantSecurityPolicy(this.tenantPrisma, organization.id), 'api', request.ip)) {
       throw new ForbiddenException(NETWORK_NOT_ALLOWED_MESSAGE);
     }
-    const scope: string | undefined = typeof context.getHandler === 'function' ? Reflect.getMetadata(API_SCOPE, context.getHandler()) : undefined;
-    if (scope && !(organization.apiKeyScopes ?? []).includes(scope)) {
+    const scope: string | undefined =
+      (typeof context.getHandler === 'function' ? Reflect.getMetadata(API_SCOPE, context.getHandler()) : undefined) ??
+      (typeof context.getClass === 'function' ? Reflect.getMetadata(API_SCOPE, context.getClass()) : undefined);
+    const scopes = named ? named.scopes : [...LEGACY_READ, ...(organization.apiKeyScopes ?? [])];
+    if (scope && !scopes.includes(scope)) {
       throw new ForbiddenException(`This API key may not do this: it needs the ${scope} scope.`);
+    }
+    // Last use, at most once a minute per key (no write on every call).
+    if (named && (!named.lastUsedAt || now.getTime() - named.lastUsedAt.getTime() > 60_000)) {
+      await this.tenantPrisma.forTenant(SUPER, (tx) => tx.apiKey.update({ where: { id: named.id }, data: { lastUsedAt: now } })).catch(() => undefined);
     }
     request.apiKeyOrg = { organizationId: organization.id };
     return true;

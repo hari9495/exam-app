@@ -1,7 +1,7 @@
 import { Controller, Get, Query, UseGuards, UseInterceptors } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { IsOptional, IsString } from 'class-validator';
-import { ApiKeyAuthGuard } from './api-key-auth.guard';
+import { ApiKeyAuthGuard, RequireApiScope } from './api-key-auth.guard';
 import { PublicApiThrottlerGuard } from './public-api-throttler.guard';
 import { CurrentApiKeyOrg } from './current-api-key-org.decorator';
 import { PublicApiService } from './public-api.service';
@@ -31,6 +31,7 @@ class ListInvitationsQueryDto extends PaginationQueryDto {
 
 @Controller('public/invitations')
 @UseGuards(ApiKeyAuthGuard, PublicApiThrottlerGuard)
+@RequireApiScope('invitations.read')
 @UseInterceptors(ApiUsageInterceptor)
 @Throttle(PUBLIC_API_THROTTLE)
 @SkipGlobalThrottle()
