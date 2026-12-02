@@ -218,6 +218,10 @@ describe('Payroll batch 5f (statutory files, returns, registers)', () => {
       await stepUp('approver1');
       await api('approver1', 'post', `/people/changes/${ch.changeId}/approve`).send({ confirmRebase: true }).expect(201);
     }
+    // P5F-002 (no PAN) must have TDS in any month: salary alone is below the standard deduction from December to March
+    // (few months left in the tax year), so the projection taxes nothing and the person is rightly no deductee. Other
+    // income they declare keeps the no-PAN rate in play whatever the date.
+    await api('emp2', 'patch', '/tax/me/workspace').send({ otherIncome: [{ kind: 'interest', amount: '100000' }] }).expect(200);
     ids.run = (await api('payAdmin', 'post', '/payroll/runs').send({ payGroupId: ids.group, month }).expect(201)).body.id;
     const ready = (await api('payAdmin', 'get', `/payroll/runs/${ids.run}/readiness`).expect(200)).body;
     for (const b of ready.checks.filter((c: { checkKey: string }) => c.checkKey === 'bank_missing'))
