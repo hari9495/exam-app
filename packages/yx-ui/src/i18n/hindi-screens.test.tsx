@@ -4,7 +4,8 @@ import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { YxI18nProvider } from './index';
 import { RoleHomeScreen } from '../screens/platform-a/shell-home';
-import { ApprovalsInboxPhone, ApprovalsInboxScreen, MyRequestsPhone } from '../screens/platform-a/inbox';
+import { ApprovalsInboxPhone, ApprovalsInboxScreen, MyRequestsPhone, MyRequestsScreen } from '../screens/platform-a/inbox';
+import { MobileRequestsTabScreen } from '../screens/settings/mobile-me';
 import { MobileHomeScreen } from '../screens/settings/mobile-home';
 import { APPROVALS, MY_REQUESTS, SENT_BY_ME } from '../screens/platform-a/platform-data';
 import { PayslipViewerScreen } from '../screens/pay/employee-pay';
@@ -12,6 +13,7 @@ import { DETAIL, MY_PAYSLIPS, PREVIOUS } from '../screens/pay/live/fixtures-5j';
 import { HelpCentreScreen } from '../screens/ops/helpdesk';
 import { liveHelp } from '../screens/ops/helpdesk-live-samples';
 import { NotificationCentre } from '../components/notify';
+import { MobileTabBar, TopBar } from '../components/shell';
 
 // T2-G 84b (answer 2743): the self-service pages in Hindi for a Hindi reader; English without the provider (English
 // readers, and every page not yet in Hindi). Positive and negative per page.
@@ -173,5 +175,56 @@ describe('Phone: Approvals, My requests and Home', () => {
     unmount();
     render(<MobileHomeScreen live={live} />);
     expect(screen.getByText('Nothing to do right now.')).toBeInTheDocument();
+  });
+});
+
+// T2-G 2913: the resolved-ticket rating card.
+describe('Rating card', () => {
+  it('a Hindi reader: the resolved ticket card in Hindi', () => {
+    hi(<HelpCentreScreen live={liveHelp()} />);
+    expect(screen.getByText(/^हल हुआ: Laptop battery drains fast/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'रेटिंग भेजें' })).toBeInTheDocument();
+  });
+  it('negative: English without the provider', () => {
+    render(<HelpCentreScreen live={liveHelp()} />);
+    expect(screen.getByText('Resolved: Laptop battery drains fast')).toBeInTheDocument();
+  });
+});
+
+// T2-G 2914: My requests status words (desk, phone and the phone's Requests tab).
+describe('My requests status words', () => {
+  it('a Hindi reader: the known statuses in Hindi on the desk and phone lists; English without the provider', async () => {
+    const { unmount } = hi(<MyRequestsScreen rows={MY_REQUESTS} live={{ onRetry: vi.fn() }} />);
+    expect(screen.getAllByText('इंतज़ार में').length).toBeGreaterThan(0);
+    unmount();
+    const phone = hi(<MyRequestsPhone rows={MY_REQUESTS} live={{ state: 'ready', onNavigate: vi.fn() }} />);
+    expect(screen.getAllByText('मंज़ूर').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('बदलाव के लिए लौटाया').length).toBeGreaterThan(0);
+    phone.unmount();
+    render(<MyRequestsPhone rows={MY_REQUESTS} live={{ state: 'ready', onNavigate: vi.fn() }} />);
+    expect(screen.getAllByText('Approved').length).toBeGreaterThan(0);
+  });
+  it('negative: a status the kit does not know stays as sent', () => {
+    hi(<MobileRequestsTabScreen live={{ mine: [{ id: 'm1', title: 'Laptop', sub: 'Sent 2 Dec', href: '/x', tone: 'neutral', status: 'On hold by IT' }, { id: 'm2', title: 'Leave', sub: 'Sent 1 Dec', href: '/y', tone: 'success', status: 'Approved' }], team: null, onNavigate: vi.fn() } as never} />);
+    expect(screen.getByText('On hold by IT')).toBeInTheDocument();
+    expect(screen.getByText('मंज़ूर')).toBeInTheDocument();
+  });
+});
+
+// T2-G 2915: the phone shell's tabs and the top bar.
+describe('Phone shell', () => {
+  it('a Hindi reader: the bottom tabs and the top bar in Hindi', () => {
+    hi(<><MobileTabBar activeId="home" badges={{ requests: 2 }} /><TopBar onSearch={vi.fn()} onHelp={vi.fn()} onNew={vi.fn()} /></>);
+    const tabs = screen.getByRole('navigation', { name: 'मुख्य' });
+    for (const w of ['होम', 'समय', 'अनुरोध', 'वेतन', 'मैं']) expect(within(tabs).getByText(w)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'लोग, अनुरोध, काम खोजें' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'सहायता' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'नया' })).toBeInTheDocument();
+  });
+  it('negative: English without the provider; a tab the kit does not know keeps its label', () => {
+    render(<><MobileTabBar items={[{ id: 'home', label: 'Home', icon: () => null }, { id: 'jobs', label: 'Jobs', icon: () => null }] as never} activeId="home" /><TopBar onSearch={vi.fn()} /></>);
+    expect(screen.getByText('Home')).toBeInTheDocument();
+    expect(screen.getByText('Jobs')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Search people, requests, actions' })).toBeInTheDocument();
   });
 });

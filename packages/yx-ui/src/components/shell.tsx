@@ -66,6 +66,7 @@ import { Avatar, Tag } from './display';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 import { Select, type SelectProps } from './select';
 import { useFieldControl } from './field';
+import { useYxT } from '../i18n';
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -537,7 +538,7 @@ export interface TopBarProps {
 export function TopBar({
   start,
   onSearch,
-  searchText = 'Search people, requests, actions',
+  searchText: searchTextProp,
   shortcut = 'Ctrl K',
   entity,
   onAsk,
@@ -548,10 +549,13 @@ export function TopBar({
   accessibility,
   onNew,
 }: TopBarProps) {
+  // T2-G 2915: the top bar in the reader's language (desk and phone share it).
+  const tw = useYxT('shell');
+  const searchText = searchTextProp ?? tw('search');
   const shell = useContext(ShellContext);
   return (
     <header className="yx-topbar">
-      {shell && <IconButton icon={MenuIcon} label="Open navigation" className="yx-topbar__menu" onClick={shell.openNav} />}
+      {shell && <IconButton icon={MenuIcon} label={tw('openNav')} className="yx-topbar__menu" onClick={shell.openNav} />}
       {start}
       {/* Below 600 px the search collapses to its icon (the label stays as the accessible name). */}
       {onSearch && (
@@ -565,18 +569,18 @@ export function TopBar({
       )}
       <div className="yx-topbar__end">
         {onNew && (
-          <Button size="sm" variant="primary" icon={Plus} onClick={onNew} aria-haspopup="dialog" aria-label="New" className="yx-topbar__new">
-            New
+          <Button size="sm" variant="primary" icon={Plus} onClick={onNew} aria-haspopup="dialog" aria-label={tw('new')} className="yx-topbar__new">
+            {tw('new')}
           </Button>
         )}
         {entity && <div className="yx-topbar__entity">{entity}</div>}
         {/* Ask AI sits in the bar with the other tools, never floating over the page (R8). */}
-        {onAsk && <IconButton icon={MessageCircleQuestionMark} label="Ask AI" variant="secondary" className="yx-ask-fab" onClick={onAsk} />}
+        {onAsk && <IconButton icon={MessageCircleQuestionMark} label={tw('ask')} variant="secondary" className="yx-ask-fab" onClick={onAsk} />}
         {accessibility ?? <AccessibilityMenu />}
         {notifications}
         {onHelp && (
           <span className="yx-topbar__help">
-            <IconButton icon={CircleHelp} label={helpUnread ? "Help, new in What's new" : 'Help'} onClick={onHelp} />
+            <IconButton icon={CircleHelp} label={helpUnread ? tw('helpNew') : tw('help')} onClick={onHelp} />
             {helpUnread && <span className="yx-topbar__help-dot" aria-hidden="true" />}
           </span>
         )}
@@ -1221,6 +1225,7 @@ export interface MobileTab {
   href?: string;
 }
 
+const TAB_IDS = ['home', 'time', 'requests', 'pay', 'me'];
 export const MOBILE_TABS: MobileTab[] = [
   { id: 'home', label: 'Home', icon: House },
   { id: 'time', label: 'Time', icon: Clock },
@@ -1239,8 +1244,10 @@ export interface MobileTabBarProps {
 
 /** Bottom tabs on phones: Home · Time · Requests · Pay · Me. The rail's areas live under Me › More. */
 export function MobileTabBar({ items = MOBILE_TABS, activeId, onSelect, badges = {} }: MobileTabBarProps) {
+  // T2-G 2915: the phone tabs in the reader's language (a tab this kit does not know keeps its own label).
+  const tw = useYxT('shell');
   return (
-    <nav className="yx-mobile-tabs" aria-label="Main">
+    <nav className="yx-mobile-tabs" aria-label={tw('main')}>
       <ul className="yx-mobile-tabs__list">
         {items.map((t) => {
           const active = t.id === activeId;
@@ -1255,8 +1262,8 @@ export function MobileTabBar({ items = MOBILE_TABS, activeId, onSelect, badges =
                   </span>
                 )}
               </span>
-              <span className="yx-mobile-tabs__label">{t.label}</span>
-              {n != null && n > 0 && <span className="yx-visually-hidden">, {n} new</span>}
+              <span className="yx-mobile-tabs__label">{TAB_IDS.includes(t.id) ? tw(t.id as never) : t.label}</span>
+              {n != null && n > 0 && <span className="yx-visually-hidden">{tw('newCount', { n })}</span>}
             </>
           );
           const common = {

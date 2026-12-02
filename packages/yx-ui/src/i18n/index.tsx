@@ -46,3 +46,10 @@ export function formatDateIn(locale: YxLocale, d: Date): string {
 export function formatNumberIn(locale: YxLocale, n: number): string {
   return new Intl.NumberFormat(locale === 'hi' ? 'hi-IN' : 'en-IN').format(n);
 }
+
+/** 2914: the request status words the server sends, in the reader's language; a status not known here stays as sent. */
+const REQ_STATUS_KEY: Record<string, string> = { Pending: 'pending', Approved: 'approved', Rejected: 'rejected', 'Sent back': 'sentBack', Withdrawn: 'withdrawn', Draft: 'draft', Waiting: 'waiting' };
+export function useRequestStatus() {
+  const t = useYxT('reqStatus');
+  return (status: string) => (REQ_STATUS_KEY[status] ? t(REQ_STATUS_KEY[status] as never) : status);
+}

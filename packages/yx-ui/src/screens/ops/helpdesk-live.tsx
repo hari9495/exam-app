@@ -324,6 +324,8 @@ function MyTickets({ live }: { live: LiveHelp }) {
 
 /** The design's resolved-ticket card: when it closes, until when a reply reopens it, and the 1–5 rating. */
 function ResolvedCard({ ticket: t, onRate, onReopen }: { ticket: MyTicketRow; onRate: (score: number, reason?: string) => Promise<unknown>; onReopen: () => void }) {
+  // T2-G 2913: the rating card in the reader's language.
+  const tr = useYxT('rating');
   const [score, setScore] = useState('');
   const [reason, setReason] = useState<string | null>(null);
   const reasons = t.ratingReasons ?? [];
@@ -331,37 +333,37 @@ function ResolvedCard({ ticket: t, onRate, onReopen }: { ticket: MyTicketRow; on
   const { busy, error, run } = useRun();
   const { toast } = useSay();
   const id = useId();
-  const early = useTooEarly(score ? [] : [{ fieldId: id, message: 'Choose a rating from 1 to 5.' }]);
+  const early = useTooEarly(score ? [] : [{ fieldId: id, message: tr('eRate') }]);
   const canReopen = Boolean(t.reopenUntil && new Date(t.reopenUntil) >= new Date());
-  const closing = t.systemState === 'closed' ? `Closed on ${day(t.closedAt ?? t.updatedAt)}.` : t.closesOn ? `Closes on ${day(t.closesOn)} if you don't reply.` : '';
+  const closing = t.systemState === 'closed' ? tr('closed', { date: day(t.closedAt ?? t.updatedAt) }) : t.closesOn ? tr('closes', { date: day(t.closesOn) }) : '';
   return (
-    <Card title={`Resolved: ${t.subject}`}>
+    <Card title={tr('title', { subject: t.subject })}>
       <div className="yx-ops-stack">
         <p className="yx-ops-muted">
-          {closing} {canReopen ? `You can reopen it until ${day(t.reopenUntil)}: open it and reply to say what is still wrong.` : 'It can no longer be reopened. A reply starts a new ticket.'}
+          {closing} {canReopen ? tr('reopen', { date: day(t.reopenUntil) }) : tr('noReopen')}
         </p>
-        {error && <InlineAlert tone="danger" title="The rating was not saved">{error}</InlineAlert>}
+        {error && <InlineAlert tone="danger" title={tr('notSaved')}>{error}</InlineAlert>}
         {sent ? (
-          <p>You rated the help {sent} of 5. Thank you.</p>
+          <p>{tr('rated', { n: sent })}</p>
         ) : t.canRate ? (
-          <FormField id={id} label="How was the help you got?" error={early.errorOf(id)}>
+          <FormField id={id} label={tr('how')} error={early.errorOf(id)}>
             <RadioGroup
               orientation="horizontal"
               value={score}
               onChange={setScore}
               options={[
-                { value: '1', label: '1 Poor' },
+                { value: '1', label: tr('poor') },
                 { value: '2', label: '2' },
                 { value: '3', label: '3' },
                 { value: '4', label: '4' },
-                { value: '5', label: '5 Very good' },
+                { value: '5', label: tr('good') },
               ]}
             />
           </FormField>
         ) : null}
         {!sent && t.canRate && reasons.length > 0 && (
-          <FormField label="The main reason" optional>
-            <Select value={reason} onChange={setReason} clearable placeholder="Choose a reason" options={reasons.map((r) => ({ value: r, label: r }))} />
+          <FormField label={tr('reason')} optional>
+            <Select value={reason} onChange={setReason} clearable placeholder={tr('chooseReason')} options={reasons.map((r) => ({ value: r, label: r }))} />
           </FormField>
         )}
         <Actions>
@@ -373,14 +375,14 @@ function ResolvedCard({ ticket: t, onRate, onReopen }: { ticket: MyTicketRow; on
                 void run('rate', async () => {
                   await onRate(Number(score), reason ?? undefined);
                   setSent(Number(score));
-                  toast({ tone: 'success', title: 'Thanks. Your rating is saved.' });
+                  toast({ tone: 'success', title: tr('saved') });
                 })
               }
             >
-              Send rating
+              {tr('send')}
             </Button>
           )}
-          {canReopen && <Button onClick={onReopen}>Reopen ticket</Button>}
+          {canReopen && <Button onClick={onReopen}>{tr('reopenButton')}</Button>}
         </Actions>
       </div>
     </Card>

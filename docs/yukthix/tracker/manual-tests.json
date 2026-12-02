@@ -30496,5 +30496,51 @@
                               "Screens/Time/TIM-08 My shifts (phone)"
                     ],
                     "note": "No new API: /time/team/calendar; /time/me/shifts, POST /time/me/swaps and withdraw. Kit: leave-live +1, roster-live +2. OpenShiftsPhone not built: the employee's open-shift claim API exists (GET /time/me/open-shifts, claim, withdraw) but no live web page uses it (2931)."
+          },
+          {
+                    "id": "MT-T2G-2913-HI-DRAWERS",
+                    "area": "2913: the remaining drawers in Hindi (answer 2743)",
+                    "screen": "Cancel some days, Extend leave, leave history, comp-off claim, encashment, optional holidays, the day card, the approval decision sheet, the resolved-ticket rating card, the rarer attendance-request errors",
+                    "url": "http://localhost:3000/yx/time/leave",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); his manager (Divya) for the decision sheet; the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "As Arjun open an approved leave and press Cancel some days; press Send to approver with no day ticked. Then Extend and Send request with no date.",
+                              "Open All requests (leave history), Claim comp-off (send with no reason), Encash leave (type 8 days and send), Optional holidays (tick to the limit).",
+                              "Open My attendance › a day on the calendar (day card); in the request drawer pick a weekly off or a date too far back to see the date errors.",
+                              "Open Help centre with a resolved ticket: read the rating card.",
+                              "As Divya open Approvals, open a request and press Do not approve with no reason.",
+                              "Negative: the same steps as the English reader."
+                    ],
+                    "expected": "Steps 1-5: every drawer, label, button and error reads in Hindi (e.g. कुछ दिन रद्द करें, छुट्टी बढ़ाएँ, मेरी छुट्टी का इतिहास, प्रतिपूरक छुट्टी माँगें, छुट्टी के बदले पैसा, वैकल्पिक छुट्टियाँ, शिफ़्ट / काम / देर / ओवरटाइम, हल हुआ: …, मंज़ूर न करें with कारण बताएँ, ताकि माँगने वाले को पता चले।); nothing is sent while required fields are empty. Step 6: English. No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests in cancel-days-extend, leave-history-live, leave-v2-live, leave-live, attendance-live, inbox and i18n/hindi-screens: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2914-HI-REQUEST-STATUS",
+                    "area": "2914: My requests status words in Hindi (answer 2743)",
+                    "screen": "My requests (desk and phone)",
+                    "url": "http://localhost:3000/yx/me/requests",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); his manager (Divya) for the decision sheet; the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "As Arjun open My requests with requests that are pending, approved, rejected, sent back and withdrawn (desk, then a phone).",
+                              "Negative: the same as the English reader; a status the kit does not know stays as sent."
+                    ],
+                    "expected": "Step 1: the status badges read इंतज़ार में, मंज़ूर, नामंज़ूर, बदलाव के लिए लौटाया, वापस लिया (and मसौदा for drafts). Step 2: English (Pending, Approved, …). No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests in cancel-days-extend, leave-history-live, leave-v2-live, leave-live, attendance-live, inbox and i18n/hindi-screens: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2G-2915-HI-PHONE-SHELL",
+                    "area": "2915: the phone shell's top bar and tabs in Hindi (answer 2743)",
+                    "screen": "The phone top bar and bottom tabs",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "An employee who chose हिन्दी (Hindi) in Me › Language (Arjun); his manager (Divya) for the decision sheet; the same steps as an English reader; a Hindi speaker to read every line.",
+                    "steps": [
+                              "On a phone (or the browser at phone width) as Arjun look at the bottom tabs and the top bar (search, the bell, the menu).",
+                              "Negative: the same as the English reader."
+                    ],
+                    "expected": "Step 1: the tabs read होम, समय, अनुरोध, वेतन, मैं and the top bar buttons have Hindi names. Step 2: English (Home, Time, Requests, Pay, Me). No page scroll at 1278 x 635.",
+                    "stories": [],
+                    "note": "Positive and negative (kit tests in cancel-days-extend, leave-history-live, leave-v2-live, leave-live, attendance-live, inbox and i18n/hindi-screens: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). Hindi written by the builder: a native reader must check it."
           }
 ]

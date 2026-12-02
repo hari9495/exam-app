@@ -602,3 +602,17 @@ describe('T2-G 84b: AttendanceCalendarPhone and DayCardPhone in Hindi', () => {
     expect(screen.getByText('Days present')).toBeInTheDocument();
   });
 });
+
+// T2-G 2913: the day card panel in Hindi; English without the reader language.
+describe('T2-G 2913: the day card in Hindi', () => {
+  it('a Hindi reader: the day card KPIs read in Hindi', async () => {
+    render(<YxI18nProvider locale="hi"><DayCardPhone live={live()} on="2026-10-06" /></YxI18nProvider>);
+    const sheet = screen.getByRole('dialog');
+    expect(await within(sheet).findByText('शिफ़्ट')).toBeInTheDocument();
+    expect(within(sheet).getByText('काम')).toBeInTheDocument();
+  });
+  it('negative: English without the reader language', async () => {
+    render(<DayCardPhone live={live()} on="2026-10-06" />);
+    expect((await within(screen.getByRole('dialog')).findAllByText('Shift')).length).toBeGreaterThan(0);
+  });
+});
