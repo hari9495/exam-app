@@ -46,6 +46,11 @@ mock (panva's `oidc-provider`, a devDependency): nothing is sent to Google or Mi
    seed prints (`apps/api/prisma/seed.ts`).
 6. Settings › Security › *Allow sign-in with Google / Microsoft* turns each one off for the company (sign in as
    the admin; saving asks you to confirm it's you).
+7. BFSI and scorecard demo (3035): run `npx ts-node --transpile-only prisma/scripts/demo-compliance-interview.ts` from
+   `apps/api` (safe to run again). `hr@demo-org.test` (Lakshmi Venkatesan) becomes the BFSI compliance officer (a
+   company-wide grant of *Compliance Officer (YX TEST)*); `arjun@demo-org.test` is a designated person with *Code of
+   conduct (YX TEST)* to sign off by one-time code (Mailpit); `panel@demo-org.test` (Divya) is on the panel of a
+   *YX TEST* interview with a scorecard to fill. Once she submits it, the next run adds another interview to fill.
 
 The API e2e suite starts the same mock on a free port (`apps/api/test/social-sign-in.e2e-spec.ts`).
 
