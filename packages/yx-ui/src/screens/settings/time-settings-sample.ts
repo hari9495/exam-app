@@ -481,6 +481,14 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "90"
   },
+  "leave.calendar_feed": {
+    "label": "People may add their leave, holidays, 1:1s and training to their own calendar app (a private link)",
+    "values": [
+      "off",
+      "on"
+    ],
+    "default": "on"
+  },
   "leave.comp_off.expiry_days": {
     "label": "Comp-off must be used within (days of the work)",
     "values": [

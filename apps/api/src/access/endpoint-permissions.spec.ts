@@ -40,6 +40,8 @@ import { LibraryController } from '../library/library.controller';
 import { ApprovalPoliciesController } from '../workflow/approval-policies.controller';
 import { TimeController } from '../time/time.controller';
 import { TimeOpsController } from '../time/time-ops.controller';
+import { CalendarFeedController, PublicCalendarFeedController } from '../time/calendar-feed.controller';
+import { PUBLIC_API_THROTTLE } from '../rate-limit-tiers';
 
 // P02 YX-SEC-01: every HR endpoint declares its permission. The only exceptions are the routes open to the
 // implicit grants (YX-SEC-04: the person themselves, their managers, colleagues' Public fields) and public
@@ -162,10 +164,12 @@ const IMPLICIT: Record<string, string[]> = {
     'request', // the requester, the approver whose task it is, or HR in scope
     'nudge', 'muster', 'dayCard', 'personAttendance', 'personBalances', 'ledger', // attendance or leave scope per person
   ],
+  // Tier 3 item 90: one's own calendar link (the service and the owner-only RLS policy keep it to the person).
+  CalendarFeedController: ['myFeed', 'makeFeed', 'turnOffFeed'],
 };
 
 describe('every HR endpoint declares a permission (P02 YX-SEC-01)', () => {
-  for (const controller of [PeopleController, EmployeeHistoryController, OrgStructureController, AccessController, LifecycleController, DocumentsController, ReverificationController, RestructureController, EmployeeImportController, PeopleRegistersController, LettersController, ExitsController, SpecialCasesController, ExpensesController, ExpenseClaimsController, ExpenseTripsController, ExpenseReportsController, PerformanceSetupController, PerformanceGoalsController, PerformanceFeedbackController, PerformanceReviewsController, PerformancePeerController, PerformanceCalibrationController, PerformanceCompController, PerformancePipsController, PerformanceB3Controller, PerformanceHomeController, PersonPanelsController, BfsiController, PoliciesAdminController, MyPoliciesController, SpeakupController, AnnouncementsController, MyEngageController, ModerationController, SurveysController, CasesController, EthicsController, MyCasesController, MisconductReportsController, LearningController, LibraryController, PositionsController, ApprovalPoliciesController, TimeController]) {
+  for (const controller of [PeopleController, EmployeeHistoryController, OrgStructureController, AccessController, LifecycleController, DocumentsController, ReverificationController, RestructureController, EmployeeImportController, PeopleRegistersController, LettersController, ExitsController, SpecialCasesController, ExpensesController, ExpenseClaimsController, ExpenseTripsController, ExpenseReportsController, PerformanceSetupController, PerformanceGoalsController, PerformanceFeedbackController, PerformanceReviewsController, PerformancePeerController, PerformanceCalibrationController, PerformanceCompController, PerformancePipsController, PerformanceB3Controller, PerformanceHomeController, PersonPanelsController, BfsiController, PoliciesAdminController, MyPoliciesController, SpeakupController, AnnouncementsController, MyEngageController, ModerationController, SurveysController, CasesController, EthicsController, MyCasesController, MisconductReportsController, LearningController, LibraryController, PositionsController, ApprovalPoliciesController, TimeController, CalendarFeedController]) {
     it(`${controller.name}`, () => {
       const proto = controller.prototype as unknown as Record<string, unknown>;
       const handlers = Object.getOwnPropertyNames(proto).filter((m) => m !== 'constructor' && typeof proto[m] === 'function' && Reflect.getMetadata(PATH_METADATA, proto[m] as object) !== undefined);
@@ -193,5 +197,18 @@ describe('timesheet routes (T2-D)', () => {
     const m = (TimeOpsController.prototype as unknown as Record<string, object>).myProjects;
     expect(Reflect.getMetadata(PERMISSIONS_KEY, m)).toBeUndefined();
     expect(Reflect.getMetadata(PATH_METADATA, m)).toBe('me/timesheet/projects');
+  });
+});
+
+describe('calendar feed (tier 3 item 90)', () => {
+  const proto = PublicCalendarFeedController.prototype as unknown as Record<string, object>;
+  it('the public feed has no guard and no key, only its rate limit (the secret in the link is the key)', () => {
+    expect(Reflect.getMetadata('__guards__', PublicCalendarFeedController)).toBeUndefined();
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, proto.feed)).toBeUndefined();
+    expect(Reflect.getMetadata(PATH_METADATA, PublicCalendarFeedController)).toBe('calendar-feed');
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto.feed)).toBe(PUBLIC_API_THROTTLE.default.limit);
+  });
+  it("one's own link needs a signed-in session (JWT and permissions guards)", () => {
+    expect((Reflect.getMetadata('__guards__', CalendarFeedController) as unknown[]).length).toBe(2);
   });
 });

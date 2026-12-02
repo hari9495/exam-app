@@ -28,7 +28,7 @@ describe('tab rows', () => {
     const groups = meGroups(nav([['profile', '/yx/people/profile'], ['desk-help', '/yx/desk/help'], ['approvals', '/yx/approvals']]));
     expect(groups.find((g) => g.label === 'About me')!.rows.map((r) => r.id)).toEqual(['profile']);
     expect(groups.find((g) => g.label === 'Growth')!.rows).toEqual([]);
-    expect(groups.find((g) => g.label === 'Settings')!.rows.map((r) => r.id)).toEqual(['delegation', 'settings', 'more']);
+    expect(groups.find((g) => g.label === 'Settings')!.rows.map((r) => r.id)).toEqual(['delegation', 'calendar', 'settings', 'more']);
     expect(meGroups(nav([])).find((g) => g.label === 'Settings')!.rows.map((r) => r.id)).toEqual(['settings', 'more']);
   });
 

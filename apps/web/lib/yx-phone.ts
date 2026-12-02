@@ -83,6 +83,8 @@ export function meGroups(nav: NavArea[]): LiveMobileMe['groups'] {
         ...rows(nav, [['visitors', 'visitors-invites', 'My visitors']]),
         ...(own ? [{ id: 'delegation', title: 'Delegation', href: '/yx/me/delegation' }] : []),
         ...rows(nav, [['privacy', 'my-data', 'Privacy', 'My data, who accessed my data']]),
+        // Tier 3 item 90: my calendar link (an avatar-menu page, for people with an employee record: they have a profile).
+        ...(navHref(nav, 'profile') ? [{ id: 'calendar', title: 'Calendar link', sub: 'Leave, holidays and 1:1s in your calendar app', href: '/yx/me/calendar-link' }] : []),
         { id: 'settings', title: 'Settings and security', href: '/yx/me/settings' },
         { id: 'more', title: 'More', sub: 'Other areas of your menu', href: '/yx/me/more' },
       ],

@@ -30788,5 +30788,27 @@
                     "expected": "Step 1: 'Audit valid' and the date a year ahead. Step 2: joined on tomorrow's Indian date, bonus due 60 days later, marking it paid refused with 'The bonus is due on <date>. Mark it paid after that.'. Step 3: the punch shows in this month's attendance (not last month's). Step 4: the blocked message for New York City jobs. Step 5: refused and recorded as outside.",
                     "stories": [],
                     "note": "Sweep: web jest run with the clock moved to 1 Apr 2027 00:15 IST (UTC still 31 Mar) found hir23; run again at Sunday 1 Aug 2027 00:20 IST: 266/266 suites pass. Kit vitest at 1 Apr 2027 00:15 IST: 371 files, 7197 tests pass. API e2e by search (the database clock cannot be moved): hir11-12 hire on a fixed 1 Dec 2026 (bonus 'waiting' broke on 30 Jan 2027) now joins tomorrow in India time; time-points-devices used the UTC month (wrong 00:00-05:30 IST on the 1st) now India time. Playwright time-leave missed 2027 seed holidays (29 Oct, 1 Nov 2027). Earlier fixes on their own branches: clra LAST_MONTH (54a4deec2), payroll-5f December (ea80ae817)."
+          },
+          {
+                    "id": "MT-T3-90-CALENDAR-LINK",
+                    "area": "Tier 3 item 90 (answer 2748): a private, read-only calendar feed link (ICS) per person: leave, holidays, 1:1s and training",
+                    "screen": "Me › Calendar link (PPL-52, avatar menu › Calendar link; on a phone Me › Settings › Calendar link); Settings › Leave types › Company choices › calendar links",
+                    "url": "http://localhost:3000/yx/me/calendar-link; http://localhost:3000/yx/settings/time/leave-types",
+                    "account": "Employee arjun@demo-org.test with approved leave and a 1:1; manager panel@demo-org.test (Divya); HR admin@demo-org.test (no employee record).",
+                    "steps": [
+                              "As Arjun open Me › Calendar link and press Make my link; press Copy link; paste the link into a browser tab (no sign-in) and into Google Calendar or Outlook (add calendar from URL).",
+                              "Read the feed: find your approved leave, your location's holidays, your 1:1 and any training session you are booked on.",
+                              "Change one character of the link's secret and open it; open Divya's own link in the same browser.",
+                              "Back on Me › Calendar link press Make a new link, press Cancel; press it again and confirm. Open the old link, then the new one.",
+                              "Press Turn link off and confirm; open the link.",
+                              "As HR open Settings › Leave types and turn 'People may add their leave, holidays, 1:1s and training to their own calendar app' off. As Arjun open the link he made after turning it back on, and Me › Calendar link. Turn it on again.",
+                              "As admin (no employee record) open Me › Calendar link. As HR acting for Arjun, press Make my link.",
+                              "Check the audit log for calendar_feed.created, calendar_feed.regenerated and calendar_feed.turned_off."
+                    ],
+                    "expected": "Step 1: the toast 'Calendar link made' and the link shown once; 'Link copied'; the file downloads or the calendar subscribes without any sign-in. Step 2: leave shows only as 'On leave' (never the type such as Sick leave, never the reason); holidays as 'Holiday: <name>'; '1:1 with <manager>'; 'Training: <course>' with its place and time; nothing of anyone else. Step 3: 'No such calendar' (404) for the changed link; Divya's link shows only Divya's items. Step 4: Cancel changes nothing; then 'New link made. The old link no longer works.'; the old link is 404, the new one works. Step 5: 'Calendar link turned off'; the link is 404. Step 6: with the setting off, Me › Calendar link says 'Your company has turned calendar links off.' with no buttons and the link is 404; with it on again the link works. Step 7: 'You have no employee record here.'; acting for someone is refused ('Only the person can manage their own calendar link.'). Step 8: one audit entry for each.",
+                    "stories": [
+                              "Screens/People/PPL-52 · Calendar link (no link yet, just made, link on, company turned off, phone)"
+                    ],
+                    "note": "The secret is 32 random bytes kept only as a keyed hash (shown once; regenerate to get a new one); compared in constant time; the feed reads as the person with an owner-only RLS policy on calendar_feeds; rate-limited (60 a minute per address); no cookie or session; the token opens nothing else. Company setting leave.calendar_feed, on by default. Two-way Google and Microsoft sync stays for later (2748). API e2e calendar-feed.e2e-spec.ts, unit calendar-feed.spec.ts, kit calendar-link.test.tsx, web yx-me-calendar-link.test.tsx."
           }
 ]

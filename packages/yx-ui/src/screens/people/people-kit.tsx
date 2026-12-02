@@ -61,10 +61,10 @@ export function PeopleFrame({ active, persona = 'hr', children }: { active: Peop
   );
 }
 
-export type MePage = 'Profile' | 'Documents & letters' | 'Change requests' | 'Declarations' | 'Privacy' | 'My exit';
+export type MePage = 'Profile' | 'Documents & letters' | 'Change requests' | 'Declarations' | 'Privacy' | 'Calendar link' | 'My exit';
 /** Me (avatar menu, APX-D §1.1) pages share the People area: they are the person's own record. */
 export function MeFrame({ active, children }: { active: MePage; children: ReactNode }) {
-  const items: MePage[] = ['Profile', 'Documents & letters', 'Change requests', 'Declarations', 'Privacy', 'My exit'];
+  const items: MePage[] = ['Profile', 'Documents & letters', 'Change requests', 'Declarations', 'Privacy', 'Calendar link', 'My exit'];
   return (
     <DesktopFrame area="people" panelTitle="Me" panel={[{ items: items.map((label) => ({ label, active: label === active })) }]}>
       {children}
