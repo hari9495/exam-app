@@ -296,6 +296,12 @@ export class TimeOpsController {
   }
 
   // The week's approvers (implicit: a line's approver or a holder of its approval task; the service checks).
+  // 3012: the week's files for its approver (the Approvals inbox lists them with Open).
+  @Get('timesheets/:id/files')
+  approverSheetFiles(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.sheetFiles.approverList(ctx, this.user(req), id);
+  }
+
   @Get('timesheets/:id/files/:fileId')
   async approverSheetFile(@Req() req: Request, @Res({ passthrough: true }) res: Response, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string) {
     return sendFile(res, await this.sheetFiles.approverFile(ctx, this.user(req), id, fileId));

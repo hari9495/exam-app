@@ -1077,9 +1077,9 @@ T2-H phone part 4 questions (builder 2) and 84b follow-up questions (builder 1),
 - Founder answer (2 Dec 2026): "ok for 2990-2998 and 3010-3011" (suggested answers accepted).
 
 Tier 3 part 1 questions (builders 1 and 2), 2 Dec 2026:
-- 3012: when Projects is off, the Approvals inbox shows "Files: N attached" on a timesheet week with no way to open them. Suggested answer: add "Open" links for the files in the inbox request.
+- 3012: when Projects is off, the Approvals inbox shows "Files: N attached" on a timesheet week with no way to open them. Suggested answer: add "Open" links for the files in the inbox request. Built: the inbox request lists a timesheet week's files with Open for its approver (GET /time/timesheets/:id/files, the same check as Projects › Timesheet approvals) (feat/yukthix-t3-followups).
 - 3013: the me-vs-team strip and leave chart are desk only. Suggested answer: add the strip (not the chart) to the phone pages in the next phone pass.
-- 3014: the leave chart runs January to December. Suggested answer: follow the company's leave year setting (leave.year_start_month).
+- 3014: the leave chart runs January to December. Suggested answer: follow the company's leave year setting (leave.year_start_month). Built: months in leave-year order, label "2026-27" across January, ?year= is the leave year starting then (feat/yukthix-t3-followups).
 - 3030: the calendar link is shown once (only its hash is stored); to see it again, make a new one. Suggested answer: yes, keep it so.
 - 3031: pending leave in the calendar feed. Suggested answer: no, approved leave only.
 - 3032: a typed grid on Add employee for a few people, besides People › Import. Suggested answer: no.

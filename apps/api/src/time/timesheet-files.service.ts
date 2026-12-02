@@ -98,6 +98,17 @@ export class TimesheetFilesService {
     return { file: await this.files.bytes(row), name: row.fileName, contentType: row.mime };
   }
 
+  /** 3012: the week's files for its approver (the Approvals inbox); anyone else gets "not found", as for opening one. */
+  async approverList(ctx: TenantContext, user: ScopeUser, sheetId: string) {
+    if (user.impersonatorUserId || user.actingSuperAdmin) throw new ForbiddenException('Not available while acting for someone else.');
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const sheet = await tx.timesheet.findFirst({ where: { organizationId: org, id: sheetId } });
+      if (!sheet || !(await TimesheetFilesService.isApprover(tx, org, c.userId!, sheet))) throw new NotFoundException('No such timesheet.');
+      return { files: (await TimesheetFilesService.listIn(tx, org, [sheet.id])).get(sheet.id) ?? [] };
+    });
+  }
+
   /** A line's approver (or decider), or a holder of the week's approval task. */
   static async isApprover(tx: Tx, org: string, userId: string, sheet: { id: string; wfRequestId: string | null }) {
     if (await tx.timesheetLine.findFirst({ where: { organizationId: org, timesheetId: sheet.id, OR: [{ approverUserIds: { has: userId } }, { decidedBy: userId }] }, select: { id: true } })) return true;
