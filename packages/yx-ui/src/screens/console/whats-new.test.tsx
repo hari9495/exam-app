@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { actionWords } from './console-kit';
 import { WhatsNewConsoleScreen, newsInput, type NewsEntryRow } from './whats-new';
-import { WhatsNewPanel, type LiveWhatsNew } from '../platform-b/growth-screens';
+import { WhatsNewDrawer, WhatsNewPanel, WhatsNewSheet, type LiveWhatsNew } from '../platform-b/growth-screens';
 
 // Help H-4 (answer 943): YukthiX staff write What's new entries; people read them in the Help drawer.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
@@ -113,5 +113,25 @@ describe("Help › What's new (the panel H-1 puts in the tab)", () => {
     await ue.click(screen.getByRole('button', { name: 'Mark all read' }));
     expect(await screen.findByText('No connection.')).toBeInTheDocument();
     expect(screen.getByText('Press ? for shortcuts')).toBeInTheDocument();
+  });
+});
+
+describe("PLT-50 live: the drawn What's new drawer (desk) and sheet (phone) on the live list", () => {
+  const live = (o: Partial<LiveWhatsNew> = {}): LiveWhatsNew => ({ state: 'ready', onRetry: vi.fn(), unread: 1, onMarkAllRead: ok(), entries: [{ id: 'e1', date: '2026-11-10', product: 'YukthiX HR', title: 'Press ? for shortcuts', body: 'Every page lists them.', unread: true }], ...o });
+
+  it.each([['drawer', WhatsNewDrawer], ['sheet', WhatsNewSheet]] as const)('the %s shows the live entries and marks them read, with no sample frame', async (_, Screen) => {
+    const l = live();
+    render(<ToastProvider><Screen live={l} /></ToastProvider>);
+    expect(screen.getByText('Press ? for shortcuts')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Home' })).toBeNull();
+    await ue.click(screen.getByRole('button', { name: 'Mark all read' }));
+    expect(l.onMarkAllRead).toHaveBeenCalled();
+  });
+
+  it('a failed load offers Retry in the sheet too', async () => {
+    const l = live({ state: 'error' });
+    render(<ToastProvider><WhatsNewSheet live={l} /></ToastProvider>);
+    await ue.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(l.onRetry).toHaveBeenCalled();
   });
 });

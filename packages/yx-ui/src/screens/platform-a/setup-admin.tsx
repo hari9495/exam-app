@@ -41,6 +41,8 @@ export interface LiveSetupHub {
   state: 'loading' | 'error' | 'no-access' | 'ready';
   onRetry: () => void;
   onStart: (moduleId: string, checkId: string) => void;
+  /** PLT-39: the Quick start (QuickStartPanel with `live`): a button in the header that opens the lanes. */
+  quickStart?: ReactNode;
 }
 
 export interface SetupHubProps {
@@ -69,7 +71,7 @@ export function SetupHubScreen({ modules, openModule, live }: SetupHubProps) {
       title="Set-up hub"
       description={live ? 'How much of each area is set up. Open an area to see what is left.' : "Every module's set-up in one place. Go live when all blocking checks are done and each owner has signed off."}
       status={live?.state === 'ready' || !live ? <Badge tone={overall.ready ? 'success' : 'warning'}>{overall.ready ? (live ? 'Set-up complete' : 'Ready for go-live') : `${overall.blockingOpen} blocking checks open`}</Badge> : undefined}
-      actions={live ? undefined : <Button variant="primary" disabled={!overall.ready}>Go live on 1 Oct 2026</Button>}
+      actions={live ? live.quickStart : <Button variant="primary" disabled={!overall.ready}>Go live on 1 Oct 2026</Button>}
     />
   );
   if (live && live.state !== 'ready')

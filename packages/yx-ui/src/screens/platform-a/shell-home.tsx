@@ -1258,6 +1258,19 @@ export interface AccessStateProps {
   /** Opens the Request access dialog. */
   requestOpen?: boolean;
   isAdmin?: boolean;
+  live?: LiveAccessState;
+}
+
+/**
+ * PLT-18 live (T2-G 41, answer 2746): a page of a module the company switched off, for someone who cannot switch it on
+ * (whoever can sees the PLT-40 Switch on card instead). The module's data is kept; its named owner is shown when set.
+ */
+export interface LiveAccessState {
+  kind: 'not-enabled';
+  module: string;
+  /** The module's named owner (T2-G 44), if any. */
+  owner?: string | null;
+  onHome: () => void;
 }
 
 /**
@@ -1266,7 +1279,8 @@ export interface AccessStateProps {
  */
 const PRIVATE_RECORDS = ['payslip', 'salary', 'medical record', 'case', 'disciplinary case'];
 
-export function AccessStateBody({ kind: kindProp, recordType = 'employee record', ownerName = 'Lakshmi Venkatesan', ownerRole = 'HR Admin', requestOpen, isAdmin }: AccessStateProps) {
+export function AccessStateBody({ kind: kindProp, recordType = 'employee record', ownerName = 'Lakshmi Venkatesan', ownerRole = 'HR Admin', requestOpen, isAdmin, live }: AccessStateProps) {
+  if (live) return <LiveNotEnabled live={live} />;
   const kind = (kindProp === 'denied' || kindProp === 'requested') && PRIVATE_RECORDS.includes(recordType) ? 'not-found' : kindProp;
   const [open, setOpen] = useState(Boolean(requestOpen));
   const [reason, setReason] = useState('');
@@ -1383,6 +1397,21 @@ export function AccessStateBody({ kind: kindProp, recordType = 'employee record'
           </FormField>
         </div>
       </Dialog>
+    </div>
+  );
+}
+
+function LiveNotEnabled({ live }: { live: LiveAccessState }) {
+  return (
+    <div className="yx-plt-state">
+      <Icon icon={Lock} size="md" />
+      <Heading level={1}>{`${live.module} isn't turned on for your company`}</Heading>
+      <p className="yx-plt-p">
+        {live.owner ? `Its data is kept. Ask ${live.owner}, who looks after ${live.module}, or your System Admin if your company needs it.` : 'Its data is kept. Your System Admin can turn it on if your company needs it.'}
+      </p>
+      <div className="yx-plt-row">
+        <Button onClick={live.onHome}>Go to Home</Button>
+      </div>
     </div>
   );
 }

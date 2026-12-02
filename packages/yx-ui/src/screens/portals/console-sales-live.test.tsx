@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { SalesAssistScreen } from './console-ops';
 import type { LiveSales, SalesLiveRow } from './console-sales-live';
-import { TalkToUsLiveDialog } from '../platform-b/growth-screens';
+import { TalkToUsDialog } from '../platform-b/growth-screens';
 
 // Console C-8, YX-13 and answer 1210: the live sales-assist queue and Talk to us.
 const wrap = (ui: React.ReactElement) => render(<ToastProvider>{ui}</ToastProvider>);
@@ -60,7 +60,7 @@ describe('Sales assist (live)', () => {
 describe('Talk to us (answer 1210)', () => {
   it('needs a 10-digit mobile number; then it is sent and says when YukthiX calls', async () => {
     const onSend = vi.fn().mockResolvedValue({ dueAt: new Date(2026, 10, 14, 10, 0).toISOString() });
-    wrap(<TalkToUsLiveDialog about="Access requests" onSend={onSend} onClose={() => {}} />);
+    wrap(<TalkToUsDialog live={{ about: 'Access requests', onSend, onClose: () => {} }} />); // PLT-41: the drawn dialog with `live`
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/About Access requests/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Ask for a call' }));
