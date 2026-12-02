@@ -1091,3 +1091,16 @@ Exit, team member and leave-year questions (builder 1), 2 Dec 2026:
 - 3017: the phone team member "Send a nudge" button is not wired. Suggested answer: wire it to the existing check-in nudge, shown only when the person is not in yet.
 - 3018: the leave chart follows leave.year_start_month only, not a mid-year leave-year change record. Suggested answer: leave as is until a company changes its leave year; the year-end wizard covers that case.
 - Founder answer (2 Dec 2026): "ok for 3015-3018" (suggested answers accepted).
+
+Small leftovers (builder 1) and phone-5 (builder 2) questions, 2 Dec 2026:
+- 3019: RewardsScreen and PerksScreen wait for a rewards partner (2603); no points, catalogue or voucher APIs. Suggested answer: keep parked until the partner is chosen.
+- 3020: MyTestsScreen (LRN-13): employee tests need assessments linked to Learning (2677). Suggested answer: build it as a "test" course item in a later Learning pass.
+- 3021: AiCourseDraftScreen (LRN-16): courses hold only PDF, video, link or SCORM items. Suggested answer: do it with 3020 (new item types, player changes), on the company's AI credits.
+- 3022: AiInterviewReviewScreen (HIR-08): no AI video interview feature behind it. Suggested answer: its own feature decision (vendor and recording, India data residency, consent), not a leftover.
+- 3023: StatutorySetupScreen (CMP-02) duplicates Payroll set-up and the statutory page; filing mode needs a partner connector (2611). Suggested answer: retire CMP-02; add filing mode to Payroll set-up when the partner exists.
+- 3024: GroupHealthScreen (PAY-43) needs an insurance broker partner (2658). Suggested answer: keep parked with the partner work.
+- 3025: Learning has no link to the one skills library (2671). Suggested answer: a "Skills library" entry in the Learning menu, only for people who can edit it in Performance.
+- 3033: the BFSI sign-off follows the code-of-conduct policy's method; plain confirmation has no one-time code. Suggested answer: HR's code-of-conduct template defaults to one-time code.
+- 3034: a real back arrow in the live phone frame instead of in-page buttons. Suggested answer: later, kit-wide, once every sample BackButton has an action.
+- 3035: seed a compliance officer, a BFSI designation, a code of conduct and a panelled interview in the demo data. Suggested answer: yes.
+- Founder answer (2 Dec 2026): "ok for 3019-3025 and 3033-3035" (suggested answers accepted).
