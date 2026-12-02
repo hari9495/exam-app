@@ -1060,3 +1060,4 @@ Because of its size, the batch is built in five parts, each with its own commits
 - 2950: 84b the profile menu and accessibility menu in the top bar are still English. Suggested answer: translate them next.
 - 2951: 84b the "where it is" lines on My requests (e.g. "Approved on 3 Dec") are worded in English by the web. Suggested answer: the web passes the parts (status, date, step) and the kit words them in the reader's language.
 - 2952: tests that depend on today's date (fixed months in fixtures). Suggested answer: one quick sweep for fixed-month fixtures, each fixed the same way.
+- Founder answer (2 Dec 2026): "ok for 2950-2952" (suggested answers accepted).
