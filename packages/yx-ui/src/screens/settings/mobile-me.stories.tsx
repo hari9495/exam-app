@@ -1,7 +1,6 @@
 // Mobile tab map (APX-D §5): Requests tab, Me tab, Me › More and MOB-03 settings & security.
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
-  MobileCareersScreen,
   MobileCustomRequestScreen,
   MobileDocumentsScreen,
   MobileGrowthScreen,
@@ -19,7 +18,6 @@ import {
   MobileRequestsTabScreen,
   MobileRewardsScreen,
   MobileSettingsScreen,
-  MobileSpeakUpScreen,
   MobileTimesheetApprovalsScreen,
   MobileVisitorsScreen,
 } from './mobile-me';
@@ -74,9 +72,6 @@ export const GrowthPip: S = { name: 'Me · PIP acknowledgement', render: () => <
 export const Learning: S = { name: 'Me · learning, my tests, skills', render: () => <MobileLearningScreen /> };
 export const Help: S = { name: 'Me · help centre and my tickets', render: () => <MobileHelpTicketsScreen /> };
 export const HelpEmpty: S = { name: 'Me · help centre · no tickets', render: () => <MobileHelpTicketsScreen empty /> };
-export const SpeakUp: S = { name: 'Me · speak up (grievance, POSH, ethics)', render: () => <MobileSpeakUpScreen /> };
-export const SpeakUpCode: S = { name: 'Me · speak up · anonymous access code', render: () => <MobileSpeakUpScreen anonymousDone /> };
-export const Careers: S = { name: 'Me · referrals and internal jobs', render: () => <MobileCareersScreen /> };
 export const Rewards: S = { name: 'Me · rewards', render: () => <MobileRewardsScreen /> };
 export const Visitors: S = { name: 'Me · my visitors', render: () => <MobileVisitorsScreen /> };
 export const VisitorsArrived: S = { name: 'Me · my visitors · arrival alert', render: () => <MobileVisitorsScreen arrived /> };

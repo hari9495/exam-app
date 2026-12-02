@@ -119,13 +119,11 @@
     "proctoring: ReportBuilderScreen",
     "proctoring: SlotCalendarScreen",
     "proctoring: TestCentresScreen",
-    "settings: MobileCareersScreen",
     "settings: MobileCustomRequestScreen",
     "settings: MobileDocumentsScreen",
     "settings: MobileGrowthScreen",
     "settings: MobileMyExitScreen",
     "settings: MobileRewardsScreen",
-    "settings: MobileSpeakUpScreen",
     "settings: MobileTeamMemberScreen",
     "settings: MobileTimesheetApprovalsScreen",
     "settings: MobileTodosScreen",
@@ -133,5 +131,9 @@
     "time: FieldVisitPhone",
     "time: HomeClockScreen",
     "time: StandbyPhone"
-  ]
+  ],
+  "retired": {
+    "settings: MobileCareersScreen": "retired as duplicate (2997): InternalJobsPhone (HIR-13) and ReferralsPhone (HIR-12) are the live phone screens",
+    "settings: MobileSpeakUpScreen": "retired as duplicate (2997): the speak-up form (HLP-06) renders its own phone layout live"
+  }
 }

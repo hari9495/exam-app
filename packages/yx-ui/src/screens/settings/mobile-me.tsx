@@ -786,74 +786,8 @@ export function MobileHelpTicketsScreen({ empty, live }: { empty?: boolean; live
   );
 }
 
-/** Me › Speak up: grievance / POSH / whistleblower, my cases, show-cause reply (M08). */
-export function MobileSpeakUpScreen({ anonymousDone }: { anonymousDone?: boolean }) {
-  const [kind, setKind] = useState('grievance');
-  const [anon, setAnon] = useState(true);
-  if (anonymousDone)
-    return (
-      <PhoneFrame tab="me" title="Report sent" back={<BackButton />} hideTabs>
-        <InlineAlert tone="success" title="Your report was sent to the ethics desk" />
-        <p>Save this access code. It's the only way to see replies, and we can't show it again.</p>
-        <p className="yx-m-code"><span className="yx-visually-hidden">Access code: </span>KF7-Q2M-84XT</p>
-        <MPin>
-          <Button variant="primary" fullWidth>
-            Copy code
-          </Button>
-          <Button fullWidth>I've saved it</Button>
-        </MPin>
-      </PhoneFrame>
-    );
-  return (
-    <PhoneFrame tab="me" title="Speak up" back={<BackButton />}>
-      <FormField label="What do you want to raise?">
-        <RadioGroup
-          aria-label="What do you want to raise?"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: 'grievance', label: 'Grievance', description: 'A problem at work you want HR to look into.' },
-            { value: 'posh', label: 'Sexual harassment (POSH)', description: 'Goes only to the Internal Committee.' },
-            { value: 'ethics', label: 'Ethics or fraud concern', description: 'Goes to the ethics officer. Can be anonymous.' },
-          ]}
-        />
-      </FormField>
-      {kind !== 'posh' && <Checkbox checked={anon} onChange={setAnon} label="Report anonymously" description="No name or device details are stored. You get an access code to follow up." />}
-      <MList label="My cases">
-        <MRow title="Show-cause notice SC-014" sub="Reply by 3 Oct 2026" end={<Badge tone="warning">Reply due</Badge>} />
-      </MList>
-      <MPin>
-        <Button variant="primary" fullWidth>
-          Continue
-        </Button>
-      </MPin>
-    </PhoneFrame>
-  );
-}
-
-/** Me › Referrals and internal jobs (M10). */
-export function MobileCareersScreen() {
-  return (
-    <PhoneFrame tab="me" title="Jobs and referrals" back={<BackButton />}>
-      <MSection title="Internal jobs">
-        <MList>
-          <MRow title="Quality Manager" sub="Hosur plant · posted 22 Sep" end={<Badge tone="success">You match 4 of 5</Badge>} />
-          <MRow title="Senior Software Engineer" sub="Bengaluru head office" />
-        </MList>
-      </MSection>
-      <MSection title="My referrals">
-        <MList>
-          <MRow title="Aisha Khan · Account Executive" sub={`Interviewing · bonus ${formatINR(25000)} after 90 days`} />
-        </MList>
-      </MSection>
-      <MPin>
-        <Button variant="primary" fullWidth>
-          Refer someone
-        </Button>
-      </MPin>
-    </PhoneFrame>
-  );
-}
+// 2997 (founder, 2 Dec 2026): Me › Speak up and Me › Referrals and internal jobs were retired as duplicates: the speak-up
+// form (HLP-06) has its own phone layout, and the phone has InternalJobsPhone (HIR-13) and ReferralsPhone (HIR-12).
 
 /** Me › Rewards (points, catalogue). */
 export function MobileRewardsScreen() {
