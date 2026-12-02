@@ -146,11 +146,18 @@ describe('/yx/people/team', () => {
       'GET /org/locations': [],
       'GET /lifecycle/joining-soon': [],
       'GET /lifecycle/my-tasks': { today: '2026-10-07', tasks: [] },
+      'GET /time/team/p-arjun/summary': { today: '2026-10-07', person: { id: 'p-arjun', name: 'Arjun Kulkarni', role: 'Engineer', team: 'Delivery', location: 'Pune', manager: null, direct: true }, todayState: { state: 'in', firstIn: null, lateMinutes: null }, month: { present: 3, late: 0, missing: 0, absent: 0, leave: 0 }, balances: [], requests: [] },
     });
-    // The designed team page (PPL-08): a row opens the person's record; Start a change opens the change drawer.
+    // The designed team page (PPL-08): a row opens the person's summary in a side drawer (3016), and from it their
+    // record; Start a change opens the change drawer.
     wrap(<YxTeamPage />);
     await userEvent.click(await screen.findByText('Arjun Kulkarni'));
+    const summary = await screen.findByRole('dialog');
+    expect(await within(summary).findByText('Engineer · Delivery · Pune')).toBeInTheDocument();
+    await userEvent.click(within(summary).getByRole('button', { name: 'Open full record' }));
     expect(push).toHaveBeenCalledWith('/yx/people/directory/p-arjun');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await userEvent.click(await screen.findByRole('button', { name: 'Start a change' }));
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByRole('combobox', { name: 'Change type' })).toBeInTheDocument();

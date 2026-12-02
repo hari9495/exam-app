@@ -520,6 +520,8 @@ export function buildNav(n: NavInput): NavArea[] {
       ...when(!support && has('learning.report.view'), L('learning-compliance', 'Compliance', '/yx/learning/compliance')),
       ...when(!support && has('learning.manage'), L('course-builder', 'Course builder', '/yx/learning/courses')),
       ...when(!support && has('learning.manage'), L('learning-needs', 'Needs & budgets', '/yx/learning/needs')),
+      // 3025 (answer 2671): one skills library, edited in Performance; Learning links there for those who may edit it.
+      ...when(!support && has('perf.setup.manage'), L('skills-library', 'Skills library', '/yx/performance/competencies')),
     ]),
   };
 

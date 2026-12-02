@@ -24,6 +24,7 @@ import { matchesFilter, type FilterValue } from '../../lib/table';
 import { daysBetween, type Persona } from './people-logic';
 import { DISTINCT_PERSONS, ME, ORG_PROMOTED, type WorkforceKind, type WorkforceRow } from './people-data';
 import { ListSkeleton, PeopleFrame, PhoneRow, Segment, StatusBadge, useSay } from './people-kit';
+import { TeamMemberDrawer, type LiveTeamMemberDrawer } from './team-member-drawer';
 
 /* ================================================================== PPL-01 directory */
 
@@ -627,6 +628,8 @@ export interface LiveTeam {
   /** ats.requisition.raise: "Request a hire" opens the requisition sheet. */
   onRequestHire?: () => void;
   onOpenTask: (id: string) => void;
+  /** 3016: a member's summary in a side drawer (the manager chain only; no pay or personal fields). */
+  member?: LiveTeamMemberDrawer;
 }
 
 const todayTone = (t: string) => (t.startsWith('Present') ? 'success' : t.startsWith('Late') || t.startsWith('Not checked in') ? 'warning' : t.startsWith('On leave') || t.startsWith('Weekly off') || t.startsWith('Holiday') ? 'neutral' : 'info');
@@ -655,6 +658,7 @@ export function TeamPage({ members, approvals, tasks, today, state: ownState = '
     : `${members.length} people · ${present} present, ${away} on leave, ${late} late as of ${formatDate(today)}, 9:42 am`;
   return (
     <PeopleFrame active="My team" persona="mgr">
+      {live?.member && <TeamMemberDrawer live={live.member} />}
       <PageHeader
         title="My team"
         description={description}

@@ -9,11 +9,13 @@ export const POLICY_TYPES = ['leave', 'work_from_home', 'notice', 'conduct', 'po
 export type PolicyType = (typeof POLICY_TYPES)[number];
 export const TYPE_LABEL: Record<PolicyType, string> = { leave: 'Leave', work_from_home: 'Work from home', notice: 'Notice and probation', conduct: 'Code of conduct', posh: 'POSH' };
 /** The HLP-10/11 policy an approved draft becomes a version of (matched by title, any case). */
-export const TARGET: Record<PolicyType, { title: string; category: string }> = {
+/** How a new policy of the type is acknowledged (3033: the code of conduct by one-time code; the rest by a click). An
+ * existing policy keeps the method HR chose for it. */
+export const TARGET: Record<PolicyType, { title: string; category: string; method?: 'otp' | 'click' }> = {
   leave: { title: 'Leave policy', category: 'Time off' },
   work_from_home: { title: 'Work from home policy', category: 'Ways of working' },
   notice: { title: 'Notice period and probation policy', category: 'Joining and leaving' },
-  conduct: { title: 'Code of conduct', category: 'Conduct' },
+  conduct: { title: 'Code of conduct', category: 'Conduct', method: 'otp' },
   posh: { title: 'Prevention of sexual harassment (POSH) policy', category: 'Conduct' },
 };
 

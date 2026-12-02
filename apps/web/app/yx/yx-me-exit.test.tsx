@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '@yukthix/ui';
 import { apiFetch } from '../../lib/api-client';
@@ -48,5 +48,32 @@ describe('/yx/me/resignation on a phone: My exit', () => {
     wrap(<YxResignationPage />);
     await screen.findAllByText(/resign/i);
     expect(screen.queryByText('Resignation accepted')).toBeNull();
+  });
+});
+
+// 3015: on a desk, the resignation page shows the clearance and assets to return, read only.
+const CURRENT = { id: 'k1', employeeId: 'e1', exitType: 'resignation', typeLabel: 'Resignation', initiatedBy: 'employee', reasonCode: 'better_opportunity', reasonText: 'A new role', submittedOn: '2026-08-31', requestedLwd: null, noticePeriod: '60d', noticeLabel: '60 days', standardLwd: '2026-10-30', approvedLwd: '2026-10-30', lastDay: '2026-10-30', noticeArrangement: null, status: 'accepted', pendingChange: null, lettersHeld: false, version: 1, interview: null };
+describe('/yx/me/resignation on a desk: clearance and assets (3015)', () => {
+  it('an accepted resignation shows the clearance steps and the assets to return; nothing to change', async () => {
+    phone(false);
+    api.mockImplementation(async (path: string) => {
+      if (path === '/lifecycle/me/resignation') return { ...RESIGNATION, current: CURRENT };
+      if (path === '/lifecycle/me/exit') return { ...EXIT, exit: { ...EXIT.exit, assets: [{ id: 'a1', name: 'MacBook Air 13', tag: 'KF-LT-1', category: 'Laptop' }] } };
+      return { schemes: [] };
+    });
+    wrap(<YxResignationPage />);
+    expect(await screen.findByText('Clearance and assets to return')).toBeInTheDocument();
+    const steps = screen.getByRole('table', { name: 'Exit clearance' });
+    expect(within(steps).getByText('Return the laptop')).toBeInTheDocument();
+    expect(within(steps).queryAllByRole('button')).toHaveLength(0);
+    expect(within(screen.getByRole('table', { name: 'Assets to return' })).getByText('MacBook Air 13')).toBeInTheDocument();
+  });
+
+  it('negative: no exit yet (the call answers none): no card', async () => {
+    phone(false);
+    api.mockImplementation(async (path: string) => (path === '/lifecycle/me/resignation' ? { ...RESIGNATION, current: { ...CURRENT, status: 'submitted' } } : path === '/lifecycle/me/exit' ? { today: '2026-09-29', exit: null } : { schemes: [] }));
+    wrap(<YxResignationPage />);
+    expect(await screen.findByText('Your resignation')).toBeInTheDocument();
+    expect(screen.queryByText('Clearance and assets to return')).toBeNull();
   });
 });

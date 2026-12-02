@@ -32,4 +32,11 @@ describe('forms.css', () => {
     expect(option).toContain('solid var(--yx-color-border-input)');
     expect(option).not.toMatch(/background: transparent|solid transparent/);
   });
+
+  // 3035 walk (390 x 844): a scorecard's 1-5 rating options were 42 px wide; a one-digit option is still a 44 px target.
+  it('every Segment option is at least a 44 px touch target both ways', () => {
+    const option = rule('.yx-segment > button');
+    expect(option).toContain('min-width: var(--yx-target-min);');
+    expect(option).toContain('var(--yx-target-min));');
+  });
 });

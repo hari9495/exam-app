@@ -69,6 +69,56 @@ export interface LiveResignation {
   interviewHref: string;
   /** Voluntary retirement schemes open to me (6e). */
   vrs?: { schemes: MyVrsScheme[]; onApply: (s: MyVrsScheme, input: { requestedLwd: string; reasonText: string | null }) => Promise<unknown> };
+  /** 3015: my clearance and the assets to return (GET /lifecycle/me/exit), read only; absent until there is an exit. */
+  exitSteps?: ExitSteps | null;
+}
+
+/** 3015: the leaver's clearance items and assets to return, as GET /lifecycle/me/exit sends them. */
+export interface ExitSteps {
+  clearance: { id: string; department: string; title: string; status: 'open' | 'cleared' | 'waived' | string; doneOn: string | null }[];
+  assets: { id: string; name: string; tag: string | null; category: string }[];
+}
+
+const CLEARANCE_DEPT: Record<string, string> = { manager_handover: 'Handover to your manager', it: 'IT', admin: 'Admin', finance: 'Finance', hr: 'HR', asset: 'Asset return', custom: 'Other' };
+
+/** 3015: read only: what is left before the last day (each team signs its own item off; nothing here can be changed). */
+export function ExitStepsCard({ steps }: { steps: ExitSteps }) {
+  const done = steps.clearance.filter((c) => c.status !== 'open').length;
+  return (
+    <Card title="Clearance and assets to return">
+      <div className="yx-ppl__stack">
+        <Text size="sm" tone="secondary">
+          {steps.clearance.length ? `Exit clearance: ${done} of ${steps.clearance.length} done. Each team signs off its own step.` : 'HR adds the clearance steps once your resignation is accepted.'}
+        </Text>
+        {steps.clearance.length > 0 && (
+          <PlainTable
+            label="Exit clearance"
+            columns={[
+              { key: 'title', header: 'Step', cell: (c: ExitSteps['clearance'][number]) => c.title, rowHeader: true },
+              { key: 'team', header: 'Team', cell: (c) => CLEARANCE_DEPT[c.department] ?? c.department },
+              { key: 'status', header: 'Status', cell: (c) => <Badge tone={c.status === 'open' ? 'warning' : 'success'}>{c.status === 'open' ? 'Open' : c.status === 'waived' ? 'Not needed' : `Done${c.doneOn ? ` ${formatDate(isoDay(c.doneOn))}` : ''}`}</Badge> },
+            ]}
+            rows={steps.clearance}
+            getRowId={(c) => c.id}
+          />
+        )}
+        {steps.assets.length ? (
+          <PlainTable
+            label="Assets to return"
+            columns={[
+              { key: 'name', header: 'Asset to return', cell: (a: ExitSteps['assets'][number]) => a.name, rowHeader: true },
+              { key: 'kind', header: 'Kind', cell: (a) => a.category },
+              { key: 'tag', header: 'Tag', cell: (a) => a.tag ?? '' },
+            ]}
+            rows={steps.assets}
+            getRowId={(a) => a.id}
+          />
+        ) : (
+          <Text size="sm" tone="secondary">Nothing to return.</Text>
+        )}
+      </div>
+    </Card>
+  );
 }
 type MyExit = NonNullable<MyResignation['current']>;
 type ResignDraft = { reason: string | null; text: string; lwd: Date | null };
@@ -232,6 +282,7 @@ function ResignationStatus({ k, today, live, phone }: { k: MyExit; today: string
           ]}
         />
       </Card>
+      {live.exitSteps && <ExitStepsCard steps={live.exitSteps} />}
       {withdrawing && <WithdrawResignationDialog accepted={k.status === 'accepted'} onClose={() => setWithdrawing(false)} onWithdraw={live.onWithdraw} />}
     </MePageFrame>
   );

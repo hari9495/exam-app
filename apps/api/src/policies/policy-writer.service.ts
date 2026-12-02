@@ -325,7 +325,7 @@ export class PolicyWriterService {
       let number: number;
       if (!policy) {
         const last = await tx.policyDocument.aggregate({ where: { organizationId: org }, _max: { number: true } });
-        policy = await tx.policyDocument.create({ data: { organizationId: org, number: (last._max.number ?? 0) + 1, title: target.title, category: target.category, method: 'click', ownerUserId: c.userId ?? null, createdBy: c.userId ?? null } });
+        policy = await tx.policyDocument.create({ data: { organizationId: org, number: (last._max.number ?? 0) + 1, title: target.title, category: target.category, method: target.method ?? 'click', ownerUserId: c.userId ?? null, createdBy: c.userId ?? null } });
         await audit(tx, c, 'policy.created', 'policy_document', policy.id, { title: policy.title, category: policy.category, method: policy.method, fromAiDraft: id });
         number = 1;
         versionId = (await tx.policyVersion.create({ data: { organizationId: org, policyId: policy.id, number, bodyHtml: html, reack: true, needsSecondPerson: true, aiApprovedBy: c.userId!, counselNote: v.counselNote, writtenBy: c.userId!, status: 'waiting', submittedAt: new Date() } })).id;

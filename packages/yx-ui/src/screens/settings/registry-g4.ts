@@ -824,7 +824,7 @@ const statutory: SettingsPageDef = {
           key: 'stat.setup_link',
           label: 'Statutory set-up per entity',
           kind: 'link',
-          linkScreenId: 'CMP-02',
+          linkScreenId: 'PAY-16',
           linkLabel: 'Open statutory set-up',
           helper: 'Registrations, legal options, filing mode and deductor details with a completeness check per statute.',
         },

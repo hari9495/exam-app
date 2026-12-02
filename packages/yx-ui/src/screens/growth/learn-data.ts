@@ -1,7 +1,7 @@
 // Fictional sample data for Learning screens (Kaveri Foods). Provider and partner names are invented.
 import { d } from './perf-data';
 import type { Certification, Course, Enrolment, MyTest, PersonSkill, PlayerItem, SkillSuggestion } from './learn-me';
-import type { AssignmentRule, BuilderItem, ComplianceData, CourseDraft, LibrarySkill, SessionPageData, SessionRow, Trainer, TrainingNeed } from './learn-admin';
+import type { AssignmentRule, BuilderItem, ComplianceData, CourseDraft, SessionPageData, SessionRow, Trainer, TrainingNeed } from './learn-admin';
 
 export const COURSES: Course[] = [
   { id: 'c1', title: 'Food safety and hygiene essentials', type: 'Self-paced', source: 'Kaveri Foods', duration: '2 h', skills: ['Food safety and hygiene'], cost: 0, mandatory: true, certificate: true },
@@ -168,16 +168,6 @@ export const BUDGETS = [
   { dept: 'Operations', planned: 4_50_000, spent: 3_10_000, committed: 1_60_000 },
   { dept: 'Engineering', planned: 5_00_000, spent: 1_80_000, committed: 45_000 },
   { dept: 'Sales', planned: 2_00_000, spent: 60_000, committed: 0 },
-];
-
-export const LIBRARY: LibrarySkill[] = [
-  { id: 's1', domain: 'Quality', skill: 'Food safety and hygiene', synonyms: ['GMP', 'food hygiene'], starter: true, status: 'Active', views: { competency: true, tag: true, scorecard: true }, people: 118, roles: ['Quality Inspector', 'Plant Supervisor'] },
-  { id: 's2', domain: 'Quality', skill: 'Statistical process control', synonyms: ['SPC', 'control charts'], starter: true, status: 'Active', views: { competency: true, tag: true, scorecard: false }, people: 22, roles: ['Quality Inspector'] },
-  { id: 's3', domain: 'Quality', skill: 'Statistical process control', sub: 'Capability studies', synonyms: ['Cp', 'Cpk'], starter: false, status: 'Active', views: { competency: false, tag: true, scorecard: false }, people: 4, roles: [] },
-  { id: 's4', domain: 'Technology', skill: 'Test automation', synonyms: ['automated testing'], starter: true, status: 'Active', views: { competency: true, tag: true, scorecard: true }, people: 9, roles: ['QA Engineer', 'Senior QA Engineer'] },
-  { id: 's5', domain: 'Technology', skill: 'SQL', synonyms: ['database queries'], starter: true, status: 'Active', views: { competency: false, tag: true, scorecard: true }, people: 31, roles: [] },
-  { id: 's6', domain: 'Business', skill: 'Stakeholder management', synonyms: [], starter: true, status: 'Active', views: { competency: true, tag: false, scorecard: true }, people: 40, roles: ['Quality Manager'] },
-  { id: 's7', domain: 'Business', skill: 'Stakeholder engagement', synonyms: [], starter: false, status: 'Active', views: { competency: false, tag: false, scorecard: true }, people: 3, roles: [] },
 ];
 
 export const DRAFT: CourseDraft = {

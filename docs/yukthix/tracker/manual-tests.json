@@ -31082,5 +31082,171 @@
                               "Screens/People/PPL-43 BfsiPhone"
                     ],
                     "note": "Uses Policies' own one-time code and acknowledgement (one per person per version, audited, typed name when the company asks): no new API. Kit bfsi-conduct.test.tsx (4), web yx-phone-5.test.tsx (2). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Arjun, designated, with a published one-time-code code of conduct: Send OTP without the tick said 'Tick that you have read and will follow the code of conduct.'; a wrong code said 'That code is not right or has expired. Ask for a new code.' (the walk found the API answered a wrong policy code with 401, which made the web refresh the session and lose the reason: now 400, as MFA, fixed in the follow-up commit, also for the desk Policies page); the code from the email signed off v1 and the page then says 'Signed off'. The phone's link to the annual declaration opens it (its label was cut off at 390 px: now 'Open the annual declaration')."
+          },
+          {
+                    "id": "MT-3013-ME-VS-TEAM-PHONE",
+                    "area": "3013 (tier 3 item 88 on the phone): the me-vs-team strip on the phone My attendance and My leave pages",
+                    "screen": "Time tab › My attendance (phone calendar) and My leave (phone), at 390 x 844",
+                    "url": "http://localhost:3000/yx/time/attendance and /yx/time/leave (390 x 844)",
+                    "account": "An employee whose manager has 4 or more reports; an employee whose manager has 2 reports; HR Admin (Settings › Leave types › What people see).",
+                    "steps": [
+                              "As the employee with a team of 3 or more others open My attendance on a phone: read the strip under the legend. Open My leave: read the strip under the balances.",
+                              "Switch the language to Hindi and read both strips.",
+                              "As the employee whose team has fewer than 3 others, open both pages on a phone.",
+                              "As HR turn 'People see their team's average beside their own' off; open both pages as the first employee.",
+                              "Look for the leave chart or any colleague's name or number on the phone."
+                    ],
+                    "expected": "Step 1: 'Hours a day, last 30 days · You 8.4 h · Team average 8.1 h (N others)' and 'Leave taken this year · You 3 days · Team average 4.5 days (N others)': a small line, no tiles. Step 2: the same in Hindi words. Step 3: no strip on the phone (the desk says the average shows at 3 or more others). Step 4: no strip. Step 5: none (the strip only; the chart stays on the desk).",
+                    "stories": [
+                              "Screens/Time/TIM-15 attendance calendar (phone)",
+                              "Screens/Time/TIM-17 my leave (phone)",
+                              "Screens/Time/Me vs team (strip)"
+                    ],
+                    "note": "The same data and setting as the desk (GET /time/me/insights, leave.team_compare); only averages ever reach the page. The strip's words now come from the kit messages in English and Hindi (also on the desk). Kit: attendance-live +2, leave-live +2, me-vs-team +1 (Hindi). Builder headless check 2 Dec 2026 (390 x 844, own servers, real API): Arjun and Divya (team of 3 others): My leave shows 'Leave taken this year · You 1 day · Team average 0 days (3 others)'; My attendance shows no strip because the API sends no team average for hours (too few others with hours): the hidden case; no sideways scroll, tab bar present, no page errors. The check found '1 days' (now '1 day', a plural in the kit message, also on the desk)."
+          },
+          {
+                    "id": "MT-3033-CONDUCT-OTP-DEFAULT",
+                    "area": "3033: a new code of conduct from HR's policy writer is acknowledged by one-time code",
+                    "screen": "Help desk › Policies › Write with the assistant (policy writer, HLP-14): the draft is approved and becomes a policy",
+                    "url": "http://localhost:3000/yx/helpdesk/policies (HR), then /yx/me/declarations/annual or My policies (employee)",
+                    "account": "HR hr@demo-org.test writes; a second HR person or the admin approves; an employee in the audience acknowledges.",
+                    "steps": [
+                              "As HR, start a Code of conduct draft in the policy writer, finish it and have it approved (a new policy).",
+                              "Open the new policy's settings: look at how it is acknowledged.",
+                              "As an employee, open the policy and acknowledge it.",
+                              "Negative: write a new version of an existing policy that was set to 'confirmation' (click), and approve it; open its settings.",
+                              "Negative: approve a new Leave or Work from home policy from the writer; open its settings."
+                    ],
+                    "expected": "Step 2: acknowledged by one-time code. Step 3: the employee is asked for the code mailed to them, not just a tick. Step 4: the existing policy keeps 'confirmation' (HR's earlier choice is never changed). Step 5: confirmation (click), as before. HR can still change the method on any policy.",
+                    "stories": [
+                              "Screens/Help desk/HLP-14 policy writer",
+                              "Screens/People/PPL-43 BFSI declarations (code of conduct)"
+                    ],
+                    "note": "Builder 2 Dec 2026: TARGET.conduct.method = 'otp' in policy-writer-rules.ts; the writer's create uses it for a new policy only (an existing policy's new version never touches method). Tests: policy-writer-rules.spec (conduct otp; leave, work from home, notice, POSH click) and service-desk-hlp14 e2e (an approved code of conduct draft creates an otp policy; the existing click policy stays click)."
+          },
+          {
+                    "id": "MT-3035-DEMO-BFSI-SCORECARD",
+                    "area": "3035: demo data to try the BFSI code-of-conduct sign-off and the scorecard on a phone",
+                    "screen": "BfsiPhone (Me › Declarations › Annual declarations at phone width) and ScorecardPhone (Hiring › Interviews › <interview> at phone width)",
+                    "url": "http://localhost:3000/yx/me/declarations/annual and /yx/hiring/interviews/<the YX TEST interview> (390 x 844)",
+                    "account": "Run apps/api/prisma/scripts/demo-compliance-interview.ts first. Officer hr@demo-org.test (Lakshmi, Compliance Officer (YX TEST) grant); designated person arjun@demo-org.test; panel panel@demo-org.test (Divya); someone not on the panel (arjun@).",
+                    "steps": [
+                              "As Arjun on a phone open Annual declarations: press Send OTP to attest without the tick; tick, send, type a wrong code and Sign off; then the code from Mailpit.",
+                              "As Lakshmi open People › BFSI declarations (desk): find Arjun on the register.",
+                              "As Divya on a phone open Hiring › Interviews and the YX TEST Meera Iyer interview: press Submit scorecard with nothing rated; rate each skill and Save draft; press Submit with no recommendation; choose Yes and submit, confirming.",
+                              "As Arjun open the same interview link.",
+                              "Run the seed again twice."
+                    ],
+                    "expected": "Step 1: 'Tick that you have read…' and nothing sent; 'That code is not right or has expired…'; then Signed off: Code of conduct (YX TEST). Step 2: Arjun listed. Step 3: 'Rate <skill>.' and nothing sent; toast Draft saved; 'Choose your recommendation.'; toast Scorecard submitted, read-only with Passes the bar. Step 4: refused, no form. Step 5: the first run after a submit adds one new interview to fill; the next says 'Nothing to add'. Each rating option is at least 44 x 44 px.",
+                    "stories": [
+                              "Screens/People/PPL-43 BFSI declarations (code of conduct)",
+                              "Screens/Hiring/HIR-07 scorecard (phone)"
+                    ],
+                    "note": "Builder walk 2 Dec 2026 (headless Chrome 390 x 844, own servers and own database, real API): officer register 200 with Arjun, Arjun's register call 403; BfsiPhone loads for Arjun with the seeded policy, no tick refused; Divya (designated for the walk only, then removed) wrong code refused (400, reason shown), mailed code signed off; scorecard: Rate <skill> before rating, Draft saved, Choose your recommendation, Scorecard submitted (screenshots); Arjun 403, no form. No sideways scroll, tab bar fixed. Found and fixed: Segment options were 42 px wide (1-5 ratings); now min 44 px (forms.css, guard in forms-css.test). Arjun's own sign-off left for the founder. The officer is hr@ not compliance@: compliance@ must set up a second step before it can sign in."
+          },
+          {
+                    "id": "MT-2751-LRN14-DROPPED",
+                    "area": "Small leftovers (2 Dec order): LRN-14 Skills library admin dropped (answers 2671, 2751: one library, edited in Settings › Performance)",
+                    "screen": "Performance › Skills & competencies (the one skills library); Storybook Screens/Learning",
+                    "url": "http://localhost:3000/yx/performance/competencies",
+                    "account": "HR Admin (perf.setup.manage); an L&D admin with learning.manage only.",
+                    "steps": [
+                              "As HR open Performance › Skills & competencies; add a skill and rename it.",
+                              "Open Learning › My skills as an employee and check the renamed skill shows there.",
+                              "Negative: in Storybook look for 'Screens/Learning/LRN-14 · Skills library admin'.",
+                              "Negative: as the L&D admin without perf.setup.manage, look for a second skills editor under Learning."
+                    ],
+                    "expected": "Step 1: saved with the toast. Step 2: the same skill name (one library). Step 3: gone (the dropped design). Step 4: none; Learning reads the one library and does not edit it.",
+                    "stories": [],
+                    "note": "Negative only in the kit: the design-live guard and story guards pass without the screen (full kit vitest). The LRN-14 extras (usage counts per skill) join Settings › Performance later, as 2671 says."
+          },
+          {
+                    "id": "MT-3015-DESK-EXIT-CLEARANCE-CARD",
+                    "area": "3015: the desk resignation page shows the leaver's clearance and assets to return, read only",
+                    "screen": "Me › Resign (desk), with a resignation accepted",
+                    "url": "http://localhost:3000/yx/me/resignation",
+                    "account": "An employee serving notice with clearance items and an issued laptop; an employee who has only just resigned (not accepted); HR Admin.",
+                    "steps": [
+                              "As the leaver, on a desk, open Me › Resign. Read 'Clearance and assets to return' under the approval.",
+                              "As HR, sign off the finance item; reload the page as the leaver.",
+                              "Negative: look for any button, field or link inside the card.",
+                              "Negative: as the employee whose resignation is only sent (no clearance yet), open the page; as someone who has not resigned, open it."
+                    ],
+                    "expected": "Step 1: 'Exit clearance: N of M done. Each team signs off its own step.' with each step, its team and Open or Done <date>; the laptop with its kind and tag. Step 2: the finance step shows Done with today's date. Step 3: none (read only; HR's notes and recovery amounts never show). Step 4: the card says HR adds the steps once the resignation is accepted (or does not show when there is no exit); the not-resigned person sees the Resign form.",
+                    "stories": [
+                              "Screens/People/PPL-18 · Resignation (Accepted · clearance and assets to return (3015); clearance not added yet)"
+                    ],
+                    "note": "Positive and negative (kit exit-steps-card.test 2: steps, teams, statuses, assets; no buttons or fields; nothing yet; web yx-me-exit.test: the desk card for an accepted resignation, none without an exit). Uses GET /lifecycle/me/exit (own only, no notes or amounts; its e2e is exit-team-summary)."
+          },
+          {
+                    "id": "MT-3016-MY-TEAM-MEMBER-DRAWER",
+                    "area": "3016: My team (desk) rows open the team member summary in a side drawer",
+                    "screen": "People › My team › a row",
+                    "url": "http://localhost:3000/yx/people/team",
+                    "account": "Manager (panel@, Divya) with direct reports and a lead under her; a lead's report; a joiner on her list; HR Admin without a reporting line.",
+                    "steps": [
+                              "As the manager open My team and press a direct report's row. Read the drawer.",
+                              "Press a row of someone who reports to one of her leads (if listed) or open /yx/people/team and pick an indirect report.",
+                              "Press 'Open full record' in the drawer.",
+                              "Negative: press a joiner's row (not started yet).",
+                              "Negative: as HR without a reporting line, call GET /api/v1/time/team/<that id>/summary; look for pay, bank, ID, address or medical details in the drawer."
+                    ],
+                    "expected": "Step 1: a drawer with the name, role · team · location, Today (In, Late N min, On leave...), Checked in, This month, Leave balance and Open requests (leave and attendance fixes) or 'Nothing waiting'. Step 2: also 'Reports to <lead>'. Step 3: the person's record opens. Step 4: the onboarding journey opens (as before), no drawer. Step 5: 404; none of those details anywhere.",
+                    "stories": [
+                              "Screens/People/PPL-08 · Team page (Manager · a member in the side drawer (3016); member drawer, not in my team)"
+                    ],
+                    "note": "Positive and negative (kit team-member-drawer.test 2: the summary, the full record, not in my team, no personal words, closed without a person). Same call and manager-chain rule as the phone page (GET /time/team/:employeeId/summary; e2e exit-team-summary)."
+          },
+          {
+                    "id": "MT-3017-PHONE-MEMBER-NUDGE",
+                    "area": "3017: Send a nudge on the phone team member page (the existing check-in nudge)",
+                    "screen": "Home › Team › Everyone › a person (phone)",
+                    "url": "http://localhost:3000/yx/people/team/<employee id>",
+                    "account": "Manager (panel@, Divya); one of her reports not checked in yet today; another who has checked in; a peer.",
+                    "steps": [
+                              "As the manager, on a phone, open the report who has not checked in. Press 'Send a nudge'.",
+                              "Press it again (now 'Reminded').",
+                              "Negative: open the report who has already checked in today.",
+                              "Negative: have the report check in after the page loaded, then press 'Send a nudge' on a fresh load before refreshing (or call the nudge twice).",
+                              "Negative: as a peer, call POST /api/v1/time/people/<that id>/nudge."
+                    ],
+                    "expected": "Step 1: toast '<name> was reminded to check in'; the button turns to 'Reminded'; the person gets the reminder. Step 2: nothing more is sent. Step 3: no 'Send a nudge' button (only while not in yet). Step 4: '<first name> was not reminded' with the server's reason (already checked in / already reminded today). Step 5: 404.",
+                    "stories": [
+                              "Screens/Mobile/Home tabs (Home · Team · member · live)"
+                    ],
+                    "note": "Positive and negative (kit mobile-team-member.test 3017: sent with toast and Reminded, no button when in, refused shows the reason, no button without the call; web yx-team-member.test: posts /time/people/:id/nudge, refused reason, no button when in; api e2e exit-team-summary: the manager above reminds once, again 409, a peer and company B 404, oneself 400)."
+          },
+          {
+                    "id": "MT-3023-CMP02-RETIRED",
+                    "area": "3023: CMP-02 Statutory set-up retired as a duplicate of Payroll set-up (PAY-16) and the statutory page",
+                    "screen": "Payroll › Set-up (registrations, legal options); Payroll › Statutory; Settings 1.x Legal entities and 4.7 Statutory set-up links",
+                    "url": "http://localhost:3000/yx/payroll/setup",
+                    "account": "Payroll Manager (payroll.statutory.manage); HR Admin.",
+                    "steps": [
+                              "As the Payroll Manager open Payroll › Set-up: check registrations per entity and statute, and the dated legal options (PF wage basis, bonus rate).",
+                              "Open Payroll › Statutory: check the filings per statute.",
+                              "Open Settings › Legal entities and Settings › Statutory set-up and press 'Open statutory set-up'.",
+                              "Negative: in Storybook look for 'Screens/Compliance/CMP-02 · Statutory set-up'.",
+                              "Negative: in the compliance desk menu, look for a 'Statutory set-up' item."
+                    ],
+                    "expected": "Step 1 and 2: unchanged (no rate or rule changed). Step 3: both links open Payroll › Set-up (PAY-16). Step 4: gone; the design-live guard lists it under retired with the reason. Step 5: not there (Statutory hub, Registers, TDS & Form 16, Missing IDs, Rules & updates).",
+                    "stories": [],
+                    "note": "Filing mode (how each return is filed) still waits for a partner connector (2611). Full kit vitest passes with the screen retired (the guard's retired check: no story left, reason given). Nothing for the CA: no rates, ceilings or logic changed."
+          },
+          {
+                    "id": "MT-3025-LEARNING-SKILLS-LIBRARY-LINK",
+                    "area": "3025: Learning menu › Skills library opens Performance › Skills & competencies (one library, answer 2671)",
+                    "screen": "Learning menu",
+                    "url": "http://localhost:3000/yx/learning",
+                    "account": "HR Admin with perf.setup.manage; an L&D admin with learning.manage only; an employee; a manager.",
+                    "steps": [
+                              "As HR open the Learning menu and press 'Skills library'.",
+                              "Check which menu item is highlighted on that page.",
+                              "Negative: as the L&D admin without perf.setup.manage, open the Learning menu.",
+                              "Negative: as an employee and as a manager, open the Learning menu."
+                    ],
+                    "expected": "Step 1: Performance › Skills & competencies opens (the one library). Step 2: Performance › Skills & competencies (the page stays Performance's). Step 3 and 4: no 'Skills library' entry.",
+                    "stories": [],
+                    "note": "Positive and negative (web yx-nav.test: the entry and its link with perf.setup.manage; none for L&D without it, an employee, a manager or support; the active link on the page is Performance's)."
           }
 ]
