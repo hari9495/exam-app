@@ -188,8 +188,8 @@ describe('Tier 3 small items (88, 89, 94)', () => {
       return f.id;
     });
     expect((await api('mgr', 'get', `/time/timesheets/${sheet}/files/${waiting}`).expect(400)).body.message).toMatch(/still being checked/);
-    // The upload itself: the scanner passes it (bounded wait).
-    for (let i = 0; i < 50 && (await inA((tx) => tx.file.findUniqueOrThrow({ where: { id: fileId } }))).scanStatus !== 'clean'; i++) await new Promise((r) => setTimeout(r, 200));
+    // The upload itself: no scanner runs in the e2e app, so mark it clean as the scanner would (as contract-labour and expenses do).
+    await inA((tx) => tx.file.updateMany({ where: { id: fileId, scanStatus: 'pending' }, data: { scanStatus: 'clean', scannedAt: new Date() } }));
     const got = await open('mgr').buffer(true).parse((res, cb) => { const chunks: Buffer[] = []; res.on('data', (c: Buffer) => chunks.push(c)); res.on('end', () => cb(null, Buffer.concat(chunks))); }).expect(200);
     expect((got.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
     expect(got.headers['content-type']).toBe('application/pdf');
