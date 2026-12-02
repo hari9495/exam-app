@@ -67,8 +67,8 @@ export const Documents: S = { name: 'Me · documents, letters, certificates', re
 export const Policy: S = { name: 'Me · policy acknowledgement (click)', render: () => <MobilePolicyAckScreen /> };
 export const PolicyOtp: S = { name: 'Me · policy acknowledgement (OTP)', render: () => <MobilePolicyAckScreen method="otp" /> };
 export const PolicyDone: S = { name: 'Me · policy acknowledged', render: () => <MobilePolicyAckScreen done /> };
-export const Growth: S = { name: 'Me · goals, check-ins, 1:1s, review', render: () => <MobileGrowthScreen /> };
-export const GrowthPip: S = { name: 'Me · PIP acknowledgement', render: () => <MobileGrowthScreen pip /> };
+export const Growth: S = { name: 'Me · growth hub (goals, reviews, 1:1s; 2993)', render: () => <MobileGrowthScreen /> };
+export const GrowthPip: S = { name: 'Me · growth hub with an improvement plan', render: () => <MobileGrowthScreen pip /> };
 export const Learning: S = { name: 'Me · learning, my tests, skills', render: () => <MobileLearningScreen /> };
 export const Help: S = { name: 'Me · help centre and my tickets', render: () => <MobileHelpTicketsScreen /> };
 export const HelpEmpty: S = { name: 'Me · help centre · no tickets', render: () => <MobileHelpTicketsScreen empty /> };

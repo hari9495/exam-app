@@ -75,7 +75,8 @@ export function meGroups(nav: NavArea[]): LiveMobileMe['groups'] {
   const own = Boolean(navHref(nav, 'approvals'));
   return [
     { label: 'About me', rows: rows(nav, [['profile', 'profile', 'Profile'], ['documents', 'my-documents', 'Documents and letters'], ['policies', 'desk-policies', 'Policies']]) },
-    { label: 'Growth', rows: rows(nav, [['goals', 'goals', 'Goals, feedback and 1:1s'], ['learning', 'my-learning', 'Learning and my tests'], ['jobs', 'hiring-internal-jobs', 'Internal jobs and referrals']]) },
+    // 2993: Goals, reviews, an improvement plan and 1:1s open the Growth hub (Me › Growth), which lists the ones the person can see.
+    { label: 'Growth', rows: rows(nav, [['goals', 'goals', 'Goals, feedback and 1:1s'], ['learning', 'my-learning', 'Learning and my tests'], ['jobs', 'hiring-internal-jobs', 'Internal jobs and referrals']]).map((r) => (r.id === 'goals' ? { ...r, href: '/yx/me/growth' } : r)) },
     { label: 'Help', rows: rows(nav, [['help', 'desk-help', 'Help centre and my tickets'], ['speakup', 'desk-speakup', 'Speak up', 'Grievance, POSH or ethics concern'], ['accident', 'desk-accident', 'Report an accident', "An injury at work, yours or someone else's"]]) },
     {
       label: 'Settings',

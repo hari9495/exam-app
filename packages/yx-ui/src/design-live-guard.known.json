@@ -121,7 +121,6 @@
     "proctoring: TestCentresScreen",
     "settings: MobileCustomRequestScreen",
     "settings: MobileDocumentsScreen",
-    "settings: MobileGrowthScreen",
     "settings: MobileMyExitScreen",
     "settings: MobileRewardsScreen",
     "settings: MobileTeamMemberScreen",
