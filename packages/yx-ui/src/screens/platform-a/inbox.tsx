@@ -26,7 +26,7 @@ import { DesktopFrame, PhoneFrame } from '../_kit/frames';
 import { HOLIDAYS_2026, ME, TODAY } from '../_kit/data';
 import { ListPage, bulkApprovable, bulkNotApprovable, homePanel, leaveEffect, toneFor, validateDelegation } from './platform-kit';
 import { PEOPLE, type ApprovalRow, type MyRequest, type NotifCategory, type PlatformNotification } from './platform-data';
-import { useRequestStatus, useYxT } from '../../i18n';
+import { useRequestStatus, useRequestWhere, useYxT } from '../../i18n';
 
 /* ================================================================ PLT-03 Notifications inbox */
 
@@ -1760,10 +1760,12 @@ const RANK: Record<MyRequest['status'], number> = { 'Sent back': 0, Draft: 1, Pe
 const byNeed = (rows: MyRequest[]) => [...rows].sort((a, b) => RANK[a.status] - RANK[b.status] || b.submitted.getTime() - a.submitted.getTime());
 
 function WhereItIs({ r }: { r: MyRequest }) {
+  // 2951: worded in the reader's language from the parts the web passes.
+  const where = useRequestWhere();
   return (
     <span className="yx-plt-list__main">
-      <span className={r.status === 'Sent back' ? 'yx-plt-warn' : undefined}>{r.latestStep}</span>
-      {r.waitingOn && r.status === 'Pending' && <span className="yx-plt-muted">With {r.waitingOn}</span>}
+      <span className={r.status === 'Sent back' ? 'yx-plt-warn' : undefined}>{r.where ? where.line(r.where) : r.latestStep}</span>
+      {r.waitingOn && r.status === 'Pending' && <span className="yx-plt-muted">{where.with(r.waitingOn)}</span>}
     </span>
   );
 }

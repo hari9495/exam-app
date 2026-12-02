@@ -637,12 +637,14 @@ export function ProfileMenu({
   defaultOpen,
   links = [],
 }: ProfileMenuProps) {
+  // 2950: the account menu in the reader's language.
+  const tp = useYxT('profileMenu');
   // The menu hands focus back to the avatar when it closes; that focus must not pop the tooltip up (founder AF-08).
   const [quiet, setQuiet] = useState(false);
   return (
     <Menu defaultOpen={defaultOpen} modal={false} onOpenChange={(o) => !o && setQuiet(true)}>
-      <Tooltip content="Your account" open={quiet ? false : undefined}>
-        <MenuTrigger className="yx-topbar__profile" aria-label={`Account menu for ${name}`} onPointerLeave={() => setQuiet(false)} onBlur={() => setQuiet(false)}>
+      <Tooltip content={tp('yours')} open={quiet ? false : undefined}>
+        <MenuTrigger className="yx-topbar__profile" aria-label={tp('menuFor', { name })} onPointerLeave={() => setQuiet(false)} onBlur={() => setQuiet(false)}>
           <Avatar name={name} src={photoUrl} size={32} />
         </MenuTrigger>
       </Tooltip>
@@ -653,7 +655,7 @@ export function ProfileMenu({
         </div>
         <MenuSeparator />
         <MenuItem icon={User} onSelect={onProfile}>
-          My profile
+          {tp('profile')}
         </MenuItem>
         {links.map((l) => (
           <MenuItem key={l.label} icon={l.icon} onSelect={l.onSelect}>
@@ -661,24 +663,24 @@ export function ProfileMenu({
           </MenuItem>
         ))}
         <MenuItem icon={SlidersHorizontal} onSelect={onPreferences}>
-          Preferences
+          {tp('preferences')}
         </MenuItem>
         <MenuSeparator />
-        <MenuLabel>Density</MenuLabel>
+        <MenuLabel>{tp('density')}</MenuLabel>
         <DM.RadioGroup value={density} onValueChange={(v) => onDensityChange?.(v as DensityChoice)}>
-          <RadioItem value="comfortable">Comfortable</RadioItem>
-          <RadioItem value="compact">Compact</RadioItem>
+          <RadioItem value="comfortable">{tp('comfortable')}</RadioItem>
+          <RadioItem value="compact">{tp('compact')}</RadioItem>
         </DM.RadioGroup>
         <MenuSeparator />
-        <MenuLabel>Theme</MenuLabel>
+        <MenuLabel>{tp('theme')}</MenuLabel>
         <DM.RadioGroup value={theme} onValueChange={(v) => onThemeChange?.(v as ThemeChoice)}>
-          <RadioItem value="light">Light</RadioItem>
-          <RadioItem value="dark">Dark</RadioItem>
-          <RadioItem value="system">Same as system</RadioItem>
+          <RadioItem value="light">{tp('light')}</RadioItem>
+          <RadioItem value="dark">{tp('dark')}</RadioItem>
+          <RadioItem value="system">{tp('system')}</RadioItem>
         </DM.RadioGroup>
         <MenuSeparator />
         <MenuItem icon={LogOut} onSelect={onSignOut}>
-          Sign out
+          {tp('signOut')}
         </MenuItem>
       </MenuContent>
     </Menu>

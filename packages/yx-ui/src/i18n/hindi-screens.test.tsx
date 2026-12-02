@@ -13,7 +13,8 @@ import { DETAIL, MY_PAYSLIPS, PREVIOUS } from '../screens/pay/live/fixtures-5j';
 import { HelpCentreScreen } from '../screens/ops/helpdesk';
 import { liveHelp } from '../screens/ops/helpdesk-live-samples';
 import { NotificationCentre } from '../components/notify';
-import { MobileTabBar, TopBar } from '../components/shell';
+import { MobileTabBar, ProfileMenu, TopBar } from '../components/shell';
+import { AccessibilityMenu } from '../components/accessibility';
 
 // T2-G 84b (answer 2743): the self-service pages in Hindi for a Hindi reader; English without the provider (English
 // readers, and every page not yet in Hindi). Positive and negative per page.
@@ -226,5 +227,25 @@ describe('Phone shell', () => {
     expect(screen.getByText('Home')).toBeInTheDocument();
     expect(screen.getByText('Jobs')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Search people, requests, actions' })).toBeInTheDocument();
+  });
+});
+
+// 2950: the top bar's account menu and accessibility menu.
+describe('Account and accessibility menus', () => {
+  it('a Hindi reader: both menus in Hindi', () => {
+    const menu = hi(<ProfileMenu name="Lakshmi V" email="lakshmi@x.test" theme="system" density="comfortable" defaultOpen />);
+    expect(screen.getByText('मेरी प्रोफ़ाइल')).toBeInTheDocument();
+    expect(screen.getByText('साइन आउट करें')).toBeInTheDocument();
+    menu.unmount();
+    hi(<AccessibilityMenu defaultOpen />);
+    expect(screen.getByRole('heading', { name: 'सुगमता' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /बड़े अक्षर/ })).toBeInTheDocument();
+  });
+  it('negative: English without the provider', () => {
+    const menu = render(<ProfileMenu name="Lakshmi V" defaultOpen />);
+    expect(screen.getByText('Sign out')).toBeInTheDocument();
+    menu.unmount();
+    render(<AccessibilityMenu defaultOpen />);
+    expect(screen.getByRole('heading', { name: 'Accessibility' })).toBeInTheDocument();
   });
 });

@@ -40,7 +40,7 @@ import { Select } from '../../components/select';
 import { TimesheetApprovalCard } from '../../components/notify';
 import { ConfirmDialog } from '../../components/overlay';
 import { formatDate, formatINR } from '../../lib/format';
-import { useRequestStatus, useYxT } from '../../i18n';
+import { useRequestStatus, useRequestWhere, useYxT, type RequestWhere } from '../../i18n';
 import { StatusBadge as DeskStatusBadge } from '../desk/desk-kit';
 import type { MyTicketRow } from '../desk/types';
 import { MessageBody } from '../desk/desk-kit';
@@ -58,7 +58,8 @@ import './settings.css';
 
 /** T2-H: the Requests tab with My requests and the approvals waiting for the person (the same calls as their pages). */
 export interface LiveMobileRequests {
-  mine: { id: string; title: string; sub: string; status: string; tone: BadgeTone; href: string }[];
+  /** `where` (2951): the parts of the line under the title; the kit words them (`sub` is the fallback). */
+  mine: { id: string; title: string; sub: string; where?: RequestWhere; status: string; tone: BadgeTone; href: string }[];
   /** Waiting for the person to decide; null when they approve nothing. */
   team: { id: string; title: string; sub: string; due?: string; dueSoon?: boolean; href: string }[] | null;
   /** New request (the request type picker), when the person can raise one. */
@@ -72,6 +73,7 @@ export function MobileRequestsTabScreen({ defaultSegment = 'mine', manager = tru
   const [seg, setSeg] = useState(defaultSegment);
   // T2-G 2914: the status words in the reader's language.
   const sw = useRequestStatus();
+  const where = useRequestWhere();
   if (live) {
     const go = (href: string) => () => live.onNavigate(href);
     const list = seg === 'mine' || !live.team ? live.mine : null;
@@ -93,7 +95,7 @@ export function MobileRequestsTabScreen({ defaultSegment = 'mine', manager = tru
           list.length ? (
             <MList label="My requests">
               {list.map((r) => (
-                <MRow key={r.id} title={r.title} sub={r.sub} onClick={go(r.href)} end={<Badge tone={r.tone}>{sw(r.status)}</Badge>} />
+                <MRow key={r.id} title={r.title} sub={r.where ? where.short(r.where) : r.sub} onClick={go(r.href)} end={<Badge tone={r.tone}>{sw(r.status)}</Badge>} />
               ))}
             </MList>
           ) : (

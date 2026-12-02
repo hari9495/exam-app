@@ -9,8 +9,11 @@ import { signIn } from './fixtures/sign-in';
 // NEXT_PUBLIC_API_BASE=http://localhost:3501/api/v1, WEB_BASE_URL=http://localhost:3500).
 
 const PASSWORD = 'Passw0rd!2026';
-// Bengaluru holidays in the seed (seed-time.ts) that fall on weekdays.
-const HOLIDAYS = ['2026-10-20', '2026-11-09', '2026-12-24', '2026-12-25', '2027-01-01', '2027-01-15', '2027-01-26', '2027-03-26', '2027-04-07'];
+// Bengaluru holidays in the seed (seed-time.ts), all of them (2952: the 2027 ones too, as the picked days move on).
+const HOLIDAYS = [
+  '2026-10-02', '2026-10-20', '2026-11-01', '2026-11-09', '2026-12-24', '2026-12-25', '2027-01-01', '2027-01-15', '2027-01-26', '2027-03-26',
+  '2027-04-07', '2027-05-01', '2027-08-15', '2027-09-04', '2027-10-02', '2027-10-09', '2027-10-29', '2027-11-01', '2027-12-25',
+];
 
 /** Two working weekdays in a row (Mon–Fri, no holiday), a few weeks out; a later run picks a later pair. */
 function twoWorkdays(): [string, string] {

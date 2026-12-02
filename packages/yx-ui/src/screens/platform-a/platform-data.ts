@@ -1,6 +1,7 @@
 // Fictional sample data for Platform & shared screens (Kaveri Foods Pvt Ltd). Deterministic.
 import type { ApprovalStep } from '../../components/timeline';
 import { TODAY } from '../_kit/data';
+import type { RequestWhere } from '../../i18n';
 
 export const at = (day: number, h = 9, m = 0, month = 8) => new Date(2026, month, day, h, m);
 export const d = (day: number, month = 8) => new Date(2026, month, day);
@@ -105,6 +106,8 @@ export interface MyRequest {
   submitted: Date;
   status: 'Pending' | 'Approved' | 'Rejected' | 'Sent back' | 'Withdrawn' | 'Draft';
   latestStep: string;
+  /** 2951: the parts of "where it is"; the kit words them in the reader's language (latestStep is the fallback). */
+  where?: RequestWhere;
   waitingOn?: string;
   raisedBy?: string;
   /** Leave: first day, so approved leave that hasn't started can be cancelled. */

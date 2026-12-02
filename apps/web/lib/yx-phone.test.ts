@@ -69,6 +69,10 @@ describe('requests and Home', () => {
     expect(rows.map((r) => r.title)).toEqual(['New', 'Old']);
     expect(rows[0]).toMatchObject({ status: 'Pending', sub: 'With Karthik S since 9 Nov 2026' });
     expect(rows[1]).toMatchObject({ status: 'Approved', tone: 'success' });
+    // 2951: the parts for the kit's words; a decided one without a date is still 'Sent'.
+    expect(rows[0].where).toEqual({ state: 'pending', on: new Date('2026-11-09T05:00:00Z'), waitingOn: 'Karthik S' });
+    expect(rows[1].where).toEqual({ state: 'approved', on: new Date('2026-11-02T05:00:00Z') });
+    expect(mineRows([{ requestId: 'c', type: 'Leave', title: 'x', status: 'withdrawn', submittedAt: '2026-11-01T05:00:00Z', decidedAt: null, step: null, waitingOn: ['Z'], raisedBy: null }])[0].where).toEqual({ state: 'pending', on: new Date('2026-11-01T05:00:00Z') });
   });
 
   it('Team: soonest due first; overdue, today and later', () => {

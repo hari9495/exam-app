@@ -30732,5 +30732,61 @@
                               "Screens/Ops/VIS-02 my visitors (phone)"
                     ],
                     "note": "No new API: each phone screen takes its desk page's live props and calls. My visitors on a phone is the VIS-02 phone design made live. Not built (desk page not live, or a duplicate): Careers (duplicate of the internal jobs and referrals phones), Custom request (no custom request types live), Growth (goals, reviews, PIP and 1:1s on one phone hub: no single desk page), My exit (no clearance or asset-return view for the employee), Rewards (points and catalogue not live), Speak up (HLP-06 already renders its phone layout live), Team member (no manager member page), To-dos (no full to-do list page); questions 2993-2998. Kit: mobile-live-4 10 tests. Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API): every screen loaded with no page errors, no sideways scroll and the tab bar fixed at the bottom; the only console errors were the expected refusals (404 not found, 403 not designated). Touch targets: radio and checkbox hit areas, short breadcrumb links and the notice bar's 'Set it up' link were under 44 px on phones and are fixed in the kit (phone CSS, same commit). Arjun (presence on for the walk, then reset): Give consent showed the notice and gave the toast 'Consent given'; Withdraw then Keep it changed nothing. My visitors: Send invite empty gave \"Enter the visitor's name.\"; a full invite gave 'Invite sent ... pass V-... for 4 Dec 2026'. Give kudos: Send empty gave 'Choose at least one person to thank.'; a full one gave 'Kudos sent to Anitha Rao.' and returned to Recognition. Learning: nothing assigned shows the empty state; Catalogue opens the catalogue. Divya: Probation, Confirm with no comments was refused with the comments error; with a comment, \"Nikhil Rao's confirmation sent to HR for approval\". Admin (no employee record) sees the no-record state."
+          },
+          {
+                    "id": "MT-T2G-2950-HI-ACCOUNT-MENUS",
+                    "area": "Hindi screens (84b follow-up 2950): the top-bar account menu and accessibility menu in the reader's language",
+                    "screen": "Top bar: account menu (avatar) and Accessibility menu, desk",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "Employee (demo org) with language set to Hindi in My preferences; the same employee with English.",
+                    "steps": [
+                              "With the language set to Hindi, press the avatar in the top bar. Read every item, then open Density and Theme.",
+                              "Press the Accessibility button in the top bar. Read the panel; press Bigger text, turn on Big cursor, then press Reset all.",
+                              "Open the account menu's My security, Delegation and Notification preferences entries.",
+                              "Negative: set the language back to English and open both menus again.",
+                              "Negative: with Hindi on, look for any English word left in either menu (only your name and the product name may stay)."
+                    ],
+                    "expected": "Step 1: 'मेरी प्रोफ़ाइल', 'पसंद', 'घनत्व' (खुला / सघन), 'रंग-रूप' (हल्का / गहरा / सिस्टम जैसा), 'साइन आउट करें'. Step 2: heading 'सुगमता'; 'बड़े अक्षर' raises the size note 'अक्षरों का आकार 110 %'; Big cursor shows 'चालू'; 'सब पहले जैसा करें' gives the toast 'सुगमता पसंद फिर से सामान्य है'. Step 3: menu words 'मेरी सुरक्षा', 'काम सौंपना', 'सूचना की पसंद'. Step 4: all words are English again ('My profile', 'Sign out', 'Accessibility'). Step 5: no English words left. No page scroll at 1278 x 635.",
+                    "stories": [
+                              "Components/Accessibility (In top bar · Hindi, Profile menu · Hindi)"
+                    ],
+                    "note": "Positive and negative (kit hindi-screens 'Account and accessibility menus': Hindi words shown, English 'Sign out' and 'Accessibility' absent; i18n guard HI keys are a subset of EN). Kit namespaces profileMenu and a11y through useYxT; web nav keys me, delegation, notification-prefs in en.json and hi.json."
+          },
+          {
+                    "id": "MT-T2G-2951-HI-REQUEST-WHERE",
+                    "area": "Hindi screens (84b follow-up 2951): the \"where it is\" line on My requests, worded by the kit in the reader's language",
+                    "screen": "Me › My requests (desk list and phone list) and the phone Requests tab › Mine",
+                    "url": "http://localhost:3000/yx/me/requests",
+                    "account": "Employee (demo org) with one pending request at a step, one approved and one rejected; language Hindi, then English.",
+                    "steps": [
+                              "With Hindi on, open My requests on the desk. Read the Where it is column for the pending, approved and rejected requests.",
+                              "On a phone (or a narrow window) open the Requests tab › Mine. Read the line under each request.",
+                              "Open the phone My requests list (/yx/me/requests on the phone) and read the same lines.",
+                              "Negative: switch the language to English and open the same pages.",
+                              "Negative: with Hindi on, look for any English left in those lines (only people's and step names may stay as typed)."
+                    ],
+                    "expected": "Step 1: pending 'Manager (चरण 2 में से 1)' with '<name> के पास'; approved '<date> को मंज़ूर'; rejected '<date> को नामंज़ूर'; withdrawn 'वापस लिया'. Step 2: pending '<date> से <name> के पास' (or '<date> को भेजा' when nobody holds it); approved '<date> को मंज़ूर'. Step 3: same as step 1. Step 4: 'Manager (step 1 of 2)', 'With <name>', 'Approved on 3 Dec 2026', 'With <name> since 1 Dec 2026'. Step 5: none. Dates use Hindi month names. No page scroll at 1278 x 635.",
+                    "stories": [
+                              "Screens/Platform/Inbox & requests (PLT-06 · My requests · Hindi; PLT-06 · My requests · phone · Hindi)",
+                              "Screens/Mobile/Requests and Me tabs (Requests tab · mine · Hindi)"
+                    ],
+                    "note": "Positive and negative (kit request-where.test 5: English and Hindi on desk, phone list and Requests tab, English lines absent in Hindi, rows without parts keep the web words; web yx-me-pages and yx-phone tests check the parts passed). The web passes status, date, step and who (RequestWhere); the kit's useRequestWhere words them (namespace requestWhere, en + hi)."
+          },
+          {
+                    "id": "MT-T2G-2952-TEST-DATES-SWEEP",
+                    "area": "Test health (84b follow-up 2952): tests that hid a fixed month or date and would break as the calendar moves",
+                    "screen": "No screen: the test suites (api e2e, web jest, kit vitest, web Playwright)",
+                    "url": "http://localhost:3000/yx/hiring/bias-audits",
+                    "account": "HR Admin (bias audits page); an employee who referred a hire (My referrals); an employee with geofenced clock-in (My attendance).",
+                    "steps": [
+                              "As HR open Hiring › Bias audits with an audit valid for a year: read the status and the valid-until date.",
+                              "As the referrer open My referrals for a person joining tomorrow; as HR try to mark their bonus paid.",
+                              "Clock in from inside the second check-in point just after midnight on the 1st of a month (India time), then open My attendance for this month.",
+                              "Negative: as HR open Bias audits when the audit has expired.",
+                              "Negative: clock in from outside every check-in point."
+                    ],
+                    "expected": "Step 1: 'Audit valid' and the date a year ahead. Step 2: joined on tomorrow's Indian date, bonus due 60 days later, marking it paid refused with 'The bonus is due on <date>. Mark it paid after that.'. Step 3: the punch shows in this month's attendance (not last month's). Step 4: the blocked message for New York City jobs. Step 5: refused and recorded as outside.",
+                    "stories": [],
+                    "note": "Sweep: web jest run with the clock moved to 1 Apr 2027 00:15 IST (UTC still 31 Mar) found hir23; run again at Sunday 1 Aug 2027 00:20 IST: 266/266 suites pass. Kit vitest at 1 Apr 2027 00:15 IST: 371 files, 7197 tests pass. API e2e by search (the database clock cannot be moved): hir11-12 hire on a fixed 1 Dec 2026 (bonus 'waiting' broke on 30 Jan 2027) now joins tomorrow in India time; time-points-devices used the UTC month (wrong 00:00-05:30 IST on the 1st) now India time. Playwright time-leave missed 2027 seed holidays (29 Oct, 1 Nov 2027). Earlier fixes on their own branches: clra LAST_MONTH (54a4deec2), payroll-5f December (ea80ae817)."
           }
 ]

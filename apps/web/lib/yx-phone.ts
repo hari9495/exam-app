@@ -149,6 +149,8 @@ export function mineRows(rows: MineRow[]): LiveMobileRequests['mine'] {
       id: r.requestId,
       title: r.title,
       sub: r.status === 'pending' ? (r.waitingOn.length ? `With ${r.waitingOn.join(', ')} since ${onDay(r.submittedAt)}` : `Sent ${onDay(r.submittedAt)}`) : r.decidedAt ? `${REQ_LABEL[r.status] ?? 'Decided'} ${onDay(r.decidedAt)}` : `Sent ${onDay(r.submittedAt)}`,
+      // 2951: the parts; the kit words them in the reader's language (sub stays the English fallback).
+      where: r.status === 'pending' || !r.decidedAt ? { state: 'pending' as const, on: new Date(r.submittedAt), ...(r.status === 'pending' && r.waitingOn.length ? { waitingOn: r.waitingOn.join(', ') } : {}) } : { state: (r.status === 'approved' || r.status === 'rejected' ? r.status : 'withdrawn') as 'approved' | 'rejected' | 'withdrawn', on: new Date(r.decidedAt) },
       status: REQ_LABEL[r.status] ?? 'Pending',
       tone: REQ_TONE[r.status] ?? 'info',
       href: '/yx/me/requests',
