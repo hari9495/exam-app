@@ -125,6 +125,8 @@ export interface ApprovalTask {
   approver?: string;
   /** T2-E 49 (2872): the requester is in my direct or whole team. */
   requesterTeam?: 'direct' | 'whole' | null;
+  /** 3012: what the request is about (a timesheet week, ...). */
+  subject?: { type: string; id: string } | null;
 }
 export interface ApprovalHistory {
   /** T2-E 50 (2873): my decisions in the period (`days`), newest first, with the request's present status. */

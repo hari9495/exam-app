@@ -188,8 +188,8 @@ describe('Tier 3 small items (88, 89, 94)', () => {
       return f.id;
     });
     expect((await api('mgr', 'get', `/time/timesheets/${sheet}/files/${waiting}`).expect(400)).body.message).toMatch(/still being checked/);
-    // The upload itself: the scanner passes it (bounded wait).
-    for (let i = 0; i < 50 && (await inA((tx) => tx.file.findUniqueOrThrow({ where: { id: fileId } }))).scanStatus !== 'clean'; i++) await new Promise((r) => setTimeout(r, 200));
+    // The upload itself: no scanner runs in the e2e app, so mark it clean as the scanner would (as contract-labour and expenses do).
+    await inA((tx) => tx.file.updateMany({ where: { id: fileId, scanStatus: 'pending' }, data: { scanStatus: 'clean', scannedAt: new Date() } }));
     const got = await open('mgr').buffer(true).parse((res, cb) => { const chunks: Buffer[] = []; res.on('data', (c: Buffer) => chunks.push(c)); res.on('end', () => cb(null, Buffer.concat(chunks))); }).expect(200);
     expect((got.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
     expect(got.headers['content-type']).toBe('application/pdf');
@@ -197,6 +197,12 @@ describe('Tier 3 small items (88, 89, 94)', () => {
     await api('emp', 'get', `/time/me/timesheet/${sheet}/files/${fileId}`).expect(200);
     // Negative: a peer, another manager, another company: not found.
     for (const who of ['p1', 'mgr2', 'adminB'] as const) await open(who).expect(404);
+    // 3012: the Approvals inbox names the week, and its approver lists the files (the same check); others: not found.
+    const item = ((await api('mgr', 'get', '/workflow/approvals/inbox').expect(200)).body as { requestId: string; subject: { type: string; id: string } | null }[]).find((x) => x.requestId === wf.id);
+    expect(item?.subject).toEqual({ type: 'timesheet', id: sheet });
+    const listed = (await api('mgr', 'get', `/time/timesheets/${sheet}/files`).expect(200)).body.files as { id: string; name: string; scanStatus: string }[];
+    expect(listed.map((f) => f.name)).toEqual(expect.arrayContaining(['client-signoff.pdf', 'waiting.pdf']));
+    for (const who of ['p1', 'mgr2', 'adminB', 'emp'] as const) await api(who, 'get', `/time/timesheets/${sheet}/files`).expect(404);
     // Approved: files stay, no more added or removed.
     await inA((tx) => tx.timesheet.update({ where: { id: sheet }, data: { status: 'approved' } }));
     await add('emp', pdf, 'late.pdf').expect(409);

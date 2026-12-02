@@ -1,5 +1,5 @@
 // Notifications, approvals, request sheet, my requests, delegation (PLT-03…07; APX-D §1.1 Approvals).
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowLeftRight, BellOff, Briefcase, CalendarDays, CalendarPlus, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, FileText, Laptop, LifeBuoy, Mail, MailOpen, MoreHorizontal, Plus, Receipt, Settings as SettingsIcon, UserPlus, Wallet } from 'lucide-react';
 import { Segment } from '../../components/segment';
 import { PageHeader, Card, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
@@ -491,7 +491,54 @@ export interface LiveReassign {
   onFindPeople: (q: string) => void;
   onReassign: (row: ApprovalRow, toUserId: string, reason: string) => Promise<unknown>;
 }
-type LiveDecision = { decide: LiveDecide; today: Date; reassign?: LiveReassign; onlyReassign?: boolean };
+/** 3012: files on the request (a timesheet week's attachments), loaded when it opens; `load` is null for rows with none. */
+export interface LiveApprovalFiles {
+  load: (row: ApprovalRow) => Promise<{ id: string; name: string; scanStatus: string }[]> | null;
+  open: (row: ApprovalRow, file: { id: string; name: string }) => Promise<unknown>;
+}
+type LiveDecision = { decide: LiveDecide; today: Date; reassign?: LiveReassign; onlyReassign?: boolean; files?: LiveApprovalFiles };
+
+/** 3012: the request's files with Open (only once the virus check passed); nothing when the approver may not see them. */
+function RequestFiles({ row, files }: { row: ApprovalRow; files: LiveApprovalFiles }) {
+  const td = useYxT('decision');
+  const [list, setList] = useState<{ id: string; name: string; scanStatus: string }[]>([]);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    let on = true;
+    setList([]);
+    setFailed(null);
+    // A refused list (not an approver of it) shows nothing at all.
+    files.load(row)?.then((x) => on && setList(x), () => undefined);
+    return () => {
+      on = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [row.id]);
+  if (!list.length) return null;
+  return (
+    <Card title={td('files')}>
+      <ul className="yx-plt-list" aria-label={td('files')}>
+        {list.map((f) => (
+          <li key={f.id}>
+            <span>{f.name}</span>
+            {f.scanStatus === 'clean' ? (
+              <Button size="sm" icon={FileText} onClick={() => void files.open(row, f).then(() => setFailed(null), (e: unknown) => setFailed(e instanceof Error && e.message ? e.message : td('fileFailed')))}>
+                {td('open')}
+              </Button>
+            ) : (
+              <span className="yx-plt-muted">{f.scanStatus === 'infected' ? td('fileInfected') : td('fileChecking')}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {failed && (
+        <InlineAlert tone="danger" title={td('fileNotOpened')}>
+          {failed}
+        </InlineAlert>
+      )}
+    </Card>
+  );
+}
 
 function useApprovalDecision(row: ApprovalRow, defaultDecision: Decision, onDone: (text: string) => void, actionable: boolean, live?: LiveDecision) {
   // T2-G 2913: the decision sheet in the reader's language (the design's sample path stays English).
@@ -609,6 +656,7 @@ function useApprovalDecision(row: ApprovalRow, defaultDecision: Decision, onDone
           ))}
         </ul>
       </Card>
+      {live?.files && <RequestFiles row={row} files={live.files} />}
       <ApprovalTimeline steps={approvalSteps(row)} now={live?.today ?? TODAY} />
       {decision && text && (
         <Card title={text.title}>
@@ -788,6 +836,8 @@ export interface LiveApprovals {
   /** T2-E 50 (2873): the "Decided by me" period (days). */
   decidedDays?: 30 | 90 | 365;
   onDecidedDays?: (days: 30 | 90 | 365) => void;
+  /** 3012: a request's files (a timesheet week's), with Open, for its approver. */
+  files?: LiveApprovalFiles;
 }
 
 export interface ApprovalsInboxScreenProps {
@@ -886,7 +936,7 @@ export function ApprovalsInboxScreen({ waiting, sent, history, defaultTab = 'wai
       decide([r.id], t);
     },
     actionable: tab === 'everyone' || (actionable && items.some((x) => x.id === r.id)),
-    live: live ? { decide: (d: 'approve' | 'reject' | 'send_back', reason: string) => live.onDecide(r, d, reason), today, reassign: live.reassign, onlyReassign: tab === 'everyone' } : undefined,
+    live: live ? { decide: (d: 'approve' | 'reject' | 'send_back', reason: string) => live.onDecide(r, d, reason), today, reassign: live.reassign, onlyReassign: tab === 'everyone', files: live.files } : undefined,
   });
   const overdue = overdueCount(items, today);
   // T2-G 84b: the page's words in the reader's language.
@@ -1233,7 +1283,7 @@ export function ApprovalsInboxPhone({ waiting, openId, defaultDecision, state = 
           defaultDecision={current.id === openId ? defaultDecision ?? null : null}
           onDone={(t) => approve(current.id, t)}
           onClose={() => setOpen(null)}
-          live={liveApprovals ? { decide: (d, reason) => liveApprovals.onDecide(current, d, reason), today: liveApprovals.today, reassign: liveApprovals.reassign } : undefined}
+          live={liveApprovals ? { decide: (d, reason) => liveApprovals.onDecide(current, d, reason), today: liveApprovals.today, reassign: liveApprovals.reassign, files: liveApprovals.files } : undefined}
         />
       )}
     </PhoneFrame>
