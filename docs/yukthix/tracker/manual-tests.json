@@ -30666,5 +30666,27 @@
                               "Screens/People/PPL-44 trading pre-clearance (phone)"
                     ],
                     "note": "No new API: each phone screen takes its desk page's live props. BfsiPhone not built: its design is a code-of-conduct attestation by OTP that the desk BFSI page does not have (question 2990). Kit: assets-phone 2, disability-live +1, preclearance-live +1."
+          },
+          {
+                    "id": "MT-T2H-PHONE-4-HIRING",
+                    "area": "T2-H phone part 4, hiring: scorecard, internal jobs and referrals on a phone",
+                    "screen": "At phone width (390 x 844): ScorecardPhone (/yx/hiring/interviews/<id>), InternalJobsPhone (/yx/hiring/internal-jobs), ReferralsPhone (/yx/hiring/referrals)",
+                    "url": "http://localhost:3000/yx/hiring/interviews/<id>, /yx/hiring/internal-jobs, /yx/hiring/referrals (390 x 844)",
+                    "account": "Panellist panel@demo-org.test (Divya) on an interview; employee arjun@demo-org.test for internal jobs and referrals; an employee not on the interview's panel.",
+                    "steps": [
+                              "As Divya open an interview she is on the panel for: press Submit scorecard with nothing rated; rate one skill and press Save draft; complete it and submit.",
+                              "As someone not on that panel open the same interview link.",
+                              "As Arjun open Internal jobs: press Apply on an opening, then Send application with no note; write a note and send.",
+                              "As an employee not yet eligible (moved role within 12 months) press Send application.",
+                              "As Arjun open Referrals: press Refer someone, then Send referral with nothing filled; fill name, email, a 5-digit mobile and send; fix the mobile, tick consent and send; refer the same person for the same job again.",
+                              "Widen past 768 px on each page."
+                    ],
+                    "expected": "Step 1: 'Rate Communication.' (the first missing skill) and nothing sent; then the toast 'Draft saved'; after the confirm the toast 'Scorecard submitted' and the form becomes read-only. Step 2: the no-access message, no form. Step 3: 'Say why you are interested in this job.' and nothing sent; then the toast 'Applied for <job>', the sheet closes and the application shows under My applications. Step 4: the reason (not eligible yet) and nothing sent. Step 5: field errors and nothing sent; 'Enter a 10-digit mobile number.'; then the toast '<name> referred'; the repeat shows 'Already in our system' with no toast. Step 6: the desk pages. Phone frame with the full-width primary button; the tab bar stays fixed (scorecard hides it, as designed).",
+                    "stories": [
+                              "Screens/Hiring/HIR-07 scorecard (phone)",
+                              "Screens/Hiring/HIR-13 internal jobs (phone, phone · apply)",
+                              "Screens/Hiring/HIR-12 referrals (phone, phone · refer)"
+                    ],
+                    "note": "No new API: each phone screen takes its desk page's live props and the same calls. Kit: hir-06-07-live +2, hir-13-live +2, hir-11-12-live +2."
           }
 ]

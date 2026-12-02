@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
-import { AllReferralsScreen, RecruitingCostsScreen, ReferralsScreen, type AllReferral, type CostEntry, type LiveRecruitingCosts, type LiveReferrals, type Referral } from './hiring-plan';
+import { AllReferralsScreen, RecruitingCostsScreen, ReferralsPhone, ReferralsScreen, type AllReferral, type CostEntry, type LiveRecruitingCosts, type LiveReferrals, type Referral } from './hiring-plan';
 
 // HIR-11 recruiting costs and HIR-12 referrals, the designed screens with `live`: positive and negative.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
@@ -290,5 +290,46 @@ describe('HIR-11/12 founder answers 204-206 (live)', () => {
     show(<AllReferralsScreen rows={[{ ...ALL[0]!, bonus: 'paid' }]} live={{ onMarkPaid: vi.fn(), onRetry: vi.fn() }} />);
     await ue.click(screen.getByRole('button', { name: /Row actions|Actions|More/ }));
     expect(await screen.findByRole('menuitem', { name: 'Bonus already paid' })).toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+// T2-H part 4: the HIR-12 phone screen takes the same live props (positive and negative).
+describe('HIR-12 Referrals on a phone (live)', () => {
+  const fillPhone = async (d: HTMLElement) => {
+    await ue.type(within(d).getByRole('textbox', { name: /full name/ }), 'Ananya Iyer');
+    await ue.type(within(d).getByRole('textbox', { name: /Email/ }), 'ananya.iyer@mailbox.in');
+    await ue.type(within(d).getByRole('textbox', { name: /Mobile/ }), '9876543210');
+    await ue.click(within(d).getByRole('checkbox', { name: /My friend agreed/ }));
+  };
+
+  it('shows my referrals with the company days; refers a friend with a toast', async () => {
+    const live = refLive();
+    show(<ReferralsPhone jobs={JOBS} referrals={REFS} today={TODAY} live={live} />);
+    expect(screen.getByText('₹20,000 on 30 Nov 2026 (21 days to go)')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Refer someone' }));
+    const d = screen.getByRole('dialog');
+    await fillPhone(d);
+    await ue.click(within(d).getByRole('button', { name: 'Send referral' }));
+    expect(live.onRefer).toHaveBeenCalledWith({ jobId: 'j1', name: 'Ananya Iyer', email: 'ananya.iyer@mailbox.in', phone: '+919876543210', resumeBase64: null, consentGiven: true });
+    expect(await screen.findByText('Ananya Iyer referred')).toBeInTheDocument();
+  });
+
+  it('too early sends nothing; already referred (409) is shown with no toast; error retries', async () => {
+    const live = refLive({ onRefer: vi.fn().mockRejectedValue(Object.assign(new Error('This person has already been referred for this role'), { status: 409 })) });
+    const r = show(<ReferralsPhone jobs={JOBS} referrals={[]} today={TODAY} live={live} />);
+    await ue.click(screen.getByRole('button', { name: 'Refer someone' }));
+    const d = screen.getByRole('dialog');
+    await ue.click(within(d).getByRole('button', { name: 'Send referral' }));
+    expect(await within(d).findByText("Enter your friend's full name.")).toBeInTheDocument();
+    expect(live.onRefer).not.toHaveBeenCalled();
+    await fillPhone(d);
+    await ue.click(within(d).getByRole('button', { name: 'Send referral' }));
+    expect(await within(d).findByText('Already in our system')).toBeInTheDocument();
+    expect(screen.queryByText('Ananya Iyer referred')).not.toBeInTheDocument();
+    r.unmount();
+    const l2 = refLive({ state: 'error' });
+    show(<ReferralsPhone jobs={JOBS} referrals={[]} today={TODAY} live={l2} />);
+    await ue.click(screen.getByRole('button', { name: /Try again|Retry/ }));
+    expect(l2.onRetry).toHaveBeenCalled();
   });
 });
