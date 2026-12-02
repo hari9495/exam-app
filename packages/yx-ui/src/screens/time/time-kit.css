@@ -164,6 +164,8 @@
 .yx-tim-clock__punches { display: flex; flex-direction: column; gap: var(--yx-space-2); }
 .yx-tim-clock__foot { margin: 0; font-size: var(--yx-text-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--yx-space-2) var(--yx-space-3); }
 .yx-tim-clock__foot:empty { display: none; }
+/* The footer's links stand alone, so each is a 44 px target (phone 5 walk: "Today's punches" was 24 px). */
+.yx-tim-clock__foot > .yx-link { display: inline-flex; align-items: center; min-height: var(--yx-target-min); }
 
 /* Attendance month */
 .yx-tim-month { overflow-x: auto; }

@@ -30800,7 +30800,7 @@
                     ],
                     "expected": "Internal jobs and referrals open the live InternalJobsPhone / ReferralsPhone; Speak up opens the speak-up form in its own phone layout. No separate Careers or Speak up mobile screen.",
                     "stories": [],
-                    "note": "The two designs and their stories are removed; design-live-guard.known.json lists them under retired with the reason (guard check f)."
+                    "note": "The two designs and their stories are removed; design-live-guard.known.json lists them under retired with the reason (guard check f). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Arjun: Me › Internal jobs and referrals opened /yx/hiring/internal-jobs (the live phone screen); Me › Speak up opened the speak-up form (/yx/desk/speakup) in its own phone layout."
           },
           {
                     "id": "MT-PHONE5-2993-GROWTH-HUB",
@@ -30817,7 +30817,7 @@
                     "stories": [
                               "Screens/Settings/Mobile app · Me growth hub (and with an improvement plan)"
                     ],
-                    "note": "Each row only when its page is in the person's menu; the plan from /performance/pips?view=mine (active or extended). Kit mobile-live-5.test.tsx (2), web yx-phone-5.test.tsx (2)."
+                    "note": "Each row only when its page is in the person's menu; the plan from /performance/pips?view=mine (active or extended). Kit mobile-live-5.test.tsx (2), web yx-phone-5.test.tsx (2). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Arjun: Goals, Reviews and 1:1s; no improvement plan row (he has none); Goals opened My goals."
           },
           {
                     "id": "MT-PHONE5-2996-TODOS",
@@ -30835,7 +30835,7 @@
                     "stories": [
                               "Screens/Settings/Mobile app · Home to-dos (Segment)"
                     ],
-                    "note": "The same items as Home (one source). Hindi: \"See all\" has en and hi keys. Kit mobile-live-5.test.tsx (3), web yx-phone.test.ts (kind)."
+                    "note": "The same items as Home (one source). Hindi: \"See all\" has en and hi keys. Kit mobile-live-5.test.tsx (3), web yx-phone.test.ts (kind). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Divya: Home and the full list show the same items; all of one kind today, so no Segment (only kinds that exist are offered); admin's list is empty with 'Nothing to do right now.'. The Segment filtering is covered by the kit tests. The walk found Home's 'Today's punches' link 24 px tall: now 44 px."
           },
           {
                     "id": "MT-PHONE5-2992-MY-STANDBY",
@@ -30853,7 +30853,7 @@
                     "stories": [
                               "Screens/Time/TIM-38 standby (phone)"
                     ],
-                    "note": "GET /time/me/standby reads only the signed-in person's rows (no id is taken). API e2e time-open-standby.e2e-spec.ts (another person, another company, no record), kit phone-5-live.test.tsx (2), web yx-phone-5.test.tsx (2)."
+                    "note": "GET /time/me/standby reads only the signed-in person's rows (no id is taken). API e2e time-open-standby.e2e-spec.ts (another person, another company, no record), kit phone-5-live.test.tsx (2), web yx-phone-5.test.tsx (2). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Arjun with a slot Divya set: 'Planned' with its times, read-only; admin (no employee record): 'You have no employee record here.' (the API's 404). The slot was cancelled after the walk."
           },
           {
                     "id": "MT-PHONE5-2991-FIELD-DAY",
@@ -30872,7 +30872,7 @@
                     "stories": [
                               "Screens/Time/TIM-31 field visit (phone)"
                     ],
-                    "note": "Photo and the distance / mileage views have no API yet, so they are left out of the live page. The browser page does not send the moving location trail (that needs the app). Kit phone-5-live.test.tsx (4), web yx-phone-5.test.tsx (2)."
+                    "note": "Photo and the distance / mileage views have no API yet, so they are left out of the live page. The browser page does not send the moving location trail (that needs the app). Kit phone-5-live.test.tsx (4), web yx-phone-5.test.tsx (2). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Arjun with a visit planned by Divya: the beat plan shows it; an unplanned visit with no shop said 'Type the shop name.'; checking in at the visit was refused with the real rule 'Check in for the day first, then check in at the visit.' (the demo location refused Arjun's own clock-in, so a positive check-in and check-out could not be walked here; kit and web tests cover them). The walk found no way back from a visit in the live app (the phone frame's back arrow is not shown there): now a 'Back to beat plan' button (also 'Back to probation reviews' on the probation review and 'Cancel' on the phone visitor invite)."
           },
           {
                     "id": "MT-PHONE5-2990-CODE-OF-CONDUCT",
@@ -30892,6 +30892,6 @@
                               "Screens/People/PPL-43 BFSI declarations (code of conduct tab)",
                               "Screens/People/PPL-43 BfsiPhone"
                     ],
-                    "note": "Uses Policies' own one-time code and acknowledgement (one per person per version, audited, typed name when the company asks): no new API. Kit bfsi-conduct.test.tsx (4), web yx-phone-5.test.tsx (2)."
+                    "note": "Uses Policies' own one-time code and acknowledgement (one per person per version, audited, typed name when the company asks): no new API. Kit bfsi-conduct.test.tsx (4), web yx-phone-5.test.tsx (2). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Arjun, designated, with a published one-time-code code of conduct: Send OTP without the tick said 'Tick that you have read and will follow the code of conduct.'; a wrong code said 'That code is not right or has expired. Ask for a new code.' (the walk found the API answered a wrong policy code with 401, which made the web refresh the session and lose the reason: now 400, as MFA, fixed in the follow-up commit, also for the desk Policies page); the code from the email signed off v1 and the page then says 'Signed off'. The phone's link to the annual declaration opens it (its label was cut off at 390 px: now 'Open the annual declaration')."
           }
 ]

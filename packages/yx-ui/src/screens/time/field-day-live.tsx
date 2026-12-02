@@ -3,9 +3,8 @@
 // visit with the phone's location, check out with an outcome and notes, and an unplanned visit. The photo and the
 // distance / mileage views have no API yet, so they are left out (the visit and attendance work without them).
 import { useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
 import { PhoneFrame } from '../_kit/frames';
-import { Button, IconButton } from '../../components/button';
+import { Button } from '../../components/button';
 import { Badge, type BadgeTone } from '../../components/display';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
 import { FormField } from '../../components/field';
@@ -73,7 +72,9 @@ export function LiveFieldVisitPhone({ live }: { live: LiveFieldDay }) {
   const [tried, setTried] = useState(false);
   const d = live.data;
   const open = d?.visits.find((x) => x.status === 'on_site');
-  const back = (title: string) => <IconButton icon={ArrowLeft} label={title} onClick={() => (setV({ kind: 'beat' }), setProblem(null), setTried(false))} />;
+  // The way back is in the page: the live app's frame has no back arrow (phone 5 walk).
+  const toBeat = () => (setV({ kind: 'beat' }), setProblem(null), setTried(false));
+  const backButton = <Button fullWidth onClick={toBeat}>Back to beat plan</Button>;
   const run = async (fn: () => Promise<unknown>, done?: string) => {
     setBusy(true);
     setProblem(null);
@@ -111,7 +112,7 @@ export function LiveFieldVisitPhone({ live }: { live: LiveFieldDay }) {
 
   if (v.kind === 'consent')
     return (
-      <PhoneFrame tab="time" title="Field tracking" back={back('Back to beat plan')}>
+      <PhoneFrame tab="time" title="Field tracking">
         <Card title="Location tracking during duty">
           <div className="yx-tim-stack">
             <ul className="yx-tim-steps">
@@ -136,7 +137,7 @@ export function LiveFieldVisitPhone({ live }: { live: LiveFieldDay }) {
     const x = v.kind === 'visit' ? d.visits.find((y) => y.id === v.id) : undefined;
     const onSite = x?.status === 'on_site';
     return (
-      <PhoneFrame tab="time" title={x ? x.place.split(',')[0] : 'Unplanned visit'} back={back('Back to beat plan')} hideTabs>
+      <PhoneFrame tab="time" title={x ? x.place.split(',')[0] : 'Unplanned visit'}>
         <div className="yx-tim-stack">
           {problem && <InlineAlert tone="danger" title={problem} />}
           {x && onSite ? (
@@ -192,6 +193,7 @@ export function LiveFieldVisitPhone({ live }: { live: LiveFieldDay }) {
               </Button>
             </>
           )}
+          {backButton}
         </div>
       </PhoneFrame>
     );

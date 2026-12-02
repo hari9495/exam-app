@@ -137,7 +137,7 @@ describe('2990 code of conduct on a phone', () => {
     serve({ 'GET /people/me/bfsi': MINE, 'GET /desk/my/policies': { policies: [] } });
     wrap(<YxAnnualDeclarationsPage />);
     expect(await screen.findByText('No code of conduct to sign yet')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /Annual declaration/ }));
+    await userEvent.click(screen.getByRole('button', { name: /annual declaration/i }));
     expect(push).toHaveBeenCalledWith('/yx/me/declarations/annual?part=declaration');
   });
 });

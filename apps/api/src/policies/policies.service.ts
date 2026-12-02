@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
@@ -744,9 +744,10 @@ export class PoliciesService {
       if (p.method === 'otp' && !dto.code) throw new BadRequestException({ statusCode: 400, code: 'POLICY_CODE_MISSING', message: 'Enter the 6-digit code we sent to your email.' });
       return { org: c.organizationId, userId: c.userId!, method: p.method, typed: s.typedName };
     });
+    // A wrong code is a 400, as in MFA: a 401 would make the web refresh the session, retry and lose the reason (2990 walk).
     if (pre.method === 'otp') {
       const ok = await this.otp.check(otpKey(pre.org, dto.versionId, pre.userId), dto.code!);
-      if (!ok || ok.versionId !== dto.versionId || ok.userId !== pre.userId) throw new UnauthorizedException({ statusCode: 401, code: 'POLICY_CODE_WRONG', message: 'That code is not right or has expired. Ask for a new code.' });
+      if (!ok || ok.versionId !== dto.versionId || ok.userId !== pre.userId) throw new BadRequestException({ statusCode: 400, code: 'POLICY_CODE_WRONG', message: 'That code is not right or has expired. Ask for a new code.' });
     }
     return this.tx(ctx, async (tx, c) => {
       const { me, p, cur } = await this.ackable(tx, c, id, dto.versionId);

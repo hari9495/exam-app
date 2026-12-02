@@ -1479,7 +1479,7 @@ export function BfsiPhone({ live }: { live?: { conduct: LiveConduct; onOpenDecla
       <PhoneFrame tab="me" title="Code of conduct">
         <CodeOfConductSignOff live={live.conduct} phone />
         <Button fullWidth onClick={live.onOpenDeclaration}>
-          Annual declaration (holdings, related persons, conflicts)
+          Open the annual declaration
         </Button>
       </PhoneFrame>
     );

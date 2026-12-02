@@ -847,6 +847,10 @@ export function PreRegisterScreen({ device = 'desk', visits: sample, today, form
             <Button variant="primary" icon={Send} fullWidth loading={busy === 'send'} onClick={send}>
               Send invite
             </Button>
+            {/* The way back is in the page: the live app's frame has no back arrow (phone 5 walk). */}
+            <Button fullWidth onClick={() => (setOpen(false), clearError())}>
+              Cancel
+            </Button>
           </>
         ) : (
           <>

@@ -73,7 +73,7 @@ describe('2990 code of conduct sign-off', () => {
     show(<BfsiPhone live={{ conduct: conduct(), onOpenDeclaration }} />);
     expect(screen.getByRole('heading', { name: 'Code of conduct' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send OTP to attest' })).toHaveAttribute('data-full');
-    await ue.click(screen.getByRole('button', { name: /Annual declaration/ }));
+    await ue.click(screen.getByRole('button', { name: /annual declaration/i }));
     expect(onOpenDeclaration).toHaveBeenCalled();
   });
 });
