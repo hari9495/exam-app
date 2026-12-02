@@ -40,7 +40,7 @@ import { Select } from '../../components/select';
 import { TimesheetApprovalCard } from '../../components/notify';
 import { ConfirmDialog } from '../../components/overlay';
 import { formatDate, formatINR } from '../../lib/format';
-import { useYxT } from '../../i18n';
+import { useRequestStatus, useYxT } from '../../i18n';
 import { StatusBadge as DeskStatusBadge } from '../desk/desk-kit';
 import type { MyTicketRow } from '../desk/types';
 import { MessageBody } from '../desk/desk-kit';
@@ -66,6 +66,8 @@ export interface LiveMobileRequests {
 
 export function MobileRequestsTabScreen({ defaultSegment = 'mine', manager = true, live }: { defaultSegment?: 'mine' | 'team'; manager?: boolean; live?: LiveMobileRequests }) {
   const [seg, setSeg] = useState(defaultSegment);
+  // T2-G 2914: the status words in the reader's language.
+  const sw = useRequestStatus();
   if (live) {
     const go = (href: string) => () => live.onNavigate(href);
     const list = seg === 'mine' || !live.team ? live.mine : null;
@@ -87,7 +89,7 @@ export function MobileRequestsTabScreen({ defaultSegment = 'mine', manager = tru
           list.length ? (
             <MList label="My requests">
               {list.map((r) => (
-                <MRow key={r.id} title={r.title} sub={r.sub} onClick={go(r.href)} end={<Badge tone={r.tone}>{r.status}</Badge>} />
+                <MRow key={r.id} title={r.title} sub={r.sub} onClick={go(r.href)} end={<Badge tone={r.tone}>{sw(r.status)}</Badge>} />
               ))}
             </MList>
           ) : (

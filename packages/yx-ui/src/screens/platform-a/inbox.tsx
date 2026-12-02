@@ -26,7 +26,7 @@ import { DesktopFrame, PhoneFrame } from '../_kit/frames';
 import { HOLIDAYS_2026, ME, TODAY } from '../_kit/data';
 import { ListPage, bulkApprovable, bulkNotApprovable, homePanel, leaveEffect, toneFor, validateDelegation } from './platform-kit';
 import { PEOPLE, type ApprovalRow, type MyRequest, type NotifCategory, type PlatformNotification } from './platform-data';
-import { useYxT } from '../../i18n';
+import { useRequestStatus, useYxT } from '../../i18n';
 
 /* ================================================================ PLT-03 Notifications inbox */
 
@@ -1832,6 +1832,8 @@ export interface LiveMyRequests {
 
 // PLT-06 · My requests: In progress / Completed, what needs you first, where each request is. Personal page: no company button.
 export function MyRequestsScreen({ rows, state = 'ready', withdrawId, live }: { rows: MyRequest[]; state?: 'ready' | 'loading' | 'error'; withdrawId?: string; live?: LiveMyRequests }) {
+  // T2-G 2914: the status words in the reader's language (the column keeps the English word for sorting and filters).
+  const sw = useRequestStatus();
   const [own, setItems] = useState(() => byNeed(rows));
   const items = live ? byNeed(rows) : own;
   const [tab, setTab] = useState('open');
@@ -1854,12 +1856,12 @@ export function MyRequestsScreen({ rows, state = 'ready', withdrawId, live }: { 
         tab={tab}
         onTabChange={setTab}
         label="My requests"
-        columns={myColumns}
+        columns={myColumns.map((c) => (c.key === 'status' ? { ...c, render: (r: MyRequest) => <Badge tone={toneFor(r.status)}>{sw(r.status)}</Badge> } : c))}
         rows={tab === 'open' ? open : done}
         getRowId={(r) => r.id}
         filters={[
           { key: 'type', label: 'Type', type: 'multi', options: ['Leave', 'Expense', 'Regularisation', 'Work from home', 'Profile change'].map((v) => ({ value: v, label: v })) },
-          { key: 'status', label: 'Status', type: 'multi', options: ['Pending', 'Approved', 'Rejected', 'Sent back', 'Withdrawn'].map((v) => ({ value: v, label: v })) },
+          { key: 'status', label: 'Status', type: 'multi', options: ['Pending', 'Approved', 'Rejected', 'Sent back', 'Withdrawn'].map((v) => ({ value: v, label: sw(v) })) },
         ]}
         searchPlaceholder="Search reference or type"
         state={state}
@@ -1898,6 +1900,7 @@ export interface LiveMyRequestsPhone {
 }
 
 export function MyRequestsPhone({ rows, live }: { rows: MyRequest[]; live?: LiveMyRequestsPhone }) {
+  const sw = useRequestStatus();
   // T2-G 84b (2911): the phone list in the reader's language.
   const t = useYxT('myRequests');
   const [own, setItems] = useState(() => byNeed(rows));
@@ -1923,7 +1926,7 @@ export function MyRequestsPhone({ rows, live }: { rows: MyRequest[]; live?: Live
                   <strong>{r.summary}</strong>
                   <WhereItIs r={r} />
                 </span>
-                <Badge tone={toneFor(r.status)}>{r.status}</Badge>
+                <Badge tone={toneFor(r.status)}>{sw(r.status)}</Badge>
                 <Icon icon={ChevronRight} />
               </button>
             </li>
@@ -1940,7 +1943,7 @@ export function MyRequestsPhone({ rows, live }: { rows: MyRequest[]; live?: Live
         >
           <div className="yx-plt-stack" data-gap="sm">
             <span>
-              <Badge tone={toneFor(current.status)}>{current.status}</Badge>
+              <Badge tone={toneFor(current.status)}>{sw(current.status)}</Badge>
             </span>
             <WhereItIs r={current} />
             {current.raisedBy && <span className="yx-plt-muted">{t('raisedBy', { who: current.raisedBy })}</span>}
