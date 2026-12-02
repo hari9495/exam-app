@@ -497,7 +497,7 @@ function TeamTodaySegment({ team, onNudge, onNavigate }: { team: TeamToday; onNu
         <MSection title="Everyone">
           <MList label="Team">
             {everyone.map((p) => (
-              <MRow key={`${p.group.key}-${p.id}`} lead={<Avatar name={p.name} size={32} />} title={p.name} nav={false} end={<Badge tone={TEAM_TONE[p.group.key]}>{p.group.label}</Badge>} />
+              <MRow key={`${p.group.key}-${p.id}`} lead={<Avatar name={p.name} size={32} />} title={p.name} nav={Boolean(team.memberHref)} onClick={team.memberHref ? () => onNavigate(team.memberHref!(p.id)) : undefined} end={<Badge tone={TEAM_TONE[p.group.key]}>{p.group.label}</Badge>} />
             ))}
           </MList>
         </MSection>
@@ -540,8 +540,77 @@ function TeamSegment({ live }: { live?: { team: TeamToday; onNudge?: (row: { id:
   );
 }
 
+/** 2995: one person as GET /time/team/:employeeId/summary sends it (the manager chain only; no pay or personal fields). */
+export interface TeamMemberSummary {
+  today: string;
+  person: { id: string; name: string; role: string | null; team: string | null; location: string | null; manager: string | null; direct: boolean };
+  todayState: { state: 'in' | 'late' | 'not_in' | 'leave' | 'off' | 'wfh' | 'on_duty' | string; firstIn: string | null; lateMinutes: number | null };
+  month: { present: number; late: number; missing: number; absent: number; leave: number };
+  balances: { name: string; available: number }[];
+  requests: { id: string; kind: string; title: string; from: string; to: string; days: number | null }[];
+}
+
+export interface LiveMobileTeamMember {
+  state: 'ready' | 'loading' | 'error' | 'not-found';
+  onRetry: () => void;
+  data: TeamMemberSummary | null;
+}
+
+const TODAY_WORD: Record<string, { label: string; tone: 'success' | 'warning' | 'info' | 'neutral' | 'danger' }> = {
+  in: { label: 'In', tone: 'success' },
+  late: { label: 'Late', tone: 'warning' },
+  not_in: { label: 'Not in yet', tone: 'neutral' },
+  leave: { label: 'On leave', tone: 'info' },
+  off: { label: 'Off today', tone: 'neutral' },
+  wfh: { label: 'Working from home', tone: 'info' },
+  on_duty: { label: 'On duty', tone: 'info' },
+};
+const REQUEST_WORD: Record<string, string> = { regularise: 'Attendance fix', wfh: 'Work from home', on_duty: 'On duty', permission: 'Hourly permission' };
+const isoDate = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function LiveTeamMember({ live }: { live: LiveMobileTeamMember }) {
+  const d = live.data;
+  const p = d?.person;
+  const w = d ? (TODAY_WORD[d.todayState.state] ?? { label: d.todayState.state, tone: 'neutral' as const }) : null;
+  const first = p ? p.name.split(' ')[0] : '';
+  return (
+    <PhoneFrame tab="home" title={p?.name ?? 'Team member'} back={<BackButton />}>
+      {live.state === 'loading' && <Skeleton height={160} />}
+      {live.state === 'error' && <ErrorState title="We couldn't load this person." description="Try again in a moment." onRetry={live.onRetry} />}
+      {live.state === 'not-found' && <EmptyState compact title="This person is not in your team." description="You see the people who report to you, directly or through your managers." />}
+      {live.state === 'ready' && d && p && w && (
+        <>
+          <PersonLabel name={p.name} secondary={[p.role, p.team, p.location].filter(Boolean).join(' · ')} size={40} />
+          {!p.direct && p.manager && <p className="yx-m-muted">Reports to {p.manager}</p>}
+          <MCard title="Today" end={<Badge tone={w.tone}>{d.todayState.lateMinutes ? `Late ${d.todayState.lateMinutes} min` : w.label}</Badge>}>
+            <p className="yx-m-muted">{d.todayState.firstIn ? `Checked in ${new Date(d.todayState.firstIn).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}` : 'No check-in yet today'}</p>
+          </MCard>
+          <MList label={`${first}'s details`}>
+            <MRow icon={CalendarDays} nav={false} title="Leave balance" sub={d.balances.length ? d.balances.map((b) => `${b.name} ${b.available}`).join(' · ') : 'No balances'} />
+            <MRow icon={Clock} nav={false} title="Attendance this month" sub={`${d.month.present} present · ${d.month.late} late · ${plural(d.month.missing, 'missing punch', 'missing punches')}${d.month.leave ? ` · ${d.month.leave} on leave` : ''}`} />
+          </MList>
+          <MSection title={`Open requests (${d.requests.length})`}>
+            {d.requests.length ? (
+              <MList label="Open requests">
+                {d.requests.map((r) => (
+                  <MRow key={r.id} nav={false} title={r.kind === 'leave' ? r.title : (REQUEST_WORD[r.kind] ?? r.title)} sub={r.from === r.to ? formatDate(isoDate(r.from)) : `${formatDate(isoDate(r.from))} to ${formatDate(isoDate(r.to))}`} end={<Badge tone="info">Waiting</Badge>} />
+                ))}
+              </MList>
+            ) : (
+              <p className="yx-m-muted">Nothing waiting.</p>
+            )}
+          </MSection>
+          <p className="yx-m-muted">Salary and personal details are not shown to managers (P02 Q3).</p>
+        </>
+      )}
+    </PhoneFrame>
+  );
+}
+
 /** Home › Team › member profile (M04 Q5): only what the manager's grant reaches. */
-export function MobileTeamMemberScreen() {
+export function MobileTeamMemberScreen({ live }: { live?: LiveMobileTeamMember } = {}) {
+  if (live) return <LiveTeamMember live={live} />;
   return (
     <PhoneFrame tab="home" title="Sana Nizami" back={<BackButton />}>
       <PersonLabel name="Sana Nizami" secondary="Quality Inspector · Quality · Chennai office" size={40} />

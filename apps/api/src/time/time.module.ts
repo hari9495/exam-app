@@ -21,9 +21,13 @@ import { LicencesService } from './licences.service';
 import { LicenceJobs } from './licence-jobs';
 import { RosterLicencesController } from './roster-licences.controller';
 import { TimesheetService } from './timesheet.service';
+<<<<<<< HEAD
 import { TimesheetFilesService } from './timesheet-files.service';
 import { TimeInsightsService } from './insights.service';
 import { DocumentsModule } from '../documents/documents.module';
+=======
+import { TeamMemberService } from './team-member.service';
+>>>>>>> feat/yukthix-exit-team-nightly
 import { LeaveV2Controller } from './leave-v2.controller';
 import { LeaveV2Service } from './leave-v2.service';
 import { DevFakeHolidayProvider, HOLIDAY_PROVIDER } from './holiday-feed.provider';
@@ -58,9 +62,15 @@ import { OrgSettingsService } from '../org-structure/org-settings.service';
 
 // M02 Time and leave (step 4, batches 1 and 2) on the shared P03 approvals engine and P19 conditions.
 @Module({
+<<<<<<< HEAD
   imports: [AuditModule, WorkflowModule, NotificationsModule, AuthModule, PayrollModule, CryptoModule, ContractLabourModule, DocumentsModule],
   controllers: [LineApprovalsController, TimeController, TimeOpsController, LeaveV2Controller, AttendanceOpsController, DevicesController, KioskController, FieldController, HybridPrefillController, RosterExtrasController, AutoRosterController, RosterLicencesController, CalendarFeedController, PublicCalendarFeedController],
   providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, OrgSettingsService, DayEngine, LeaveService, AttendanceService, TimeSetupService, TimeJobs, RosterService, OvertimeService, TimesheetService, TimesheetFilesService, TimeInsightsService, LineApprovalsService, PeriodsService, NightWorkService, LeaveV2Service, { provide: HOLIDAY_PROVIDER, useClass: DevFakeHolidayProvider }, AttendanceOpsService, IndustrialActionService, PresenceService, DeviceBackfillService, DevicesService, KioskService, { provide: FACE_MATCH, useFactory: faceMatchFromEnv }, FieldService, FieldJobs, { provide: MAPS, useFactory: mapsFromEnv }, HybridService, PrefillService, { provide: WORK_TOOLS, useFactory: workToolsFromEnv }, OpenShiftsService, StandbyService, AutoRosterService, LicencesService, LicenceJobs, CalendarFeedService],
+=======
+  imports: [AuditModule, WorkflowModule, NotificationsModule, AuthModule, PayrollModule, CryptoModule, ContractLabourModule],
+  controllers: [LineApprovalsController, TimeController, TimeOpsController, LeaveV2Controller, AttendanceOpsController, DevicesController, KioskController, FieldController, HybridPrefillController, RosterExtrasController, AutoRosterController, RosterLicencesController],
+  providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, OrgSettingsService, DayEngine, LeaveService, AttendanceService, TimeSetupService, TimeJobs, RosterService, OvertimeService, TimesheetService, TeamMemberService, LineApprovalsService, PeriodsService, NightWorkService, LeaveV2Service, { provide: HOLIDAY_PROVIDER, useClass: DevFakeHolidayProvider }, AttendanceOpsService, IndustrialActionService, PresenceService, DeviceBackfillService, DevicesService, KioskService, { provide: FACE_MATCH, useFactory: faceMatchFromEnv }, FieldService, FieldJobs, { provide: MAPS, useFactory: mapsFromEnv }, HybridService, PrefillService, { provide: WORK_TOOLS, useFactory: workToolsFromEnv }, OpenShiftsService, StandbyService, AutoRosterService, LicencesService, LicenceJobs],
+>>>>>>> feat/yukthix-exit-team-nightly
   // PeriodsService.feedRows / feed: the stable read of the frozen payroll feed for payroll (step 5).
   // LeaveV2Service.creditCompOff: the one comp-off ledger, for overtime settled as comp-off (TIM-09).
   // KioskService: the visitor kiosk (Visitors slice 2) uses the same device token sign-in.

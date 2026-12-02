@@ -254,6 +254,38 @@ export class OffboardingService {
     return tx.exitCase.findFirst({ where: { organizationId: c.organizationId, employeeId: own.employeeId, status: { in: ['accepted', 'cleared', 'exited'] } }, orderBy: { createdAt: 'desc' } });
   }
 
+  /**
+   * 2994 My exit (phone): the leaver's own exit, read only: the case's status and last day, each clearance item (what and
+   * whether it is done; never the owner's notes or a recovery amount) and the assets still with them to return. Someone
+   * with no exit gets `exit: null`. Only the signed-in person's own records are ever read (RLS keeps the company).
+   */
+  async myExit(ctx: TenantContext, user: ScopeUser) {
+    const v = await this.viewer(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const own = await ownOf(tx, c, v);
+      if (!own.employeeId) throw new NotFoundException('You have no employee record here.');
+      const today = todayIst();
+      const k = await tx.exitCase.findFirst({ where: { organizationId: org, employeeId: own.employeeId, status: { in: ['submitted', 'accepted', 'cleared', 'exited'] } }, orderBy: { createdAt: 'desc' } });
+      if (!k) return { today, exit: null };
+      const items = await tx.clearanceItem.findMany({ where: { organizationId: org, exitCaseId: k.id }, orderBy: [{ department: 'asc' }, { title: 'asc' }] });
+      const interview = await tx.exitInterview.findFirst({ where: { organizationId: org, exitCaseId: k.id }, select: { status: true } });
+      const open = own.personId ? await tx.assetAssignment.findMany({ where: { organizationId: org, personId: own.personId, returnedOn: null }, orderBy: { issuedOn: 'asc' } }) : [];
+      const assets = await tx.asset.findMany({ where: { organizationId: org, id: { in: open.map((o) => o.assetId) } }, select: { id: true, name: true, tag: true, category: true } });
+      return {
+        today,
+        exit: {
+          status: k.status,
+          submittedOn: iso(k.submittedOn),
+          lastDay: iso(k.approvedLwd ?? k.standardLwd),
+          interview: interview?.status ?? null,
+          clearance: items.map((x) => ({ id: x.id, department: x.department, title: x.title, status: x.status, doneOn: x.signedOffAt ? iso(x.signedOffAt) : null })),
+          assets: open.map((o) => { const a = assets.find((y) => y.id === o.assetId)!; return { id: o.id, name: a.name, tag: a.tag, category: a.category }; }),
+        },
+      };
+    });
+  }
+
   async myInterview(ctx: TenantContext, user: ScopeUser) {
     const v = await this.viewer(user);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {

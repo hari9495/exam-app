@@ -16,6 +16,7 @@ import { LeaveService } from './leave.service';
 import { LeaveV2Service } from './leave-v2.service';
 import { TimeSetupService } from './setup.service';
 import { TimeJobs } from './time-jobs';
+import { TeamMemberService } from './team-member.service';
 
 // M02 Time and leave, batch 1. Permissions (P02 YX-SEC-01):
 //   no key (self)              my leave, balances, apply / withdraw / cancel, optional holidays, my punches and fixes
@@ -35,6 +36,7 @@ export class TimeController {
     private readonly setup: TimeSetupService,
     private readonly jobs: TimeJobs,
     private readonly v2: LeaveV2Service,
+    private readonly teamMember: TeamMemberService,
   ) {}
 
   private user(req: Request) {
@@ -237,6 +239,12 @@ export class TimeController {
   @Get('people/:employeeId/attendance')
   personAttendance(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('employeeId', ParseUUIDPipe) employeeId: string, @Query() q: MonthQueryDto) {
     return this.attendance.personMonth(ctx, this.user(req), employeeId, q.month);
+  }
+
+  /** 2995: a manager's summary of one person in their reporting line (anyone else: 404; never pay or personal fields). */
+  @Get('team/:employeeId/summary')
+  teamMemberSummary(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('employeeId', ParseUUIDPipe) employeeId: string) {
+    return this.teamMember.summary(ctx, this.user(req), employeeId);
   }
 
   /** PPL-03: a person's balances on their record (self, HR in scope, or their managers); decided by the service. */
