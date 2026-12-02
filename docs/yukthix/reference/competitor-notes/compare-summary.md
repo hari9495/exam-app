@@ -1104,3 +1104,13 @@ Small leftovers (builder 1) and phone-5 (builder 2) questions, 2 Dec 2026:
 - 3034: a real back arrow in the live phone frame instead of in-page buttons. Suggested answer: later, kit-wide, once every sample BackButton has an action.
 - 3035: seed a compliance officer, a BFSI designation, a code of conduct and a panelled interview in the demo data. Suggested answer: yes.
 - Founder answer (2 Dec 2026): "ok for 3019-3025 and 3033-3035" (suggested answers accepted).
+
+Platform tools plan (docs/yukthix/reference/competitor-notes/platform-tools-plan.md) and demo data questions, 2 Dec 2026:
+- 3036: the workflow script step (PLT-61) in the first release? Suggested answer: leave it out until a sandbox security review.
+- 3037: custom object storage. Suggested answer: one generic JSONB table with RLS and scope generated from the object definition; a design note first.
+- 3038: field-level control has no drawn screen. Suggested answer: draw it in the kit first; any loosening needs a second person; Special and statutory fields have a floor.
+- 3039: data regions and region moves (PLT-45, PLT-46). Suggested answer: park until a customer needs a second region.
+- 3040: build order: help/growth screens and access states -> rules and validation -> request types and forms -> integrations and developers -> field-level control (design first) -> workflow studio -> custom objects -> metric layer then report builder (2694) -> copilot -> DSAR; data region and billing when needed. Suggested answer: yes.
+- 3041: demo compliance officer hr@ (compliance@ cannot sign in until it sets up a second step). Suggested answer: keep hr@.
+- 3042: a "v2" code of conduct to re-try the sign-off. Suggested answer: no; designate another person instead.
+- Founder answer (2 Dec 2026): "Ok for all" (suggested answers accepted).
