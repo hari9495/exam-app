@@ -15,6 +15,8 @@
 .yx-notice > .yx-icon { flex: none; color: var(--yx-color-warning-text); }
 .yx-notice__text { flex: 1 1 auto; min-width: 0; padding: var(--yx-space-1) 0; }
 .yx-notice__action { flex: none; white-space: nowrap; padding-right: var(--yx-space-2); }
+/* The notice's link ("Set it up") is a 44 px target too (T2-H walk, 2 Dec 2026). */
+.yx-notice__action > .yx-link { display: inline-flex; align-items: center; min-height: var(--yx-target-min); }
 .yx-notice[data-tone="info"] { border-color: var(--yx-color-info-border); background: var(--yx-color-info-bg); }
 .yx-notice[data-tone="info"] > .yx-icon { color: var(--yx-color-info-text); }
 .yx-notice[data-tone="danger"] { border-color: var(--yx-color-danger-border); background: var(--yx-color-danger-bg); }

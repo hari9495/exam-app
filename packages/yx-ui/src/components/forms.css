@@ -135,6 +135,12 @@
   cursor: pointer;
 }
 .yx-radio { border-radius: var(--yx-radius-round); }
+/* Phone: the 16 px box and its label are each a 44 px target (T2-H walk, 2 Dec 2026); the box stays centred on the label's line. */
+@media (max-width: 767px) {
+  .yx-checkbox, .yx-radio { position: relative; margin-top: calc((var(--yx-target-min) - var(--yx-checkbox-size)) / 2); }
+  .yx-checkbox::after, .yx-radio::after { content: ''; position: absolute; inset: calc((var(--yx-target-min) - var(--yx-checkbox-size)) / -2); }
+  .yx-choice__text > label { display: inline-flex; align-items: center; min-height: var(--yx-target-min); }
+}
 .yx-checkbox[data-state="checked"], .yx-checkbox[data-state="indeterminate"] { background: var(--yx-color-action-primary); border-color: var(--yx-color-action-primary); }
 .yx-radio[data-state="checked"] { border-color: var(--yx-color-action-primary); }
 .yx-checkbox__mark { display: inline-flex; }
