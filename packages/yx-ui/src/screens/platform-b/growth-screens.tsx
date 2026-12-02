@@ -302,8 +302,42 @@ export function SwitchOnCard({ product, reason, price, canBill, limitText }: { p
   );
 }
 
-// PLT-40 in context
-export function SwitchOnScreen(props: Parameters<typeof SwitchOnCard>[0]) {
+/**
+ * PLT-40 live (T2-G 41, answer 2746): a page of a module the company switched off, for whoever can switch modules on
+ * (Company rules key). Switch on turns it on for the company (audited, as in Settings › Modules). Plans and prices are
+ * parked with billing, so the live card has no price.
+ */
+export interface LiveSwitchOn {
+  module: string;
+  onSwitchOn: () => Promise<unknown>;
+  onNotNow: () => void;
+  onTalk?: () => void;
+}
+
+function LiveSwitchOnCard({ live }: { live: LiveSwitchOn }) {
+  const { busy, error, run } = useRun();
+  const { toast } = useToast();
+  const heading = `${live.module} is not switched on`;
+  return (
+    <section className="yxp-tile yxp-narrow" aria-label={heading}>
+      <h2 className="yxp-tile__title">{heading}</h2>
+      {error && <InlineAlert tone="danger" title="That did not go through">{error}</InlineAlert>}
+      <p>{`${live.module} adds its screens, reports and mobile flows for your team. Its data was kept while it was off.`}</p>
+      <div className="yxp-tile__foot">
+        <Button onClick={live.onNotNow}>Not now</Button>
+        {live.onTalk && <Button onClick={live.onTalk}>Talk to us</Button>}
+        <Button variant="primary" loading={busy === 'on'} onClick={() => void run('on', async () => (await live.onSwitchOn(), toast({ tone: 'success', title: `${live.module} is switched on`, description: 'Everyone in your company sees it now.' })))}>
+          Switch on
+        </Button>
+      </div>
+      <p className="yxp-muted">You can switch it off again in Settings › Modules.</p>
+    </section>
+  );
+}
+
+// PLT-40 in context. Live: the card alone on the page that was opened (the app frame draws the rest).
+export function SwitchOnScreen(props: Parameters<typeof SwitchOnCard>[0] | { live: LiveSwitchOn }) {
+  if ('live' in props) return <LiveSwitchOnCard live={props.live} />;
   return (
     <DesktopFrame area="pay" panelTitle="Pay" panel={[{ items: ['Payroll', 'Compensation', 'Tax centre', 'Payments & files', 'Reports'].map((l) => ({ label: l, active: l === 'Payments & files' })) }]}>
       <PageHeader title={props.reason === 'limit' ? 'Bank file · September 2026' : 'Payroll'} />

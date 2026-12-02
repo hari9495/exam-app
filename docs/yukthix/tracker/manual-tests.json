@@ -31287,5 +31287,24 @@
                               "Screens/Platform A/PLT-08 Set-up hub"
                     ],
                     "note": "Builder walk 3 Dec 2026 (headless Chrome, own servers and database, real API; desk 1278 x 635 and phone 390 x 844): admin: the header button showed 'Quick start · next: Company rules reviewed'; the drawer opened; Skip showed 'You skipped the quick start', Resume brought the lane back; Start went to /yx/settings/company-rules. Arjun: 403 from the API, no Quick start. A card under the header was tried first and moved the go-live cards down; the button keeps them where they were. The hub itself scrolls at 1278 x 635 for an admin while the MFA set-up banner shows (existing, not from this change). Skip is kept in this browser only, not a company setting."
+          },
+          {
+                    "id": "MT-PLAT1-PLT40-18-MODULE-OFF",
+                    "area": "Platform tools part 1 (groups 10 and 12): a switched-off module's pages: Switch on (PLT-40) and not turned on (PLT-18)",
+                    "screen": "Any page of a module switched off in Settings › Modules: SwitchOnScreen (live) for whoever holds Company rules; AccessStateScreen / AccessStatePhone 'not enabled' (live) for everyone else",
+                    "url": "http://localhost:3000/yx/visitors after switching Visitors off in Settings › Modules",
+                    "account": "System Admin admin@demo-org.test; employee arjun@demo-org.test.",
+                    "steps": [
+                              "As the admin switch Visitors off in Settings › Modules.",
+                              "As Arjun open /yx/visitors on a desk and on a phone.",
+                              "As the admin open /yx/visitors: press Not now; open it again and press Switch on.",
+                              "Negative: as the admin while acting for someone, open the page; a refused switch."
+                    ],
+                    "expected": "Step 2: 'Visitors isn't turned on for your company', its owner named when set, Go to Home only, no Switch on. Step 3: Not now goes Home; Switch on turns Visitors on (audited as in Settings › Modules), the toast says so, the page shows Visitors. Step 4: the not-turned-on state; a refusal shows its reason. No price is shown (plans are parked).",
+                    "stories": [
+                              "Screens/Platform B/PLT-40 Switch on",
+                              "Screens/Platform A/PLT-18 Access states"
+                    ],
+                    "note": "Builder walk 3 Dec 2026 (headless Chrome, own servers and database, real API; desk 1278 x 635 and phone 390 x 844): Arjun desk and phone: 'Visitors isn't turned on for your company', no Switch on; admin: the Switch on card, Switch on turned Visitors on and the page showed Today's visitors; modules put back after. Both pages fit with no page scroll. The page's own visitor calls still answer 403 in the background while it is off (as before). PLT-18's denied and not-found kinds stay as the app's NoAccessState and 6.3 Not found (question 3043)."
           }
 ]
