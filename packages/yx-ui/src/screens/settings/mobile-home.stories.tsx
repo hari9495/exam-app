@@ -8,6 +8,8 @@ import {
   MobileKudosScreen,
   MobilePayTabScreen,
   MobileTeamMemberScreen,
+  type LiveMobileTeamMember,
+  type TeamMemberSummary,
   MobileTimeTabScreen,
   MobileTodosScreen,
 } from './mobile-home';
@@ -43,6 +45,18 @@ export const AnnouncementDone: S = { name: 'Home · announcement acknowledged', 
 export const Kudos: S = { name: 'Home · give kudos', render: () => <MobileKudosScreen /> };
 export const KudosSent: S = { name: 'Home · kudos sent', render: () => <MobileKudosScreen sent /> };
 export const TeamMember: S = { name: 'Home · Team · member profile', render: () => <MobileTeamMemberScreen /> };
+// 2995: the live summary (the manager chain only; no pay or personal fields).
+const MEMBER: TeamMemberSummary = {
+  today: '2026-10-12',
+  person: { id: 'e1', name: 'Sana Nizami', role: 'Quality Inspector', team: 'Quality', location: 'Chennai office', manager: 'Karthik Subramanian', direct: false },
+  todayState: { state: 'late', firstIn: '2026-10-12T04:35:00Z', lateMinutes: 35 },
+  month: { present: 8, late: 2, missing: 1, absent: 0, leave: 1 },
+  balances: [{ name: 'Casual leave', available: 4 }, { name: 'Earned leave', available: 11.5 }],
+  requests: [{ id: 'r1', kind: 'leave', title: 'Earned leave', from: '2026-10-20', to: '2026-10-22', days: 3 }, { id: 'r2', kind: 'regularise', title: 'regularise', from: '2026-10-09', to: '2026-10-09', days: null }],
+};
+const memberLive = (over: Partial<LiveMobileTeamMember> = {}): LiveMobileTeamMember => ({ state: 'ready', onRetry: () => undefined, data: MEMBER, ...over });
+export const TeamMemberLive: S = { name: 'Home · Team · member · live (an indirect report)', render: () => <MobileTeamMemberScreen live={memberLive()} /> };
+export const TeamMemberNotFound: S = { name: 'Home · Team · member · live (not in my team)', render: () => <MobileTeamMemberScreen live={memberLive({ state: 'not-found', data: null })} /> };
 
 export const TimeTab: S = { name: 'Time tab · landing', render: () => <MobileTimeTabScreen /> };
 export const TimeTabLongLeave: S = { name: 'Time tab · on long leave', render: () => <MobileTimeTabScreen longLeave /> };

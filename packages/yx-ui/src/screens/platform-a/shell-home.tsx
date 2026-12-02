@@ -756,6 +756,8 @@ export interface TeamToday {
   /** Direct reports counted today. */
   total: number;
   href: string;
+  /** 2995: a person's summary page (phone Team › Everyone opens it). */
+  memberHref?: (employeeId: string) => string;
   groups: { key: TeamTodayKey; label: string; people: TeamTodayPerson[] }[];
 }
 

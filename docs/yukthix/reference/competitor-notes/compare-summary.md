@@ -1067,11 +1067,11 @@ T2-H phone part 4 questions (builder 2) and 84b follow-up questions (builder 1),
 - 2991: FieldVisitPhone: the employee's own field day has endpoints but no live page. Suggested answer: build the employee field-day page on the existing endpoints, phone first.
 - 2992: StandbyPhone: no "my standby" call. Suggested answer: add a read-only "my standby" call and view.
 - 2993: MobileGrowth: no single desk page covers goals, reviews, PIP and 1:1s. Suggested answer: the phone Growth screen is a hub of links to Goals, Reviews and 1:1s.
-- 2994: MobileMyExit: the leaver cannot see their own clearance or assets to return. Suggested answer: add a read-only "my clearance and assets to return" call.
-- 2995: MobileTeamMember: no manager page for one team member. Suggested answer: a manager-only summary page, with no salary or personal fields.
+- 2994: MobileMyExit: the leaver cannot see their own clearance or assets to return. Suggested answer: add a read-only "my clearance and assets to return" call. Built: GET /lifecycle/me/exit (own only, no notes or amounts) and MobileMyExitScreen live on Me › Resign on a phone (feat/yukthix-exit-team-nightly).
+- 2995: MobileTeamMember: no manager page for one team member. Suggested answer: a manager-only summary page, with no salary or personal fields. Built: GET /time/team/:employeeId/summary (the manager chain only, else 404) and MobileTeamMemberScreen live at /yx/people/team/<id>, opened from Home › Team (feat/yukthix-exit-team-nightly).
 - 2996: MobileTodos: no full to-do page. Suggested answer: Home's to-do list becomes the full list; the design's filter chips become the single-choice Segment control.
 - 2997: MobileCareers and MobileSpeakUp duplicate live screens (internal jobs + referrals phone; the speak-up form's own phone layout). Suggested answer: retire both designs as duplicates.
 - 2998: MobileRewards and MobileCustomRequest: points / catalogue and custom request types are not live. Suggested answer: keep both parked until their features are built.
 - 3010: step names typed by HR (e.g. "Finance review") in Hindi. Suggested answer: no, keep them as typed.
-- 3011: a nightly run of web and kit tests with the clock moved, as the 2952 sweep did. Suggested answer: yes, in the nightly full run, at month start and on a Sunday.
+- 3011: a nightly run of web and kit tests with the clock moved, as the 2952 sweep did. Suggested answer: yes, in the nightly full run, at month start and on a Sunday. Built: .github/workflows/nightly-clock.yml (feat/yukthix-exit-team-nightly).
 - Founder answer (2 Dec 2026): "ok for 2990-2998 and 3010-3011" (suggested answers accepted).

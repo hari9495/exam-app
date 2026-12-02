@@ -30824,5 +30824,24 @@
                               "Screens/Mobile/Requests and Me tabs (Me · my exit · live (serving notice); Me · my exit · live (not resigned))"
                     ],
                     "note": "Positive and negative (api exit-team-summary e2e: the leaver's status, last day, clearance without notes or amounts, assets; a peer and a manager read only their own (none); no record and company B 404; no write route; kit mobile-my-exit.test 3; web yx-me-exit.test 2). Route GET /lifecycle/me/exit (no key, the caller's own; listed in endpoint-permissions). No desk design with clearance and assets exists (question 3015)."
+          },
+          {
+                    "id": "MT-2995-TEAM-MEMBER-PHONE",
+                    "area": "2995 Team member (phone): a manager's summary of one direct or indirect report",
+                    "screen": "Home › Team › Everyone › a person (phone)",
+                    "url": "http://localhost:3000/yx/people/team/<employee id>",
+                    "account": "Manager (panel@, Divya) with direct reports and a lead under her with reports; one of the lead's reports; a peer; HR Admin without a reporting line; another company's admin.",
+                    "steps": [
+                              "As the manager, on a phone, open Home, Team, Everyone and press a direct report. Read the page.",
+                              "Open a person who reports to one of her leads (indirect).",
+                              "Negative: as a peer of that person, open /yx/people/team/<that id> on a phone.",
+                              "Negative: as the person themselves, as HR Admin with no reporting line, and as another company's admin, open the same address (or GET /api/v1/time/team/<id>/summary).",
+                              "Negative: look for salary, bank, ID, address, date of birth or medical details anywhere on the page; open it on a desk."
+                    ],
+                    "expected": "Step 1: name, role · team · location; Today with the badge (In, Late N min, On leave...); Leave balance per type; Attendance this month; Open requests (leave and attendance fixes) or 'Nothing waiting'. Step 2: the same plus 'Reports to <lead>'. Step 3: 'This person is not in your team.'. Step 4: the same (404). Step 5: none shown; on a desk it opens My team.",
+                    "stories": [
+                              "Screens/Mobile/Home tabs (Home · Team · member · live (an indirect report); · not in my team)"
+                    ],
+                    "note": "Positive and negative (api exit-team-summary e2e: direct and indirect managers read it with only the allowed keys, no personal words; a peer, the person, an admin outside the line, company B and an unknown id 404; kit mobile-team-member.test 2; web yx-team-member.test 2). Route GET /time/team/:employeeId/summary (implicit manager chain; listed in endpoint-permissions). Open requests are leave and attendance only (never pay or loans, which carry amounts). No desk design for a one-person summary exists (question 3016)."
           }
 ]

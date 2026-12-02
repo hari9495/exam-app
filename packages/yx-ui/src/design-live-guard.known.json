@@ -125,7 +125,6 @@
     "settings: MobileGrowthScreen",
     "settings: MobileRewardsScreen",
     "settings: MobileSpeakUpScreen",
-    "settings: MobileTeamMemberScreen",
     "settings: MobileTimesheetApprovalsScreen",
     "settings: MobileTodosScreen",
     "time: D",

@@ -189,6 +189,7 @@ export function teamTodayCard(t: TeamTodayResponse): NonNullable<LiveHome['team'
   return {
     total: t.people.length,
     href: '/yx/time/team',
+    memberHref: (id) => `/yx/people/team/${encodeURIComponent(id)}`,
     groups: [
       { key: 'leave', label: 'On leave', people: of('leave').map((p) => ({ id: p.id, name: p.name, secondary: 'On leave today' })) },
       { key: 'not_in', label: 'Not in yet', people: of('not_in').map((p) => ({ id: p.id, name: p.name, secondary: 'Not checked in', nudge: true, reminded: p.reminded })) },

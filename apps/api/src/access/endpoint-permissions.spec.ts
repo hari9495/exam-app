@@ -158,7 +158,7 @@ const IMPLICIT: Record<string, string[]> = {
   TimeController: [
     'myLeave', 'myPeersAway', 'myLeaveHistory', 'preview', 'apply', 'resend', 'withdraw', 'cancel', 'cancelDays', 'extend', 'choose', 'unchoose', // my own leave
     'myAttendance', 'punch', 'askWebDevice', 'regularise', 'workFromHome', 'onDuty', 'permission', 'withdrawFix', // my own attendance
-    'calendar', 'teamLeaveHome', 'teamToday', // my own team (implicit manager grant)
+    'calendar', 'teamLeaveHome', 'teamToday', 'teamMemberSummary', // my own team (implicit manager grant; 2995 the manager chain)
     'request', // the requester, the approver whose task it is, or HR in scope
     'nudge', 'muster', 'dayCard', 'personAttendance', 'personBalances', 'ledger', // attendance or leave scope per person
   ],
