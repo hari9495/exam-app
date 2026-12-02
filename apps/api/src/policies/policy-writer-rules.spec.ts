@@ -1,4 +1,4 @@
-import { INSTRUCTIONS, STARTERS, bodyHtml, cleanText, findingFor, industryNote, lawClauses, lawFindings, looksPersonal, parseClauses, pickValues, promptFor, ruleClauses, type Answers, type IndustryLaw, type Posh, type StateLaw } from './policy-writer-rules';
+import { INSTRUCTIONS, STARTERS, bodyHtml, cleanText, findingFor, industryNote, lawClauses, lawFindings, looksPersonal, parseClauses, pickValues, promptFor, ruleClauses, type Answers, type IndustryLaw, type Posh, type StateLaw, TARGET } from './policy-writer-rules';
 
 // HLP-14 rules (map 4i): the prompt holds only the answers in one delimited block, AI output is cleaned to plain text,
 // the rule lines follow the numbers, and the law check blocks a number below a state's minimum.
@@ -190,5 +190,12 @@ describe('HLP-14 round 2: POSH, code of conduct, industry tables and the counsel
     expect(industryNote('posh', ind)).not.toBeNull();
     expect(lawClauses('leave', { leave: [], maternity: null, posh: null, industry: ind })[0]).toMatchObject({ title: 'Manufacturing rules', text: 'The manufacturing rules give at least 30 days of unused earned leave to carry forward. Where this policy gives more, the policy applies.' });
     expect(lawClauses('leave', { leave: [KA], maternity: null, posh: null })[0].text).toBe('The Karnataka rules give at least 18 days of earned leave, 12 days of casual leave, 12 days of sick leave a year, and at least 30 days of unused earned leave to carry forward. Where this policy gives more, the policy applies.');
+  });
+});
+
+describe('3033: how a new policy from the writer is acknowledged', () => {
+  it('the code of conduct defaults to a one-time code; every other type to a click', () => {
+    expect(TARGET.conduct.method).toBe('otp');
+    for (const t of ['leave', 'work_from_home', 'notice', 'posh'] as const) expect(TARGET[t].method ?? 'click').toBe('click');
   });
 });

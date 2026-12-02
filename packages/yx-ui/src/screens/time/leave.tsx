@@ -58,6 +58,7 @@ import { countLeaveDays, daysUntil, encashAmount, fmt12, fmtDuration, leaveWarni
 import { LoadingBlock, type ViewState } from './attendance';
 import './time.css';
 import { LeaveUsageChart, MeVsTeamStrip } from './me-vs-team';
+import { SAMPLE_INSIGHTS } from './me-vs-team-samples';
 import type { MyInsights } from './live/types';
 import { formatDateIn, useYxLocale, useYxT } from '../../i18n';
 
@@ -1347,6 +1348,8 @@ function SampleLeaveHomePhone({ persona }: { persona: 'emp' | 'mgr' }) {
           
           <Button variant="primary" fullWidth icon={CalendarPlus} onClick={() => startApply()}>Apply leave</Button>
           <BalanceCards compact onViewPending={() => setOpen({ r: lr1 })} onUseCompOff={() => startApply('CO')} />
+          {/* 3013: me vs my team, the strip only (no chart on the phone). */}
+          {persona === 'emp' && <MeVsTeamStrip kind="leave" data={SAMPLE_INSIGHTS.compare!.leaveDays} />}
           <Card title="My requests"><MyRequests rows={LEAVE_REQUESTS.filter((r) => r.person === ME.name)} onOpen={(r, action) => setOpen({ r, action })} /></Card>
           <Card title="Upcoming holidays">
             <div className="yx-tim-stack">
@@ -2834,6 +2837,7 @@ function LiveLeaveHomeScreen({ live, phone }: { live: LiveLeaveHome; phone?: boo
                   },
                 }}
               />
+              {live.insights?.data?.compare && live.insights.data.compare.leaveDays.team !== null && <MeVsTeamStrip kind="leave" data={live.insights.data.compare.leaveDays} />}
               {requestsCard}
               {holidaysCard}
               {sheets}
@@ -2891,7 +2895,7 @@ function LiveLeaveHomeScreen({ live, phone }: { live: LiveLeaveHome; phone?: boo
                 },
               }}
             />
-            {live.insights?.data?.compare && <MeVsTeamStrip label="Leave taken this year" unit="days" data={live.insights.data.compare.leaveDays} />}
+            {live.insights?.data?.compare && <MeVsTeamStrip kind="leave" data={live.insights.data.compare.leaveDays} />}
             <div className="yx-tim-grid">
               <div data-span="7">
                 {requestsCard}

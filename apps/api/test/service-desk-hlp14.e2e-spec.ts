@@ -398,7 +398,11 @@ describe('HLP-14 Write policies with AI', () => {
     const v = await view(r.id);
     expect(v.clauses.every((c) => c.source === 'ai')).toBe(true);
     expect(v.findings.map((f) => f.status)).toEqual(['unchecked']);
-    expect((await w('manager', 'post', `/drafts/${r.id}/approve`).send({ version: v.version }).expect(201)).body.title).toBe('Code of conduct');
+    const approved = (await w('manager', 'post', `/drafts/${r.id}/approve`).send({ version: v.version }).expect(201)).body;
+    expect(approved.title).toBe('Code of conduct');
+    // 3033: a new code of conduct from the writer is acknowledged with a one-time code; a leave policy stays a click.
+    expect((await inA((tx) => tx.policyDocument.findFirstOrThrow({ where: { id: approved.policyId } }))).method).toBe('otp');
+    expect((await inA((tx) => tx.policyDocument.findFirstOrThrow({ where: { id: ids.pol } }))).method).toBe('click');
   });
 
   it('Maharashtra, Telangana and Delhi leave tables (verify) are checked; a rate stays unchecked', async () => {
