@@ -269,8 +269,21 @@ export function SwitchOnScreen(props: Parameters<typeof SwitchOnCard>[0]) {
 
 /* ================================================================== PLT-41 Talk to us */
 
-// PLT-41
-export function TalkToUsDialog({ trigger, booked }: { trigger: string; booked?: boolean }) {
+/** PLT-41 live (C-8, answer 1210): what the request is about, where it goes, and closing the dialog. */
+export interface LiveTalkToUs {
+  about: string;
+  onSend: (input: { phone: string; topics: TalkTopic[]; note?: string }) => Promise<{ dueAt: string }>;
+  onClose: () => void;
+}
+
+// PLT-41. Live: the dialog alone over the page that opened it; YukthiX calls back by the reply time it sets, so there
+// is no slot to pick (the design's times stay in the stories).
+export function TalkToUsDialog(props: { trigger: string; booked?: boolean } | { live: LiveTalkToUs }) {
+  if ('live' in props) return <TalkToUsLiveDialog {...props.live} />;
+  return <TalkToUsDesign {...props} />;
+}
+
+function TalkToUsDesign({ trigger, booked }: { trigger: string; booked?: boolean }) {
   const [slot, setSlot] = useState('30-11');
   return (
     <SettingsFrame active="Set-up hub">
@@ -338,7 +351,7 @@ const TALK_TOPICS: { value: TalkTopic; label: string }[] = [
  * PLT-41 live (C-8, answer 1210): Talk to us from a nudge card. The request lands in the YukthiX sales-assist queue; the
  * call back is within the reply time YukthiX sets. The self-serve path and the published price stay.
  */
-export function TalkToUsLiveDialog({ about, onSend, onClose }: { about: string; onSend: (input: { phone: string; topics: TalkTopic[]; note?: string }) => Promise<{ dueAt: string }>; onClose: () => void }) {
+export function TalkToUsLiveDialog({ about, onSend, onClose }: LiveTalkToUs) {
   const [phone, setPhone] = useState('');
   const [topics, setTopics] = useState<TalkTopic[]>([]);
   const [note, setNote] = useState('');
@@ -532,8 +545,10 @@ export function WhatsNewFeed({ entries }: { entries: NewsEntry[] }) {
   );
 }
 
-// PLT-50 desktop (Help drawer)
-export function WhatsNewDrawer({ entries, role }: { entries: NewsEntry[]; role: string }) {
+// PLT-50 desktop (Help drawer). Live: the What's new tab of the app's one Help drawer (H-1), so just its content.
+export function WhatsNewDrawer(props: { entries: NewsEntry[]; role: string } | { live: LiveWhatsNew }) {
+  if ('live' in props) return <WhatsNewPanel live={props.live} />;
+  const { entries, role } = props;
   const mine = entries.filter((e) => e.roles.includes(role));
   return (
     <DesktopFrame area="home" panelTitle="Home" panel={[{ items: [{ label: 'Home', active: true }, { label: 'Approvals' }, { label: 'Notifications' }] }]}>
@@ -581,8 +596,10 @@ export function WhatsNewPanel({ live }: { live: LiveWhatsNew }) {
   );
 }
 
-// PLT-50 phone
-export function WhatsNewSheet({ entries, role }: { entries: NewsEntry[]; role: string }) {
+// PLT-50 phone. Live: the What's new tab of the Help sheet on a phone (the same live list as the desk drawer).
+export function WhatsNewSheet(props: { entries: NewsEntry[]; role: string } | { live: LiveWhatsNew }) {
+  if ('live' in props) return <WhatsNewPanel live={props.live} />;
+  const { entries, role } = props;
   return (
     <PhoneFrame tab="me" title="Help">
       <BottomSheet defaultOpen title="What's new">

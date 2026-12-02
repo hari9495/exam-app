@@ -8,7 +8,7 @@ import type { ApprovalTask } from '@yukthix/ui/desk';
 import { HomeReminderCards, MobileHomeScreen, MobileTodosScreen, RoleHomeScreen, dismissForToday, dismissedToday, type HomeLayout, type HomeReminder, type LiveHome, type RoleHomeScreenProps } from '@yukthix/ui/frame';
 import { useToast } from '@yukthix/ui';
 import { NudgeCard } from '@yukthix/ui/console';
-import { TalkToUsLiveDialog } from '@yukthix/ui/desk';
+import { TalkToUsDialog } from '@yukthix/ui/desk';
 import { Button } from '@yukthix/ui';
 import { useYxT } from '@yukthix/ui/i18n';
 import { HomeClockCard, TimesheetNudgeCard, type MyAttendance, type MyLeave, type Muster, type PunchResult, type TeamCalendar, type TeamLeaveHome } from '@yukthix/ui/time';
@@ -268,10 +268,12 @@ export function HomeView({ todosOnly = false }: { todosOnly?: boolean }) {
     <>
       <RoleHomeScreen persona={persona} data={{ actions: actions.slice(0, 5), actionsTotal: actions.length }} loading={inbox.isLoading || widgets.isLoading} live={live} />
       {talking && n && (
-        <TalkToUsLiveDialog
-          about={n.featureLabel}
-          onClose={() => setTalking(false)}
-          onSend={(input) => apiFetch('/help/talk-to-us', { method: 'POST', body: JSON.stringify({ nudgeId: n.id, ...input }) }, accessToken ?? undefined) as Promise<{ dueAt: string }>}
+        <TalkToUsDialog
+          live={{
+            about: n.featureLabel,
+            onClose: () => setTalking(false),
+            onSend: (input) => apiFetch('/help/talk-to-us', { method: 'POST', body: JSON.stringify({ nudgeId: n.id, ...input }) }, accessToken ?? undefined) as Promise<{ dueAt: string }>,
+          }}
         />
       )}
     </>

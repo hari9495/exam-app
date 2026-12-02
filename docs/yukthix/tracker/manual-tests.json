@@ -31248,5 +31248,25 @@
                     "expected": "Step 1: Performance › Skills & competencies opens (the one library). Step 2: Performance › Skills & competencies (the page stays Performance's). Step 3 and 4: no 'Skills library' entry.",
                     "stories": [],
                     "note": "Positive and negative (web yx-nav.test: the entry and its link with perf.setup.manage; none for L&D without it, an employee, a manager or support; the active link on the page is Performance's)."
+          },
+          {
+                    "id": "MT-PLAT1-PLT50-41-WHATSNEW-TALK",
+                    "area": "Platform tools part 1 (group 10): What's new (PLT-50) and Talk to us (PLT-41) as the drawn screens with live data",
+                    "screen": "Help drawer › What's new tab (desk: WhatsNewDrawer; phone: WhatsNewSheet); Talk to us dialog from a Home nudge card and from an Ask YukthiX chat about buying (TalkToUsDialog)",
+                    "url": "http://localhost:3000/yx/home (Help in the top bar); Home nudge card › Talk to us",
+                    "account": "Employee arjun@demo-org.test; a System Admin with a Home nudge (admin@demo-org.test). A What's new entry published from the staff console for the company's products.",
+                    "steps": [
+                              "Desk: open Help › What's new: see the entry marked New; press Mark all read.",
+                              "Open What's new again with nothing unread; with no entries at all.",
+                              "Phone 390 x 844: open Help › What's new.",
+                              "From a Home nudge press Talk to us: press Ask for a call with no phone; then a 10-digit mobile, a topic, send.",
+                              "Negative: a 9-digit phone; an API refusal."
+                    ],
+                    "expected": "Step 1: the entry with New, then 'Marked as read'. Step 2: no Mark all read; then the What's new tab is hidden. Step 3: the same list on the phone. Step 4: 'Give a 10-digit mobile number.' and nothing sent; then 'YukthiX will call you by …'. Step 5: the field error; the reason shown, the dialog stays. The design's time slots are not offered: YukthiX calls back by its own reply time.",
+                    "stories": [
+                              "Screens/Platform B/PLT-50 What's new",
+                              "Screens/Platform B/PLT-41 Talk to us"
+                    ],
+                    "note": "Builder walk 3 Dec 2026 (headless Chrome, own servers and database, real API; desk 1278 x 635 and phone 390 x 844): Arjun desk: Help › What's new showed the walk entry; Mark all read stored the read (whats_new_reads 1); a second run showed no Mark all read. Phone: the same entry in the Help sheet. Talk to us: covered by kit tests (no nudge in the demo data). WhatsNewDrawer/WhatsNewSheet/TalkToUsDialog take `live`; the old WhatsNewPanel and TalkToUsLiveDialog are now their insides. Guard: 3 fewer."
           }
 ]
