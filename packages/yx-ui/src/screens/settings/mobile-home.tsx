@@ -58,7 +58,118 @@ const FIRST_RUN: { id: FirstRunStep; label: string }[] = [
   { id: 'install', label: 'Add to home screen' },
 ];
 
-export function MobileFirstRunScreen({ step = 'otp', otpError, restricted }: { step?: FirstRunStep; otpError?: boolean; restricted?: boolean }) {
+/** T2-H (answer 2928): the first-run steps on a person's first phone sign-in (sign-in and phone linking are skipped). */
+export interface LiveFirstRun {
+  company: string;
+  firstName: string;
+  /** Left out when the company has one language. */
+  language?: { value: string; choices: { value: string; label: string }[]; onChange: (value: string) => Promise<unknown> };
+  /** Push on this phone (the Notification preferences' own calls); left out when the company has no push. */
+  push?: { state: 'on' | 'off' | 'blocked' | 'unsupported' | 'ios-install'; onAllow: () => Promise<unknown> };
+  /** Add to Home Screen: the browser's own prompt where it offers one; on an iPhone, how to do it. */
+  install: { canPrompt: boolean; ios: boolean; onInstall: () => Promise<unknown> };
+  /** Finished or skipped: both count, and it is not shown again (kept on the server for the person). */
+  onDone: (status: 'completed' | 'skipped') => Promise<unknown>;
+}
+
+const LIVE_STEPS = ['language', 'notifications', 'install'] as const;
+
+function LiveFirstRunScreen({ live }: { live: LiveFirstRun }) {
+  const steps = LIVE_STEPS.filter((s) => (s === 'language' ? Boolean(live.language) : s === 'notifications' ? Boolean(live.push) && live.push!.state !== 'unsupported' : true));
+  const [i, setI] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [lang, setLang] = useState(live.language?.value ?? '');
+  const step = steps[i];
+  const go = async (fn: () => Promise<unknown>, after: () => unknown) => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      await fn();
+      await after();
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : 'That did not work. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const next = () => (i + 1 < steps.length ? setI(i + 1) : live.onDone('completed'));
+  const skip = <Button fullWidth disabled={busy} onClick={() => void go(() => live.onDone('skipped'), () => undefined)}>Skip setting up</Button>;
+  return (
+    <PhoneFrame tab="home" title={live.company} hideTabs>
+      <p className="yx-m-muted">
+        Step {i + 1} of {steps.length} · {step === 'language' ? 'Language' : step === 'notifications' ? 'Notifications' : 'Add to home screen'}
+      </p>
+      {failed && <InlineAlert tone="danger" title="Not saved">{failed}</InlineAlert>}
+      {step === 'language' && live.language && (
+        <>
+          <h2 className="yx-m-card__title">Choose your language</h2>
+          <RadioGroup aria-label="App language" value={lang} onChange={setLang} options={live.language.choices} />
+          <p className="yx-m-muted">You can change this later in Me › Language.</p>
+          <MPin>
+            <Button variant="primary" fullWidth loading={busy} onClick={() => void go(() => (lang !== live.language!.value ? live.language!.onChange(lang) : Promise.resolve()), next)}>
+              Continue
+            </Button>
+            {skip}
+          </MPin>
+        </>
+      )}
+      {step === 'notifications' && live.push && (
+        <>
+          <h2 className="yx-m-card__title">Get told when something needs you</h2>
+          <MList>
+            <MRow nav={false} icon={CheckCircle2} title="Approvals and replies" sub="Your leave and requests" />
+            <MRow nav={false} icon={Megaphone} title="Announcements to acknowledge" />
+            <MRow nav={false} icon={WalletCards} title="Payslip published" />
+          </MList>
+          {live.push.state === 'blocked' && <InlineAlert tone="warning" title="Notifications are blocked for this site">Allow them in the browser's site settings, then turn push on in Me › Notification preferences.</InlineAlert>}
+          {live.push.state === 'ios-install' && <InlineAlert tone="info" title="On an iPhone, add YukthiX to the Home Screen first">Then open it from there to turn on notifications.</InlineAlert>}
+          <MPin>
+            {live.push.state === 'off' ? (
+              <Button variant="primary" fullWidth icon={Bell} loading={busy} onClick={() => void go(live.push!.onAllow, next)}>
+                Allow notifications
+              </Button>
+            ) : (
+              <Button variant="primary" fullWidth onClick={next}>
+                Continue
+              </Button>
+            )}
+            {live.push.state === 'off' && (
+              <Button fullWidth disabled={busy} onClick={next}>
+                Not now
+              </Button>
+            )}
+          </MPin>
+        </>
+      )}
+      {step === 'install' && (
+        <>
+          <h2 className="yx-m-card__title">You're all set, {live.firstName}</h2>
+          <p>
+            {live.install.ios ? `To open ${live.company} like an app, tap Share, then Add to Home Screen.` : `Add ${live.company} to your home screen to open it like an app.`}
+          </p>
+          <MPin>
+            {live.install.canPrompt && (
+              <Button variant="primary" fullWidth loading={busy} onClick={() => void go(live.install.onInstall, () => live.onDone('completed'))}>
+                Add to home screen
+              </Button>
+            )}
+            <Button fullWidth variant={live.install.canPrompt ? undefined : 'primary'} disabled={busy} onClick={() => void go(() => live.onDone('completed'), () => undefined)}>
+              Go to Home
+            </Button>
+          </MPin>
+        </>
+      )}
+    </PhoneFrame>
+  );
+}
+
+export function MobileFirstRunScreen({ step = 'otp', otpError, restricted, live }: { step?: FirstRunStep; otpError?: boolean; restricted?: boolean; live?: LiveFirstRun }) {
+  if (live) return <LiveFirstRunScreen live={live} />;
+  return <SampleFirstRunScreen step={step} otpError={otpError} restricted={restricted} />;
+}
+
+function SampleFirstRunScreen({ step, otpError, restricted }: { step: FirstRunStep; otpError?: boolean; restricted?: boolean }) {
   const [lang, setLang] = useState('English');
   const idx = FIRST_RUN.findIndex((s) => s.id === step);
   return (

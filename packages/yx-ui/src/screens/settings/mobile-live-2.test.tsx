@@ -8,7 +8,7 @@ import { liveLibrary, myPolicy } from '../ops/helpdesk-policy-live-samples';
 import { MyDocumentsPhone, type LiveMyDocuments } from '../people/documents';
 import { ClearancePhone, type LiveClearance } from '../people/exits';
 import { WhoAccessedPhone } from '../people/selfservice';
-import { MobileAnnouncementScreen, MobileExpensesScreen, type LiveMobileExpenses } from './mobile-home';
+import { MobileAnnouncementScreen, MobileExpensesScreen, MobileFirstRunScreen, type LiveFirstRun, type LiveMobileExpenses } from './mobile-home';
 import { MobileHelpTicketsScreen, MobilePolicyAckScreen, MobilePrivacyScreen, type LiveMobileHelp } from './mobile-me';
 
 // T2-H part 2 (answer 2741): Me, documents, help, policies, announcements, clearance and expenses on a phone, with the
@@ -179,5 +179,44 @@ describe('clearance and expenses', () => {
     await ue.tab();
     expect(screen.getByText(/Enter the amount in rupees/)).toBeInTheDocument();
     await waitFor(() => expect(live.onSnap).not.toHaveBeenCalled());
+  });
+});
+
+// T2-H (answer 2928): the first-run steps on the first phone sign-in; finished or skipped both count.
+describe('phone first run', () => {
+  const run = (over: Partial<LiveFirstRun> = {}): LiveFirstRun => ({
+    company: 'Kaveri Foods',
+    firstName: 'Arjun',
+    language: { value: 'en', choices: [{ value: 'en', label: 'English' }, { value: 'hi', label: 'हिन्दी (Hindi)' }], onChange: vi.fn(async () => {}) },
+    push: { state: 'off', onAllow: vi.fn(async () => {}) },
+    install: { canPrompt: true, ios: false, onInstall: vi.fn(async () => {}) },
+    onDone: vi.fn(async () => {}),
+    ...over,
+  });
+
+  it('language, notifications, add to home screen; the choices go through their own calls; then done', async () => {
+    const l = run();
+    show(<MobileFirstRunScreen live={l} />);
+    await ue.click(screen.getByRole('radio', { name: 'हिन्दी (Hindi)' }));
+    await ue.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(l.language!.onChange).toHaveBeenCalledWith('hi');
+    await ue.click(await screen.findByRole('button', { name: 'Allow notifications' }));
+    expect(l.push!.onAllow).toHaveBeenCalled();
+    await ue.click(await screen.findByRole('button', { name: 'Add to home screen' }));
+    expect(l.install.onInstall).toHaveBeenCalled();
+    await waitFor(() => expect(l.onDone).toHaveBeenCalledWith('completed'));
+  });
+
+  it('Skip counts as shown; a failed save says why; one language and no push go straight to the last step', async () => {
+    const l = run({ onDone: vi.fn().mockRejectedValueOnce(new Error('Try again in a moment.')).mockResolvedValue({}) });
+    const { unmount } = show(<MobileFirstRunScreen live={l} />);
+    await ue.click(screen.getByRole('button', { name: 'Skip setting up' }));
+    expect(await screen.findByText('Try again in a moment.')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Skip setting up' }));
+    await waitFor(() => expect(l.onDone).toHaveBeenLastCalledWith('skipped'));
+    unmount();
+    show(<MobileFirstRunScreen live={run({ language: undefined, push: undefined, install: { canPrompt: false, ios: true, onInstall: vi.fn() } })} />);
+    expect(screen.getByText('Step 1 of 1 · Add to home screen')).toBeInTheDocument();
+    expect(screen.getByText(/tap Share, then Add to Home Screen/)).toBeInTheDocument();
   });
 });
