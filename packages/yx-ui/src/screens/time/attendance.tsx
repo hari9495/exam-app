@@ -61,6 +61,7 @@ import { MODE_TEXT } from './live/kit';
 import type { DayCard, DayRow, ExceptionsList, LateCorrectionInput, TodayBoard, FixInput, FixRow, LoadState, Muster, MyAttendance, MyNightWork, NightCodeSent, PersonAttendance, Pin, PunchKind, PunchResult, PunchRow, ResolveInput, WfhInput, OnDutyInput, PermissionInput, OtPlanInput, OtPlanRow, LateMarks, TeamCompare } from './live/types';
 import './time.css';
 import { MeVsTeamStrip } from './me-vs-team';
+import { SAMPLE_INSIGHTS } from './me-vs-team-samples';
 import { formatDateIn, useYxLocale, useYxT } from '../../i18n';
 
 export type ViewState = 'ready' | 'loading' | 'error' | 'empty';
@@ -930,6 +931,8 @@ function SampleAttendanceCalendarPhone({ openDay, defaultMonth }: { openDay?: nu
       <AttendanceMonth month={days[0].date} days={days} compact selected={open?.date} onDayClick={setOpen} />
       {/* Same totals, labels and legend as the desktop calendar. */}
       <AttendanceLegend days={days} locked={locked} />
+      {/* 3013: me vs my team, the strip only (the team's average needs 3 or more others). */}
+      <MeVsTeamStrip kind="hours" data={SAMPLE_INSIGHTS.compare!.hoursPerDay} />
       {!locked && waiting.length > 0 && (
         <Card title="Waiting for approval">
           <ul className="yx-tim-list">
@@ -2868,7 +2871,7 @@ function LiveAttendanceCalendar({ live }: { live: LiveMyAttendance }) {
             <div data-span="4" className="yx-tim-stack">
               <Card title={`${label} totals`}>
                 <AttendanceLegend days={days} />
-                {live.compare && <MeVsTeamStrip label="Hours a day, last 30 days" unit="h" data={live.compare} />}
+                {live.compare && <MeVsTeamStrip kind="hours" data={live.compare} />}
               </Card>
               {(waiting.length > 0 || waitingPlans.length > 0) && (
                 <Card title="Waiting for approval">
@@ -2985,6 +2988,7 @@ function LiveAttendanceCalendarPhone({ live, openOn: first }: { live: LiveMyAtte
           <>
             <AttendanceMonth month={isoDay(`${live.month}-01`)} days={days} compact selected={open?.date} onDayClick={(x) => setOpenOn(isoOf(x.date))} />
             <AttendanceLegend days={days} />
+            {live.compare && live.compare.team !== null && <MeVsTeamStrip kind="hours" data={live.compare} />}
             {waiting.length > 0 && (
               <Card title={tp('waiting')}>
                 <ul className="yx-tim-list" aria-label={tp('waiting')}>

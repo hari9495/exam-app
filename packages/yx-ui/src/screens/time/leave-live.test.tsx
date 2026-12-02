@@ -427,3 +427,24 @@ describe('T2-G 2913: optional holidays in Hindi', () => {
     expect(within(sheet).getByRole('button', { name: 'चुनाव सहेजें' })).toBeInTheDocument();
   });
 });
+
+// 3013: the me-vs-team strip on the phone (the same data as the desk page), only for a team of 3 or more others.
+describe('3013: me vs my team on the phone My leave', () => {
+  const insights = (team: number | null) => ({ data: { year: 2026, compare: { hoursPerDay: { me: 8, team: 8, teamSize: 4 }, leaveDays: { me: 3, team, teamSize: team === null ? 2 : 4 } }, usage: { me: { types: [], months: [] }, team: null } } });
+
+  it('shows my leave days and the team average, the strip only (no chart)', () => {
+    render(<LeaveHomePhone live={home({ insights: insights(4.5) })} />);
+    const strip = screen.getByLabelText('Leave taken this year');
+    expect(strip).toHaveTextContent('You 3 days');
+    expect(strip).toHaveTextContent('Team average 4.5 days (4 others)');
+    expect(screen.queryByText(/Leave taken in 2026/)).not.toBeInTheDocument();
+  });
+
+  it('no strip for a small team or with the setting off', () => {
+    const { unmount } = render(<LeaveHomePhone live={home({ insights: insights(null) })} />);
+    expect(screen.queryByLabelText('Leave taken this year')).not.toBeInTheDocument();
+    unmount();
+    render(<LeaveHomePhone live={home({ insights: { data: { year: 2026, compare: null, usage: { me: { types: [], months: [] }, team: null } } } })} />);
+    expect(screen.queryByLabelText('Leave taken this year')).not.toBeInTheDocument();
+  });
+});

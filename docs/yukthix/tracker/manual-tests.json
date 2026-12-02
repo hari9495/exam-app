@@ -31082,5 +31082,26 @@
                               "Screens/People/PPL-43 BfsiPhone"
                     ],
                     "note": "Uses Policies' own one-time code and acknowledgement (one per person per version, audited, typed name when the company asks): no new API. Kit bfsi-conduct.test.tsx (4), web yx-phone-5.test.tsx (2). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Arjun, designated, with a published one-time-code code of conduct: Send OTP without the tick said 'Tick that you have read and will follow the code of conduct.'; a wrong code said 'That code is not right or has expired. Ask for a new code.' (the walk found the API answered a wrong policy code with 401, which made the web refresh the session and lose the reason: now 400, as MFA, fixed in the follow-up commit, also for the desk Policies page); the code from the email signed off v1 and the page then says 'Signed off'. The phone's link to the annual declaration opens it (its label was cut off at 390 px: now 'Open the annual declaration')."
+          },
+          {
+                    "id": "MT-3013-ME-VS-TEAM-PHONE",
+                    "area": "3013 (tier 3 item 88 on the phone): the me-vs-team strip on the phone My attendance and My leave pages",
+                    "screen": "Time tab › My attendance (phone calendar) and My leave (phone), at 390 x 844",
+                    "url": "http://localhost:3000/yx/time/attendance and /yx/time/leave (390 x 844)",
+                    "account": "An employee whose manager has 4 or more reports; an employee whose manager has 2 reports; HR Admin (Settings › Leave types › What people see).",
+                    "steps": [
+                              "As the employee with a team of 3 or more others open My attendance on a phone: read the strip under the legend. Open My leave: read the strip under the balances.",
+                              "Switch the language to Hindi and read both strips.",
+                              "As the employee whose team has fewer than 3 others, open both pages on a phone.",
+                              "As HR turn 'People see their team's average beside their own' off; open both pages as the first employee.",
+                              "Look for the leave chart or any colleague's name or number on the phone."
+                    ],
+                    "expected": "Step 1: 'Hours a day, last 30 days · You 8.4 h · Team average 8.1 h (N others)' and 'Leave taken this year · You 3 days · Team average 4.5 days (N others)': a small line, no tiles. Step 2: the same in Hindi words. Step 3: no strip on the phone (the desk says the average shows at 3 or more others). Step 4: no strip. Step 5: none (the strip only; the chart stays on the desk).",
+                    "stories": [
+                              "Screens/Time/TIM-15 attendance calendar (phone)",
+                              "Screens/Time/TIM-17 my leave (phone)",
+                              "Screens/Time/Me vs team (strip)"
+                    ],
+                    "note": "The same data and setting as the desk (GET /time/me/insights, leave.team_compare); only averages ever reach the page. The strip's words now come from the kit messages in English and Hindi (also on the desk). Kit: attendance-live +2, leave-live +2, me-vs-team +1 (Hindi). Builder headless check 2 Dec 2026 (390 x 844, own servers, real API): Arjun and Divya (team of 3 others): My leave shows 'Leave taken this year · You 1 day · Team average 0 days (3 others)'; My attendance shows no strip because the API sends no team average for hours (too few others with hours): the hidden case; no sideways scroll, tab bar present, no page errors. The check found '1 days' (now '1 day', a plural in the kit message, also on the desk)."
           }
 ]

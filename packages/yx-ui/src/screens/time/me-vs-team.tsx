@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { BarChart } from '../../components/charts';
 import { Segment } from '../../components/segment';
 import type { MyInsights, TeamCompare } from './live/types';
+import { useYxT } from '../../i18n';
 import './time.css';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -12,19 +13,23 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const leaveYearMonths = (startMonth = 1) => Array.from({ length: 12 }, (_, i) => MONTHS[(startMonth - 1 + i) % 12]);
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
-/** "Hours a day, last 30 days: you 8.4 h · team average 8.1 h (6 others)". */
-export function MeVsTeamStrip({ label, unit, data }: { label: string; /** e.g. "h" or "days" */ unit: string; data: TeamCompare }) {
+/** "Hours a day, last 30 days: you 8.4 h · team average 8.1 h (6 others)", in the reader's language (3013: also on the phone). */
+export function MeVsTeamStrip({ kind, data }: { kind: 'hours' | 'leave'; data: TeamCompare }) {
+  const t = useYxT('meVsTeam');
+  const label = t(kind === 'hours' ? 'hoursLabel' : 'leaveLabel');
+  // Days take the plural form ("1 day", "4.5 days"); hours stay "8.4 h".
+  const amount = (n: number) => (kind === 'hours' ? t('hours', { n: num(n) }) : t('days', { n: Number(num(n)) }));
   return (
     <p className="yx-tim-mvt" aria-label={label}>
       <span className="yx-tim-mvt__label">{label}</span>
       <span>
-        You <strong>{num(data.me)} {unit}</strong>
+        {t('you')} <strong>{amount(data.me)}</strong>
       </span>
       {data.team === null ? (
-        <span className="yx-tim-muted">The team average shows once your team has 3 or more others.</span>
+        <span className="yx-tim-muted">{t('tooSmall')}</span>
       ) : (
         <span>
-          Team average <strong>{num(data.team)} {unit}</strong> <span className="yx-tim-muted">({data.teamSize} others)</span>
+          {t('teamAverage')} <strong>{amount(data.team)}</strong> <span className="yx-tim-muted">{t('others', { n: data.teamSize })}</span>
         </span>
       )}
     </p>
