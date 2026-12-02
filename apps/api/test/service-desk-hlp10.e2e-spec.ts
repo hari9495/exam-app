@@ -285,7 +285,7 @@ describe('HLP-10 / HLP-11 company policies', () => {
     await api('meena', 'post', `/my/policies/${ids.leave}/versions/${versionId}/code`).expect(404);
     expect((await api('meena', 'post', `/my/policies/${p.id}/versions/${versionId}/code`).expect(201)).body).toMatchObject({ sent: true, minutes: 5 });
     const code = await codeSentTo(`meena@hlp10-${run}.test`);
-    expect((await api('meena', 'post', `/my/policies/${p.id}/acknowledge`).send({ versionId, read: true, code: code === '000000' ? '111111' : '000000' }).expect(401)).body.code).toBe('POLICY_CODE_WRONG');
+    expect((await api('meena', 'post', `/my/policies/${p.id}/acknowledge`).send({ versionId, read: true, code: code === '000000' ? '111111' : '000000' }).expect(400)).body.code).toBe('POLICY_CODE_WRONG');
     await api('meena', 'post', `/my/policies/${p.id}/acknowledge`).send({ versionId, read: true, code }).expect(201);
     expect((await inA((tx) => tx.policyAcknowledgement.findFirstOrThrow({ where: { organizationId: org.A.id, policyId: p.id } }))).method).toBe('otp');
   });

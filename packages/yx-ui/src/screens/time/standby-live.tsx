@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { Segment } from '../people/people-kit';
 import { Button } from '../../components/button';
 import { Badge } from '../../components/display';
-import { EmptyState, ErrorState, InlineAlert, NoAccessState } from '../../components/feedback';
+import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
 import { useToast } from '../../components/notify';
 import { Dialog } from '../../components/overlay';
 import { Card, PageHeader } from '../../components/shell';
@@ -16,6 +16,7 @@ import { FieldRow, FormField } from '../../components/field';
 import { Select } from '../../components/select';
 import { DatePicker } from '../../components/date';
 import { useNarrow } from '../../components/stepper';
+import { PhoneFrame } from '../_kit/frames';
 import { formatDate } from '../../lib/format';
 import { errorText } from '../org/org-kit';
 import { TimePage } from './time-kit';
@@ -362,5 +363,65 @@ function MoveDialog({ c, shifts, onClose, onMove }: { c: StandbyCallOut; shifts:
         <FormField label="Reason" helper="Needed when the change is inside the notice the person is owed"><TextField value={reason} maxLength={300} onChange={setReason} /></FormField>
       </div>
     </Dialog>
+  );
+}
+
+/* ---------------- 2992: my own standby on a phone (StandbyPhone with `live`), read-only ---------------- */
+
+/** GET /time/me/standby: my next planned slots and my call-outs of the last 30 days (rest only after the latest). */
+export interface MyStandbyData {
+  today: string;
+  minimumHours: number;
+  slots: { id: string; startsAt: string; endsAt: string; started: boolean }[];
+  callOuts: Pick<StandbyCallOut, 'id' | 'startedAt' | 'endedAt' | 'workedMinutes' | 'paidMinutes' | 'minimumApplied' | 'reason' | 'next' | 'restMinutes' | 'minRestMinutes' | 'short'>[];
+}
+export interface LiveMyStandby {
+  state: LoadState;
+  data: MyStandbyData | null;
+  onRetry?: () => void;
+}
+
+/** The designed StandbyPhone with my own data. Call-outs are logged by the manager, so there is no Start button here. */
+export function LiveStandbyPhone({ live }: { live: LiveMyStandby }) {
+  const d = live.data;
+  const last = d?.callOuts[0];
+  const next = d?.slots[0];
+  const short = last && last.short && last.restMinutes !== null && last.next;
+  return (
+    <PhoneFrame tab="time" title="Standby">
+      {live.state === 'loading' || (live.state === 'ready' && !d) ? (
+        <Skeleton height={200} />
+      ) : live.state === 'error' ? (
+        <ErrorState title="Your standby didn't load." description="Check your connection and try again." onRetry={live.onRetry} />
+      ) : live.state === 'no-record' ? (
+        <EmptyState compact title="You have no employee record here." description="Standby is planned for employees. Ask HR to link your login." />
+      ) : live.state === 'no-access' ? (
+        <NoAccessState what="your standby" grantedBy="HR" />
+      ) : d && (
+        <>
+          {short && (
+            <Card title="Rest before your next shift" actions={<Badge tone="warning">{`Rest ${hm(Math.max(0, last.restMinutes!))}`}</Badge>}>
+              <p className="yx-tim-muted">{`Rest is short after your last call-out: ${hm(Math.max(0, last.restMinutes!))} before ${when(last.next!.startsAt)} (${last.next!.name}); the rule is ${hm(last.minRestMinutes ?? 660)}. Your manager can move that shift.`}</p>
+            </Card>
+          )}
+          <Card title="Next standby" actions={next ? <Badge tone={next.started ? 'info' : 'neutral'}>{next.started ? 'On now' : 'Planned'}</Badge> : undefined}>
+            {next ? (
+              <p className="yx-tim-muted">{`${when(next.startsAt)} – ${when(next.endsAt)}`}</p>
+            ) : (
+              <p className="yx-tim-muted">No standby is planned for you.</p>
+            )}
+            {d.slots.length > 1 && <p className="yx-tim-note">{`Then ${d.slots.slice(1).map((x) => when(x.startsAt)).join(', ')}.`}</p>}
+          </Card>
+          <Card title="Last call-out">
+            {last ? (
+              <p className="yx-tim-muted">{`${when(last.startedAt)} – ${clockOf(last.endedAt)} · ${last.reason} · paid ${hm(last.paidMinutes)}${last.minimumApplied ? ' (minimum)' : ''}`}</p>
+            ) : (
+              <p className="yx-tim-muted">No call-outs in the last 30 days.</p>
+            )}
+          </Card>
+          <p className="yx-tim-note">{`Your manager logs each call-out. Call-outs count towards your hours and rest. You're paid at least ${d.minimumHours} h per call-out.`}</p>
+        </>
+      )}
+    </PhoneFrame>
   );
 }

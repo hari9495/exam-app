@@ -590,35 +590,36 @@ export function MobilePolicyAckScreen({ method = 'click', done, live }: { method
   );
 }
 
-/** Me › Goals, check-ins, quick feedback, 1:1s, review acknowledgement, PIP acknowledgement (M06). */
-export function MobileGrowthScreen({ pip }: { pip?: boolean }) {
+/** 2993: Me › Growth on a phone, a hub: each row opens its live page, only when the person can see it. */
+export interface LiveMobileGrowth {
+  rows: { id: 'goals' | 'reviews' | 'pip' | 'one-on-ones'; title: string; sub?: string; badge?: string; href: string }[];
+  state?: 'ready' | 'loading';
+  onNavigate: (href: string) => void;
+}
+
+const GROWTH_SAMPLE = (pip?: boolean): LiveMobileGrowth['rows'] => [
+  { id: 'goals', title: 'Goals', sub: '3 goals · 62% average progress', href: '#' },
+  { id: 'reviews', title: 'Reviews', sub: 'H1 2026 self-review', badge: 'Due 10 Oct', href: '#' },
+  ...(pip ? [{ id: 'pip' as const, title: 'Improvement plan', sub: '60 days from 1 Oct 2026 with Karthik Subramanian', badge: 'Acknowledge', href: '#' }] : []),
+  { id: 'one-on-ones', title: '1:1s', sub: 'Next with Karthik Subramanian on Thu 1 Oct', href: '#' },
+];
+
+/** Me › Growth (M06; founder answer 2993): a hub of Goals, Reviews, an improvement plan (only for those who have one) and 1:1s. */
+export function MobileGrowthScreen({ pip, live }: { pip?: boolean; live?: LiveMobileGrowth }) {
+  const rows = live ? live.rows : GROWTH_SAMPLE(pip);
   return (
     <PhoneFrame tab="me" title="Goals and reviews" back={<BackButton />}>
-      {pip && (
-        <MCard title="Performance improvement plan" end={<Badge tone="warning">Acknowledge</Badge>}>
-          <p className="yx-m-muted">60 days from 1 Oct 2026 with Karthik Subramanian. Acknowledging means you have read it, not that you agree.</p>
-          <Button fullWidth>Read and acknowledge</Button>
-        </MCard>
+      {live?.state === 'loading' ? (
+        <Skeleton height={160} />
+      ) : rows.length ? (
+        <MList label="Growth">
+          {rows.map((r) => (
+            <MRow key={r.id} title={r.title} sub={r.sub} end={r.badge && <Badge tone={r.id === 'pip' ? 'warning' : 'info'}>{r.badge}</Badge>} onClick={live ? () => live.onNavigate(r.href) : undefined} />
+          ))}
+        </MList>
+      ) : (
+        <EmptyState compact title="Nothing here yet." description="Goals, reviews and 1:1s show here once your company uses them." />
       )}
-      <MCard title="H1 2026 review" end={<Badge tone="info">Self-review due 10 Oct</Badge>}>
-        <Button fullWidth>Start self-review</Button>
-      </MCard>
-      <MSection title="Goals">
-        {[
-          ['Cut line rejection rate to 1.5%', 72],
-          ['Automate 3 inspection checks', 40],
-          ['Train 4 new inspectors', 75],
-        ].map(([g, v]) => (
-          <MCard key={g as string} title={g}>
-            <Meter value={v as number} max={100} label={`${g} progress`} />
-            <Button size="sm">Check in</Button>
-          </MCard>
-        ))}
-      </MSection>
-      <MList label="Conversations">
-        <MRow title="1:1 with Karthik Subramanian" sub="Thu 1 Oct · 3 agenda items" />
-        <MRow title="Quick feedback" sub="2 received this month" />
-      </MList>
     </PhoneFrame>
   );
 }
@@ -786,74 +787,8 @@ export function MobileHelpTicketsScreen({ empty, live }: { empty?: boolean; live
   );
 }
 
-/** Me › Speak up: grievance / POSH / whistleblower, my cases, show-cause reply (M08). */
-export function MobileSpeakUpScreen({ anonymousDone }: { anonymousDone?: boolean }) {
-  const [kind, setKind] = useState('grievance');
-  const [anon, setAnon] = useState(true);
-  if (anonymousDone)
-    return (
-      <PhoneFrame tab="me" title="Report sent" back={<BackButton />} hideTabs>
-        <InlineAlert tone="success" title="Your report was sent to the ethics desk" />
-        <p>Save this access code. It's the only way to see replies, and we can't show it again.</p>
-        <p className="yx-m-code"><span className="yx-visually-hidden">Access code: </span>KF7-Q2M-84XT</p>
-        <MPin>
-          <Button variant="primary" fullWidth>
-            Copy code
-          </Button>
-          <Button fullWidth>I've saved it</Button>
-        </MPin>
-      </PhoneFrame>
-    );
-  return (
-    <PhoneFrame tab="me" title="Speak up" back={<BackButton />}>
-      <FormField label="What do you want to raise?">
-        <RadioGroup
-          aria-label="What do you want to raise?"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: 'grievance', label: 'Grievance', description: 'A problem at work you want HR to look into.' },
-            { value: 'posh', label: 'Sexual harassment (POSH)', description: 'Goes only to the Internal Committee.' },
-            { value: 'ethics', label: 'Ethics or fraud concern', description: 'Goes to the ethics officer. Can be anonymous.' },
-          ]}
-        />
-      </FormField>
-      {kind !== 'posh' && <Checkbox checked={anon} onChange={setAnon} label="Report anonymously" description="No name or device details are stored. You get an access code to follow up." />}
-      <MList label="My cases">
-        <MRow title="Show-cause notice SC-014" sub="Reply by 3 Oct 2026" end={<Badge tone="warning">Reply due</Badge>} />
-      </MList>
-      <MPin>
-        <Button variant="primary" fullWidth>
-          Continue
-        </Button>
-      </MPin>
-    </PhoneFrame>
-  );
-}
-
-/** Me › Referrals and internal jobs (M10). */
-export function MobileCareersScreen() {
-  return (
-    <PhoneFrame tab="me" title="Jobs and referrals" back={<BackButton />}>
-      <MSection title="Internal jobs">
-        <MList>
-          <MRow title="Quality Manager" sub="Hosur plant · posted 22 Sep" end={<Badge tone="success">You match 4 of 5</Badge>} />
-          <MRow title="Senior Software Engineer" sub="Bengaluru head office" />
-        </MList>
-      </MSection>
-      <MSection title="My referrals">
-        <MList>
-          <MRow title="Aisha Khan · Account Executive" sub={`Interviewing · bonus ${formatINR(25000)} after 90 days`} />
-        </MList>
-      </MSection>
-      <MPin>
-        <Button variant="primary" fullWidth>
-          Refer someone
-        </Button>
-      </MPin>
-    </PhoneFrame>
-  );
-}
+// 2997 (founder, 2 Dec 2026): Me › Speak up and Me › Referrals and internal jobs were retired as duplicates: the speak-up
+// form (HLP-06) has its own phone layout, and the phone has InternalJobsPhone (HIR-13) and ReferralsPhone (HIR-12).
 
 /** Me › Rewards (points, catalogue). */
 export function MobileRewardsScreen() {
