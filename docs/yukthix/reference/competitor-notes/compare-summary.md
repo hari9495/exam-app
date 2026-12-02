@@ -1061,3 +1061,17 @@ Because of its size, the batch is built in five parts, each with its own commits
 - 2951: 84b the "where it is" lines on My requests (e.g. "Approved on 3 Dec") are worded in English by the web. Suggested answer: the web passes the parts (status, date, step) and the kit words them in the reader's language. Built: RequestWhere parts from the web, useRequestWhere (en + hi) on the desk list, phone list and phone Requests tab (feat/yukthix-84b-followups 97c864cf6).
 - 2952: tests that depend on today's date (fixed months in fixtures). Suggested answer: one quick sweep for fixed-month fixtures, each fixed the same way. Built: sweep with the test clock moved (web jest, kit vitest) and by search (api e2e, Playwright); 4 tests fixed to India time (feat/yukthix-84b-followups).
 - Founder answer (2 Dec 2026): "ok for 2950-2952" (suggested answers accepted).
+
+T2-H phone part 4 questions (builder 2) and 84b follow-up questions (builder 1), 2 Dec 2026:
+- 2990: BfsiPhone is a code-of-conduct sign-off by one-time code, which the desk BFSI page lacks. Suggested answer: add the sign-off to the desk BFSI page first (desk item), then make the phone screen live.
+- 2991: FieldVisitPhone: the employee's own field day has endpoints but no live page. Suggested answer: build the employee field-day page on the existing endpoints, phone first.
+- 2992: StandbyPhone: no "my standby" call. Suggested answer: add a read-only "my standby" call and view.
+- 2993: MobileGrowth: no single desk page covers goals, reviews, PIP and 1:1s. Suggested answer: the phone Growth screen is a hub of links to Goals, Reviews and 1:1s.
+- 2994: MobileMyExit: the leaver cannot see their own clearance or assets to return. Suggested answer: add a read-only "my clearance and assets to return" call.
+- 2995: MobileTeamMember: no manager page for one team member. Suggested answer: a manager-only summary page, with no salary or personal fields.
+- 2996: MobileTodos: no full to-do page. Suggested answer: Home's to-do list becomes the full list; the design's filter chips become the single-choice Segment control.
+- 2997: MobileCareers and MobileSpeakUp duplicate live screens (internal jobs + referrals phone; the speak-up form's own phone layout). Suggested answer: retire both designs as duplicates.
+- 2998: MobileRewards and MobileCustomRequest: points / catalogue and custom request types are not live. Suggested answer: keep both parked until their features are built.
+- 3010: step names typed by HR (e.g. "Finance review") in Hindi. Suggested answer: no, keep them as typed.
+- 3011: a nightly run of web and kit tests with the clock moved, as the 2952 sweep did. Suggested answer: yes, in the nightly full run, at month start and on a Sunday.
+- Founder answer (2 Dec 2026): "ok for 2990-2998 and 3010-3011" (suggested answers accepted).

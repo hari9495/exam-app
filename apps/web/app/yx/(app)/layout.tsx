@@ -420,7 +420,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         {downForMaintenance(availability.data?.maintenance, availability.isError) ? (
           <AvailabilityState kind="maintenance" feature="YukthiX" until={new Date(availability.data!.maintenance!.endsAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} action={null} />
         ) : (
-          <YxNavContext.Provider value={{ nav, ready: perms.isSuccess }}>{pageOff(pathname, modulesOff) ? <EmptyState title={`${companyModules.data?.modules?.find((m) => m.id === moduleOfHref(pathname))?.label ?? 'This module'} is switched off`} description="Your company does not use it now. Its data is kept. Your System Admin can switch it on in Settings › Modules." /> : firstRun.data?.show ? <PhoneFirstRun /> : children}</YxNavContext.Provider>
+          <YxNavContext.Provider value={{ nav, ready: perms.isSuccess }}>{pageOff(pathname, modulesOff) ? <EmptyState title={`${companyModules.data?.modules?.find((m) => m.id === moduleOfHref(pathname))?.label ?? 'This module'} is switched off`} description="Your company does not use it now. Its data is kept. Your System Admin can switch it on in Settings › Modules." /> : firstRun.data?.show ? <PhoneFirstRun /> : firstRun.isLoading ? <Spinner label="Loading" size="md" /> : children}</YxNavContext.Provider>
         )}
       </YxPageHelp>
     </DesktopFrame>

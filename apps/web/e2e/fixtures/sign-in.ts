@@ -34,6 +34,15 @@ export async function signIn(page: Page, email: string, password: string) {
     // Roles that must set up a second step are asked to on sign-in while their grace period runs (the seed gives
     // two weeks). The walk-throughs are not about enrolment: put it off, as a person may, and carry on.
     if (outcome === 'in' && new URL(page.url()).pathname.startsWith('/yx/setup-mfa')) await page.getByRole('button', { name: 'Remind me later' }).click();
+    // On a phone, a person's first sign-in shows the first-run steps in place of the page (T2-H 2928). The walk-throughs
+    // are not about them: skip, as a person may. It is asked once per person, so a later sign-in has nothing to skip.
+    if (outcome === 'in' && (page.viewportSize()?.width ?? 1280) < 768) {
+      const skip = page.getByRole('button', { name: 'Skip setting up' });
+      if (await skip.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
+        await skip.click();
+        await skip.waitFor({ state: 'detached' });
+      }
+    }
     return;
   }
 }
