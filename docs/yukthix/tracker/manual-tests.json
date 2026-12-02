@@ -31103,5 +31103,25 @@
                               "Screens/Time/Me vs team (strip)"
                     ],
                     "note": "The same data and setting as the desk (GET /time/me/insights, leave.team_compare); only averages ever reach the page. The strip's words now come from the kit messages in English and Hindi (also on the desk). Kit: attendance-live +2, leave-live +2, me-vs-team +1 (Hindi). Builder headless check 2 Dec 2026 (390 x 844, own servers, real API): Arjun and Divya (team of 3 others): My leave shows 'Leave taken this year · You 1 day · Team average 0 days (3 others)'; My attendance shows no strip because the API sends no team average for hours (too few others with hours): the hidden case; no sideways scroll, tab bar present, no page errors. The check found '1 days' (now '1 day', a plural in the kit message, also on the desk)."
+          },
+          {
+                    "id": "MT-3033-CONDUCT-OTP-DEFAULT",
+                    "area": "3033: a new code of conduct from HR's policy writer is acknowledged by one-time code",
+                    "screen": "Help desk › Policies › Write with the assistant (policy writer, HLP-14): the draft is approved and becomes a policy",
+                    "url": "http://localhost:3000/yx/helpdesk/policies (HR), then /yx/me/declarations/annual or My policies (employee)",
+                    "account": "HR hr@demo-org.test writes; a second HR person or the admin approves; an employee in the audience acknowledges.",
+                    "steps": [
+                              "As HR, start a Code of conduct draft in the policy writer, finish it and have it approved (a new policy).",
+                              "Open the new policy's settings: look at how it is acknowledged.",
+                              "As an employee, open the policy and acknowledge it.",
+                              "Negative: write a new version of an existing policy that was set to 'confirmation' (click), and approve it; open its settings.",
+                              "Negative: approve a new Leave or Work from home policy from the writer; open its settings."
+                    ],
+                    "expected": "Step 2: acknowledged by one-time code. Step 3: the employee is asked for the code mailed to them, not just a tick. Step 4: the existing policy keeps 'confirmation' (HR's earlier choice is never changed). Step 5: confirmation (click), as before. HR can still change the method on any policy.",
+                    "stories": [
+                              "Screens/Help desk/HLP-14 policy writer",
+                              "Screens/People/PPL-43 BFSI declarations (code of conduct)"
+                    ],
+                    "note": "Builder 2 Dec 2026: TARGET.conduct.method = 'otp' in policy-writer-rules.ts; the writer's create uses it for a new policy only (an existing policy's new version never touches method). Tests: policy-writer-rules.spec (conduct otp; leave, work from home, notice, POSH click) and service-desk-hlp14 e2e (an approved code of conduct draft creates an otp policy; the existing click policy stays click)."
           }
 ]
