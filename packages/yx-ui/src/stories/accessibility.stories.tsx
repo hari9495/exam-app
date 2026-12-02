@@ -14,6 +14,7 @@ import { TextField } from '../components/inputs';
 import { Badge } from '../components/display';
 import { ProfileMenu, TopBar } from '../components/shell';
 import { Section, Stack } from './story-kit';
+import { YxI18nProvider } from '../i18n';
 
 // Answers 2330 to 2334: the Accessibility menu, laid out like india.gov.in's Accessibility Tools (tiles in groups),
 // in the YukthiX look. Lives on the staff top bar, the sign-in, candidate and careers pages and the exam screens.
@@ -112,5 +113,28 @@ export const LargestText: Story = {
         <Sample />
       </Section>
     </WithChoices>
+  ),
+};
+
+// 2950: the same menus for a Hindi reader (the reader's language from Me › Language).
+export const InTopBarHindi: Story = {
+  name: 'In the staff top bar, Hindi reader (2950)',
+  render: () => (
+    <YxI18nProvider locale="hi">
+      <div style={{ minHeight: 720 }}>
+        <TopBar onSearch={() => {}} onHelp={() => {}} accessibility={<AccessibilityMenu defaultOpen />} profile={<ProfileMenu name="Lakshmi V" email="lakshmi.v@yukthix.com" />} />
+      </div>
+    </YxI18nProvider>
+  ),
+};
+
+export const ProfileMenuHindi: Story = {
+  name: 'Account menu open, Hindi reader (2950)',
+  render: () => (
+    <YxI18nProvider locale="hi">
+      <div style={{ minHeight: 520 }}>
+        <TopBar onSearch={() => {}} onHelp={() => {}} profile={<ProfileMenu name="Lakshmi V" email="lakshmi.v@yukthix.com" theme="system" density="comfortable" defaultOpen />} />
+      </div>
+    </YxI18nProvider>
   ),
 };
