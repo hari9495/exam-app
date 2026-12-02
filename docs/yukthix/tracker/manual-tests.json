@@ -30788,5 +30788,22 @@
                     "expected": "Step 1: 'Audit valid' and the date a year ahead. Step 2: joined on tomorrow's Indian date, bonus due 60 days later, marking it paid refused with 'The bonus is due on <date>. Mark it paid after that.'. Step 3: the punch shows in this month's attendance (not last month's). Step 4: the blocked message for New York City jobs. Step 5: refused and recorded as outside.",
                     "stories": [],
                     "note": "Sweep: web jest run with the clock moved to 1 Apr 2027 00:15 IST (UTC still 31 Mar) found hir23; run again at Sunday 1 Aug 2027 00:20 IST: 266/266 suites pass. Kit vitest at 1 Apr 2027 00:15 IST: 371 files, 7197 tests pass. API e2e by search (the database clock cannot be moved): hir11-12 hire on a fixed 1 Dec 2026 (bonus 'waiting' broke on 30 Jan 2027) now joins tomorrow in India time; time-points-devices used the UTC month (wrong 00:00-05:30 IST on the 1st) now India time. Playwright time-leave missed 2027 seed holidays (29 Oct, 1 Nov 2027). Earlier fixes on their own branches: clra LAST_MONTH (54a4deec2), payroll-5f December (ea80ae817)."
+          },
+          {
+                    "id": "MT-3011-NIGHTLY-CLOCK-RUN",
+                    "area": "Test health (3011): the nightly run of web and kit tests with the clock moved",
+                    "screen": "No screen: GitHub › Actions › Nightly clock-moved tests",
+                    "url": "https://github.com/",
+                    "account": "A repository maintainer (Actions read).",
+                    "steps": [
+                              "Open Actions › Nightly clock-moved tests › Run workflow on the test branch.",
+                              "Open the run: two jobs, 'clock at month_start' and 'clock at sunday'; read the 'Pick tonight's moved clock' and test steps.",
+                              "Next morning, open the scheduled run that started about 02:00 India time.",
+                              "Negative: open a pull request; look for this workflow in its checks.",
+                              "Negative: in a branch, add a test that expects the current month as a fixed string (e.g. '2026-12'); run the workflow by hand on that branch."
+                    ],
+                    "expected": "Step 1: the run starts. Step 2: the month start job says 'Clock moved to <1st of next month>T00:15:00+05:30', the Sunday job '<next Sunday>T10:00:00+05:30'; web jest and kit vitest both run in each job (the kit step runs even if web fails). Step 3: a scheduled run exists. Step 4: not listed (pull requests run CI only). Step 5: the month start job fails on that test. The workflow has contents: read only and no secrets.",
+                    "stories": [],
+                    "note": "Positive and negative checked locally: the setup file (scripts/test-clock/shift-clock.cjs) loads in web jest (--setupFiles) and kit vitest (vitest.clock.config.ts): a bad YX_NOW stops both with 'YX_NOW is not a date'; a moved clock (1 Apr 2027 00:15 IST) passes hir23 and the kit lib tests. scripts/test-clock/when.cjs: 2 Dec 2026 gives 1 Jan 2027 and Sunday 6 Dec; 31 Dec gives 1 Jan and 3 Jan; a Sunday gives the next Sunday. YAML parsed (js-yaml): on schedule + workflow_dispatch only, permissions contents: read; actionlint not installed locally (not fetched)."
           }
 ]

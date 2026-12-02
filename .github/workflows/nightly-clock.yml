@@ -1,0 +1,76 @@
+name: Nightly clock-moved tests
+
+# 3011 (founder answer 2 Dec 2026): web `jest app lib` and the kit's vitest, run twice with the test clock moved, so a
+# test that hides a fixed month or date fails before the calendar reaches it (the 2952 sweep, every night):
+#   month start  the 1st of next month at 00:15 India time (still the previous day in UTC)
+#   Sunday       the next Sunday at 10:00 India time (a weekly off)
+# The clock is moved by scripts/test-clock/shift-clock.cjs (YX_NOW). Nightly at about 02:00 India time (20:30 UTC), or
+# by hand. Never on pull requests or pushes: CI covers those with the real clock.
+on:
+  schedule:
+    - cron: '30 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-clock
+  cancel-in-progress: false
+
+# As CI: private-repo runners have about 7 GB; Node's default heap is too small for the jest and vitest runs.
+env:
+  NODE_OPTIONS: --max-old-space-size=6144
+
+jobs:
+  moved-clock:
+    name: clock at ${{ matrix.when }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        when: [month_start, sunday]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Generate Prisma Client
+        run: npx prisma generate --schema=apps/api/prisma/schema.prisma
+
+      # Unscoped, as in CI: --ignore-scripts also skips other packages' native install hooks.
+      - name: Rebuild native dependencies
+        run: npm rebuild
+
+      - name: Build packages/shared
+        run: npm run build --workspace=packages/shared
+
+      - name: Pick tonight's moved clock
+        id: clock
+        run: node scripts/test-clock/when.cjs >> "$GITHUB_OUTPUT"
+
+      - name: Web tests (jest app lib) with the clock at ${{ matrix.when }}
+        working-directory: apps/web
+        env:
+          YX_NOW: ${{ steps.clock.outputs[matrix.when] }}
+        run: |
+          echo "Clock moved to $YX_NOW"
+          npx jest app lib --maxWorkers=2 --setupFiles ../../scripts/test-clock/shift-clock.cjs
+
+      - name: Kit tests (vitest) with the clock at ${{ matrix.when }}
+        if: ${{ !cancelled() }}
+        working-directory: packages/yx-ui
+        env:
+          YX_NOW: ${{ steps.clock.outputs[matrix.when] }}
+        run: |
+          echo "Clock moved to $YX_NOW"
+          npx vitest run --config vitest.clock.config.ts --maxWorkers=2
