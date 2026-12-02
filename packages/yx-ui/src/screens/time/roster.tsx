@@ -3058,8 +3058,8 @@ function DayChoice({ label, anchor, office, onChange }: { label: string; anchor:
     : <Segment label={label} value={office ? 'office' : 'home'} onChange={(v) => onChange(v === 'office')} options={[{ value: 'home', label: 'Home' }, { value: 'office', label: 'Office' }]} />;
 }
 
-export function HybridPlannerScreen({ live, ...story }: { persona?: 'hr' | 'mgr' | 'emp'; tab?: 'plan' | 'compliance' | 'policy'; /** The live app's /time/hybrid. */ live?: LiveHybrid }) {
-  return live ? <LiveHybridScreen live={live} /> : <SampleHybridPlanner {...story} />;
+export function HybridPlannerScreen({ live, phone, ...story }: { persona?: 'hr' | 'mgr' | 'emp'; tab?: 'plan' | 'compliance' | 'policy'; /** The live app's /time/hybrid. */ live?: LiveHybrid; /** With live: the TIM-41 phone screen. */ phone?: boolean }) {
+  return live ? <LiveHybridScreen live={live} phone={phone} /> : <SampleHybridPlanner {...story} />;
 }
 function SampleHybridPlanner({ persona = 'mgr', tab = 'plan' }: { persona?: 'hr' | 'mgr' | 'emp'; tab?: 'plan' | 'compliance' | 'policy' }) {
   const [baseline, setBaseline] = useState(initialPlan);
@@ -3277,7 +3277,11 @@ function SampleHybridPlanner({ persona = 'mgr', tab = 'plan' }: { persona?: 'hr'
 }
 
 /** Arun Prakash's phone plan for the week of 5 Oct. */
-export function HybridPhone() {
+export function HybridPhone({ live }: { /** T2-H: the live /time/hybrid data and calls, in the phone frame. */ live?: LiveHybrid } = {}) {
+  if (live) return <HybridPlannerScreen live={live} phone />;
+  return <SampleHybridPhone />;
+}
+function SampleHybridPhone() {
   const team = useMemo(initialPlan, []);
   const [baseline, setBaseline] = useState(() => team[HYBRID_EMP.name]);
   const [office, setOffice] = useState(() => team[HYBRID_EMP.name]);

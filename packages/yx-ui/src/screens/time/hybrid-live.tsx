@@ -1,7 +1,7 @@
 // TIM-41 · Hybrid office days, live: the designed HybridPlannerScreen (roster.tsx) with the API's plan, team, compliance
 // and policy. Same tabs, grid, cards, texts and buttons; the tabs shown follow what the person may do (their own plan,
 // their team, compliance in scope, the policy with org.settings.manage).
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Lock } from 'lucide-react';
 import { Segment } from '../people/people-kit';
 import { Button, IconButton } from '../../components/button';
@@ -19,6 +19,7 @@ import { Card, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../.
 import { formatDate } from '../../lib/format';
 import { errorText } from '../org/org-kit';
 import { TimePage } from './time-kit';
+import { PhoneFrame } from '../_kit/frames';
 import { LiveGate } from './ops';
 import type { LoadState } from './live/types';
 
@@ -112,11 +113,11 @@ function DayChoice({ day, place, label, onChange }: { day: HybridDay; place: Hyb
 type Plans = Record<string, Record<string, HybridPlace | null>>;
 const planOf = (days: HybridDay[]) => Object.fromEntries(days.map((d) => [d.on, d.place]));
 
-export function LiveHybridScreen({ live }: { live: LiveHybrid }) {
+export function LiveHybridScreen({ live, phone }: { live: LiveHybrid; /** T2-H: the TIM-41 phone screen (the phone frame and the day list). */ phone?: boolean }) {
   const me = live.me.data;
   const { toast } = useToast();
   const why = useWhy();
-  const narrow = useNarrow();
+  const narrow = useNarrow() || !!phone;
   const done = (title: string, description?: string) => toast({ title, description, tone: 'success' });
   const fail = (e: unknown) => toast({ title: errorText(e), tone: 'error' });
   const canPlan = !!me?.employee && !!me.rule;
@@ -441,9 +442,9 @@ export function LiveHybridScreen({ live }: { live: LiveHybrid }) {
     : wide && company?.applies.officeDays ? `Whole company · ${ruleText(company.applies)}`
     : wide && groupRules ? `Office-day rules for ${plural(groupRules, 'group')} · see the Policy tab`
     : rule?.officeDays ? ruleText(rule) : 'No office-day rule yet. HR sets one on the Policy tab.';
+  const Frame = phone ? HybridPhoneFrame : HybridDeskFrame;
   return (
-    <TimePage active={mgr || wide || onlyPolicy ? 'Office days' : 'My office days'}>
-      <PageHeader title={title} description={me ? description : undefined} />
+    <Frame title={title} description={me ? description : undefined} active={mgr || wide || onlyPolicy ? 'Office days' : 'My office days'}>
       <LiveGate state={live.me.state} onRetry={live.me.onRetry} what="your office days">
         {me && (tabs.length > 1 ? (
           <Tabs defaultValue={tabs[0].value}>
@@ -454,6 +455,24 @@ export function LiveHybridScreen({ live }: { live: LiveHybrid }) {
           <EmptyState title="You have no employee record here" description="Office days are planned by employees. Ask HR to link your login to your employee record." />
         ))}
       </LiveGate>
+    </Frame>
+  );
+}
+
+type HybridFrameProps = { title: string; description?: string; active: 'Office days' | 'My office days'; children: ReactNode };
+function HybridDeskFrame({ title, description, active, children }: HybridFrameProps) {
+  return (
+    <TimePage active={active}>
+      <PageHeader title={title} description={description} />
+      {children}
     </TimePage>
+  );
+}
+function HybridPhoneFrame({ title, description, children }: HybridFrameProps) {
+  return (
+    <PhoneFrame tab="time" title={title}>
+      {description && <p className="yx-tim-muted">{description}</p>}
+      {children}
+    </PhoneFrame>
   );
 }

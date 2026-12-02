@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { TimesheetScreen, type MyProject, type NotSentWeek, type MyTimesheet, type PrefillSuggestions, type PrefillTools, type TimeSummaryWeek } from '@yukthix/ui/time';
 import { mondayOf, timeState, todayIndia, useTime, useTimeWrite } from '../../../../../lib/yx-time';
+import { usePhone } from '../../../../../lib/yx-phone';
 import { useMyLeaveLive } from '../../../../../lib/yx-my-leave';
 
 // Me › Timesheet (§B7, TIM-15): the person's own weeks, submitted to the project manager through P03.
@@ -33,9 +34,12 @@ export default function YxTimesheetPage() {
   };
   // TIM-43: my tools; suggestions only while they are on, a tool is connected and the week has started.
   const tools = useTime<PrefillTools>('/tools');
+  const phone = usePhone();
   const suggest = useTime<PrefillSuggestions>(tools.data?.enabled && tools.data.tools.some((t) => t.connected) && week <= today ? `/tools/suggestions?week=${week}` : null);
   return (
     <TimesheetScreen
+      // T2-H: on a phone, Pre-fill opens as the designed TIM-43 phone page (same tools, suggestions and week).
+      phone={!!phone}
       live={{
         state: timeState(sheet),
         onRetry: () => void sheet.refetch(),

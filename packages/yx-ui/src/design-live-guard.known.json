@@ -137,8 +137,6 @@
     "time: D",
     "time: FieldVisitPhone",
     "time: HomeClockScreen",
-    "time: HybridPhone",
-    "time: PrefillPhone",
     "time: StandbyPhone"
   ]
 }

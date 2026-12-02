@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { HybridPlannerScreen, type HybridCompliance, type HybridMe, type HybridPolicyGroup, type HybridTeam } from '@yukthix/ui/time';
+import { HybridPhone, HybridPlannerScreen, type HybridCompliance, type HybridMe, type HybridPolicyGroup, type HybridTeam } from '@yukthix/ui/time';
 import { apiFetch } from '../../../../../lib/api-client';
 import { useAuth } from '../../../../../lib/auth-context';
 import { mondayOf, timeState, todayIndia, useTime, useTimeWrite } from '../../../../../lib/yx-time';
+import { usePhone } from '../../../../../lib/yx-phone';
 
 // My time › Office days (TIM-41): the designed HybridPlannerScreen. The API decides what the person sees: their own
 // plan, their team's plan (a manager), compliance (the team or attendance.view in scope) and the policy
@@ -21,8 +22,10 @@ export default function YxHybridPage() {
   const { accessToken } = useAuth();
   const queryClient = useQueryClient();
   const part = <T,>(q: { isError: boolean; error: unknown; data: T | undefined; refetch: () => unknown }) => ({ state: timeState(q), data: q.data ?? null, onRetry: () => void q.refetch() });
+  // T2-H: on a phone, the designed TIM-41 phone screen with the same data and calls.
+  const Screen = usePhone() ? HybridPhone : HybridPlannerScreen;
   return (
-    <HybridPlannerScreen
+    <Screen
       live={{
         me: part(me),
         team: can?.team ? part(team) : undefined,

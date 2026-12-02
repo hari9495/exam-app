@@ -30688,5 +30688,25 @@
                               "Screens/Hiring/HIR-12 referrals (phone, phone · refer)"
                     ],
                     "note": "No new API: each phone screen takes its desk page's live props and the same calls. Kit: hir-06-07-live +2, hir-13-live +2, hir-11-12-live +2."
+          },
+          {
+                    "id": "MT-T2H-PHONE-4-TIME",
+                    "area": "T2-H phone part 4, time: office days and timesheet pre-fill on a phone",
+                    "screen": "At phone width (390 x 844): HybridPhone (/yx/time/hybrid), PrefillPhone (/yx/time/timesheet, Pre-fill from my tools)",
+                    "url": "http://localhost:3000/yx/time/hybrid, /yx/time/timesheet (390 x 844)",
+                    "account": "Employee arjun@demo-org.test with an office-day rule (hybrid policy set for his group) and timesheets on, with Pre-fill suggestions turned on for the company; a login with no employee record (admin@demo-org.test).",
+                    "steps": [
+                              "As Arjun open Office days: press Save plan without changing anything; pick Office on a free day and save; open the next week and the arrows.",
+                              "As admin (no employee record) open Office days at phone width.",
+                              "As Arjun open My timesheet: press Pre-fill from my tools; Accept a suggestion that has no project; Accept one with a project; press Back to timesheet; then Save.",
+                              "Turn Pre-fill off for the company (HR setting) and press Pre-fill from my tools again.",
+                              "Widen past 768 px on each page."
+                    ],
+                    "expected": "Step 1: 'No changes yet: pick office days first' and nothing saved; then the toast 'Plan for week of <date> saved' and the count goes up; anchor and holiday days cannot be changed. Step 2: 'You have no employee record here'. Step 3: the phone Pre-fill page (back arrow, no drawer); 'Choose a project first' on the line with no project; 'Added to <day> · <project>' on the other; Back shows the week with the accepted hours, not yet saved; Save stores them. Step 4: 'Not set up for your company'. Step 5: the desk pages (the pre-fill drawer on desk). Full-width buttons on the phone page; the tab bar stays fixed.",
+                    "stories": [
+                              "Screens/Time/TIM-41 hybrid (phone)",
+                              "Screens/Time/TIM-43 pre-fill (phone)"
+                    ],
+                    "note": "No new API: each phone screen takes its desk page's live props. FieldVisitPhone and StandbyPhone not built: their designs are the employee's own field day and own standby, and no live employee page exists for either (desk pages are the manager's field-force map and standby planner); questions 2991 and 2992. Kit: hybrid-prefill-live +4."
           }
 ]

@@ -727,7 +727,7 @@ const localDay = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.s
 const isoPlus = (iso: string, n: number) => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)) + n)).toISOString().slice(0, 10);
 const weekRange = (iso: string) => `${dayMonth(localDay(iso))} – ${dayMonth(localDay(isoPlus(iso, 6)))}`;
 
-function LiveTimesheetScreen({ live }: { live: LiveTimesheet }) {
+function LiveTimesheetScreen({ live, phone }: { live: LiveTimesheet; phone?: boolean }) {
   const { toast } = useToast();
   const d = live.data;
   const [lines, setLines] = useState<TimesheetLine[]>([]);
@@ -854,6 +854,8 @@ function LiveTimesheetScreen({ live }: { live: LiveTimesheet }) {
       )}
     </LiveGate>
   );
+  // T2-H: on a phone, Pre-fill opens as the designed TIM-43 phone page over the same unsaved week.
+  if (phone && pf && live.prefill && d) return <PrefillPhone live={{ prefill: live.prefill, week: d.week, projects: d.projects.filter((x) => x.active), lines, onLinesChange: setLines, onBack: () => setPf(false) }} />;
   return (
     <TimePage active="My timesheet">
       <PageHeader title="My timesheet" description={d ? `Approver: the project manager · ${d.mode === 'timesheet' ? 'your days come from this timesheet' : 'your days come from your check-ins; hours here don’t change your attendance'}` : 'Approver: the project manager'} actions={live.prefill && d && editable && d.week <= thisWeek ? <Button icon={Link2} onClick={() => setPf(true)}>Pre-fill from my tools</Button> : undefined} />
@@ -915,8 +917,8 @@ function LiveTimesheetScreen({ live }: { live: LiveTimesheet }) {
   );
 }
 
-export function TimesheetScreen({ status = 'draft', layout = 'auto', prefillOpen = false, prefillView = 'suggestions', initialLines, noteRule, view, leaveOpen, live }: { status?: TimesheetStatus; layout?: 'auto' | 'days'; prefillOpen?: boolean; prefillView?: PrefillView; initialLines?: TimesheetLine[]; /** Answer 1787: a comment per day with hours, with a live word count. */ noteRule?: TimesheetNoteRule; /** Keka ideas: open on the Time summary. */ view?: 'week' | 'summary' | 'not-sent'; /** Batch D A8: the leave drawer open (story). */ leaveOpen?: boolean; /** The live app's /time/timesheet. */ live?: LiveTimesheet }) {
-  if (live) return <LiveTimesheetScreen live={live} />;
+export function TimesheetScreen({ status = 'draft', layout = 'auto', prefillOpen = false, prefillView = 'suggestions', initialLines, noteRule, view, leaveOpen, live, phone }: { /** With live, at phone width: Pre-fill opens as the TIM-43 phone page. */ phone?: boolean; status?: TimesheetStatus; layout?: 'auto' | 'days'; prefillOpen?: boolean; prefillView?: PrefillView; initialLines?: TimesheetLine[]; /** Answer 1787: a comment per day with hours, with a live word count. */ noteRule?: TimesheetNoteRule; /** Keka ideas: open on the Time summary. */ view?: 'week' | 'summary' | 'not-sent'; /** Batch D A8: the leave drawer open (story). */ leaveOpen?: boolean; /** The live app's /time/timesheet. */ live?: LiveTimesheet }) {
+  if (live) return <LiveTimesheetScreen live={live} phone={phone} />;
   return <SampleTimesheet status={status} layout={layout} prefillOpen={prefillOpen} prefillView={prefillView} initialLines={initialLines} noteRule={noteRule} view={view} leaveOpen={leaveOpen} />;
 }
 
@@ -1335,7 +1337,13 @@ export function PrefillScreen({ view = 'suggestions' }: { view?: PrefillView }) 
   return <TimesheetScreen prefillOpen prefillView={view} />;
 }
 
-export function PrefillPhone() {
+/** T2-H: the live pre-fill on a phone: the person's tools and suggestions over the timesheet's unsaved week. */
+export interface LivePrefillPhone { prefill: LivePrefill; week: string; projects: PrefillProject[]; lines: TimesheetLine[]; onLinesChange: (l: TimesheetLine[]) => void; onBack: () => void }
+export function PrefillPhone({ live }: { live?: LivePrefillPhone } = {}) {
+  if (live) return <LivePrefillDrawer phone open onOpenChange={(o) => !o && live.onBack()} live={live.prefill} week={live.week} projects={live.projects} lines={live.lines} onLinesChange={live.onLinesChange} />;
+  return <SamplePrefillPhone />;
+}
+function SamplePrefillPhone() {
   const [lines, setLines] = useState(TS_LINES);
   const [connected, setConnected] = useState<Record<Tool, boolean>>({ cal: true, jira: true, git: false });
   const [back, setBack] = useState(false);
