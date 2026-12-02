@@ -31154,5 +31154,22 @@
                               "Screens/Mobile/Home tabs (Home · Team · member · live)"
                     ],
                     "note": "Positive and negative (kit mobile-team-member.test 3017: sent with toast and Reminded, no button when in, refused shows the reason, no button without the call; web yx-team-member.test: posts /time/people/:id/nudge, refused reason, no button when in; api e2e exit-team-summary: the manager above reminds once, again 409, a peer and company B 404, oneself 400)."
+          },
+          {
+                    "id": "MT-3023-CMP02-RETIRED",
+                    "area": "3023: CMP-02 Statutory set-up retired as a duplicate of Payroll set-up (PAY-16) and the statutory page",
+                    "screen": "Payroll › Set-up (registrations, legal options); Payroll › Statutory; Settings 1.x Legal entities and 4.7 Statutory set-up links",
+                    "url": "http://localhost:3000/yx/payroll/setup",
+                    "account": "Payroll Manager (payroll.statutory.manage); HR Admin.",
+                    "steps": [
+                              "As the Payroll Manager open Payroll › Set-up: check registrations per entity and statute, and the dated legal options (PF wage basis, bonus rate).",
+                              "Open Payroll › Statutory: check the filings per statute.",
+                              "Open Settings › Legal entities and Settings › Statutory set-up and press 'Open statutory set-up'.",
+                              "Negative: in Storybook look for 'Screens/Compliance/CMP-02 · Statutory set-up'.",
+                              "Negative: in the compliance desk menu, look for a 'Statutory set-up' item."
+                    ],
+                    "expected": "Step 1 and 2: unchanged (no rate or rule changed). Step 3: both links open Payroll › Set-up (PAY-16). Step 4: gone; the design-live guard lists it under retired with the reason. Step 5: not there (Statutory hub, Registers, TDS & Form 16, Missing IDs, Rules & updates).",
+                    "stories": [],
+                    "note": "Filing mode (how each return is filed) still waits for a partner connector (2611). Full kit vitest passes with the screen retired (the guard's retired check: no story left, reason given). Nothing for the CA: no rates, ceilings or logic changed."
           }
 ]

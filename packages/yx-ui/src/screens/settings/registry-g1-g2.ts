@@ -105,7 +105,7 @@ export const GROUP_1: SettingsGroupDef = {
               ],
               synonyms: ['PF code', 'ESIC code', 'professional tax'],
             },
-            { key: 'org.entity.statutory_link', label: 'Statutory set-up', kind: 'link', linkScreenId: 'CMP-02', linkLabel: 'Open statutory set-up' },
+            { key: 'org.entity.statutory_link', label: 'Statutory set-up', kind: 'link', linkScreenId: 'PAY-16', linkLabel: 'Open statutory set-up' },
           ],
         },
         {
@@ -117,7 +117,7 @@ export const GROUP_1: SettingsGroupDef = {
       ],
       lastChange: { by: 'Arjun Kulkarni', role: 'System Admin', at: '2026-06-03T11:15', what: 'Added legal entity Kaveri Foods Pvt Ltd (Tamil Nadu)' },
       related: [
-        { label: 'Statutory set-up', screenId: 'CMP-02' },
+        { label: 'Statutory set-up', screenId: 'PAY-16' },
         { label: 'Bulk transfer wizard', screenId: 'PPL-09' },
       ],
     },

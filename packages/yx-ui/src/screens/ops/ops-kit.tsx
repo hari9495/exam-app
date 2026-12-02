@@ -57,7 +57,7 @@ function panelFor(area: OpsArea, active: string, member: boolean, counts: Record
       return [{ items: mk(['Help centre', 'Service catalogue', 'Chat', 'Tickets', 'Live chat', 'Knowledge base', ...(member ? ['Cases'] : []), 'Speak-up', 'Policies', 'SLAs', 'Desk team', 'Applications', 'Changes', 'Problems', 'Buildings and equipment', 'Desk set-up']) }];
     case 'compliance':
       // POSH only for IC members (YX-POSH-05).
-      return [{ items: mk(['Statutory hub', 'Statutory set-up', 'Registers', 'TDS & Form 16', 'Missing IDs', 'Rules & updates', ...(member ? ['POSH'] : [])]) }];
+      return [{ items: mk(['Statutory hub', 'Registers', 'TDS & Form 16', 'Missing IDs', 'Rules & updates', ...(member ? ['POSH'] : [])]) }];
     case 'expenses':
       return [
         { items: mk(['Payroll', 'Compensation', 'One-time pay & holds', 'Tax centre', 'Loans, recoveries & EWA']) },

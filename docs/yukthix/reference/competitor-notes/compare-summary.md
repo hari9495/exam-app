@@ -1097,7 +1097,7 @@ Small leftovers (builder 1) and phone-5 (builder 2) questions, 2 Dec 2026:
 - 3020: MyTestsScreen (LRN-13): employee tests need assessments linked to Learning (2677). Suggested answer: build it as a "test" course item in a later Learning pass.
 - 3021: AiCourseDraftScreen (LRN-16): courses hold only PDF, video, link or SCORM items. Suggested answer: do it with 3020 (new item types, player changes), on the company's AI credits.
 - 3022: AiInterviewReviewScreen (HIR-08): no AI video interview feature behind it. Suggested answer: its own feature decision (vendor and recording, India data residency, consent), not a leftover.
-- 3023: StatutorySetupScreen (CMP-02) duplicates Payroll set-up and the statutory page; filing mode needs a partner connector (2611). Suggested answer: retire CMP-02; add filing mode to Payroll set-up when the partner exists.
+- 3023: StatutorySetupScreen (CMP-02) duplicates Payroll set-up and the statutory page; filing mode needs a partner connector (2611). Suggested answer: retire CMP-02; add filing mode to Payroll set-up when the partner exists. Built: CMP-02 removed with its stories and sample data, in the design-live guard's retired list; Settings links open Payroll set-up (PAY-16) (feat/yukthix-3023-3025).
 - 3024: GroupHealthScreen (PAY-43) needs an insurance broker partner (2658). Suggested answer: keep parked with the partner work.
 - 3025: Learning has no link to the one skills library (2671). Suggested answer: a "Skills library" entry in the Learning menu, only for people who can edit it in Performance.
 - 3033: the BFSI sign-off follows the code-of-conduct policy's method; plain confirmation has no one-time code. Suggested answer: HR's code-of-conduct template defaults to one-time code.
