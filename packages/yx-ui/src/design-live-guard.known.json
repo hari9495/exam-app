@@ -134,7 +134,6 @@
     "settings: MobileMyExitScreen",
     "settings: MobilePresenceConsentScreen",
     "settings: MobileProbationReviewScreen",
-    "settings: MobileProfileScreen",
     "settings: MobileRewardsScreen",
     "settings: MobileSpeakUpScreen",
     "settings: MobileTeamMemberScreen",

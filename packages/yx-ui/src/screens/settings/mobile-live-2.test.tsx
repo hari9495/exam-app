@@ -9,7 +9,7 @@ import { MyDocumentsPhone, type LiveMyDocuments } from '../people/documents';
 import { ClearancePhone, type LiveClearance } from '../people/exits';
 import { WhoAccessedPhone } from '../people/selfservice';
 import { MobileAnnouncementScreen, MobileExpensesScreen, MobileFirstRunScreen, type LiveFirstRun, type LiveMobileExpenses } from './mobile-home';
-import { MobileHelpTicketsScreen, MobilePolicyAckScreen, MobilePrivacyScreen, type LiveMobileHelp } from './mobile-me';
+import { MobileHelpTicketsScreen, MobilePolicyAckScreen, MobilePrivacyScreen, MobileProfileScreen, type LiveMobileHelp } from './mobile-me';
 
 // T2-H part 2 (answer 2741): Me, documents, help, policies, announcements, clearance and expenses on a phone, with the
 // desk pages' own data and calls (positive and negative).
@@ -218,5 +218,28 @@ describe('phone first run', () => {
     show(<MobileFirstRunScreen live={run({ language: undefined, push: undefined, install: { canPrompt: false, ios: true, onInstall: vi.fn() } })} />);
     expect(screen.getByText('Step 1 of 1 · Add to home screen')).toBeInTheDocument();
     expect(screen.getByText(/tap Share, then Add to Home Screen/)).toBeInTheDocument();
+  });
+});
+
+// T2-H (answer 2930): my profile on a phone; each row opens its record section (an anchor on the record).
+describe('phone profile', () => {
+  it('the rows given open their sections; a change waiting shows; Job opens the Job tab', async () => {
+    const onNavigate = vi.fn();
+    show(<MobileProfileScreen live={{ name: 'Arjun Kulkarni', secondary: 'QA Engineer · Quality', pending: [{ id: 'p', label: 'Salary bank account', detail: 'Sent on 2 Dec 2026.' }], rows: [{ id: 'bank', title: 'Bank', sub: '•••• 3210', href: '/yx/people/profile?section=bank#rec-identity' }], job: { text: 'Reports to Divya R', href: '/yx/people/profile?section=job' }, onNavigate }} />);
+    expect(screen.getByText('Salary bank account waiting for approval')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: /Bank/ }));
+    expect(onNavigate).toHaveBeenCalledWith('/yx/people/profile?section=bank#rec-identity');
+    await ue.click(screen.getByRole('button', { name: /Reports to Divya R/ }));
+    expect(onNavigate).toHaveBeenCalledWith('/yx/people/profile?section=job');
+  });
+
+  it('no personal or family access: those rows are left out; a failed load retries', async () => {
+    const onRetry = vi.fn();
+    const { unmount } = show(<MobileProfileScreen live={{ name: 'A', secondary: '', pending: [], rows: [], job: null, onNavigate: vi.fn() }} />);
+    expect(screen.queryByRole('button', { name: /Personal|Family/ })).not.toBeInTheDocument();
+    unmount();
+    show(<MobileProfileScreen live={{ name: 'A', secondary: '', pending: [], rows: [], job: null, state: 'error', onRetry, onNavigate: vi.fn() }} />);
+    await ue.click(screen.getByRole('button', { name: /Try again|Retry/ }));
+    expect(onRetry).toHaveBeenCalled();
   });
 });

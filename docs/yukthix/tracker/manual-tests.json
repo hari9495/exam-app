@@ -30558,5 +30558,25 @@
                               "Screens/Mobile/Home tab, first run, Time and Pay (MOB-01 First run)"
                     ],
                     "note": "Routes GET and PUT /help/tours/phone-first-run (every signed-in person, own record only; 403 while acting); kept in tour_progress (tour id phone_first_run; migration 945 widens its check). Language and push use Me › Language's and Notification preferences' calls. API e2e help-tours +1 (and acting 403), kit mobile-live-2 +2."
+          },
+          {
+                    "id": "MT-T2H-PHONE-PROFILE",
+                    "area": "T2-H phone part 3, item 4 (answer 2930): section anchors on the person record and the phone profile",
+                    "screen": "At phone width (390 x 844): Me › Profile is the designed MobileProfileScreen; each row opens its section of the record (#rec-personal, #rec-identity, #rec-family, the Job tab)",
+                    "url": "http://localhost:3000/yx/people/profile (390 x 844), then /yx/people/profile?section=bank#rec-identity on a desk too",
+                    "account": "Employee arjun@demo-org.test (with a bank change waiting); a person whose company hides family details from them; HR viewing someone else's record.",
+                    "steps": [
+                              "As Arjun at 390 x 844 open the Me tab › Profile.",
+                              "Press Bank; go back; press Family and nominees; go back; press Job.",
+                              "Open /yx/people/profile?section=family#rec-family on a desk.",
+                              "As HR open another person's record at phone width (/yx/people/directory/<id>).",
+                              "As a person without family details (Personal hidden) open Profile at phone width."
+                    ],
+                    "expected": "Step 1: the phone profile: name, designation and department; 'Salary bank account waiting for approval' while it waits; rows Personal, Contact, Bank, Family and nominees, Emergency contact, Job (Reports to …). Step 2: the record opens scrolled to Identity and bank, then to the family cards; Job opens the Job tab. Step 3: the desk record scrolls to the family cards. Step 4: the full record (the phone profile is only one's own). Step 5: no Family or Emergency rows. The tab bar stays fixed; rows are at least 44 px.",
+                    "stories": [
+                              "Screens/Mobile/Requests and Me tabs (Me › Profile)",
+                              "Screens/People/PPL-03 Person record"
+                    ],
+                    "note": "No new API: the record's own data (person-record.tsx). Anchors rec-personal, rec-identity, rec-family on the Overview tab; ?section=job opens the Job tab. Kit mobile-live-2 +2; record tests unchanged (705 passing)."
           }
 ]
