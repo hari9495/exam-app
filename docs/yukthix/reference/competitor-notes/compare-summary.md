@@ -1067,20 +1067,40 @@ T2-H phone part 4 questions (builder 2) and 84b follow-up questions (builder 1),
 - 2991: FieldVisitPhone: the employee's own field day has endpoints but no live page. Suggested answer: build the employee field-day page on the existing endpoints, phone first.
 - 2992: StandbyPhone: no "my standby" call. Suggested answer: add a read-only "my standby" call and view.
 - 2993: MobileGrowth: no single desk page covers goals, reviews, PIP and 1:1s. Suggested answer: the phone Growth screen is a hub of links to Goals, Reviews and 1:1s.
-- 2994: MobileMyExit: the leaver cannot see their own clearance or assets to return. Suggested answer: add a read-only "my clearance and assets to return" call.
-- 2995: MobileTeamMember: no manager page for one team member. Suggested answer: a manager-only summary page, with no salary or personal fields.
+- 2994: MobileMyExit: the leaver cannot see their own clearance or assets to return. Suggested answer: add a read-only "my clearance and assets to return" call. Built: GET /lifecycle/me/exit (own only, no notes or amounts) and MobileMyExitScreen live on Me › Resign on a phone (feat/yukthix-exit-team-nightly).
+- 2995: MobileTeamMember: no manager page for one team member. Suggested answer: a manager-only summary page, with no salary or personal fields. Built: GET /time/team/:employeeId/summary (the manager chain only, else 404) and MobileTeamMemberScreen live at /yx/people/team/<id>, opened from Home › Team (feat/yukthix-exit-team-nightly).
 - 2996: MobileTodos: no full to-do page. Suggested answer: Home's to-do list becomes the full list; the design's filter chips become the single-choice Segment control.
 - 2997: MobileCareers and MobileSpeakUp duplicate live screens (internal jobs + referrals phone; the speak-up form's own phone layout). Suggested answer: retire both designs as duplicates.
 - 2998: MobileRewards and MobileCustomRequest: points / catalogue and custom request types are not live. Suggested answer: keep both parked until their features are built.
 - 3010: step names typed by HR (e.g. "Finance review") in Hindi. Suggested answer: no, keep them as typed.
-- 3011: a nightly run of web and kit tests with the clock moved, as the 2952 sweep did. Suggested answer: yes, in the nightly full run, at month start and on a Sunday.
+- 3011: a nightly run of web and kit tests with the clock moved, as the 2952 sweep did. Suggested answer: yes, in the nightly full run, at month start and on a Sunday. Built: .github/workflows/nightly-clock.yml (feat/yukthix-exit-team-nightly).
 - Founder answer (2 Dec 2026): "ok for 2990-2998 and 3010-3011" (suggested answers accepted).
 
 Tier 3 part 1 questions (builders 1 and 2), 2 Dec 2026:
-- 3012: when Projects is off, the Approvals inbox shows "Files: N attached" on a timesheet week with no way to open them. Suggested answer: add "Open" links for the files in the inbox request.
+- 3012: when Projects is off, the Approvals inbox shows "Files: N attached" on a timesheet week with no way to open them. Suggested answer: add "Open" links for the files in the inbox request. Built: the inbox request lists a timesheet week's files with Open for its approver (GET /time/timesheets/:id/files, the same check as Projects › Timesheet approvals) (feat/yukthix-t3-followups).
 - 3013: the me-vs-team strip and leave chart are desk only. Suggested answer: add the strip (not the chart) to the phone pages in the next phone pass.
-- 3014: the leave chart runs January to December. Suggested answer: follow the company's leave year setting (leave.year_start_month).
+- 3014: the leave chart runs January to December. Suggested answer: follow the company's leave year setting (leave.year_start_month). Built: months in leave-year order, label "2026-27" across January, ?year= is the leave year starting then (feat/yukthix-t3-followups).
 - 3030: the calendar link is shown once (only its hash is stored); to see it again, make a new one. Suggested answer: yes, keep it so.
 - 3031: pending leave in the calendar feed. Suggested answer: no, approved leave only.
 - 3032: a typed grid on Add employee for a few people, besides People › Import. Suggested answer: no.
 - Founder answer (2 Dec 2026): "ok for 3012-3014 and 3030-3032" (suggested answers accepted).
+
+Exit, team member and leave-year questions (builder 1), 2 Dec 2026:
+- 3015: the desk resignation page lacks the leaver's clearance and assets to return (the phone My exit has them). Suggested answer: yes, a read-only card on the desk resignation page, designed in the kit first.
+- 3016: no desk team member summary. Suggested answer: My team rows open the same summary in a side drawer.
+- 3017: the phone team member "Send a nudge" button is not wired. Suggested answer: wire it to the existing check-in nudge, shown only when the person is not in yet.
+- 3018: the leave chart follows leave.year_start_month only, not a mid-year leave-year change record. Suggested answer: leave as is until a company changes its leave year; the year-end wizard covers that case.
+- Founder answer (2 Dec 2026): "ok for 3015-3018" (suggested answers accepted).
+
+Small leftovers (builder 1) and phone-5 (builder 2) questions, 2 Dec 2026:
+- 3019: RewardsScreen and PerksScreen wait for a rewards partner (2603); no points, catalogue or voucher APIs. Suggested answer: keep parked until the partner is chosen.
+- 3020: MyTestsScreen (LRN-13): employee tests need assessments linked to Learning (2677). Suggested answer: build it as a "test" course item in a later Learning pass.
+- 3021: AiCourseDraftScreen (LRN-16): courses hold only PDF, video, link or SCORM items. Suggested answer: do it with 3020 (new item types, player changes), on the company's AI credits.
+- 3022: AiInterviewReviewScreen (HIR-08): no AI video interview feature behind it. Suggested answer: its own feature decision (vendor and recording, India data residency, consent), not a leftover.
+- 3023: StatutorySetupScreen (CMP-02) duplicates Payroll set-up and the statutory page; filing mode needs a partner connector (2611). Suggested answer: retire CMP-02; add filing mode to Payroll set-up when the partner exists.
+- 3024: GroupHealthScreen (PAY-43) needs an insurance broker partner (2658). Suggested answer: keep parked with the partner work.
+- 3025: Learning has no link to the one skills library (2671). Suggested answer: a "Skills library" entry in the Learning menu, only for people who can edit it in Performance.
+- 3033: the BFSI sign-off follows the code-of-conduct policy's method; plain confirmation has no one-time code. Suggested answer: HR's code-of-conduct template defaults to one-time code.
+- 3034: a real back arrow in the live phone frame instead of in-page buttons. Suggested answer: later, kit-wide, once every sample BackButton has an action.
+- 3035: seed a compliance officer, a BFSI designation, a code of conduct and a panelled interview in the demo data. Suggested answer: yes.
+- Founder answer (2 Dec 2026): "ok for 3019-3025 and 3033-3035" (suggested answers accepted).

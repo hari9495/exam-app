@@ -153,14 +153,14 @@ const IMPLICIT: Record<string, string[]> = {
   MyEngageController: ['announcements', 'acknowledge', 'feed', 'spaces', 'post', 'like', 'comments', 'comment', 'reportPost', 'reportComment', 'kudosOptions', 'giveKudos', 'wall', 'vote', 'mySurveys', 'toTake', 'answer', 'teamSurveys', 'teamResults', 'myPlan', 'savePlan', 'celebrationsToday', 'myCelebrations', 'setMyCelebrations'],
   SurveysController: [],
   ModerationController: [],
-  ExitsController: ['mine', 'resign', 'withdraw', 'myInterview', 'submitInterview', 'myAssets', 'acknowledge', 'review', 'list', 'get', 'myClearance', 'signOff', 'block', 'personAssets', 'myBookings', 'freeAssets', 'bookAsset', 'cancelMyBooking'], // IT assets answer 2715: one's own asset bookings (bookable assets only)
+  ExitsController: ['mine', 'myExit', 'resign', 'withdraw', 'myInterview', 'submitInterview', 'myAssets', 'acknowledge', 'review', 'list', 'get', 'myClearance', 'signOff', 'block', 'personAssets', 'myBookings', 'freeAssets', 'bookAsset', 'cancelMyBooking'], // IT assets answer 2715: one's own asset bookings (bookable assets only)
   // Time and leave: the me/* routes are the caller's own (peers-away: only the caller's own peers, the same manager today);
   // team/*, requests/:id and people/:employeeId/* are decided per person by the service (self, the manager chain, HR in
   // scope); set-up, the balance grid and adjustments need their keys.
   TimeController: [
     'myLeave', 'myPeersAway', 'myLeaveHistory', 'preview', 'apply', 'resend', 'withdraw', 'cancel', 'cancelDays', 'extend', 'choose', 'unchoose', // my own leave
     'myAttendance', 'punch', 'askWebDevice', 'regularise', 'workFromHome', 'onDuty', 'permission', 'withdrawFix', // my own attendance
-    'calendar', 'teamLeaveHome', 'teamToday', // my own team (implicit manager grant)
+    'calendar', 'teamLeaveHome', 'teamToday', 'teamMemberSummary', // my own team (implicit manager grant; 2995 the manager chain)
     'request', // the requester, the approver whose task it is, or HR in scope
     'nudge', 'muster', 'dayCard', 'personAttendance', 'personBalances', 'ledger', // attendance or leave scope per person
   ],
@@ -200,7 +200,7 @@ describe('timesheet routes (T2-D)', () => {
   });
   it("tier 3 (88, 89, 94): insights and my week's files are the caller's own; a week's approver is checked by the service", () => {
     const proto = TimeOpsController.prototype as unknown as Record<string, object>;
-    const paths: Record<string, string> = { myInsights: 'me/insights', addSheetFile: 'me/timesheet/:id/files', removeSheetFile: 'me/timesheet/:id/files/:fileId', mySheetFile: 'me/timesheet/:id/files/:fileId', approverSheetFile: 'timesheets/:id/files/:fileId' };
+    const paths: Record<string, string> = { myInsights: 'me/insights', addSheetFile: 'me/timesheet/:id/files', removeSheetFile: 'me/timesheet/:id/files/:fileId', mySheetFile: 'me/timesheet/:id/files/:fileId', approverSheetFile: 'timesheets/:id/files/:fileId', approverSheetFiles: 'timesheets/:id/files' };
     for (const [m, path] of Object.entries(paths)) {
       expect(Reflect.getMetadata(PERMISSIONS_KEY, proto[m])).toBeUndefined();
       expect(Reflect.getMetadata(PATH_METADATA, proto[m])).toBe(path);

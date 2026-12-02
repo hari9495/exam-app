@@ -30884,5 +30884,203 @@
                               "Screens/People/PPL-52 · Calendar link (no link yet, just made, link on, company turned off, phone)"
                     ],
                     "note": "The secret is 32 random bytes kept only as a keyed hash (shown once; regenerate to get a new one); compared in constant time; the feed reads as the person with an owner-only RLS policy on calendar_feeds; rate-limited (60 a minute per address); no cookie or session; the token opens nothing else. Company setting leave.calendar_feed, on by default. Two-way Google and Microsoft sync stays for later (2748). API e2e calendar-feed.e2e-spec.ts, unit calendar-feed.spec.ts, kit calendar-link.test.tsx, web yx-me-calendar-link.test.tsx."
+          },
+          {
+                    "id": "MT-3011-NIGHTLY-CLOCK-RUN",
+                    "area": "Test health (3011): the nightly run of web and kit tests with the clock moved",
+                    "screen": "No screen: GitHub › Actions › Nightly clock-moved tests",
+                    "url": "https://github.com/",
+                    "account": "A repository maintainer (Actions read).",
+                    "steps": [
+                              "Open Actions › Nightly clock-moved tests › Run workflow on the test branch.",
+                              "Open the run: two jobs, 'clock at month_start' and 'clock at sunday'; read the 'Pick tonight's moved clock' and test steps.",
+                              "Next morning, open the scheduled run that started about 02:00 India time.",
+                              "Negative: open a pull request; look for this workflow in its checks.",
+                              "Negative: in a branch, add a test that expects the current month as a fixed string (e.g. '2026-12'); run the workflow by hand on that branch."
+                    ],
+                    "expected": "Step 1: the run starts. Step 2: the month start job says 'Clock moved to <1st of next month>T00:15:00+05:30', the Sunday job '<next Sunday>T10:00:00+05:30'; web jest and kit vitest both run in each job (the kit step runs even if web fails). Step 3: a scheduled run exists. Step 4: not listed (pull requests run CI only). Step 5: the month start job fails on that test. The workflow has contents: read only and no secrets.",
+                    "stories": [],
+                    "note": "Positive and negative checked locally: the setup file (scripts/test-clock/shift-clock.cjs) loads in web jest (--setupFiles) and kit vitest (vitest.clock.config.ts): a bad YX_NOW stops both with 'YX_NOW is not a date'; a moved clock (1 Apr 2027 00:15 IST) passes hir23 and the kit lib tests. scripts/test-clock/when.cjs: 2 Dec 2026 gives 1 Jan 2027 and Sunday 6 Dec; 31 Dec gives 1 Jan and 3 Jan; a Sunday gives the next Sunday. YAML parsed (js-yaml): on schedule + workflow_dispatch only, permissions contents: read; actionlint not installed locally (not fetched)."
+          },
+          {
+                    "id": "MT-2994-MY-EXIT-PHONE",
+                    "area": "2994 My exit (phone): the leaver's own exit, clearance and assets to return, read only",
+                    "screen": "Me › Resign on a phone (My exit once there is an exit; 'Your resignation' opens the resignation itself)",
+                    "url": "http://localhost:3000/yx/me/resignation",
+                    "account": "An employee whose resignation is accepted (serving notice) with clearance items and an issued laptop; a colleague who has not resigned; HR Admin.",
+                    "steps": [
+                              "As the leaver, on a phone, open Me › Resign. Read the card, the steps, Exit clearance and Assets to return.",
+                              "Press 'Your resignation'; then go back and press 'Exit interview' (when HR has sent it).",
+                              "As HR, clear the finance item with a note and a recovery amount; reload My exit as the leaver.",
+                              "Negative: as the leaver, look for any way to change a clearance item or an asset (button, field).",
+                              "Negative: as a colleague who has not resigned, open Me › Resign on a phone; as another company's admin call GET /api/v1/lifecycle/me/exit."
+                    ],
+                    "expected": "Step 1: 'Resignation accepted' · Serving notice, 'Last working day <date> · N days left'; 'Exit clearance · 1 of 2 done' with each item and its department; the laptop with its tag. Step 2: the resignation page (withdraw where allowed); the exit interview. Step 3: the item shows Done with the day; HR's note and the recovery amount never show. Step 4: none (read only). Step 5: the Resign form as before (no My exit); another company: 404.",
+                    "stories": [
+                              "Screens/Mobile/Requests and Me tabs (Me · my exit · live (serving notice); Me · my exit · live (not resigned))"
+                    ],
+                    "note": "Positive and negative (api exit-team-summary e2e: the leaver's status, last day, clearance without notes or amounts, assets; a peer and a manager read only their own (none); no record and company B 404; no write route; kit mobile-my-exit.test 3; web yx-me-exit.test 2). Route GET /lifecycle/me/exit (no key, the caller's own; listed in endpoint-permissions). No desk design with clearance and assets exists (question 3015)."
+          },
+          {
+                    "id": "MT-2995-TEAM-MEMBER-PHONE",
+                    "area": "2995 Team member (phone): a manager's summary of one direct or indirect report",
+                    "screen": "Home › Team › Everyone › a person (phone)",
+                    "url": "http://localhost:3000/yx/people/team/<employee id>",
+                    "account": "Manager (panel@, Divya) with direct reports and a lead under her with reports; one of the lead's reports; a peer; HR Admin without a reporting line; another company's admin.",
+                    "steps": [
+                              "As the manager, on a phone, open Home, Team, Everyone and press a direct report. Read the page.",
+                              "Open a person who reports to one of her leads (indirect).",
+                              "Negative: as a peer of that person, open /yx/people/team/<that id> on a phone.",
+                              "Negative: as the person themselves, as HR Admin with no reporting line, and as another company's admin, open the same address (or GET /api/v1/time/team/<id>/summary).",
+                              "Negative: look for salary, bank, ID, address, date of birth or medical details anywhere on the page; open it on a desk."
+                    ],
+                    "expected": "Step 1: name, role · team · location; Today with the badge (In, Late N min, On leave...); Leave balance per type; Attendance this month; Open requests (leave and attendance fixes) or 'Nothing waiting'. Step 2: the same plus 'Reports to <lead>'. Step 3: 'This person is not in your team.'. Step 4: the same (404). Step 5: none shown; on a desk it opens My team.",
+                    "stories": [
+                              "Screens/Mobile/Home tabs (Home · Team · member · live (an indirect report); · not in my team)"
+                    ],
+                    "note": "Positive and negative (api exit-team-summary e2e: direct and indirect managers read it with only the allowed keys, no personal words; a peer, the person, an admin outside the line, company B and an unknown id 404; kit mobile-team-member.test 2; web yx-team-member.test 2). Route GET /time/team/:employeeId/summary (implicit manager chain; listed in endpoint-permissions). Open requests are leave and attendance only (never pay or loans, which carry amounts). No desk design for a one-person summary exists (question 3016)."
+          },
+          {
+                    "id": "MT-3012-INBOX-TIMESHEET-FILES",
+                    "area": "3012: a timesheet week's files in the Approvals inbox request (Projects off), with Open",
+                    "screen": "Approvals › a timesheet week request (side panel; phone sheet)",
+                    "url": "http://localhost:3000/yx/approvals",
+                    "account": "Employee who books time and attaches files (Projects off); their manager (the week's approver); a colleague; HR with Everyone's pending.",
+                    "steps": [
+                              "As the employee, attach a PDF and a PNG to a week and send it.",
+                              "As the manager, open Approvals and the week's request. Read the Files card; press Open on the PDF.",
+                              "Open the request again while a just-added file is still being virus-checked.",
+                              "Negative: as HR in Everyone's pending, open the same request; as a colleague call GET /api/v1/time/timesheets/<week id>/files.",
+                              "Negative: have the file refused (e.g. infected, or open after the week moved to someone else) and press Open."
+                    ],
+                    "expected": "Step 2: 'Files' lists both names; Open on a checked file downloads it (audited, as on Projects › Timesheet approvals). Step 3: that file shows 'Being checked for viruses' with no Open. Step 4: HR sees no Files card (not an approver of the week); the colleague gets 404. Step 5: 'The file did not open' with the server's plain reason. Other request types show no Files card.",
+                    "stories": [
+                              "Screens/Platform/Inbox & requests (PLT-04, the live side panel)"
+                    ],
+                    "note": "Positive and negative (kit inbox.test 3012: listed, Open only when clean, refused list shows nothing, refused open says why, other requests ask nothing; api tier3-small e2e: the inbox item names the week, the approver lists its files, a peer, another manager, company B and the owner get 404). The inbox item now carries subject {type, id}; route GET /time/timesheets/:id/files (the same approver check as opening one)."
+          },
+          {
+                    "id": "MT-3014-LEAVE-CHART-LEAVE-YEAR",
+                    "area": "3014: the leave chart follows the company's leave year (leave.year_start_month)",
+                    "screen": "Me › Leave: 'Leave taken in <leave year>' chart; Settings 3.9 Leave year",
+                    "url": "http://localhost:3000/yx/time/leave",
+                    "account": "Employee with leave taken this year; a manager of 3 or more; HR Admin.",
+                    "steps": [
+                              "With the leave year starting in January (the default), open My leave and read the chart's title and months; open the table view.",
+                              "As HR set Settings › Leave year to start in April; open My leave again as the employee and as the manager (Your team).",
+                              "Call GET /api/v1/time/me/insights?year=<this leave year's start + 1>.",
+                              "Negative: call ?year=26.",
+                              "Negative: in January to March with an April start, check which leave year is shown."
+                    ],
+                    "expected": "Step 1: 'Leave taken in 2026', Jan to Dec. Step 2: 'Leave taken in 2026-27', Apr to Mar in the bars and the table; the strip counts leave taken this leave year. Step 3: that next leave year, empty. Step 4: 400 'Give a year such as 2026.'. Step 5: the year that started last April.",
+                    "stories": [
+                              "Screens/Time/Tier 3 · Me vs team and leave charts (Leave chart · a leave year from April (2026-27))"
+                    ],
+                    "note": "Positive and negative (api unit leaveYearSpan/leaveYearOf: January and April starts, a March start ending on a leap 29 Feb; api tier3-small e2e: January default and April with today's month in place and ?year=; kit me-vs-team.test: January and April order and labels, no leave year falls back to the calendar year)."
+          },
+          {
+                    "id": "MT-PHONE5-2997-RETIRED",
+                    "area": "Phone batch 5, 2997: MobileCareers and MobileSpeakUp retired as duplicates",
+                    "screen": "Me tab › Growth and Help rows",
+                    "url": "http://localhost:3000/yx/me (390 x 844)",
+                    "account": "An employee.",
+                    "steps": [
+                              "Phone width 390 x 844. Open Me › Internal jobs and referrals; then Me › Speak up."
+                    ],
+                    "expected": "Internal jobs and referrals open the live InternalJobsPhone / ReferralsPhone; Speak up opens the speak-up form in its own phone layout. No separate Careers or Speak up mobile screen.",
+                    "stories": [],
+                    "note": "The two designs and their stories are removed; design-live-guard.known.json lists them under retired with the reason (guard check f). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Arjun: Me › Internal jobs and referrals opened /yx/hiring/internal-jobs (the live phone screen); Me › Speak up opened the speak-up form (/yx/desk/speakup) in its own phone layout."
+          },
+          {
+                    "id": "MT-PHONE5-2993-GROWTH-HUB",
+                    "area": "Phone batch 5, 2993: Me › Growth on a phone is a hub of Goals, Reviews, an improvement plan (only with one) and 1:1s",
+                    "screen": "Me › Growth › Goals, feedback and 1:1s (MobileGrowthScreen)",
+                    "url": "http://localhost:3000/yx/me/growth (390 x 844; a desk opens Performance home)",
+                    "account": "An employee with an active improvement plan; an employee without one.",
+                    "steps": [
+                              "Phone width 390 x 844. Open Me, press Goals, feedback and 1:1s; press each row.",
+                              "As someone without a plan, open it.",
+                              "Widen past 768 px."
+                    ],
+                    "expected": "Step 1: Goals opens My goals, Reviews opens Performance home (the reviews to do), Improvement plan opens the plan, 1:1s opens 1:1s. Step 2: no Improvement plan row. Step 3: Performance home.",
+                    "stories": [
+                              "Screens/Settings/Mobile app · Me growth hub (and with an improvement plan)"
+                    ],
+                    "note": "Each row only when its page is in the person's menu; the plan from /performance/pips?view=mine (active or extended). Kit mobile-live-5.test.tsx (2), web yx-phone-5.test.tsx (2). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Arjun: Goals, Reviews and 1:1s; no improvement plan row (he has none); Goals opened My goals."
+          },
+          {
+                    "id": "MT-PHONE5-2996-TODOS",
+                    "area": "Phone batch 5, 2996: Home's to-do list becomes the full list page; the filter is the single-choice Segment",
+                    "screen": "Home › To do › See all (MobileTodosScreen)",
+                    "url": "http://localhost:3000/yx/home/todos (390 x 844)",
+                    "account": "A manager with more than five things waiting (approvals, a policy to acknowledge, a self-review); an employee with nothing to do.",
+                    "steps": [
+                              "Phone width 390 x 844. Open Home: count the to-dos and press See all (n).",
+                              "Pick each choice in Show; press a row.",
+                              "As the employee with nothing to do, open /yx/home/todos.",
+                              "Widen past 768 px."
+                    ],
+                    "expected": "Step 1: Home shows five and See all (n) opens the full list. Step 2: one choice at a time (only the kinds there are), the list follows; a row opens its page. Step 3: 'Nothing to do right now.' with no Segment. Step 4: the desk Home.",
+                    "stories": [
+                              "Screens/Settings/Mobile app · Home to-dos (Segment)"
+                    ],
+                    "note": "The same items as Home (one source). Hindi: \"See all\" has en and hi keys. Kit mobile-live-5.test.tsx (3), web yx-phone.test.ts (kind). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Divya: Home and the full list show the same items; all of one kind today, so no Segment (only kinds that exist are offered); admin's list is empty with 'Nothing to do right now.'. The Segment filtering is covered by the kit tests. The walk found Home's 'Today's punches' link 24 px tall: now 44 px."
+          },
+          {
+                    "id": "MT-PHONE5-2992-MY-STANDBY",
+                    "area": "Phone batch 5, 2992: a read-only \"my standby\" call and StandbyPhone live",
+                    "screen": "My time › My standby",
+                    "url": "http://localhost:3000/yx/time/my-standby (390 x 844)",
+                    "account": "An employee with a planned standby slot and a call-out logged by their manager; another employee with none; HR admin (no employee record).",
+                    "steps": [
+                              "Phone width 390 x 844. As the employee open My standby.",
+                              "As the other employee open it.",
+                              "As HR admin open it.",
+                              "Try POST /api/v1/time/me/standby (no write exists)."
+                    ],
+                    "expected": "Step 1: the next slot (Planned or On now), the last call-out with paid hours ('(minimum)' when the 2 h minimum applied) and, if the rest is short, the rest card with the rule; no Start call-out button (the manager logs call-outs). Step 2: 'No standby is planned for you.' and 'No call-outs in the last 30 days.' (never someone else's). Step 3: 'You have no employee record here.'. Step 4: 404.",
+                    "stories": [
+                              "Screens/Time/TIM-38 standby (phone)"
+                    ],
+                    "note": "GET /time/me/standby reads only the signed-in person's rows (no id is taken). API e2e time-open-standby.e2e-spec.ts (another person, another company, no record), kit phone-5-live.test.tsx (2), web yx-phone-5.test.tsx (2). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Arjun with a slot Divya set: 'Planned' with its times, read-only; admin (no employee record): 'You have no employee record here.' (the API's 404). The slot was cancelled after the walk."
+          },
+          {
+                    "id": "MT-PHONE5-2991-FIELD-DAY",
+                    "area": "Phone batch 5, 2991: the employee's own field day (FieldVisitPhone live) on the existing /time/me/field calls",
+                    "screen": "My time › My field day (phone first; on a desk the same screen)",
+                    "url": "http://localhost:3000/yx/time/my-field-day (390 x 844)",
+                    "account": "A field employee with visits planned for today by their manager and field tracking on for their group; an employee with no visits.",
+                    "steps": [
+                              "Phone width 390 x 844. Press Turn tracking on, read the notice and agree; press Withdraw consent, then Keep it; then withdraw.",
+                              "Press Check in on the first visit with location blocked in the browser; allow location and check in again.",
+                              "Press Check out of visit with no outcome; pick an outcome, add notes and check out.",
+                              "Press Add unplanned visit while a visit is open; check out; add an unplanned visit with no shop name, then with one.",
+                              "As an employee with no visits, open the page."
+                    ],
+                    "expected": "Step 1: 'Location tracking is on' toast and banner; Keep it changes nothing; withdrawing says the trail is deleted. Step 2: the plain location reason and nothing sent; then 'Checked in' and the visit On site (inside or outside site). Step 3: 'Choose how the visit went.'; then 'Checked out of the visit' and the visit Done with the outcome. Step 4: 'Check out of <shop> first.'; 'Type the shop name.'; then checked in at the new shop. Step 5: 'No visits planned for today.' with Add unplanned visit.",
+                    "stories": [
+                              "Screens/Time/TIM-31 field visit (phone)"
+                    ],
+                    "note": "Photo and the distance / mileage views have no API yet, so they are left out of the live page. The browser page does not send the moving location trail (that needs the app). Kit phone-5-live.test.tsx (4), web yx-phone-5.test.tsx (2). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Arjun with a visit planned by Divya: the beat plan shows it; an unplanned visit with no shop said 'Type the shop name.'; checking in at the visit was refused with the real rule 'Check in for the day first, then check in at the visit.' (the demo location refused Arjun's own clock-in, so a positive check-in and check-out could not be walked here; kit and web tests cover them). The walk found no way back from a visit in the live app (the phone frame's back arrow is not shown there): now a 'Back to beat plan' button (also 'Back to probation reviews' on the probation review and 'Cancel' on the phone visitor invite)."
+          },
+          {
+                    "id": "MT-PHONE5-2990-CODE-OF-CONDUCT",
+                    "area": "Phone batch 5, 2990: the code of conduct signed off once a version with a one-time code (BFSI page first, then BfsiPhone)",
+                    "screen": "Me › Declarations › Annual declarations › Code of conduct tab (desk); at phone width the page opens on BfsiPhone (Code of conduct) with the annual declaration a tap away",
+                    "url": "http://localhost:3000/yx/me/declarations/annual (desk and 390 x 844); ?part=declaration on a phone opens the declaration",
+                    "account": "A designated person (named by the compliance officer) with a published company policy in the Conduct category set to \"one-time code\"; someone not designated.",
+                    "steps": [
+                              "Phone width 390 x 844. Open the page: press Send OTP to attest without the tick; tick and send; press Sign off with no code; type a wrong code and sign off; ask for a new code, type it and sign off.",
+                              "Open the page again; then HR publishes a new version of the code of conduct and you open it once more.",
+                              "Press Annual declaration (holdings, related persons, conflicts) on the phone.",
+                              "With no code of conduct published, open the page. As someone not designated, open it.",
+                              "On a desk, open the Code of conduct tab."
+                    ],
+                    "expected": "Step 1: 'Tick that you have read and will follow the code of conduct.' and nothing sent; the code goes to your email (masked); 'Enter the 6-digit code from the email.'; 'That code is not right or has expired. Ask for a new code.'; then the toast '<title> <version> signed off'; the audit has policy.ack_code_sent and policy.acknowledged. Step 2: 'Signed off: <title> <version>' with no form (once a version); a new version asks again. Step 3: the annual declaration. Step 4: 'No code of conduct to sign yet'; the not-designated message. Step 5: the same sign-off above the annual attestation.",
+                    "stories": [
+                              "Screens/People/PPL-43 BFSI declarations (code of conduct tab)",
+                              "Screens/People/PPL-43 BfsiPhone"
+                    ],
+                    "note": "Uses Policies' own one-time code and acknowledgement (one per person per version, audited, typed name when the company asks): no new API. Kit bfsi-conduct.test.tsx (4), web yx-phone-5.test.tsx (2). Builder walk 2 Dec 2026 (headless Chrome, 390 x 844, own servers, real API; test data in the builder's own database, removed after): each page loaded with no page errors, no sideways scroll, the tab bar fixed and no target under 44 px; the only console errors were the expected refusals. Arjun, designated, with a published one-time-code code of conduct: Send OTP without the tick said 'Tick that you have read and will follow the code of conduct.'; a wrong code said 'That code is not right or has expired. Ask for a new code.' (the walk found the API answered a wrong policy code with 401, which made the web refresh the session and lose the reason: now 400, as MFA, fixed in the follow-up commit, also for the desk Policies page); the code from the email signed off v1 and the page then says 'Signed off'. The phone's link to the annual declaration opens it (its label was cut off at 390 px: now 'Open the annual declaration')."
           }
 ]

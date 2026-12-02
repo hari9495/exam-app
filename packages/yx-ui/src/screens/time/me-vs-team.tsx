@@ -8,6 +8,8 @@ import type { MyInsights, TeamCompare } from './live/types';
 import './time.css';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** 3014: the leave year's months in order, from its first month (1 = January). */
+export const leaveYearMonths = (startMonth = 1) => Array.from({ length: 12 }, (_, i) => MONTHS[(startMonth - 1 + i) % 12]);
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 /** "Hours a day, last 30 days: you 8.4 h · team average 8.1 h (6 others)". */
@@ -37,10 +39,10 @@ export function LeaveUsageChart({ data }: { data: MyInsights }) {
   const empty = u.types.length === 0;
   return (
     <BarChart
-      title={`Leave taken in ${data.year}`}
+      title={`Leave taken in ${data.label ?? data.year}`}
       description={who === 'team' && team ? `Your team of ${team.size}, all of them together, by type.` : 'Your approved leave, by type.'}
       xLabel="Month"
-      categories={MONTHS}
+      categories={leaveYearMonths(data.startMonth)}
       series={u.types.map((t, i) => ({ name: t.name, values: u.months[i] }))}
       stacked
       height={180}

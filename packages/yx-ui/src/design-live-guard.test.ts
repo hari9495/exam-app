@@ -113,11 +113,20 @@ const gaps = {
 };
 
 describe('design-live guard', () => {
-  if (process.env.YX_GUARD_WRITE) writeFileSync(join(__dirname, 'design-live-guard.known.json'), `${JSON.stringify(gaps, null, 2)}\n`);
+  // `retired` (designs dropped on purpose, each with its reason) is kept as written by hand.
+  if (process.env.YX_GUARD_WRITE) writeFileSync(join(__dirname, 'design-live-guard.known.json'), `${JSON.stringify({ ...gaps, retired: KNOWN.retired }, null, 2)}\n`);
 
   it('(d) no live page renders a screen that only a "Live" copy story shows', () => {
     expect(gaps.liveCopies.filter((g) => !(KNOWN.liveCopies as string[]).includes(g)), 'Render the designed screen (with `live`) instead of a live-only copy.').toEqual([]);
     expect(KNOWN.liveCopies.filter((g) => !gaps.liveCopies.includes(g)), 'Fixed: remove these from design-live-guard.known.json').toEqual([]);
+  });
+
+  it('(f) a retired design (2997) has no story any more and is not counted as missing', () => {
+    for (const [name, why] of Object.entries(KNOWN.retired as Record<string, string>)) {
+      expect(why, name).toMatch(/^retired as duplicate \(\d{4}\)/);
+      expect(DESIGNED.has(name.split(': ')[1]), `${name} still has a design story`).toBe(false);
+      expect(gaps.notLive, name).not.toContain(name);
+    }
   });
 
   it('(e) every designed screen is the one a live page renders', () => {

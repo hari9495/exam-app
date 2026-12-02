@@ -15,6 +15,10 @@ describe('buildNav: areas', () => {
   it('T2-H 2931: Open shifts to take is in My time for someone with a record; never without one or in a support session', () => {
     const link = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'time')?.sections.flatMap((x) => x.items).find((l) => l.id === 'my-open-shifts');
     expect(link(nav([], { employee: true }))).toMatchObject({ label: 'Open shifts to take', href: '/yx/time/my-open-shifts' });
+    // 2991, 2992: the person's own field day and standby (each page says so when it does not apply to them).
+    const mine = (n: ReturnType<typeof buildNav>, id: string) => n.find((a) => a.id === 'time')?.sections.flatMap((x) => x.items).find((l) => l.id === id)?.href;
+    expect([mine(nav([], { employee: true }), 'my-field-day'), mine(nav([], { employee: true }), 'my-standby')]).toEqual(['/yx/time/my-field-day', '/yx/time/my-standby']);
+    expect(mine(nav([], { employee: false }), 'my-standby')).toBeUndefined();
     expect(link(nav([]))).toBeUndefined();
     expect(link(nav([], { employee: true, support: true }))).toBeUndefined();
   });
@@ -195,7 +199,7 @@ describe('buildNav: People', () => {
 
 describe('buildNav: Time, Pay, Compliance', () => {
   it('an employee has My time; a manager adds the team pages', () => {
-    expect(labels(nav([], { employee: true }), 'time')).toEqual(['My attendance', 'My leave', 'My shifts', 'Open shifts to take', 'Team roster', 'Office days', 'My timesheet', 'My overtime', 'My work-from-home days']);
+    expect(labels(nav([], { employee: true }), 'time')).toEqual(['My attendance', 'My leave', 'My shifts', 'Open shifts to take', 'My field day', 'My standby', 'Team roster', 'Office days', 'My timesheet', 'My overtime', 'My work-from-home days']);
     expect(labels(nav([], { employee: true, manager: true }), 'time').slice(0, 6)).toEqual(['Today', 'Muster', 'Exceptions', 'Roster', 'Open shifts', 'Auto-roster']);
     expect(sections(nav(['leave.settings.manage']), 'time')).toEqual(['Time settings']);
     // Founder answer A: Payroll with leave.liability.view alone gets one link, "Leave liability"; HR keeps "Leave balances".

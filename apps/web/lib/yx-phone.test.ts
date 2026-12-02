@@ -1,6 +1,6 @@
 import type { ApprovalTask } from '@yukthix/ui/desk';
 import type { MyAttendance, MyLeave } from '@yukthix/ui/time';
-import { homeQuickActions, homeTodos, meGroups, mineRows, moreAreas, payRows, phoneTab, pickerRows, teamRows, timeTab } from './yx-phone';
+import { homeQuickActions, homeTodos, todoKind, meGroups, mineRows, moreAreas, payRows, phoneTab, pickerRows, teamRows, timeTab } from './yx-phone';
 import type { NavArea } from './yx-nav';
 
 // T2-H (answer 2741): the phone tab landings list only pages the person's own menu has.
@@ -28,6 +28,8 @@ describe('tab rows', () => {
     const groups = meGroups(nav([['profile', '/yx/people/profile'], ['desk-help', '/yx/desk/help'], ['approvals', '/yx/approvals']]));
     expect(groups.find((g) => g.label === 'About me')!.rows.map((r) => r.id)).toEqual(['profile']);
     expect(groups.find((g) => g.label === 'Growth')!.rows).toEqual([]);
+    // 2993: with Goals in the menu, the Growth row opens the hub.
+    expect(meGroups(nav([['goals', '/yx/performance/goals']])).find((g) => g.label === 'Growth')!.rows.map((r) => r.href)).toEqual(['/yx/me/growth']);
     expect(groups.find((g) => g.label === 'Settings')!.rows.map((r) => r.id)).toEqual(['delegation', 'calendar', 'settings', 'more']);
     expect(meGroups(nav([])).find((g) => g.label === 'Settings')!.rows.map((r) => r.id)).toEqual(['settings', 'more']);
   });
@@ -84,11 +86,13 @@ describe('requests and Home', () => {
   it('Home to-dos and quick actions', () => {
     const todos = homeTodos([{ id: 'x', type: 'Leave', title: 'Casual leave', who: 'Arjun', due: new Date('2026-11-10T10:00:00Z') }], [{ text: 'Self-review', href: '/yx/performance/reviews' }], now);
     expect(todos).toEqual([
-      { id: 'x', title: 'Leave · Arjun', sub: 'Casual leave', href: '/yx/approvals', due: 'Due today', dueToday: true },
-      { id: 'task-0', title: 'Self-review', href: '/yx/performance/reviews' },
+      { id: 'x', title: 'Leave · Arjun', sub: 'Casual leave', href: '/yx/approvals', kind: 'approval', due: 'Due today', dueToday: true },
+      { id: 'task-0', title: 'Self-review', href: '/yx/performance/reviews', kind: 'task' },
     ]);
     expect(homeQuickActions(nav([['my-leave', '/yx/time/leave'], ['my-payslips', '/yx/me/payslips']])).map((a) => a.kind)).toEqual(['leave', 'payslip']);
     expect(homeQuickActions(nav([]))).toEqual([]);
+    // 2996: the kind each waiting item is, for the full list's Segment.
+    expect(['Policy acknowledgement', 'Tax proof', 'Self-review', 'Leave'].map(todoKind)).toEqual(['policy', 'proof', 'review', 'approval']);
   });
 });
 

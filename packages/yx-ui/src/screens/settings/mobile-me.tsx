@@ -590,35 +590,36 @@ export function MobilePolicyAckScreen({ method = 'click', done, live }: { method
   );
 }
 
-/** Me › Goals, check-ins, quick feedback, 1:1s, review acknowledgement, PIP acknowledgement (M06). */
-export function MobileGrowthScreen({ pip }: { pip?: boolean }) {
+/** 2993: Me › Growth on a phone, a hub: each row opens its live page, only when the person can see it. */
+export interface LiveMobileGrowth {
+  rows: { id: 'goals' | 'reviews' | 'pip' | 'one-on-ones'; title: string; sub?: string; badge?: string; href: string }[];
+  state?: 'ready' | 'loading';
+  onNavigate: (href: string) => void;
+}
+
+const GROWTH_SAMPLE = (pip?: boolean): LiveMobileGrowth['rows'] => [
+  { id: 'goals', title: 'Goals', sub: '3 goals · 62% average progress', href: '#' },
+  { id: 'reviews', title: 'Reviews', sub: 'H1 2026 self-review', badge: 'Due 10 Oct', href: '#' },
+  ...(pip ? [{ id: 'pip' as const, title: 'Improvement plan', sub: '60 days from 1 Oct 2026 with Karthik Subramanian', badge: 'Acknowledge', href: '#' }] : []),
+  { id: 'one-on-ones', title: '1:1s', sub: 'Next with Karthik Subramanian on Thu 1 Oct', href: '#' },
+];
+
+/** Me › Growth (M06; founder answer 2993): a hub of Goals, Reviews, an improvement plan (only for those who have one) and 1:1s. */
+export function MobileGrowthScreen({ pip, live }: { pip?: boolean; live?: LiveMobileGrowth }) {
+  const rows = live ? live.rows : GROWTH_SAMPLE(pip);
   return (
     <PhoneFrame tab="me" title="Goals and reviews" back={<BackButton />}>
-      {pip && (
-        <MCard title="Performance improvement plan" end={<Badge tone="warning">Acknowledge</Badge>}>
-          <p className="yx-m-muted">60 days from 1 Oct 2026 with Karthik Subramanian. Acknowledging means you have read it, not that you agree.</p>
-          <Button fullWidth>Read and acknowledge</Button>
-        </MCard>
+      {live?.state === 'loading' ? (
+        <Skeleton height={160} />
+      ) : rows.length ? (
+        <MList label="Growth">
+          {rows.map((r) => (
+            <MRow key={r.id} title={r.title} sub={r.sub} end={r.badge && <Badge tone={r.id === 'pip' ? 'warning' : 'info'}>{r.badge}</Badge>} onClick={live ? () => live.onNavigate(r.href) : undefined} />
+          ))}
+        </MList>
+      ) : (
+        <EmptyState compact title="Nothing here yet." description="Goals, reviews and 1:1s show here once your company uses them." />
       )}
-      <MCard title="H1 2026 review" end={<Badge tone="info">Self-review due 10 Oct</Badge>}>
-        <Button fullWidth>Start self-review</Button>
-      </MCard>
-      <MSection title="Goals">
-        {[
-          ['Cut line rejection rate to 1.5%', 72],
-          ['Automate 3 inspection checks', 40],
-          ['Train 4 new inspectors', 75],
-        ].map(([g, v]) => (
-          <MCard key={g as string} title={g}>
-            <Meter value={v as number} max={100} label={`${g} progress`} />
-            <Button size="sm">Check in</Button>
-          </MCard>
-        ))}
-      </MSection>
-      <MList label="Conversations">
-        <MRow title="1:1 with Karthik Subramanian" sub="Thu 1 Oct · 3 agenda items" />
-        <MRow title="Quick feedback" sub="2 received this month" />
-      </MList>
     </PhoneFrame>
   );
 }
@@ -786,74 +787,8 @@ export function MobileHelpTicketsScreen({ empty, live }: { empty?: boolean; live
   );
 }
 
-/** Me › Speak up: grievance / POSH / whistleblower, my cases, show-cause reply (M08). */
-export function MobileSpeakUpScreen({ anonymousDone }: { anonymousDone?: boolean }) {
-  const [kind, setKind] = useState('grievance');
-  const [anon, setAnon] = useState(true);
-  if (anonymousDone)
-    return (
-      <PhoneFrame tab="me" title="Report sent" back={<BackButton />} hideTabs>
-        <InlineAlert tone="success" title="Your report was sent to the ethics desk" />
-        <p>Save this access code. It's the only way to see replies, and we can't show it again.</p>
-        <p className="yx-m-code"><span className="yx-visually-hidden">Access code: </span>KF7-Q2M-84XT</p>
-        <MPin>
-          <Button variant="primary" fullWidth>
-            Copy code
-          </Button>
-          <Button fullWidth>I've saved it</Button>
-        </MPin>
-      </PhoneFrame>
-    );
-  return (
-    <PhoneFrame tab="me" title="Speak up" back={<BackButton />}>
-      <FormField label="What do you want to raise?">
-        <RadioGroup
-          aria-label="What do you want to raise?"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: 'grievance', label: 'Grievance', description: 'A problem at work you want HR to look into.' },
-            { value: 'posh', label: 'Sexual harassment (POSH)', description: 'Goes only to the Internal Committee.' },
-            { value: 'ethics', label: 'Ethics or fraud concern', description: 'Goes to the ethics officer. Can be anonymous.' },
-          ]}
-        />
-      </FormField>
-      {kind !== 'posh' && <Checkbox checked={anon} onChange={setAnon} label="Report anonymously" description="No name or device details are stored. You get an access code to follow up." />}
-      <MList label="My cases">
-        <MRow title="Show-cause notice SC-014" sub="Reply by 3 Oct 2026" end={<Badge tone="warning">Reply due</Badge>} />
-      </MList>
-      <MPin>
-        <Button variant="primary" fullWidth>
-          Continue
-        </Button>
-      </MPin>
-    </PhoneFrame>
-  );
-}
-
-/** Me › Referrals and internal jobs (M10). */
-export function MobileCareersScreen() {
-  return (
-    <PhoneFrame tab="me" title="Jobs and referrals" back={<BackButton />}>
-      <MSection title="Internal jobs">
-        <MList>
-          <MRow title="Quality Manager" sub="Hosur plant · posted 22 Sep" end={<Badge tone="success">You match 4 of 5</Badge>} />
-          <MRow title="Senior Software Engineer" sub="Bengaluru head office" />
-        </MList>
-      </MSection>
-      <MSection title="My referrals">
-        <MList>
-          <MRow title="Aisha Khan · Account Executive" sub={`Interviewing · bonus ${formatINR(25000)} after 90 days`} />
-        </MList>
-      </MSection>
-      <MPin>
-        <Button variant="primary" fullWidth>
-          Refer someone
-        </Button>
-      </MPin>
-    </PhoneFrame>
-  );
-}
+// 2997 (founder, 2 Dec 2026): Me › Speak up and Me › Referrals and internal jobs were retired as duplicates: the speak-up
+// form (HLP-06) has its own phone layout, and the phone has InternalJobsPhone (HIR-13) and ReferralsPhone (HIR-12).
 
 /** Me › Rewards (points, catalogue). */
 export function MobileRewardsScreen() {
@@ -953,8 +888,99 @@ export function MobilePresenceConsentScreen({ given = true, live }: { given?: bo
   );
 }
 
+/** 2994: my exit as GET /lifecycle/me/exit sends it (read only: the leaver changes nothing here). */
+export interface MyExitSummary {
+  today: string;
+  exit: {
+    status: 'submitted' | 'accepted' | 'cleared' | 'exited' | string;
+    submittedOn: string;
+    lastDay: string;
+    interview: string | null;
+    clearance: { id: string; department: string; title: string; status: 'open' | 'cleared' | 'waived' | string; doneOn: string | null }[];
+    assets: { id: string; name: string; tag: string | null; category: string }[];
+  } | null;
+}
+
+export interface LiveMobileMyExit {
+  state: 'ready' | 'loading' | 'error' | 'no-record';
+  onRetry: () => void;
+  data: MyExitSummary | null;
+  /** The resignation itself (details, withdraw while it may be withdrawn) and the exit interview. */
+  resignationHref: string;
+  interviewHref: string;
+  onNavigate: (href: string) => void;
+}
+
+const EXIT_STATUS: Record<string, { label: string; tone: BadgeTone; title: string }> = {
+  submitted: { label: 'Waiting', tone: 'info', title: 'Resignation sent' },
+  accepted: { label: 'Serving notice', tone: 'warning', title: 'Resignation accepted' },
+  cleared: { label: 'Cleared', tone: 'success', title: 'Clearance complete' },
+  exited: { label: 'Left', tone: 'neutral', title: 'You have left' },
+};
+const DEPT: Record<string, string> = { manager_handover: 'Handover to your manager', it: 'IT', admin: 'Admin', finance: 'Finance', hr: 'HR', asset: 'Asset return', custom: 'Other' };
+const isoLocal = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+
+function LiveMyExit({ live }: { live: LiveMobileMyExit }) {
+  const x = live.data?.exit;
+  const left = x && live.data ? Math.round((isoLocal(x.lastDay).getTime() - isoLocal(live.data.today).getTime()) / 86_400_000) : 0;
+  const s = x ? (EXIT_STATUS[x.status] ?? { label: x.status, tone: 'neutral' as BadgeTone, title: 'Your exit' }) : null;
+  const done = x ? x.clearance.filter((c) => c.status !== 'open').length : 0;
+  return (
+    <PhoneFrame tab="me" title="My exit" back={<BackButton />}>
+      {live.state === 'loading' && <Skeleton height={160} />}
+      {live.state === 'error' && <ErrorState title="We couldn't load your exit." description="Try again in a moment." onRetry={live.onRetry} />}
+      {live.state === 'no-record' && <EmptyState compact title="You have no employee record here." />}
+      {live.state === 'ready' && !x && <EmptyState compact title="You have not resigned." description="If you decide to leave, resign from the Resign page." />}
+      {live.state === 'ready' && x && s && (
+        <>
+          <MCard title={s.title} end={<Badge tone={s.tone}>{s.label}</Badge>}>
+            <p className="yx-m-muted">
+              Last working day {formatDate(isoLocal(x.lastDay))}
+              {left > 0 ? ` · ${left} ${left === 1 ? 'day' : 'days'} left` : ''}
+            </p>
+          </MCard>
+          <MList label="Steps">
+            <MRow title="Your resignation" sub={`Sent ${formatDate(isoLocal(x.submittedOn))}`} onClick={() => live.onNavigate(live.resignationHref)} />
+            <MRow
+              title="Exit interview"
+              sub={x.interview === 'submitted' ? 'Answered, thank you' : x.interview ? 'Takes about 8 minutes' : 'HR sends it before your last day'}
+              nav={x.interview === 'sent'}
+              onClick={x.interview === 'sent' ? () => live.onNavigate(live.interviewHref) : undefined}
+              end={<Badge tone={x.interview === 'submitted' ? 'success' : x.interview ? 'warning' : 'neutral'}>{x.interview === 'submitted' ? 'Done' : x.interview ? 'To do' : 'Later'}</Badge>}
+            />
+            <MRow title="Full and final settlement" sub="Worked out after your last day" nav={false} end={<Badge tone="neutral">Later</Badge>} />
+          </MList>
+          <MSection title={`Exit clearance · ${done} of ${x.clearance.length} done`}>
+            {x.clearance.length ? (
+              <MList label="Exit clearance">
+                {x.clearance.map((c) => (
+                  <MRow key={c.id} nav={false} title={c.title} sub={c.status === 'open' ? `${DEPT[c.department] ?? c.department} · waiting` : `${DEPT[c.department] ?? c.department} · ${c.status === 'waived' ? 'not needed' : 'done'}${c.doneOn ? ` ${formatDate(isoLocal(c.doneOn))}` : ''}`} end={<Badge tone={c.status === 'open' ? 'warning' : 'success'}>{c.status === 'open' ? 'Open' : c.status === 'waived' ? 'Waived' : 'Done'}</Badge>} />
+                ))}
+              </MList>
+            ) : (
+              <p className="yx-m-muted">HR adds the clearance steps once your resignation is accepted.</p>
+            )}
+          </MSection>
+          <MSection title="Assets to return">
+            {x.assets.length ? (
+              <MList label="Assets to return">
+                {x.assets.map((a) => (
+                  <MRow key={a.id} nav={false} title={a.name} sub={[a.category, a.tag].filter(Boolean).join(' · ')} />
+                ))}
+              </MList>
+            ) : (
+              <p className="yx-m-muted">Nothing to return.</p>
+            )}
+          </MSection>
+        </>
+      )}
+    </PhoneFrame>
+  );
+}
+
 /** Me › My exit while serving notice: resignation status, clearance, exit interview, asset return (M01 §3.7). */
-export function MobileMyExitScreen() {
+export function MobileMyExitScreen({ live }: { live?: LiveMobileMyExit } = {}) {
+  if (live) return <LiveMyExit live={live} />;
   return (
     <PhoneFrame tab="me" title="My exit" back={<BackButton />}>
       <MCard title="Resignation accepted" end={<Badge tone="warning">Serving notice</Badge>}>

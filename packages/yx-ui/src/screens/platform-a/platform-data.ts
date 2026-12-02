@@ -79,6 +79,8 @@ export interface ApprovalRow {
   requesterTeam?: 'direct' | 'whole' | null;
   /** T2-E 49 and 50: the request's present status when the row is about a decision (Team history, Decided by me). */
   requestStatus?: ApprovalRow['status'];
+  /** 3012: what the request is about (a timesheet week, ...), so its files can be listed for the approver. */
+  subject?: { type: string; id: string } | null;
 }
 
 export const APPROVALS: ApprovalRow[] = [

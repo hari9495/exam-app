@@ -14,6 +14,7 @@ import { usePeople } from '../../../../lib/yx-people';
 import type { ProfileRequest } from '@yukthix/ui/access';
 import { useLiveDelegation } from '../../../../lib/yx-delegation';
 import { usePhone } from '../../../../lib/yx-phone';
+import { useTimeDownload } from '../../../../lib/yx-time';
 
 // Approvals (PLT-04, the designed inbox; P03 shared screen, M14 SD-2.05): what waits for me and what was delegated to
 // me, bulk approve, what I sent, the team's decisions, and who approves for me while I am away. No permission key: the
@@ -51,11 +52,17 @@ function Approvals() {
   const found = useQuery(get<PickOption[]>(`/people?q=${encodeURIComponent(q)}`));
   const openId = focus ? waiting.find((r) => tasks.data?.find((t) => t.taskId === r.id)?.requestId === focus)?.id : undefined;
   const phone = usePhone();
+  const download = useTimeDownload();
   const live: LiveApprovals = {
     today: new Date(new Date().toDateString()),
     decidedDays: days,
     onDecidedDays: setDays,
     onRetry: () => void tasks.refetch(),
+    // 3012: a timesheet week's files, for its approver (the same check and open call as Projects › Timesheet approvals).
+    files: {
+      load: (row) => (row.subject?.type === 'timesheet' ? (apiFetch(`/time/timesheets/${encodeURIComponent(row.subject.id)}/files`, {}, token) as Promise<{ files: { id: string; name: string; scanStatus: string }[] }>).then((x) => x.files) : null),
+      open: (row, f) => download(`/timesheets/${encodeURIComponent(row.subject!.id)}/files/${encodeURIComponent(f.id)}`, f.name),
+    },
     onDecide: async (row, decision, reason) => {
       await post(`/approvals/tasks/${encodeURIComponent(row.id)}/decide`, { decision, ...(reason ? { reason } : {}) });
       await refresh();

@@ -14,3 +14,4 @@ export const SmallTeam: S = { name: 'Strip · team too small (no average)', rend
 export const ChartManager: S = { name: 'Leave chart · a manager (You / Your team)', render: () => <LeaveUsageChart data={SAMPLE_INSIGHTS} /> };
 export const ChartEmployee: S = { name: 'Leave chart · an employee', render: () => <LeaveUsageChart data={{ ...SAMPLE_INSIGHTS, usage: { ...SAMPLE_INSIGHTS.usage, team: null } }} /> };
 export const ChartEmpty: S = { name: 'Leave chart · no leave yet', render: () => <LeaveUsageChart data={{ ...SAMPLE_INSIGHTS, usage: { me: { types: [], months: [] }, team: null } }} /> };
+export const ChartAprilYear: S = { name: 'Leave chart · a leave year from April (2026-27)', render: () => <LeaveUsageChart data={{ ...SAMPLE_INSIGHTS, startMonth: 4, label: '2026-27' }} /> };

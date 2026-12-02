@@ -14,6 +14,7 @@ import {
   Landmark,
   MapPin,
   Megaphone,
+  Moon,
   Receipt,
   Repeat,
   Search,
@@ -294,6 +295,8 @@ export interface LiveMobileHome {
   clock?: ReactNode;
   /** Needs your action and my tasks, each opening the page that handles it. */
   todos: { id: string; title: string; sub?: string; due?: string; dueToday?: boolean; href: string }[];
+  /** 2996: the full to-do list page; Home then shows the first five and "See all". */
+  todosHref?: string;
   /** Birthdays and work anniversaries this week in the person's circle. */
   celebrations?: { id: string; name: string; text: string }[];
   /** Give kudos and the pulse survey, where those pages are open to the person. */
@@ -416,9 +419,10 @@ function LiveMobileHomeBody({ live, state, seg, setSeg }: { live: LiveMobileHome
           <MSection title={t('todo', { n: live.todos.length })}>
             {live.todos.length ? (
               <MList label={t('todoLabel')}>
-                {live.todos.map((x) => (
+                {(live.todosHref ? live.todos.slice(0, 5) : live.todos).map((x) => (
                   <MRow key={x.id} title={x.title} sub={x.sub} onClick={go(x.href)} end={x.due && <Badge tone={x.dueToday ? 'warning' : 'neutral'}>{x.due}</Badge>} />
                 ))}
+                {live.todosHref && live.todos.length > 5 && <MRow title={t('seeAll', { n: live.todos.length })} onClick={go(live.todosHref)} />}
               </MList>
             ) : (
               <EmptyState compact title={t('nothing')} description={t('nothingText')} />
@@ -497,7 +501,7 @@ function TeamTodaySegment({ team, onNudge, onNavigate }: { team: TeamToday; onNu
         <MSection title="Everyone">
           <MList label="Team">
             {everyone.map((p) => (
-              <MRow key={`${p.group.key}-${p.id}`} lead={<Avatar name={p.name} size={32} />} title={p.name} nav={false} end={<Badge tone={TEAM_TONE[p.group.key]}>{p.group.label}</Badge>} />
+              <MRow key={`${p.group.key}-${p.id}`} lead={<Avatar name={p.name} size={32} />} title={p.name} nav={Boolean(team.memberHref)} onClick={team.memberHref ? () => onNavigate(team.memberHref!(p.id)) : undefined} end={<Badge tone={TEAM_TONE[p.group.key]}>{p.group.label}</Badge>} />
             ))}
           </MList>
         </MSection>
@@ -540,8 +544,77 @@ function TeamSegment({ live }: { live?: { team: TeamToday; onNudge?: (row: { id:
   );
 }
 
+/** 2995: one person as GET /time/team/:employeeId/summary sends it (the manager chain only; no pay or personal fields). */
+export interface TeamMemberSummary {
+  today: string;
+  person: { id: string; name: string; role: string | null; team: string | null; location: string | null; manager: string | null; direct: boolean };
+  todayState: { state: 'in' | 'late' | 'not_in' | 'leave' | 'off' | 'wfh' | 'on_duty' | string; firstIn: string | null; lateMinutes: number | null };
+  month: { present: number; late: number; missing: number; absent: number; leave: number };
+  balances: { name: string; available: number }[];
+  requests: { id: string; kind: string; title: string; from: string; to: string; days: number | null }[];
+}
+
+export interface LiveMobileTeamMember {
+  state: 'ready' | 'loading' | 'error' | 'not-found';
+  onRetry: () => void;
+  data: TeamMemberSummary | null;
+}
+
+const TODAY_WORD: Record<string, { label: string; tone: 'success' | 'warning' | 'info' | 'neutral' | 'danger' }> = {
+  in: { label: 'In', tone: 'success' },
+  late: { label: 'Late', tone: 'warning' },
+  not_in: { label: 'Not in yet', tone: 'neutral' },
+  leave: { label: 'On leave', tone: 'info' },
+  off: { label: 'Off today', tone: 'neutral' },
+  wfh: { label: 'Working from home', tone: 'info' },
+  on_duty: { label: 'On duty', tone: 'info' },
+};
+const REQUEST_WORD: Record<string, string> = { regularise: 'Attendance fix', wfh: 'Work from home', on_duty: 'On duty', permission: 'Hourly permission' };
+const isoDate = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function LiveTeamMember({ live }: { live: LiveMobileTeamMember }) {
+  const d = live.data;
+  const p = d?.person;
+  const w = d ? (TODAY_WORD[d.todayState.state] ?? { label: d.todayState.state, tone: 'neutral' as const }) : null;
+  const first = p ? p.name.split(' ')[0] : '';
+  return (
+    <PhoneFrame tab="home" title={p?.name ?? 'Team member'} back={<BackButton />}>
+      {live.state === 'loading' && <Skeleton height={160} />}
+      {live.state === 'error' && <ErrorState title="We couldn't load this person." description="Try again in a moment." onRetry={live.onRetry} />}
+      {live.state === 'not-found' && <EmptyState compact title="This person is not in your team." description="You see the people who report to you, directly or through your managers." />}
+      {live.state === 'ready' && d && p && w && (
+        <>
+          <PersonLabel name={p.name} secondary={[p.role, p.team, p.location].filter(Boolean).join(' · ')} size={40} />
+          {!p.direct && p.manager && <p className="yx-m-muted">Reports to {p.manager}</p>}
+          <MCard title="Today" end={<Badge tone={w.tone}>{d.todayState.lateMinutes ? `Late ${d.todayState.lateMinutes} min` : w.label}</Badge>}>
+            <p className="yx-m-muted">{d.todayState.firstIn ? `Checked in ${new Date(d.todayState.firstIn).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}` : 'No check-in yet today'}</p>
+          </MCard>
+          <MList label={`${first}'s details`}>
+            <MRow icon={CalendarDays} nav={false} title="Leave balance" sub={d.balances.length ? d.balances.map((b) => `${b.name} ${b.available}`).join(' · ') : 'No balances'} />
+            <MRow icon={Clock} nav={false} title="Attendance this month" sub={`${d.month.present} present · ${d.month.late} late · ${plural(d.month.missing, 'missing punch', 'missing punches')}${d.month.leave ? ` · ${d.month.leave} on leave` : ''}`} />
+          </MList>
+          <MSection title={`Open requests (${d.requests.length})`}>
+            {d.requests.length ? (
+              <MList label="Open requests">
+                {d.requests.map((r) => (
+                  <MRow key={r.id} nav={false} title={r.kind === 'leave' ? r.title : (REQUEST_WORD[r.kind] ?? r.title)} sub={r.from === r.to ? formatDate(isoDate(r.from)) : `${formatDate(isoDate(r.from))} to ${formatDate(isoDate(r.to))}`} end={<Badge tone="info">Waiting</Badge>} />
+                ))}
+              </MList>
+            ) : (
+              <p className="yx-m-muted">Nothing waiting.</p>
+            )}
+          </MSection>
+          <p className="yx-m-muted">Salary and personal details are not shown to managers (P02 Q3).</p>
+        </>
+      )}
+    </PhoneFrame>
+  );
+}
+
 /** Home › Team › member profile (M04 Q5): only what the manager's grant reaches. */
-export function MobileTeamMemberScreen() {
+export function MobileTeamMemberScreen({ live }: { live?: LiveMobileTeamMember } = {}) {
+  if (live) return <LiveTeamMember live={live} />;
   return (
     <PhoneFrame tab="home" title="Sana Nizami" back={<BackButton />}>
       <PersonLabel name="Sana Nizami" secondary="Quality Inspector · Quality · Chennai office" size={40} />
@@ -561,27 +634,39 @@ export function MobileTeamMemberScreen() {
   );
 }
 
-/** Home › To-dos, full list with filter chips. */
-export function MobileTodosScreen({ todos = TODOS }: { todos?: TodoItem[] }) {
+/** 2996: the kinds of to-do the full list filters by (one choice at a time: the Segment, never chips). */
+const TODO_KIND: Record<TodoItem['kind'], string> = { approval: 'Approvals', policy: 'Policies', proof: 'Proofs', review: 'Reviews', task: 'My tasks' };
+
+/** 2996: Home's to-do list as the full list, with the desk Home's own items (each opens the page that handles it). */
+export interface LiveMobileTodos {
+  todos: { id: string; title: string; sub?: string; due?: string; dueToday?: boolean; href: string; kind: TodoItem['kind'] }[];
+  state?: 'ready' | 'loading';
+  onNavigate: (href: string) => void;
+}
+
+/** Home › To-dos, the full list, filtered by kind with the single-choice Segment (founder answer 2996). */
+export function MobileTodosScreen({ todos = TODOS, live }: { todos?: TodoItem[]; live?: LiveMobileTodos }) {
   const [kind, setKind] = useState<'all' | TodoItem['kind']>('all');
-  const shown = todos.filter((t) => kind === 'all' || t.kind === kind);
+  const rows: { id: string; title: string; sub?: string; due?: string; dueToday?: boolean; href?: string; kind: TodoItem['kind'] }[] = live ? live.todos : todos;
+  // Only the kinds there are: a choice that would show nothing is never offered.
+  const kinds = (Object.keys(TODO_KIND) as TodoItem['kind'][]).filter((k) => rows.some((t) => t.kind === k));
+  const current = kind !== 'all' && !kinds.includes(kind) ? 'all' : kind;
+  const shown = rows.filter((t) => current === 'all' || t.kind === current);
   return (
     <PhoneFrame tab="home" title="To do" back={<BackButton />}>
-      <div className="yx-m-strip" role="group" aria-label="Filter to-dos">
-        {(['all', 'approval', 'policy', 'proof', 'review'] as const).map((k) => (
-          <Button key={k} size="sm" variant={k === kind ? 'primary' : 'secondary'} onClick={() => setKind(k)} aria-pressed={k === kind}>
-            {k === 'all' ? 'All' : k === 'approval' ? 'Approvals' : k === 'policy' ? 'Policies' : k === 'proof' ? 'Proofs' : 'Reviews'}
-          </Button>
-        ))}
-      </div>
-      {shown.length ? (
-        <MList label="To do">
-          {shown.map((t) => (
-            <MRow key={t.id} title={t.title} sub={t.sub} end={t.due} />
-          ))}
-        </MList>
+      {live?.state === 'loading' ? (
+        <Skeleton height={160} />
+      ) : rows.length === 0 ? (
+        <EmptyState compact title="Nothing to do right now." description="Approvals, proofs and acknowledgements appear here when they are due." />
       ) : (
-        <EmptyState compact title="No to-dos of this type." action={<Button onClick={() => setKind('all')}>Show all</Button>} />
+        <>
+          {kinds.length > 1 && <Segment label="Show" value={current} onChange={setKind} options={[{ value: 'all', label: 'All' }, ...kinds.map((k) => ({ value: k, label: TODO_KIND[k] }))]} />}
+          <MList label="To do">
+            {shown.map((t) => (
+              <MRow key={t.id} title={t.title} sub={t.sub} onClick={live && t.href ? () => live.onNavigate(t.href!) : undefined} end={t.due && (live ? <Badge tone={t.dueToday ? 'warning' : 'neutral'}>{t.due}</Badge> : t.due)} />
+            ))}
+          </MList>
+        </>
       )}
     </PhoneFrame>
   );
@@ -722,7 +807,7 @@ export function MobileKudosScreen({ sent, live }: { sent?: boolean; live?: LiveG
 export interface LiveMobileTime {
   /** "Today": the live Attendance today card; left out without an attendance record. */
   clock?: ReactNode;
-  attendance: { id: 'attendance' | 'requests' | 'shifts' | 'timesheet' | 'field' | 'open-shifts'; title: string; sub?: string; fix?: number; href: string }[];
+  attendance: { id: 'attendance' | 'requests' | 'shifts' | 'timesheet' | 'field' | 'open-shifts' | 'standby'; title: string; sub?: string; fix?: number; href: string }[];
   /** Leave balances (the first four types that keep one). */
   balances: { name: string; value: number }[];
   applyLeaveHref?: string;
@@ -732,7 +817,7 @@ export interface LiveMobileTime {
   onNavigate: (href: string) => void;
 }
 
-const TIME_ICON = { attendance: CalendarDays, requests: Repeat, shifts: Clock, timesheet: Timer, field: MapPin, 'open-shifts': Users, leave: Sun, holidays: Gift };
+const TIME_ICON = { attendance: CalendarDays, requests: Repeat, shifts: Clock, timesheet: Timer, field: MapPin, 'open-shifts': Users, standby: Moon, leave: Sun, holidays: Gift };
 
 /** Time tab: every flow lives in a TIM screen; this landing only routes to them. */
 export function MobileTimeTabScreen({ longLeave, live }: { longLeave?: boolean; live?: LiveMobileTime }) {

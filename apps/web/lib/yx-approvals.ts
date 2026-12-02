@@ -61,6 +61,7 @@ export function waitingRow(t: ApprovalTask, mine = true): ApprovalRow {
     canSendBack: Boolean(t.canSendBack),
     ...(t.approver ? { approver: t.approver } : {}),
     requesterTeam: t.requesterTeam ?? null,
+    subject: t.subject ?? null,
     timeline: [
       { id: 's', label: t.raisedBy ? `Submitted by ${t.raisedBy} for ${t.requester}` : 'Submitted', status: 'done', approver: t.raisedBy ?? t.requester, at: new Date(t.submittedAt) },
       { id: 'c', label: `${t.step.name} (step ${t.step.index} of ${t.step.of})`, status: 'current', approver: mine ? (t.onBehalfOf ? `You (for ${t.onBehalfOf})` : 'You') : t.approver || '' },

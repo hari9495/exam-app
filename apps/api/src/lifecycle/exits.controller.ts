@@ -55,6 +55,12 @@ export class ExitsController {
     return this.exits.withdraw(ctx, this.user(req), dto.reason);
   }
 
+  // 2994: my exit, read only (no key: the caller's own exit, clearance and assets to return).
+  @Get('me/exit')
+  myExit(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.offboarding.myExit(ctx, this.user(req));
+  }
+
   @Get('me/exit-interview')
   myInterview(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
     return this.offboarding.myInterview(ctx, this.user(req));
