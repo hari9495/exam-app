@@ -268,8 +268,20 @@ function QuickStartCard({ lanes, defaultProduct, live }: { lanes: (Lane & { id?:
 
 export type SwitchOnReason = 'not-on' | 'limit' | 'first-value';
 
-// PLT-40
-export function SwitchOnCard({ product, reason, price, canBill, limitText }: { product: string; reason: SwitchOnReason; price: string; canBill: boolean; limitText?: string }) {
+export interface SwitchOnCardProps {
+  product: string;
+  reason: SwitchOnReason;
+  price: string;
+  canBill: boolean;
+  limitText?: string;
+}
+
+// PLT-40. Live: the switched-off module's card (see LiveSwitchOn).
+export function SwitchOnCard(props: SwitchOnCardProps | { live: LiveSwitchOn }) {
+  return 'live' in props ? <SwitchOnLiveBody live={props.live} /> : <SwitchOnDesign {...props} />;
+}
+
+function SwitchOnDesign({ product, reason, price, canBill, limitText }: SwitchOnCardProps) {
   const heading = reason === 'not-on' ? `${product} is not switched on` : reason === 'limit' ? 'This needs a paid plan' : `You've reached first value with ${product}`;
   return (
     <section className="yxp-tile yxp-narrow" aria-label={heading}>
@@ -314,7 +326,7 @@ export interface LiveSwitchOn {
   onTalk?: () => void;
 }
 
-function LiveSwitchOnCard({ live }: { live: LiveSwitchOn }) {
+function SwitchOnLiveBody({ live }: { live: LiveSwitchOn }) {
   const { busy, error, run } = useRun();
   const { toast } = useToast();
   const heading = `${live.module} is not switched on`;
@@ -336,8 +348,8 @@ function LiveSwitchOnCard({ live }: { live: LiveSwitchOn }) {
 }
 
 // PLT-40 in context. Live: the card alone on the page that was opened (the app frame draws the rest).
-export function SwitchOnScreen(props: Parameters<typeof SwitchOnCard>[0] | { live: LiveSwitchOn }) {
-  if ('live' in props) return <LiveSwitchOnCard live={props.live} />;
+export function SwitchOnScreen(props: SwitchOnCardProps | { live: LiveSwitchOn }) {
+  if ('live' in props) return <SwitchOnCard live={props.live} />;
   return (
     <DesktopFrame area="pay" panelTitle="Pay" panel={[{ items: ['Payroll', 'Compensation', 'Tax centre', 'Payments & files', 'Reports'].map((l) => ({ label: l, active: l === 'Payments & files' })) }]}>
       <PageHeader title={props.reason === 'limit' ? 'Bank file · September 2026' : 'Payroll'} />
