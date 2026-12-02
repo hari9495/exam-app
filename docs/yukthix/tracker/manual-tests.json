@@ -30873,5 +30873,25 @@
                               "Screens/Time/TIM-31 field visit (phone)"
                     ],
                     "note": "Photo and the distance / mileage views have no API yet, so they are left out of the live page. The browser page does not send the moving location trail (that needs the app). Kit phone-5-live.test.tsx (4), web yx-phone-5.test.tsx (2)."
+          },
+          {
+                    "id": "MT-PHONE5-2990-CODE-OF-CONDUCT",
+                    "area": "Phone batch 5, 2990: the code of conduct signed off once a version with a one-time code (BFSI page first, then BfsiPhone)",
+                    "screen": "Me › Declarations › Annual declarations › Code of conduct tab (desk); at phone width the page opens on BfsiPhone (Code of conduct) with the annual declaration a tap away",
+                    "url": "http://localhost:3000/yx/me/declarations/annual (desk and 390 x 844); ?part=declaration on a phone opens the declaration",
+                    "account": "A designated person (named by the compliance officer) with a published company policy in the Conduct category set to \"one-time code\"; someone not designated.",
+                    "steps": [
+                              "Phone width 390 x 844. Open the page: press Send OTP to attest without the tick; tick and send; press Sign off with no code; type a wrong code and sign off; ask for a new code, type it and sign off.",
+                              "Open the page again; then HR publishes a new version of the code of conduct and you open it once more.",
+                              "Press Annual declaration (holdings, related persons, conflicts) on the phone.",
+                              "With no code of conduct published, open the page. As someone not designated, open it.",
+                              "On a desk, open the Code of conduct tab."
+                    ],
+                    "expected": "Step 1: 'Tick that you have read and will follow the code of conduct.' and nothing sent; the code goes to your email (masked); 'Enter the 6-digit code from the email.'; 'That code is not right or has expired. Ask for a new code.'; then the toast '<title> <version> signed off'; the audit has policy.ack_code_sent and policy.acknowledged. Step 2: 'Signed off: <title> <version>' with no form (once a version); a new version asks again. Step 3: the annual declaration. Step 4: 'No code of conduct to sign yet'; the not-designated message. Step 5: the same sign-off above the annual attestation.",
+                    "stories": [
+                              "Screens/People/PPL-43 BFSI declarations (code of conduct tab)",
+                              "Screens/People/PPL-43 BfsiPhone"
+                    ],
+                    "note": "Uses Policies' own one-time code and acknowledgement (one per person per version, audited, typed name when the company asks): no new API. Kit bfsi-conduct.test.tsx (4), web yx-phone-5.test.tsx (2)."
           }
 ]

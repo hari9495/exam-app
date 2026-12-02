@@ -1035,6 +1035,8 @@ export interface LiveBfsi {
   onSaveCoi: (c: { answer: 'yes' | 'no'; details?: string }) => Promise<void>;
   /** Attests and submits; the app asks for the one-time code first. */
   onSubmit: () => Promise<void>;
+  /** 2990: the company's code of conduct (a Policies policy), signed off once a version with a one-time code. */
+  conduct?: LiveConduct;
 }
 
 const fy = (cycle: string) => cycle.replace('-', '–');
@@ -1119,6 +1121,111 @@ function NotDesignated({ what }: { what: 'annual' | 'preclearance' }) {
 }
 
 // PPL-43
+/** 2990: the company's code of conduct as the person sees it on Policies (the current version and my sign-off). */
+export interface ConductPolicy {
+  id: string;
+  title: string;
+  version: string;
+  versionId: string;
+  changeSummary: string | null;
+  method: 'otp' | 'click';
+  /** The company asks for the typed name too (policy setting). */
+  typedName: boolean;
+  myName: string;
+  /** My last sign-off; current when `status` is acknowledged. */
+  acknowledged: { version: string; at: string } | null;
+  status: string;
+}
+/** 2990: Policies' own calls (one-time code by email, then the acknowledgement: once a version, audited). */
+export interface LiveConduct {
+  state: 'ready' | 'loading' | 'error' | 'none';
+  onRetry?: () => void;
+  policy: ConductPolicy | null;
+  onSendCode: () => Promise<{ to: string; minutes: number }>;
+  onSignOff: (input: { code?: string; typedName?: string }) => Promise<void>;
+}
+
+/** 2990: sign off the code of conduct, once a version, with a one-time code (BFSI page and BfsiPhone). */
+export function CodeOfConductSignOff({ live, phone }: { live: LiveConduct; phone?: boolean }) {
+  const [read, setRead] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [code, setCode] = useState('');
+  const [sent, setSent] = useState<{ to: string; minutes: number } | null>(null);
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState<'code' | 'sign' | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const { toast } = useSay();
+  const p = live.policy;
+  if (live.state === 'loading') return <ListSkeleton rows={2} label="Loading the code of conduct" />;
+  if (live.state === 'error') return <ErrorState title="We couldn't load the code of conduct." description="Try again in a moment." onRetry={live.onRetry} />;
+  if (live.state === 'none' || !p) return <InlineAlert tone="info" title="No code of conduct to sign yet">Your company has not published a code of conduct for you. The compliance officer or HR publishes it on Policies.</InlineAlert>;
+  if (p.acknowledged && p.status === 'acknowledged')
+    return (
+      <InlineAlert tone="info" title={`Signed off: ${p.title} ${p.acknowledged.version}`}>
+        {`You signed it off on ${formatDate(new Date(p.acknowledged.at))}. A new version asks you again.`}
+      </InlineAlert>
+    );
+  const problems = [!read && 'Tick that you have read and will follow the code of conduct.', p.typedName && !typed.trim() && `Type your name as on your record: ${p.myName}.`].filter(Boolean) as string[];
+  const work = async (what: 'code' | 'sign', fn: () => Promise<void>) => {
+    setTried(true);
+    if (problems.length || (what === 'sign' && p.method === 'otp' && !/^\d{6}$/.test(code))) return;
+    setBusy(what);
+    setFailed(null);
+    try {
+      await fn();
+    } catch (e) {
+      setFailed(e instanceof Error && e.message ? e.message : 'That did not work. Try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+  const sendCode = () => work('code', async () => setSent(await live.onSendCode()));
+  const signOff = () =>
+    work('sign', async () => {
+      await live.onSignOff({ ...(p.method === 'otp' ? { code } : {}), ...(p.typedName ? { typedName: typed.trim() } : {}) });
+      toast({ tone: 'success', title: `${p.title} ${p.version} signed off`, description: 'It is on your record with the version and time.' });
+    });
+  return (
+    <Card title={`${p.title} · ${p.version}`}>
+      <div className="yx-ppl__stack">
+        <Text as="p">{p.changeSummary ?? 'Read the code on Policies before you sign it off.'}</Text>
+        {failed && <InlineAlert tone="danger" title={failed} />}
+        <FormField id="coc-read" label="Read and will follow" hideLabel error={tried && !read ? 'Tick that you have read and will follow the code of conduct.' : undefined}>
+          <Checkbox id="coc-read-box" checked={read} onChange={setRead} label="I have read and will follow the code of conduct" />
+        </FormField>
+        {p.typedName && (
+          <FormField id="coc-name" label="Type your full name" required helper={`As on your record: ${p.myName}`} error={tried && !typed.trim() ? `Type your name as on your record: ${p.myName}.` : undefined}>
+            <TextField value={typed} onChange={setTyped} maxLength={200} />
+          </FormField>
+        )}
+        {p.method === 'otp' && sent && (
+          <FormField id="coc-code" label="One-time code" required helper={`Sent by email to ${sent.to}. It expires in ${sent.minutes} minutes.`} error={tried && !/^\d{6}$/.test(code) ? 'Enter the 6-digit code from the email.' : undefined}>
+            <TextField inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={setCode} />
+          </FormField>
+        )}
+        <div className="yx-ppl__row">
+          {p.method === 'otp' && !sent ? (
+            <Button variant="primary" icon={ShieldCheck} fullWidth={phone} loading={busy === 'code'} onClick={() => void sendCode()}>
+              Send OTP to attest
+            </Button>
+          ) : (
+            <>
+              {p.method === 'otp' && (
+                <Button fullWidth={phone} loading={busy === 'code'} onClick={() => void sendCode()}>
+                  Send a new code
+                </Button>
+              )}
+              <Button variant="primary" icon={ShieldCheck} fullWidth={phone} loading={busy === 'sign'} onClick={() => void signOff()}>
+                Sign off
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 export function BfsiDeclarations({ tab = 'holdings', otpSent = false, today, live, switcher, notDesignated = false }: { tab?: 'holdings' | 'related' | 'coi' | 'attest'; otpSent?: boolean; today?: Date; live?: LiveBfsi; switcher?: ReactNode; notDesignated?: boolean }) {
   const [t, setT] = useState(tab);
   const [adding, setAdding] = useState<'holding' | 'related' | null>(null);
@@ -1208,6 +1315,7 @@ export function BfsiDeclarations({ tab = 'holdings', otpSent = false, today, liv
         </TabsContent>
         <TabsContent value="attest">
           <div className="yx-ppl__form">
+            {live?.conduct && <CodeOfConductSignOff live={live.conduct} />}
             <Card title={live ? `Code of conduct, ${fy(live.cycle)}` : 'Code of conduct, version 2026.1'}>
               {live ? <Text as="p">Read the code of conduct your company shared with you before you attest.</Text> : <Text as="p">Updated 1 Apr 2026: gifts limit ₹2,000, new trading-window rules. <a href="#coc">Read the code</a></Text>}
             </Card>
@@ -1364,7 +1472,17 @@ export function BfsiComplianceList({ live }: { live?: LiveBfsiRegister }) {
 }
 
 // PPL-43 · phone
-export function BfsiPhone() {
+/** 2990: Me › Code of conduct on a phone: the sign-off, and the annual declaration it belongs to. */
+export function BfsiPhone({ live }: { live?: { conduct: LiveConduct; onOpenDeclaration: () => void } } = {}) {
+  if (live)
+    return (
+      <PhoneFrame tab="me" title="Code of conduct">
+        <CodeOfConductSignOff live={live.conduct} phone />
+        <Button fullWidth onClick={live.onOpenDeclaration}>
+          Annual declaration (holdings, related persons, conflicts)
+        </Button>
+      </PhoneFrame>
+    );
   return (
     <PhoneFrame tab="me" title="Code of conduct">
       <Card title="Version 2026.1">
