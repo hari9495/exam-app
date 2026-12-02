@@ -3195,6 +3195,40 @@ function LiveAttendanceToday({ live }: { live: LiveMyAttendance }) {
   );
 }
 
+/**
+ * T2-H (answer 2927): the phone check-in page (MobileCheckInSheet made live): the live clock card in the designed bottom
+ * sheet, with the same punch call and every rule it applies (location, work from home, on duty, the approved device,
+ * when clock-in opens, a weekly off or holiday). One punch path: liveClock, as My attendance today and Home use it.
+ */
+export function LiveCheckInSheet({ live }: { live: LiveMyAttendance }) {
+  const d = live.data;
+  const reqs = useLiveRequests(live);
+  const t = useYxT('myAttendance');
+  const [open, setOpen] = useState(true);
+  const now = live.now ?? new Date();
+  const title = !d ? t('title') : d.next === 'out' ? 'Check out' : 'Check in';
+  return (
+    <PhoneFrame tab="time" title="Time">
+      {!open && d && (
+        <Button variant="primary" fullWidth onClick={() => setOpen(true)}>
+          {title}
+        </Button>
+      )}
+      {live.monthHref && (
+        <Button fullWidth asChild>
+          <a href={live.monthHref}>{t('month')}</a>
+        </Button>
+      )}
+      <BottomSheet open={open} onOpenChange={setOpen} title={title} description={d && !d.shift.off ? `${shiftLabel(d.shift.name)} · ${fmt12(hm(d.shift.start))} – ${fmt12(hm(d.shift.end))}` : undefined}>
+        <LiveStates state={live.state} onRetry={live.onRetry} what={t('what')}>
+          {d && <ClockCard key={d.network} variant="page" {...liveClock(d, now, live.getLocation, live.onPunch, live.onRetry, live.onAskDevice)} onRegularise={() => { setOpen(false); reqs.open('regularise', d.today); }} />}
+        </LiveStates>
+      </BottomSheet>
+      {reqs.node}
+    </PhoneFrame>
+  );
+}
+
 /** Night work (founder decisions 9 Oct 2026): opt in (only the person can turn it off), confirm or withdraw a consent. */
 function NightWork({ night, live }: { night: MyNightWork; live: LiveMyAttendance }) {
   const { busy, error, run } = useRun();

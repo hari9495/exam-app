@@ -30496,5 +30496,26 @@
                               "Screens/Time/TIM-08 My shifts (phone)"
                     ],
                     "note": "No new API: /time/team/calendar; /time/me/shifts, POST /time/me/swaps and withdraw. Kit: leave-live +1, roster-live +2. OpenShiftsPhone not built: the employee's open-shift claim API exists (GET /time/me/open-shifts, claim, withdraw) but no live web page uses it (2931)."
+          },
+          {
+                    "id": "MT-T2H-PHONE-CHECKIN",
+                    "area": "T2-H phone part 3, item 1 (answer 2927): the phone check-in page",
+                    "screen": "At phone width (390 x 844): /yx/time/attendance?view=today is the designed check-in sheet (TIM-12, MobileCheckInSheet) with the live clock card",
+                    "url": "http://localhost:3000/yx/time/attendance?view=today (phone width 390 x 844; allow location when asked)",
+                    "account": "Employee arjun@demo-org.test (Bengaluru head office geofence); an employee on a weekly off; a company with approved devices required.",
+                    "steps": [
+                              "As Arjun on a working day open Time › Clock in or out (Home's clock card link) at phone width. Allow location from inside the office area and press Clock in.",
+                              "Press Clock in again from outside the geofence (or with location refused).",
+                              "Before the shift's clock-in opens, open the page.",
+                              "On a weekly off or a holiday, open the page.",
+                              "With 'approved devices only' on and an unapproved phone, press Clock in, then Ask HR to approve.",
+                              "Close the sheet, press Check in to open it again, then press Regularise today.",
+                              "Widen past 768 px."
+                    ],
+                    "expected": "Step 1: the sheet titled 'Check in' with the shift line; 'In recorded.' and today's punch names the office. Step 2: the refusal with the distance and Retry location / Clock in as WFH or on duty as the company allows; nothing is recorded. Step 3: 'Your shift has not started yet' with the time clock-in opens. Step 4: 'Weekly off today' (or 'Holiday today') and no clock button. Step 5: nothing is recorded; 'Request sent to HR'. Step 6: the sheet reopens; the regularise request opens. Step 7: the desk 'My attendance today' page. Same punch call as Home and the desk page (POST /time/me/punch).",
+                    "stories": [
+                              "Screens/Time/TIM-12 Mobile check-in sheet"
+                    ],
+                    "note": "No new API and no second punch path: the sheet renders the clock card built by liveClock (the desk page's and Home's). Kit: attendance-live +2 (positive and negative)."
           }
 ]

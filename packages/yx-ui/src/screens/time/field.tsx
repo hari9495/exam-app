@@ -19,7 +19,7 @@ import { CameraFrame, GeoMap, Kpis, PunchList, TimePage, type MapPin as Pin } fr
 import { evaluateClock, fmt12, fmtDuration, formatDistance, geofenceVerdict, toHHMM, toMin, type ClockState } from './time-logic';
 import { LiveGate, monthText, shiftMonth } from './ops';
 import type { LoadState, MyPresence, PresenceDayRow, TeamPresence } from './live/types';
-import { LoadingBlock } from './attendance';
+import { LiveCheckInSheet, LoadingBlock, type LiveMyAttendance } from './attendance';
 import { useRun } from '../org/org-kit';
 import { teamDrawing, trailDrawing, visitRow, type FieldPerson, type FieldVisit, type LiveFieldForce, type VisitStatus } from './field-force-live';
 import { LiveKioskScreen, type LiveKiosk } from './kiosk-live';
@@ -97,7 +97,12 @@ const TODAY_IN = TODAY_PUNCHES[0];
 const rowStyle = { display: 'flex', alignItems: 'center', gap: 'var(--yx-space-2)' } as const;
 
 /** `saved`: the offline check-in has already been tapped and is waiting on the phone. */
-export function MobileCheckInSheet({ scenario = 'inside', saved: savedInit = false }: { scenario?: CheckInScenario; saved?: boolean }) {
+export function MobileCheckInSheet({ scenario = 'inside', saved: savedInit = false, live }: { scenario?: CheckInScenario; saved?: boolean; /** T2-H (2927): the phone check-in page with the live clock card's punch path. */ live?: LiveMyAttendance }) {
+  if (live) return <LiveCheckInSheet live={live} />;
+  return <SampleCheckInSheet scenario={scenario} savedInit={savedInit} />;
+}
+
+function SampleCheckInSheet({ scenario, savedInit }: { scenario: CheckInScenario; savedInit: boolean }) {
   const { say, toast } = useSay();
   const s = SCEN[scenario];
   const [open, setOpen] = useState(true);

@@ -23,7 +23,7 @@ export { PresenceDayScreen, type LivePresence } from '../field';
 export { DAY_STATUS, LEAVE_STATUS, dayText, rangeText } from './kit';
 // Devices and kiosks (TIM-14) and the kiosk tablet (TIM-13): the designed screens with `live`.
 export { DevicesScreen } from '../ops';
-export { KioskScreen } from '../field';
+export { KioskScreen, MobileCheckInSheet } from '../field';
 export type { LiveDevices, DevicesData, KioskKey } from '../devices-live';
 export type { TrainingRow, TrainingInput, TrainingPerson } from '../training-tab';
 export type { LiveKiosk, KioskInfo, KioskToday, KioskPunched, KioskLeave, KioskTraining } from '../kiosk-live';
