@@ -31171,5 +31171,21 @@
                     "expected": "Step 1 and 2: unchanged (no rate or rule changed). Step 3: both links open Payroll › Set-up (PAY-16). Step 4: gone; the design-live guard lists it under retired with the reason. Step 5: not there (Statutory hub, Registers, TDS & Form 16, Missing IDs, Rules & updates).",
                     "stories": [],
                     "note": "Filing mode (how each return is filed) still waits for a partner connector (2611). Full kit vitest passes with the screen retired (the guard's retired check: no story left, reason given). Nothing for the CA: no rates, ceilings or logic changed."
+          },
+          {
+                    "id": "MT-3025-LEARNING-SKILLS-LIBRARY-LINK",
+                    "area": "3025: Learning menu › Skills library opens Performance › Skills & competencies (one library, answer 2671)",
+                    "screen": "Learning menu",
+                    "url": "http://localhost:3000/yx/learning",
+                    "account": "HR Admin with perf.setup.manage; an L&D admin with learning.manage only; an employee; a manager.",
+                    "steps": [
+                              "As HR open the Learning menu and press 'Skills library'.",
+                              "Check which menu item is highlighted on that page.",
+                              "Negative: as the L&D admin without perf.setup.manage, open the Learning menu.",
+                              "Negative: as an employee and as a manager, open the Learning menu."
+                    ],
+                    "expected": "Step 1: Performance › Skills & competencies opens (the one library). Step 2: Performance › Skills & competencies (the page stays Performance's). Step 3 and 4: no 'Skills library' entry.",
+                    "stories": [],
+                    "note": "Positive and negative (web yx-nav.test: the entry and its link with perf.setup.manage; none for L&D without it, an employee, a manager or support; the active link on the page is Performance's)."
           }
 ]

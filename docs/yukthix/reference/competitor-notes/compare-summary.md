@@ -1099,7 +1099,7 @@ Small leftovers (builder 1) and phone-5 (builder 2) questions, 2 Dec 2026:
 - 3022: AiInterviewReviewScreen (HIR-08): no AI video interview feature behind it. Suggested answer: its own feature decision (vendor and recording, India data residency, consent), not a leftover.
 - 3023: StatutorySetupScreen (CMP-02) duplicates Payroll set-up and the statutory page; filing mode needs a partner connector (2611). Suggested answer: retire CMP-02; add filing mode to Payroll set-up when the partner exists. Built: CMP-02 removed with its stories and sample data, in the design-live guard's retired list; Settings links open Payroll set-up (PAY-16) (feat/yukthix-3023-3025).
 - 3024: GroupHealthScreen (PAY-43) needs an insurance broker partner (2658). Suggested answer: keep parked with the partner work.
-- 3025: Learning has no link to the one skills library (2671). Suggested answer: a "Skills library" entry in the Learning menu, only for people who can edit it in Performance.
+- 3025: Learning has no link to the one skills library (2671). Suggested answer: a "Skills library" entry in the Learning menu, only for people who can edit it in Performance. Built: Learning › Skills library opens Performance › Skills & competencies, with perf.setup.manage only (feat/yukthix-3023-3025).
 - 3033: the BFSI sign-off follows the code-of-conduct policy's method; plain confirmation has no one-time code. Suggested answer: HR's code-of-conduct template defaults to one-time code.
 - 3034: a real back arrow in the live phone frame instead of in-page buttons. Suggested answer: later, kit-wide, once every sample BackButton has an action.
 - 3035: seed a compliance officer, a BFSI designation, a code of conduct and a panelled interview in the demo data. Suggested answer: yes.
