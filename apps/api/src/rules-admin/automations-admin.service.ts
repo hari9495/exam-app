@@ -2,7 +2,8 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { Tx, inCompany } from '../org-structure/org-structure.service';
 import { AutomationService, type RecordTypeHandler, type Trigger } from '../rules-engine/automation.service';
-import type { FieldDef } from '../rules-engine/conditions';
+import type { FieldDef, TraceRow } from '../rules-engine/conditions';
+import { explain } from './why';
 
 // Platform tools group 3 part 1 (PLT-35): the company-wide Automations list and record over the shared P19 engine,
 // for System admins (org.settings.manage). Each module keeps its own rule editor (Desk set-up › Rules); here an
@@ -110,7 +111,8 @@ export class AutomationsAdminService {
         condition: view.condition,
         actions: (view.actions as unknown as { type: string }[]).map((a) => a.type),
         fields: fields.map((f) => ({ key: f.key, label: f.label, type: f.type, ...(f.options ? { options: f.options } : {}) })),
-        runs: runs.map((x) => ({ id: x.id, at: x.at, record: labels.get(x.recordId) ?? null, outcome: x.outcome, error: x.error, actions: x.actions })),
+        // PLT-37: each run's trace in words; a record the reader cannot open keeps its values out.
+        runs: runs.map((x) => ({ id: x.id, at: x.at, record: labels.get(x.recordId) ?? null, outcome: x.outcome, error: x.error, actions: x.actions, version: x.ruleVersion, steps: explain(Array.isArray(x.trace) ? (x.trace as unknown as TraceRow[]) : [], fields, { hideActual: labels.get(x.recordId) == null }) })),
       };
     });
   }

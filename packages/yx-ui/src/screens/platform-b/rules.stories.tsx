@@ -20,6 +20,7 @@ import {
 import { IMPACT_ROWS, OT_IMPACT_ROWS, PEOPLE_SCHEMA, PLANT_RULE, SAMPLE_EMPLOYEES, d } from './platform-b-data';
 import type { Rule } from '../../lib/rules';
 import { LIVE_AUTOMATION, LIVE_AUTOMATIONS } from './automations-live-samples';
+import { LIVE_KEY_FIELDS, LIVE_LOOKUP, LIVE_LOOKUPS, LIVE_VALIDATION_FIELDS, LIVE_VALIDATION_RULE, LIVE_VALIDATION_RULES, LIVE_IMPACT, LIVE_WHY } from './lookups-validation-live-samples';
 
 const meta: Meta = { title: 'Screens/Platform/PLT-33…37, 44 · Rules', parameters: { layout: 'fullscreen' } };
 export default meta;
@@ -218,3 +219,17 @@ const ok = async () => undefined;
 export const AutomationsLive: S = { name: 'PLT-35 · Automations · live (every module)', render: () => <AutomationsScreen live={{ state: 'ready', onRetry: () => undefined, items: LIVE_AUTOMATIONS, runsToday: 118, onOpen: () => undefined, onStatus: ok }} /> };
 export const AutomationsLiveEmpty: S = { name: 'PLT-35 · Automations · live · none yet', render: () => <AutomationsScreen live={{ state: 'ready', onRetry: () => undefined, items: [], runsToday: 0, onOpen: () => undefined, onStatus: ok }} /> };
 export const AutomationLive: S = { name: 'PLT-35 · Automation record · live (run log, dry run)', render: () => <AutomationDetailScreen live={{ state: 'ready', onRetry: () => undefined, data: LIVE_AUTOMATION, onDryRun: async () => ({ checked: 12, matched: 4, records: [{ label: 'HR-1042', match: true }, { label: null, match: false }] }), onStatus: ok, onBack: () => undefined }} /> };
+const noop = () => undefined;
+const lookups = { state: 'ready' as const, onRetry: noop, tables: LIVE_LOOKUPS, keyFields: LIVE_KEY_FIELDS, onOpen: noop, onCreate: async () => ({ id: 't9' }) };
+export const LookupTablesLive: S = { name: 'PLT-34 · Lookup tables · live', render: () => <LookupTablesScreen live={lookups} /> };
+export const LookupTablesLiveEmpty: S = { name: 'PLT-34 · Lookup tables · live · none yet', render: () => <LookupTablesScreen live={{ ...lookups, tables: [] }} /> };
+export const LookupTableLive: S = { name: 'PLT-34 · Lookup table · live (dated rows)', render: () => <LookupTableScreen lookup={{ state: 'ready', onRetry: noop, data: LIVE_LOOKUP, onPreview: noop, onBack: noop }} /> };
+const vrules = { state: 'ready' as const, onRetry: noop, rules: LIVE_VALIDATION_RULES, fields: LIVE_VALIDATION_FIELDS, open: null, onOpen: noop, record: null, onSave: ok, onStatus: ok };
+export const ValidationRulesLive: S = { name: 'PLT-36 · Validation rules · live (new employees)', render: () => <ValidationRulesScreen live={vrules} /> };
+export const ValidationRuleLive: S = { name: 'PLT-36 · Validation rule · live drawer (records that fail today)', render: () => <ValidationRuleDrawer live={{ ...vrules, open: 'v1', record: LIVE_VALIDATION_RULE }} /> };
+export const ValidationRuleLiveNew: S = { name: 'PLT-36 · Validation rule · live · new draft', render: () => <ValidationRuleDrawer live={{ ...vrules, open: 'new' }} /> };
+const impact = { state: 'ready' as const, onRetry: noop, change: 'Per diem by location · Bengaluru: 1500 from 2027-01-01', data: LIVE_IMPACT, effective: '2027-01-01', confirmLabel: 'Add row', onConfirm: ok, onClose: noop };
+export const ImpactLive: S = { name: 'PLT-33 · Impact preview · live (a lookup row, notice of change)', render: () => <ImpactPreviewDrawer live={impact} /> };
+export const ImpactLiveNoNotice: S = { name: 'PLT-33 · Impact preview · live · a raise, no notice', render: () => <ImpactPreviewDrawer live={{ ...impact, data: { ...LIVE_IMPACT, notice: { ...LIVE_IMPACT.notice, required: false } } }} /> };
+export const NoticeLive: S = { name: 'PLT-44 · Notice of change · live (issued or settlement)', render: () => <NoticeOfChangePanel live={{ workersAffected: 12, periodDays: 21, effective: '2027-01-01', earliestIfIssuedToday: '2026-10-20', value: { mode: 'issued', issued: null, ref: '' }, onChange: noop, error: null }} /> };
+export const WhyLive: S = { name: 'PLT-37 · Why panel · live (a refused hire)', render: () => <WhyPanelDrawer live={{ ...LIVE_WHY, onClose: noop }} /> };

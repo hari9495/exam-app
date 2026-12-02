@@ -16,6 +16,7 @@ import { formatDate } from '../../lib/format';
 import { fromServerGroup } from '../../lib/forms';
 import type { RuleField } from '../../lib/rules';
 import type { FilterValue } from '../../lib/table';
+import { LiveWhyDrawer } from './why';
 
 export type AutomationStatus = 'Active' | 'Paused' | 'Draft' | 'Failing';
 export interface AutomationRow {
@@ -43,7 +44,8 @@ export interface AutomationRecord {
   condition: unknown;
   actions: string[];
   fields: RuleField[];
-  runs: { id: string; at: string; record: string | null; outcome: string; error: string | null }[];
+  /** Each run with its trace in words (PLT-37 "why"): what each condition saw, and whether it held. */
+  runs: { id: string; at: string; record: string | null; outcome: string; error: string | null; version?: number; steps?: { text: string; kind: 'rule' | 'lookup' | 'legal' }[] }[];
 }
 export interface AutomationDryRun {
   checked: number;
@@ -165,6 +167,7 @@ export function LiveAutomationDetailScreen({ live }: { live: LiveAutomationDetai
   const [dry, setDry] = useState<AutomationDryRun | 'running' | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [why, setWhy] = useState<AutomationRecord['runs'][number] | null>(null);
   if (live.state === 'no-access') return <NoAccessState grantedBy="your System Admin" what="automations" />;
   if (live.state === 'not-found') return <EmptyState title="This automation does not exist." description="It may have been retired." action={<Button onClick={live.onBack}>Back to automations</Button>} />;
   if (live.state === 'error') return <ErrorState title="We couldn't load this automation." description="Try again in a moment." onRetry={live.onRetry} />;
@@ -273,12 +276,29 @@ export function LiveAutomationDetailScreen({ live }: { live: LiveAutomationDetai
           </div>
         </TabsContent>
         <TabsContent value="runs">
-          <DataTable label="Run log" columns={runCols} rows={a.runs} getRowId={(r) => r.id} pageSize={10} empty={<EmptyState compact title="No runs yet." description="Runs appear here once the automation is on." />} />
+          <DataTable label="Run log" columns={runCols} rows={a.runs} getRowId={(r) => r.id} pageSize={10} onRowClick={setWhy} empty={<EmptyState compact title="No runs yet." description="Runs appear here once the automation is on." />} />
         </TabsContent>
         <TabsContent value="failures">
-          <DataTable label="Failures" columns={runCols} rows={failures} getRowId={(r) => r.id} empty={<EmptyState compact title="No failures." description="Failed and stopped runs show here with why." />} />
+          <DataTable label="Failures" columns={runCols} rows={failures} getRowId={(r) => r.id} onRowClick={setWhy} empty={<EmptyState compact title="No failures." description="Failed and stopped runs show here with why." />} />
         </TabsContent>
       </Tabs>
+      {why && (
+        <LiveWhyDrawer
+          live={{
+            title: 'Why it ran this way',
+            subject: `${why.record ?? 'A record you cannot open'} · ${formatDate(new Date(why.at))}`,
+            why: {
+              result: `${RESULT[why.outcome] ?? why.outcome}${why.error ? `: ${why.error}` : ''}`,
+              steps: why.steps?.length ? why.steps : [{ kind: 'rule', text: a.condition && (a.condition as { items?: unknown[] }).items?.length ? 'The values this run saw are kept out of the record (a private record), or the trace has expired.' : 'No conditions: it runs every time.' }],
+              ruleName: a.name,
+              ruleVersion: `v${why.version ?? a.version}`,
+              effective: why.at.slice(0, 10),
+            },
+            note: 'From the run trace, kept 30 days. Values of private records are left out.',
+            onClose: () => setWhy(null),
+          }}
+        />
+      )}
     </>
   );
 }

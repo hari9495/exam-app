@@ -2,6 +2,8 @@
 // PLT-37 "why" panel, PLT-44 notice-of-change and policy link.
 import { LiveLimitsScreen, type LiveLimits } from './limits-live';
 import { LiveAutomationDetailScreen, LiveAutomationsScreen, type LiveAutomationDetail, type LiveAutomations } from './automations-live';
+import { LiveWhyDrawer, WhyBody, type LiveWhy, type WhyExplanation } from './why';
+import { LiveLookupTableScreen, LiveLookupTablesScreen, LiveValidationRulesScreen, type LiveLookupTable, type LiveLookupTables, type LiveValidationRules } from './lookups-validation-live';
 import { useState } from 'react';
 import { CheckCircle2, FileSpreadsheet, Info, Pause, Play, Plus, Scale } from 'lucide-react';
 import { Button, Link } from '../../components/button';
@@ -15,7 +17,8 @@ import { Card, DescriptionList, ObjectHeader, PageHeader, Tabs, TabsContent, Tab
 import { FormField } from '../../components/field';
 import { Select } from '../../components/select';
 import { RadioGroup, Switch, Checkbox } from '../../components/choice';
-import { TextArea } from '../../components/inputs';
+import { TextArea, TextField } from '../../components/inputs';
+import { useToastIfAny } from '../../components/notify';
 import { DatePicker } from '../../components/date';
 import { FileUpload } from '../../components/upload';
 import { BottomSheet } from '../../components/overlay';
@@ -27,7 +30,7 @@ import { summariseRule, type Rule, type RuleSchema } from '../../lib/rules';
 import type { FilterValue } from '../../lib/table';
 import { DesktopFrame, PhoneFrame } from '../_kit/frames';
 import { TODAY } from '../_kit/data';
-import { ImpactPreview, SettingsFrame, checkNotice, earliestEffective, type ImpactPreviewProps } from './platform-b-kit';
+import { ImpactPreview, SettingsFrame, checkNotice, earliestEffective, type ImpactPreviewProps, type ImpactRow } from './platform-b-kit';
 
 /* ================================================================== PLT-33 Impact preview drawer */
 
@@ -45,8 +48,80 @@ export interface ImpactPreviewDrawerProps extends Omit<ImpactPreviewProps, 'mode
   highRisk?: boolean;
 }
 
+/** Group 3 part 3 (PLT-33, live): the impact of a settings change before it is made (read only until confirmed). */
+export interface LiveImpact {
+  state: 'loading' | 'ready' | 'error';
+  onRetry: () => void;
+  /** What changes, in words: "Per diem by location · Chennai office: 1500 from 1 Jan 2027". */
+  change: string;
+  data: { subject: string; valueLabel: string; inScope: number; rows: ImpactRow[]; notice: { required: boolean; workersAffected: number; periodDays: number; earliestIfIssuedToday: string } } | null;
+  /** The change's effective date (yyyy-mm-dd). */
+  effective: string;
+  confirmLabel: string;
+  onConfirm: (notice: { noticeIssuedOn?: string; noticeRef?: string }) => Promise<unknown>;
+  onClose: () => void;
+}
+
+const dayOf = (s: string) => new Date(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
+const isoOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+function LiveImpactPreviewDrawer({ live }: { live: LiveImpact }) {
+  const toast = useToastIfAny();
+  const [notice, setNotice] = useState<NoticeValue>({ mode: 'issued', issued: null, ref: '' });
+  const [tried, setTried] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const d = live.data;
+  const needed = Boolean(d?.notice.required);
+  const problem = needed ? noticeProblem(notice, live.effective, d!.notice.periodDays) : null;
+  const confirm = async () => {
+    setTried(true);
+    if (problem) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      await live.onConfirm(!needed ? {} : notice.mode === 'issued' ? { noticeIssuedOn: isoOf(notice.issued!) } : { noticeRef: notice.ref.trim() });
+      toast?.toast({ tone: 'success', title: 'Change saved' });
+      live.onClose();
+    } catch (e) {
+      setFailed(e instanceof Error && e.message ? e.message : 'That did not go through. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Drawer
+      open
+      onOpenChange={(o) => !o && live.onClose()}
+      size="lg"
+      title="Impact preview"
+      subtitle={live.change}
+      notice={failed ? <InlineAlert tone="danger" title="Not saved">{failed}</InlineAlert> : undefined}
+      footer={
+        <>
+          <Button onClick={live.onClose}>Cancel</Button>
+          <Button variant="primary" loading={busy} disabled={live.state !== 'ready'} onClick={() => void confirm()}>
+            {live.confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <div className="yxp-stack">
+        <ImpactPreview subject={d?.subject ?? live.change} mode="live" rows={d?.rows ?? []} valueLabel={d?.valueLabel ?? ''} inScope={d?.inScope} state={live.state} onRetry={live.onRetry} />
+        {live.state === 'ready' && d && !d.rows.length && <p className="yxp-muted">Nobody you can see holds this key on that date.</p>}
+        {needed && d && <NoticeOfChangePanel live={{ workersAffected: d.notice.workersAffected, periodDays: d.notice.periodDays, effective: live.effective, earliestIfIssuedToday: d.notice.earliestIfIssuedToday, value: notice, onChange: setNotice, error: tried ? problem : null }} />}
+      </div>
+    </Drawer>
+  );
+}
+
 // PLT-33
-export function ImpactPreviewDrawer({ ruleName, version, persona, defaultMode = 'live', employees, oneResult, rule, schema, highRisk, ...preview }: ImpactPreviewDrawerProps) {
+export function ImpactPreviewDrawer(props: ImpactPreviewDrawerProps | { live: LiveImpact }) {
+  if ('live' in props) return <LiveImpactPreviewDrawer live={props.live} />;
+  return <SampleImpactPreviewDrawer {...props} />;
+}
+
+function SampleImpactPreviewDrawer({ ruleName, version, persona, defaultMode = 'live', employees, oneResult, rule, schema, highRisk, ...preview }: ImpactPreviewDrawerProps) {
   const [open, setOpen] = useState(true);
   const [mode, setMode] = useState<'live' | 'sandbox'>(defaultMode);
   const [who, setWho] = useState<string | null>(oneResult ? employees[0].value : null);
@@ -149,7 +224,13 @@ export interface LookupRow {
 }
 
 // PLT-34 (list)
-export function LookupTablesScreen({ tables, state = 'ready', filtered }: { tables: LookupTable[]; state?: 'ready' | 'loading' | 'error'; filtered?: boolean }) {
+export function LookupTablesScreen({ tables = [], state = 'ready', filtered, live }: { tables?: LookupTable[]; state?: 'ready' | 'loading' | 'error'; filtered?: boolean; /** Group 3 part 2: the company's lookup tables, live. */ live?: LiveLookupTables }) {
+  if (live)
+    return (
+      <SettingsFrame active="Lookup tables">
+        <LiveLookupTablesScreen live={live} />
+      </SettingsFrame>
+    );
   const cols: TableColumn<LookupTable>[] = [
     { key: 'name', header: 'Table', value: (t) => t.name, render: (t) => <strong>{t.name}</strong> },
     { key: 'shape', header: 'Key → value', value: (t) => `${t.keyLabel} → ${t.valueLabel}` },
@@ -192,7 +273,13 @@ export function LookupTablesScreen({ tables, state = 'ready', filtered }: { tabl
 }
 
 // PLT-34 (record)
-export function LookupTableScreen({ table, rows = [], importErrors, defaultTab = 'rows', importOpen = false, live }: { table?: LookupTable; rows?: LookupRow[]; importErrors?: { row: number; message: string }[]; defaultTab?: string; importOpen?: boolean; /** E2 part 5 (answer 2645): the company's approval limits by grade. */ live?: LiveLimits }) {
+export function LookupTableScreen({ table, rows = [], importErrors, defaultTab = 'rows', importOpen = false, live, lookup }: { table?: LookupTable; rows?: LookupRow[]; importErrors?: { row: number; message: string }[]; defaultTab?: string; importOpen?: boolean; /** E2 part 5 (answer 2645): the company's approval limits by grade. */ live?: LiveLimits; /** Group 3 part 2: one lookup table, live. */ lookup?: LiveLookupTable }) {
+  if (lookup)
+    return (
+      <SettingsFrame active="Lookup tables">
+        <LiveLookupTableScreen live={lookup} />
+      </SettingsFrame>
+    );
   if (live || !table) return live ? <LiveLimitsScreen live={live} /> : null;
   const [imp, setImp] = useState(importOpen);
   const active = rows.filter((r) => r.validFrom <= TODAY && (!r.validTo || r.validTo >= TODAY));
@@ -519,7 +606,13 @@ export interface ValidationRule {
 }
 
 // PLT-36 (list)
-export function ValidationRulesScreen({ rules, state = 'ready' }: { rules: ValidationRule[]; state?: 'ready' | 'loading' | 'error' }) {
+export function ValidationRulesScreen({ rules = [], state = 'ready', live }: { rules?: ValidationRule[]; state?: 'ready' | 'loading' | 'error'; /** Group 3 part 2: validation rules for new employees, live (the rule drawer opens over it). */ live?: LiveValidationRules }) {
+  if (live)
+    return (
+      <SettingsFrame active="Validation rules">
+        <LiveValidationRulesScreen live={live} />
+      </SettingsFrame>
+    );
   const cols: TableColumn<ValidationRule>[] = [
     { key: 'name', header: 'Rule', value: (r) => r.name, render: (r) => <strong>{r.name}</strong> },
     { key: 'type', header: 'Record type', value: (r) => r.recordType, groupable: true },
@@ -548,7 +641,18 @@ export function ValidationRulesScreen({ rules, state = 'ready' }: { rules: Valid
 }
 
 // PLT-36 (record in a drawer)
-export function ValidationRuleDrawer({ rule, schema, condition, invalid }: { rule: ValidationRule; schema: RuleSchema; condition: Rule; invalid: { id: string; name: string; value: string }[] }) {
+type ValidationRuleDrawerProps = { rule: ValidationRule; schema: RuleSchema; condition: Rule; invalid: { id: string; name: string; value: string }[] };
+export function ValidationRuleDrawer(props: ValidationRuleDrawerProps | { live: LiveValidationRules }) {
+  if ('live' in props)
+    return (
+      <SettingsFrame active="Validation rules">
+        <LiveValidationRulesScreen live={props.live} />
+      </SettingsFrame>
+    );
+  return <SampleValidationRuleDrawer {...props} />;
+}
+
+function SampleValidationRuleDrawer({ rule, schema, condition, invalid }: ValidationRuleDrawerProps) {
   const [open, setOpen] = useState(true);
   const [mode, setMode] = useState(rule.mode);
   return (
@@ -613,48 +717,15 @@ export function ValidationRuleDrawer({ rule, schema, condition, invalid }: { rul
 
 /* ================================================================== PLT-37 "Why" panel */
 
-export interface WhyExplanation {
-  /** "Casual leave: 14 days". */
-  result: string;
-  subject: string;
-  steps: { text: string; kind: 'rule' | 'legal' | 'lookup' }[];
-  ruleName: string;
-  ruleVersion: string;
-  effective: Date;
-  policyLink?: string;
-}
-
-function WhyBody({ why }: { why: WhyExplanation }) {
-  const legal = why.steps.some((s) => s.kind === 'legal');
-  return (
-    <div className="yxp-stack">
-      <p className="yxp-why__result">{why.result}</p>
-      <Badge tone={legal ? 'info' : 'neutral'}>{legal ? 'Company policy, then the law applied' : 'Company policy'}</Badge>
-      <ol className="yxp-why__steps" aria-label="How this was worked out">
-        {why.steps.map((s) => (
-          <li key={s.text} data-legal={s.kind === 'legal' || undefined}>
-            <span className="yxp-row">
-              <Icon icon={s.kind === 'legal' ? Scale : s.kind === 'lookup' ? FileSpreadsheet : Info} />
-              <strong>{s.kind === 'legal' ? 'Legal adjustment' : s.kind === 'lookup' ? 'Company table' : 'Company rule'}</strong>
-            </span>
-            <span>{s.text}</span>
-          </li>
-        ))}
-      </ol>
-      <DescriptionList
-        items={[
-          { label: 'Rule', value: `${why.ruleName} (${why.ruleVersion})` },
-          { label: 'In effect from', value: formatDate(why.effective) },
-        ]}
-      />
-      {why.policyLink && <Link href="#">Read the policy: {why.policyLink}</Link>}
-      <p className="yxp-muted">This shows only your own result. Think it's wrong? Raise a query and HR will check it.</p>
-    </div>
-  );
-}
+export type { LiveWhy, WhyExplanation } from './why';
 
 // PLT-37 (desktop drawer)
-export function WhyPanelDrawer({ why, persona }: { why: WhyExplanation; persona: 'employee' | 'manager' }) {
+export function WhyPanelDrawer(props: { why: WhyExplanation; persona: 'employee' | 'manager' } | { live: LiveWhy }) {
+  if ('live' in props) return <LiveWhyDrawer live={props.live} />;
+  return <SampleWhyPanelDrawer {...props} />;
+}
+
+function SampleWhyPanelDrawer({ why, persona }: { why: WhyExplanation; persona: 'employee' | 'manager' }) {
   const [open, setOpen] = useState(true);
   return (
     <DesktopFrame
@@ -715,8 +786,64 @@ export interface NoticeOfChangePanelProps {
   periodDays?: number;
 }
 
+/** Group 3 part 3 (PLT-44, live): how the people a lowered value affects were told, before it applies. */
+export type NoticeValue = { mode: 'issued' | 'settlement'; issued: Date | null; ref: string };
+export interface LiveNotice {
+  workersAffected: number;
+  periodDays: number;
+  effective: string;
+  earliestIfIssuedToday: string;
+  value: NoticeValue;
+  onChange: (v: NoticeValue) => void;
+  error: string | null;
+}
+
+/** What is missing before a change that needs notice may be saved (null: nothing). */
+export function noticeProblem(v: NoticeValue, effective: string, periodDays: number): string | null {
+  if (v.mode === 'settlement') return v.ref.trim().length >= 5 ? null : 'Enter the settlement or award reference.';
+  if (!v.issued) return 'Pick the day the notice was issued.';
+  const c = checkNotice(dayOf(effective), v.issued, { periodDays });
+  return c.ok ? null : `The notice period runs until ${formatDate(c.earliest!)}. Issue it earlier, or change the date the row applies from.`;
+}
+
+function LiveNoticeOfChange({ live }: { live: LiveNotice }) {
+  const v = live.value;
+  return (
+    <Card title="Notice of change">
+      <div className="yxp-stack yxp-stack--tight">
+        <InlineAlert tone="warning" title={`Notice required${live.workersAffected ? ` for ${live.workersAffected} ${live.workersAffected === 1 ? 'person' : 'people'} you can see` : ''}`}>
+          This lowers a value people get, a change in their conditions of service. It can take effect only {live.periodDays} days after the notice is issued (IR Code; verify with your counsel). Issued today, the earliest date is {formatDate(dayOf(live.earliestIfIssuedToday))}.
+        </InlineAlert>
+        <RadioGroup
+          aria-label="How people were told"
+          value={v.mode}
+          onChange={(m) => live.onChange({ ...v, mode: m as NoticeValue['mode'] })}
+          options={[
+            { value: 'issued', label: 'Notice issued', description: `The change applies ${live.periodDays} days after it or later.` },
+            { value: 'settlement', label: 'Made under a settlement or award', description: 'No notice period; the reference is stored with the row.' },
+          ]}
+        />
+        {v.mode === 'issued' ? (
+          <FormField id="noc-issued" label="Notice issued on" required error={live.error}>
+            <DatePicker value={v.issued} onChange={(issued) => live.onChange({ ...v, issued })} />
+          </FormField>
+        ) : (
+          <FormField id="noc-ref" label="Settlement or award reference" required error={live.error}>
+            <TextField value={v.ref} onChange={(ref) => live.onChange({ ...v, ref })} maxLength={200} />
+          </FormField>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 // PLT-44
-export function NoticeOfChangePanel({ ruleName, version, noticeRequired, workersAffected, union, noticeIssued, effective, exceptionRef, policyVersion, material, periodDays = 21 }: NoticeOfChangePanelProps) {
+export function NoticeOfChangePanel(props: NoticeOfChangePanelProps | { live: LiveNotice }) {
+  if ('live' in props) return <LiveNoticeOfChange live={props.live} />;
+  return <SampleNoticeOfChangePanel {...props} />;
+}
+
+function SampleNoticeOfChangePanel({ ruleName, version, noticeRequired, workersAffected, union, noticeIssued, effective, exceptionRef, policyVersion, material, periodDays = 21 }: NoticeOfChangePanelProps) {
   const [eff, setEff] = useState<Date | null>(effective);
   const check = noticeRequired && eff ? checkNotice(eff, noticeIssued, { periodDays, exceptionRef }) : { ok: true as const };
   const earliest = noticeIssued ? earliestEffective(noticeIssued, periodDays) : null;

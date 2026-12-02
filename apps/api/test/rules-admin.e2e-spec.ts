@@ -13,6 +13,11 @@ import { EmailService } from '../src/email/email.service';
 //  part 1  PLT-35 automations: every module's automations with 30 days of runs and failures, the record with its
 //          run log, a dry run that changes nothing, pause and resume (versioned, audited); others 403, another
 //          company 404.
+//  part 2  PLT-34 lookup tables (dated rows, a new row ends the open one) and PLT-36 validation rules on a new
+//          employee: Block refuses the hire unless HR gives a reason (audited), Warn returns the message; the records
+//          that fail today are listed; others 403, another company 404.
+//  part 3  PLT-37 why a hire is refused, from the rule trace; PLT-33 the impact of a lookup row before it is added (only
+//          people the reader may see); PLT-44 lowering a value needs a notice 21 days ahead or a settlement reference.
 
 jest.setTimeout(300_000);
 
@@ -116,5 +121,151 @@ describe('Platform tools group 3: rules admin', () => {
     await api('adminB', 'post', `/rules/automations/${ids.rule}/dry-run`).expect(404);
     await api('admin', 'get', `/rules/automations/${randomUUID()}`).expect(404);
     await api('admin', 'post', `/rules/automations/${ids.rule}/status`).send({ status: 'retired', version: 3 }).expect(400);
+  });
+
+  // ------------------------------------------------------------------------------------------ part 2
+
+  describe('part 2: lookup tables and validation rules', () => {
+    const Y = new Date().getUTCFullYear();
+    const hire = (name: string, loc: string, extra: Record<string, unknown> = {}) =>
+      api('admin', 'post', '/people/employees').send({ legalEntityId: ids.entity, status: 'confirmed', reason: 'Joined', overrideReason: 'Joined before this year (test data)', givenName: name, familyName: run, joinedOn: `${Y - 1}-06-01`, assignment: { locationId: loc, departmentId: ids.dept, designationId: ids.desig, employmentTypeId: ids.perm, managerEmployeeId: null }, ...extra });
+
+    beforeAll(async () => {
+      await inA(async (tx) => {
+        const o = { organizationId: org.A.id };
+        ids.entity = (await tx.legalEntity.create({ data: { ...o, name: `RLA Foods ${run}`, shortName: `RLA-${run}`, isDefault: true } })).id;
+        ids.blr = (await tx.location.create({ data: { ...o, legalEntityId: ids.entity, name: 'Bengaluru office', code: 'BLR', address: {}, country: 'IN', state: 'IN-KA', timezone: 'Asia/Kolkata' } })).id;
+        ids.maa = (await tx.location.create({ data: { ...o, legalEntityId: ids.entity, name: 'Chennai office', code: 'MAA', address: {}, country: 'IN', state: 'IN-TN', timezone: 'Asia/Kolkata' } })).id;
+        const deptId = randomUUID();
+        ids.dept = (await tx.department.create({ data: { ...o, id: deptId, name: 'Quality', code: 'QA', path: `/${deptId}/` } })).id;
+        ids.desig = (await tx.designation.create({ data: { ...o, name: 'Analyst', code: 'AN' } })).id;
+        ids.perm = (await tx.employmentType.create({ data: { ...o, name: 'Permanent', code: 'PERM', category: 'permanent' } })).id;
+      });
+    });
+
+    it('PLT-34: a table, dated rows (a later row ends the open one), its history; bad input refused', async () => {
+      ids.table = (await api('admin', 'post', '/rules/lookup-tables').send({ name: 'Per diem by location', keyField: 'location', valueLabel: 'Per diem', valueType: 'number' }).expect(201)).body.id;
+      await api('admin', 'post', '/rules/lookup-tables').send({ name: 'Per diem by location', keyField: 'location', valueLabel: 'Per diem', valueType: 'number' }).expect(409);
+      await api('admin', 'post', '/rules/lookup-tables').send({ name: 'Bank by PAN', keyField: 'pan', valueLabel: 'Bank', valueType: 'text' }).expect(400);
+      await api('admin', 'post', `/rules/lookup-tables/${ids.table}/rows`).send({ keyId: ids.blr, value: '2000', validFrom: `${Y - 2}-01-01` }).expect(201);
+      await api('admin', 'post', `/rules/lookup-tables/${ids.table}/rows`).send({ keyId: ids.blr, value: '2400', validFrom: `${Y + 1}-01-01` }).expect(201);
+      // Negative: not a number, a key of no location here, a date not after the last row.
+      await api('admin', 'post', `/rules/lookup-tables/${ids.table}/rows`).send({ keyId: ids.maa, value: 'lots', validFrom: `${Y - 2}-01-01` }).expect(400);
+      await api('admin', 'post', `/rules/lookup-tables/${ids.table}/rows`).send({ keyId: randomUUID(), value: '100', validFrom: `${Y - 2}-01-01` }).expect(400);
+      await api('admin', 'post', `/rules/lookup-tables/${ids.table}/rows`).send({ keyId: ids.blr, value: '2100', validFrom: `${Y - 2}-01-01` }).expect(409);
+      const t = (await api('admin', 'get', `/rules/lookup-tables/${ids.table}`).expect(200)).body;
+      expect(t.keys.map((k: { label: string }) => k.label)).toEqual(['Bengaluru office', 'Chennai office']);
+      expect(t.rows).toEqual([
+        expect.objectContaining({ key: 'Bengaluru office', value: '2400', validFrom: `${Y + 1}-01-01`, validTo: null }),
+        expect.objectContaining({ key: 'Bengaluru office', value: '2000', validFrom: `${Y - 2}-01-01`, validTo: `${Y}-12-31` }),
+      ]);
+      expect(t.history.map((h: { action: string }) => h.action).sort()).toEqual(['lookup.row.added', 'lookup.row.added', 'lookup.table.created']);
+      const list = (await api('admin', 'get', '/rules/lookup-tables').expect(200)).body;
+      expect(list.tables).toEqual([expect.objectContaining({ id: ids.table, rows: 2, usedBy: [], owner: `admin ${run}` })]);
+    });
+
+    it('PLT-36: a draft rule reads the table; on, it blocks a hire unless HR gives a reason (audited); Warn returns the message', async () => {
+      const lk = `lk_${ids.table.replace(/-/g, '')}`;
+      const rule = { name: 'Per diem set for the location', condition: { id: 'g0', join: 'and', items: [{ id: 'c1', field: lk, operator: 'empty', value: null }] }, message: 'Ask Finance to add a per diem row for this location first.', mode: 'block' };
+      // Negative: a field outside the allow-list (no statutory or personal fields) is refused.
+      await api('admin', 'post', '/rules/validation').send({ ...rule, condition: { id: 'g0', join: 'and', items: [{ id: 'c1', field: 'pan', operator: 'empty', value: null }] } }).expect(400);
+      const made = (await api('admin', 'post', '/rules/validation').send(rule).expect(201)).body;
+      ids.vrule = made.id;
+      // A draft checks nothing: a Chennai hire goes through.
+      await hire('Draft', ids.maa).expect(201);
+      expect((await api('admin', 'post', `/rules/validation/${ids.vrule}/status`).send({ status: 'active', version: made.version }).expect(200)).body).toMatchObject({ status: 'active' });
+      const blocked = (await hire('Blocked', ids.maa).expect(400)).body;
+      expect(blocked).toMatchObject({ code: 'VALIDATION_RULE', message: rule.message });
+      await hire('Short', ids.maa, { validationOverride: 'too short' }).expect(400);
+      // Bengaluru has a row in force on the joining date.
+      await hire('Bengaluru', ids.blr).expect(201);
+      const anyway = (await hire('Anyway', ids.maa, { validationOverride: 'Finance adds the Chennai row this week' }).expect(201)).body;
+      const audits = await inA((tx) => tx.auditLog.findMany({ where: { action: 'employee.validation_overridden', entityId: anyway.id } }));
+      expect(audits).toHaveLength(1);
+      expect(JSON.parse(String(audits[0].metadataJson))).toMatchObject({ reason: 'Finance adds the Chennai row this week', rules: [{ id: ids.vrule, name: rule.name }] });
+      // The records that fail today are listed (never blocked): the two Chennai hires.
+      const one = (await api('admin', 'get', `/rules/validation/${ids.vrule}`).expect(200)).body;
+      expect(one.invalidExisting).toBe(2);
+      expect(one.invalid.map((x: { name: string }) => x.name).sort()).toEqual([`Anyway ${run}`, `Draft ${run}`]);
+      expect((await api('admin', 'get', '/rules/lookup-tables').expect(200)).body.tables[0].usedBy).toEqual([rule.name]);
+      // Warn: the hire goes through with the message.
+      await api('admin', 'put', `/rules/validation/${ids.vrule}`).send({ ...rule, mode: 'warn', version: made.version }).expect(409);
+      await api('admin', 'put', `/rules/validation/${ids.vrule}`).send({ ...rule, mode: 'warn', version: made.version + 1 }).expect(200);
+      const warned = (await hire('Warned', ids.maa).expect(201)).body;
+      expect(warned.warnings).toEqual([{ rule: rule.name, message: rule.message }]);
+      const list = (await api('admin', 'get', '/rules/validation').expect(200)).body;
+      expect(list.rules).toEqual([expect.objectContaining({ id: ids.vrule, mode: 'warn', status: 'active', invalidExisting: 3 })]);
+      expect(list.fields.map((f: { key: string }) => f.key)).toContain(lk);
+      const ruleAudits = await inA((tx) => tx.auditLog.findMany({ where: { entityType: 'rule', entityId: ids.vrule }, orderBy: { createdAt: 'asc' } }));
+      expect(ruleAudits.map((x) => x.action)).toEqual(['validation.rule.created', 'validation.rule.on', 'validation.rule.changed']);
+      // Automations never list validation rules.
+      expect((await api('admin', 'get', '/rules/automations').expect(200)).body.items.some((x: { id: string }) => x.id === ids.vrule)).toBe(false);
+    });
+
+    it('negative PLT-34/36: no settings key 403; another company sees none and gets 404', async () => {
+      await api('emp', 'get', '/rules/lookup-tables').expect(403);
+      await api('emp', 'post', '/rules/validation').send({ name: 'x', condition: {}, message: 'x', mode: 'block' }).expect(403);
+      await api('emp', 'post', `/rules/validation/${ids.vrule}/status`).send({ status: 'paused', version: 3 }).expect(403);
+      expect((await api('adminB', 'get', '/rules/lookup-tables').expect(200)).body.tables).toEqual([]);
+      expect((await api('adminB', 'get', '/rules/validation').expect(200)).body.rules).toEqual([]);
+      await api('adminB', 'get', `/rules/lookup-tables/${ids.table}`).expect(404);
+      await api('adminB', 'post', `/rules/lookup-tables/${ids.table}/rows`).send({ keyId: ids.blr, value: '1', validFrom: `${Y + 2}-01-01` }).expect(404);
+      await api('adminB', 'get', `/rules/validation/${ids.vrule}`).expect(404);
+      await api('adminB', 'post', `/rules/validation/${ids.vrule}/status`).send({ status: 'paused', version: 3 }).expect(404);
+    });
+
+    // ---------------------------------------------------------------------------------------- part 3
+
+    it('PLT-37: a refused hire says why, step by step from the rule trace; a run log entry carries its steps', async () => {
+      const lk = `lk_${ids.table.replace(/-/g, '')}`;
+      const r = (await api('admin', 'post', '/rules/validation').send({ name: 'Chennai joiners need a per diem', condition: { id: 'g0', join: 'and', items: [{ id: 'c1', field: 'location', operator: 'is', value: ids.maa }, { id: 'c2', field: lk, operator: 'empty', value: null }] }, message: 'Add the Chennai per diem first.', mode: 'block' }).expect(201)).body;
+      await api('admin', 'post', `/rules/validation/${r.id}/status`).send({ status: 'active', version: r.version }).expect(200);
+      const refused = (await hire('Why', ids.maa).expect(400)).body;
+      expect(refused.why).toEqual([
+        expect.objectContaining({
+          ruleName: 'Chennai joiners need a per diem',
+          ruleVersion: 'v1',
+          steps: [
+            { kind: 'rule', text: 'Location is Chennai office: yes (here: Chennai office).' },
+            { kind: 'lookup', text: expect.stringMatching(/^Per diem by location \(by location\) is empty: yes \(here: none\)\.$/) },
+            { kind: 'rule', text: 'Its conditions hold, so the rule stops the save.' },
+          ],
+        }),
+      ]);
+      const after = (await api('admin', 'get', `/rules/validation/${r.id}`).expect(200)).body;
+      await api('admin', 'post', `/rules/validation/${r.id}/status`).send({ status: 'paused', version: after.version }).expect(200);
+      const d = (await api('admin', 'get', `/rules/automations/${ids.rule}`).expect(200)).body;
+      // Fixture runs have no trace and no record that can be opened: steps are empty, never values.
+      expect(d.runs.every((x: { steps: unknown[]; version: number }) => Array.isArray(x.steps) && x.version === 1)).toBe(true);
+    });
+
+    it('PLT-33/44: the impact of a row before it is added; lowering a value needs a notice 21 days ahead or a settlement', async () => {
+      const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+      const today = at(0);
+      // Bengaluru: 2400 from next year; the Bengaluru hire holds it.
+      const up = (await api('admin', 'post', `/rules/lookup-tables/${ids.table}/impact`).send({ keyId: ids.blr, value: '2600', validFrom: `${Y + 2}-01-01` }).expect(200)).body;
+      expect(up).toMatchObject({ valueLabel: 'Per diem', inScope: 1, rows: [expect.objectContaining({ name: `Bengaluru ${run}`, oldValue: '2400', newValue: '2600' })], notice: { required: false, periodDays: 21 } });
+      const down = (await api('admin', 'post', `/rules/lookup-tables/${ids.table}/impact`).send({ keyId: ids.blr, value: '1500', validFrom: `${Y + 2}-01-01` }).expect(200)).body;
+      expect(down.notice).toMatchObject({ required: true, workersAffected: 1 });
+      // Nothing was added by the previews.
+      expect((await api('admin', 'get', `/rules/lookup-tables/${ids.table}`).expect(200)).body.rows).toHaveLength(2);
+      expect((await api('admin', 'post', `/rules/lookup-tables/${ids.table}/rows`).send({ keyId: ids.blr, value: '1500', validFrom: `${Y + 2}-01-01` }).expect(400)).body.code).toBe('NOTICE_REQUIRED');
+      await api('admin', 'post', `/rules/lookup-tables/${ids.table}/rows`).send({ keyId: ids.blr, value: '1500', validFrom: `${Y + 2}-01-01`, noticeIssuedOn: at(3) }).expect(400);
+      await api('admin', 'post', `/rules/lookup-tables/${ids.table}/rows`).send({ keyId: ids.blr, value: '1500', validFrom: `${Y + 2}-01-01`, noticeIssuedOn: today }).expect(201);
+      // Chennai: a lower value in 5 days is too early for a notice issued today; a settlement reference allows it.
+      await api('admin', 'post', `/rules/lookup-tables/${ids.table}/rows`).send({ keyId: ids.maa, value: '1800', validFrom: `${Y - 3}-01-01` }).expect(201);
+      const early = (await api('admin', 'post', `/rules/lookup-tables/${ids.table}/rows`).send({ keyId: ids.maa, value: '1700', validFrom: at(5), noticeIssuedOn: today }).expect(400)).body;
+      expect(early).toMatchObject({ code: 'NOTICE_REQUIRED', earliest: expect.any(String) });
+      await api('admin', 'post', `/rules/lookup-tables/${ids.table}/rows`).send({ keyId: ids.maa, value: '1700', validFrom: at(5), noticeRef: 'no' }).expect(400);
+      await api('admin', 'post', `/rules/lookup-tables/${ids.table}/rows`).send({ keyId: ids.maa, value: '1700', validFrom: at(5), noticeRef: 'Settlement RLA/2026/1' }).expect(201);
+      const rows = await inA((tx) => tx.lookupRow.findMany({ where: { tableId: ids.table, value: { in: ['1500', '1700'] } }, orderBy: { value: 'asc' } }));
+      expect(rows.map((x) => [x.value, x.noticeIssuedOn ? x.noticeIssuedOn.toISOString().slice(0, 10) : null, x.noticeRef])).toEqual([
+        ['1500', today, null],
+        ['1700', null, 'Settlement RLA/2026/1'],
+      ]);
+      // Negative: no settings key 403; another company 404.
+      await api('emp', 'post', `/rules/lookup-tables/${ids.table}/impact`).send({ keyId: ids.blr, value: '1', validFrom: `${Y + 3}-01-01` }).expect(403);
+      await api('adminB', 'post', `/rules/lookup-tables/${ids.table}/impact`).send({ keyId: ids.blr, value: '1', validFrom: `${Y + 3}-01-01` }).expect(404);
+    });
   });
 });

@@ -5748,6 +5748,42 @@ model AutomationWebhook {
   @@map("automation_webhooks")
 }
 
+/// Platform tools group 3 part 2 (PLT-34): a company table rules read: a People field (key) to a value, dated.
+model LookupTable {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(100)
+  keyField       String   @map("key_field") @db.VarChar(20)
+  valueLabel     String   @map("value_label") @db.VarChar(60)
+  valueType      String   @map("value_type") @db.VarChar(6)
+  ownerUserId    String?  @map("owner_user_id") @db.Uuid
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, id], map: "lookup_tables_org_id_key")
+  @@unique([organizationId, name], map: "lookup_tables_name_key")
+  @@map("lookup_tables")
+}
+
+/// One row of a lookup table: the key's value from valid-from to valid-to (open when null).
+model LookupRow {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  tableId        String    @map("table_id") @db.Uuid
+  keyId          String    @map("key_id") @db.Uuid
+  value          String    @db.VarChar(200)
+  validFrom      DateTime  @map("valid_from") @db.Date
+  validTo        DateTime? @map("valid_to") @db.Date
+  noticeIssuedOn DateTime? @map("notice_issued_on") @db.Date
+  noticeRef      String?   @map("notice_ref") @db.VarChar(200)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, tableId, keyId, validFrom], map: "lookup_rows_key_idx")
+  @@map("lookup_rows")
+}
+
 model WfRequest {
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId  String    @map("organization_id") @db.Uuid
