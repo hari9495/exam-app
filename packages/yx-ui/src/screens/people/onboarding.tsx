@@ -2,15 +2,15 @@
 // PPL-15 Pre-boarding actions · PPL-16 Probation queue · PPL-17 Probation review · PPL-41 Buddy panel (M01 §3.4, §3.5, §3.11).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FilterToggle } from '../../components/filter-toggle';
-import { CalendarClock, FileText, Lock, Plus, Upload, UserPlus } from 'lucide-react';
-import { Button } from '../../components/button';
+import { ArrowLeft, CalendarClock, FileText, Lock, Plus, Upload, UserPlus } from 'lucide-react';
+import { Button, IconButton } from '../../components/button';
 import { Card, ObjectHeader, PageHeader } from '../../components/shell';
 import { KanbanBoard, type KanbanCard, type KanbanColumn } from '../../components/kanban';
 import { DataTable, type TableColumn } from '../../components/table';
 import { PlainTable } from '../../components/plain-table';
 import { Drawer } from '../../components/drawer';
 import { ConfirmDialog, Dialog } from '../../components/overlay';
-import { Badge } from '../../components/display';
+import { Badge, PersonLabel } from '../../components/display';
 import { EmptyState, ErrorState, NoAccessState, InlineAlert, Meter } from '../../components/feedback';
 import { FormField, useTooEarly } from '../../components/field';
 import { Select } from '../../components/select';
@@ -23,6 +23,7 @@ import { Icon, Text } from '../../components/foundations';
 import { formatDate } from '../../lib/format';
 import { useNarrow } from '../../components/stepper';
 import { TODAY } from '../_kit/data';
+import { PhoneFrame } from '../_kit/frames';
 import { addDays, daysBetween, journeyProgress, overdueTasks, probationState, taskDue, type JourneyTask, type Persona } from './people-logic';
 import type { JoinerInput, JoinerPlaces, Journey as LiveJourneyData, RehireView } from './live/types';
 import { choiceLabel } from './live/special';
@@ -1287,7 +1288,7 @@ export interface LiveProbation {
 const EMPTY_DRAFT: ProbationDraft = { comments: '', improve: '', rating: null, from: null };
 
 // PPL-16
-export function ProbationQueue({ rows, today, persona = 'hr', defaultOpenId, live }: { rows: ProbRow[]; today: Date; persona?: Persona; defaultOpenId?: string; live?: LiveProbation }) {
+export function ProbationQueue({ rows, today, persona = 'hr', defaultOpenId, live, phone }: { rows: ProbRow[]; today: Date; persona?: Persona; defaultOpenId?: string; live?: LiveProbation; /** T2-H: the Requests › Team › Probation review phone screen (cards, then the review page). */ phone?: boolean }) {
   const [openId, setOpenId] = useState<string | null>(defaultOpenId ?? null);
   const [outcome, setOutcome] = useState<ProbationOutcome>('confirm');
   const [months, setMonths] = useState<number | null>(null);
@@ -1295,7 +1296,7 @@ export function ProbationQueue({ rows, today, persona = 'hr', defaultOpenId, liv
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const narrow = useNarrow();
+  const narrow = useNarrow() || !!phone;
   const mgr = persona === 'mgr';
   const withState = rows.map((r) => ({ ...r, state: (r.live?.stage ?? probationState(r.end, today, 15, r.reviewDone)) as ProbState }));
   type Row = (typeof withState)[number];
@@ -1366,21 +1367,40 @@ export function ProbationQueue({ rows, today, persona = 'hr', defaultOpenId, liv
       setBusy(false);
     }
   };
-  return (
-    <PeopleFrame active="Probation" persona={persona}>
-      <PageHeader title="Probation reviews" description="Managers get the review 15 days before probation ends. Nothing confirms on its own; a missed review goes to HR on the end date." />
-      {!mgr && escalated.length > 0 && (
-        <InlineAlert
-          tone="danger"
-          title={`${plural(escalated.length, 'review')} went to HR`}
-          actions={escalated.length === 1 && mayAct(escalated[0]) ? <Button size="sm" variant="review" onClick={() => openRow(escalated[0])}>Decide</Button> : undefined}
-        >
-          {escalated.length === 1
-            ? `${escalated[0].name}'s probation ended on ${formatDate(escalated[0].end)} without a review. Confirm, extend or end it now.`
-            : `${escalated.map((r) => r.name).join(', ')} passed their end date without a review. Confirm, extend or end each one now.`}
-        </InlineAlert>
-      )}
-      {live?.state === 'no-access' ? (
+  const reviewBody = open && (
+          <div className="yx-ppl__stack yx-ppl__drawer-body">
+            {failed && <InlineAlert tone="danger" title={failed} />}
+            {Boolean(open.bgvOpen) && (
+              <InlineAlert tone="warning" title={open.bgvOpen === 1 ? 'A background check must be clear before confirmation' : `${open.bgvOpen} background checks must be clear before confirmation`}>
+                {first}&apos;s check{open.bgvOpen === 1 ? ' is' : 's are'} still open, so approving a confirmation will be refused until {open.bgvOpen === 1 ? 'it is' : 'they are'} clear. You can still extend the probation or send the review now.
+              </InlineAlert>
+            )}
+            {open.state === 'escalated' && (
+              <InlineAlert tone="danger">
+                Probation ended on {formatDate(open.end)} and {open.manager || 'the manager'} didn&apos;t review it, so HR decides.{open.manager ? ` ${open.manager} is told the outcome.` : ''}
+              </InlineAlert>
+            )}
+            {!mayAct(open) ? (
+              <InlineAlert tone="info">
+                The review opens on {formatDate(open.live?.reviewDueOn ?? addDays(open.end, -15))}. {open.manager || 'The manager'} gets the form then.
+              </InlineAlert>
+            ) : (
+              <ProbationFields
+                outcome={outcome}
+                setOutcome={setOutcome}
+                months={months}
+                setMonths={setMonths}
+                first={first}
+                end={open.end}
+                draft={draft}
+                setDraft={setDraft}
+                maxMonths={maxMonths}
+                errors={tried ? problem : null}
+              />
+            )}
+          </div>
+        );
+  const listBody = live?.state === 'no-access' ? (
         <NoAccessState what="probations" grantedBy="your HR admin" />
       ) : live?.state === 'error' ? (
         <ErrorState title="We couldn't load probations" description="Check your connection and try again." onRetry={live.onRetry} />
@@ -1414,7 +1434,41 @@ export function ProbationQueue({ rows, today, persona = 'hr', defaultOpenId, liv
           rowButtons={action}
           empty={empty}
         />
+      );
+  const submitLabel = outcome === 'confirm' ? `Confirm ${first}` : outcome === 'extend' ? 'Extend probation' : 'Send to HR';
+  if (phone)
+    return (
+      <PhoneFrame tab="requests" title={open ? 'Probation review' : 'Probation reviews'} back={open ? <IconButton icon={ArrowLeft} label="Back to probation reviews" onClick={() => setOpenId(null)} /> : undefined}>
+        {open ? (
+          <>
+            <PersonLabel name={open.name} secondary={`${open.role ? `${open.role} · ` : ''}probation ${formatDate(open.start)} to ${formatDate(open.end)}`} size={40} />
+            {reviewBody}
+            {mayAct(open) && (
+              <Button variant={outcome === 'terminate' ? 'danger' : 'primary'} fullWidth loading={busy} onClick={() => void submit()}>
+                {submitLabel}
+              </Button>
+            )}
+          </>
+        ) : (
+          listBody
+        )}
+      </PhoneFrame>
+    );
+  return (
+    <PeopleFrame active="Probation" persona={persona}>
+      <PageHeader title="Probation reviews" description="Managers get the review 15 days before probation ends. Nothing confirms on its own; a missed review goes to HR on the end date." />
+      {!mgr && escalated.length > 0 && (
+        <InlineAlert
+          tone="danger"
+          title={`${plural(escalated.length, 'review')} went to HR`}
+          actions={escalated.length === 1 && mayAct(escalated[0]) ? <Button size="sm" variant="review" onClick={() => openRow(escalated[0])}>Decide</Button> : undefined}
+        >
+          {escalated.length === 1
+            ? `${escalated[0].name}'s probation ended on ${formatDate(escalated[0].end)} without a review. Confirm, extend or end it now.`
+            : `${escalated.map((r) => r.name).join(', ')} passed their end date without a review. Confirm, extend or end each one now.`}
+        </InlineAlert>
       )}
+      {listBody}
       <Drawer
         open={!!open}
         onOpenChange={(o) => !o && setOpenId(null)}
@@ -1428,45 +1482,13 @@ export function ProbationQueue({ rows, today, persona = 'hr', defaultOpenId, liv
             <>
               <Button onClick={() => setOpenId(null)}>Cancel</Button>
               <Button variant={outcome === 'terminate' ? 'danger' : 'primary'} loading={busy} onClick={() => void submit()}>
-                {outcome === 'confirm' ? `Confirm ${first}` : outcome === 'extend' ? 'Extend probation' : 'Send to HR'}
+                {submitLabel}
               </Button>
             </>
           )
         }
       >
-        {open && (
-          <div className="yx-ppl__stack yx-ppl__drawer-body">
-            {failed && <InlineAlert tone="danger" title={failed} />}
-            {Boolean(open.bgvOpen) && (
-              <InlineAlert tone="warning" title={open.bgvOpen === 1 ? 'A background check must be clear before confirmation' : `${open.bgvOpen} background checks must be clear before confirmation`}>
-                {first}&apos;s check{open.bgvOpen === 1 ? ' is' : 's are'} still open, so approving a confirmation will be refused until {open.bgvOpen === 1 ? 'it is' : 'they are'} clear. You can still extend the probation or send the review now.
-              </InlineAlert>
-            )}
-            {open.state === 'escalated' && (
-              <InlineAlert tone="danger">
-                Probation ended on {formatDate(open.end)} and {open.manager || 'the manager'} didn&apos;t review it, so HR decides.{open.manager ? ` ${open.manager} is told the outcome.` : ''}
-              </InlineAlert>
-            )}
-            {!mayAct(open) ? (
-              <InlineAlert tone="info">
-                The review opens on {formatDate(open.live?.reviewDueOn ?? addDays(open.end, -15))}. {open.manager || 'The manager'} gets the form then.
-              </InlineAlert>
-            ) : (
-              <ProbationFields
-                outcome={outcome}
-                setOutcome={setOutcome}
-                months={months}
-                setMonths={setMonths}
-                first={first}
-                end={open.end}
-                draft={draft}
-                setDraft={setDraft}
-                maxMonths={maxMonths}
-                errors={tried ? problem : null}
-              />
-            )}
-          </div>
-        )}
+        {reviewBody}
       </Drawer>
     </PeopleFrame>
   );

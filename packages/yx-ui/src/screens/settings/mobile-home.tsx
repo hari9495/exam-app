@@ -33,6 +33,8 @@ import { PageBanner } from '../../components/notify';
 import { formatDate, formatINR } from '../../lib/format';
 import { COMPANY, ME } from '../_kit/data';
 import { PhoneFrame } from '../_kit/frames';
+import { GiveKudosScreen } from '../growth/engage-recognition';
+import type { LiveGiveKudos } from '../growth/engage-recognition-live';
 import { EWA_INPUT } from '../pay/pay-data';
 import { EWA_STARTER, ewaAvailable } from '../pay/pay-logic';
 import { NudgeButton, partOfDay, type TeamToday } from '../platform-a/shell-home';
@@ -682,8 +684,9 @@ function SampleAnnouncement({ acknowledged }: { acknowledged?: boolean }) {
   );
 }
 
-/** Home › Give kudos (quick, from the celebrations strip). */
-export function MobileKudosScreen({ sent }: { sent?: boolean }) {
+/** Home › Give kudos (quick, from the celebrations strip). With live (T2-H): the Give kudos page's options and send. */
+export function MobileKudosScreen({ sent, live }: { sent?: boolean; live?: LiveGiveKudos }) {
+  if (live) return <GiveKudosScreen live={live} phone />;
   return (
     <PhoneFrame tab="home" title="Give kudos" back={<BackButton />}>
       {sent ? (
