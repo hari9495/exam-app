@@ -988,6 +988,17 @@ export const EN = {
     sent: "Sent {date}",
     decidedOn: "{status} {date}",
   },
+  // Tier 3 item 88 / 3013: me vs my team (averages only), on the desk and the phone.
+  meVsTeam: {
+    hoursLabel: "Hours a day, last 30 days",
+    leaveLabel: "Leave taken this year",
+    you: "You",
+    teamAverage: "Team average",
+    hours: "{n} h",
+    days: "{n, plural, one {# day} other {# days}}",
+    others: "({n} others)",
+    tooSmall: "The team average shows once your team has 3 or more others.",
+  },
 } as const;
 
 type Words<T> = { readonly [K in keyof T]?: T[K] extends string ? string : Words<T[K]> };
@@ -1976,5 +1987,15 @@ export const HI: Words<typeof EN> = {
     withSince: "{date} से {who} के पास",
     sent: "{date} को भेजा",
     decidedOn: "{date} को {status}",
+  },
+  meVsTeam: {
+    hoursLabel: "रोज़ के घंटे, पिछले 30 दिन",
+    leaveLabel: "इस साल ली गई छुट्टी",
+    you: "आप",
+    teamAverage: "टीम का औसत",
+    hours: "{n} घंटे",
+    days: "{n} दिन",
+    others: "({n} अन्य)",
+    tooSmall: "टीम में 3 या ज़्यादा और लोग होने पर टीम का औसत दिखेगा।",
   },
 };

@@ -641,3 +641,22 @@ describe('Phone check-in sheet (TIM-12, live)', () => {
     expect(screen.queryByRole('button', { name: 'Clock in' })).not.toBeInTheDocument();
   });
 });
+
+// 3013: the me-vs-team strip on the phone (the same data as the desk page), only for a team of 3 or more others.
+describe('3013: me vs my team on the phone attendance calendar', () => {
+  it('shows my hours and the team average; never the chart', () => {
+    render(<AttendanceCalendarPhone live={live({ compare: { me: 8.4, team: 8.1, teamSize: 6 } })} />);
+    const strip = screen.getByLabelText('Hours a day, last 30 days');
+    expect(strip).toHaveTextContent('You 8.4 h');
+    expect(strip).toHaveTextContent('Team average 8.1 h (6 others)');
+    expect(screen.queryByRole('figure')).not.toBeInTheDocument();
+  });
+
+  it('no strip for a team under 3 others, or when the company turned it off', () => {
+    const { unmount } = render(<AttendanceCalendarPhone live={live({ compare: { me: 8.4, team: null, teamSize: 2 } })} />);
+    expect(screen.queryByLabelText('Hours a day, last 30 days')).not.toBeInTheDocument();
+    unmount();
+    render(<AttendanceCalendarPhone live={live({ compare: null })} />);
+    expect(screen.queryByLabelText('Hours a day, last 30 days')).not.toBeInTheDocument();
+  });
+});
