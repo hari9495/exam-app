@@ -180,6 +180,7 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   { type: 'time.timesheet.line', group: 'approvals', label: 'Hours in your timesheet were approved, reduced or sent back' },
   { type: 'time.web_device.requested', group: 'approvals', label: 'Someone asked HR to approve a computer for web clock-in' },
   { type: 'nudge.reminder', group: 'reminders', label: 'Your manager or HR reminded you about something waiting' },
+  { type: 'attendance.exceptions.reminder', group: 'reminders', label: 'HR reminded you to fix your attendance' },
   // Batch A C4 (answer 2313): a colleague named you to be told when their leave was approved (dates only).
   { type: 'leave.colleague_away', group: 'reminders', label: 'A colleague who named you will be away (dates only)' },
   // M05 E3: payment of approved claims.

@@ -189,6 +189,19 @@ describe('Time ops: attendance, overtime, periods', () => {
       await evaluate(ids.mgrEmp, L(1), L(20));
     });
 
+    it('T2-H 2926: Remind on the exceptions: once a day, attendance.view only, never oneself, another company 404, audited and told', async () => {
+      // Positive: HR reminds the person with an open day; a second the same India day is refused with why.
+      expect((await api('hrAdmin', 'post', `/time/people/${ids.empEmp}/remind-exceptions`).expect(200)).body).toMatchObject({ sent: true });
+      expect((await api('hrAdmin', 'post', `/time/people/${ids.empEmp}/remind-exceptions`).expect(409)).body.message).toMatch(/already reminded today/);
+      expect(await inA((tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'attendance.exceptions.reminded', entityId: ids.empEmp } }))).toBe(1);
+      expect(await inA((tx) => tx.userNotification.count({ where: { organizationId: org.A.id, recipientUserId: users.emp, type: 'attendance.exceptions.reminder' } }))).toBe(1);
+      // Negative: no key (the manager, the employee) 403; company B 404; a bad id 400.
+      await api('mgr', 'post', `/time/people/${ids.peerEmp}/remind-exceptions`).expect(403);
+      await api('emp', 'post', `/time/people/${ids.peerEmp}/remind-exceptions`).expect(403);
+      await api('adminB', 'post', `/time/people/${ids.empEmp}/remind-exceptions`).expect(404);
+      await api('hrAdmin', 'post', '/time/people/not-a-uuid/remind-exceptions').expect(400);
+    });
+
     it('HR and the manager see the open day; the employee and company B do not', async () => {
       const hr = (await api('hrAdmin', 'get', `/time/exceptions?month=${lockMonth}`).expect(200)).body;
       expect(hr.canResolve).toBe(true);

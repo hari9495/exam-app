@@ -2240,7 +2240,12 @@ function ResolveDialog({ rows, onClose, onResolved, live }: { rows: ExceptionRow
 }
 
 /** Phone: manager's team exceptions with nudge (M04 Q5). */
-export function ExceptionsPhone() {
+export function ExceptionsPhone({ live }: { /** T2-H (2926): the exceptions list's own data and Remind. */ live?: LiveExceptions } = {}) {
+  if (live) return <LiveExceptionsPhone live={live} />;
+  return <SampleExceptionsPhone />;
+}
+
+function SampleExceptionsPhone() {
   const rows = EXCEPTIONS.filter((r) => r.status === 'Open' && isMyReport(r.person));
   const [nudged, setNudged] = useState<string[]>([]);
   const setMsg = useSay();
@@ -3195,6 +3200,40 @@ function LiveAttendanceToday({ live }: { live: LiveMyAttendance }) {
   );
 }
 
+/**
+ * T2-H (answer 2927): the phone check-in page (MobileCheckInSheet made live): the live clock card in the designed bottom
+ * sheet, with the same punch call and every rule it applies (location, work from home, on duty, the approved device,
+ * when clock-in opens, a weekly off or holiday). One punch path: liveClock, as My attendance today and Home use it.
+ */
+export function LiveCheckInSheet({ live }: { live: LiveMyAttendance }) {
+  const d = live.data;
+  const reqs = useLiveRequests(live);
+  const t = useYxT('myAttendance');
+  const [open, setOpen] = useState(true);
+  const now = live.now ?? new Date();
+  const title = !d ? t('title') : d.next === 'out' ? 'Check out' : 'Check in';
+  return (
+    <PhoneFrame tab="time" title="Time">
+      {!open && d && (
+        <Button variant="primary" fullWidth onClick={() => setOpen(true)}>
+          {title}
+        </Button>
+      )}
+      {live.monthHref && (
+        <Button fullWidth asChild>
+          <a href={live.monthHref}>{t('month')}</a>
+        </Button>
+      )}
+      <BottomSheet open={open} onOpenChange={setOpen} title={title} description={d && !d.shift.off ? `${shiftLabel(d.shift.name)} · ${fmt12(hm(d.shift.start))} – ${fmt12(hm(d.shift.end))}` : undefined}>
+        <LiveStates state={live.state} onRetry={live.onRetry} what={t('what')}>
+          {d && <ClockCard key={d.network} variant="page" {...liveClock(d, now, live.getLocation, live.onPunch, live.onRetry, live.onAskDevice)} onRegularise={() => { setOpen(false); reqs.open('regularise', d.today); }} />}
+        </LiveStates>
+      </BottomSheet>
+      {reqs.node}
+    </PhoneFrame>
+  );
+}
+
 /** Night work (founder decisions 9 Oct 2026): opt in (only the person can turn it off), confirm or withdraw a consent. */
 function NightWork({ night, live }: { night: MyNightWork; live: LiveMyAttendance }) {
   const { busy, error, run } = useRun();
@@ -3563,6 +3602,8 @@ export interface LiveExceptions {
   musterHref?: string;
   /** The server pages and filters the list (10,000 rows hold up); each change asks for the page again. */
   onQuery: (q: ExceptionsQuery) => void;
+  /** T2-H (2926): remind a person to fix their open days (attendance.view; once a day per person, the server refuses a second). */
+  onRemind?: (employeeId: string) => Promise<unknown>;
 }
 export interface ExceptionsQuery { status: string[]; kind: string[]; search: string; page: number; pageSize: number }
 type LiveExceptionRow = ExceptionsList['rows'][number];
@@ -3583,6 +3624,74 @@ const asException = (r: LiveExceptionRow): ExceptionRow => ({
 });
 const requestText = (q: NonNullable<LiveExceptionRow['request']>) =>
   q.kind === 'full_day' ? 'Present all day' : [q.inMinute !== null ? `In ${fmt12(hm(q.inMinute))}` : '', q.outMinute !== null ? `out ${fmt12(hm(q.outMinute))}` : ''].filter(Boolean).join(', ');
+
+/** T2-H (2926): Remind one person, or everyone with an open day, one call each; a refusal (already reminded today) says why. */
+function useReminders(onRemind?: (employeeId: string) => Promise<unknown>) {
+  const say = useSay();
+  const [sent, setSent] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const remind = async (people: { employeeId: string; person: string }[]) => {
+    if (!onRemind) return;
+    const todo = people.filter((p, i) => !sent.includes(p.employeeId) && people.findIndex((x) => x.employeeId === p.employeeId) === i);
+    if (!todo.length) return say('Everyone shown has been reminded today.', 'default');
+    setBusy(true);
+    let ok = 0;
+    const refused: string[] = [];
+    for (const p of todo) {
+      try {
+        await onRemind(p.employeeId);
+        ok++;
+      } catch (e) {
+        refused.push(e instanceof Error ? e.message : `${p.person} was not reminded.`);
+      }
+    }
+    setSent((x) => [...x, ...todo.map((p) => p.employeeId)]);
+    setBusy(false);
+    if (ok) say(ok === 1 && todo.length === 1 ? `Reminder sent to ${firstName(todo[0]!.person)}` : `Reminder sent to ${ok} ${ok === 1 ? 'person' : 'people'}`);
+    if (refused.length) say(refused[0]!, 'default');
+  };
+  return { sent, busy, remind };
+}
+
+/** T2-H (2926): ExceptionsPhone live: the open days on this page of the list, Remind per person and Remind all. */
+function LiveExceptionsPhone({ live }: { live: LiveExceptions }) {
+  const d = live.data;
+  const rows = (d?.rows ?? []).filter((r) => r.status === 'Open');
+  const r = useReminders(live.onRemind);
+  return (
+    <PhoneFrame tab="time" title="Team exceptions">
+      <LiveStates state={live.state} onRetry={live.onRetry} what="attendance exceptions">
+        {d && (
+          <>
+            <InlineAlert tone={d.blocking ? 'warning' : 'info'} title={`${d.blocking} open`}>
+              {d.blocking ? `${monthLong(live.month)} payroll is blocked until these are fixed.` : `Nothing blocks ${monthLong(live.month)} payroll.`}
+            </InlineAlert>
+            {rows.length ? (
+              <ul className="yx-tim-list">
+                {rows.map((x) => (
+                  <li key={x.id}>
+                    <span className="yx-tim-list__main">
+                      <strong>{x.person}</strong>
+                      <span className="yx-tim-row"><span className="yx-tim-muted">{formatDate(isoDay(x.on))} · {x.kind}</span><AgeBadge date={isoDay(x.on)} /></span>
+                    </span>
+                    {live.onRemind && (r.sent.includes(x.employeeId) ? <Badge tone="neutral">Reminded</Badge> : <Button size="sm" loading={r.busy} onClick={() => void r.remind([x])}>Remind</Button>)}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState compact title="No open exceptions" description="Every working day has punches, leave or an approved request." />
+            )}
+            {live.onRemind && rows.length > 0 && (
+              <Button variant="primary" fullWidth icon={Bell} loading={r.busy} onClick={() => void r.remind(rows)}>
+                {rows.every((x) => r.sent.includes(x.employeeId)) ? 'Reminders sent today' : 'Remind all'}
+              </Button>
+            )}
+          </>
+        )}
+      </LiveStates>
+    </PhoneFrame>
+  );
+}
 
 function LiveExceptionsScreen({ live }: { live: LiveExceptions }) {
   const d = live.data;
@@ -3606,6 +3715,8 @@ function LiveExceptionsScreen({ live }: { live: LiveExceptions }) {
   }, [JSON.stringify(filters), search, page, pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = all;
   const blocking = d?.blocking ?? 0;
+  const reminders = useReminders(live.onRemind);
+  const openRows = shown.filter((r) => r.status === 'Open');
   const goMonth = (n: number) => {
     if (n > 0 && d && live.month >= d.today.slice(0, 7)) return say(`${monthLong(shiftMonth(live.month, 1))} has not started yet.`, 'default');
     setSelected([]);
@@ -3660,6 +3771,7 @@ function LiveExceptionsScreen({ live }: { live: LiveExceptions }) {
         title="Attendance exceptions"
         description={`${monthLong(live.month)} · ${d ? (d.scope === 'team' ? 'your team' : d.scope === 'company' ? 'everyone' : 'the people you look after') : ''} · fix these before payroll can be approved`}
         status={live.state === 'ready' ? <Badge tone={blocking ? 'danger' : 'success'}>{blocking} blocking</Badge> : undefined}
+        actions={live.onRemind && live.state === 'ready' && openRows.length > 0 ? <Button variant="primary" icon={Bell} loading={reminders.busy} onClick={() => void reminders.remind(openRows)}>{openRows.every((x) => reminders.sent.includes(x.employeeId)) ? 'Reminders sent today' : search.trim() ? `Remind ${new Set(openRows.map((x) => x.employeeId)).size}` : 'Remind all'}</Button> : undefined}
       />
       <div className="yx-tim-row yx-tim-monthnav">
         <IconButton icon={ChevronLeft} label="Previous month" variant="secondary" onClick={() => goMonth(-1)} />
@@ -3702,9 +3814,12 @@ function LiveExceptionsScreen({ live }: { live: LiveExceptions }) {
             rowButtons={(r) =>
               r.status === 'Resolved' ? null : r.status === 'Request pending' ? (
                 r.request?.taskId ? <Button size="sm" variant="review" onClick={() => { clearError(); setWhy(''); setTried(false); setReview(r); }}>Review request</Button> : <Button size="sm" onClick={() => { clearError(); setReview(r); }}>View request</Button>
-              ) : hr ? (
-                <Button size="sm" onClick={() => setResolve([r])}>Resolve</Button>
-              ) : null
+              ) : (
+                <>
+                  {live.onRemind && (reminders.sent.includes(r.employeeId) ? <Badge tone="neutral">Reminded</Badge> : <Button size="sm" loading={reminders.busy} onClick={() => void reminders.remind([r])}>Remind</Button>)}
+                  {hr && <Button size="sm" onClick={() => setResolve([r])}>Resolve</Button>}
+                </>
+              )
             }
           />
           {/* Server paging: the designed table shows one page; the count and the next page come from the server. */}

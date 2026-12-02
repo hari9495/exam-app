@@ -113,7 +113,7 @@ export function timeTab(nav: NavArea[], attendance: MyAttendance | undefined, le
   const attendanceRows: LiveMobileTime['attendance'] = [
     ...(att ? [{ id: 'attendance' as const, title: 'My attendance', href: att, ...(attendance ? { sub: `${plural(late, 'late mark')} · ${plural(missing, 'missing punch', 'missing punches')} this month` } : {}), ...(missing ? { fix: missing } : {}) }] : []),
     ...(att ? [{ id: 'requests' as const, title: 'Regularise, WFH, on-duty, OT', href: `${att}?request=regularise` }] : []),
-    ...rows(nav, [['shifts', 'my-shifts', 'My shifts and swaps'], ['timesheet', 'my-timesheet', 'Timesheets'], ['open-shifts', 'open-shifts', 'Open shifts']]),
+    ...rows(nav, [['shifts', 'my-shifts', 'My shifts and swaps'], ['timesheet', 'my-timesheet', 'Timesheets'], ['open-shifts', 'my-open-shifts', 'Open shifts to take']]),
   ];
   const myLeave = navHref(nav, 'my-leave');
   return {

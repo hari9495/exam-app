@@ -5,7 +5,7 @@ export { LeaveHomeScreen, LeaveHomePhone, TeamLeaveCalendarPhone, TeamLeaveCalen
 // Batch A item 2 (C2): my full leave history.
 export { LeaveHistoryDrawer, type LeaveHistoryPage, type LeaveHistoryQuery } from '../leave-history-live';
 // Me › Attendance (calendar + today's clock), Home's clock card and the muster: the designed screens, each with `live`.
-export { AttendanceCalendarScreen, AttendanceCalendarPhone, DayCardPhone, DayCardScreen, MyAttendanceTodayScreen, HomeClockCard, MusterScreen, TodayBoardScreen, TeamTodayPhone, ExceptionsScreen, type LiveDayCardScreen, type LiveMyAttendance, type LivePersonAttendance, type LiveMusterData, type LiveTodayBoard, type LiveExceptions, type ExceptionsQuery } from '../attendance';
+export { AttendanceCalendarScreen, AttendanceCalendarPhone, DayCardPhone, DayCardScreen, MyAttendanceTodayScreen, HomeClockCard, MusterScreen, TodayBoardScreen, TeamTodayPhone, ExceptionsPhone, ExceptionsScreen, type LiveDayCardScreen, type LiveMyAttendance, type LivePersonAttendance, type LiveMusterData, type LiveTodayBoard, type LiveExceptions, type ExceptionsQuery } from '../attendance';
 // HR set-up: the designed TIM-26 / 27 / 28 / 29 / 31 screens, each with `live`.
 export { HolidayFeedScreen, type LiveHolidayFeeds } from '../leave-admin';
 export { GeofenceEditorScreen, HolidayCalendarsScreen, LeavePoliciesScreen, LeaveTypeEditorScreen, YearEndWizard, type LeaveTypeInput, type LiveHolidayCalendars, type LiveBlockDates, type LiveLeavePolicies, type LiveLeaveTypeEditor, type LiveLocations, type LiveYearEnd, type LocationRuleInput, type SetupLive } from '../leave-admin';
@@ -23,7 +23,7 @@ export { PresenceDayScreen, type LivePresence } from '../field';
 export { DAY_STATUS, LEAVE_STATUS, dayText, rangeText } from './kit';
 // Devices and kiosks (TIM-14) and the kiosk tablet (TIM-13): the designed screens with `live`.
 export { DevicesScreen } from '../ops';
-export { KioskScreen } from '../field';
+export { KioskScreen, MobileCheckInSheet } from '../field';
 export type { LiveDevices, DevicesData, KioskKey } from '../devices-live';
 export type { TrainingRow, TrainingInput, TrainingPerson } from '../training-tab';
 export type { LiveKiosk, KioskInfo, KioskToday, KioskPunched, KioskLeave, KioskTraining } from '../kiosk-live';
@@ -36,7 +36,8 @@ export type { LiveHybrid, HybridMe, HybridTeam, HybridCompliance, HybridPolicyGr
 export type { LivePrefill, PrefillTools, PrefillSuggestions, ToolProvider } from '../prefill-live';
 // Open shifts and bids (TIM-35) and standby and call-out (TIM-38): the designed screens with `live`; OpenShiftsPanel is the
 // open-shifts table alone, for the roster's "Open shifts" tab.
-export { OpenShiftsScreen, StandbyScreen } from '../roster';
+export { OpenShiftsPhone, OpenShiftsScreen, StandbyScreen } from '../roster';
+export { MyOpenShiftsScreen, type LiveMyOpenShifts, type MyOpenShifts, type MyOpenShiftRow } from '../open-shifts-live';
 export { OpenShiftsPanel, type LiveOpenShifts, type OpenShiftsData, type OpenShiftRow, type OpenShiftBid, type OpenShiftInput, type OpenShiftRule, type OpenShiftShift } from '../open-shifts-live';
 export type { LiveStandby, StandbyData, StandbyCallOut, StandbySlot, StandbyShift } from '../standby-live';
 // Auto-roster (TIM-34): the designed screen with `live`.

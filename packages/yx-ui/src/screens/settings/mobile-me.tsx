@@ -420,8 +420,51 @@ export function MobileMoreScreen({ live }: { live?: LiveMobileMore } = {}) {
   );
 }
 
+/** T2-H (answer 2930): my profile on a phone from my own record; each row opens that section of the record. */
+export interface LiveMobileProfile {
+  name: string;
+  secondary: string;
+  /** Changes waiting for approval (the record's own list). */
+  pending: { id: string; label: string; detail: string }[];
+  rows: { id: 'personal' | 'contact' | 'bank' | 'family' | 'emergency'; title: string; sub?: string; href: string }[];
+  /** "Reports to …", opening the Job tab. */
+  job: { text: string; href: string } | null;
+  state?: 'ready' | 'loading' | 'error';
+  onRetry?: () => void;
+  onNavigate: (href: string) => void;
+}
+
+function LiveProfile({ live }: { live: LiveMobileProfile }) {
+  const go = (href: string) => () => live.onNavigate(href);
+  return (
+    <PhoneFrame tab="me" title="Profile" back={<BackButton />}>
+      {live.state === 'loading' ? (
+        <Skeleton height={160} />
+      ) : live.state === 'error' ? (
+        <ErrorState title="We couldn't load your profile." description="Try again in a moment." onRetry={live.onRetry} />
+      ) : (
+        <>
+          <PersonLabel name={live.name} secondary={live.secondary} size={64} />
+          {live.pending.map((p) => (
+            <InlineAlert key={p.id} tone="info" title={`${p.label} waiting for approval`}>
+              {p.detail}
+            </InlineAlert>
+          ))}
+          <MList label="Details">
+            {[
+              ...live.rows.map((r) => <MRow key={r.id} title={r.title} sub={r.sub} onClick={go(r.href)} />),
+              ...(live.job ? [<MRow key="job" title="Job" sub={live.job.text} onClick={go(live.job.href)} />] : []),
+            ]}
+          </MList>
+        </>
+      )}
+    </PhoneFrame>
+  );
+}
+
 /** Me › Profile and change requests (profile change sheet is PPL-32). */
-export function MobileProfileScreen({ pending = true }: { pending?: boolean }) {
+export function MobileProfileScreen({ pending = true, live }: { pending?: boolean; live?: LiveMobileProfile }) {
+  if (live) return <LiveProfile live={live} />;
   return (
     <PhoneFrame tab="me" title="Profile" back={<BackButton />}>
       <PersonLabel name={ME.name} secondary={`${ME.role} · ${ME.department}`} size={64} />

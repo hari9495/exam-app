@@ -672,6 +672,46 @@ export class AttendanceService implements OnModuleInit {
     return { sent: true, to: out.name, item: 'check_in', on: out.today };
   }
 
+  /**
+   * T2-H (answer 2926): Remind on the exceptions (TIM-04 phone and desk): an attendance.view holder reminds someone in
+   * that grant's scope (never themselves) to fix the open exceptions of this month and last month (missing punches or timesheets). At most
+   * one reminder a person per India day, whoever sends it (the nudges table, item 'exceptions'). Audited; an in-app
+   * notification, and an email when the person's preferences allow it.
+   */
+  async remindExceptions(ctx: TenantContext, user: ScopeUser, employeeId: string) {
+    if (user.impersonatorUserId || user.actingSuperAdmin) throw new ForbiddenException('Not available while acting for someone else.');
+    const v = await this.viewer(user);
+    const today = todayIn('Asia/Kolkata');
+    const out = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const own = v.userId && !v.actingForOther ? ((await tx.employee.findFirst({ where: { organizationId: org, userId: v.userId }, select: { id: true } }))?.id ?? null) : null;
+      const f = await factsOn(tx, org, employeeId, today);
+      if (!f) throw new NotFoundException('Not found');
+      if ((await mustSee(tx, c, v, own, 'attendance.view', employeeId, today)) === 'self') throw new BadRequestException('You cannot remind yourself.');
+      if (!f.userId) throw new ConflictException(`${f.name} has no sign-in to remind.`);
+      // This month and last month: last month's open days still block its payroll until it is locked.
+      const first = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
+      const from = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
+      const open = await tx.attendanceDay.count({ where: { organizationId: org, employeeId, workOn: { gte: asDate(from), lte: asDate(today) }, status: { in: ['missing_in', 'missing_out', 'no_timesheet'] } } });
+      if (!open) throw new ConflictException(`${f.name} has no attendance to fix.`);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`nudge:${org}:${employeeId}:exceptions:${today}`}))`;
+      if (await tx.nudge.findFirst({ where: { organizationId: org, employeeId, item: 'exceptions', onDay: asDate(today) }, select: { id: true } })) throw new ConflictException(`${f.name} was already reminded today. You can remind them again tomorrow.`);
+      const row = await tx.nudge.create({ data: { organizationId: org, employeeId, item: 'exceptions', onDay: asDate(today), sentBy: c.userId! } });
+      await audit(tx, c, 'attendance.exceptions.reminded', 'employee', employeeId, { on: today, open });
+      const sender = (await tx.user.findFirst({ where: { organizationId: org, id: c.userId! }, select: { name: true } }))?.name || 'HR';
+      return { id: row.id, userId: f.userId, name: f.name, sender, open };
+    });
+    const text = `${out.sender} reminded you to fix ${out.open} ${out.open === 1 ? 'day' : 'days'} of attendance before payroll.`;
+    await this.notifications.notifySystem(
+      ctx,
+      [out.userId],
+      'attendance.exceptions.reminder',
+      { entityType: 'nudge', entityId: out.id, contextText: text, linkPath: '/yx/time/attendance' },
+      { subject: 'Reminder: fix your attendance', html: `<p>${escapeHtml(text)}</p><p>Open YukthiX and regularise the days marked to fix.</p>` },
+    );
+    return { sent: true, to: out.name, on: today };
+  }
+
   // ------------------------------------------------------------------------------------------ the muster (TIM-02)
 
   /** Days of everyone the viewer may see (YX-AT-14: team for a manager, attendance.view scope for HR), read-only. */

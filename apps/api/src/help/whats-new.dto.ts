@@ -36,3 +36,8 @@ export class TourProgressDto {
 export class ToursStoppedDto {
   @IsBoolean() stopped!: boolean;
 }
+
+/** T2-H (2928): the phone first-run steps were finished or skipped (both count as shown). */
+export class FirstRunDto {
+  @IsIn(['completed', 'skipped']) status!: 'completed' | 'skipped';
+}

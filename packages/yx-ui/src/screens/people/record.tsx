@@ -1,6 +1,6 @@
 // PPL-03 Person record workspace (DESIGN-SYSTEM §13, M01 §3.1, P06 §7, P05 §7) with
 // PPL-34 Identity panel · PPL-35 Person roles panel · PPL-45 Work authorisations tab · PPL-46 International bank details.
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getCountries } from 'libphonenumber-js';
 import { AlertTriangle, Download, FileText, History, IdCard, Landmark, Mail, MessageSquare, Phone, Plus, ShieldCheck, Upload } from 'lucide-react';
 import { PhoneFrame } from '../_kit/frames';
@@ -653,16 +653,22 @@ function OverviewTab({ persona, relation, name, today, about, personal, identity
   const familyVis = fieldVisibility('Personal', persona, relation);
   const custom = allCustom.filter((c) => fieldVisibility(c.cls, persona, relation) !== 'hidden');
   const first = name.split(' ')[0];
+  // T2-H (answer 2930): the sections have anchors (#rec-personal, #rec-identity, #rec-family) so the phone profile can
+  // open one; the address's anchor scrolls into view once the record has loaded.
+  useEffect(() => {
+    const id = typeof window !== 'undefined' ? window.location.hash.slice(1) : '';
+    if (id.startsWith('rec-')) document.getElementById(id)?.scrollIntoView({ block: 'start' });
+  }, []);
   return (
     <div className="yx-ppl__stack">
       {about && <AboutCard about={about} first={first} self={relation === 'self'} />}
       {personal && (
-        <Card title="Personal" actions={onEdit ? <Button size="sm" onClick={onEdit}>Edit</Button> : undefined}>
+        <Card id="rec-personal" title="Personal" actions={onEdit ? <Button size="sm" onClick={onEdit}>Edit</Button> : undefined}>
           <FieldList rows={personal} persona={persona} relation={relation} onReveal={onReveal} />
         </Card>
       )}
       {identity && (
-        <Card title="Identity and bank" actions={onRequestChange ? <Button size="sm" onClick={onRequestChange}>Request a change</Button> : undefined}>
+        <Card id="rec-identity" title="Identity and bank" actions={onRequestChange ? <Button size="sm" onClick={onRequestChange}>Request a change</Button> : undefined}>
           <FieldList rows={identity} persona={persona} relation={relation} onReveal={onReveal} />
           {relation === 'self' && (
             <Text size="sm" tone="secondary" as="p">
@@ -677,7 +683,9 @@ function OverviewTab({ persona, relation, name, today, about, personal, identity
         </Card>
       )}
       {family && familyVis !== 'hidden' ? (
-        <FamilyCards family={family} today={today} />
+        <div id="rec-family">
+          <FamilyCards family={family} today={today} />
+        </div>
       ) : family ? (
         <Text size="sm" tone="secondary" as="p">
           Family, nominees and emergency contacts are Personal fields. Only {first} and HR see them.

@@ -50,6 +50,7 @@ import { type LiveAutoRoster, LiveAutoRosterScreen } from './auto-roster-live';
 import { type LiveLicences, LiveLicencesScreen } from './licences-live';
 import './time.css';
 import { ShiftSwapSheet, type LiveMyShifts } from './requests';
+import { LiveMyOpenShiftsPhone, type LiveMyOpenShifts } from './open-shifts-live';
 
 /** Founder rule: no greyed-out button. Pressed too early it says why in a toast; otherwise it runs `go`. */
 function useWhy() {
@@ -2340,7 +2341,12 @@ const PHONE_SLOTS = [
   { id: 'm', name: 'Morning', time: '6 am – 2 pm', detail: 'Line operator · Hosur plant · Line 2' },
 ];
 const SHIFT_DAY = new Date(2026, 9, 7);
-export function OpenShiftsPhone({ view = 'list' }: { view?: 'list' | 'claimed' | 'bid' | 'none' }) {
+export function OpenShiftsPhone({ view = 'list', live }: { view?: 'list' | 'claimed' | 'bid' | 'none'; /** T2-H (2931): the employee's open shifts, the same calls as Open shifts to take. */ live?: LiveMyOpenShifts }) {
+  if (live) return <LiveMyOpenShiftsPhone live={live} />;
+  return <SampleOpenShiftsPhone view={view} />;
+}
+
+function SampleOpenShiftsPhone({ view }: { view: 'list' | 'claimed' | 'bid' | 'none' }) {
   const [order, setOrder] = useState(['4 on / 2 off · Morning', 'Rotating: Morning, Evening, Night', '4 on / 2 off · Night']);
   const [daysOff, setDaysOff] = useState<Date[]>([new Date(2026, 10, 14), new Date(2026, 10, 15)]);
   const [claimed, setClaimed] = useState<string[]>(view === 'claimed' ? ['n'] : []);

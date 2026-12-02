@@ -30542,5 +30542,107 @@
                     "expected": "Step 1: the tabs read होम, समय, अनुरोध, वेतन, मैं and the top bar buttons have Hindi names. Step 2: English (Home, Time, Requests, Pay, Me). No page scroll at 1278 x 635.",
                     "stories": [],
                     "note": "Positive and negative (kit tests in cancel-days-extend, leave-history-live, leave-v2-live, leave-live, attendance-live, inbox and i18n/hindi-screens: Hindi under the reader language, English without it, required fields still stop the send; guard: every Hindi key exists in English). Hindi written by the builder: a native reader must check it."
+          },
+          {
+                    "id": "MT-T2H-PHONE-CHECKIN",
+                    "area": "T2-H phone part 3, item 1 (answer 2927): the phone check-in page",
+                    "screen": "At phone width (390 x 844): /yx/time/attendance?view=today is the designed check-in sheet (TIM-12, MobileCheckInSheet) with the live clock card",
+                    "url": "http://localhost:3000/yx/time/attendance?view=today (phone width 390 x 844; allow location when asked)",
+                    "account": "Employee arjun@demo-org.test (Bengaluru head office geofence); an employee on a weekly off; a company with approved devices required.",
+                    "steps": [
+                              "As Arjun on a working day open Time › Clock in or out (Home's clock card link) at phone width. Allow location from inside the office area and press Clock in.",
+                              "Press Clock in again from outside the geofence (or with location refused).",
+                              "Before the shift's clock-in opens, open the page.",
+                              "On a weekly off or a holiday, open the page.",
+                              "With 'approved devices only' on and an unapproved phone, press Clock in, then Ask HR to approve.",
+                              "Close the sheet, press Check in to open it again, then press Regularise today.",
+                              "Widen past 768 px."
+                    ],
+                    "expected": "Step 1: the sheet titled 'Check in' with the shift line; 'In recorded.' and today's punch names the office. Step 2: the refusal with the distance and Retry location / Clock in as WFH or on duty as the company allows; nothing is recorded. Step 3: 'Your shift has not started yet' with the time clock-in opens. Step 4: 'Weekly off today' (or 'Holiday today') and no clock button. Step 5: nothing is recorded; 'Request sent to HR'. Step 6: the sheet reopens; the regularise request opens. Step 7: the desk 'My attendance today' page. Same punch call as Home and the desk page (POST /time/me/punch).",
+                    "stories": [
+                              "Screens/Time/TIM-12 Mobile check-in sheet"
+                    ],
+                    "note": "No new API and no second punch path: the sheet renders the clock card built by liveClock (the desk page's and Home's). Kit: attendance-live +2 (positive and negative)."
+          },
+          {
+                    "id": "MT-T2H-EXCEPTIONS-REMIND",
+                    "area": "T2-H phone part 3, item 2 (answer 2926): Remind on the attendance exceptions (phone and desk)",
+                    "screen": "Time › Exceptions: the desk list (TIM-04) with Remind per row and Remind all; at phone width the designed ExceptionsPhone",
+                    "url": "http://localhost:3000/yx/time/exceptions (desk, then 390 x 844)",
+                    "account": "HR hr-tester@demo-org.test (attendance.view); manager panel@demo-org.test (no attendance.view key); employee arjun@demo-org.test; another company's HR.",
+                    "steps": [
+                              "As HR open Time › Exceptions on the desk with open days for Arjun. Press Remind on Arjun's row.",
+                              "Press Remind on Arjun's row again (reload the page first so the button shows again).",
+                              "Press Remind all; then search one name and look at the button.",
+                              "At 390 x 844 open the same page: Remind on a row, then Remind all.",
+                              "As Arjun look at the bell and the email (mailpit).",
+                              "As Divya (manager without the attendance.view key) open the page; call POST /api/v1/time/people/<Arjun's id>/remind-exceptions with her token.",
+                              "As another company's HR call the same address with Arjun's id."
+                    ],
+                    "expected": "Step 1: toast 'Reminder sent to Arjun', the row shows Reminded. Step 2: 'Arjun Kulkarni was already reminded today. You can remind them again tomorrow.' (409), nothing sent. Step 3: one reminder per person (refusals say why); the search narrows it to 'Remind 1'. Step 4: the phone list with '<n> open', Remind per person and Remind all; the same call. Step 5: 'HR reminded you to fix N days of attendance before payroll.' linking to My attendance; the email if his preferences allow it. Step 6: no Remind buttons; 403. Step 7: 404. The audit log has attendance.exceptions.reminded for each one sent.",
+                    "stories": [
+                              "Screens/Time/TIM-04 Attendance exceptions (desk and phone)"
+                    ],
+                    "note": "New route POST /time/people/:employeeId/remind-exceptions (attendance.view, checked per person against the grant's scope; once a person per India day in the nudges table, item 'exceptions', migration 944 widens its check); notification type attendance.exceptions.reminder (registered); audited. API e2e time-ops +1 (positive; 409 repeat; 403 manager and employee; 404 company B; 400 bad id). Kit time-ops-live +2."
+          },
+          {
+                    "id": "MT-T2H-PHONE-FIRST-RUN",
+                    "area": "T2-H phone part 3, item 3 (answer 2928): the first-run steps on a person's first phone sign-in",
+                    "screen": "At phone width (390 x 844), right after sign-in: MOB-01 first run (language, notifications and push, add to home screen) in place of the page, once a person",
+                    "url": "http://localhost:3000/yx/sign-in on a phone (or 390 x 844), then any /yx page",
+                    "account": "Employee arjun@demo-org.test (first phone sign-in); manager panel@demo-org.test; HR acting as someone (impersonation).",
+                    "steps": [
+                              "As Arjun sign in at phone width for the first time. Choose हिन्दी (Hindi) and press Continue; press Allow notifications and accept the browser prompt; press Add to home screen (or Go to Home).",
+                              "Sign out and sign in again on another phone or browser at phone width.",
+                              "As Divya sign in at phone width and press Skip setting up; sign in again.",
+                              "Sign in at desk width as someone who has not seen it.",
+                              "As HR start acting as an employee at phone width.",
+                              "With the network off, press Skip setting up."
+                    ],
+                    "expected": "Step 1: Step 1 of 3 · Language; the app switches to Hindi; push is on in Notification preferences; the page opens after the last step. On an iPhone the last step says to use Share › Add to Home Screen. Step 2: no first-run steps (kept on the server for the person). Step 3: Skip counts: not shown again. Step 4: no first-run steps on a desk (they show the first time that person uses a phone). Step 5: never shown while acting. Step 6: 'Not saved' with why; the steps stay. No code sign-in or phone-linking steps.",
+                    "stories": [
+                              "Screens/Mobile/Home tab, first run, Time and Pay (MOB-01 First run)"
+                    ],
+                    "note": "Routes GET and PUT /help/tours/phone-first-run (every signed-in person, own record only; 403 while acting); kept in tour_progress (tour id phone_first_run; migration 945 widens its check). Language and push use Me › Language's and Notification preferences' calls. API e2e help-tours +1 (and acting 403), kit mobile-live-2 +2."
+          },
+          {
+                    "id": "MT-T2H-PHONE-PROFILE",
+                    "area": "T2-H phone part 3, item 4 (answer 2930): section anchors on the person record and the phone profile",
+                    "screen": "At phone width (390 x 844): Me › Profile is the designed MobileProfileScreen; each row opens its section of the record (#rec-personal, #rec-identity, #rec-family, the Job tab)",
+                    "url": "http://localhost:3000/yx/people/profile (390 x 844), then /yx/people/profile?section=bank#rec-identity on a desk too",
+                    "account": "Employee arjun@demo-org.test (with a bank change waiting); a person whose company hides family details from them; HR viewing someone else's record.",
+                    "steps": [
+                              "As Arjun at 390 x 844 open the Me tab › Profile.",
+                              "Press Bank; go back; press Family and nominees; go back; press Job.",
+                              "Open /yx/people/profile?section=family#rec-family on a desk.",
+                              "As HR open another person's record at phone width (/yx/people/directory/<id>).",
+                              "As a person without family details (Personal hidden) open Profile at phone width."
+                    ],
+                    "expected": "Step 1: the phone profile: name, designation and department; 'Salary bank account waiting for approval' while it waits; rows Personal, Contact, Bank, Family and nominees, Emergency contact, Job (Reports to …). Step 2: the record opens scrolled to Identity and bank, then to the family cards; Job opens the Job tab. Step 3: the desk record scrolls to the family cards. Step 4: the full record (the phone profile is only one's own). Step 5: no Family or Emergency rows. The tab bar stays fixed; rows are at least 44 px.",
+                    "stories": [
+                              "Screens/Mobile/Requests and Me tabs (Me › Profile)",
+                              "Screens/People/PPL-03 Person record"
+                    ],
+                    "note": "No new API: the record's own data (person-record.tsx). Anchors rec-personal, rec-identity, rec-family on the Overview tab; ?section=job opens the Job tab. Kit mobile-live-2 +2; record tests unchanged (705 passing)."
+          },
+          {
+                    "id": "MT-T2H-OPEN-SHIFTS-TO-TAKE",
+                    "area": "T2-H phone part 3, item 5 (answer 2931): an employee's Open shifts to take (desk) and OpenShiftsPhone",
+                    "screen": "Time › Open shifts to take (TIM-35 employee, desk) and the designed OpenShiftsPhone at phone width",
+                    "url": "http://localhost:3000/yx/time/my-open-shifts (desk, then 390 x 844); the manager offers shifts at /yx/time/open-shifts",
+                    "account": "Manager panel@demo-org.test (offers open shifts at the location); two employees at that location (arjun@demo-org.test and one more); an employee at another location; someone with no employee record.",
+                    "steps": [
+                              "As Divya offer two open shifts at Arjun's location: one first come, one manager picks with a closing time.",
+                              "As Arjun open Time › Open shifts to take: press Claim on the first-come shift; press Claim on the manager-picks shift, then Withdraw claim, then Claim again.",
+                              "As the second employee press Claim on the first-come shift Arjun already took (refresh first).",
+                              "Offer a shift that clashes with Arjun's rest rule (a morning right after his night) and open the page as Arjun.",
+                              "As an employee at another location, and as someone with no employee record, open the page; look at the menu.",
+                              "At 390 x 844 open the Time tab › Open shifts to take as Arjun and claim one."
+                    ],
+                    "expected": "Step 2: 'Shift is yours' and the row shows Yours; 'Shift claimed · Your manager picks from the claims.' and the row shows Waiting for manager with Withdraw claim; 'Claim withdrawn'. Step 3: 'Someone else got this shift first.' and nothing changes. Step 4: the clashing shift shows why it is not open, with no Claim. Step 5: no shifts from another location ('No open shifts for you' with See my shifts); without a record the menu has no Open shifts to take and the page says so. Step 6: the designed phone list with the same Claim and Withdraw; the tab bar stays fixed.",
+                    "stories": [
+                              "Screens/Time/TIM-35 · Open shifts and bids (Employee · open shifts to take (desk), Phone stories)"
+                    ],
+                    "note": "No new API: GET /time/me/open-shifts, POST /time/me/open-shifts/:id/claim and /withdraw (own record only; the API checks location, eligibility and the row lock). Menu entry Time › My time › Open shifts to take (yx-nav + test); the phone Time tab row now opens it. Kit roster-live +2; web yx-nav +1."
           }
 ]

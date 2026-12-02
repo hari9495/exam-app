@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { ExceptionsScreen, MusterScreen, TeamTodayPhone, TodayBoardScreen, type LiveExceptions, type LiveMusterData, type LiveTodayBoard } from './attendance';
+import { ExceptionsPhone, ExceptionsScreen, MusterScreen, TeamTodayPhone, TodayBoardScreen, type LiveExceptions, type LiveMusterData, type LiveTodayBoard } from './attendance';
 import { AttendanceRequestSheet, DeviceBackfillWizard, IndustrialActionScreen, OtReviewScreen, PeriodsScreen, type LiveDeviceBackfill, type LiveIndustrialAction, type LiveOtReview, type LivePeriods } from './requests';
 import { AttendanceReportsScreen } from './ops';
 import { PresenceDayScreen } from './field';
@@ -86,6 +86,30 @@ describe('TIM-04 Exceptions (live)', () => {
     ],
   };
   const live = (o: Partial<LiveExceptions> = {}): LiveExceptions => ({ state: 'ready', data, month: '2026-10', onMonth: vi.fn(), onResolve: ok(), onDecideTask: ok(), onQuery: vi.fn(), ...o });
+
+  // T2-H (2926): Remind, on the desk list and the phone, one call a person; a refusal says why; none without the key.
+  it('Remind on the desk: per row and Remind all for the open rows; not offered without onRemind', async () => {
+    const onRemind = vi.fn(async () => ({}));
+    const { unmount } = render(<ExceptionsScreen live={live({ onRemind })} />);
+    await ue.click(screen.getByRole('button', { name: 'Remind' }));
+    await waitFor(() => expect(onRemind).toHaveBeenCalledWith('a'));
+    expect(await screen.findByText('Reminded')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reminders sent today' })).toBeInTheDocument();
+    unmount();
+    render(<ExceptionsScreen live={live()} />);
+    expect(screen.queryByRole('button', { name: /Remind/ })).not.toBeInTheDocument();
+  });
+
+  it('ExceptionsPhone: Remind all sends once a person; the server refusal says why', async () => {
+    const onRemind = vi.fn(async () => {
+      throw new Error('Arjun Kulkarni was already reminded today. You can remind them again tomorrow.');
+    });
+    render(<ExceptionsPhone live={live({ onRemind })} />);
+    expect(screen.getByText('2 open')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Remind all' }));
+    await waitFor(() => expect(onRemind).toHaveBeenCalledTimes(1));
+    expect((await screen.findAllByText(/already reminded today/)).length).toBeGreaterThan(0);
+  });
 
   it('HR resolves with times; pressed without a reason it says so and sends nothing', async () => {
     const l = live();

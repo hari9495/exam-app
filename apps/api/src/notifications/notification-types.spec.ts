@@ -87,6 +87,7 @@ describe('notification catalog', () => {
       'expense.card.update',
       'time.web_device.requested',
       'nudge.reminder',
+      'attendance.exceptions.reminder',
       'leave.colleague_away',
       'perf.goal.checkin_due',
       'perf.feedback.received',

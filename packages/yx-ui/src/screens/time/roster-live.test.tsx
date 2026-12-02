@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { MyShiftsPhone, RosterScreen, type LiveRoster } from './roster';
+import { MyShiftsPhone, OpenShiftsPhone, RosterScreen, type LiveRoster } from './roster';
+import { MyOpenShiftsScreen, SAMPLE_MY_OPEN, type LiveMyOpenShifts } from './open-shifts-live';
+import { ToastProvider } from '../../components/notify';
 import { ShiftEditorScreen } from './roster';
 import { ShiftSwapSheet, type LiveMyShifts } from './requests';
 import type { LiveShiftSetup } from './live/shifts-setup';
@@ -385,6 +387,40 @@ describe('TIM-08 My shifts phone (live)', () => {
     unmount();
     const onRetry = vi.fn();
     render(<MyShiftsPhone live={mine({ state: 'error', data: null, onRetry })} />);
+    await ue.click(screen.getByRole('button', { name: /Try again|Retry/ }));
+    expect(onRetry).toHaveBeenCalled();
+  });
+});
+
+// T2-H (answer 2931): the employee's Open shifts to take (desk) and OpenShiftsPhone, the same claim and withdraw calls.
+describe('TIM-35 employee open shifts (live)', () => {
+  const mineOpen = (over: Partial<LiveMyOpenShifts> = {}): LiveMyOpenShifts => ({ state: 'ready', data: SAMPLE_MY_OPEN, onClaim: vi.fn(async () => ({})), onWithdraw: vi.fn(async () => ({})), myShiftsHref: '/yx/time/shifts', ...over });
+
+  it('desk: Claim calls the claim API; a bid can be withdrawn; a clash is not open and says why', async () => {
+    const live = mineOpen();
+    render(<ToastProvider><MyOpenShiftsScreen live={live} /></ToastProvider>);
+    await ue.click(screen.getByRole('button', { name: 'Claim' }));
+    expect(live.onClaim).toHaveBeenCalledWith('m');
+    expect((await screen.findAllByText('Shift is yours')).length).toBeGreaterThan(0);
+    await ue.click(screen.getByRole('button', { name: 'Withdraw claim' }));
+    expect(live.onWithdraw).toHaveBeenCalledWith('n');
+    expect(screen.getByText('It clashes with your night claim (8 h rest).')).toBeInTheDocument();
+    expect(screen.getByText('Not open to you')).toBeInTheDocument();
+  });
+
+  it('phone: someone else got it first says why; nothing open offers My shifts; a failed load retries', async () => {
+    const onClaim = vi.fn(async () => {
+      throw new Error('Someone else got this shift first.');
+    });
+    const { unmount } = render(<ToastProvider><OpenShiftsPhone live={mineOpen({ onClaim })} /></ToastProvider>);
+    await ue.click(screen.getByRole('button', { name: 'Claim' }));
+    expect(await screen.findByText('Someone else got this shift first.')).toBeInTheDocument();
+    unmount();
+    const { unmount: u2 } = render(<OpenShiftsPhone live={mineOpen({ data: { today: '2026-11-12', rows: [] } })} />);
+    expect(screen.getByRole('link', { name: 'See my shifts' })).toHaveAttribute('href', '/yx/time/shifts');
+    u2();
+    const onRetry = vi.fn();
+    render(<OpenShiftsPhone live={mineOpen({ state: 'error', data: null, onRetry })} />);
     await ue.click(screen.getByRole('button', { name: /Try again|Retry/ }));
     expect(onRetry).toHaveBeenCalled();
   });

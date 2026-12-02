@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { YxI18nProvider } from '../../i18n';
+import { MobileCheckInSheet } from './field';
 import { AttendanceCalendarPhone, AttendanceCalendarScreen, DayCardPhone, DayCardScreen, MusterScreen, MyAttendanceTodayScreen, type LiveMusterData, type LiveMyAttendance, type LivePersonAttendance } from './attendance';
 import type { DayCard, MyAttendance, Muster, PersonAttendance } from './live/types';
 
@@ -614,5 +615,29 @@ describe('T2-G 2913: the day card in Hindi', () => {
   it('negative: English without the reader language', async () => {
     render(<DayCardPhone live={live()} on="2026-10-06" />);
     expect((await within(screen.getByRole('dialog')).findAllByText('Shift')).length).toBeGreaterThan(0);
+  });
+});
+
+// T2-H (answer 2927): the phone check-in page is the live clock card in the designed sheet, one punch path.
+describe('Phone check-in sheet (TIM-12, live)', () => {
+  it('Clock in calls the same punch API with the location; a refusal says why', async () => {
+    const onPunch = vi.fn(async () => ({ accepted: false, duplicate: false, kind: 'in' as const, message: 'Outside Bengaluru head office, 850 m away', verdict: 'outside', distanceM: 850 }));
+    const getLocation = vi.fn(async () => ({ pin: { lat: 12.9, lng: 77.6, accuracyM: 20 } }));
+    render(<MobileCheckInSheet live={live({ onPunch, getLocation })} />);
+    const sheet = screen.getByRole('dialog', { name: 'Check in' });
+    await ue.click(within(sheet).getByRole('button', { name: 'Clock in' }));
+    expect(onPunch).toHaveBeenCalledWith('in', { lat: 12.9, lng: 77.6, accuracyM: 20 });
+    expect(await within(sheet).findByText('Outside Bengaluru head office, 850 m away')).toBeInTheDocument();
+  });
+
+  it('an unapproved device blocks before the punch; a weekly off shows no clock button', async () => {
+    const onPunch = vi.fn();
+    const { unmount } = render(<MobileCheckInSheet live={live({ onPunch, data: { ...ATT, device: { required: true, approved: false, requested: false } } })} />);
+    await ue.click(screen.getByRole('button', { name: 'Clock in' }));
+    expect(onPunch).not.toHaveBeenCalled();
+    unmount();
+    render(<MobileCheckInSheet live={live({ data: { ...ATT, shift: { ...ATT.shift, off: true } } })} />);
+    expect(screen.getByText('Weekly off today')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clock in' })).not.toBeInTheDocument();
   });
 });

@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { formatPhone, useToast, type ActivityEntry } from '@yukthix/ui';
-import { AboutMeDialog, AskDocumentDialog, ChangeActionDrawer, ClearAboutMeDialog, ContactsDrawer, PersonTagsDialog, SendBackDialog, UploadForPersonDialog, WorkPhoneDialog, type AskableType, CustomFieldsDrawer, FamilyDrawer, PayAccessDialog, PersonWorkspace, type PayAccessAskInput, type PayAccessRow, type RecordCustomField, type FieldRow, type LiveRecord, type LiveRecordPay, type RecordDoc } from '@yukthix/ui/frame';
+import { AboutMeDialog, AskDocumentDialog, ChangeActionDrawer, ClearAboutMeDialog, ContactsDrawer, PersonTagsDialog, SendBackDialog, UploadForPersonDialog, WorkPhoneDialog, type AskableType, CustomFieldsDrawer, FamilyDrawer, PayAccessDialog, MobileProfileScreen, PersonWorkspace, type PayAccessAskInput, type PayAccessRow, type RecordCustomField, type FieldRow, type LiveRecord, type LiveRecordPay, type RecordDoc } from '@yukthix/ui/frame';
 import { CancelDialog, ChangeDialog, PersonalDialog, type ProfileRequest, type ProfileView, type RevealField } from '@yukthix/ui/access';
 import { draftForm, type AsOfView, type HistoryView, type PersonOption } from '@yukthix/ui/history';
 import type { AssetRow, QueueDocument } from '@yukthix/ui/lifecycle';
@@ -17,6 +17,7 @@ import { assetRows, attendanceCard, bankRows, currentPeriod, customRows, docRows
 import { usePerf } from '../../../../lib/yx-performance';
 import { reportErrors } from './report-errors';
 import { useLearning } from '../../../../lib/yx-learning';
+import { usePhone } from '../../../../lib/yx-phone';
 
 const id = encodeURIComponent;
 const day = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`);
@@ -70,6 +71,7 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
   const router = useRouter();
   const params = useSearchParams();
   const perms = useYxPermissions();
+  const phone = usePhone();
   const { toast } = useToast();
   const today = todayIst();
   const me = usePeople<{ employeeId: string }>('/me');
@@ -554,5 +556,32 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
       )}
     </>
   );
-  return <PersonWorkspace persona={persona} relation={relation} today={day(today)} state={state} live={live} />;
+  // T2-H (answer 2930): my own profile on a phone is the designed phone screen; each row opens its record section
+  // (?section=… with an anchor), which is the record itself.
+  const section = params?.get('section');
+  if (phone && path === '/yx/people/profile' && !section) {
+    const fam = live.family ?? null;
+    const at = (id: string, anchor?: string) => `${path}?section=${id}${anchor ? `#${anchor}` : ''}`;
+    const bank = (live.identity ?? []).find((r) => /bank/i.test(r.label));
+    return (
+      <MobileProfileScreen
+        live={{
+          name: live.name,
+          secondary: [live.role, live.department].filter(Boolean).join(' · '),
+          pending: live.pending.map((x) => ({ id: x.id, label: x.label, detail: x.detail })),
+          rows: [
+            ...(live.personal ? [{ id: 'personal' as const, title: 'Personal', sub: 'Name, date of birth, address', href: at('personal', 'rec-personal') }] : []),
+            ...(live.personal && workEmail ? [{ id: 'contact' as const, title: 'Contact', sub: workEmail, href: at('contact', 'rec-personal') }] : []),
+            ...(live.identity ? [{ id: 'bank' as const, title: 'Bank', ...(bank ? { sub: bank.masked ?? bank.value } : {}), href: at('bank', 'rec-identity') }] : []),
+            ...(fam ? [{ id: 'family' as const, title: 'Family and nominees', sub: `${fam.members.length} ${fam.members.length === 1 ? 'person' : 'people'}`, href: at('family', 'rec-family') }] : []),
+            ...(fam ? [{ id: 'emergency' as const, title: 'Emergency contact', ...(fam.contacts[0] ? { sub: fam.contacts[0].name } : {}), href: at('emergency', 'rec-family') }] : []),
+          ],
+          job: live.manager ? { text: `Reports to ${live.manager}`, href: at('job') } : null,
+          state: state === 'ready' ? 'ready' : state === 'loading' ? 'loading' : 'error',
+          onNavigate: (href) => router.push(href),
+        }}
+      />
+    );
+  }
+  return <PersonWorkspace persona={persona} relation={relation} today={day(today)} state={state} live={live} defaultTab={section === 'job' ? 'job' : undefined} />;
 }
