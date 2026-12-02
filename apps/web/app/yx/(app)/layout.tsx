@@ -399,8 +399,9 @@ function Frame({ children }: { children: React.ReactNode }) {
                 go(`/yx/search?q=${encodeURIComponent(q.trim().replace(/^[@#>?]\s*/, ''))}`);
               }}
             />
-            {!support && (
-              // Help H-5 (answer 944): first-run tours float on their page; Help › Tours reads them (useToursPanel).
+            {!support && !firstRun.data?.show && (
+              // Help H-5 (answer 944): first-run tours float on their page; Help › Tours reads them (useToursPanel). T2-H
+              // (2928): they wait until the phone first-run steps are done, so the two never show at once.
               <TourHost pathname={pathname}>
                 <DeskHelp open={helpOpen} onOpenChange={setHelpOpen} />
               </TourHost>
