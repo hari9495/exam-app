@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '@yukthix/ui';
 import { apiFetch } from '../../lib/api-client';
@@ -43,5 +44,34 @@ describe('/yx/people/team/[employeeId]', () => {
     await new Promise((x) => setTimeout(x, 0));
     expect(replace).toHaveBeenCalledWith('/yx/people/team');
     expect(api).not.toHaveBeenCalled();
+  });
+});
+
+describe('3017 Send a nudge on the phone page', () => {
+  const NOT_IN = { ...SUMMARY, todayState: { state: 'not_in', firstIn: null, lateMinutes: null } };
+  it('posts the existing check-in nudge and says so', async () => {
+    phone(true);
+    api.mockImplementation(async (path: string) => (path.endsWith('/summary') ? NOT_IN : {}));
+    wrap(<YxTeamMemberPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Send a nudge' }));
+    expect(api).toHaveBeenCalledWith('/time/people/e1/nudge', { method: 'POST' }, 'tok');
+    expect((await screen.findAllByText('Sana Nizami was reminded to check in')).length).toBeGreaterThan(0);
+  });
+
+  it("negative: the server refuses (already in): its reason shows; someone already in has no button", async () => {
+    phone(true);
+    api.mockImplementation(async (path: string) => {
+      if (path.endsWith('/summary')) return NOT_IN;
+      throw Object.assign(new Error('Sana has already checked in today.'), { status: 409 });
+    });
+    const r = wrap(<YxTeamMemberPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Send a nudge' }));
+    expect(await screen.findByText('Sana has already checked in today.')).toBeInTheDocument();
+    r.unmount();
+    api.mockReset();
+    api.mockResolvedValue(SUMMARY);
+    wrap(<YxTeamMemberPage />);
+    await screen.findByText('Quality Inspector · Quality · Chennai');
+    expect(screen.queryByRole('button', { name: 'Send a nudge' })).toBeNull();
   });
 });

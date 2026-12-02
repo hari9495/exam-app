@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MobileTeamMemberScreen, type LiveMobileTeamMember, type TeamMemberSummary } from './mobile-home';
 
 // 2995: a manager's summary of one report on a phone (live).
@@ -38,5 +39,36 @@ describe('2995 Team member (phone, live)', () => {
     r.unmount();
     render(<MobileTeamMemberScreen live={liveOf({ state: 'error', data: null })} />);
     expect(screen.getByText("We couldn't load this person.")).toBeInTheDocument();
+  });
+});
+
+describe('3017 Send a nudge (phone team member)', () => {
+  const notIn = { ...MEMBER, todayState: { state: 'not_in', firstIn: null, lateMinutes: null } };
+  it('not in yet: Send a nudge reminds them, says so in a toast and turns to Reminded', async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const onNudge = vi.fn(async () => undefined);
+    render(<MobileTeamMemberScreen live={liveOf({ data: notIn, onNudge })} />);
+    await u.click(screen.getByRole('button', { name: 'Send a nudge' }));
+    expect(onNudge).toHaveBeenCalledTimes(1);
+    expect((await screen.findAllByText('Sana Nizami was reminded to check in')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Reminded' })).toBeInTheDocument();
+  });
+
+  it("negative: already in (or late, on leave): no nudge; a refused nudge shows the server's reason", async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const { unmount } = render(<MobileTeamMemberScreen live={liveOf({ onNudge: vi.fn() })} />);
+    expect(screen.queryByRole('button', { name: 'Send a nudge' })).toBeNull();
+    unmount();
+    const onNudge = vi.fn(async () => Promise.reject(Object.assign(new Error('Sana has already checked in today.'), { status: 409 })));
+    render(<MobileTeamMemberScreen live={liveOf({ data: notIn, onNudge })} />);
+    await u.click(screen.getByRole('button', { name: 'Send a nudge' }));
+    expect(await screen.findByText('Sana has already checked in today.')).toBeInTheDocument();
+    expect(screen.getByText('Sana was not reminded')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send a nudge' })).toBeInTheDocument());
+  });
+
+  it('negative: without the call (not their manager reaches no page) there is no button', () => {
+    render(<MobileTeamMemberScreen live={liveOf({ data: notIn })} />);
+    expect(screen.queryByRole('button', { name: 'Send a nudge' })).toBeNull();
   });
 });

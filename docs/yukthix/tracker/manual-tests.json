@@ -31135,5 +31135,24 @@
                               "Screens/People/PPL-08 · Team page (Manager · a member in the side drawer (3016); member drawer, not in my team)"
                     ],
                     "note": "Positive and negative (kit team-member-drawer.test 2: the summary, the full record, not in my team, no personal words, closed without a person). Same call and manager-chain rule as the phone page (GET /time/team/:employeeId/summary; e2e exit-team-summary)."
+          },
+          {
+                    "id": "MT-3017-PHONE-MEMBER-NUDGE",
+                    "area": "3017: Send a nudge on the phone team member page (the existing check-in nudge)",
+                    "screen": "Home › Team › Everyone › a person (phone)",
+                    "url": "http://localhost:3000/yx/people/team/<employee id>",
+                    "account": "Manager (panel@, Divya); one of her reports not checked in yet today; another who has checked in; a peer.",
+                    "steps": [
+                              "As the manager, on a phone, open the report who has not checked in. Press 'Send a nudge'.",
+                              "Press it again (now 'Reminded').",
+                              "Negative: open the report who has already checked in today.",
+                              "Negative: have the report check in after the page loaded, then press 'Send a nudge' on a fresh load before refreshing (or call the nudge twice).",
+                              "Negative: as a peer, call POST /api/v1/time/people/<that id>/nudge."
+                    ],
+                    "expected": "Step 1: toast '<name> was reminded to check in'; the button turns to 'Reminded'; the person gets the reminder. Step 2: nothing more is sent. Step 3: no 'Send a nudge' button (only while not in yet). Step 4: '<first name> was not reminded' with the server's reason (already checked in / already reminded today). Step 5: 404.",
+                    "stories": [
+                              "Screens/Mobile/Home tabs (Home · Team · member · live)"
+                    ],
+                    "note": "Positive and negative (kit mobile-team-member.test 3017: sent with toast and Reminded, no button when in, refused shows the reason, no button without the call; web yx-team-member.test: posts /time/people/:id/nudge, refused reason, no button when in; api e2e exit-team-summary: the manager above reminds once, again 409, a peer and company B 404, oneself 400)."
           }
 ]

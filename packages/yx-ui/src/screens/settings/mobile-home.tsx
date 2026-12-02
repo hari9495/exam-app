@@ -558,6 +558,8 @@ export interface LiveMobileTeamMember {
   state: 'ready' | 'loading' | 'error' | 'not-found';
   onRetry: () => void;
   data: TeamMemberSummary | null;
+  /** 3017: remind the person to check in (the existing check-in nudge); shown only while they are not in yet today. */
+  onNudge?: () => Promise<unknown>;
 }
 
 const TODAY_WORD: Record<string, { label: string; tone: 'success' | 'warning' | 'info' | 'neutral' | 'danger' }> = {
@@ -575,6 +577,19 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 function LiveTeamMember({ live }: { live: LiveMobileTeamMember }) {
   const d = live.data;
+  const { toast } = useToast();
+  const [nudge, setNudge] = useState<{ busy: boolean; sent: boolean; failed: string | null }>({ busy: false, sent: false, failed: null });
+  const sendNudge = async () => {
+    if (!live.onNudge || !d) return;
+    setNudge({ busy: true, sent: false, failed: null });
+    try {
+      await live.onNudge();
+      setNudge({ busy: false, sent: true, failed: null });
+      toast({ tone: 'success', title: `${d.person.name} was reminded to check in` });
+    } catch (e) {
+      setNudge({ busy: false, sent: false, failed: e instanceof Error && e.message ? e.message : 'Try again in a moment.' });
+    }
+  };
   const p = d?.person;
   const w = d ? (TODAY_WORD[d.todayState.state] ?? { label: d.todayState.state, tone: 'neutral' as const }) : null;
   const first = p ? p.name.split(' ')[0] : '';
@@ -606,6 +621,18 @@ function LiveTeamMember({ live }: { live: LiveMobileTeamMember }) {
             )}
           </MSection>
           <p className="yx-m-muted">Salary and personal details are not shown to managers (P02 Q3).</p>
+          {nudge.failed && (
+            <InlineAlert tone="warning" title={`${first} was not reminded`}>
+              {nudge.failed}
+            </InlineAlert>
+          )}
+          {live.onNudge && d.todayState.state === 'not_in' && (
+            <MPin>
+              <Button fullWidth loading={nudge.busy} onClick={nudge.sent ? undefined : () => void sendNudge()} aria-disabled={nudge.sent || undefined}>
+                {nudge.sent ? 'Reminded' : 'Send a nudge'}
+              </Button>
+            </MPin>
+          )}
         </>
       )}
     </PhoneFrame>
