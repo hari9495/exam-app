@@ -1,6 +1,7 @@
 // P19 rule screens: PLT-33 impact preview, PLT-34 lookup tables, PLT-35 automations, PLT-36 validation rules,
 // PLT-37 "why" panel, PLT-44 notice-of-change and policy link.
 import { LiveLimitsScreen, type LiveLimits } from './limits-live';
+import { LiveAutomationDetailScreen, LiveAutomationsScreen, type LiveAutomationDetail, type LiveAutomations } from './automations-live';
 import { useState } from 'react';
 import { CheckCircle2, FileSpreadsheet, Info, Pause, Play, Plus, Scale } from 'lucide-react';
 import { Button, Link } from '../../components/button';
@@ -322,7 +323,13 @@ export interface AutomationRun {
 const AUTO_TONE = { Active: 'success', Paused: 'neutral', Draft: 'info', Failing: 'danger' } as const;
 
 // PLT-35 (list)
-export function AutomationsScreen({ items, used, limit, state = 'ready' }: { items: Automation[]; used: number; limit: number; state?: 'ready' | 'loading' | 'error' }) {
+export function AutomationsScreen({ items = [], used = 0, limit = 1, state = 'ready', live }: { items?: Automation[]; used?: number; limit?: number; state?: 'ready' | 'loading' | 'error'; /** Group 3 part 1: every module's automations, live. */ live?: LiveAutomations }) {
+  if (live)
+    return (
+      <SettingsFrame active="Automations">
+        <LiveAutomationsScreen live={live} />
+      </SettingsFrame>
+    );
   const [filters, setFilters] = useState<FilterValue[]>([]);
   const cols: TableColumn<Automation>[] = [
     { key: 'name', header: 'Automation', value: (a) => a.name, render: (a) => <strong>{a.name}</strong> },
@@ -396,7 +403,17 @@ export interface AutomationDetailProps {
 }
 
 // PLT-35 (record)
-export function AutomationDetailScreen({ automation, schema, rule, dryRun, runs, defaultTab = 'build', readOnly }: AutomationDetailProps) {
+export function AutomationDetailScreen(props: AutomationDetailProps | { live: LiveAutomationDetail }) {
+  if ('live' in props)
+    return (
+      <SettingsFrame active="Automations">
+        <LiveAutomationDetailScreen live={props.live} />
+      </SettingsFrame>
+    );
+  return <SampleAutomationDetail {...props} />;
+}
+
+function SampleAutomationDetail({ automation, schema, rule, dryRun, runs, defaultTab = 'build', readOnly }: AutomationDetailProps) {
   const [value, setValue] = useState(rule);
   const failures = runs.filter((r) => r.result === 'Failed' || r.result === 'Loop stopped');
   const runCols: TableColumn<AutomationRun>[] = [

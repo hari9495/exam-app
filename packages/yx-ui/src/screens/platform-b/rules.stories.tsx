@@ -19,6 +19,7 @@ import {
 } from './rules-screens';
 import { IMPACT_ROWS, OT_IMPACT_ROWS, PEOPLE_SCHEMA, PLANT_RULE, SAMPLE_EMPLOYEES, d } from './platform-b-data';
 import type { Rule } from '../../lib/rules';
+import { LIVE_AUTOMATION, LIVE_AUTOMATIONS } from './automations-live-samples';
 
 const meta: Meta = { title: 'Screens/Platform/PLT-33…37, 44 · Rules', parameters: { layout: 'fullscreen' } };
 export default meta;
@@ -211,3 +212,9 @@ export const Plt44TooEarly: S = { name: 'PLT-44 · Notice of change · effective
 export const Plt44Waiting: S = { name: 'PLT-44 · Notice of change · issued, waiting period', render: () => <NoticeOfChangePanel {...noc} noticeIssued={d(9, 25)} effective={d(10, 20)} /> };
 export const Plt44Exception: S = { name: 'PLT-44 · Notice of change · settlement recorded', render: () => <NoticeOfChangePanel {...noc} noticeIssued={null} effective={d(10, 5)} exceptionRef="Settlement KF/IR/2026/07 dated 18 Sep 2026" /> };
 export const Plt44NotNeeded: S = { name: 'PLT-44 · Notice not needed · policy link missing', render: () => <NoticeOfChangePanel {...noc} noticeRequired={false} policyVersion={undefined} noticeIssued={null} effective={d(10, 1)} material={false} /> };
+
+/* ---- Group 3 part 1: PLT-35 live (every module's automations) ---- */
+const ok = async () => undefined;
+export const AutomationsLive: S = { name: 'PLT-35 · Automations · live (every module)', render: () => <AutomationsScreen live={{ state: 'ready', onRetry: () => undefined, items: LIVE_AUTOMATIONS, runsToday: 118, onOpen: () => undefined, onStatus: ok }} /> };
+export const AutomationsLiveEmpty: S = { name: 'PLT-35 · Automations · live · none yet', render: () => <AutomationsScreen live={{ state: 'ready', onRetry: () => undefined, items: [], runsToday: 0, onOpen: () => undefined, onStatus: ok }} /> };
+export const AutomationLive: S = { name: 'PLT-35 · Automation record · live (run log, dry run)', render: () => <AutomationDetailScreen live={{ state: 'ready', onRetry: () => undefined, data: LIVE_AUTOMATION, onDryRun: async () => ({ checked: 12, matched: 4, records: [{ label: 'HR-1042', match: true }, { label: null, match: false }] }), onStatus: ok, onBack: () => undefined }} /> };

@@ -121,6 +121,7 @@ import { PerformanceModule } from './performance/performance.module';
 import { LearningModule } from './learning/learning.module';
 import { LibraryModule } from './library/library.module';
 import { StatutoryModule } from './statutory/statutory.module';
+import { RulesAdminModule } from './rules-admin/rules-admin.module';
 import { DEFAULT_THROTTLE_LIMIT } from './rate-limit-tiers';
 import { FailOpenThrottlerGuard } from './fail-open-throttler.guard';
 import { SentryShutdownFlush } from './sentry-shutdown.provider';
@@ -244,6 +245,7 @@ import { SentryShutdownFlush } from './sentry-shutdown.provider';
     LearningModule,
     LibraryModule,
     StatutoryModule,
+    RulesAdminModule,
     WorkspaceModule,
   ],
   controllers: [HealthController],

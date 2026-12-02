@@ -31248,5 +31248,25 @@
                     "expected": "Step 1: Performance › Skills & competencies opens (the one library). Step 2: Performance › Skills & competencies (the page stays Performance's). Step 3 and 4: no 'Skills library' entry.",
                     "stories": [],
                     "note": "Positive and negative (web yx-nav.test: the entry and its link with perf.setup.manage; none for L&D without it, an employee, a manager or support; the active link on the page is Performance's)."
+          },
+          {
+                    "id": "MT-PLT35-AUTOMATIONS-LIVE",
+                    "area": "Platform tools group 3 part 1 (PLT-35): every module's automations in Settings, with the run log, dry run and pause or resume",
+                    "screen": "Settings › People & Access › Automations; an automation's record",
+                    "url": "http://localhost:3000/yx/settings/automations",
+                    "account": "System admin (org.settings.manage); a Service Desk admin who made a desk rule; an employee; another company's admin.",
+                    "steps": [
+                              "As the desk admin, add a rule in Desk set-up › Rules and switch it on; let it run on a few tickets.",
+                              "As the System admin open Settings › Automations: read the row (module, trigger, status, runs and failures in 30 days, owner, last run). Filter by Status and Module.",
+                              "Open the automation: read the condition (read only), the run log and Failures; press Run dry run.",
+                              "Press Pause; reload; press Resume. Select two rows and press Pause, then Resume.",
+                              "Negative: as an employee open /yx/settings/automations; as another company's admin call GET /api/v1/rules/automations/<id>.",
+                              "Negative: pause the same automation in two tabs (the second is stale)."
+                    ],
+                    "expected": "Step 2: the row with 'Service Desk', its trigger words and status ('Failing' when a run failed in the last 7 days). Step 3: the condition without editable fields, each run with Done / Skipped / Failed and why; a run on a ticket you may not open shows 'A record you cannot open'; the dry run says 'Of N recent records, it would run on M and skip K' and changes nothing. Step 4: toasts '… paused' / '… is on'; the audit log has rule.paused and rule.active. Step 5: no Automations menu entry and no access (403); 404 for the other company. Step 6: 'Someone changed this rule. Reload to see the latest.'",
+                    "stories": [
+                              "Screens/Platform/PLT-33…37, 44 · Rules (PLT-35 · Automations · live; live · none yet; Automation record · live)"
+                    ],
+                    "note": "Positive and negative (api rules-admin e2e: list with runs30 3, failures 1, Failing; record with 6 runs, private records unnamed; dry run changes nothing; pause and resume versioned and audited; stale 409; employee 403; company B empty list and 404; bad status 400. Kit automations-live.test 4; web nav test). Each module still edits its own rules (Desk set-up › Rules). Route /rules/automations (org.settings.manage)."
           }
 ]

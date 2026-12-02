@@ -331,7 +331,7 @@ describe('buildNav: Settings', () => {
   });
 
   it('the settings admin gets the S-7 pages (no retired Company rules), Countries and Translations; set-up pages follow their keys', () => {
-    expect(labels(nav(['org.settings.manage']), 'settings')).toEqual(['All settings', 'Set-up hub', 'Modules', 'Legal entities', 'Locations', 'Structure', 'Countries', 'Translations', 'Company & branding', 'Employee records', 'Set-up hub settings', 'Document types', 'Notifications', 'Policies', 'Help and tips', 'Expense settings', 'Performance settings', 'Assessment settings', 'Custom fields', 'Approvals', 'Access requests', 'Directory & privacy', 'Security rules', 'Onboarding & probation', 'Job changes & transfers', 'Exit & lifecycle policies', 'Assets', 'Employee relations & cases', 'Audit & data retention', 'Approval policies', 'Approval limits', 'Recycle bin', 'Attendance modes', 'Check-in & devices', 'Shifts & patterns', 'Weekly offs', 'Late & regularisation', 'Leave types', 'Holiday calendars', 'Leave year', 'Projects & timesheets', 'Visitors', 'Payroll policies', 'Payslip settings', 'Tax', 'Bonus & loan rules', 'Accounting & costing', 'Contract labour', 'Benefits & FBP', 'Hiring', 'Staffing desk']);
+    expect(labels(nav(['org.settings.manage']), 'settings')).toEqual(['All settings', 'Set-up hub', 'Modules', 'Legal entities', 'Locations', 'Structure', 'Countries', 'Translations', 'Company & branding', 'Employee records', 'Set-up hub settings', 'Document types', 'Notifications', 'Policies', 'Help and tips', 'Expense settings', 'Performance settings', 'Assessment settings', 'Custom fields', 'Approvals', 'Access requests', 'Directory & privacy', 'Security rules', 'Onboarding & probation', 'Job changes & transfers', 'Exit & lifecycle policies', 'Assets', 'Employee relations & cases', 'Audit & data retention', 'Approval policies', 'Approval limits', 'Automations', 'Recycle bin', 'Attendance modes', 'Check-in & devices', 'Shifts & patterns', 'Weekly offs', 'Late & regularisation', 'Leave types', 'Holiday calendars', 'Leave year', 'Projects & timesheets', 'Visitors', 'Payroll policies', 'Payslip settings', 'Tax', 'Bonus & loan rules', 'Accounting & costing', 'Contract labour', 'Benefits & FBP', 'Hiring', 'Staffing desk']);
     // Settings 6.1 Hiring: recruiting, hiring admins and HR read it (the API decides who changes it).
     expect(labels(nav(['ats.settings.manage']), 'settings')).toEqual(['All settings', 'Hiring']);
     // AS-2 (Settings 6.5): a test owner with only the assessments settings key gets that page and nothing else.
@@ -732,5 +732,18 @@ describe('buildNav: headcount and attrition (T2-G 47)', () => {
     expect(labels(nav(['people.analytics.view', 'employee.profile.view']), 'people')).toContain('Headcount and attrition');
     expect(labels(nav(['employee.profile.view']), 'people')).not.toContain('Headcount and attrition');
     expect(labels(nav(['people.analytics.view', 'employee.profile.view'], { support: true }), 'people')).not.toContain('Headcount and attrition');
+  });
+});
+
+describe('Platform tools group 3: the rules pages in Settings', () => {
+  const link = (n: ReturnType<typeof nav>, id: string) => n.find((x) => x.id === 'settings')?.sections.flatMap((sc) => sc.items).find((i) => i.id === id);
+  it('Automations for a System admin (org.settings.manage)', () => {
+    expect(link(nav(['org.settings.manage']), 'automations')?.href).toBe('/yx/settings/automations');
+    expect(activeLink(nav(['org.settings.manage']), '/yx/settings/automations/abc')?.link.label).toBe('Automations');
+  });
+  it('negative: HR without the settings key, an employee and support see no Automations', () => {
+    expect(link(nav(['org.structure.view', 'employee.profile.view']), 'automations')).toBeUndefined();
+    expect(link(nav([], { employee: true }), 'automations')).toBeUndefined();
+    expect(link(nav(['org.settings.manage'], { support: true }), 'automations')).toBeUndefined();
   });
 });
