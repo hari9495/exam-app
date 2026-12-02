@@ -30644,5 +30644,27 @@
                               "Screens/Time/TIM-35 · Open shifts and bids (Employee · open shifts to take (desk), Phone stories)"
                     ],
                     "note": "No new API: GET /time/me/open-shifts, POST /time/me/open-shifts/:id/claim and /withdraw (own record only; the API checks location, eligibility and the row lock). Menu entry Time › My time › Open shifts to take (yx-nav + test); the phone Time tab row now opens it. Kit roster-live +2; web yx-nav +1."
+          },
+          {
+                    "id": "MT-T2H-PHONE-4-PEOPLE",
+                    "area": "T2-H phone part 4, people: My assets, disability declaration and trading pre-clearance on a phone",
+                    "screen": "At phone width (390 x 844): AssetAcknowledgePhone (/yx/me/assets), DisabilityPhone (/yx/me/declarations), PreclearancePhone (/yx/me/declarations/pre-clearance)",
+                    "url": "http://localhost:3000/yx/me/assets, /yx/me/declarations, /yx/me/declarations/pre-clearance (390 x 844)",
+                    "account": "Employee arjun@demo-org.test (an asset issued and not yet acknowledged); a designated person for pre-clearance; an employee who is not designated.",
+                    "steps": [
+                              "As Arjun open My assets: press Acknowledge receipt on the waiting asset; press Report a problem.",
+                              "Open the asset again after IT took it back (or acknowledge twice in two browsers).",
+                              "Open Declarations › Disability: press Save declaration without the consent tick; tick it and answer Yes without a category; then complete it and save.",
+                              "As the designated person open Pre-clearance: press Request pre-clearance with nothing filled; fill and send; once approved, report the trade.",
+                              "As someone not designated open Pre-clearance at phone width.",
+                              "Widen past 768 px."
+                    ],
+                    "expected": "Step 1: toast 'You confirmed you have the <asset>' and the card says Acknowledged on <date>; Report a problem opens a new helpdesk ticket. Step 2: the refusal says why. Step 3: 'Tick the consent box first. Nothing is recorded without it.' and nothing saved; then the field errors; then saved (the toast). Step 4: field errors and nothing sent; then the request waits for the compliance officer; the trade report form after approval. Step 5: the not-designated message. Step 6: the desk pages. One full-width primary button on each phone form; tab bar fixed.",
+                    "stories": [
+                              "Screens/People/PPL-25 asset acknowledge (phone)",
+                              "Screens/People/PPL-38 disability declaration (phone)",
+                              "Screens/People/PPL-44 trading pre-clearance (phone)"
+                    ],
+                    "note": "No new API: each phone screen takes its desk page's live props. BfsiPhone not built: its design is a code-of-conduct attestation by OTP that the desk BFSI page does not have (question 2990). Kit: assets-phone 2, disability-live +1, preclearance-live +1."
           }
 ]

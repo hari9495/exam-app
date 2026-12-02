@@ -40,3 +40,5 @@ export {
 export { AlumniPortalScreen, NomineePortalScreen, type AlumniPortalScreenProps, type LiveAlumniPortal, type LivePortalDoc } from '../../portals/t9-workforce';
 export { PortalSignInScreen, type LiveOtpSignIn } from '../../portals/portals-kit';
 export { PreboardingPortalScreen, type LivePreboardingPortal, type PreboardingPortalScreenProps } from '../../portals/t9-workforce';
+// T2-H: Me › My assets on a phone (AssetAcknowledgePhone).
+export { AssetAcknowledgePhone, type LiveAssetAcknowledge } from '../assets';

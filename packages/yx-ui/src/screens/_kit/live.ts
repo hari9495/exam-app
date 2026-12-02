@@ -14,11 +14,11 @@ export type { MyRequest, NotifCategory, PlatformNotification } from '../platform
 // PPL-36 / PPL-37: possible same person, merge and unmerge.
 export { MergeReview, SamePersonQueue, type LiveMerge, type LiveSamePerson, type LiveUnmerge, type MergeKeep, type SamePersonRow } from '../people/relations';
 // PPL-44: trading pre-clearance (the person's own, and the compliance officer's decisions).
-export { PreclearanceQueue, TradingPreclearance, type LivePreclearance, type LivePreclearanceQueue, type PreclearanceInput, type PreclearanceItem, type PreclearanceRules, type TradingWindow, type TradingWindowInput } from '../people/selfservice';
+export { PreclearancePhone, PreclearanceQueue, TradingPreclearance, type LivePreclearance, type LivePreclearanceQueue, type PreclearanceInput, type PreclearanceItem, type PreclearanceRules, type TradingWindow, type TradingWindowInput } from '../people/selfservice';
 // PPL-43: BFSI annual declarations and the compliance officer's register.
 export { BfsiComplianceList, BfsiDeclarations, type BfsiHolding, type BfsiRelated, type LiveBfsi, type LiveBfsiRegister } from '../people/selfservice';
 // PPL-38: the disability declaration (the person's own, and the HR diversity role's list).
-export { DeclarationsSwitch, DisabilityDeclaration, type DeclarationsPage, type DisabilityInput, type LiveDisability, type LiveDisabilityList } from '../people/selfservice';
+export { DeclarationsSwitch, DisabilityDeclaration, DisabilityPhone, type DeclarationsPage, type DisabilityInput, type LiveDisability, type LiveDisabilityList } from '../people/selfservice';
 // PPL-46: the salary account abroad (HR's page and the person's own).
 export { InternationalBankPhone, InternationalBankTab, type LiveIntlBank, type LiveSplit, type SplitLineInput } from '../people/record';
 export { PersonWorkspace, type LiveRecord, type LiveRecordPay, type RecordAsset, type RecordDoc, type RecordSeat, type RecordEvent, type RecordFact, type RecordLearning, type RecordPerformance, type RecordRole, type RecordTab } from '../people/record';
