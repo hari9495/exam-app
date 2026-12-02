@@ -2,12 +2,13 @@
 
 import { useRouter } from 'next/navigation';
 import { useToast } from '@yukthix/ui';
-import { ProbationQueue } from '@yukthix/ui/frame';
+import { MobileProbationReviewScreen, ProbationQueue, type LiveProbation } from '@yukthix/ui/frame';
 import type { ProbationRow } from '@yukthix/ui/workforce';
 import { todayIst, useYxPermissions, loadState } from '../../../../../lib/yx-org';
 import { usePeople } from '../../../../../lib/yx-people';
 import { useLifeWrite } from '../../../../../lib/yx-lifecycle';
 import { useScope } from '../../../../../lib/yx-shell';
+import { usePhone } from '../../../../../lib/yx-phone';
 import { probationRows, RATING_SCORE } from '../../../../../lib/yx-onboarding';
 
 const id = encodeURIComponent;
@@ -27,24 +28,21 @@ export default function YxProbationPage() {
   const rows = list.data?.rows ?? [];
   const nameOf = (employeeId: string) => rows.find((r) => r.employeeId === employeeId)?.name ?? 'them';
   const hr = perms.has('employee.profile.view');
-  return (
-    <ProbationQueue
-      rows={probationRows(rows)}
-      today={day(list.data?.today ?? todayIst())}
-      persona={hr ? 'hr' : 'mgr'}
-      live={{
-        state: loadState(list),
-        onRetry: () => void list.refetch(),
-        canDecide: perms.has('employee.change.manage'),
-        onReview: async (employeeId, outcome, months, draft) => {
-          const comments = [draft.comments.trim(), outcome === 'extend' && draft.improve.trim() ? `To improve: ${draft.improve.trim()}` : ''].filter(Boolean).join('\n');
-          await lifeWrite('POST', `/lifecycle/probations/${id(employeeId)}/review`, { outcome, comments, ...(months ? { months } : {}), ...(draft.rating ? { rating: RATING_SCORE[draft.rating] } : {}) });
-          await list.refetch();
-          const name = nameOf(employeeId);
-          toast({ tone: 'success', title: outcome === 'confirm' ? `${name}'s confirmation sent to HR for approval` : outcome === 'extend' ? `${name}'s probation extended by ${months} month${months === 1 ? '' : 's'}` : `Your recommendation for ${name} sent to HR` });
-        },
-        onOpenApproval: () => router.push('/yx/people/changes'),
-      }}
-    />
-  );
+  const phone = usePhone();
+  const live: LiveProbation = {
+    state: loadState(list),
+    onRetry: () => void list.refetch(),
+    canDecide: perms.has('employee.change.manage'),
+    onReview: async (employeeId, outcome, months, draft) => {
+      const comments = [draft.comments.trim(), outcome === 'extend' && draft.improve.trim() ? `To improve: ${draft.improve.trim()}` : ''].filter(Boolean).join('\n');
+      await lifeWrite('POST', `/lifecycle/probations/${id(employeeId)}/review`, { outcome, comments, ...(months ? { months } : {}), ...(draft.rating ? { rating: RATING_SCORE[draft.rating] } : {}) });
+      await list.refetch();
+      const name = nameOf(employeeId);
+      toast({ tone: 'success', title: outcome === 'confirm' ? `${name}'s confirmation sent to HR for approval` : outcome === 'extend' ? `${name}'s probation extended by ${months} month${months === 1 ? '' : 's'}` : `Your recommendation for ${name} sent to HR` });
+    },
+    onOpenApproval: () => router.push('/yx/people/changes'),
+  };
+  const queue = { rows: probationRows(rows), today: day(list.data?.today ?? todayIst()), persona: hr ? ('hr' as const) : ('mgr' as const) };
+  // T2-H: on a phone, the designed Requests › Team › Probation review screen with the same queue and review call.
+  return phone ? <MobileProbationReviewScreen live={{ ...queue, live }} /> : <ProbationQueue {...queue} live={live} />;
 }

@@ -2,7 +2,9 @@
 // and the API's suggestions for the week. Nothing is saved here: accepted lines go into the timesheet grid, and the week
 // is saved through the normal timesheet save. Matching rules ("Manage rules") are not in the API yet (gap).
 import { useEffect, useRef, useState } from 'react';
-import { Button } from '../../components/button';
+import { ArrowLeft } from 'lucide-react';
+import { Button, IconButton } from '../../components/button';
+import { PhoneFrame } from '../_kit/frames';
 import { AiBadge, Badge } from '../../components/display';
 import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, Skeleton } from '../../components/feedback';
@@ -40,7 +42,7 @@ const SUGG_MAIN = { flexBasis: 'calc(var(--yx-space-16) * 5)' } as const;
 const nowrap = { whiteSpace: 'nowrap' } as const;
 const NOT_ON = 'Timesheet suggestions from your tools are not set up for your company. Ask HR to turn them on, or fill the week by hand.';
 
-export function LivePrefillDrawer({ open, onOpenChange, live, week, projects, lines, onLinesChange }: { open: boolean; onOpenChange: (o: boolean) => void; live: LivePrefill; week: string; projects: PrefillProject[]; lines: TimesheetLine[]; onLinesChange: (l: TimesheetLine[]) => void }) {
+export function LivePrefillDrawer({ open, onOpenChange, live, week, projects, lines, onLinesChange, phone }: { /** T2-H: the TIM-43 phone page instead of the drawer. */ phone?: boolean; open: boolean; onOpenChange: (o: boolean) => void; live: LivePrefill; week: string; projects: PrefillProject[]; lines: TimesheetLine[]; onLinesChange: (l: TimesheetLine[]) => void }) {
   const { toast } = useToast();
   const tools = live.tools.data;
   const sugg = live.suggestions.data;
@@ -225,6 +227,17 @@ export function LivePrefillDrawer({ open, onOpenChange, live, week, projects, li
     );
   };
 
+  if (phone)
+    return open ? (
+      <PhoneFrame tab="time" title="Pre-fill" back={<IconButton icon={ArrowLeft} label="Back to timesheet" onClick={() => onOpenChange(false)} />}>
+        {body()}
+        <p className="yx-tim-note">You still save and submit the week yourself.</p>
+        <div className="yx-tim-sheet-actions">
+          {tools?.enabled && fresh.length > 0 && <Button variant="approve" fullWidth onClick={acceptAll}>Accept all new ({fresh.length})</Button>}
+          <Button fullWidth onClick={() => onOpenChange(false)}>Back to timesheet</Button>
+        </div>
+      </PhoneFrame>
+    ) : null;
   return (
     <Drawer
       open={open}

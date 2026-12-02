@@ -1,8 +1,9 @@
 // Batch G2 item 73 (M09 Q4, answer 2603): ENG-08 Give kudos and ENG-09 Recognition wall with real records, badges only
 // (no points, so no leaderboard). GiveKudosScreen and RecognitionWallScreen (engage-recognition.tsx) render these with `live`.
 import { useState } from 'react';
-import { Gift } from 'lucide-react';
-import { Button } from '../../components/button';
+import { ArrowLeft, Gift } from 'lucide-react';
+import { Button, IconButton } from '../../components/button';
+import { PhoneFrame } from '../_kit/frames';
 import { Text } from '../../components/foundations';
 import { EmptyState, ErrorState, InlineAlert, Skeleton } from '../../components/feedback';
 import { Card, PageHeader } from '../../components/shell';
@@ -36,7 +37,7 @@ export interface LiveGiveKudos {
   defaults?: { to?: string[] };
 }
 
-export function LiveGiveKudosScreen({ live }: { live: LiveGiveKudos }) {
+export function LiveGiveKudosScreen({ live, phone }: { live: LiveGiveKudos; phone?: boolean }) {
   const { toast } = useToast();
   const [to, setTo] = useState<string[]>(live.defaults?.to ?? []);
   const [value, setValue] = useState<string | null>(null);
@@ -66,6 +67,48 @@ export function LiveGiveKudosScreen({ live }: { live: LiveGiveKudos }) {
       setBusy(false);
     }
   };
+  const fields = !o ? (
+        <Skeleton height={240} />
+      ) : (
+        <div className="yx-growth-stack">
+          {failed && <InlineAlert tone="danger" title="Not sent">{failed}</InlineAlert>}
+          <FormField id="kd-to" label="Who do you want to thank?" required error={early.errorOf('kd-to')}>
+            <MultiSelect value={to} onChange={setTo} onSearchChange={live.onSearch} options={o.people.map((p) => ({ value: p.id, label: p.name }))} placeholder="Search people" />
+          </FormField>
+          <FormField id="kd-value" label="Company value" required error={early.errorOf('kd-value')}>
+            <RadioGroup aria-label="Company value" value={value ?? ''} onChange={setValue} options={o.values.map((x) => ({ value: x, label: x }))} />
+          </FormField>
+          {o.badges.length > 0 && (
+            <FormField label="Badge" optional>
+              <Select value={badge} onChange={setBadge} clearable placeholder="No badge" options={o.badges.map((b) => ({ value: b, label: b }))} />
+            </FormField>
+          )}
+          <FormField id="kd-msg" label="Message" required error={early.errorOf('kd-msg')}>
+            <TextArea value={msg} onChange={setMsg} rows={3} maxLength={1000} />
+          </FormField>
+          {held && (
+            <InlineAlert tone="warning" title="This kudos will be held for review">
+              It contains a word on the company’s blocked list. Edit it, or send and a moderator will decide.
+            </InlineAlert>
+          )}
+          <div className="yx-growth-effect" aria-live="polite">
+            <span className="yx-growth-effect__title">When you send</span>
+            <ul>
+              <li>Posted in the company feed and shown on the recognition wall.</li>
+              <li>The people you thank are told.</li>
+            </ul>
+          </div>
+        </div>
+      );
+  if (phone)
+    return (
+      <PhoneFrame tab="home" title="Give kudos" back={<IconButton icon={ArrowLeft} label="Back" onClick={live.onClose} />}>
+        {fields}
+        <Button variant="primary" icon={Gift} fullWidth loading={busy} onClick={() => void send()}>
+          Send kudos
+        </Button>
+      </PhoneFrame>
+    );
   return (
     <GrowthFrame area="engage" active="Recognition" persona="emp">
       <PageHeader title="Recognition" />
@@ -82,39 +125,7 @@ export function LiveGiveKudosScreen({ live }: { live: LiveGiveKudos }) {
           </div>
         }
       >
-        {!o ? (
-          <Skeleton height={240} />
-        ) : (
-          <div className="yx-growth-stack">
-            {failed && <InlineAlert tone="danger" title="Not sent">{failed}</InlineAlert>}
-            <FormField id="kd-to" label="Who do you want to thank?" required error={early.errorOf('kd-to')}>
-              <MultiSelect value={to} onChange={setTo} onSearchChange={live.onSearch} options={o.people.map((p) => ({ value: p.id, label: p.name }))} placeholder="Search people" />
-            </FormField>
-            <FormField id="kd-value" label="Company value" required error={early.errorOf('kd-value')}>
-              <RadioGroup aria-label="Company value" value={value ?? ''} onChange={setValue} options={o.values.map((x) => ({ value: x, label: x }))} />
-            </FormField>
-            {o.badges.length > 0 && (
-              <FormField label="Badge" optional>
-                <Select value={badge} onChange={setBadge} clearable placeholder="No badge" options={o.badges.map((b) => ({ value: b, label: b }))} />
-              </FormField>
-            )}
-            <FormField id="kd-msg" label="Message" required error={early.errorOf('kd-msg')}>
-              <TextArea value={msg} onChange={setMsg} rows={3} maxLength={1000} />
-            </FormField>
-            {held && (
-              <InlineAlert tone="warning" title="This kudos will be held for review">
-                It contains a word on the company’s blocked list. Edit it, or send and a moderator will decide.
-              </InlineAlert>
-            )}
-            <div className="yx-growth-effect" aria-live="polite">
-              <span className="yx-growth-effect__title">When you send</span>
-              <ul>
-                <li>Posted in the company feed and shown on the recognition wall.</li>
-                <li>The people you thank are told.</li>
-              </ul>
-            </div>
-          </div>
-        )}
+        {fields}
       </Drawer>
     </GrowthFrame>
   );

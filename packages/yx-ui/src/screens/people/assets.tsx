@@ -8,7 +8,7 @@ import { DataTable, type TableColumn } from '../../components/table';
 import { FilterBar, type FilterFieldDef } from '../../components/filters';
 import { ConfirmDialog, Dialog } from '../../components/overlay';
 import { Badge } from '../../components/display';
-import { EmptyState, ErrorState, InlineAlert, NoAccessState } from '../../components/feedback';
+import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
 import { FormField, useTooEarly } from '../../components/field';
 import { PersonPicker, Select } from '../../components/select';
 import { DatePicker } from '../../components/date';
@@ -17,6 +17,7 @@ import { Switch } from '../../components/choice';
 import { MenuItem } from '../../components/menu';
 import { Text } from '../../components/foundations';
 import { formatDate } from '../../lib/format';
+import type { MyAsset } from './live/types';
 import { matchesFilter, type FilterValue } from '../../lib/table';
 import { successionRisk, type Persona, type Readiness } from './people-logic';
 import { ASSETS, SUCCESSION } from './people-data';
@@ -423,7 +424,77 @@ function SampleAssetRegister({ rows, dialog = null, persona = 'hr' }: { rows: As
 }
 
 // PPL-25 · phone (employee acknowledgement)
-export function AssetAcknowledgePhone({ acknowledged = false }: { acknowledged?: boolean }) {
+/** T2-H: my assets on a phone (Me › My assets' own call); each one waiting is confirmed with the same acknowledge. */
+export interface LiveAssetAcknowledge {
+  state: 'ready' | 'loading' | 'error' | 'no-access';
+  onRetry: () => void;
+  rows: MyAsset[] | null;
+  onAcknowledge: (a: MyAsset) => Promise<unknown>;
+  /** Report a problem: the helpdesk's raise form. */
+  reportHref?: string;
+}
+
+function LiveAssetAcknowledge({ live }: { live: LiveAssetAcknowledge }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const ack = async (a: MyAsset) => {
+    setBusy(a.assignmentId);
+    setFailed(null);
+    try {
+      await live.onAcknowledge(a);
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : 'Not confirmed. Try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+  const rows = live.rows ?? [];
+  return (
+    <PhoneFrame tab="me" title="My assets">
+      {live.state === 'loading' ? (
+        <Skeleton height={160} />
+      ) : live.state === 'error' || live.state === 'no-access' ? (
+        <ErrorState title="We couldn't load your assets." description="Try again in a moment." onRetry={live.onRetry} />
+      ) : rows.length ? (
+        rows.map((a) => (
+          <Card key={a.assignmentId} title={a.name}>
+            <dl className="yx-ppl__rail-facts">
+              <div><dt>Tag</dt><dd className="yx-mono">{a.tag}</dd></div>
+              {a.serial && <div><dt>Serial</dt><dd className="yx-mono">{a.serial}</dd></div>}
+              <div><dt>Issued</dt><dd>{formatDate(new Date(`${a.issuedOn.slice(0, 10)}T00:00:00`))}</dd></div>
+              <div><dt>Condition</dt><dd>{a.condition}</dd></div>
+            </dl>
+            {a.acknowledgedAt || a.ackNone ? (
+              <Text as="p" tone="secondary">{a.acknowledgedAt ? `Acknowledged on ${formatDate(new Date(a.acknowledgedAt))}.` : 'Your company asks no confirmation for this.'}</Text>
+            ) : (
+              <>
+                <Text as="p">By acknowledging, you confirm you received this asset in the condition shown and will return it when asked or when you leave.</Text>
+                <Button variant="primary" fullWidth loading={busy === a.assignmentId} onClick={() => void ack(a)}>
+                  Acknowledge receipt
+                </Button>
+              </>
+            )}
+          </Card>
+        ))
+      ) : (
+        <EmptyState compact title="No assets issued to you." />
+      )}
+      {failed && <InlineAlert tone="danger" title="Not confirmed">{failed}</InlineAlert>}
+      {live.reportHref && rows.length > 0 && (
+        <Button fullWidth asChild>
+          <a href={live.reportHref}>Report a problem</a>
+        </Button>
+      )}
+    </PhoneFrame>
+  );
+}
+
+export function AssetAcknowledgePhone({ acknowledged = false, live }: { acknowledged?: boolean; live?: LiveAssetAcknowledge }) {
+  if (live) return <LiveAssetAcknowledge live={live} />;
+  return <SampleAssetAcknowledgePhone acknowledged={acknowledged} />;
+}
+
+function SampleAssetAcknowledgePhone({ acknowledged }: { acknowledged: boolean }) {
   const { toast } = useSay();
   const [ack, setAck] = useState(acknowledged);
   return (

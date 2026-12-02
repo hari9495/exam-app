@@ -1,10 +1,11 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ReferralsScreen, type ReferInput } from '@yukthix/ui/hiring';
+import { ReferralsPhone, ReferralsScreen, type ReferInput } from '@yukthix/ui/hiring';
 import { apiFetch } from '../../../../../lib/api-client';
 import { useAuth } from '../../../../../lib/auth-context';
 import { loadState } from '../../../../../lib/yx-org';
+import { usePhone } from '../../../../../lib/yx-phone';
 import { referralRow, todayInIndia, type ApiReferral } from '../../../../../lib/yx-hiring-costs';
 
 type Job = { id: string; title: string; location: string | null; department: string | null };
@@ -20,8 +21,10 @@ export default function YxReferralsPage() {
   const jobs = useQuery(get<Job[]>('/referrals/jobs'));
   const policy = useQuery(get<{ bonusInr: number; qualifyDays: number }>('/referrals/policy'));
   const state = loadState(mine, jobs, policy);
+  // T2-H: on a phone, the designed phone screen with the same data and calls.
+  const Screen = usePhone() ? ReferralsPhone : ReferralsScreen;
   return (
-    <ReferralsScreen
+    <Screen
       jobs={(jobs.data ?? []).map((j) => ({ id: j.id, title: j.title, location: j.location ?? '' }))}
       referrals={(mine.data ?? []).map(referralRow)}
       today={todayInIndia()}

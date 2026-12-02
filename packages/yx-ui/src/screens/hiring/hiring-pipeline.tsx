@@ -1668,8 +1668,8 @@ export interface LiveScorecard {
 }
 
 // HIR-07
-export function ScorecardScreen(props: ScorecardFormProps | { live: LiveScorecard }) {
-  if ('live' in props) return <LiveScorecardView live={props.live} />;
+export function ScorecardScreen(props: ScorecardFormProps | { live: LiveScorecard; phone?: boolean }) {
+  if ('live' in props) return <LiveScorecardView live={props.live} phone={props.phone} />;
   return (
     <HireFrame active="Interviews">
       <PageHeader title={`Scorecard · ${props.candidate}`} description={`${props.round} · Senior QA Engineer · rate each skill against its pass bar`} />
@@ -1691,14 +1691,25 @@ const SOURCE_TEXT: Record<string, string> = { application: 'Careers site', reapp
 export const sourceText = (s: string | null | undefined) => (s ? (SOURCE_TEXT[s] ?? s) : 'Added by the team');
 const recText = (r: string | null) => LIVE_RECS.find((x) => x.value === r)?.label ?? '—';
 
-function LiveScorecardView({ live }: { live: LiveScorecard }) {
+/** HIR-07 (phone): the same data and actions inside the phone frame (no tab bar, like the design). */
+function ScorecardFrame({ phone, children }: { phone?: boolean; children: ReactNode }) {
+  return phone ? (
+    <PhoneFrame tab="requests" title="Scorecard" hideTabs>
+      {children}
+    </PhoneFrame>
+  ) : (
+    <HireFrame active="Interviews">{children}</HireFrame>
+  );
+}
+
+function LiveScorecardView({ live, phone }: { live: LiveScorecard; phone?: boolean }) {
   const toast = useToastIfAny();
   const [cancelling, setCancelling] = useState(false);
   const [resending, setResending] = useState(false);
   const v = live.view;
   if (live.state !== 'ready' || !v)
     return (
-      <HireFrame active="Interviews">
+      <ScorecardFrame phone={phone}>
         {live.state === 'loading' ? (
           <div className="yx-hire-stack" role="status" aria-busy="true" aria-label="Loading the interview">
             <Skeleton height={64} />
@@ -1711,7 +1722,7 @@ function LiveScorecardView({ live }: { live: LiveScorecard }) {
         ) : (
           <EmptyState title="Not found" description="This interview doesn't exist." action={<Button onClick={live.onBack}>Back to interviews</Button>} />
         )}
-      </HireFrame>
+      </ScorecardFrame>
     );
   const iv = v.interview;
   const t = v.template;
@@ -1728,9 +1739,9 @@ function LiveScorecardView({ live }: { live: LiveScorecard }) {
     ).finally(() => setResending(false));
   };
   return (
-    <HireFrame active="Interviews">
+    <ScorecardFrame phone={phone}>
       <PageHeader
-        title={`Scorecard · ${iv.candidateName}`}
+        title={phone ? iv.candidateName : `Scorecard · ${iv.candidateName}`}
         description={`${slot ? istWhen(slot.startsAt) : 'Time not fixed yet'} · ${iv.jobTitle} · ${iv.location}`}
         status={cancelled ? <Badge tone="neutral">Cancelled</Badge> : !iv.slots.some((s) => s.confirmed) ? <Badge tone="info">Time not confirmed</Badge> : undefined}
         actions={
@@ -1862,7 +1873,7 @@ function LiveScorecardView({ live }: { live: LiveScorecard }) {
           }}
         />
       )}
-    </HireFrame>
+    </ScorecardFrame>
   );
 }
 
@@ -1873,7 +1884,8 @@ const toInput = (items: { id: string }[], x: ScorecardValue): ScorecardInput => 
 });
 
 // HIR-07 (phone)
-export function ScorecardPhone(props: ScorecardFormProps) {
+export function ScorecardPhone(props: ScorecardFormProps | { live: LiveScorecard }) {
+  if ('live' in props) return <ScorecardScreen live={props.live} phone />;
   return (
     <PhoneFrame tab="requests" title="Scorecard" hideTabs>
       <Text weight="semibold">{props.candidate}</Text>

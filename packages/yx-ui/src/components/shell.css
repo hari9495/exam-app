@@ -32,6 +32,7 @@
 .yx-shell__skip {
   position: absolute; left: var(--yx-space-2); top: var(--yx-space-2); z-index: var(--yx-z-toast);
   transform: translateY(-200%);
+  display: inline-flex; align-items: center; min-height: var(--yx-target-min);
   padding: var(--yx-space-2) var(--yx-space-3);
   background: var(--yx-color-bg-raised); color: var(--yx-color-link);
   border: var(--yx-border-width) solid var(--yx-color-border-strong); border-radius: var(--yx-radius-control);
@@ -233,6 +234,8 @@
 .yx-crumbs__link:hover { color: var(--yx-color-link); text-decoration: underline; text-underline-offset: var(--yx-space-half); }
 .yx-crumbs__sep { color: var(--yx-color-text-muted); }
 .yx-crumbs__current { color: var(--yx-color-text); font-weight: var(--yx-weight-medium); }
+/* Phone: a short crumb ("Me") is still a 44 px target (T2-H walk, 2 Dec 2026). */
+@media (max-width: 767px) { .yx-crumbs__link { min-width: var(--yx-target-min); justify-content: center; } }
 
 /* ---------- Tabs ---------- */
 .yx-tabs { display: flex; flex-direction: column; min-width: 0; }

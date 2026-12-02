@@ -31,7 +31,7 @@ export type { LiveKiosk, KioskInfo, KioskToday, KioskPunched, KioskLeave, KioskT
 export { FieldForceScreen } from '../field';
 export type { LiveFieldForce, FieldMap, FieldMapPerson, FieldMapVisit, FieldPersonDay, FieldFence } from '../field-force-live';
 // Hybrid office days (TIM-41) and timesheet pre-fill from my tools (TIM-43): the designed screens with `live`.
-export { HybridPlannerScreen } from '../roster';
+export { HybridPhone, HybridPlannerScreen } from '../roster';
 export type { LiveHybrid, HybridMe, HybridTeam, HybridCompliance, HybridPolicyGroup, HybridDay, HybridRule, HybridPlace } from '../hybrid-live';
 export type { LivePrefill, PrefillTools, PrefillSuggestions, ToolProvider } from '../prefill-live';
 // Open shifts and bids (TIM-35) and standby and call-out (TIM-38): the designed screens with `live`; OpenShiftsPanel is the

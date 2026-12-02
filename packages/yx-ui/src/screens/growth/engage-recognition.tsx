@@ -37,8 +37,8 @@ export interface KudosSheetProps {
 
 /** ENG-08 Give kudos (T4): people, a company value (required), optional badge and points; approval above threshold (YX-ENG-06). */
 /** ENG-08; batch G2 item 73: with `live`, kudos to colleagues (badges only). */
-export function GiveKudosScreen(props: KudosSheetProps | { live: LiveGiveKudos }) {
-  return 'live' in props ? <LiveGiveKudosScreen live={props.live} /> : <GiveKudosDesign {...props} />;
+export function GiveKudosScreen(props: KudosSheetProps | { live: LiveGiveKudos; /** T2-H: the Home › Give kudos phone screen. */ phone?: boolean }) {
+  return 'live' in props ? <LiveGiveKudosScreen live={props.live} phone={props.phone} /> : <GiveKudosDesign {...props} />;
 }
 
 function GiveKudosDesign({ device = 'desktop', me, people, values, badges, points, defaults = {}, sent }: KudosSheetProps) {

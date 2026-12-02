@@ -2527,33 +2527,53 @@ export function InternalJobsScreen({ jobs, applications, applyFor = null, eligib
   );
 }
 
-// HIR-13 (phone)
-export function InternalJobsPhone({ jobs, applications, applyFor = null, eligible = true }: InternalJobsProps) {
+// HIR-13 (phone): live takes the desk page's data and calls (T2-H).
+export function InternalJobsPhone({ jobs, applications, applyFor = null, eligible = true, live }: InternalJobsProps) {
   const [apply, setApply] = useState<string | null>(applyFor);
   const job = jobs.find((j) => j.id === apply);
+  const form = useInternalApply(job, live, () => setApply(null));
+  const canApply = live ? live.eligibility.eligible : eligible;
+  const state = live?.state ?? 'ready';
   return (
     <PhoneFrame tab="me" title="Internal jobs">
-      <InternalJobCards jobs={jobs} onApply={setApply} />
-      <Text weight="semibold">My applications</Text>
-      {applications.map((a) => (
-        <div key={a.id} className="yx-hire-row">
-          <Text>{a.job}</Text>
-          {a.waitingForManager && <Text size="sm" tone="secondary">Waiting for your manager</Text>}
-          <Badge tone={APP_TONE[a.status]}>{a.status}</Badge>
+      {state === 'loading' ? (
+        <div className="yx-hire-stack" role="status" aria-busy="true" aria-label="Loading internal jobs">
+          <Skeleton height={120} />
+          <Skeleton height={120} />
         </div>
-      ))}
+      ) : state === 'error' ? (
+        <ErrorState title="Couldn't load internal jobs" description="Check your connection and try again." onRetry={live?.onRetry} />
+      ) : (
+        <>
+          {live && jobs.length === 0 ? <EmptyState compact title="No internal openings right now." /> : <InternalJobCards jobs={jobs} onApply={setApply} />}
+          <Text weight="semibold">My applications</Text>
+          {live && applications.length === 0 && (
+            <Text as="p" tone="secondary">
+              You haven&rsquo;t applied to any internal job yet.
+            </Text>
+          )}
+          {applications.map((a) => (
+            <div key={a.id} className="yx-hire-row">
+              <Text>{a.job}</Text>
+              {a.waitingForManager && <Text size="sm" tone="secondary">Waiting for your manager</Text>}
+              <Badge tone={APP_TONE[a.status]}>{a.status}</Badge>
+            </div>
+          ))}
+        </>
+      )}
       {job && (
         <BottomSheet
           open
           onOpenChange={(o) => !o && setApply(null)}
           title={`Apply for ${job.title}`}
           footer={
-            <Button variant="primary" fullWidth disabled={!eligible}>
+            // Live: never disabled; pressed too early or while not yet eligible, it says why (founder rule).
+            <Button variant="primary" fullWidth disabled={!live && !eligible} loading={form.busy} onClick={live ? () => void form.send() : undefined}>
               Send application
             </Button>
           }
         >
-          <InternalApplyForm job={job} eligible={eligible} />
+          <InternalApplyForm job={job} eligible={canApply} live={live} form={live ? form : undefined} />
         </BottomSheet>
       )}
     </PhoneFrame>
@@ -2788,26 +2808,35 @@ export function ReferralsScreen({ jobs, referrals, today, referOpen = false, dup
   );
 }
 
-// HIR-12 (phone)
-export function ReferralsPhone({ jobs, referrals, today, referOpen = false }: { jobs: ReferJob[]; referrals: Referral[]; today: Date; referOpen?: boolean }) {
+// HIR-12 (phone): live takes the desk page's data and calls (T2-H).
+export function ReferralsPhone({ jobs, referrals, today, referOpen = false, live }: { jobs: ReferJob[]; referrals: Referral[]; today: Date; referOpen?: boolean; live?: LiveReferrals }) {
   const [open, setOpen] = useState(referOpen);
+  const form = useReferForm(jobs, live, () => setOpen(false));
+  const state = live?.state ?? 'ready';
   return (
     <PhoneFrame tab="me" title="Referrals">
       <Button variant="primary" icon={UserPlus} fullWidth onClick={() => setOpen(true)}>
         Refer someone
       </Button>
-      <ReferralRows rows={referrals} today={today} />
+      {state === 'loading' ? (
+        <Skeleton height={240} />
+      ) : state === 'error' ? (
+        <ErrorState title="Couldn't load your referrals" description="Check your connection and try again." onRetry={live?.onRetry} />
+      ) : (
+        <ReferralRows rows={referrals} today={today} days={live?.qualifyDays ?? 90} />
+      )}
       <BottomSheet
         open={open}
         onOpenChange={setOpen}
         title="Refer someone"
         footer={
-          <Button variant="primary" fullWidth>
+          // Live: never disabled; pressed too early, it shows what is missing (founder rule).
+          <Button variant="primary" fullWidth loading={form.busy} onClick={live ? () => void form.send() : undefined}>
             Send referral
           </Button>
         }
       >
-        <ReferForm jobs={jobs} />
+        {live && jobs.length === 0 ? <EmptyState compact title="No open jobs right now." description="Come back when a job opens. You can refer people to any open job." /> : <ReferForm jobs={jobs} form={live ? form : undefined} />}
       </BottomSheet>
     </PhoneFrame>
   );

@@ -1,11 +1,12 @@
 'use client';
 
 import { useParams, useRouter } from 'next/navigation';
-import { ScorecardScreen, type InterviewView, type LiveScorecard, type Participant } from '@yukthix/ui/hiring';
+import { ScorecardPhone, ScorecardScreen, type InterviewView, type LiveScorecard, type Participant } from '@yukthix/ui/hiring';
 import { useYxPermissions } from '../../../../../../lib/yx-org';
 import { apiFetch } from '../../../../../../lib/api-client';
 import { useAuth } from '../../../../../../lib/auth-context';
 import { useApiWrite, useHiring, useHiringWrite } from '../../../../../../lib/yx-hiring';
+import { usePhone } from '../../../../../../lib/yx-phone';
 
 // Hiring › one interview (HIR-07): the designed ScorecardScreen with `live`. A panellist fills their own scorecard (a
 // draft only they see; submitted = read-only, audited); recruiters and the job's hiring manager read every submitted
@@ -38,8 +39,10 @@ export default function YxInterviewPage() {
   const status = (view.error as { status?: number } | null)?.status;
   const state: LiveScorecard['state'] = view.isError ? (status === 403 ? 'denied' : status === 404 || status === 400 ? 'not-found' : 'error') : view.data ? 'ready' : 'loading';
   const v = view.data;
+  // T2-H: on a phone, the designed HIR-07 phone screen with the same data and calls.
+  const Screen = usePhone() ? ScorecardPhone : ScorecardScreen;
   return (
-    <ScorecardScreen
+    <Screen
       live={{
         state,
         onRetry: () => void view.refetch(),

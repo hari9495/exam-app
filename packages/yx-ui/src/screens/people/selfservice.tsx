@@ -24,7 +24,7 @@ import { formatDate, formatINR } from '../../lib/format';
 import { dayKey } from '../../lib/dates';
 import { addDays, daysBetween, ifscBank, isIfsc, isPan, preclearanceState } from './people-logic';
 import { ACCESS_LOG } from './people-data';
-import { ClassBadge, ListSkeleton, MeFrame, PeopleFrame, Segment, StatusBadge, useSay } from './people-kit';
+import { ClassBadge, ListSkeleton, MeFrame, MePageFrame, PeopleFrame, Segment, StatusBadge, useSay } from './people-kit';
 import { useRun } from '../org/org-kit';
 import { KIND_FIELDS } from '../access/profile';
 import type { AccessLog, ChangeForm, ProfileRequest, ProfileRequestInput, RequestKind } from '../access/types';
@@ -818,7 +818,7 @@ const noConsent = (say: (why: string) => void) => {
 };
 
 // PPL-38
-export function DisabilityDeclaration({ declared = false, persona = 'emp', live, liveList, switcher }: { declared?: boolean; persona?: 'emp' | 'hr'; live?: LiveDisability; liveList?: LiveDisabilityList; switcher?: ReactNode }) {
+export function DisabilityDeclaration({ declared = false, persona = 'emp', live, liveList, switcher, phone }: { declared?: boolean; persona?: 'emp' | 'hr'; live?: LiveDisability; liveList?: LiveDisabilityList; switcher?: ReactNode; /** T2-H: the person's own form in the phone layout (DisabilityPhone). */ phone?: boolean }) {
   const [consent, setConsent] = useState(declared);
   const [form, setForm] = useState<DisabilityForm>({ answer: 'yes', category: null, percent: null, validUntil: null, certificateId: null, adjustments: '' });
   const [withdrawing, setWithdrawing] = useState(false);
@@ -923,7 +923,7 @@ export function DisabilityDeclaration({ declared = false, persona = 'emp', live,
     );
   }
   if (live && live.state !== 'ready')
-    return <MeFrame active="Declarations">{live.state === 'error' ? <ErrorState title="We couldn't load your declaration" description="Check your connection and try again." onRetry={live.onRetry} /> : <ListSkeleton label="Loading your declaration" />}</MeFrame>;
+    return <MePageFrame phone={phone} active="Declarations" title="Disability declaration">{live.state === 'error' ? <ErrorState title="We couldn't load your declaration" description="Check your connection and try again." onRetry={live.onRetry} /> : <ListSkeleton label="Loading your declaration" />}</MePageFrame>;
   const d = live?.declaration;
   const isDeclared = live ? Boolean(d) : declared;
   const verified = live ? d?.certificate?.status === 'verified' : true;
@@ -934,8 +934,7 @@ export function DisabilityDeclaration({ declared = false, persona = 'emp', live,
     void run('save', async () => (await live!.onSave({ consent: true, answer: form.answer, ...(form.answer === 'yes' ? { category: form.category!, percent: form.percent!, certificateDocumentId: form.certificateId!, ...(form.adjustments.trim() ? { adjustments: form.adjustments.trim() } : {}) } : {}) }), toast({ tone: 'success', title: 'Declaration saved' })));
   };
   return (
-    <MeFrame active="Declarations">
-      <PageHeader title="Disability declaration" status={isDeclared && (!d || d.answer === 'yes') ? <StatusBadge status={verified ? 'Verified' : rejected ? 'Rejected' : 'Waiting'} /> : undefined} />
+    <MePageFrame phone={phone} active="Declarations" title="Disability declaration" status={isDeclared && (!d || d.answer === 'yes') ? <StatusBadge status={verified ? 'Verified' : rejected ? 'Rejected' : 'Waiting'} /> : undefined}>
       {switcher}
       {isDeclared ? (
         <Card title="Your declaration" actions={<Button variant="danger" onClick={live ? () => setWithdrawing(true) : undefined}>Withdraw consent</Button>}>
@@ -970,9 +969,9 @@ export function DisabilityDeclaration({ declared = false, persona = 'emp', live,
           {sv.showErrors && <ErrorSummary errors={sv.shownErrors} />}
           <DisabilityFields consent={consent} setConsent={setConsent} company={live?.company} live={live ? { form, set: (x) => setForm((o) => ({ ...o, ...x })), errorOf: sv.errorOf, onUpload: live.onUpload } : undefined} />
           {error && <InlineAlert tone="danger" title="Not saved">{error}</InlineAlert>}
-          <div className="yx-ppl__row">
-            <Button onClick={live?.onSkip}>Skip</Button>
-            <Button variant="primary" loading={busy === 'save'} onClick={live ? save : () => !consent && noConsent(say)}>
+          <div className={phone ? 'yx-ppl__stack' : 'yx-ppl__row'}>
+            {!phone && <Button onClick={live?.onSkip}>Skip</Button>}
+            <Button variant="primary" fullWidth={phone} loading={busy === 'save'} onClick={live ? save : () => !consent && noConsent(say)}>
               Save declaration
             </Button>
           </div>
@@ -981,12 +980,17 @@ export function DisabilityDeclaration({ declared = false, persona = 'emp', live,
       {live && (
         <ConfirmDialog open={withdrawing} onOpenChange={setWithdrawing} title="Withdraw your consent?" consequence="What you declared is cleared and nobody sees it any more. The audit trail keeps only that you withdrew." confirmLabel="Withdraw consent" destructive onConfirm={() => live.onWithdraw()} />
       )}
-    </MeFrame>
+    </MePageFrame>
   );
 }
 
 // PPL-38 · phone
-export function DisabilityPhone() {
+export function DisabilityPhone({ live }: { /** T2-H: my declaration on a phone, the same form and calls. */ live?: LiveDisability } = {}) {
+  if (live) return <DisabilityDeclaration live={live} phone />;
+  return <SampleDisabilityPhone />;
+}
+
+function SampleDisabilityPhone() {
   const [consent, setConsent] = useState(false);
   const { say } = useSay();
   return (
@@ -1529,13 +1533,12 @@ function TradeReport({ item, today, live }: { item: PreclearanceItem; today: Dat
   );
 }
 
-function LivePreclearancePage({ today, live, switcher }: { today: Date; live: LivePreclearance; switcher?: ReactNode }) {
+function LivePreclearancePage({ today, live, switcher, phone }: { today: Date; live: LivePreclearance; switcher?: ReactNode; phone?: boolean }) {
   const [asking, setAsking] = useState(false);
   const item = live.requests[0];
   const state = (i: PreclearanceItem) => (i.status === 'Done' ? 'trade reported' : i.status === 'Expired' ? 'expired: report or re-apply' : 'valid');
   return (
-    <MeFrame active="Declarations">
-      <PageHeader title="Trading pre-clearance" description={preclearDescription(live.rules)} actions={item && !asking && item.status !== 'Pending' ? <Button onClick={() => setAsking(true)}>New request</Button> : undefined} />
+    <MePageFrame phone={phone} active="Declarations" title={phone ? 'Pre-clearance' : 'Trading pre-clearance'} description={preclearDescription(live.rules)} actions={item && !asking && item.status !== 'Pending' ? <Button fullWidth={phone} onClick={() => setAsking(true)}>New request</Button> : undefined}>
       {switcher}
       {live.window && (
         <InlineAlert tone="danger" title={`Trading window closed until ${formatDate(live.window.endsOn)}`}>
@@ -1563,14 +1566,14 @@ function LivePreclearancePage({ today, live, switcher }: { today: Date; live: Li
           </div>
         </Card>
       )}
-    </MeFrame>
+    </MePageFrame>
   );
 }
 
 // PPL-44
-export function TradingPreclearance({ view = 'request', today, live, switcher, notDesignated = false }: { view?: PreclearView; today: Date; live?: LivePreclearance; switcher?: ReactNode; notDesignated?: boolean }) {
+export function TradingPreclearance({ view = 'request', today, live, switcher, notDesignated = false, phone }: { view?: PreclearView; today: Date; live?: LivePreclearance; switcher?: ReactNode; notDesignated?: boolean; /** T2-H: the phone layout (PreclearancePhone). */ phone?: boolean }) {
   if (notDesignated || live?.state === 'not-designated') return <NotDesignated what="preclearance" />;
-  if (live) return <LivePreclearancePage today={today} live={live} switcher={switcher} />;
+  if (live) return <LivePreclearancePage today={today} live={live} switcher={switcher} phone={phone} />;
   const approvedOn = view === 'expired' ? new Date(2026, 8, 14) : new Date(2026, 8, 28);
   const state = preclearanceState(approvedOn, 7, today, view === 'report', view === 'blocked');
   const validUntil = addDays(approvedOn, 6);
@@ -1754,7 +1757,12 @@ export function PreclearanceQueue({ live, closingOpen = false }: { live?: LivePr
 }
 
 // PPL-44 · phone
-export function PreclearancePhone({ today }: { today: Date }) {
+export function PreclearancePhone({ today, live }: { today: Date; /** T2-H: my pre-clearances on a phone, the same form and calls. */ live?: LivePreclearance }) {
+  if (live) return <TradingPreclearance today={today} live={live} phone />;
+  return <SamplePreclearancePhone today={today} />;
+}
+
+function SamplePreclearancePhone({ today }: { today: Date }) {
   const state = preclearanceState(new Date(2026, 8, 28), 7, today, false, false);
   return (
     <PhoneFrame tab="requests" title="Pre-clearance">
