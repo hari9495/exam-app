@@ -30805,5 +30805,24 @@
                     "expected": "Step 1: the run starts. Step 2: the month start job says 'Clock moved to <1st of next month>T00:15:00+05:30', the Sunday job '<next Sunday>T10:00:00+05:30'; web jest and kit vitest both run in each job (the kit step runs even if web fails). Step 3: a scheduled run exists. Step 4: not listed (pull requests run CI only). Step 5: the month start job fails on that test. The workflow has contents: read only and no secrets.",
                     "stories": [],
                     "note": "Positive and negative checked locally: the setup file (scripts/test-clock/shift-clock.cjs) loads in web jest (--setupFiles) and kit vitest (vitest.clock.config.ts): a bad YX_NOW stops both with 'YX_NOW is not a date'; a moved clock (1 Apr 2027 00:15 IST) passes hir23 and the kit lib tests. scripts/test-clock/when.cjs: 2 Dec 2026 gives 1 Jan 2027 and Sunday 6 Dec; 31 Dec gives 1 Jan and 3 Jan; a Sunday gives the next Sunday. YAML parsed (js-yaml): on schedule + workflow_dispatch only, permissions contents: read; actionlint not installed locally (not fetched)."
+          },
+          {
+                    "id": "MT-2994-MY-EXIT-PHONE",
+                    "area": "2994 My exit (phone): the leaver's own exit, clearance and assets to return, read only",
+                    "screen": "Me › Resign on a phone (My exit once there is an exit; 'Your resignation' opens the resignation itself)",
+                    "url": "http://localhost:3000/yx/me/resignation",
+                    "account": "An employee whose resignation is accepted (serving notice) with clearance items and an issued laptop; a colleague who has not resigned; HR Admin.",
+                    "steps": [
+                              "As the leaver, on a phone, open Me › Resign. Read the card, the steps, Exit clearance and Assets to return.",
+                              "Press 'Your resignation'; then go back and press 'Exit interview' (when HR has sent it).",
+                              "As HR, clear the finance item with a note and a recovery amount; reload My exit as the leaver.",
+                              "Negative: as the leaver, look for any way to change a clearance item or an asset (button, field).",
+                              "Negative: as a colleague who has not resigned, open Me › Resign on a phone; as another company's admin call GET /api/v1/lifecycle/me/exit."
+                    ],
+                    "expected": "Step 1: 'Resignation accepted' · Serving notice, 'Last working day <date> · N days left'; 'Exit clearance · 1 of 2 done' with each item and its department; the laptop with its tag. Step 2: the resignation page (withdraw where allowed); the exit interview. Step 3: the item shows Done with the day; HR's note and the recovery amount never show. Step 4: none (read only). Step 5: the Resign form as before (no My exit); another company: 404.",
+                    "stories": [
+                              "Screens/Mobile/Requests and Me tabs (Me · my exit · live (serving notice); Me · my exit · live (not resigned))"
+                    ],
+                    "note": "Positive and negative (api exit-team-summary e2e: the leaver's status, last day, clearance without notes or amounts, assets; a peer and a manager read only their own (none); no record and company B 404; no write route; kit mobile-my-exit.test 3; web yx-me-exit.test 2). Route GET /lifecycle/me/exit (no key, the caller's own; listed in endpoint-permissions). No desk design with clearance and assets exists (question 3015)."
           }
 ]

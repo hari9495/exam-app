@@ -10,6 +10,8 @@ import {
   MobileMeTabScreen,
   MobileMoreScreen,
   MobileMyExitScreen,
+  type LiveMobileMyExit,
+  type MyExitSummary,
   MobilePolicyAckScreen,
   MobilePresenceConsentScreen,
   MobilePrivacyScreen,
@@ -83,6 +85,19 @@ export const VisitorsArrived: S = { name: 'Me · my visitors · arrival alert', 
 export const Presence: S = { name: 'Me · presence consent (given)', render: () => <MobilePresenceConsentScreen /> };
 export const PresenceNone: S = { name: 'Me · presence consent (not given)', render: () => <MobilePresenceConsentScreen given={false} /> };
 export const Exit: S = { name: 'Me · my exit (clearance, interview, assets)', render: () => <MobileMyExitScreen /> };
+// 2994: my exit live (read only).
+const exitLive = (exit: MyExitSummary['exit']): LiveMobileMyExit => ({ state: 'ready', onRetry: () => undefined, data: { today: '2026-09-29', exit }, resignationHref: '#', interviewHref: '#', onNavigate: () => undefined });
+const EXIT_SAMPLE: MyExitSummary['exit'] = {
+  status: 'accepted', submittedOn: '2026-08-31', lastDay: '2026-10-30', interview: 'sent',
+  clearance: [
+    { id: 'c1', department: 'it', title: 'Return the laptop and revoke access', status: 'cleared', doneOn: '2026-09-25' },
+    { id: 'c2', department: 'finance', title: 'Settle the travel advance', status: 'open', doneOn: null },
+    { id: 'c3', department: 'admin', title: 'Return the ID card', status: 'open', doneOn: null },
+  ],
+  assets: [{ id: 'a1', name: 'MacBook Air 13', tag: 'KF-LT-0231', category: 'Laptop' }, { id: 'a2', name: 'ID card', tag: null, category: 'Access card' }],
+};
+export const ExitLive: S = { name: 'Me · my exit · live (serving notice)', render: () => <MobileMyExitScreen live={exitLive(EXIT_SAMPLE)} /> };
+export const ExitLiveNone: S = { name: 'Me · my exit · live (not resigned)', render: () => <MobileMyExitScreen live={exitLive(null)} /> };
 export const Privacy: S = { name: 'Me · privacy, who accessed my data', render: () => <MobilePrivacyScreen /> };
 export const Settings: S = { name: 'MOB-03 Settings and security', render: () => <MobileSettingsScreen /> };
 export const SettingsSignOut: S = { name: 'MOB-03 Settings · sign out everywhere', render: () => <MobileSettingsScreen confirmSignOut /> };

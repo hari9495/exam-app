@@ -953,8 +953,99 @@ export function MobilePresenceConsentScreen({ given = true, live }: { given?: bo
   );
 }
 
+/** 2994: my exit as GET /lifecycle/me/exit sends it (read only: the leaver changes nothing here). */
+export interface MyExitSummary {
+  today: string;
+  exit: {
+    status: 'submitted' | 'accepted' | 'cleared' | 'exited' | string;
+    submittedOn: string;
+    lastDay: string;
+    interview: string | null;
+    clearance: { id: string; department: string; title: string; status: 'open' | 'cleared' | 'waived' | string; doneOn: string | null }[];
+    assets: { id: string; name: string; tag: string | null; category: string }[];
+  } | null;
+}
+
+export interface LiveMobileMyExit {
+  state: 'ready' | 'loading' | 'error' | 'no-record';
+  onRetry: () => void;
+  data: MyExitSummary | null;
+  /** The resignation itself (details, withdraw while it may be withdrawn) and the exit interview. */
+  resignationHref: string;
+  interviewHref: string;
+  onNavigate: (href: string) => void;
+}
+
+const EXIT_STATUS: Record<string, { label: string; tone: BadgeTone; title: string }> = {
+  submitted: { label: 'Waiting', tone: 'info', title: 'Resignation sent' },
+  accepted: { label: 'Serving notice', tone: 'warning', title: 'Resignation accepted' },
+  cleared: { label: 'Cleared', tone: 'success', title: 'Clearance complete' },
+  exited: { label: 'Left', tone: 'neutral', title: 'You have left' },
+};
+const DEPT: Record<string, string> = { manager_handover: 'Handover to your manager', it: 'IT', admin: 'Admin', finance: 'Finance', hr: 'HR', asset: 'Asset return', custom: 'Other' };
+const isoLocal = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+
+function LiveMyExit({ live }: { live: LiveMobileMyExit }) {
+  const x = live.data?.exit;
+  const left = x && live.data ? Math.round((isoLocal(x.lastDay).getTime() - isoLocal(live.data.today).getTime()) / 86_400_000) : 0;
+  const s = x ? (EXIT_STATUS[x.status] ?? { label: x.status, tone: 'neutral' as BadgeTone, title: 'Your exit' }) : null;
+  const done = x ? x.clearance.filter((c) => c.status !== 'open').length : 0;
+  return (
+    <PhoneFrame tab="me" title="My exit" back={<BackButton />}>
+      {live.state === 'loading' && <Skeleton height={160} />}
+      {live.state === 'error' && <ErrorState title="We couldn't load your exit." description="Try again in a moment." onRetry={live.onRetry} />}
+      {live.state === 'no-record' && <EmptyState compact title="You have no employee record here." />}
+      {live.state === 'ready' && !x && <EmptyState compact title="You have not resigned." description="If you decide to leave, resign from the Resign page." />}
+      {live.state === 'ready' && x && s && (
+        <>
+          <MCard title={s.title} end={<Badge tone={s.tone}>{s.label}</Badge>}>
+            <p className="yx-m-muted">
+              Last working day {formatDate(isoLocal(x.lastDay))}
+              {left > 0 ? ` · ${left} ${left === 1 ? 'day' : 'days'} left` : ''}
+            </p>
+          </MCard>
+          <MList label="Steps">
+            <MRow title="Your resignation" sub={`Sent ${formatDate(isoLocal(x.submittedOn))}`} onClick={() => live.onNavigate(live.resignationHref)} />
+            <MRow
+              title="Exit interview"
+              sub={x.interview === 'submitted' ? 'Answered, thank you' : x.interview ? 'Takes about 8 minutes' : 'HR sends it before your last day'}
+              nav={x.interview === 'sent'}
+              onClick={x.interview === 'sent' ? () => live.onNavigate(live.interviewHref) : undefined}
+              end={<Badge tone={x.interview === 'submitted' ? 'success' : x.interview ? 'warning' : 'neutral'}>{x.interview === 'submitted' ? 'Done' : x.interview ? 'To do' : 'Later'}</Badge>}
+            />
+            <MRow title="Full and final settlement" sub="Worked out after your last day" nav={false} end={<Badge tone="neutral">Later</Badge>} />
+          </MList>
+          <MSection title={`Exit clearance · ${done} of ${x.clearance.length} done`}>
+            {x.clearance.length ? (
+              <MList label="Exit clearance">
+                {x.clearance.map((c) => (
+                  <MRow key={c.id} nav={false} title={c.title} sub={c.status === 'open' ? `${DEPT[c.department] ?? c.department} · waiting` : `${DEPT[c.department] ?? c.department} · ${c.status === 'waived' ? 'not needed' : 'done'}${c.doneOn ? ` ${formatDate(isoLocal(c.doneOn))}` : ''}`} end={<Badge tone={c.status === 'open' ? 'warning' : 'success'}>{c.status === 'open' ? 'Open' : c.status === 'waived' ? 'Waived' : 'Done'}</Badge>} />
+                ))}
+              </MList>
+            ) : (
+              <p className="yx-m-muted">HR adds the clearance steps once your resignation is accepted.</p>
+            )}
+          </MSection>
+          <MSection title="Assets to return">
+            {x.assets.length ? (
+              <MList label="Assets to return">
+                {x.assets.map((a) => (
+                  <MRow key={a.id} nav={false} title={a.name} sub={[a.category, a.tag].filter(Boolean).join(' · ')} />
+                ))}
+              </MList>
+            ) : (
+              <p className="yx-m-muted">Nothing to return.</p>
+            )}
+          </MSection>
+        </>
+      )}
+    </PhoneFrame>
+  );
+}
+
 /** Me › My exit while serving notice: resignation status, clearance, exit interview, asset return (M01 §3.7). */
-export function MobileMyExitScreen() {
+export function MobileMyExitScreen({ live }: { live?: LiveMobileMyExit } = {}) {
+  if (live) return <LiveMyExit live={live} />;
   return (
     <PhoneFrame tab="me" title="My exit" back={<BackButton />}>
       <MCard title="Resignation accepted" end={<Badge tone="warning">Serving notice</Badge>}>

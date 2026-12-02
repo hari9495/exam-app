@@ -123,7 +123,6 @@
     "settings: MobileCustomRequestScreen",
     "settings: MobileDocumentsScreen",
     "settings: MobileGrowthScreen",
-    "settings: MobileMyExitScreen",
     "settings: MobileRewardsScreen",
     "settings: MobileSpeakUpScreen",
     "settings: MobileTeamMemberScreen",
