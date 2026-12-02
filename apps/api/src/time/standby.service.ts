@@ -8,7 +8,7 @@ import { SETTINGS, resolveSetting } from '../org-structure/settings-registry';
 import type { ScopeUser } from '../access/scope';
 import { DayEngine } from './day-engine.service';
 import { ScheduleBook, assertOpen } from './schedule';
-import { settingOn, todayIn, type Facts } from './time-core';
+import { myEmployeeId, settingOn, todayIn, type Facts } from './time-core';
 import { addDays, instantAt } from './time-maths';
 import { mondayOf } from './time-rules';
 import { RosterGuard } from './roster-guard';
@@ -129,6 +129,44 @@ export class StandbyService {
         slots: await Promise.all(slots.map(async (s) => ({ id: s.id, employeeId: s.employeeId, name: await name(s.employeeId), startsAt: s.startsAt.toISOString(), endsAt: s.endsAt.toISOString(), status: s.status, started: s.startsAt.getTime() <= Date.now() }))),
         people,
         callOuts: log.map((r) => ({ ...r, latest: latest.has(r.id) })),
+      };
+    });
+  }
+
+  /**
+   * 2992: my own standby, read-only (StandbyPhone): my next planned slots, my call-outs of the last 30 days and, after
+   * the latest, the rest left before my next shift. Only the signed-in person's own rows (no id is taken); no record: 404.
+   */
+  async mine(ctx: TenantContext, now = new Date()) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const me = await myEmployeeId(tx, org, c.userId);
+      const [slots, callOuts, settingRows] = await Promise.all([
+        tx.standbySlot.findMany({ where: { organizationId: org, employeeId: me, status: 'planned', endsAt: { gt: now } }, orderBy: { startsAt: 'asc' }, take: 5 }),
+        tx.callOut.findMany({ where: { organizationId: org, employeeId: me, startedAt: { gte: new Date(now.getTime() - 30 * 86_400_000) } }, orderBy: { startedAt: 'desc' }, take: 10 }),
+        tx.setting.findMany({ where: { organizationId: org, key: 'standby.call_out_minimum_hours', scopeType: 'tenant' } }),
+      ]);
+      const guard = await RosterGuard.load(tx, c, await ScheduleBook.load(tx, org));
+      const log = [];
+      for (const [i, co] of callOuts.entries()) {
+        const f = i === 0 ? await this.facts(guard, me, co.startedAt).catch(() => null) : null;
+        log.push({
+          id: co.id,
+          startedAt: co.startedAt.toISOString(),
+          endedAt: co.endedAt.toISOString(),
+          workedMinutes: co.workedMinutes,
+          paidMinutes: co.paidMinutes,
+          minimumApplied: co.paidMinutes > co.workedMinutes,
+          reason: co.reason,
+          // Only the latest call-out sets my rest now (rule 1).
+          ...(f ? await this.restAfter(guard, f, co.endedAt) : { next: null, restMinutes: null, minRestMinutes: null, short: false }),
+        });
+      }
+      return {
+        today: todayIst(),
+        minimumHours: Number(resolveSetting(SETTINGS['standby.call_out_minimum_hours'], settingRows.map((r) => ({ id: r.id, scopeType: r.scopeType, scopeId: r.scopeId, value: r.value, validFrom: null })), { tenant: org }, null).value),
+        slots: slots.map((s) => ({ id: s.id, startsAt: s.startsAt.toISOString(), endsAt: s.endsAt.toISOString(), started: s.startsAt.getTime() <= now.getTime() })),
+        callOuts: log,
       };
     });
   }

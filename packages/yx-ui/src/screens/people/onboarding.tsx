@@ -2,8 +2,8 @@
 // PPL-15 Pre-boarding actions · PPL-16 Probation queue · PPL-17 Probation review · PPL-41 Buddy panel (M01 §3.4, §3.5, §3.11).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FilterToggle } from '../../components/filter-toggle';
-import { ArrowLeft, CalendarClock, FileText, Lock, Plus, Upload, UserPlus } from 'lucide-react';
-import { Button, IconButton } from '../../components/button';
+import { CalendarClock, FileText, Lock, Plus, Upload, UserPlus } from 'lucide-react';
+import { Button } from '../../components/button';
 import { Card, ObjectHeader, PageHeader } from '../../components/shell';
 import { KanbanBoard, type KanbanCard, type KanbanColumn } from '../../components/kanban';
 import { DataTable, type TableColumn } from '../../components/table';
@@ -1438,7 +1438,7 @@ export function ProbationQueue({ rows, today, persona = 'hr', defaultOpenId, liv
   const submitLabel = outcome === 'confirm' ? `Confirm ${first}` : outcome === 'extend' ? 'Extend probation' : 'Send to HR';
   if (phone)
     return (
-      <PhoneFrame tab="requests" title={open ? 'Probation review' : 'Probation reviews'} back={open ? <IconButton icon={ArrowLeft} label="Back to probation reviews" onClick={() => setOpenId(null)} /> : undefined}>
+      <PhoneFrame tab="requests" title={open ? 'Probation review' : 'Probation reviews'}>
         {open ? (
           <>
             <PersonLabel name={open.name} secondary={`${open.role ? `${open.role} · ` : ''}probation ${formatDate(open.start)} to ${formatDate(open.end)}`} size={40} />
@@ -1448,6 +1448,10 @@ export function ProbationQueue({ rows, today, persona = 'hr', defaultOpenId, liv
                 {submitLabel}
               </Button>
             )}
+            {/* The way back is in the page: the live app's frame has no back arrow (phone 5 walk). */}
+            <Button fullWidth onClick={() => setOpenId(null)}>
+              Back to probation reviews
+            </Button>
           </>
         ) : (
           listBody

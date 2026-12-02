@@ -329,6 +329,30 @@ describe('TIM-35 open shifts and TIM-38 standby', () => {
       expect(week.planned.map((p: { employeeId: string }) => p.employeeId)).not.toContain(ids.mgrEmp);
     });
 
+    it("2992: my own standby (read-only): my slot and call-outs only, never another person's or company's", async () => {
+      const mine = (await api('emp', 'get', '/time/me/standby').expect(200)).body;
+      expect(mine.slots.map((x: { id: string }) => x.id)).toContain(ids.slotEmp);
+      expect(mine.slots.find((x: { id: string }) => x.id === ids.slotEmp).started).toBe(true);
+      expect(mine.callOuts.length).toBeGreaterThan(0);
+      expect(mine.callOuts.map((x: { reason: string }) => x.reason)).toContain('Compressor trip, Line 2');
+      expect(mine.callOuts[0]).toHaveProperty('minRestMinutes', 660);
+      expect(mine.minimumHours).toBe(2);
+      expect(JSON.stringify(mine)).not.toContain(ids.peerEmp);
+      // Another person: none of emp's rows (the peer's own future slot was cancelled, so nothing at all).
+      const peer = (await api('peer', 'get', '/time/me/standby').expect(200)).body;
+      expect(peer.slots).toEqual([]);
+      expect(peer.callOuts).toEqual([]);
+      // Another company: nothing of company A.
+      const b = (await api('empB', 'get', '/time/me/standby').expect(200)).body;
+      expect(b.slots).toEqual([]);
+      expect(b.callOuts).toEqual([]);
+      // No employee record: said plainly; acting for emp shows emp's own (read-only, as the person sees it).
+      expect((await api('adminA', 'get', '/time/me/standby').expect(404)).body.code).toBe('NO_EMPLOYEE_RECORD');
+      expect((await api('actingEmp', 'get', '/time/me/standby').expect(200)).body.slots.map((x: { id: string }) => x.id)).toContain(ids.slotEmp);
+      // Read-only: no write route under me/standby.
+      await api('emp', 'post', '/time/me/standby').send({}).expect(404);
+    });
+
     it('moving the next shift: the guard first, a reason inside the notice, then a published change the person is told about', async () => {
       await publish(ids.empEmp, d(2), ids.M);
       await publish(ids.empEmp, d(3), ids.M);
