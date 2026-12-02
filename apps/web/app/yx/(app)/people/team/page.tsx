@@ -10,6 +10,7 @@ import { type PersonOption } from '@yukthix/ui/history';
 import type { Joiner, MyTasks } from '@yukthix/ui/lifecycle';
 import type { Muster, TeamCalendar } from '@yukthix/ui/time';
 import type { OrgChartData, TeamMember } from '@yukthix/ui/workforce';
+import type { TeamMemberSummary } from '@yukthix/ui/frame';
 import { apiFetch } from '../../../../../lib/api-client';
 import { useAuth } from '../../../../../lib/auth-context';
 import { todayIst, useYxPermissions, loadState } from '../../../../../lib/yx-org';
@@ -62,6 +63,9 @@ export default function YxTeamPage() {
   const planLines: PlanLine[] = (lines.data ?? []).map((l) => ({ id: l.id, department: l.department, designation: l.designation, grade: l.grade ?? '', location: l.location ?? '', approved: l.count, filled: l.filled, open: l.committed, budget: l.budget ?? Number.MAX_SAFE_INTEGER, committed: l.committedBudget }));
 
   const qc = useQueryClient();
+  // 3016: the member open in the side drawer.
+  const [memberId, setMemberId] = useState<string | null>(null);
+  const member = useTime<TeamMemberSummary>(memberId ? `/team/${id(memberId)}/summary` : null);
   // PPL-08: a quick Approve where the request may be decided here; irreversible ones (decideAt) open their own page.
   const approvals: ActionItem[] = (inbox.data ?? []).map((t) => ({ id: t.taskId, type: t.type, title: t.title, who: t.person || t.onBehalfOf || t.requester, ...(t.dueAt ? { due: new Date(t.dueAt) } : {}), kind: t.decideAt ? 'review' : 'approve' }));
   // PPL-08 Nudge: a reminder to check in today (the Home's Team today uses the same call).
@@ -106,10 +110,19 @@ export default function YxTeamPage() {
           state: loadState(team),
           onRetry: () => void team.refetch(),
           asOf,
+          member: {
+            id: memberId,
+            state: member.isError ? ((member.error as { status?: number } | null)?.status === 404 ? 'not-found' : 'error') : member.data ? 'ready' : 'loading',
+            data: member.data ?? null,
+            onRetry: () => void member.refetch(),
+            onClose: () => setMemberId(null),
+            onOpenRecord: (personId) => router.push(`/yx/people/directory/${id(personId)}`),
+          },
           onOpenMember: (memberId) => {
             const journey = journeyOf.get(memberId);
             if (journey) router.push(`/yx/people/onboarding/${id(journey)}`);
-            else if (!memberId.startsWith('joiner:')) router.push(`/yx/people/directory/${id(memberId)}`);
+            // 3016: a team member's summary in a side drawer (the same call and manager-chain rule as the phone page).
+            else if (!memberId.startsWith('joiner:')) setMemberId(memberId);
           },
           ...(canRaise && chart.data && subjects.length ? { onStartChange: () => setRaising(true) } : {}),
           approvalsHref: '/yx/approvals',

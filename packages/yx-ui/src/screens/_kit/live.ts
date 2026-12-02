@@ -30,6 +30,7 @@ export { ContactsDrawer, FamilyDrawer, type EmergencyContact, type FamilyMember,
 // PPL-02 Org chart and PPL-08 My team with live data.
 export { OrgChartScreen, type LiveOrgChart } from '../people/directory';
 export { TeamPage, type LiveTeam, type TeamMember as TeamPageMember } from '../people/directory';
+export { TeamMemberDrawer, type LiveTeamMemberDrawer } from '../people/team-member-drawer';
 // PPL-08 "Request a hire": the designed HIR-02 requisition sheet.
 export { RequisitionSheet, type LiveRequisitionSheet } from '../hiring/hiring-plan';
 // HIR-03 Jobs list and job workspace, HIR-24 job pay range (the designed screens with `live`).
