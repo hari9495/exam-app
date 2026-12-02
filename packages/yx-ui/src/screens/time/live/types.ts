@@ -1300,6 +1300,9 @@ export interface LeaveUsage {
 /** GET /time/me/insights: the strip (null when the company turned it off) and the year's leave (me; my team's totals). */
 export interface MyInsights {
   year: number;
+  /** 3014: the company's leave year: its first month (1 = January, the default) and label ("2026", "2026-27"). */
+  startMonth?: number;
+  label?: string;
   compare: { hoursPerDay: TeamCompare; leaveDays: TeamCompare } | null;
   usage: { me: LeaveUsage; team: (LeaveUsage & { size: number }) | null };
 }

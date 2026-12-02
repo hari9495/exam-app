@@ -139,6 +139,30 @@ describe('Tier 3 small items (88, 89, 94)', () => {
     await api('mgr', 'get', '/time/me/insights?year=26').expect(400);
   });
 
+  it('3014: the chart follows the company leave year: January (the default) and April', async () => {
+    const y = Number(today.slice(0, 4));
+    const m = Number(today.slice(5, 7));
+    const jan = (await api('emp', 'get', '/time/me/insights').expect(200)).body;
+    expect(jan).toMatchObject({ year: y, startMonth: 1, label: String(y) });
+    expect(jan.usage.me.months[0][m - 1]).toBe(1);
+    const s = await inA((tx) => tx.setting.create({ data: { organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key: 'leave.year_start_month', value: '4' } }));
+    try {
+      // Today's leave year starts in April of this year, or of last year from January to March.
+      const start = m >= 4 ? y : y - 1;
+      const apr = (await api('emp', 'get', '/time/me/insights').expect(200)).body;
+      expect(apr).toMatchObject({ year: start, startMonth: 4, label: `${start}-${String(start + 1).slice(2)}` });
+      // The months run April to March: today's month sits at (month - 4) mod 12.
+      expect(apr.usage.me.months[0][(m - 4 + 12) % 12]).toBe(1);
+      expect(apr.usage.me.months[0].reduce((a: number, b: number) => a + b, 0)).toBe(1);
+      // ?year= is the leave year starting in that year: the next one has nothing yet.
+      const next = (await api('emp', 'get', `/time/me/insights?year=${start + 1}`).expect(200)).body;
+      expect(next).toMatchObject({ year: start + 1, label: `${start + 1}-${String(start + 2).slice(2)}` });
+      expect(next.usage.me.types).toEqual([]);
+    } finally {
+      await inA((tx) => tx.setting.delete({ where: { id: s.id } }));
+    }
+  });
+
   it('negative: a team with one other shows no average; the company switch off hides the strip', async () => {
     expect((await api('solo', 'get', '/time/me/insights').expect(200)).body.compare.leaveDays).toEqual({ me: 0, team: null, teamSize: 1 });
     expect((await api('mgr2', 'get', '/time/me/insights').expect(200)).body.usage.team).toBeNull();
