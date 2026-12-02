@@ -36,7 +36,8 @@ export type { LiveHybrid, HybridMe, HybridTeam, HybridCompliance, HybridPolicyGr
 export type { LivePrefill, PrefillTools, PrefillSuggestions, ToolProvider } from '../prefill-live';
 // Open shifts and bids (TIM-35) and standby and call-out (TIM-38): the designed screens with `live`; OpenShiftsPanel is the
 // open-shifts table alone, for the roster's "Open shifts" tab.
-export { OpenShiftsScreen, StandbyScreen } from '../roster';
+export { OpenShiftsPhone, OpenShiftsScreen, StandbyScreen } from '../roster';
+export { MyOpenShiftsScreen, type LiveMyOpenShifts, type MyOpenShifts, type MyOpenShiftRow } from '../open-shifts-live';
 export { OpenShiftsPanel, type LiveOpenShifts, type OpenShiftsData, type OpenShiftRow, type OpenShiftBid, type OpenShiftInput, type OpenShiftRule, type OpenShiftShift } from '../open-shifts-live';
 export type { LiveStandby, StandbyData, StandbyCallOut, StandbySlot, StandbyShift } from '../standby-live';
 // Auto-roster (TIM-34): the designed screen with `live`.

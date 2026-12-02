@@ -3663,7 +3663,7 @@ function LiveExceptionsPhone({ live }: { live: LiveExceptions }) {
       <LiveStates state={live.state} onRetry={live.onRetry} what="attendance exceptions">
         {d && (
           <>
-            <InlineAlert tone={d.blocking ? 'warning' : 'success'} title={`${d.blocking} open`}>
+            <InlineAlert tone={d.blocking ? 'warning' : 'info'} title={`${d.blocking} open`}>
               {d.blocking ? `${monthLong(live.month)} payroll is blocked until these are fixed.` : `Nothing blocks ${monthLong(live.month)} payroll.`}
             </InlineAlert>
             {rows.length ? (

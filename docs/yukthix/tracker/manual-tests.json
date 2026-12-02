@@ -30578,5 +30578,25 @@
                               "Screens/People/PPL-03 Person record"
                     ],
                     "note": "No new API: the record's own data (person-record.tsx). Anchors rec-personal, rec-identity, rec-family on the Overview tab; ?section=job opens the Job tab. Kit mobile-live-2 +2; record tests unchanged (705 passing)."
+          },
+          {
+                    "id": "MT-T2H-OPEN-SHIFTS-TO-TAKE",
+                    "area": "T2-H phone part 3, item 5 (answer 2931): an employee's Open shifts to take (desk) and OpenShiftsPhone",
+                    "screen": "Time › Open shifts to take (TIM-35 employee, desk) and the designed OpenShiftsPhone at phone width",
+                    "url": "http://localhost:3000/yx/time/my-open-shifts (desk, then 390 x 844); the manager offers shifts at /yx/time/open-shifts",
+                    "account": "Manager panel@demo-org.test (offers open shifts at the location); two employees at that location (arjun@demo-org.test and one more); an employee at another location; someone with no employee record.",
+                    "steps": [
+                              "As Divya offer two open shifts at Arjun's location: one first come, one manager picks with a closing time.",
+                              "As Arjun open Time › Open shifts to take: press Claim on the first-come shift; press Claim on the manager-picks shift, then Withdraw claim, then Claim again.",
+                              "As the second employee press Claim on the first-come shift Arjun already took (refresh first).",
+                              "Offer a shift that clashes with Arjun's rest rule (a morning right after his night) and open the page as Arjun.",
+                              "As an employee at another location, and as someone with no employee record, open the page; look at the menu.",
+                              "At 390 x 844 open the Time tab › Open shifts to take as Arjun and claim one."
+                    ],
+                    "expected": "Step 2: 'Shift is yours' and the row shows Yours; 'Shift claimed · Your manager picks from the claims.' and the row shows Waiting for manager with Withdraw claim; 'Claim withdrawn'. Step 3: 'Someone else got this shift first.' and nothing changes. Step 4: the clashing shift shows why it is not open, with no Claim. Step 5: no shifts from another location ('No open shifts for you' with See my shifts); without a record the menu has no Open shifts to take and the page says so. Step 6: the designed phone list with the same Claim and Withdraw; the tab bar stays fixed.",
+                    "stories": [
+                              "Screens/Time/TIM-35 · Open shifts and bids (Employee · open shifts to take (desk), Phone stories)"
+                    ],
+                    "note": "No new API: GET /time/me/open-shifts, POST /time/me/open-shifts/:id/claim and /withdraw (own record only; the API checks location, eligibility and the row lock). Menu entry Time › My time › Open shifts to take (yx-nav + test); the phone Time tab row now opens it. Kit roster-live +2; web yx-nav +1."
           }
 ]

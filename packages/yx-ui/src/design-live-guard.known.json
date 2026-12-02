@@ -144,7 +144,6 @@
     "time: FieldVisitPhone",
     "time: HomeClockScreen",
     "time: HybridPhone",
-    "time: OpenShiftsPhone",
     "time: PrefillPhone",
     "time: StandbyPhone"
   ]
