@@ -155,4 +155,13 @@ describe('2994 My exit and 2995 Team member', () => {
     await api('emp', 'get', `/time/team/${ids.lead}/summary`).expect(404);
     await api('mgr', 'get', `/time/team/${randomUUID()}/summary`).expect(404);
   });
+
+  it('3017: the phone nudge is the check-in nudge: the manager above reminds once; again, a peer and another company are refused', async () => {
+    const nudge = (who: Who) => api(who, 'post', `/time/people/${ids.emp}/nudge`);
+    await nudge('peer').expect(404);
+    await nudge('adminB').expect(404);
+    await nudge('emp').expect(400);
+    await nudge('mgr').expect(200);
+    expect((await nudge('lead').expect(409)).body.message).toMatch(/already reminded today/);
+  });
 });

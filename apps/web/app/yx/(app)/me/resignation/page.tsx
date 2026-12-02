@@ -19,7 +19,8 @@ function YxResignation() {
   const router = useRouter();
   // 2994: on a phone, once there is an exit, My exit (read only); ?view=resignation shows the resignation itself.
   const view = useSearchParams()?.get('view');
-  const exit = useLife<MyExitSummary>(phone && view !== 'resignation' ? '/lifecycle/me/exit' : null);
+  // 3015: on a desk too, once there is a resignation: its clearance and assets to return, read only.
+  const exit = useLife<MyExitSummary>(phone === null ? null : (phone && view !== 'resignation') || (!phone && data.data?.current) ? '/lifecycle/me/exit' : null);
   const live: LiveResignation = {
     state: loadState(data),
     onRetry: () => void data.refetch(),
@@ -33,6 +34,7 @@ function YxResignation() {
       toast({ tone: 'success', title: r.result === 'withdrawn' ? 'Resignation withdrawn' : 'Withdrawal sent to your manager and HR' });
     },
     interviewHref: '/yx/me/exit-interview',
+    exitSteps: !phone && exit.data?.exit ? { clearance: exit.data.exit.clearance, assets: exit.data.exit.assets } : null,
     vrs: vrs.data?.schemes.length
       ? {
           schemes: vrs.data.schemes,

@@ -126,21 +126,6 @@ export const REFUND_REQUEST: SupplementaryFiling = {
   penalties: [],
 };
 
-export const REGISTRATIONS = [
-  { statute: 'PF', fields: [['Establishment code', 'KNBNG0012345000'], ['Establishment name', 'Kaveri Foods Pvt Ltd'], ['Coverage date', '01 Apr 2012']], missing: [] as string[], mode: 'Portal-ready ECR file, you upload' },
-  { statute: 'ESI', fields: [['Employer code', '53000123450001001'], ['ESI office', 'Bengaluru (Peenya)']], missing: [], mode: 'Compliance partner files' },
-  { statute: 'PT', fields: [['Karnataka enrolment', 'PTEC 1234567890'], ['Karnataka registration', 'PTRC 0987654321']], missing: [], mode: 'Portal-ready file, you upload' },
-  { statute: 'LWF', fields: [['Karnataka registration', 'KA/LWF/BLR/2231']], missing: [], mode: 'You upload' },
-  { statute: 'TDS', fields: [['TAN', 'BLRK01234E'], ['Deductor PAN', 'AAECK1234F'], ['Deductor type', 'Company'], ['Responsible person', 'Suresh Pillai, Payroll Manager']], missing: [], mode: 'Filing partner files Form 138 and Form 140' },
-];
-export const REGISTRATIONS_TN = [
-  { statute: 'PF', fields: [['Establishment code', 'TNMAS0098765000']], missing: [], mode: 'Portal-ready ECR file, you upload' },
-  { statute: 'ESI', fields: [['Employer code', '51000987650001001']], missing: [], mode: 'You upload' },
-  { statute: 'PT', fields: [['Chennai Corporation', 'PT/CHN/44871'], ['Hosur Municipality', '']], missing: ['Hosur Municipality registration number'], mode: 'You upload' },
-  { statute: 'LWF', fields: [], missing: ['Tamil Nadu LWF registration'], mode: 'Off' },
-  { statute: 'TDS', fields: [['TAN', 'CHEK09876F'], ['Deductor PAN', 'AAECK1234F'], ['Responsible person', 'Suresh Pillai']], missing: ["Responsible person's address", 'Deductor address PIN code'], mode: 'Self-file with FVU' },
-];
-
 export interface RegisterRow {
   id: string;
   name: string;

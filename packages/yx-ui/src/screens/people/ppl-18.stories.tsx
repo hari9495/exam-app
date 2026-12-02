@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { ResignationPhone, ResignationSheet } from './exits';
+import { ExitStepsCard, ResignationPhone, ResignationSheet, type ExitSteps } from './exits';
 import { d, TODAY } from './people-data';
 
 const meta: Meta = { title: 'Screens/People/PPL-18 · Resignation', parameters: { layout: 'fullscreen' } };
@@ -19,3 +19,14 @@ const off = { onRetry: () => {}, data: null, onResign: async () => {}, onWithdra
 export const Loading: S = { name: '· loading', render: () => <ResignationSheet live={{ ...off, state: 'loading' }} /> };
 export const Failed: S = { name: "· couldn't load", render: () => <ResignationSheet live={{ ...off, state: 'error' }} /> };
 export const Phone: S = { name: '· phone', ...phone, render: () => <ResignationPhone today={TODAY} /> };
+// 3015: the leaver's clearance and assets to return, read only (the desk page under the approval).
+const STEPS: ExitSteps = {
+  clearance: [
+    { id: 'c1', department: 'it', title: 'Return the laptop and revoke access', status: 'cleared', doneOn: '2026-10-20' },
+    { id: 'c2', department: 'finance', title: 'Settle the travel advance', status: 'open', doneOn: null },
+    { id: 'c3', department: 'admin', title: 'Return the ID card', status: 'open', doneOn: null },
+  ],
+  assets: [{ id: 'a1', name: 'MacBook Air 13', tag: 'KF-LT-0231', category: 'Laptop' }, { id: 'a2', name: 'ID card', tag: null, category: 'Access card' }],
+};
+export const ClearanceCard: S = { name: 'Accepted · clearance and assets to return (3015)', render: () => <ExitStepsCard steps={STEPS} /> };
+export const ClearanceNotYet: S = { name: 'Accepted · clearance not added yet, nothing to return (3015)', render: () => <ExitStepsCard steps={{ clearance: [], assets: [] }} /> };

@@ -122,6 +122,16 @@ describe('buildNav: Learning', () => {
     expect(areas(nav(['learning.manage'], { support: true }))).not.toContain('learning');
     expect(activeLink(nav(['learning.manage', 'learning.report.view'], { employee: true }), '/yx/learning/compliance/rules')?.link.label).toBe('Compliance');
     expect(activeLink(nav([], { employee: true }), '/yx/learning/enrolments/abc')?.link.label).toBe('My learning');
+    // 3025: Skills library opens Performance › Skills & competencies, only for those who may edit it there.
+    const lib = (n: ReturnType<typeof nav>) => n.find((x) => x.id === 'learning')?.sections.flatMap((sc) => sc.items).find((i) => i.id === 'skills-library');
+    expect(lib(nav(['perf.setup.manage'], { employee: true }))?.href).toBe('/yx/performance/competencies');
+    expect(labels(nav(['learning.manage', 'perf.setup.manage']), 'learning')).toContain('Skills library');
+    // Negative: L&D without the performance set-up key, an employee, a manager, and someone acting in support: no entry.
+    expect(lib(nav(['learning.manage', 'learning.report.view'], { employee: true }))).toBeUndefined();
+    expect(lib(nav([], { employee: true, manager: true }))).toBeUndefined();
+    expect(lib(nav(['perf.setup.manage'], { support: true }))).toBeUndefined();
+    // The page itself stays Performance's.
+    expect(activeLink(nav(['perf.setup.manage'], { employee: true }), '/yx/performance/competencies')?.link.label).toBe('Skills & competencies');
     expect(activeLink(nav([], { employee: true, manager: true }), '/yx/learning/skills/people/abc')?.link.label).toBe('My skills');
     expect(activeLink(nav(['learning.manage']), '/yx/learning/needs')?.link.label).toBe('Needs & budgets');
   });
