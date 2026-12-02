@@ -1055,3 +1055,4 @@ Because of its size, the batch is built in five parts, each with its own commits
 - 2915: 84b on a phone, the live app's top bar and tab labels are outside the translated screens. Suggested answer: translate them in the phone shell next.
 - 2930: T2-H MobileProfileScreen needs section links into the person record. Suggested answer: yes, add them when the profile page is next touched.
 - 2931: T2-H an employee Open shifts page using the existing claim API, with its phone screen. Suggested answer: yes, in the next time batch.
+- Founder answers (2 Dec 2026, "ok for all"): 2906-2915 and 2926-2931 approved exactly as suggested; 2913-2915 (the rest of Hindi) and 2926-2928, 2930, 2931 go into the next builder pass; 2906-2912 and 2929 stay as built.
