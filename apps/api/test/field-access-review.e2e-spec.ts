@@ -251,6 +251,21 @@ describe('Item 106: field access, security review', () => {
     expect((await inA((tx) => tx.fieldAccessRule.findUniqueOrThrow({ where }))).level).toBe('hidden');
   });
 
+  it('the System Admin row on a statutory field can be closed and opened again (No limit is always allowed)', async () => {
+    expect((await ask('admin', { field: 'pan', audience: 'admin', level: 'hidden', reach: 'own' })).body.status).toBe('applied');
+    await ask('admin', { field: 'pan', audience: 'admin', level: 'view', reach: 'company' }, 400); // past the floor: refused
+    const r = (await ask('admin', { field: 'pan', audience: 'admin', level: 'edit', reach: 'company', reason: 'Back to what their keys open.' })).body;
+    expect(r.status).toBe('pending');
+    expect((await approve('admin2', r.id)).status).toBe(200);
+    expect(await inA((tx) => tx.fieldAccessRule.findFirst({ where: { organizationId: org.id, fieldKey: 'pan', audience: 'admin' } }))).toMatchObject({ level: 'edit', reach: 'company' });
+  });
+
+  it("a change's times are the database's own (an app server's clock cannot reorder changes)", async () => {
+    const ch = await inA((tx) => tx.fieldAccessChange.create({ data: { organizationId: org.id, fieldSource: 'builtin', fieldKey: 'uan', audience: 'manager', fromLevel: 'edit', fromReach: 'company', toLevel: 'hidden', toReach: 'own', reason: 'clock', status: 'applied', raisedBy: users.admin!, decidedBy: users.admin2!, raisedAt: new Date('2000-01-01T00:00:00Z'), decidedAt: new Date('2000-01-01T00:00:00Z') } }));
+    expect(ch.decidedAt!.getUTCFullYear()).toBeGreaterThan(2000);
+    expect(ch.raisedAt.getUTCFullYear()).toBeGreaterThan(2000);
+  });
+
   it('sending back needs the security key, like asking and approving', async () => {
     const r = (await ask('admin', { field: 'esic', audience: role('hr2Role'), level: 'view', reach: 'company' })).body;
     expect(r.status).toBe('pending');

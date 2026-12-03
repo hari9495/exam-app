@@ -166,7 +166,8 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
   const from = field && role ? (cells[field.key]?.[role.id] ?? blank) : null;
   const target = to ?? from;
   const floor = field && role ? floorOf(field, role) : 'edit';
-  const beyond = Boolean(target && RANK[target.level] > RANK[floor]);
+  // Live: "No limit" (Edit for the whole company) removes the cap, so it is never past the floor (the keys still decide).
+  const beyond = Boolean(target && RANK[target.level] > RANK[floor] && !(live && isNoLimit(target) && role?.id !== 'self'));
   const loosening = Boolean(from && target && isLoosening(from, target));
   const same = Boolean(from && target && from.level === target.level && from.reach === target.reach);
   const early = useTooEarly(

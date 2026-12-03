@@ -18,6 +18,9 @@ const READS = new RegExp(
 const DECL = /^ {2}(?:(?:private|public|protected|static|readonly)\s+)*(?:async\s+)?([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(|^(?:export\s+)?(?:async\s+)?function\s+(\w+)|^(?:export\s+)?const\s+(\w+)\s*=/;
 const NOT_DECL = /^ {2}(if|for|while|switch|return|catch|await|const|let)\b/;
 const GATE = /(fieldAccess|fieldGate)\.gates?\(/;
+// A whole person row (no select) carries the main email and phone too (verification review, 5).
+const WHOLE_PERSON = /\bperson\.find\w*\(/;
+const isReader = (line: string) => READS.test(line) || (WHOLE_PERSON.test(line) && !/\bselect\s*:/.test(line));
 
 /**
  * Methods that show values to a viewer: the method itself, or the named method it is gated through, calls the gate;
@@ -46,6 +49,7 @@ const JOINER = "a joiner before day one: not an employee record (field access go
 const DESK = "a Service Desk requester's or customer's own contact (sending, matching, their own data); colleagues are shown by work email (review 4)";
 const PROCESS = 'payroll and statutory processing under the payroll keys; not a view of the record (question 3065)';
 const NONE = 'returns no value (a check, a count or a match)';
+const NAME = 'reads the whole person row for a name (or an address to send to); the row is never returned';
 
 /** Methods that never show a person's governed value to a viewer, and why. */
 const NOT_A_VIEW: Record<string, string> = {
@@ -139,6 +143,24 @@ const NOT_A_VIEW: Record<string, string> = {
   'people/profile.service.ts#pendingRequest': 'loads a request to decide it; returns none to the viewer',
   'people/profile.service.ts#birthday': 'the birthday as day and month only, unless the person hides it',
   'people/profile.service.ts#contactsOnFile': 'who is told of an identity or bank change (emails sent, never returned)',
+  'documents/documents.service.ts#personName': NAME,
+  'documents/letters/letters.service.ts#draftIn': NAME,
+  'documents/letters/letters.service.ts#issueAs': NAME,
+  'documents/letters/letters.service.ts#register': NAME,
+  'documents/letters/letters.service.ts#sign': "the signer's own name and address for their one-time code",
+  'expenses/claims.service.ts#names': NAME,
+  'expenses/reports.service.ts#names': NAME,
+  'expenses/trips.service.ts#names': NAME,
+  'lifecycle/alumni.service.ts#me': "the alumnus's own record",
+  'lifecycle/journeys.service.ts#myTasks': NAME,
+  'lifecycle/journeys.service.ts#raiseDeskRequests': 'raises Service Desk requests for a journey (the requester by id); returns none',
+  'lifecycle/life-events.service.ts#list': NAME,
+  'lifecycle/portal.service.ts#sign': "the joiner's own portal",
+  'people/persons.ts#personForEmployee': 'finds or makes the person behind a new record; returns the id',
+  'people/same-person.service.ts#merged': 'which person a merged one went into (ids and names)',
+  'performance/feedback.service.ts#names': NAME,
+  'performance/goals.service.ts#names': NAME,
+  'service-desk/directory.service.ts#savePerson': 'saves a light people-list entry; returns its id',
   'people/profile.service.ts#personalView': 'shapes the details for profile() and updatePersonal(), which both pass it through gatePersonal',
   'service-desk/desk-email.ts#deskEmailSql': "the Service Desk's work-email form of a person's address (review 4)",
   'service-desk/desk-email.ts#deskEmails': "the Service Desk's work-email form of a person's address (review 4)",
@@ -193,11 +215,20 @@ for (const f of files(SRC)) {
     if (m && !NOT_DECL.test(line)) cur = m[1] || m[2] || m[3];
     const key = `${rel}#${cur}`;
     methods.set(key, (methods.get(key) ?? '') + line + '\n');
-    if (READS.test(line)) readers.add(key);
+    if (isReader(line)) readers.add(key);
   }
 }
 
 describe('item 106: every method that reads a governed employee field is gated or explained', () => {
+  it('self-test: what counts as a reader', () => {
+    expect(isReader('const p = await tx.person.findFirst({ where: { id } });')).toBe(true); // the whole row
+    expect(isReader('const p = await tx.person.findFirst({ where: { id }, select: { givenName: true } });')).toBe(false);
+    expect(isReader('const p = await tx.person.findMany({ where: { id }, select: { primaryEmail: true } });')).toBe(true);
+    expect(isReader('const d = await tx.employeePersonalDetails.findFirst({ where: { employeeId } });')).toBe(true);
+    expect(isReader('const v = this.personalView(row);')).toBe(true);
+    expect(isReader('const e = await tx.employee.findFirst({ where: { id } });')).toBe(false);
+  });
+
   it('no new reader: each method is gated or listed with its reason', () => {
     expect([...readers].filter((k) => !(k in GATED) && !(k in NOT_A_VIEW)).sort()).toEqual([]);
   });

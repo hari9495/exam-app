@@ -155,5 +155,13 @@ describe('Field access (live, item 106)', () => {
     expect(await within(d).findByText(/holds no key that shows Home address/)).toBeInTheDocument();
     expect(within(d).queryByText('Before you save: who this changes')).toBeNull();
   });
+
+  it('No limit is never past the floor: a closed Aadhaar cap can be opened back to the keys alone', async () => {
+    const live = liveOf({ onAsk: vi.fn().mockResolvedValue({ status: 'pending' }) });
+    showLive(live, { cells: { aadhaar: { hrbp: { level: 'hidden', reach: 'own' } } }, changeOpen: { field: 'aadhaar', role: 'hrbp', to: { level: 'edit', reach: 'company' }, reason: 'Back to what their keys open.' } });
+    const d = await screen.findByRole('dialog');
+    await ue.click(within(d).getByRole('button', { name: 'Send for approval' }));
+    expect(live.onAsk).toHaveBeenCalledWith('aadhaar', 'hrbp', { level: 'edit', reach: 'company' }, 'Back to what their keys open.');
+  });
 });
 

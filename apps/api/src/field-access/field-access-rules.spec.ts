@@ -88,6 +88,7 @@ describe('field access rules', () => {
     const withAdmin = rules({ 'personalPhone|admin': { level: 'masked', reach: 'company' } });
     expect(capFor('personalPhone', rel({ admin: true }), withAdmin, PER, keys)).toBe('masked');
     expect(capFor('personalPhone', rel({ admin: true, roles: roles('p1') }), withAdmin, PER, keys)).toBe('edit'); // a role that counts: their role decides
+    expect(capFor('personalPhone', rel(), withAdmin, PER, keys)).toBe('edit'); // the System Admin row is for System Admins only
   });
 
   it('review 7: a role without a key for the field does not uncap a manager', () => {

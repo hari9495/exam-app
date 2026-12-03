@@ -125,8 +125,9 @@ export class FieldAccessService {
     const out: { id: Audience; name: string; keys: string[]; people: number; names: string[] }[] = [
       { id: 'self', name: 'Employee (own record)', keys: [], people: employees, names: [] },
       { id: 'manager', name: 'Manager (their team)', keys: [], people: Number(managers), names: [] },
-      // System Admins whose keys come from the base role only (no role holding the field's key): answer 3070 suggested.
-      { id: 'admin', name: 'System Admin (no role)', keys: [], people: await tx.user.count({ where: { organizationId: org, role: 'org_admin', permissionProfileId: null } }), names: [] },
+      // System Admins whose keys come from the base role only (answer 3070). Their keys are the System Admin role's
+      // (global; the company cannot override that role), so the floor treats them like any role holding those keys.
+      { id: 'admin', name: 'System Admin (no role)', keys: (await tx.rolePermission.findMany({ where: { role: 'org_admin' }, select: { permission: { select: { key: true } } } })).map((g) => g.permission.key), people: await tx.user.count({ where: { organizationId: org, role: 'org_admin', permissionProfileId: null } }), names: [] },
     ];
     for (const p of profiles) {
       const keys = keysOf(p.permissionsJson);
@@ -161,7 +162,10 @@ export class FieldAccessService {
     const aud = audiences.find((a) => a.id === dto.audience);
     if (!aud) throw new BadRequestException('No such role in your company.');
     const ceiling = ceilingOf(field, aud.id, aud.keys);
-    if (dto.level !== 'hidden' && dto.level !== 'masked' && ceiling === 'masked')
+    // "No limit" (Edit for the whole company) is always allowed: it is no cap at all, so a closed field can be opened
+    // back to the keys alone (caps only narrow; the keys still decide), never past them.
+    const noLimit = dto.level === NO_CAP.level && dto.reach === NO_CAP.reach && dto.audience !== 'self';
+    if (!noLimit && dto.level !== 'hidden' && dto.level !== 'masked' && ceiling === 'masked')
       throw new BadRequestException(`${field.label} is ${field.cls === 'special' ? 'Special data' : 'statutory identity'}: it never opens past Masked for ${aud.name} without its own key.`);
     if (dto.audience === 'self' && dto.reach !== 'own') throw new BadRequestException("The person's own row covers only their own record.");
     const current = await tx.fieldAccessRule.findUnique({ where: { organizationId_fieldSource_fieldKey_audience: { organizationId: org, fieldSource: SOURCE, fieldKey: field.key, audience: aud.id } } });

@@ -115,8 +115,9 @@ export function capFor(field: string, r: Relation, rules: ReadonlyMap<string, Ca
     for (const [k, c] of rules) {
       const [f, aud] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)];
       if (f !== field || !counts(aud)) continue;
-      // Not acting: the person's own row and the managers' row (unless they manage the person) are not theirs.
-      if (!acting && (aud === 'self' || (aud === 'manager' && !r.manager))) continue;
+      // Not acting: the person's own row, the managers' row (unless they manage the person) and the System Admin row
+      // (unless they are one) are not theirs.
+      if (!acting && (aud === 'self' || (aud === 'manager' && !r.manager) || (aud === 'admin' && !r.admin))) continue;
       const l = acting || reaches(c.reach, r) ? c.level : 'hidden';
       lo = lo === null ? l : lower(lo, l);
     }
