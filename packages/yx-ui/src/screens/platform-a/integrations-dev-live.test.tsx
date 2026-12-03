@@ -163,4 +163,15 @@ describe('PLT-14 Integrations (live)', () => {
     await ue.click(screen.getByRole('button', { name: 'Open Attendance devices' }));
     expect(l.onConnect).toHaveBeenCalledWith('devices');
   });
+
+  it('answer 3048: the older key notice gives the switch-off day and how to move; after it, says calls are refused', async () => {
+    const before = wrap(<DevelopersScreen keys={[]} deliveries={[]} live={dev({ legacy: { prefix: 'pk_live_1234', createdAt: '2026-01-01T00:00:00.000Z', offOn: '2027-03-03', off: false } })} />);
+    expect(screen.getByText('Older company key pk_live_1234•••• stops working on 3 Mar 2027')).toBeInTheDocument();
+    expect(screen.getByText(/press Create API key for each system that uses it/)).toBeInTheDocument();
+    before.unmount();
+    wrap(<DevelopersScreen keys={[]} deliveries={[]} live={dev({ legacy: { prefix: 'pk_live_1234', createdAt: '2026-01-01T00:00:00.000Z', offOn: '2027-03-03', off: true } })} />);
+    expect(screen.getByText('Older company key pk_live_1234•••• was switched off on 3 Mar 2027')).toBeInTheDocument();
+    expect(screen.getByText(/Calls with it are refused/)).toBeInTheDocument();
+  });
 });
+

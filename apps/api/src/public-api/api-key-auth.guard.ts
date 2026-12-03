@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, UnauthorizedException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { NETWORK_NOT_ALLOWED_MESSAGE, TenantPrismaService, ipAllowedForSurface, loadTenantSecurityPolicy } from '@exam-platform/shared';
+import { legacyIsOff, legacyOffMessage, legacyOffOn } from './legacy-key';
 
 /**
  * P11 YX-API-12 (US-E-226): a route that writes payroll or statutory data names the scope the company API key must
@@ -15,6 +16,11 @@ const LEGACY_READ = ['candidates.read', 'exams.read', 'invitations.read'];
 @Injectable()
 export class ApiKeyAuthGuard implements CanActivate {
   constructor(private readonly tenantPrisma: TenantPrismaService) {}
+
+  /** The day the older company key stops working (answer 3048; a platform setting). */
+  protected legacyOffOn(): Promise<string> {
+    return legacyOffOn(this.tenantPrisma);
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
@@ -41,6 +47,12 @@ export class ApiKeyAuthGuard implements CanActivate {
     );
     if (!organization) {
       throw new UnauthorizedException('Invalid API key');
+    }
+    // Answer 3048: the older single company key is refused from its switch-off day, saying how to move (only a caller
+    // holding that key ever sees this).
+    if (!named) {
+      const offOn = await this.legacyOffOn();
+      if (legacyIsOff(offOn)) throw new UnauthorizedException(legacyOffMessage(offOn));
     }
     // The company's API IP allow-list (YX-IAM-09). Checked only after the key matched, so the
     // refusal reveals nothing to a caller without a valid key.
