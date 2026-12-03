@@ -1113,6 +1113,7 @@ export const EN = {
     yes: "Yes",
     no: "No",
     open: "Open",
+  },
   policyPoints: {
     title: "{module} policies",
     description: "Every place where your company's setting decides the result. Open one to change it on its settings page.",
@@ -2248,6 +2249,7 @@ export const HI: Words<typeof EN> = {
     yes: "हाँ",
     no: "नहीं",
     open: "खोलें",
+  },
   policyPoints: {
     title: "{module} नीतियाँ",
     description: "हर वह जगह जहाँ आपकी कंपनी की सेटिंग नतीजा तय करती है। बदलने के लिए उसे उसके सेटिंग पेज पर खोलें।",
