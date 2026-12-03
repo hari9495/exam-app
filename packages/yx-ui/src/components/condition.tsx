@@ -8,6 +8,7 @@ import {
   isGroup,
   operatorLabel,
   operatorsFor,
+  summariseConditions,
   summariseRule,
   validateConditions,
   validateRule,
@@ -56,9 +57,12 @@ export function ConditionBuilder({ schema, value, defaultValue, onChange, showEr
   const summary = summariseRule(rule, schema);
 
   if (readOnly) {
+    // Only the conditions on show (parts ['if']): never "When (choose a trigger), then do nothing yet".
+    const cond = summariseConditions(rule.conditions, schema.fields);
+    const onlyIf = !parts.includes('when') && !parts.includes('then');
     return (
       <div className="yx-rule" data-readonly>
-        <p className="yx-rule__summary">{summary}</p>
+        <p className="yx-rule__summary">{onlyIf ? (cond ? `If ${cond}.` : (emptyText ?? 'No conditions: it applies every time.')) : summary}</p>
       </div>
     );
   }

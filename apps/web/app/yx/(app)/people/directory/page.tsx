@@ -160,7 +160,7 @@ export default function YxDirectoryPage() {
         <HireDrawer
           options={options}
           legalEntities={(entities.data ?? []).map((e) => ({ value: e.id, label: e.name }))}
-          onSubmit={async (input: HireInput) => { const made = await write<{ id: string }>('POST', '/employees', input); toast({ tone: 'success', title: `${input.givenName} added` }); return made; }}
+          onSubmit={async (input: HireInput) => { const made = await write<{ id: string; warnings?: { rule: string; message: string }[] }>('POST', '/employees', input); toast({ tone: 'success', title: `${input.givenName} added` }); for (const w of made.warnings ?? []) toast({ tone: 'warning', title: w.rule, description: w.message }); return made; }}
           onCreated={(personId) => router.push(`/yx/people/history?person=${id(personId)}`)}
           onClose={() => setAdding(false)}
         />

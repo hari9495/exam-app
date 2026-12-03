@@ -20,6 +20,7 @@ import { serviceDates as datesFor, Spell } from './service-dates';
 import { payScope, withPayScope } from '../payroll/pay-access';
 import { normalWeekAt, readerLanguage, SubjectType, translated } from '../global/global-data';
 import { ftePercent } from '../global/country-pack';
+import { enforceEmployee } from '../rules-admin/validation-core';
 import {
   affectedMonths,
   AssignmentValues,
@@ -1619,7 +1620,15 @@ export class EmployeeHistoryService implements OnModuleInit {
    * salary revision from the joining date, which someone else approves.
    */
   createEmployee(ctx: TenantContext, v: Viewer, dto: EmployeeCreateDto) {
-    return this.run(ctx, (tx, c) => this.createEmployeeIn(tx, c, v, dto));
+    return this.run(ctx, async (tx, c) => {
+      // Platform tools group 3 part 2 (PLT-36): the company's validation rules on a new joiner. A blocking rule
+      // refuses the save unless HR gives an override reason (audited); warnings come back with the result.
+      const a = dto.assignment as unknown as Record<string, string | null | undefined>;
+      const check = await enforceEmployee(tx, c.organizationId, { joinedOn: dto.joinedOn, locationId: a.locationId, departmentId: a.departmentId, gradeId: a.gradeId, designationId: a.designationId, employmentTypeId: a.employmentTypeId }, dto.joinedOn, dto.validationOverride);
+      const out = await this.createEmployeeIn(tx, c, v, dto);
+      if (check.overridden.length) await audit(tx, c, 'employee.validation_overridden', 'employee', out.id, { rules: check.overridden.map((f) => ({ id: f.ruleId, name: f.name })), reason: dto.validationOverride });
+      return check.warnings.length ? { ...out, warnings: check.warnings.map((w) => ({ rule: w.name, message: w.message })) } : out;
+    });
   }
 
   /** The hire inside the caller's transaction (lifecycle 6b: a joiner joins in the same transaction as their record). */

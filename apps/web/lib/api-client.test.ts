@@ -115,6 +115,14 @@ describe('apiFetch', () => {
     expect(error.body).toEqual({ personIds: ['p1'] });
   });
 
+  it("carries a stopped save's why (VALIDATION_RULE) so the screen can explain it", async () => {
+    const why = [{ result: 'Stopped', steps: [{ kind: 'lookup', text: 'Per diem is empty: yes (here: none).' }], ruleName: 'Per diem set', ruleVersion: 'v1', effective: '2026-12-01' }];
+    global.fetch = jest.fn(async () => new Response(JSON.stringify({ code: 'VALIDATION_RULE', message: 'Add the per diem first.', rules: [{ id: 'r1' }], why }), { status: 400 })) as unknown as typeof fetch;
+    const error = (await apiFetch('/people/employees', { method: 'POST' }).catch((e) => e)) as { code?: string; body?: Record<string, unknown> };
+    expect(error.code).toBe('VALIDATION_RULE');
+    expect(error.body).toEqual({ why });
+  });
+
   it('replaces framework-default messages with a sentence for people', async () => {
     // "Not Found" is NestJS's default -- normal people should never see it.
     global.fetch = jest.fn(async () => new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 })) as unknown as typeof fetch;

@@ -272,6 +272,42 @@ describe('Add person (P01 §4.4 / §4.5a, PPL-36)', () => {
     expect(onSubmit.mock.calls[1][0]).toMatchObject({ personId: 'person-9', givenName: 'Kiran', joinedOn: '2026-10-01' });
   });
 
+  it('PLT-36: a company rule that blocks is saved only with a reason, which goes with the hire', async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0, delay: null });
+    const onSubmit = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error('Ask Finance to add a per diem row for this location first.'), { code: 'VALIDATION_RULE' }))
+      .mockResolvedValueOnce({ id: 'e-new' });
+    const onCreated = vi.fn();
+    render(<HireDrawer options={OPTIONS} legalEntities={[{ value: 'le-kfpl', label: 'Kaveri Foods Pvt Ltd' }]} onSubmit={onSubmit} onClose={() => {}} onCreated={onCreated} />);
+    const dialog = screen.getByRole('dialog');
+    const pick = async (name: string, option: string) => {
+      await u.click(within(dialog).getByRole('combobox', { name }));
+      await u.click(await screen.findByRole('option', { name: option }));
+    };
+    await u.type(within(dialog).getByLabelText(/First name/), 'Kiran');
+    await pick('Legal entity', 'Kaveri Foods Pvt Ltd');
+    await pick('Location', 'Bengaluru head office');
+    await pick('Department', 'Quality');
+    await pick('Designation', 'Quality Analyst');
+    await pick('Employment type', 'Permanent');
+    await pick('Cost centre', 'CC-BLR-ENG · Engineering Bengaluru');
+    await u.type(within(dialog).getByLabelText(/Joins on/), '1/10/2026');
+    await u.type(within(dialog).getByLabelText(/^Reason/), 'Offer accepted');
+    await u.click(within(dialog).getByRole('button', { name: 'Add person' }));
+    const stop = await within(dialog).findByText('Ask Finance to add a per diem row for this location first.');
+    expect(stop.closest('.yx-drawer__notice')).not.toBeNull(); // above the buttons, not at the foot of the form
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('validationOverride');
+    // Negative: no reason, nothing is sent.
+    await u.click(within(dialog).getByRole('button', { name: 'Save anyway' }));
+    expect(within(dialog).getByText('Say why it is right to save anyway, in at least 10 characters.')).toBeInTheDocument();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await u.type(within(dialog).getByLabelText(/Reason to save anyway/), 'Finance adds the row this week');
+    await u.click(within(dialog).getByRole('button', { name: 'Save anyway' }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('e-new'));
+    expect(onSubmit.mock.calls[1][0]).toMatchObject({ validationOverride: 'Finance adds the row this week', givenName: 'Kiran' });
+  });
+
   it('any other refusal is shown and nothing is linked', async () => {
     const onSubmit = vi.fn().mockRejectedValue(Object.assign(new Error('That email or phone belongs to another person.'), { code: 'CONFLICT' }));
     const { rerender } = render(<HireDrawer options={OPTIONS} legalEntities={[]} onSubmit={onSubmit} onClose={() => {}} />);
