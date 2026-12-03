@@ -4721,6 +4721,27 @@ model SdCalendarFeed {
 }
 
 /// Tier 3 item 90 (answer 2748): a person's private calendar feed link (ICS); the secret only as a keyed hash.
+/// Platform tools group 7 part 1 (PLT-15): a named company API key. Only the SHA-256 hash and a prefix are kept; the
+/// secret and scopes never change (rotate makes a new row). RLS tenant_isolation + support_session_excluded.
+model ApiKey {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String    @db.VarChar(80)
+  prefix         String    @db.VarChar(20)
+  keyHash        String    @unique @map("key_hash") @db.Char(64)
+  scopes         String[]
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  lastUsedAt     DateTime? @map("last_used_at") @db.Timestamptz(3)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedBy      String?   @map("revoked_by") @db.Uuid
+  rotatedFrom    String?   @map("rotated_from") @db.Uuid
+
+  @@index([organizationId, createdAt(sort: Desc)], map: "api_keys_org_idx")
+  @@map("api_keys")
+}
+
 model CalendarFeed {
   organizationId String   @map("organization_id") @db.Uuid
   userId         String   @map("user_id") @db.Uuid

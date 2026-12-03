@@ -53,11 +53,15 @@ export class WebhookDeliveryWorkerService implements OnModuleDestroy {
 
     const secret = this.cryptoService.decrypt(webhookSecretEncrypted);
     const signature = createHmac('sha256', secret).update(delivery.payloadJson).digest('hex');
+    // PLT-15 replay protection: the signature also covers the send time, and each delivery has an id, so a receiver
+    // refuses a message older than a few minutes and drops one it has already handled (a replay by hand keeps the id).
+    const sentAt = Math.floor(Date.now() / 1000);
+    const timedSignature = `t=${sentAt},v1=${createHmac('sha256', secret).update(`${sentAt}.${delivery.payloadJson}`).digest('hex')}`;
 
     // Security review F13: the pinned fetch connects to the address that was checked (no second DNS lookup).
     const response = await pinnedFetch(webhookUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Webhook-Signature': signature },
+      headers: { 'Content-Type': 'application/json', 'X-Webhook-Signature': signature, 'X-YukthiX-Delivery': delivery.id, 'X-YukthiX-Timestamp': String(sentAt), 'X-YukthiX-Signature': timedSignature },
       body: delivery.payloadJson,
     });
 

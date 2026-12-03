@@ -54,7 +54,7 @@ describe('ApiKeyAuthGuard', () => {
   });
 
   it('attaches request.apiKeyOrg and returns true on a valid key', async () => {
-    tenantPrisma.forTenant.mockResolvedValueOnce({ id: 'org-1' }).mockResolvedValueOnce(null); // key's org, then no policy row
+    tenantPrisma.forTenant.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'org-1' }).mockResolvedValueOnce(null); // no named key, the key's org, then no policy row
     const request: any = { headers: { authorization: 'Bearer pk_live_realkey' } };
     const context = { switchToHttp: () => ({ getRequest: () => request }) } as unknown as ExecutionContext;
 
@@ -65,11 +65,10 @@ describe('ApiKeyAuthGuard', () => {
   });
 
   it('hashes the provided key with SHA-256 before querying', async () => {
-    tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn({ organization: { findFirst: jest.fn().mockResolvedValue(null) } }));
     const expectedHash = createHash('sha256').update('pk_live_realkey').digest('hex');
     const captured: { where?: { apiKeyHash: string } } = {};
     tenantPrisma.forTenant.mockImplementation((_ctx, fn) =>
-      fn({ organization: { findFirst: (args: { where: { apiKeyHash: string } }) => { Object.assign(captured, args); return Promise.resolve(null); } } }),
+      fn({ apiKey: { findUnique: () => Promise.resolve(null) }, organization: { findFirst: (args: { where: { apiKeyHash: string } }) => { Object.assign(captured, args); return Promise.resolve(null); } } }),
     );
 
     await expect(guard.canActivate(contextWithHeader('Bearer pk_live_realkey'))).rejects.toThrow(UnauthorizedException);
@@ -79,6 +78,7 @@ describe('ApiKeyAuthGuard', () => {
   describe("the company's API IP allow-list (YX-IAM-09)", () => {
     const withList = (ip: string) => {
       tenantPrisma.forTenant
+        .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({ id: 'org-1' })
         .mockResolvedValueOnce({ ...DEFAULT_SECURITY_POLICY, ipAllowlistApi: ['203.0.113.0/24'], organizationId: 'org-1' });
       const request: any = { ip, headers: { authorization: 'Bearer pk_live_realkey' } };
@@ -100,7 +100,7 @@ describe('ApiKeyAuthGuard', () => {
     it('never reaches the policy for an unknown key, so the refusal cannot be probed without a key', async () => {
       tenantPrisma.forTenant.mockResolvedValue(null);
       await expect(guard.canActivate(contextWithHeader('Bearer pk_live_wrongkey'))).rejects.toThrow(UnauthorizedException);
-      expect(tenantPrisma.forTenant).toHaveBeenCalledTimes(1);
+      expect(tenantPrisma.forTenant).toHaveBeenCalledTimes(2); // the named keys, then the older company key
     });
   });
 
@@ -110,7 +110,7 @@ describe('ApiKeyAuthGuard', () => {
       write() {}
     }
     const ctx = (scopes: string[]) => {
-      tenantPrisma.forTenant.mockResolvedValueOnce({ id: 'org-1', apiKeyScopes: scopes }).mockResolvedValueOnce({ ...DEFAULT_SECURITY_POLICY, organizationId: 'org-1' });
+      tenantPrisma.forTenant.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'org-1', apiKeyScopes: scopes }).mockResolvedValueOnce({ ...DEFAULT_SECURITY_POLICY, organizationId: 'org-1' });
       const request: any = { ip: '203.0.113.10', headers: { authorization: 'Bearer pk_live_realkey' } };
       return { request, context: { switchToHttp: () => ({ getRequest: () => request }), getHandler: () => Routes.prototype.write } as unknown as ExecutionContext };
     };
@@ -124,6 +124,42 @@ describe('ApiKeyAuthGuard', () => {
     it('lets a key with the scope through', async () => {
       const { context } = ctx(['payroll-write']);
       await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+  });
+
+  describe('PLT-15 named keys: scopes, last day and revocation', () => {
+    @RequireApiScope('exams.read')
+    class Exams {
+      list() {}
+    }
+    const NOW = Date.now();
+    const key = (o: Record<string, unknown> = {}) => ({ id: 'k1', organizationId: 'org-1', scopes: ['exams.read'], expiresAt: new Date(NOW + 86_400_000), revokedAt: null, lastUsedAt: new Date(NOW), ...o });
+    const ctx = () => {
+      const request: any = { ip: '203.0.113.10', headers: { authorization: 'Bearer yx_live_abc' } };
+      return { request, context: { switchToHttp: () => ({ getRequest: () => request }), getHandler: () => Exams.prototype.list, getClass: () => Exams } as unknown as ExecutionContext };
+    };
+
+    it('a live key with the scope of its controller gets in for its company', async () => {
+      tenantPrisma.forTenant.mockResolvedValueOnce(key()).mockResolvedValueOnce({ id: 'org-1', apiKeyScopes: [] }).mockResolvedValueOnce(null);
+      const { request, context } = ctx();
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request.apiKeyOrg).toEqual({ organizationId: 'org-1' });
+    });
+
+    it('a key without the scope is refused with 403', async () => {
+      tenantPrisma.forTenant.mockResolvedValueOnce(key({ scopes: ['candidates.read'] })).mockResolvedValueOnce({ id: 'org-1', apiKeyScopes: [] }).mockResolvedValueOnce(null);
+      await expect(guard.canActivate(ctx().context)).rejects.toThrow(/exams.read/);
+    });
+
+    it.each([['revoked', { revokedAt: new Date(NOW - 1000) }], ['past its last day', { expiresAt: new Date(NOW - 1000) }]])('a %s key is refused like an unknown one (401)', async (_, o) => {
+      tenantPrisma.forTenant.mockResolvedValueOnce(key(o));
+      await expect(guard.canActivate(ctx().context)).rejects.toThrow(UnauthorizedException);
+      expect(tenantPrisma.forTenant).toHaveBeenCalledTimes(1);
+    });
+
+    it('the older company key keeps its reads', async () => {
+      tenantPrisma.forTenant.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'org-1', apiKeyScopes: [] }).mockResolvedValueOnce(null);
+      await expect(guard.canActivate(ctx().context)).resolves.toBe(true);
     });
   });
 });

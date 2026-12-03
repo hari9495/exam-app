@@ -31,7 +31,8 @@ const routes = (refuse = false) =>
   api.mockImplementation(async (path: string, init?: RequestInit) => {
     if (init?.method && init.method !== 'GET') {
       calls.push([`${init.method} ${path}`, init.body ? JSON.parse(String(init.body)) : null]);
-      return path.endsWith('/api-key') && init.method === 'POST' ? { apiKey: 'pk_live_once_only', apiKeyPrefix: 'pk_live_once' } : {};
+      if (path === '/organizations/integrations/api-keys') return { id: 'k9', key: 'yx_live_once_only_secret', prefix: 'yx_live_once_o', name: 'Payroll export', expiresAt: '2027-03-01T00:00:00.000Z' };
+      return {};
     }
     if (refuse && path.startsWith('/organizations')) throw Object.assign(new Error('Missing required permission(s): org:manage_settings'), { status: 403 });
     if (path === '/organizations/integrations') return STATE;
@@ -39,7 +40,9 @@ const routes = (refuse = false) =>
     if (path === '/organizations/sms-config') return { smsEnabled: false, smsProvider: 'twilio', configured: false, config: {} };
     if (path === '/organizations/whatsapp-config') return { whatsappEnabled: false, whatsappProvider: 'twilio', configured: false, config: {} };
     if (path === '/organizations/sms-providers' || path === '/organizations/whatsapp-providers') return [{ id: 'twilio', label: 'Twilio', configFields: [{ key: 'authToken', label: 'Auth token', secret: true, required: true }] }];
-    if (path === '/organizations/integrations/webhook-deliveries') return [];
+    if (path === '/organizations/integrations/webhook-deliveries') return [{ id: 'd1', eventType: 'invitation.created', status: 'failed', httpStatusCode: 500, attemptCount: 3, createdAt: '2026-12-01T05:00:00.000Z' }];
+    if (path === '/organizations/integrations/api-keys') return { keys: [{ id: 'k1', name: 'Exams export', prefix: 'yx_live_ab12cd', scopes: ['exams.read'], expiresAt: '2027-03-01T00:00:00.000Z', lastUsedAt: null, createdBy: 'Anand', status: 'active' }], legacy: null, scopes: ['candidates.read', 'exams.read', 'invitations.read'], days: [30, 90, 180, 365] };
+    if (path === '/organizations/integrations/connected-apps/a1/deliveries') return [{ id: 'r1', createdAt: '2026-12-01T05:00:00.000Z', eventType: 'candidate.hired', httpStatusCode: 200, attemptCount: 1, status: 'delivered', errorDetail: null }];
     if (path.startsWith('/organizations/api-usage')) return { totals: { requests: 0, throttled: 0 }, byEndpoint: [] };
     if (path === '/calendar/connections') return [{ provider: 'google', connected: false, connectedEmail: null }];
     throw new Error(`unexpected ${path}`);
@@ -65,21 +68,37 @@ beforeEach(() => {
 });
 
 describe('Settings S-10: Integrations & Developers', () => {
-  it('7.7: a new API key is shown once in a drawer; the webhook only masked', async () => {
+  it('7.7 (PLT-15): a new named key is shown once after Create; the webhook only masked; a failed delivery can be replayed', async () => {
     routes();
     show('developers');
-    expect(await screen.findByText('https://hooks.example.com/…a1b2')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Developers' })).toBeInTheDocument();
+    expect(within(await screen.findByRole('table', { name: 'API keys' })).getByText('Exams export')).toBeInTheDocument();
     await ue.click(screen.getByRole('button', { name: /Create API key/ }));
-    const drawer = await screen.findByRole('dialog');
-    expect(within(drawer).getByDisplayValue('pk_live_once_only')).toBeInTheDocument();
-    expect(calls).toEqual([['POST /organizations/integrations/api-key', null]]);
+    const dialog = await screen.findByRole('dialog', { name: 'Create API key' });
+    await ue.click(within(dialog).getByRole('button', { name: 'Create key' }));
+    expect(within(dialog).getByText('Name the key after the system that uses it.')).toBeInTheDocument();
+    expect(calls).toEqual([]);
+    await ue.type(within(dialog).getByRole('textbox', { name: /Name/ }), 'Payroll export');
+    await ue.click(within(dialog).getByRole('combobox', { name: /May read/ }));
+    await ue.click(await screen.findByRole('option', { name: 'Exams and results' }));
+    await ue.keyboard('{Escape}');
+    await ue.click(within(dialog).getByRole('button', { name: 'Create key' }));
+    expect(await screen.findByText('yx_live_once_only_secret')).toBeInTheDocument();
+    expect(calls).toEqual([['POST /organizations/integrations/api-keys', { name: 'Payroll export', scopes: ['exams.read'], days: 90 }]]);
+    await ue.click(screen.getByRole('tab', { name: 'Webhooks' }));
+    expect(screen.getByText('Endpoint · https://hooks.example.com/…a1b2')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Replay' }));
+    await waitFor(() => expect(calls).toContainEqual(['POST /organizations/integrations/webhook-deliveries/d1/replay', null]));
   });
 
-  it('7.1: adding a connected app sends its address once (refused first without one); the list never shows it', async () => {
+  it('7.1 (PLT-14): the connected Slack app opens its run log; Connect Slack opens the drawer that refuses no name and sends nothing', async () => {
     routes();
     show('integrations');
-    expect(within(await screen.findByRole('table', { name: 'Connected apps' })).getByText('Hiring alerts')).toBeInTheDocument();
-    await ue.click(screen.getByRole('button', { name: 'Add connected app' }));
+    expect(await screen.findByRole('heading', { name: 'Integrations' })).toBeInTheDocument();
+    await ue.click(await screen.findByRole('button', { name: 'Open Hiring alerts' }));
+    expect(within(await screen.findByRole('table', { name: 'Run log' })).getByText('candidate.hired')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'All integrations' }));
+    await ue.click(await screen.findByRole('button', { name: 'Connect Slack' }));
     const drawer = await screen.findByRole('dialog');
     await ue.click(within(drawer).getByRole('button', { name: 'Add connected app' }));
     expect(within(drawer).getByText('Enter the name.')).toBeInTheDocument();
@@ -119,8 +138,8 @@ describe('Settings S-10: Integrations & Developers', () => {
     routes();
     (useAuth as jest.Mock).mockReturnValue({ accessToken: 't', role: 'org_admin', impersonating: true, actingSuperAdmin: false });
     show('developers');
-    await ue.click(await screen.findByRole('button', { name: /Create API key/ }));
-    expect((await screen.findAllByText('Not available while acting for someone else.')).length).toBeGreaterThan(0);
+    expect(await screen.findByRole('heading', { name: 'Developers' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Create API key/ })).toBeNull();
     expect(calls).toEqual([]);
   });
 

@@ -1121,7 +1121,7 @@ describe('OrganizationsService', () => {
         embeddingConfigured: false, embeddingBaseUrl: null, embeddingModel: null,
         smtpHost: null, smtpPort: null, emailFromAddress: null,
         apiKeyConfigured: false, apiKeyPrefix: null, apiKeyCreatedAt: null,
-        webhookConfigured: false, webhookUrl: null,
+        webhookConfigured: false, webhookSecretConfigured: false, webhookUrl: null,
         hrisExportConfigured: false, hrisExportEnabled: false, hrisProvider: 'generic', hrisTargetUrl: null,
       });
     });
@@ -1144,7 +1144,7 @@ describe('OrganizationsService', () => {
         embeddingConfigured: false, embeddingBaseUrl: null, embeddingModel: null,
         smtpHost: 'smtp.customer.test', smtpPort: 465, emailFromAddress: 'no-reply@customer.test',
         apiKeyConfigured: true, apiKeyPrefix: 'pk_live_abcd', apiKeyCreatedAt,
-        webhookConfigured: true, webhookUrl: 'https://customer.test/…hook',
+        webhookConfigured: true, webhookSecretConfigured: false, webhookUrl: 'https://customer.test/…hook',
         hrisExportConfigured: false, hrisExportEnabled: false, hrisProvider: 'generic', hrisTargetUrl: null,
       });
       expect(result).not.toHaveProperty('smtpPasswordEncrypted');
@@ -1814,7 +1814,7 @@ describe('OrganizationsService', () => {
         where: { organizationId: 'org-1' },
         orderBy: { createdAt: 'desc' },
         take: 50,
-        select: { id: true, eventType: true, status: true, httpStatusCode: true, createdAt: true },
+        select: { id: true, eventType: true, status: true, httpStatusCode: true, attemptCount: true, createdAt: true },
       });
     });
 
