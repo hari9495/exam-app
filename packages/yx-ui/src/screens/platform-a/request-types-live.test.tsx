@@ -104,20 +104,27 @@ describe('PLT-24 effects on approval (live, part 3)', () => {
     await u.click(screen.getByRole('button', { name: 'Continue' }));
     await u.click(screen.getByRole('button', { name: 'Continue' }));
   };
-  it('lists the effects; adds a document request from the allow-list; saves them with the draft', async () => {
+  it('lists the effects one per line; adds a document request in a drawer; saves them with the draft', async () => {
     const u = userEvent.setup({ pointerEventsCheck: 0 });
     const live = builderOf();
     render(<RequestTypeBuilderScreen live={live} />);
     await toEffects(u);
-    expect(screen.getByText('Effect 1: Task on a service desk')).toBeInTheDocument();
-    expect(screen.getByText('Effect 2: Pay input for Payroll to check')).toBeInTheDocument();
-    expect(screen.getByText(/nothing is paid automatically/)).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'Effect on approval' });
+    expect(within(list).getByText('Effect 1: Task on a service desk')).toBeInTheDocument();
+    expect(within(list).getByText('Issue uniform from stores')).toBeInTheDocument();
+    expect(within(list).getByText('Uniform allowance (uniform_allow), amount from Quantity')).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Ask for a document' }));
-    expect(screen.getByText('Effect 3: Ask for a document')).toBeInTheDocument();
+    const drawer = screen.getByRole('dialog');
+    expect(within(drawer).getByText('Effect 3: Ask for a document')).toBeInTheDocument();
+    await u.click(within(drawer).getByRole('combobox', { name: /Document to ask for/ }));
+    await u.click(screen.getByRole('option', { name: 'Medical certificate' }));
+    await u.click(within(drawer).getByRole('button', { name: 'Done' }));
+    expect(within(screen.getByRole('list', { name: 'Effect on approval' })).getByText('Medical certificate')).toBeInTheDocument();
     // At the limit, no more can be added.
     expect(screen.queryByRole('group', { name: 'Add an effect' })).toBeNull();
-    await u.click(screen.getByRole('combobox', { name: /Document to ask for/ }));
-    await u.click(screen.getByRole('option', { name: 'Medical certificate' }));
+    await u.click(screen.getAllByRole('button', { name: 'Edit' })[1]);
+    expect(within(screen.getByRole('dialog')).getByText(/nothing is paid automatically/)).toBeInTheDocument();
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Done' }));
     await u.click(screen.getByRole('button', { name: 'Save and exit' }));
     await waitFor(() =>
       expect(live.onSave).toHaveBeenCalledWith(
@@ -135,12 +142,14 @@ describe('PLT-24 effects on approval (live, part 3)', () => {
     render(<RequestTypeBuilderScreen live={live} />);
     await toEffects(u);
     await u.click(screen.getByRole('button', { name: 'Pay input for Payroll to check' }));
-    await u.click(screen.getByRole('combobox', { name: /Amount from/ }));
+    const drawer = screen.getByRole('dialog');
+    await u.click(within(drawer).getByRole('combobox', { name: /Amount from/ }));
     expect(screen.getByRole('option', { name: 'Quantity' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Current salary' })).toBeNull();
     await u.keyboard('{Escape}');
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Done' }));
     await u.click(screen.getByRole('button', { name: 'Save and exit' }));
-    expect((await screen.findAllByText('Choose one to keep this effect, or remove it.')).length).toBeGreaterThan(0);
+    expect(screen.getByText('Choose one to keep this effect, or remove it.')).toBeInTheDocument();
     expect(live.onSave).not.toHaveBeenCalled();
     await u.click(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByText('An effect still needs a choice.')).toBeInTheDocument();

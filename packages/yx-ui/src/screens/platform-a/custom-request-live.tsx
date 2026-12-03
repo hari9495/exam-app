@@ -191,9 +191,8 @@ export function LiveCustomRequestRecordView({ live }: { live: LiveCustomRequestR
     const label = (x: unknown) => field?.options?.find((o) => o.value === x)?.label ?? r.names?.[String(x)] ?? String(x);
     return Array.isArray(v) ? v.map(label).join(', ') : typeof v === 'boolean' ? (v ? t('yes') : t('no')) : label(v);
   };
-  return (
+  const details = (
     <div className="yx-plt-stack">
-      <PageHeader title={r.type} description={t('recordStatus', { status: r.status })} />
       <DescriptionList
         items={[
           { label: t('recordType'), value: t('typeVersion', { name: r.type, version: r.version }) },
@@ -201,14 +200,22 @@ export function LiveCustomRequestRecordView({ live }: { live: LiveCustomRequestR
           { label: t('recordSent'), value: formatDate(new Date(r.submittedAt)) },
         ]}
       />
-      {r.effectFailed && (
-        <InlineAlert tone="warning" title={t('effectFailedTitle')}>
-          {t('effectFailedText')}
-        </InlineAlert>
-      )}
-      {r.effects && r.effects.length > 0 && <RequestEffects effects={r.effects} onRetry={live.onRetryEffect} />}
       {r.sensitiveHidden && <p className="yx-plt-muted">{t('sensitiveHidden')}</p>}
       <DescriptionList items={r.form.sections.flatMap((s) => s.fields).filter((f) => f.type !== 'separator').map((f) => ({ label: f.label, value: shown(f.key, f.type, r.answers[f.key]) }))} />
+    </div>
+  );
+  return (
+    <div className="yx-plt-stack">
+      <PageHeader title={r.type} description={r.effectFailed ? t('recordStatusEffectFailed') : t('recordStatus', { status: r.status })} />
+      {r.effects && r.effects.length > 0 ? (
+        // The answers and what the approval did side by side (fits 1278 x 635: desk walk 3 Dec 2026).
+        <div className="yx-plt-grid" data-cols="2">
+          {details}
+          <RequestEffects effects={r.effects} failed={Boolean(r.effectFailed)} onRetry={live.onRetryEffect} />
+        </div>
+      ) : (
+        details
+      )}
       <div className="yx-plt-row">
         <Button onClick={live.onBack}>{t('back')}</Button>
       </div>
@@ -218,7 +225,8 @@ export function LiveCustomRequestRecordView({ live }: { live: LiveCustomRequestR
 
 const EFFECT_TONE = { done: 'success', failed: 'danger', queued: 'neutral', running: 'info' } as const;
 
-function RequestEffects({ effects, onRetry }: { effects: NonNullable<CustomRequestRecord['effects']>; onRetry?: LiveCustomRequestRecord['onRetryEffect'] }) {
+/** What the approval did, one line per effect (the record fits 1278 x 635: desk walk 3 Dec 2026). */
+function RequestEffects({ effects, failed, onRetry }: { effects: NonNullable<CustomRequestRecord['effects']>; failed: boolean; onRetry?: LiveCustomRequestRecord['onRetryEffect'] }) {
   const t = useYxT('customRequest');
   const toast = useToastIfAny();
   const [busy, setBusy] = useState<string | null>(null);
@@ -237,22 +245,24 @@ function RequestEffects({ effects, onRetry }: { effects: NonNullable<CustomReque
   };
   return (
     <Card title={t('effectsTitle')}>
-    <DescriptionList
-      items={effects.map((e) => ({
-        label: e.label,
-        value: (
-          <span className="yx-plt-row">
+      {failed && <p className="yx-plt-muted">{t('effectFailedText')}</p>}
+      <ul className="yx-plt-list" aria-label={t('effectsTitle')}>
+        {effects.map((e) => (
+          <li key={e.id}>
             <Badge tone={EFFECT_TONE[e.status]}>{word[e.status]}</Badge>
-            <span>{e.status === 'failed' ? e.error : e.result}</span>
+            <span className="yx-plt-list__main">
+              <span>
+                <strong>{e.label}</strong> · {e.status === 'failed' ? e.error : e.result}
+              </span>
+            </span>
             {e.retry && onRetry && (
               <Button size="sm" loading={busy === e.id} onClick={() => void retry(e.id)}>
                 {t('effectRetry')}
               </Button>
             )}
-          </span>
-        ),
-      }))}
-    />
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }

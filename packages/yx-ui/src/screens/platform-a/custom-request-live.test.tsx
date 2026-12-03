@@ -99,8 +99,8 @@ describe('A company request record (live)', () => {
     const u = userEvent.setup({ pointerEventsCheck: 0 });
     const onRetryEffect = vi.fn().mockResolvedValue({ status: 'done' });
     render(<LiveCustomRequestRecordView live={{ state: 'ready', onRetry: vi.fn(), data: LIVE_CUSTOM_RECORD_EFFECTS, onOpenFile: vi.fn(), onBack: vi.fn(), onRetryEffect }} />);
-    expect(screen.getByText('Approved, but an effect failed')).toBeInTheDocument();
-    expect(screen.getByText('Desk request FAC-0042 raised')).toBeInTheDocument();
+    expect(screen.getByText('Status: approved, but an effect failed')).toBeInTheDocument();
+    expect(screen.getByText(/Desk request FAC-0042 raised/)).toBeInTheDocument();
     expect(screen.getByText(/uniform_allow is not an active earning/)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
     await u.click(screen.getByRole('button', { name: 'Retry' }));
