@@ -31501,5 +31501,44 @@
                               "Screens/Platform A/PLT-18"
                     ],
                     "note": "Retired as duplicates (3043); the design-live guard lists them as retired with the reason."
+          },
+          {
+                    "id": "MT-106-FA-REVIEW-CHANGES",
+                    "area": "Field access (item 106) security review fixes, 3 Dec 2026",
+                    "screen": "Settings › People & Access › Field access: openings, closings, waiting changes",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test (maker); a second HR admin admin2@demo-org.test.",
+                    "steps": [
+                              "Set Compliance Owner · Personal phone to View · Own record (Save).",
+                              "Open it again and pick Masked · Whole company.",
+                              "Send it for approval with a reason; then, while it waits, set the same cell to Hidden.",
+                              "As the second HR admin open Waiting for approval and press Approve on that change.",
+                              "Pick a role that holds no personal key (for example a viewer role) for Home address."
+                    ],
+                    "expected": "Step 1: Save, applied at once. Step 2: the button says Send for approval (fewer details for more people is an opening). Step 3: the closing applies at once (not refused as waiting). Step 4: refused, \"This field changed since the request was made\"; send it back. Step 5: the drawer says the role holds no key that shows the field, so a limit there changes nothing.",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): all five as expected (walk11). Also covered by apps/api/test/field-access-review.e2e-spec.ts (10 tests), including the database refusing a cap written without its applied change and an approval racing a closing."
+          },
+          {
+                    "id": "MT-106-FA-REVIEW-HIDDEN",
+                    "area": "Field access (item 106) security review fixes, 3 Dec 2026",
+                    "screen": "People › a person (record, People list and its export, Identity and bank changes queue, letters)",
+                    "url": "http://localhost:3000/yx/people/directory",
+                    "account": "HR Admin hr@demo-org.test with Personal phone set to Hidden for HR Admin; employee arjun@demo-org.test.",
+                    "steps": [
+                              "As the admin set HR Admin · Personal phone to Hidden.",
+                              "As HR open Divya Raghunathan's record, Overview › Personal; then the Directory, and export it with the Phone column.",
+                              "Set HR Admin · Legal name to Hidden; open Identity and bank changes.",
+                              "Set HR Admin · Home address to Hidden; issue an Address proof letter to someone.",
+                              "As HR try to raise a PAN change for someone with PAN capped below Edit.",
+                              "As Arjun open his own record."
+                    ],
+                    "expected": "Step 2: Personal phone says \"Hidden by field access\" (not \"Not on file\"); no digits in the list or the export. Step 3: the queue shows no before or after for legal name changes. Step 4: refused, the letter uses the home address, which field access does not show you in full. Step 5: refused, field access does not let you change PAN. Step 6: his own phone shows (no self cap).",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026: steps 1, 2 and 6 walked (walk11c: \"Hidden by field access\", no digits on the record or the directory); 3 to 5 covered by the every-endpoint e2e. Stated limits: document scans (PAN, Aadhaar, address proof) are not covered by field access (question 3067); the Service Desk shows a requester's main email to agents (question 3068); acting and support sessions get the strictest row (rules test; not walked)."
           }
 ]
