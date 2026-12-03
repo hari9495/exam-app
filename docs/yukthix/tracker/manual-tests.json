@@ -31540,5 +31540,42 @@
                               "Screens/Access/Field access"
                     ],
                     "note": "Positive and negative. Builder walk 3 Dec 2026: steps 1, 2 and 6 walked (walk11c: \"Hidden by field access\", no digits on the record or the directory); 3 to 5 covered by the every-endpoint e2e. Stated limits: document scans (PAN, Aadhaar, address proof) are not covered by field access (question 3067); the Service Desk shows a requester's main email to agents (question 3068); acting and support sessions get the strictest row (rules test; not walked)."
+          },
+          {
+                    "id": "MT-106-FA-VERIFY-LETTERS-DESK",
+                    "area": "Field access (item 106) verification review fixes, 3 Dec 2026",
+                    "screen": "People › Letters (register and file); Helpdesk people search and people list",
+                    "url": "http://localhost:3000/yx/people/letters",
+                    "account": "HR Admin hr@demo-org.test; System Admin admin@demo-org.test; a second admin admin2@demo-org.test.",
+                    "steps": [
+                              "As HR issue an Address proof letter to Divya while HR Admin may see the home address.",
+                              "As the admin set HR Admin · Home address to Hidden.",
+                              "As HR open Letters, find the letter and download it; then try Preview for another Address proof.",
+                              "As HR (a Helpdesk lead) search people for \"Divya\" when raising a ticket; as the admin open the Helpdesk people list and search \"Divya\"."
+                    ],
+                    "expected": "Step 1: issued. Step 3: the register lists the letter (no merged values); the download is refused, \"This letter shows home address, which your company's field access does not show you in full\"; the preview is refused the same way. Step 4: Divya is shown by her work email; her personal email never appears.",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): all as expected (walk12). Also apps/api/test/field-access-review.e2e-spec.ts."
+          },
+          {
+                    "id": "MT-106-FA-VERIFY-RULES",
+                    "area": "Field access (item 106) verification review fixes, 3 Dec 2026",
+                    "screen": "Settings › People & Access › Field access: System Admin row, a role without the key, send back",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test; admin2@demo-org.test (no role).",
+                    "steps": [
+                              "Open Field access: find the column \"System Admin (no role)\".",
+                              "Set a role that holds no personal key (for example Recruiter) · Personal phone to Hidden; read the drawer.",
+                              "As admin2 open a person: the phone still shows.",
+                              "Set System Admin (no role) · Personal phone to Hidden; as admin2 open the person again.",
+                              "Send back a waiting change: the security key is asked first."
+                    ],
+                    "expected": "Step 2: the drawer says the role holds no key that shows the field, so a limit there changes nothing. Step 3: unchanged. Step 4: hidden for System Admins with no role. Step 5: no send back without the security key.",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Walk: the System Admin row is listed (walk12); steps 2 to 5 covered by the e2e (N1, sending back). The database refuses a cap that does not carry the latest applied change, and the app cannot delete caps (e2e N2)."
           }
 ]
