@@ -1130,3 +1130,10 @@ Workflow studio questions (builder 2, platform part 6), 3 Dec 2026:
 - 3062: multi-step workflows (waits, branches, approval steps, retries with backoff, idempotent steps). Suggested answer: a separate runner that reuses the engine's record types, triggers, conditions and actions with its own run tables (steps, waits, retry budget, idempotency key per step); a design note first (like 3037); no change to the existing single-step automations.
 - 3063: Retry on the run log for failed runs. Suggested answer: yes, later, opt-in per action (only actions that declare themselves safe to repeat).
 - Founder answer (3 Dec 2026): "ok for 3062-3063" (suggested answers accepted).
+
+Field access questions (builder 2) and the security review, 3 Dec 2026:
+- 3064: letters merge the person's address and email. Revised after the independent security review: the issuer's field access applies at preview and issue (blocked below View), because issued letters stay in the register HR can download; the employee still gets their own address in their letter.
+- 3065: payroll and statutory outputs (payslips, filings, bank files) are processing, not viewing; payroll keys govern them. Suggested answer: keep.
+- 3066: with many roles the field access matrix hides columns. Suggested answer: a role picker above the matrix.
+- Security review of 1b0672d7e: an opening could pass as a closing, a pending opening blocked closings, ungated returns (updatePersonal, persons.primary_*, the people list and CSV, same-person, the request queue), a weak readers guard, uncapped acting/no-profile viewers, roles cancelling caps, an approve race, and over-revealing masks. All are being fixed before merge, each with a failing-then-passing test, plus an every-endpoint e2e.
+- Founder answer (3 Dec 2026): "Ok for all" (3064 revised, 3065, 3066 accepted).
