@@ -94,7 +94,8 @@ export function floorOf(field: FieldDef, role: RoleDef): AccessLevel {
 export const NO_LIMIT: Cell = { level: 'edit', reach: 'company' };
 const isNoLimit = (c: Cell) => c.level === 'edit' && c.reach === 'company';
 /** A change opens more (a higher level, or the same level further): it needs a second person. */
-export const isLoosening = (from: Cell, to: Cell) => RANK[to.level] > RANK[from.level] || (RANK[to.level] === RANK[from.level] && to.level !== 'hidden' && REACH_RANK[to.reach] > REACH_RANK[from.reach]);
+/** More access: a higher level, or more records while the new level still shows something (View own to Masked company opens). */
+export const isLoosening = (from: Cell, to: Cell) => RANK[to.level] > RANK[from.level] || (to.level !== 'hidden' && REACH_RANK[to.reach] > REACH_RANK[from.reach]);
 export const cellText = (c: Cell) => (c.level === 'hidden' ? 'Hidden' : `${LEVEL_LABEL[c.level]} · ${REACH_LABEL[c.reach]}`);
 
 /**
@@ -106,7 +107,7 @@ export interface LiveFieldAccess {
   onRetry: () => void;
   /** False while acting for someone else. */
   canEdit: boolean;
-  onPreview: (field: string, role: string, to: Cell) => Promise<{ gains: number; loses: number; names: string[] }>;
+  onPreview: (field: string, role: string, to: Cell) => Promise<{ gains: number; loses: number; names: string[]; note?: string }>;
   onAsk: (field: string, role: string, to: Cell, reason: string) => Promise<{ status: 'pending' | 'applied' }>;
   onApprove: (id: string) => Promise<unknown>;
   onSendBack: (id: string, note: string) => Promise<unknown>;
@@ -155,7 +156,7 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
   const live = props.live;
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [livePreview, setLivePreview] = useState<{ gains: number; loses: number; names: string[] } | null>(null);
+  const [livePreview, setLivePreview] = useState<{ gains: number; loses: number; names: string[]; note?: string } | null>(null);
   const blank: Cell = live ? NO_LIMIT : { level: 'hidden', reach: 'own' };
   const show = (c: Cell) => (live && isNoLimit(c) ? 'No limit' : cellText(c));
   const groups = ['All', ...Array.from(new Set(fields.map((f) => f.group)))];
@@ -396,7 +397,8 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
                 Give the role its own key in Roles & access first (a second System Admin approves that), or keep it Masked.
               </InlineAlert>
             )}
-            {preview && !beyond && (
+            {preview && !beyond && 'note' in preview && preview.note && <InlineAlert tone="info" title="This role does not see the field">{preview.note}</InlineAlert>}
+            {preview && !beyond && !('note' in preview && preview.note) && (
               <Card title="Before you save: who this changes">
                 <DescriptionList
                   items={[

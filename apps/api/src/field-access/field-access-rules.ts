@@ -20,22 +20,26 @@ export interface GovernedField {
   statutory?: boolean;
   /** The key that lets an audience past the floor. */
   floorKey?: string;
+  /** Keys that open this field at all: a role holding none of them is left out of its caps (they see nothing anyway). */
+  baseKeys: readonly string[];
+  /** Masked shows a fixed "••••" (dates, choices, addresses): the last four would give the value away. */
+  fixedMask?: boolean;
 }
 
 /** The built-in fields a company may cap (custom fields come next, answer 3061). Salary and disability keep their own modules. */
 export const GOVERNED_FIELDS: readonly GovernedField[] = [
-  { key: 'personalEmail', label: 'Personal email', group: 'Contact', cls: 'personal' },
-  { key: 'personalPhone', label: 'Personal phone', group: 'Contact', cls: 'personal' },
-  { key: 'address', label: 'Home address', group: 'Contact', cls: 'personal' },
-  { key: 'dateOfBirth', label: 'Date of birth', group: 'Identity', cls: 'personal' },
-  { key: 'gender', label: 'Gender', group: 'Identity', cls: 'personal' },
-  { key: 'legalName', label: 'Legal name', group: 'Identity', cls: 'confidential' },
-  { key: 'passport', label: 'Passport', group: 'Identity', cls: 'confidential' },
-  { key: 'pan', label: 'PAN', group: 'Statutory', cls: 'confidential', statutory: true, floorKey: 'employee.identity.view' },
-  { key: 'uan', label: 'UAN', group: 'Statutory', cls: 'confidential', statutory: true, floorKey: 'employee.identity.view' },
-  { key: 'esic', label: 'ESIC number', group: 'Statutory', cls: 'confidential', statutory: true, floorKey: 'employee.identity.view' },
-  { key: 'bankAccount', label: 'Bank account', group: 'Statutory', cls: 'confidential', statutory: true, floorKey: 'employee.identity.view' },
-  { key: 'aadhaar', label: 'Aadhaar', group: 'Special', cls: 'special', floorKey: 'employee.aadhaar.view' },
+  { key: 'personalEmail', label: 'Personal email', group: 'Contact', cls: 'personal', baseKeys: ['employee.personal.view'] },
+  { key: 'personalPhone', label: 'Personal phone', group: 'Contact', cls: 'personal', baseKeys: ['employee.personal.view'] },
+  { key: 'address', label: 'Home address', group: 'Contact', cls: 'personal', baseKeys: ['employee.personal.view'], fixedMask: true },
+  { key: 'dateOfBirth', label: 'Date of birth', group: 'Identity', cls: 'personal', baseKeys: ['employee.personal.view'], fixedMask: true },
+  { key: 'gender', label: 'Gender', group: 'Identity', cls: 'personal', baseKeys: ['employee.personal.view'], fixedMask: true },
+  { key: 'legalName', label: 'Legal name', group: 'Identity', cls: 'confidential', baseKeys: ['employee.identity.view'] },
+  { key: 'passport', label: 'Passport', group: 'Identity', cls: 'confidential', baseKeys: ['employee.identity.view'] },
+  { key: 'pan', label: 'PAN', group: 'Statutory', cls: 'confidential', statutory: true, floorKey: 'employee.identity.view', baseKeys: ['employee.identity.view'] },
+  { key: 'uan', label: 'UAN', group: 'Statutory', cls: 'confidential', statutory: true, floorKey: 'employee.identity.view', baseKeys: ['employee.identity.view'] },
+  { key: 'esic', label: 'ESIC number', group: 'Statutory', cls: 'confidential', statutory: true, floorKey: 'employee.identity.view', baseKeys: ['employee.identity.view'] },
+  { key: 'bankAccount', label: 'Bank account', group: 'Statutory', cls: 'confidential', statutory: true, floorKey: 'employee.identity.view', baseKeys: ['employee.identity.view'] },
+  { key: 'aadhaar', label: 'Aadhaar', group: 'Special', cls: 'special', floorKey: 'employee.aadhaar.view', baseKeys: ['employee.aadhaar.view', 'employee.identity.view'] },
 ];
 export const fieldOf = (key: string) => GOVERNED_FIELDS.find((f) => f.key === key);
 
@@ -62,10 +66,12 @@ export function ceilingOf(field: GovernedField, audience: Audience, keys: readon
   return field.floorKey && keys.includes(field.floorKey) ? 'edit' : 'masked';
 }
 
-/** A change that opens more (a higher level, or the same visible level for more records) waits for a second person. */
+/**
+ * A change that opens more waits for a second person: a higher level, OR more records while the new level still shows
+ * something (View on own records to Masked on the whole company opens: more people's values are shown).
+ */
 export function isOpening(from: Cap, to: Cap): boolean {
-  if (RANK[to.level] !== RANK[from.level]) return RANK[to.level] > RANK[from.level];
-  return to.level !== 'hidden' && REACH_RANK[to.reach] > REACH_RANK[from.reach];
+  return RANK[to.level] > RANK[from.level] || (to.level !== 'hidden' && REACH_RANK[to.reach] > REACH_RANK[from.reach]);
 }
 
 /** Who the viewer is to the record, for the caps. */
@@ -75,26 +81,44 @@ export interface Relation {
   manager: boolean;
   /** The viewer's and the person's current legal entity are the same. */
   sameEntity: boolean;
-  /** The roles the viewer holds (their permission profile and active role grants). */
-  roleIds: readonly string[];
+  /** The roles the viewer holds (their permission profile and active role grants), with the keys each holds. */
+  roles: readonly { id: string; keys: readonly string[] }[];
+  /** Impersonation or a support session: never more than the most limited audience (support never widens). */
+  acting: boolean;
 }
 
 const reaches = (reach: Reach, r: Relation) => (reach === 'company' ? true : reach === 'entity' ? r.sameEntity : reach === 'team' ? r.manager : r.self);
 
+/** Whether a role's cap counts for a field: only a role holding a key that opens the field (answer to review 7). */
+export const roleCounts = (baseKeys: readonly string[], keys: readonly string[]) => baseKeys.some((k) => keys.includes(k));
+
 /**
  * The cap that applies to this viewer on this field: the person themselves only by the "self" row; anyone else by
- * every audience they match (their managers' row, their roles' rows). If any matched audience has no row, nothing caps
- * them (roles add up); otherwise the most open matched cap, and a record outside a cap's reach gets Hidden from it.
- * Someone who matches no audience (a System Admin with no role) is not capped.
+ * every audience they match (their managers' row, the rows of their roles that hold a key for the field). If a matched
+ * audience has no row, nothing caps them (roles add up); otherwise the most open matched cap, and a record outside a
+ * cap's reach gets Hidden from it. Someone who matches no audience (keys from the base role only) gets the strictest
+ * row for the field other than "self"; an acting session (impersonation, support) the strictest row of all, so
+ * acting never sees more than the most limited audience, the person acted for included.
  */
-export function capFor(field: string, r: Relation, rules: ReadonlyMap<string, Cap>): Level {
+export function capFor(field: string, r: Relation, rules: ReadonlyMap<string, Cap>, baseKeys: readonly string[] = []): Level {
   const at = (aud: string) => rules.get(`${field}|${aud}`);
+  const strictest = (withSelf: boolean, reachAware: boolean): Level => {
+    let lo: Level | null = null;
+    for (const [k, c] of rules) {
+      const [f, aud] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)];
+      if (f !== field || (!withSelf && aud === 'self')) continue;
+      const l = !reachAware || reaches(c.reach, r) ? c.level : 'hidden';
+      lo = lo === null ? l : lower(lo, l);
+    }
+    return lo ?? 'edit';
+  };
+  if (r.acting) return strictest(true, false);
   if (r.self) {
     const c = at('self');
     return c ? (reaches(c.reach, r) ? c.level : 'hidden') : 'edit';
   }
-  const audiences = [...(r.manager ? ['manager'] : []), ...r.roleIds.map((id) => `role:${id}`)];
-  if (!audiences.length) return 'edit';
+  const audiences = [...(r.manager ? ['manager'] : []), ...r.roles.filter((x) => roleCounts(baseKeys, x.keys)).map((x) => `role:${x.id}`)];
+  if (!audiences.length) return strictest(false, true);
   let best: Level = 'hidden';
   for (const a of audiences) {
     const c = at(a);
@@ -107,9 +131,11 @@ export function capFor(field: string, r: Relation, rules: ReadonlyMap<string, Ca
 /** What the viewer gets: never more than their keys open today, never more than the company's cap. */
 export const effective = (baseline: Level, cap: Level): Level => lower(baseline, cap);
 
-/** The masked form of a value: the last four characters only, never sent whole. */
-export function maskValue(value: string | null | undefined): string | null {
+/** The masked form of a value: the last four characters only, never sent whole; dates, choices and addresses a fixed mark. */
+export function maskValue(value: string | null | undefined, fixed = false): string | null {
   if (!value) return null;
+  if (fixed) return '••••';
   const s = String(value);
   return `•••• ${s.slice(-4)}`;
 }
+export const maskFor = (field: string, value: string | null | undefined) => maskValue(value, Boolean(fieldOf(field)?.fixedMask));

@@ -4752,6 +4752,8 @@ model FieldAccessRule {
   reach          String   @db.VarChar(8)
   updatedBy      String?  @map("updated_by") @db.Uuid
   updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// The applied change that set this cap (a trigger refuses any other write).
+  changeId       String?  @map("change_id") @db.Uuid
 
   @@id([organizationId, fieldSource, fieldKey, audience])
   @@map("field_access_rules")

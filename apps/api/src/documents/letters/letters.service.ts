@@ -15,6 +15,8 @@ import { dscSigner } from '../signing';
 import { DSC_REVOCATION, DSC_ROOTS, SignatureRefused, verifySignedPdf, type RevocationChecker, type TrustedRoots } from '../signed-pdf';
 import { VERIFY_CODE, referenceNo, registerVerifier, verifyCode, verifyLink } from '../verify-code';
 import { TemplateProblem, buildDocx, docxBlocks, fillDocx, renameFields, templateFields, type Block } from './docx';
+import { FieldAccessService } from '../../field-access/field-access.service';
+import { fieldOf } from '../../field-access/field-access-rules';
 import { FIELDS, STARTER_LETTERS, letterData, longDate, missingFields, monthlyGross, sampleData, starterDocx, suggest, type CertificateRequest, type LetterFnf, type LetterPay, type LetterDiscipline } from './fields';
 import { PdfConverter, acceptanceCopy, converterFromEnv, previewMark, stampPdf } from './pdf';
 import { appUrl, button, noticeEmail, text } from '../../email/account-emails';
@@ -88,6 +90,9 @@ export interface SignEvidence {
   who: string;
 }
 
+/** Item 106: letter fields that carry a governed employee-record field. */
+const LETTER_GOVERNED: Record<string, string> = { address: 'address', personal_email: 'personalEmail' };
+
 @Injectable()
 export class LettersService implements OnModuleInit {
   private readonly logger = new Logger(LettersService.name);
@@ -104,6 +109,7 @@ export class LettersService implements OnModuleInit {
     private readonly notifications: NotificationsService,
     private readonly automation: AutomationService,
     private readonly otp: OtpService,
+    private readonly fieldAccess: FieldAccessService,
     @Inject(DSC_ROOTS) private readonly roots: TrustedRoots,
     @Inject(DSC_REVOCATION) private readonly revocation: RevocationChecker,
   ) {}
@@ -491,6 +497,14 @@ export class LettersService implements OnModuleInit {
     if (!(await reachesPerson(tx, c, v, 'letter.issue', personId, own, t.letterType === 'offer_withdrawal' ? LETTER_JOINERS : undefined))) throw new ForbiddenException('You cannot issue letters to this person.');
     if (fields.some((f) => FIELDS[f]?.cls === 'personal') && !(await reachesPerson(tx, c, v, 'employee.personal.view', personId, own))) throw new ForbiddenException('This letter uses personal details you cannot see (YX-DOC-08).');
     if (fields.some((f) => FIELDS[f]?.cls === 'pay') && !(await reachesPerson(tx, c, v, 'employee.salary.view', personId, own))) throw new ForbiddenException('This letter shows pay, which you cannot see (R1).');
+    // Item 106 (review 9): the home address and personal email go on the letter only if the issuer may see them in full.
+    const governed = fields.flatMap((f) => (LETTER_GOVERNED[f] ? [LETTER_GOVERNED[f]] : []));
+    const emp = governed.length ? await tx.employee.findFirst({ where: { organizationId: c.organizationId, personId }, select: { id: true } }) : null;
+    if (emp) {
+      const gate = await this.fieldAccess.gate(tx, c, v, emp.id);
+      const below = governed.filter((g) => gate(g, 'view') !== 'view' && gate(g, 'view') !== 'edit');
+      if (below.length) throw new ForbiddenException(`This letter uses ${below.map((g) => fieldOf(g)?.label.toLowerCase() ?? g).join(' and ')}, which your company's field access does not show you in full.`);
+    }
   }
 
   private async signatoryFor(tx: Tx, org: string, legalEntityId: string, signatoryId?: string | null) {

@@ -1,0 +1,263 @@
+import { Test } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import request from 'supertest';
+import * as argon2 from 'argon2';
+import cookieParser from 'cookie-parser';
+import { randomUUID } from 'crypto';
+import { OrgSecretsCryptoService, PrismaService, TenantPrismaService } from '@exam-platform/shared';
+import { hashValue, sealValue } from '../src/people/profile.service';
+import { AppModule } from '../src/app.module';
+import { EmailService } from '../src/email/email.service';
+import { addDays, todayIst } from '../src/org-structure/org-validation';
+import { markSteppedUp } from './fixtures/step-up';
+
+// Item 106 security review of 1b0672d7e, against the real database (forced RLS, the app role). Each case failed on
+// that commit: an opening that lowers the level but widens the reach passed as a closing; a waiting opening blocked
+// every closing; caps could be written without a change; a decision in between was overwritten; a viewer matching no
+// audience and a role without the field's key escaped the caps; and EVERY endpoint that returns a governed value is
+// read under a Hidden cap and must carry none of the seeded values (the profile, the personal edit's answer, the
+// person record, the people list and its export, the change request queue and form, the same-person check, work
+// authorisation, the directory, reveal, raising a change and letters).
+jest.setTimeout(400_000);
+
+describe('Item 106: field access, security review', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let tenantPrisma: TenantPrismaService;
+  let planId = '';
+  const SUPER = { organizationId: null, isSuperAdmin: true };
+  const PASSWORD = 'Corr3ct-Horse-Battery';
+  const run = randomUUID().slice(0, 8);
+  const server = () => app.getHttpServer();
+  type Who = 'admin' | 'admin2' | 'hr' | 'hr2' | 'arjunU' | 'divyaU';
+  const org = { id: '', slug: '' };
+  const users: Partial<Record<Who, string>> = {};
+  const token: Partial<Record<Who, string>> = {};
+  const ids: Record<string, string> = {};
+  const api = (who: Who, method: 'get' | 'post' | 'put', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who]}`);
+  const up = (who: Who) => markSteppedUp(tenantPrisma, token[who]!);
+  const asA = () => ({ organizationId: org.id, isSuperAdmin: false });
+  const inA = <T,>(fn: (tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0]) => Promise<T>) => tenantPrisma.forTenant(asA(), fn);
+  const PHONE = `98${String(Date.now()).slice(-8)}`;
+  const EMAIL = `arjun.home-${run}@fa.test`;
+  const LEGAL = `Arjun Kumar ${run}`;
+  const NEW_LEGAL = `Arjun Kumaraswamy ${run}`;
+  const ask = async (who: Who, body: Record<string, unknown>, expect = 201) => {
+    await up(who);
+    return api(who, 'post', '/access/field-access/changes').send({ reason: 'Shift leads need to call their team.', ...body }).expect(expect);
+  };
+  const approve = async (who: Who, id: string) => {
+    await up(who);
+    return api(who, 'post', `/access/field-access/changes/${id}/approve`);
+  };
+  const role = (k: string) => `role:${ids[k]}`;
+  /** Every value seeded for Arjun that field access governs. */
+  const SECRETS = () => [PHONE.slice(-9), EMAIL, '1994-05-17', '12 Lake Road', '560001', LEGAL, NEW_LEGAL, '234F', '0248'];
+  const leaks = (body: unknown) => {
+    const s = typeof body === 'string' ? body : JSON.stringify(body);
+    return SECRETS().filter((x) => s.includes(x));
+  };
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(EmailService).useValue({ send: jest.fn(async () => ({ success: true })) }).compile();
+    app = moduleRef.createNestApplication();
+    app.use(cookieParser());
+    app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    await app.init();
+    prisma = moduleRef.get(PrismaService);
+    tenantPrisma = moduleRef.get(TenantPrismaService);
+    planId = (await prisma.plan.create({ data: { name: `far-plan-${run}`, candidateLimit: 1, aiCreditLimit: 1, proctoringMinutesLimit: 1 } })).id;
+    const o = await prisma.organization.create({ data: { name: `FAR ${run}`, slug: `far-${run}`, planId } });
+    Object.assign(org, { id: o.id, slug: o.slug });
+    await inA(async (tx) => {
+      const x = { organizationId: org.id };
+      ids.kf = (await tx.legalEntity.create({ data: { ...x, name: 'Kaveri Foods', shortName: 'KFPL', isDefault: true } })).id;
+      ids.blr = (await tx.location.create({ data: { ...x, legalEntityId: ids.kf, name: 'Bengaluru', code: 'BLR', address: {}, country: 'IN', state: 'IN-KA', timezone: 'Asia/Kolkata' } })).id;
+      const id = randomUUID();
+      await tx.department.create({ data: { ...x, id, name: 'OPS', code: 'OPS', path: `/${id}/`, parentId: null } });
+      ids.ops = id;
+      ids.analyst = (await tx.designation.create({ data: { ...x, name: 'Analyst', code: 'AN' } })).id;
+      ids.g2 = (await tx.grade.create({ data: { ...x, name: 'G2', code: 'G2', rank: 2 } })).id;
+      ids.perm = (await tx.employmentType.create({ data: { ...x, name: 'Permanent', code: 'PERM', category: 'permanent' } })).id;
+    });
+    const profile = async (name: string, keys: string[]) => (await inA((tx) => tx.permissionProfile.create({ data: { organizationId: org.id, name, permissionsJson: JSON.stringify(keys) } }))).id;
+    const HR_KEYS = ['employee.profile.view', 'employee.personal.view', 'employee.identity.view', 'employee.identity.manage', 'employee.identity.approve', 'employee.profile.edit', 'employee.change.manage', 'employee.change.approve', 'employee.change.retro', 'employee.change.retro_override', 'employee.salary.view', 'employee.salary.manage', 'org.structure.view', 'letter.issue'];
+    ids.hrRole = await profile(`HR ${run}`, HR_KEYS);
+    ids.hr2Role = await profile(`HR two ${run}`, HR_KEYS);
+    ids.teamLead = await profile(`Team lead ${run}`, ['employee.profile.view', 'employee.personal.view']);
+    ids.viewer = await profile(`Viewer ${run}`, ['employee.profile.view']);
+    const passwordHash = await argon2.hash(PASSWORD);
+    const roster: [Who, string, string | null][] = [
+      ['admin', 'org_admin', null],
+      ['admin2', 'org_admin', null],
+      ['hr', 'panel', ids.hrRole],
+      ['hr2', 'panel', ids.hr2Role],
+      ['arjunU', 'panel', null],
+      ['divyaU', 'panel', null],
+    ];
+    for (const [who, r, permissionProfileId] of roster) {
+      users[who] = (await inA((tx) => tx.user.create({ data: { organizationId: org.id, email: `${who}-${run}@far.test`, name: `${who} ${run}`, passwordHash, role: r, permissionProfileId } }))).id;
+    }
+    const hire = async (given: string, who: Who, managerEmployeeId: string | null) => {
+      await up('hr2');
+      const res = await api('hr2', 'post', '/people/employees')
+        .send({ legalEntityId: ids.kf, status: 'confirmed', reason: 'Joined', overrideReason: 'Migrated from the old system', joinedOn: addDays(todayIst(), -400), givenName: given, workEmail: `${who}-${run}@far.test`, userId: users[who], assignment: { locationId: ids.blr, departmentId: ids.ops, designationId: ids.analyst, gradeId: ids.g2, employmentTypeId: ids.perm, managerEmployeeId }, compensation: { currency: 'INR', annualCtc: '500000' } });
+      if (res.status !== 201) throw new Error(`hire ${given}: ${res.status} ${JSON.stringify(res.body)}`);
+      return res.body.id as string;
+    };
+    const login = async (who: Who) => (token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org.slug, email: `${who}-${run}@far.test`, password: PASSWORD }).expect(200)).body.accessToken);
+    await login('hr2');
+    ids.divya = await hire('Divya', 'divyaU', null);
+    ids.arjun = await hire('Arjun', 'arjunU', ids.divya);
+    // Divya: a team lead (the personal key over her reports) who also holds a role with no personal key (review 7).
+    await inA(async (tx) => {
+      const g = { organizationId: org.id, userId: users.divyaU!, validFrom: new Date('2025-01-01T00:00:00Z'), status: 'active', reason: 'Team lead' };
+      await tx.roleGrant.create({ data: { ...g, permissionProfileId: ids.teamLead, scopeType: 'all_reports' } });
+      await tx.roleGrant.create({ data: { ...g, permissionProfileId: ids.viewer, scopeType: 'tenant' } });
+    });
+    for (const who of roster.map((x) => x[0])) await login(who);
+    const saved = await api('arjunU', 'put', `/people/employees/${ids.arjun}/personal`).send({ personalPhone: PHONE, personalEmail: EMAIL, dateOfBirth: '1994-05-17', gender: 'male', addressLine1: '12 Lake Road', city: 'Bengaluru', stateCode: 'IN-KA', country: 'IN', postalCode: '560001' });
+    if (saved.status !== 200) throw new Error(`personal: ${saved.status} ${JSON.stringify(saved.body)}`);
+    const crypto = moduleRef.get(OrgSecretsCryptoService);
+    const seal = (kind: string, v: string) => ({ [`${kind}Enc`]: sealValue(crypto, org.id, ids.arjun, v), [`${kind}Hash`]: hashValue(crypto, org.id, kind, v), [`${kind}Last4`]: v.slice(-4) });
+    await inA(async (tx) => {
+      await tx.employeeIdentifiers.create({ data: { organizationId: org.id, employeeId: ids.arjun, legalName: LEGAL, ...seal('pan', 'ABCPK1234F'), ...seal('aadhaar', '468135790248') } });
+      // The person's main email and phone, as joining copies them from the personal ones (review 4).
+      const e = await tx.employee.findFirstOrThrow({ where: { id: ids.arjun }, select: { personId: true } });
+      ids.arjunPerson = e.personId!;
+      await tx.person.update({ where: { id: e.personId! }, data: { primaryEmail: EMAIL, primaryPhone: `+91${PHONE}` } });
+    });
+    // HR raises a legal name change for Arjun (the proof seen): the queue shows the before and after (review 8).
+    await up('hr2');
+    const req = await api('hr2', 'post', `/people/employees/${ids.arjun}/profile-requests`).send({ kind: 'legal_name', value: { legalName: NEW_LEGAL }, reason: 'Married name' });
+    if (req.status !== 201) throw new Error(`request: ${req.status} ${JSON.stringify(req.body)}`);
+    // The address proof letter (it carries the home address), made live by the admin (review 9).
+    const t = (await api('admin', 'post', '/letters/templates/starter').send({ letterType: 'address_proof' }).expect(201)).body;
+    await api('admin', 'get', `/letters/templates/${t.id}/preview`).expect(200);
+    await api('admin', 'post', `/letters/templates/${t.id}/activate`).expect(200);
+  }, 400_000);
+
+  afterAll(async () => {
+    await tenantPrisma
+      .forTenant(SUPER, async (tx) => {
+        const u = Object.values(users) as string[];
+        await tx.refreshToken.deleteMany({ where: { userId: { in: u } } });
+        await tx.session.deleteMany({ where: { userId: { in: u } } });
+        await tx.organization.deleteMany({ where: { id: org.id } });
+        await tx.user.deleteMany({ where: { id: { in: u } } });
+      })
+      .catch((e) => console.warn('cleanup', e));
+    await prisma.plan.delete({ where: { id: planId } }).catch(() => undefined);
+    await app.close();
+  });
+
+  /** Every endpoint that returns a governed value of Arjun, as `who`. */
+  const everyEndpoint = async (who: Who) => {
+    const out: Record<string, unknown> = {};
+    out.profile = (await api(who, 'get', `/people/employees/${ids.arjun}/profile`).expect(200)).body;
+    out.personalAnswer = (await api(who, 'put', `/people/employees/${ids.arjun}/personal`).send({}).expect(200)).body;
+    out.person = (await api(who, 'get', `/people/employees/${ids.arjun}/person`).expect(200)).body;
+    out.list = (await api(who, 'get', '/people/workforce').expect(200)).body;
+    out.export = (await api(who, 'post', '/people/workforce/export').send({ columns: ['name', 'email', 'phone'], format: 'csv' }).expect(200)).text;
+    out.queue = (await api(who, 'get', '/people/profile-requests').expect(200)).body;
+    out.samePerson = (await api(who, 'get', '/people/same-person').expect(200)).body;
+    out.workAuth = (await api(who, 'get', `/people/employees/${ids.arjun}/work-authorisations`).expect(200)).body;
+    out.directory = (await api(who, 'get', '/people/directory').expect(200)).body;
+    return out;
+  };
+
+  it('control: without caps HR sees the values on these endpoints (so the Hidden check below is not empty)', async () => {
+    const seen = await everyEndpoint('hr');
+    expect(leaks(seen.profile)).toEqual(expect.arrayContaining([PHONE.slice(-9), EMAIL, '1994-05-17', '12 Lake Road', LEGAL]));
+    expect(leaks(seen.personalAnswer)).toContain(EMAIL);
+    expect(leaks(seen.person)).toEqual(expect.arrayContaining([PHONE.slice(-9), EMAIL]));
+    expect(leaks(seen.list)).toContain(PHONE.slice(-9));
+    expect(leaks(seen.export)).toContain(PHONE.slice(-9));
+    expect(leaks(seen.queue)).toEqual(expect.arrayContaining([LEGAL, NEW_LEGAL]));
+    // The letter with the home address is not refused by field access (it may still lack details the letter needs).
+    expect((await api('hr', 'post', '/letters/preview').send({ letterType: 'address_proof', personId: ids.arjunPerson })).status).not.toBe(403);
+  });
+
+  it('review 1: View on own records to Masked for the whole company is an opening (a second person), in the API and the database', async () => {
+    expect((await ask('admin', { field: 'personalPhone', audience: role('hr2Role'), level: 'view', reach: 'own' })).body.status).toBe('applied');
+    const r = (await ask('admin', { field: 'personalPhone', audience: role('hr2Role'), level: 'masked', reach: 'company' })).body;
+    expect(r.status).toBe('pending');
+    ids.pendingPhone = r.id;
+    await expect(inA((tx) => tx.fieldAccessChange.create({ data: { organizationId: org.id, fieldSource: 'builtin', fieldKey: 'personalPhone', audience: 'manager', fromLevel: 'view', fromReach: 'own', toLevel: 'masked', toReach: 'company', reason: 'x', status: 'applied', raisedBy: users.admin!, decidedBy: users.admin! } }))).rejects.toThrow();
+  });
+
+  it('review 2: a waiting opening does not block a closing; the opening then fails its "changed since" check', async () => {
+    expect((await ask('admin', { field: 'personalPhone', audience: role('hr2Role'), level: 'hidden', reach: 'own' })).body.status).toBe('applied');
+    expect((await approve('admin2', ids.pendingPhone)).status).toBe(409);
+    expect((await inA((tx) => tx.fieldAccessRule.findFirst({ where: { organizationId: org.id, fieldKey: 'personalPhone', audience: role('hr2Role') } })))?.level).toBe('hidden');
+  });
+
+  it('a cap changes only through an applied change: the database refuses a direct write', async () => {
+    await expect(inA((tx) => tx.fieldAccessRule.create({ data: { organizationId: org.id, fieldSource: 'builtin', fieldKey: 'gender', audience: role('hr2Role'), level: 'view', reach: 'company' } }))).rejects.toThrow(/applied field access change/);
+    const applied = await inA((tx) => tx.fieldAccessChange.findFirstOrThrow({ where: { organizationId: org.id, fieldKey: 'personalPhone', audience: role('hr2Role'), status: 'applied', toLevel: 'hidden' } }));
+    // A real change id with other values is refused too.
+    await expect(inA((tx) => tx.fieldAccessRule.update({ where: { organizationId_fieldSource_fieldKey_audience: { organizationId: org.id, fieldSource: 'builtin', fieldKey: 'personalPhone', audience: role('hr2Role') } }, data: { level: 'edit', changeId: applied.id } }))).rejects.toThrow(/applied field access change/);
+  });
+
+  it('review 10: an approval and a closing at the same moment never leave a cap that its latest change does not say', async () => {
+    await ask('admin', { field: 'gender', audience: role('hr2Role'), level: 'hidden', reach: 'own' });
+    const open = (await ask('admin', { field: 'gender', audience: role('hr2Role'), level: 'view', reach: 'company' })).body;
+    await up('admin2');
+    await up('admin');
+    const [a, b] = await Promise.all([
+      api('admin2', 'post', `/access/field-access/changes/${open.id}/approve`),
+      api('admin', 'post', '/access/field-access/changes').send({ field: 'gender', audience: role('hr2Role'), level: 'hidden', reach: 'own', reason: 'Close it again now.' }),
+    ]);
+    expect([200, 409]).toContain(a.status);
+    expect([201, 400]).toContain(b.status); // 400: the approval had not applied yet, so "hidden" was no change
+    const rule = await inA((tx) => tx.fieldAccessRule.findFirstOrThrow({ where: { organizationId: org.id, fieldKey: 'gender', audience: role('hr2Role') } }));
+    const last = await inA((tx) => tx.fieldAccessChange.findFirstOrThrow({ where: { organizationId: org.id, fieldKey: 'gender', audience: role('hr2Role'), status: 'applied' }, orderBy: { decidedAt: 'desc' } }));
+    expect(rule).toMatchObject({ level: last.toLevel, reach: last.toReach, changeId: last.id });
+  });
+
+  it('review 6: a System Admin with no role (no audience matched) gets the strictest cap on the field', async () => {
+    // A field the System Admin's keys show before any cap on it (taken from the record, not assumed).
+    const before = (await api('admin2', 'get', `/people/employees/${ids.arjun}/profile`).expect(200)).body.fields as Record<string, string>;
+    const field = ['personalEmail', 'dateOfBirth', 'legalName', 'passport', 'uan', 'esic'].find((f) => before[f] !== 'hidden');
+    expect(field).toBeDefined();
+    await ask('admin', { field: field!, audience: role('hr2Role'), level: 'hidden', reach: 'own' });
+    expect((await api('admin2', 'get', `/people/employees/${ids.arjun}/profile`).expect(200)).body.fields[field!]).toBe('hidden');
+  });
+
+  it("review 7: a role without the field's key does not cancel the manager's cap; the preview says so", async () => {
+    await ask('admin', { field: 'personalEmail', audience: 'manager', level: 'hidden', reach: 'own' });
+    await ask('admin', { field: 'personalEmail', audience: role('teamLead'), level: 'hidden', reach: 'own' });
+    const p = (await api('divyaU', 'get', `/people/employees/${ids.arjun}/profile`).expect(200)).body;
+    expect(p.personal.personalEmail).toBeNull();
+    expect(leaks(p)).not.toContain(EMAIL);
+    const pv = (await api('admin', 'post', '/access/field-access/preview').send({ field: 'personalEmail', audience: role('viewer'), level: 'hidden', reach: 'own' }).expect(200)).body;
+    expect(pv.note).toMatch(/holds no key that shows Personal email/);
+  });
+
+  it('masked dates, choices and addresses show a fixed mark, never part of the value', async () => {
+    for (const field of ['gender', 'dateOfBirth', 'address']) expect((await ask('admin', { field, audience: role('hrRole'), level: 'masked', reach: 'company' })).body.status).toBe('applied');
+    const p = (await api('hr', 'get', `/people/employees/${ids.arjun}/profile`).expect(200)).body;
+    expect(p.personal).toMatchObject({ gender: '••••', dateOfBirth: '••••', addressLine1: '••••', postalCode: null, city: null });
+  });
+
+  it('review 3, 4, 5, 8, 9: under a Hidden cap on every field, no endpoint carries any governed value', async () => {
+    const all = ['personalEmail', 'personalPhone', 'address', 'dateOfBirth', 'gender', 'legalName', 'passport', 'pan', 'uan', 'esic', 'bankAccount', 'aadhaar'];
+    for (const field of all) await ask('admin', { field, audience: role('hrRole'), level: 'hidden', reach: 'own' });
+    const seen = await everyEndpoint('hr');
+    for (const [k, body] of Object.entries(seen)) expect([k, leaks(body)]).toEqual([k, []]);
+    expect(seen.profile).toMatchObject({ personal: { gender: null }, identity: { pan: null, aadhaar: null } });
+    // Reveal, raising a change (Edit is what raises it, answer 3060) and a letter with the home address are refused.
+    await up('hr');
+    await api('hr', 'post', `/people/employees/${ids.arjun}/identity/reveal`).send({ field: 'pan' }).expect(403);
+    expect((await api('hr', 'post', `/people/employees/${ids.arjun}/profile-requests`).send({ kind: 'pan', value: { pan: 'ABCPK9999Z' }, reason: 'Typo' }).expect(403)).body.message).toMatch(/field access does not let you change: PAN/);
+    expect((await api('hr', 'post', '/letters/preview').send({ letterType: 'address_proof', personId: ids.arjunPerson }).expect(403)).body.message).toMatch(/home address, which your company's field access does not show you in full/);
+  });
+
+  it("the person's own change form follows the self cap", async () => {
+    await ask('admin', { field: 'legalName', audience: 'self', level: 'hidden', reach: 'own' });
+    const f = (await api('arjunU', 'get', '/people/me/change-form').expect(200)).body;
+    expect(f.current.legal_name).toBeNull();
+    expect(leaks(f)).not.toContain(LEGAL);
+  });
+});

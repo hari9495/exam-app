@@ -24,6 +24,8 @@ describe('field access rules', () => {
   it('a loosening is more access or the same access further; closing is not', () => {
     expect(isLoosening({ level: 'hidden', reach: 'own' }, { level: 'view', reach: 'team' })).toBe(true);
     expect(isLoosening({ level: 'view', reach: 'team' }, { level: 'view', reach: 'company' })).toBe(true);
+    expect(isLoosening({ level: 'view', reach: 'own' }, { level: 'masked', reach: 'company' })).toBe(true); // review 1: fewer details, more people
+    expect(isLoosening({ level: 'view', reach: 'own' }, { level: 'hidden', reach: 'company' })).toBe(false);
     expect(isLoosening({ level: 'view', reach: 'company' }, { level: 'masked', reach: 'company' })).toBe(false);
     expect(isLoosening({ level: 'view', reach: 'company' }, { level: 'view', reach: 'team' })).toBe(false);
   });
@@ -145,4 +147,13 @@ describe('Field access (live, item 106)', () => {
     showLive(liveOf({ state: 'no-access' }));
     expect(screen.getByText(/You don't have access to Field access/)).toBeInTheDocument();
   });
+
+  it('review 7: a role that holds no key for the field says so instead of counting people', async () => {
+    const live = liveOf({ onPreview: vi.fn().mockResolvedValue({ gains: 0, loses: 0, names: [], note: 'Recruiter holds no key that shows Home address, so a limit here changes nothing for its people.' }) });
+    showLive(live, { changeOpen: { field: 'address', role: 'recruiter', to: { level: 'hidden', reach: 'company' } } });
+    const d = await screen.findByRole('dialog', { name: 'Home address for Recruiter' });
+    expect(await within(d).findByText(/holds no key that shows Home address/)).toBeInTheDocument();
+    expect(within(d).queryByText('Before you save: who this changes')).toBeNull();
+  });
 });
+

@@ -1,5 +1,10 @@
 import { FieldAccessService } from '../field-access/field-access.service';
-import { maskValue } from '../field-access/field-access-rules';
+import { maskFor, type Level } from '../field-access/field-access-rules';
+
+const gated = (gate: (f: string, b: Level) => Level, field: string, value: string) => {
+  const l = gate(field, 'view');
+  return l === 'hidden' ? null : l === 'masked' ? maskFor(field, value) : value;
+};
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { maskShaped, maskTail, TenantContext } from '@exam-platform/shared';
@@ -102,9 +107,10 @@ export class SamePersonService {
     return {
       personId,
       name: name(p),
-      email: p.primaryEmail ?? e?.workEmail ?? user?.email ?? null,
-      phone: maskTail(p.primaryPhone?.slice(-4)),
-      dob: personal?.dateOfBirth ? (dobLevel === 'hidden' ? null : dobLevel === 'masked' ? maskValue(isoDate(personal.dateOfBirth)) : isoDate(personal.dateOfBirth)) : pb?.dateOfBirth && tenantWide(v, 'employee.personal.view') ? isoDate(pb.dateOfBirth) : null,
+      // The person's main email and phone are copies of the personal ones: field access decides them too (review 4).
+      email: (p.primaryEmail && (!gate || p.primaryEmail.toLowerCase() === e?.workEmail?.toLowerCase() ? p.primaryEmail : gated(gate, 'personalEmail', p.primaryEmail))) ?? e?.workEmail ?? user?.email ?? null,
+      phone: p.primaryPhone && shown('personalPhone') ? maskTail(p.primaryPhone.slice(-4)) : null,
+      dob: personal?.dateOfBirth ? (dobLevel === 'hidden' ? null : dobLevel === 'masked' ? maskFor('dateOfBirth', isoDate(personal.dateOfBirth)) : isoDate(personal.dateOfBirth)) : pb?.dateOfBirth && tenantWide(v, 'employee.personal.view') ? isoDate(pb.dateOfBirth) : null,
       pan: ids?.panLast4 ? (shown('pan') ? maskShaped('pan', ids.panLast4) : null) : pb?.panHash && tenantWide(v, 'employee.identity.view') ? 'Given by the joiner' : maskShaped('pan', null),
       uan: ids?.uanLast4 ? (shown('uan') ? maskShaped('uan', ids.uanLast4) : null) : pb?.uanHash && tenantWide(v, 'employee.identity.view') ? 'Given by the joiner' : maskShaped('uan', null),
       role: job ? `${job.exitedOn ? 'Former employee' : 'Employee'} · ${job.employeeCode}` : [...new Set(roles.map((r) => ROLE[r.roleType] ?? r.roleType))].join(', ') || 'No role',

@@ -1,5 +1,5 @@
 import { FieldAccessService } from '../field-access/field-access.service';
-import { GOVERNED_FIELDS, fieldOf, maskValue, type Level } from '../field-access/field-access-rules';
+import { GOVERNED_FIELDS, fieldOf, maskFor, maskValue, type Level } from '../field-access/field-access-rules';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { assertNotHeld } from '../platform/containment';
 import { Prisma } from '@prisma/client';
@@ -42,6 +42,8 @@ const LABEL: Record<Kind, string> = { pan: 'PAN', aadhaar: 'Aadhaar', uan: 'UAN'
 /** PPL-33: the "What we hold" rows a correction can be about (by class). */
 const CORRECTION_LABEL: Record<string, string> = { public: 'Name, photo, designation, work contact', internal: 'Joining date, grade, birthday', personal: 'Address, personal phone, family, emergency contacts', confidential: 'Salary, bank account, PAN, UAN, payslips', special: 'Aadhaar, background check reports' };
 const SPLIT = 'pay_split';
+/** Item 106: the governed field a change request is about (a correction is the person's own free text). */
+const KIND_FIELD: Record<Kind, string | null> = { pan: 'pan', aadhaar: 'aadhaar', uan: 'uan', esic: 'esic', legal_name: 'legalName', bank_salary: 'bankAccount', bank_reimbursement: 'bankAccount', passport: 'passport', bank_international: 'bankAccount', correction: null, pay_split: 'bankAccount' };
 /** PPL-32: the document type that proves each kind of change (UAN and ESIC have none). */
 export const PROOF_TYPE: Partial<Record<Kind, string>> = { bank_salary: 'bank_proof', bank_reimbursement: 'bank_proof', pan: 'pan_card', aadhaar: 'aadhaar', legal_name: 'name_change_proof', passport: 'passport' };
 const FIELD_LABEL: Record<string, string> = { pan: 'PAN', uan: 'UAN', esic: 'ESIC IP number', bank_salary: 'Salary bank account', bank_reimbursement: 'Reimbursement bank account' };
@@ -69,10 +71,16 @@ function gatePersonal<T extends Record<string, unknown>>(view: T, levels: Record
   for (const [k, g] of Object.entries(PERSONAL_GOVERNED)) {
     const l = levels[g];
     if (l === 'hidden') out[k] = null;
-    // An address is masked to its postal code's last four; the other parts are left out.
-    else if (l === 'masked') out[k] = g === 'address' ? (k === 'postalCode' ? maskValue(out[k] as string | null) : null) : maskValue(out[k] == null ? null : String(out[k]));
+    // Masked: a date, a choice and an address show a fixed mark (an address only on its first line); text its last four.
+    else if (l === 'masked') out[k] = g === 'address' ? (k === 'addressLine1' && out[k] != null ? '••••' : null) : maskFor(g, out[k] == null ? null : String(out[k]));
   }
   return out as T;
+}
+/** Item 106: a change request's before or after: Hidden none; Masked a legal name to its last four (the rest are masked already). */
+function gatedDisplay<T>(d: T | null, level: Level): T | null {
+  if (level === 'hidden' || d === null || d === undefined) return null;
+  if (level === 'masked' && typeof d === 'object' && 'legalName' in (d as object)) return { ...(d as object), legalName: maskValue((d as unknown as { legalName: string | null }).legalName) } as T;
+  return d;
 }
 /** Item 106: identity and bank as this viewer may see them (they are masked already; Hidden leaves them out). */
 function gateIdentity<T extends { legalName: string | null; pan: string | null; aadhaar: string | null; uan: string | null; esic: string | null; passport: string | null; passportExpiresOn: string | null; bankAccounts: unknown[]; internationalAccount: unknown }>(view: T, levels: Record<string, Level>): T {
@@ -312,7 +320,9 @@ export class ProfileService {
       const gate = await this.fieldGate.gate(tx, c, v, employeeId);
       const locked = [...new Set(fields.map(governedOfPersonal).filter((g): g is string => Boolean(g)))].filter((g) => gate(g, 'edit') !== 'edit');
       if (locked.length) throw new ForbiddenException(`Your company's field access does not let you change: ${locked.map((g) => fieldOf(g)?.label ?? g).join(', ')}.`);
-      if (!fields.length) return { view: this.personalView(current), tell: [] as string[], organizationId: c.organizationId };
+      // What is sent back goes through the same gate as a read (review 3): a capped field never comes back in full.
+      const levels = Object.fromEntries(GOVERNED_FIELDS.map((f) => [f.key, gate(f.key, 'edit')]));
+      if (!fields.length) return { view: gatePersonal(this.personalView(current), levels), tell: [] as string[], organizationId: c.organizationId };
       const row = await tx.employeePersonalDetails.upsert({
         where: { organizationId_employeeId: { organizationId: c.organizationId, employeeId } },
         create: { organizationId: c.organizationId, employeeId, ...data, updatedBy: c.userId ?? null },
@@ -323,7 +333,7 @@ export class ProfileService {
       // YX-SEC-13: a new personal email is a new "previous contact" for later identity / bank notices, so the
       // contacts on file before it (the old personal and the work address) are told.
       const tell = fields.includes('personalEmail') ? (await this.contactsOnFile(tx, c, employeeId, current?.personalEmail ?? null)).filter((x) => x !== row.personalEmail) : [];
-      return { view: this.personalView(row), tell, organizationId: c.organizationId };
+      return { view: gatePersonal(this.personalView(row), levels), tell, organizationId: c.organizationId };
     });
     const html = `<p>The personal email on your work record was changed on ${todayIst()}.</p><p>If you did not do this, contact HR at once.</p>`;
     await Promise.allSettled(out.tell.map((to) => this.email.send({ to, subject: 'Your personal email at work was changed', html, organizationId: out.organizationId }))).catch((e) => this.logger.error(e));
@@ -603,6 +613,9 @@ export class ProfileService {
       const a = await this.history.access(tx, c, v, employeeId);
       if (dto.kind === 'correction' && !a.self) throw new ForbiddenException('A correction is asked for by the person themselves, from their Privacy page.');
       if (!a.self && !(await this.can(tx, c, v, 'employee.identity.manage', employeeId))) throw new ForbiddenException('Raising an identity or bank change for someone else needs employee.identity.manage.');
+      // Item 106 (answer 3060): Edit is what lets someone raise this change; a lower cap refuses it.
+      const governed = KIND_FIELD[dto.kind];
+      if (governed && (await this.fieldGate.gate(tx, c, v, employeeId))(governed, 'edit') !== 'edit') throw new ForbiddenException(`Your company's field access does not let you change: ${fieldOf(governed)?.label ?? governed}.`);
       if (dto.kind === SPLIT) await this.checkSplit(tx, c, employeeId, JSON.parse(p.split!) as SplitLine[]);
       if (await this.sameAsOnFile(tx, c, employeeId, dto.kind, p)) throw new BadRequestException('That is already the value on file.');
       await this.checkProof(tx, c, employeeId, a.self, dto);
@@ -661,7 +674,8 @@ export class ProfileService {
       const scope = { legalEntityId: employment?.legalEntityId ?? '' };
       const kinds = Object.keys(LABEL) as Kind[];
       const current: Record<string, Awaited<ReturnType<ProfileService["currentDisplay"]>>> = {};
-      for (const k of kinds) current[k] = await this.currentDisplay(tx, c, own, k);
+      const gate = await this.fieldGate.gate(tx, c, v, own);
+      for (const k of kinds) current[k] = gatedDisplay(await this.currentDisplay(tx, c, own, k), KIND_FIELD[k] ? gate(KIND_FIELD[k]!, 'view') : 'view');
       return {
         employeeId: own,
         personId: e.personId,
@@ -741,29 +755,35 @@ export class ProfileService {
         ...(await tx.employeeBankAccount.findMany({ where: { organizationId: c.organizationId, requestId: { in: rows.map((r) => r.id) } }, select: { requestId: true, usableFrom: true } })),
         ...(await tx.employeeIntlBankAccount.findMany({ where: { organizationId: c.organizationId, requestId: { in: rows.map((r) => r.id) } }, select: { requestId: true, usableFrom: true } })),
       ];
+      // Item 106: the queue's before and after values follow the same field access as the record (review 8).
+      const gates = await this.fieldGate.gates(tx, c, v, rows.map((r) => r.employeeId));
       return {
-        rows: rows.map((r) =>
-          this.requestView(
+        rows: rows.map((r) => {
+          const governed = KIND_FIELD[r.kind as Kind];
+          const level = governed ? (gates.get(r.employeeId)?.(governed, 'view') ?? 'view') : 'view';
+          return this.requestView(
             r,
             new Map(people.map((p) => [p.id, displayName(p)])),
             new Map(users.map((u) => [u.id, u.name || u.email])),
             v,
             new Map(banks.map((b) => [b.requestId!, b.usableFrom])),
-          ),
-        ),
+            level,
+          );
+        }),
       };
     });
   }
 
-  private requestView(r: RequestRow, names: Map<string, string>, users: Map<string, string>, v: Viewer, usable: Map<string, Date>) {
+  private requestView(r: RequestRow, names: Map<string, string>, users: Map<string, string>, v: Viewer, usable: Map<string, Date>, level: Level = 'view') {
+    const shown = (d: Prisma.JsonValue | null) => gatedDisplay(d, level);
     return {
       id: r.id,
       employeeId: r.employeeId,
       employeeName: names.get(r.employeeId) ?? null,
       kind: r.kind,
       label: LABEL[r.kind as Kind],
-      proposed: r.proposedDisplay,
-      current: r.currentDisplay,
+      proposed: shown(r.proposedDisplay),
+      current: shown(r.currentDisplay),
       reason: r.reason,
       status: r.status,
       requestedBy: users.get(r.requestedBy) ?? null,
