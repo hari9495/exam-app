@@ -71,6 +71,10 @@ export class FieldAccessService {
     const org = c.organizationId;
     const own = await this.history.ownEmployeeId(tx, c, v);
     const roles = await this.roles(tx, org, v.userId);
+    // The keys of every role with a row, so a role without the field's key never counts (review N1).
+    const capRoles = [...new Set([...caps.keys()].map((k) => k.slice(k.indexOf('|') + 1)).filter((a) => a.startsWith('role:')).map((a) => a.slice(5)))];
+    const roleKeys = new Map((await tx.permissionProfile.findMany({ where: { organizationId: org, id: { in: capRoles } }, select: { id: true, permissionsJson: true } })).map((p) => [p.id, keysOf(p.permissionsJson)]));
+    const admin = Boolean(v.userId && (await tx.user.findFirst({ where: { id: v.userId, organizationId: org }, select: { role: true } }))?.role === 'org_admin');
     let managed = new Set<string>();
     const entity = new Map<string, string | null>();
     if (own) {
@@ -94,10 +98,11 @@ export class FieldAccessService {
         roles,
         // Acting for someone else (impersonation, a support session) never widens: the strictest row applies.
         acting: v.actingForOther,
+        admin,
       };
       out.set(id, (field, baseline) => {
         const f = fieldOf(field);
-        return f ? effective(baseline, capFor(field, rel, caps, f.baseKeys)) : baseline;
+        return f ? effective(baseline, capFor(field, rel, caps, f.baseKeys, roleKeys)) : baseline;
       });
     }
     return out;
@@ -120,6 +125,8 @@ export class FieldAccessService {
     const out: { id: Audience; name: string; keys: string[]; people: number; names: string[] }[] = [
       { id: 'self', name: 'Employee (own record)', keys: [], people: employees, names: [] },
       { id: 'manager', name: 'Manager (their team)', keys: [], people: Number(managers), names: [] },
+      // System Admins whose keys come from the base role only (no role holding the field's key): answer 3070 suggested.
+      { id: 'admin', name: 'System Admin (no role)', keys: [], people: await tx.user.count({ where: { organizationId: org, role: 'org_admin', permissionProfileId: null } }), names: [] },
     ];
     for (const p of profiles) {
       const keys = keysOf(p.permissionsJson);

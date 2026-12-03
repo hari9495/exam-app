@@ -29,7 +29,7 @@ describe('Item 106: field access, security review', () => {
   const PASSWORD = 'Corr3ct-Horse-Battery';
   const run = randomUUID().slice(0, 8);
   const server = () => app.getHttpServer();
-  type Who = 'admin' | 'admin2' | 'hr' | 'hr2' | 'arjunU' | 'divyaU';
+  type Who = 'admin' | 'admin2' | 'admin3' | 'hr' | 'hr2' | 'arjunU' | 'divyaU';
   const org = { id: '', slug: '' };
   const users: Partial<Record<Who, string>> = {};
   const token: Partial<Record<Who, string>> = {};
@@ -82,7 +82,7 @@ describe('Item 106: field access, security review', () => {
       ids.perm = (await tx.employmentType.create({ data: { ...x, name: 'Permanent', code: 'PERM', category: 'permanent' } })).id;
     });
     const profile = async (name: string, keys: string[]) => (await inA((tx) => tx.permissionProfile.create({ data: { organizationId: org.id, name, permissionsJson: JSON.stringify(keys) } }))).id;
-    const HR_KEYS = ['employee.profile.view', 'employee.personal.view', 'employee.identity.view', 'employee.identity.manage', 'employee.identity.approve', 'employee.profile.edit', 'employee.change.manage', 'employee.change.approve', 'employee.change.retro', 'employee.change.retro_override', 'employee.salary.view', 'employee.salary.manage', 'org.structure.view', 'letter.issue'];
+    const HR_KEYS = ['employee.profile.view', 'employee.personal.view', 'employee.identity.view', 'employee.identity.manage', 'employee.identity.approve', 'employee.profile.edit', 'employee.change.manage', 'employee.change.approve', 'employee.change.retro', 'employee.change.retro_override', 'employee.salary.view', 'employee.salary.manage', 'org.structure.view', 'letter.issue', 'desk.ticket.work'];
     ids.hrRole = await profile(`HR ${run}`, HR_KEYS);
     ids.hr2Role = await profile(`HR two ${run}`, HR_KEYS);
     ids.teamLead = await profile(`Team lead ${run}`, ['employee.profile.view', 'employee.personal.view']);
@@ -91,6 +91,7 @@ describe('Item 106: field access, security review', () => {
     const roster: [Who, string, string | null][] = [
       ['admin', 'org_admin', null],
       ['admin2', 'org_admin', null],
+      ['admin3', 'org_admin', null], // never steps up (send back needs the security key)
       ['hr', 'panel', ids.hrRole],
       ['hr2', 'panel', ids.hr2Role],
       ['arjunU', 'panel', null],
@@ -136,6 +137,13 @@ describe('Item 106: field access, security review', () => {
     const t = (await api('admin', 'post', '/letters/templates/starter').send({ letterType: 'address_proof' }).expect(201)).body;
     await api('admin', 'get', `/letters/templates/${t.id}/preview`).expect(200);
     await api('admin', 'post', `/letters/templates/${t.id}/activate`).expect(200);
+    ids.tplAddress = t.id;
+    // An address proof letter for Arjun's own employment, waiting to be made (review 9: the register and the file).
+    const job = await inA((tx) => tx.employment.findFirstOrThrow({ where: { organizationId: org.id, employeeId: ids.arjun } }));
+    ids.letter = (await inA((tx) => tx.letterIssue.create({ data: { organizationId: org.id, templateId: t.id, templateVersion: 1, letterType: 'address_proof', title: 'Address proof', personId: ids.arjunPerson, employmentId: job.id, legalEntityId: ids.kf, dataEnc: 'x', status: 'rendering', personSigns: false } }))).id;
+    // The Service Desk: an IT desk with HR as an agent (review 4: the desk's people search and people list).
+    const desk = (await api('admin', 'post', '/desk/desks').send({ name: 'IT help', key: 'IT', kind: 'it' }).expect(201)).body.id as string;
+    await api('admin', 'post', `/desk/desks/${desk}/members`).send({ userId: users.hr, role: 'agent' }).expect(201);
   }, 400_000);
 
   afterAll(async () => {
@@ -164,6 +172,8 @@ describe('Item 106: field access, security review', () => {
     out.samePerson = (await api(who, 'get', '/people/same-person').expect(200)).body;
     out.workAuth = (await api(who, 'get', `/people/employees/${ids.arjun}/work-authorisations`).expect(200)).body;
     out.directory = (await api(who, 'get', '/people/directory').expect(200)).body;
+    out.deskSearch = (await api(who, 'get', '/desk/people?search=Arjun').expect(200)).body;
+    out.letterRegister = (await api(who, 'get', `/letters/issued?personId=${ids.arjunPerson}`).expect(200)).body;
     return out;
   };
 
@@ -216,13 +226,37 @@ describe('Item 106: field access, security review', () => {
     expect(rule).toMatchObject({ level: last.toLevel, reach: last.toReach, changeId: last.id });
   });
 
-  it('review 6: a System Admin with no role (no audience matched) gets the strictest cap on the field', async () => {
-    // A field the System Admin's keys show before any cap on it (taken from the record, not assumed).
+  it('N1: a role without the key capped Hidden changes nothing for a System Admin; the System Admin row does', async () => {
     const before = (await api('admin2', 'get', `/people/employees/${ids.arjun}/profile`).expect(200)).body.fields as Record<string, string>;
     const field = ['personalEmail', 'dateOfBirth', 'legalName', 'passport', 'uan', 'esic'].find((f) => before[f] !== 'hidden');
     expect(field).toBeDefined();
-    await ask('admin', { field: field!, audience: role('hr2Role'), level: 'hidden', reach: 'own' });
+    // A role holding no key for the field, capped Hidden: the preview says nothing changes, and nothing does.
+    const pv = (await api('admin', 'post', '/access/field-access/preview').send({ field, audience: role('viewer'), level: 'hidden', reach: 'own' }).expect(200)).body;
+    expect(pv.note).toMatch(/holds no key/);
+    await ask('admin', { field: field!, audience: role('viewer'), level: 'hidden', reach: 'own' });
+    await ask('admin', { field: field!, audience: role('hr2Role'), level: 'hidden', reach: 'own' }); // another role's cap is not the admin's either
+    expect((await api('admin2', 'get', `/people/employees/${ids.arjun}/profile`).expect(200)).body.fields[field!]).toBe(before[field!]);
+    // The System Admin row is listed and applies to System Admins with no role.
+    expect((await api('admin', 'get', '/access/field-access').expect(200)).body.audiences.map((a: { id: string }) => a.id)).toContain('admin');
+    await ask('admin', { field: field!, audience: 'admin', level: 'hidden', reach: 'own' });
     expect((await api('admin2', 'get', `/people/employees/${ids.arjun}/profile`).expect(200)).body.fields[field!]).toBe('hidden');
+  });
+
+  it('N2: a cap must carry the latest applied change; the app cannot delete a cap', async () => {
+    const a = (await ask('admin', { field: 'esic', audience: role('hr2Role'), level: 'masked', reach: 'company' })).body; // closing (no cap before)
+    await ask('admin', { field: 'esic', audience: role('hr2Role'), level: 'hidden', reach: 'own' });
+    const where = { organizationId_fieldSource_fieldKey_audience: { organizationId: org.id, fieldSource: 'builtin', fieldKey: 'esic', audience: role('hr2Role') } };
+    await expect(inA((tx) => tx.fieldAccessRule.update({ where, data: { level: 'masked', reach: 'company', changeId: a.id } }))).rejects.toThrow(/latest one/);
+    await expect(inA((tx) => tx.fieldAccessRule.delete({ where }))).rejects.toThrow(/permission denied/);
+    expect((await inA((tx) => tx.fieldAccessRule.findUniqueOrThrow({ where }))).level).toBe('hidden');
+  });
+
+  it('sending back needs the security key, like asking and approving', async () => {
+    const r = (await ask('admin', { field: 'esic', audience: role('hr2Role'), level: 'view', reach: 'company' })).body;
+    expect(r.status).toBe('pending');
+    expect([401, 403]).toContain((await api('admin3', 'post', `/access/field-access/changes/${r.id}/send-back`).send({ note: 'Not like this.' })).status);
+    await up('admin3');
+    await api('admin3', 'post', `/access/field-access/changes/${r.id}/send-back`).send({ note: 'Not like this.' }).expect(200);
   });
 
   it("review 7: a role without the field's key does not cancel the manager's cap; the preview says so", async () => {
@@ -252,6 +286,16 @@ describe('Item 106: field access, security review', () => {
     await api('hr', 'post', `/people/employees/${ids.arjun}/identity/reveal`).send({ field: 'pan' }).expect(403);
     expect((await api('hr', 'post', `/people/employees/${ids.arjun}/profile-requests`).send({ kind: 'pan', value: { pan: 'ABCPK9999Z' }, reason: 'Typo' }).expect(403)).body.message).toMatch(/field access does not let you change: PAN/);
     expect((await api('hr', 'post', '/letters/preview').send({ letterType: 'address_proof', personId: ids.arjunPerson }).expect(403)).body.message).toMatch(/home address, which your company's field access does not show you in full/);
+    expect((await api('hr', 'post', '/letters/issue').send({ letterType: 'address_proof', personId: ids.arjunPerson }).expect(403)).body.message).toMatch(/home address/);
+    // Another HR's letter in the register: listed without merged values; its file is refused for this HR, saying why.
+    const reg = seen.letterRegister as { id: string }[] | { letters: { id: string }[] };
+    expect((Array.isArray(reg) ? reg : reg.letters).map((l) => l.id)).toContain(ids.letter);
+    expect((await api('hr', 'get', `/letters/${ids.letter}/file`).expect(403)).body.message).toMatch(/This letter shows home address/);
+    // HR two is not capped on the address: not refused by field access (the letter is not made yet).
+    expect((await api('hr2', 'get', `/letters/${ids.letter}/file`)).status).toBe(404);
+    // The Service Desk shows a colleague by their work email, never the personal one, in search and the people list.
+    expect(JSON.stringify(seen.deskSearch)).toContain(`arjunU-${run}@far.test`);
+    expect(leaks(await api('admin', 'get', '/desk/people-list?search=Arjun').expect(200).then((x) => x.body))).toEqual([]);
   });
 
   it("the person's own change form follows the self cap", async () => {

@@ -22,7 +22,7 @@ export class FieldAccessPreviewDto {
   field!: string;
 
   @IsString()
-  @Matches(/^(self|manager|role:[0-9a-f-]{36})$/, { message: 'audience is self, manager or role:<id>' })
+  @Matches(/^(self|manager|admin|role:[0-9a-f-]{36})$/, { message: 'audience is self, manager, admin or role:<id>' })
   audience!: string;
 
   @IsIn(LEVELS as unknown as string[])
@@ -98,6 +98,7 @@ export class FieldAccessController {
 
   @Post('changes/:id/send-back')
   @HttpCode(200)
+  @RequireStepUp()
   @UseGuards(OwnSessionGuard)
   async sendBack(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @CurrentUserId() userId: string, @Param('id', ParseUUIDPipe) id: string, @Body() dto: FieldAccessSendBackDto) {
     await this.companyWide(req);

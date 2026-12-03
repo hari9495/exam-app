@@ -498,13 +498,22 @@ export class LettersService implements OnModuleInit {
     if (fields.some((f) => FIELDS[f]?.cls === 'personal') && !(await reachesPerson(tx, c, v, 'employee.personal.view', personId, own))) throw new ForbiddenException('This letter uses personal details you cannot see (YX-DOC-08).');
     if (fields.some((f) => FIELDS[f]?.cls === 'pay') && !(await reachesPerson(tx, c, v, 'employee.salary.view', personId, own))) throw new ForbiddenException('This letter shows pay, which you cannot see (R1).');
     // Item 106 (review 9): the home address and personal email go on the letter only if the issuer may see them in full.
-    const governed = fields.flatMap((f) => (LETTER_GOVERNED[f] ? [LETTER_GOVERNED[f]] : []));
-    const emp = governed.length ? await tx.employee.findFirst({ where: { organizationId: c.organizationId, personId }, select: { id: true } }) : null;
-    if (emp) {
-      const gate = await this.fieldAccess.gate(tx, c, v, emp.id);
-      const below = governed.filter((g) => gate(g, 'view') !== 'view' && gate(g, 'view') !== 'edit');
-      if (below.length) throw new ForbiddenException(`This letter uses ${below.map((g) => fieldOf(g)?.label.toLowerCase() ?? g).join(' and ')}, which your company's field access does not show you in full.`);
-    }
+    await this.mustSeeMerged(tx, c, v, personId, await this.letterEmployment(tx, c.organizationId, personId), fields, 'This letter uses');
+  }
+
+  /**
+   * Item 106: a letter that merges the home address or personal email is made or read by HR only if field access shows
+   * them those fields in full, on the letter's own employee record (a rehired person has more than one) and, so the
+   * merge never reads a record that was not checked, on every other record of the person too.
+   */
+  private async mustSeeMerged(tx: Tx, c: CompanyContext, v: Viewer, personId: string, employmentId: string | null, fields: readonly string[], lead: string) {
+    const governed = [...new Set(fields.flatMap((f) => (LETTER_GOVERNED[f] ? [LETTER_GOVERNED[f]] : [])))];
+    if (!governed.length) return;
+    const own = employmentId ? (await tx.employment.findFirst({ where: { organizationId: c.organizationId, id: employmentId }, select: { employeeId: true } }))?.employeeId : null;
+    const all = (await tx.employee.findMany({ where: { organizationId: c.organizationId, personId }, select: { id: true } })).map((e) => e.id);
+    const gates = await this.fieldAccess.gates(tx, c, v, [...new Set([...(own ? [own] : []), ...all])]);
+    const below = governed.filter((g) => [...gates.values()].some((gate) => gate(g, 'view') !== 'view' && gate(g, 'view') !== 'edit'));
+    if (below.length) throw new ForbiddenException(`${lead} ${below.map((g) => fieldOf(g)?.label.toLowerCase() ?? g).join(' and ')}, which your company's field access does not show you in full.`);
   }
 
   private async signatoryFor(tx: Tx, org: string, legalEntityId: string, signatoryId?: string | null) {
@@ -1131,6 +1140,11 @@ export class LettersService implements OnModuleInit {
       const self = own.personId === l.personId;
       if (!self && !(await reachesPerson(tx, c, v, 'letter.issue', l.personId, own))) throw new ForbiddenException('You cannot see this letter.');
       if (self && !['issued', 'superseded'].includes(l.status)) throw new NotFoundException('No such letter.');
+      // Item 106 (review 9): HR reading someone's letter that merges a capped field is refused, saying why.
+      if (!self) {
+        const t = await tx.letterTemplate.findFirst({ where: { organizationId: c.organizationId, id: l.templateId }, select: { fields: true } });
+        await this.mustSeeMerged(tx, c, v, l.personId, l.employmentId, t?.fields ?? [], 'This letter shows');
+      }
       return this.letterFile(tx, c, l, which, self ? 'self' : 'hr');
     });
   }

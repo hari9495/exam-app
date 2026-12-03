@@ -1,7 +1,7 @@
 import { NO_CAP, capFor, ceilingOf, effective, fieldOf, isOpening, maskFor, maskValue, type Cap, type Relation } from './field-access-rules';
 
 // Item 106: the pure field access rules (caps only narrow; the floor; who is matched; opening vs closing).
-const rel = (o: Partial<Relation> = {}): Relation => ({ self: false, manager: false, sameEntity: false, roles: [], acting: false, ...o });
+const rel = (o: Partial<Relation> = {}): Relation => ({ self: false, manager: false, sameEntity: false, roles: [], acting: false, admin: false, ...o });
 const ID = ['employee.identity.view'];
 const PER = ['employee.personal.view'];
 const roles = (...ids: string[]) => ids.map((id) => ({ id, keys: [...ID, ...PER] }));
@@ -71,12 +71,23 @@ describe('field access rules', () => {
     expect(isOpening({ level: 'view', reach: 'own' }, { level: 'hidden', reach: 'company' })).toBe(false);
   });
 
-  it('review 6: no matched audience gets the strictest row (not "self"); acting gets the strictest row of all', () => {
-    const r = rules({ 'personalPhone|role:p1': { level: 'masked', reach: 'company' }, 'personalPhone|role:p2': { level: 'view', reach: 'company' }, 'personalPhone|self': { level: 'hidden', reach: 'own' } });
-    expect(capFor('personalPhone', rel(), r, PER)).toBe('masked');
-    expect(capFor('personalPhone', rel({ roles: roles('p2'), acting: true }), r, PER)).toBe('hidden');
-    expect(capFor('personalPhone', rel({ self: true, acting: true }), r, PER)).toBe('hidden');
-    expect(capFor('gender', rel({ acting: true }), r, PER)).toBe('edit'); // no rows for the field: nothing to apply
+  it('review 6 and N1: no matched audience gets the strictest row that counts; acting the strictest of all that count', () => {
+    const r = rules({ 'personalPhone|role:p1': { level: 'masked', reach: 'company' }, 'personalPhone|role:p2': { level: 'view', reach: 'company' }, 'personalPhone|role:nokey': { level: 'hidden', reach: 'company' }, 'personalPhone|manager': { level: 'hidden', reach: 'team' }, 'personalPhone|self': { level: 'hidden', reach: 'own' } });
+    const keys = new Map([['p1', PER], ['p2', PER], ['nokey', ['employee.profile.view']]]);
+    expect(capFor('personalPhone', rel(), r, PER, keys)).toBe('masked'); // not the no-key role, not the managers' row
+    expect(capFor('personalPhone', rel({ roles: roles('p2'), acting: true }), r, PER, keys)).toBe('hidden');
+    expect(capFor('personalPhone', rel({ self: true, acting: true }), r, PER, keys)).toBe('hidden');
+    expect(capFor('gender', rel({ acting: true }), r, PER, keys)).toBe('edit'); // no rows for the field: nothing to apply
+  });
+
+  it('N1: a role without the key capped Hidden changes nothing for a System Admin; the "admin" row does', () => {
+    const r = rules({ 'personalPhone|role:nokey': { level: 'hidden', reach: 'company' } });
+    const keys = new Map([['nokey', ['employee.profile.view']]]);
+    expect(capFor('personalPhone', rel({ admin: true }), r, PER, keys)).toBe('edit');
+    expect(capFor('personalPhone', rel(), r, PER, keys)).toBe('edit');
+    const withAdmin = rules({ 'personalPhone|admin': { level: 'masked', reach: 'company' } });
+    expect(capFor('personalPhone', rel({ admin: true }), withAdmin, PER, keys)).toBe('masked');
+    expect(capFor('personalPhone', rel({ admin: true, roles: roles('p1') }), withAdmin, PER, keys)).toBe('edit'); // a role that counts: their role decides
   });
 
   it('review 7: a role without a key for the field does not uncap a manager', () => {

@@ -49,7 +49,8 @@ export const lower = (a: Level, b: Level): Level => (RANK[a] <= RANK[b] ? a : b)
 export const higher = (a: Level, b: Level): Level => (RANK[a] >= RANK[b] ? a : b);
 export const above = (a: Level, b: Level) => RANK[a] > RANK[b];
 
-export type Audience = 'self' | 'manager' | `role:${string}`;
+/** 'admin': System Admins with no role (their keys come from the base role only; answer 3070 suggested). */
+export type Audience = 'self' | 'manager' | 'admin' | `role:${string}`;
 export interface Cap {
   level: Level;
   reach: Reach;
@@ -85,7 +86,12 @@ export interface Relation {
   roles: readonly { id: string; keys: readonly string[] }[];
   /** Impersonation or a support session: never more than the most limited audience (support never widens). */
   acting: boolean;
+  /** A System Admin (base role) with no role that counts for the field: the "admin" row applies. */
+  admin: boolean;
 }
+
+/** The keys each role in the company holds (to tell which roles' rows count for a field). */
+export type RoleKeys = ReadonlyMap<string, readonly string[]>;
 
 const reaches = (reach: Reach, r: Relation) => (reach === 'company' ? true : reach === 'entity' ? r.sameEntity : reach === 'team' ? r.manager : r.self);
 
@@ -93,32 +99,37 @@ const reaches = (reach: Reach, r: Relation) => (reach === 'company' ? true : rea
 export const roleCounts = (baseKeys: readonly string[], keys: readonly string[]) => baseKeys.some((k) => keys.includes(k));
 
 /**
- * The cap that applies to this viewer on this field: the person themselves only by the "self" row; anyone else by
- * every audience they match (their managers' row, the rows of their roles that hold a key for the field). If a matched
- * audience has no row, nothing caps them (roles add up); otherwise the most open matched cap, and a record outside a
- * cap's reach gets Hidden from it. Someone who matches no audience (keys from the base role only) gets the strictest
- * row for the field other than "self"; an acting session (impersonation, support) the strictest row of all, so
- * acting never sees more than the most limited audience, the person acted for included.
+ * The cap that applies to this viewer on this field. The person themselves: only the "self" row. Anyone else: every
+ * audience they match (the managers' row when they manage the person; the rows of their roles that hold a key for the
+ * field; System Admins with no such role the "admin" row). If a matched audience has no row, nothing caps them (roles
+ * add up); otherwise the most open matched cap, and a record outside a cap's reach gets Hidden from it. Someone who
+ * matches no audience at all gets the strictest row that counts for them (roles with the field's key; never the
+ * managers' row unless they manage the person). An acting session (impersonation, support) gets the strictest row
+ * that counts of all, the person's own included, so acting never sees more than the most limited audience.
  */
-export function capFor(field: string, r: Relation, rules: ReadonlyMap<string, Cap>, baseKeys: readonly string[] = []): Level {
+export function capFor(field: string, r: Relation, rules: ReadonlyMap<string, Cap>, baseKeys: readonly string[] = [], roleKeys: RoleKeys = new Map()): Level {
   const at = (aud: string) => rules.get(`${field}|${aud}`);
-  const strictest = (withSelf: boolean, reachAware: boolean): Level => {
+  const counts = (aud: string) => !aud.startsWith('role:') || roleCounts(baseKeys, roleKeys.get(aud.slice(5)) ?? []);
+  const strictest = (acting: boolean): Level => {
     let lo: Level | null = null;
     for (const [k, c] of rules) {
       const [f, aud] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)];
-      if (f !== field || (!withSelf && aud === 'self')) continue;
-      const l = !reachAware || reaches(c.reach, r) ? c.level : 'hidden';
+      if (f !== field || !counts(aud)) continue;
+      // Not acting: the person's own row and the managers' row (unless they manage the person) are not theirs.
+      if (!acting && (aud === 'self' || (aud === 'manager' && !r.manager))) continue;
+      const l = acting || reaches(c.reach, r) ? c.level : 'hidden';
       lo = lo === null ? l : lower(lo, l);
     }
     return lo ?? 'edit';
   };
-  if (r.acting) return strictest(true, false);
+  if (r.acting) return strictest(true);
   if (r.self) {
     const c = at('self');
     return c ? (reaches(c.reach, r) ? c.level : 'hidden') : 'edit';
   }
-  const audiences = [...(r.manager ? ['manager'] : []), ...r.roles.filter((x) => roleCounts(baseKeys, x.keys)).map((x) => `role:${x.id}`)];
-  if (!audiences.length) return strictest(false, true);
+  const roles = r.roles.filter((x) => roleCounts(baseKeys, x.keys)).map((x) => `role:${x.id}`);
+  const audiences = [...(r.manager ? ['manager'] : []), ...roles, ...(r.admin && !roles.length ? ['admin'] : [])];
+  if (!audiences.length) return strictest(false);
   let best: Level = 'hidden';
   for (const a of audiences) {
     const c = at(a);

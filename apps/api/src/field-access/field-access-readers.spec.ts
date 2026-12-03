@@ -10,15 +10,23 @@ const OP = '(find\\w*|aggregate|groupBy|upsert|update\\w*|create\\w*)';
 const READS = new RegExp(
   `(employeePersonalDetails|employeeIdentifiers|employeeBankAccount|employeeIntlBankAccount|employeeProfileRequest|preboarding)\\.${OP}\\b` +
     '|\\b(employee_personal_details|employee_identifiers|employee_bank_accounts|employee_intl_bank_accounts|employee_profile_requests|preboardings)\\b' +
-    '|\\bprimary_(email|phone)\\b|\\.primary(Email|Phone)\\b',
+    '|\\bprimary_(email|phone)\\b|\\.primary(Email|Phone)\\b' +
+    // Helpers that return governed values: a method calling them is a reader too (review 5, indirection).
+    '|\\b(identityView|currentDisplay|letterData|personalView)\\(|\\bprimary(Email|Phone): true',
 );
 // A method or function declaration (class methods are indented two spaces).
 const DECL = /^ {2}(?:(?:private|public|protected|static|readonly)\s+)*(?:async\s+)?([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(|^(?:export\s+)?(?:async\s+)?function\s+(\w+)|^(?:export\s+)?const\s+(\w+)\s*=/;
 const NOT_DECL = /^ {2}(if|for|while|switch|return|catch|await|const|let)\b/;
 const GATE = /(fieldAccess|fieldGate)\.gates?\(/;
 
-/** Methods that show values to a viewer: the method itself, or the named method it is gated through, calls the gate. */
-const GATED: Record<string, string> = {
+/**
+ * Methods that show values to a viewer: the method itself, or the named method it is gated through, calls the gate;
+ * a pattern instead names the other safe form the method must use (the Service Desk shows a colleague's work email).
+ */
+const GATED: Record<string, string | RegExp> = {
+  'service-desk/tickets.service.ts#searchPeople': /deskEmailSql\('p'\)\} AS primary_email/,
+  'service-desk/tickets.service.ts#personNames': /deskEmails\(/,
+  'service-desk/desk-org.service.ts#hrFacts': /emp \? \(emp\.workEmail/,
   'people/profile.service.ts#profile': 'people/profile.service.ts#fieldLevels',
   'people/profile.service.ts#identityView': 'people/profile.service.ts#fieldLevels', // only profile() shows it, through gateIdentity
   'people/profile.service.ts#reveal': '',
@@ -29,11 +37,13 @@ const GATED: Record<string, string> = {
   'people/workforce.service.ts#employeeRows': '', // the people list and its CSV export
   'people/same-person.service.ts#side': '',
   'people/work-auth.service.ts#list': '',
-  'documents/letters/fields.ts#letterData': 'documents/letters/letters.service.ts#mayIssue', // preview and issue check the issuer first
+  'documents/letters/fields.ts#letterData': 'documents/letters/letters.service.ts#mustSeeMerged', // preview and issue check the issuer first
+  'documents/letters/letters.service.ts#prepare': 'documents/letters/letters.service.ts#mustSeeMerged', // through mayIssue
+  'people/profile.service.ts#myChangeForm': '',
 };
 
 const JOINER = "a joiner before day one: not an employee record (field access governs employee records); the joining flow's own keys apply";
-const DESK = "the Service Desk's reply address for a requester (agents write back to it); not the employee record (question 3068)";
+const DESK = "a Service Desk requester's or customer's own contact (sending, matching, their own data); colleagues are shown by work email (review 4)";
 const PROCESS = 'payroll and statutory processing under the payroll keys; not a view of the record (question 3065)';
 const NONE = 'returns no value (a check, a count or a match)';
 
@@ -129,6 +139,9 @@ const NOT_A_VIEW: Record<string, string> = {
   'people/profile.service.ts#pendingRequest': 'loads a request to decide it; returns none to the viewer',
   'people/profile.service.ts#birthday': 'the birthday as day and month only, unless the person hides it',
   'people/profile.service.ts#contactsOnFile': 'who is told of an identity or bank change (emails sent, never returned)',
+  'people/profile.service.ts#personalView': 'shapes the details for profile() and updatePersonal(), which both pass it through gatePersonal',
+  'service-desk/desk-email.ts#deskEmailSql': "the Service Desk's work-email form of a person's address (review 4)",
+  'service-desk/desk-email.ts#deskEmails': "the Service Desk's work-email form of a person's address (review 4)",
   'people/profile.service.ts#currentDisplay': 'stored on the request; shown only through listRequests and myChangeForm, both gated',
   'people/profile.service.ts#duplicates': 'names the other record with the same PAN or account, never the value',
   'people/profile.service.ts#raiseIn': "a joiner's details become change requests on day one; returns the request id",
@@ -144,8 +157,6 @@ const NOT_A_VIEW: Record<string, string> = {
   'performance/comp.service.ts#payEquity': 'pay equity grouped by gender (perf.comp keys; groups, not the record; question 3069)',
   'referrals/referrals.service.ts#buildRows': "a referral's joining day (not a governed field)",
   'service-desk/customers.service.ts#account': DESK,
-  'service-desk/desk-org.service.ts#hrFacts': DESK,
-  'service-desk/directory.service.ts#people': DESK,
   'service-desk/kb.service.ts#namesOf': DESK,
   'service-desk/mail-out.service.ts#compose': DESK,
   'service-desk/mailbox-sync.service.ts#participants': DESK,
@@ -157,9 +168,7 @@ const NOT_A_VIEW: Record<string, string> = {
   'service-desk/reports.service.ts#monthlyCustomerReports': DESK,
   'service-desk/surveys.service.ts#askRatings': DESK,
   'service-desk/surveys.service.ts#runSurveys': DESK,
-  'service-desk/tickets.service.ts#personNames': DESK,
   'service-desk/tickets.service.ts#searchContacts': DESK,
-  'service-desk/tickets.service.ts#searchPeople': DESK,
   'time/attendance-ops.service.ts#nightRegister': 'night work rules for women (a gender check); ' + NONE,
   'time/leave.service.ts#eligibility': 'leave eligibility by gender (maternity); ' + NONE,
   'time/night-work.service.ts#me': 'night work consent (a gender check); ' + NONE,
@@ -194,7 +203,7 @@ describe('item 106: every method that reads a governed employee field is gated o
   });
 
   it('the gated methods really call the gate (themselves or through the named method)', () => {
-    for (const [k, via] of Object.entries(GATED)) expect([k, methods.get(via || k)?.match(GATE)?.[0] ?? null]).toEqual([k, expect.any(String)]);
+    for (const [k, via] of Object.entries(GATED)) expect([k, (via instanceof RegExp ? methods.get(k)?.match(via) : methods.get(via || k)?.match(GATE))?.[0] ?? null]).toEqual([k, expect.any(String)]);
   });
 
   it('the lists are not stale', () => {
