@@ -1,6 +1,7 @@
 {
   "liveCopies": [],
   "notLive": [
+    "access: FieldAccessScreen",
     "growth: AiCourseDraftScreen",
     "growth: MyTestsScreen",
     "growth: PerksScreen",
