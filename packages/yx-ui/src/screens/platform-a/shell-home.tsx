@@ -1247,16 +1247,12 @@ export function SettingsHomeScreen({ defaultQuery = '', setupNeeded = true }: { 
 
 /* ================================================================ PLT-18 Access denied / not found */
 
-export type AccessKind = 'denied' | 'not-found' | 'not-enabled' | 'requested';
+// PLT-18 (answer 3043): only the "not turned on" kind is a design of its own. "Access denied" (with Request access) and
+// "Not found" were retired as duplicates of the app's NoAccessState (answer 946) and the 6.3 Not found page.
+export type AccessKind = 'not-enabled';
 
 export interface AccessStateProps {
   kind: AccessKind;
-  recordType?: string;
-  /** The person who decides access (a name, not just a role). */
-  ownerName?: string;
-  ownerRole?: string;
-  /** Opens the Request access dialog. */
-  requestOpen?: boolean;
   isAdmin?: boolean;
   live?: LiveAccessState;
 }
@@ -1273,130 +1269,16 @@ export interface LiveAccessState {
   onHome: () => void;
 }
 
-/**
- * Private records never offer "Request access" (founder review 30 Sep 2026, pay privacy; APX-D §6.3): someone else's
- * payslip, salary, medical record or case shows Not found, so the page doesn't even confirm it exists.
- */
-const PRIVATE_RECORDS = ['payslip', 'salary', 'medical record', 'case', 'disciplinary case'];
-
-export function AccessStateBody({ kind: kindProp, recordType = 'employee record', ownerName = 'Lakshmi Venkatesan', ownerRole = 'HR Admin', requestOpen, isAdmin, live }: AccessStateProps) {
+export function AccessStateBody({ isAdmin, live }: AccessStateProps) {
   if (live) return <LiveNotEnabled live={live} />;
-  const kind = (kindProp === 'denied' || kindProp === 'requested') && PRIVATE_RECORDS.includes(recordType) ? 'not-found' : kindProp;
-  const [open, setOpen] = useState(Boolean(requestOpen));
-  const [reason, setReason] = useState('');
-  const [until, setUntil] = useState<Date | null>(new Date(2026, 9, 31));
-  const [tried, setTried] = useState(false);
-  const [sent, setSent] = useState(kind === 'requested');
-  const [reported, setReported] = useState(false);
-  const first = ownerName.split(' ')[0];
-
-  if (kind === 'not-found')
-    return (
-      <div className="yx-plt-state">
-        <Icon icon={FolderSearch} size="md" />
-        <Heading level={1}>Not found</Heading>
-        <p className="yx-plt-p">This page doesn't exist, or the link is out of date. Check the address or search for what you need.</p>
-        <div className="yx-plt-row">
-          <Button>Go to Home</Button>
-          <Button variant="primary" icon={Search}>
-            Search
-          </Button>
-        </div>
-        {reported ? (
-          <p className="yx-plt-muted" role="status">
-            Thanks. We've told the YukthiX team about this link.
-          </p>
-        ) : (
-          <Link
-            href="#"
-            onClick={(e) => {
-              e.preventDefault();
-              setReported(true);
-            }}
-          >
-            Report a broken link
-          </Link>
-        )}
-      </div>
-    );
-  if (kind === 'not-enabled')
-    return (
-      <div className="yx-plt-state">
-        <Icon icon={Lock} size="md" />
-        <Heading level={1}>{isAdmin ? 'Visitors is not enabled for your company' : "Visitors isn't turned on for your company"}</Heading>
-        <p className="yx-plt-p">
-          {isAdmin ? 'Visitor invites, badges and the visitor log are part of the Visitors add-on.' : 'Your admin can turn it on if your company needs it.'}
-        </p>
-        <div className="yx-plt-row">
-          {isAdmin ? <Button variant="primary">Enable in Billing & Account</Button> : <Button>Go to Home</Button>}
-        </div>
-      </div>
-    );
   return (
     <div className="yx-plt-state">
       <Icon icon={Lock} size="md" />
-      <Heading level={1}>You don't have access to this {recordType}</Heading>
+      <Heading level={1}>{isAdmin ? 'Visitors is not enabled for your company' : "Visitors isn't turned on for your company"}</Heading>
       <p className="yx-plt-p">
-        Access is managed by <strong className="yx-plt-strong">{ownerName}</strong>, {ownerRole} at Kaveri Foods Pvt Ltd.
+        {isAdmin ? 'Visitor invites, badges and the visitor log are part of the Visitors add-on.' : 'Your admin can turn it on if your company needs it.'}
       </p>
-      {sent ? (
-        <InlineAlert
-          tone="info"
-          title={`You asked on 28 Sep · waiting for ${first}`}
-          actions={
-            <Button size="sm" onClick={() => setSent(false)}>
-              Withdraw request
-            </Button>
-          }
-        >
-          Request AQ-26-00021. We'll tell you as soon as {first} decides.
-        </InlineAlert>
-      ) : (
-        <div className="yx-plt-row">
-          <Button>Go back</Button>
-          <Button variant="primary" onClick={() => setOpen(true)}>
-            Request access
-          </Button>
-        </div>
-      )}
-      <Dialog
-        open={open}
-        onOpenChange={setOpen}
-        title="Request access"
-        description={`${ownerName} (${ownerRole}) decides. If approved, access ends automatically on the date you choose.`}
-        size="md"
-        footer={
-          <>
-            <Button onClick={() => setOpen(false)}>Cancel</Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                setTried(true);
-                if (reason.trim().length >= 10 && until) {
-                  setOpen(false);
-                  setSent(true);
-                }
-              }}
-            >
-              Send request
-            </Button>
-          </>
-        }
-      >
-        <div className="yx-plt-stack">
-          {/* Fixed text, not a field: the request covers exactly the page that was denied. */}
-          <dl className="yx-plt-fact">
-            <dt>What you're asking for</dt>
-            <dd>View {recordType}: Ravi Shankar (KF-0412)</dd>
-          </dl>
-          <FormField label="Reason" required error={tried && reason.trim().length < 10 ? 'Say why you need access, in at least 10 characters.' : null}>
-            <TextArea value={reason} onChange={setReason} rows={3} />
-          </FormField>
-          <FormField label="Access until" required helper="Access is removed on this date." error={tried && !until ? 'Choose an end date.' : null}>
-            <DatePicker value={until} onChange={setUntil} min={TODAY} />
-          </FormField>
-        </div>
-      </Dialog>
+      <div className="yx-plt-row">{isAdmin ? <Button variant="primary">Enable in Billing & Account</Button> : <Button>Go to Home</Button>}</div>
     </div>
   );
 }
@@ -1416,29 +1298,18 @@ function LiveNotEnabled({ live }: { live: LiveAccessState }) {
   );
 }
 
-// PLT-18 · Access denied (with Request access) / not found / not enabled. Shown in the area that was opened; no company button.
+// PLT-18 · not turned on. Shown in the area that was opened; no company button.
 export function AccessStateScreen(props: AccessStateProps) {
-  const visitors = props.kind === 'not-enabled';
   return (
-    <DesktopFrame
-      area={visitors ? 'visitors' : 'people'}
-      panelTitle={visitors ? 'Visitors' : 'People'}
-      panel={
-        visitors
-          ? [{ items: [{ label: 'Today', active: true }, { label: 'Invites' }, { label: 'Visitor log' }] }]
-          : [{ items: [{ label: 'Directory', active: true }, { label: 'Org chart' }, { label: 'Onboarding' }, { label: 'Changes' }, { label: 'Exits' }] }]
-      }
-      scope="none"
-    >
+    <DesktopFrame area="visitors" panelTitle="Visitors" panel={[{ items: [{ label: 'Today', active: true }, { label: 'Invites' }, { label: 'Visitor log' }] }]} scope="none">
       <AccessStateBody {...props} />
     </DesktopFrame>
   );
 }
 
 export function AccessStatePhone(props: AccessStateProps) {
-  const notFound = props.kind === 'not-found' || PRIVATE_RECORDS.includes(props.recordType ?? '');
   return (
-    <PhoneFrame tab="home" title={notFound ? 'Not found' : 'No access'}>
+    <PhoneFrame tab="home" title="Not turned on">
       <AccessStateBody {...props} />
     </PhoneFrame>
   );

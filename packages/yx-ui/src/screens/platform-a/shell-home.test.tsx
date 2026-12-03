@@ -285,17 +285,7 @@ describe('Search only shows results it can explain', () => {
 });
 
 describe('Access states (founder review 30 Sep 2026)', () => {
-  it("shows Not found for someone else's payslip, never Request access", () => {
-    render(<AccessStateBody kind="denied" recordType="payslip" />);
-    expect(screen.getByRole('heading', { name: 'Not found' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
-  });
-  it('names the person who decides and shows a request already waiting', () => {
-    render(<AccessStateBody kind="requested" />);
-    expect(screen.getByText('Lakshmi Venkatesan')).toBeInTheDocument();
-    expect(screen.getByText(/You asked on 28 Sep · waiting for Lakshmi/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
-  });
+  // Answer 3043: the "access denied" and "not found" kinds were retired as duplicates (NoAccessState, 6.3 Not found).
   it('gives a non-admin no enable button on a disabled add-on', () => {
     render(<AccessStateBody kind="not-enabled" />);
     expect(screen.queryByRole('button', { name: /Enable/ })).not.toBeInTheDocument();
