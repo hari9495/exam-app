@@ -88,6 +88,7 @@ export const NOT_STORED_FILES: Readonly<Record<string, string>> = {
   'interviews.meeting_url': 'meeting link',
   'kiosk_face_enrolments.provider_ref': 'face service id',
   'loans.source_ref': 'record id',
+  'lookup_rows.notice_ref': 'notice or settlement reference (text)',
   'location_pings.client_ref': 'device id',
   'offers.esign_evidence': 'signing evidence',
   'one_time_pays.source_ref': 'record id',
