@@ -41,11 +41,13 @@ describe('WebhookDeliveryWorkerService', () => {
     await (worker as any).handle({ data: { deliveryId: 'delivery-1' } });
 
     const expectedSignature = createHmac('sha256', 'plaintext-secret').update(delivery.payloadJson).digest('hex');
-    expect(global.fetch).toHaveBeenCalledWith('https://example.com/hook', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Webhook-Signature': expectedSignature },
-      body: delivery.payloadJson,
-    });
+    const sent = (global.fetch as jest.Mock).mock.calls[0];
+    expect(sent[0]).toBe('https://example.com/hook');
+    expect(sent[1]).toMatchObject({ method: 'POST', body: delivery.payloadJson, headers: { 'Content-Type': 'application/json', 'X-Webhook-Signature': expectedSignature, 'X-YukthiX-Delivery': 'delivery-1' } });
+    // PLT-15 replay protection: the timed signature covers "<time>.<body>" with the same secret.
+    const ts = sent[1].headers['X-YukthiX-Timestamp'] as string;
+    expect(Math.abs(Number(ts) - Date.now() / 1000)).toBeLessThan(60);
+    expect(sent[1].headers['X-YukthiX-Signature']).toBe(`t=${ts},v1=${createHmac('sha256', 'plaintext-secret').update(`${ts}.${delivery.payloadJson}`).digest('hex')}`);
     expect(tx.webhookDelivery.update).toHaveBeenCalledWith({
       where: { id: 'delivery-1' },
       data: { status: 'delivered', httpStatusCode: 200, attemptCount: { increment: 1 }, lastAttemptAt: expect.any(Date) },

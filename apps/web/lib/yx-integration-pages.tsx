@@ -22,9 +22,14 @@ import {
   type ProviderState,
 } from '@yukthix/ui/hiring';
 import { useToast } from '@yukthix/ui';
+import { DevelopersScreen, IntegrationsScreen, type LiveConnectKind, type LiveDevelopers } from '@yukthix/ui/frame';
+import { useRouter } from 'next/navigation';
 import { apiFetch } from './api-client';
 import { useAuth } from './auth-context';
 import { loadState } from './yx-org';
+
+/** PLT-15: what each API key scope reads. */
+const SCOPE_LABEL: Record<string, string> = { 'candidates.read': 'Candidates', 'exams.read': 'Exams and results', 'invitations.read': 'Invitations' };
 
 /** Settings group 7 pages served here (S-10, answer 1327), by address. */
 export const INTEGRATION_PAGES: Record<string, string> = { integrations: '7.1', 'calendar-and-chat': '7.5', ai: '7.6', developers: '7.7' };
@@ -60,7 +65,7 @@ function useApi<T>(token: string | null | undefined, path: string, on = true) {
 }
 
 type Open =
-  | { kind: 'app'; app: ConnectedApp | null }
+  | { kind: 'app'; app: ConnectedApp | null; type?: string }
   | { kind: 'smtp' | 'sms' | 'whatsapp' | 'hris' | 'ai' | 'embeddings' | 'webhook' }
   | { kind: 'once'; title: string; value: string };
 
@@ -82,9 +87,15 @@ export function IntegrationSettingsPage({ id }: { id: string }) {
   const deliveries = useApi<DeliveryRow[]>(accessToken, '/organizations/integrations/webhook-deliveries', id === '7.7');
   const usage = useApi<ApiUsage>(accessToken, '/organizations/api-usage?window=30', id === '7.7');
   const calendar = useApi<CalendarConnection[]>(accessToken, '/calendar/connections', id === '7.5');
+  // PLT-15: the company's named API keys (Developers).
+  const keys = useApi<{ keys: LiveDevelopers['keys']; legacy: LiveDevelopers['legacy']; scopes: string[]; days: number[] }>(accessToken, '/organizations/integrations/api-keys', id === '7.7');
+  // PLT-14: the connected app opened in Integrations, and its delivery log.
+  const [appId, setAppId] = useState<string | null>(null);
+  const appRuns = useApi<{ id: string; createdAt: string; eventType: string; httpStatusCode: number | null; attemptCount: number; status: string; errorDetail: string | null }[]>(accessToken, `/organizations/integrations/connected-apps/${appId}/deliveries`, id === '7.1' && Boolean(appId));
+  const router = useRouter();
   const [open, setOpen] = useState<Open | null>(null);
   const acting = Boolean(impersonating || actingSuperAdmin);
-  const needed = id === '7.1' ? [state, apps, sms, smsProviders, wa, waProviders] : id === '7.6' ? [state] : id === '7.7' ? [state, deliveries] : [calendar];
+  const needed = id === '7.1' ? [state, apps, sms, smsProviders, wa, waProviders] : id === '7.6' ? [state] : id === '7.7' ? [state, deliveries, keys] : [calendar];
   const ready = needed.every((q) => q.data);
   const page = useMemo(() => {
     const design = pageOf(id);
@@ -141,9 +152,78 @@ export function IntegrationSettingsPage({ id }: { id: string }) {
       />
     );
   };
+  const loaded = (() => {
+    const st = loadState(...needed);
+    return st === 'ready' ? 'ready' : st === 'loading' ? 'loading' : st === 'no-access' ? 'no-access' : 'error';
+  })();
+  const retry = () => needed.forEach((q) => void q.refetch());
+  const app = apps.data?.find((a) => a.id === appId) ?? null;
+  const connect = (kind: LiveConnectKind) => {
+    if (kind === 'devices') return router.push('/yx/time/setup/devices');
+    if (kind === 'sign-in') return router.push('/yx/settings/identity-providers');
+    if (kind === 'slack' || kind === 'msteams' || kind === 'webhook') return guard(() => setOpen({ kind: 'app', app: null, type: kind }));
+    onOpen(`conn.${kind}`);
+  };
+  // PLT-14 and PLT-15: the drawn Integrations and Developers screens with `live`; 7.5 and 7.6 stay on the settings page.
+  const screen =
+    id === '7.1' ? (
+      <IntegrationsScreen
+        view="catalogue"
+        connectors={[]}
+        runs={[]}
+        live={{
+          state: loaded,
+          onRetry: retry,
+          canEdit: !acting,
+          apps: apps.data ?? [],
+          channels: { smtp: Boolean(s?.smtpConfigured), sms: Boolean(sms.data?.smsEnabled), whatsapp: Boolean(wa.data?.whatsappEnabled), hris: Boolean(s?.hrisExportEnabled) },
+          onConnect: connect,
+          onOpenApp: setAppId,
+          detail: app
+            ? {
+                app,
+                deliveries: (appRuns.data ?? []).map((r) => ({ id: r.id, at: r.createdAt, event: r.eventType, code: r.httpStatusCode, attempts: r.attemptCount, status: r.status, error: r.errorDetail })),
+                onBack: () => setAppId(null),
+                onEdit: () => guard(() => setOpen({ kind: 'app', app })),
+                onTest: () => call('POST', `/organizations/integrations/connected-apps/${app.id}/test`),
+                onRemove: async () => {
+                  await call('DELETE', `/organizations/integrations/connected-apps/${app.id}`);
+                  setAppId(null);
+                },
+              }
+            : null,
+        }}
+      />
+    ) : id === '7.7' ? (
+      <DevelopersScreen
+        keys={[]}
+        deliveries={[]}
+        live={{
+          state: loaded,
+          onRetry: retry,
+          canEdit: !acting,
+          keys: keys.data?.keys ?? [],
+          legacy: keys.data?.legacy ?? null,
+          scopes: (keys.data?.scopes ?? []).map((v) => ({ value: v, label: SCOPE_LABEL[v] ?? v })),
+          days: keys.data?.days ?? [90],
+          onCreate: (input) => call('POST', '/organizations/integrations/api-keys', input) as Promise<{ key: string; name: string; expiresAt: string }>,
+          onRotate: (keyId) => call('POST', `/organizations/integrations/api-keys/${keyId}/rotate`) as Promise<{ key: string; name: string; expiresAt: string }>,
+          onRevoke: (keyId) => call('POST', `/organizations/integrations/api-keys/${keyId}/revoke`),
+          onRevokeLegacy: () => call('DELETE', '/organizations/integrations/api-key'),
+          webhook: { url: s?.webhookUrl ?? null, secretSet: Boolean(s?.webhookSecretConfigured) },
+          deliveries: (deliveries.data ?? []).map((d) => ({ id: d.id, at: d.createdAt, event: d.eventType, code: d.httpStatusCode, attempts: d.attemptCount ?? 0, status: d.status === 'delivered' ? 'delivered' : d.status === 'failed' ? 'failed' : 'pending' })),
+          onEditWebhook: () => onOpen('dev.webhook'),
+          onNewSecret: () => onOpen('dev.webhook.secret'),
+          onTest: () => call('POST', '/organizations/integrations/webhook/test'),
+          onReplay: (deliveryId) => call('POST', `/organizations/integrations/webhook-deliveries/${deliveryId}/replay`),
+          usage: usage.data ? { requests: usage.data.totals.requests, throttled: usage.data.totals.throttled, byEndpoint: usage.data.byEndpoint } : null,
+          onOpenIntegrations: () => router.push('/yx/settings/integrations/integrations'),
+        }}
+      />
+    ) : null;
   return (
     <>
-      <SettingsPageScreen
+      {screen ?? <SettingsPageScreen
         groups={SETTINGS_GROUPS}
         pageId={id}
         live={{
@@ -159,13 +239,13 @@ export function IntegrationSettingsPage({ id }: { id: string }) {
           onOpenScreen: onOpen,
           listEditors: id === '7.1' && !acting ? { 'integrations.connections': (i) => setOpen({ kind: 'app', app: i === 'new' ? null : apps.data?.[i] ?? null }) } : undefined,
         }}
-      />
+      />}
       {open?.kind === 'once' && <ShownOnceDrawer title={open.title} value={open.value} onClose={() => setOpen(null)} />}
       {open?.kind === 'app' && (
         <ConnectionDrawer
           title={open.app ? `Change ${open.app.label}` : 'Add connected app'}
           keepSecrets={Boolean(open.app)}
-          initial={open.app ? { type: open.app.type, label: open.app.label, events: open.app.events, active: open.app.status === 'active' } : { type: 'slack', label: '', events: [], active: true }}
+          initial={open.app ? { type: open.app.type, label: open.app.label, events: open.app.events, active: open.app.status === 'active' } : { type: open.type ?? 'slack', label: '', events: [], active: true }}
           fields={() => [
             ...(open.app ? [] : [{ key: 'type', label: 'Type', kind: 'choice' as const, options: [{ value: 'slack', label: 'Slack' }, { value: 'msteams', label: 'Microsoft Teams' }, { value: 'webhook', label: 'Webhook' }] }]),
             { key: 'label', label: 'Name', kind: 'text', required: true },

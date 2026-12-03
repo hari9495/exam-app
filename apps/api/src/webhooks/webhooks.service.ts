@@ -30,4 +30,9 @@ export class WebhooksService {
     );
     await this.queue.add('deliver', { deliveryId: delivery.id }, { attempts: 3, backoff: { type: 'exponential', delay: 30_000 } });
   }
+
+  /** PLT-15: send an existing delivery row (a replay by hand, or a test event); the caller has checked and audited it. */
+  async send(deliveryId: string, attempts = 3): Promise<void> {
+    await this.queue.add('deliver', { deliveryId }, attempts > 1 ? { attempts, backoff: { type: 'exponential', delay: 30_000 } } : { attempts: 1 });
+  }
 }
