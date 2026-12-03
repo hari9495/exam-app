@@ -1148,3 +1148,8 @@ Field access follow-ups (builder 2) and the verification review, 3 Dec 2026:
 Workflow runner build (3 Dec 2026):
 - 3071: build the multi-step workflow runner in the five parts of `workflow-runner-design.md` (3062)? Suggested answer: yes, after the custom objects design note.
 - Founder answer (3 Dec 2026): "ok for 3071".
+
+Custom objects design note (`custom-objects-design.md`, 3037) questions, 3 Dec 2026:
+- 3072: Special values in custom objects are encrypted, so they can never be searched, sorted or reported on. Suggested answer: yes, as Aadhaar works today.
+- 3073: may people add their own custom-object records (e.g. "my certifications")? Suggested answer: per object, off by default.
+- Founder answer (3 Dec 2026): "ok for 3072-3073".
