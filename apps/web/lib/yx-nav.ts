@@ -691,6 +691,8 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(settingsView, L('approval-limits', 'Approval limits', '/yx/settings/approval-limits')),
         // Platform tools group 3 (Settings 1.8 Policies, rules & automations): every module's automations, System admins.
         ...when(settingsAdmin && !support, L('automations', 'Automations', '/yx/settings/automations')),
+        // Platform tools group 4 (PLT-59): every automation run, with the kill switches.
+        ...when(settingsAdmin && !support, L('run-log', 'Run log', '/yx/settings/automations/runs')),
         ...when(settingsAdmin && !support, L('lookup-tables', 'Lookup tables', '/yx/settings/lookup-tables')),
         ...when(settingsAdmin && !support, L('validation-rules', 'Validation rules', '/yx/settings/validation-rules')),
         // Answer 1563: the company audit log.
