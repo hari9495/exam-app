@@ -236,6 +236,16 @@ function Builder({ live, data }: { live: LiveRequestType; data: RequestTypeRecor
   };
   const statusBadge = data.status === 'published' ? <Badge tone="success">{t('statusPublished', { version: data.publishedVersion ?? 0 })}</Badge> : retired ? <Badge>{t('statusRetired')}</Badge> : <Badge tone="info">{t('statusDraft')}</Badge>;
   const allowed = data.fieldTypes.map((x) => x.value);
+  // In the review step and under a retired type, never below the wizard (the page fits 1278 x 635: desk walk 3 Dec 2026).
+  const versions = data.versions.length > 0 && (
+    <Card title={t('versionsTitle')}>
+      <ul className="yx-plt-list" aria-label={t('versionsTitle')}>
+        {data.versions.map((v) => (
+          <li key={v.version}>{t('versionLine', { version: v.version, date: formatDate(new Date(v.publishedAt)), by: v.publishedBy || '—', fields: v.fields })}</li>
+        ))}
+      </ul>
+    </Card>
+  );
   return (
     <>
       <PageHeader
@@ -264,6 +274,9 @@ function Builder({ live, data }: { live: LiveRequestType; data: RequestTypeRecor
         <InlineAlert tone="info" title={t('retiredTitle')}>
           {t('retiredText')}
         </InlineAlert>
+      ) : null}
+      {retired ? (
+        versions
       ) : (
         <Stepper
           title={t('builderTitle')}
@@ -273,7 +286,12 @@ function Builder({ live, data }: { live: LiveRequestType; data: RequestTypeRecor
           finishBlocked={!fields ? t('needField') : nameProblem ?? undefined}
           onFinish={publish}
           onSaveAndExit={() => void save(true)}
-          review={{ title: t('reviewTitle'), note: <p className="yx-plt-muted">{t('reviewNote')}</p> }}
+          review={{ title: t('reviewTitle'), note: (
+            <div className="yx-plt-stack">
+              <p className="yx-plt-muted">{t('reviewNote')}</p>
+              {versions}
+            </div>
+          ) }}
           steps={[
             {
               id: 'layout',
@@ -343,15 +361,6 @@ function Builder({ live, data }: { live: LiveRequestType; data: RequestTypeRecor
             },
           ]}
         />
-      )}
-      {data.versions.length > 0 && (
-        <Card title={t('versionsTitle')}>
-          <ul className="yx-plt-list" aria-label={t('versionsTitle')}>
-            {data.versions.map((v) => (
-              <li key={v.version}>{t('versionLine', { version: v.version, date: formatDate(new Date(v.publishedAt)), by: v.publishedBy || '—', fields: v.fields })}</li>
-            ))}
-          </ul>
-        </Card>
       )}
       {retiring && (
         <ConfirmDialog

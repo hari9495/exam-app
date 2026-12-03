@@ -56,7 +56,6 @@ describe('PLT-24 request-type builder (live)', () => {
     const live = builderOf();
     render(<RequestTypeBuilderScreen live={live} />);
     expect(screen.getByText(/People raise version 2 until you publish/)).toBeInTheDocument();
-    expect(screen.getByText('Version 1 · 2 Nov 2026 · Lakshmi Venkatesan · 3 fields')).toBeInTheDocument();
     const name = screen.getByRole('textbox', { name: /^Name/ });
     await u.clear(name);
     await u.type(name, 'Uniform and PPE request');
@@ -69,6 +68,7 @@ describe('PLT-24 request-type builder (live)', () => {
     expect(live.onOpenPolicy).toHaveBeenCalled();
     await cont();
     await cont();
+    expect(screen.getByText('Version 1 · 2 Nov 2026 · Lakshmi Venkatesan · 3 fields')).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Publish version 3' }));
     await waitFor(() => expect(live.onPublish).toHaveBeenCalledWith(6));
   });
@@ -88,6 +88,7 @@ describe('PLT-24 request-type builder (live)', () => {
     const ret = render(<RequestTypeBuilderScreen live={builderOf({ data: { ...LIVE_REQUEST_TYPE, status: 'retired' } })} />);
     expect(screen.getByText('This request type is retired')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
+    expect(screen.getByText('Version 2 · 20 Nov 2026 · Lakshmi Venkatesan · 4 fields')).toBeInTheDocument();
     ret.unmount();
     const live = builderOf();
     render(<RequestTypeBuilderScreen live={live} />);
