@@ -1,7 +1,8 @@
+import { LIVE_REQUEST_TYPE, LIVE_REQUEST_TYPES } from './request-types-live-samples';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { d } from './platform-data';
 import {
-  CustomObjectPhone, CustomObjectScreen, LayoutBuilderScreen, ObjectBuilderScreen, PackagesScreen, RequestTypeBuilderScreen, type PackageRow, type UniformRecord,
+  CustomObjectPhone, CustomObjectScreen, LayoutBuilderScreen, ObjectBuilderScreen, PackagesScreen, RequestTypeBuilderScreen, RequestTypesScreen, type PackageRow, type UniformRecord,
 } from './custom';
 
 const meta: Meta = { title: 'Screens/Platform/Customisation', parameters: { layout: 'fullscreen' } };
@@ -23,6 +24,8 @@ export const PLT23Rule: S = { name: 'PLT-23 · Layout builder · conditional rul
 export const PLT23Locked: S = { name: 'PLT-23 · Layout builder · locked field can’t be hidden', render: () => <LayoutBuilderScreen hideLockedTried /> };
 
 /* PLT-24 */
+export const PLT24List: S = { name: 'PLT-24 · Request types (list)', render: () => <RequestTypesScreen rows={LIVE_REQUEST_TYPES} /> };
+export const PLT24ListEmpty: S = { name: 'PLT-24 · Request types · none yet', render: () => <RequestTypesScreen rows={[]} /> };
 export const PLT24Layout: S = { name: 'PLT-24 · Request-type builder · layout', render: () => <RequestTypeBuilderScreen /> };
 export const PLT24Policy: S = { name: 'PLT-24 · Request-type builder · policy', render: () => <RequestTypeBuilderScreen current="policy" /> };
 export const PLT24Effect: S = { name: 'PLT-24 · Request-type builder · effect (payroll goes to review)', render: () => <RequestTypeBuilderScreen current="effect" effect="payroll" /> };
@@ -54,3 +57,8 @@ export const PLT26Loading: S = { name: 'PLT-26 · Custom object list · loading'
 export const PLT26Record: S = { name: 'PLT-26 · Custom object record', render: () => <CustomObjectScreen view="record" rows={UNIFORMS} /> };
 export const PLT26PhoneList: S = { name: 'PLT-26 · Custom object list · phone', ...phone, render: () => <CustomObjectPhone view="list" rows={UNIFORMS} /> };
 export const PLT26PhoneRecord: S = { name: 'PLT-26 · Custom object record · phone', ...phone, render: () => <CustomObjectPhone view="record" rows={UNIFORMS} /> };
+const noop = () => undefined;
+const builder = { state: 'ready' as const, onRetry: noop, data: LIVE_REQUEST_TYPE, onSave: async () => ({ version: 7 }), onPublish: async () => undefined, onRetire: async () => undefined, onOpenPolicy: noop, onBack: noop };
+export const PLT24LiveList: S = { name: 'PLT-24 · Request types · live', render: () => <RequestTypesScreen live={{ state: 'ready', onRetry: noop, rows: LIVE_REQUEST_TYPES, used: 2, limit: 50, onOpen: noop, onCreate: async () => ({ id: 't9' }) }} /> };
+export const PLT24LiveBuilder: S = { name: 'PLT-24 · Request-type builder · live (unpublished changes)', render: () => <RequestTypeBuilderScreen live={builder} /> };
+export const PLT24LiveRetired: S = { name: 'PLT-24 · Request-type builder · live · retired', render: () => <RequestTypeBuilderScreen live={{ ...builder, data: { ...LIVE_REQUEST_TYPE, status: 'retired' } }} /> };
