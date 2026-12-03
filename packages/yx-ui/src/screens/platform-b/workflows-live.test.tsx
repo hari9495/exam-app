@@ -101,7 +101,7 @@ describe('Workflow studio (live, PLT-55)', () => {
     const u = userEvent.setup({ pointerEventsCheck: 0 });
     const live = studioOf();
     render(<WorkflowStudioScreen live={live} />);
-    expect(screen.getByText(/Unpublished changes: v2 stays the published version/)).toBeInTheDocument();
+    expect(screen.getByText(/unpublished changes: v2 stays published/)).toBeInTheDocument();
     expect(screen.getAllByText('Tell the leads').length).toBeGreaterThan(0);
     // Approval steps are locked until a later release.
     expect(screen.getByRole('button', { name: /Approval step, available in a later release/ })).toBeDisabled();
@@ -116,7 +116,8 @@ describe('Workflow studio (live, PLT-55)', () => {
     expect(input.definition.trigger).toEqual({ type: 'idle', hours: 24 });
     expect(input.definition.steps.map((s: { id: string }) => s.id)).toEqual(['urgent', 'tell', 'wait']);
     expect(input.definition.steps[2]).toMatchObject({ kind: 'wait', for: { hours: 4 } });
-    await u.click(screen.getByRole('button', { name: 'Publish v3' }));
+    await u.click(screen.getByRole('tab', { name: 'Canvas' }));
+    await u.click(screen.getByRole('button', { name: 'Publish' })); // the canvas's own Publish (only when the flow has no problems)
     const dialog = screen.getByRole('dialog');
     await u.type(within(dialog).getByRole('textbox', { name: /Change note/ }), 'Idle trigger');
     await u.click(within(dialog).getByRole('button', { name: 'Publish' }));
@@ -127,8 +128,8 @@ describe('Workflow studio (live, PLT-55)', () => {
     const u = userEvent.setup({ pointerEventsCheck: 0 });
     const live = studioOf({ data: { ...WF_RECORD, problems: ['Choose what starts the workflow.', 'Step "tell": Choose who gets the message.'] }, onPublish: vi.fn().mockRejectedValue(new Error('Step "tell": Choose who gets the message.')) });
     const r = render(<WorkflowStudioScreen live={live} />);
-    expect(screen.getByText('2 things stop Publish')).toBeInTheDocument();
-    await u.click(screen.getByRole('button', { name: 'Publish v3' }));
+    expect(screen.getByText(/2 things stop Publish: Choose what starts the workflow/)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Publish' }));
     await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Publish' }));
     expect(await screen.findByText('That did not go through')).toBeInTheDocument();
     expect(live.onSave).not.toHaveBeenCalled(); // nothing changed: the saved draft is what Publish checks
@@ -151,7 +152,7 @@ describe('Workflow versions (live, PLT-58)', () => {
     render(<WorkflowVersionsScreen live={live} />);
     const table = screen.getByRole('table', { name: 'Versions' });
     expect(within(table).getByText('Earlier')).toBeInTheDocument();
-    expect(screen.getByText('Compare versions')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Compare' })).not.toBeDisabled();
     await u.click(within(table).getAllByRole('button', { name: 'Use as draft' })[1]);
     expect(live.onRollback).not.toHaveBeenCalled();
     await u.click(within(screen.getAllByRole('dialog').at(-1)!).getByRole('button', { name: 'Use v1' }));

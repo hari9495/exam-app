@@ -140,6 +140,7 @@ export function nodeSummary(node: FlowNode, schema: RuleSchema): string {
       return c.expiresDays ? `${who} · expires after ${c.expiresDays} days` : who;
     }
     case 'wait':
+      if (schema.waitHours) return c.waitHours ? `Wait ${c.waitHours} ${c.waitHours === 1 ? 'hour' : 'hours'}` : 'No wait time set';
       return `Wait ${c.waitDays ?? 0} days · ${c.timeoutDays ? `timeout after ${c.timeoutDays} days` : 'no timeout'}`;
     case 'notify':
       return label(schema.recipients, c.recipient) ? `To ${label(schema.recipients, c.recipient)}` : 'No recipient chosen';

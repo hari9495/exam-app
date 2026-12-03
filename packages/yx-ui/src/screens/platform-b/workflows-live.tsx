@@ -110,6 +110,8 @@ export function LiveWorkflowsScreen({ live }: { live: LiveWorkflows }) {
         label="Workflows"
         columns={cols}
         rows={live.state === 'ready' ? live.rows : []}
+        // Pages of 6: the list fits 1278 x 635 (desk walk 4 Dec 2026).
+        pageSize={6}
         getRowId={(r) => r.id}
         state={live.state}
         onRetry={live.onRetry}
@@ -372,7 +374,7 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
       <PageHeader
         title={data.name}
         status={status}
-        description={`${data.recordType.label}${data.scope ? ` · ${data.scope.name}` : ''}. ${data.changed && data.publishedVersion ? `Unpublished changes: v${data.publishedVersion} stays the published version until you publish.` : 'Drafts and versions only for now: running a workflow comes in the next release.'}`}
+        description={`${data.recordType.label}${data.scope ? ` · ${data.scope.name}` : ''} · ${data.changed && data.publishedVersion ? `unpublished changes: v${data.publishedVersion} stays published until you publish` : 'drafts and versions (running comes next)'}`}
         actions={
           <>
             <Button icon={ArrowLeft} onClick={live.onBack}>
@@ -386,11 +388,8 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
                 <Button onClick={() => setRetiring(true)} disabled={busy}>
                   Retire
                 </Button>
-                <Button onClick={save} loading={busy && !publishing} disabled={!editable}>
+                <Button variant="primary" onClick={save} loading={busy && !publishing} disabled={!editable}>
                   Save draft
-                </Button>
-                <Button variant="primary" onClick={() => setPublishing(true)} disabled={busy || !editable}>
-                  Publish v{(data.publishedVersion ?? 0) + 1}
                 </Button>
               </>
             )}
@@ -402,11 +401,7 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
           {failed}
         </InlineAlert>
       )}
-      {!failed && problems.length > 0 && !retired && (
-        <InlineAlert tone="warning" title={`${problems.length} ${problems.length === 1 ? 'thing stops' : 'things stop'} Publish`}>
-          {problems.slice(0, 3).join(' ')}
-        </InlineAlert>
-      )}
+      {!failed && problems.length > 0 && !retired && <InlineAlert tone="warning" title={`${problems.length} ${problems.length === 1 ? 'thing stops' : 'things stop'} Publish: ${problems.slice(0, 2).join(' ')}`} />}
       {!editable && !retired && (
         <InlineAlert tone="info" title="Shown read-only">
           This workflow has steps the canvas does not edit yet (an approval, a wait for an event or another action).
@@ -420,7 +415,7 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
           <TabsTrigger value="limits">Loops and limits</TabsTrigger>
         </TabsList>
         <TabsContent value="canvas">
-          <div className="yxp-canvas">
+          <div className="yxp-canvas yxp-canvas--fill">
             <BuilderCanvas
               layout={editable ? 'edit' : 'read'}
               name={name}
@@ -434,7 +429,7 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
               }}
               statusText={retired ? 'Retired' : dirty ? 'Unsaved changes' : data.publishedVersion ? `Published · v${data.publishedVersion}` : 'Draft'}
               locked={{ approval: 'a later release' }}
-              onPublish={() => setPublishing(true)}
+              onPublish={() => (retired || !editable ? undefined : setPublishing(true))}
               version={data.publishedVersion ? `v${data.publishedVersion}` : undefined}
             />
           </div>
@@ -551,40 +546,46 @@ export function LiveWorkflowVersions({ live }: { live: LiveWorkflowVersions }) {
     <SettingsFrame active="Workflow Studio">
       <PageHeader title={`${d.name} · versions`} description="Every version is kept. Runs will record the version they used." actions={<Button icon={ArrowLeft} onClick={live.onStudio}>Studio</Button>} />
       {failed && <InlineAlert tone="danger" title="That did not go through">{failed}</InlineAlert>}
-      <DataTable
-        label="Versions"
-        columns={cols}
-        rows={d.versions}
-        getRowId={(v) => String(v.version)}
-        empty={<EmptyState title="No version published yet." description="Publish the draft in the studio." />}
-        rowButtons={
-          d.status === 'retired'
-            ? undefined
-            : (v) => (
-                <ConfirmDialog
-                  trigger={<Button size="sm">Use as draft</Button>}
-                  title={`Make v${v.version} the draft?`}
-                  consequence={`The draft is replaced by v${v.version}. Publish it to make it the next version; v${d.publishedVersion ?? v.version} stays published until then.`}
-                  confirmLabel={`Use v${v.version}`}
-                  onConfirm={async () => {
-                    setFailed(null);
-                    try {
-                      await live.onRollback(v.version, d.version);
-                      toast?.toast({ tone: 'success', title: `v${v.version} is the draft` });
-                    } catch (e) {
-                      setFailed(errorText(e, 'That did not go through.'));
-                    }
-                  }}
-                />
-              )
-        }
-      />
-      {flows.length > 1 && (
-        <Card title="Compare versions">
-          <VersionCompare versions={flows} schema={schema} />
-        </Card>
-      )}
-      {flows.length === 1 && <p className="yxp-muted">Compare appears when there are two versions (published {formatDate(new Date(d.versions[0].publishedAt))}).</p>}
+      <Tabs defaultValue="list">
+        <TabsList aria-label="Versions">
+          <TabsTrigger value="list">Versions</TabsTrigger>
+          <TabsTrigger value="compare" disabled={flows.length < 2}>
+            Compare
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="list">
+          <DataTable
+            label="Versions"
+            columns={cols}
+            rows={d.versions}
+            getRowId={(v) => String(v.version)}
+            empty={<EmptyState title="No version published yet." description="Publish the draft in the studio." />}
+            rowButtons={
+              d.status === 'retired'
+                ? undefined
+                : (v) => (
+                    <ConfirmDialog
+                      trigger={<Button size="sm">Use as draft</Button>}
+                      title={`Make v${v.version} the draft?`}
+                      consequence={`The draft is replaced by v${v.version}. Publish it to make it the next version; v${d.publishedVersion ?? v.version} stays published until then.`}
+                      confirmLabel={`Use v${v.version}`}
+                      onConfirm={async () => {
+                        setFailed(null);
+                        try {
+                          await live.onRollback(v.version, d.version);
+                          toast?.toast({ tone: 'success', title: `v${v.version} is the draft` });
+                        } catch (e) {
+                          setFailed(errorText(e, 'That did not go through.'));
+                        }
+                      }}
+                    />
+                  )
+            }
+          />
+          {flows.length === 1 && <p className="yxp-muted">Compare opens when there are two versions (v1 published {formatDate(new Date(d.versions[0].publishedAt))}).</p>}
+        </TabsContent>
+        <TabsContent value="compare">{flows.length > 1 && <VersionCompare versions={flows} schema={schema} />}</TabsContent>
+      </Tabs>
     </SettingsFrame>
   );
 }
