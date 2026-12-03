@@ -31510,5 +31510,24 @@
                               "Screens/Platform (PLT-12 · Approval policy editor)"
                     ],
                     "note": "Kit policy-editor-live.test: Try it on sample values and on a past request both run in the drawer. Desk walk results below. Walk 3 Dec 2026 (1278 x 635): Leave and a company request type with a saved route both fit with no page or sideways scroll (before: 71 px and 251 px), Try it runs in the drawer for both. Fix: Try it moved from a side panel to the PLT-57 drawer (sample values or a past request), one Try it button; the facts row of the header (rules, changes affect, last change) dropped: the rules show as cards, 'new requests only' is in the page description and the last change on the steps card."
+          },
+          {
+                    "id": "MT-PLT31-TIME-LEAVE-POLICIES-LIVE",
+                    "area": "3044 (PLT-31): Time › Policies: every Time & Leave setting that decides a result, the value in force today, where it differs, starter or customised, the last change and what waits",
+                    "screen": "Time › Policies",
+                    "url": "http://localhost:3000/yx/time/policies",
+                    "account": "System admin (org.settings.manage); HR's leave admin (leave.settings.manage); an employee; another company's admin.",
+                    "steps": [
+                              "As the System admin change Leave year to April, set a location's own most hours in a day, and date a change to start next year on a dated setting.",
+                              "Open Time › Policies at 1278 x 635: read the facts line and the rows; search 'Leave year', 'hours of shifts in a day', a point never changed and a word that matches nothing; filter Source: Customised.",
+                              "Open a row; come back; press Lookup tables.",
+                              "As the leave admin open Time › Policies.",
+                              "Negative: as an employee open /yx/time/policies; as another company's admin read GET /api/v1/org/settings/history?keys=leave.year_start_month&latest=1; call it with latest=yes."
+                    ],
+                    "expected": "Step 2: 'N policy points · N customised · N waiting for a second person'; Leave year starts in: April, Customised, with the date and the admin's name; Most hours of shifts in a day: '<value> · different in 1 place', scope Whole company and the location; a dated change shows 'changes on <date>'; a never-changed point: Starter, 'Not changed since set-up'; no match: the empty state; five rows a page, no page or sideways scroll. Step 3: the row opens its Settings › Time & Leave page; Lookup tables opens. Step 4: the same list, no Lookup tables button. Step 5: no Policies in the menu and the no-access state; the other company gets an empty list; 400 for latest=yes.",
+                    "stories": [
+                              "Screens/Platform/Governance (PLT-31 · Policies page · live (Time & Leave))"
+                    ],
+                    "note": "Positive and negative (api policy-points e2e: company and place values, the newest change of each key with latest=1, every change without it; leave admins read it, an employee 403, another company sees none; latest=yes, an unknown key and too many keys 400. Kit policy-points-live.test 4 (the mapping: value in words, places, starter or customised, last change, pending, dated; only pages the viewer opens, unknown keys left out, a point once). Web nav test). Read only: each point is changed on its settings page with that page's own checks (keys, legal limits, the second person, audit); no new table, no file-like column. Desk walk 3 Dec 2026 (headless Chrome, own API and web): admin, leave admin and employee as above, every check passes; the admin's page fits once the walk account's passkey reminder bar is closed (48 px with it; a real admin has a passkey); found and fixed: 8 rows a page and a 'Changed on' column ran 383 px past the fold (now 5 a page, wider names, the row opens the page)."
           }
 ]

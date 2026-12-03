@@ -1,5 +1,6 @@
 // DSAR, AI governance, chat apps, partners, policies page, rule builder (PLT-27…32).
 import { LiveRuleBuilderScreen, type LiveRuleBuilder } from './rule-builder-live';
+import { LivePoliciesPage, type LivePolicyPoints } from './policy-points-live';
 import { useState, type ReactNode } from 'react';
 import { CheckCircle2, Handshake, Scale, ShieldCheck } from 'lucide-react';
 import { PageHeader, ObjectHeader, Card, Tabs, TabsContent, TabsList, TabsTrigger, DescriptionList } from '../../components/shell';
@@ -555,7 +556,13 @@ export interface PolicyPoint {
   pending?: boolean;
 }
 
-export function PoliciesPageScreen({ module = 'Time & Leave', rows, state = 'ready' }: { module?: string; rows: PolicyPoint[]; state?: 'ready' | 'loading' | 'error' }) {
+export function PoliciesPageScreen({ module = 'Time & Leave', rows = [], state = 'ready', live }: { module?: string; rows?: PolicyPoint[]; state?: 'ready' | 'loading' | 'error'; /** 3044: the company's Time & Leave policy points, live. */ live?: LivePolicyPoints }) {
+  if (live)
+    return (
+      <DesktopFrame area="time" panelTitle="Time" panel={[{ label: 'Settings', items: [{ label: 'Policies', active: true }] }]}>
+        <LivePoliciesPage module={module} live={live} />
+      </DesktopFrame>
+    );
   return (
     <DesktopFrame area="time" panelTitle="Time" panel={[{ items: ['Today', 'Muster', 'Roster', 'Leave calendar', 'Requests', 'Year-end', 'Periods', 'Reports'].map((l) => ({ label: l })) }, { label: 'Settings', items: [{ label: 'Policies', active: true }] }]}>
       <ListPage

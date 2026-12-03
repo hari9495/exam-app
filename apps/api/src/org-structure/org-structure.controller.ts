@@ -399,7 +399,7 @@ export class OrgStructureController {
       if (!SETTINGS[k]) throw new BadRequestException(`Unknown setting ${k}`);
       if (projectKey(k) ? !readsProjects : !readsCompany) throw new ForbiddenException(`You cannot see the changes to ${SETTINGS[k]!.label}.`);
     }
-    return this.settings.history(ctx, keys, q.limit ?? 20);
+    return this.settings.history(ctx, keys, q.limit ?? 20, q.latest === '1');
   }
 
   @Get('settings/resolve')

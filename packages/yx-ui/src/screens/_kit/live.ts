@@ -180,3 +180,6 @@ export { RequestTypesScreen, RequestTypeBuilderScreen } from '../platform-a/cust
 export type { RequestTypeRow, RequestTypeRecord, RequestTypeDraft, LiveRequestTypes, LiveRequestType } from '../platform-a/request-types-live';
 export { RequestSheetPhone } from '../platform-a/inbox';
 export { LiveCustomRequestRecordView, type CustomRequestForm, type CustomRequestRecord, type LiveCustomRequest, type LiveCustomRequestRecord } from '../platform-a/custom-request-live';
+// 3044 (PLT-31): the Time & Leave policies page, live.
+export { PoliciesPageScreen } from '../platform-a/governance';
+export { policyPoints, type LivePolicyPoints, type PolicyPointRow, type PolicyPointsInput } from '../platform-a/policy-points-live';
