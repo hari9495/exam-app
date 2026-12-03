@@ -31429,5 +31429,77 @@
                               "Screens/Platform A/PLT-14 Integrations"
                     ],
                     "note": "Builder walk 3 Dec 2026 (headless Chrome, desk 1278 x 635, own servers and database, real API; the session's second factor marked as the e2e fixture does): admin: Integrations fits with no page scroll (one area at a time; All is a tab away); Connect Slack with no name refused; Open Attendance devices went to /yx/time/setup/devices. The connected-app run log, test and disconnect are covered by the kit and web tests (no connected app in the demo data)."
+          },
+          {
+                    "id": "MT-106-FIELD-ACCESS-CLOSE",
+                    "area": "Field access (item 106) live for built-in fields, and PLT-18 duplicates retired (3043), 3 Dec 2026",
+                    "screen": "Settings › People & Access › Field access (FieldAccessScreen with live)",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test; a second HR admin (admin2@demo-org.test); an employee with the Compliance Owner role.",
+                    "steps": [
+                              "As the admin open Field access: read the matrix (every cell says No limit until the company sets one).",
+                              "Open Compliance Owner · Personal phone, pick Hidden, Save.",
+                              "As a Compliance Owner open a person whose phone you could see before.",
+                              "As the admin open Aadhaar for Compliance Owner and pick View."
+                    ],
+                    "expected": "Step 1: nothing has changed for anyone; the preview says who gains and who loses. Step 2: a closing applies at once with a toast and is in History and the audit log. Step 3: the phone is gone (cut on the server, not hidden in the page). Step 4: refused before anything is sent: Aadhaar is Special data and never opens past Masked for a role without its own key.",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): closing applied (database checked: status applied, rule hidden); floor refused in the drawer. The toast was not caught by the walk timing; the change was in the database. The matrix scrolls: 12 fields need the height."
+          },
+          {
+                    "id": "MT-106-FIELD-ACCESS-OPEN",
+                    "area": "Field access (item 106) live for built-in fields, and PLT-18 duplicates retired (3043), 3 Dec 2026",
+                    "screen": "Settings › People & Access › Field access: opening a field and the second person",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test (maker); a second HR admin admin2@demo-org.test (checker); employee arjun@demo-org.test.",
+                    "steps": [
+                              "As the admin open Compliance Owner · Personal phone (Hidden), pick View, press Send for approval with no reason; then with a reason.",
+                              "Still as the admin look at the waiting change.",
+                              "As the second HR admin open Field access, read the waiting change and press Approve (security key asked).",
+                              "Raise another opening and Send back with a note.",
+                              "As Arjun open /yx/settings/field-access; while acting for someone open it as the admin."
+                    ],
+                    "expected": "Step 1: no reason refused; with a reason it waits (\"another HR admin decides\"). Step 2: no Approve button on your own change; the API refuses it too. Step 3: applied, History shows both changes with who decided. Step 4: sent back with the note, nothing changes. Step 5: no access (403); while acting, nothing can be saved or approved (\"Not while acting for someone else.\").",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026: database checked: opening decided by admin2, not the maker; Approve buttons for the maker: 0; History 2 rows; Arjun 403 and no menu entry. The database also refuses a maker-applied opening (check constraint, e2e)."
+          },
+          {
+                    "id": "MT-106-FIELD-ACCESS-READS",
+                    "area": "Field access (item 106) live for built-in fields, and PLT-18 duplicates retired (3043), 3 Dec 2026",
+                    "screen": "People › a profile, reveal, edit personal details; HR compare; work authorisation",
+                    "url": "http://localhost:3000/yx/people",
+                    "account": "An HR business partner; a recruiter; a manager; the employee themself; a legal-entity scoped access admin.",
+                    "steps": [
+                              "Set Personal email to Masked for HR business partner; as the HRBP open the person and press Reveal.",
+                              "Set Date of birth to Hidden for Self; as the employee open your own profile and try to change it.",
+                              "Set Aadhaar to View for HR business partner, and PAN to View for Manager.",
+                              "Set Personal email reach to Same entity; as an HRBP open a person in another entity.",
+                              "As the scoped access admin open Field access; as an admin of another company read this company's changes."
+                    ],
+                    "expected": "Step 1: \"•••• test\" style mask; Reveal refused (\"shows this to you masked\"). Step 2: hidden; a change is refused by the API. Step 3: refused, floor. Step 4: hidden for that person. Step 5: refused (whole-company access only); the other company sees no rows and cannot approve (404).",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative, covered by apps/api/test/field-access.e2e-spec.ts (12 tests). Directory, search, the public API, webhooks and Ask YukthiX carry none of these fields (readers guard field-access-readers.spec.ts). Letters and payroll/statutory processing are not views (questions 3064, 3065)."
+          },
+          {
+                    "id": "MT-3043-PLT18-RETIRED",
+                    "area": "Field access (item 106) live for built-in fields, and PLT-18 duplicates retired (3043), 3 Dec 2026",
+                    "screen": "Storybook Platform A › PLT-18 access states",
+                    "url": "http://localhost:6006",
+                    "account": "Storybook (no sign-in); any user for a page without access.",
+                    "steps": [
+                              "Open PLT-18 in Storybook.",
+                              "As an employee open a page you have no key for, and a page that does not exist."
+                    ],
+                    "expected": "Step 1: only the \"not turned on\" state (desk and phone); denied, request and not found are gone. Step 2: the app's No access page with Request access, and the 6.3 Not found page.",
+                    "stories": [
+                              "Screens/Platform A/PLT-18"
+                    ],
+                    "note": "Retired as duplicates (3043); the design-live guard lists them as retired with the reason."
           }
 ]
