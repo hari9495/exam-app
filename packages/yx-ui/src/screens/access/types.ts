@@ -162,6 +162,8 @@ export interface ProfileView {
   /** PPL-03 family, nominations and emergency contacts (Personal class; null without it). */
   family?: FamilyView | null;
   can: { editPersonal: boolean; requestChange: boolean; reveal: boolean; editWork?: boolean; editFamily?: boolean; editAbout?: boolean; clearAbout?: boolean };
+  /** Item 106: what this viewer gets on each governed field (hidden, masked, view, edit); undefined from older servers. */
+  fields?: Record<string, 'hidden' | 'masked' | 'view' | 'edit'>;
 }
 
 export interface FamilyView {
