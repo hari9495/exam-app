@@ -360,7 +360,11 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(has('attendance.view'), L('registers', 'Registers', '/yx/time/registers'), L('payroll-feed', 'Payroll feed', '/yx/time/payroll-feed')),
       ]),
       ...sec('My time', when(self, L('my-attendance', 'My attendance', '/yx/time/attendance'), L('my-leave', 'My leave', '/yx/time/leave'), L('my-shifts', 'My shifts', '/yx/time/shifts'), L('my-open-shifts', 'Open shifts to take', '/yx/time/my-open-shifts'), L('my-field-day', 'My field day', '/yx/time/my-field-day'), L('my-standby', 'My standby', '/yx/time/my-standby'), ...when(!manager && !has('roster.manage'), L('team-roster', 'Team roster', '/yx/time/roster')), L('office-days', 'Office days', '/yx/time/hybrid'), L('my-timesheet', 'My timesheet', '/yx/time/timesheet'), L('my-overtime', 'My overtime', '/yx/time/overtime'), L('my-presence', 'My work-from-home days', '/yx/time/presence?view=me'))),
-      ...sec('Time settings', when(has('leave.settings.manage'), L('shifts-setup', 'Shifts & patterns', '/yx/time/shifts-setup'), L('time-setup', 'Leave types & policies', '/yx/time/setup'), L('time-holidays', 'Holiday calendars', '/yx/time/setup/holidays'), L('holiday-feeds', 'Holiday feeds', '/yx/time/setup/holiday-feeds'), L('time-locations', 'Locations & geofences', '/yx/time/setup/locations'), L('time-licences', 'Licences', '/yx/time/setup/licences'), L('time-devices', 'Devices & kiosks', '/yx/time/setup/devices'), L('year-end', 'Year-end', '/yx/time/setup/year-end'))),
+      ...sec('Time settings', [
+        // 3044 (PLT-31): the Time & Leave policy points, for those who change them.
+        ...when((has('org.settings.manage') || has('leave.settings.manage')) && !support, L('time-policies', 'Policies', '/yx/time/policies')),
+        ...when(has('leave.settings.manage'), L('shifts-setup', 'Shifts & patterns', '/yx/time/shifts-setup'), L('time-setup', 'Leave types & policies', '/yx/time/setup'), L('time-holidays', 'Holiday calendars', '/yx/time/setup/holidays'), L('holiday-feeds', 'Holiday feeds', '/yx/time/setup/holiday-feeds'), L('time-locations', 'Locations & geofences', '/yx/time/setup/locations'), L('time-licences', 'Licences', '/yx/time/setup/licences'), L('time-devices', 'Devices & kiosks', '/yx/time/setup/devices'), L('year-end', 'Year-end', '/yx/time/setup/year-end')),
+      ]),
     ],
   };
 

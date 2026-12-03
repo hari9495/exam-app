@@ -741,6 +741,17 @@ describe('buildNav: headcount and attrition (T2-G 47)', () => {
   });
 });
 
+describe('3044 (PLT-31): Time › Policies', () => {
+  const inTime = (n: ReturnType<typeof nav>, id: string) => n.find((x) => x.id === 'time')?.sections.flatMap((sc) => sc.items).find((i) => i.id === id);
+  it('for the settings key and the leave admins; not for an employee, attendance viewers or support', () => {
+    expect(inTime(nav(['org.settings.manage']), 'time-policies')?.href).toBe('/yx/time/policies');
+    expect(inTime(nav(['leave.settings.manage']), 'time-policies')?.href).toBe('/yx/time/policies');
+    expect(inTime(nav([], { employee: true }), 'time-policies')).toBeUndefined();
+    expect(inTime(nav(['attendance.view']), 'time-policies')).toBeUndefined();
+    expect(inTime(nav(['org.settings.manage'], { support: true }), 'time-policies')).toBeUndefined();
+  });
+});
+
 describe('Platform tools group 3: the rules pages in Settings', () => {
   const link = (n: ReturnType<typeof nav>, id: string) => n.find((x) => x.id === 'settings')?.sections.flatMap((sc) => sc.items).find((i) => i.id === id);
   it('Automations for a System admin (org.settings.manage)', () => {

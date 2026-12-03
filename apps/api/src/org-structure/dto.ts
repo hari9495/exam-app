@@ -411,6 +411,11 @@ export class SettingsHistoryQueryDto {
   @Min(1)
   @Max(20)
   limit?: number;
+
+  /** 3044 (PLT-31): the newest change of each key instead of the last `limit` changes. */
+  @IsOptional()
+  @IsIn(['1'])
+  latest?: string;
 }
 
 /** T2-G 41: Settings › Modules: the modules switched off and the rail order (module ids). */

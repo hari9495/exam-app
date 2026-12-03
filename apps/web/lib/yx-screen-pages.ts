@@ -17,6 +17,7 @@ export const SCREEN_PAGES: Record<string, string> = {
   'PLT-19': '/yx/settings/account/plan-and-add-ons',
   'PLT-29': '/yx/settings/integrations/calendar-and-chat',
   // Platform tools group 3 (Settings 1.8 Policies, rules & automations).
+  'PLT-31': '/yx/time/policies',
   'PLT-34': '/yx/settings/lookup-tables',
   'PLT-35': '/yx/settings/automations',
   'PLT-36': '/yx/settings/validation-rules',

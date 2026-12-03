@@ -175,3 +175,6 @@ export { MobileSearchScreen, type LiveMobileSearch } from '../platform-a/shell-h
 export { AutomationsScreen, AutomationDetailScreen, LookupTablesScreen, ValidationRulesScreen, ValidationRuleDrawer, WhyPanelDrawer, type LiveWhy, ImpactPreviewDrawer, NoticeOfChangePanel, type LiveImpact, type LiveNotice } from '../platform-b/rules-screens';
 export type { AutomationRow, AutomationRecord, AutomationDryRun, LiveAutomations, LiveAutomationDetail } from '../platform-b/automations-live';
 export type { LookupTableRow, LookupTableRecord, LiveLookupTables, LiveLookupTable, ValidationRuleRow, ValidationRuleRecord, ValidationRuleInput, LiveValidationRules } from '../platform-b/lookups-validation-live';
+// 3044 (PLT-31): the Time & Leave policies page, live.
+export { PoliciesPageScreen } from '../platform-a/governance';
+export { policyPoints, type LivePolicyPoints, type PolicyPointRow, type PolicyPointsInput } from '../platform-a/policy-points-live';
