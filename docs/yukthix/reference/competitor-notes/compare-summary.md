@@ -1125,3 +1125,8 @@ Platform tools parts 1-5 questions (builders 1 and 2), 3 Dec 2026:
 - 3060: field access "Edit" — change a field directly, or only raise the existing change request? Suggested answer: only the request; the existing approvals stay.
 - 3061: field access for custom fields. Suggested answer: built-in fields first; custom fields in the batch straight after the live built-in page (about a day later).
 - Founder answer (3 Dec 2026): "ok for all" (suggested answers accepted), after asking when "next batch" is.
+
+Workflow studio questions (builder 2, platform part 6), 3 Dec 2026:
+- 3062: multi-step workflows (waits, branches, approval steps, retries with backoff, idempotent steps). Suggested answer: a separate runner that reuses the engine's record types, triggers, conditions and actions with its own run tables (steps, waits, retry budget, idempotency key per step); a design note first (like 3037); no change to the existing single-step automations.
+- 3063: Retry on the run log for failed runs. Suggested answer: yes, later, opt-in per action (only actions that declare themselves safe to repeat).
+- Founder answer (3 Dec 2026): "ok for 3062-3063" (suggested answers accepted).
