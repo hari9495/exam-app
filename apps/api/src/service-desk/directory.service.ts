@@ -12,6 +12,7 @@ import { addDays, todayIst } from '../org-structure/org-validation';
 import { DeskActor, activeOn, audit, deskSystem, emit, has } from './desk-access';
 import { DirectorySourceDto, PersonDto, PeopleImportDto, SignUpDto } from './dto-ops';
 import { endSeatIn } from './desks.service';
+import { deskEmailSql } from './desk-email';
 
 // SD-1.29 the standalone Service Desk (US-B-114, US-B-121, US-G-032, US-G-034): sign-up for a company that uses only the
 // Service Desk (30-day trial, no card, YX-TEN-08), its light people list (P01 persons with a team and a location; CSV
@@ -133,7 +134,7 @@ export class DirectoryService {
       const org = a.ctx.organizationId;
       const like = search?.trim() ? `%${search.trim().replace(/[%_\\]/g, '\\$&')}%` : null;
       const rows = await tx.$queryRaw<{ id: string; given_name: string; family_name: string | null; email: string | null; team: string | null; location: string | null; location_id: string | null; source: string | null; login: boolean; active_dir: boolean | null }[]>`
-        SELECT p.id, p.given_name, p.family_name, p.primary_email AS email, x.team, l.name AS location, x.location_id, x.source,
+        SELECT p.id, p.given_name, p.family_name, ${deskEmailSql('p')} AS email, x.team, l.name AS location, x.location_id, x.source,
           EXISTS (SELECT 1 FROM person_roles r WHERE r.organization_id = p.organization_id AND r.person_id = p.id AND r.role_type = 'login' AND r.end_on IS NULL) AS login,
           (SELECT bool_and(d.active) FROM sd_directory_people d WHERE d.organization_id = p.organization_id AND d.person_id = p.id) AS active_dir
         FROM persons p
@@ -141,7 +142,7 @@ export class DirectoryService {
         LEFT JOIN locations l ON l.organization_id = p.organization_id AND l.id = x.location_id
         WHERE p.organization_id = ${org}::uuid AND p.status = 'active' AND p.merged_into IS NULL
           AND NOT EXISTS (SELECT 1 FROM sd_customer_contacts c WHERE c.organization_id = p.organization_id AND c.person_id = p.id)
-          AND (${like}::text IS NULL OR p.given_name ILIKE ${like} OR p.family_name ILIKE ${like} OR p.primary_email ILIKE ${like} OR x.team ILIKE ${like})
+          AND (${like}::text IS NULL OR p.given_name ILIKE ${like} OR p.family_name ILIKE ${like} OR ${deskEmailSql('p')} ILIKE ${like} OR x.team ILIKE ${like})
         ORDER BY p.given_name, p.family_name LIMIT 500`;
       return rows.map((r) => ({ id: r.id, name: [r.given_name, r.family_name].filter(Boolean).join(' '), email: r.email, team: r.team, location: r.location, locationId: r.location_id, source: r.source ?? 'manual', hasLogin: r.login, directoryActive: r.active_dir }));
     });

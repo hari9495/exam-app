@@ -7,3 +7,9 @@
 
 /* Identity and bank: a calm confidential note with space below (founder review 7 Oct 2026). */
 .yx-ppl2__confidential { display: flex; align-items: center; gap: var(--yx-space-1); margin: 0 0 var(--yx-space-4); color: var(--yx-color-text-secondary); }
+
+/* Field access (group 6, item 106; design first): the field name with its class and floor, one cell per role. */
+.yx-fa-stack { display: grid; gap: var(--yx-space-4); }
+.yx-fa-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--yx-space-2); }
+.yx-fa-reach { margin-inline-start: var(--yx-space-1); color: var(--yx-color-text-secondary); font-size: var(--yx-text-sm); }
+.yx-fa-muted { margin: 0; color: var(--yx-color-text-secondary); font-size: var(--yx-text-sm); }

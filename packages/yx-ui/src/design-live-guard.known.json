@@ -103,6 +103,7 @@
   "retired": {
     "settings: MobileCareersScreen": "retired as duplicate (2997): InternalJobsPhone (HIR-13) and ReferralsPhone (HIR-12) are the live phone screens",
     "settings: MobileSpeakUpScreen": "retired as duplicate (2997): the speak-up form (HLP-06) renders its own phone layout live",
-    "ops: StatutorySetupScreen": "retired as duplicate (3023): Payroll set-up (PAY-16) keeps registrations and legal options live, the statutory page (CMP-01) the filings; the filing mode waits for a partner (2611)"
+    "ops: StatutorySetupScreen": "retired as duplicate (3023): Payroll set-up (PAY-16) keeps registrations and legal options live, the statutory page (CMP-01) the filings; the filing mode waits for a partner (2611)",
+    "platform-a: AccessState denied and not found": "retired as duplicate (3043): the app's NoAccessState with Request access (answer 946) and the 6.3 Not found page; PLT-18 keeps only its \"not turned on\" kind"
   }
 }

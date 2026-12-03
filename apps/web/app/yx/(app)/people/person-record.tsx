@@ -19,6 +19,9 @@ import { reportErrors } from './report-errors';
 import { useLearning } from '../../../../lib/yx-learning';
 import { usePhone } from '../../../../lib/yx-phone';
 
+/** Item 106: the personal form's fields and the governed field each belongs to. */
+const GOVERNED_PERSONAL: Record<string, string> = { dateOfBirth: 'dateOfBirth', gender: 'gender', personalEmail: 'personalEmail', personalPhone: 'personalPhone', addressLine1: 'address', addressLine2: 'address', city: 'address', stateCode: 'address', postalCode: 'address', country: 'address' };
+
 const id = encodeURIComponent;
 const day = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`);
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -248,7 +251,7 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
     ],
     events: upcoming(v, h, today, pending.map((r) => r.label), docList, reverif.data?.items ?? []),
     // Without the class the design still shows the card, with how many fields are not shown (never their values).
-    personal: prof?.personal ? personalRows(prof.personal) : prof?.classes.internal ? [...(prof.birthday ? [{ label: 'Birthday (shown in directory)', value: day(`2000-${prof.birthday}`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), cls: 'Internal' as const }] : []), ...LOCKED_PERSONAL] : null,
+    personal: prof?.personal ? personalRows(prof.personal, prof.fields) : prof?.classes.internal ? [...(prof.birthday ? [{ label: 'Birthday (shown in directory)', value: day(`2000-${prof.birthday}`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), cls: 'Internal' as const }] : []), ...LOCKED_PERSONAL] : null,
     identity: prof?.identity ? identityRows(prof, reveal) : prof?.classes.internal ? LOCKED_IDENTITY : null,
     pending: pending.map((r) => ({
       id: r.id,
@@ -452,7 +455,9 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
           required={prof.personalRequired ?? []}
           states={(reference.data?.states ?? []).filter((s) => s.country === 'IN')}
           onSave={async (input) => {
-            await write('PUT', `/employees/${p}/personal`, input);
+            // Item 106: send only the fields this viewer may change; a field shown masked or hidden stays as it is.
+            const send = Object.fromEntries(Object.entries(input).filter(([k]) => !GOVERNED_PERSONAL[k] || !prof.fields || prof.fields[GOVERNED_PERSONAL[k]!] === 'edit'));
+            await write('PUT', `/employees/${p}/personal`, send);
             done(`${self ? 'Your' : `${first}'s`} personal details saved`);
           }}
           onClose={() => setEditing(false)}

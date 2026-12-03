@@ -69,7 +69,7 @@ export class DeskOrgService {
       // US-G-048: a standalone desk shows the light people list only.
       const light = await tx.sdPeople.findFirst({ where: { organizationId: org, personId } });
       const loc = light?.locationId ? await tx.location.findFirst({ where: { organizationId: org, id: light.locationId }, select: { name: true } }) : null;
-      return { source: light ? 'people_list' : 'none', name, designation: null, department: light?.team ?? null, location: loc?.name ?? null, manager: null, workEmail: person?.primaryEmail ?? null, internal: null };
+      return { source: light ? 'people_list' : 'none', name, designation: null, department: light?.team ?? null, location: loc?.name ?? null, manager: null, workEmail: emp ? (emp.workEmail ?? null) : (person?.primaryEmail ?? null), internal: null }; // Item 106: an employee, also a former one, by the work email
     }
     const [desig, dept, loc, mgr, grade, etype] = await Promise.all([
       tx.designation.findFirst({ where: { organizationId: org, id: asg.designationId }, select: { name: true } }),

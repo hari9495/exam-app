@@ -123,6 +123,7 @@ import { LibraryModule } from './library/library.module';
 import { StatutoryModule } from './statutory/statutory.module';
 import { RulesAdminModule } from './rules-admin/rules-admin.module';
 import { RequestTypesModule } from './request-types/request-types.module';
+import { FieldAccessModule } from './field-access/field-access.module';
 import { DEFAULT_THROTTLE_LIMIT } from './rate-limit-tiers';
 import { FailOpenThrottlerGuard } from './fail-open-throttler.guard';
 import { SentryShutdownFlush } from './sentry-shutdown.provider';
@@ -248,6 +249,7 @@ import { SentryShutdownFlush } from './sentry-shutdown.provider';
     StatutoryModule,
     RulesAdminModule,
     RequestTypesModule,
+    FieldAccessModule,
     WorkspaceModule,
   ],
   controllers: [HealthController],

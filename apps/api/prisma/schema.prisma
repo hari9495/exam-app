@@ -4742,6 +4742,46 @@ model ApiKey {
   @@map("api_keys")
 }
 
+/// Item 106: a company's cap on how far an audience sees one employee-record field (min with what keys open).
+model FieldAccessRule {
+  organizationId String   @map("organization_id") @db.Uuid
+  fieldSource    String   @map("field_source") @db.VarChar(10)
+  fieldKey       String   @map("field_key") @db.VarChar(60)
+  audience       String   @db.VarChar(60)
+  level          String   @db.VarChar(8)
+  reach          String   @db.VarChar(8)
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// The applied change that set this cap (a trigger refuses any other write).
+  changeId       String?  @map("change_id") @db.Uuid
+
+  @@id([organizationId, fieldSource, fieldKey, audience])
+  @@map("field_access_rules")
+}
+
+/// Item 106: a change to a field access cap; an opening waits for a second person, a closing applies at once.
+model FieldAccessChange {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  fieldSource    String    @map("field_source") @db.VarChar(10)
+  fieldKey       String    @map("field_key") @db.VarChar(60)
+  audience       String    @db.VarChar(60)
+  fromLevel      String    @map("from_level") @db.VarChar(8)
+  fromReach      String    @map("from_reach") @db.VarChar(8)
+  toLevel        String    @map("to_level") @db.VarChar(8)
+  toReach        String    @map("to_reach") @db.VarChar(8)
+  reason         String    @db.VarChar(500)
+  status         String    @default("pending") @db.VarChar(10)
+  raisedBy       String    @map("raised_by") @db.Uuid
+  raisedAt       DateTime  @default(now()) @map("raised_at") @db.Timestamptz(3)
+  decidedBy      String?   @map("decided_by") @db.Uuid
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  note           String?   @db.VarChar(500)
+
+  @@index([organizationId, status, raisedAt(sort: Desc)], map: "field_access_changes_org_idx")
+  @@map("field_access_changes")
+}
+
 model CalendarFeed {
   organizationId String   @map("organization_id") @db.Uuid
   userId         String   @map("user_id") @db.Uuid

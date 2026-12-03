@@ -13,17 +13,23 @@ const GENDER: Record<string, string> = { male: 'Man', female: 'Woman', non_binar
 const STATUS: Record<string, string> = { probation: 'On probation', confirmed: 'Confirmed', notice: 'Serving notice' };
 const MARITAL: Record<string, string> = { single: 'Single', married: 'Married', separated: 'Separated', divorced: 'Divorced', widowed: 'Widowed', prefer_not_to_say: 'Prefer not to say' };
 
-/** Personal fields (P02 Personal; the birthday line is Internal). */
-export function personalRows(p: NonNullable<ProfileView['personal']>): FieldRow[] {
+/** Item 106: a field the company's field access hides or masks for this viewer says so (never "Not on file"). */
+export const HIDDEN_BY_ACCESS = 'Hidden by field access';
+type Levels = ProfileView['fields'];
+const capped = (levels: Levels, field: string, value: string | null, shown: (v: string) => string): string =>
+  levels?.[field] === 'hidden' ? HIDDEN_BY_ACCESS : !value ? 'Not on file' : levels?.[field] === 'masked' ? value : shown(value);
+
+/** Personal fields (P02 Personal; the birthday line is Internal). Masked values are shown as the API sent them. */
+export function personalRows(p: NonNullable<ProfileView['personal']>, levels?: Levels): FieldRow[] {
   const address = [p.addressLine1, p.addressLine2, p.city, p.postalCode].filter(Boolean).join(', ');
   return [
-    { label: 'Date of birth', value: p.dateOfBirth ? dateText(p.dateOfBirth) : 'Not on file', cls: 'Personal' },
-    { label: 'Gender', value: p.gender ? (GENDER[p.gender] ?? p.gender) : 'Not on file', cls: 'Personal' },
+    { label: 'Date of birth', value: capped(levels, 'dateOfBirth', p.dateOfBirth, dateText), cls: 'Personal' },
+    { label: 'Gender', value: capped(levels, 'gender', p.gender, (g) => GENDER[g] ?? g), cls: 'Personal' },
     { label: 'Marital status', value: p.maritalStatus ? (MARITAL[p.maritalStatus] ?? p.maritalStatus) : 'Not on file', cls: 'Personal' },
-    { label: 'Personal email', value: p.personalEmail ?? 'Not on file', cls: 'Personal' },
-    { label: 'Personal phone', value: p.personalPhone ? formatPhone(p.personalPhone) : 'Not on file', cls: 'Personal' },
-    { label: 'Home address', value: address || 'Not on file', cls: 'Personal' },
-    { label: 'Birthday (shown in directory)', value: p.hideBirthday || !p.dateOfBirth ? 'Hidden' : day(p.dateOfBirth).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), cls: 'Internal' },
+    { label: 'Personal email', value: capped(levels, 'personalEmail', p.personalEmail, (v) => v), cls: 'Personal' },
+    { label: 'Personal phone', value: capped(levels, 'personalPhone', p.personalPhone, formatPhone), cls: 'Personal' },
+    { label: 'Home address', value: capped(levels, 'address', address || null, (v) => v), cls: 'Personal' },
+    { label: 'Birthday (shown in directory)', value: p.hideBirthday || !p.dateOfBirth || levels?.dateOfBirth === 'hidden' || levels?.dateOfBirth === 'masked' ? 'Hidden' : day(p.dateOfBirth).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), cls: 'Internal' },
   ];
 }
 
@@ -44,9 +50,9 @@ export function identityRows(p: ProfileView, reveal: (field: RevealField) => Pro
   const id = p.identity;
   if (!id) return [];
   const row = (label: string, field: RevealField, value: string | null, allowed: boolean, cls: FieldRow['cls'] = 'Confidential'): FieldRow =>
-    value ? { label, value: maskAs(field, value), masked: maskAs(field, value), cls, mono: true, canReveal: allowed, ...(allowed ? { reveal: () => reveal(field) } : {}) } : { label, value: 'Not on file', cls };
+    value ? { label, value: maskAs(field, value), masked: maskAs(field, value), cls, mono: true, canReveal: allowed && p.fields?.[field] !== 'masked', ...(allowed && p.fields?.[field] !== 'masked' ? { reveal: () => reveal(field) } : {}) } : { label, value: p.fields?.[field] === 'hidden' ? HIDDEN_BY_ACCESS : 'Not on file', cls };
   return [
-    { label: 'Legal name', value: id.legalName ?? 'Not on file', cls: 'Confidential' },
+    { label: 'Legal name', value: capped(p.fields, 'legalName', id.legalName, (v) => v), cls: 'Confidential' },
     row('PAN', 'pan', id.pan, p.can.reveal),
     row('Aadhaar', 'aadhaar', id.aadhaar, p.classes.aadhaar, 'Special'),
     row('UAN', 'uan', id.uan, p.can.reveal),

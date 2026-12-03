@@ -1,3 +1,4 @@
+import { FieldAccessService } from '../field-access/field-access.service';
 import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { maskShaped, OrgSecretsCryptoService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { audit, CompanyContext, Tx } from '../org-structure/org-structure.service';
@@ -24,6 +25,7 @@ export class WorkAuthService {
 
   constructor(
     private readonly history: EmployeeHistoryService,
+    private readonly fieldAccess: FieldAccessService,
     private readonly tenantPrisma: TenantPrismaService,
     private readonly crypto: OrgSecretsCryptoService,
     private readonly notifications: NotificationsService,
@@ -40,7 +42,9 @@ export class WorkAuthService {
       const org = c.organizationId;
       await this.gate(tx, c, v, employeeId, 'employee.identity.view');
       const rows = await tx.workAuthorisation.findMany({ where: { organizationId: org, employeeId }, orderBy: { expiresOn: 'asc' } });
-      const passport = await tx.employeeIdentifiers.findFirst({ where: { organizationId: org, employeeId, passportLast4: { not: null } }, select: { passportLast4: true, passportExpiresOn: true } });
+      // Item 106: the passport row only as the company's field access lets this viewer see the passport.
+      const passportShown = (await this.fieldAccess.gate(tx, c, v, employeeId))('passport', 'view') !== 'hidden';
+      const passport = passportShown ? await tx.employeeIdentifiers.findFirst({ where: { organizationId: org, employeeId, passportLast4: { not: null } }, select: { passportLast4: true, passportExpiresOn: true } }) : null;
       const job = await tx.employment.findFirst({ where: { organizationId: org, employeeId, exitedOn: null }, orderBy: { joinedOn: 'desc' }, select: { id: true, legalEntityId: true } });
       const now = job ? await tx.employeeAssignment.findFirst({ where: { organizationId: org, employmentId: job.id, supersededAt: null, validFrom: { lte: asDate(todayIst()) } }, orderBy: { validFrom: 'desc' }, select: { designationId: true } }) : null;
       const designation = now?.designationId ? ((await tx.designation.findFirst({ where: { organizationId: org, id: now.designationId }, select: { name: true } }))?.name ?? null) : null;

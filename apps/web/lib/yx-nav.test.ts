@@ -12,6 +12,13 @@ const meOf = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'people'
 const ME6 = ['Profile', 'Documents & letters', 'Change requests', 'Declarations', 'Privacy', 'My exit'];
 
 describe('buildNav: areas', () => {
+  it('item 106: Field access beside Roles & access for access.role.manage, never in a support session or without the key', () => {
+    const link = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'settings')?.sections.flatMap((x) => x.items).find((l) => l.id === 'field-access');
+    expect(link(nav(['access.role.manage']))).toMatchObject({ label: 'Field access', href: '/yx/settings/field-access' });
+    expect(link(nav(['org.settings.manage']))).toBeUndefined();
+    expect(link(nav(['access.role.manage'], { support: true }))).toBeUndefined();
+  });
+
   it('PLT-51: Feature requests (one’s own, to YukthiX) for everyone signed in, never in a support session', () => {
     const link = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'helpdesk')?.sections.flatMap((x) => x.items).find((l) => l.id === 'feature-requests');
     expect(link(nav())).toMatchObject({ label: 'Feature requests', href: '/yx/me/feature-requests' });
@@ -357,7 +364,7 @@ describe('buildNav: Settings', () => {
     // Founder 30 Oct 2026 (last 10, item 5): Payroll rules for HR (org.settings.manage) or payroll set-up, never for others.
     expect(labels(nav(['payroll.run.view']), 'settings')).not.toContain('Payroll rules');
     expect(labels(nav(['perf.setup.manage']), 'settings')).toEqual(['All settings', 'Performance settings']);
-    expect(labels(nav(['access.role.manage']), 'settings')).toEqual(['All settings', 'Roles & access']);
+    expect(labels(nav(['access.role.manage']), 'settings')).toEqual(['All settings', 'Roles & access', 'Field access']);
   });
 
   it('Restructure: HR plans it; payroll opens the done ones for its checklist (founder 28 Oct 2026); others do not see it', () => {

@@ -31548,5 +31548,153 @@
                               "Screens/Platform/Customisation (PLT-24 · Request-type builder · live (unpublished changes); PLT-24 · A company request · approved, an effect failed (Retry))"
                     ],
                     "note": "Positive and negative (api request-effects e2e 5: only the allow-list (free code, a webhook, an unknown kind refused), a Sensitive or non-number amount field, a non-date month field, an unknown component or document type, another company's desk item, four effects, no settings key 403; effects frozen with the version; on approval each effect runs once (all done, attempts 1), the pay input a draft with source 'request' and sourceRef cr:<request>:<index> in the request's month, the desk task with the open answers and no Sensitive one, audited per effect; queuing and running again in parallel never repeats one (one pay input, one desk task); a failed effect leaves the request approved and shows on the record and in the run log; Retry 409 for the desk task, 403 without the key, 404 for another company, audited, idempotent; a rejected or record-only request runs nothing; RLS: another company reads and writes no effect row; rls-isolation list includes custom_request_effects). Kit: request-types-live.test 2 new (drawer add and save; missing choice, Sensitive field not offered, remove) and custom-request-live.test 2 new (failed effect with Retry; no Retry without the key or for a kind not safe to repeat; a refused retry says why). Walk 3 Dec 2026 (headless Chrome 1278 x 635, own API and web, a walk company; the passkey reminder bar of walk admins hidden before measuring): step 3 with three effects, the effect drawer, a missing choice stopping Save; the failed request, Retry turning it Done; the run log and the run; the employee's request with all three done and no Retry; the employee has no run log: 19 of 19. Found and fixed in the walk: the effect step ran 474px past the fold with each effect's settings inline (now one line per effect and a drawer); the request record ran 230px past (now the answers and the effects side by side, one line per effect, 'effect failed' in the status line). Not changed: the run log is builder 2's screen and fits with the walk-only passkey bar hidden."
+          },
+          {
+                    "id": "MT-106-FIELD-ACCESS-CLOSE",
+                    "area": "Field access (item 106) live for built-in fields, and PLT-18 duplicates retired (3043), 3 Dec 2026",
+                    "screen": "Settings › People & Access › Field access (FieldAccessScreen with live)",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test; a second HR admin (admin2@demo-org.test); an employee with the Compliance Owner role.",
+                    "steps": [
+                              "As the admin open Field access: read the matrix (every cell says No limit until the company sets one).",
+                              "Open Compliance Owner · Personal phone, pick Hidden, Save.",
+                              "As a Compliance Owner open a person whose phone you could see before.",
+                              "As the admin open Aadhaar for Compliance Owner and pick View."
+                    ],
+                    "expected": "Step 1: nothing has changed for anyone; the preview says who gains and who loses. Step 2: a closing applies at once with a toast and is in History and the audit log. Step 3: the phone is gone (cut on the server, not hidden in the page). Step 4: refused before anything is sent: Aadhaar is Special data and never opens past Masked for a role without its own key.",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): closing applied (database checked: status applied, rule hidden); floor refused in the drawer. The toast was not caught by the walk timing; the change was in the database. The matrix scrolls: 12 fields need the height."
+          },
+          {
+                    "id": "MT-106-FIELD-ACCESS-OPEN",
+                    "area": "Field access (item 106) live for built-in fields, and PLT-18 duplicates retired (3043), 3 Dec 2026",
+                    "screen": "Settings › People & Access › Field access: opening a field and the second person",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test (maker); a second HR admin admin2@demo-org.test (checker); employee arjun@demo-org.test.",
+                    "steps": [
+                              "As the admin open Compliance Owner · Personal phone (Hidden), pick View, press Send for approval with no reason; then with a reason.",
+                              "Still as the admin look at the waiting change.",
+                              "As the second HR admin open Field access, read the waiting change and press Approve (security key asked).",
+                              "Raise another opening and Send back with a note.",
+                              "As Arjun open /yx/settings/field-access; while acting for someone open it as the admin."
+                    ],
+                    "expected": "Step 1: no reason refused; with a reason it waits (\"another HR admin decides\"). Step 2: no Approve button on your own change; the API refuses it too. Step 3: applied, History shows both changes with who decided. Step 4: sent back with the note, nothing changes. Step 5: no access (403); while acting, nothing can be saved or approved (\"Not while acting for someone else.\").",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026: database checked: opening decided by admin2, not the maker; Approve buttons for the maker: 0; History 2 rows; Arjun 403 and no menu entry. The database also refuses a maker-applied opening (check constraint, e2e)."
+          },
+          {
+                    "id": "MT-106-FIELD-ACCESS-READS",
+                    "area": "Field access (item 106) live for built-in fields, and PLT-18 duplicates retired (3043), 3 Dec 2026",
+                    "screen": "People › a profile, reveal, edit personal details; HR compare; work authorisation",
+                    "url": "http://localhost:3000/yx/people",
+                    "account": "An HR business partner; a recruiter; a manager; the employee themself; a legal-entity scoped access admin.",
+                    "steps": [
+                              "Set Personal email to Masked for HR business partner; as the HRBP open the person and press Reveal.",
+                              "Set Date of birth to Hidden for Self; as the employee open your own profile and try to change it.",
+                              "Set Aadhaar to View for HR business partner, and PAN to View for Manager.",
+                              "Set Personal email reach to Same entity; as an HRBP open a person in another entity.",
+                              "As the scoped access admin open Field access; as an admin of another company read this company's changes."
+                    ],
+                    "expected": "Step 1: \"•••• test\" style mask; Reveal refused (\"shows this to you masked\"). Step 2: hidden; a change is refused by the API. Step 3: refused, floor. Step 4: hidden for that person. Step 5: refused (whole-company access only); the other company sees no rows and cannot approve (404).",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative, covered by apps/api/test/field-access.e2e-spec.ts (12 tests). Directory, search, the public API, webhooks and Ask YukthiX carry none of these fields (readers guard field-access-readers.spec.ts). Letters and payroll/statutory processing are not views (questions 3064, 3065)."
+          },
+          {
+                    "id": "MT-3043-PLT18-RETIRED",
+                    "area": "Field access (item 106) live for built-in fields, and PLT-18 duplicates retired (3043), 3 Dec 2026",
+                    "screen": "Storybook Platform A › PLT-18 access states",
+                    "url": "http://localhost:6006",
+                    "account": "Storybook (no sign-in); any user for a page without access.",
+                    "steps": [
+                              "Open PLT-18 in Storybook.",
+                              "As an employee open a page you have no key for, and a page that does not exist."
+                    ],
+                    "expected": "Step 1: only the \"not turned on\" state (desk and phone); denied, request and not found are gone. Step 2: the app's No access page with Request access, and the 6.3 Not found page.",
+                    "stories": [
+                              "Screens/Platform A/PLT-18"
+                    ],
+                    "note": "Retired as duplicates (3043); the design-live guard lists them as retired with the reason."
+          },
+          {
+                    "id": "MT-106-FA-REVIEW-CHANGES",
+                    "area": "Field access (item 106) security review fixes, 3 Dec 2026",
+                    "screen": "Settings › People & Access › Field access: openings, closings, waiting changes",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test (maker); a second HR admin admin2@demo-org.test.",
+                    "steps": [
+                              "Set Compliance Owner · Personal phone to View · Own record (Save).",
+                              "Open it again and pick Masked · Whole company.",
+                              "Send it for approval with a reason; then, while it waits, set the same cell to Hidden.",
+                              "As the second HR admin open Waiting for approval and press Approve on that change.",
+                              "Pick a role that holds no personal key (for example a viewer role) for Home address."
+                    ],
+                    "expected": "Step 1: Save, applied at once. Step 2: the button says Send for approval (fewer details for more people is an opening). Step 3: the closing applies at once (not refused as waiting). Step 4: refused, \"This field changed since the request was made\"; send it back. Step 5: the drawer says the role holds no key that shows the field, so a limit there changes nothing.",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): all five as expected (walk11). Also covered by apps/api/test/field-access-review.e2e-spec.ts (10 tests), including the database refusing a cap written without its applied change and an approval racing a closing."
+          },
+          {
+                    "id": "MT-106-FA-REVIEW-HIDDEN",
+                    "area": "Field access (item 106) security review fixes, 3 Dec 2026",
+                    "screen": "People › a person (record, People list and its export, Identity and bank changes queue, letters)",
+                    "url": "http://localhost:3000/yx/people/directory",
+                    "account": "HR Admin hr@demo-org.test with Personal phone set to Hidden for HR Admin; employee arjun@demo-org.test.",
+                    "steps": [
+                              "As the admin set HR Admin · Personal phone to Hidden.",
+                              "As HR open Divya Raghunathan's record, Overview › Personal; then the Directory, and export it with the Phone column.",
+                              "Set HR Admin · Legal name to Hidden; open Identity and bank changes.",
+                              "Set HR Admin · Home address to Hidden; issue an Address proof letter to someone.",
+                              "As HR try to raise a PAN change for someone with PAN capped below Edit.",
+                              "As Arjun open his own record."
+                    ],
+                    "expected": "Step 2: Personal phone says \"Hidden by field access\" (not \"Not on file\"); no digits in the list or the export. Step 3: the queue shows no before or after for legal name changes. Step 4: refused, the letter uses the home address, which field access does not show you in full. Step 5: refused, field access does not let you change PAN. Step 6: his own phone shows (no self cap).",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026: steps 1, 2 and 6 walked (walk11c: \"Hidden by field access\", no digits on the record or the directory); 3 to 5 covered by the every-endpoint e2e. Stated limits: document scans (PAN, Aadhaar, address proof) are not covered by field access (question 3067); the Service Desk shows a requester's main email to agents (question 3068); acting and support sessions get the strictest row (rules test; not walked)."
+          },
+          {
+                    "id": "MT-106-FA-VERIFY-LETTERS-DESK",
+                    "area": "Field access (item 106) verification review fixes, 3 Dec 2026",
+                    "screen": "People › Letters (register and file); Helpdesk people search and people list",
+                    "url": "http://localhost:3000/yx/people/letters",
+                    "account": "HR Admin hr@demo-org.test; System Admin admin@demo-org.test; a second admin admin2@demo-org.test.",
+                    "steps": [
+                              "As HR issue an Address proof letter to Divya while HR Admin may see the home address.",
+                              "As the admin set HR Admin · Home address to Hidden.",
+                              "As HR open Letters, find the letter and download it; then try Preview for another Address proof.",
+                              "As HR (a Helpdesk lead) search people for \"Divya\" when raising a ticket; as the admin open the Helpdesk people list and search \"Divya\"."
+                    ],
+                    "expected": "Step 1: issued. Step 3: the register lists the letter (no merged values); the download is refused, \"This letter shows home address, which your company's field access does not show you in full\"; the preview is refused the same way. Step 4: Divya is shown by her work email; her personal email never appears.",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): all as expected (walk12). Also apps/api/test/field-access-review.e2e-spec.ts."
+          },
+          {
+                    "id": "MT-106-FA-VERIFY-RULES",
+                    "area": "Field access (item 106) verification review fixes, 3 Dec 2026",
+                    "screen": "Settings › People & Access › Field access: System Admin row, a role without the key, send back",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test; admin2@demo-org.test (no role).",
+                    "steps": [
+                              "Open Field access: find the column \"System Admin (no role)\".",
+                              "Set a role that holds no personal key (for example Recruiter) · Personal phone to Hidden; read the drawer.",
+                              "As admin2 open a person: the phone still shows.",
+                              "Set System Admin (no role) · Personal phone to Hidden; as admin2 open the person again.",
+                              "Send back a waiting change: the security key is asked first."
+                    ],
+                    "expected": "Step 2: the drawer says the role holds no key that shows the field, so a limit there changes nothing. Step 3: unchanged. Step 4: hidden for System Admins with no role. Step 5: no send back without the security key.",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Walk: the System Admin row is listed (walk12); steps 2 to 5 covered by the e2e (N1, sending back). The database refuses a cap that does not carry the latest applied change, and the app cannot delete caps (e2e N2)."
           }
 ]

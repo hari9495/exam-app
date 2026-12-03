@@ -10,6 +10,8 @@ import { localToday } from '../employee-history/history-rules';
 import { openConfirmationChecks } from '../lifecycle/bgv-gate';
 import { addRole, checkLoginLink } from './persons';
 import { endAfterMonths, settingFor } from './probation';
+import { FieldAccessService } from '../field-access/field-access.service';
+import { maskFor } from '../field-access/field-access-rules';
 
 // People core reads and record actions (P01 §4.4–4.5a; M01 §3.1–3.4, §3.10): directory, org chart,
 // reporting subtrees, the manager's team, the person behind a record, employee codes, logins and probation.
@@ -52,6 +54,7 @@ export class PeopleService {
   constructor(
     private readonly history: EmployeeHistoryService,
     private readonly tenantPrisma: TenantPrismaService,
+    private readonly fieldAccess: FieldAccessService,
   ) {}
 
   /** Everyone employed on `date`, with their assignment in force (current rows, P06 §4.2). */
@@ -393,6 +396,11 @@ export class PeopleService {
       const employee = await tx.employee.findFirstOrThrow({ where: { id: employeeId, organizationId: c.organizationId } });
       const person = await tx.person.findFirstOrThrow({ where: { id: employee.personId, organizationId: c.organizationId } });
       const personal = a.self || (!v.actingForOther && (await this.history.reaches(tx, c, v, 'employee.personal.view', employeeId, todayIst())));
+      const gate = await this.fieldAccess.gate(tx, c, v, employeeId);
+      const gated = (field: string, value: string | null) => {
+        const l = gate(field, 'view');
+        return l === 'hidden' ? null : l === 'masked' ? maskFor(field, value) : value;
+      };
       const roles = await tx.personRole.findMany({ where: { organizationId: c.organizationId, personId: person.id }, orderBy: [{ startOn: 'asc' }, { createdAt: 'asc' }] });
       const employments = await tx.employment.findMany({ where: { organizationId: c.organizationId, id: { in: roles.filter((r) => r.sourceTable === 'employments').map((r) => r.sourceId) } } });
       const entities = await tx.legalEntity.findMany({ where: { organizationId: c.organizationId, id: { in: employments.map((e) => e.legalEntityId) } }, select: { id: true, name: true } });
@@ -428,8 +436,9 @@ export class PeopleService {
         givenName: person.givenName,
         familyName: person.familyName,
         preferredName: person.preferredName,
-        primaryEmail: personal || person.primaryEmail?.toLowerCase() === employee.workEmail?.toLowerCase() ? person.primaryEmail : null,
-        primaryPhone: personal ? person.primaryPhone : null,
+        // Item 106: a non-work email and the phone are the personal ones; they follow field access.
+        primaryEmail: person.primaryEmail?.toLowerCase() === employee.workEmail?.toLowerCase() ? person.primaryEmail : personal ? gated('personalEmail', person.primaryEmail) : null,
+        primaryPhone: personal ? gated('personalPhone', person.primaryPhone) : null,
         status: person.status,
         loginLinked: Boolean(employee.userId),
         roles: roles.map((r) => ({ id: r.id, roleType: r.roleType, startOn: isoDate(r.startOn), endOn: r.endOn ? isoDate(r.endOn) : null, label: label(r) })),

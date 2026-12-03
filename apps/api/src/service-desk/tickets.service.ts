@@ -31,6 +31,7 @@ import {
   ticketAccess,
 } from './desk-access';
 import { AgentCreateTicketDto, AssignDto, CostLineDto, ITSM_KINDS, BulkActionDto, CollaboratorDto, ConvertDto, EditNoteDto, MessageDto, TimeEntryDto, UpdateTicketDto, WatcherDto } from './dto';
+import { deskEmailSql, deskEmails } from './desk-email';
 
 // SD-1.03 ticket core, SD-1.04 requesters, SD-1.06 assignment and SD-1.08 the ticket workspace (M14 §7, §12.1).
 // Every write: server-side key + seat check, one transaction with its timeline event, outbox event and audit row.
@@ -349,11 +350,11 @@ export class TicketsService {
       const customerSeat = (await tx.sdDesk.findMany({ where: { organizationId: org, kind: 'customer_support' }, select: { id: true } })).some((d) => ['agent', 'lead'].includes(a.roles.get(d.id) ?? ''));
       const outside = customerSeat && search ? await this.searchContacts(tx, a, like) : [];
       const rows = await tx.$queryRaw<{ id: string; given_name: string; family_name: string | null; preferred_name: string | null; primary_email: string | null }[]>`
-        SELECT p.id, p.given_name, p.family_name, p.preferred_name, p.primary_email FROM persons p
+        SELECT p.id, p.given_name, p.family_name, p.preferred_name, ${deskEmailSql('p')} AS primary_email FROM persons p
         WHERE p.organization_id = ${org}::uuid AND p.status = 'active'
           AND EXISTS (SELECT 1 FROM person_roles r WHERE r.organization_id = p.organization_id AND r.person_id = p.id
                       AND r.role_type IN ('employee', 'login') AND (r.end_on IS NULL OR r.end_on >= (now() AT TIME ZONE 'Asia/Kolkata')::date))
-          AND (${search} = '' OR p.given_name ILIKE ${like} OR p.family_name ILIKE ${like} OR p.primary_email::text ILIKE ${like})
+          AND (${search} = '' OR p.given_name ILIKE ${like} OR p.family_name ILIKE ${like} OR ${deskEmailSql('p')} ILIKE ${like})
         ORDER BY p.given_name, p.family_name LIMIT 20`;
       return [...rows.map((p) => ({ id: p.id, name: [p.preferred_name || p.given_name, p.family_name].filter(Boolean).join(' '), email: p.primary_email, customer: false })), ...outside].slice(0, 30);
     });
@@ -707,7 +708,8 @@ export class TicketsService {
   async personNames(tx: Tx, org: string, ids: (string | null)[]) {
     const list = [...new Set(ids.filter((x): x is string => Boolean(x)))];
     const rows = list.length ? await tx.person.findMany({ where: { organizationId: org, id: { in: list } }, select: { id: true, givenName: true, familyName: true, preferredName: true, primaryEmail: true } }) : [];
-    return new Map(rows.map((p) => [p.id, { id: p.id, name: [p.preferredName || p.givenName, p.familyName].filter(Boolean).join(' '), email: p.primaryEmail }]));
+    const shown = await deskEmails(tx, org, rows);
+    return new Map(rows.map((p) => [p.id, { id: p.id, name: [p.preferredName || p.givenName, p.familyName].filter(Boolean).join(' '), email: shown.get(p.id) ?? null }]));
   }
 
   async userNames(tx: Tx, org: string, ids: (string | null)[]) {
