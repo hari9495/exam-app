@@ -27,6 +27,7 @@ import { HOLIDAYS_2026, ME, TODAY } from '../_kit/data';
 import { ListPage, bulkApprovable, bulkNotApprovable, homePanel, leaveEffect, toneFor, validateDelegation } from './platform-kit';
 import { PEOPLE, type ApprovalRow, type MyRequest, type NotifCategory, type PlatformNotification } from './platform-data';
 import { useRequestStatus, useRequestWhere, useYxT } from '../../i18n';
+import { LiveCustomRequestPhone, LiveCustomRequestSheet, type LiveCustomRequest } from './custom-request-live';
 
 /* ================================================================ PLT-03 Notifications inbox */
 
@@ -1741,6 +1742,8 @@ export interface LiveRequestSheet {
   onOpenChange: (open: boolean) => void;
   types: { id: RequestTypeId; href: string }[];
   onPick: (href: string) => void;
+  /** Platform tools group 1 part 2: the company's own published request types this person may raise. */
+  custom?: { id: string; name: string; description: string | null; href: string }[];
 }
 
 function LiveRequestPicker({ live }: { live: LiveRequestSheet }) {
@@ -1748,6 +1751,12 @@ function LiveRequestPicker({ live }: { live: LiveRequestSheet }) {
   const q = query.trim().toLowerCase();
   const mine = REQUEST_TYPES.filter((t) => live.types.some((x) => x.id === t.id));
   const matches = mine.filter(typeMatches(q));
+  const tc = useYxT('customRequest');
+  const custom = (live.custom ?? []).filter((t) => !q || `${t.name} ${t.description ?? ''}`.toLowerCase().includes(q));
+  const pickCustom = (href: string) => {
+    live.onOpenChange(false);
+    live.onPick(href);
+  };
   const pick = (id: RequestTypeId) => {
     live.onOpenChange(false);
     live.onPick(live.types.find((x) => x.id === id)!.href);
@@ -1755,10 +1764,26 @@ function LiveRequestPicker({ live }: { live: LiveRequestSheet }) {
   return (
     <Drawer open={live.open} onOpenChange={live.onOpenChange} title="What do you want to request?" size="lg" description="Pick a type. Its form opens.">
       <div className="yx-plt-stack">
-        {mine.length > 0 && <TextField value={query} onChange={setQuery} aria-label="Search request types" placeholder="Search: leave, ticket, letter…" />}
-        {mine.length === 0 ? (
+        {mine.length + (live.custom?.length ?? 0) > 0 && <TextField value={query} onChange={setQuery} aria-label="Search request types" placeholder="Search: leave, ticket, letter…" />}
+        {custom.length > 0 && (
+          <section className="yx-plt-stack" data-gap="sm" aria-label={tc('pickerGroup')}>
+            <h3 className="yx-plt-h">{tc('pickerGroup')}</h3>
+            <div className="yx-plt-types" role="group" aria-label={tc('pickerGroup')}>
+              {custom.map((t) => (
+                <button key={t.id} type="button" className="yx-plt-type" onClick={() => pickCustom(t.href)}>
+                  <Icon icon={FileText} size="md" />
+                  <span className="yx-plt-type__text">
+                    <span>{t.name}</span>
+                    {t.description && <span className="yx-plt-type__desc">{t.description}</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+        {mine.length === 0 && !live.custom?.length ? (
           <EmptyState compact title="Nothing to request here yet." description="Your company has not set up requests you can raise. Ask HR from Help." />
-        ) : matches.length === 0 ? (
+        ) : matches.length === 0 && custom.length === 0 ? (
           <EmptyState compact title="No request type matches." description="Try another word, or ask HR from Help." />
         ) : (
           <TypeGroups types={matches} onPick={pick} />
@@ -1769,7 +1794,8 @@ function LiveRequestPicker({ live }: { live: LiveRequestSheet }) {
 }
 
 // PLT-05 · Request sheet (desk: drawer over Home). Send lives in the drawer footer, always visible.
-export function RequestSheetScreen(props: RequestSheetProps & { live?: LiveRequestSheet }) {
+export function RequestSheetScreen(props: RequestSheetProps & { live?: LiveRequestSheet; /** A company request type's form (group 1 part 2). */ request?: LiveCustomRequest }) {
+  if (props.request) return <LiveCustomRequestSheet live={props.request} />;
   if (props.live) return <LiveRequestPicker live={props.live} />;
   return <DesignRequestSheet {...props} />;
 }
@@ -1788,7 +1814,12 @@ function DesignRequestSheet(props: RequestSheetProps) {
 }
 
 // PLT-05 · Request sheet (phone: bottom sheet from Requests).
-export function RequestSheetPhone(props: RequestSheetProps) {
+export function RequestSheetPhone(props: RequestSheetProps | { live: LiveCustomRequest }) {
+  if ('live' in props) return <LiveCustomRequestPhone live={props.live} />;
+  return <DesignRequestSheetPhone {...props} />;
+}
+
+function DesignRequestSheetPhone(props: RequestSheetProps) {
   const { title, changeType, body, footer } = useRequestSheet(props);
   return (
     <PhoneFrame tab="requests" title="Requests">
@@ -1880,10 +1911,13 @@ const myButton = (r: MyRequest, act: (a: MyAction) => void) =>
  * a request sheet that reaches every module, so they are left out; each request is withdrawn from its own page. */
 export interface LiveMyRequests {
   onRetry?: () => void;
+  /** Platform tools group 1: open a request that has its own record (a company request). */
+  onOpen?: (href: string) => void;
 }
 
 // PLT-06 · My requests: In progress / Completed, what needs you first, where each request is. Personal page: no company button.
 export function MyRequestsScreen({ rows, state = 'ready', withdrawId, live }: { rows: MyRequest[]; state?: 'ready' | 'loading' | 'error'; withdrawId?: string; live?: LiveMyRequests }) {
+  const tc = useYxT('customRequest');
   // T2-G 2914: the status words in the reader's language (the column keeps the English word for sorting and filters).
   const sw = useRequestStatus();
   const [own, setItems] = useState(() => byNeed(rows));
@@ -1924,7 +1958,7 @@ export function MyRequestsScreen({ rows, state = 'ready', withdrawId, live }: { 
             <EmptyState title="No completed requests yet." description="Approved, rejected and withdrawn requests move here." />
           )
         }
-        rowButtons={live ? undefined : (r) => myButton(r, setAction)}
+        rowButtons={live ? (r) => (r.href && live.onOpen ? <Button size="sm" onClick={() => live.onOpen!(r.href!)}>{tc('open')}</Button> : null) : (r) => myButton(r, setAction)}
         onRetry={live?.onRetry}
       >
         <MyRequestConfirm
@@ -1973,7 +2007,7 @@ export function MyRequestsPhone({ rows, live }: { rows: MyRequest[]; live?: Live
         <ul className="yx-plt-myreq">
           {items.map((r) => (
             <li key={r.id}>
-              <button type="button" className="yx-plt-myreq__row" onClick={() => setOpenId(r.id)}>
+              <button type="button" className="yx-plt-myreq__row" onClick={() => (r.href && live ? live.onNavigate(r.href) : setOpenId(r.id))}>
                 <span className="yx-plt-list__main">
                   <strong>{r.summary}</strong>
                   <WhereItIs r={r} />

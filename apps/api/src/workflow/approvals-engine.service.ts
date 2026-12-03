@@ -513,7 +513,7 @@ export class ApprovalsEngine {
     const req = await tx.wfRequest.create({
       data: {
         organizationId: org,
-        requestType: type.key,
+        requestType: input.type,
         subjectType: input.subjectType,
         subjectId: input.subjectId,
         title: input.title.slice(0, 200),
@@ -530,7 +530,7 @@ export class ApprovalsEngine {
     });
     await this.log(tx, org, req.id, null, null, input.raisedByUserId ?? input.requesterUserId, null, 'submitted', null, 'web');
     for (const [i, s] of steps.entries()) if (s.state === 'skipped') await this.log(tx, org, req.id, null, i, null, null, 'skipped', 'The step condition held', 'system');
-    await AuditService.recordIn(tx, ctx, { actorUserId: input.raisedByUserId ?? input.requesterUserId, action: 'workflow.request.submitted', entityType: 'wf_request', entityId: req.id, metadata: { type: type.key, subjectType: input.subjectType, subjectId: input.subjectId, steps: steps.map((s) => ({ name: s.name, approvers: s.approverIds, state: s.state })) } });
+    await AuditService.recordIn(tx, ctx, { actorUserId: input.raisedByUserId ?? input.requesterUserId, action: 'workflow.request.submitted', entityType: 'wf_request', entityId: req.id, metadata: { type: input.type, subjectType: input.subjectType, subjectId: input.subjectId, steps: steps.map((s) => ({ name: s.name, approvers: s.approverIds, state: s.state })) } });
     const notices: Notice[] = [];
     // Founder decision 9 Oct 2026: the leads approve it, and HR Admins hear about it so they can fix the data behind it.
     if (noApprover.length) notices.push({ to: await this.hrAdmins(tx, org), requestId: req.id, type: 'workflow.approval.no_approver', title: req.title, link: '/yx/people/directory', text: `No approver found for "${noApprover.join('", "')}", so ${(input.fallbackWording ?? DEFAULT_FALLBACK).who} got it. ${(input.fallbackWording ?? DEFAULT_FALLBACK).check}` });
@@ -1175,6 +1175,8 @@ export class ApprovalsEngine {
           step: step ? { name: step.name, index: r.currentStep + 1, of: steps.length } : null,
           waitingOn: open.filter((t) => t.requestId === r.id && t.step === r.currentStep).map((t) => names.get(t.assigneeUserId) ?? '').filter(Boolean),
           raisedBy: r.raisedByUserId && r.raisedByUserId !== userId ? (names.get(r.raisedByUserId) ?? null) : null,
+          // Platform tools group 1: a company request opens its own record (its answers); built-in rows keep their drawer.
+          ...(r.subjectType === 'custom_request' ? { link: this.typeOf(r.requestType)?.requesterLink(r) ?? null } : {}),
         };
       });
     });

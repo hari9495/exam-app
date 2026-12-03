@@ -5845,10 +5845,30 @@ model RequestTypeVersion {
   @@map("request_type_versions")
 }
 
+/// Platform tools group 1 part 2: a request made with a company request type; it keeps its version.
+model CustomRequest {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  typeId           String   @map("type_id") @db.Uuid
+  version          Int
+  personId         String   @map("person_id") @db.Uuid
+  requesterUserId  String?  @map("requester_user_id") @db.Uuid
+  raisedByUserId   String   @map("raised_by_user_id") @db.Uuid
+  answers          Json     @default("{}")
+  sensitiveAnswers Json     @default("{}") @map("sensitive_answers")
+  wfRequestId      String?  @map("wf_request_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, id], map: "custom_requests_org_id_key")
+  @@index([organizationId, typeId, createdAt], map: "custom_requests_type_idx")
+  @@index([organizationId, personId, createdAt], map: "custom_requests_person_idx")
+  @@map("custom_requests")
+}
+
 model WfRequest {
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId  String    @map("organization_id") @db.Uuid
-  requestType     String    @map("request_type") @db.VarChar(40)
+  requestType     String    @map("request_type") @db.VarChar(60)
   subjectType     String    @map("subject_type") @db.VarChar(40)
   subjectId       String    @map("subject_id") @db.Uuid
   title           String    @db.VarChar(200)

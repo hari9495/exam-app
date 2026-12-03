@@ -20,7 +20,7 @@ export const MAX_TYPES = 50;
 export const ALLOWED_FIELD_TYPES = FIELD_TYPES.filter((t) => t !== 'asset' && t !== 'app');
 const TYPE_LABEL: Record<string, string> = {
   text: 'Short text', textarea: 'Long text', number: 'Number', email: 'Email', phone: 'Phone', url: 'Web address', date: 'Date', choice: 'Pick one',
-  multi_choice: 'Pick several', checkbox: 'Tick box', person: 'Person', location: 'Location', cost_centre: 'Cost centre', formula: 'Formula', separator: 'Divider',
+  multi_choice: 'Pick several', checkbox: 'Tick box', person: 'Person', location: 'Location', cost_centre: 'Cost centre', formula: 'Formula', separator: 'Divider', file: 'A file (checked for viruses)',
 };
 const APPROVER_WORDS: Record<string, string> = { manager: 'Reporting manager', manager_2: "Manager's manager", hr: 'HR', users: 'Named people', group: 'A group', key_holders: 'Key holders', chain_grade: 'Up the chain to a grade', chain_limit: 'Up the chain to an approval limit', hiring_manager: 'Hiring manager' };
 
@@ -46,7 +46,7 @@ const settingsOf = (r: { name: string; description: string | null; risk: string;
 export function checkTypeForm(input: unknown): FormDef {
   let form: FormDef;
   try {
-    form = parseForm(input);
+    form = parseForm(input, { allowFiles: true });
   } catch (e) {
     if (e instanceof RuleError) throw new BadRequestException(e.message);
     throw e;
@@ -76,7 +76,7 @@ export class RequestTypesService implements OnModuleInit {
    * decision itself is the outcome, so nothing else runs (later effects are an allow-list, pay only to review).
    */
   onModuleInit() {
-    this.engine.register({ key: 'custom.*', label: 'Custom request', risk: 'normal', autoActions: false, cardPreview: async () => 'neutral', requesterLink: () => '/yx/me/requests', onDecided: async () => undefined });
+    this.engine.register({ key: 'custom.*', label: 'Company request', risk: 'normal', autoActions: false, cardPreview: async () => 'neutral', requesterLink: (r) => `/yx/me/requests/custom/${r.subjectId}`, onDecided: async () => undefined });
   }
 
   private async type(tx: Tx, org: string, id: string) {

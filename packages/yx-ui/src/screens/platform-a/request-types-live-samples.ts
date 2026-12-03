@@ -1,3 +1,4 @@
+import type { CustomRequestForm, CustomRequestRecord } from './custom-request-live';
 // Platform tools group 1 part 1: sample data for the request-type stories and tests.
 import type { RequestTypeRecord, RequestTypeRow } from './request-types-live';
 
@@ -48,4 +49,44 @@ export const LIVE_REQUEST_TYPE: RequestTypeRecord = {
     { value: 'date', label: 'Date' },
     { value: 'choice', label: 'Pick one' },
   ],
+};
+
+// Part 2: a published form to raise, and a request as its reader sees it.
+
+export const LIVE_CUSTOM_FORM: CustomRequestForm = {
+  id: 't1',
+  name: 'Uniform request',
+  description: 'Uniforms and safety shoes for plant staff.',
+  version: 2,
+  forSelf: true,
+  forOthers: true,
+  form: {
+    sections: [
+      {
+        id: 's1',
+        title: 'What you need',
+        columns: 1,
+        fields: [
+          { key: 'item', type: 'choice', label: 'Item', required: true, options: [{ value: 'shirt', label: 'Shirt' }, { value: 'shoes', label: 'Safety shoes' }] },
+          { key: 'quantity', type: 'number', label: 'Quantity', required: true, min: 1, max: 10 },
+          { key: 'medical', type: 'textarea', label: 'Medical reason', sensitive: true },
+          { key: 'photo', type: 'file', label: 'Photo of the worn pair' },
+        ],
+      },
+    ],
+    rules: [],
+  },
+};
+
+export const LIVE_CUSTOM_RECORD: CustomRequestRecord = {
+  id: 'r1',
+  type: 'Uniform request',
+  version: 2,
+  person: 'Divya Raman',
+  status: 'pending',
+  submittedAt: '2026-11-30T05:00:00Z',
+  form: { sections: [{ id: 's1', columns: 1, fields: LIVE_CUSTOM_FORM.form.sections[0].fields.filter((f) => !f.sensitive) }], rules: [] },
+  answers: { item: 'shoes', quantity: 1, photo: 'f1' },
+  files: { f1: { name: 'shoes.jpg', scan: 'clean' } },
+  sensitiveHidden: true,
 };

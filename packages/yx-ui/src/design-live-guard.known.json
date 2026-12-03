@@ -18,7 +18,6 @@
     "platform-a: PackagesScreen",
     "platform-a: PartnersScreen",
     "platform-a: PoliciesPageScreen",
-    "platform-a: RequestSheetPhone",
     "platform-b: AgentActionsLogScreen",
     "platform-b: AgentPlanDesk",
     "platform-b: AgentPlanPhone",

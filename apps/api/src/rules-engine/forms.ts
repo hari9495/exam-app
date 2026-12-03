@@ -7,7 +7,7 @@ import { FIELD_KEY, FieldDef, Group, RecordValues, RuleError, Value, evaluate, p
 // fields apply, drops answers to hidden fields, checks every answer by type and computes formula fields. The browser
 // shows the same thing live (yx-ui lib/forms.ts, display only).
 
-export const FIELD_TYPES = ['text', 'textarea', 'number', 'email', 'phone', 'url', 'date', 'choice', 'multi_choice', 'checkbox', 'person', 'location', 'cost_centre', 'asset', 'app', 'formula', 'separator'] as const;
+export const FIELD_TYPES = ['text', 'textarea', 'number', 'email', 'phone', 'url', 'date', 'choice', 'multi_choice', 'checkbox', 'person', 'location', 'cost_centre', 'asset', 'app', 'formula', 'separator', 'file'] as const;
 export type FormFieldType = (typeof FIELD_TYPES)[number];
 /** Live-data pickers (SD-2.02): the value is an id the module checks against its own records. */
 // Helpdesk item 2: 'asset' picks a device from the People asset register (the requester's own; an IT agent any).
@@ -162,7 +162,7 @@ export function formSchema(def: Pick<FormDef, 'sections'>): FieldDef[] {
 }
 
 /** Checks a form definition from outside (an admin's save). Throws RuleError with a plain message. */
-export function parseForm(input: unknown, o: { allowQuestionnaires?: boolean } = {}): FormDef {
+export function parseForm(input: unknown, o: { allowQuestionnaires?: boolean; /** A file answer (an id of the upload pipeline): only forms whose module stores and scans it. */ allowFiles?: boolean } = {}): FormDef {
   if (input === undefined || input === null) return EMPTY_FORM;
   if (!isObj(input)) throw new RuleError('The form is not in the expected shape.');
   onlyKeys(input, ['sections', 'rules'], 'The form');
@@ -180,6 +180,7 @@ export function parseForm(input: unknown, o: { allowQuestionnaires?: boolean } =
     }
     if (!Array.isArray(s.fields)) throw new RuleError('A section has no fields list.');
     const fields = s.fields.map((f) => parseField(f, keys));
+    if (!o.allowFiles && fields.some((f) => f.type === 'file')) throw new RuleError('This form cannot ask for files.');
     return { id: s.id, title: text(s.title, 'A section title', 120, true), titles: langs(s.titles, 'A section title'), columns, fields };
   });
   if (keys.size > FORM_LIMITS.fields) throw new RuleError(`A form has up to ${FORM_LIMITS.fields} fields.`);
@@ -452,7 +453,8 @@ export function checkAnswers(def: FormDef, answers: unknown, requester: RecordVa
         else typed[f.key] = [...new Set(v as string[])];
         break;
       default:
-        // Live-data pickers: an id here; the module checks it is one of its own records.
+        // Live-data pickers and files: an id here; the module checks it is one of its own records (a file: uploaded by
+        // this person through the upload pipeline, scanned before anyone opens it).
         if (typeof v !== 'string' || !UUID.test(v)) bad('Choose from the list.');
         else typed[f.key] = v.toLowerCase();
     }

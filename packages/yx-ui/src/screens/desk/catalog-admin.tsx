@@ -62,6 +62,8 @@ const TYPE_OPTIONS: { value: FormFieldType; label: string }[] = [
   { value: 'app', label: 'An application (live list)' },
   { value: 'formula', label: 'Worked out (formula)' },
   { value: 'separator', label: 'Heading between fields' },
+  // Platform tools group 1 part 2: a file, only on forms whose module stores and scans it (request types).
+  { value: 'file', label: 'A file (checked for viruses)' },
 ];
 const COLOURS: { value: OptionColour; label: string }[] = [
   { value: 'grey', label: 'Grey' },
@@ -384,7 +386,7 @@ function SectionEditor({ section: s, onChange, taken, form, types }: { section: 
         <FormField id={`q-new-${s.id}`} label="New question" hideLabel error={qEarly.errorOf(`q-new-${s.id}`)}>
           <TextField placeholder="New question, e.g. Which model?" value={label} onChange={setLabel} maxLength={120} />
         </FormField>
-        <Select aria-label="Kind of answer" options={types ? TYPE_OPTIONS.filter((o) => types.includes(o.value)) : TYPE_OPTIONS} value={type} onChange={(v) => v && setType(v)} />
+        <Select aria-label="Kind of answer" options={types ? TYPE_OPTIONS.filter((o) => types.includes(o.value)) : TYPE_OPTIONS.filter((o) => o.value !== 'file')} value={type} onChange={(v) => v && setType(v)} />
         <Button
           icon={Plus}
           onClick={() => {

@@ -31449,5 +31449,44 @@
                               "Screens/Platform A/PLT-14 Integrations"
                     ],
                     "note": "Builder walk 3 Dec 2026 (headless Chrome, desk 1278 x 635, own servers and database, real API; the session's second factor marked as the e2e fixture does): admin: Integrations fits with no page scroll (one area at a time; All is a tab away); Connect Slack with no name refused; Open Attendance devices went to /yx/time/setup/devices. The connected-app run log, test and disconnect are covered by the kit and web tests (no connected app in the demo data)."
+          },
+          {
+                    "id": "MT-PLT05-CUSTOM-REQUESTS-LIVE",
+                    "area": "Platform tools group 1 part 2: raising the company's own request types from + New (desk sheet and phone sheet), the version kept, files through the upload pipeline, Sensitive answers under P02, My requests and Approvals",
+                    "screen": "+ New (Company requests); the request sheet (desk drawer, phone bottom sheet); My requests › a company request; Approvals (inbox)",
+                    "url": "http://localhost:3000/yx/me/requests",
+                    "account": "An employee (the person); a colleague; the approver named in the type's policy; HR whose keys cover one location (request.raise_on_behalf, employee.personal.view); a System admin; another company's employee.",
+                    "steps": [
+                              "As the System admin publish a request type open to 'Employees, and HR on their behalf' with Item (Pick one), Quantity (Number 1-10), Medical reason (Long text, marked Sensitive), Site (a location), Collected by (a colleague), Cost centre and Photo (a file); set its approval policy to one named approver.",
+                              "As the employee press + New: read Company requests; open the type. Fill it, attach a photo and press Send request.",
+                              "Open My requests and the request: read the answers (all of them, with the Medical reason) and open the photo once it is checked.",
+                              "As the approver open Approvals: read the summary; open the request: no Medical reason, a note says some answers are personal.",
+                              "As HR for the location raise the type For someone else: pick an employee there; send. Read the request.",
+                              "Phone (390 x 844): from Requests press + New, open the type and send it.",
+                              "Negative: send with Item empty; Quantity 50; publish a new version while the sheet is open and send (the form changed); as the employee choose For someone else (not offered); as HR pick someone outside the location; as the colleague open the request's address; as another company's employee open it; attach a file that fails the virus check."
+                    ],
+                    "expected": "Step 2: toast '<type> sent'; it routes to the named approver. Step 3: every answer including the Medical reason; the photo opens once clean ('being checked for viruses' before). Step 4: the summary has no Sensitive answer and no raw ids (names of the site, person and cost centre, the file name). Step 5: the request is for the employee, raised by HR, titled '<type> for <name>'. Step 6: the same form in a bottom sheet, no page or sideways scroll. Step 7: 'Answer this question.' and the range message by the field; 'This form changed' with Open it again (Send is off); For someone else is not shown; 403 'You cannot raise requests for this person.'; 404 for the colleague and the other company; 'This file failed the virus check. Attach another one.'",
+                    "stories": [
+                              "Screens/Platform/Customisation (PLT-05 · Request sheet · a company request type (desk); (phone); picker with company requests; PLT-24 · A company request)"
+                    ],
+                    "note": "Positive and negative (api custom-requests e2e: who may raise (self; HR with request.raise_on_behalf in scope; no employee record none; another company none), answers checked on the published version (unknown key, range, choice, required, other companies' location, person and cost centre, a bad id, someone else's file, an infected file, an extra body field; a changed form 409 FORM_CHANGED, the earlier request keeps version 1), Sensitive answers in their own column and never in the workflow summary, payload or audit; My requests and the approver's inbox; reads: the person, the raiser and personal-data holders all, the approver not the Sensitive ones, a colleague, someone without an employee record and another company 404; files only to readers of that answer and only when clean. Kit custom-request-live.test 6). Sensitive answers: answer-access.ts is the one place that splits, decides and redacts them, for the shared field-access step to take over later. Walk 3 Dec 2026 (headless Chrome, own API and web, a walk company): desk 1278 x 635 as the employee: + New shows Company requests; the sheet fits; an empty send is stopped; filled, a photo attached, sent (toast, back to My requests); My requests lists it as Company request with an Open button to its record, which shows every answer with the Medical reason; as the approver: the inbox shows it without the Sensitive answer and the record hides it with the note; a form published while open gives 'This form changed', Open it again, then it sends. Phone 390 x 844: the bottom sheet fits and sends. Found and fixed: the request type was stored as the handler's family key, refused by the database (now the request's own key, migration 990 widens the check and 991 the column), the record's file lookup read every answer as a file id (now file fields only), My requests had no way to open the record (Open button on company requests). Not changed: with five or more waiting requests the Approvals inbox (its chat-apps card) and the phone My requests list run past the fold; their content needs it."
+          },
+          {
+                    "id": "MT-PLT12-POLICY-EDITOR-FITS",
+                    "area": "Approval policy editor (PLT-12): Try it opens in a drawer so the editor fits 1278 x 635 without a page scroll",
+                    "screen": "Settings › Approval policies (Leave; a company request type under Custom requests)",
+                    "url": "http://localhost:3000/yx/settings/approval-policies?type=leave.request",
+                    "account": "System admin (org.settings.manage); someone who reads company settings only.",
+                    "steps": [
+                              "Open Approval policies at 1278 x 635 (150 % on a laptop) for Leave: read the page.",
+                              "Press Try it: try sample values, then 'A past request'; close the drawer.",
+                              "Open a company request type under Custom requests: read the page; press Try it and run it on its own answers.",
+                              "Negative: as the reader only, open the page (no Try it button); in Try it enter a value that is not a number."
+                    ],
+                    "expected": "Steps 1 and 3: the editor fits: no page scroll, no sideways scroll; there is no Try it panel beside the steps any more. Step 2: a drawer with Try on (Sample values / A past request), the route and who approves; nothing is saved. Step 4: read-only page without Try it; 'Enter a number for …' in the drawer.",
+                    "stories": [
+                              "Screens/Platform (PLT-12 · Approval policy editor)"
+                    ],
+                    "note": "Kit policy-editor-live.test: Try it on sample values and on a past request both run in the drawer. Desk walk results below. Walk 3 Dec 2026 (1278 x 635): Leave and a company request type with a saved route both fit with no page or sideways scroll (before: 71 px and 251 px), Try it runs in the drawer for both. Fix: Try it moved from a side panel to the PLT-57 drawer (sample values or a past request), one Try it button; the facts row of the header (rules, changes affect, last change) dropped: the rules show as cards, 'new requests only' is in the page description and the last change on the steps card."
           }
 ]

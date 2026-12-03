@@ -1,4 +1,6 @@
-import { LIVE_REQUEST_TYPE, LIVE_REQUEST_TYPES } from './request-types-live-samples';
+import { LIVE_CUSTOM_FORM, LIVE_CUSTOM_RECORD, LIVE_REQUEST_TYPE, LIVE_REQUEST_TYPES } from './request-types-live-samples';
+import { RequestSheetPhone, RequestSheetScreen } from './inbox';
+import { LiveCustomRequestRecordView } from './custom-request-live';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { d } from './platform-data';
 import {
@@ -62,3 +64,8 @@ const builder = { state: 'ready' as const, onRetry: noop, data: LIVE_REQUEST_TYP
 export const PLT24LiveList: S = { name: 'PLT-24 · Request types · live', render: () => <RequestTypesScreen live={{ state: 'ready', onRetry: noop, rows: LIVE_REQUEST_TYPES, used: 2, limit: 50, onOpen: noop, onCreate: async () => ({ id: 't9' }) }} /> };
 export const PLT24LiveBuilder: S = { name: 'PLT-24 · Request-type builder · live (unpublished changes)', render: () => <RequestTypeBuilderScreen live={builder} /> };
 export const PLT24LiveRetired: S = { name: 'PLT-24 · Request-type builder · live · retired', render: () => <RequestTypeBuilderScreen live={{ ...builder, data: { ...LIVE_REQUEST_TYPE, status: 'retired' } }} /> };
+const request = { state: 'ready' as const, onRetry: noop, data: LIVE_CUSTOM_FORM, onPick: async () => [{ id: 'p1', label: 'Divya Raman', detail: null }], onUpload: async () => ({ id: 'f1', name: 'shoes.jpg' }), onSubmit: async () => undefined, onReload: noop, onClose: noop };
+export const PLT05Custom: S = { name: 'PLT-05 · Request sheet · a company request type (desk)', render: () => <RequestSheetScreen request={request} /> };
+export const PLT05CustomPhone: S = { name: 'PLT-05 · Request sheet · a company request type (phone)', parameters: { viewport: { defaultViewport: 'mobile1' } }, render: () => <RequestSheetPhone live={request} /> };
+export const PLT05CustomPicker: S = { name: 'PLT-05 · Request sheet · picker with company requests', render: () => <RequestSheetScreen live={{ open: true, onOpenChange: noop, types: [{ id: 'leave', href: '#' }], onPick: noop, custom: [{ id: 't1', name: 'Uniform request', description: 'Uniforms and safety shoes', href: '#' }] }} /> };
+export const PLT24CustomRecord: S = { name: 'PLT-24 · A company request (answers the reader may see)', render: () => <LiveCustomRequestRecordView live={{ state: 'ready', onRetry: noop, data: LIVE_CUSTOM_RECORD, onOpenFile: noop, onBack: noop }} /> };
