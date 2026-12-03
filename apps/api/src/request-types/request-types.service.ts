@@ -7,13 +7,16 @@ import { RuleError } from '../rules-engine/conditions';
 import { FIELD_TYPES, parseForm, type FormDef, type FormFieldType } from '../rules-engine/forms';
 import { ApprovalsEngine } from '../workflow/approvals-engine.service';
 import { CUSTOM_BUILT_IN, CUSTOM_STARTER, customPolicyKey, type PolicyStep } from '../workflow/approval-policies';
+import { EFFECT_KINDS, EFFECT_LABEL, MAX_EFFECTS, REPEAT_SAFE, checkEffects, parseEffects, type Effect } from './effects';
+import { RequestEffectsService } from './request-effects.service';
 
 // Platform tools group 1 part 1 (PLT-24): a company's own request types for System admins (org.settings.manage). The
 // form is the shared P18 forms engine (sections, typed fields, form rules on the P19 rule language: data checked by
 // parseForm with its limits, never code). The draft is edited freely; Publish freezes it as the next version (a request
 // keeps the version it was made with). The approval route is the approval policy 'custom.<id>' (PLT-12 editor); until a
-// policy is saved, the starter route applies. The effect is "kept as a record" in part 1; other effects come later and
-// are an allow-list (pay never directly). Every write is audited.
+// policy is saved, the starter route applies. Every request is kept as a record; part 3 adds up to three effects from an
+// allow-list (effects.ts: a desk task, a document asked for, a pay input Payroll checks; pay never directly), frozen with
+// each version and run once when a request is approved (request-effects.service.ts). Every write is audited.
 
 export const MAX_TYPES = 50;
 /** The desk's own pickers (a device from the asset register, a business application) stay with the desk. */
@@ -32,6 +35,7 @@ export interface TypeInput {
   mobile: boolean;
   attachments: boolean;
   form: unknown;
+  effects?: unknown;
 }
 
 const audit = (tx: Tx, c: CompanyContext, action: string, id: string, metadata: Record<string, unknown>) =>
@@ -40,7 +44,7 @@ const fieldCount = (f: FormDef) => f.sections.flatMap((s) => s.fields).filter((x
 const formOf = (j: Prisma.JsonValue) => j as unknown as FormDef;
 /** JSON with keys in order (jsonb stores keys in its own order), to compare a draft with a version. */
 const canonical = (x: unknown): string => (Array.isArray(x) ? `[${x.map(canonical).join(',')}]` : x && typeof x === 'object' ? `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${canonical((x as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(x));
-const settingsOf = (r: { name: string; description: string | null; risk: string; raisedBy: string; mobile: boolean; attachments: boolean; effect: string }) => ({ name: r.name, description: r.description, risk: r.risk, raisedBy: r.raisedBy, mobile: r.mobile, attachments: r.attachments, effect: r.effect });
+const settingsOf = (r: { name: string; description: string | null; risk: string; raisedBy: string; mobile: boolean; attachments: boolean; effect: string; effects: Prisma.JsonValue }) => ({ name: r.name, description: r.description, risk: r.risk, raisedBy: r.raisedBy, mobile: r.mobile, attachments: r.attachments, effect: r.effect, effects: (r.effects ?? []) as unknown as Effect[] });
 
 /** The admin's form, checked by the forms engine and limited to the field types a request type may use. */
 export function checkTypeForm(input: unknown): FormDef {
@@ -63,6 +67,7 @@ export class RequestTypesService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly tenantPrisma: TenantPrismaService,
     private readonly engine: ApprovalsEngine,
+    private readonly effects: RequestEffectsService,
   ) {}
 
   /** A request type is company-wide: only a holder of the settings key for the whole company may change one. */
@@ -72,11 +77,38 @@ export class RequestTypesService implements OnModuleInit {
   }
 
   /**
-   * Every company type routes as 'custom.<id>' through one handler. Its effect in part 1 is "kept as a record": the
-   * decision itself is the outcome, so nothing else runs (later effects are an allow-list, pay only to review).
+   * Every company type routes as 'custom.<id>' through one handler. The decision is kept with the request; when it is
+   * approved, the effects of the request's version are queued in the same transaction (once per request and effect)
+   * and run once it is saved. A rejected request runs nothing.
    */
   onModuleInit() {
-    this.engine.register({ key: 'custom.*', label: 'Company request', risk: 'normal', autoActions: false, cardPreview: async () => 'neutral', requesterLink: (r) => `/yx/me/requests/custom/${r.subjectId}`, onDecided: async () => undefined });
+    this.engine.register({
+      key: 'custom.*',
+      label: 'Company request',
+      risk: 'normal',
+      autoActions: false,
+      cardPreview: async () => 'neutral',
+      requesterLink: (r) => `/yx/me/requests/custom/${r.subjectId}`,
+      onDecided: async (tx, req, outcome, afterCommit) => {
+        if (outcome !== 'approved' || req.subjectType !== 'custom_request') return;
+        if (await this.effects.queue(tx, req.organizationId, req.subjectId)) afterCommit?.(() => this.effects.runQueued(req.organizationId, req.subjectId));
+      },
+    });
+  }
+
+  /** What the effect step offers: the company's published desk items, document types and pay components. */
+  private async effectOptions(tx: Tx, org: string) {
+    const items = await tx.sdCatalogItem.findMany({ where: { organizationId: org, state: 'published' }, orderBy: { name: 'asc' }, take: 200, select: { id: true, name: true } });
+    const docs = new Map<string, string>();
+    for (const d of await tx.documentType.findMany({ where: { active: true, OR: [{ organizationId: null }, { organizationId: org }] }, orderBy: [{ organizationId: { sort: 'asc', nulls: 'first' } }], take: 300, select: { key: true, name: true } })) docs.set(d.key, d.name);
+    const comps = await tx.payComponent.findMany({ where: { organizationId: org, status: 'active', statutory: null, kind: { in: ['earning', 'deduction', 'reimbursement'] } }, orderBy: { name: 'asc' }, take: 300, select: { code: true, name: true } });
+    return {
+      max: MAX_EFFECTS,
+      kinds: EFFECT_KINDS.map((k) => ({ value: k, label: EFFECT_LABEL[k], repeatSafe: REPEAT_SAFE[k] })),
+      deskItems: items.map((i) => ({ value: i.id, label: i.name })),
+      documentTypes: [...docs].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label)),
+      payComponents: comps.map((p) => ({ value: p.code, label: `${p.name} (${p.code})` })),
+    };
   }
 
   private async type(tx: Tx, org: string, id: string) {
@@ -153,6 +185,7 @@ export class RequestTypesService implements OnModuleInit {
         versions: versions.map((v) => ({ version: v.version, publishedAt: v.publishedAt, publishedBy: (v.publishedBy && names.get(v.publishedBy)) || '', fields: fieldCount(formOf(v.form)) })),
         route: await this.route(tx, org, id),
         fieldTypes: ALLOWED_FIELD_TYPES.map((x) => ({ value: x, label: TYPE_LABEL[x] ?? x })),
+        effectOptions: await this.effectOptions(tx, org),
         updatedBy: (t.updatedBy && names.get(t.updatedBy)) || '',
         updatedAt: t.updatedAt,
       };
@@ -162,16 +195,18 @@ export class RequestTypesService implements OnModuleInit {
   /** Saves the draft (the version guards against two people editing at once). A retired type cannot change. */
   save(ctx: TenantContext, id: string, version: number, input: TypeInput) {
     const form = checkTypeForm(input.form);
+    const effects = parseEffects(input.effects);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
+      await checkEffects(tx, org, effects, form);
       const t = await this.type(tx, org, id);
       if (t.status === 'retired') throw new ConflictException('This request type is retired. It cannot change.');
       const name = input.name.trim();
       if (await tx.requestType.findFirst({ where: { organizationId: org, name: { equals: name, mode: 'insensitive' }, NOT: { id } }, select: { id: true } })) throw new ConflictException('A request type with this name exists. Pick another name.');
-      const data = { name, description: input.description?.trim() || null, risk: input.risk, raisedBy: input.raisedBy, mobile: input.mobile, attachments: input.attachments, draft: form as unknown as Prisma.InputJsonValue };
+      const data = { name, description: input.description?.trim() || null, risk: input.risk, raisedBy: input.raisedBy, mobile: input.mobile, attachments: input.attachments, draft: form as unknown as Prisma.InputJsonValue, effects: effects as unknown as Prisma.InputJsonValue };
       const n = await tx.requestType.updateMany({ where: { organizationId: org, id, version }, data: { ...data, version: { increment: 1 }, updatedBy: c.userId ?? null, updatedAt: new Date() } });
       if (!n.count) throw new ConflictException('Someone changed this request type since you opened it. Open it again.');
-      await audit(tx, c, 'request_type.draft_saved', id, { name, fields: fieldCount(form), risk: input.risk, raisedBy: input.raisedBy });
+      await audit(tx, c, 'request_type.draft_saved', id, { name, fields: fieldCount(form), risk: input.risk, raisedBy: input.raisedBy, effects: effects.map((e) => e.kind) });
       return { id, version: version + 1 };
     });
   }
@@ -185,11 +220,13 @@ export class RequestTypesService implements OnModuleInit {
       if (t.version !== version) throw new ConflictException('Someone changed this request type since you opened it. Open it again.');
       const form = checkTypeForm(t.draft); // checked again: what is frozen must be valid today
       if (!fieldCount(form)) throw new BadRequestException('Add at least one field before you publish.');
+      const effects = parseEffects(t.effects);
+      await checkEffects(tx, org, effects, form); // the items, types and components must still be there today
       const next = (t.publishedVersion ?? 0) + 1;
       await tx.requestTypeVersion.create({ data: { organizationId: org, typeId: id, version: next, form: form as unknown as Prisma.InputJsonValue, settings: settingsOf(t) as unknown as Prisma.InputJsonValue, publishedBy: c.userId ?? null } });
       const n = await tx.requestType.updateMany({ where: { organizationId: org, id, version }, data: { status: 'published', publishedVersion: next, version: { increment: 1 }, updatedBy: c.userId ?? null, updatedAt: new Date() } });
       if (!n.count) throw new ConflictException('Someone changed this request type since you opened it. Open it again.');
-      await audit(tx, c, 'request_type.published', id, { version: next, fields: fieldCount(form) });
+      await audit(tx, c, 'request_type.published', id, { version: next, fields: fieldCount(form), effects: effects.map((e) => e.kind) });
       return { id, publishedVersion: next, version: version + 1 };
     });
   }

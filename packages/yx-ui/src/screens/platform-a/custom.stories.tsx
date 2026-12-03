@@ -1,4 +1,4 @@
-import { LIVE_CUSTOM_FORM, LIVE_CUSTOM_RECORD, LIVE_REQUEST_TYPE, LIVE_REQUEST_TYPES } from './request-types-live-samples';
+import { LIVE_CUSTOM_FORM, LIVE_CUSTOM_RECORD, LIVE_CUSTOM_RECORD_EFFECTS, LIVE_REQUEST_TYPE, LIVE_REQUEST_TYPES } from './request-types-live-samples';
 import { RequestSheetPhone, RequestSheetScreen } from './inbox';
 import { LiveCustomRequestRecordView } from './custom-request-live';
 import type { Meta, StoryObj } from '@storybook/react-vite';
@@ -69,3 +69,4 @@ export const PLT05Custom: S = { name: 'PLT-05 · Request sheet · a company requ
 export const PLT05CustomPhone: S = { name: 'PLT-05 · Request sheet · a company request type (phone)', parameters: { viewport: { defaultViewport: 'mobile1' } }, render: () => <RequestSheetPhone live={request} /> };
 export const PLT05CustomPicker: S = { name: 'PLT-05 · Request sheet · picker with company requests', render: () => <RequestSheetScreen live={{ open: true, onOpenChange: noop, types: [{ id: 'leave', href: '#' }], onPick: noop, custom: [{ id: 't1', name: 'Uniform request', description: 'Uniforms and safety shoes', href: '#' }] }} /> };
 export const PLT24CustomRecord: S = { name: 'PLT-24 · A company request (answers the reader may see)', render: () => <LiveCustomRequestRecordView live={{ state: 'ready', onRetry: noop, data: LIVE_CUSTOM_RECORD, onOpenFile: noop, onBack: noop }} /> };
+export const PLT24CustomRecordEffects: S = { name: 'PLT-24 · A company request · approved, an effect failed (Retry)', render: () => <LiveCustomRequestRecordView live={{ state: 'ready', onRetry: noop, data: LIVE_CUSTOM_RECORD_EFFECTS, onOpenFile: noop, onBack: noop, onRetryEffect: async () => ({ status: 'done' }) }} /> };

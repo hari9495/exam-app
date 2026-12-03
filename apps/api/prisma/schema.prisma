@@ -5816,6 +5816,8 @@ model RequestType {
   mobile           Boolean  @default(true)
   attachments      Boolean  @default(false)
   effect           String   @default("record") @db.VarChar(20)
+  /// Part 3: up to three effects from the allow-list (desk_request, document_request, pay_input), frozen per version.
+  effects          Json     @default("[]")
   draft            Json     @default("{\"sections\":[],\"rules\":[]}")
   status           String   @default("draft") @db.VarChar(10)
   publishedVersion Int?     @map("published_version")
@@ -5863,6 +5865,28 @@ model CustomRequest {
   @@index([organizationId, typeId, createdAt], map: "custom_requests_type_idx")
   @@index([organizationId, personId, createdAt], map: "custom_requests_person_idx")
   @@map("custom_requests")
+}
+
+/// Part 3: one effect of an approved company request, run once (unique per request and effect).
+model CustomRequestEffect {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  requestId      String   @map("request_id") @db.Uuid
+  version        Int
+  effectIndex    Int      @map("effect_index") @db.SmallInt
+  kind           String   @db.VarChar(20)
+  status         String   @default("queued") @db.VarChar(10)
+  attempts       Int      @default(0)
+  result         String?  @db.VarChar(300)
+  linkType       String?  @map("link_type") @db.VarChar(20)
+  linkId         String?  @map("link_id") @db.Uuid
+  error          String?  @db.VarChar(500)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, requestId, effectIndex], map: "custom_request_effects_once_key")
+  @@index([organizationId, updatedAt], map: "custom_request_effects_log_idx")
+  @@map("custom_request_effects")
 }
 
 model WfRequest {

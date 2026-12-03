@@ -56,7 +56,6 @@ export const NOT_STORED_FILES: Readonly<Record<string, string>> = {
   'assistant_conversations.ticket_ref': 'ticket number',
   'request_types.attachments': 'whether files may be attached (yes or no)',
   'learning_course_items.url': 'a course link (a web address)',
-  'lookup_rows.notice_ref': 'a settlement or award reference (text)',
   'learning_skill_levels.evidence': 'what the level was confirmed from (text)',
   'learning_skill_suggestions.evidence': 'what the suggestion is from (text)',
   'learning_skill_suggestions.source_ref': 'the course or review it came from (an id)',

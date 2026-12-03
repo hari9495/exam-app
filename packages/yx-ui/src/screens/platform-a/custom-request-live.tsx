@@ -2,10 +2,13 @@
 // the phone sheet a bottom sheet; both show the published form (the shared P18 form renderer: rules, dependent lists,
 // pickers, files through the upload pipeline) and send the answers with the version they were shown, so a changed form
 // is refused and opened again. A type open to HR on their behalf offers "For someone else" to those who may. The record
-// shows the answers the reader may see (Sensitive ones only to the person and those who may see personal data).
+// shows the answers the reader may see (Sensitive ones only to the person and those who may see personal data), and
+// what the approval did (part 3: each effect, done or failed; "Approved, but an effect failed" with Retry for a System
+// admin on a kind that is safe to run again).
 import { useState, type ReactNode } from 'react';
+import { Badge } from '../../components/display';
 import { Button } from '../../components/button';
-import { DescriptionList, PageHeader } from '../../components/shell';
+import { Card, DescriptionList, PageHeader } from '../../components/shell';
 import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, InlineAlert, Skeleton } from '../../components/feedback';
 import { FormField } from '../../components/field';
@@ -157,11 +160,16 @@ export interface CustomRequestRecord {
   /** Names of the people, locations and cost centres answered. */
   names?: Record<string, string>;
   sensitiveHidden: boolean;
+  /** Part 3: what the approval did. */
+  effects?: { id: string; label: string; status: 'queued' | 'running' | 'done' | 'failed'; result: string | null; error: string | null; retry: boolean }[];
+  effectFailed?: boolean;
 }
 export interface LiveCustomRequestRecord {
   state: LoadState;
   onRetry: () => void;
   data: CustomRequestRecord | null;
+  /** Runs a failed effect again (only offered where `retry` is true); resolves with its new status. */
+  onRetryEffect?: (effectId: string) => Promise<{ status: string }>;
   /** Opens a clean file answer (downloaded with the reader's session). */
   onOpenFile: (fileId: string) => void;
   onBack: () => void;
@@ -193,11 +201,58 @@ export function LiveCustomRequestRecordView({ live }: { live: LiveCustomRequestR
           { label: t('recordSent'), value: formatDate(new Date(r.submittedAt)) },
         ]}
       />
+      {r.effectFailed && (
+        <InlineAlert tone="warning" title={t('effectFailedTitle')}>
+          {t('effectFailedText')}
+        </InlineAlert>
+      )}
+      {r.effects && r.effects.length > 0 && <RequestEffects effects={r.effects} onRetry={live.onRetryEffect} />}
       {r.sensitiveHidden && <p className="yx-plt-muted">{t('sensitiveHidden')}</p>}
       <DescriptionList items={r.form.sections.flatMap((s) => s.fields).filter((f) => f.type !== 'separator').map((f) => ({ label: f.label, value: shown(f.key, f.type, r.answers[f.key]) }))} />
       <div className="yx-plt-row">
         <Button onClick={live.onBack}>{t('back')}</Button>
       </div>
     </div>
+  );
+}
+
+const EFFECT_TONE = { done: 'success', failed: 'danger', queued: 'neutral', running: 'info' } as const;
+
+function RequestEffects({ effects, onRetry }: { effects: NonNullable<CustomRequestRecord['effects']>; onRetry?: LiveCustomRequestRecord['onRetryEffect'] }) {
+  const t = useYxT('customRequest');
+  const toast = useToastIfAny();
+  const [busy, setBusy] = useState<string | null>(null);
+  const word = { done: t('effectStatusDone'), failed: t('effectStatusFailed'), queued: t('effectStatusQueued'), running: t('effectStatusRunning') };
+  const retry = async (id: string) => {
+    if (!onRetry) return;
+    setBusy(id);
+    try {
+      const out = await onRetry(id);
+      toast?.toast({ tone: out.status === 'done' ? 'success' : 'error', title: out.status === 'done' ? t('effectRetried') : t('effectStillFailed') });
+    } catch (e) {
+      toast?.toast({ tone: 'error', title: e instanceof Error && e.message ? e.message : t('effectStillFailed') });
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Card title={t('effectsTitle')}>
+    <DescriptionList
+      items={effects.map((e) => ({
+        label: e.label,
+        value: (
+          <span className="yx-plt-row">
+            <Badge tone={EFFECT_TONE[e.status]}>{word[e.status]}</Badge>
+            <span>{e.status === 'failed' ? e.error : e.result}</span>
+            {e.retry && onRetry && (
+              <Button size="sm" loading={busy === e.id} onClick={() => void retry(e.id)}>
+                {t('effectRetry')}
+              </Button>
+            )}
+          </span>
+        ),
+      }))}
+    />
+    </Card>
   );
 }

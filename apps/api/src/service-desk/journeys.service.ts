@@ -143,7 +143,7 @@ export class JourneysService implements OnModuleInit {
    * HR checklist task and fulfilled by the desk at once (the hire or exit was already approved in HR). The request is
    * due on the task's day, 9:00 India time, never sooner than an hour from now.
    */
-  async raiseFor(ctx: CompanyContext, input: { personId: string; itemId: string; dueOn: string; subject: string; note: string; by: string | null; tag: 'joiner' | 'leaver' }): Promise<{ ticketId: string; number: string }> {
+  async raiseFor(ctx: CompanyContext, input: { personId: string; itemId: string; dueOn: string; subject: string; note: string; by: string | null; tag: 'joiner' | 'leaver' | 'request' }): Promise<{ ticketId: string; number: string }> {
     return this.tx(ctx, async (tx) => {
       const org = ctx.organizationId;
       const item = await tx.sdCatalogItem.findFirst({ where: { organizationId: org, id: input.itemId, state: 'published' } });
