@@ -100,6 +100,7 @@ export { QuickStartPanel, quickStartLanes, type LiveQuickStart } from '../platfo
 export { SwitchOnScreen, type LiveSwitchOn } from '../platform-b/growth-screens';
 export { FeatureRequestsScreen, type LiveFeatureRequests } from '../platform-b/growth-screens';
 export { DevelopersScreen, IntegrationsScreen, type LiveConnectKind, type LiveDevelopers, type LiveIntegrations } from '../platform-a/integrations';
+export { RunDetailScreen, RunLogScreen, type LiveRunDetail, type LiveRunLog, type LiveRunRow } from '../platform-b/studio-screens';
 export { AccessStatePhone, AccessStateScreen, type LiveAccessState } from '../platform-a/shell-home';
 export { ModulesScreen, type LiveModules, type ModuleRow, type ModulesChange, type ModulesScreenProps } from '../platform-a/modules';
 // Learning (the core): My learning and catalogue, the player, courses and the builder, assignment rules, compliance, the team.
@@ -174,3 +175,11 @@ export { MobileSearchScreen, type LiveMobileSearch } from '../platform-a/shell-h
 export { AutomationsScreen, AutomationDetailScreen, LookupTablesScreen, ValidationRulesScreen, ValidationRuleDrawer, WhyPanelDrawer, type LiveWhy, ImpactPreviewDrawer, NoticeOfChangePanel, type LiveImpact, type LiveNotice } from '../platform-b/rules-screens';
 export type { AutomationRow, AutomationRecord, AutomationDryRun, LiveAutomations, LiveAutomationDetail } from '../platform-b/automations-live';
 export type { LookupTableRow, LookupTableRecord, LiveLookupTables, LiveLookupTable, ValidationRuleRow, ValidationRuleRecord, ValidationRuleInput, LiveValidationRules } from '../platform-b/lookups-validation-live';
+// Platform tools group 1 (request types and custom forms): the designed screens with `live`.
+export { RequestTypesScreen, RequestTypeBuilderScreen } from '../platform-a/custom';
+export type { RequestTypeRow, RequestTypeRecord, RequestTypeDraft, LiveRequestTypes, LiveRequestType } from '../platform-a/request-types-live';
+export { RequestSheetPhone } from '../platform-a/inbox';
+export { LiveCustomRequestRecordView, type CustomRequestForm, type CustomRequestRecord, type LiveCustomRequest, type LiveCustomRequestRecord } from '../platform-a/custom-request-live';
+// 3044 (PLT-31): the Time & Leave policies page, live.
+export { PoliciesPageScreen } from '../platform-a/governance';
+export { policyPoints, type LivePolicyPoints, type PolicyPointRow, type PolicyPointsInput } from '../platform-a/policy-points-live';

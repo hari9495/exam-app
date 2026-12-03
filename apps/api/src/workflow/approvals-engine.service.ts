@@ -321,7 +321,7 @@ export class ApprovalsEngine {
 
   /** SD-2.06: whether a request's words may leave the app (fails closed). */
   async previewOf(tx: Tx, req: Prisma.WfRequestGetPayload<object>): Promise<'full' | 'neutral'> {
-    const t = this.types.get(req.requestType);
+    const t = this.typeOf(req.requestType);
     return t?.cardPreview ? t.cardPreview(tx, req).catch(() => 'neutral' as const) : 'neutral';
   }
 
@@ -333,6 +333,14 @@ export class ApprovalsEngine {
   /** A module registers its request types once, at start-up (P03 §4.1). */
   register(t: RequestType) {
     this.types.set(t.key, t);
+  }
+
+  /**
+   * A registered type, or the family a module registered for keys like 'custom.<id>' (as 'custom.*'): platform tools
+   * group 1, a company's own request types share one handler.
+   */
+  private typeOf(key: string): RequestType | undefined {
+    return this.types.get(key) ?? (key.includes('.') ? this.types.get(`${key.slice(0, key.indexOf('.'))}.*`) : undefined);
   }
 
   /** A module adds what waits in its own approval flow to everyone's inbox (once, at start-up). */
@@ -347,11 +355,11 @@ export class ApprovalsEngine {
 
   /** The person-facing name of a request type ("Leave", "Expense claim"), for search results. */
   typeLabel(key: string): string {
-    return this.types.get(key)?.label ?? key.replace(/[._]/g, ' ');
+    return this.typeOf(key)?.label ?? key.replace(/[._]/g, ' ');
   }
 
   private type(key: string): RequestType {
-    const t = this.types.get(key);
+    const t = this.typeOf(key);
     if (!t) throw new Error(`Unknown request type ${key}`);
     return t;
   }
@@ -505,7 +513,7 @@ export class ApprovalsEngine {
     const req = await tx.wfRequest.create({
       data: {
         organizationId: org,
-        requestType: type.key,
+        requestType: input.type,
         subjectType: input.subjectType,
         subjectId: input.subjectId,
         title: input.title.slice(0, 200),
@@ -522,7 +530,7 @@ export class ApprovalsEngine {
     });
     await this.log(tx, org, req.id, null, null, input.raisedByUserId ?? input.requesterUserId, null, 'submitted', null, 'web');
     for (const [i, s] of steps.entries()) if (s.state === 'skipped') await this.log(tx, org, req.id, null, i, null, null, 'skipped', 'The step condition held', 'system');
-    await AuditService.recordIn(tx, ctx, { actorUserId: input.raisedByUserId ?? input.requesterUserId, action: 'workflow.request.submitted', entityType: 'wf_request', entityId: req.id, metadata: { type: type.key, subjectType: input.subjectType, subjectId: input.subjectId, steps: steps.map((s) => ({ name: s.name, approvers: s.approverIds, state: s.state })) } });
+    await AuditService.recordIn(tx, ctx, { actorUserId: input.raisedByUserId ?? input.requesterUserId, action: 'workflow.request.submitted', entityType: 'wf_request', entityId: req.id, metadata: { type: input.type, subjectType: input.subjectType, subjectId: input.subjectId, steps: steps.map((s) => ({ name: s.name, approvers: s.approverIds, state: s.state })) } });
     const notices: Notice[] = [];
     // Founder decision 9 Oct 2026: the leads approve it, and HR Admins hear about it so they can fix the data behind it.
     if (noApprover.length) notices.push({ to: await this.hrAdmins(tx, org), requestId: req.id, type: 'workflow.approval.no_approver', title: req.title, link: '/yx/people/directory', text: `No approver found for "${noApprover.join('", "')}", so ${(input.fallbackWording ?? DEFAULT_FALLBACK).who} got it. ${(input.fallbackWording ?? DEFAULT_FALLBACK).check}` });
@@ -853,7 +861,7 @@ export class ApprovalsEngine {
     if (!(await this.active(tx, org, [input.delegateUserId])).length) throw new BadRequestException('Choose an active colleague.');
     if (input.endsOn < input.startsOn) throw new BadRequestException('The last day is before the first day.');
     if (Date.parse(input.endsOn) - Date.parse(input.startsOn) > 366 * 86_400_000) throw new BadRequestException('Delegate for up to a year at a time.');
-    const types = (input.requestTypes ?? []).filter((k) => this.types.has(k));
+    const types = (input.requestTypes ?? []).filter((k) => Boolean(this.typeOf(k)));
     const d = await tx.wfDelegation.create({ data: { organizationId: org, userId, delegateUserId: input.delegateUserId, startsOn: new Date(`${input.startsOn}T00:00:00Z`), endsOn: new Date(`${input.endsOn}T00:00:00Z`), requestTypes: types, source, createdBy: by } });
     const today = todayIst();
     const moved = input.startsOn <= today && input.endsOn >= today ? await this.moveOpenTasks(tx, org, userId, input.delegateUserId, types) : 0;
@@ -933,13 +941,13 @@ export class ApprovalsEngine {
       // Send back is offered where the type has it and the company allows it for this request.
       const backable = new Set<string>();
       for (const r of reqs.values()) {
-        const sb = this.types.get(r.requestType)?.sendBack;
+        const sb = this.typeOf(r.requestType)?.sendBack;
         if (sb && (await sb.allowed(tx, r))) backable.add(r.id);
       }
       const notes = new Map<string, string>();
       const byType = new Map<string, Prisma.WfRequestGetPayload<object>[]>();
       for (const r of reqs.values()) byType.set(r.requestType, [...(byType.get(r.requestType) ?? []), r]);
-      for (const [key, rs] of byType) for (const [id, n] of (await this.types.get(key)?.inboxNotes?.(tx, rs)) ?? []) notes.set(id, n);
+      for (const [key, rs] of byType) for (const [id, n] of (await this.typeOf(key)?.inboxNotes?.(tx, rs)) ?? []) notes.set(id, n);
       return tasks
         .filter((t) => reqs.get(t.requestId)?.currentStep === t.step)
         .map((t) => {
@@ -948,7 +956,7 @@ export class ApprovalsEngine {
           return {
             taskId: t.id,
             requestId: r.id,
-            type: this.types.get(r.requestType)?.label ?? r.requestType,
+            type: this.typeOf(r.requestType)?.label ?? r.requestType,
             title: r.title,
             summary: r.summary,
             requester: r.requesterUserId ? (names.get(r.requesterUserId) ?? '') : '',
@@ -960,9 +968,9 @@ export class ApprovalsEngine {
             dueAt: t.dueAt,
             submittedAt: r.submittedAt,
             // Irreversible requests are decided on their own page (decideOnlyVia): the inbox links there.
-            decideAt: this.types.get(r.requestType)?.decideOnlyVia ?? null,
+            decideAt: this.typeOf(r.requestType)?.decideOnlyVia ?? null,
             canSendBack: backable.has(r.id),
-            quickApprove: Boolean(this.types.get(r.requestType)?.quickApprove && !this.types.get(r.requestType)?.decideOnlyVia),
+            quickApprove: Boolean(this.typeOf(r.requestType)?.quickApprove && !this.typeOf(r.requestType)?.decideOnlyVia),
             note: notes.get(r.id) ?? null,
             approver: names.get(t.assigneeUserId) ?? '',
             subject: r.subjectType && r.subjectId ? { type: r.subjectType, id: r.subjectId } : null,
@@ -1050,7 +1058,7 @@ export class ApprovalsEngine {
     const names = await this.names(tx, org, [...actions.flatMap((a) => [a.actorUserId, a.onBehalfOfUserId]), ...tasks.flatMap((t) => [t.assigneeUserId, t.onBehalfOfUserId]), ...steps.flatMap((s) => s.approverIds)]);
     return {
       id: r.id,
-      type: this.types.get(r.requestType)?.label ?? r.requestType,
+      type: this.typeOf(r.requestType)?.label ?? r.requestType,
       title: r.title,
       status: r.status,
       summary: r.summary,
@@ -1101,9 +1109,9 @@ export class ApprovalsEngine {
         days,
         decided: decided.map((t) => {
           const r = reqs.get(t.requestId);
-          return { taskId: t.id, requestId: t.requestId, title: r?.title ?? '', type: this.types.get(r?.requestType ?? '')?.label ?? '', decision: t.status, at: t.decidedAt, requestStatus: r?.status ?? '', requester: r?.requesterUserId ? (names.get(r.requesterUserId) ?? '') : '', requesterTeam: team.get(r?.requesterUserId ?? '') ?? null, submittedAt: r?.submittedAt ?? null, onBehalfOf: t.onBehalfOfUserId ? (names.get(t.onBehalfOfUserId) ?? '') : null };
+          return { taskId: t.id, requestId: t.requestId, title: r?.title ?? '', type: this.typeOf(r?.requestType ?? '')?.label ?? '', decision: t.status, at: t.decidedAt, requestStatus: r?.status ?? '', requester: r?.requesterUserId ? (names.get(r.requesterUserId) ?? '') : '', requesterTeam: team.get(r?.requesterUserId ?? '') ?? null, submittedAt: r?.submittedAt ?? null, onBehalfOf: t.onBehalfOfUserId ? (names.get(t.onBehalfOfUserId) ?? '') : null };
         }),
-        sent: mine.map((r) => ({ requestId: r.id, title: r.title, type: this.types.get(r.requestType)?.label ?? r.requestType, status: r.status, submittedAt: r.submittedAt, decidedAt: r.decidedAt })),
+        sent: mine.map((r) => ({ requestId: r.id, title: r.title, type: this.typeOf(r.requestType)?.label ?? r.requestType, status: r.status, submittedAt: r.submittedAt, decidedAt: r.decidedAt })),
       };
     });
   }
@@ -1128,7 +1136,7 @@ export class ApprovalsEngine {
           id: a.id,
           requestId: a.requestId,
           title: r.title,
-          type: this.types.get(r.requestType)?.label ?? r.requestType,
+          type: this.typeOf(r.requestType)?.label ?? r.requestType,
           requester: r.requesterUserId ? (names.get(r.requesterUserId) ?? '') : '',
           decision: a.action === 'rejected' ? 'rejected' : a.action === 'sent_back' ? 'sent_back' : 'approved',
           by: a.actorUserId ? (names.get(a.actorUserId) ?? '') : null,
@@ -1159,7 +1167,7 @@ export class ApprovalsEngine {
         const step = r.status === 'pending' ? steps[r.currentStep] : undefined;
         return {
           requestId: r.id,
-          type: this.types.get(r.requestType)?.label ?? r.requestType,
+          type: this.typeOf(r.requestType)?.label ?? r.requestType,
           title: r.title,
           status: r.status,
           submittedAt: r.submittedAt,
@@ -1167,6 +1175,8 @@ export class ApprovalsEngine {
           step: step ? { name: step.name, index: r.currentStep + 1, of: steps.length } : null,
           waitingOn: open.filter((t) => t.requestId === r.id && t.step === r.currentStep).map((t) => names.get(t.assigneeUserId) ?? '').filter(Boolean),
           raisedBy: r.raisedByUserId && r.raisedByUserId !== userId ? (names.get(r.raisedByUserId) ?? null) : null,
+          // Platform tools group 1: a company request opens its own record (its answers); built-in rows keep their drawer.
+          ...(r.subjectType === 'custom_request' ? { link: this.typeOf(r.requestType)?.requesterLink(r) ?? null } : {}),
         };
       });
     });

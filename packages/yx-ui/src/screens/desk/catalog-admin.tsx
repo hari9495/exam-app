@@ -62,6 +62,8 @@ const TYPE_OPTIONS: { value: FormFieldType; label: string }[] = [
   { value: 'app', label: 'An application (live list)' },
   { value: 'formula', label: 'Worked out (formula)' },
   { value: 'separator', label: 'Heading between fields' },
+  // Platform tools group 1 part 2: a file, only on forms whose module stores and scans it (request types).
+  { value: 'file', label: 'A file (checked for viruses)' },
 ];
 const COLOURS: { value: OptionColour; label: string }[] = [
   { value: 'grey', label: 'Grey' },
@@ -311,7 +313,7 @@ function MediaEditor({ media, onChange }: { media: ItemMedia[]; onChange: (m: It
 
 // ------------------------------------------------------------------ the form builder (P18)
 
-export function FormBuilder({ form, onChange, questionnaires = [] }: { form: FormDef; onChange: (f: FormDef) => void; questionnaires?: { id: string; name: string }[] }) {
+export function FormBuilder({ form, onChange, questionnaires = [], types }: { form: FormDef; onChange: (f: FormDef) => void; questionnaires?: { id: string; name: string }[]; /** Only these kinds of answer (a request type: no desk-only pickers). */ types?: FormFieldType[] }) {
   const [lib, setLib] = useState<string | null>(null);
   const { toast } = useToast();
   const libEarly = useTooEarly(lib ? [] : [{ fieldId: 'fb-lib', message: 'Choose a question set.' }]);
@@ -340,7 +342,7 @@ export function FormBuilder({ form, onChange, questionnaires = [] }: { form: For
           {s.questionnaireId ? (
             <p className="yx-ops-muted">Its questions are copied in when you publish, so later changes to the set reach new versions only.</p>
           ) : (
-            <SectionEditor section={s} onChange={(x) => setSection(i, x)} taken={keys} form={form} />
+            <SectionEditor section={s} onChange={(x) => setSection(i, x)} taken={keys} form={form} types={types} />
           )}
         </Card>
       ))}
@@ -364,7 +366,7 @@ export function FormBuilder({ form, onChange, questionnaires = [] }: { form: For
   );
 }
 
-function SectionEditor({ section: s, onChange, taken, form }: { section: FormSectionDef; onChange: (s: FormSectionDef) => void; taken: Set<string>; form: FormDef }) {
+function SectionEditor({ section: s, onChange, taken, form, types }: { section: FormSectionDef; onChange: (s: FormSectionDef) => void; taken: Set<string>; form: FormDef; types?: FormFieldType[] }) {
   const [label, setLabel] = useState('');
   const [type, setType] = useState<FormFieldType>('text');
   const qEarly = useTooEarly(label.trim() ? [] : [{ fieldId: `q-new-${s.id}`, message: 'Write the question.' }]);
@@ -384,7 +386,7 @@ function SectionEditor({ section: s, onChange, taken, form }: { section: FormSec
         <FormField id={`q-new-${s.id}`} label="New question" hideLabel error={qEarly.errorOf(`q-new-${s.id}`)}>
           <TextField placeholder="New question, e.g. Which model?" value={label} onChange={setLabel} maxLength={120} />
         </FormField>
-        <Select aria-label="Kind of answer" options={TYPE_OPTIONS} value={type} onChange={(v) => v && setType(v)} />
+        <Select aria-label="Kind of answer" options={types ? TYPE_OPTIONS.filter((o) => types.includes(o.value)) : TYPE_OPTIONS.filter((o) => o.value !== 'file')} value={type} onChange={(v) => v && setType(v)} />
         <Button
           icon={Plus}
           onClick={() => {

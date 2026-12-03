@@ -21,10 +21,9 @@ import { summariseConditions, type RuleField } from '../../lib/rules';
 import { fromServerGroup } from '../../lib/forms';
 import { RuleBuilderScreen } from './governance';
 import { TestPreviewDrawer } from '../platform-b/studio-screens';
-import { SampleValues, TryTrace } from '../platform-b/try-live';
-import { Tile, Workspace } from './platform-kit';
+import { Tile } from './platform-kit';
 import { StepDrawer, StepTiles, kindsFor, type StepChoices } from './approval-steps';
-import type { LivePolicyEditor, MoveRow, NoticeRow, PolicyBodyInput, PolicyRuleInput, PolicyStepInput, PolicyTypeRow, TryResult } from './approval-rules-types';
+import type { LivePolicyEditor, MoveRow, NoticeRow, PolicyBodyInput, PolicyRuleInput, PolicyStepInput, PolicyTypeRow } from './approval-rules-types';
 
 export type { LivePolicyEditor, PolicyTypeRow, PolicyStepInput, PolicyApprover, PolicyRuleInput, PolicyBodyInput, TryResult, TryInput, PastRequest, NoticeRow, MoveRow } from './approval-rules-types';
 export { APPROVER_LABEL } from './approval-steps';
@@ -73,9 +72,8 @@ function TypeEditor({ live, row }: { live: LivePolicyEditor; row: PolicyTypeRow 
   const [steps, setSteps] = useState<PolicyStepInput[]>(row.steps ?? []);
   const [ruleOpen, setRuleOpen] = useState<number | null | undefined>(undefined);
   const [stepOpen, setStepOpen] = useState<number | null | undefined>(undefined);
-  const [tryOpen, setTryOpen] = useState(false);
-  const [sample, setSample] = useState<Record<string, string | number>>({});
-  const [tried, setTried] = useState<TryResult | null>(null);
+  // "Try it" opens in a drawer (sample values or a past request), so the editor fits 1278 x 635 (group 1 part 2).
+  const [tryOpen, setTryOpen] = useState<false | 'sample' | 'past'>(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const draft: PolicyBodyInput = { rules, steps };
@@ -93,17 +91,7 @@ function TypeEditor({ live, row }: { live: LivePolicyEditor; row: PolicyTypeRow 
       setBusy(null);
     }
   };
-  const quickTry = async () => {
-    setBusy('try');
-    setFailed(null);
-    try {
-      setTried(await live.onTry!(row.key, { values: sample, ...(steps.length ? { draft } : {}) }));
-    } catch (e) {
-      setFailed(errorText(e));
-    } finally {
-      setBusy(null);
-    }
-  };
+
   const moveRule = (i: number, d: number) =>
     setRules((xs) => {
       const j = i + d;
@@ -189,11 +177,8 @@ function TypeEditor({ live, row }: { live: LivePolicyEditor; row: PolicyTypeRow 
         icon={Workflow}
         secondary={`${row.group ? `${row.group} · ` : ''}${MODE_WORDS[mode]}${rules.length ? ' · the first matching rule wins' : ''}`}
         status={mode === 'locked' ? <Badge tone="neutral">Built in</Badge> : changed ? <Badge tone="warning">Not saved</Badge> : row.steps ? <Badge tone="success">{`Version ${row.version}`}</Badge> : <Badge tone="neutral">Built-in steps</Badge>}
-        facts={[
-          { label: 'Rules', value: rules.length },
-          { label: 'Changes affect', value: 'New requests only' },
-          { label: 'Last change', value: row.updatedAt ? formatDate(new Date(row.updatedAt)) : '—' },
-        ]}
+        // No facts row (group 1 part 2, to fit 1278 x 635): the rules show as cards, "new requests only" is in the page's
+        // description, and the last change is on the steps card.
         actions={
           canEdit ? (
             <>
@@ -202,11 +187,7 @@ function TypeEditor({ live, row }: { live: LivePolicyEditor; row: PolicyTypeRow 
                   {rules.length >= 10 ? 'At most 10 rules' : 'Add rule'}
                 </Button>
               )}
-              {live.onTry && (
-                <Button onClick={() => setTryOpen(true)}>
-                  Try on a past request
-                </Button>
-              )}
+              {live.onTry && <Button onClick={() => setTryOpen('sample')}>Try it</Button>}
               {row.steps && (
                 <Button loading={busy === 'reset'} onClick={() => void act('reset', () => live.onReset(row.key, row.version), 'Back to the built-in steps')}>
                   Use the built-in steps
@@ -224,22 +205,7 @@ function TypeEditor({ live, row }: { live: LivePolicyEditor; row: PolicyTypeRow 
           {row.builtIn || row.approvers}. These checks keep pay safe (for example, nobody approves a run that pays them or that includes inputs they made).
         </InlineAlert>
       ) : (
-        <Workspace
-          asideLabel="Try it"
-          aside={
-            <>
-              <h2 className="yx-plt-h">Try it</h2>
-              <p className="yx-plt-muted">Try sample values to see which rule matches and who would approve, as the policy is in the editor now.</p>
-              <SampleValues row={row} values={sample} onChange={setSample} />
-              {live.onTry && (
-                <Button loading={busy === 'try'} onClick={() => void quickTry()}>
-                  Try it
-                </Button>
-              )}
-              {tried && <TryTrace result={tried} />}
-            </>
-          }
-        >
+        <>
           {NOTICE_TYPES.includes(row.key) && live.notices ? (
             <Tabs defaultValue="rules">
               <TabsList aria-label={`${row.label} approvals`}>
@@ -256,7 +222,7 @@ function TypeEditor({ live, row }: { live: LivePolicyEditor; row: PolicyTypeRow 
           ) : (
             rulesView
           )}
-        </Workspace>
+        </>
       )}
       {stepOpen !== undefined && (
         <StepDrawer
@@ -271,7 +237,7 @@ function TypeEditor({ live, row }: { live: LivePolicyEditor; row: PolicyTypeRow 
           }}
         />
       )}
-      {tryOpen && live.onTry && <TestPreviewDrawer live={{ row, draft: steps.length ? draft : null, onTry: live.onTry, pastRequests: live.pastRequests, mode: 'past', onClose: () => setTryOpen(false) }} />}
+      {tryOpen && live.onTry && <TestPreviewDrawer live={{ row, draft: steps.length ? draft : null, onTry: live.onTry, pastRequests: live.pastRequests, mode: tryOpen, onClose: () => setTryOpen(false) }} />}
     </>
   );
 }

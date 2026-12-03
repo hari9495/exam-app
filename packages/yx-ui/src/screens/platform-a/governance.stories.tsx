@@ -71,6 +71,12 @@ const POINTS: PolicyPoint[] = [
 ];
 export const PLT31Policies: S = { name: 'PLT-31 · Policies page (Time & Leave)', render: () => <PoliciesPageScreen rows={POINTS} /> };
 export const PLT31Loading: S = { name: 'PLT-31 · Policies page · loading', render: () => <PoliciesPageScreen rows={POINTS} state="loading" /> };
+const LIVE_POINTS = [
+  { id: 'leave.year_start_month', point: 'Leave year starts in', rule: 'April', scopes: ['Whole company'], origin: 'Customised' as const, changed: new Date(2026, 3, 2), by: 'Lakshmi Venkatesan', href: '#', page: 'Leave year' },
+  { id: 'roster.max_daily_hours', point: 'Most hours in a day', rule: '9 · different in 1 place', scopes: ['Whole company', 'Hosur plant (location)'], origin: 'Customised' as const, changed: new Date(2026, 10, 20), by: 'Farhan Sheikh', href: '#', page: 'Shifts & patterns', scheduled: '2027-01-01' },
+  { id: 'attendance.grace_minutes', point: 'Late after (minutes of grace)', rule: '10', scopes: ['Whole company'], origin: 'Starter' as const, changed: null, by: 'YukthiX starter', href: '#', page: 'Late & regularisation', pending: true },
+];
+export const PLT31Live: S = { name: 'PLT-31 · Policies page · live (Time & Leave)', render: () => <PoliciesPageScreen live={{ state: 'ready', onRetry: () => undefined, rows: LIVE_POINTS, onOpen: () => undefined, onLookupTables: () => undefined }} /> };
 export const PLT31Empty: S = { name: 'PLT-31 · Policies page · empty', render: () => <PoliciesPageScreen module="Engage" rows={[]} /> };
 
 /* PLT-32 */

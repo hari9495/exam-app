@@ -86,23 +86,27 @@ describe('Approval rules editor (live)', () => {
     expect(screen.queryByRole('button', { name: 'Add rule' })).toBeNull();
   });
 
-  it('Try it on sample values runs the draft; a refusal is shown', async () => {
+  it('Try it (a drawer, so the editor fits the screen) on sample values runs the draft; a refusal is shown', async () => {
     const onTry = vi.fn().mockResolvedValueOnce(E2_TRY).mockRejectedValueOnce(new Error('Enter a number for "Openings".'));
     show(e2Live({ onTry }));
-    await ue.type(screen.getByRole('textbox', { name: 'Openings' }), '5');
+    expect(screen.queryByRole('textbox', { name: 'Openings' })).toBeNull();
     await ue.click(screen.getByRole('button', { name: 'Try it' }));
+    const drawer = await screen.findByRole('dialog');
+    await ue.type(within(drawer).getByRole('textbox', { name: 'Openings' }), '5');
+    await ue.click(within(drawer).getByRole('button', { name: 'Run' }));
     await waitFor(() => expect(onTry).toHaveBeenCalledWith('ats.requisition', { values: { openings: 5 }, draft: { rules: req.rules, steps: req.steps } }));
-    expect(await screen.findByText('Matches: Many openings.')).toBeInTheDocument();
-    expect(screen.getByText('Always added')).toBeInTheDocument();
-    await ue.click(screen.getByRole('button', { name: 'Try it' }));
-    expect(await screen.findByText(/Enter a number for "Openings"/)).toBeInTheDocument();
+    expect(await within(drawer).findByText('Matches: Many openings.')).toBeInTheDocument();
+    expect(within(drawer).getByText('Always added')).toBeInTheDocument();
+    await ue.click(within(drawer).getByRole('button', { name: 'Run' }));
+    expect(await within(drawer).findByText(/Enter a number for "Openings"/)).toBeInTheDocument();
   });
 
-  it('PLT-57: Try on a past request', async () => {
+  it('PLT-57: Try it on a past request', async () => {
     const onTry = vi.fn().mockResolvedValue(E2_TRY);
     show(e2Live({ onTry }));
-    await ue.click(screen.getByRole('button', { name: 'Try on a past request' }));
+    await ue.click(screen.getByRole('button', { name: 'Try it' }));
     const drawer = await screen.findByRole('dialog');
+    await ue.click(within(drawer).getByRole('radio', { name: 'A past request' }));
     expect(within(drawer).getByRole('button', { name: 'Run' })).toBeDisabled();
     await ue.click(within(drawer).getByRole('combobox', { name: /Past request/ }));
     await ue.click(await screen.findByRole('option', { name: /Requisition: QA Engineer/ }));

@@ -337,7 +337,7 @@ describe('buildNav: Settings', () => {
   });
 
   it('the settings admin gets the S-7 pages (no retired Company rules), Countries and Translations; set-up pages follow their keys', () => {
-    expect(labels(nav(['org.settings.manage']), 'settings')).toEqual(['All settings', 'Set-up hub', 'Modules', 'Legal entities', 'Locations', 'Structure', 'Countries', 'Translations', 'Company & branding', 'Employee records', 'Set-up hub settings', 'Document types', 'Notifications', 'Policies', 'Help and tips', 'Expense settings', 'Performance settings', 'Assessment settings', 'Custom fields', 'Approvals', 'Access requests', 'Directory & privacy', 'Security rules', 'Onboarding & probation', 'Job changes & transfers', 'Exit & lifecycle policies', 'Assets', 'Employee relations & cases', 'Audit & data retention', 'Approval policies', 'Approval limits', 'Automations', 'Lookup tables', 'Validation rules', 'Recycle bin', 'Attendance modes', 'Check-in & devices', 'Shifts & patterns', 'Weekly offs', 'Late & regularisation', 'Leave types', 'Holiday calendars', 'Leave year', 'Projects & timesheets', 'Visitors', 'Payroll policies', 'Payslip settings', 'Tax', 'Bonus & loan rules', 'Accounting & costing', 'Contract labour', 'Benefits & FBP', 'Hiring', 'Staffing desk']);
+    expect(labels(nav(['org.settings.manage']), 'settings')).toEqual(['All settings', 'Set-up hub', 'Modules', 'Legal entities', 'Locations', 'Structure', 'Countries', 'Translations', 'Company & branding', 'Employee records', 'Set-up hub settings', 'Document types', 'Notifications', 'Policies', 'Help and tips', 'Expense settings', 'Performance settings', 'Assessment settings', 'Custom fields', 'Request types', 'Approvals', 'Access requests', 'Directory & privacy', 'Security rules', 'Onboarding & probation', 'Job changes & transfers', 'Exit & lifecycle policies', 'Assets', 'Employee relations & cases', 'Audit & data retention', 'Approval policies', 'Approval limits', 'Automations', 'Run log', 'Lookup tables', 'Validation rules', 'Recycle bin', 'Attendance modes', 'Check-in & devices', 'Shifts & patterns', 'Weekly offs', 'Late & regularisation', 'Leave types', 'Holiday calendars', 'Leave year', 'Projects & timesheets', 'Visitors', 'Payroll policies', 'Payslip settings', 'Tax', 'Bonus & loan rules', 'Accounting & costing', 'Contract labour', 'Benefits & FBP', 'Hiring', 'Staffing desk']);
     // Settings 6.1 Hiring: recruiting, hiring admins and HR read it (the API decides who changes it).
     expect(labels(nav(['ats.settings.manage']), 'settings')).toEqual(['All settings', 'Hiring']);
     // AS-2 (Settings 6.5): a test owner with only the assessments settings key gets that page and nothing else.
@@ -741,6 +741,17 @@ describe('buildNav: headcount and attrition (T2-G 47)', () => {
   });
 });
 
+describe('3044 (PLT-31): Time › Policies', () => {
+  const inTime = (n: ReturnType<typeof nav>, id: string) => n.find((x) => x.id === 'time')?.sections.flatMap((sc) => sc.items).find((i) => i.id === id);
+  it('for the settings key and the leave admins; not for an employee, attendance viewers or support', () => {
+    expect(inTime(nav(['org.settings.manage']), 'time-policies')?.href).toBe('/yx/time/policies');
+    expect(inTime(nav(['leave.settings.manage']), 'time-policies')?.href).toBe('/yx/time/policies');
+    expect(inTime(nav([], { employee: true }), 'time-policies')).toBeUndefined();
+    expect(inTime(nav(['attendance.view']), 'time-policies')).toBeUndefined();
+    expect(inTime(nav(['org.settings.manage'], { support: true }), 'time-policies')).toBeUndefined();
+  });
+});
+
 describe('Platform tools group 3: the rules pages in Settings', () => {
   const link = (n: ReturnType<typeof nav>, id: string) => n.find((x) => x.id === 'settings')?.sections.flatMap((sc) => sc.items).find((i) => i.id === id);
   it('Automations for a System admin (org.settings.manage)', () => {
@@ -751,6 +762,15 @@ describe('Platform tools group 3: the rules pages in Settings', () => {
     expect(link(nav(['org.structure.view', 'employee.profile.view']), 'automations')).toBeUndefined();
     expect(link(nav([], { employee: true }), 'automations')).toBeUndefined();
     expect(link(nav(['org.settings.manage'], { support: true }), 'automations')).toBeUndefined();
+    // Platform tools group 4 (PLT-59): the run log beside Automations, for the same people.
+    expect(link(nav(['org.settings.manage']), 'run-log')?.href).toBe('/yx/settings/automations/runs');
+    expect(link(nav([], { employee: true }), 'run-log')).toBeUndefined();
+    expect(link(nav(['org.settings.manage'], { support: true }), 'run-log')).toBeUndefined();
+    // Group 1 part 1: request types, the same key.
+    expect(link(nav(['org.settings.manage']), 'request-types')?.href).toBe('/yx/settings/request-types');
+    expect(activeLink(nav(['org.settings.manage']), '/yx/settings/request-types/abc')?.link.label).toBe('Request types');
+    expect(link(nav(['employee.change.manage']), 'request-types')).toBeUndefined();
+    expect(link(nav(['org.settings.manage'], { support: true }), 'request-types')).toBeUndefined();
     // Group 3 part 2: lookup tables and validation rules, the same key.
     expect(link(nav(['org.settings.manage']), 'lookup-tables')?.href).toBe('/yx/settings/lookup-tables');
     expect(activeLink(nav(['org.settings.manage']), '/yx/settings/lookup-tables/abc')?.link.label).toBe('Lookup tables');

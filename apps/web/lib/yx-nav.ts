@@ -360,7 +360,11 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(has('attendance.view'), L('registers', 'Registers', '/yx/time/registers'), L('payroll-feed', 'Payroll feed', '/yx/time/payroll-feed')),
       ]),
       ...sec('My time', when(self, L('my-attendance', 'My attendance', '/yx/time/attendance'), L('my-leave', 'My leave', '/yx/time/leave'), L('my-shifts', 'My shifts', '/yx/time/shifts'), L('my-open-shifts', 'Open shifts to take', '/yx/time/my-open-shifts'), L('my-field-day', 'My field day', '/yx/time/my-field-day'), L('my-standby', 'My standby', '/yx/time/my-standby'), ...when(!manager && !has('roster.manage'), L('team-roster', 'Team roster', '/yx/time/roster')), L('office-days', 'Office days', '/yx/time/hybrid'), L('my-timesheet', 'My timesheet', '/yx/time/timesheet'), L('my-overtime', 'My overtime', '/yx/time/overtime'), L('my-presence', 'My work-from-home days', '/yx/time/presence?view=me'))),
-      ...sec('Time settings', when(has('leave.settings.manage'), L('shifts-setup', 'Shifts & patterns', '/yx/time/shifts-setup'), L('time-setup', 'Leave types & policies', '/yx/time/setup'), L('time-holidays', 'Holiday calendars', '/yx/time/setup/holidays'), L('holiday-feeds', 'Holiday feeds', '/yx/time/setup/holiday-feeds'), L('time-locations', 'Locations & geofences', '/yx/time/setup/locations'), L('time-licences', 'Licences', '/yx/time/setup/licences'), L('time-devices', 'Devices & kiosks', '/yx/time/setup/devices'), L('year-end', 'Year-end', '/yx/time/setup/year-end'))),
+      ...sec('Time settings', [
+        // 3044 (PLT-31): the Time & Leave policy points, for those who change them.
+        ...when((has('org.settings.manage') || has('leave.settings.manage')) && !support, L('time-policies', 'Policies', '/yx/time/policies')),
+        ...when(has('leave.settings.manage'), L('shifts-setup', 'Shifts & patterns', '/yx/time/shifts-setup'), L('time-setup', 'Leave types & policies', '/yx/time/setup'), L('time-holidays', 'Holiday calendars', '/yx/time/setup/holidays'), L('holiday-feeds', 'Holiday feeds', '/yx/time/setup/holiday-feeds'), L('time-locations', 'Locations & geofences', '/yx/time/setup/locations'), L('time-licences', 'Licences', '/yx/time/setup/licences'), L('time-devices', 'Devices & kiosks', '/yx/time/setup/devices'), L('year-end', 'Year-end', '/yx/time/setup/year-end')),
+      ]),
     ],
   };
 
@@ -683,6 +687,8 @@ export function buildNav(n: NavInput): NavArea[] {
         // Answer 2905: the company's groups for HR's groups key (and the older staff-groups key).
         ...when(!support && any('people.group.manage', 'users:manage_groups'), L('groups', 'Groups', GROUPS_PAGE)),
         ...when(settingsAdmin, L('custom-fields', 'Custom fields', '/yx/settings/custom-fields')),
+        // Platform tools group 1 (Settings 1.7 Customisation): the company's own request types, System admins.
+        ...when(settingsAdmin && !support, L('request-types', 'Request types', '/yx/settings/request-types')),
         // S-4 (answer 1323): the People & Access settings pages; HR's settings key changes them.
         ...when(settingsView, ...PEOPLE_SETTINGS_PAGES.map(([id, label, slug]) => L(`people-settings-${id}`, label, `${SETTINGS_HOME}/people/${slug}`))),
         // S-6 (answer 1330): the approval policy editor, beside 2.4 Approvals.
@@ -691,6 +697,8 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(settingsView, L('approval-limits', 'Approval limits', '/yx/settings/approval-limits')),
         // Platform tools group 3 (Settings 1.8 Policies, rules & automations): every module's automations, System admins.
         ...when(settingsAdmin && !support, L('automations', 'Automations', '/yx/settings/automations')),
+        // Platform tools group 4 (PLT-59): every automation run, with the kill switches.
+        ...when(settingsAdmin && !support, L('run-log', 'Run log', '/yx/settings/automations/runs')),
         ...when(settingsAdmin && !support, L('lookup-tables', 'Lookup tables', '/yx/settings/lookup-tables')),
         ...when(settingsAdmin && !support, L('validation-rules', 'Validation rules', '/yx/settings/validation-rules')),
         // Answer 1563: the company audit log.

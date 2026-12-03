@@ -15,7 +15,7 @@ import { Switch } from '../../components/choice';
 import { MultiSelect, Select } from '../../components/select';
 import { NumberField } from '../../components/inputs';
 import { ConfirmDialog, Dialog } from '../../components/overlay';
-import { AssistantPanel, PageBanner, type AssistantMessage } from '../../components/notify';
+import { AssistantPanel, PageBanner, useToast, type AssistantMessage } from '../../components/notify';
 import { ConditionBuilder } from '../../components/condition';
 import { BuilderCanvas, VersionCompare, type Flow, type FlowVersion } from '../../components/builder';
 import { formatDate } from '../../lib/format';
@@ -443,9 +443,185 @@ export interface WorkflowRun {
 }
 const RUN_TONE: Record<RunStatus, BadgeTone> = { Running: 'info', Waiting: 'warning', Done: 'success', Failed: 'danger', Stopped: 'neutral', Undone: 'neutral' };
 
+/* ------------------------------------------------------------------ PLT-59 / PLT-60 live */
+
+/**
+ * Platform tools group 4 (PLT-59, PLT-60) live: the company's automation runs on the shared P19 engine. Runs finish in
+ * one go there (no waiting runs yet), so a run is Done, Failed or Stopped (the engine's loop or hourly limit). Retry,
+ * Skip and Undo are not offered: a module action is not known to be safe to run twice or to reverse.
+ */
+export type LiveRunStatus = 'Done' | 'Failed' | 'Stopped';
+export interface LiveRunRow {
+  id: string;
+  workflow: string;
+  version: string;
+  status: LiveRunStatus;
+  started: string;
+  trigger: string;
+  /** Null for a record the reader cannot open (it ran; the record is not shown). */
+  record: string | null;
+  error: string | null;
+}
+export interface LiveRunLog {
+  state: 'loading' | 'ready' | 'error' | 'no-access';
+  onRetry: () => void;
+  /** False while acting for someone else. */
+  canEdit: boolean;
+  runs: LiveRunRow[];
+  workflows: { id: string; name: string; on: boolean }[];
+  limit: number;
+  onOpen: (id: string) => void;
+  onToggle: (id: string, on: boolean) => Promise<unknown>;
+  onPauseAll: () => Promise<{ paused: number }>;
+}
+export interface LiveRunDetail {
+  state: 'loading' | 'ready' | 'error' | 'no-access' | 'not-found';
+  onRetry: () => void;
+  onBack: () => void;
+  run: (LiveRunRow & { depth: number; durationMs: number | null; steps: { type: string; result: string }[]; why: { text: string }[] }) | null;
+}
+const LIVE_RUN_TONE: Record<LiveRunStatus, BadgeTone> = { Done: 'success', Failed: 'danger', Stopped: 'neutral' };
+
+function RunLogOnData({ live }: { live: LiveRunLog }) {
+  const [filters, setFilters] = useState<FilterValue[]>([]);
+  const [failed, setFailed] = useState<string | null>(null);
+  const { toast } = useToast();
+  const statusF = filters.find((f) => f.key === 'status');
+  const shown = live.runs.filter((r) => !statusF || statusF.type !== 'multi' || !statusF.values.length || statusF.values.includes(r.status));
+  const anyOn = live.workflows.some((w) => w.on);
+  const cols: TableColumn<LiveRunRow>[] = [
+    { key: 'wf', header: 'Automation', value: (r) => `${r.workflow} · ${r.version}`, width: 280 },
+    { key: 'status', header: 'Status', type: 'status', value: (r) => r.status, statusTone: (v) => LIVE_RUN_TONE[v as LiveRunStatus] },
+    { key: 'started', header: 'Ran', type: 'date', value: (r) => r.started, render: (r) => when(new Date(r.started)) },
+    { key: 'record', header: 'Record', value: (r) => r.record ?? 'Not shown' },
+    { key: 'err', header: 'Why it stopped', value: (r) => r.error ?? '', width: 280 },
+  ];
+  return (
+    <SettingsFrame active="Run log">
+      <PageHeader
+        title="Run log"
+        description={`Every automation run of the last 30 days (the latest ${live.limit}). Open one to see what it did and why.`}
+        actions={
+          live.canEdit && anyOn ? (
+            <ConfirmDialog
+              trigger={<Button variant="danger" icon={Pause}>Pause all automations</Button>}
+              destructive
+              title={`Pause all ${live.workflows.filter((w) => w.on).length} automations?`}
+              consequence="None of them runs again until you switch it back on, one by one. Each pause is audited."
+              confirmLabel="Pause all automations"
+              onConfirm={async () => {
+                const r = await live.onPauseAll();
+                toast({ tone: 'success', title: `${r.paused} ${r.paused === 1 ? 'automation' : 'automations'} paused` });
+              }}
+            />
+          ) : undefined
+        }
+      />
+      {!anyOn && live.workflows.length > 0 && (
+        <PageBanner tone="warning">Every automation is paused. Switch one back on below; the others stay paused.</PageBanner>
+      )}
+      {failed && <InlineAlert tone="danger" title="That did not go through">{failed}</InlineAlert>}
+      {live.workflows.length > 0 && (
+        <Card title="Kill switch per automation">
+          <div className="yxp-grid">
+            {live.workflows.map((w) => (
+              <Switch
+                key={w.id}
+                label={w.name}
+                checked={w.on}
+                disabled={!live.canEdit}
+                description={w.on ? 'Running' : 'Paused'}
+                onChange={(on) =>
+                  void live.onToggle(w.id, on).then(
+                    () => toast({ tone: 'success', title: on ? `${w.name} is running` : `${w.name} is paused` }),
+                    (e: unknown) => setFailed(e instanceof Error ? e.message : 'That did not go through.'),
+                  )
+                }
+              />
+            ))}
+          </div>
+        </Card>
+      )}
+      <DataTable
+        label="Automation runs"
+        columns={cols}
+        rows={live.state === 'ready' ? shown : []}
+        getRowId={(r) => r.id}
+        state={live.state === 'no-access' ? 'error' : live.state}
+        errorTitle={live.state === 'no-access' ? "You don't have access to the run log." : "We couldn't load the run log."}
+        onRetry={live.onRetry}
+        onRowClick={(r) => live.onOpen(r.id)}
+        filtered={filters.length > 0}
+        onClearFilters={() => setFilters([])}
+        empty={<EmptyState title="No runs in the last 30 days." description="Runs appear here once an automation acts on a record." />}
+        toolbar={<FilterBar fields={[{ key: 'status', label: 'Status', type: 'multi', options: (Object.keys(LIVE_RUN_TONE) as LiveRunStatus[]).map((v) => ({ value: v, label: v })) }]} value={filters} onChange={setFilters} />}
+      />
+    </SettingsFrame>
+  );
+}
+
+function RunDetailOnData({ live }: { live: LiveRunDetail }) {
+  const run = live.run;
+  if (live.state !== 'ready' || !run)
+    return (
+      <SettingsFrame active="Run log">
+        <PageHeader title="Run" actions={<Button onClick={live.onBack}>Run log</Button>} />
+        {live.state === 'loading' && <EmptyState title="Loading the run…" />}
+        {live.state === 'not-found' && <EmptyState title="Not found" description="This run is not in your company's log, or it was more than 30 days ago." action={<Button onClick={live.onBack}>Run log</Button>} />}
+        {(live.state === 'error' || live.state === 'no-access') && <InlineAlert tone="danger" title={live.state === 'no-access' ? "You don't have access to the run log." : "We couldn't load the run."} actions={live.state === 'error' ? <Button size="sm" onClick={live.onRetry}>Retry</Button> : undefined} />}
+      </SettingsFrame>
+    );
+  return (
+    <SettingsFrame active="Run log">
+      <ObjectHeader
+        name={`Run ${run.id.slice(0, 8)}`}
+        icon={Workflow}
+        status={<Badge tone={LIVE_RUN_TONE[run.status]}>{run.status}</Badge>}
+        secondary={`${run.workflow} · ${run.version}`}
+        facts={[
+          { label: 'Ran', value: when(new Date(run.started)) },
+          { label: 'Record', value: run.record ?? 'Not shown (private)' },
+          { label: 'Took', value: run.durationMs == null ? '—' : `${run.durationMs} ms` },
+        ]}
+        actions={<Button onClick={live.onBack}>Run log</Button>}
+      />
+      {run.error && <InlineAlert tone={run.status === 'Failed' ? 'danger' : 'warning'} title={run.status === 'Failed' ? 'This run failed' : 'The engine stopped this run'}>{run.error}</InlineAlert>}
+      <div className="yxp-split">
+        <Card title="What it did">
+          {run.steps.length ? (
+            <ol className="yxp-trace">
+              {run.steps.map((s, i) => (
+                <li key={`${s.type}-${i}`}>
+                  <Badge tone="success">Done</Badge>
+                  <strong>{s.type.replace(/_/g, ' ')}</strong>
+                  <span className="yxp-muted"> · {s.result}</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="yxp-muted">It changed nothing.</p>
+          )}
+        </Card>
+        <Card title="Why it ran">
+          {run.why.length ? (
+            <ol className="yxp-plain">
+              {run.why.map((w, i) => (
+                <li key={i}>{w.text}</li>
+              ))}
+            </ol>
+          ) : (
+            <p className="yxp-muted">No conditions: it runs on every record of its trigger.</p>
+          )}
+        </Card>
+      </div>
+    </SettingsFrame>
+  );
+}
+
 // PLT-59
-export function RunLogScreen({ runs, workflows, allPaused, state = 'ready', defaultStatus }: { runs: WorkflowRun[]; workflows: { name: string; on: boolean }[]; allPaused?: boolean; state?: 'ready' | 'loading' | 'error'; defaultStatus?: RunStatus }) {
+export function RunLogScreen({ runs, workflows, allPaused, state = 'ready', defaultStatus, live }: { runs: WorkflowRun[]; workflows: { name: string; on: boolean }[]; allPaused?: boolean; state?: 'ready' | 'loading' | 'error'; defaultStatus?: RunStatus; live?: LiveRunLog }) {
   const [filters, setFilters] = useState<FilterValue[]>(defaultStatus ? [{ key: 'status', type: 'multi', values: [defaultStatus] }] : []);
+  if (live) return <RunLogOnData live={live} />;
   const statusF = filters.find((f) => f.key === 'status');
   const shown = runs.filter((r) => !statusF || statusF.type !== 'multi' || !statusF.values.length || statusF.values.includes(r.status));
   const cols: TableColumn<WorkflowRun>[] = [
@@ -523,9 +699,10 @@ export function RunLogScreen({ runs, workflows, allPaused, state = 'ready', defa
 /* ================================================================== PLT-60 Run detail with undo */
 
 // PLT-60
-export function RunDetailScreen({ run, steps, trace, phase = 'review' }: { run: WorkflowRun; steps: RunStep[]; trace: TraceStep[]; phase?: 'review' | 'confirm' | 'undone' }) {
+export function RunDetailScreen({ run, steps, trace, phase = 'review', live }: { run: WorkflowRun; steps: RunStep[]; trace: TraceStep[]; phase?: 'review' | 'confirm' | 'undone'; live?: LiveRunDetail }) {
   const plan = planUndo(steps);
   const [open, setOpen] = useState(phase === 'confirm');
+  if (live) return <RunDetailOnData live={live} />;
   return (
     <SettingsFrame active="Run log">
       <ObjectHeader

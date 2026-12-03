@@ -151,11 +151,14 @@ export class OrgSettingsService {
    * Settings S-5 (answers 1326, 1461): the last changes of these settings at the company, newest first, from the audit
    * log (`org.setting.changed`): who, when, where it applies, before and after. The caller checks the keys may be read.
    */
-  async history(ctx: TenantContext, keys: string[], limit: number) {
+  async history(ctx: TenantContext, keys: string[], limit: number, latest = false) {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const want = new Set(keys);
       const rows = await tx.auditLog.findMany({ where: { organizationId: c.organizationId, action: 'org.setting.changed' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: HISTORY_SCAN, select: { id: true, createdAt: true, actorName: true, actorEmail: true, actorRole: true, metadataJson: true } });
-      const hits = rows.map((r) => ({ r, m: parseMeta(r.metadataJson) })).filter((x) => want.has(String(x.m.key))).slice(0, limit);
+      const all = rows.map((r) => ({ r, m: parseMeta(r.metadataJson) })).filter((x) => want.has(String(x.m.key)));
+      // 3044 (PLT-31): `latest`, the newest change of each key (the policies page's "last change"), within the same scan.
+      const seen = new Set<string>();
+      const hits = latest ? all.filter((x) => !seen.has(String(x.m.key)) && seen.add(String(x.m.key))) : all.slice(0, limit);
       const ids = (t: string) => [...new Set(hits.filter((x) => x.m.scopeType === t).map((x) => String(x.m.scopeId)))];
       const [entities, locations] = await Promise.all([
         tx.legalEntity.findMany({ where: { organizationId: c.organizationId, id: { in: ids('legal_entity') } }, select: { id: true, name: true } }),

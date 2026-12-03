@@ -523,6 +523,13 @@ const pretty = (key: string, o: string): string => {
   const w = o.replace(/_/g, ' ');
   return w.charAt(0).toUpperCase() + w.slice(1);
 };
+/** A setting's value in words, as its page shows it (PLT-31 policy points read it too). */
+export function settingWords(key: string, def: RegistryDef | undefined, value: string): string {
+  const one = (o: string) => def?.labels?.[o] ?? pretty(key, o);
+  if (def?.multi) return value ? value.split(',').filter(Boolean).map(one).join(', ') : 'None';
+  if (def?.text) return value || 'None';
+  return one(value);
+}
 const isToggle = (d: RegistryDef) => d.values.length === 2 && ['on,off', 'off,on', 'yes,no', 'no,yes'].includes([...d.values].join(','));
 const truthy = (d: RegistryDef) => (d.values.includes('on') ? 'on' : 'yes');
 const falsy = (d: RegistryDef) => (d.values.includes('off') ? 'off' : 'no');
