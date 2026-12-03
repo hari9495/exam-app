@@ -35,8 +35,6 @@
     "platform-b: PayoutReadinessScreen",
     "platform-b: ReferralScreen",
     "platform-b: RegionMoveScreen",
-    "platform-b: RunDetailScreen",
-    "platform-b: RunLogScreen",
     "platform-b: ScriptEditorScreen",
     "platform-b: TemplateGalleryScreen",
     "platform-b: TrialExtensionDialog",
