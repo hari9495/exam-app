@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RequestSheetPhone, RequestSheetScreen } from './inbox';
+import { ToastProvider } from '../../components/notify';
 import { LiveCustomRequestRecordView, type LiveCustomRequest } from './custom-request-live';
-import { LIVE_CUSTOM_FORM, LIVE_CUSTOM_RECORD } from './request-types-live-samples';
+import { LIVE_CUSTOM_FORM, LIVE_CUSTOM_RECORD, LIVE_CUSTOM_RECORD_EFFECTS } from './request-types-live-samples';
 
 // Platform tools group 1 part 2: raising a company request type, live.
 const requestOf = (over: Partial<LiveCustomRequest> = {}): LiveCustomRequest => ({
@@ -92,6 +93,37 @@ describe('A company request record (live)', () => {
     expect(screen.getByText(/Some answers are personal/)).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'shoes.jpg' }));
     expect(onOpenFile).toHaveBeenCalledWith('f1');
+  });
+
+  it('part 3: what the approval did; a failed effect shows why and, where safe, Retry', async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const onRetryEffect = vi.fn().mockResolvedValue({ status: 'done' });
+    render(<LiveCustomRequestRecordView live={{ state: 'ready', onRetry: vi.fn(), data: LIVE_CUSTOM_RECORD_EFFECTS, onOpenFile: vi.fn(), onBack: vi.fn(), onRetryEffect }} />);
+    expect(screen.getByText('Status: approved, but an effect failed')).toBeInTheDocument();
+    expect(screen.getByText(/Desk request FAC-0042 raised/)).toBeInTheDocument();
+    expect(screen.getByText(/uniform_allow is not an active earning/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
+    await u.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(onRetryEffect).toHaveBeenCalledWith('e2'));
+  });
+
+  it('negative: no Retry without the callback or for an effect not safe to repeat; a failed retry says so', async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const r = render(<LiveCustomRequestRecordView live={{ state: 'ready', onRetry: vi.fn(), data: LIVE_CUSTOM_RECORD_EFFECTS, onOpenFile: vi.fn(), onBack: vi.fn() }} />);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    r.unmount();
+    const notSafe = { ...LIVE_CUSTOM_RECORD_EFFECTS, effects: LIVE_CUSTOM_RECORD_EFFECTS.effects!.map((e) => ({ ...e, retry: false })) };
+    const r2 = render(<LiveCustomRequestRecordView live={{ state: 'ready', onRetry: vi.fn(), data: notSafe, onOpenFile: vi.fn(), onBack: vi.fn(), onRetryEffect: vi.fn() }} />);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    r2.unmount();
+    const onRetryEffect = vi.fn().mockRejectedValue(new Error('Only a failed effect can be retried. Reload the request.'));
+    render(
+      <ToastProvider>
+        <LiveCustomRequestRecordView live={{ state: 'ready', onRetry: vi.fn(), data: LIVE_CUSTOM_RECORD_EFFECTS, onOpenFile: vi.fn(), onBack: vi.fn(), onRetryEffect }} />
+      </ToastProvider>,
+    );
+    await u.click(screen.getByRole('button', { name: 'Retry' }));
+    expect((await screen.findAllByText('Only a failed effect can be retried. Reload the request.')).length).toBeGreaterThan(0);
   });
 
   it('negative: not yours shows not found', () => {

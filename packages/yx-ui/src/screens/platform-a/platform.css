@@ -13,6 +13,7 @@
 
 .yx-plt-narrow { max-width: calc(var(--yx-space-16) * 10); width: 100%; }
 .yx-plt-muted { color: var(--yx-color-text-secondary); font-size: var(--yx-text-sm); margin: 0; }
+.yx-plt-error { color: var(--yx-color-danger-text); font-size: var(--yx-text-sm); margin: 0; }
 .yx-plt-mono { font-family: var(--yx-font-mono); font-size: var(--yx-text-sm); }
 .yx-plt-p { margin: 0; }
 .yx-plt-h { margin: 0; font-size: var(--yx-text-md); font-weight: var(--yx-weight-semibold); }

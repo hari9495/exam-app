@@ -83,6 +83,38 @@ export class PayrollIntakeService {
     });
   }
 
+  /**
+   * Platform tools group 1 part 3: a pay input from an approved company request, left as a draft in Payroll's one-time
+   * pay list (Payroll checks it and sends it for approval; nothing is paid from a draft). Kept once per reference. Any
+   * active earning, deduction or reimbursement of the company (not a statutory one); a locked month rolls to the next.
+   */
+  async forReview(tx: Tx, c: CompanyContext, x: { sourceRef: string; employeeId: string; componentCode: string; amount: string; month: string; reason: string; by: string }) {
+    if (!MONEY.test(x.amount) || D(x.amount).lte(0)) throw new BadRequestException('A pay input is an amount above zero (up to 2 decimals).');
+    if (!MONTH.test(x.month)) throw new BadRequestException('The pay month is YYYY-MM.');
+    if (!x.sourceRef || x.sourceRef.length > 80) throw new BadRequestException('Give the reference of what is paid (up to 80 characters).');
+    const org = c.organizationId;
+    const comp = await tx.payComponent.findFirst({ where: { organizationId: org, code: x.componentCode, status: 'active' } });
+    if (!comp || comp.statutory || !['earning', 'deduction', 'reimbursement'].includes(comp.kind)) throw new BadRequestException(`The pay component ${x.componentCode} is not an active earning, deduction or reimbursement any more.`);
+    const e = await this.employmentOn(tx, org, x.employeeId, `${x.month}-01`, monthRange(x.month).to);
+    return withPayScope(tx, [e.legalEntityId], async () => {
+      const kept = await tx.oneTimePay.findFirst({ where: { organizationId: org, source: 'request', sourceRef: x.sourceRef, status: { not: 'cancelled' } } });
+      if (kept) return { id: kept.id, month: kept.periodStart.toISOString().slice(0, 7), existing: true };
+      let month = x.month;
+      for (let i = 0; i < 12; i++) {
+        const locked = await this.notLocked(tx, org, e.legalEntityId, month).then(() => false, () => true);
+        if (!locked) break;
+        const [y, m] = month.split('-').map(Number);
+        month = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+      }
+      await this.notLocked(tx, org, e.legalEntityId, month);
+      const row = await tx.oneTimePay.create({
+        data: { organizationId: org, legalEntityId: e.legalEntityId, employeeId: x.employeeId, employmentId: e.id, componentCode: comp.code, amount: x.amount, periodStart: asDate(`${month}-01`), rolledFrom: month !== x.month ? asDate(`${x.month}-01`) : null, reason: x.reason.slice(0, 300), status: 'draft', source: 'request', sourceRef: x.sourceRef, createdBy: x.by },
+      });
+      await audit(tx, c, 'payroll.one_time.drafted', 'one_time_pay', row.id, { employeeId: x.employeeId, componentCode: comp.code, month, source: 'request', sourceRef: x.sourceRef });
+      return { id: row.id, month, existing: false };
+    });
+  }
+
   /** Takes back a module's one-time pay that no run has paid yet (a claim re-routed or withdrawn). */
   async cancelOneTime(tx: Tx, c: CompanyContext, x: { source: ModuleSource; sourceRef: string }) {
     const org = c.organizationId;

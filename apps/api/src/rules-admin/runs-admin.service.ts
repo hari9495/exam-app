@@ -3,6 +3,7 @@ import { TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { Tx, inCompany } from '../org-structure/org-structure.service';
 import { AutomationService, type RecordTypeHandler } from '../rules-engine/automation.service';
 import type { TraceRow } from '../rules-engine/conditions';
+import { EFFECT_LABEL, REPEAT_SAFE, type EffectKind } from '../request-types/effects';
 import { explain } from './why';
 
 // Platform tools group 4 part "runs" (PLT-59 run log, PLT-60 run detail): every automation run of the company on the
@@ -19,6 +20,9 @@ export const runStatus = (outcome: string): RunStatus => (outcome === 'matched' 
 const STATUS_OUTCOMES: Record<RunStatus, string[]> = { Done: ['matched'], Failed: ['failed'], Stopped: ['loop_stopped', 'limit_stopped'] };
 /** A check whose condition did not match did nothing: it is not a run (the automation's own record lists it). */
 const RUN_OUTCOMES = [...STATUS_OUTCOMES.Done, ...STATUS_OUTCOMES.Failed, ...STATUS_OUTCOMES.Stopped];
+/** Platform tools group 1 part 3: the effects of approved company requests are runs too (done or failed). */
+const EFFECT_STATUS: Partial<Record<RunStatus, string[]>> = { Done: ['done'], Failed: ['failed'] };
+type EffectRow = { id: string; requestId: string; version: number; kind: string; status: string; error: string | null; result: string | null; updatedAt: Date };
 
 @Injectable()
 export class RunsAdminService {
@@ -68,8 +72,11 @@ export class RunsAdminService {
       });
       const names = new Map(rules.map((r) => [r.id, r.name]));
       const labels = await this.labels(tx, org, runs);
+      const effects = q.ruleId || (q.status && !EFFECT_STATUS[q.status]) ? [] : await tx.customRequestEffect.findMany({ where: { organizationId: org, updatedAt: { gte: new Date(Date.now() - 30 * DAY) }, status: { in: q.status ? EFFECT_STATUS[q.status]! : ['done', 'failed'] } }, orderBy: { updatedAt: 'desc' }, take: RUN_LOG_LIMIT });
+      const typeNames = await this.effectTypes(tx, org, effects);
+      const effectRuns = effects.map((e) => this.effectRun(e, typeNames));
       return {
-        runs: runs.map((r) => ({
+        runs: [...effectRuns, ...runs.map((r) => ({
           id: r.id,
           ruleId: r.ruleId,
           workflow: names.get(r.ruleId) ?? 'A retired automation',
@@ -79,7 +86,9 @@ export class RunsAdminService {
           trigger: r.trigger,
           record: labels.get(`${r.recordType}|${r.recordId}`) ?? null,
           error: r.error,
-        })),
+        }))]
+          .sort((a, b) => b.started.localeCompare(a.started))
+          .slice(0, RUN_LOG_LIMIT),
         workflows: rules.map((r) => ({ id: r.id, name: r.name, on: r.status === 'active', status: r.status, version: r.version })),
         limit: RUN_LOG_LIMIT,
       };
@@ -91,7 +100,13 @@ export class RunsAdminService {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       const r = await tx.automationRun.findFirst({ where: { organizationId: org, id, outcome: { in: RUN_OUTCOMES } } });
-      if (!r) throw new NotFoundException('No such run.');
+      if (!r) {
+        const e = await tx.customRequestEffect.findFirst({ where: { organizationId: org, id, status: { in: ['done', 'failed'] } } });
+        if (!e) throw new NotFoundException('No such run.');
+        const run = this.effectRun(e, await this.effectTypes(tx, org, [e]));
+        // The request itself stays private here (its record shows it to those who may read it).
+        return { ...run, depth: 0, durationMs: null, steps: e.status === 'done' ? [{ type: e.kind, result: e.result ?? '' }] : [], why: [{ text: 'The request it belongs to was approved.' }], retry: e.status === 'failed' && REPEAT_SAFE[e.kind as EffectKind] === true };
+      }
       const rule = await tx.rule.findFirst({ where: { organizationId: org, id: r.ruleId }, select: { name: true, recordType: true, scopeId: true } });
       const h = this.handlerOf(r.recordType);
       const label = (await this.labels(tx, org, [r])).get(`${r.recordType}|${r.recordId}`) ?? null;
@@ -112,6 +127,27 @@ export class RunsAdminService {
         why: explain(Array.isArray(r.trace) ? (r.trace as unknown as TraceRow[]) : [], fields, { hideActual: label == null }),
       };
     });
+  }
+
+  /** The request type names of effect runs (the version the request was made with). */
+  private async effectTypes(tx: Tx, org: string, effects: EffectRow[]) {
+    const reqs = await tx.customRequest.findMany({ where: { organizationId: org, id: { in: [...new Set(effects.map((e) => e.requestId))] } }, select: { id: true, typeId: true } });
+    const types = new Map((await tx.requestType.findMany({ where: { organizationId: org, id: { in: [...new Set(reqs.map((r) => r.typeId))] } }, select: { id: true, name: true } })).map((t) => [t.id, t.name]));
+    return new Map(reqs.map((r) => [r.id, types.get(r.typeId) ?? 'A company request']));
+  }
+
+  private effectRun(e: EffectRow, typeNames: Map<string, string>) {
+    return {
+      id: e.id,
+      ruleId: null,
+      workflow: `${typeNames.get(e.requestId) ?? 'A company request'}: ${EFFECT_LABEL[e.kind as EffectKind] ?? e.kind}`,
+      version: `v${e.version}`,
+      status: (e.status === 'done' ? 'Done' : 'Failed') as RunStatus,
+      started: e.updatedAt.toISOString(),
+      trigger: 'request_approved',
+      record: null,
+      error: e.error,
+    };
   }
 
   /** Pauses every active automation of the company (each pause audited, as one by one). Returns how many. */

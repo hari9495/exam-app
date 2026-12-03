@@ -17,6 +17,21 @@ export const LIVE_REQUEST_TYPE: RequestTypeRecord = {
   mobile: true,
   attachments: false,
   effect: 'record',
+  effects: [
+    { kind: 'desk_request', itemId: 'i1' },
+    { kind: 'pay_input', componentCode: 'uniform_allow', amountField: 'quantity', monthField: null },
+  ],
+  effectOptions: {
+    max: 3,
+    kinds: [
+      { value: 'desk_request', label: 'Task on a service desk', repeatSafe: false },
+      { value: 'document_request', label: 'Ask for a document', repeatSafe: true },
+      { value: 'pay_input', label: 'Pay input for Payroll to check', repeatSafe: true },
+    ],
+    deskItems: [{ value: 'i1', label: 'Issue uniform from stores' }],
+    documentTypes: [{ value: 'medical_cert', label: 'Medical certificate' }],
+    payComponents: [{ value: 'uniform_allow', label: 'Uniform allowance (uniform_allow)' }],
+  },
   status: 'published',
   publishedVersion: 2,
   version: 6,
@@ -89,4 +104,16 @@ export const LIVE_CUSTOM_RECORD: CustomRequestRecord = {
   answers: { item: 'shoes', quantity: 1, photo: 'f1' },
   files: { f1: { name: 'shoes.jpg', scan: 'clean' } },
   sensitiveHidden: true,
+};
+
+// Part 3: an approved request whose pay input failed (the desk task was raised).
+export const LIVE_CUSTOM_RECORD_EFFECTS: CustomRequestRecord = {
+  ...LIVE_CUSTOM_RECORD,
+  id: 'r2',
+  status: 'approved',
+  effectFailed: true,
+  effects: [
+    { id: 'e1', label: 'Task on a service desk', status: 'done', result: 'Desk request FAC-0042 raised', error: null, retry: false },
+    { id: 'e2', label: 'Pay input for Payroll to check', status: 'failed', result: null, error: 'The pay component uniform_allow is not an active earning, deduction or reimbursement any more.', retry: true },
+  ],
 };

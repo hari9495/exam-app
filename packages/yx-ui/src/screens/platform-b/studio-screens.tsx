@@ -478,7 +478,9 @@ export interface LiveRunDetail {
   state: 'loading' | 'ready' | 'error' | 'no-access' | 'not-found';
   onRetry: () => void;
   onBack: () => void;
-  run: (LiveRunRow & { depth: number; durationMs: number | null; steps: { type: string; result: string }[]; why: { text: string }[] }) | null;
+  run: (LiveRunRow & { depth: number; durationMs: number | null; steps: { type: string; result: string }[]; why: { text: string }[]; retry?: boolean }) | null;
+  /** Platform tools group 1 part 3: a failed effect of an approved request, of a kind safe to run again. */
+  onRetryEffect?: () => Promise<{ status: string }>;
 }
 const LIVE_RUN_TONE: Record<LiveRunStatus, BadgeTone> = { Done: 'success', Failed: 'danger', Stopped: 'neutral' };
 
@@ -560,6 +562,28 @@ function RunLogOnData({ live }: { live: LiveRunLog }) {
   );
 }
 
+/** Runs a failed request effect again (it is safe to repeat: the server checks that again). */
+function RetryEffect({ onRetry }: { onRetry: () => Promise<{ status: string }> }) {
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      const r = await onRetry();
+      toast({ tone: r.status === 'done' ? 'success' : 'error', title: r.status === 'done' ? 'Effect run again' : 'It failed again' });
+    } catch (e) {
+      toast({ tone: 'error', title: e instanceof Error && e.message ? e.message : 'That did not go through.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button size="sm" loading={busy} onClick={() => void go()}>
+      Retry
+    </Button>
+  );
+}
+
 function RunDetailOnData({ live }: { live: LiveRunDetail }) {
   const run = live.run;
   if (live.state !== 'ready' || !run)
@@ -585,7 +609,15 @@ function RunDetailOnData({ live }: { live: LiveRunDetail }) {
         ]}
         actions={<Button onClick={live.onBack}>Run log</Button>}
       />
-      {run.error && <InlineAlert tone={run.status === 'Failed' ? 'danger' : 'warning'} title={run.status === 'Failed' ? 'This run failed' : 'The engine stopped this run'}>{run.error}</InlineAlert>}
+      {run.error && (
+        <InlineAlert
+          tone={run.status === 'Failed' ? 'danger' : 'warning'}
+          title={run.status === 'Failed' ? 'This run failed' : 'The engine stopped this run'}
+          actions={run.retry && live.onRetryEffect ? <RetryEffect onRetry={live.onRetryEffect} /> : undefined}
+        >
+          {run.error}
+        </InlineAlert>
+      )}
       <div className="yxp-split">
         <Card title="What it did">
           {run.steps.length ? (
