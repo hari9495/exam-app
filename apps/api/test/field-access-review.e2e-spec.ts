@@ -1,3 +1,5 @@
+// Letters here come from the dev-fake PDF converter, as in the other letter specs (CI runs no Gotenberg).
+process.env.LETTER_PDF_CONVERTER = 'dev-fake';
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
