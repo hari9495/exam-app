@@ -1,5 +1,6 @@
 // P22 Workflow Studio & AI assistant: PLT-55…64.
 import { LiveTryDrawer, type LiveTry } from './try-live';
+import { LiveTemplateGallery, LiveWorkflowStudio, LiveWorkflowVersions, type LiveTemplates, type LiveWorkflowStudio as LiveStudio, type LiveWorkflowVersions as LiveVersions } from './workflows-live';
 import { useState, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, Code, Lock, Pause, Play, RotateCcw, SkipForward, Square, Undo2, Workflow } from 'lucide-react';
 import { Button, Link } from '../../components/button';
@@ -66,8 +67,13 @@ export interface StudioProps {
   simple?: { rule: Rule };
 }
 
-// PLT-55
-export function WorkflowStudioScreen({ name, schema, flow, version, status, policies, loops, defaultTab = 'canvas', paused, simple }: StudioProps) {
+// PLT-55 (workflow runner part 1: live with `live`)
+export function WorkflowStudioScreen(props: StudioProps | { live: LiveStudio }) {
+  if ('live' in props) return <LiveWorkflowStudio live={props.live} />;
+  return <StudioDesign {...props} />;
+}
+
+function StudioDesign({ name, schema, flow, version, status, policies, loops, defaultTab = 'canvas', paused, simple }: StudioProps) {
   const [trigger, setTrigger] = useState<string | null>('date');
   const loopErrors = loops.filter((l) => !l.max);
   if (simple)
@@ -196,8 +202,13 @@ export interface Template {
   update?: { from: string; to: string; change: string };
 }
 
-// PLT-56
-export function TemplateGalleryScreen({ templates, filter, updateOpen }: { templates: Template[]; filter?: string; updateOpen?: string }) {
+// PLT-56 (workflow runner part 1: live with `live`)
+export function TemplateGalleryScreen(props: { templates: Template[]; filter?: string; updateOpen?: string } | { live: LiveTemplates }) {
+  if ('live' in props) return <LiveTemplateGallery live={props.live} />;
+  return <GalleryDesign {...props} />;
+}
+
+function GalleryDesign({ templates, filter, updateOpen }: { templates: Template[]; filter?: string; updateOpen?: string }) {
   const [module, setModule] = useState<string | null>(filter ?? null);
   const [upd, setUpd] = useState<string | null>(updateOpen ?? null);
   const shown = templates.filter((t) => !module || t.module === module);
@@ -374,8 +385,13 @@ export interface VersionMeta {
   approval?: 'needed' | 'approved' | 'not needed';
 }
 
-// PLT-58
-export function WorkflowVersionsScreen({ name, schema, versions, meta, persona }: { name: string; schema: RuleSchema; versions: FlowVersion[]; meta: VersionMeta[]; persona: 'owner' | 'approver' }) {
+// PLT-58 (workflow runner part 1: live with `live`)
+export function WorkflowVersionsScreen(props: { name: string; schema: RuleSchema; versions: FlowVersion[]; meta: VersionMeta[]; persona: 'owner' | 'approver' } | { live: LiveVersions }) {
+  if ('live' in props) return <LiveWorkflowVersions live={props.live} />;
+  return <VersionsDesign {...props} />;
+}
+
+function VersionsDesign({ name, schema, versions, meta, persona }: { name: string; schema: RuleSchema; versions: FlowVersion[]; meta: VersionMeta[]; persona: 'owner' | 'approver' }) {
   const draft = versions.find((v) => v.status === 'draft');
   const m = (id: string) => meta.find((x) => x.id === id);
   const cols: TableColumn<FlowVersion>[] = [

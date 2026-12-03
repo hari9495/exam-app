@@ -1,0 +1,29 @@
+'use client';
+
+import { useParams, useRouter } from 'next/navigation';
+import { WorkflowStudioScreen, type WorkflowRecord } from '@yukthix/ui/frame';
+import { rulesState } from '../../../../../../lib/yx-rules-admin';
+import { useWorkflows, useWorkflowsWrite } from '../../../../../../lib/yx-workflows';
+
+// Settings › Workflows › a workflow (PLT-55 studio): the draft on the canvas, Save draft, Publish the next version.
+export default function YxWorkflowStudioPage() {
+  const id = String(useParams()?.id ?? '');
+  const router = useRouter();
+  const path = id ? `/${encodeURIComponent(id)}` : null;
+  const q = useWorkflows<WorkflowRecord>(path);
+  const write = useWorkflowsWrite();
+  return (
+    <WorkflowStudioScreen
+      live={{
+        state: rulesState(q),
+        onRetry: () => void q.refetch(),
+        data: q.data ?? null,
+        onSave: (input, version) => write<{ version: number; problems: string[] }>(path!, 'PUT', { ...input, version }),
+        onPublish: (version, note) => write(`${path}/publish`, 'POST', { version, ...(note ? { note } : {}) }),
+        onRetire: (version) => write(`${path}/retire`, 'POST', { version }),
+        onVersions: () => router.push(`/yx/settings/workflows/${encodeURIComponent(id)}/versions`),
+        onBack: () => router.push('/yx/settings/workflows'),
+      }}
+    />
+  );
+}

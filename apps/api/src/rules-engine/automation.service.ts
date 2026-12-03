@@ -75,6 +75,9 @@ export interface RecordTypeHandler {
   webhookBody(loaded: Loaded, recordId: string): Record<string, unknown>;
   /** Tell the rule's admins it failed or stopped (in-app). */
   tellAdmins(org: string, scopeId: string | null, ruleId: string, ruleName: string, why: string): Promise<void>;
+  /** Workflow runner (3062): the record type in words, and the scopes a workflow may be for (e.g. the company's desks). */
+  label?: string;
+  scopes?(tx: Tx, org: string): Promise<{ id: string; name: string }[]>;
 }
 
 export interface RuleInput {
@@ -162,6 +165,11 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
 
   register(h: RecordTypeHandler) {
     this.handlers.set(h.key, h);
+  }
+
+  /** Every registered record type (read only; the workflow studio's record-type list). */
+  recordTypes(): RecordTypeHandler[] {
+    return [...this.handlers.values()];
   }
 
   handler(key: string): RecordTypeHandler {
