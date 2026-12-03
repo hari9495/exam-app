@@ -56,6 +56,7 @@ export const NOT_STORED_FILES: Readonly<Record<string, string>> = {
   'assistant_conversations.ticket_ref': 'ticket number',
   'lookup_rows.notice_ref': 'a settlement or award reference (text)',
   'request_types.attachments': 'whether files may be attached (yes or no)',
+  'workflow_waits.resume_at': 'when a waiting workflow run resumes (a time, not a CV)',
   'learning_course_items.url': 'a course link (a web address)',
   'learning_skill_levels.evidence': 'what the level was confirmed from (text)',
   'learning_skill_suggestions.evidence': 'what the suggestion is from (text)',

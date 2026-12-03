@@ -27,6 +27,10 @@ export interface RuleSchema {
   fields: RuleField[];
   /** People and roles for Notify and Require approval. */
   recipients: RuleOption[];
+  /** Fields an "Update record" step may set (default: the condition fields); a choice field's value is picked from its options. */
+  updatable?: RuleField[];
+  /** Waits are set in hours (1 to 720) and end by themselves (the workflow runner), instead of days with a timeout. */
+  waitHours?: boolean;
 }
 
 export type RuleOperator = 'is' | 'is_not' | 'one_of' | 'gt' | 'lt' | 'between' | 'contains' | 'empty';
