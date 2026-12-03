@@ -137,7 +137,8 @@ describe('Item 106: field access, security review', () => {
     if (req.status !== 201) throw new Error(`request: ${req.status} ${JSON.stringify(req.body)}`);
     // The address proof letter (it carries the home address), made live by the admin (review 9).
     const t = (await api('admin', 'post', '/letters/templates/starter').send({ letterType: 'address_proof' }).expect(201)).body;
-    await api('admin', 'get', `/letters/templates/${t.id}/preview`).expect(200);
+    // Shows the refusal's own message if the preview is refused (it differed on CI once).
+    { const r = await api('admin', 'get', `/letters/templates/${t.id}/preview`); expect(r.status === 200 ? 'ok' : `${r.status} ${JSON.stringify(r.body)}`).toBe('ok'); }
     await api('admin', 'post', `/letters/templates/${t.id}/activate`).expect(200);
     ids.tplAddress = t.id;
     // An address proof letter for Arjun's own employment, waiting to be made (review 9: the register and the file).
