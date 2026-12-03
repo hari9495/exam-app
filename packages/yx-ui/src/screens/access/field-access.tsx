@@ -188,6 +188,7 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewKey]);
   const preview = live ? (livePreview ?? undefined) : field && role && target && !same ? props.preview?.(field.key, role.id, target) : undefined;
+  const note = livePreview?.note;
   const close = () => {
     setFailed(null);
     setEditing(null);
@@ -397,8 +398,8 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
                 Give the role its own key in Roles & access first (a second System Admin approves that), or keep it Masked.
               </InlineAlert>
             )}
-            {preview && !beyond && 'note' in preview && preview.note && <InlineAlert tone="info" title="This role does not see the field">{preview.note}</InlineAlert>}
-            {preview && !beyond && !('note' in preview && preview.note) && (
+            {preview && !beyond && note && <InlineAlert tone="info" title="This role does not see the field">{note}</InlineAlert>}
+            {preview && !beyond && !note && (
               <Card title="Before you save: who this changes">
                 <DescriptionList
                   items={[
