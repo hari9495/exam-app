@@ -6,6 +6,7 @@ import { SETTINGS } from '../org-structure/settings-registry';
 import { settingFor } from '../people/probation';
 import { todayIst } from '../org-structure/org-validation';
 import { type FieldDef, type Group, type RecordValues, RuleError, evaluate, parseGroup } from '../rules-engine/conditions';
+import { formSchema, type FormDef } from '../rules-engine/forms';
 import type { ApproverSpec, ApprovalsEngine, FrozenStep, StepSpec, SubmitInput } from './approvals-engine.service';
 import { LIMIT_FAMILIES, MAX_HOLDERS, familyOf } from './approver-kinds';
 
@@ -71,6 +72,34 @@ export const POLICY_TYPES: PolicyType[] = [
   { key: 'letter.issue', label: 'Letter', group: 'Exits and letters', mode: 'addon', fields: [] },
 ];
 const TYPES = new Map(POLICY_TYPES.map((t) => [t.key, t]));
+
+/**
+ * Platform tools group 1 (PLT-24): a company's own request types route through this editor too, as 'custom.<type id>'.
+ * Their values for conditions are the form's answers (a published version's form, else the draft); with no saved policy
+ * they take the starter route: the reporting manager, then HR.
+ */
+export const CUSTOM_GROUP = 'Custom requests';
+const CUSTOM = /^custom\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+export const customPolicyKey = (typeId: string) => `custom.${typeId}`;
+export const CUSTOM_STARTER: PolicyStep[] = [
+  { name: 'Reporting manager', approver: 'manager', mode: 'any' },
+  { name: 'HR', approver: 'hr', mode: 'any' },
+];
+export const CUSTOM_BUILT_IN = 'Reporting manager, then HR (the starter route)';
+async function customType(tx: Tx, org: string, type: string): Promise<PolicyType | undefined> {
+  const m = CUSTOM.exec(type);
+  if (!m) return undefined;
+  const r = await tx.requestType.findFirst({ where: { organizationId: org, id: m[1]!.toLowerCase(), status: { not: 'retired' } } });
+  if (!r) return undefined;
+  const v = r.publishedVersion ? await tx.requestTypeVersion.findFirst({ where: { organizationId: org, typeId: r.id, version: r.publishedVersion }, select: { form: true } }) : null;
+  const form = (v?.form ?? r.draft) as unknown as FormDef;
+  return { key: type, label: r.name, group: CUSTOM_GROUP, mode: 'full', fields: formSchema({ sections: Array.isArray(form?.sections) ? form.sections : [] }).filter((f) => !f.key.startsWith('requester.')) };
+}
+/** A built-in request type, or one of the company's own (null for neither). */
+export async function policyTypeIn(tx: Tx, org: string, type: string): Promise<PolicyType | undefined> {
+  return TYPES.get(type) ?? customType(tx, org, type);
+}
+const fieldsOf = (t: PolicyType) => t.fields.filter((f) => !f.key.endsWith('_id'));
 /** The values a request type declares for conditions (none for types outside the editor). */
 export const declaredFields = (type: string): FieldDef[] => TYPES.get(type)?.fields ?? [];
 /** The fields a condition may test: ids (such as the hiring manager) are carried but never compared. */
@@ -199,8 +228,7 @@ export function checkSteps(input: unknown, type = '', where = ''): PolicyStep[] 
 }
 
 /** The checked policy: rules (up to 10, each a name, a condition on the type's values and its steps) and the otherwise steps. */
-export function checkBody(type: string, input: { rules?: unknown; steps?: unknown }): PolicyBody {
-  const fields = conditionFields(type);
+export function checkBody(type: string, input: { rules?: unknown; steps?: unknown }, fields: FieldDef[] = conditionFields(type)): PolicyBody {
   const rawRules = input.rules ?? [];
   if (!Array.isArray(rawRules) || rawRules.length > MAX_RULES) throw new BadRequestException(`Use up to ${MAX_RULES} rules.`);
   if (rawRules.length && !fields.length) throw new BadRequestException('This request type sends no values to test, so it has one route: use the "otherwise" steps only.');
@@ -356,9 +384,10 @@ export class ApprovalPolicies {
 
   /** The route to use for this request at this company, or null for the module's built-in steps. */
   async stepsFor(tx: Tx, c: CompanyContext, type: string, values: RecordValues = {}, fields: FieldDef[] = declaredFields(type)): Promise<ChosenRoute | null> {
-    const t = TYPES.get(type);
+    const t = await policyTypeIn(tx, c.organizationId, type);
     if (!t || t.mode === 'locked') return null;
     const row = await tx.approvalPolicy.findFirst({ where: { organizationId: c.organizationId, requestType: type } });
+    if (!row && t.group === CUSTOM_GROUP) return this.choose(tx, c, type, { rules: [], steps: CUSTOM_STARTER }, 0, values, fieldsOf(t));
     return row ? this.choose(tx, c, type, bodyOf(row), row.version, values, fields) : null;
   }
 
@@ -373,10 +402,12 @@ export class ApprovalPolicies {
       const rows = await tx.approvalPolicy.findMany({ where: { organizationId: c.organizationId } });
       const users = await tx.user.findMany({ where: { organizationId: c.organizationId, id: { in: rows.flatMap((r) => (r.updatedBy ? [r.updatedBy] : [])) } }, select: { id: true, name: true, email: true } });
       const h = await this.hours(tx, c);
+      const own = await tx.requestType.findMany({ where: { organizationId: c.organizationId, status: { not: 'retired' } }, orderBy: { name: 'asc' }, take: 50, select: { id: true } });
+      const custom = (await Promise.all(own.map((r) => customType(tx, c.organizationId, customPolicyKey(r.id))))).filter((t): t is PolicyType => Boolean(t));
       return {
         remindHours: h.remind,
         escalateHours: h.escalate,
-        types: POLICY_TYPES.map((t) => {
+        types: [...POLICY_TYPES, ...custom].map((t) => {
           const r = t.mode === 'locked' ? undefined : rows.find((x) => x.requestType === t.key);
           const body = r ? bodyOf(r) : null;
           const by = r?.updatedBy ? users.find((u) => u.id === r.updatedBy) : undefined;
@@ -385,13 +416,13 @@ export class ApprovalPolicies {
             label: t.label,
             group: t.group,
             mode: t.mode,
-            fields: conditionFields(t.key),
+            fields: fieldsOf(t),
             family: familyOf(t.key),
             payKey: PAY_APPROVE_KEYS[t.key] ?? null,
             steps: body?.steps ?? null,
             rules: body?.rules ?? [],
-            builtIn: BUILT_IN_WORDS[t.key] ?? '',
-            approvers: body ? [...body.rules.map((x) => `${x.name}: ${routeWords(x.steps)}`), `${body.rules.length ? `${OTHERWISE}: ` : ''}${routeWords(body.steps)}`].join('; ') : BUILT_IN_WORDS[t.key]!,
+            builtIn: BUILT_IN_WORDS[t.key] ?? (t.group === CUSTOM_GROUP ? CUSTOM_BUILT_IN : ''),
+            approvers: body ? [...body.rules.map((x) => `${x.name}: ${routeWords(x.steps)}`), `${body.rules.length ? `${OTHERWISE}: ` : ''}${routeWords(body.steps)}`].join('; ') : (BUILT_IN_WORDS[t.key] ?? CUSTOM_BUILT_IN),
             version: r?.version ?? 0,
             updatedBy: by ? by.name?.trim() || by.email : null,
             updatedAt: r?.updatedAt.toISOString() ?? null,
@@ -405,13 +436,13 @@ export class ApprovalPolicies {
   async save(ctx: Ctx, type: string, input: { steps?: unknown; rules?: unknown }, version: number) {
     if (!ctx.userId) throw new ForbiddenException('Sign in to change approval policies.');
     const c = ctxOf(ctx);
-    const t = TYPES.get(type);
+    const t = await this.tenantPrisma.forTenant(c, (tx) => policyTypeIn(tx, c.organizationId, type));
     const raw = [...(Array.isArray(input.steps) ? input.steps : []), ...(Array.isArray(input.rules) ? input.rules.flatMap((r) => (Array.isArray((r as PolicyRule)?.steps) ? (r as PolicyRule).steps : [])) : [])] as Partial<PolicyStep>[];
     // Review item 4: the pay key check comes first, so someone without it learns nothing more about pay types.
     if (PAY_APPROVE_KEYS[type]) await this.tenantPrisma.forTenant(c, (tx) => this.payKeyOfEditor(tx, c, type));
     if (!t) throw new NotFoundException('This request type has no approval policy here.');
     if (t.mode === 'locked') throw new BadRequestException(`${t.label} approvals are built in and cannot change.`);
-    const body = checkBody(type, input);
+    const body = checkBody(type, input, fieldsOf(t));
     await this.tenantPrisma.forTenant(c, async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`approval-policy:${c.organizationId}:${type}`}))`;
       await this.checkCompany(tx, c, type, [...body.steps, ...body.rules.flatMap((r) => r.steps)]);
@@ -526,7 +557,7 @@ export class ApprovalPolicies {
     if (!ctx.userId) throw new ForbiddenException('Sign in to change approval policies.');
     const c = ctxOf(ctx);
     if (PAY_APPROVE_KEYS[type]) await this.tenantPrisma.forTenant(c, (tx) => this.payKeyOfEditor(tx, c, type));
-    const t = TYPES.get(type);
+    const t = await this.tenantPrisma.forTenant(c, (tx) => policyTypeIn(tx, c.organizationId, type));
     if (!t || t.mode === 'locked') throw new NotFoundException('This request type has no approval policy here.');
     await this.tenantPrisma.forTenant(c, async (tx) => {
       const before = await tx.approvalPolicy.findFirst({ where: { organizationId: c.organizationId, requestType: type } });
@@ -545,11 +576,11 @@ export class ApprovalPolicies {
    */
   async tryIt(ctx: Ctx, engine: ApprovalsEngine, type: string, input: { values?: Record<string, unknown>; requestId?: string; personId?: string; draft?: { steps?: unknown; rules?: unknown } }) {
     const c = ctxOf(ctx);
-    const t = TYPES.get(type);
+    const t = await this.tenantPrisma.forTenant(c, (tx) => policyTypeIn(tx, c.organizationId, type));
     if (!t) throw new NotFoundException('This request type has no approval policy here.');
-    const draft = input.draft ? checkBody(type, input.draft) : null;
+    const draft = input.draft ? checkBody(type, input.draft, fieldsOf(t)) : null;
     return this.tenantPrisma.forTenant(c, async (tx) => {
-      const fields = declaredFields(type);
+      const fields = t.group === CUSTOM_GROUP ? fieldsOf(t) : declaredFields(type);
       let sub: SubmitInput;
       if (input.requestId) {
         const r = await tx.wfRequest.findFirst({ where: { organizationId: c.organizationId, id: input.requestId, requestType: type } });
@@ -574,7 +605,7 @@ export class ApprovalPolicies {
         };
       } else {
         const values: Record<string, string | number> = {};
-        for (const f of conditionFields(type)) {
+        for (const f of fieldsOf(t)) {
           const v = input.values?.[f.key];
           if (v === undefined || v === null || v === '') continue;
           if ((f.type === 'number' || f.type === 'money') && (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1e12)) throw new BadRequestException(`Enter a number for "${f.label}".`);
@@ -587,7 +618,7 @@ export class ApprovalPolicies {
         sub = { type, subjectType: 'try', subjectId: '00000000-0000-0000-0000-000000000000', title: 'Try it', summary: [], subjectPersonId: person?.id ?? null, requesterUserId: emp?.userId ?? null, raisedByUserId: emp?.userId ?? null, steps: [], payload: values, payloadFields: [], fallbackUserIds: [], alwaysRoute: true };
       }
       const row = await tx.approvalPolicy.findFirst({ where: { organizationId: c.organizationId, requestType: type } });
-      const body = draft ?? (row && t.mode !== 'locked' ? bodyOf(row) : null);
+      const body = draft ?? (row && t.mode !== 'locked' ? bodyOf(row) : t.group === CUSTOM_GROUP ? { rules: [], steps: CUSTOM_STARTER } : null);
       const chosen = body ? await this.choose(tx, c, type, body, row?.version ?? 0, sub.payload, fields) : null;
       const out = await engine.route(tx, c, sub, chosen);
       const ids = [...new Set(out.steps.flatMap((s) => s.approverIds))];
@@ -595,7 +626,7 @@ export class ApprovalPolicies {
       const companySteps = new Set(chosen?.steps.map((s) => s.name) ?? []);
       return {
         rule: out.rule,
-        values: Object.fromEntries(conditionFields(type).map((f) => [f.key, (sub.payload as Record<string, unknown>)[f.key] ?? null])),
+        values: Object.fromEntries(fieldsOf(t).map((f) => [f.key, (sub.payload as Record<string, unknown>)[f.key] ?? null])),
         // On sample values the module's own steps are not known (it adds them at submit): say so in words.
         builtIn: input.requestId ? null : t.mode === 'addon' || !chosen ? (BUILT_IN_WORDS[type] ?? null) : null,
         steps: out.steps.map((s) => ({

@@ -24,6 +24,7 @@ import { DesktopFrame, PhoneFrame } from '../_kit/frames';
 import { TODAY } from '../_kit/data';
 import { DiffTable, ListPage, Tile, Workspace, settingsPanel, toneFor } from './platform-kit';
 import { at } from './platform-data';
+import { LiveRequestTypeBuilder, LiveRequestTypesScreen, type LiveRequestType, type LiveRequestTypes, type RequestTypeRow } from './request-types-live';
 
 const custPanel = () => settingsPanel('1.7 Customisation');
 
@@ -416,7 +417,26 @@ export function LayoutBuilderScreen({ preview = 'desk', role = 'hr', ruleOpen, h
 
 /* ================================================================ PLT-24 Custom request-type builder */
 
-export function RequestTypeBuilderScreen({ current = 'layout', effect = 'create' }: { current?: string; effect?: string }) {
+/** Group 1 part 1 (PLT-24 list, kit first): the company's request types; a row opens the builder. */
+export function RequestTypesScreen({ rows = [], state = 'ready', live }: { rows?: RequestTypeRow[]; state?: 'ready' | 'loading' | 'error'; live?: LiveRequestTypes }) {
+  return (
+    <DesktopFrame area="settings" panelTitle="Settings" panel={custPanel()}>
+      <LiveRequestTypesScreen live={live ?? { state, onRetry: () => {}, rows, used: rows.filter((r) => r.status !== 'retired').length, limit: 50, onOpen: () => {}, onCreate: async () => ({ id: 'new' }) }} />
+    </DesktopFrame>
+  );
+}
+
+export function RequestTypeBuilderScreen(props: { current?: string; effect?: string } | { live: LiveRequestType }) {
+  if ('live' in props)
+    return (
+      <DesktopFrame area="settings" panelTitle="Settings" panel={custPanel()}>
+        <LiveRequestTypeBuilder live={props.live} />
+      </DesktopFrame>
+    );
+  return <SampleRequestTypeBuilder {...props} />;
+}
+
+function SampleRequestTypeBuilder({ current = 'layout', effect = 'create' }: { current?: string; effect?: string }) {
   const [eff, setEff] = useState(effect);
   return (
     <DesktopFrame area="settings" panelTitle="Settings" panel={custPanel()}>

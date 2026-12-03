@@ -21,5 +21,5 @@ export default function YxMyRequestsPage() {
   const state = mine.isLoading ? 'loading' : mine.isError ? 'error' : 'ready';
   // T2-H: on a phone, the designed phone list with the same call; New request opens the phone's type picker.
   if (phone) return <MyRequestsPhone rows={rows} live={{ state, onRetry: () => void mine.refetch(), ...(pickerRows(nav).length ? { newHref: '/yx/requests/new' } : {}), onNavigate: (href) => router.push(href) }} />;
-  return <MyRequestsScreen rows={rows} state={state} live={{ onRetry: () => void mine.refetch() }} />;
+  return <MyRequestsScreen rows={rows} state={state} live={{ onRetry: () => void mine.refetch(), onOpen: (href) => router.push(href) }} />;
 }

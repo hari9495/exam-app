@@ -19,6 +19,7 @@ import { useCurrentUser } from '../../../lib/hooks/useCurrentUser';
 import { useMarkAllNotificationsRead, useMarkNotificationRead } from '../../../lib/hooks/useNotifications';
 import { useBellItems } from '../../../lib/yx-bell';
 import { newRequestTypes, useYxPalette } from '../../../lib/yx-palette';
+import { useCustomRequestTypes } from '../../../lib/yx-custom-requests';
 import { TourHost } from '../../../lib/yx-tours';
 import { AvailabilityBanner, type CurrentIncident } from '@yukthix/ui/desk';
 import { decodeJwtPayload } from '../../../lib/jwt';
@@ -217,6 +218,8 @@ function Frame({ children }: { children: React.ReactNode }) {
 
   // T2-F 81 (answer 2886): "+ New": the request types this person may raise (never in a support session).
   const newTypes = support ? [] : newRequestTypes(withAccount(nav, { support, employee }), { self: employee, help: true, job: perms.has('ats.requisition.raise') });
+  // Platform tools group 1 part 2: hooks before the loading return.
+  const customTypes = useCustomRequestTypes(!support);
 
   // T2-F 80 (answer 2885): the rail's "last used" slot: opening a page in an area that is not on this person's rail
   // keeps it (and the page) in this browser; nothing shows until one is used. Only once the menu (grants) is known.
@@ -263,6 +266,9 @@ function Frame({ children }: { children: React.ReactNode }) {
   const top = shown.sections[0]?.items[0];
   const crumbs = hit && top && (hit.link.id !== top.id || pathname !== hit.link.href) ? [{ label: shown.title, href: top.href }, { label: hit.link.label }] : undefined;
   const go = (href: string) => router.push(href);
+  // Platform tools group 1 part 2: the company's own published request types in "+ New" (not offered on the phone when
+  // the type is desk-only).
+  const custom = (customTypes.data?.types ?? []).filter((t) => !phone || t.mobile).map((t) => ({ id: t.id, name: t.name, description: t.description, href: `/yx/me/requests/new/${t.id}` }));
 
   const mfaMissing = Boolean(mfa.data?.required && mfa.data.factors.length === 0);
   const mfaOverdue = mfaMissing && new Date(mfa.data!.enrolmentDueAt) <= new Date();
@@ -342,7 +348,7 @@ function Frame({ children }: { children: React.ReactNode }) {
       railItems={rail}
       live={{
         onNavigate: go,
-        ...(newTypes.length ? { onNew: () => setNewOpen(true) } : {}),
+        ...(newTypes.length || custom.length ? { onNew: () => setNewOpen(true) } : {}),
         lastUsed: lastArea && !rail.some((r) => r.id === lastArea.area) ? { ...SCREEN_RAIL.find((r) => r.id === lastArea.area)!, href: lastArea.href } : null,
         // T2-H: on a phone, Search opens the designed full-screen phone search.
         onSearch: () => (phone ? go('/yx/search') : setPaletteOpen(true)),
@@ -384,7 +390,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         tabBadges: { requests: counts.data?.approvals ?? 0 },
         overlays: (
           <>
-            {newTypes.length > 0 && <RequestSheetScreen live={{ open: newOpen, onOpenChange: setNewOpen, types: newTypes, onPick: go }} />}
+            {newTypes.length + custom.length > 0 && <RequestSheetScreen live={{ open: newOpen, onOpenChange: setNewOpen, types: newTypes, onPick: go, custom }} />}
             <CommandPalette
               groups={palette.groups}
               open={paletteOpen}

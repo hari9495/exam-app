@@ -114,6 +114,8 @@ export interface MyRequest {
   raisedBy?: string;
   /** Leave: first day, so approved leave that hasn't started can be cancelled. */
   startsOn?: Date;
+  /** Platform tools group 1: a company request opens its own record. */
+  href?: string;
 }
 
 export const MY_REQUESTS: MyRequest[] = [

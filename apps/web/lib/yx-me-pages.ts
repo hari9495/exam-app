@@ -42,6 +42,8 @@ export interface MineRow {
   step: { name: string; index: number; of: number } | null;
   waitingOn: string[];
   raisedBy: string | null;
+  /** Platform tools group 1: a company request's own record. */
+  link?: string | null;
 }
 
 const STATUS: Record<string, MyRequest['status']> = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', withdrawn: 'Withdrawn', cancelled: 'Withdrawn' };
@@ -73,5 +75,7 @@ export function toMyRequest(r: MineRow): MyRequest {
     where: { state: WHERE_STATE[r.status] ?? 'pending', ...(r.status === 'pending' ? (r.step ? { step: r.step } : {}) : r.decidedAt ? { on: new Date(r.decidedAt) } : {}) },
     ...(r.waitingOn.length ? { waitingOn: r.waitingOn.join(', ') } : {}),
     ...(r.raisedBy ? { raisedBy: r.raisedBy } : {}),
+    // Platform tools group 1: a company request opens its own record.
+    ...(r.link ? { href: r.link } : {}),
   };
 }

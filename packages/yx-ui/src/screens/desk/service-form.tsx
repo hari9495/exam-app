@@ -5,6 +5,7 @@ import { DatePicker } from '../../components/date';
 import { FormField } from '../../components/field';
 import { NumberField, TextArea, TextField } from '../../components/inputs';
 import { MultiSelect, Select } from '../../components/select';
+import { FileUpload } from '../../components/upload';
 import { COLOUR_TONE, inLang, resolveForm, type AnswerValue, type Answers, type FormDef, type FormFieldDef, type FormLang } from '../../lib/forms';
 import type { PickKind, PickOption } from './esm-types';
 
@@ -29,6 +30,8 @@ export interface ServiceFormProps {
   /** Names of ids already chosen (when the form is shown again). */
   names?: Record<string, string>;
   disabled?: boolean;
+  /** Platform tools group 1 part 2: a file answer goes up through the upload pipeline first; the answer is its id. */
+  onUpload?: (file: File) => Promise<{ id: string; name: string }>;
 }
 
 /** Search a live list (people, locations, cost centres) and choose one. */
@@ -94,6 +97,8 @@ function FieldInput({ f, value, set, options, locked, props }: { f: FormFieldDef
     case 'cost_centre':
     case 'asset':
       return <LivePicker kind={PICK_OF[f.type]} value={typeof value === 'string' ? value : null} onChange={set} label={label} onPick={props.onPick} names={props.names} disabled={disabled} />;
+    case 'file':
+      return <FileAnswer value={typeof value === 'string' ? value : null} set={set} label={label} onUpload={props.onUpload} name={typeof value === 'string' ? props.names?.[value] : undefined} disabled={disabled} />;
     case 'formula':
       return <output className="yx-esm-formula">{value === null || value === undefined || value === '' ? 'Worked out from your answers' : String(value)}</output>;
     case 'email':
@@ -103,6 +108,30 @@ function FieldInput({ f, value, set, options, locked, props }: { f: FormFieldDef
     default:
       return <TextField value={typeof value === 'string' ? value : ''} onChange={set} maxLength={f.max ?? 300} disabled={disabled} />;
   }
+}
+
+/** A file answer: the kit upload (type and size up front, progress, scan status); the answer is the stored file's id. */
+function FileAnswer({ value, set, label, onUpload, name, disabled }: { value: string | null; set: (v: AnswerValue) => void; label: string; onUpload?: ServiceFormProps['onUpload']; name?: string; disabled?: boolean }) {
+  const [ids] = useState(() => new Map<File, string>());
+  if (!onUpload) return <p className="yx-ops-muted">Files can be attached when the form is sent from the app.</p>;
+  return (
+    <div className="yx-ops-stack" aria-label={label}>
+      {value && name && <span className="yx-ops-muted">Attached: {name}</span>}
+      <FileUpload
+        multiple={false}
+        accept={['.pdf', '.jpg', '.png', '.docx', '.xlsx']}
+        disabled={disabled}
+        upload={async (file) => {
+          const r = await onUpload(file);
+          ids.set(file, r.id);
+        }}
+        onItemsChange={(items) => {
+          const done = items.find((i) => i.status === 'done' && ids.has(i.file));
+          set(done ? ids.get(done.file)! : null);
+        }}
+      />
+    </div>
+  );
 }
 
 /** A choice with its colour shown as a badge next to the text (never colour alone, US-G-224). */

@@ -5805,10 +5805,70 @@ model LookupRow {
   @@map("lookup_rows")
 }
 
+/// Platform tools group 1 part 1 (PLT-24): a company-defined request type (P18 form, who raises it, risk, effect).
+model RequestType {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  name             String   @db.VarChar(80)
+  description      String?  @db.VarChar(300)
+  risk             String   @default("normal") @db.VarChar(10)
+  raisedBy         String   @default("self") @map("raised_by") @db.VarChar(12)
+  mobile           Boolean  @default(true)
+  attachments      Boolean  @default(false)
+  effect           String   @default("record") @db.VarChar(20)
+  draft            Json     @default("{\"sections\":[],\"rules\":[]}")
+  status           String   @default("draft") @db.VarChar(10)
+  publishedVersion Int?     @map("published_version")
+  version          Int      @default(1)
+  createdBy        String?  @map("created_by") @db.Uuid
+  updatedBy        String?  @map("updated_by") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, id], map: "request_types_org_id_key")
+  @@unique([organizationId, name], map: "request_types_name_key")
+  @@map("request_types")
+}
+
+/// A published version of a request type: frozen (a trigger refuses updates).
+model RequestTypeVersion {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  typeId         String   @map("type_id") @db.Uuid
+  version        Int
+  form           Json
+  settings       Json
+  publishedBy    String?  @map("published_by") @db.Uuid
+  publishedAt    DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, typeId, version], map: "request_type_versions_key")
+  @@map("request_type_versions")
+}
+
+/// Platform tools group 1 part 2: a request made with a company request type; it keeps its version.
+model CustomRequest {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  typeId           String   @map("type_id") @db.Uuid
+  version          Int
+  personId         String   @map("person_id") @db.Uuid
+  requesterUserId  String?  @map("requester_user_id") @db.Uuid
+  raisedByUserId   String   @map("raised_by_user_id") @db.Uuid
+  answers          Json     @default("{}")
+  sensitiveAnswers Json     @default("{}") @map("sensitive_answers")
+  wfRequestId      String?  @map("wf_request_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, id], map: "custom_requests_org_id_key")
+  @@index([organizationId, typeId, createdAt], map: "custom_requests_type_idx")
+  @@index([organizationId, personId, createdAt], map: "custom_requests_person_idx")
+  @@map("custom_requests")
+}
+
 model WfRequest {
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId  String    @map("organization_id") @db.Uuid
-  requestType     String    @map("request_type") @db.VarChar(40)
+  requestType     String    @map("request_type") @db.VarChar(60)
   subjectType     String    @map("subject_type") @db.VarChar(40)
   subjectId       String    @map("subject_id") @db.Uuid
   title           String    @db.VarChar(200)

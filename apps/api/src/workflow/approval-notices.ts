@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { Prisma } from '@prisma/client';
 import { AuditService, TenantPrismaService } from '@exam-platform/shared';
 import { companyContext } from '../org-structure/org-structure.service';
-import { POLICY_TYPES, declaredFields } from './approval-policies';
+import { declaredFields, policyTypeIn } from './approval-policies';
 
 type Tx = Prisma.TransactionClient;
 type Ctx = { organizationId: string | null; userId?: string | null };
@@ -88,9 +88,10 @@ export class ApprovalNotices {
 
   /** "Try it" on a past request: the latest 20 of the type (that kept their values, when the type sends any). */
   async pastRequests(ctx: Ctx, type: string) {
-    if (!POLICY_TYPES.some((t) => t.key === type)) throw new NotFoundException('This request type has no approval policy here.');
     const c = companyContext({ organizationId: ctx.organizationId, isSuperAdmin: false, userId: ctx.userId ?? null });
     return this.tenantPrisma.forTenant(c, async (tx) => {
+      // A built-in type, or one of the company's own request types (PLT-24).
+      if (!(await policyTypeIn(tx, c.organizationId, type))) throw new NotFoundException('This request type has no approval policy here.');
       const rows = await tx.wfRequest.findMany({ where: { organizationId: c.organizationId, requestType: type, ...(declaredFields(type).length ? { NOT: { payload: { equals: {} } } } : {}) }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, title: true, createdAt: true } });
       return rows.map((r) => ({ id: r.id, title: r.title, submittedAt: r.createdAt.toISOString() }));
     });
