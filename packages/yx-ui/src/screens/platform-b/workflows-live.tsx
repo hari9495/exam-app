@@ -1,0 +1,590 @@
+// Workflow runner part 1, live (3062, 3071): Settings › Workflows for System admins. The list (record type and desk,
+// status, published version, steps), a new workflow (what it is about and for which desk), the template gallery
+// (PLT-56: a template installs as a checked draft), the studio (PLT-55: the canvas edits conditions, messages, record
+// updates and waits in hours; Save keeps a draft with what is still missing; Publish freezes the next version) and the
+// versions page (PLT-58: compare and roll back into the draft). Nothing runs yet: the runner is part 2, so a workflow
+// is never switched on here, and approval steps are locked until part 3.
+import { useMemo, useState } from 'react';
+import { ArrowLeft, History, Plus } from 'lucide-react';
+import { Button } from '../../components/button';
+import { Badge } from '../../components/display';
+import { Drawer } from '../../components/drawer';
+import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
+import { FormField } from '../../components/field';
+import { NumberField, TextArea, TextField } from '../../components/inputs';
+import { useToastIfAny } from '../../components/notify';
+import { ConfirmDialog, Dialog } from '../../components/overlay';
+import { MultiSelect, Select } from '../../components/select';
+import { Card, DescriptionList, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { DataTable, type TableColumn } from '../../components/table';
+import { BuilderCanvas, VersionCompare, type Flow, type FlowVersion } from '../../components/builder';
+import { formatDate } from '../../lib/format';
+import type { RuleField, RuleSchema } from '../../lib/rules';
+import { canvasEditable, definitionToFlow, flowToDefinition, type FlowLayout, type ServerDefinition, type ServerTrigger } from '../../lib/workflow-flow';
+import { SettingsFrame } from './platform-b-kit';
+
+type LoadState = 'ready' | 'loading' | 'error' | 'no-access';
+const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
+const STATUS_WORD: Record<string, string> = { draft: 'Draft', active: 'On', paused: 'Paused', retired: 'Retired' };
+
+export interface WorkflowRecordType {
+  key: string;
+  label: string;
+  scopes: { id: string; name: string }[] | null;
+}
+
+/* ------------------------------------------------------------------ the list */
+
+export interface WorkflowRow {
+  id: string;
+  name: string;
+  recordType: string;
+  scope: string | null;
+  status: string;
+  publishedVersion: number | null;
+  steps: number;
+  updatedBy: string;
+  updatedAt: string;
+  version: number;
+}
+export interface LiveWorkflows {
+  state: LoadState;
+  onRetry: () => void;
+  rows: WorkflowRow[];
+  used: number;
+  limit: number;
+  recordTypes: WorkflowRecordType[];
+  onOpen: (id: string) => void;
+  onCreate: (input: { name: string; recordType: string; scopeId: string | null }) => Promise<{ id: string }>;
+  onTemplates: () => void;
+}
+
+export function LiveWorkflowsScreen({ live }: { live: LiveWorkflows }) {
+  const toast = useToastIfAny();
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState<{ name: string; recordType: string | null; scopeId: string | null }>({ name: '', recordType: null, scopeId: null });
+  const [tried, setTried] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (live.state === 'no-access') return <NoAccessState grantedBy="your System Admin" what="workflows" />;
+  const rt = live.recordTypes.find((r) => r.key === form.recordType) ?? null;
+  const problems = { name: form.name.trim().length < 3 ? 'Enter a name of at least 3 characters.' : null, recordType: rt ? null : 'Choose what the workflow is about.', scope: rt?.scopes && !form.scopeId ? 'Choose the desk it is for.' : null };
+  const cols: TableColumn<WorkflowRow>[] = [
+    { key: 'name', header: 'Workflow', value: (r) => r.name, render: (r) => <strong>{r.name}</strong> },
+    { key: 'about', header: 'About', value: (r) => (r.scope ? `${r.recordType} · ${r.scope}` : r.recordType) },
+    { key: 'status', header: 'Status', type: 'status', value: (r) => (r.publishedVersion && r.status === 'draft' ? `Published · v${r.publishedVersion}` : (STATUS_WORD[r.status] ?? r.status)), statusTone: (_, r) => (r?.status === 'retired' ? 'neutral' : r?.publishedVersion ? 'success' : 'info') },
+    { key: 'steps', header: 'Steps', type: 'number', value: (r) => r.steps },
+    { key: 'changed', header: 'Changed', type: 'date', value: (r) => new Date(r.updatedAt) },
+  ];
+  const create = async () => {
+    setTried(true);
+    if (problems.name || problems.recordType || problems.scope) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      const out = await live.onCreate({ name: form.name.trim(), recordType: form.recordType!, scopeId: rt?.scopes ? form.scopeId : null });
+      toast?.toast({ tone: 'success', title: `${form.name.trim()} added as a draft` });
+      setAdding(false);
+      live.onOpen(out.id);
+    } catch (e) {
+      setFailed(errorText(e, 'That did not go through.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SettingsFrame active="Workflow Studio">
+      <PageHeader
+        title="Workflows"
+        description={`Multi-step workflows on the automation engine: conditions, messages, record updates and waits. ${live.used} of ${live.limit} in use. They are drafts and versions for now: running them comes next.`}
+        actions={
+          <>
+            <Button onClick={live.onTemplates}>Templates</Button>
+            <Button variant="primary" icon={Plus} disabled={live.used >= live.limit} onClick={() => setAdding(true)}>
+              New workflow
+            </Button>
+          </>
+        }
+      />
+      <DataTable
+        label="Workflows"
+        columns={cols}
+        rows={live.state === 'ready' ? live.rows : []}
+        getRowId={(r) => r.id}
+        state={live.state}
+        onRetry={live.onRetry}
+        onRowClick={(r) => live.onOpen(r.id)}
+        empty={<EmptyState title="No workflows yet." description="Start from a template or a blank workflow." action={<Button onClick={live.onTemplates}>Templates</Button>} />}
+      />
+      <Drawer
+        open={adding}
+        onOpenChange={setAdding}
+        title="New workflow"
+        subtitle="It starts as a draft; nothing runs until you publish (and running comes in the next release)."
+        notice={failed ? <InlineAlert tone="danger" title="Not added">{failed}</InlineAlert> : undefined}
+        footer={
+          <>
+            <Button onClick={() => setAdding(false)}>Cancel</Button>
+            <Button variant="primary" loading={busy} onClick={() => void create()}>
+              Add workflow
+            </Button>
+          </>
+        }
+      >
+        <div className="yxp-stack">
+          <FormField id="wf-name" label="Name" required error={tried ? problems.name : null}>
+            <TextField value={form.name} onChange={(name) => setForm({ ...form, name })} maxLength={100} />
+          </FormField>
+          <FormField label="About" required error={tried ? problems.recordType : null}>
+            <Select options={live.recordTypes.map((r) => ({ value: r.key, label: r.label }))} value={form.recordType} onChange={(recordType) => setForm({ ...form, recordType, scopeId: null })} placeholder="Choose" />
+          </FormField>
+          {rt?.scopes && (
+            <FormField label="Desk" required error={tried ? problems.scope : null} helper={rt.scopes.length ? undefined : 'Set up a desk first.'}>
+              <Select options={rt.scopes.map((s) => ({ value: s.id, label: s.name }))} value={form.scopeId} onChange={(scopeId) => setForm({ ...form, scopeId })} placeholder="Choose" />
+            </FormField>
+          )}
+        </div>
+      </Drawer>
+    </SettingsFrame>
+  );
+}
+
+/* ------------------------------------------------------------------ the template gallery (PLT-56) */
+
+export interface LiveTemplates {
+  state: LoadState;
+  onRetry: () => void;
+  templates: { key: string; name: string; description: string; recordType: string; steps: number }[];
+  recordTypes: WorkflowRecordType[];
+  onInstall: (key: string, input: { scopeId: string | null; name: string }) => Promise<{ id: string }>;
+  onOpen: (id: string) => void;
+  onBack: () => void;
+}
+
+export function LiveTemplateGallery({ live }: { live: LiveTemplates }) {
+  const toast = useToastIfAny();
+  const [picked, setPicked] = useState<string | null>(null);
+  const [scopeId, setScopeId] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [tried, setTried] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (live.state === 'no-access') return <NoAccessState grantedBy="your System Admin" what="workflows" />;
+  const t = live.templates.find((x) => x.key === picked) ?? null;
+  const rt = t ? (live.recordTypes.find((r) => r.key === t.recordType) ?? null) : null;
+  const labelOf = (key: string) => live.recordTypes.find((r) => r.key === key)?.label ?? key;
+  const open = (key: string) => {
+    const x = live.templates.find((y) => y.key === key)!;
+    setPicked(key);
+    setName(x.name);
+    setScopeId(null);
+    setTried(false);
+    setFailed(null);
+  };
+  const install = async () => {
+    setTried(true);
+    if (!t || (rt?.scopes && !scopeId) || name.trim().length < 3) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      const out = await live.onInstall(t.key, { scopeId: rt?.scopes ? scopeId : null, name: name.trim() });
+      toast?.toast({ tone: 'success', title: `${name.trim()} added as a draft` });
+      live.onOpen(out.id);
+    } catch (e) {
+      setFailed(errorText(e, 'That did not go through.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SettingsFrame active="Workflow Studio">
+      <PageHeader title="Template gallery" description="Starter workflows. Each opens as an editable draft; nothing runs until you publish." actions={<Button icon={ArrowLeft} onClick={live.onBack}>Workflows</Button>} />
+      {live.state === 'error' ? (
+        <ErrorState title="We couldn't load the templates." description="Try again." onRetry={live.onRetry} />
+      ) : live.state === 'loading' ? (
+        <Skeleton height={240} />
+      ) : (
+        <ul className="yxp-grid yxp-plain" aria-label="Templates">
+          {live.templates.map((x) => (
+            <li key={x.key} className="yxp-tile">
+              <span className="yxp-row">
+                <Badge tone="neutral">{labelOf(x.recordType)}</Badge>
+              </span>
+              <h2 className="yxp-tile__title">{x.name}</h2>
+              <p>{x.description}</p>
+              <p className="yxp-muted">{x.steps} steps</p>
+              <div className="yxp-tile__foot">
+                <Button aria-label={`Use this: ${x.name}`} onClick={() => open(x.key)}>
+                  Use this
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Drawer
+        open={t != null}
+        onOpenChange={(o) => !o && setPicked(null)}
+        title={t ? `Use “${t.name}”` : ''}
+        subtitle="It is added as a draft for the desk you choose, checked against that desk's fields."
+        notice={failed ? <InlineAlert tone="danger" title="Not added">{failed}</InlineAlert> : undefined}
+        footer={
+          <>
+            <Button onClick={() => setPicked(null)}>Cancel</Button>
+            <Button variant="primary" loading={busy} onClick={() => void install()}>
+              Add as a draft
+            </Button>
+          </>
+        }
+      >
+        <div className="yxp-stack">
+          <FormField id="wf-t-name" label="Name" required error={tried && name.trim().length < 3 ? 'Enter a name of at least 3 characters.' : null}>
+            <TextField value={name} onChange={setName} maxLength={100} />
+          </FormField>
+          {rt?.scopes && (
+            <FormField label="Desk" required error={tried && !scopeId ? 'Choose the desk it is for.' : null}>
+              <Select options={rt.scopes.map((s) => ({ value: s.id, label: s.name }))} value={scopeId} onChange={setScopeId} placeholder="Choose" />
+            </FormField>
+          )}
+        </div>
+      </Drawer>
+    </SettingsFrame>
+  );
+}
+
+/* ------------------------------------------------------------------ the studio (PLT-55) */
+
+export interface WorkflowSchema {
+  triggers: { value: string; label: string; time: boolean }[];
+  fields: RuleField[];
+  recipients: { value: string; label: string }[];
+  updatable: { key: string; label: string; options: { value: string; label: string }[]; numeric?: boolean }[];
+}
+export interface WorkflowRecord {
+  id: string;
+  name: string;
+  description: string | null;
+  recordType: { key: string; label: string };
+  scope: { id: string; name: string } | null;
+  status: string;
+  publishedVersion: number | null;
+  version: number;
+  definition: ServerDefinition;
+  layout: FlowLayout;
+  problems: string[];
+  changed: boolean;
+  versions: { version: number; publishedAt: string; publishedBy: string; note: string | null; steps: number }[];
+  schema: WorkflowSchema;
+  limits: Record<string, number>;
+}
+export interface LiveWorkflowStudio {
+  state: LoadState | 'not-found';
+  onRetry: () => void;
+  data: WorkflowRecord | null;
+  onSave: (input: { name: string; description: string | null; definition: ServerDefinition; layout: FlowLayout }, version: number) => Promise<{ version: number; problems: string[] }>;
+  onPublish: (version: number, note: string | null) => Promise<unknown>;
+  onRetire: (version: number) => Promise<unknown>;
+  onVersions: () => void;
+  onBack: () => void;
+}
+
+/** The studio's rule schema from the server's (waits in hours; fields a step may set with their values). */
+export function studioSchema(s: WorkflowSchema): RuleSchema {
+  return {
+    triggers: s.triggers.map((t) => ({ value: t.value, label: t.label })),
+    fields: s.fields,
+    recipients: s.recipients,
+    updatable: s.updatable.map((u) => ({ key: u.key, label: u.label, type: u.numeric ? 'number' : 'choice', options: u.options })),
+    waitHours: true,
+  };
+}
+
+export function LiveWorkflowStudio({ live }: { live: LiveWorkflowStudio }) {
+  if (live.state === 'no-access') return <NoAccessState grantedBy="your System Admin" what="workflows" />;
+  if (live.state === 'not-found') return <EmptyState title="This workflow does not exist." action={<Button onClick={live.onBack}>Workflows</Button>} />;
+  if (live.state === 'error') return <ErrorState title="We couldn't load the workflow." description="Try again." onRetry={live.onRetry} />;
+  if (live.state === 'loading' || !live.data) return <Skeleton height={360} />;
+  return <Studio key={`${live.data.id}:${live.data.version}`} live={live} data={live.data} />;
+}
+
+function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord }) {
+  const toast = useToastIfAny();
+  const schema = useMemo(() => studioSchema(data.schema), [data.schema]);
+  const editable = canvasEditable(data.definition) && data.status !== 'retired';
+  const [flow, setFlow] = useState<Flow>(() => definitionToFlow(data.definition, data.layout, data.schema.fields));
+  const [trigger, setTrigger] = useState<ServerTrigger | null>(data.definition.trigger);
+  const [name, setName] = useState(data.name);
+  const [dirty, setDirty] = useState(false);
+  // The version to send next: a save bumps it before the page reloads the workflow.
+  const [ver, setVer] = useState(data.version);
+  const [problems, setProblems] = useState<string[]>(data.problems);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [note, setNote] = useState('');
+  const [retiring, setRetiring] = useState(false);
+  const triggerKey = flow.nodes.find((n) => n.kind === 'trigger')?.config?.trigger ?? null;
+  const triggerDef = data.schema.triggers.find((t) => t.value === triggerKey) ?? null;
+  const setTriggerKey = (type: string | null) => {
+    setFlow((f) => ({ ...f, nodes: f.nodes.map((n) => (n.kind === 'trigger' ? { ...n, config: { ...n.config, trigger: type } } : n)) }));
+    setTrigger(type ? { type, ...(data.schema.triggers.find((t) => t.value === type)?.time ? { hours: 24 } : {}) } : null);
+    setDirty(true);
+  };
+  const run = async (fn: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      await fn();
+      toast?.toast({ tone: 'success', title: done });
+      return true;
+    } catch (e) {
+      setFailed(errorText(e, 'That did not go through.'));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const nameProblem = name.trim().length < 3 ? 'Enter a name of at least 3 characters.' : null;
+  /** Saves when changed; resolves with the version to use next. */
+  const saveDraft = async () => {
+    if (!dirty) return ver;
+    const { definition, layout } = flowToDefinition(flow, schema, trigger?.type === triggerKey ? trigger : triggerKey ? { type: triggerKey } : null);
+    const out = await live.onSave({ name: name.trim(), description: data.description, definition, layout }, ver);
+    setProblems(out.problems);
+    setDirty(false);
+    setVer(out.version);
+    return out.version;
+  };
+  const save = () => {
+    if (nameProblem) return setFailed(nameProblem);
+    void run(saveDraft, 'Draft saved');
+  };
+  const publish = () =>
+    void run(async () => {
+      const v = await saveDraft();
+      await live.onPublish(v, note.trim() || null);
+      setPublishing(false);
+    }, `Version ${(data.publishedVersion ?? 0) + 1} published`);
+  const retired = data.status === 'retired';
+  const status = retired ? <Badge>Retired</Badge> : data.publishedVersion ? <Badge tone="success">Published · v{data.publishedVersion}</Badge> : <Badge tone="info">Draft</Badge>;
+  return (
+    <SettingsFrame active="Workflow Studio">
+      <PageHeader
+        title={data.name}
+        status={status}
+        description={`${data.recordType.label}${data.scope ? ` · ${data.scope.name}` : ''}. ${data.changed && data.publishedVersion ? `Unpublished changes: v${data.publishedVersion} stays the published version until you publish.` : 'Drafts and versions only for now: running a workflow comes in the next release.'}`}
+        actions={
+          <>
+            <Button icon={ArrowLeft} onClick={live.onBack}>
+              Workflows
+            </Button>
+            <Button icon={History} onClick={live.onVersions}>
+              Versions
+            </Button>
+            {!retired && (
+              <>
+                <Button onClick={() => setRetiring(true)} disabled={busy}>
+                  Retire
+                </Button>
+                <Button onClick={save} loading={busy && !publishing} disabled={!editable}>
+                  Save draft
+                </Button>
+                <Button variant="primary" onClick={() => setPublishing(true)} disabled={busy || !editable}>
+                  Publish v{(data.publishedVersion ?? 0) + 1}
+                </Button>
+              </>
+            )}
+          </>
+        }
+      />
+      {failed && (
+        <InlineAlert tone="danger" title="That did not go through">
+          {failed}
+        </InlineAlert>
+      )}
+      {!failed && problems.length > 0 && !retired && (
+        <InlineAlert tone="warning" title={`${problems.length} ${problems.length === 1 ? 'thing stops' : 'things stop'} Publish`}>
+          {problems.slice(0, 3).join(' ')}
+        </InlineAlert>
+      )}
+      {!editable && !retired && (
+        <InlineAlert tone="info" title="Shown read-only">
+          This workflow has steps the canvas does not edit yet (an approval, a wait for an event or another action).
+        </InlineAlert>
+      )}
+      <Tabs defaultValue="canvas">
+        <TabsList aria-label="Workflow">
+          <TabsTrigger value="canvas">Canvas</TabsTrigger>
+          <TabsTrigger value="trigger">Trigger</TabsTrigger>
+          <TabsTrigger value="errors">Error handling</TabsTrigger>
+          <TabsTrigger value="limits">Loops and limits</TabsTrigger>
+        </TabsList>
+        <TabsContent value="canvas">
+          <div className="yxp-canvas">
+            <BuilderCanvas
+              layout={editable ? 'edit' : 'read'}
+              name={name}
+              schema={schema}
+              value={flow}
+              onChange={(f) => {
+                setFlow(f);
+                const t = f.nodes.find((n) => n.kind === 'trigger')?.config?.trigger ?? null;
+                if (t !== triggerKey) setTrigger(t ? { type: t, ...(data.schema.triggers.find((x) => x.value === t)?.time ? { hours: 24 } : {}) } : null);
+                setDirty(true);
+              }}
+              statusText={retired ? 'Retired' : dirty ? 'Unsaved changes' : data.publishedVersion ? `Published · v${data.publishedVersion}` : 'Draft'}
+              locked={{ approval: 'a later release' }}
+              onPublish={() => setPublishing(true)}
+              version={data.publishedVersion ? `v${data.publishedVersion}` : undefined}
+            />
+          </div>
+        </TabsContent>
+        <TabsContent value="trigger">
+          <Card title="Starts when">
+            <div className="yxp-stack yxp-narrow">
+              <FormField label="Name" required error={nameProblem}>
+                <TextField value={name} onChange={(v) => (setName(v), setDirty(true))} maxLength={100} disabled={!editable} />
+              </FormField>
+              <FormField label="Trigger" required>
+                <Select options={data.schema.triggers.map((t) => ({ value: t.value, label: t.label }))} value={triggerKey} onChange={setTriggerKey} placeholder="Event" disabled={!editable} />
+              </FormField>
+              {triggerDef?.time && (
+                <FormField label="After (hours)" required helper="1 to 2,160 hours.">
+                  <NumberField value={trigger?.hours ?? null} onChange={(hours) => (setTrigger({ type: triggerDef.value, hours: hours ?? undefined }), setDirty(true))} min={1} max={2160} disabled={!editable} />
+                </FormField>
+              )}
+              {triggerKey === 'updated' && (
+                <FormField label="Only when these change" optional>
+                  <MultiSelect options={data.schema.fields.map((f) => ({ value: f.key, label: f.label }))} value={trigger?.fields ?? []} onChange={(fields) => (setTrigger({ type: 'updated', ...(fields.length ? { fields } : {}) }), setDirty(true))} placeholder="Any field" disabled={!editable} />
+                </FormField>
+              )}
+            </div>
+          </Card>
+        </TabsContent>
+        <TabsContent value="errors">
+          <Card title="If a step fails">
+            <p className="yxp-muted">A failed step stops the run and the System admins are told. Retry, for steps that are safe to run twice, comes with the runner.</p>
+          </Card>
+        </TabsContent>
+        <TabsContent value="limits">
+          <Card title="Limits">
+            <DescriptionList
+              items={[
+                { label: 'Steps in a workflow', value: String(data.limits.steps) },
+                { label: 'Moves in one run', value: String(data.limits.moves) },
+                { label: 'One wait', value: `${data.limits.waitHoursMin} hour to ${data.limits.waitHoursMax / 24} days` },
+                { label: 'Longest run', value: `${data.limits.runDays} days` },
+                { label: 'Open runs of one workflow', value: data.limits.openRuns.toLocaleString('en-IN') },
+                { label: 'Loops', value: 'None: a workflow never goes back to an earlier step' },
+              ]}
+            />
+          </Card>
+        </TabsContent>
+      </Tabs>
+      <Dialog
+        open={publishing}
+        onOpenChange={setPublishing}
+        size="sm"
+        title={`Publish version ${(data.publishedVersion ?? 0) + 1}?`}
+        description="The version is frozen; runs will keep the version they started with. You can roll back into the draft later."
+        footer={
+          <>
+            <Button onClick={() => setPublishing(false)}>Cancel</Button>
+            <Button variant="primary" loading={busy} onClick={publish}>
+              Publish
+            </Button>
+          </>
+        }
+      >
+        <FormField id="wf-note" label="Change note" optional>
+          <TextArea value={note} onChange={setNote} rows={2} maxLength={300} />
+        </FormField>
+      </Dialog>
+      {retiring && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setRetiring(false)}
+          title={`Retire ${data.name}?`}
+          consequence="It can no longer change or run. Its versions stay."
+          confirmLabel="Retire"
+          onConfirm={() => void run(() => live.onRetire(ver), `${data.name} retired`).then(() => setRetiring(false))}
+        />
+      )}
+    </SettingsFrame>
+  );
+}
+
+/* ------------------------------------------------------------------ versions (PLT-58) */
+
+export interface LiveWorkflowVersions {
+  state: LoadState | 'not-found';
+  onRetry: () => void;
+  data: WorkflowRecord | null;
+  /** Each published version's definition and layout, by number (loaded for the compare). */
+  versions: Record<number, { definition: ServerDefinition; layout: FlowLayout } | undefined>;
+  onRollback: (from: number, version: number) => Promise<unknown>;
+  onStudio: () => void;
+}
+
+export function LiveWorkflowVersions({ live }: { live: LiveWorkflowVersions }) {
+  const toast = useToastIfAny();
+  const [failed, setFailed] = useState<string | null>(null);
+  if (live.state === 'no-access') return <NoAccessState grantedBy="your System Admin" what="workflows" />;
+  if (live.state === 'not-found') return <EmptyState title="This workflow does not exist." action={<Button onClick={live.onStudio}>Workflows</Button>} />;
+  if (live.state === 'error') return <ErrorState title="We couldn't load the versions." description="Try again." onRetry={live.onRetry} />;
+  if (live.state === 'loading' || !live.data) return <Skeleton height={320} />;
+  const d = live.data;
+  const schema = studioSchema(d.schema);
+  const flows: FlowVersion[] = d.versions.flatMap((v) => {
+    const def = live.versions[v.version];
+    return def ? [{ id: `v${v.version}`, number: v.version, status: v.version === d.publishedVersion ? ('published' as const) : ('archived' as const), date: new Date(v.publishedAt), author: v.publishedBy || '—', note: v.note ?? undefined, flow: definitionToFlow(def.definition, def.layout, d.schema.fields) }] : [];
+  });
+  const cols: TableColumn<WorkflowRecord['versions'][number]>[] = [
+    { key: 'v', header: 'Version', type: 'id', value: (v) => `v${v.version}` },
+    { key: 'status', header: 'Status', type: 'status', value: (v) => (v.version === d.publishedVersion ? 'Published' : 'Earlier'), statusTone: (s) => (s === 'Published' ? 'success' : 'neutral') },
+    { key: 'date', header: 'Published', type: 'date', value: (v) => new Date(v.publishedAt) },
+    { key: 'by', header: 'By', value: (v) => v.publishedBy || '—' },
+    { key: 'steps', header: 'Steps', type: 'number', value: (v) => v.steps },
+    { key: 'note', header: 'Change note', value: (v) => v.note ?? '' },
+  ];
+  return (
+    <SettingsFrame active="Workflow Studio">
+      <PageHeader title={`${d.name} · versions`} description="Every version is kept. Runs will record the version they used." actions={<Button icon={ArrowLeft} onClick={live.onStudio}>Studio</Button>} />
+      {failed && <InlineAlert tone="danger" title="That did not go through">{failed}</InlineAlert>}
+      <DataTable
+        label="Versions"
+        columns={cols}
+        rows={d.versions}
+        getRowId={(v) => String(v.version)}
+        empty={<EmptyState title="No version published yet." description="Publish the draft in the studio." />}
+        rowButtons={
+          d.status === 'retired'
+            ? undefined
+            : (v) => (
+                <ConfirmDialog
+                  trigger={<Button size="sm">Use as draft</Button>}
+                  title={`Make v${v.version} the draft?`}
+                  consequence={`The draft is replaced by v${v.version}. Publish it to make it the next version; v${d.publishedVersion ?? v.version} stays published until then.`}
+                  confirmLabel={`Use v${v.version}`}
+                  onConfirm={async () => {
+                    setFailed(null);
+                    try {
+                      await live.onRollback(v.version, d.version);
+                      toast?.toast({ tone: 'success', title: `v${v.version} is the draft` });
+                    } catch (e) {
+                      setFailed(errorText(e, 'That did not go through.'));
+                    }
+                  }}
+                />
+              )
+        }
+      />
+      {flows.length > 1 && (
+        <Card title="Compare versions">
+          <VersionCompare versions={flows} schema={schema} />
+        </Card>
+      )}
+      {flows.length === 1 && <p className="yxp-muted">Compare appears when there are two versions (published {formatDate(new Date(d.versions[0].publishedAt))}).</p>}
+    </SettingsFrame>
+  );
+}
