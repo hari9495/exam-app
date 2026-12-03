@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { Transform } from 'class-transformer';
-import { IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength } from 'class-validator';
+import { IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength } from 'class-validator';
 import { TenantContext } from '@exam-platform/shared';
 import type { ScopeUser } from '../access/scope';
 import { CurrentTenant } from '../auth/current-tenant.decorator';
@@ -81,6 +81,11 @@ export class WorkflowRollbackDto extends WorkflowVersionDto {
   from!: number;
 }
 
+export class WorkflowStatusDto extends WorkflowVersionDto {
+  @IsIn(['active', 'paused', 'off'])
+  status!: 'active' | 'paused' | 'off';
+}
+
 export class WorkflowInstallDto {
   @IsOptional()
   @IsUUID()
@@ -155,6 +160,21 @@ export class WorkflowsController {
   async rollback(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: WorkflowRollbackDto) {
     await this.can(req);
     return this.workflows.rollback(ctx, id, dto.version, dto.from);
+  }
+
+  /** Part 2: switch on, pause, switch off. */
+  @Post(':id/status')
+  @HttpCode(200)
+  async status(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: WorkflowStatusDto) {
+    await this.can(req);
+    return this.workflows.setStatus(ctx, id, dto.version, dto.status);
+  }
+
+  /** Part 2: the draft walked over recent records; nothing changes. */
+  @Post(':id/dry-run')
+  @HttpCode(200)
+  async dryRun(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.workflows.dryRun(ctx, id, await this.can(req));
   }
 
   @Post(':id/retire')

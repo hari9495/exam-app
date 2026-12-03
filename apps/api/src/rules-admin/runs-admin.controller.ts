@@ -11,7 +11,7 @@ import { RunsAdminService, type RunStatus } from './runs-admin.service';
 
 export class RunLogQueryDto {
   @IsOptional()
-  @IsIn(['Done', 'Failed', 'Stopped'])
+  @IsIn(['Done', 'Failed', 'Stopped', 'Running', 'Waiting'])
   status?: RunStatus;
 
   @IsOptional()

@@ -15,13 +15,17 @@ import { explain } from './why';
 const DAY = 86_400_000;
 /** Runs shown: the last 30 days, at most this many (the engine keeps 30 days). */
 export const RUN_LOG_LIMIT = 500;
-export type RunStatus = 'Done' | 'Failed' | 'Stopped';
+export type RunStatus = 'Done' | 'Failed' | 'Stopped' | 'Running' | 'Waiting';
 export const runStatus = (outcome: string): RunStatus => (outcome === 'matched' ? 'Done' : outcome === 'failed' ? 'Failed' : 'Stopped');
-const STATUS_OUTCOMES: Record<RunStatus, string[]> = { Done: ['matched'], Failed: ['failed'], Stopped: ['loop_stopped', 'limit_stopped'] };
+const STATUS_OUTCOMES: Record<RunStatus, string[]> = { Done: ['matched'], Failed: ['failed'], Stopped: ['loop_stopped', 'limit_stopped'], Running: [], Waiting: [] };
+/** Workflow runner part 2: multi-step workflow runs are runs too, with the in-between states. */
+const WF_STATUS: Record<RunStatus, string[]> = { Done: ['done'], Failed: ['failed'], Stopped: ['stopped', 'cancelled'], Running: ['queued', 'running', 'retry_wait'], Waiting: ['waiting', 'paused'] };
+export const wfRunStatus = (s: string): RunStatus => (Object.entries(WF_STATUS).find(([, v]) => v.includes(s))?.[0] as RunStatus) ?? 'Stopped';
 /** A check whose condition did not match did nothing: it is not a run (the automation's own record lists it). */
 const RUN_OUTCOMES = [...STATUS_OUTCOMES.Done, ...STATUS_OUTCOMES.Failed, ...STATUS_OUTCOMES.Stopped];
 /** Platform tools group 1 part 3: the effects of approved company requests are runs too (done or failed). */
 const EFFECT_STATUS: Partial<Record<RunStatus, string[]>> = { Done: ['done'], Failed: ['failed'] };
+type WfRunRow = { id: string; workflowId: string; version: number; recordType: string; recordId: string; trigger: string; status: string; startedAt: Date; finishedAt: Date | null; depth: number; error: string | null };
 type EffectRow = { id: string; requestId: string; version: number; kind: string; status: string; error: string | null; result: string | null; updatedAt: Date };
 
 @Injectable()
@@ -75,8 +79,12 @@ export class RunsAdminService {
       const effects = q.ruleId || (q.status && !EFFECT_STATUS[q.status]) ? [] : await tx.customRequestEffect.findMany({ where: { organizationId: org, updatedAt: { gte: new Date(Date.now() - 30 * DAY) }, status: { in: q.status ? EFFECT_STATUS[q.status]! : ['done', 'failed'] } }, orderBy: { updatedAt: 'desc' }, take: RUN_LOG_LIMIT });
       const typeNames = await this.effectTypes(tx, org, effects);
       const effectRuns = effects.map((e) => this.effectRun(e, typeNames));
+      const wfRuns: WfRunRow[] = q.ruleId ? [] : await tx.workflowRun.findMany({ where: { organizationId: org, startedAt: { gte: new Date(Date.now() - 30 * DAY) }, ...(q.status ? { status: { in: WF_STATUS[q.status] } } : {}) }, orderBy: { startedAt: 'desc' }, take: RUN_LOG_LIMIT });
+      const wfNames = new Map((await tx.workflow.findMany({ where: { organizationId: org, id: { in: [...new Set(wfRuns.map((r) => r.workflowId))] } }, select: { id: true, name: true } })).map((w) => [w.id, w.name]));
+      const wfLabels = await this.labels(tx, org, wfRuns);
+      const workflowRuns = wfRuns.map((r) => this.workflowRun(r, wfNames, wfLabels));
       return {
-        runs: [...effectRuns, ...runs.map((r) => ({
+        runs: [...effectRuns, ...workflowRuns, ...runs.map((r) => ({
           id: r.id,
           ruleId: r.ruleId,
           workflow: names.get(r.ruleId) ?? 'A retired automation',
@@ -101,6 +109,8 @@ export class RunsAdminService {
       const org = c.organizationId;
       const r = await tx.automationRun.findFirst({ where: { organizationId: org, id, outcome: { in: RUN_OUTCOMES } } });
       if (!r) {
+        const wr = await tx.workflowRun.findFirst({ where: { organizationId: org, id } });
+        if (wr) return this.workflowDetail(tx, org, wr);
         const e = await tx.customRequestEffect.findFirst({ where: { organizationId: org, id, status: { in: ['done', 'failed'] } } });
         if (!e) throw new NotFoundException('No such run.');
         const run = this.effectRun(e, await this.effectTypes(tx, org, [e]));
@@ -127,6 +137,44 @@ export class RunsAdminService {
         why: explain(Array.isArray(r.trace) ? (r.trace as unknown as TraceRow[]) : [], fields, { hideActual: label == null }),
       };
     });
+  }
+
+  /** A multi-step workflow run as a run-log row; a private record is not shown (it ran, the record stays private). */
+  private workflowRun(r: WfRunRow, names: Map<string, string>, labels: Map<string, string | null>) {
+    return {
+      id: r.id,
+      ruleId: null,
+      workflow: names.get(r.workflowId) ?? 'A deleted workflow',
+      version: `v${r.version}`,
+      status: wfRunStatus(r.status),
+      started: r.startedAt.toISOString(),
+      trigger: r.trigger,
+      record: labels.get(`${r.recordType}|${r.recordId}`) ?? null,
+      error: r.error,
+    };
+  }
+
+  /** One workflow run: each step in order with what it did, and why each condition went the way it did. */
+  private async workflowDetail(tx: Tx, org: string, r: WfRunRow) {
+    const wf = await tx.workflow.findFirst({ where: { organizationId: org, id: r.workflowId }, select: { name: true, scopeId: true } });
+    const label = (await this.labels(tx, org, [r])).get(`${r.recordType}|${r.recordId}`) ?? null;
+    const h = this.handlerOf(r.recordType);
+    const fields = h ? await h.fields(tx, org, wf?.scopeId ?? null) : [];
+    const steps = await tx.workflowRunStep.findMany({ where: { organizationId: org, runId: r.id }, orderBy: [{ startedAt: 'asc' }, { attempt: 'asc' }] });
+    const v = await tx.workflowVersion.findFirst({ where: { organizationId: org, workflowId: r.workflowId, version: r.version }, select: { definition: true } });
+    const defSteps = ((v?.definition as { steps?: { id: string; kind: string; title?: string; action?: { type: string } }[] } | null)?.steps ?? []);
+    const nameOf = (id: string) => {
+      const d = defSteps.find((s) => s.id === id);
+      return d ? (d.title || (d.kind === 'action' ? d.action?.type ?? 'action' : d.kind)) : id;
+    };
+    return {
+      ...this.workflowRun(r, new Map(wf ? [[r.workflowId, wf.name]] : []), new Map([[`${r.recordType}|${r.recordId}`, label]])),
+      depth: r.depth,
+      durationMs: r.finishedAt ? r.finishedAt.getTime() - r.startedAt.getTime() : null,
+      steps: steps.map((s) => ({ type: nameOf(s.stepId), result: s.status === 'failed' ? `Failed: ${s.error ?? ''}` : s.status === 'waiting' ? (s.result ?? 'Waiting') : (s.result ?? s.status) })),
+      why: explain(steps.flatMap((s) => (Array.isArray(s.trace) ? (s.trace as unknown as TraceRow[]) : [])), fields, { hideActual: label == null }),
+      retry: false,
+    };
   }
 
   /** The request type names of effect runs (the version the request was made with). */

@@ -1,16 +1,19 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
+import { REDIS_CONNECTION, createRedisConnection } from '../jobs/redis-connection';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { RulesEngineModule } from '../rules-engine/rules-engine.module';
+import { WorkflowRunner } from './runner.service';
 import { WorkflowLedger } from './ledger';
 import { WorkflowsController } from './workflows.controller';
 import { WorkflowsService } from './workflows.service';
 
 // Workflow runner part 1 (3062, 3071): multi-step workflow definitions and versions, and the run ledger the runner
-// (part 2) moves runs through. A separate module: the single-step automations are not touched.
+// moves runs through, and the runner (part 2). A separate module: the single-step automations are not touched.
 @Module({
-  imports: [AuthModule, RulesEngineModule],
+  imports: [AuthModule, RulesEngineModule, NotificationsModule],
   controllers: [WorkflowsController],
-  providers: [WorkflowsService, WorkflowLedger],
-  exports: [WorkflowLedger],
+  providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, WorkflowsService, WorkflowLedger, WorkflowRunner],
+  exports: [WorkflowLedger, WorkflowRunner],
 })
 export class WorkflowsModule {}

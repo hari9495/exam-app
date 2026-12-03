@@ -4,16 +4,18 @@ import { AuditService, PrismaService, TenantContext, TenantPrismaService } from 
 import { buildViewer, tenantWide, type ScopeUser } from '../access/scope';
 import { CompanyContext, Tx, inCompany } from '../org-structure/org-structure.service';
 import { AutomationService, type Action, type RecordTypeHandler, type Trigger } from '../rules-engine/automation.service';
-import { RuleError } from '../rules-engine/conditions';
-import { WF_LIMITS, parseWorkflow, stepCount, type Definition } from './definition';
+import { RuleError, evaluate } from '../rules-engine/conditions';
+import { WF_LIMITS, parseWorkflow, stepCount, type Definition, type Step } from './definition';
+import { OPEN_RUN } from './ledger';
 import { WORKFLOW_TEMPLATES } from './templates';
 
 // Workflow runner part 1 (3062, 3071; workflow-runner-design.md §1, §2, §7, §9 part 1): Settings › Workflows for System
 // admins (org.settings.manage for the whole company). A workflow is for one record type of the P19 engine (and one of
 // its scopes, e.g. a desk); its draft is edited freely and checked by parseWorkflow (the shape and the limits always;
 // unfinished parts come back as problems); Publish checks it strictly and freezes the next version; a rollback makes
-// an earlier version the draft again. Nothing runs yet: the runner is part 2, so a workflow is not switched on here.
-// Every write is audited. The single-step automations are not touched.
+// an earlier version the draft again. Part 2: a published workflow is switched on (runs start from its trigger),
+// paused (open runs wait before their next step) or switched off (open runs are cancelled); a dry run walks the draft
+// over recent records and changes nothing. Every write is audited. The single-step automations are not touched.
 
 const SETTINGS = 'org.settings.manage';
 const INTEGRATIONS = 'desk.integration.manage';
@@ -275,12 +277,105 @@ export class WorkflowsService {
     });
   }
 
-  /** No new runs from it again; its versions (and, from part 2, its runs) stay. */
+  /**
+   * Part 2: switches a published workflow on (runs start from its trigger; parked runs go on), pauses it (no new runs;
+   * open runs wait before their next step) or switches it off (no new runs; open runs are cancelled). Steps the runner
+   * does not run yet (approvals, waits for an event, webhooks) keep it from being switched on.
+   */
+  setStatus(ctx: TenantContext, id: string, version: number, to: 'active' | 'paused' | 'off') {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const w = await this.workflow(tx, org, id);
+      if (w.status === 'retired') throw new ConflictException('This workflow is retired.');
+      if (w.version !== version) throw new ConflictException('Someone changed this workflow since you opened it. Open it again.');
+      const status = to === 'off' ? 'draft' : to;
+      if (w.status === status) throw new ConflictException(to === 'active' ? 'It is already on.' : to === 'paused' ? 'It is already paused.' : 'It is already off.');
+      if (to === 'paused' && w.status !== 'active') throw new ConflictException('Only a workflow that is on can be paused.');
+      if (to === 'active') {
+        if (!w.currentVersion) throw new ConflictException('Publish a version first.');
+        const v = await tx.workflowVersion.findFirstOrThrow({ where: { organizationId: org, workflowId: id, version: w.currentVersion } });
+        const steps = (v.definition as unknown as Definition).steps;
+        if (steps.some((s) => s.kind === 'approval' || s.kind === 'wait_for')) throw new ConflictException('Approval steps and waits for an event run in a later release: this workflow cannot be switched on yet.');
+        if (steps.some((s) => s.kind === 'action' && s.action.type === 'webhook')) throw new ConflictException('Webhook steps run in a later release: this workflow cannot be switched on yet.');
+      }
+      const runs = (await tx.workflowRun.findMany({ where: { organizationId: org, workflowId: id, status: { in: [...OPEN_RUN] } }, select: { id: true } })).map((r) => r.id);
+      if (to === 'active' && runs.length) {
+        await tx.workflowRun.updateMany({ where: { organizationId: org, id: { in: runs }, status: 'paused' }, data: { status: 'running' } });
+        await tx.workflowMove.updateMany({ where: { organizationId: org, runId: { in: runs }, status: 'parked' }, data: { status: 'pending', dueAt: new Date() } });
+      } else if (to === 'paused' && runs.length) {
+        await tx.workflowRun.updateMany({ where: { organizationId: org, id: { in: runs }, status: { in: ['queued', 'running', 'retry_wait'] } }, data: { status: 'paused' } });
+        await tx.workflowMove.updateMany({ where: { organizationId: org, runId: { in: runs }, status: 'pending' }, data: { status: 'parked' } });
+      } else if (to === 'off' && runs.length) await this.cancelRuns(tx, org, runs, 'The workflow was switched off.');
+      const n = await tx.workflow.updateMany({ where: { organizationId: org, id, version }, data: { status, version: { increment: 1 }, updatedBy: c.userId ?? null, updatedAt: new Date() } });
+      if (!n.count) throw new ConflictException('Someone changed this workflow since you opened it. Open it again.');
+      await audit(tx, c, 'workflow.status_changed', id, { from: w.status, to: status, openRuns: runs.length });
+      return { id, status, version: version + 1 };
+    });
+  }
+
+  private async cancelRuns(tx: Tx, org: string, runs: string[], why: string) {
+    await tx.workflowWait.updateMany({ where: { organizationId: org, runId: { in: runs }, status: 'open' }, data: { status: 'cancelled' } });
+    await tx.workflowMove.updateMany({ where: { organizationId: org, runId: { in: runs }, status: { in: ['pending', 'claimed', 'parked'] } }, data: { status: 'done', doneAt: new Date() } });
+    await tx.workflowRun.updateMany({ where: { organizationId: org, id: { in: runs }, status: { in: [...OPEN_RUN] } }, data: { status: 'cancelled', error: why, finishedAt: new Date() } });
+  }
+
+  /**
+   * Part 2: walks the draft over the scope's recent records (up to 10) and says what each step would do. Nothing is
+   * changed, sent or started. A record the module keeps private shows that it was checked, never its path or values.
+   */
+  dryRun(ctx: TenantContext, id: string, can: { integrations: boolean }) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const w = await this.workflow(tx, org, id);
+      const h = this.handler(w.recordType);
+      const { definition } = await this.parse(tx, org, h, w.scopeId, w.draft, true, can);
+      const fields = await h.fields(tx, org, w.scopeId);
+      const byId = new Map(definition.steps.map((s) => [s.id, s]));
+      const words = (s: Step) => s.title || s.kind;
+      const records = [];
+      for (const recordId of await h.recent(tx, org, w.scopeId, 10)) {
+        const l = await h.load(tx, org, recordId);
+        if (!l) continue;
+        if (l.hide) {
+          records.push({ record: null, steps: [] });
+          continue;
+        }
+        const steps: { id: string; title: string; kind: string; outcome: string }[] = [];
+        let at = definition.start;
+        while (at && steps.length < WF_LIMITS.steps) {
+          const s = byId.get(at)!;
+          if (s.kind === 'condition') {
+            const e = evaluate(s.when, l.values, fields);
+            steps.push({ id: s.id, title: words(s), kind: s.kind, outcome: e.pass ? 'Yes' : 'No' });
+            at = e.pass ? s.then : s.else;
+          } else if (s.kind === 'action') {
+            steps.push({ id: s.id, title: words(s), kind: s.kind, outcome: `Would ${s.action.type.replace(/_/g, ' ')}` });
+            at = s.next;
+          } else if (s.kind === 'wait') {
+            steps.push({ id: s.id, title: words(s), kind: s.kind, outcome: 'hours' in s.for ? `Would wait ${s.for.hours} hours (the rest is checked on today's values)` : `Would wait until ${s.for.until}` });
+            at = s.next;
+          } else if (s.kind === 'end') {
+            steps.push({ id: s.id, title: words(s), kind: s.kind, outcome: s.outcome === 'done' ? 'Ends' : 'Stops' });
+            at = null;
+          } else {
+            steps.push({ id: s.id, title: words(s), kind: s.kind, outcome: 'Runs in a later release' });
+            at = null;
+          }
+        }
+        records.push({ record: l.label, steps });
+      }
+      return { checked: records.length, records };
+    });
+  }
+
+  /** No new runs from it again; open runs are cancelled; its versions and runs stay. */
   retire(ctx: TenantContext, id: string, version: number) {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       const w = await this.workflow(tx, org, id);
       if (w.status === 'retired') throw new ConflictException('This workflow is already retired.');
+      const runs = (await tx.workflowRun.findMany({ where: { organizationId: org, workflowId: id, status: { in: [...OPEN_RUN] } }, select: { id: true } })).map((r) => r.id);
+      if (runs.length) await this.cancelRuns(tx, org, runs, 'The workflow was retired.');
       const n = await tx.workflow.updateMany({ where: { organizationId: org, id, version }, data: { status: 'retired', version: { increment: 1 }, updatedBy: c.userId ?? null, updatedAt: new Date() } });
       if (!n.count) throw new ConflictException('Someone changed this workflow since you opened it. Open it again.');
       await audit(tx, c, 'workflow.status_changed', id, { from: w.status, to: 'retired' });
