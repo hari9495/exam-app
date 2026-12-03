@@ -173,4 +173,30 @@ describe('Ask YukthiX follow-ups (2112, 2113)', () => {
       expect(await sup((tx) => tx.auditLog.count({ where: { entityId: row.id, actorUserId: users.success } }))).toBeGreaterThan(0);
     });
   });
+
+  describe('PLT-51: my feature requests (raise without a chat, see my own only)', () => {
+    type Mine = { id: string; title: string; status: string }[];
+    it('raises one (audited) and lists only my own, with where it stands', async () => {
+      const r = (await api('empA', 'post', '/help/assistant/feature-requests').send({ title: `  Comp-off on the phone ${run}  `, details: 'Show expiry.' }).expect(201)).body as { id: string };
+      const mine = (await api('empA', 'get', '/help/assistant/feature-requests').expect(200)).body as Mine;
+      expect(mine.find((x) => x.id === r.id)).toMatchObject({ title: `Comp-off on the phone ${run}`, status: 'new' });
+      expect(await sup((tx) => tx.auditLog.count({ where: { action: 'help.feature_request.raised', entityId: r.id, actorUserId: users.empA } }))).toBe(1);
+      // A colleague in the same company and an admin of another company see none of it.
+      expect(((await api('adminA', 'get', '/help/assistant/feature-requests').expect(200)).body as Mine).some((x) => x.id === r.id)).toBe(false);
+      expect(((await api('adminB', 'get', '/help/assistant/feature-requests').expect(200)).body as Mine).some((x) => x.id === r.id)).toBe(false);
+      // Staff see it on their list, as from a chat.
+      expect(((await api('success', 'get', '/platform/feature-requests').expect(200)).body as Mine).some((x) => x.id === r.id)).toBe(true);
+    });
+
+    it('refuses a title that says nothing, and more than five a day', async () => {
+      await api('adminB', 'post', '/help/assistant/feature-requests').send({ title: 'abc' }).expect(400);
+      for (let i = 0; i < 5; i++) await api('adminB', 'post', '/help/assistant/feature-requests').send({ title: `Idea number ${i} ${run}` }).expect(201);
+      const refused = await api('adminB', 'post', '/help/assistant/feature-requests').send({ title: `One too many ${run}` }).expect(409);
+      expect(refused.body.message).toMatch(/Try again tomorrow/);
+    });
+
+    it('staff (no company) cannot use it', async () => {
+      await api('support', 'get', '/help/assistant/feature-requests').expect(403);
+    });
+  });
 });

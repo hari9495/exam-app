@@ -578,6 +578,8 @@ export function buildNav(n: NavInput): NavArea[] {
           ...when(has('policy.manage'), L('desk-policy-writer', 'Write policies with AI', '/yx/desk/policy-writer')),
           L('desk-catalog', 'Service catalogue', '/yx/desk/catalog'),
           L('desk-chat', 'Chat with us', '/yx/desk/chat'),
+          // PLT-51: one's own feature requests to YukthiX (the API serves a person in their own session only).
+          ...when(!support, L('feature-requests', 'Feature requests', '/yx/me/feature-requests')),
           ...when(has('desk.chat.work'), L('desk-live-chat', 'Live chat', '/yx/desk/live-chat')),
           ...when(has('desk.ticket.view'), L('desk-calendar', 'My calendar', '/yx/desk/calendar'), L('desk-known-issues', 'Known issues', '/yx/desk/known-issues')),
           ...when(any('desk.ticket.work', 'desk.report.view'), L('desk-team', 'Team and shifts', '/yx/desk/team')),
@@ -687,6 +689,10 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(settingsView, L('approval-policies', 'Approval policies', '/yx/settings/approval-policies')),
         // E2 (answer 2645): the approval limits by grade that "up the chain to the limit" steps read.
         ...when(settingsView, L('approval-limits', 'Approval limits', '/yx/settings/approval-limits')),
+        // Platform tools group 3 (Settings 1.8 Policies, rules & automations): every module's automations, System admins.
+        ...when(settingsAdmin && !support, L('automations', 'Automations', '/yx/settings/automations')),
+        ...when(settingsAdmin && !support, L('lookup-tables', 'Lookup tables', '/yx/settings/lookup-tables')),
+        ...when(settingsAdmin && !support, L('validation-rules', 'Validation rules', '/yx/settings/validation-rules')),
         // Answer 1563: the company audit log.
         ...when(has('audit.view') && !support, L('audit-log', 'Audit log', AUDIT_LOG)),
         // Batch B item 3 (admin B2): deleted records across YukthiX, restorable until the company's keep days pass.

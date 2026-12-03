@@ -1114,3 +1114,19 @@ Platform tools plan (docs/yukthix/reference/competitor-notes/platform-tools-plan
 - 3041: demo compliance officer hr@ (compliance@ cannot sign in until it sets up a second step). Suggested answer: keep hr@.
 - 3042: a "v2" code of conduct to re-try the sign-off. Suggested answer: no; designate another person instead.
 - Founder answer (2 Dec 2026): "Ok for all" (suggested answers accepted).
+
+Platform tools parts 1-5 questions (builders 1 and 2), 3 Dec 2026:
+- 3043: PLT-18 "access denied" and "not found" duplicate the existing no-access state (Request access, 946) and the Not found page. Suggested answer: keep the existing ones and retire those two kinds as duplicates; only "not turned on" is live from PLT-18.
+- 3044: PLT-31 (Time & Leave policy points) belongs to the rules engine work. Suggested answer: build it with group 3 (builder 1).
+- 3045: voting on feature requests would show colleagues each other's requests. Suggested answer: keep them private, no voting.
+- 3046: the chat app (PLT-29) needs Slack and Teams apps registered under YukthiX's developer accounts and pairs with WhatsApp approvals (2742). Suggested answer: park until the founder creates those accounts and picks the WhatsApp provider.
+- 3047: partners (PLT-30) and the EOR connector (PLT-49) need a chosen partner. Suggested answer: keep parked under 2749.
+- 3048: the older single company API key. Suggested answer: switch it off 90 days after named keys ship, with a notice on Developers.
+- 3060: field access "Edit" — change a field directly, or only raise the existing change request? Suggested answer: only the request; the existing approvals stay.
+- 3061: field access for custom fields. Suggested answer: built-in fields first; custom fields in the batch straight after the live built-in page (about a day later).
+- Founder answer (3 Dec 2026): "ok for all" (suggested answers accepted), after asking when "next batch" is.
+
+Workflow studio questions (builder 2, platform part 6), 3 Dec 2026:
+- 3062: multi-step workflows (waits, branches, approval steps, retries with backoff, idempotent steps). Suggested answer: a separate runner that reuses the engine's record types, triggers, conditions and actions with its own run tables (steps, waits, retry budget, idempotency key per step); a design note first (like 3037); no change to the existing single-step automations.
+- 3063: Retry on the run log for failed runs. Suggested answer: yes, later, opt-in per action (only actions that declare themselves safe to repeat).
+- Founder answer (3 Dec 2026): "ok for 3062-3063" (suggested answers accepted).

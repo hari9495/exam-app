@@ -1,13 +1,14 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { HelpDrawer, ToursPanel, WhatsNewPanel, type KbSuggestion, type MyTicketRow, type PublicBanner, type RaiseDesk } from '@yukthix/ui/desk';
+import { HelpDrawer, ToursPanel, WhatsNewDrawer, WhatsNewSheet, type KbSuggestion, type MyTicketRow, type PublicBanner, type RaiseDesk } from '@yukthix/ui/desk';
 import { apiFetch } from '../../../lib/api-client';
 import { useAuth } from '../../../lib/auth-context';
 import { useDesk, useDeskWrite } from '../../../lib/yx-desk';
 import { useWhatsNew } from '../../../lib/yx-whats-new';
 import { useToursPanel } from '../../../lib/yx-tours';
 import { useAskYukthix } from '../../../lib/yx-ask-yukthix';
+import { usePhone } from '../../../lib/yx-phone';
 
 // In-app Help (US-B-100, Help and onboarding H-1), opened from Help in the top bar on every page: known issues, This page
 // (help articles tagged with the page), Ask (raise a ticket that remembers the page) and my open tickets. Loads only when
@@ -26,6 +27,7 @@ export function DeskHelp({ open, onOpenChange }: { open: boolean; onOpenChange: 
   const tours = useToursPanel(); // Help H-5 (answer 944): the Tours tab (none while the company has tours off)
   const news = useWhatsNew(open); // Help H-4 (answer 943): the What's new tab shows only when there are entries
   const assistant = useAskYukthix(open); // Ask YukthiX (answers 2101 to 2108); left out for staff and while acting
+  const phone = usePhone();
   const write = useDeskWrite();
   const { accessToken } = useAuth();
   // The API takes letters, digits, - . / _ and spaces, up to 100.
@@ -47,7 +49,7 @@ export function DeskHelp({ open, onOpenChange }: { open: boolean; onOpenChange: 
           articleHref={(a) => a.href ?? `/yx/desk/help?article=${a.number}`}
           pageHelp={pageHelp}
           assistant={assistant ?? undefined}
-          whatsNew={news?.entries.length ? <WhatsNewPanel live={news} /> : undefined}
+          whatsNew={news?.entries.length ? phone ? <WhatsNewSheet live={news} /> : <WhatsNewDrawer live={news} /> : undefined}
           tours={tours ? <ToursPanel live={{ ...tours, onStart: (id, step) => (onOpenChange(false), tours.onStart(id, step)) }} /> : undefined}
         />
       )}

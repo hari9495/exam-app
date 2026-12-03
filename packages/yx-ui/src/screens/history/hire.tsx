@@ -4,6 +4,7 @@ import { Checkbox } from '../../components/choice';
 import { DatePicker } from '../../components/date';
 import { Drawer } from '../../components/drawer';
 import { InlineAlert } from '../../components/feedback';
+import { WhyPanelDrawer, type LiveWhy } from '../platform-b/rules-screens';
 import { ErrorSummary, FieldRow, FormField, FormSection, type FormErrorItem, useSaveErrors } from '../../components/field';
 import { TextArea, TextField } from '../../components/inputs';
 import { Segment } from '../../components/segment';
@@ -41,6 +42,8 @@ export interface HireInput {
   reason: string;
   /** P06 YX-HIS-12: why a joining date goes back before the company's retro limit. */
   overrideReason?: string;
+  /** Platform tools group 3 (PLT-36): why HR saves although a company validation rule blocks it (recorded). */
+  validationOverride?: string;
 }
 
 export interface HireDraft {
@@ -171,9 +174,18 @@ export function HireDrawer({ options, legalEntities, onSubmit, onClose, onCreate
   const [match, setMatch] = useState<string | null>(null);
   const [sameConfirmed, setSameConfirmed] = useState(false);
   const [triedLink, setTriedLink] = useState(false);
+  // A company validation rule that blocks the save (PLT-36): HR may still save with a reason, which is recorded.
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const [why, setWhy] = useState<LiveWhy['why'][]>([]);
+  const [whyOpen, setWhyOpen] = useState(false);
+  const [anyway, setAnyway] = useState('');
+  const [triedAnyway, setTriedAnyway] = useState(false);
   const set = (patch: Partial<HireDraft>) => {
     setDraft((d) => ({ ...d, ...patch }));
     setDirty(true);
+    // A changed record is checked again: the stop (and its reason) belongs to what was sent.
+    setBlocked(null);
+    setTriedAnyway(false);
     // A different email or phone may no longer match.
     if ('workEmail' in patch || 'mobilePhone' in patch) {
       setMatch(null);
@@ -200,15 +212,21 @@ export function HireDrawer({ options, legalEntities, onSubmit, onClose, onCreate
   const save = async () => {
     if (!input) return saveErrors.reveal();
     if (match && !sameConfirmed) return setTriedLink(true);
+    if (blocked && anyway.trim().length < 10) return setTriedAnyway(true);
     setBusy(true);
     setFailed(null);
     try {
-      const created = await onSubmit(match ? { ...input, personId: match } : input);
+      const withMatch = match ? { ...input, personId: match } : input;
+      const created = await onSubmit(blocked ? { ...withMatch, validationOverride: anyway.trim() } : withMatch);
       onClose();
       onCreated?.(created.id);
     } catch (e) {
       const found = possibleMatch(e);
       if (found) setMatch(found);
+      else if ((e as { code?: string } | null)?.code === 'VALIDATION_RULE') {
+        setBlocked(errorText(e));
+        setWhy(((e as { body?: { why?: LiveWhy['why'][] } }).body?.why ?? []).slice(0, 5));
+      }
       else setFailed(errorText(e));
     } finally {
       setBusy(false);
@@ -224,7 +242,18 @@ export function HireDrawer({ options, legalEntities, onSubmit, onClose, onCreate
       subtitle="Creates their record with the job they start in. Later changes go through Job changes."
       // Beside the button it unlocks, never scrolled away (founder review 14 Oct 2026).
       notice={
-        match && (
+        // A stopped save shows above the buttons, where the person is looking (desk walk 3 Dec 2026).
+        blocked && !match ? (
+          <div className="yx-auth__stack">
+            <InlineAlert tone="warning" title="A company rule stops this save" actions={why.length ? <Button size="sm" onClick={() => setWhyOpen(true)}>Why this is stopped</Button> : undefined}>
+              {blocked}
+            </InlineAlert>
+            {whyOpen && why[0] && <WhyPanelDrawer live={{ title: 'Why this save is stopped', subject: [draft.givenName, draft.familyName].filter(Boolean).join(' ') || 'New person', why: why[0], note: 'Worked out from what you entered and the company tables in force on the joining date. Save anyway with a reason, or change the record.', onClose: () => setWhyOpen(false) }} />}
+            <FormField id="hire-anyway" label="Reason to save anyway" required helper="Recorded with the record. At least 10 characters." error={triedAnyway && anyway.trim().length < 10 ? 'Say why it is right to save anyway, in at least 10 characters.' : null}>
+              <TextArea value={anyway} onChange={setAnyway} rows={2} maxLength={1000} />
+            </FormField>
+          </div>
+        ) : match && (
           <div className="yx-auth__stack">
             <InlineAlert tone="warning" title="This email or phone already belongs to someone here">
               It may be the same person (a rehire, a former candidate or contractor). Check before linking: their history stays with them. If it is someone else, change the email or phone.
@@ -238,7 +267,7 @@ export function HireDrawer({ options, legalEntities, onSubmit, onClose, onCreate
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button variant="primary" loading={busy} onClick={() => void save()}>{match ? 'Link and add' : 'Add person'}</Button>
+          <Button variant="primary" loading={busy} onClick={() => void save()}>{blocked ? 'Save anyway' : match ? 'Link and add' : 'Add person'}</Button>
         </>
       }
     >

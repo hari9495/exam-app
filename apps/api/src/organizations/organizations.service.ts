@@ -106,6 +106,7 @@ export interface IntegrationsResponse {
   apiKeyPrefix: string | null;
   apiKeyCreatedAt: Date | null;
   webhookConfigured: boolean;
+  webhookSecretConfigured: boolean;
   webhookUrl: string | null;
   hrisExportConfigured: boolean;
   hrisExportEnabled: boolean;
@@ -531,7 +532,7 @@ export class OrganizationsService {
         smtpHost: true, smtpPort: true, emailFromAddress: true, aiApiKeyEncrypted: true, smtpPasswordEncrypted: true,
         aiProvider: true, aiBaseUrl: true, aiModelFast: true, aiModelStandard: true,
         embeddingApiKeyEncrypted: true, embeddingBaseUrl: true, embeddingModel: true,
-        apiKeyHash: true, apiKeyPrefix: true, apiKeyCreatedAt: true, webhookUrl: true,
+        apiKeyHash: true, apiKeyPrefix: true, apiKeyCreatedAt: true, webhookUrl: true, webhookSecretEncrypted: true,
         hrisExportEnabled: true, hrisProvider: true, hrisTargetUrl: true,
       },
     });
@@ -552,6 +553,8 @@ export class OrganizationsService {
       apiKeyPrefix: org?.apiKeyPrefix ?? null,
       apiKeyCreatedAt: org?.apiKeyCreatedAt ?? null,
       webhookConfigured: org?.webhookUrl !== null && org?.webhookUrl !== undefined,
+      // PLT-15: whether a signing secret exists (never the secret).
+      webhookSecretConfigured: Boolean(org?.webhookSecretEncrypted),
       // S-10: a webhook or HRIS URL often carries a token: only its host and last characters come back.
       webhookUrl: maskUrl(org?.webhookUrl ?? null),
       hrisExportConfigured: Boolean(org?.hrisTargetUrl),
@@ -1224,13 +1227,13 @@ export class OrganizationsService {
     return { webhookSecret };
   }
 
-  async listWebhookDeliveries(context: TenantContext): Promise<{ id: string; eventType: string; status: string; httpStatusCode: number | null; createdAt: Date }[]> {
+  async listWebhookDeliveries(context: TenantContext): Promise<{ id: string; eventType: string; status: string; httpStatusCode: number | null; attemptCount: number; createdAt: Date }[]> {
     const organizationId = this.requireOrganizationId(context);
     return this.prisma.webhookDelivery.findMany({
       where: { organizationId },
       orderBy: { createdAt: 'desc' },
       take: 50,
-      select: { id: true, eventType: true, status: true, httpStatusCode: true, createdAt: true },
+      select: { id: true, eventType: true, status: true, httpStatusCode: true, attemptCount: true, createdAt: true },
     });
   }
 

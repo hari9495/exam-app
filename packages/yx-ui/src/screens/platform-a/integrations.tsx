@@ -4,11 +4,11 @@ import { Copy, KeyRound, Link2, RefreshCw, RotateCcw, ShieldAlert } from 'lucide
 import { PageHeader, ObjectHeader, Card, Tabs, TabsContent, TabsList, TabsTrigger, DescriptionList } from '../../components/shell';
 import { Button, Link } from '../../components/button';
 import { Badge, PersonLabel } from '../../components/display';
-import { EmptyState, InlineAlert, Meter } from '../../components/feedback';
+import { EmptyState, ErrorState, InlineAlert, Meter, NoAccessState, Skeleton } from '../../components/feedback';
 import { Drawer } from '../../components/drawer';
 import { Dialog, ConfirmDialog } from '../../components/overlay';
 import { Stepper } from '../../components/stepper';
-import { FormField, FieldRow } from '../../components/field';
+import { FormField, FieldRow, useTooEarly } from '../../components/field';
 import { TextField } from '../../components/inputs';
 import { Select, MultiSelect } from '../../components/select';
 import { Checkbox, RadioGroup } from '../../components/choice';
@@ -16,7 +16,7 @@ import { DataTable, type TableColumn } from '../../components/table';
 import { BarChart, LineChart } from '../../components/charts';
 import { Timeline } from '../../components/timeline';
 import { MenuItem } from '../../components/menu';
-import { PageBanner } from '../../components/notify';
+import { PageBanner, useToast } from '../../components/notify';
 import { formatDate, formatINR } from '../../lib/format';
 import { timeOf } from '../../lib/dates';
 import { DesktopFrame } from '../_kit/frames';
@@ -48,11 +48,211 @@ export interface RunRow {
   status: 'Done' | 'Failed' | 'Retrying';
 }
 
-export function IntegrationsScreen({ view, connectors, runs, wizardStep = 'method' }: { view: 'catalogue' | 'wizard' | 'detail'; connectors: Connector[]; runs: RunRow[]; wizardStep?: string }) {
+/**
+ * PLT-14 live (platform group 7 part 1): the company's connections on what YukthiX has today: Slack, Teams and webhook
+ * apps that follow events, mail server, SMS, WhatsApp, HR system export, and links to attendance devices and sign-in.
+ * Accounting, banking and job-board connectors wait for partners (answer 2749), so they are not offered.
+ */
+export type LiveConnectKind = 'slack' | 'msteams' | 'webhook' | 'smtp' | 'sms' | 'whatsapp' | 'hris' | 'devices' | 'sign-in';
+export interface LiveIntegrations {
+  state: 'loading' | 'ready' | 'error' | 'no-access';
+  onRetry: () => void;
+  /** False while acting for someone else. */
+  canEdit: boolean;
+  apps: { id: string; type: string; label: string; events: string[]; status: string; lastDeliveryAt: string | null; lastError: string | null }[];
+  /** Mail server, SMS, WhatsApp and HR system export: on or not. */
+  channels: Partial<Record<'smtp' | 'sms' | 'whatsapp' | 'hris', boolean>>;
+  onConnect: (kind: LiveConnectKind) => void;
+  onOpenApp: (id: string) => void;
+  /** The app opened (its delivery log), or null for the catalogue. */
+  detail: null | {
+    app: LiveIntegrations['apps'][number];
+    deliveries: { id: string; at: string; event: string; code: number | null; attempts: number; status: string; error: string | null }[];
+    onBack: () => void;
+    onEdit: () => void;
+    onTest: () => Promise<unknown>;
+    onRemove: () => Promise<unknown>;
+  };
+}
+
+const APP_KIND: Record<string, { name: string; area: string; method: string }> = {
+  slack: { name: 'Slack', area: 'Chat', method: 'Incoming webhook' },
+  msteams: { name: 'Microsoft Teams', area: 'Chat', method: 'Incoming webhook' },
+  webhook: { name: 'Webhook', area: 'Developers', method: 'Signed webhook' },
+};
+const CATALOGUE: { kind: LiveConnectKind; name: string; area: string; method: string; note: string }[] = [
+  { kind: 'slack', name: 'Slack', area: 'Chat', method: 'Incoming webhook', note: 'Post hiring events to a Slack channel.' },
+  { kind: 'msteams', name: 'Microsoft Teams', area: 'Chat', method: 'Incoming webhook', note: 'Post hiring events to a Teams channel.' },
+  { kind: 'webhook', name: 'Webhook', area: 'Developers', method: 'Signed webhook', note: 'Send events to your own system.' },
+  { kind: 'smtp', name: 'Mail server', area: 'Email & messages', method: 'SMTP', note: 'Send YukthiX email from your own domain.' },
+  { kind: 'sms', name: 'SMS', area: 'Email & messages', method: 'Provider account', note: 'Text messages to candidates.' },
+  { kind: 'whatsapp', name: 'WhatsApp', area: 'Email & messages', method: 'Provider account', note: 'WhatsApp messages to candidates.' },
+  { kind: 'hris', name: 'HR system export', area: 'HR systems', method: 'API key', note: 'Each hire sent to your HR system.' },
+  { kind: 'devices', name: 'Attendance devices', area: 'Attendance devices', method: 'Device registration', note: 'Biometric and face devices at your sites.' },
+  { kind: 'sign-in', name: 'Single sign-on', area: 'Sign-in', method: 'OAuth / SAML', note: 'Google, Microsoft or your identity provider.' },
+];
+const appStatus = (a: LiveIntegrations['apps'][number]) => (a.status !== 'active' ? 'Paused' : a.lastError ? 'Degraded' : 'Connected');
+
+function IntegrationsOnData({ live }: { live: LiveIntegrations }) {
+  // One area at a time, so the page keeps to one screen (1278 x 635); All is a tab away.
+  const [area, setArea] = useState('Chat');
+  const [removing, setRemoving] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const { toast } = useToast();
+  if (live.state !== 'ready')
+    return (
+      <>
+        <PageHeader title="Integrations" />
+        {live.state === 'loading' && <Skeleton height={240} />}
+        {live.state === 'error' && <ErrorState title="Integrations could not load" description="Check your connection and try again." onRetry={live.onRetry} />}
+        {live.state === 'no-access' && <NoAccessState what="Integrations" grantedBy="your System Admin" />}
+      </>
+    );
+  const d = live.detail;
+  if (d) {
+    const kind = APP_KIND[d.app.type] ?? APP_KIND.webhook;
+    const status = appStatus(d.app);
+    return (
+      <>
+        <ObjectHeader
+          name={d.app.label}
+          icon={Link2}
+          secondary={`${kind.name} · ${kind.method} · ${d.app.events.length} ${d.app.events.length === 1 ? 'event' : 'events'}`}
+          status={<Badge tone={toneFor(status)}>{status}</Badge>}
+          facts={[
+            { label: 'Last delivery', value: d.app.lastDeliveryAt ? stamp(new Date(d.app.lastDeliveryAt)) : '—' },
+            { label: 'Deliveries shown', value: String(d.deliveries.length) },
+          ]}
+          actions={
+            <>
+              <Button onClick={d.onBack}>All integrations</Button>
+              {live.canEdit && (
+                <>
+                  <Button
+                    icon={RefreshCw}
+                    loading={busy}
+                    onClick={() =>
+                      void (async () => {
+                        setBusy(true);
+                        setFailed(null);
+                        try {
+                          await d.onTest();
+                          toast({ tone: 'success', title: 'Test message sent' });
+                        } catch (e) {
+                          setFailed(e instanceof Error ? e.message : 'That did not go through.');
+                        } finally {
+                          setBusy(false);
+                        }
+                      })()
+                    }
+                  >
+                    Send test
+                  </Button>
+                  <Button onClick={d.onEdit}>Change</Button>
+                  <Button variant="danger" onClick={() => setRemoving(true)}>
+                    Disconnect
+                  </Button>
+                </>
+              )}
+            </>
+          }
+        />
+        {failed && <InlineAlert tone="danger" title="That did not go through">{failed}</InlineAlert>}
+        {d.app.lastError && <InlineAlert tone="warning" title="The last delivery failed">{d.app.lastError}</InlineAlert>}
+        <DataTable
+          label="Run log"
+          columns={[
+            { key: 'at', header: 'Time', type: 'date', value: (r: NonNullable<LiveIntegrations['detail']>['deliveries'][number]) => r.at, render: (r) => stamp(new Date(r.at)) },
+            { key: 'event', header: 'Event', type: 'id', value: (r) => r.event },
+            { key: 'code', header: 'Response', value: (r) => r.code ?? r.error ?? 'No response' },
+            { key: 'attempts', header: 'Attempts', type: 'number', value: (r) => r.attempts },
+            { key: 'status', header: 'Status', type: 'status', value: (r) => (r.status === 'delivered' ? 'Done' : r.status === 'failed' ? 'Failed' : 'Retrying'), statusTone: (v) => toneFor(v) },
+          ]}
+          rows={d.deliveries}
+          getRowId={(r) => r.id}
+          empty={<EmptyState title="Nothing sent yet." description="Each event this app follows shows here." />}
+        />
+        {removing && (
+          <ConfirmDialog
+            open
+            onOpenChange={setRemoving}
+            destructive
+            title={`Disconnect ${d.app.label}?`}
+            consequence="Events stop going to it at once. Its address is deleted; add it again to reconnect."
+            confirmLabel="Disconnect"
+            onConfirm={async () => {
+              await d.onRemove();
+              toast({ tone: 'success', title: `${d.app.label} disconnected` });
+              setRemoving(false);
+            }}
+          />
+        )}
+      </>
+    );
+  }
+  const connected = [
+    ...live.apps.map((a) => ({ id: a.id, name: a.label, status: appStatus(a), note: `${(APP_KIND[a.type] ?? APP_KIND.webhook).name} · ${a.events.length} ${a.events.length === 1 ? 'event' : 'events'}`, lastRun: a.lastDeliveryAt, open: () => live.onOpenApp(a.id) })),
+    ...CATALOGUE.filter((c) => (live.channels as Record<string, boolean | undefined>)[c.kind]).map((c) => ({ id: c.kind, name: c.name, status: 'Connected', note: c.note, lastRun: null as string | null, open: () => live.onConnect(c.kind) })),
+  ];
+  const areas = ['All', ...Array.from(new Set(CATALOGUE.map((c) => c.area)))];
+  const shown = CATALOGUE.filter((c) => area === 'All' || c.area === area);
+  return (
+    <>
+      <PageHeader title="Integrations" description="Connect chat, your own systems, messages, HR systems, devices and sign-in. Each connection shows how it is doing." facts={`${connected.length} connected · ${connected.filter((c) => c.status === 'Degraded').length} need attention`} />
+      {connected.length > 0 && (
+        <div className="yx-plt-grid" data-cols="3">
+          {connected.map((c) => (
+            <Tile key={c.id} title={c.name} tone={c.status === 'Degraded' ? 'warning' : undefined} badge={<Badge tone={toneFor(c.status)}>{c.status}</Badge>} actions={<Button size="sm" onClick={c.open}>{`Open ${c.name}`}</Button>}>
+              <p className="yx-plt-muted">{c.note}</p>
+              {c.lastRun && <p className="yx-plt-muted">Last run {stamp(new Date(c.lastRun))}</p>}
+            </Tile>
+          ))}
+        </div>
+      )}
+      <Tabs value={area} onValueChange={setArea}>
+        <TabsList aria-label="Catalogue areas">
+          {areas.map((a) => (
+            <TabsTrigger key={a} value={a}>
+              {a}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {areas.map((a) => (
+          <TabsContent key={a} value={a} forceMount hidden={a !== area}>
+            {a === area && (
+              <div className="yx-plt-grid" data-cols="3">
+                {shown.map((c) => {
+                  const on = c.kind === 'slack' || c.kind === 'msteams' || c.kind === 'webhook' ? false : Boolean((live.channels as Record<string, boolean | undefined>)[c.kind]);
+                  const link = c.kind === 'devices' || c.kind === 'sign-in';
+                  return (
+                    <Tile key={c.kind} title={c.name} badge={<Badge>{c.method}</Badge>} actions={live.canEdit || link ? <Button size="sm" icon={on || link ? undefined : Link2} onClick={() => live.onConnect(c.kind)}>{link ? `Open ${c.name}` : on ? `Manage ${c.name}` : `Connect ${c.name}`}</Button> : undefined}>
+                      <p className="yx-plt-muted">
+                        {c.area} · {c.note}
+                      </p>
+                    </Tile>
+                  );
+                })}
+              </div>
+            )}
+          </TabsContent>
+        ))}
+      </Tabs>
+    </>
+  );
+}
+
+export function IntegrationsScreen({ view, connectors, runs, wizardStep = 'method', live }: { view: 'catalogue' | 'wizard' | 'detail'; connectors: Connector[]; runs: RunRow[]; wizardStep?: string; live?: LiveIntegrations }) {
   const [area, setArea] = useState('All');
   const areas = ['All', ...Array.from(new Set(connectors.map((c) => c.area)))];
   const shown = connectors.filter((c) => area === 'All' || c.area === area);
   const device = connectors.find((c) => c.area === 'Attendance devices')!;
+  if (live)
+    return (
+      <DesktopFrame area="settings" panelTitle="Settings" panel={settingsPanel('7.1 Integrations')}>
+        <IntegrationsOnData live={live} />
+      </DesktopFrame>
+    );
   return (
     <DesktopFrame area="settings" panelTitle="Settings" panel={settingsPanel('7.1 Integrations')}>
       {view === 'catalogue' && (
@@ -235,11 +435,321 @@ export interface WebhookDelivery {
   status: 'Delivered' | 'Failed' | 'Retrying';
 }
 
-export function DevelopersScreen({ tab = 'keys', keys, deliveries, createOpen, newSecret }: { tab?: 'keys' | 'oauth' | 'webhooks' | 'usage'; keys: ApiKeyRow[]; deliveries: WebhookDelivery[]; createOpen?: boolean; newSecret?: boolean }) {
+/**
+ * PLT-15 live (platform group 7 part 1): the company's named API keys, its webhook and the API's use. A key is shown once,
+ * right after it is made or rotated; afterwards only its prefix. Keys carry read scopes only, never more than the person
+ * making them holds (the API checks), and end on a set day. Field classes and a per-key IP list are not offered: the public
+ * API has no field classes, and the company's API IP allow-list (Settings › Security) covers every key.
+ */
+export interface LiveDevelopers {
+  state: 'loading' | 'ready' | 'error' | 'no-access';
+  onRetry: () => void;
+  /** False while acting for someone else (nothing can be changed then). */
+  canEdit: boolean;
+  keys: { id: string; name: string; prefix: string; scopes: string[]; expiresAt: string; lastUsedAt: string | null; createdBy: string | null; status: 'active' | 'revoked' | 'expired' }[];
+  /** The older single company key, if the company still has one. */
+  legacy: { prefix: string | null; createdAt: string | null } | null;
+  scopes: { value: string; label: string }[];
+  days: number[];
+  onCreate: (input: { name: string; scopes: string[]; days: number }) => Promise<{ key: string; name: string; expiresAt: string }>;
+  onRotate: (id: string) => Promise<{ key: string; name: string; expiresAt: string }>;
+  onRevoke: (id: string) => Promise<unknown>;
+  onRevokeLegacy: () => Promise<unknown>;
+  webhook: { url: string | null; secretSet: boolean };
+  deliveries: { id: string; at: string; event: string; code: number | null; attempts: number; status: 'delivered' | 'failed' | 'pending' }[];
+  onEditWebhook: () => void;
+  onNewSecret: () => void;
+  onTest: () => Promise<unknown>;
+  onReplay: (id: string) => Promise<unknown>;
+  usage: { requests: number; throttled: number; byEndpoint: { endpoint: string; requests: number; throttled: number }[] } | null;
+  onOpenIntegrations: () => void;
+}
+
+const KEY_STATUS: Record<LiveDevelopers['keys'][number]['status'], string> = { active: 'Active', revoked: 'Revoked', expired: 'Expired' };
+const DELIVERY_STATUS: Record<LiveDevelopers['deliveries'][number]['status'], string> = { delivered: 'Delivered', failed: 'Failed', pending: 'Retrying' };
+
+function DevelopersOnData({ live, tab }: { live: LiveDevelopers; tab: string }) {
+  const { toast } = useToast();
+  const [create, setCreate] = useState(false);
+  const [name, setName] = useState('');
+  const [scopes, setScopes] = useState<string[]>([]);
+  const [days, setDays] = useState<string>(String(live.days.includes(90) ? 90 : live.days[0]));
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [shown, setShown] = useState<{ key: string; name: string; expiresAt: string } | null>(null);
+  const [revoke, setRevoke] = useState<string | null>(null);
+  const [revokeOld, setRevokeOld] = useState(false);
+  const early = useTooEarly(
+    [name.trim().length < 2 && { fieldId: 'dk-name', message: 'Name the key after the system that uses it.' }, !scopes.length && { fieldId: 'dk-scopes', message: 'Choose at least one thing the key may read.' }].filter(Boolean) as { fieldId: string; message: string }[],
+  );
+  const scopeLabel = (s: string) => live.scopes.find((x) => x.value === s)?.label ?? s;
+  const run = async (key: string, fn: () => Promise<unknown>, done?: string) => {
+    setBusy(key);
+    setFailed(null);
+    try {
+      await fn();
+      if (done) toast({ tone: 'success', title: done });
+      return true;
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : 'That did not go through. Try again.');
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+  if (live.state !== 'ready')
+    return (
+      <>
+        <PageHeader title="Developers" description="API keys, webhooks and usage." />
+        {live.state === 'loading' && <Skeleton height={240} />}
+        {live.state === 'error' && <ErrorState title="Developers could not load" description="Check your connection and try again." onRetry={live.onRetry} />}
+        {live.state === 'no-access' && <NoAccessState what="Developers" grantedBy="your System Admin" />}
+      </>
+    );
+  const closeCreate = () => {
+    setCreate(false);
+    early.reset();
+    setFailed(null);
+  };
+  const make = () =>
+    void (async () => {
+      if (early.stop()) return;
+      setBusy('create');
+      setFailed(null);
+      try {
+        setShown(await live.onCreate({ name: name.trim(), scopes, days: Number(days) }));
+        setName('');
+        setScopes([]);
+        closeCreate();
+      } catch (e) {
+        setFailed(e instanceof Error ? e.message : 'That did not go through. Try again.');
+      } finally {
+        setBusy(null);
+      }
+    })();
+  const active = live.keys.filter((k) => k.status === 'active');
+  return (
+    <>
+      <PageHeader title="Developers" description="API keys, webhooks and usage. Keys never have more access than the person who made them." />
+      {shown && (
+        <InlineAlert
+          tone="warning"
+          title="Copy this key now. You won't see it again."
+          actions={
+            <>
+              <Button size="sm" icon={Copy} onClick={() => void navigator.clipboard?.writeText(shown.key).then(() => toast({ tone: 'success', title: 'Key copied' }), () => undefined)}>
+                Copy key
+              </Button>
+              <Button size="sm" onClick={() => setShown(null)}>
+                I have copied it
+              </Button>
+            </>
+          }
+        >
+          <span className="yx-plt-mono">{shown.key}</span> · {shown.name} · ends {formatDate(new Date(shown.expiresAt))}
+        </InlineAlert>
+      )}
+      {failed && !create && <InlineAlert tone="danger" title="That did not go through">{failed}</InlineAlert>}
+      <Tabs defaultValue={tab}>
+        <TabsList aria-label="Developer settings">
+          <TabsTrigger value="keys" count={active.length + (live.legacy ? 1 : 0)}>API keys</TabsTrigger>
+          <TabsTrigger value="oauth">Connected apps</TabsTrigger>
+          <TabsTrigger value="webhooks">Webhooks</TabsTrigger>
+          <TabsTrigger value="usage">Usage</TabsTrigger>
+        </TabsList>
+        <TabsContent value="keys">
+          <div className="yx-plt-stack">
+            <div className="yx-plt-row" data-justify="between">
+              <span className="yx-plt-muted">Each key reads only what you choose and stops on its last day.</span>
+              {live.canEdit && (
+                <Button variant="primary" icon={KeyRound} onClick={() => setCreate(true)}>
+                  Create API key
+                </Button>
+              )}
+            </div>
+            {live.legacy && (
+              <InlineAlert tone="info" title={`Older company key ${live.legacy.prefix ?? ''}•••• reads candidates, exams and invitations and never ends`} actions={live.canEdit ? <Button size="sm" onClick={() => setRevokeOld(true)}>Revoke older key</Button> : undefined}>
+                Move each system to its own named key, then revoke this one.
+              </InlineAlert>
+            )}
+            <DataTable
+              label="API keys"
+              columns={[
+                { key: 'name', header: 'Name', value: (r: LiveDevelopers['keys'][number]) => r.name },
+                { key: 'prefix', header: 'Key', type: 'id', value: (r) => `${r.prefix}••••` },
+                { key: 'scopes', header: 'May read', value: (r) => r.scopes.map(scopeLabel).join(', '), width: 220 },
+                { key: 'lastUsed', header: 'Last used', type: 'date', value: (r) => r.lastUsedAt, render: (r) => (r.lastUsedAt ? stamp(new Date(r.lastUsedAt)) : 'Never') },
+                { key: 'expires', header: 'Ends', type: 'date', value: (r) => r.expiresAt, render: (r) => formatDate(new Date(r.expiresAt)) },
+                { key: 'status', header: 'Status', type: 'status', value: (r) => KEY_STATUS[r.status], statusTone: (v) => toneFor(v) },
+              ]}
+              rows={live.keys}
+              getRowId={(r) => r.id}
+              empty={<EmptyState compact title="No API keys yet." description="Create a key for each system that calls the YukthiX API." />}
+              rowActions={(r) =>
+                r.status === 'active' && live.canEdit ? (
+                  <>
+                    <MenuItem icon={RotateCcw} onSelect={() => void run('rotate', async () => setShown(await live.onRotate(r.id)), 'Key rotated: the old one stopped')}>
+                      Rotate key
+                    </MenuItem>
+                    <MenuItem destructive onSelect={() => setRevoke(r.id)}>
+                      Revoke key
+                    </MenuItem>
+                  </>
+                ) : null
+              }
+            />
+          </div>
+        </TabsContent>
+        <TabsContent value="oauth">
+          <EmptyState title="No outside app signs in to YukthiX." description="YukthiX does not let other apps sign in on your behalf yet. Slack, Teams and webhook connections are under Integrations." action={<Button onClick={live.onOpenIntegrations}>Open Integrations</Button>} />
+        </TabsContent>
+        <TabsContent value="webhooks">
+          <div className="yx-plt-stack">
+            <Card
+              title={live.webhook.url ? `Endpoint · ${live.webhook.url}` : 'No webhook address yet'}
+              actions={
+                live.canEdit ? (
+                  <>
+                    {live.webhook.url && live.webhook.secretSet && (
+                      <Button size="sm" loading={busy === 'test'} onClick={() => void run('test', live.onTest, 'Test event sent')}>
+                        Send test event
+                      </Button>
+                    )}
+                    <Button size="sm" onClick={live.onEditWebhook}>
+                      {live.webhook.url ? 'Change address' : 'Set address'}
+                    </Button>
+                    <Button size="sm" onClick={live.onNewSecret}>
+                      {live.webhook.secretSet ? 'New signing secret' : 'Make signing secret'}
+                    </Button>
+                  </>
+                ) : undefined
+              }
+            >
+              <p className="yx-plt-muted">
+                Signed with HMAC-SHA256 over the send time and the body (X-YukthiX-Signature, X-YukthiX-Timestamp); each delivery has its own id (X-YukthiX-Delivery), so drop repeats and anything older than five minutes.
+                {live.webhook.secretSet ? '' : ' Make a signing secret before you rely on it.'}
+              </p>
+            </Card>
+            <DataTable
+              label="Webhook deliveries"
+              columns={[
+                { key: 'at', header: 'Time', type: 'date', value: (r: LiveDevelopers['deliveries'][number]) => r.at, render: (r) => stamp(new Date(r.at)) },
+                { key: 'event', header: 'Event', type: 'id', value: (r) => r.event },
+                { key: 'code', header: 'Response', value: (r) => r.code ?? 'No response' },
+                { key: 'attempts', header: 'Attempts', type: 'number', value: (r) => r.attempts },
+                { key: 'status', header: 'Status', type: 'status', value: (r) => DELIVERY_STATUS[r.status], statusTone: (v) => toneFor(v) },
+              ]}
+              rows={live.deliveries}
+              getRowId={(r) => r.id}
+              empty={<EmptyState compact title="No deliveries yet." description="Each event sent to your address shows here." />}
+              rowButtons={(r) =>
+                r.status === 'failed' && live.canEdit ? (
+                  <Button size="sm" icon={RotateCcw} loading={busy === `replay-${r.id}`} onClick={() => void run(`replay-${r.id}`, () => live.onReplay(r.id), 'Sent again')}>
+                    Replay
+                  </Button>
+                ) : null
+              }
+            />
+          </div>
+        </TabsContent>
+        <TabsContent value="usage">
+          {live.usage ? (
+            <div className="yx-plt-stack">
+              <DescriptionList
+                items={[
+                  { label: 'Calls in the last 30 days', value: live.usage.requests.toLocaleString('en-IN') },
+                  { label: 'Refused for going too fast', value: live.usage.throttled.toLocaleString('en-IN') },
+                ]}
+              />
+              <DataTable
+                label="Calls by address"
+                columns={[
+                  { key: 'endpoint', header: 'Address', type: 'id', value: (r: { endpoint: string; requests: number; throttled: number }) => r.endpoint },
+                  { key: 'requests', header: 'Calls', type: 'number', value: (r) => r.requests },
+                  { key: 'throttled', header: 'Too fast', type: 'number', value: (r) => r.throttled },
+                ]}
+                rows={live.usage.byEndpoint}
+                getRowId={(r) => r.endpoint}
+                empty={<EmptyState title="No calls in the last 30 days." />}
+              />
+            </div>
+          ) : (
+            <EmptyState title="No calls in the last 30 days." />
+          )}
+        </TabsContent>
+      </Tabs>
+      <Dialog
+        open={create}
+        onOpenChange={(o) => (o ? setCreate(true) : closeCreate())}
+        title="Create API key"
+        size="md"
+        footer={
+          <>
+            <Button onClick={closeCreate}>Cancel</Button>
+            <Button variant="primary" loading={busy === 'create'} onClick={make}>
+              Create key
+            </Button>
+          </>
+        }
+      >
+        <div className="yx-plt-stack">
+          {failed && <InlineAlert tone="danger" title={failed} />}
+          <FormField id="dk-name" label="Name" required error={early.errorOf('dk-name')} helper="The system that uses it, for example Payroll export.">
+            <TextField value={name} onChange={setName} maxLength={80} />
+          </FormField>
+          <FormField id="dk-scopes" label="May read" required error={early.errorOf('dk-scopes')} helper="Only what you can see yourself. Special data is never available to keys.">
+            <MultiSelect options={live.scopes} value={scopes} onChange={setScopes} />
+          </FormField>
+          <FormField label="Ends">
+            <Select options={live.days.map((d) => ({ value: String(d), label: `In ${d} days` }))} value={days} onChange={(v) => setDays(v ?? days)} />
+          </FormField>
+        </div>
+      </Dialog>
+      {revoke && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setRevoke(null)}
+          destructive
+          title={`Revoke ${live.keys.find((k) => k.id === revoke)?.name}?`}
+          consequence="Calls with this key stop working at once. You can't undo this; create a new key instead."
+          confirmLabel="Revoke key"
+          onConfirm={async () => {
+            await live.onRevoke(revoke);
+            toast({ tone: 'success', title: 'Key revoked' });
+            setRevoke(null);
+          }}
+        />
+      )}
+      {revokeOld && (
+        <ConfirmDialog
+          open
+          onOpenChange={setRevokeOld}
+          destructive
+          title="Revoke the older company key?"
+          consequence="Every system still using it stops at once. You can't undo this."
+          confirmLabel="Revoke older key"
+          onConfirm={async () => {
+            await live.onRevokeLegacy();
+            toast({ tone: 'success', title: 'Older key revoked' });
+            setRevokeOld(false);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+export function DevelopersScreen({ tab = 'keys', keys, deliveries, createOpen, newSecret, live }: { tab?: 'keys' | 'oauth' | 'webhooks' | 'usage'; keys: ApiKeyRow[]; deliveries: WebhookDelivery[]; createOpen?: boolean; newSecret?: boolean; live?: LiveDevelopers }) {
   const [create, setCreate] = useState(Boolean(createOpen));
   const [shown, setShown] = useState(Boolean(newSecret));
   const [classes, setClasses] = useState<string[]>(['Public', 'Internal']);
   const [revoke, setRevoke] = useState<string | null>(null);
+  if (live)
+    return (
+      <DesktopFrame area="settings" panelTitle="Settings" panel={settingsPanel('7.2 Developers')}>
+        <DevelopersOnData live={live} tab={tab} />
+      </DesktopFrame>
+    );
   return (
     <DesktopFrame area="settings" panelTitle="Settings" panel={settingsPanel('7.2 Developers')}>
       <PageHeader title="Developers" description="API keys, connected apps, webhooks and usage. Keys never have more access than the person who made them." actions={<Link href="#">Open API reference</Link>} />

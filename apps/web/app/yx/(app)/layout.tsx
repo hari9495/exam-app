@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CalendarClock, Languages, Laptop, ShieldCheck, UserCheck } from 'lucide-react';
-import { AccessibilityMenu, applyTerms, Button, CommandPalette, EmptyState, InlineAlert, NoticeBar, NotificationCentre, ProfileMenu, ScopePicker, ShortcutHelp, shortcutGroups, Spinner, TermsProvider, ToastProvider, useAccessibility, useCommandPaletteShortcut, useShortcutHelp, useToast, type Terms } from '@yukthix/ui';
+import { AccessibilityMenu, applyTerms, Button, CommandPalette, InlineAlert, NoticeBar, NotificationCentre, ProfileMenu, ScopePicker, ShortcutHelp, shortcutGroups, Spinner, TermsProvider, ToastProvider, useAccessibility, useCommandPaletteShortcut, useShortcutHelp, useToast, type Terms } from '@yukthix/ui';
 import { useAppearance, type MfaStatus } from '@yukthix/ui/auth';
 import { AvailabilityState, DesktopFrame, PALETTE_PLACEHOLDER, RequestSheetScreen, SCREEN_RAIL, type AreaId } from '@yukthix/ui/frame';
 import { downForMaintenance } from '../../../lib/yx-availability';
@@ -34,6 +34,7 @@ import { PhoneFirstRun, usePhoneFirstRun } from './phone-first-run';
 import { YxPageHelp } from '../../../lib/yx-access-requests';
 import { useWhatsNew } from '../../../lib/yx-whats-new';
 import { inCompanyOrder, moduleOfHref, pageOff, type CompanyModule } from '../../../lib/yx-modules';
+import { ModuleOff } from './module-off';
 import { lastAreaKey, readLastArea, writeLastArea, type LastArea } from '../../../lib/yx-recent';
 import { PHONE_TABS, phoneTab, usePhone } from '../../../lib/yx-phone';
 import { NextIntlClientProvider } from 'next-intl';
@@ -420,7 +421,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         {downForMaintenance(availability.data?.maintenance, availability.isError) ? (
           <AvailabilityState kind="maintenance" feature="YukthiX" until={new Date(availability.data!.maintenance!.endsAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} action={null} />
         ) : (
-          <YxNavContext.Provider value={{ nav, ready: perms.isSuccess }}>{pageOff(pathname, modulesOff) ? <EmptyState title={`${companyModules.data?.modules?.find((m) => m.id === moduleOfHref(pathname))?.label ?? 'This module'} is switched off`} description="Your company does not use it now. Its data is kept. Your System Admin can switch it on in Settings › Modules." /> : firstRun.data?.show ? <PhoneFirstRun /> : firstRun.isLoading ? <Spinner label="Loading" size="md" /> : children}</YxNavContext.Provider>
+          <YxNavContext.Provider value={{ nav, ready: perms.isSuccess }}>{pageOff(pathname, modulesOff) ? <ModuleOff module={moduleOfHref(pathname)!} modules={companyModules.data?.modules ?? []} /> : firstRun.data?.show ? <PhoneFirstRun /> : firstRun.isLoading ? <Spinner label="Loading" size="md" /> : children}</YxNavContext.Provider>
         )}
       </YxPageHelp>
     </DesktopFrame>

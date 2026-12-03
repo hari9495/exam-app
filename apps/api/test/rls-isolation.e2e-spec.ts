@@ -82,6 +82,8 @@ const LATER_SUPPORT_EXCLUDED = [
   'home_layouts',
   // Tier 3 item 90 (answer 2748): a person's own calendar feed link (keyed hash only; owner-only policy too).
   'calendar_feeds',
+  // Platform group 7 part 1 (PLT-15): named company API keys (hash and prefix only).
+  'api_keys',
   // T2-G 45 (answer 2744): where the company's scheduled export goes (its secret encrypted).
   'company_export_destinations',
   // T2-G 2903: the company's person tags and the tags on each person.
@@ -108,7 +110,7 @@ const LATER_SUPPORT_EXCLUDED = [
   'it_suppliers', 'asset_contracts', 'asset_contract_assets', 'asset_licences', 'asset_licence_seats', 'asset_bookings',
   // Expenses cards; performance market rates, coach and disputes.
   'expense_cards', 'expense_card_lines', 'expense_card_mappings', 'expense_card_statements',
-  'comp_market_rates', 'comp_market_surveys', 'perf_coach_dismissals', 'perf_coach_prefs', 'perf_dispute_exports', 'perf_dispute_files', 'timesheet_files', 'perf_disputes', 'perf_home_snapshots',
+  'comp_market_rates', 'comp_market_surveys', 'perf_coach_dismissals', 'perf_coach_prefs', 'perf_dispute_exports', 'perf_dispute_files', 'timesheet_files', 'lookup_tables', 'lookup_rows', 'perf_disputes', 'perf_home_snapshots',
   // Batch C item 6: late-mark penalty waivers (they change pay); answer 2527: a manager's requests for them.
   'late_mark_waivers', 'late_mark_waiver_requests',
   // Batch F item 32: private notes about a colleague (author only, also a RESTRICTIVE author_only policy).

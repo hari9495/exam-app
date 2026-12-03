@@ -317,6 +317,13 @@ export class EmployeeCreateDto {
   @MinLength(10)
   @MaxLength(1000)
   overrideReason?: string;
+
+  /** Platform tools group 3 (PLT-36): why HR saves despite a blocking validation rule (audited). */
+  @IsOptional()
+  @IsString()
+  @MinLength(10)
+  @MaxLength(1000)
+  validationOverride?: string;
 }
 
 export class AsOfQueryDto {

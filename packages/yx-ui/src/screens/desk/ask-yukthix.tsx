@@ -6,7 +6,7 @@ import { AssistantPanel, useToast, type AssistantMessage } from '../../component
 import { TextArea, TextField } from '../../components/inputs';
 import { useRun } from '../org/org-kit';
 import { formatDate } from '../../lib/format';
-import { TalkToUsLiveDialog, type TalkTopic } from '../platform-b/growth-screens';
+import { TalkToUsDialog, type TalkTopic } from '../platform-b/growth-screens';
 
 /** One message of an Ask YukthiX chat, as the API gives it. */
 export interface AskMessageView {
@@ -175,15 +175,17 @@ export function AskYukthix(props: AskYukthixProps) {
           <InlineAlert tone="info" title="Buying or upgrading">YukthiX sales can help: whoever manages your plan can ask them from here or from Plan & add-ons.</InlineAlert>
         ))}
       {selling && conversation && props.onSalesRequest && (
-        <TalkToUsLiveDialog
-          about="buying or upgrading YukthiX"
-          onSend={async (input) => {
-            const r = await props.onSalesRequest!(conversation.id, input);
-            setConversation((c) => (c ? { ...c, salesRequestSent: true } : c));
-            setSalesOpen({ dueAt: r.dueAt });
-            return r;
+        <TalkToUsDialog
+          live={{
+            about: 'buying or upgrading YukthiX',
+            onSend: async (input) => {
+              const r = await props.onSalesRequest!(conversation.id, input);
+              setConversation((c) => (c ? { ...c, salesRequestSent: true } : c));
+              setSalesOpen({ dueAt: r.dueAt });
+              return r;
+            },
+            onClose: () => setSelling(false),
           }}
-          onClose={() => setSelling(false)}
         />
       )}
       {conversation && (

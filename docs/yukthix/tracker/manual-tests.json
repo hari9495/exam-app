@@ -31248,5 +31248,186 @@
                     "expected": "Step 1: Performance › Skills & competencies opens (the one library). Step 2: Performance › Skills & competencies (the page stays Performance's). Step 3 and 4: no 'Skills library' entry.",
                     "stories": [],
                     "note": "Positive and negative (web yx-nav.test: the entry and its link with perf.setup.manage; none for L&D without it, an employee, a manager or support; the active link on the page is Performance's)."
+          },
+          {
+                    "id": "MT-PLAT1-PLT50-41-WHATSNEW-TALK",
+                    "area": "Platform tools part 1 (group 10): What's new (PLT-50) and Talk to us (PLT-41) as the drawn screens with live data",
+                    "screen": "Help drawer › What's new tab (desk: WhatsNewDrawer; phone: WhatsNewSheet); Talk to us dialog from a Home nudge card and from an Ask YukthiX chat about buying (TalkToUsDialog)",
+                    "url": "http://localhost:3000/yx/home (Help in the top bar); Home nudge card › Talk to us",
+                    "account": "Employee arjun@demo-org.test; a System Admin with a Home nudge (admin@demo-org.test). A What's new entry published from the staff console for the company's products.",
+                    "steps": [
+                              "Desk: open Help › What's new: see the entry marked New; press Mark all read.",
+                              "Open What's new again with nothing unread; with no entries at all.",
+                              "Phone 390 x 844: open Help › What's new.",
+                              "From a Home nudge press Talk to us: press Ask for a call with no phone; then a 10-digit mobile, a topic, send.",
+                              "Negative: a 9-digit phone; an API refusal."
+                    ],
+                    "expected": "Step 1: the entry with New, then 'Marked as read'. Step 2: no Mark all read; then the What's new tab is hidden. Step 3: the same list on the phone. Step 4: 'Give a 10-digit mobile number.' and nothing sent; then 'YukthiX will call you by …'. Step 5: the field error; the reason shown, the dialog stays. The design's time slots are not offered: YukthiX calls back by its own reply time.",
+                    "stories": [
+                              "Screens/Platform B/PLT-50 What's new",
+                              "Screens/Platform B/PLT-41 Talk to us"
+                    ],
+                    "note": "Builder walk 3 Dec 2026 (headless Chrome, own servers and database, real API; desk 1278 x 635 and phone 390 x 844): Arjun desk: Help › What's new showed the walk entry; Mark all read stored the read (whats_new_reads 1); a second run showed no Mark all read. Phone: the same entry in the Help sheet. Talk to us: covered by kit tests (no nudge in the demo data). WhatsNewDrawer/WhatsNewSheet/TalkToUsDialog take `live`; the old WhatsNewPanel and TalkToUsLiveDialog are now their insides. Guard: 3 fewer."
+          },
+          {
+                    "id": "MT-PLAT1-PLT39-QUICKSTART",
+                    "area": "Platform tools part 1 (group 10): the Quick start (PLT-39) on the live Set-up hub",
+                    "screen": "Settings › Set-up hub: Quick start button in the header opens the lanes (QuickStartPanel with live)",
+                    "url": "http://localhost:3000/yx/settings/setup-hub",
+                    "account": "System Admin admin@demo-org.test (Company rules); employee arjun@demo-org.test.",
+                    "steps": [
+                              "Open the Set-up hub: read the header button 'Quick start · next: …'.",
+                              "Press it: one tab per area; press Skip for now, then Resume quick start; press Start.",
+                              "With every area done, open the hub.",
+                              "As Arjun open the Set-up hub."
+                    ],
+                    "expected": "Step 1: the button names the next step; the hub keeps its readiness cards and areas. Step 2: the drawer lists each area's own checks (done first), Skip hides the lane for you only (this browser), Resume brings it back, Start opens that check's set-up page. Step 3: no Quick start button. Step 4: no access, no Quick start.",
+                    "stories": [
+                              "Screens/Platform B/PLT-39 Quick start",
+                              "Screens/Platform A/PLT-08 Set-up hub"
+                    ],
+                    "note": "Builder walk 3 Dec 2026 (headless Chrome, own servers and database, real API; desk 1278 x 635 and phone 390 x 844): admin: the header button showed 'Quick start · next: Company rules reviewed'; the drawer opened; Skip showed 'You skipped the quick start', Resume brought the lane back; Start went to /yx/settings/company-rules. Arjun: 403 from the API, no Quick start. A card under the header was tried first and moved the go-live cards down; the button keeps them where they were. The hub itself scrolls at 1278 x 635 for an admin while the MFA set-up banner shows (existing, not from this change). Skip is kept in this browser only, not a company setting."
+          },
+          {
+                    "id": "MT-PLAT1-PLT40-18-MODULE-OFF",
+                    "area": "Platform tools part 1 (groups 10 and 12): a switched-off module's pages: Switch on (PLT-40) and not turned on (PLT-18)",
+                    "screen": "Any page of a module switched off in Settings › Modules: SwitchOnScreen (live) for whoever holds Company rules; AccessStateScreen / AccessStatePhone 'not enabled' (live) for everyone else",
+                    "url": "http://localhost:3000/yx/visitors after switching Visitors off in Settings › Modules",
+                    "account": "System Admin admin@demo-org.test; employee arjun@demo-org.test.",
+                    "steps": [
+                              "As the admin switch Visitors off in Settings › Modules.",
+                              "As Arjun open /yx/visitors on a desk and on a phone.",
+                              "As the admin open /yx/visitors: press Not now; open it again and press Switch on.",
+                              "Negative: as the admin while acting for someone, open the page; a refused switch."
+                    ],
+                    "expected": "Step 2: 'Visitors isn't turned on for your company', its owner named when set, Go to Home only, no Switch on. Step 3: Not now goes Home; Switch on turns Visitors on (audited as in Settings › Modules), the toast says so, the page shows Visitors. Step 4: the not-turned-on state; a refusal shows its reason. No price is shown (plans are parked).",
+                    "stories": [
+                              "Screens/Platform B/PLT-40 Switch on",
+                              "Screens/Platform A/PLT-18 Access states"
+                    ],
+                    "note": "Builder walk 3 Dec 2026 (headless Chrome, own servers and database, real API; desk 1278 x 635 and phone 390 x 844): Arjun desk and phone: 'Visitors isn't turned on for your company', no Switch on; admin: the Switch on card, Switch on turned Visitors on and the page showed Today's visitors; modules put back after. Both pages fit with no page scroll. The page's own visitor calls still answer 403 in the background while it is off (as before). PLT-18's denied and not-found kinds stay as the app's NoAccessState and 6.3 Not found (question 3043)."
+          },
+          {
+                    "id": "MT-PLAT1-PLT51-FEATURE-REQUESTS",
+                    "area": "Platform tools part 1 (group 10): my feature requests (PLT-51)",
+                    "screen": "Helpdesk › Feature requests (FeatureRequestsScreen with live)",
+                    "url": "http://localhost:3000/yx/me/feature-requests",
+                    "account": "Any employee (arjun@demo-org.test); a colleague (hr@demo-org.test); YukthiX staff (Customer success).",
+                    "steps": [
+                              "Open Helpdesk › Feature requests on a desk and a phone.",
+                              "Press Raise a request with nothing typed; then type a need and raise it.",
+                              "As a colleague open the page.",
+                              "Raise a sixth request in one day.",
+                              "Staff: open the console Feature requests list."
+                    ],
+                    "expected": "Step 1: my requests with status (Under review, Planned, Not planned, Shipped) and YukthiX's note; Beta programmes says none are open. Step 2: 'Say what you need, in at least 5 characters.' and nothing sent; then the toast and the request listed Under review (audited). Step 3: they do not see mine. Step 4: refused with 'Try again tomorrow'. Step 5: the request is on the staff list as from a chat. No voting: a person sees only their own requests.",
+                    "stories": [
+                              "Screens/Platform B/PLT-51 Feature requests & betas"
+                    ],
+                    "note": "Builder walk 3 Dec 2026 (headless Chrome, own servers and database, real API; desk 1278 x 635 and phone 390 x 844): Arjun desk: the empty raise was refused with the field message; the request was listed Under review; phone: the page fits with the tab bar fixed. API e2e (ask-followups): own list only, other company and colleague see nothing, audited, five a day, staff refused. New API: GET and POST /help/assistant/feature-requests (no new table; the table's owner-only RLS stays)."
+          },
+          {
+                    "id": "MT-PLT35-AUTOMATIONS-LIVE",
+                    "area": "Platform tools group 3 part 1 (PLT-35): every module's automations in Settings, with the run log, dry run and pause or resume",
+                    "screen": "Settings › People & Access › Automations; an automation's record",
+                    "url": "http://localhost:3000/yx/settings/automations",
+                    "account": "System admin (org.settings.manage); a Service Desk admin who made a desk rule; an employee; another company's admin.",
+                    "steps": [
+                              "As the desk admin, add a rule in Desk set-up › Rules and switch it on; let it run on a few tickets.",
+                              "As the System admin open Settings › Automations: read the row (module, trigger, status, runs and failures in 30 days, owner, last run). Filter by Status and Module.",
+                              "Open the automation: read the condition (read only), the run log and Failures; press Run dry run.",
+                              "Press Pause; reload; press Resume. Select two rows and press Pause, then Resume.",
+                              "Negative: as an employee open /yx/settings/automations; as another company's admin call GET /api/v1/rules/automations/<id>.",
+                              "Negative: pause the same automation in two tabs (the second is stale)."
+                    ],
+                    "expected": "Step 2: the row with 'Service Desk', its trigger words and status ('Failing' when a run failed in the last 7 days). Step 3: the condition without editable fields, each run with Done / Skipped / Failed and why; a run on a ticket you may not open shows 'A record you cannot open'; the dry run says 'Of N recent records, it would run on M and skip K' and changes nothing. Step 4: toasts '… paused' / '… is on'; the audit log has rule.paused and rule.active. Step 5: no Automations menu entry and no access (403); 404 for the other company. Step 6: 'Someone changed this rule. Reload to see the latest.'",
+                    "stories": [
+                              "Screens/Platform/PLT-33…37, 44 · Rules (PLT-35 · Automations · live; live · none yet; Automation record · live)"
+                    ],
+                    "note": "Positive and negative (api rules-admin e2e: list with runs30 3, failures 1, Failing; record with 6 runs, private records unnamed; dry run changes nothing; pause and resume versioned and audited; stale 409; employee 403; company B empty list and 404; bad status 400. Kit automations-live.test 4; web nav test). Each module still edits its own rules (Desk set-up › Rules). Route /rules/automations (org.settings.manage)."
+          },
+          {
+                    "id": "MT-PLT34-36-LOOKUPS-VALIDATION-LIVE",
+                    "area": "Platform tools group 3 part 2 (PLT-34, PLT-36): lookup tables with dated rows and validation rules on a new employee (Block with an override reason, Warn)",
+                    "screen": "Settings › Lookup tables (list, a table's record); Settings › Validation rules (list, the rule drawer); People › Directory › Add person",
+                    "url": "http://localhost:3000/yx/settings/lookup-tables",
+                    "account": "System admin (org.settings.manage); an HR admin who adds people (employee.change.manage); an employee; another company's admin.",
+                    "steps": [
+                              "As the System admin open Settings › Lookup tables and press Add table: Name 'Per diem by location', Looked up by Location, Value 'Per diem (₹)', A number. Press Add table.",
+                              "In the table press Add row: one location, value 2000, valid from 1 Apr last year. Add a second row for the same location, value 2400, from 1 Jan next year. Read the Rows tab (Current, Future), Used by and History.",
+                              "Negative: Add row with value 'lots'; add a row for the same location dated before the last one; add a table with the same name.",
+                              "Open Settings › Validation rules and press Add validation rule: Name 'Per diem set for the location', When 'Per diem by location (by location)' is empty, the message, Block the save. Save (it is a draft). Open it again: read 'Existing records that fail'. Press Switch on.",
+                              "As HR open People › Directory › Add person and add someone at a location with no per diem row. Read the message; press Save anyway without a reason, then with a reason of 10+ characters.",
+                              "As the System admin change the rule to Warn and add another person at that location as HR.",
+                              "Negative: as an employee open /yx/settings/lookup-tables and /yx/settings/validation-rules; as another company's admin call GET /api/v1/rules/lookup-tables/<id> and /api/v1/rules/validation/<id>; save a rule with an unfinished condition; save it in two tabs (the second is stale)."
+                    ],
+                    "expected": "Step 1: the table opens; it shows Location → Per diem (₹), 0 rows. Step 2: the first row's Valid to becomes 31 Dec this year; statuses Current and Future; History lists 'added the table' and 'added a row' twice. Step 3: 'Per diem (₹) is a number, such as 2000 or 12.5.'; 'This key already has a row from this date or later…'; 'A lookup table with this name exists…'. Step 4: toast '… saved as a draft'; the drawer lists today's records that fail (listed, never blocked); after Switch on the list shows On. Step 5: 'A company rule stops this save' with the rule's message; without a reason 'Say why it is right to save anyway, in at least 10 characters.' and nothing is saved; with a reason the person is added and the audit log has employee.validation_overridden with the reason. Step 6: the person is added and a warning toast shows the rule and its message. Step 7: no menu entries and 403 for the employee; 404 for the other company; 'Finish each condition.'; 'Someone changed this rule. Reload to see the latest.'",
+                    "stories": [
+                              "Screens/Platform/PLT-33…37, 44 · Rules (PLT-34 · Lookup tables · live; live · none yet; Lookup table · live; PLT-36 · Validation rules · live; Validation rule · live drawer; live · new draft)",
+                              "Screens/People/History (Add person)"
+                    ],
+                    "note": "Positive and negative (api rules-admin e2e part 2: table and dated rows, number/key/date/name checks 400/409, history; draft checks nothing; on: hire blocked 400 VALIDATION_RULE, short reason 400, reason saves and is audited, a location with a row in force passes, failing records listed, Warn returns warnings, stale 409, audits created/on/changed; employee 403; company B empty and 404. Kit lookups-validation-live.test 8, history Add person test; web nav test). Only org-structure fields and the joining date are offered, never statutory or personal fields; at most 50 rules; the failing-records scan is capped at 2000 people and 3 s. Routes /rules/lookup-tables, /rules/validation (org.settings.manage); the check runs on People › Add person (POST /people/employees). Desk walk 3 Dec 2026 (headless Chrome, 1278 x 635, own API and web, walk company as its System admin and an employee): every check passes after the fixes below, no page or sideways scroll on any screen walked (automations list and record, run why, lookup list and record, add-row drawer, impact preview with and without notice, validation list and drawers, Add person stopped and why, the employee's three pages). Found and fixed: the automation record ran 45 px past the fold (rule and dry run now side by side); its rule card read 'When (choose a trigger), then do nothing yet' and 'Then: add_tag' (read-only conditions now say 'No conditions: it applies every time.' / 'If …', actions in words); a stopped save's message and reason box sat at the foot of the long Add person form, out of sight (now above the buttons; editing the record clears the stop); the web client dropped the API's 'why' and 'earliest' details so the Why button never showed (passed through, with a test); the notice card sat below the impact list (now first). Negative cases seen: blank row, blank rule, no notice date, notice too early, Save anyway without a reason, the employee's no-access pages, 403 on the impact API, no menu entries. Failing-records counts only people in force today (future joiners are not listed)."
+          },
+          {
+                    "id": "MT-PLT33-37-44-WHY-IMPACT-NOTICE-LIVE",
+                    "area": "Platform tools group 3 part 3 (PLT-37 why, PLT-33 impact preview, PLT-44 notice of change): why a save was stopped or a run went as it did, from the rule trace; the impact of a lookup-table change before it is saved, with the notice of change when it lowers a value",
+                    "screen": "People › Directory › Add person (a stopped save › Why this is stopped); Settings › Automations › an automation › Run log (a run › Why); Settings › Lookup tables › a table › Add row › Preview impact",
+                    "url": "http://localhost:3000/yx/settings/lookup-tables",
+                    "account": "System admin (org.settings.manage) with employee.profile.view for all; a System admin scoped to one location; an HR admin who adds people; an employee; another company's admin.",
+                    "steps": [
+                              "As the System admin switch on a Block validation rule that reads a lookup table (part 2). As HR add a person it stops; press 'Why this is stopped' and read the steps; close it.",
+                              "As the System admin open an automation with runs; on Run log click a run; read the steps; click a run on a private record.",
+                              "Open a lookup table that has a current row people hold. Add row with a HIGHER value from a future date and press Preview impact: read People affected, Now and After per person. Press Add row.",
+                              "Add row with a LOWER value for the same key: read the Notice of change card. Press Add row without a date; then pick a notice date 3 days ago with a row date 5 days ahead; then 'Made under a settlement or award' with a reference.",
+                              "Negative: as the System admin scoped to one location preview a row for another location; as an employee call POST /api/v1/rules/lookup-tables/<id>/impact; as another company's admin the same; preview and then Cancel (nothing saved)."
+                    ],
+                    "expected": "Step 1: a drawer 'Why this save is stopped' with one line per condition, e.g. 'Location is Chennai office: yes (here: Chennai office).' and 'Company table … is empty: yes (here: none).', then the rule and its version. Step 2: the run's steps in the same words; a private record shows that its values are kept out. Step 3: the preview lists each person you can see with the old and new value; no notice card; toast 'Change saved' and the row appears. Step 4: 'Notice required for N people you can see' with the earliest date if issued today; 'Pick the day the notice was issued.'; 'The notice period runs until <date>…'; with a settlement reference the row is saved and the reference is stored with it (audit lookup.row.added has it). Step 5: the scoped admin sees no names and 0 people affected for the other location; 403 for the employee; 404 for the other company; Cancel adds no row.",
+                    "stories": [
+                              "Screens/Platform/PLT-33…37, 44 · Rules (PLT-33 · Impact preview · live; live · a raise, no notice; PLT-44 · Notice of change · live; PLT-37 · Why panel · live)"
+                    ],
+                    "note": "Positive and negative (api rules-admin e2e part 3: why steps on a refused hire, run log steps never with values of records that cannot be opened; impact rows and notice, previews add nothing; NOTICE_REQUIRED without notice, future notice date 400, too early 400 with earliest, short reference 400, settlement saves and is stored; employee 403; company B 404. Kit rules-part3-live.test 5, history Add person test). The notice period is the law's 21 days (IR Code; verify with counsel), not a company setting. WhyPanelSheet (phone) stays design-only: no phone screen shows a computed rule value yet. Route POST /rules/lookup-tables/:id/impact (org.settings.manage; names and counts within employee.profile.view scope). Desk walk 3 Dec 2026 (headless Chrome, 1278 x 635, own API and web, walk company as its System admin and an employee): every check passes after the fixes below, no page or sideways scroll on any screen walked (automations list and record, run why, lookup list and record, add-row drawer, impact preview with and without notice, validation list and drawers, Add person stopped and why, the employee's three pages). Found and fixed: the automation record ran 45 px past the fold (rule and dry run now side by side); its rule card read 'When (choose a trigger), then do nothing yet' and 'Then: add_tag' (read-only conditions now say 'No conditions: it applies every time.' / 'If …', actions in words); a stopped save's message and reason box sat at the foot of the long Add person form, out of sight (now above the buttons; editing the record clears the stop); the web client dropped the API's 'why' and 'earliest' details so the Why button never showed (passed through, with a test); the notice card sat below the impact list (now first). Negative cases seen: blank row, blank rule, no notice date, notice too early, Save anyway without a reason, the employee's no-access pages, 403 on the impact API, no menu entries. Failing-records counts only people in force today (future joiners are not listed). Scope (e2e): an admin scoped to the Bengaluru office sees 0 people and no names for a Chennai row, 1 of 4 failing records, and run steps without values."
+          },
+          {
+                    "id": "MT-PLAT7-PLT15-DEVELOPERS",
+                    "area": "Platform tools group 7 part 1: Developers (PLT-15): named API keys, webhook signing and replay, usage",
+                    "screen": "Settings › Integrations & Developers › Developers (DevelopersScreen with live)",
+                    "url": "http://localhost:3000/yx/settings/integrations/developers",
+                    "account": "System Admin admin@demo-org.test (with the security key); an IT person holding Integrations and the exam key only; employee arjun@demo-org.test.",
+                    "steps": [
+                              "Press Create API key with nothing filled; then name it, choose Exams and results, 90 days, create.",
+                              "Copy the key; call GET /api/v1/public/exams and /public/candidates with it.",
+                              "Press I have copied it; reload the page.",
+                              "Rotate the key; call with the old key and with the new one.",
+                              "Revoke the new key; call with it again.",
+                              "As the IT person create a key that reads Candidates.",
+                              "Webhooks tab: set an address and a signing secret, Send test event; replay a failed delivery; try a delivered one (API).",
+                              "As Arjun open Developers.",
+                              "While acting for someone else open Developers."
+                    ],
+                    "expected": "Step 1: 'Name the key after the system that uses it.' and nothing sent; then the full key once in a yellow notice. Step 2: exams 200, candidates 403 (needs the candidates.read scope). Step 3: the key is gone; the list shows only its prefix. Step 4: old key 401, new key 200 (audited). Step 5: 401 (audited). Step 6: refused: 'You cannot give a key more than you hold: candidates.read.' Step 7: the test event arrives signed (X-YukthiX-Signature t=…,v1=… over time and body, X-YukthiX-Timestamp, X-YukthiX-Delivery); Replay only on a failed one (audited); a delivered one is refused. Step 8: no access. Step 9: nothing to change. No key lives over a year; at most 20 active keys.",
+                    "stories": [
+                              "Screens/Platform A/PLT-15 Developers"
+                    ],
+                    "note": "Builder walk 3 Dec 2026 (headless Chrome, desk 1278 x 635, own servers and database, real API; the session's second factor marked as the e2e fixture does): admin: the empty create was refused; the key was shown once; exams 200 and candidates 403 with it; after 'I have copied it' it was gone; revoke gave the toast and the key then got 401. Webhooks and Usage tabs opened. Arjun: no access (API 403). The page fits with no page scroll, except while a just-made key is shown above a long key list. API e2e developers-keys (8 tests: shown once and hashed, scopes, least privilege, bad requests, rotate/revoke final and enforced by the database, expired, other company 404, step-up, replay rules) plus public-api and S-10. Field classes and a per-key IP list are not offered (the public API has no field classes; the company API IP allow-list applies to every key); the OAuth 'Connected apps' tab says no outside app signs in yet."
+          },
+          {
+                    "id": "MT-PLAT7-PLT14-INTEGRATIONS",
+                    "area": "Platform tools group 7 part 1: Integrations (PLT-14) on the live connections",
+                    "screen": "Settings › Integrations & Developers › Integrations (IntegrationsScreen with live): connected tiles, catalogue by area, an app's run log",
+                    "url": "http://localhost:3000/yx/settings/integrations/integrations",
+                    "account": "System Admin admin@demo-org.test; IT with Integrations; employee arjun@demo-org.test.",
+                    "steps": [
+                              "Open Integrations: read the connected tiles and the Chat tab.",
+                              "Press Connect Slack and save with no name; then add a Slack app with its incoming webhook address and events.",
+                              "Open the app: read its run log; Send test; Change; Disconnect (confirm).",
+                              "Open the Attendance devices and Sign-in tabs and press Open.",
+                              "Mail server, SMS, WhatsApp, HR system export: Connect opens their drawers.",
+                              "As Arjun open Integrations; while acting for someone open it."
+                    ],
+                    "expected": "Step 1: '<n> connected · <n> need attention'; a failing app shows Degraded. Step 2: 'Enter the name.' and nothing sent; then the app is listed (its address never shown again). Step 3: deliveries listed; the test arrives; Disconnect stops it after a confirm. Step 4: the devices page and the identity providers page. Step 5: the same checked drawers as before. Step 6: no access; nothing to change. Accounting, banking and job boards are not offered (they wait for partners).",
+                    "stories": [
+                              "Screens/Platform A/PLT-14 Integrations"
+                    ],
+                    "note": "Builder walk 3 Dec 2026 (headless Chrome, desk 1278 x 635, own servers and database, real API; the session's second factor marked as the e2e fixture does): admin: Integrations fits with no page scroll (one area at a time; All is a tab away); Connect Slack with no name refused; Open Attendance devices went to /yx/time/setup/devices. The connected-app run log, test and disconnect are covered by the kit and web tests (no connected app in the demo data)."
           }
 ]

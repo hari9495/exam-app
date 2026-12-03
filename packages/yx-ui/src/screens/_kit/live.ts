@@ -96,6 +96,11 @@ export { FinishedRestructuresScreen, RestructureRecord, type ContinuityItemData,
 export { AboutMeDialog, ClearAboutMeDialog, PersonTagsDialog, AskDocumentDialog, SendBackDialog, UploadForPersonDialog, WorkPhoneDialog, workPhoneOk, type AskableType } from '../people/record-dialogs';
 export { DispatchProofDialog, StartAbscondingDialog, StopAbscondingDialog } from '../people/exits';
 export { SetupHubScreen, type LiveSetupHub, type ModuleCard, type SetupHubProps } from '../platform-a/setup-admin';
+export { QuickStartPanel, quickStartLanes, type LiveQuickStart } from '../platform-b/growth-screens';
+export { SwitchOnScreen, type LiveSwitchOn } from '../platform-b/growth-screens';
+export { FeatureRequestsScreen, type LiveFeatureRequests } from '../platform-b/growth-screens';
+export { DevelopersScreen, IntegrationsScreen, type LiveConnectKind, type LiveDevelopers, type LiveIntegrations } from '../platform-a/integrations';
+export { AccessStatePhone, AccessStateScreen, type LiveAccessState } from '../platform-a/shell-home';
 export { ModulesScreen, type LiveModules, type ModuleRow, type ModulesChange, type ModulesScreenProps } from '../platform-a/modules';
 // Learning (the core): My learning and catalogue, the player, courses and the builder, assignment rules, compliance, the team.
 export { MyLearningScreen, CoursePlayerScreen, type Course as LearningCourse } from '../growth/learn-me';
@@ -165,3 +170,7 @@ export { AccessDeniedState, AvailabilityState, MovedPageState, NotFoundState } f
 export { MobileAnnouncementScreen, MobileExpensesScreen, MobileFirstRunScreen, type LiveFirstRun, type LiveMobileAnnouncement, type LiveMobileExpenses, MobileHomeScreen, MobileKudosScreen, MobilePayTabScreen, MobileTimeTabScreen, type LiveMobileHome, type LiveMobilePay, type LiveMobileTime, MobileTeamMemberScreen, type LiveMobileTeamMember, type TeamMemberSummary, MobileTodosScreen, type LiveMobileTodos } from '../settings/mobile-home';
 export { MobileHelpTicketsScreen, MobilePolicyAckScreen, MobileProfileScreen, type LiveMobileProfile, type LiveMobileHelp, MobileMeTabScreen, MobileMoreScreen, MobilePrivacyScreen, type LiveMobilePrivacy, MobileMyExitScreen, type LiveMobileMyExit, type MyExitSummary, MobilePresenceConsentScreen, type LiveMobilePresenceConsent, MobileVisitorsScreen, MobileProbationReviewScreen, type LiveMobileProbation, MobileLearningScreen, type LiveMobileLearning, MobileRequestTypePickerScreen, MobileRequestsTabScreen, MobileSettingsScreen, type LiveRequestTypePicker, type LiveMobileMe, type LiveMobileMore, type LiveMobileRequests, type LiveMobileSettings, MobileGrowthScreen, type LiveMobileGrowth } from '../settings/mobile-me';
 export { MobileSearchScreen, type LiveMobileSearch } from '../platform-a/shell-home';
+// Platform tools group 3 (rules, validation, lookups and "why"): the designed screens with `live`.
+export { AutomationsScreen, AutomationDetailScreen, LookupTablesScreen, ValidationRulesScreen, ValidationRuleDrawer, WhyPanelDrawer, type LiveWhy, ImpactPreviewDrawer, NoticeOfChangePanel, type LiveImpact, type LiveNotice } from '../platform-b/rules-screens';
+export type { AutomationRow, AutomationRecord, AutomationDryRun, LiveAutomations, LiveAutomationDetail } from '../platform-b/automations-live';
+export type { LookupTableRow, LookupTableRecord, LiveLookupTables, LiveLookupTable, ValidationRuleRow, ValidationRuleRecord, ValidationRuleInput, LiveValidationRules } from '../platform-b/lookups-validation-live';

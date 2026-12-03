@@ -1,6 +1,6 @@
 import { Controller, Get, NotFoundException, Param, Query, UseGuards, UseInterceptors } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { ApiKeyAuthGuard } from './api-key-auth.guard';
+import { ApiKeyAuthGuard, RequireApiScope } from './api-key-auth.guard';
 import { PublicApiThrottlerGuard } from './public-api-throttler.guard';
 import { CurrentApiKeyOrg } from './current-api-key-org.decorator';
 import { PublicApiService } from './public-api.service';
@@ -12,6 +12,7 @@ import { ApiUsageInterceptor } from '../api-usage/api-usage.interceptor';
 
 @Controller('public/exams')
 @UseGuards(ApiKeyAuthGuard, PublicApiThrottlerGuard)
+@RequireApiScope('exams.read')
 @UseInterceptors(ApiUsageInterceptor)
 @Throttle(PUBLIC_API_THROTTLE)
 @SkipGlobalThrottle()
