@@ -10,7 +10,9 @@ type S = StoryObj;
 const base = { fields: FA_FIELDS, roles: FA_ROLES, cells: FA_CELLS, pending: FA_PENDING, history: FA_HISTORY, meId: 'u-lakshmi', preview: faPreview };
 
 export const Fields: S = { name: 'FLC-01 · Field access by role', render: () => <FieldAccessScreen {...base} /> };
+const MANY = [...FA_ROLES, ...['Compliance Owner', 'Legal Counsel', 'Plant HR Executive', 'IT Admin', 'Finance Controller'].map((name, i) => ({ id: `r${i}`, name, keys: [], people: 2 + i }))];
 const CUSTOM_FIELD = { key: 'custom:blood', label: 'Blood group', group: 'Additional details', cls: 'confidential' as const, statutory: true, floorKey: 'employee.identity.view', custom: true };
+export const ManyRoles: S = { name: 'FLC-01b · Many roles: pick the roles shown (answer 3066)', render: () => <FieldAccessScreen {...base} roles={MANY} /> };
 export const CustomFields: S = { name: "FLC-01c · The company's own fields with their class (answer 3061)", render: () => <FieldAccessScreen {...base} fields={[...FA_FIELDS, CUSTOM_FIELD]} /> };
 export const Loosen: S = {
   name: 'FLC-02 · Opening a field more: who gains access, a second person approves',

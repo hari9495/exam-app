@@ -15,7 +15,7 @@ import { TextArea } from '../../components/inputs';
 import { useToast } from '../../components/notify';
 import { Dialog } from '../../components/overlay';
 import { Segment } from '../../components/segment';
-import { Select } from '../../components/select';
+import { MultiSelect, Select } from '../../components/select';
 import { Card, DescriptionList, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
 import { DesktopFrame } from '../_kit/frames';
@@ -95,6 +95,8 @@ export function floorOf(field: FieldDef, role: RoleDef): AccessLevel {
 }
 /** Live: a role with no row is not capped (their keys decide). */
 export const NO_LIMIT: Cell = { level: 'edit', reach: 'company' };
+/** Role columns shown at first (answer 3066); the picker adds or removes any. */
+const ROLES_SHOWN = 5;
 const isNoLimit = (c: Cell) => c.level === 'edit' && c.reach === 'company';
 /** A change opens more (a higher level, or the same level further): it needs a second person. */
 /** More access: a higher level, or more records while the new level still shows something (View own to Masked company opens). */
@@ -151,6 +153,9 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
   const { toast } = useToast();
   const [view, setView] = useState(props.view ?? 'fields');
   const [group, setGroup] = useState<string>('All');
+  // Answer 3066: the roles shown as columns, picked above the matrix (none hidden behind "Columns (n hidden)").
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const shownRoles = roles.filter((r) => (picked ?? roles.slice(0, ROLES_SHOWN).map((x) => x.id)).includes(r.id));
   const [editing, setEditing] = useState<{ field: string; role: string } | null>(props.changeOpen ? { field: props.changeOpen.field, role: props.changeOpen.role } : null);
   const [to, setTo] = useState<Cell | null>(props.changeOpen?.to ?? null);
   const [reason, setReason] = useState(props.changeOpen?.reason ?? '');
@@ -202,10 +207,11 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
   };
   const cols: TableColumn<FieldDef>[] = [
     { key: 'field', header: 'Field', value: (f) => f.label, render: (f) => <FieldName f={f} />, width: 240 },
-    ...roles.map(
+    ...shownRoles.map(
       (r): TableColumn<FieldDef> => ({
         key: r.id,
         header: r.name,
+        hideable: false,
         value: (f) => show(cells[f.key]?.[r.id] ?? blank),
         render: (f) => {
           const c = cells[f.key]?.[r.id] ?? blank;
@@ -254,7 +260,20 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
         </TabsList>
         <TabsContent value="fields">
           <div className="yx-fa-stack">
-            <Segment label="Field group" value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: g }))} />
+            <div className="yx-fa-pickers">
+              <Segment label="Field group" value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: g }))} />
+              <MultiSelect
+                aria-label="Roles shown"
+                placeholder="Choose roles"
+                value={shownRoles.map((r) => r.id)}
+                onChange={(v) => v.length && setPicked(v)}
+                options={roles.map((r) => ({ value: r.id, label: r.name }))}
+                maxChips={2}
+              />
+              <span className="yx-fa-muted">
+                {shownRoles.length} of {roles.length} roles shown
+              </span>
+            </div>
             <DataTable label="Field access by role" columns={cols} rows={shown} getRowId={(f) => f.key} />
             <p className="yx-fa-muted">Hidden: not shown at all. Masked: •••• and the last four characters. View: read. Edit: read and change (changes still follow their own approvals). Own, Team, Entity, All: their own record, the people under them, their legal entity, the whole company.</p>
           </div>

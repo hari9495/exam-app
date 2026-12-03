@@ -178,5 +178,18 @@ describe('Field access (live, item 106)', () => {
     await ue.click(within(d).getByRole('button', { name: 'Save' }));
     expect(live.onAsk).toHaveBeenCalledWith(id, 'recruiter', { level: 'hidden', reach: 'company' }, '');
   });
+
+  it('answer 3066: with many roles a picker above the matrix chooses the columns; none hide behind "Columns (n hidden)"', async () => {
+    const roles = [...base.roles, ...['A', 'B', 'C'].map((x) => ({ id: `extra${x}`, name: `Extra role ${x}`, keys: [], people: 1 }))];
+    showLive(liveOf(), { roles });
+    const table = screen.getByRole('table', { name: 'Field access by role' });
+    expect(within(table).queryByRole('columnheader', { name: 'Extra role A' })).toBeNull();
+    expect(screen.getByText('5 of 8 roles shown')).toBeInTheDocument();
+    expect(screen.queryByText(/hidden\)/)).toBeNull();
+    await ue.click(screen.getByRole('combobox', { name: 'Roles shown' }));
+    await ue.click(await screen.findByRole('option', { name: 'Extra role A' }));
+    expect(await within(screen.getByRole('table', { name: 'Field access by role' })).findByRole('columnheader', { name: /Extra role A/ })).toBeInTheDocument();
+    expect(screen.getByText('6 of 8 roles shown')).toBeInTheDocument();
+  });
 });
 
