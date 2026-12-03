@@ -1137,3 +1137,10 @@ Field access questions (builder 2) and the security review, 3 Dec 2026:
 - 3066: with many roles the field access matrix hides columns. Suggested answer: a role picker above the matrix.
 - Security review of 1b0672d7e: an opening could pass as a closing, a pending opening blocked closings, ungated returns (updatePersonal, persons.primary_*, the people list and CSV, same-person, the request queue), a weak readers guard, uncapped acting/no-profile viewers, roles cancelling caps, an approve race, and over-revealing masks. All are being fixed before merge, each with a failing-then-passing test, plus an every-endpoint e2e.
 - Founder answer (3 Dec 2026): "Ok for all" (3064 revised, 3065, 3066 accepted).
+
+Field access follow-ups (builder 2) and the verification review, 3 Dec 2026:
+- 3067: document scans (PAN card, Aadhaar, address proof) are not under field access. Suggested answer: add them in their own batch.
+- 3068: the Service Desk shows a requester's main email (often the personal one) to agents. Suggested answer: gate it per row (being fixed with the verification review).
+- 3069: birthdays show day and month on celebrations when date of birth is capped; pay-equity groups can have a single member. Suggested answer: hide birthdays when date of birth is capped, and suppress groups of fewer than 5.
+- 3070: a System Admin with no role is capped by the strictest role's row. Suggested answer: a "System Admin" audience row on the field access page (being built with the verification review).
+- Founder answer (3 Dec 2026): "ok for all" (suggested answers accepted).
