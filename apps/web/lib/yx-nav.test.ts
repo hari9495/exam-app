@@ -12,6 +12,12 @@ const meOf = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'people'
 const ME6 = ['Profile', 'Documents & letters', 'Change requests', 'Declarations', 'Privacy', 'My exit'];
 
 describe('buildNav: areas', () => {
+  it('PLT-51: Feature requests (one’s own, to YukthiX) for everyone signed in, never in a support session', () => {
+    const link = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'helpdesk')?.sections.flatMap((x) => x.items).find((l) => l.id === 'feature-requests');
+    expect(link(nav())).toMatchObject({ label: 'Feature requests', href: '/yx/me/feature-requests' });
+    expect(link(nav([], { support: true }))).toBeUndefined();
+  });
+
   it('T2-H 2931: Open shifts to take is in My time for someone with a record; never without one or in a support session', () => {
     const link = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'time')?.sections.flatMap((x) => x.items).find((l) => l.id === 'my-open-shifts');
     expect(link(nav([], { employee: true }))).toMatchObject({ label: 'Open shifts to take', href: '/yx/time/my-open-shifts' });
@@ -27,7 +33,7 @@ describe('buildNav: areas', () => {
     const n = nav();
     expect(areas(n)).toEqual(['home', 'helpdesk']);
     expect(labels(n, 'home')).toEqual(['Home', 'Approvals', 'Notifications', 'Search', 'My requests']);
-    expect(labels(n, 'helpdesk')).toEqual(['Help centre', 'Policies', 'Speak up', 'Report an accident', 'My cases', 'Service catalogue', 'Chat with us']);
+    expect(labels(n, 'helpdesk')).toEqual(['Help centre', 'Policies', 'Speak up', 'Report an accident', 'My cases', 'Service catalogue', 'Chat with us', 'Feature requests']);
   });
 
   it('areas come in the designed rail order, Settings last; unbuilt modules never appear', () => {

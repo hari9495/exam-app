@@ -166,52 +166,35 @@ export interface Lane {
   sampleData?: boolean;
 }
 
-// PLT-39
-export function QuickStartPanel({ lanes, defaultProduct }: { lanes: Lane[]; defaultProduct?: string }) {
+/**
+ * PLT-39 live: the quick start of each area of the live set-up hub (PLT-08, answer 952). Its steps are the area's own
+ * checks, done ones first; Start opens the next one's set-up page. Skip only hides the lane for this person.
+ */
+export interface LiveQuickStart {
+  areas: { id: string; name: string; checks: { id: string; label: string; done: boolean }[] }[];
+  /** Areas this person skipped. */
+  skipped: string[];
+  onStart: (areaId: string, checkId: string) => void;
+  onSkip: (areaId: string, skip: boolean) => void;
+}
+
+/** The lanes of the live quick start: done checks first, the next one current (null when the area is done). */
+export const quickStartLanes = (live: LiveQuickStart): (Lane & { id: string })[] =>
+  live.areas.map((a) => ({
+    id: a.id,
+    product: a.name,
+    steps: [...a.checks.filter((c) => c.done), ...a.checks.filter((c) => !c.done)].map((c) => ({ id: c.id, title: c.label, description: '', estimate: '' })),
+    current: a.checks.find((c) => !c.done)?.id ?? null,
+    skipped: live.skipped.includes(a.id),
+  }));
+
+// PLT-39. Live: the Quick start card on the live Set-up hub, which draws the header and the go-live checks itself.
+export function QuickStartPanel(props: { lanes: Lane[]; defaultProduct?: string } | { live: LiveQuickStart }) {
+  if ('live' in props) return <QuickStartCard lanes={quickStartLanes(props.live)} live={props.live} />;
   return (
     <SettingsFrame active="Set-up hub">
       <PageHeader title="Set-up hub" description="Reach first value in minutes with the quick start, then finish every go-live check." facts="Setup 18% · 4 of 22 cards done" />
-      <Card title="Quick start">
-        <Tabs defaultValue={defaultProduct ?? lanes[0].product}>
-          <TabsList aria-label="Products">
-            {lanes.map((l) => (
-              <TabsTrigger key={l.product} value={l.product}>
-                {l.product}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          {lanes.map((l) => {
-            const done = l.current == null;
-            const idx = done ? l.steps.length : l.steps.findIndex((s) => s.id === l.current);
-            return (
-              <TabsContent key={l.product} value={l.product}>
-                <div className="yxp-stack">
-                  {l.sampleData && <Badge tone="warning">Sample data: labelled on every screen, removed in one click</Badge>}
-                  {done ? (
-                    <InlineAlert tone="success" title={`First value reached for ${l.product}`}>
-                      The quick start is done. Your go-live checks below are still open; the quick start never marks a module live.
-                    </InlineAlert>
-                  ) : l.skipped ? (
-                    <InlineAlert tone="info" title="You skipped the quick start" actions={<Button size="sm">Resume quick start</Button>}>
-                      You can come back to it any time from Help.
-                    </InlineAlert>
-                  ) : (
-                    <>
-                      <p className="yxp-muted">
-                        Step {idx + 1} of {l.steps.length} · starter templates are applied for you
-                      </p>
-                      <QuickStartLane title={`${l.product} quick start`} steps={l.steps} current={l.current!} actionLabel="Start" />
-                      <div className="yxp-row">
-                        <Button>Skip for now</Button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </TabsContent>
-            );
-          })}
-        </Tabs>
-      </Card>
+      <QuickStartCard lanes={props.lanes} defaultProduct={props.defaultProduct} />
       <Card title="Go-live checks">
         <p className="yxp-muted">Statutory set-up, bank account, payroll parallel run and 19 more cards. Open the checklist to continue.</p>
       </Card>
@@ -219,12 +202,86 @@ export function QuickStartPanel({ lanes, defaultProduct }: { lanes: Lane[]; defa
   );
 }
 
+function QuickStartCard({ lanes, defaultProduct, live }: { lanes: (Lane & { id?: string })[]; defaultProduct?: string; live?: LiveQuickStart }) {
+  const [open, setOpen] = useState(false);
+  // Live: once every area has reached first value the go-live checks say it all.
+  if (!lanes.length || (live && lanes.every((l) => l.current == null))) return null;
+  const first = live ? (lanes.find((l) => l.current && !l.skipped) ?? lanes[0]).product : (defaultProduct ?? lanes[0].product);
+  const act = (l: Lane & { id?: string }, skip: boolean) => (live && l.id ? () => live.onSkip(l.id!, skip) : undefined);
+  const tabs = (
+    <Tabs defaultValue={first}>
+      <TabsList aria-label="Products">
+        {lanes.map((l) => (
+          <TabsTrigger key={l.product} value={l.product}>
+            {l.product}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      {lanes.map((l) => {
+        const done = l.current == null;
+        const idx = done ? l.steps.length : l.steps.findIndex((s) => s.id === l.current);
+        return (
+          <TabsContent key={l.product} value={l.product}>
+            <div className="yxp-stack">
+              {l.sampleData && <Badge tone="warning">Sample data: labelled on every screen, removed in one click</Badge>}
+              {done ? (
+                <InlineAlert tone="success" title={`First value reached for ${l.product}`}>
+                  The quick start is done. Your go-live checks below are still open; the quick start never marks a module live.
+                </InlineAlert>
+              ) : l.skipped ? (
+                <InlineAlert tone="info" title="You skipped the quick start" actions={<Button size="sm" onClick={act(l, false)}>Resume quick start</Button>}>
+                  {live ? 'You can come back to it any time here.' : 'You can come back to it any time from Help.'}
+                </InlineAlert>
+              ) : (
+                <>
+                  <p className="yxp-muted">
+                    Step {idx + 1} of {l.steps.length} · {live ? 'each step opens its set-up page' : 'starter templates are applied for you'}
+                  </p>
+                  <QuickStartLane title={`${l.product} quick start`} steps={l.steps} current={l.current!} actionLabel="Start" onAction={live && l.id ? (step) => live.onStart(l.id!, step) : undefined} />
+                  <div className="yxp-row">
+                    <Button onClick={act(l, true)}>Skip for now</Button>
+                  </div>
+                </>
+              )}
+            </div>
+          </TabsContent>
+        );
+      })}
+    </Tabs>
+  );
+  if (!live) return <Card title="Quick start">{tabs}</Card>;
+  // Live: the hub header's Quick start button opens the lanes in a drawer, so the go-live checks keep to one screen
+  // (1278 x 635); the button names the next step.
+  const next = lanes.find((l) => l.current && !l.skipped);
+  const step = next?.steps.find((s) => s.id === next.current);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>{step ? `Quick start · next: ${step.title}` : 'Quick start'}</Button>
+      <Drawer open={open} onOpenChange={setOpen} title="Quick start" subtitle="The fastest way to first value in each area">
+        {tabs}
+      </Drawer>
+    </>
+  );
+}
+
 /* ================================================================== PLT-40 Switch on card */
 
 export type SwitchOnReason = 'not-on' | 'limit' | 'first-value';
 
-// PLT-40
-export function SwitchOnCard({ product, reason, price, canBill, limitText }: { product: string; reason: SwitchOnReason; price: string; canBill: boolean; limitText?: string }) {
+export interface SwitchOnCardProps {
+  product: string;
+  reason: SwitchOnReason;
+  price: string;
+  canBill: boolean;
+  limitText?: string;
+}
+
+// PLT-40. Live: the switched-off module's card (see LiveSwitchOn).
+export function SwitchOnCard(props: SwitchOnCardProps | { live: LiveSwitchOn }) {
+  return 'live' in props ? <SwitchOnLiveBody live={props.live} /> : <SwitchOnDesign {...props} />;
+}
+
+function SwitchOnDesign({ product, reason, price, canBill, limitText }: SwitchOnCardProps) {
   const heading = reason === 'not-on' ? `${product} is not switched on` : reason === 'limit' ? 'This needs a paid plan' : `You've reached first value with ${product}`;
   return (
     <section className="yxp-tile yxp-narrow" aria-label={heading}>
@@ -257,8 +314,42 @@ export function SwitchOnCard({ product, reason, price, canBill, limitText }: { p
   );
 }
 
-// PLT-40 in context
-export function SwitchOnScreen(props: Parameters<typeof SwitchOnCard>[0]) {
+/**
+ * PLT-40 live (T2-G 41, answer 2746): a page of a module the company switched off, for whoever can switch modules on
+ * (Company rules key). Switch on turns it on for the company (audited, as in Settings › Modules). Plans and prices are
+ * parked with billing, so the live card has no price.
+ */
+export interface LiveSwitchOn {
+  module: string;
+  onSwitchOn: () => Promise<unknown>;
+  onNotNow: () => void;
+  onTalk?: () => void;
+}
+
+function SwitchOnLiveBody({ live }: { live: LiveSwitchOn }) {
+  const { busy, error, run } = useRun();
+  const { toast } = useToast();
+  const heading = `${live.module} is not switched on`;
+  return (
+    <section className="yxp-tile yxp-narrow" aria-label={heading}>
+      <h2 className="yxp-tile__title">{heading}</h2>
+      {error && <InlineAlert tone="danger" title="That did not go through">{error}</InlineAlert>}
+      <p>{`${live.module} adds its screens, reports and mobile flows for your team. Its data was kept while it was off.`}</p>
+      <div className="yxp-tile__foot">
+        <Button onClick={live.onNotNow}>Not now</Button>
+        {live.onTalk && <Button onClick={live.onTalk}>Talk to us</Button>}
+        <Button variant="primary" loading={busy === 'on'} onClick={() => void run('on', async () => (await live.onSwitchOn(), toast({ tone: 'success', title: `${live.module} is switched on`, description: 'Everyone in your company sees it now.' })))}>
+          Switch on
+        </Button>
+      </div>
+      <p className="yxp-muted">You can switch it off again in Settings › Modules.</p>
+    </section>
+  );
+}
+
+// PLT-40 in context. Live: the card alone on the page that was opened (the app frame draws the rest).
+export function SwitchOnScreen(props: SwitchOnCardProps | { live: LiveSwitchOn }) {
+  if ('live' in props) return <SwitchOnCard live={props.live} />;
   return (
     <DesktopFrame area="pay" panelTitle="Pay" panel={[{ items: ['Payroll', 'Compensation', 'Tax centre', 'Payments & files', 'Reports'].map((l) => ({ label: l, active: l === 'Payments & files' })) }]}>
       <PageHeader title={props.reason === 'limit' ? 'Bank file · September 2026' : 'Payroll'} />
@@ -269,8 +360,21 @@ export function SwitchOnScreen(props: Parameters<typeof SwitchOnCard>[0]) {
 
 /* ================================================================== PLT-41 Talk to us */
 
-// PLT-41
-export function TalkToUsDialog({ trigger, booked }: { trigger: string; booked?: boolean }) {
+/** PLT-41 live (C-8, answer 1210): what the request is about, where it goes, and closing the dialog. */
+export interface LiveTalkToUs {
+  about: string;
+  onSend: (input: { phone: string; topics: TalkTopic[]; note?: string }) => Promise<{ dueAt: string }>;
+  onClose: () => void;
+}
+
+// PLT-41. Live: the dialog alone over the page that opened it; YukthiX calls back by the reply time it sets, so there
+// is no slot to pick (the design's times stay in the stories).
+export function TalkToUsDialog(props: { trigger: string; booked?: boolean } | { live: LiveTalkToUs }) {
+  if ('live' in props) return <TalkToUsLiveDialog {...props.live} />;
+  return <TalkToUsDesign {...props} />;
+}
+
+function TalkToUsDesign({ trigger, booked }: { trigger: string; booked?: boolean }) {
   const [slot, setSlot] = useState('30-11');
   return (
     <SettingsFrame active="Set-up hub">
@@ -338,7 +442,7 @@ const TALK_TOPICS: { value: TalkTopic; label: string }[] = [
  * PLT-41 live (C-8, answer 1210): Talk to us from a nudge card. The request lands in the YukthiX sales-assist queue; the
  * call back is within the reply time YukthiX sets. The self-serve path and the published price stay.
  */
-export function TalkToUsLiveDialog({ about, onSend, onClose }: { about: string; onSend: (input: { phone: string; topics: TalkTopic[]; note?: string }) => Promise<{ dueAt: string }>; onClose: () => void }) {
+export function TalkToUsLiveDialog({ about, onSend, onClose }: LiveTalkToUs) {
   const [phone, setPhone] = useState('');
   const [topics, setTopics] = useState<TalkTopic[]>([]);
   const [note, setNote] = useState('');
@@ -532,8 +636,10 @@ export function WhatsNewFeed({ entries }: { entries: NewsEntry[] }) {
   );
 }
 
-// PLT-50 desktop (Help drawer)
-export function WhatsNewDrawer({ entries, role }: { entries: NewsEntry[]; role: string }) {
+// PLT-50 desktop (Help drawer). Live: the What's new tab of the app's one Help drawer (H-1), so just its content.
+export function WhatsNewDrawer(props: { entries: NewsEntry[]; role: string } | { live: LiveWhatsNew }) {
+  if ('live' in props) return <WhatsNewPanel live={props.live} />;
+  const { entries, role } = props;
   const mine = entries.filter((e) => e.roles.includes(role));
   return (
     <DesktopFrame area="home" panelTitle="Home" panel={[{ items: [{ label: 'Home', active: true }, { label: 'Approvals' }, { label: 'Notifications' }] }]}>
@@ -581,8 +687,10 @@ export function WhatsNewPanel({ live }: { live: LiveWhatsNew }) {
   );
 }
 
-// PLT-50 phone
-export function WhatsNewSheet({ entries, role }: { entries: NewsEntry[]; role: string }) {
+// PLT-50 phone. Live: the What's new tab of the Help sheet on a phone (the same live list as the desk drawer).
+export function WhatsNewSheet(props: { entries: NewsEntry[]; role: string } | { live: LiveWhatsNew }) {
+  if ('live' in props) return <WhatsNewPanel live={props.live} />;
+  const { entries, role } = props;
   return (
     <PhoneFrame tab="me" title="Help">
       <BottomSheet defaultOpen title="What's new">
@@ -613,8 +721,105 @@ export interface Beta {
   on: boolean;
 }
 
+/**
+ * PLT-51 live: the person's own feature requests (to YukthiX, as from Ask YukthiX) and where each stands. A person sees
+ * only their own requests, so there is nothing of others' to vote on; YukthiX runs no beta programmes yet.
+ */
+export interface LiveFeatureRequests {
+  state: 'loading' | 'ready' | 'error';
+  onRetry: () => void;
+  requests: { id: string; number: number; title: string; details: string; status: 'new' | 'planned' | 'not_now' | 'done'; filedUnder: boolean; staffNote: string | null; createdAt: string }[];
+  onRaise: (input: { title: string; details: string }) => Promise<unknown>;
+}
+const LIVE_STATUS: Record<LiveFeatureRequests['requests'][number]['status'], RequestStatus> = { new: 'Under review', planned: 'Planned', not_now: 'Not planned', done: 'Shipped' };
+
+function LiveFeatureRequestsScreen({ live, raiseOpen }: { live: LiveFeatureRequests; raiseOpen?: boolean }) {
+  const [raise, setRaise] = useState(Boolean(raiseOpen));
+  const [title, setTitle] = useState('');
+  const [details, setDetails] = useState('');
+  const { busy, error, run } = useRun();
+  const { toast } = useToast();
+  const early = useTooEarly(title.trim().length >= 5 ? [] : [{ fieldId: 'fr-title', message: 'Say what you need, in at least 5 characters.' }]);
+  type Row = LiveFeatureRequests['requests'][number];
+  const cols: TableColumn<Row>[] = [
+    { key: 'title', header: 'Request', value: (r) => r.title, render: (r) => <strong>{r.title}</strong> },
+    { key: 'status', header: 'Status', type: 'status', value: (r) => LIVE_STATUS[r.status], statusTone: (v) => REQ_TONE[v as RequestStatus] },
+    { key: 'raised', header: 'Raised', type: 'date', value: (r) => r.createdAt, render: (r) => formatDate(new Date(r.createdAt)) },
+    { key: 'note', header: 'Note from YukthiX', value: (r) => r.staffNote ?? (r.filedUnder ? 'Filed with a similar request' : ''), width: 320 },
+  ];
+  const close = () => {
+    setRaise(false);
+    early.reset();
+  };
+  const send = () =>
+    void (async () => {
+      if (early.stop()) return;
+      if (await run('raise', () => live.onRaise({ title: title.trim(), details: details.trim() }))) {
+        toast({ tone: 'success', title: 'Request sent to YukthiX', description: 'You are told here when it is decided.' });
+        setTitle('');
+        setDetails('');
+        close();
+      }
+    })();
+  return (
+    <SettingsFrame active="Plan & add-ons">
+      <PageHeader title="Feature requests & betas" description="Tell YukthiX what you need. Only you see your requests here; YukthiX tells you when one is done." actions={<Button variant="primary" onClick={() => setRaise(true)}>Raise a request</Button>} />
+      <Tabs defaultValue="requests">
+        <TabsList aria-label="Feature requests and betas">
+          <TabsTrigger value="requests" count={live.requests.length}>
+            Requests
+          </TabsTrigger>
+          <TabsTrigger value="betas" count={0}>
+            Beta programmes
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="requests">
+          {live.state === 'error' ? (
+            <ErrorState title="Your feature requests could not load" description="Check your connection and try again." onRetry={live.onRetry} />
+          ) : live.state === 'loading' ? (
+            <Skeleton height={160} />
+          ) : (
+            <DataTable label="Feature requests" columns={cols} rows={live.requests} getRowId={(r) => r.id} empty={<EmptyState title="No requests yet." description="Raise one, or ask Ask YukthiX and send it from the chat." action={<Button variant="primary" onClick={() => setRaise(true)}>Raise a request</Button>} />} />
+          )}
+        </TabsContent>
+        <TabsContent value="betas">
+          <EmptyState title="No beta programmes are open now." description="When YukthiX opens one, your System Admin can join it for the company here." />
+        </TabsContent>
+      </Tabs>
+      <Drawer
+        open={raise}
+        onOpenChange={(o) => (o ? setRaise(true) : close())}
+        title="Raise a feature request"
+        footer={
+          <>
+            <Button onClick={close}>Cancel</Button>
+            <Button variant="primary" loading={busy === 'raise'} onClick={send}>
+              Raise request
+            </Button>
+          </>
+        }
+      >
+        <div className="yxp-stack">
+          {error && <InlineAlert tone="danger" title="That did not go through">{error}</InlineAlert>}
+          <FormField id="fr-title" label="What do you need?" required error={early.errorOf('fr-title')}>
+            <TextField value={title} onChange={setTitle} maxLength={200} />
+          </FormField>
+          <FormField label="Why does it matter?" optional helper="Say who it helps and what they do today instead.">
+            <TextArea rows={4} value={details} onChange={setDetails} maxLength={2000} />
+          </FormField>
+        </div>
+      </Drawer>
+    </SettingsFrame>
+  );
+}
+
 // PLT-51
-export function FeatureRequestsScreen({ requests, betas, isAdmin, defaultTab = 'requests', raiseOpen }: { requests: FeatureRequest[]; betas: Beta[]; isAdmin: boolean; defaultTab?: string; raiseOpen?: boolean }) {
+export function FeatureRequestsScreen(props: { requests: FeatureRequest[]; betas: Beta[]; isAdmin: boolean; defaultTab?: string; raiseOpen?: boolean } | { live: LiveFeatureRequests; raiseOpen?: boolean }) {
+  if ('live' in props) return <LiveFeatureRequestsScreen live={props.live} raiseOpen={props.raiseOpen} />;
+  return <FeatureRequestsDesign {...props} />;
+}
+
+function FeatureRequestsDesign({ requests, betas, isAdmin, defaultTab = 'requests', raiseOpen }: { requests: FeatureRequest[]; betas: Beta[]; isAdmin: boolean; defaultTab?: string; raiseOpen?: boolean }) {
   const [list, setList] = useState(requests);
   const [raise, setRaise] = useState(Boolean(raiseOpen));
   const vote = (id: string) => setList((l) => l.map((r) => (r.id === id && !r.voted ? { ...r, voted: true, votes: r.votes + 1 } : r)));

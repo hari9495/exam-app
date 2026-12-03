@@ -12,6 +12,7 @@ import { WhatsNewService } from '../whats-new.service';
 import { ASK_CLIENT, type AskClient } from './assistant-client';
 import { ASK_MODEL_DEFAULT, ASK_MODEL_KEY, ASK_MODEL_PATTERN, ASK_SETTINGS, type AskSettingKey } from './assistant-settings';
 import { buildRequest, readReply, type Asker, type Outcome, type Source, type Turn } from './assistant-prompt';
+import type { FeatureStatus } from './feature-requests.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -44,6 +45,8 @@ export const SALES_KEY = 'org:manage_billing';
 /** Outcomes that count as unhelpful toward offering a person (answer 2104). */
 const UNHELPFUL: Outcome[] = ['not_covered', 'needs_person', 'refused', 'error'];
 const HISTORY_TURNS = 6;
+/** PLT-51: feature requests one person may raise in a day (outside a chat). */
+export const RAISE_PER_DAY = 5;
 
 /**
  * What YukthiX staff see of a question from another company: the service desk masking (cards, Aadhaar, PAN, bank,
@@ -228,6 +231,29 @@ export class AssistantService {
       await AuditService.recordIn(tx, ctxOf(me), { actorUserId: me.userId, action: 'help.assistant.ticket_raised', entityType: 'assistant_conversation', entityId: c.id, metadata: { ticket: out.number, messages: c.messages.length } });
     });
     return { ticket: out.number, sending: out.sending };
+  }
+
+  /**
+   * PLT-51: the person's own feature requests and where each stands (the table lets a person read only their own:
+   * owner_only), newest first. A request filed under another shows that one's status.
+   */
+  async myFeatureRequests(me: Me) {
+    return this.tenantPrisma.forTenant(ctxOf(me), async (tx) => {
+      const rows = await tx.featureRequest.findMany({ where: { organizationId: me.organizationId, requestedBy: me.userId }, orderBy: { createdAt: 'desc' }, take: 200 });
+      return rows.map((r) => ({ id: r.id, number: r.number, title: r.title, details: r.details, status: r.status as FeatureStatus, filedUnder: Boolean(r.duplicateOf), staffNote: r.staffNote, createdAt: r.createdAt.toISOString() }));
+    });
+  }
+
+  /** PLT-51: raise a feature request without a chat, to the same staff list. At most RAISE_PER_DAY a day per person; audited. */
+  async raiseFeatureRequest(me: Me, title: string, details: string) {
+    return this.tenantPrisma.forTenant(ctxOf(me), async (tx) => {
+      const recent = await tx.featureRequest.count({ where: { organizationId: me.organizationId, requestedBy: me.userId, createdAt: { gte: new Date(Date.now() - 86_400_000) } } });
+      if (recent >= RAISE_PER_DAY) throw new ConflictException(`You raised ${RAISE_PER_DAY} requests in the last day. Try again tomorrow.`);
+      const name = (await tx.user.findUnique({ where: { id: me.userId }, select: { name: true, email: true } })) ?? { name: null, email: '' };
+      const fr = await tx.featureRequest.create({ data: { organizationId: me.organizationId, requestedBy: me.userId, requestedByName: (name.name || name.email || 'Someone').slice(0, 200), title, details } });
+      await AuditService.recordIn(tx, ctxOf(me), { actorUserId: me.userId, action: 'help.feature_request.raised', entityType: 'feature_request', entityId: fr.id, metadata: { number: fr.number } });
+      return { id: fr.id, number: fr.number };
+    });
   }
 
   /** Answer 2105: "Send feature request" from this chat: to the staff Feature requests list. Once per chat; audited. */
