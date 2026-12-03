@@ -1,3 +1,5 @@
+import { FieldAccessService } from '../field-access/field-access.service';
+import { GOVERNED_FIELDS, fieldOf, maskValue, type Level } from '../field-access/field-access-rules';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { assertNotHeld } from '../platform/containment';
 import { Prisma } from '@prisma/client';
@@ -59,6 +61,36 @@ export const sealValue = (crypto: OrgSecretsCryptoService, organizationId: strin
 /** Keyed hash per kind for duplicate checks (YX-EMP-02); the company id keeps companies apart. */
 export const hashValue = (crypto: OrgSecretsCryptoService, organizationId: string, kind: string, value: string) => crypto.hmac(`employee.${kind}`, `${organizationId}:${value}`);
 
+/** Item 106: the personal details as this viewer may see them: Hidden fields left out, Masked to the last four. */
+const PERSONAL_GOVERNED: Record<string, string> = { dateOfBirth: 'dateOfBirth', gender: 'gender', personalEmail: 'personalEmail', personalPhone: 'personalPhone', addressLine1: 'address', addressLine2: 'address', city: 'address', stateCode: 'address', postalCode: 'address', country: 'address' };
+const governedOfPersonal = (k: string): string | null => PERSONAL_GOVERNED[k] ?? null;
+function gatePersonal<T extends Record<string, unknown>>(view: T, levels: Record<string, Level>): T {
+  const out: Record<string, unknown> = { ...view };
+  for (const [k, g] of Object.entries(PERSONAL_GOVERNED)) {
+    const l = levels[g];
+    if (l === 'hidden') out[k] = null;
+    // An address is masked to its postal code's last four; the other parts are left out.
+    else if (l === 'masked') out[k] = g === 'address' ? (k === 'postalCode' ? maskValue(out[k] as string | null) : null) : maskValue(out[k] == null ? null : String(out[k]));
+  }
+  return out as T;
+}
+/** Item 106: identity and bank as this viewer may see them (they are masked already; Hidden leaves them out). */
+function gateIdentity<T extends { legalName: string | null; pan: string | null; aadhaar: string | null; uan: string | null; esic: string | null; passport: string | null; passportExpiresOn: string | null; bankAccounts: unknown[]; internationalAccount: unknown }>(view: T, levels: Record<string, Level>): T {
+  const hide = (g: string) => levels[g] === 'hidden';
+  return {
+    ...view,
+    legalName: hide('legalName') ? null : levels.legalName === 'masked' ? maskValue(view.legalName) : view.legalName,
+    pan: hide('pan') ? null : view.pan,
+    aadhaar: hide('aadhaar') ? null : view.aadhaar,
+    uan: hide('uan') ? null : view.uan,
+    esic: hide('esic') ? null : view.esic,
+    passport: hide('passport') ? null : view.passport,
+    passportExpiresOn: hide('passport') ? null : view.passportExpiresOn,
+    bankAccounts: hide('bankAccount') ? [] : view.bankAccounts,
+    internationalAccount: hide('bankAccount') ? null : view.internationalAccount,
+  };
+}
+
 @Injectable()
 export class ProfileService {
   private readonly logger = new Logger(ProfileService.name);
@@ -67,6 +99,7 @@ export class ProfileService {
     private readonly history: EmployeeHistoryService,
     private readonly crypto: OrgSecretsCryptoService,
     private readonly email: EmailService,
+    private readonly fieldGate: FieldAccessService,
   ) {}
 
   // ---- sealed values ----
@@ -103,6 +136,10 @@ export class ProfileService {
       const identity = a.self || (await this.can(tx, c, v, 'employee.identity.view', employeeId));
       const employment = internal ? await tx.employment.findFirst({ where: { organizationId: c.organizationId, employeeId }, orderBy: { joinedOn: 'desc' } }) : null;
       const details = personal ? await tx.employeePersonalDetails.findFirst({ where: { organizationId: c.organizationId, employeeId } }) : null;
+      // Item 106: the ONE field access step. Each governed field gets the lower of what the keys open and the company cap.
+      const aadhaarView = await this.can(tx, c, v, 'employee.aadhaar.view', employeeId);
+      const editPersonal = !v.actingForOther && (a.self || (await this.can(tx, c, v, 'employee.profile.edit', employeeId)));
+      const levels = await this.fieldLevels(tx, c, v, employeeId, { self: a.self, personal, identity, aadhaarView, editPersonal });
       return {
         employeeId,
         personId: employee.personId,
@@ -114,15 +151,17 @@ export class ProfileService {
           internal,
           personal,
           identity,
-          aadhaar: await this.can(tx, c, v, 'employee.aadhaar.view', employeeId),
+          aadhaar: aadhaarView && levels.aadhaar === 'view',
           pay: covers(a.payPeriods, today),
         },
-        personal: personal ? this.personalView(details) : null,
+        personal: personal ? gatePersonal(this.personalView(details), levels) : null,
         // The company's required personal details (Settings › Company rules), for the form to mark.
         personalRequired: personal ? await this.personalRequired(tx, c) : null,
         // PPL-03 family, nominations and emergency contacts: Personal class, like the details above.
         family: personal ? await this.familyView(tx, c, employeeId) : null,
-        identity: identity ? await this.identityView(tx, c, employeeId) : null,
+        identity: identity ? gateIdentity(await this.identityView(tx, c, employeeId), levels) : null,
+        // Item 106: what this viewer gets on each governed field (the page offers Reveal and edits by it).
+        fields: levels,
         // Internal class: the work phone and email (PPL-03 key facts, Message).
         work: internal ? { phone: employee.workPhone ?? null, email: employee.workEmail ?? null } : null,
         // T2-F 87 (answer 2888): the person's own About me, for anyone who may open the record (Internal).
@@ -130,7 +169,7 @@ export class ProfileService {
         // Internal: the birthday as the directory shows it (day and month), unless the person hides it.
         birthday: internal ? await this.birthday(tx, c, employeeId) : null,
         can: {
-          editPersonal: !v.actingForOther && (a.self || (await this.can(tx, c, v, 'employee.profile.edit', employeeId))),
+          editPersonal,
           requestChange: !v.actingForOther && (a.self || (await this.can(tx, c, v, 'employee.identity.manage', employeeId))),
           reveal: !v.actingForOther && identity,
           editWork: !v.actingForOther && !a.self && (await this.can(tx, c, v, 'employee.profile.edit', employeeId)),
@@ -152,6 +191,18 @@ export class ProfileService {
   private async personalRequired(tx: Tx, c: CompanyContext) {
     const v = await settingFor(tx, c, 'employee.personal.required', { legalEntityId: '' });
     return v ? (v.split(',') as (keyof typeof PERSONAL_LABEL)[]) : [];
+  }
+
+  /** Item 106: the level this viewer gets on each governed field of the record (keys first, then the company cap). */
+  private async fieldLevels(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string, o: { self: boolean; personal: boolean; identity: boolean; aadhaarView: boolean; editPersonal: boolean }): Promise<Record<string, Level>> {
+    const gate = await this.fieldGate.gate(tx, c, v, employeeId);
+    const personalBase: Level = o.personal ? (o.editPersonal ? 'edit' : 'view') : 'hidden';
+    // The person raises a change request for their identity details (answer 3060: Edit only asks).
+    const identityBase: Level = o.self ? 'edit' : o.identity ? 'view' : 'hidden';
+    const aadhaarBase: Level = o.aadhaarView ? 'view' : o.self || o.identity ? 'masked' : 'hidden';
+    const out: Record<string, Level> = {};
+    for (const f of GOVERNED_FIELDS) out[f.key] = gate(f.key, f.key === 'aadhaar' ? aadhaarBase : f.cls === 'personal' ? personalBase : identityBase);
+    return out;
   }
 
   private personalView(d: PersonalRow | null) {
@@ -201,6 +252,10 @@ export class ProfileService {
       const a = await this.history.access(tx, c, v, employeeId);
       const allowed = field === 'aadhaar' ? await this.can(tx, c, v, 'employee.aadhaar.view', employeeId) : a.self || (await this.can(tx, c, v, 'employee.identity.view', employeeId));
       if (!allowed) throw new ForbiddenException(field === 'aadhaar' ? 'Aadhaar is shown in full only to employee.aadhaar.view (YX-SEC-08).' : 'Viewing identity details needs employee.identity.view for this person.');
+      // Item 106: the company's field access may show this field masked (or not at all) to this viewer.
+      const governed = field === 'bank_salary' || field === 'bank_reimbursement' ? 'bankAccount' : field;
+      const gate = await this.fieldGate.gate(tx, c, v, employeeId);
+      if (gate(governed, 'view') !== 'view' && gate(governed, 'view') !== 'edit') throw new ForbiddenException("Your company's field access shows this to you masked, not in full.");
       let value: string | null = null;
       if (field === 'bank_salary' || field === 'bank_reimbursement') {
         const b = await tx.employeeBankAccount.findFirst({ where: { organizationId: c.organizationId, employeeId, purpose: BANK[field], validTo: null } });
@@ -253,6 +308,10 @@ export class ProfileService {
       const missing = (await this.personalRequired(tx, c)).filter((k) => ((data[k] !== undefined ? data[k] : (current as Record<string, unknown> | null)?.[k]) ?? '') === '');
       if (missing.length) throw new BadRequestException(`Fill in the required personal details: ${missing.map((k) => PERSONAL_LABEL[k]).join(', ')}.`);
       const fields = Object.keys(data).filter((k) => JSON.stringify(data[k]) !== JSON.stringify((current as Record<string, unknown> | null)?.[k] ?? null));
+      // Item 106: a field the company's field access does not let this viewer edit stays as it is (refused, with the field named).
+      const gate = await this.fieldGate.gate(tx, c, v, employeeId);
+      const locked = [...new Set(fields.map(governedOfPersonal).filter((g): g is string => Boolean(g)))].filter((g) => gate(g, 'edit') !== 'edit');
+      if (locked.length) throw new ForbiddenException(`Your company's field access does not let you change: ${locked.map((g) => fieldOf(g)?.label ?? g).join(', ')}.`);
       if (!fields.length) return { view: this.personalView(current), tell: [] as string[], organizationId: c.organizationId };
       const row = await tx.employeePersonalDetails.upsert({
         where: { organizationId_employeeId: { organizationId: c.organizationId, employeeId } },

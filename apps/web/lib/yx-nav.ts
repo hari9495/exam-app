@@ -680,6 +680,8 @@ export function buildNav(n: NavInput): NavArea[] {
       ]),
       ...sec('People & Access', [
         ...when(has('access.role.manage'), L('access', 'Roles & access', '/yx/settings/access')),
+        // Item 106: field access, for the same key (who decides access); never in a support session.
+        ...when(has('access.role.manage') && !support, L('field-access', 'Field access', '/yx/settings/field-access')),
         // Answer 2905: the company's groups for HR's groups key (and the older staff-groups key).
         ...when(!support && any('people.group.manage', 'users:manage_groups'), L('groups', 'Groups', GROUPS_PAGE)),
         ...when(settingsAdmin, L('custom-fields', 'Custom fields', '/yx/settings/custom-fields')),

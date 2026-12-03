@@ -1,3 +1,5 @@
+import { FieldAccessService } from '../field-access/field-access.service';
+import { maskValue } from '../field-access/field-access-rules';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { maskShaped, maskTail, TenantContext } from '@exam-platform/shared';
@@ -71,7 +73,10 @@ type Before = { givenName: string; familyName: string | null; primaryEmail: stri
 
 @Injectable()
 export class SamePersonService {
-  constructor(private readonly history: EmployeeHistoryService) {}
+  constructor(
+    private readonly history: EmployeeHistoryService,
+    private readonly fieldAccess: FieldAccessService,
+  ) {}
 
   private hr(v: Viewer) {
     if (v.actingForOther || !tenantWide(v, 'employee.change.manage')) throw new ForbiddenException('Linking people needs employee.change.manage for the whole company.');
@@ -90,14 +95,18 @@ export class SamePersonService {
     const ids = e && tenantWide(v, 'employee.identity.view') ? await tx.employeeIdentifiers.findFirst({ where: { organizationId: org, employeeId: e.id }, select: { panLast4: true, uanLast4: true } }) : null;
     // PPL-36: a joiner shows their own date of birth (PAN and UAN are kept only as hashes before day one: "on file").
     const pb = e ? null : await tx.preboarding.findFirst({ where: { organizationId: org, personId, status: 'invited' }, select: { dateOfBirth: true, panHash: true, uanHash: true } });
+    // Item 106: the employee's date of birth, PAN and UAN only as the company's field access lets this viewer see them.
+    const gate = e ? await this.fieldAccess.gate(tx, c, v, e.id) : null;
+    const shown = (field: string) => !gate || gate(field, 'view') !== 'hidden';
+    const dobLevel = gate ? gate('dateOfBirth', 'view') : 'view';
     return {
       personId,
       name: name(p),
       email: p.primaryEmail ?? e?.workEmail ?? user?.email ?? null,
       phone: maskTail(p.primaryPhone?.slice(-4)),
-      dob: personal?.dateOfBirth ? isoDate(personal.dateOfBirth) : pb?.dateOfBirth && tenantWide(v, 'employee.personal.view') ? isoDate(pb.dateOfBirth) : null,
-      pan: ids?.panLast4 ? maskShaped('pan', ids.panLast4) : pb?.panHash && tenantWide(v, 'employee.identity.view') ? 'Given by the joiner' : maskShaped('pan', null),
-      uan: ids?.uanLast4 ? maskShaped('uan', ids.uanLast4) : pb?.uanHash && tenantWide(v, 'employee.identity.view') ? 'Given by the joiner' : maskShaped('uan', null),
+      dob: personal?.dateOfBirth ? (dobLevel === 'hidden' ? null : dobLevel === 'masked' ? maskValue(isoDate(personal.dateOfBirth)) : isoDate(personal.dateOfBirth)) : pb?.dateOfBirth && tenantWide(v, 'employee.personal.view') ? isoDate(pb.dateOfBirth) : null,
+      pan: ids?.panLast4 ? (shown('pan') ? maskShaped('pan', ids.panLast4) : null) : pb?.panHash && tenantWide(v, 'employee.identity.view') ? 'Given by the joiner' : maskShaped('pan', null),
+      uan: ids?.uanLast4 ? (shown('uan') ? maskShaped('uan', ids.uanLast4) : null) : pb?.uanHash && tenantWide(v, 'employee.identity.view') ? 'Given by the joiner' : maskShaped('uan', null),
       role: job ? `${job.exitedOn ? 'Former employee' : 'Employee'} · ${job.employeeCode}` : [...new Set(roles.map((r) => ROLE[r.roleType] ?? r.roleType))].join(', ') || 'No role',
       roles: roles.map((r) => ({ id: r.id, role: ROLE[r.roleType] ?? r.roleType, from: isoDate(r.startOn) })),
       _person: p,

@@ -6,4 +6,5 @@ export { CancelDialog, ChangeDialog, PersonalDialog, PERSONAL_REQUIRED_DEFAULT, 
 export { ProfileRequestsScreen, type ProfileRequestsScreenProps } from './profile-requests';
 export { SCOPE_LABEL, KIND_LABEL } from './access-kit';
 export { SupportAccessScreen, type SupportAccessScreenProps } from './support-access';
+export { FieldAccessScreen, NO_LIMIT, type Cell as FieldAccessCell, type FieldChange, type FieldDef as FieldAccessField, type FieldHistoryRow, type LiveFieldAccess, type RoleDef as FieldAccessRole } from './field-access';
 export { HiringFieldAccess, UserGroupsPanel, type FieldEntity as HiringFieldEntity, type FieldLevel, type FieldPermissionConfig, type HiringFieldAccessProps, type UserGroup as AccessUserGroup, type UserGroupsPanelProps } from './hiring-access';

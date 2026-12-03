@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { FieldAccessScreen, floorOf, isLoosening } from './field-access';
 import { FA_CELLS, FA_FIELDS, FA_HISTORY, FA_PENDING, FA_ROLES, faPreview } from './field-access-data';
@@ -80,5 +80,69 @@ describe('Field access screen (design)', () => {
     show({ view: 'approvals', pending: [FA_PENDING[0]!] });
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     expect(screen.getByText('You asked for this; another HR admin decides.')).toBeInTheDocument();
+  });
+});
+
+describe('Field access (live, item 106)', () => {
+  const liveOf = (o: Partial<import('./field-access').LiveFieldAccess> = {}): import('./field-access').LiveFieldAccess => ({
+    state: 'ready',
+    onRetry: vi.fn(),
+    canEdit: true,
+    onPreview: vi.fn().mockResolvedValue({ gains: 0, loses: 3, names: ['Suresh Pillai'] }),
+    onAsk: vi.fn().mockResolvedValue({ status: 'applied' }),
+    onApprove: vi.fn().mockResolvedValue(undefined),
+    onSendBack: vi.fn().mockResolvedValue(undefined),
+    ...o,
+  });
+  const showLive = (live: import('./field-access').LiveFieldAccess, o: Partial<Parameters<typeof FieldAccessScreen>[0]> = {}) =>
+    render(<ToastProvider><FieldAccessScreen {...base} cells={{}} preview={undefined} live={live} {...o} /></ToastProvider>);
+
+  it('a role with no cap shows No limit; closing sends the change and says it applied; the preview comes from the API', async () => {
+    const live = liveOf();
+    showLive(live);
+    const table = screen.getByRole('table', { name: 'Field access by role' });
+    expect(within(table).getAllByText('No limit').length).toBeGreaterThan(0);
+    await ue.click(within(table).getByRole('button', { name: 'Change Home address for Recruiter: now No limit' }));
+    const d = await screen.findByRole('dialog', { name: 'Home address for Recruiter' });
+    await ue.click(within(d).getByRole('radio', { name: 'Hidden' }));
+    expect(await within(d).findByText('3 people')).toBeInTheDocument();
+    await ue.click(within(d).getByRole('button', { name: 'Save' }));
+    expect(live.onAsk).toHaveBeenCalledWith('address', 'recruiter', { level: 'hidden', reach: 'company' }, '');
+    expect((await screen.findAllByText('Saved: access closed now')).length).toBeGreaterThan(0);
+  });
+
+  it('a refused change keeps the drawer with the reason; the floor stops Aadhaar before anything is sent', async () => {
+    const live = liveOf({ onAsk: vi.fn().mockRejectedValue(new Error('A change to this field for this role is already waiting for a second person.')) });
+    const { unmount } = showLive(live, { cells: { personalPhone: { manager: { level: 'view', reach: 'team' } } } });
+    await ue.click(screen.getByRole('button', { name: 'Change Personal phone for Manager: now View · Their team' }));
+    let d = await screen.findByRole('dialog');
+    await ue.click(within(d).getByRole('radio', { name: 'Hidden' }));
+    await ue.click(within(d).getByRole('button', { name: 'Save' }));
+    expect(await within(d).findByText(/already waiting for a second person/)).toBeInTheDocument();
+    unmount();
+    const l2 = liveOf();
+    showLive(l2, { changeOpen: { field: 'aadhaar', role: 'hrbp', to: { level: 'view', reach: 'entity' }, reason: 'Verification at joining.' } });
+    d = await screen.findByRole('dialog');
+    await ue.click(within(d).getByRole('button', { name: 'Save' })); // no cap yet, so a View cap would narrow: still past the floor
+    expect(within(d).getByText(/Aadhaar is Special data: it never opens past Masked/)).toBeInTheDocument();
+    expect(l2.onAsk).not.toHaveBeenCalled();
+  });
+
+  it('approvals call the API; while acting for someone there is no Save and no Approve; no access', async () => {
+    const live = liveOf();
+    const { unmount } = showLive(live, { view: 'approvals', meId: 'u-other' });
+    await ue.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
+    expect(live.onApprove).toHaveBeenCalledWith('ch1');
+    unmount();
+    const u2 = showLive(liveOf({ canEdit: false }), { view: 'approvals', meId: 'u-other' });
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    u2.unmount();
+    const u3 = showLive(liveOf({ canEdit: false }), { changeOpen: { field: 'address', role: 'recruiter' } });
+    const d = await screen.findByRole('dialog');
+    expect(within(d).queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(within(d).getByText('Not while acting for someone else.')).toBeInTheDocument();
+    u3.unmount();
+    showLive(liveOf({ state: 'no-access' }));
+    expect(screen.getByText(/You don't have access to Field access/)).toBeInTheDocument();
   });
 });

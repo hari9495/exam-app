@@ -3,12 +3,12 @@
 // hidden, masked, view or edit, and how far (own record, team, entity, company). A loosening shows who gains access and
 // waits for a second HR admin; a tightening applies at once. Special fields (Aadhaar, health, disability) and statutory
 // fields (PAN, UAN, ESIC, bank) have a floor: they never open past it for a role without the field's own key.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Lock } from 'lucide-react';
 import { Button } from '../../components/button';
 import { Badge, type BadgeTone } from '../../components/display';
 import { Drawer } from '../../components/drawer';
-import { EmptyState, InlineAlert } from '../../components/feedback';
+import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
 import { FormField, useTooEarly } from '../../components/field';
 import { Icon } from '../../components/foundations';
 import { TextArea } from '../../components/inputs';
@@ -79,14 +79,38 @@ const CLASS_TONE: Record<FieldClass, BadgeTone> = { public: 'neutral', internal:
 const RANK: Record<AccessLevel, number> = { hidden: 0, masked: 1, view: 2, edit: 3 };
 const REACH_RANK: Record<AccessReach, number> = { own: 0, team: 1, entity: 2, company: 3 };
 
-/** The highest level a role may reach on a field: Special and statutory fields stop at Masked without the field's key. */
+/**
+ * The highest level a role may reach on a field: Special and statutory fields stop at Masked without the field's key.
+ * The person themselves keeps their own identifiers (never Aadhaar in full); managers stop at Masked. The API checks it too.
+ */
 export function floorOf(field: FieldDef, role: RoleDef): AccessLevel {
   const floored = field.cls === 'special' || field.statutory;
-  return floored && !(field.floorKey && role.keys.includes(field.floorKey)) ? 'masked' : 'edit';
+  if (!floored) return 'edit';
+  if (role.id === 'self') return field.cls === 'special' ? 'masked' : 'edit';
+  if (role.id === 'manager') return 'masked';
+  return field.floorKey && role.keys.includes(field.floorKey) ? 'edit' : 'masked';
 }
+/** Live: a role with no row is not capped (their keys decide). */
+export const NO_LIMIT: Cell = { level: 'edit', reach: 'company' };
+const isNoLimit = (c: Cell) => c.level === 'edit' && c.reach === 'company';
 /** A change opens more (a higher level, or the same level further): it needs a second person. */
 export const isLoosening = (from: Cell, to: Cell) => RANK[to.level] > RANK[from.level] || (RANK[to.level] === RANK[from.level] && to.level !== 'hidden' && REACH_RANK[to.reach] > REACH_RANK[from.reach]);
 export const cellText = (c: Cell) => (c.level === 'hidden' ? 'Hidden' : `${LEVEL_LABEL[c.level]} · ${REACH_LABEL[c.reach]}`);
+
+/**
+ * Item 106 live: the company's caps. A cap only narrows what a role's keys open (no cap: "No limit"); an opening waits
+ * for a second person and a closing applies at once (the API decides which, checks the floor and the second person).
+ */
+export interface LiveFieldAccess {
+  state: 'loading' | 'ready' | 'error' | 'no-access';
+  onRetry: () => void;
+  /** False while acting for someone else. */
+  canEdit: boolean;
+  onPreview: (field: string, role: string, to: Cell) => Promise<{ gains: number; loses: number; names: string[] }>;
+  onAsk: (field: string, role: string, to: Cell, reason: string) => Promise<{ status: 'pending' | 'applied' }>;
+  onApprove: (id: string) => Promise<unknown>;
+  onSendBack: (id: string, note: string) => Promise<unknown>;
+}
 
 export interface FieldAccessScreenProps {
   fields: FieldDef[];
@@ -101,6 +125,7 @@ export interface FieldAccessScreenProps {
   changeOpen?: { field: string; role: string; to?: Cell; reason?: string };
   /** Who gains or loses access with a change (the live page asks the API). */
   preview?: (field: string, role: string, to: Cell) => { gains: number; loses: number; names: string[] };
+  live?: LiveFieldAccess;
 }
 
 function FieldName({ f }: { f: FieldDef }) {
@@ -127,11 +152,17 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
   const [reason, setReason] = useState(props.changeOpen?.reason ?? '');
   const [sendingBack, setSendingBack] = useState<FieldChange | null>(null);
   const [backReason, setBackReason] = useState('');
+  const live = props.live;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [livePreview, setLivePreview] = useState<{ gains: number; loses: number; names: string[] } | null>(null);
+  const blank: Cell = live ? NO_LIMIT : { level: 'hidden', reach: 'own' };
+  const show = (c: Cell) => (live && isNoLimit(c) ? 'No limit' : cellText(c));
   const groups = ['All', ...Array.from(new Set(fields.map((f) => f.group)))];
   const shown = fields.filter((f) => group === 'All' || f.group === group);
   const field = fields.find((f) => f.key === editing?.field);
   const role = roles.find((r) => r.id === editing?.role);
-  const from = field && role ? cells[field.key]?.[role.id] ?? { level: 'hidden' as const, reach: 'own' as const } : null;
+  const from = field && role ? (cells[field.key]?.[role.id] ?? blank) : null;
   const target = to ?? from;
   const floor = field && role ? floorOf(field, role) : 'edit';
   const beyond = Boolean(target && RANK[target.level] > RANK[floor]);
@@ -144,8 +175,20 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
       loosening && reason.trim().length < 10 && { fieldId: 'fa-reason', message: 'Say why this role needs more, in a sentence or more.' },
     ].filter(Boolean) as { fieldId: string; message: string }[],
   );
-  const preview = field && role && target && !same ? props.preview?.(field.key, role.id, target) : undefined;
+  const previewKey = field && role && target && !same && !beyond ? `${field.key}|${role.id}|${target.level}|${target.reach}` : null;
+  useEffect(() => {
+    setLivePreview(null);
+    if (!live || !previewKey || !field || !role || !target) return;
+    let on = true;
+    live.onPreview(field.key, role.id, target).then((p) => on && setLivePreview(p), () => undefined);
+    return () => {
+      on = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewKey]);
+  const preview = live ? (livePreview ?? undefined) : field && role && target && !same ? props.preview?.(field.key, role.id, target) : undefined;
   const close = () => {
+    setFailed(null);
     setEditing(null);
     setTo(null);
     setReason('');
@@ -157,13 +200,19 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
       (r): TableColumn<FieldDef> => ({
         key: r.id,
         header: r.name,
-        value: (f) => cellText(cells[f.key]?.[r.id] ?? { level: 'hidden', reach: 'own' }),
+        value: (f) => show(cells[f.key]?.[r.id] ?? blank),
         render: (f) => {
-          const c = cells[f.key]?.[r.id] ?? { level: 'hidden' as const, reach: 'own' as const };
+          const c = cells[f.key]?.[r.id] ?? blank;
           return (
-            <Button size="sm" aria-label={`Change ${f.label} for ${r.name}: now ${cellText(c)}`} onClick={() => setEditing({ field: f.key, role: r.id })}>
-              <Badge tone={LEVEL_TONE[c.level]}>{LEVEL_LABEL[c.level]}</Badge>
-              {c.level !== 'hidden' && <span className="yx-fa-reach">{REACH_SHORT[c.reach]}</span>}
+            <Button size="sm" aria-label={`Change ${f.label} for ${r.name}: now ${show(c)}`} onClick={() => setEditing({ field: f.key, role: r.id })}>
+              {live && isNoLimit(c) ? (
+                <Badge tone="neutral">No limit</Badge>
+              ) : (
+                <>
+                  <Badge tone={LEVEL_TONE[c.level]}>{LEVEL_LABEL[c.level]}</Badge>
+                  {c.level !== 'hidden' && <span className="yx-fa-reach">{REACH_SHORT[c.reach]}</span>}
+                </>
+              )}
             </Button>
           );
         },
@@ -175,6 +224,15 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
   ];
   return (
     <DesktopFrame area="settings" panelTitle="Settings" panel={panel}>
+      {live && live.state !== 'ready' ? (
+        <>
+          <PageHeader title="Field access" />
+          {live.state === 'loading' && <Skeleton height={240} />}
+          {live.state === 'error' && <ErrorState title="Field access could not load" description="Check your connection and try again." onRetry={live.onRetry} />}
+          {live.state === 'no-access' && <NoAccessState what="Field access" grantedBy="your System Admin" />}
+        </>
+      ) : (
+      <>
       <PageHeader
         title="Field access"
         description="Who sees each field of the employee record, and how far. Opening a field more needs a second HR admin; Special and statutory fields never open past their floor."
@@ -196,6 +254,7 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
           </div>
         </TabsContent>
         <TabsContent value="approvals">
+          {failed && !editing && <InlineAlert tone="danger" title="That did not go through">{failed}</InlineAlert>}
           {props.pending.length ? (
             <div className="yx-fa-stack">
               {props.pending.map((c) => {
@@ -207,12 +266,33 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
                     key={c.id}
                     title={`${f?.label ?? c.field} · ${r?.name ?? c.role}`}
                     actions={
-                      mine ? undefined : (
+                      mine || (live && !live.canEdit) ? undefined : (
                         <>
                           <Button size="sm" onClick={() => setSendingBack(c)}>
                             Send back
                           </Button>
-                          <Button size="sm" variant="primary" onClick={() => toast({ tone: 'success', title: 'Approved: the change applies now' })}>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            loading={busy === c.id}
+                            onClick={() =>
+                              void (async () => {
+                                if (live) {
+                                  setBusy(c.id);
+                                  setFailed(null);
+                                  try {
+                                    await live.onApprove(c.id);
+                                  } catch (e) {
+                                    setFailed(e instanceof Error ? e.message : 'That did not go through.');
+                                    return;
+                                  } finally {
+                                    setBusy(null);
+                                  }
+                                }
+                                toast({ tone: 'success', title: 'Approved: the change applies now' });
+                              })()
+                            }
+                          >
                             Approve
                           </Button>
                         </>
@@ -221,7 +301,7 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
                   >
                     <DescriptionList
                       items={[
-                        { label: 'Change', value: `${cellText(c.from)} → ${cellText(c.to)}` },
+                        { label: 'Change', value: `${show(c.from)} → ${show(c.to)}` },
                         { label: 'Who gains access', value: `${c.gains} ${c.gains === 1 ? 'person' : 'people'}` },
                         { label: 'Why', value: c.reason },
                         { label: 'Asked by', value: `${c.raisedBy} on ${c.raisedAt}` },
@@ -243,7 +323,7 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
               { key: 'at', header: 'When', value: (h: FieldHistoryRow) => h.at },
               { key: 'field', header: 'Field', value: (h) => fields.find((f) => f.key === h.field)?.label ?? h.field },
               { key: 'role', header: 'Role', value: (h) => roles.find((r) => r.id === h.role)?.name ?? h.role },
-              { key: 'change', header: 'Change', value: (h) => `${cellText(h.from)} → ${cellText(h.to)}`, width: 320 },
+              { key: 'change', header: 'Change', value: (h) => `${show(h.from)} → ${show(h.to)}`, width: 320 },
               { key: 'by', header: 'Changed by', value: (h) => h.by },
               { key: 'approved', header: 'Approved by', value: (h) => h.approvedBy ?? 'Applied at once (closed more)' },
             ]}
@@ -253,29 +333,50 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
           />
         </TabsContent>
       </Tabs>
+      </>
+      )}
       {field && role && from && target && (
         <Drawer
           open
           onOpenChange={(o) => !o && close()}
           title={`${field.label} for ${role.name}`}
-          subtitle={`${CLASS_LABEL[field.cls]} data · now ${cellText(from)} · ${role.people} people hold this role`}
+          subtitle={`${CLASS_LABEL[field.cls]} data · now ${show(from)} · ${role.people} people hold this role`}
           footer={
             <>
               <Button onClick={close}>Cancel</Button>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  if (early.stop()) return;
-                  toast({ tone: 'success', title: loosening ? 'Sent to a second HR admin' : 'Saved: access closed now' });
-                  close();
-                }}
-              >
-                {loosening ? 'Send for approval' : 'Save'}
-              </Button>
+              {(!live || live.canEdit) && (
+                <Button
+                  variant="primary"
+                  loading={busy === 'ask'}
+                  onClick={() =>
+                    void (async () => {
+                      if (early.stop()) return;
+                      if (live) {
+                        setBusy('ask');
+                        setFailed(null);
+                        try {
+                          const r = await live.onAsk(field.key, role.id, target, reason.trim());
+                          toast({ tone: 'success', title: r.status === 'pending' ? 'Sent to a second HR admin' : 'Saved: access closed now' });
+                        } catch (e) {
+                          setFailed(e instanceof Error ? e.message : 'That did not go through.');
+                          return;
+                        } finally {
+                          setBusy(null);
+                        }
+                      } else toast({ tone: 'success', title: loosening ? 'Sent to a second HR admin' : 'Saved: access closed now' });
+                      close();
+                    })()
+                  }
+                >
+                  {loosening ? 'Send for approval' : 'Save'}
+                </Button>
+              )}
             </>
           }
         >
           <div className="yx-fa-stack">
+            {failed && <InlineAlert tone="danger" title="That did not go through">{failed}</InlineAlert>}
+            {live && !live.canEdit && <InlineAlert tone="info" title="Not while acting for someone else." />}
             {(field.cls === 'special' || field.statutory) && (
               <InlineAlert tone="warning" title={`Floor: ${role.name} can reach Masked at most`}>
                 {field.cls === 'special' ? 'Special data (P02 §4.4) never opens past Masked without its own key.' : 'Statutory identity (PAN, UAN, ESIC, bank) never opens past Masked without the identity key.'}
@@ -321,7 +422,29 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
         footer={
           <>
             <Button onClick={() => setSendingBack(null)}>Cancel</Button>
-            <Button variant="primary" onClick={() => (setSendingBack(null), toast({ tone: 'success', title: 'Sent back with your note' }))}>
+            <Button
+              variant="primary"
+              loading={busy === 'back'}
+              onClick={() =>
+                void (async () => {
+                  if (live && sendingBack) {
+                    if (backReason.trim().length < 5) return setFailed('Say why, so the person who asked can fix it.');
+                    setBusy('back');
+                    try {
+                      await live.onSendBack(sendingBack.id, backReason.trim());
+                    } catch (e) {
+                      setFailed(e instanceof Error ? e.message : 'That did not go through.');
+                      return;
+                    } finally {
+                      setBusy(null);
+                    }
+                  }
+                  setSendingBack(null);
+                  setBackReason('');
+                  toast({ tone: 'success', title: 'Sent back with your note' });
+                })()
+              }
+            >
               Send back
             </Button>
           </>
