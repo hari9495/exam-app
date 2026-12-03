@@ -60,7 +60,6 @@ export const NOT_STORED_FILES: Readonly<Record<string, string>> = {
   'learning_skill_levels.evidence': 'what the level was confirmed from (text)',
   'learning_skill_suggestions.evidence': 'what the suggestion is from (text)',
   'learning_skill_suggestions.source_ref': 'the course or review it came from (an id)',
-  'lookup_rows.notice_ref': 'settlement or award reference (text)',
   'questions.image_alt': 'picture description text (alt text)',
   'attempts.section_snapshot_json': 'exam sections copy',
   'audit_legal_holds.case_ref': 'case number',
