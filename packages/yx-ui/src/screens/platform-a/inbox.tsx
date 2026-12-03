@@ -1320,6 +1320,19 @@ const REQUEST_TYPES: RequestType[] = [
 ];
 const TYPE_GROUPS = ['Time off', 'Attendance', 'Money', 'Documents', 'Help', 'Hiring'] as const;
 
+/** One request type to pick (a built-in one or a company request type). */
+function TypeButton({ icon, label, desc, onClick }: { icon: typeof CalendarDays; label: string; desc: string | null; onClick: () => void }) {
+  return (
+    <button type="button" className="yx-plt-type" onClick={onClick}>
+      <Icon icon={icon} size="md" />
+      <span className="yx-plt-type__text">
+        <span>{label}</span>
+        {desc && <span className="yx-plt-type__desc">{desc}</span>}
+      </span>
+    </button>
+  );
+}
+
 /** The type buttons, grouped (PLT-05); the sample sheet and the live "+ New" both draw them. */
 function TypeGroups({ types, onPick }: { types: RequestType[]; onPick: (t: RequestTypeId) => void }) {
   return (
@@ -1331,13 +1344,7 @@ function TypeGroups({ types, onPick }: { types: RequestType[]; onPick: (t: Reque
             <h3 className="yx-plt-h">{g}</h3>
             <div className="yx-plt-types" role="group" aria-label={g}>
               {list.map((t) => (
-                <button key={t.id} type="button" className="yx-plt-type" onClick={() => onPick(t.id)}>
-                  <Icon icon={t.icon} size="md" />
-                  <span className="yx-plt-type__text">
-                    <span>{t.label}</span>
-                    <span className="yx-plt-type__desc">{t.desc}</span>
-                  </span>
-                </button>
+                <TypeButton key={t.id} icon={t.icon} label={t.label} desc={t.desc} onClick={() => onPick(t.id)} />
               ))}
             </div>
           </section>
@@ -1770,13 +1777,7 @@ function LiveRequestPicker({ live }: { live: LiveRequestSheet }) {
             <h3 className="yx-plt-h">{tc('pickerGroup')}</h3>
             <div className="yx-plt-types" role="group" aria-label={tc('pickerGroup')}>
               {custom.map((t) => (
-                <button key={t.id} type="button" className="yx-plt-type" onClick={() => pickCustom(t.href)}>
-                  <Icon icon={FileText} size="md" />
-                  <span className="yx-plt-type__text">
-                    <span>{t.name}</span>
-                    {t.description && <span className="yx-plt-type__desc">{t.description}</span>}
-                  </span>
-                </button>
+                <TypeButton key={t.id} icon={FileText} label={t.name} desc={t.description} onClick={() => pickCustom(t.href)} />
               ))}
             </div>
           </section>
