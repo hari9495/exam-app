@@ -1,3 +1,4 @@
+process.env.LETTER_PDF_CONVERTER = 'dev-fake';
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
@@ -52,7 +53,8 @@ describe('Item 106: field access, security review', () => {
   };
   const role = (k: string) => `role:${ids[k]}`;
   /** Every value seeded for Arjun that field access governs. */
-  const SECRETS = () => [PHONE.slice(-9), EMAIL, '1994-05-17', '12 Lake Road', '560001', LEGAL, NEW_LEGAL, '234F', '0248'];
+  const SHIRT = `XL-${run}`;
+  const SECRETS = () => [PHONE.slice(-9), EMAIL, '1994-05-17', '12 Lake Road', '560001', LEGAL, NEW_LEGAL, '234F', '0248', SHIRT];
   const leaks = (body: unknown) => {
     const s = typeof body === 'string' ? body : JSON.stringify(body);
     return SECRETS().filter((x) => s.includes(x));
@@ -128,6 +130,9 @@ describe('Item 106: field access, security review', () => {
       const e = await tx.employee.findFirstOrThrow({ where: { id: ids.arjun }, select: { personId: true } });
       ids.arjunPerson = e.personId!;
       await tx.person.update({ where: { id: e.personId! }, data: { primaryEmail: EMAIL, primaryPhone: `+91${PHONE}` } });
+      // A company field of the Personal class with Arjun's value (answer 3061).
+      ids.shirt = (await tx.customFieldDefinition.create({ data: { organizationId: org.id, entityType: 'employee', key: `shirt_${run}`, label: 'T-shirt size', fieldType: 'text', dataClass: 'personal' } })).id;
+      await tx.customFieldValue.create({ data: { organizationId: org.id, definitionId: ids.shirt, entityType: 'employee', entityId: ids.arjun, valueText: SHIRT } });
     });
     // HR raises a legal name change for Arjun (the proof seen): the queue shows the before and after (review 8).
     await up('hr2');
@@ -164,6 +169,7 @@ describe('Item 106: field access, security review', () => {
   const everyEndpoint = async (who: Who) => {
     const out: Record<string, unknown> = {};
     out.profile = (await api(who, 'get', `/people/employees/${ids.arjun}/profile`).expect(200)).body;
+    out.customFields = (await api(who, 'get', `/people/employees/${ids.arjun}/custom-fields`).expect(200)).body;
     out.personalAnswer = (await api(who, 'put', `/people/employees/${ids.arjun}/personal`).send({}).expect(200)).body;
     out.person = (await api(who, 'get', `/people/employees/${ids.arjun}/person`).expect(200)).body;
     out.list = (await api(who, 'get', '/people/workforce').expect(200)).body;
@@ -181,6 +187,7 @@ describe('Item 106: field access, security review', () => {
     const seen = await everyEndpoint('hr');
     expect(leaks(seen.profile)).toEqual(expect.arrayContaining([PHONE.slice(-9), EMAIL, '1994-05-17', '12 Lake Road', LEGAL]));
     expect(leaks(seen.personalAnswer)).toContain(EMAIL);
+    expect(leaks(seen.customFields)).toContain(SHIRT);
     expect(leaks(seen.person)).toEqual(expect.arrayContaining([PHONE.slice(-9), EMAIL]));
     expect(leaks(seen.list)).toContain(PHONE.slice(-9));
     expect(leaks(seen.export)).toContain(PHONE.slice(-9));
@@ -292,7 +299,7 @@ describe('Item 106: field access, security review', () => {
 
   it('review 3, 4, 5, 8, 9: under a Hidden cap on every field, no endpoint carries any governed value', async () => {
     const all = ['personalEmail', 'personalPhone', 'address', 'dateOfBirth', 'gender', 'legalName', 'passport', 'pan', 'uan', 'esic', 'bankAccount', 'aadhaar'];
-    for (const field of all) await ask('admin', { field, audience: role('hrRole'), level: 'hidden', reach: 'own' });
+    for (const field of [...all, `custom:${ids.shirt}`]) await ask('admin', { field, audience: role('hrRole'), level: 'hidden', reach: 'own' });
     const seen = await everyEndpoint('hr');
     for (const [k, body] of Object.entries(seen)) expect([k, leaks(body)]).toEqual([k, []]);
     expect(seen.profile).toMatchObject({ personal: { gender: null }, identity: { pan: null, aadhaar: null } });

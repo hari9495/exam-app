@@ -12,7 +12,9 @@ const READS = new RegExp(
     '|\\b(employee_personal_details|employee_identifiers|employee_bank_accounts|employee_intl_bank_accounts|employee_profile_requests|preboardings)\\b' +
     '|\\bprimary_(email|phone)\\b|\\.primary(Email|Phone)\\b' +
     // Helpers that return governed values: a method calling them is a reader too (review 5, indirection).
-    '|\\b(identityView|currentDisplay|letterData|personalView)\\(|\\bprimary(Email|Phone): true',
+    '|\\b(identityView|currentDisplay|letterData|personalView)\\(|\\bprimary(Email|Phone): true' +
+    // The company's own employee fields (answer 3061); the same table holds candidate and job fields.
+    `|\\bcustomFieldValue\\.${OP}\\b|\\bcustom_field_values\\b`,
 );
 // A method or function declaration (class methods are indented two spaces).
 const DECL = /^ {2}(?:(?:private|public|protected|static|readonly)\s+)*(?:async\s+)?([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(|^(?:export\s+)?(?:async\s+)?function\s+(\w+)|^(?:export\s+)?const\s+(\w+)\s*=/;
@@ -43,12 +45,14 @@ const GATED: Record<string, string | RegExp> = {
   'documents/letters/fields.ts#letterData': 'documents/letters/letters.service.ts#mustSeeMerged', // preview and issue check the issuer first
   'documents/letters/letters.service.ts#prepare': 'documents/letters/letters.service.ts#mustSeeMerged', // through mayIssue
   'people/profile.service.ts#myChangeForm': '',
+  'people/profile.service.ts#fieldsView': 'people/profile.service.ts#customLevels', // the company's own fields (3061)
 };
 
 const JOINER = "a joiner before day one: not an employee record (field access governs employee records); the joining flow's own keys apply";
 const DESK = "a Service Desk requester's or customer's own contact (sending, matching, their own data); colleagues are shown by work email (review 4)";
 const PROCESS = 'payroll and statutory processing under the payroll keys; not a view of the record (question 3065)';
 const NONE = 'returns no value (a check, a count or a match)';
+const HIRING = "candidate and job custom fields (hiring), not the employee record's";
 const NAME = 'reads the whole person row for a name (or an address to send to); the row is never returned';
 
 /** Methods that never show a person's governed value to a viewer, and why. */
@@ -143,6 +147,16 @@ const NOT_A_VIEW: Record<string, string> = {
   'people/profile.service.ts#pendingRequest': 'loads a request to decide it; returns none to the viewer',
   'people/profile.service.ts#birthday': 'the birthday as day and month only, unless the person hides it',
   'people/profile.service.ts#contactsOnFile': 'who is told of an identity or bank change (emails sent, never returned)',
+  'candidates/candidates.service.ts#create': HIRING,
+  'candidates/candidates.service.ts#list': HIRING,
+  'candidates/candidates.service.ts#update': HIRING,
+  'custom-fields/custom-field-values.ts#upsertCustomFieldValues': 'writes the values a caller already checked (setCustomFields gates which fields); returns none',
+  'pipeline/pipeline.service.ts#createJob': HIRING,
+  'pipeline/pipeline.service.ts#getBoard': HIRING,
+  'pipeline/pipeline.service.ts#getJob': HIRING,
+  'pipeline/pipeline.service.ts#updateJob': HIRING,
+  'public-applications/public-applications.service.ts#quickApply': HIRING,
+  'talent/merge.service.ts#merge': "moves a duplicate candidate's fields to the kept candidate; returns none",
   'documents/documents.service.ts#personName': NAME,
   'documents/letters/letters.service.ts#draftIn': NAME,
   'documents/letters/letters.service.ts#issueAs': NAME,

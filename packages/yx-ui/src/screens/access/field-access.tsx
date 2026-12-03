@@ -33,7 +33,10 @@ export interface FieldDef {
   statutory?: boolean;
   /** The key that lets a role past the floor (Aadhaar: employee.aadhaar.view). */
   floorKey?: string;
+  /** A company's own employee field (answer 3061); a Confidential one takes the identity floor. */
+  custom?: boolean;
 }
+const floorName = (f: FieldDef) => (f.cls === 'special' ? 'Special data' : f.custom ? 'a Confidential company field' : 'statutory identity');
 export interface RoleDef {
   id: string;
   name: string;
@@ -172,7 +175,7 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
   const same = Boolean(from && target && from.level === target.level && from.reach === target.reach);
   const early = useTooEarly(
     [
-      beyond && field && { fieldId: 'fa-level', message: `${field.label} is ${field.cls === 'special' ? 'Special data' : 'statutory identity'}: it never opens past Masked for a role without its own key.` },
+      beyond && field && { fieldId: 'fa-level', message: `${field.label} is ${floorName(field)}: it never opens past Masked for a role without its own key.` },
       same && { fieldId: 'fa-level', message: 'Choose a different access first.' },
       loosening && reason.trim().length < 10 && { fieldId: 'fa-reason', message: 'Say why this role needs more, in a sentence or more.' },
     ].filter(Boolean) as { fieldId: string; message: string }[],
@@ -382,7 +385,7 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
             {live && !live.canEdit && <InlineAlert tone="info" title="Not while acting for someone else." />}
             {(field.cls === 'special' || field.statutory) && (
               <InlineAlert tone="warning" title={`Floor: ${role.name} can reach Masked at most`}>
-                {field.cls === 'special' ? 'Special data (P02 §4.4) never opens past Masked without its own key.' : 'Statutory identity (PAN, UAN, ESIC, bank) never opens past Masked without the identity key.'}
+                {field.cls === 'special' ? 'Special data (P02 §4.4) never opens past Masked without its own key.' : field.custom ? 'A Confidential company field never opens past Masked without the identity key.' : 'Statutory identity (PAN, UAN, ESIC, bank) never opens past Masked without the identity key.'}
                 {floor === 'edit' ? ' This role holds the key, so the floor does not apply to it.' : ''}
               </InlineAlert>
             )}
