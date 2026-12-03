@@ -5784,6 +5784,46 @@ model LookupRow {
   @@map("lookup_rows")
 }
 
+/// Platform tools group 1 part 1 (PLT-24): a company-defined request type (P18 form, who raises it, risk, effect).
+model RequestType {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  name             String   @db.VarChar(80)
+  description      String?  @db.VarChar(300)
+  risk             String   @default("normal") @db.VarChar(10)
+  raisedBy         String   @default("self") @map("raised_by") @db.VarChar(12)
+  mobile           Boolean  @default(true)
+  attachments      Boolean  @default(false)
+  effect           String   @default("record") @db.VarChar(20)
+  draft            Json     @default("{\"sections\":[],\"rules\":[]}")
+  status           String   @default("draft") @db.VarChar(10)
+  publishedVersion Int?     @map("published_version")
+  version          Int      @default(1)
+  createdBy        String?  @map("created_by") @db.Uuid
+  updatedBy        String?  @map("updated_by") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, id], map: "request_types_org_id_key")
+  @@unique([organizationId, name], map: "request_types_name_key")
+  @@map("request_types")
+}
+
+/// A published version of a request type: frozen (a trigger refuses updates).
+model RequestTypeVersion {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  typeId         String   @map("type_id") @db.Uuid
+  version        Int
+  form           Json
+  settings       Json
+  publishedBy    String?  @map("published_by") @db.Uuid
+  publishedAt    DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, typeId, version], map: "request_type_versions_key")
+  @@map("request_type_versions")
+}
+
 model WfRequest {
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId  String    @map("organization_id") @db.Uuid

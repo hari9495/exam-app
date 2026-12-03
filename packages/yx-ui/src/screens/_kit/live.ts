@@ -173,3 +173,6 @@ export { MobileSearchScreen, type LiveMobileSearch } from '../platform-a/shell-h
 export { AutomationsScreen, AutomationDetailScreen, LookupTablesScreen, ValidationRulesScreen, ValidationRuleDrawer, WhyPanelDrawer, type LiveWhy, ImpactPreviewDrawer, NoticeOfChangePanel, type LiveImpact, type LiveNotice } from '../platform-b/rules-screens';
 export type { AutomationRow, AutomationRecord, AutomationDryRun, LiveAutomations, LiveAutomationDetail } from '../platform-b/automations-live';
 export type { LookupTableRow, LookupTableRecord, LiveLookupTables, LiveLookupTable, ValidationRuleRow, ValidationRuleRecord, ValidationRuleInput, LiveValidationRules } from '../platform-b/lookups-validation-live';
+// Platform tools group 1 (request types and custom forms): the designed screens with `live`.
+export { RequestTypesScreen, RequestTypeBuilderScreen } from '../platform-a/custom';
+export type { RequestTypeRow, RequestTypeRecord, RequestTypeDraft, LiveRequestTypes, LiveRequestType } from '../platform-a/request-types-live';

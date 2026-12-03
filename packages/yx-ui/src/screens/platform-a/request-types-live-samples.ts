@@ -1,0 +1,51 @@
+// Platform tools group 1 part 1: sample data for the request-type stories and tests.
+import type { RequestTypeRecord, RequestTypeRow } from './request-types-live';
+
+export const LIVE_REQUEST_TYPES: RequestTypeRow[] = [
+  { id: 't1', name: 'Uniform request', status: 'published', publishedVersion: 2, fields: 4, risk: 'low', route: 'Reporting manager → Stores', updatedBy: 'Lakshmi Venkatesan', updatedAt: '2026-11-20T05:00:00Z', version: 6 },
+  { id: 't2', name: 'Canteen pass', status: 'draft', publishedVersion: null, fields: 0, risk: 'normal', route: 'Reporting manager → HR', updatedBy: 'Suresh Pillai', updatedAt: '2026-11-28T05:00:00Z', version: 1 },
+  { id: 't3', name: 'Locker request', status: 'retired', publishedVersion: 1, fields: 2, risk: 'low', route: 'Reporting manager → HR', updatedBy: 'Suresh Pillai', updatedAt: '2026-10-02T05:00:00Z', version: 4 },
+];
+
+export const LIVE_REQUEST_TYPE: RequestTypeRecord = {
+  id: 't1',
+  name: 'Uniform request',
+  description: 'Uniforms and safety shoes for plant staff.',
+  risk: 'low',
+  raisedBy: 'self_proxy',
+  mobile: true,
+  attachments: false,
+  effect: 'record',
+  status: 'published',
+  publishedVersion: 2,
+  version: 6,
+  form: {
+    sections: [
+      {
+        id: 's1',
+        title: 'What you need',
+        columns: 2,
+        fields: [
+          { key: 'item', type: 'choice', label: 'Item', required: true, options: [{ value: 'shirt', label: 'Shirt' }, { value: 'shoes', label: 'Safety shoes' }] },
+          { key: 'size', type: 'choice', label: 'Size', options: [{ value: 's', label: 'S' }, { value: 'm', label: 'M' }] },
+          { key: 'quantity', type: 'number', label: 'Quantity', required: true, min: 1, max: 10 },
+          { key: 'reason', type: 'textarea', label: 'Reason' },
+        ],
+      },
+    ],
+    rules: [],
+  },
+  changed: true,
+  versions: [
+    { version: 2, publishedAt: '2026-11-20T05:00:00Z', publishedBy: 'Lakshmi Venkatesan', fields: 4 },
+    { version: 1, publishedAt: '2026-11-02T05:00:00Z', publishedBy: 'Lakshmi Venkatesan', fields: 3 },
+  ],
+  route: { policyKey: 'custom.t1', starter: false, words: 'Reporting manager → Stores', steps: [{ name: 'Reporting manager', approver: 'Reporting manager' }, { name: 'Stores', approver: 'A group' }], rules: 1, policyVersion: 3 },
+  fieldTypes: [
+    { value: 'text', label: 'Short text' },
+    { value: 'textarea', label: 'Long text' },
+    { value: 'number', label: 'Number' },
+    { value: 'date', label: 'Date' },
+    { value: 'choice', label: 'Pick one' },
+  ],
+};
