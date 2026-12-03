@@ -136,7 +136,7 @@ describe('Workflow studio (live, PLT-55)', () => {
     r.unmount();
     const approval = { ...WF_RECORD, definition: { ...WF_RECORD.definition, steps: [...WF_RECORD.definition.steps, { id: 'ok', kind: 'approval' as const, title: 'Manager', next: null, rejected: null }] } };
     const ro = render(<WorkflowStudioScreen live={studioOf({ data: approval })} />);
-    expect(screen.getByText('Shown read-only')).toBeInTheDocument();
+    expect(screen.getByText(/shown read-only: it has steps the canvas does not edit yet/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
     ro.unmount();
     render(<WorkflowStudioScreen live={studioOf({ data: { ...WF_RECORD, status: 'retired' } })} />);

@@ -260,7 +260,7 @@ export interface WorkflowSchema {
   triggers: { value: string; label: string; time: boolean }[];
   fields: RuleField[];
   recipients: { value: string; label: string }[];
-  updatable: { key: string; label: string; options: { value: string; label: string }[]; numeric?: boolean }[];
+  updatable: { key: string; label: string; options?: { value: string; label: string }[]; numeric?: boolean }[];
 }
 export interface WorkflowRecord {
   id: string;
@@ -306,7 +306,7 @@ export function studioSchema(s: WorkflowSchema): RuleSchema {
     triggers: s.triggers.map((t) => ({ value: t.value, label: t.label })),
     fields: s.fields,
     recipients: s.recipients,
-    updatable: s.updatable.map((u) => ({ key: u.key, label: u.label, type: u.numeric ? 'number' : 'choice', options: u.options })),
+    updatable: s.updatable.map((u) => ({ key: u.key, label: u.label, type: u.numeric ? 'number' : u.options ? 'choice' : 'text', ...(u.options ? { options: u.options } : {}) })),
     waitHours: true,
   };
 }
@@ -399,7 +399,7 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
       <PageHeader
         title={data.name}
         status={status}
-        description={`${data.recordType.label}${data.scope ? ` · ${data.scope.name}` : ''}${data.changed && data.publishedVersion ? ` · unpublished changes: runs use v${data.publishedVersion} until you publish` : ''}`}
+        description={`${data.recordType.label}${data.scope ? ` · ${data.scope.name}` : ''}${data.changed && data.publishedVersion ? ` · unpublished changes: runs use v${data.publishedVersion} until you publish` : ''}${!editable && !retired ? ' · shown read-only: it has steps the canvas does not edit yet (an approval, a wait for an event or another action)' : ''}`}
         actions={
           <>
             <Button icon={ArrowLeft} onClick={live.onBack}>
@@ -446,11 +446,6 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
         </InlineAlert>
       )}
       {!failed && problems.length > 0 && !retired && <InlineAlert tone="warning" title={`${problems.length} ${problems.length === 1 ? 'thing stops' : 'things stop'} Publish: ${problems.slice(0, 2).join(' ')}`} />}
-      {!editable && !retired && (
-        <InlineAlert tone="info" title="Shown read-only">
-          This workflow has steps the canvas does not edit yet (an approval, a wait for an event or another action).
-        </InlineAlert>
-      )}
       <Tabs defaultValue="canvas">
         <TabsList aria-label="Workflow">
           <TabsTrigger value="canvas">Canvas</TabsTrigger>

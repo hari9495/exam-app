@@ -49,6 +49,8 @@ async function studioHints(tx: Tx, org: string, h: RecordTypeHandler, scopeId: s
       { key: 'priority', label: 'Priority', options: [1, 2, 3, 4].map((n) => ({ value: String(n), label: `Priority ${n}` })), numeric: true },
       { key: 'category', label: 'Category', options: cats.map((x) => ({ value: x.id, label: x.name })) },
       { key: 'type', label: 'Ticket type', options: types.map((x) => ({ value: x.id, label: x.name })) },
+      // "Add a tag" is the desk's add_tag action, shown as one more thing an "Update record" step can do (free text).
+      { key: 'tag', label: 'Add a tag' },
     ],
   };
 }
