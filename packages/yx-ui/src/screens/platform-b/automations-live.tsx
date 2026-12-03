@@ -73,6 +73,8 @@ export interface LiveAutomationDetail {
 }
 
 const TONE = { Active: 'success', Paused: 'neutral', Draft: 'info', Failing: 'danger' } as const;
+/** An action key in words (the module's own editor names them in full). */
+const ACTION_WORD: Record<string, string> = { add_tag: 'add a tag', assign: 'assign it', escalate: 'escalate it', notify: 'send a notification', email: 'send an email', create_task: 'create a task', set_priority: 'set the priority', set_status: 'set the status', webhook: 'call a webhook' };
 const RESULT: Record<string, string> = { matched: 'Done', not_matched: 'Skipped', failed: 'Failed', loop_stopped: 'Loop stopped', limit_stopped: 'Over its limit' };
 const FAILED = new Set(['failed', 'loop_stopped', 'limit_stopped']);
 const errorText = (e: unknown) => (e instanceof Error && e.message ? e.message : 'That did not go through. Try again.');
@@ -246,10 +248,11 @@ export function LiveAutomationDetailScreen({ live }: { live: LiveAutomationDetai
           </TabsTrigger>
         </TabsList>
         <TabsContent value="build">
-          <div className="yxp-stack">
+          {/* Side by side so the dry run sits beside the rule at 1278 x 635 (desk walk, no page scroll). */}
+          <div className="yxp-split">
             <Card title={`When ${a.trigger.toLowerCase()}`}>
               <ConditionBuilder schema={{ triggers: [], fields: a.fields, recipients: [] }} value={condition} onChange={() => undefined} readOnly parts={['if']} />
-              <p className="yxp-muted">Then: {a.actions.length ? a.actions.join(', ') : 'nothing yet'}. {a.module} edits this automation where it works.</p>
+              <p className="yxp-muted">Then: {a.actions.length ? a.actions.map((t) => ACTION_WORD[t] ?? t.replace(/_/g, ' ')).join(', ') : 'nothing yet'}. {a.module} edits this automation where it works.</p>
             </Card>
             <Card title="Dry run on recent records" actions={<Button size="sm" loading={dry === 'running'} onClick={dryRun}>Run dry run</Button>}>
               {dry === 'running' ? (

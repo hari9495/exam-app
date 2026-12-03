@@ -107,9 +107,10 @@ function LiveImpactPreviewDrawer({ live }: { live: LiveImpact }) {
       }
     >
       <div className="yxp-stack">
+        {/* What must be done first comes first: the notice sits above the list (desk walk 3 Dec 2026). */}
+        {needed && d && <NoticeOfChangePanel live={{ workersAffected: d.notice.workersAffected, periodDays: d.notice.periodDays, effective: live.effective, earliestIfIssuedToday: d.notice.earliestIfIssuedToday, value: notice, onChange: setNotice, error: tried ? problem : null }} />}
         <ImpactPreview subject={d?.subject ?? live.change} mode="live" rows={d?.rows ?? []} valueLabel={d?.valueLabel ?? ''} inScope={d?.inScope} state={live.state} onRetry={live.onRetry} />
         {live.state === 'ready' && d && !d.rows.length && <p className="yxp-muted">Nobody you can see holds this key on that date.</p>}
-        {needed && d && <NoticeOfChangePanel live={{ workersAffected: d.notice.workersAffected, periodDays: d.notice.periodDays, effective: live.effective, earliestIfIssuedToday: d.notice.earliestIfIssuedToday, value: notice, onChange: setNotice, error: tried ? problem : null }} />}
       </div>
     </Drawer>
   );

@@ -295,7 +295,8 @@ describe('Add person (P01 §4.4 / §4.5a, PPL-36)', () => {
     await u.type(within(dialog).getByLabelText(/Joins on/), '1/10/2026');
     await u.type(within(dialog).getByLabelText(/^Reason/), 'Offer accepted');
     await u.click(within(dialog).getByRole('button', { name: 'Add person' }));
-    expect(await within(dialog).findByText('Ask Finance to add a per diem row for this location first.')).toBeInTheDocument();
+    const stop = await within(dialog).findByText('Ask Finance to add a per diem row for this location first.');
+    expect(stop.closest('.yx-drawer__notice')).not.toBeNull(); // above the buttons, not at the foot of the form
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('validationOverride');
     // Negative: no reason, nothing is sent.
     await u.click(within(dialog).getByRole('button', { name: 'Save anyway' }));

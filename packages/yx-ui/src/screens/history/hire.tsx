@@ -183,6 +183,9 @@ export function HireDrawer({ options, legalEntities, onSubmit, onClose, onCreate
   const set = (patch: Partial<HireDraft>) => {
     setDraft((d) => ({ ...d, ...patch }));
     setDirty(true);
+    // A changed record is checked again: the stop (and its reason) belongs to what was sent.
+    setBlocked(null);
+    setTriedAnyway(false);
     // A different email or phone may no longer match.
     if ('workEmail' in patch || 'mobilePhone' in patch) {
       setMatch(null);
@@ -239,7 +242,18 @@ export function HireDrawer({ options, legalEntities, onSubmit, onClose, onCreate
       subtitle="Creates their record with the job they start in. Later changes go through Job changes."
       // Beside the button it unlocks, never scrolled away (founder review 14 Oct 2026).
       notice={
-        match && (
+        // A stopped save shows above the buttons, where the person is looking (desk walk 3 Dec 2026).
+        blocked && !match ? (
+          <div className="yx-auth__stack">
+            <InlineAlert tone="warning" title="A company rule stops this save" actions={why.length ? <Button size="sm" onClick={() => setWhyOpen(true)}>Why this is stopped</Button> : undefined}>
+              {blocked}
+            </InlineAlert>
+            {whyOpen && why[0] && <WhyPanelDrawer live={{ title: 'Why this save is stopped', subject: [draft.givenName, draft.familyName].filter(Boolean).join(' ') || 'New person', why: why[0], note: 'Worked out from what you entered and the company tables in force on the joining date. Save anyway with a reason, or change the record.', onClose: () => setWhyOpen(false) }} />}
+            <FormField id="hire-anyway" label="Reason to save anyway" required helper="Recorded with the record. At least 10 characters." error={triedAnyway && anyway.trim().length < 10 ? 'Say why it is right to save anyway, in at least 10 characters.' : null}>
+              <TextArea value={anyway} onChange={setAnyway} rows={2} maxLength={1000} />
+            </FormField>
+          </div>
+        ) : match && (
           <div className="yx-auth__stack">
             <InlineAlert tone="warning" title="This email or phone already belongs to someone here">
               It may be the same person (a rehire, a former candidate or contractor). Check before linking: their history stays with them. If it is someone else, change the email or phone.
@@ -331,17 +345,6 @@ export function HireDrawer({ options, legalEntities, onSubmit, onClose, onCreate
             <TextArea value={draft.reason} onChange={(reason) => set({ reason })} rows={2} maxLength={1000} />
           </FormField>
         </FormSection>
-        {blocked && (
-          <>
-            <InlineAlert tone="warning" title="A company rule stops this save" actions={why.length ? <Button size="sm" onClick={() => setWhyOpen(true)}>Why this is stopped</Button> : undefined}>
-              {blocked}
-            </InlineAlert>
-            {whyOpen && why[0] && <WhyPanelDrawer live={{ title: 'Why this save is stopped', subject: [draft.givenName, draft.familyName].filter(Boolean).join(' ') || 'New person', why: why[0], note: 'Worked out from what you entered and the company tables in force on the joining date. Save anyway with a reason, or change the record.', onClose: () => setWhyOpen(false) }} />}
-            <FormField id="hire-anyway" label="Reason to save anyway" required helper="Recorded with the record. At least 10 characters." error={triedAnyway && anyway.trim().length < 10 ? 'Say why it is right to save anyway, in at least 10 characters.' : null}>
-              <TextArea value={anyway} onChange={setAnyway} rows={2} maxLength={1000} />
-            </FormField>
-          </>
-        )}
         {failed && <InlineAlert tone="danger" title="Not added">{failed}</InlineAlert>}
       </form>
     </Drawer>

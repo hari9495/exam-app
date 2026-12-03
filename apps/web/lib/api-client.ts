@@ -82,7 +82,8 @@ async function doFetch(path: string, options: RequestInit, accessToken?: string)
 }
 
 // errors: per-field problems from a form the API checks (Settings › Notifications › Email).
-const DETAIL_FIELDS = ['personIds', 'clashes', 'errors', 'retryAfterSeconds', 'changes', 'problems', 'newMessages', 'statementId', 'revision', 'triesLeft'] as const;
+// why, earliest: platform tools group 3 (a stopped save's steps from the rule trace; the end of a notice period).
+const DETAIL_FIELDS = ['personIds', 'clashes', 'errors', 'retryAfterSeconds', 'changes', 'problems', 'newMessages', 'statementId', 'revision', 'triesLeft', 'why', 'earliest'] as const;
 
 async function throwForResponse(response: Response): Promise<never> {
   const body = await errorBody(response);
