@@ -124,10 +124,12 @@ describe('Workflow runner part 2: runs', () => {
     const draft = (await api('admin', 'post', '/workflows').send({ name: 'Never published', recordType: 'desk.ticket', scopeId: ids.desk }).expect(201)).body.id;
     expect((await api('admin', 'post', `/workflows/${draft}/status`).send({ status: 'active', version: 1 }).expect(409)).body.message).toMatch(/Publish a version first/);
     const appr = await workflow('With an approval', { trigger: { type: 'created' }, start: 'ok', steps: [{ id: 'ok', kind: 'approval', title: 'Lead approves', next: 'tag', rejected: null }, { id: 'tag', kind: 'action', action: { type: 'add_tag', tag: 'ok' }, next: null }] }, false);
-    expect((await api('admin', 'post', `/workflows/${appr}/status`).send({ status: 'active', version: 3 }).expect(409)).body.message).toMatch(/later release/);
     await api('admin', 'post', `/workflows/${appr}/status`).send({ status: 'paused', version: 3 }).expect(409); // only an "on" workflow pauses
     await api('emp', 'post', `/workflows/${appr}/status`).send({ status: 'active', version: 3 }).expect(403);
     await api('adminB', 'post', `/workflows/${appr}/status`).send({ status: 'active', version: 3 }).expect(404);
+    // Part 3: approval steps run now, so it switches on; it is switched off again so it starts nothing in later tests.
+    await api('admin', 'post', `/workflows/${appr}/status`).send({ status: 'active', version: 3 }).expect(200);
+    await api('admin', 'post', `/workflows/${appr}/status`).send({ status: 'off', version: 4 }).expect(200);
     await api('emp', 'post', `/workflows/${appr}/dry-run`).expect(403);
     await api('adminB', 'post', `/workflows/${appr}/dry-run`).expect(404);
     await api('admin', 'post', `/workflows/${appr}/status`).send({ status: 'sideways', version: 3 }).expect(400);
