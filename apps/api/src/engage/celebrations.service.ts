@@ -5,6 +5,7 @@ import { settingFor } from '../people/probation';
 import { todayIst } from '../org-structure/org-validation';
 import type { ScopeUser } from '../access/scope';
 import { CelebrationPrefsDto } from './dto';
+import { FieldAccessService } from '../field-access/field-access.service';
 
 // Batch G2 item 76 (M09 Q5, ENG-01 strip; answer 2605): today's celebrations, worked out when the feed is read (nothing
 // is posted or stored): birthdays without the year (never for someone who hides their birthday), work anniversaries
@@ -23,9 +24,12 @@ export function sameDay(d: string, today: string): boolean {
 
 @Injectable()
 export class CelebrationsService {
-  constructor(private readonly tenantPrisma: TenantPrismaService) {}
+  constructor(
+    private readonly tenantPrisma: TenantPrismaService,
+    private readonly fieldAccess: FieldAccessService,
+  ) {}
 
-  today(ctx: TenantContext, today = todayIst()) {
+  today(ctx: TenantContext, user: ScopeUser, today = todayIst()) {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       const on = async (k: 'engage.celebrate.birthdays' | 'engage.celebrate.anniversaries' | 'engage.celebrate.new_joiners') => (await settingFor(tx, c, k, ANY_ENTITY)) !== 'off';
@@ -38,13 +42,15 @@ export class CelebrationsService {
         LEFT JOIN employee_personal_details pd ON pd.organization_id = e.organization_id AND pd.employee_id = e.id
         WHERE e.organization_id = ${org}::uuid AND em.joined_on <= ${today}::date AND (em.exited_on IS NULL OR em.exited_on >= ${today}::date)
         ORDER BY e.id, em.joined_on DESC`;
+      // Answer 3069: no birthday where the company caps the date of birth below View for this viewer.
+      const bdays = bday ? await this.fieldAccess.birthdaysShown(tx, c, user, rows.filter((r) => r.dob && !r.hide && sameDay(r.dob, today)).map((r) => r.id)) : new Set<string>();
       const out = await tx.engCelebrationOptout.findMany({ where: { organizationId: org }, select: { userId: true, kind: true } });
       const off = (u: string | null, k: Kind) => Boolean(u && out.some((o) => o.userId === u && o.kind === k));
       const name = (r: (typeof rows)[number]) => [r.given_name, r.family_name].filter(Boolean).join(' ');
       const weekAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
       const list: { id: string; name: string; kind: 'Birthday' | 'Work anniversary' | 'New joiner'; detail: string }[] = [];
       for (const r of rows) {
-        if (bday && r.dob && !r.hide && !off(r.user_id, 'birthday') && sameDay(r.dob, today)) list.push({ id: `b-${r.id}`, name: name(r), kind: 'Birthday', detail: 'Birthday today' });
+        if (bday && r.dob && !r.hide && bdays.has(r.id) && !off(r.user_id, 'birthday') && sameDay(r.dob, today)) list.push({ id: `b-${r.id}`, name: name(r), kind: 'Birthday', detail: 'Birthday today' });
         const years = Number(today.slice(0, 4)) - Number(r.joined_on.slice(0, 4));
         if (anniv && years >= 1 && !off(r.user_id, 'anniversary') && sameDay(r.joined_on, today)) list.push({ id: `a-${r.id}`, name: name(r), kind: 'Work anniversary', detail: `${years} ${years === 1 ? 'year' : 'years'} with us` });
         if (joiners && r.joined_on >= weekAgo && !off(r.user_id, 'new_joiner')) list.push({ id: `j-${r.id}`, name: name(r), kind: 'New joiner', detail: r.joined_on === today ? 'Joined today' : 'Joined this week' });

@@ -10,6 +10,7 @@
 
 /* Field access (group 6, item 106; design first): the field name with its class and floor, one cell per role. */
 .yx-fa-stack { display: grid; gap: var(--yx-space-4); }
+.yx-fa-pickers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--yx-space-3); }
 .yx-fa-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--yx-space-2); }
 .yx-fa-reach { margin-inline-start: var(--yx-space-1); color: var(--yx-color-text-secondary); font-size: var(--yx-text-sm); }
 .yx-fa-muted { margin: 0; color: var(--yx-color-text-secondary); font-size: var(--yx-text-sm); }

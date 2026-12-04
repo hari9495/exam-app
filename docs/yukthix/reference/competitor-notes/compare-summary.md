@@ -1153,3 +1153,11 @@ Custom objects design note (`custom-objects-design.md`, 3037) questions, 3 Dec 2
 - 3072: Special values in custom objects are encrypted, so they can never be searched, sorted or reported on. Suggested answer: yes, as Aadhaar works today.
 - 3073: may people add their own custom-object records (e.g. "my certifications")? Suggested answer: per object, off by default.
 - Founder answer (3 Dec 2026): "ok for 3072-3073".
+
+Field access follow-ups (builder 2), 4 Dec 2026:
+- 3080: company (custom) fields have no Special class, so only Confidential takes the floor. Suggested answer: add Special to the PPL-03 classes in a later batch, with its own key.
+- 3081: acting sessions can't read any employee record, not even the acted-for person's own. Suggested answer: keep it.
+- 3082: the re-verification due list names document types even where the field is hidden. Suggested answer: filter it the same way.
+- 3083: HR with a Masked PAN cap can still upload a new version of that document. Suggested answer: refuse uploads below View.
+- 3084: the whole-company data export (System Admin) includes the personal-details rows. Suggested answer: keep it as the company's own data portability and say so on the export screen.
+- Founder answer (4 Dec 2026): "ok for all" (suggested answers accepted).

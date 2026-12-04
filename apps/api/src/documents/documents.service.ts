@@ -14,6 +14,8 @@ export const REMINDER_SETS: readonly (readonly number[])[] = [[90, 30, 7], [60, 
 export const ALWAYS_VERIFIED: ReadonlySet<string> = new Set(['pan_card', 'aadhaar', 'bank_proof', 'education', 'experience']);
 import { CLASS_KEY, ownOf, reachesDocument, reachesPerson } from './person-access';
 import { covers, implicitPeriods } from '../access/scope';
+import { FieldAccessService } from '../field-access/field-access.service';
+import { fieldOf, lower, type Level } from '../field-access/field-access-rules';
 
 // LIFE-1.03 person documents (P05 §4.2; YX-DOC-04/05/06/17): typed documents of a person (an employee or a joiner:
 // they follow the person from before day one into the record), with versions, a verification queue and expiry.
@@ -56,7 +58,22 @@ export class DocumentsService {
     private readonly tenantPrisma: TenantPrismaService,
     private readonly files: FilesService,
     private readonly notifications: NotificationsService,
+    private readonly fieldAccess: FieldAccessService,
   ) {}
+
+  /**
+   * Answer 3067: what field access lets this viewer do with a person's documents that prove a governed field (a PAN card,
+   * an Aadhaar copy, bank proof, a passport, a name change or address proof). The person always sees their own; a
+   * joiner has no employee record yet (nothing to cap). For a rehired person every record's cap applies.
+   */
+  private async docLevels(tx: Tx, c: CompanyContext, v: Viewer, personId: string): Promise<(t: DocType) => Level> {
+    // The person themselves (never someone acting for them: acting gets the strictest row).
+    if (!v.actingForOther && (await ownOf(tx, c, v)).personId === personId) return () => 'view';
+    const emps = (await tx.employee.findMany({ where: { organizationId: c.organizationId, personId }, select: { id: true } })).map((e) => e.id);
+    if (!emps.length) return () => 'view';
+    const gates = [...(await this.fieldAccess.gates(tx, c, v, emps)).values()];
+    return (t) => (t.governedField ? gates.reduce<Level>((lo, g) => lower(lo, g(t.governedField!, 'view')), 'view') : 'view');
+  }
 
   private viewer(user: ScopeUser) {
     return buildViewer(this.prisma, this.tenantPrisma, user, KEYS);
@@ -66,7 +83,8 @@ export class DocumentsService {
     const rows = await tx.documentType.findMany({ where: { active: true, OR: [{ organizationId: null }, { organizationId: org }] }, orderBy: [{ organizationId: { sort: 'asc', nulls: 'first' } }, { name: 'asc' }] });
     // Answer 1822: a company's own choices for a starter type (a company row with its key) replace YukthiX's, in place.
     const byKey = new Map<string, DocType>();
-    for (const r of rows) byKey.set(r.key, r);
+    // The field a starter type proves stays YukthiX's (answer 3067), whatever the company chose for it.
+    for (const r of rows) byKey.set(r.key, r.organizationId && byKey.get(r.key) ? { ...r, governedField: byKey.get(r.key)!.governedField } : r);
     return [...byKey.values()];
   }
 
@@ -168,6 +186,8 @@ export class DocumentsService {
         // Answer 1822: the company set its own verification or reminders for this starter type.
         ownChoices: starter.has(t.key) && t.organizationId !== null,
         verifyLocked: ALWAYS_VERIFIED.has(t.key),
+        // Answer 3067: the field this document proves (it follows that field's field access).
+        governedField: t.governedField,
       }));
     });
   }
@@ -180,7 +200,7 @@ export class DocumentsService {
     if (dto.expiryTracked && !REMINDER_SETS.some((r) => r.join() === days.join())) throw new BadRequestException('Choose when to remind from the offered days.');
     if (!dto.uploadBy.includes('hr')) throw new BadRequestException('HR can always upload a document for the person.');
     const uploadBy = dto.uploadBy.includes('person') ? ['person', 'hr'] : ['hr'];
-    return { name: dto.name, sensitivity: dto.sensitivity, requiresVerification: dto.requiresVerification, expiryTracked: dto.expiryTracked, reminderDays: days, uploadBy };
+    return { name: dto.name, sensitivity: dto.sensitivity, requiresVerification: dto.requiresVerification, expiryTracked: dto.expiryTracked, reminderDays: days, uploadBy, governedField: dto.governedField ?? null };
   }
 
   private async nameFree(tx: Tx, org: string, name: string, except?: string) {
@@ -226,7 +246,7 @@ export class DocumentsService {
     const before = own?.active ? { requiresVerification: own.requiresVerification, reminderDays: own.reminderDays } : { requiresVerification: s.requiresVerification, reminderDays: s.reminderDays };
     const after = { requiresVerification: dto.requiresVerification, reminderDays: days };
     if (own) await tx.documentType.update({ where: { id: own.id }, data: { ...after, active: true } });
-    else await tx.documentType.create({ data: { organizationId: c.organizationId, key, name: s.name, sensitivity: s.sensitivity, allowedMime: s.allowedMime, maxMb: s.maxMb, expiryTracked: s.expiryTracked, uploadBy: s.uploadBy, ...after } });
+    else await tx.documentType.create({ data: { organizationId: c.organizationId, key, name: s.name, sensitivity: s.sensitivity, allowedMime: s.allowedMime, maxMb: s.maxMb, expiryTracked: s.expiryTracked, uploadBy: s.uploadBy, governedField: s.governedField, ...after } });
     await audit(tx, c, 'document.type.starter_changed', 'document_type', key, { key, before, after });
     return { key };
   }
@@ -247,9 +267,12 @@ export class DocumentsService {
       if ((await this.starterKeys(tx)).has(key)) return this.starterChoices(tx, c, key, dto);
       const before = await this.ownType(tx, c.organizationId, key);
       const data = this.typeData(dto);
+      // Answer 3067: naming a field only narrows who opens these documents; un-naming or changing it would open them, so
+      // it stays (a new type can name another field).
+      if (before.governedField && data.governedField !== before.governedField) throw new BadRequestException('The field this type proves stays as it is; make a new type for another field.');
       await this.nameFree(tx, c.organizationId, data.name, key);
       await tx.documentType.update({ where: { id: before.id }, data });
-      const was = { name: before.name, sensitivity: before.sensitivity, requiresVerification: before.requiresVerification, expiryTracked: before.expiryTracked, reminderDays: before.reminderDays, uploadBy: before.uploadBy };
+      const was = { name: before.name, sensitivity: before.sensitivity, requiresVerification: before.requiresVerification, expiryTracked: before.expiryTracked, reminderDays: before.reminderDays, uploadBy: before.uploadBy, governedField: before.governedField };
       await audit(tx, c, 'document.type.changed', 'document_type', before.id, { key, before: was, after: data });
       return { key };
     });
@@ -278,6 +301,7 @@ export class DocumentsService {
       const out = [];
       const askable: { key: string; name: string; expiryTracked: boolean }[] = [];
       let canManage = false;
+      const levelOf = await this.docLevels(tx, c, v, personId);
       for (const t of types) {
         const seen = await this.may(tx, c, v, 'view', t, personId).then(
           () => true,
@@ -289,9 +313,11 @@ export class DocumentsService {
         );
         canManage ||= manage;
         const d = docs.find((x) => x.typeKey === t.key);
-        if (d && seen) {
-          const f = await this.fileOf(tx, org, d);
-          out.push({ ...this.view(d, t, { person, file: f && { name: f.fileName, scanStatus: f.scanStatus, size: f.size }, versions: await tx.documentVersion.count({ where: { organizationId: org, documentId: d.id } }) }), uploadedAt: f?.createdAt.toISOString() ?? null, uploadedBy: await this.uploaderName(tx, org, d.id) });
+        // Answer 3067: Hidden by field access leaves the document out; Masked shows that it exists, without its file.
+        const level = levelOf(t);
+        if (d && seen && level !== 'hidden') {
+          const f = level === 'masked' ? null : await this.fileOf(tx, org, d);
+          out.push({ ...this.view(d, t, { person, file: f && { name: f.fileName, scanStatus: f.scanStatus, size: f.size }, versions: level === 'masked' ? 0 : await tx.documentVersion.count({ where: { organizationId: org, documentId: d.id } }) }), uploadedAt: f?.createdAt.toISOString() ?? null, uploadedBy: await this.uploaderName(tx, org, d.id), masked: level === 'masked' });
         } else if (!d && manage) askable.push({ key: t.key, name: t.name, expiryTracked: t.expiryTracked });
       }
       return { person, personId, documents: out, askable, canManage };
@@ -319,8 +345,11 @@ export class DocumentsService {
         const t = types.get(d.typeKey)!;
         const r = await this.may(tx, c, v, 'manage', t, d.personId).catch(() => null);
         if (!r || r.self || r.own.personId === d.personId) continue;
-        const f = await this.fileOf(tx, org, d);
-        out.push({ ...this.view(d, t, { person: await this.personName(tx, org, d.personId), file: f && { name: f.fileName, scanStatus: f.scanStatus, size: f.size } }), uploadedAt: d.updatedAt.toISOString(), uploadedBy: await this.uploaderName(tx, org, d.id) });
+        // Answer 3067: a verifier capped below View on the field this document proves does not get it to verify.
+        const level = (await this.docLevels(tx, c, v, d.personId))(t);
+        if (level === 'hidden') continue;
+        const f = level === 'masked' ? null : await this.fileOf(tx, org, d);
+        out.push({ ...this.view(d, t, { person: await this.personName(tx, org, d.personId), file: f && { name: f.fileName, scanStatus: f.scanStatus, size: f.size } }), uploadedAt: d.updatedAt.toISOString(), uploadedBy: await this.uploaderName(tx, org, d.id), masked: level === 'masked' });
       }
       return out;
     });
@@ -425,6 +454,8 @@ export class DocumentsService {
       const t = await this.type(tx, org, d.typeKey);
       const r = await this.may(tx, c, v, 'manage', t, d.personId);
       if (r.self || r.own.personId === d.personId) throw new ForbiddenException('You cannot verify your own document.');
+      // Answer 3067: who may not open the file (field access) does not verify it either.
+      if (t.governedField && (await this.docLevels(tx, c, v, d.personId))(t) !== 'view') throw new ForbiddenException("Your company's field access does not let you open this document, so someone else verifies it.");
       if (d.status !== 'uploaded') throw new ConflictException('This document is not waiting for verification.');
       const f = await this.fileOf(tx, org, d);
       if (f?.scanStatus !== 'clean') throw new ConflictException('The file has not passed the virus check yet.');
@@ -454,6 +485,14 @@ export class DocumentsService {
       if (!d) throw new NotFoundException('No such document.');
       const t = await this.type(tx, org, d.typeKey);
       const r = await this.may(tx, c, v, 'view', t, d.personId);
+      // Answer 3067: the file of a document that proves a capped field stays closed, saying why.
+      if (!r.self && t.governedField) {
+        const level = (await this.docLevels(tx, c, v, d.personId))(t);
+        const name = fieldOf(t.governedField)?.label ?? t.governedField;
+        const label = /^[A-Z]{2}/.test(name) ? name : name.toLowerCase();
+        if (level === 'hidden') throw new ForbiddenException(`Your company's field access does not show you this person's ${label}, so this document stays closed.`);
+        if (level === 'masked') throw new ForbiddenException(`Your company's field access shows you this person's ${label} masked, so the document's file stays closed.`);
+      }
       const ver = versionNo ? await tx.documentVersion.findFirst({ where: { organizationId: org, documentId: id, version: versionNo } }) : d.currentVersionId ? await tx.documentVersion.findFirst({ where: { organizationId: org, id: d.currentVersionId } }) : null;
       if (!ver) throw new NotFoundException('No file uploaded yet.');
       // Earlier versions are for HR only (YX-DOC-05).

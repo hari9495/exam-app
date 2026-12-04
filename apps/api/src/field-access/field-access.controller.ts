@@ -18,7 +18,8 @@ import { GOVERNED_FIELDS, LEVELS, REACHES, type Level, type Reach } from './fiel
 const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
 
 export class FieldAccessPreviewDto {
-  @IsIn(GOVERNED_FIELDS.map((f) => f.key))
+  @IsString()
+  @Matches(new RegExp(`^(${GOVERNED_FIELDS.map((f) => f.key).join('|')}|custom:[0-9a-f-]{36})$`), { message: 'field is a built-in field or custom:<id>' })
   field!: string;
 
   @IsString()

@@ -175,7 +175,8 @@ export class ProfileService {
         // T2-F 87 (answer 2888): the person's own About me, for anyone who may open the record (Internal).
         aboutMe: internal ? (employee.aboutMe ?? null) : null,
         // Internal: the birthday as the directory shows it (day and month), unless the person hides it.
-        birthday: internal ? await this.birthday(tx, c, employeeId) : null,
+        // Answer 3069: not where the company caps the date of birth below View for this viewer (the person sees their own).
+        birthday: internal && (a.self || ['view', 'edit'].includes((await this.fieldGate.gate(tx, c, v, employeeId))('dateOfBirth', 'view'))) ? await this.birthday(tx, c, employeeId) : null,
         can: {
           editPersonal,
           requestChange: !v.actingForOther && (a.self || (await this.can(tx, c, v, 'employee.identity.manage', employeeId))),
@@ -537,8 +538,11 @@ export class ProfileService {
       if (await may(['document.view', 'document.manage'])) {
         // Only document classes the viewer may see: Personal with employee.personal.view, Confidential / Special with identity.
         const classes = a.self ? null : ['public', 'internal', ...((await this.can(tx, c, v, 'employee.personal.view', employeeId)) ? ['personal'] : []), ...((await this.can(tx, c, v, 'employee.identity.view', employeeId)) ? ['confidential', 'special'] : [])];
-        const allTypes = await tx.documentType.findMany({ where: { OR: [{ organizationId: org }, { organizationId: null }] }, select: { key: true, name: true, sensitivity: true } });
-        const seen = allTypes.filter((t) => !classes || classes.includes(t.sensitivity)).map((t) => t.key);
+        const allTypes = await tx.documentType.findMany({ where: { OR: [{ organizationId: org }, { organizationId: null }] }, select: { key: true, name: true, sensitivity: true, governedField: true } });
+        // Answer 3067: a document that proves a field field access hides from this viewer is not mentioned either.
+        const gate = a.self ? null : await this.fieldGate.gate(tx, c, v, employeeId);
+        const closed = new Set(allTypes.filter((t) => gate && t.governedField && gate(t.governedField, 'view') === 'hidden').map((t) => t.key));
+        const seen = allTypes.filter((t) => (!classes || classes.includes(t.sensitivity)) && !closed.has(t.key)).map((t) => t.key);
         const docs = await tx.document.findMany({ where: { organizationId: org, personId: emp.personId, typeKey: { in: seen } }, orderBy: { createdAt: 'desc' }, take: 10 });
         const name = (k: string) => (allTypes.find((t) => t.key === k)?.name ?? k.replace(/_/g, ' ')).toLowerCase();
         const versions = await tx.documentVersion.findMany({ where: { organizationId: org, documentId: { in: docs.map((d) => d.id) } }, orderBy: { createdAt: 'desc' } });
@@ -1007,8 +1011,25 @@ export class ProfileService {
     return tx.customFieldDefinition.findMany({ where: { organizationId: c.organizationId, entityType: 'employee', archivedAt: null }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }] });
   }
 
-  private async fieldsView(tx: Tx, c: CompanyContext, employeeId: string, access: { read: Set<CustomFieldDataClass>; edit: Set<CustomFieldDataClass> }) {
-    const defs = (await this.employeeFields(tx, c)).filter((d) => access.read.has(d.dataClass as CustomFieldDataClass));
+  /**
+   * What the viewer gets on each company field: the baseline from its data class (edit, view, or masked for
+   * Confidential), then the company's field access cap (item 106, answer 3061) through the one gate.
+   */
+  private async customLevels(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string, access: { read: Set<CustomFieldDataClass>; edit: Set<CustomFieldDataClass> }) {
+    const gate = await this.fieldGate.gate(tx, c, v, employeeId);
+    const defs = await this.employeeFields(tx, c);
+    return defs
+      .map((d) => {
+        const cls = d.dataClass as CustomFieldDataClass;
+        const baseline: Level = !access.read.has(cls) ? 'hidden' : access.edit.has(cls) ? 'edit' : cls === 'confidential' ? 'masked' : 'view';
+        return { d, level: gate(`custom:${d.id}`, baseline) };
+      })
+      .filter((x) => x.level !== 'hidden');
+  }
+
+  private async fieldsView(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string, access: { read: Set<CustomFieldDataClass>; edit: Set<CustomFieldDataClass> }) {
+    const levels = await this.customLevels(tx, c, v, employeeId, access);
+    const defs = levels.map((x) => x.d);
     if (!defs.length) return { fields: [] };
     // Only the values of the fields the viewer may read are fetched at all.
     const rows = await tx.customFieldValue.findMany({ where: { organizationId: c.organizationId, entityType: 'employee', entityId: employeeId, definitionId: { in: defs.map((d) => d.id) } } });
@@ -1023,16 +1044,17 @@ export class ProfileService {
           options: d.optionsJson ? (JSON.parse(d.optionsJson) as string[]) : null,
           required: d.required,
           dataClass: d.dataClass,
-          // Confidential: the last four only, like PAN and bank (P02 §4.4 masked level).
-          value: d.dataClass === 'confidential' && value !== null ? maskTail(last4(String(value))) : value,
-          canEdit: access.edit.has(d.dataClass as CustomFieldDataClass),
+          // Confidential (always), or capped to Masked: the last four only, like PAN and bank (P02 §4.4 masked level).
+          // A date or a choice shows a fixed mark (its last four would give it away).
+          value: value === null || !(d.dataClass === 'confidential' || levels[i].level === 'masked') ? value : d.fieldType === 'date' || d.fieldType === 'select' ? '••••' : maskTail(last4(String(value))),
+          canEdit: levels[i].level === 'edit',
         };
       }),
     };
   }
 
   customFields(ctx: TenantContext, v: Viewer, employeeId: string) {
-    return this.history.run(ctx, async (tx, c) => this.fieldsView(tx, c, employeeId, await this.fieldAccess(tx, c, v, employeeId)));
+    return this.history.run(ctx, async (tx, c) => this.fieldsView(tx, c, v, employeeId, await this.fieldAccess(tx, c, v, employeeId)));
   }
 
   /** Sets the given fields only; each must be one the viewer edits. Audited with the field keys, never values (P08). */
@@ -1040,12 +1062,12 @@ export class ProfileService {
     return this.history.run(ctx, async (tx, c) => {
       const access = await this.fieldAccess(tx, c, v, employeeId);
       const ids = Object.keys(dto.values);
-      const defs = (await this.employeeFields(tx, c)).filter((d) => ids.includes(d.id) && access.edit.has(d.dataClass as CustomFieldDataClass));
+      const defs = (await this.customLevels(tx, c, v, employeeId, access)).filter((x) => ids.includes(x.d.id) && x.level === 'edit').map((x) => x.d);
       // Unknown, archived, hidden and read-only fields get one answer, so a field's existence is not leaked.
       if (!ids.length || defs.length !== ids.length) throw new ForbiddenException('You may not change one or more of these fields.');
       await upsertCustomFieldValues(tx, c.organizationId, 'employee', employeeId, defs as CustomFieldDefinitionLite[], dto.values);
       await audit(tx, c, 'employee.custom_fields.updated', 'employee', employeeId, { fields: defs.map((d) => d.key), by: access.self ? 'self' : 'hr' });
-      return this.fieldsView(tx, c, employeeId, access);
+      return this.fieldsView(tx, c, v, employeeId, access);
     });
   }
 
