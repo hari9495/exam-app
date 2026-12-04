@@ -94,16 +94,18 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
       setBusy(false);
     }
   };
+  const fields = draft?.fields ?? [];
+  const published = Boolean(draft?.publishedVersion);
+  const retired = draft?.status === 'retired';
   const picker = (
     <div className="yx-plt-row">
       {live.objects.length > 0 && <Select aria-label="Object" value={draft?.key ?? null} onChange={(k) => k && live.onOpen(k)} options={live.objects.map((o) => ({ value: o.key, label: `${o.label}${o.status === 'draft' ? ' (draft)' : o.status === 'retired' ? ' (retired)' : ''}` }))} />}
       <Button icon={Plus} onClick={() => setCreating(true)}>
         New object
       </Button>
+      {published && live.onOpenRecords && <Button onClick={live.onOpenRecords}>Open records</Button>}
     </div>
   );
-  const fields = draft?.fields ?? [];
-  const published = Boolean(draft?.publishedVersion);
   const columns: TableColumn<ObjectFieldDraft>[] = [
     { key: 'label', header: 'Field', value: (r) => r.label },
     { key: 'key', header: 'API name', type: 'id', value: (r) => r.key },
@@ -139,13 +141,16 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
             actions={
               <>
                 {picker}
-                {published && live.onOpenRecords && <Button onClick={live.onOpenRecords}>Open records</Button>}
-                <Button loading={busy} onClick={() => void run(() => live.onSave(draft), 'Draft saved')}>
-                  Save draft
-                </Button>
-                <Button variant="primary" loading={busy} onClick={() => void run(async () => (await live.onSave(draft), await live.onPublish()), 'Published: the new version is live')}>
-                  Publish
-                </Button>
+                {!retired && (
+                  <>
+                    <Button loading={busy} onClick={() => void run(() => live.onSave(draft), 'Draft saved')}>
+                      Save draft
+                    </Button>
+                    <Button variant="primary" loading={busy} onClick={() => void run(async () => (await live.onSave(draft), await live.onPublish()), 'Published: the new version is live')}>
+                      Publish
+                    </Button>
+                  </>
+                )}
               </>
             }
           />
@@ -161,9 +166,9 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
                   <Button icon={Plus} onClick={() => { setEditingKey(null); setSheet({ key: '', label: '', type: 'text', dataClass: 'internal' }); }}>
                     Add field
                   </Button>
+                  <span className="yx-plt-muted">Relationships to other objects and files come in the next part.</span>
                 </div>
                 <DataTable label="Fields" columns={columns} rows={fields} getRowId={(r) => r.key} onRowClick={(r) => { setEditingKey(r.key); setSheet(r); }} empty={<EmptyState compact title="No fields yet" description="Add the fields a record holds." />} />
-                <p className="yx-plt-muted">Relationships to other objects and files come in the next part.</p>
               </div>
             </TabsContent>
             <TabsContent value="scope">
@@ -369,7 +374,7 @@ export function LiveObjectRecordsBody({ live }: { live: LiveObjectRecords }) {
         <ListPage
           title={o.pluralLabel}
           description="Custom object"
-          facts={`${live.total.toLocaleString('en-IN')}${live.total > 10_000 ? '+' : ''} records`}
+          facts={`${live.total.toLocaleString('en-IN')}${live.total > 10_000 ? '+' : ''} ${live.total === 1 ? 'record' : 'records'}`}
           actions={live.canCreate ? <Button variant="primary" icon={Plus} onClick={() => setForm({ id: null, values: {}, version: 0 })}>New {o.label.toLowerCase()}</Button> : undefined}
           label={o.pluralLabel}
           columns={columns}
