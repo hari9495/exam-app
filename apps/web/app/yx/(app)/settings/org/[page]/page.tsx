@@ -9,8 +9,18 @@ import { useAuth } from '../../../../../../lib/auth-context';
 import { apiFetch } from '../../../../../../lib/api-client';
 
 // Settings › Organisation (1.1, 1.5, 1.6) (S-7, answer 1321): the drawn page with the settings that were on Company rules, with
-// "Different for" where a setting allows it. HR's settings key changes them.
-const PAGES = ['1.1', '1.5', '1.6'];
+// "Different for" where a setting allows it. HR's settings key changes them. 1.8 (workflow runner part 5): Policies, rules &
+// automations, with Draft with AI on or off and the drawn links to the live rule and workflow pages.
+const PAGES = ['1.1', '1.5', '1.6', '1.8'];
+/** 1.8's drawn editor links → the live pages (shown when the viewer's menu has them). */
+const LINKS: Record<string, string> = {
+  'rules.catalogue': '/yx/time/policies',
+  'rules.lookup_tables': '/yx/settings/lookup-tables',
+  'rules.validation': '/yx/settings/validation-rules',
+  'rules.automations': '/yx/settings/automations',
+  'wfs.studio': '/yx/settings/workflows',
+  'wfs.gallery': '/yx/settings/workflows/templates',
+};
 const canEdit = (has: (k: string) => boolean) => has('org.settings.manage');
 
 // Answer 2422 (retiring /v2 Branding): 1.1's designed Logo and Brand colour, live from the company's branding. The logo is
@@ -39,12 +49,12 @@ export default function YxSettingsPage() {
   const brand = useApi<Branding>(branding ? '/organizations/branding' : null);
   const write = useApiWrite();
   const editable = perms.has('org:manage_settings') && !impersonating && !actingSuperAdmin;
-  if (!branding) return <RegistrySettingsPage slug={page} pageIds={PAGES} links={{}} canEdit={canEdit} />;
+  if (!branding) return <RegistrySettingsPage slug={page} pageIds={PAGES} links={LINKS} canEdit={canEdit} />;
   return (
     <RegistrySettingsPage
       slug={page}
       pageIds={PAGES}
-      links={{}}
+      links={LINKS}
       canEdit={(has) => canEdit(has) || editable}
       decorate={(p) => (brand.data ? withBranding(p, brand.data, editable) : p)}
       onSaveOther={async (values) => {
