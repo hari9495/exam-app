@@ -320,7 +320,7 @@ describe('Item 106: field access, security review', () => {
     expect((await ask('admin', { field: 'pan', audience: role('hrRole'), level: 'masked', reach: 'company' })).body.status).toBe('applied');
     const docs = (await api('hr', 'get', `/documents/people/${ids.arjunPerson}`).expect(200)).body.documents as { typeKey: string; file: unknown; masked?: boolean }[];
     expect(docs.find((d) => d.typeKey === 'pan_card')).toMatchObject({ masked: true, file: null });
-    expect((await api('hr', 'get', `/documents/${ids.panDoc}/file`).expect(403)).body.message).toMatch(/shows you this person's pan masked, so the document's file stays closed/);
+    expect((await api('hr', 'get', `/documents/${ids.panDoc}/file`).expect(403)).body.message).toMatch(/shows you this person's PAN masked, so the document's file stays closed/);
     const queue = (await api('hr', 'get', '/documents/queue').expect(200)).body as { id: string; file: unknown; masked?: boolean }[];
     expect(queue.find((d) => d.id === ids.panDoc)).toMatchObject({ masked: true, file: null });
     expect((await api('hr', 'post', `/documents/${ids.panDoc}/decision`).send({ decision: 'verify', version: 1 }).expect(403)).body.message).toMatch(/someone else verifies it/);
@@ -341,7 +341,7 @@ describe('Item 106: field access, security review', () => {
     // Answer 3067: Hidden leaves the PAN card out of the list and the queue, and its file is refused, saying why.
     expect((seen.documents as { documents: { typeKey: string }[] }).documents.map((d) => d.typeKey)).not.toContain('pan_card');
     expect(((await api('hr', 'get', '/documents/queue').expect(200)).body as { id: string }[]).map((d) => d.id)).not.toContain(ids.panDoc);
-    expect((await api('hr', 'get', `/documents/${ids.panDoc}/file`).expect(403)).body.message).toMatch(/does not show you this person's pan, so this document stays closed/);
+    expect((await api('hr', 'get', `/documents/${ids.panDoc}/file`).expect(403)).body.message).toMatch(/does not show you this person's PAN, so this document stays closed/);
     // Reveal, raising a change (Edit is what raises it, answer 3060) and a letter with the home address are refused.
     await up('hr');
     await api('hr', 'post', `/people/employees/${ids.arjun}/identity/reveal`).send({ field: 'pan' }).expect(403);

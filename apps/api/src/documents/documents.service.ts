@@ -67,7 +67,8 @@ export class DocumentsService {
    * joiner has no employee record yet (nothing to cap). For a rehired person every record's cap applies.
    */
   private async docLevels(tx: Tx, c: CompanyContext, v: Viewer, personId: string): Promise<(t: DocType) => Level> {
-    if ((await ownOf(tx, c, v)).personId === personId) return () => 'view';
+    // The person themselves (never someone acting for them: acting gets the strictest row).
+    if (!v.actingForOther && (await ownOf(tx, c, v)).personId === personId) return () => 'view';
     const emps = (await tx.employee.findMany({ where: { organizationId: c.organizationId, personId }, select: { id: true } })).map((e) => e.id);
     if (!emps.length) return () => 'view';
     const gates = [...(await this.fieldAccess.gates(tx, c, v, emps)).values()];
@@ -487,7 +488,8 @@ export class DocumentsService {
       // Answer 3067: the file of a document that proves a capped field stays closed, saying why.
       if (!r.self && t.governedField) {
         const level = (await this.docLevels(tx, c, v, d.personId))(t);
-        const label = (fieldOf(t.governedField)?.label ?? t.governedField).toLowerCase();
+        const name = fieldOf(t.governedField)?.label ?? t.governedField;
+        const label = /^[A-Z]{2}/.test(name) ? name : name.toLowerCase();
         if (level === 'hidden') throw new ForbiddenException(`Your company's field access does not show you this person's ${label}, so this document stays closed.`);
         if (level === 'masked') throw new ForbiddenException(`Your company's field access shows you this person's ${label} masked, so the document's file stays closed.`);
       }
