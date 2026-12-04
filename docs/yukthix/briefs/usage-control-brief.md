@@ -84,10 +84,13 @@ recruiter and the 3rd test start are refused until the company buys more.
    Account / plan screen: the same, for the org admin, with Buy more (the same purchase as at a refusal) and Lower
    from next month, and the list of past purchases. Build from the kit; if no kit piece fits, add it to the kit first.
 9. **Trial.** 30 days with limits of 25 employees, 2 recruiter seats and 50 attempts (defaults; staff can change them
-   per company in the console). Buying during the trial ends the trial and starts paid use. At trial end without a
-   purchase: read-only for 15 days (everything visible, nothing new), then suspended; data export stays open for 30
-   days after suspension, then the data is deleted after an email notice 7 days before. Reminders 7 days and 1 day
-   before the trial ends.
+   per company in the console). Switching a product on during the trial ends its trial and starts paid use. Trial end,
+   extension, read-only and deletion follow the existing spec **P14 YX-TEN-08** (schedules SCH-16 and SCH-81…83 in
+   `docs/yukthix/design/APX-A-notifications.md`): one 14-day extension (automatic at first value, otherwise on
+   request), then 30 days read-only with full export, reminders on read-only days 15 and 25, deletion on day 30 with a
+   deletion certificate. Screens: `TrialExtensionDialog` (PLT-42) and `TrialReadOnlyScreen` / `TrialReadOnlyPhone`
+   (PLT-43) in `packages/yx-ui/src/screens/platform-b/growth-screens.tsx`, rules in `platform-b-kit.tsx`
+   (`trialExtension`, `readOnlyStatus`). The company-onboarding brief wires these screens; this brief owns the limits.
 10. **Unpaid bill (states only; payment itself is out of scope).** Staff mark an invoice unpaid in the console.
     Reminder 7 days before the due date, then 15 days' grace with full use, then read-only for 15 days, then
     suspended (the pricing page states these numbers). **Data export is always
@@ -132,8 +135,8 @@ invoice reads.
 - Lowering: takes effect on the 1st, not before; cannot go below the count in use; no refund line is created.
 - Assess holds: an invited candidate starts after the month's other starts used the rest; cancelling an invitation
   frees its place; an expired invitation frees its place; a new month does not carry unused places.
-- Trial: at the trial limit, refused with the buy offer; on the day after trial end the company is read-only; after
-  15 more days suspended; export works in both states and after suspension for non-payment.
+- Trial: at the trial limit, refused with the buy offer. (Trial end and read-only tests belong to the
+  company-onboarding brief.) Export works after suspension for non-payment.
 - Unpaid bill: during the grace everything works; in the read-only days a payroll run, its approval and payslips succeed while adding an employee is
   refused; after suspension the payroll run is refused.
 - Concurrency: two simultaneous requests for the last place, one succeeds and one is refused.
