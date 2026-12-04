@@ -20,3 +20,10 @@ test('Recruit is per recruiter; HROne Basic has a 50-person base', () => {
 test('YukthiX is cheaper in every row shown', () => {
   for (const r of [...hrRows(), ...hireRows()]) assert.ok(r.yukthix < r.greythr, `size ${r.n}`);
 });
+
+test('Zoho People Professional plus Zoho Payroll Standard', async () => {
+  const { zohoPeoplePlusPayroll } = await import('./compare.ts');
+  assert.equal(zohoPeoplePlusPayroll(10), 960); // payroll's no-cost edition: the same as ours
+  assert.equal(zohoPeoplePlusPayroll(25), 2400 + 1000);
+  assert.equal(zohoPeoplePlusPayroll(50), 4800 + 1000 + 25 * 40);
+});

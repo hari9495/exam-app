@@ -28,3 +28,20 @@ export const RECRUITER_SIZES = [1, 2, 5, 10];
 
 export const hrRows = () => HR_SIZES.map((n) => ({ n, yukthix: productMonthly('hr', n, 'INR'), greythr: greytHrLikeForLike(n) }));
 export const hireRows = () => RECRUITER_SIZES.map((n) => ({ n, yukthix: productMonthly('hire', n, 'INR'), greythr: greytHrRecruit(n) }));
+
+// Zoho People and Zoho Payroll are separate products, both billed yearly. Zoho Payroll has a no-cost edition up to 10
+// employees; its Standard edition is ₹1,000 a month for 25 employees and ₹40 for each one after.
+export const ZOHO = {
+  peopleUrl: 'https://www.zoho.com/people/zohopeople-pricing.html',
+  payrollUrl: 'https://www.zoho.com/in/payroll/pricing/',
+  peopleProfessional: 96,
+  payrollFreeUpTo: 10,
+  payrollStandard: { base: 1000, included: 25, perExtra: 40 },
+};
+export const zohoPeoplePlusPayroll = (employees: number) =>
+  employees * ZOHO.peopleProfessional + (employees <= ZOHO.payrollFreeUpTo ? 0 : seats(employees, ZOHO.payrollStandard));
+export const ZOHO_SIZES = [10, 25, 50, 100, 200];
+export const zohoRows = () => ZOHO_SIZES.map((n) => ({ n, yukthix: productMonthly('hr', n, 'INR'), them: zohoPeoplePlusPayroll(n) }));
+
+export const KEKA_URL = 'https://www.keka.com/pricing';
+export const FRESHTEAM_NEWS = 'https://www.peoplematters.in/news/business/freshworks-to-end-freshteam-hr-product-stop-renewals-from-march-2026-47939';

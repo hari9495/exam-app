@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { legalUrl, SIGN_IN_URL } from '../lib/content';
+import { SWITCH_PAGES } from '../lib/switch';
 
 export function Footer() {
   return (
@@ -17,6 +18,14 @@ export function Footer() {
               <li><Link href="/hire/">YukthiX Hire</Link></li>
               <li><Link href="/assess/">YukthiX Assess</Link></li>
               <li><Link href="/pricing/">Pricing</Link></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Switch to YukthiX</h2>
+            <ul>
+              {SWITCH_PAGES.map((p) => (
+                <li key={p.slug}><Link href={`/switch/${p.slug}/`}>From {p.vendor}</Link></li>
+              ))}
             </ul>
           </div>
           <div>
