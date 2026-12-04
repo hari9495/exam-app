@@ -11,6 +11,7 @@ describe('ApiKeyAuthGuard', () => {
     invalidateTenantSecurityPolicy('org-1');
     tenantPrisma = { forTenant: jest.fn() };
     guard = new ApiKeyAuthGuard(tenantPrisma as any);
+    jest.spyOn(guard as any, 'legacyOffOn').mockResolvedValue('2999-12-31'); // before the switch-off day
   });
 
   function contextWithHeader(authorization: string | undefined): ExecutionContext {
@@ -162,4 +163,33 @@ describe('ApiKeyAuthGuard', () => {
       await expect(guard.canActivate(ctx().context)).resolves.toBe(true);
     });
   });
+
+  describe('answer 3048: the older company key is switched off on its day', () => {
+    const legacy = () => {
+      tenantPrisma.forTenant.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'org-1', apiKeyScopes: [] }).mockResolvedValueOnce(null);
+      const request: any = { ip: '203.0.113.10', headers: { authorization: 'Bearer pk_live_realkey' } };
+      return { request, context: { switchToHttp: () => ({ getRequest: () => request }) } as unknown as ExecutionContext };
+    };
+
+    it('before the day the older key still works', async () => {
+      const { request, context } = legacy();
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request.apiKeyOrg).toEqual({ organizationId: 'org-1' });
+    });
+
+    it('from the day it is refused with 401, saying the date and how to move to a named key', async () => {
+      jest.spyOn(guard as any, 'legacyOffOn').mockResolvedValue('2000-03-03');
+      const { request, context } = legacy();
+      await expect(guard.canActivate(context)).rejects.toThrow('The older company API key was switched off on 3 March 2000. Create a named key in Settings › Integrations & Developers › Developers › API keys and use it instead.');
+      expect(request.apiKeyOrg).toBeUndefined();
+    });
+
+    it('a named key is never affected by the day', async () => {
+      jest.spyOn(guard as any, 'legacyOffOn').mockResolvedValue('2000-03-03');
+      tenantPrisma.forTenant.mockResolvedValueOnce({ id: 'k1', organizationId: 'org-1', scopes: [], expiresAt: new Date(Date.now() + 86_400_000), revokedAt: null, lastUsedAt: new Date() }).mockResolvedValueOnce({ id: 'org-1' }).mockResolvedValueOnce(null);
+      const request: any = { ip: '203.0.113.10', headers: { authorization: 'Bearer yx_live_abc' } };
+      await expect(guard.canActivate({ switchToHttp: () => ({ getRequest: () => request }) } as unknown as ExecutionContext)).resolves.toBe(true);
+    });
+  });
 });
+

@@ -4,12 +4,14 @@ import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-struc
 import { todayIst } from '../org-structure/org-validation';
 import { EmployeeHistoryService, type Viewer } from '../employee-history/employee-history.service';
 import { Prisma } from '@prisma/client';
-import { GOVERNED_FIELDS, NO_CAP, capFor, ceilingOf, effective, fieldOf, isOpening, roleCounts, type Audience, type Cap, type Level, type Reach, type Relation } from './field-access-rules';
+import { CUSTOM, GOVERNED_FIELDS, NO_CAP, capFor, ceilingOf, customField, effective, fieldOf, floorName, isCustomKey, isOpening, roleCounts, type Audience, type Cap, type GovernedField, type Level, type Reach, type Relation } from './field-access-rules';
 
 /** Answers what the viewer gets on each governed field of one record: the lower of their baseline and the company cap. */
 export type FieldGate = (field: string, baseline: Level) => Level;
 const OPEN: FieldGate = (_f, b) => b;
-const SOURCE = 'builtin';
+/** Built-in fields are stored by key; custom fields (answer 3061) as source 'custom' with the definition id. */
+const stored = (field: string) => (isCustomKey(field) ? { fieldSource: 'custom', fieldKey: field.slice(CUSTOM.length) } : { fieldSource: 'builtin', fieldKey: field });
+const named = (r: { fieldSource: string; fieldKey: string }) => (r.fieldSource === 'custom' ? `${CUSTOM}${r.fieldKey}` : r.fieldKey);
 const keysOf = (json: string): string[] => {
   try {
     const k = JSON.parse(json);
@@ -39,8 +41,8 @@ export class FieldAccessService {
   }
 
   private async caps(tx: Tx, org: string): Promise<Map<string, Cap>> {
-    const rows = await tx.fieldAccessRule.findMany({ where: { organizationId: org, fieldSource: SOURCE } });
-    return new Map(rows.map((r) => [FieldAccessService.key(r.fieldKey, r.audience), { level: r.level as Level, reach: r.reach as Reach }]));
+    const rows = await tx.fieldAccessRule.findMany({ where: { organizationId: org } });
+    return new Map(rows.map((r) => [FieldAccessService.key(named(r), r.audience), { level: r.level as Level, reach: r.reach as Reach }]));
   }
 
   /** The roles a user holds today (their permission profile and active role grants), with each role's keys. */
@@ -74,6 +76,9 @@ export class FieldAccessService {
     // The keys of every role with a row, so a role without the field's key never counts (review N1).
     const capRoles = [...new Set([...caps.keys()].map((k) => k.slice(k.indexOf('|') + 1)).filter((a) => a.startsWith('role:')).map((a) => a.slice(5)))];
     const roleKeys = new Map((await tx.permissionProfile.findMany({ where: { organizationId: org, id: { in: capRoles } }, select: { id: true, permissionsJson: true } })).map((p) => [p.id, keysOf(p.permissionsJson)]));
+    // The company's own fields with a cap (their class gives the keys that open them).
+    const customIds = [...new Set([...caps.keys()].map((k) => k.slice(0, k.indexOf('|'))).filter(isCustomKey).map((k) => k.slice(CUSTOM.length)))];
+    const customs = new Map((customIds.length ? await tx.customFieldDefinition.findMany({ where: { organizationId: org, id: { in: customIds }, entityType: 'employee' }, select: { id: true, label: true, dataClass: true, fieldType: true } }) : []).map((d) => [`${CUSTOM}${d.id}`, customField(d)]));
     const admin = Boolean(v.userId && (await tx.user.findFirst({ where: { id: v.userId, organizationId: org }, select: { role: true } }))?.role === 'org_admin');
     let managed = new Set<string>();
     const entity = new Map<string, string | null>();
@@ -101,7 +106,7 @@ export class FieldAccessService {
         admin,
       };
       out.set(id, (field, baseline) => {
-        const f = fieldOf(field);
+        const f = fieldOf(field) ?? customs.get(field);
         return f ? effective(baseline, capFor(field, rel, caps, f.baseKeys, roleKeys)) : baseline;
       });
     }
@@ -142,11 +147,11 @@ export class FieldAccessService {
       const org = c.organizationId;
       const caps = await this.caps(tx, org);
       const audiences = await this.audiences(tx, org);
-      const changes = await tx.fieldAccessChange.findMany({ where: { organizationId: org, fieldSource: SOURCE }, orderBy: { raisedAt: 'desc' }, take: 200 });
+      const changes = await tx.fieldAccessChange.findMany({ where: { organizationId: org }, orderBy: { raisedAt: 'desc' }, take: 200 });
       const users = new Map((await tx.user.findMany({ where: { organizationId: org, id: { in: [...new Set(changes.flatMap((x) => [x.raisedBy, ...(x.decidedBy ? [x.decidedBy] : [])]))] } }, select: { id: true, name: true, email: true } })).map((u) => [u.id, u.name || u.email]));
-      const row = (x: (typeof changes)[number]) => ({ id: x.id, field: x.fieldKey, audience: x.audience, from: { level: x.fromLevel, reach: x.fromReach }, to: { level: x.toLevel, reach: x.toReach }, reason: x.reason, status: x.status, raisedBy: users.get(x.raisedBy) ?? '', raisedById: x.raisedBy, raisedAt: x.raisedAt.toISOString(), decidedBy: x.decidedBy ? (users.get(x.decidedBy) ?? '') : null, decidedAt: x.decidedAt?.toISOString() ?? null, note: x.note });
+      const row = (x: (typeof changes)[number]) => ({ id: x.id, field: named(x), audience: x.audience, from: { level: x.fromLevel, reach: x.fromReach }, to: { level: x.toLevel, reach: x.toReach }, reason: x.reason, status: x.status, raisedBy: users.get(x.raisedBy) ?? '', raisedById: x.raisedBy, raisedAt: x.raisedAt.toISOString(), decidedBy: x.decidedBy ? (users.get(x.decidedBy) ?? '') : null, decidedAt: x.decidedAt?.toISOString() ?? null, note: x.note });
       return {
-        fields: GOVERNED_FIELDS.map((f) => ({ key: f.key, label: f.label, group: f.group, cls: f.cls, statutory: Boolean(f.statutory), floorKey: f.floorKey ?? null })),
+        fields: (await this.fields(tx, org)).map((f) => ({ key: f.key, label: f.label, group: f.group, cls: f.cls, statutory: Boolean(f.statutory), floorKey: f.floorKey ?? null, custom: Boolean(f.custom) })),
         audiences: audiences.map(({ id, name, keys, people }) => ({ id, name, keys, people })),
         caps: [...caps.entries()].map(([k, cap]) => ({ field: k.split('|')[0], audience: k.split('|')[1], ...cap })),
         pending: changes.filter((x) => x.status === 'pending').map(row),
@@ -155,8 +160,15 @@ export class FieldAccessService {
     });
   }
 
+  /** The built-in fields, then the company's own live employee fields (answer 3061). */
+  private async fields(tx: Tx, org: string): Promise<GovernedField[]> {
+    const defs = await tx.customFieldDefinition.findMany({ where: { organizationId: org, entityType: 'employee', archivedAt: null }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { id: true, label: true, dataClass: true, fieldType: true } });
+    return [...GOVERNED_FIELDS, ...defs.map(customField)];
+  }
+
   private async check(tx: Tx, org: string, dto: { field: string; audience: string; level: Level; reach: Reach }) {
-    const field = fieldOf(dto.field);
+    // A custom field must be a live employee field of this company (archived or another company's: unknown).
+    const field = (await this.fields(tx, org)).find((f) => f.key === dto.field);
     if (!field) throw new BadRequestException('No such field.');
     const audiences = await this.audiences(tx, org);
     const aud = audiences.find((a) => a.id === dto.audience);
@@ -166,9 +178,9 @@ export class FieldAccessService {
     // back to the keys alone (caps only narrow; the keys still decide), never past them.
     const noLimit = dto.level === NO_CAP.level && dto.reach === NO_CAP.reach && dto.audience !== 'self';
     if (!noLimit && dto.level !== 'hidden' && dto.level !== 'masked' && ceiling === 'masked')
-      throw new BadRequestException(`${field.label} is ${field.cls === 'special' ? 'Special data' : 'statutory identity'}: it never opens past Masked for ${aud.name} without its own key.`);
+      throw new BadRequestException(`${field.label} is ${floorName(field)}: it never opens past Masked for ${aud.name} without its own key.`);
     if (dto.audience === 'self' && dto.reach !== 'own') throw new BadRequestException("The person's own row covers only their own record.");
-    const current = await tx.fieldAccessRule.findUnique({ where: { organizationId_fieldSource_fieldKey_audience: { organizationId: org, fieldSource: SOURCE, fieldKey: field.key, audience: aud.id } } });
+    const current = await tx.fieldAccessRule.findUnique({ where: { organizationId_fieldSource_fieldKey_audience: { organizationId: org, ...stored(field.key), audience: aud.id } } });
     const from: Cap = current ? { level: current.level as Level, reach: current.reach as Reach } : NO_CAP;
     return { field, aud, from };
   }
@@ -199,10 +211,10 @@ export class FieldAccessService {
       const opening = isOpening(from, to);
       // Only openings queue: a closing applies at once even while an opening waits (that opening then fails its
       // "changed since" check when someone tries to approve it).
-      if (opening && (await tx.fieldAccessChange.count({ where: { organizationId: org, fieldSource: SOURCE, fieldKey: field.key, audience: aud.id, status: 'pending' } })))
+      if (opening && (await tx.fieldAccessChange.count({ where: { organizationId: org, ...stored(field.key), audience: aud.id, status: 'pending' } })))
         throw new ConflictException('A change to this field for this role is already waiting for a second person.');
       if (opening && dto.reason.trim().length < 10) throw new BadRequestException('Say why this role needs more, in a sentence or more.');
-      const base = { organizationId: org, fieldSource: SOURCE, fieldKey: field.key, audience: aud.id, fromLevel: from.level, fromReach: from.reach, toLevel: to.level, toReach: to.reach, reason: dto.reason.trim(), raisedBy: userId };
+      const base = { organizationId: org, ...stored(field.key), audience: aud.id, fromLevel: from.level, fromReach: from.reach, toLevel: to.level, toReach: to.reach, reason: dto.reason.trim(), raisedBy: userId };
       if (opening) {
         const ch = await tx.fieldAccessChange.create({ data: base });
         await audit(tx, c, 'field_access.change.asked', 'field_access_change', ch.id, { field: field.key, audience: aud.id, from, to });
@@ -216,9 +228,9 @@ export class FieldAccessService {
   }
 
   /** A cap changes only with the applied change that carries it (the database checks the change). */
-  private async put(tx: Tx, org: string, fieldKey: string, audience: string, to: Cap, userId: string, changeId: string) {
-    const where = { organizationId_fieldSource_fieldKey_audience: { organizationId: org, fieldSource: SOURCE, fieldKey, audience } };
-    await tx.fieldAccessRule.upsert({ where, create: { organizationId: org, fieldSource: SOURCE, fieldKey, audience, level: to.level, reach: to.reach, updatedBy: userId, changeId }, update: { level: to.level, reach: to.reach, updatedBy: userId, updatedAt: new Date(), changeId } });
+  private async put(tx: Tx, org: string, field: string, audience: string, to: Cap, userId: string, changeId: string) {
+    const where = { organizationId_fieldSource_fieldKey_audience: { organizationId: org, ...stored(field), audience } };
+    await tx.fieldAccessRule.upsert({ where, create: { organizationId: org, ...stored(field), audience, level: to.level, reach: to.reach, updatedBy: userId, changeId }, update: { level: to.level, reach: to.reach, updatedBy: userId, updatedAt: new Date(), changeId } });
   }
 
   /** A second person applies an opening; the cap must still be what it was when it was asked. */
@@ -227,17 +239,17 @@ export class FieldAccessService {
       const org = c.organizationId;
       const found = await tx.fieldAccessChange.findFirst({ where: { organizationId: org, id } });
       if (!found) throw new NotFoundException('No such change.');
-      await lockCell(tx, org, found.fieldKey, found.audience);
+      await lockCell(tx, org, named(found), found.audience);
       // Read again under the lock: a closing or a decision committed in between is seen.
       const ch = (await tx.fieldAccessChange.findFirst({ where: { organizationId: org, id } }))!;
       if (ch.status !== 'pending') throw new ConflictException('This change was already decided.');
       if (ch.raisedBy === userId) throw new ForbiddenException('You asked for this change; another person approves it.');
       const to: Cap = { level: ch.toLevel as Level, reach: ch.toReach as Reach };
-      const { from } = await this.check(tx, org, { field: ch.fieldKey, audience: ch.audience, ...to });
+      const { from } = await this.check(tx, org, { field: named(ch), audience: ch.audience, ...to });
       if (from.level !== ch.fromLevel || from.reach !== ch.fromReach) throw new ConflictException('This field changed since the request was made. Send it back and ask again.');
       await tx.fieldAccessChange.update({ where: { id: ch.id }, data: { status: 'applied', decidedBy: userId, decidedAt: new Date() } });
-      await this.put(tx, org, ch.fieldKey, ch.audience, to, userId, ch.id);
-      await audit(tx, c, 'field_access.change.approved', 'field_access_change', ch.id, { field: ch.fieldKey, audience: ch.audience, from, to, raisedBy: ch.raisedBy });
+      await this.put(tx, org, named(ch), ch.audience, to, userId, ch.id);
+      await audit(tx, c, 'field_access.change.approved', 'field_access_change', ch.id, { field: named(ch), audience: ch.audience, from, to, raisedBy: ch.raisedBy });
       return { id: ch.id, status: 'applied' as const };
     });
   }
@@ -249,7 +261,7 @@ export class FieldAccessService {
       if (ch.status !== 'pending') throw new ConflictException('This change was already decided.');
       if (ch.raisedBy === userId) throw new ForbiddenException('You asked for this change; another person decides it.');
       await tx.fieldAccessChange.update({ where: { id: ch.id }, data: { status: 'sent_back', decidedBy: userId, decidedAt: new Date(), note } });
-      await audit(tx, c, 'field_access.change.sent_back', 'field_access_change', ch.id, { field: ch.fieldKey, audience: ch.audience });
+      await audit(tx, c, 'field_access.change.sent_back', 'field_access_change', ch.id, { field: named(ch), audience: ch.audience });
       return { id: ch.id, status: 'sent_back' as const };
     });
   }

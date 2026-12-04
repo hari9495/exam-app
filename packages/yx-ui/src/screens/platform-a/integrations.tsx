@@ -448,7 +448,7 @@ export interface LiveDevelopers {
   canEdit: boolean;
   keys: { id: string; name: string; prefix: string; scopes: string[]; expiresAt: string; lastUsedAt: string | null; createdBy: string | null; status: 'active' | 'revoked' | 'expired' }[];
   /** The older single company key, if the company still has one. */
-  legacy: { prefix: string | null; createdAt: string | null } | null;
+  legacy: { prefix: string | null; createdAt: string | null; /** Answer 3048: the day it stops working (YYYY-MM-DD) and whether that day has come. */ offOn?: string; off?: boolean } | null;
   scopes: { value: string; label: string }[];
   days: number[];
   onCreate: (input: { name: string; scopes: string[]; days: number }) => Promise<{ key: string; name: string; expiresAt: string }>;
@@ -568,8 +568,20 @@ function DevelopersOnData({ live, tab }: { live: LiveDevelopers; tab: string }) 
               )}
             </div>
             {live.legacy && (
-              <InlineAlert tone="info" title={`Older company key ${live.legacy.prefix ?? ''}•••• reads candidates, exams and invitations and never ends`} actions={live.canEdit ? <Button size="sm" onClick={() => setRevokeOld(true)}>Revoke older key</Button> : undefined}>
-                Move each system to its own named key, then revoke this one.
+              <InlineAlert
+                tone={live.legacy.off ? 'danger' : live.legacy.offOn ? 'warning' : 'info'}
+                title={
+                  live.legacy.off && live.legacy.offOn
+                    ? `Older company key ${live.legacy.prefix ?? ''}•••• was switched off on ${formatDate(new Date(`${live.legacy.offOn}T00:00:00`))}`
+                    : live.legacy.offOn
+                      ? `Older company key ${live.legacy.prefix ?? ''}•••• stops working on ${formatDate(new Date(`${live.legacy.offOn}T00:00:00`))}`
+                      : `Older company key ${live.legacy.prefix ?? ''}•••• reads candidates, exams and invitations and never ends`
+                }
+                actions={live.canEdit ? <Button size="sm" onClick={() => setRevokeOld(true)}>Revoke older key</Button> : undefined}
+              >
+                {live.legacy.off
+                  ? 'Calls with it are refused. Use a named key for each system, then revoke this one.'
+                  : 'To move: press Create API key for each system that uses it, choose only what that system reads, put the new key in the system, then revoke this one.'}
               </InlineAlert>
             )}
             <DataTable

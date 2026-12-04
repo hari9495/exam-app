@@ -9,12 +9,12 @@ export const LEVELS = ['hidden', 'masked', 'view', 'edit'] as const;
 export type Level = (typeof LEVELS)[number];
 export const REACHES = ['own', 'team', 'entity', 'company'] as const;
 export type Reach = (typeof REACHES)[number];
-export type FieldClass = 'personal' | 'confidential' | 'special';
+export type FieldClass = 'public' | 'internal' | 'personal' | 'confidential' | 'special';
 
 export interface GovernedField {
   key: string;
   label: string;
-  group: 'Contact' | 'Identity' | 'Statutory' | 'Special';
+  group: 'Contact' | 'Identity' | 'Statutory' | 'Special' | 'Additional details';
   cls: FieldClass;
   /** PAN, UAN, ESIC, bank account: statutory identity, floored like Special data. */
   statutory?: boolean;
@@ -24,6 +24,8 @@ export interface GovernedField {
   baseKeys: readonly string[];
   /** Masked shows a fixed "••••" (dates, choices, addresses): the last four would give the value away. */
   fixedMask?: boolean;
+  /** A company's own employee field (PPL-03 Additional details, answer 3061); key `custom:<definition id>`. */
+  custom?: boolean;
 }
 
 /** The built-in fields a company may cap (custom fields come next, answer 3061). Salary and disability keep their own modules. */
@@ -42,6 +44,33 @@ export const GOVERNED_FIELDS: readonly GovernedField[] = [
   { key: 'aadhaar', label: 'Aadhaar', group: 'Special', cls: 'special', floorKey: 'employee.aadhaar.view', baseKeys: ['employee.aadhaar.view', 'employee.identity.view'] },
 ];
 export const fieldOf = (key: string) => GOVERNED_FIELDS.find((f) => f.key === key);
+
+/** Custom fields are named `custom:<definition id>` in caps, changes and the gate. */
+export const CUSTOM = 'custom:';
+export const isCustomKey = (key: string) => key.startsWith(CUSTOM);
+const CUSTOM_KEYS: Record<string, string[]> = { public: ['employee.profile.view'], internal: ['employee.profile.view'], personal: ['employee.personal.view'], confidential: ['employee.identity.view'] };
+
+/**
+ * A company's own employee field (answer 3061) as a governed field. Its data class gives the keys that open it and the
+ * floor: a Confidential field (read only with the identity key, and then masked) is floored like statutory identity.
+ * PPL-03 has no Special class for company fields (question 3080). Dates and choices mask to a fixed mark.
+ */
+export function customField(def: { id: string; label: string; dataClass: string; fieldType: string }): GovernedField {
+  const cls = def.dataClass as FieldClass;
+  return {
+    key: `${CUSTOM}${def.id}`,
+    label: def.label,
+    group: 'Additional details',
+    cls,
+    custom: true,
+    baseKeys: CUSTOM_KEYS[cls] ?? ['employee.profile.view'],
+    fixedMask: def.fieldType === 'date' || def.fieldType === 'select',
+    ...(cls === 'confidential' ? { statutory: true, floorKey: 'employee.identity.view' } : {}),
+  };
+}
+
+/** What the floor is called in a refusal. */
+export const floorName = (f: GovernedField) => (f.cls === 'special' ? 'Special data' : f.custom ? 'a Confidential company field' : 'statutory identity');
 
 const RANK: Record<Level, number> = { hidden: 0, masked: 1, view: 2, edit: 3 };
 const REACH_RANK: Record<Reach, number> = { own: 0, team: 1, entity: 2, company: 3 };

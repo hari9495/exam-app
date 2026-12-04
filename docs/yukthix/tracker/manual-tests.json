@@ -31715,5 +31715,71 @@
                               "Screens/Platform/PLT-55…64 · Workflow Studio & assistant (Workflows · live list; PLT-55 · Studio · live (draft with unpublished changes); PLT-55 · Studio · live · what stops Publish; PLT-56 · Template gallery · live; PLT-58 · Versions · live)"
                     ],
                     "note": "Positive and negative (api workflows e2e 7: the settings key for the whole company only (an employee and a location-scoped settings admin 403), another company 404 on every route and none in its list; parseWorkflow refuses a script step, an unknown kind, 26 steps, a loop, a step to itself, waits of 0 or 721 hours, a wait-for without time-out or on a time trigger, a dangling or duplicate id, an unknown trigger, a condition on a field not allowed, an unknown part; an unfinished draft is saved with its problems and Publish refuses it; 25 steps in a row is allowed; Publish freezes a version (the database refuses changing it), a stale version 409, rollback into the draft, versions listed; templates install as checked drafts per desk (another company's desk 400); the run ledger: a run starts only on a switched-on workflow (none is switched on in part 1), chain depth 3, a 90-day deadline, one step row per idempotency key even with two deliveries at once, a rolled-back move leaves no row and its redelivery runs once, a Retry is a new key, waits 1 hour to 30 days, one open wait, a waiting run does not move, 50 moves then stopped (the database refuses 51), the deadline stops a run, a wait past the deadline refused, 1,000 open runs per workflow, company B cannot move company A's run; retire; the single-step automations untouched. rls-isolation lists the five tables; company-deletion: workflow_waits.resume_at classified as not a file). Kit: workflow-flow.test 2 (canvas <-> definition round trip; disabled steps, read-only kinds, a changed trigger) and workflows-live.test 8 (list, gallery, studio, versions, each with negatives). Walk 4 Dec 2026 (headless Chrome 1278 x 635, own API and web, a walk company): list, new workflow (empty add stopped), studio (approval locked; trigger chosen, a connected message step, Save draft with nothing stopping Publish, Publish v1), template gallery (desk required; installed with nothing stopping Publish), versions (compare reads waits in hours; v1 used as the draft), the employee has no access and no menu entry: 20 of 21. Found and fixed in the walk: the studio's canvas was taller than the window (it now fills what the window leaves; the page's own Publish moved to the canvas's), the versions page ran 371px past (the list and Compare are tabs), waits read '0 days · no timeout' (now hours), Publish after a save used the old version until the page reloaded (the studio keeps the saved version), the list grew past the fold (pages of 6). Not changed: Compare's list of changes scrolls when a version changes many steps (content). The canvas's own viewport and block list scroll inside the canvas by design."
+          },
+          {
+                    "id": "MT-3061-FA-CUSTOM-FIELDS",
+                    "area": "Field access for custom fields (3061), role picker (3066), older API key switch-off (3048), 4 Dec 2026",
+                    "screen": "Settings › People & Access › Field access: Additional details; People › a record › Additional details",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test; HR Admin hr@demo-org.test; a second admin admin2@demo-org.test.",
+                    "steps": [
+                              "Open Field access, Field group Additional details: read Blood group, Forklift licence number and T-shirt size with their class.",
+                              "Set HR Admin · Blood group to Hidden (Save).",
+                              "As HR open Divya Raghunathan's record, Additional details.",
+                              "Set HR Admin · Blood group back to No limit: it waits for a second person; admin2 approves.",
+                              "Make a Confidential company field; try View for a role without the identity key."
+                    ],
+                    "expected": "Step 1: each field with its class. Step 2: applied at once. Step 3: Blood group is not there (cut on the server). Step 4: back after the approval. Step 5: refused, \"a Confidential company field: it never opens past Masked\".",
+                    "stories": [
+                              "Screens/People/Field access (106)/FLC-01c"
+                    ],
+                    "note": "Positive and negative. Builder walk 4 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): steps 1 to 3 as expected (walk13: HR sees Forklift licence number and T-shirt size only). Steps 4 and 5 covered by apps/api/test/field-access.e2e-spec.ts (20 tests). PPL-03 has no Special class for company fields (question 3080)."
+          },
+          {
+                    "id": "MT-3066-FA-ROLE-PICKER",
+                    "area": "Field access for custom fields (3061), role picker (3066), older API key switch-off (3048), 4 Dec 2026",
+                    "screen": "Settings › People & Access › Field access: Roles shown",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test (the demo company has 14 roles).",
+                    "steps": [
+                              "Open Field access: read the role columns and \"n of m roles shown\".",
+                              "Open Roles shown and add another role; remove one.",
+                              "Try to remove the last role."
+                    ],
+                    "expected": "Step 1: five role columns; no \"Columns (n hidden)\". Step 2: the column appears or goes; the count follows. Step 3: at least one role stays.",
+                    "stories": [
+                              "Screens/People/Field access (106)/FLC-01b"
+                    ],
+                    "note": "Positive and negative. Builder walk 4 Dec 2026: steps 1 and 2 as expected (Desk Collaborator added). Step 3 by the kit test."
+          },
+          {
+                    "id": "MT-3048-LEGACY-KEY-OFF",
+                    "area": "Field access for custom fields (3061), role picker (3066), older API key switch-off (3048), 4 Dec 2026",
+                    "screen": "Settings › Integrations & Developers › Developers › API keys; the public API; Console › Platform settings",
+                    "url": "http://localhost:3000/yx/settings/integrations/developers",
+                    "account": "System Admin admin@demo-org.test; YukthiX staff with platform settings.",
+                    "steps": [
+                              "Make an older company key; call the public API with it.",
+                              "Open Developers › API keys.",
+                              "As YukthiX staff set \"Public API: the older single company key stops working on\" to a past day; give a non-date too.",
+                              "Call the public API with the older key; open Developers again; try to make a new older key."
+                    ],
+                    "expected": "Step 1: the call works. Step 2: \"stops working on 3 Mar 2027\" with how to move to named keys. Step 3: a non-date refused. Step 4: refused (401) \"switched off on <day>. Create a named key in Settings › Integrations & Developers › Developers › API keys\"; the notice says it was switched off; no new older key. Named keys are not affected.",
+                    "stories": [],
+                    "note": "Positive and negative. Builder walk 4 Dec 2026: steps 1, 2 and 4 as expected (the day set in the walk database, then removed). Steps 3 and the new-key refusal by unit tests."
+          },
+          {
+                    "id": "MT-106-FA-ACTING",
+                    "area": "Field access for custom fields (3061), role picker (3066), older API key switch-off (3048), 4 Dec 2026",
+                    "screen": "Acting for someone (impersonation) on a person record and Field access",
+                    "url": "http://localhost:3000/yx/people/directory",
+                    "account": "System Admin admin@demo-org.test acting for Divya (panel@demo-org.test).",
+                    "steps": [
+                              "Act for Divya; open her own record.",
+                              "While acting, try to change field access."
+                    ],
+                    "expected": "Step 1: no employee record is read while acting (Not found): acting never sees more than the person. Step 2: refused (403).",
+                    "stories": [],
+                    "note": "Negative. Builder walk 4 Dec 2026 (walk13b): both as expected; Divya herself sees her own record. The strictest row for acting sessions is covered by the rules test."
           }
 ]
