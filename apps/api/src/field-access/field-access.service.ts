@@ -57,6 +57,16 @@ export class FieldAccessService {
     return profiles.map((p) => ({ id: p.id, keys: keysOf(p.permissionsJson) }));
   }
 
+  /**
+   * Answer 3069: whose birthday (day and month) this viewer may see in lists of colleagues: not where the company caps
+   * the date of birth below View for them. `user` is who is asking (acting for someone never widens).
+   */
+  async birthdaysShown(tx: Tx, c: CompanyContext, user: { userId?: string | null; impersonatorUserId?: string; actingSuperAdmin?: boolean }, employeeIds: readonly string[]): Promise<Set<string>> {
+    const v: Viewer = { userId: user.userId ?? null, grants: new Set(), scopes: new Map(), actingForOther: Boolean(user.impersonatorUserId || user.actingSuperAdmin) };
+    const gates = await this.gates(tx, c, v, employeeIds);
+    return new Set([...gates].filter(([, g]) => ['view', 'edit'].includes(g('dateOfBirth', 'view'))).map(([id]) => id));
+  }
+
   /** The gate for one viewer and one record. With no caps in the company it changes nothing (and costs one query). */
   async gate(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string): Promise<FieldGate> {
     return (await this.gates(tx, c, v, [employeeId])).get(employeeId) ?? OPEN;

@@ -30,9 +30,25 @@ export interface DocTypeRow {
   ownChoices?: boolean;
   /** HR always verifies it before payroll uses it (PAN, Aadhaar, bank proof, education, experience). */
   verifyLocked?: boolean;
+  /** Answer 3067: the employee-record field this document proves; it then follows that field's field access. */
+  governedField?: string | null;
 }
 
-export type DocTypeInput = Pick<DocTypeRow, 'name' | 'sensitivity' | 'requiresVerification' | 'expiryTracked' | 'reminderDays' | 'uploadBy'>;
+export type DocTypeInput = Pick<DocTypeRow, 'name' | 'sensitivity' | 'requiresVerification' | 'expiryTracked' | 'reminderDays' | 'uploadBy' | 'governedField'>;
+
+/** The fields a document can prove (answer 3067). */
+const PROVES: { value: string; label: string }[] = [
+  { value: 'none', label: 'Nothing on the record' },
+  { value: 'address', label: 'Home address' },
+  { value: 'dateOfBirth', label: 'Date of birth' },
+  { value: 'legalName', label: 'Legal name' },
+  { value: 'passport', label: 'Passport' },
+  { value: 'pan', label: 'PAN' },
+  { value: 'uan', label: 'UAN' },
+  { value: 'esic', label: 'ESIC number' },
+  { value: 'bankAccount', label: 'Bank account' },
+  { value: 'aadhaar', label: 'Aadhaar' },
+];
 
 const SENSITIVITY: Record<DocTypeRow['sensitivity'], string> = { internal: 'Internal', personal: 'Personal', confidential: 'Confidential', special: 'Special' };
 /** The reminder choices a company type may have (days before the expiry date). */
@@ -62,6 +78,8 @@ export function DocumentTypeDrawer({ initial, onClose, onSave, onRetire, onReset
   const [verify, setVerify] = useState(initial?.requiresVerification ?? true);
   const [expires, setExpires] = useState(initial?.expiryTracked ?? false);
   const [remind, setRemind] = useState(initial?.reminderDays.length ? initial.reminderDays.join(',') : '60,30,7');
+  const [proves, setProves] = useState<string>(initial?.governedField ?? 'none');
+  const provesLocked = locked || Boolean(initial?.governedField);
   const [person, setPerson] = useState<'both' | 'hr'>(initial && !initial.uploadBy.includes('person') ? 'hr' : 'both');
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -73,7 +91,7 @@ export function DocumentTypeDrawer({ initial, onClose, onSave, onRetire, onReset
     if (nameError) return document.getElementById('dt-name')?.focus();
     setBusy(true);
     setFailed(null);
-    onSave({ name: name.trim(), sensitivity, requiresVerification: verify, expiryTracked: expires, reminderDays: expires ? remind.split(',').map(Number) : [], uploadBy: person === 'hr' ? ['hr'] : ['person', 'hr'] })
+    onSave({ name: name.trim(), sensitivity, requiresVerification: verify, expiryTracked: expires, reminderDays: expires ? remind.split(',').map(Number) : [], uploadBy: person === 'hr' ? ['hr'] : ['person', 'hr'], governedField: proves === 'none' ? null : proves })
       .then(() => (toast({ tone: 'success', title: initial ? 'Document type saved' : 'Document type added' }), onClose()))
       .catch(fail)
       .finally(() => setBusy(false));
@@ -114,6 +132,9 @@ export function DocumentTypeDrawer({ initial, onClose, onSave, onRetire, onReset
         </FormField>
         <FormField id="dt-sensitivity" label="Sensitivity" helper="Internal: the employee and all HR. Personal: the employee and HR. Confidential: the employee and HR admins.">
           {locked ? <span>{SENSITIVITY[sensitivity]}</span> : <Segment label="Sensitivity" options={(['internal', 'personal', 'confidential'] as const).map((v) => ({ value: v, label: SENSITIVITY[v] }))} value={sensitivity} onChange={setSensitivity} />}
+        </FormField>
+        <FormField id="dt-proves" label="It proves" helper="A document that proves a field follows that field's access: hidden where the field is hidden, its file closed where the field is masked. Once set, it stays.">
+          {provesLocked ? <span>{PROVES.find((x) => x.value === proves)?.label ?? proves}</span> : <Select aria-label="It proves" options={PROVES} value={proves} onChange={(v) => v && setProves(v)} />}
         </FormField>
         <Checkbox checked={verify} onChange={setVerify} label="HR verifies it" description={initial?.verifyLocked ? 'Always: HR verifies it before payroll uses it.' : 'It waits in the verification queue until HR verifies it.'} disabled={Boolean(initial?.verifyLocked)} />
         <Checkbox checked={expires} onChange={setExpires} label="It has an expiry date" description="The person gives the expiry date when uploading; it turns Expired on that day." disabled={locked} />

@@ -93,6 +93,11 @@ describe('person record (PPL-03)', () => {
     const d = (over: Partial<QueueDocument>) => as<QueueDocument>({ id: 'd', typeName: 'Passport', sensitivity: 'personal', status: 'verified', expiresOn: null, file: null, versions: 1, ...over });
     expect(docRows([d({ expiresOn: '2026-11-10' }), d({ status: 'requested' }), d({ expiresOn: '2027-06-01' })], '2026-10-20').map((r) => r.status)).toEqual(['Expiring', 'Missing', 'Verified']);
   });
+  it('answer 3067: a document field access keeps closed is marked so (no download, no verify)', () => {
+    const d = as<QueueDocument>({ id: 'd', typeName: 'PAN card', sensitivity: 'confidential', status: 'uploaded', expiresOn: null, file: null, versions: 0, masked: true });
+    expect(docRows([d], '2026-10-20')[0]).toMatchObject({ type: 'PAN card', masked: true, versions: 0 });
+    expect(docRows([{ ...d, masked: undefined }], '2026-10-20')[0]).not.toHaveProperty('masked');
+  });
   it('coming up: probation end and the next work anniversary', () => {
     const v = as<AsOfView>({ status: { status: 'probation', validTo: '2026-12-01' }, employee: { joinedOn: '2024-11-05', exitedOn: null } });
     const h = as<HistoryView>({ changes: [] });

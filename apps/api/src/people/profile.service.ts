@@ -175,7 +175,8 @@ export class ProfileService {
         // T2-F 87 (answer 2888): the person's own About me, for anyone who may open the record (Internal).
         aboutMe: internal ? (employee.aboutMe ?? null) : null,
         // Internal: the birthday as the directory shows it (day and month), unless the person hides it.
-        birthday: internal ? await this.birthday(tx, c, employeeId) : null,
+        // Answer 3069: not where the company caps the date of birth below View for this viewer (the person sees their own).
+        birthday: internal && (a.self || ['view', 'edit'].includes((await this.fieldGate.gate(tx, c, v, employeeId))('dateOfBirth', 'view'))) ? await this.birthday(tx, c, employeeId) : null,
         can: {
           editPersonal,
           requestChange: !v.actingForOther && (a.self || (await this.can(tx, c, v, 'employee.identity.manage', employeeId))),
@@ -537,8 +538,11 @@ export class ProfileService {
       if (await may(['document.view', 'document.manage'])) {
         // Only document classes the viewer may see: Personal with employee.personal.view, Confidential / Special with identity.
         const classes = a.self ? null : ['public', 'internal', ...((await this.can(tx, c, v, 'employee.personal.view', employeeId)) ? ['personal'] : []), ...((await this.can(tx, c, v, 'employee.identity.view', employeeId)) ? ['confidential', 'special'] : [])];
-        const allTypes = await tx.documentType.findMany({ where: { OR: [{ organizationId: org }, { organizationId: null }] }, select: { key: true, name: true, sensitivity: true } });
-        const seen = allTypes.filter((t) => !classes || classes.includes(t.sensitivity)).map((t) => t.key);
+        const allTypes = await tx.documentType.findMany({ where: { OR: [{ organizationId: org }, { organizationId: null }] }, select: { key: true, name: true, sensitivity: true, governedField: true } });
+        // Answer 3067: a document that proves a field field access hides from this viewer is not mentioned either.
+        const gate = a.self ? null : await this.fieldGate.gate(tx, c, v, employeeId);
+        const closed = new Set(allTypes.filter((t) => gate && t.governedField && gate(t.governedField, 'view') === 'hidden').map((t) => t.key));
+        const seen = allTypes.filter((t) => (!classes || classes.includes(t.sensitivity)) && !closed.has(t.key)).map((t) => t.key);
         const docs = await tx.document.findMany({ where: { organizationId: org, personId: emp.personId, typeKey: { in: seen } }, orderBy: { createdAt: 'desc' }, take: 10 });
         const name = (k: string) => (allTypes.find((t) => t.key === k)?.name ?? k.replace(/_/g, ' ')).toLowerCase();
         const versions = await tx.documentVersion.findMany({ where: { organizationId: org, documentId: { in: docs.map((d) => d.id) } }, orderBy: { createdAt: 'desc' } });

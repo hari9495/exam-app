@@ -43,6 +43,8 @@ export interface RecordDoc {
   versions: number;
   by?: string;
   expires?: Date | null;
+  /** Answer 3067: on file, but the company's field access keeps its file closed to this viewer. */
+  masked?: boolean;
 }
 export interface RecordAsset {
   tag: string;
@@ -1017,13 +1019,13 @@ function DocumentsTab({ persona, rows: docs, hidden, actions }: { persona: Perso
                   {d.type} <ClassBadge cls={d.cls} />
                 </span>
                 <Text size="sm" tone="secondary">
-                  {d.on ? `Uploaded ${formatDate(d.on)} · ${d.versions} version${d.versions > 1 ? 's' : ''}` : 'Not uploaded'}
+                  {d.masked ? "On file; your company's field access keeps its file closed to you" : d.on ? `Uploaded ${formatDate(d.on)} · ${d.versions} version${d.versions > 1 ? 's' : ''}` : 'Not uploaded'}
                   {d.by ? ` · verified by ${d.by}` : ''}
                   {d.expires ? ` · expires ${formatDate(d.expires)}` : ''}
                 </Text>
               </div>
               <StatusBadge status={d.status} />
-              {persona === 'hr' && d.status === 'Pending verification' && (!actions || actions.onVerify) && (
+              {persona === 'hr' && d.status === 'Pending verification' && !d.masked && (!actions || actions.onVerify) && (
                 <div className="yx-ppl__check-action">
                   <Button size="sm" onClick={() => actions?.onReject?.(d)}>
                     Reject
@@ -1033,7 +1035,7 @@ function DocumentsTab({ persona, rows: docs, hidden, actions }: { persona: Perso
                   </Button>
                 </div>
               )}
-              {d.on && (!actions || actions.onDownload) && <IconButton icon={Download} label={`Download ${d.type}`} size="sm" onClick={() => actions?.onDownload?.(d)} />}
+              {d.on && !d.masked && (!actions || actions.onDownload) && <IconButton icon={Download} label={`Download ${d.type}`} size="sm" onClick={() => actions?.onDownload?.(d)} />}
             </li>
           ))}
         </ul>

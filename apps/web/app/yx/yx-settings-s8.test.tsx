@@ -274,7 +274,7 @@ describe('Settings S-8: Expenses & travel (4.8) and Performance (6.3)', () => {
     await ue.type(within(drawer).getByRole('textbox', { name: /Name/ }), 'Driving licence');
     await ue.click(within(drawer).getByRole('checkbox', { name: /It has an expiry date/ }));
     await ue.click(within(drawer).getByRole('button', { name: 'Add document type' }));
-    await waitFor(() => expect(calls).toEqual([['POST /documents/types', { name: 'Driving licence', sensitivity: 'personal', requiresVerification: true, expiryTracked: true, reminderDays: [60, 30, 7], uploadBy: ['person', 'hr'] }]]));
+    await waitFor(() => expect(calls).toEqual([['POST /documents/types', { name: 'Driving licence', sensitivity: 'personal', requiresVerification: true, expiryTracked: true, reminderDays: [60, 30, 7], uploadBy: ['person', 'hr'], governedField: null }]]));
   });
 
   it('5.1 (answer 1822): a starter type opens with only verification and reminders to choose, saved for the company; never retired; a reader gets no Add button', async () => {
