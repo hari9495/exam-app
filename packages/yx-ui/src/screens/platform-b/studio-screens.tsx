@@ -466,7 +466,8 @@ const RUN_TONE: Record<RunStatus, BadgeTone> = { Running: 'info', Waiting: 'warn
  * one go there (no waiting runs yet), so a run is Done, Failed or Stopped (the engine's loop or hourly limit). Retry,
  * Skip and Undo are not offered: a module action is not known to be safe to run twice or to reverse.
  */
-export type LiveRunStatus = 'Done' | 'Failed' | 'Stopped';
+/** Done, Failed or Stopped; multi-step workflow runs (runner part 2) can also be Running or Waiting. */
+export type LiveRunStatus = 'Done' | 'Failed' | 'Stopped' | 'Running' | 'Waiting';
 export interface LiveRunRow {
   id: string;
   workflow: string;
@@ -498,7 +499,7 @@ export interface LiveRunDetail {
   /** Platform tools group 1 part 3: a failed effect of an approved request, of a kind safe to run again. */
   onRetryEffect?: () => Promise<{ status: string }>;
 }
-const LIVE_RUN_TONE: Record<LiveRunStatus, BadgeTone> = { Done: 'success', Failed: 'danger', Stopped: 'neutral' };
+const LIVE_RUN_TONE: Record<LiveRunStatus, BadgeTone> = { Done: 'success', Failed: 'danger', Stopped: 'neutral', Running: 'info', Waiting: 'warning' };
 
 function RunLogOnData({ live }: { live: LiveRunLog }) {
   const [filters, setFilters] = useState<FilterValue[]>([]);

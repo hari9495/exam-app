@@ -27,6 +27,8 @@ export interface Chain {
 const CHAINS = new WeakMap<object, Chain>();
 /** The chain a transaction belongs to while a rule's actions run in it (the module's events carry it on). */
 export const chainOf = (tx: object): Chain | undefined => CHAINS.get(tx);
+/** Workflow runner (3062): a workflow step's actions run in the same chain, so loop protection spans both. */
+export const withChain = (tx: object, chain: Chain) => void CHAINS.set(tx, chain);
 
 export interface TriggerDef {
   key: string;

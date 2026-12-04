@@ -7,7 +7,7 @@ import { WF_RECORD, WF_RECORD_TYPES, WF_ROWS, WF_TEMPLATES } from './workflows-l
 
 // Workflow runner part 1, live: the list, the gallery, the studio and the versions page.
 const listOf = (over: Partial<LiveWorkflows> = {}): LiveWorkflows => ({ state: 'ready', onRetry: vi.fn(), rows: WF_ROWS, used: 2, limit: 100, recordTypes: WF_RECORD_TYPES, onOpen: vi.fn(), onCreate: vi.fn().mockResolvedValue({ id: 'w9' }), onTemplates: vi.fn(), ...over });
-const studioOf = (over: Partial<LiveWorkflowStudio> = {}): LiveWorkflowStudio => ({ state: 'ready', onRetry: vi.fn(), data: WF_RECORD, onSave: vi.fn().mockResolvedValue({ version: 8, problems: [] }), onPublish: vi.fn().mockResolvedValue(undefined), onRetire: vi.fn().mockResolvedValue(undefined), onVersions: vi.fn(), onBack: vi.fn(), ...over });
+const studioOf = (over: Partial<LiveWorkflowStudio> = {}): LiveWorkflowStudio => ({ state: 'ready', onRetry: vi.fn(), data: WF_RECORD, onSave: vi.fn().mockResolvedValue({ version: 8, problems: [] }), onPublish: vi.fn().mockResolvedValue(undefined), onRetire: vi.fn().mockResolvedValue(undefined), onStatus: vi.fn().mockResolvedValue(undefined), onDryRun: vi.fn().mockResolvedValue({ checked: 0, records: [] }), onRunLog: vi.fn(), onVersions: vi.fn(), onBack: vi.fn(), ...over });
 const galleryOf = (over: Partial<LiveTemplates> = {}): LiveTemplates => ({ state: 'ready', onRetry: vi.fn(), templates: WF_TEMPLATES, recordTypes: WF_RECORD_TYPES, onInstall: vi.fn().mockResolvedValue({ id: 'w9' }), onOpen: vi.fn(), onBack: vi.fn(), ...over });
 const versionsOf = (over: Partial<LiveWorkflowVersions> = {}): LiveWorkflowVersions => ({ state: 'ready', onRetry: vi.fn(), data: WF_RECORD, versions: { 2: { definition: WF_RECORD.definition, layout: WF_RECORD.layout }, 1: { definition: WF_RECORD.definition, layout: WF_RECORD.layout } }, onRollback: vi.fn().mockResolvedValue(undefined), onStudio: vi.fn(), ...over });
 
@@ -17,7 +17,7 @@ describe('Workflows list (live)', () => {
     const live = listOf();
     render(<LiveWorkflowsScreen live={live} />);
     const table = screen.getByRole('table', { name: 'Workflows' });
-    expect(within(table).getByText('Published · v2')).toBeInTheDocument();
+    expect(within(table).getByText('Off · v2')).toBeInTheDocument();
     expect(within(table).getByText('Service Desk ticket · IT help')).toBeInTheDocument();
     await u.click(within(table).getByText('VIP requesters get priority 2'));
     expect(live.onOpen).toHaveBeenCalledWith('w2');
@@ -101,7 +101,7 @@ describe('Workflow studio (live, PLT-55)', () => {
     const u = userEvent.setup({ pointerEventsCheck: 0 });
     const live = studioOf();
     render(<WorkflowStudioScreen live={live} />);
-    expect(screen.getByText(/unpublished changes: v2 stays published/)).toBeInTheDocument();
+    expect(screen.getByText(/unpublished changes: runs use v2 until you publish/)).toBeInTheDocument();
     expect(screen.getAllByText('Tell the leads').length).toBeGreaterThan(0);
     // Approval steps are locked until a later release.
     expect(screen.getByRole('button', { name: /Approval step, available in a later release/ })).toBeDisabled();
@@ -136,7 +136,7 @@ describe('Workflow studio (live, PLT-55)', () => {
     r.unmount();
     const approval = { ...WF_RECORD, definition: { ...WF_RECORD.definition, steps: [...WF_RECORD.definition.steps, { id: 'ok', kind: 'approval' as const, title: 'Manager', next: null, rejected: null }] } };
     const ro = render(<WorkflowStudioScreen live={studioOf({ data: approval })} />);
-    expect(screen.getByText('Shown read-only')).toBeInTheDocument();
+    expect(screen.getByText(/shown read-only: it has steps the canvas does not edit yet/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
     ro.unmount();
     render(<WorkflowStudioScreen live={studioOf({ data: { ...WF_RECORD, status: 'retired' } })} />);
@@ -174,5 +174,47 @@ describe('Workflow versions (live, PLT-58)', () => {
     render(<WorkflowVersionsScreen live={nf} />);
     await u.click(screen.getByRole('button', { name: 'Workflows' }));
     expect(nf.onStudio).toHaveBeenCalled();
+  });
+});
+
+describe('Workflow studio: switch on, pause, switch off and dry run (runner part 2)', () => {
+  it('switches a published workflow on; pauses and switches off after a confirm; the dry run lists each record', async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const live = studioOf({ onDryRun: vi.fn().mockResolvedValue({ checked: 2, records: [{ record: 'IT-0042', steps: [{ id: 'urgent', title: 'Priority 1', kind: 'condition', outcome: 'Yes' }, { id: 'tell', title: 'Tell the leads', kind: 'action', outcome: 'Would notify' }] }, { record: null, steps: [] }] }) });
+    const r = render(<WorkflowStudioScreen live={live} />);
+    await u.click(screen.getByRole('button', { name: 'Switch on' }));
+    await waitFor(() => expect(live.onStatus).toHaveBeenCalledWith('active', 7));
+    await u.click(screen.getByRole('button', { name: 'Dry run' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText('IT-0042')).toBeInTheDocument();
+    expect(within(drawer).getByText('Would notify')).toBeInTheDocument();
+    expect(within(drawer).getByText('A private record')).toBeInTheDocument();
+    await u.click(within(drawer).getByRole('button', { name: 'Run log' }));
+    expect(live.onRunLog).toHaveBeenCalled();
+    r.unmount();
+    const onLive = studioOf({ data: { ...WF_RECORD, status: 'active' } });
+    render(<WorkflowStudioScreen live={onLive} />);
+    expect(screen.queryByRole('button', { name: 'Retire' })).toBeNull();
+    await u.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(onLive.onStatus).not.toHaveBeenCalled();
+    await u.click(within(screen.getAllByRole('dialog').at(-1)!).getByRole('button', { name: 'Pause' }));
+    await waitFor(() => expect(onLive.onStatus).toHaveBeenCalledWith('paused', 7));
+    await u.click(screen.getByRole('button', { name: 'Switch off' }));
+    await u.click(within(screen.getAllByRole('dialog').at(-1)!).getByRole('button', { name: 'Switch off' }));
+    await waitFor(() => expect(onLive.onStatus).toHaveBeenCalledWith('off', 7));
+  });
+
+  it('negative: never published cannot be switched on; a refused switch and a refused dry run say why', async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const r = render(<WorkflowStudioScreen live={studioOf({ data: { ...WF_RECORD, publishedVersion: null, versions: [] } })} />);
+    expect(screen.getByRole('button', { name: 'Switch on' })).toBeDisabled();
+    r.unmount();
+    const live = studioOf({ onStatus: vi.fn().mockRejectedValue(new Error('Approval steps and waits for an event run in a later release: this workflow cannot be switched on yet.')), onDryRun: vi.fn().mockRejectedValue(new Error('Step "tell": Choose who gets the message.')) });
+    render(<WorkflowStudioScreen live={live} />);
+    await u.click(screen.getByRole('button', { name: 'Switch on' }));
+    expect(await screen.findByText(/cannot be switched on yet/)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Dry run' }));
+    expect(await screen.findByText('Step "tell": Choose who gets the message.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
