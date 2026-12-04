@@ -4,6 +4,7 @@ import { REDIS_CONNECTION, createRedisConnection } from '../jobs/redis-connectio
 import { NotificationsModule } from '../notifications/notifications.module';
 import { RulesEngineModule } from '../rules-engine/rules-engine.module';
 import { WorkflowModule } from '../workflow/workflow.module';
+import { WorkflowJobsService } from './jobs.service';
 import { WorkflowRunner } from './runner.service';
 import { WorkflowLedger } from './ledger';
 import { WorkflowsController } from './workflows.controller';
@@ -14,7 +15,7 @@ import { WorkflowsService } from './workflows.service';
 @Module({
   imports: [AuthModule, RulesEngineModule, NotificationsModule, WorkflowModule],
   controllers: [WorkflowsController],
-  providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, WorkflowsService, WorkflowLedger, WorkflowRunner],
+  providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, WorkflowsService, WorkflowLedger, WorkflowRunner, WorkflowJobsService],
   exports: [WorkflowLedger, WorkflowRunner],
 })
 export class WorkflowsModule {}

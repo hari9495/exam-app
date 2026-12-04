@@ -703,6 +703,8 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(settingsAdmin && !support, L('run-log', 'Run log', '/yx/settings/automations/runs')),
         // Workflow runner part 1 (3062): multi-step workflows (drafts and versions), System admins.
         ...when(settingsAdmin && !support, L('workflows', 'Workflows', '/yx/settings/workflows')),
+        // Workflow runner part 4 (PLT-38): everything that failed in the background, with Retry where safe.
+        ...when(settingsAdmin && !support, L('jobs', 'Jobs & errors', '/yx/settings/jobs')),
         ...when(settingsAdmin && !support, L('lookup-tables', 'Lookup tables', '/yx/settings/lookup-tables')),
         ...when(settingsAdmin && !support, L('validation-rules', 'Validation rules', '/yx/settings/validation-rules')),
         // Answer 1563: the company audit log.
