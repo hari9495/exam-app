@@ -1,5 +1,6 @@
 // Letters here come from the dev-fake PDF converter, as in the other letter specs (CI runs no Gotenberg).
 process.env.LETTER_PDF_CONVERTER = 'dev-fake';
+process.env.SD_SCANNER = 'dev-fake'; // uploaded documents pass the (fake) virus check before they open
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
@@ -85,7 +86,7 @@ describe('Item 106: field access, security review', () => {
       ids.perm = (await tx.employmentType.create({ data: { ...x, name: 'Permanent', code: 'PERM', category: 'permanent' } })).id;
     });
     const profile = async (name: string, keys: string[]) => (await inA((tx) => tx.permissionProfile.create({ data: { organizationId: org.id, name, permissionsJson: JSON.stringify(keys) } }))).id;
-    const HR_KEYS = ['employee.profile.view', 'employee.personal.view', 'employee.identity.view', 'employee.identity.manage', 'employee.identity.approve', 'employee.profile.edit', 'employee.change.manage', 'employee.change.approve', 'employee.change.retro', 'employee.change.retro_override', 'employee.salary.view', 'employee.salary.manage', 'org.structure.view', 'letter.issue', 'desk.ticket.work'];
+    const HR_KEYS = ['employee.profile.view', 'employee.personal.view', 'employee.identity.view', 'employee.identity.manage', 'employee.identity.approve', 'employee.profile.edit', 'employee.change.manage', 'employee.change.approve', 'employee.change.retro', 'employee.change.retro_override', 'employee.salary.view', 'employee.salary.manage', 'org.structure.view', 'letter.issue', 'desk.ticket.work', 'document.view', 'document.manage'];
     ids.hrRole = await profile(`HR ${run}`, HR_KEYS);
     ids.hr2Role = await profile(`HR two ${run}`, HR_KEYS);
     ids.teamLead = await profile(`Team lead ${run}`, ['employee.profile.view', 'employee.personal.view']);
@@ -147,6 +148,14 @@ describe('Item 106: field access, security review', () => {
     { const r = await api('admin', 'get', `/letters/templates/${t.id}/preview`); expect(r.status === 200 ? 'ok' : `${r.status} ${JSON.stringify(r.body)}`).toBe('ok'); }
     await api('admin', 'post', `/letters/templates/${t.id}/activate`).expect(200);
     ids.tplAddress = t.id;
+    // Arjun's PAN card (answer 3067: it follows the PAN's field access), uploaded by HR two.
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    ids.panDoc = (await api('hr2', 'post', `/documents/people/${ids.arjunPerson}/pan_card`).attach('file', PNG, 'pan.png').expect(201)).body.id;
+    await inA(async (tx) => tx.file.updateMany({ where: { organizationId: org.id, scanStatus: 'pending' }, data: { scanStatus: 'clean', scannedAt: new Date() } }));
+    // Divya's birthday is today (answer 3069): 1992 is a leap year, so any day of the year is a real date.
+    ids.divyaPerson = (await inA((tx) => tx.employee.findFirstOrThrow({ where: { id: ids.divya }, select: { personId: true } }))).personId!;
+    const dv = await api('divyaU', 'put', `/people/employees/${ids.divya}/personal`).send({ dateOfBirth: `1992-${todayIst().slice(5)}`, personalPhone: '9123456780', gender: 'female', addressLine1: '3 Hill Road', city: 'Bengaluru', stateCode: 'IN-KA', country: 'IN', postalCode: '560002' });
+    if (dv.status !== 200) throw new Error(`divya personal: ${dv.status} ${JSON.stringify(dv.body)}`);
     // An address proof letter for Arjun's own employment, waiting to be made (review 9: the register and the file).
     const job = await inA((tx) => tx.employment.findFirstOrThrow({ where: { organizationId: org.id, employeeId: ids.arjun } }));
     ids.letter = (await inA((tx) => tx.letterIssue.create({ data: { organizationId: org.id, templateId: t.id, templateVersion: 1, letterType: 'address_proof', title: 'Address proof', personId: ids.arjunPerson, employmentId: job.id, legalEntityId: ids.kf, dataEnc: 'x', status: 'rendering', personSigns: false } }))).id;
@@ -184,6 +193,7 @@ describe('Item 106: field access, security review', () => {
     out.directory = (await api(who, 'get', '/people/directory').expect(200)).body;
     out.deskSearch = (await api(who, 'get', '/desk/people?search=Arjun').expect(200)).body;
     out.letterRegister = (await api(who, 'get', `/letters/issued?personId=${ids.arjunPerson}`).expect(200)).body;
+    out.documents = (await api(who, 'get', `/documents/people/${ids.arjunPerson}`).expect(200)).body;
     return out;
   };
 
@@ -192,6 +202,11 @@ describe('Item 106: field access, security review', () => {
     expect(leaks(seen.profile)).toEqual(expect.arrayContaining([PHONE.slice(-9), EMAIL, '1994-05-17', '12 Lake Road', LEGAL]));
     expect(leaks(seen.personalAnswer)).toContain(EMAIL);
     expect(leaks(seen.customFields)).toContain(SHIRT);
+    // Answer 3067: the PAN card is listed with its file and opens; answer 3069: Divya's birthday shows.
+    expect((seen.documents as { documents: { typeKey: string; file: unknown }[] }).documents.find((d) => d.typeKey === 'pan_card')?.file).toBeTruthy();
+    await api('hr', 'get', `/documents/${ids.panDoc}/file`).expect(200);
+    expect((await api('hr', 'get', '/engage/my/celebrations').expect(200)).body.map((x: { id: string }) => x.id)).toContain(`b-${ids.divya}`);
+    expect((await api('hr', 'get', `/people/employees/${ids.divya}/profile`).expect(200)).body.birthday).toBe(todayIst().slice(5));
     expect(leaks(seen.person)).toEqual(expect.arrayContaining([PHONE.slice(-9), EMAIL]));
     expect(leaks(seen.list)).toContain(PHONE.slice(-9));
     expect(leaks(seen.export)).toContain(PHONE.slice(-9));
@@ -301,12 +316,32 @@ describe('Item 106: field access, security review', () => {
     expect(p.personal).toMatchObject({ gender: '••••', dateOfBirth: '••••', addressLine1: '••••', postalCode: null, city: null });
   });
 
+  it('answer 3067 and 3069: under a Masked cap a document shows it exists but its file stays closed; no birthday', async () => {
+    expect((await ask('admin', { field: 'pan', audience: role('hrRole'), level: 'masked', reach: 'company' })).body.status).toBe('applied');
+    const docs = (await api('hr', 'get', `/documents/people/${ids.arjunPerson}`).expect(200)).body.documents as { typeKey: string; file: unknown; masked?: boolean }[];
+    expect(docs.find((d) => d.typeKey === 'pan_card')).toMatchObject({ masked: true, file: null });
+    expect((await api('hr', 'get', `/documents/${ids.panDoc}/file`).expect(403)).body.message).toMatch(/shows you this person's pan masked, so the document's file stays closed/);
+    const queue = (await api('hr', 'get', '/documents/queue').expect(200)).body as { id: string; file: unknown; masked?: boolean }[];
+    expect(queue.find((d) => d.id === ids.panDoc)).toMatchObject({ masked: true, file: null });
+    expect((await api('hr', 'post', `/documents/${ids.panDoc}/decision`).send({ decision: 'verify', version: 1 }).expect(403)).body.message).toMatch(/someone else verifies it/);
+    // The date of birth is Masked for HR (the test above): Divya's birthday is not shown in celebrations or on her record.
+    expect((await api('hr', 'get', '/engage/my/celebrations').expect(200)).body.map((x: { id: string }) => x.id)).not.toContain(`b-${ids.divya}`);
+    expect((await api('hr', 'get', `/people/employees/${ids.divya}/profile`).expect(200)).body.birthday).toBeNull();
+    // The person always sees their own.
+    expect(((await api('arjunU', 'get', '/documents/me').expect(200)).body.documents as { typeKey: string; file: unknown }[]).find((d) => d.typeKey === 'pan_card')?.file).toBeTruthy();
+    expect((await api('divyaU', 'get', `/people/employees/${ids.divya}/profile`).expect(200)).body.birthday).toBe(todayIst().slice(5));
+  });
+
   it('review 3, 4, 5, 8, 9: under a Hidden cap on every field, no endpoint carries any governed value', async () => {
     const all = ['personalEmail', 'personalPhone', 'address', 'dateOfBirth', 'gender', 'legalName', 'passport', 'pan', 'uan', 'esic', 'bankAccount', 'aadhaar'];
     for (const field of [...all, `custom:${ids.shirt}`]) await ask('admin', { field, audience: role('hrRole'), level: 'hidden', reach: 'own' });
     const seen = await everyEndpoint('hr');
     for (const [k, body] of Object.entries(seen)) expect([k, leaks(body)]).toEqual([k, []]);
     expect(seen.profile).toMatchObject({ personal: { gender: null }, identity: { pan: null, aadhaar: null } });
+    // Answer 3067: Hidden leaves the PAN card out of the list and the queue, and its file is refused, saying why.
+    expect((seen.documents as { documents: { typeKey: string }[] }).documents.map((d) => d.typeKey)).not.toContain('pan_card');
+    expect(((await api('hr', 'get', '/documents/queue').expect(200)).body as { id: string }[]).map((d) => d.id)).not.toContain(ids.panDoc);
+    expect((await api('hr', 'get', `/documents/${ids.panDoc}/file`).expect(403)).body.message).toMatch(/does not show you this person's pan, so this document stays closed/);
     // Reveal, raising a change (Edit is what raises it, answer 3060) and a letter with the home address are refused.
     await up('hr');
     await api('hr', 'post', `/people/employees/${ids.arjun}/identity/reveal`).send({ field: 'pan' }).expect(403);

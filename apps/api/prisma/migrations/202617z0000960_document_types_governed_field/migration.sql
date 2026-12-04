@@ -1,6 +1,8 @@
 -- Answer 3067: a document that proves a field of the employee record (a PAN card, an Aadhaar copy, bank proof, a
 -- passport, a name change or address proof) follows that field's field access: Hidden hides it, Masked shows that it
 -- exists without its file. YukthiX's starter types name their field; a company's own type may name one.
+-- The starter rows have no company: write them as the platform (forced row-level security, this transaction only).
+SELECT set_config('app.is_super_admin', 'on', true);
 ALTER TABLE "document_types" ADD COLUMN "governed_field" VARCHAR(20);
 ALTER TABLE "document_types" ADD CONSTRAINT "document_types_governed_field_check" CHECK ("governed_field" IS NULL OR "governed_field" IN
   ('personalEmail', 'personalPhone', 'address', 'dateOfBirth', 'gender', 'legalName', 'passport', 'pan', 'uan', 'esic', 'bankAccount', 'aadhaar'));
