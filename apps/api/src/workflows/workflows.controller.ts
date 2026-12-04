@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { Transform } from 'class-transformer';
 import { IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength } from 'class-validator';
@@ -8,6 +8,7 @@ import { CurrentTenant } from '../auth/current-tenant.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RequirePermissions } from '../rbac/permissions.decorator';
 import { PermissionsGuard } from '../rbac/permissions.guard';
+import { WorkflowJobsService } from './jobs.service';
 import { WorkflowsService } from './workflows.service';
 
 const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
@@ -86,6 +87,14 @@ export class WorkflowStatusDto extends WorkflowVersionDto {
   status!: 'active' | 'paused' | 'off';
 }
 
+export class WorkflowSkipDto {
+  @trim()
+  @IsString()
+  @MinLength(5)
+  @MaxLength(300)
+  reason!: string;
+}
+
 export class WorkflowInstallDto {
   @IsOptional()
   @IsUUID()
@@ -104,7 +113,10 @@ export class WorkflowInstallDto {
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('org.settings.manage')
 export class WorkflowsController {
-  constructor(private readonly workflows: WorkflowsService) {}
+  constructor(
+    private readonly workflows: WorkflowsService,
+    private readonly jobs: WorkflowJobsService,
+  ) {}
 
   private can(req: Request) {
     return this.workflows.viewer(req.user as ScopeUser);
@@ -126,6 +138,29 @@ export class WorkflowsController {
   async create(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: WorkflowCreateDto) {
     await this.can(req);
     return this.workflows.create(ctx, dto);
+  }
+
+  /** Part 4 (PLT-38): everything that failed in the background, with Retry where safe. */
+  @Get('jobs')
+  async jobsList(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    await this.can(req);
+    return this.jobs.list(ctx);
+  }
+
+  /** Part 4 (3063): retry a failed run's step (only when safe to repeat), or a move the queue gave up on ('job:<id>'). */
+  @Post('jobs/:id/retry')
+  @HttpCode(200)
+  async jobRetry(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
+    await this.can(req);
+    if (!/^(job:[\w:-]{1,80}|[0-9a-f-]{36})$/i.test(id)) throw new NotFoundException('No such run.');
+    return this.jobs.retry(ctx, id);
+  }
+
+  @Post('jobs/:id/skip')
+  @HttpCode(200)
+  async jobSkip(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: WorkflowSkipDto) {
+    await this.can(req);
+    return this.jobs.skip(ctx, id, dto.reason);
   }
 
   @Post('templates/:key/install')

@@ -427,6 +427,9 @@ export function ChannelLinksCard({ links, sent, onAdd, onRemove }: { links: Chan
   const { busy, error, run } = useRun();
   const early = useTooEarly(ref.trim().length < 3 ? [{ fieldId: 'cl-ref', message: 'Enter your account in that app (at least 3 letters).' }] : []);
   if (!links) return null;
+  // Nothing linked and nothing to link here: one line, not a card (the Approvals page fits 1278 x 635; walk 4 Dec 2026).
+  if (!links.links.length && !links.typedLinksAllowed && !sent?.length)
+    return <p className="yx-chat__meta">Approve from chat apps: no apps linked. Approvals reach you here and by email.</p>;
   return (
     <Card title="Approve from chat apps">
       <div className="yx-ops-stack" data-gap="sm">

@@ -28,7 +28,6 @@
     "platform-b: CopilotActionWeb",
     "platform-b: EntityDataRegionScreen",
     "platform-b: EorConnectorSetup",
-    "platform-b: JobsErrorsScreen",
     "platform-b: PayoutReadinessScreen",
     "platform-b: ReferralScreen",
     "platform-b: RegionMoveScreen",

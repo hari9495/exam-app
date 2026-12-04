@@ -185,3 +185,5 @@ export { LiveCustomRequestRecordView, type CustomRequestForm, type CustomRequest
 // 3044 (PLT-31): the Time & Leave policies page, live.
 export { PoliciesPageScreen } from '../platform-a/governance';
 export { policyPoints, type LivePolicyPoints, type PolicyPointRow, type PolicyPointsInput } from '../platform-a/policy-points-live';
+export { JobsErrorsScreen } from '../platform-b/growth-screens';
+export type { LiveErrorRow, LiveJobsErrors } from '../platform-b/jobs-live';

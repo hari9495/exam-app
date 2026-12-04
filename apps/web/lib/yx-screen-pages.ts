@@ -25,6 +25,7 @@ export const SCREEN_PAGES: Record<string, string> = {
   // Workflow runner part 1: the studio opens from the Workflows list; the gallery has its own page.
   'PLT-55': '/yx/settings/workflows',
   'PLT-56': '/yx/settings/workflows/templates',
+  'PLT-38': '/yx/settings/jobs',
   // People
   'PPL-01': '/yx/people/directory',
   'PPL-02': '/yx/people/org-chart',

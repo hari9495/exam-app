@@ -587,7 +587,8 @@ function RetryEffect({ onRetry }: { onRetry: () => Promise<{ status: string }> }
     setBusy(true);
     try {
       const r = await onRetry();
-      toast({ tone: r.status === 'done' ? 'success' : 'error', title: r.status === 'done' ? 'Effect run again' : 'It failed again' });
+      // 'queued' (a workflow step, runner part 4): it runs again shortly through the queue.
+      toast({ tone: r.status === 'done' || r.status === 'queued' ? 'success' : 'error', title: r.status === 'done' ? 'Effect run again' : r.status === 'queued' ? 'Retry started: the step runs again shortly' : 'It failed again' });
     } catch (e) {
       toast({ tone: 'error', title: e instanceof Error && e.message ? e.message : 'That did not go through.' });
     } finally {

@@ -5992,6 +5992,10 @@ model WorkflowRun {
   finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
   deadlineAt     DateTime  @map("deadline_at") @db.Timestamptz(3)
   error          String?   @db.VarChar(500)
+  /// Part 4: skipped from Jobs & errors with a reason (it stays in the run log).
+  dismissedAt    DateTime? @map("dismissed_at") @db.Timestamptz(3)
+  dismissedBy    String?   @map("dismissed_by") @db.Uuid
+  dismissReason  String?   @map("dismiss_reason") @db.VarChar(300)
 
   @@unique([organizationId, id], map: "workflow_runs_org_id_key")
   @@index([organizationId, workflowId, status], map: "workflow_runs_open_idx")
