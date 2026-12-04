@@ -297,8 +297,9 @@ describe('Item 103: custom objects, part 1', () => {
     await api('admin', 'put', '/objects/kit/draft').send({ label: o.label, pluralLabel: o.pluralLabel, scopeModel: 'follows_person', personField: 'who', titleField: 'blood', definition: KIT, version: o.version }).expect(200);
     const secret = `T-${BLOOD}`;
     const id = (await add('special', 'kit', { who: ids.arjun, item: 'Visor', blood: secret })).body.id;
+    expect((await api('admin', 'get', '/objects/kit').expect(200)).body.titleField).toBe('item'); // locked once published (re-verification 1)
     const [stored] = await inA((tx) => tx.$queryRawUnsafe<{ t: string | null }[]>(`SELECT title AS t FROM custom_records WHERE id = '${id}'`));
-    expect(stored.t).toBeNull(); // was the Special value in plain text
+    expect(stored.t).toBe('Visor'); // was the Special value in plain text
     expect(JSON.stringify((await list('hrAll', 'kit')).rows)).not.toContain(secret);
     const o2 = (await api('admin', 'get', '/objects/kit').expect(200)).body;
     await api('admin', 'put', '/objects/kit/draft').send({ label: o2.label, pluralLabel: o2.pluralLabel, scopeModel: 'follows_person', personField: 'who', titleField: 'item', definition: KIT, version: o2.version }).expect(200);
@@ -345,5 +346,26 @@ describe('Item 103: custom objects, part 1', () => {
     expect(arjun.values).not.toHaveProperty('item');
     expect(arjun.title).toBeNull(); // was "Helmet"
     await api('hrAll', 'get', '/objects/kit/records?sort=title').expect(403);
+  });
+
+  // ---------------------------------------------------------------- re-verification of a671dc726
+
+  it('re-verification 3: an edit keeps the record\'s place unless its person or a location field sets it', async () => {
+    const role = (await inA((tx) => tx.permissionProfile.create({ data: { organizationId: org.A.id, name: `task editor ${run}`, permissionsJson: JSON.stringify(['obj.task.view', 'obj.task.create', 'obj.task.edit']) } }))).id;
+    await inA((tx) => tx.roleGrant.create({ data: { organizationId: org.A.id, userId: users.arjunU!, permissionProfileId: role, validFrom: new Date('2025-01-01T00:00:00Z'), status: 'active', reason: 'Test', scopeType: 'tenant' } }));
+    token.arjunU = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org.A.slug, email: `arjunU-${run}@co.test`, password: PASSWORD }).expect(200)).body.accessToken;
+    const id = (await add('hrAll', 'task', { name: `Placed ${run}` })).body.id; // hrAll has no employee record: no place
+    const r = (await api('arjunU', 'get', `/objects/task/records/${id}`).expect(200)).body.record;
+    await api('arjunU', 'put', `/objects/task/records/${id}`).send({ values: { name: `Renamed ${run}` }, version: r.version }).expect(200);
+    const [row] = await inA((tx) => tx.$queryRawUnsafe<{ le: string | null; loc: string | null }[]>(`SELECT legal_entity_id::text AS le, location_id::text AS loc FROM custom_records WHERE id = '${id}'`));
+    expect(row).toEqual({ le: null, loc: null }); // was moved to Arjun's own entity and location
+  });
+
+  it('re-verification 2: the export still works after an object with records is retired; its records say so', async () => {
+    await api('admin', 'post', '/objects/club/retire').expect(200);
+    const { tables } = await app.get(AccountService).readTables({ organizationId: org.A.id, isSuperAdmin: false, userId: users.admin } as never); // threw 404
+    const club = (tables.custom_records as Record<string, unknown>[]).filter((r) => r.object_key === 'club');
+    expect(club.length).toBeGreaterThan(0);
+    expect(club.every((r) => r.retired === true)).toBe(true);
   });
 });

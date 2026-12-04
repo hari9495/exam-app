@@ -109,8 +109,9 @@ export class CustomObjectsService {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const o = await this.objectOr404(tx, c.organizationId, key);
       if (o.status === 'retired') throw new ConflictException('This object is retired.');
-      // A published object's scope model and person field change only with a second person (part 5): kept here.
-      const locked = o.publishedVersion ? { scopeModel: o.scopeModel, personField: o.personField } : {};
+      // A published object's scope model, person field and title field change only with a second person (part 5): kept
+      // here. The title is a stored copy of one field, so a new title field would show old rows' values at its level.
+      const locked = o.publishedVersion ? { scopeModel: o.scopeModel, personField: o.personField, titleField: o.titleField } : {};
       const n = await tx.customObject.updateMany({ where: { id: o.id, version: dto.version }, data: { ...s, ...locked, draft: (dto.definition ?? { sections: [], rules: [] }) as Prisma.InputJsonValue, version: { increment: 1 }, updatedBy: c.userId ?? null, updatedAt: new Date() } });
       if (!n.count) throw new ConflictException('Someone else changed this object. Reload and try again.');
       return this.view(await tx.customObject.findFirstOrThrow({ where: { id: o.id } }));
@@ -445,7 +446,9 @@ export class CustomObjectsService {
       this.refuseLocked(def, levelOf, changed);
       await this.checkPicks(tx, org, def, values);
       const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
-      const place = await this.place(tx, c, def, values, personId, me.who.own);
+      // The record keeps its place unless its person or a location field says where it is (never the editor's own place).
+      const placed = Boolean(personId) || def.fields.some((f) => f.type === 'location' && typeof values[f.key] === 'string');
+      const place = placed ? await this.place(tx, c, def, values, personId, me.who.own) : { legalEntityId: row.legal_entity_id, locationId: row.location_id, departmentId: row.department_id };
       // A record never moves out of the writer's reach by an edit.
       const [ok] = await tx.$queryRaw<{ ok: boolean }[]>`SELECT ${mayCreateSql(c, me.v, me.who, { ...me.scope }, { personId, ...place })} OR ${me.who.systemAdmin && !me.who.acting} AS ok`;
       const moved = personId !== row.person_id || place.legalEntityId !== row.legal_entity_id || place.locationId !== row.location_id || place.departmentId !== row.department_id;
@@ -479,7 +482,12 @@ export class CustomObjectsService {
     const gate = await this.fieldAccess.adminGate(tx, c);
     const objects = await tx.customObject.findMany({ where: { organizationId: c.organizationId, id: { in: [...new Set(rows.map((r) => r.object_id))] } } });
     const defs = new Map<string, { o: Obj; def: ObjectDefinition }>();
-    for (const o of objects) if (o.publishedVersion) defs.set(o.id, { o, def: await this.published(tx, o) });
+    // A retired object's records are exported too (its published version, read without the active check).
+    for (const o of objects) {
+      if (!o.publishedVersion) continue;
+      const v = await tx.customObjectVersion.findFirst({ where: { organizationId: o.organizationId, objectId: o.id, version: o.publishedVersion } });
+      if (v) defs.set(o.id, { o, def: parseObjectDefinition(v.definition) });
+    }
     return rows.flatMap((r) => {
       const d = defs.get(r.object_id);
       if (!d) return [];
@@ -487,7 +495,7 @@ export class CustomObjectsService {
       const { values } = redactRecord(d.def, r.data ?? {}, levelOf, 'personal');
       const tf = d.def.fields.find((f) => f.key === d.o.titleField && (f.dataClass === 'public' || f.dataClass === 'internal') && !f.statutory);
       const title = tf && ['view', 'edit'].includes(levelOf(tf)) ? r.title : null;
-      return [{ ...r, object_key: d.o.key, data: values, title }];
+      return [{ ...r, object_key: d.o.key, retired: d.o.status === 'retired', data: values, title }];
     });
   }
 

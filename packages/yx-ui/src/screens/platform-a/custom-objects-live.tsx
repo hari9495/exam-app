@@ -175,13 +175,13 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
               <Card title="Who can see records">
                 <div className="yx-plt-stack">
                   <RadioGroup aria-label="Scope model" value={draft.scopeModel} onChange={(v) => setDraft({ ...draft, scopeModel: v as ObjectScopeModel })} disabled={published} options={(Object.keys(SCOPE_LABEL) as ObjectScopeModel[]).map((v) => ({ value: v, label: SCOPE_LABEL[v] }))} />
-                  {published && <InlineAlert tone="info" title="The scope model and the person field stay as published (changing them needs a second person)." />}
+                  {published && <InlineAlert tone="info" title="The scope model, the person field and the title stay as published (changing them needs a second person)." />}
                   <FieldRow>
                     <FormField label="The person a record is about" optional={draft.scopeModel !== 'follows_person'}>
                       <Select aria-label="Person field" disabled={published} value={draft.personField ?? 'none'} onChange={(v) => setDraft({ ...draft, personField: v === 'none' ? null : v })} options={[{ value: 'none', label: 'None' }, ...fields.filter((f) => f.type === 'person').map((f) => ({ value: f.key, label: f.label }))]} />
                     </FormField>
                     <FormField label="Title in lists and search" optional>
-                      <Select aria-label="Title field" value={draft.titleField ?? 'none'} onChange={(v) => setDraft({ ...draft, titleField: v === 'none' ? null : v })} options={[{ value: 'none', label: 'None' }, ...fields.filter((f) => (f.dataClass === 'public' || f.dataClass === 'internal') && !f.statutory).map((f) => ({ value: f.key, label: f.label }))]} />
+                      <Select aria-label="Title field" disabled={published} value={draft.titleField ?? 'none'} onChange={(v) => setDraft({ ...draft, titleField: v === 'none' ? null : v })} options={[{ value: 'none', label: 'None' }, ...fields.filter((f) => (f.dataClass === 'public' || f.dataClass === 'internal') && !f.statutory).map((f) => ({ value: f.key, label: f.label }))]} />
                     </FormField>
                   </FieldRow>
                   <Checkbox checked={draft.selfService} onChange={(v) => setDraft({ ...draft, selfService: v })} label="People add and change their own records" description="Off by default. Only for an object that follows the person." />
