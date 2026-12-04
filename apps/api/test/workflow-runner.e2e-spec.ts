@@ -317,13 +317,13 @@ describe('Workflow runner part 2: runs', () => {
   });
 
   it('the dry run walks the draft over recent tickets and changes nothing', async () => {
-    const before = await sys((tx) => Promise.all([tx.workflowRun.count(), tx.sdTicket.findMany({ select: { id: true, priority: true, tags: true, version: true } }), tx.auditLog.count({ where: { action: 'workflow.step_done' } })]));
+    const before = await sys((tx) => Promise.all([tx.workflowRun.count(), tx.sdTicket.findMany({ select: { id: true, priority: true, tags: true, version: true }, orderBy: { id: 'asc' } }), tx.auditLog.count({ where: { action: 'workflow.step_done' } })]));
     const dry = (await api('admin', 'post', `/workflows/${ids.wf}/dry-run`).expect(200)).body;
     expect(dry.checked).toBeGreaterThanOrEqual(3);
     const printer = dry.records.find((x: { steps: { outcome: string }[] }) => x.steps[0]?.outcome === 'Yes');
     expect(printer.steps.map((s: { outcome: string }) => s.outcome)).toEqual(['Yes', 'Would set field', 'Would add tag']);
     expect(dry.records.find((x: { steps: { outcome: string }[] }) => x.steps[0]?.outcome === 'No').steps).toHaveLength(1);
-    const after = await sys((tx) => Promise.all([tx.workflowRun.count(), tx.sdTicket.findMany({ select: { id: true, priority: true, tags: true, version: true } }), tx.auditLog.count({ where: { action: 'workflow.step_done' } })]));
+    const after = await sys((tx) => Promise.all([tx.workflowRun.count(), tx.sdTicket.findMany({ select: { id: true, priority: true, tags: true, version: true }, orderBy: { id: 'asc' } }), tx.auditLog.count({ where: { action: 'workflow.step_done' } })]));
     expect(after).toEqual(before);
     // An unfinished draft cannot be dry-run.
     const v = (await api('admin', 'get', `/workflows/${ids.wf}`).expect(200)).body.version;
