@@ -31800,5 +31800,39 @@
                     "expected": "Step 1: no employee record is read while acting (Not found): acting never sees more than the person. Step 2: refused (403).",
                     "stories": [],
                     "note": "Negative. Builder walk 4 Dec 2026 (walk13b): both as expected; Divya herself sees her own record. The strictest row for acting sessions is covered by the rules test."
+          },
+          {
+                    "id": "MT-3067-DOCS-FIELD-ACCESS",
+                    "area": "Document scans under field access (3067); birthdays and small groups (3069), 4 Dec 2026",
+                    "screen": "People › a record › Documents; Documents queue; Settings › Document types (It proves)",
+                    "url": "http://localhost:3000/yx/people/directory",
+                    "account": "HR Admin hr@demo-org.test; System Admin admin@demo-org.test; Divya panel@demo-org.test; admin acting for Divya.",
+                    "steps": [
+                              "As HR upload Divya's PAN card; open it.",
+                              "As the admin set HR Admin · PAN to Masked.",
+                              "As HR open Divya's Documents; download the PAN card; open the verification queue and try Verify.",
+                              "Set HR Admin · PAN to Hidden; as HR open Documents again and try the download.",
+                              "As Divya open My documents.",
+                              "Act for Divya: open her documents and the PAN card file.",
+                              "Settings › Document types: add a company type that proves Home address; change it later to another field."
+                    ],
+                    "expected": "Step 1: it opens. Step 3: listed, \"On file; your company's field access keeps its file closed to you\", no download or Verify; the download is refused naming the PAN. Step 4: not listed; the download is refused, \"does not show you this person's PAN\". Step 5: her own PAN card with its file. Step 6: the file is refused (acting never counts as the person). Step 7: added; the field it proves stays (a new type for another field).",
+                    "stories": [],
+                    "note": "Positive and negative. Builder walk 4 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): steps 1 to 6 as expected (walk14). Step 7 and the queue by apps/api/test/field-access-review.e2e-spec.ts (15 tests, run without the scanner, Gotenberg or the letter converter set)."
+          },
+          {
+                    "id": "MT-3069-BIRTHDAYS-SMALL-GROUPS",
+                    "area": "Document scans under field access (3067); birthdays and small groups (3069), 4 Dec 2026",
+                    "screen": "Engage celebrations; Home celebrations; a record (Birthday shown in directory); Performance › a compensation cycle › Pay equity",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "HR Admin hr@demo-org.test with Date of birth Hidden or Masked; Divya panel@demo-org.test; HR with compensation keys.",
+                    "steps": [
+                              "With HR Admin · Date of birth Hidden, as HR open Divya's record and today's celebrations on her birthday.",
+                              "As Divya open her own record.",
+                              "Run pay equity by gender on a cycle where one group has fewer than 5 people."
+                    ],
+                    "expected": "Step 1: no birthday on the record or in celebrations. Step 2: her own birthday shows. Step 3: that group says \"Too few to show\"; while exactly one group would be hidden the next smallest is hidden too.",
+                    "stories": [],
+                    "note": "Positive and negative. Walk: steps 1 and 2 (walk14: HR birthday null, Divya 03-14). Celebrations and the record by the every-endpoint e2e (Divya given a birthday today); pay equity by the comp-rules unit test."
           }
 ]
