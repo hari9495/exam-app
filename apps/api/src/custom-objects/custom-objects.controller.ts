@@ -1,0 +1,180 @@
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Request } from 'express';
+import { Throttle } from '@nestjs/throttler';
+import { Transform } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Min } from 'class-validator';
+import { TenantContext } from '@exam-platform/shared';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { CurrentTenant } from '../auth/current-tenant.decorator';
+import { PermissionsGuard } from '../rbac/permissions.guard';
+import { RequirePermissions } from '../rbac/permissions.decorator';
+import { ownSession } from '../org-structure/org-structure.controller';
+import type { ScopeUser } from '../access/scope';
+import { OBJECT_WRITE_THROTTLE } from '../rate-limit-tiers';
+import { CustomObjectsService } from './custom-objects.service';
+import { SCOPE_MODELS, type ScopeModel } from './object-rules';
+
+const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
+const KEY = /^[a-z][a-z0-9_]{1,39}$/;
+
+export class ObjectSettingsDto {
+  @trim() @IsString() @Length(2, 80) @Matches(/^[^<>]*$/, { message: 'Leave out < and >.' })
+  label!: string;
+
+  @trim() @IsString() @Length(2, 80) @Matches(/^[^<>]*$/, { message: 'Leave out < and >.' })
+  pluralLabel!: string;
+
+  @IsOptional() @trim() @IsString() @MaxLength(500)
+  description?: string | null;
+
+  @IsIn(SCOPE_MODELS as unknown as string[])
+  scopeModel!: ScopeModel;
+
+  @IsOptional() @IsString() @Matches(KEY)
+  personField?: string | null;
+
+  @IsOptional() @IsString() @Matches(KEY)
+  titleField?: string | null;
+
+  @IsOptional() @IsBoolean()
+  selfService?: boolean;
+}
+export class CreateObjectDto extends ObjectSettingsDto {
+  @IsString() @Matches(KEY, { message: 'The API name is lower case letters, digits and _ (2 to 40), starting with a letter.' })
+  key!: string;
+}
+export class DraftDto extends ObjectSettingsDto {
+  @IsObject()
+  definition!: Record<string, unknown>;
+
+  @IsInt() @Min(1)
+  version!: number;
+}
+export class MembersDto {
+  @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true })
+  userIds!: string[];
+}
+export class RecordsQueryDto {
+  @IsOptional() @IsString() @Matches(KEY)
+  filterField?: string;
+
+  @IsOptional() @IsString() @MaxLength(200)
+  filterValue?: string;
+
+  @IsOptional() @IsString() @Matches(/^([a-z][a-z0-9_]{1,39}|title|updated_at)$/)
+  sort?: string;
+
+  @IsOptional() @IsIn(['asc', 'desc'])
+  dir?: 'asc' | 'desc';
+
+  @IsOptional() @Transform(({ value }) => Number(value)) @IsInt() @Min(1)
+  page?: number;
+}
+export class RecordWriteDto {
+  @IsObject()
+  values!: Record<string, unknown>;
+
+  @IsOptional() @IsInt() @Min(1)
+  version?: number;
+}
+
+/** Item 103: object definitions, for System admins (as request types). */
+@Controller('objects')
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+export class CustomObjectsAdminController {
+  constructor(private readonly objects: CustomObjectsService) {}
+
+  @Get()
+  @RequirePermissions('org.settings.manage')
+  list(@CurrentTenant() ctx: TenantContext) {
+    return this.objects.list(ctx);
+  }
+
+  @Post()
+  @RequirePermissions('org.settings.manage')
+  create(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: CreateObjectDto) {
+    ownSession(req);
+    const { key, ...s } = dto;
+    return this.objects.createObject(ctx, key, s);
+  }
+
+  @Get('available')
+  available(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.objects.available(ctx, req.user as ScopeUser);
+  }
+
+  @Get(':key')
+  @RequirePermissions('org.settings.manage')
+  get(@CurrentTenant() ctx: TenantContext, @Param('key') key: string) {
+    return this.objects.get(ctx, key.slice(0, 40));
+  }
+
+  @Put(':key/draft')
+  @RequirePermissions('org.settings.manage')
+  draft(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Body() dto: DraftDto) {
+    ownSession(req);
+    return this.objects.saveDraft(ctx, key.slice(0, 40), dto);
+  }
+
+  @Post(':key/publish')
+  @HttpCode(200)
+  @RequirePermissions('org.settings.manage')
+  publish(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string) {
+    ownSession(req);
+    return this.objects.publish(ctx, key.slice(0, 40));
+  }
+
+  @Post(':key/retire')
+  @HttpCode(200)
+  @RequirePermissions('org.settings.manage')
+  retire(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string) {
+    ownSession(req);
+    return this.objects.retire(ctx, key.slice(0, 40));
+  }
+
+  @Put(':key/members')
+  @RequirePermissions('org.settings.manage')
+  members(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Body() dto: MembersDto) {
+    ownSession(req);
+    return this.objects.setMembers(ctx, key.slice(0, 40), dto.userIds);
+  }
+}
+
+/** Item 103: records. Who reaches which record is the object's scope predicate (the service), not a route key. */
+@Controller('objects/:key/records')
+@UseGuards(JwtAuthGuard)
+export class CustomRecordsController {
+  constructor(private readonly objects: CustomObjectsService) {}
+
+  @Get()
+  list(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Query() q: RecordsQueryDto) {
+    return this.objects.records(ctx, req.user as ScopeUser, key.slice(0, 40), q);
+  }
+
+  @Get(':id')
+  get(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.objects.record(ctx, req.user as ScopeUser, key.slice(0, 40), id);
+  }
+
+  // Writes per company: 50 records a second at most (design note §5); bulk import comes later.
+  @Post()
+  @Throttle(OBJECT_WRITE_THROTTLE)
+  create(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Body() dto: RecordWriteDto) {
+    ownSession(req);
+    return this.objects.createRecord(ctx, req.user as ScopeUser, key.slice(0, 40), dto.values);
+  }
+
+  @Put(':id')
+  @Throttle(OBJECT_WRITE_THROTTLE)
+  update(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RecordWriteDto) {
+    ownSession(req);
+    return this.objects.updateRecord(ctx, req.user as ScopeUser, key.slice(0, 40), id, { values: dto.values, version: dto.version ?? 0 });
+  }
+
+  @Post(':id/delete')
+  @HttpCode(200)
+  remove(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Param('id', ParseUUIDPipe) id: string) {
+    ownSession(req);
+    return this.objects.removeRecord(ctx, req.user as ScopeUser, key.slice(0, 40), id);
+  }
+}

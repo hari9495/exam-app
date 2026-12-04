@@ -5,9 +5,11 @@
 const SKIP_TABLE = /(session|token|mfa|webauthn|passkey|otp|password|api_key|secret|recovery|credential|company_exports|support_)/i;
 /** Columns that hold a secret, a hash of one, or a file's storage reference. */
 const SKIP_COLUMN = /(password|secret|token|hash|otp|private_key|credential|totp|recovery|cipher|encrypted|file_ref|storage_key)/i;
+/** Item 103: a custom record's Confidential and Special values (Special sealed) stay at rest, as encrypted fields do. */
+const SKIP_EXACT = new Set(['protected']);
 
 export const exportTable = (table: string) => !SKIP_TABLE.test(table);
-export const exportColumn = (column: string, dataType: string) => dataType !== 'bytea' && !SKIP_COLUMN.test(column);
+export const exportColumn = (column: string, dataType: string) => dataType !== 'bytea' && !SKIP_COLUMN.test(column) && !SKIP_EXACT.has(column);
 
 /** shortcut: at most this many rows per table go in one export (the manifest says when a table was cut); upgrade to a streamed archive when a customer reaches it. */
 export const MAX_ROWS_PER_TABLE = 50_000;

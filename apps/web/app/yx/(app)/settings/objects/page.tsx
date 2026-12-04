@@ -1,0 +1,36 @@
+'use client';
+
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ObjectBuilderScreen } from '@yukthix/ui/frame';
+import { rulesState } from '../../../../../lib/yx-rules-admin';
+import { toDefinition, toDraft, useObjects, useObjectsWrite, type ApiObject } from '../../../../../lib/yx-objects';
+
+// Settings › Customisation › Custom objects (item 103 part 1, PLT-22 live): the company's objects, each a draft until
+// published (the API checks the definition and the limits again on publish).
+export default function YxObjectsPage() {
+  const router = useRouter();
+  const all = useObjects<(ApiObject & { status: string })[]>('');
+  const key = useSearchParams()?.get('key') ?? all.data?.[0]?.key ?? null;
+  const one = useObjects<ApiObject>(key ? `/${encodeURIComponent(key)}` : null);
+  const write = useObjectsWrite();
+  const open = (k: string) => router.push(`/yx/settings/objects?key=${encodeURIComponent(k)}`);
+  const state = all.isError ? rulesState(all) : !all.data ? 'loading' : key && !one.data ? (one.isError ? rulesState(one) : 'loading') : 'ready';
+  return (
+    <ObjectBuilderScreen
+      live={{
+        state: state === 'not-found' ? 'error' : state,
+        onRetry: () => void (all.refetch(), one.refetch()),
+        objects: (all.data ?? []).map((o) => ({ key: o.key, label: o.label, status: o.status })),
+        data: one.data ? toDraft(one.data) : null,
+        onOpen: open,
+        onCreate: async (input) => {
+          await write('', 'POST', input);
+          open(input.key);
+        },
+        onSave: (d) => write(`/${encodeURIComponent(d.key)}/draft`, 'PUT', { label: d.label, pluralLabel: d.pluralLabel, scopeModel: d.scopeModel, personField: d.personField, titleField: d.titleField, selfService: d.selfService, definition: toDefinition(d), version: one.data?.version ?? d.version }),
+        onPublish: () => write(`/${encodeURIComponent(key!)}/publish`, 'POST'),
+        onOpenRecords: () => router.push(`/yx/objects/${encodeURIComponent(key!)}`),
+      }}
+    />
+  );
+}

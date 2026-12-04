@@ -344,7 +344,7 @@ describe('buildNav: Settings', () => {
   });
 
   it('the settings admin gets the S-7 pages (no retired Company rules), Countries and Translations; set-up pages follow their keys', () => {
-    expect(labels(nav(['org.settings.manage']), 'settings')).toEqual(['All settings', 'Set-up hub', 'Modules', 'Legal entities', 'Locations', 'Structure', 'Countries', 'Translations', 'Company & branding', 'Employee records', 'Set-up hub settings', 'Document types', 'Notifications', 'Policies', 'Help and tips', 'Expense settings', 'Performance settings', 'Assessment settings', 'Custom fields', 'Request types', 'Approvals', 'Access requests', 'Directory & privacy', 'Security rules', 'Onboarding & probation', 'Job changes & transfers', 'Exit & lifecycle policies', 'Assets', 'Employee relations & cases', 'Audit & data retention', 'Approval policies', 'Approval limits', 'Automations', 'Run log', 'Workflows', 'Lookup tables', 'Validation rules', 'Recycle bin', 'Attendance modes', 'Check-in & devices', 'Shifts & patterns', 'Weekly offs', 'Late & regularisation', 'Leave types', 'Holiday calendars', 'Leave year', 'Projects & timesheets', 'Visitors', 'Payroll policies', 'Payslip settings', 'Tax', 'Bonus & loan rules', 'Accounting & costing', 'Contract labour', 'Benefits & FBP', 'Hiring', 'Staffing desk']);
+    expect(labels(nav(['org.settings.manage']), 'settings')).toEqual(['All settings', 'Set-up hub', 'Modules', 'Legal entities', 'Locations', 'Structure', 'Countries', 'Translations', 'Company & branding', 'Employee records', 'Set-up hub settings', 'Document types', 'Notifications', 'Policies', 'Help and tips', 'Expense settings', 'Performance settings', 'Assessment settings', 'Custom fields', 'Request types', 'Custom objects', 'Approvals', 'Access requests', 'Directory & privacy', 'Security rules', 'Onboarding & probation', 'Job changes & transfers', 'Exit & lifecycle policies', 'Assets', 'Employee relations & cases', 'Audit & data retention', 'Approval policies', 'Approval limits', 'Automations', 'Run log', 'Workflows', 'Lookup tables', 'Validation rules', 'Recycle bin', 'Attendance modes', 'Check-in & devices', 'Shifts & patterns', 'Weekly offs', 'Late & regularisation', 'Leave types', 'Holiday calendars', 'Leave year', 'Projects & timesheets', 'Visitors', 'Payroll policies', 'Payslip settings', 'Tax', 'Bonus & loan rules', 'Accounting & costing', 'Contract labour', 'Benefits & FBP', 'Hiring', 'Staffing desk']);
     // Settings 6.1 Hiring: recruiting, hiring admins and HR read it (the API decides who changes it).
     expect(labels(nav(['ats.settings.manage']), 'settings')).toEqual(['All settings', 'Hiring']);
     // AS-2 (Settings 6.5): a test owner with only the assessments settings key gets that page and nothing else.
@@ -778,6 +778,10 @@ describe('Platform tools group 3: the rules pages in Settings', () => {
     expect(activeLink(nav(['org.settings.manage']), '/yx/settings/request-types/abc')?.link.label).toBe('Request types');
     expect(link(nav(['employee.change.manage']), 'request-types')).toBeUndefined();
     expect(link(nav(['org.settings.manage'], { support: true }), 'request-types')).toBeUndefined();
+    // Item 103: Custom objects sit beside Request types for System admins (not in a support session).
+    expect(link(nav(['org.settings.manage']), 'custom-objects')?.href).toBe('/yx/settings/objects');
+    expect(link(nav(['employee.change.manage']), 'custom-objects')).toBeUndefined();
+    expect(link(nav(['org.settings.manage'], { support: true }), 'custom-objects')).toBeUndefined();
     // Group 3 part 2: lookup tables and validation rules, the same key.
     expect(link(nav(['org.settings.manage']), 'lookup-tables')?.href).toBe('/yx/settings/lookup-tables');
     expect(activeLink(nav(['org.settings.manage']), '/yx/settings/lookup-tables/abc')?.link.label).toBe('Lookup tables');
