@@ -18,6 +18,8 @@ export type Product = {
   unit: string;
   groups: FeatureGroup[];
   proof: { title: string; body: string }[];
+  // A design screen with demo data from the Kaveri Foods sample company.
+  screen: { src: string; alt: string; caption: string };
 };
 
 export const PRODUCTS: Product[] = [
@@ -39,6 +41,7 @@ export const PRODUCTS: Product[] = [
       { title: 'Your rules, not ours', body: 'Leave, attendance and pay policies are settings you change, with a starter template to begin from. The law is the floor.' },
       { title: 'A trail you can show an auditor', body: 'Every payroll change is recorded in a log that cannot be edited afterwards.' },
     ],
+    screen: { src: '/screens/pay-variance.webp', alt: 'YukthiX HR payroll run for September in review: six employees whose net pay changed by more than 10% since August, each with the cause and an Acknowledge button.', caption: 'Before you approve a payroll run, every big change in net pay is listed with its cause, and someone has to acknowledge it.' },
   },
   {
     slug: 'hire',
@@ -58,6 +61,7 @@ export const PRODUCTS: Product[] = [
       { title: 'One record from candidate to employee', body: 'When an offer is accepted, the details carry into YukthiX HR. Nobody types them in twice.' },
       { title: 'Priced per recruiter seat', body: 'Open as many jobs as you need. Hiring managers and interviewers are included.' },
     ],
+    screen: { src: '/screens/hire-pipeline.webp', alt: 'YukthiX Hire pipeline for a Senior QA Engineer role: candidate cards in Applied, Screening, Assessment, AI round and Panel columns, each with test scores and the next step.', caption: 'One pipeline per role. Test results and panel scores sit on each card, and the next step is always written down.' },
   },
   {
     slug: 'assess',
@@ -76,6 +80,7 @@ export const PRODUCTS: Product[] = [
       { title: 'You pay for each attempt', body: 'Each attempt a candidate starts costs ₹96. A month with no tests costs nothing.' },
       { title: 'Your invigilators, our tools', body: 'Your own staff watch live sessions in a console built for it.' },
     ],
+    screen: { src: '/screens/assess-incident.webp', alt: 'YukthiX Assess integrity review for one test attempt: camera, screen and phone recordings, a timeline of flags with times, and a decision form a reviewer must fill in with a reason.', caption: 'A flagged attempt, with the recordings and timeline beside it. The score is a review aid; a reviewer records the decision and the reason.' },
   },
 ];
 

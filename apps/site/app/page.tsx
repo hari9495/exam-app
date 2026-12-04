@@ -5,6 +5,7 @@ import { PRODUCTS, SITE_URL, VALUES } from '../lib/content';
 import { formatMoney, productMonthly } from '../lib/price';
 import { TickList } from '../components/Tick';
 import { Cta } from '../components/Cta';
+import { Screen } from '../components/Screen';
 
 export const metadata: Metadata = { alternates: { canonical: '/' } };
 
@@ -97,6 +98,20 @@ export default function Home() {
       <section className="section tint">
         <div className="wrap">
           <div className="head reveal">
+            <h2>The first screen an HR manager sees</h2>
+            <p>What needs a decision today, attendance, payroll readiness and who joins this week, for a 248-person sample company.</p>
+          </div>
+          <Screen
+            src="/screens/hr-home.webp"
+            alt="YukthiX home for an HR manager: a list of requests needing action, today's attendance with clock-out, counts of attendance exceptions and employees not ready for payroll, due dates and this week's joiners."
+            caption="Every request waiting on you, with its due date. Sample company and names."
+          />
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="wrap">
+          <div className="head reveal">
             <h2>How we work with you</h2>
             <p>Six promises that decide how YukthiX is built and sold.</p>
           </div>
@@ -111,7 +126,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="section">
+      <section className="section tint">
         <div className="wrap split">
           <div>
             <h2>Built for Indian payroll first</h2>

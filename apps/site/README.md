@@ -29,6 +29,7 @@ Demo requests are stored by the API and emailed to `LEADS_NOTIFICATION_EMAIL`.
 - Copy: `lib/content.ts`, written to BRAND-GUIDELINES §2 (plain words, sentence case, never "users", "tiers" or "free").
 - Prices: `lib/price.ts` (₹96 / $1 per unit; minimums ₹499 / ₹999 / ₹999, spec D18 and YX-BILL-14).
 - Look: `app/globals.css`, tokens from BRAND-GUIDELINES §3.2 and the DESIGN-SYSTEM §0 banned list.
+- Screens: `public/screens/*.webp`, captured from the yx-ui Storybook design screens (Kaveri Foods demo company, made-up names) at 1440×900, 2× scale, resized to 1600 px wide. Stories: plt-02 HR home, pay-03 variance, hir-04 recruiter pipeline, prc-17 integrity review. Recapture them when those screens change, and swap in live-app shots once the live screens match the design.
 
 ## To confirm before launch
 

@@ -4,6 +4,7 @@ import { PRODUCTS, type Product } from '../lib/content';
 import { formatMoney, PRODUCTS as PRICES } from '../lib/price';
 import { TickList } from './Tick';
 import { Cta } from './Cta';
+import { Screen } from './Screen';
 
 const find = (slug: Product['slug']) => PRODUCTS.find((p) => p.slug === slug)!;
 
@@ -34,6 +35,12 @@ export function ProductPage({ slug }: { slug: Product['slug'] }) {
             <Link className="btn btn-primary" href="/contact/">Book a demo</Link>
             <Link className="btn btn-secondary" href="/pricing/">Work out your price</Link>
           </div>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="wrap">
+          <Screen {...p.screen} />
         </div>
       </section>
 
