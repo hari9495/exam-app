@@ -116,9 +116,19 @@ export function payGap(rows: readonly { group: string; grade: string; pay: numbe
   const all = rows.map((r) => r.pay);
   const allMean = all.length ? all.reduce((a, b) => a + b, 0) / all.length : 0;
   const allMedian = all.length ? median(all) : 0;
+  // Answer 3069: a group under `min` people shows no numbers ("too few to show"). Secondary suppression: one hidden group
+  // could be worked out from the overall figures and the shown groups, so while exactly one is hidden the smallest
+  // shown group is hidden too (as the attrition split does).
+  const size = (g: string) => rows.filter((r) => r.group === g).length;
+  const hide = new Set(groups.filter((g) => size(g) < Math.max(min, 5)));
+  while (hide.size === 1) {
+    const next = groups.filter((g) => !hide.has(g)).sort((a, b) => size(a) - size(b))[0];
+    if (!next) break;
+    hide.add(next);
+  }
   return groups.map((g) => {
     const mine = rows.filter((r) => r.group === g);
-    if (mine.length < min) return { group: g, count: null, suppressed: true as const };
+    if (hide.has(g)) return { group: g, count: null, suppressed: true as const };
     const pays = mine.map((r) => r.pay);
     const mean = pays.reduce((a, b) => a + b, 0) / pays.length;
     // Adjusted: each person against their grade's median, averaged.

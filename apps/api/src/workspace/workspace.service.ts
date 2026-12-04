@@ -24,6 +24,7 @@ import { ApprovalsEngine } from '../workflow/approvals-engine.service';
 import { DeskAccessService, visibleTickets } from '../service-desk/desk-access';
 import { StatutoryFilingsService } from '../payroll/statutory-filings.service';
 import { ExpensePaymentsService } from '../expenses/payments.service';
+import { FieldAccessService } from '../field-access/field-access.service';
 
 export interface SearchHit {
   id: string;
@@ -117,6 +118,7 @@ export class WorkspaceService {
     private readonly history: EmployeeHistoryService,
     private readonly people: PeopleService,
     private readonly moduleRef: ModuleRef,
+    private readonly fieldAccess: FieldAccessService,
   ) {}
 
   // Each widget asks the module that owns the data, with that module's own permission and scope rules.
@@ -409,11 +411,13 @@ export class WorkspaceService {
         WHERE e.organization_id = ${org}::uuid AND e.id <> ${me.id}::uuid
           AND EXISTS (SELECT 1 FROM employments m WHERE m.organization_id = e.organization_id AND m.employee_id = e.id AND m.exited_on IS NULL)`;
       const days = Array.from({ length: 7 }, (_, i) => addDays(today, i));
+      // Answer 3069: no birthday where the company caps the date of birth below View for this viewer.
+      const bdays = await this.fieldAccess.birthdaysShown(tx, c, user, rows.filter((r) => r.dob && !r.hide).map((r) => r.id));
       const out: NonNullable<HomeWidgets['celebrations']> = [];
       for (const r of rows) {
         const name = r.preferred_name || [r.given_name, r.family_name].filter(Boolean).join(' ');
         const md = (d: Date) => d.toISOString().slice(5, 10);
-        const birthday = r.dob && !r.hide ? days.find((d) => d.slice(5) === md(r.dob!)) : undefined;
+        const birthday = r.dob && !r.hide && bdays.has(r.id) ? days.find((d) => d.slice(5) === md(r.dob!)) : undefined;
         if (birthday) out.push({ id: `b-${r.id}`, name, kind: 'birthday', on: birthday });
         const anniversary = r.joined_on ? days.find((d) => d.slice(5) === md(r.joined_on!) && d.slice(0, 4) > r.joined_on!.toISOString().slice(0, 4)) : undefined;
         if (anniversary) out.push({ id: `a-${r.id}`, name, kind: 'anniversary', on: anniversary, years: Number(anniversary.slice(0, 4)) - r.joined_on!.getUTCFullYear() });

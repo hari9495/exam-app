@@ -21,6 +21,7 @@ import { NUDGE_LIMIT_DEFAULT, NUDGE_LIMIT_KEY, NUDGE_RETURN_DEFAULT, NUDGE_RETUR
 import { INVITE_EXPIRE_KEY } from './staff-roles.service';
 import { PlatformStaffGuard } from './platform-staff.guard';
 import { ASK_MODEL_DEFAULT, ASK_MODEL_KEY, ASK_MODEL_PATTERN, ASK_SETTINGS } from '../help/assistant/assistant-settings';
+import { LEGACY_OFF_DEFAULT, LEGACY_OFF_KEY, isoDay } from '../public-api/legacy-key';
 
 // Answer 1125: Console › Platform settings. Every YukthiX-wide value in one list: the customer-success alerts (C-2), the
 // breach reminders (C-4) and the maintenance rules (C-5). Each is checked against its own allowed range; a change needs
@@ -96,6 +97,16 @@ export const PLATFORM_SETTING_DEFS: Record<string, Def> = {
   [ANALYTICS_WINDOW_KEY]: whole('Product analytics: count use over the last (days)', ANALYTICS_WINDOW_DEFAULT, 7, 180),
   [ANALYTICS_MIN_KEY]: whole('Product analytics: hide any group of fewer than this many companies', ANALYTICS_MIN_DEFAULT, 5, 50),
   [SALES_REPLY_KEY]: whole('Sales assist: reply to a Talk to us request within (hours)', SALES_REPLY_DEFAULT, 4, 72),
+  // Answer 3048: the day the older single company API key stops working (90 days after named keys ship).
+  [LEGACY_OFF_KEY]: {
+    label: 'Public API: the older single company key stops working on (date)',
+    default: LEGACY_OFF_DEFAULT,
+    allowed: 'a date as YYYY-MM-DD',
+    check: (raw) => {
+      const v = isoDay(raw);
+      return v ? { value: v } : { error: 'Older API key switch-off: give a date as YYYY-MM-DD.' };
+    },
+  },
   [NUDGE_RETURN_KEY]: whole('Nudges: days before a nudge put away with Not now may show again (0 = never)', NUDGE_RETURN_DEFAULT, 0, 90),
 };
 

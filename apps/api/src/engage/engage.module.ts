@@ -10,6 +10,7 @@ import { CelebrationsService } from './celebrations.service';
 import { FeedService } from './feed.service';
 import { KudosService } from './kudos.service';
 import { AnnouncementsService } from './announcements.service';
+import { FieldAccessModule } from '../field-access/field-access.module';
 
 const QUEUE = 'engage-jobs';
 
@@ -53,7 +54,7 @@ export class EngageJobs implements OnModuleInit, OnModuleDestroy {
 
 // Batch G2 (M09 Engage): announcements (item 12); the feed, kudos, surveys and celebrations follow.
 @Module({
-  imports: [AuthModule, NotificationsModule],
+  imports: [AuthModule, NotificationsModule, FieldAccessModule],
   controllers: [AnnouncementsController, MyEngageController, ModerationController, SurveysController],
   providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, AnnouncementsService, FeedService, KudosService, SurveysService, CelebrationsService, EngageJobs],
 })

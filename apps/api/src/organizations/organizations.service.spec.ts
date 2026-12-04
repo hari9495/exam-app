@@ -1505,6 +1505,14 @@ describe('OrganizationsService', () => {
   });
 
   describe('generateApiKey', () => {
+    beforeEach(() => jest.spyOn(service as any, 'legacyOffDay').mockResolvedValue('2999-12-31'));
+
+    it('answer 3048: from the switch-off day no new older key is made, and the refusal says how to move', async () => {
+      jest.spyOn(service as any, 'legacyOffDay').mockResolvedValue('2000-03-03');
+      await expect(service.generateApiKey({ organizationId: 'org-1', isSuperAdmin: false }, 'user-1')).rejects.toThrow(/switched off on 3 March 2000\. Create a named key/);
+      expect(prisma.organization.update).not.toHaveBeenCalled();
+    });
+
     it('stores a hashed key and returns the full key exactly once', async () => {
       prisma.organization.update.mockResolvedValue({ id: 'org-1' });
 

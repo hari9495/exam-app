@@ -215,6 +215,8 @@ export interface QueueDocument {
   /** How many files were uploaded over time (a person's documents). */
   versions?: number;
   version: number;
+  /** Answer 3067: on file, but field access keeps its file closed to this viewer. */
+  masked?: boolean;
 }
 
 export interface TemplateTask {

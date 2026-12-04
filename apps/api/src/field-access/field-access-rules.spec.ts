@@ -1,4 +1,4 @@
-import { NO_CAP, capFor, ceilingOf, effective, fieldOf, isOpening, maskFor, maskValue, type Cap, type Relation } from './field-access-rules';
+import { NO_CAP, capFor, ceilingOf, customField, effective, floorName, fieldOf, isOpening, maskFor, maskValue, type Cap, type Relation } from './field-access-rules';
 
 // Item 106: the pure field access rules (caps only narrow; the floor; who is matched; opening vs closing).
 const rel = (o: Partial<Relation> = {}): Relation => ({ self: false, manager: false, sameEntity: false, roles: [], acting: false, admin: false, ...o });
@@ -97,4 +97,22 @@ describe('field access rules', () => {
     expect(capFor('personalPhone', rel({ manager: true, roles: noKey }), r, PER)).toBe('hidden');
     expect(capFor('personalPhone', rel({ manager: true, roles: roles('p1') }), r, PER)).toBe('edit'); // a role with the key and no row: roles add up
   });
+
+  it('custom fields (3061): keyed by definition id, opened by their class key, capped like built-in ones; Confidential takes the floor', () => {
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const conf = customField({ id, label: 'Blood group', dataClass: 'confidential', fieldType: 'text' });
+    const pers = customField({ id: '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed', label: 'T-shirt size', dataClass: 'personal', fieldType: 'select' });
+    expect(conf.key).toBe(`custom:${id}`);
+    expect(floorName(conf)).toBe('a Confidential company field');
+    expect(ceilingOf(conf, 'role:p1', [])).toBe('masked');
+    expect(ceilingOf(conf, 'role:p1', ID)).toBe('edit');
+    expect(ceilingOf(conf, 'manager', ID)).toBe('masked');
+    expect(ceilingOf(pers, 'role:p1', [])).toBe('edit');
+    expect(pers).toMatchObject({ baseKeys: PER, fixedMask: true, group: 'Additional details' });
+    expect(conf.baseKeys).toEqual(ID);
+    const r = rules({ [`${conf.key}|role:p1`]: { level: 'hidden', reach: 'company' } });
+    expect(capFor(conf.key, rel({ roles: roles('p1') }), r, conf.baseKeys)).toBe('hidden');
+    expect(capFor(pers.key, rel({ roles: roles('p1') }), r, pers.baseKeys)).toBe('edit');
+  });
 });
+
