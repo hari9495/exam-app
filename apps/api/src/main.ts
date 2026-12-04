@@ -36,9 +36,11 @@ async function bootstrap() {
   app.use(urlencoded({ extended: true, limit: JSON_BODY_LIMIT }));
   app.use(cookieParser());
   // The web app at WEB_ORIGIN, and (YX_BASE_DOMAIN set) at each company's https://<slug>.<base>.
+  // SITE_ORIGIN: the static marketing site (apps/site), whose demo form posts to /leads.
   const companyOrigins = companyOriginPattern();
+  const extraOrigins = [process.env.SITE_ORIGIN, companyOrigins].filter(Boolean) as (string | RegExp)[];
   app.enableCors({
-    origin: companyOrigins ? [process.env.WEB_ORIGIN ?? '', companyOrigins].filter(Boolean) : process.env.WEB_ORIGIN,
+    origin: extraOrigins.length ? [process.env.WEB_ORIGIN ?? '', ...extraOrigins].filter(Boolean) : process.env.WEB_ORIGIN,
     credentials: true,
     exposedHeaders: ['Content-Disposition'],
   });
