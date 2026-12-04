@@ -1,10 +1,11 @@
 // Platform tools group 1 part 1, live: a company's own request types (PLT-24) for System admins. The list (status,
 // published version, fields, route), and the builder: the form on the shared forms builder (P18; the server checks it),
 // who raises it and its risk; the approval route from the approval policy editor (PLT-12, the starter route until one is
-// saved); the effect (part 1: kept as a record). Save keeps a draft; Publish freezes the next version, which requests
-// made with it keep. A retired type stays with its versions.
+// saved); the effects on approval (part 3: kept as a record, plus up to three from the allow-list: a desk task, a document
+// asked of the person, a pay input Payroll checks). Save keeps a draft; Publish freezes the next version (effects
+// included), which requests made with it keep. A retired type stays with its versions.
 import { useState } from 'react';
-import { ArrowLeft, Plus } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import { Button } from '../../components/button';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { Badge } from '../../components/display';
@@ -136,6 +137,20 @@ export function LiveRequestTypesScreen({ live }: { live: LiveRequestTypes }) {
 
 /* ------------------------------------------------------------------ the builder */
 
+/** Part 3: what an approved request does, from the server's allow-list only. */
+export type RequestEffect =
+  | { kind: 'desk_request'; itemId: string }
+  | { kind: 'document_request'; typeKey: string }
+  | { kind: 'pay_input'; componentCode: string; amountField: string; monthField: string | null };
+type Option = { value: string; label: string };
+export interface RequestEffectOptions {
+  max: number;
+  kinds: { value: RequestEffect['kind']; label: string; repeatSafe: boolean }[];
+  deskItems: Option[];
+  documentTypes: Option[];
+  payComponents: Option[];
+}
+
 export interface RequestTypeRecord {
   id: string;
   name: string;
@@ -145,6 +160,8 @@ export interface RequestTypeRecord {
   mobile: boolean;
   attachments: boolean;
   effect: string;
+  effects: RequestEffect[];
+  effectOptions: RequestEffectOptions;
   status: 'draft' | 'published' | 'retired' | string;
   publishedVersion: number | null;
   version: number;
@@ -162,6 +179,7 @@ export interface RequestTypeDraft {
   mobile: boolean;
   attachments: boolean;
   form: FormDef;
+  effects: RequestEffect[];
 }
 export interface LiveRequestType {
   state: LoadState | 'not-found';
@@ -176,6 +194,100 @@ export interface LiveRequestType {
 }
 
 const fieldCount = (f: FormDef) => f.sections.flatMap((s) => s.fields).filter((x) => x.type !== 'separator').length;
+const blankEffect = (kind: RequestEffect['kind']): RequestEffect =>
+  kind === 'desk_request' ? { kind, itemId: '' } : kind === 'document_request' ? { kind, typeKey: '' } : { kind, componentCode: '', amountField: '', monthField: null };
+/** An effect still missing a choice (the server checks the rest when it is saved). */
+const effectIncomplete = (e: RequestEffect) => (e.kind === 'desk_request' ? !e.itemId : e.kind === 'document_request' ? !e.typeKey : !e.componentCode || !e.amountField);
+
+/**
+ * The effects on approval: up to `max`, one line each; an effect's settings open in a drawer (the step fits 1278 x 635:
+ * desk walk 3 Dec 2026). A Sensitive field is never offered to feed Payroll.
+ */
+export function EffectsEditor({ effects, options, form, onChange, tried }: { effects: RequestEffect[]; options: RequestEffectOptions; form: FormDef; onChange: (effects: RequestEffect[]) => void; tried?: boolean }) {
+  const t = useYxT('requestTypes');
+  const [editing, setEditing] = useState<number | null>(null);
+  const fields = form.sections.flatMap((s) => s.fields).filter((f) => !f.sensitive);
+  const numbers = fields.filter((f) => f.type === 'number').map((f) => ({ value: f.key, label: f.label }));
+  const dates = fields.filter((f) => f.type === 'date').map((f) => ({ value: f.key, label: f.label }));
+  const labelOf = (k: RequestEffect['kind']) => options.kinds.find((x) => x.value === k)?.label ?? k;
+  const nameIn = (list: Option[], v: string) => list.find((o) => o.value === v)?.label ?? v;
+  const summary = (e: RequestEffect) =>
+    e.kind === 'desk_request' ? nameIn(options.deskItems, e.itemId) : e.kind === 'document_request' ? nameIn(options.documentTypes, e.typeKey) : t('effectPaySummary', { component: nameIn(options.payComponents, e.componentCode), field: nameIn(numbers, e.amountField) });
+  const put = (i: number, e: RequestEffect) => onChange(effects.map((x, j) => (j === i ? e : x)));
+  const e = editing === null ? null : effects[editing];
+  const need = (missing: boolean) => (missing ? t('effectChoose') : null);
+  return (
+    <div className="yx-plt-stack">
+      {effects.length > 0 && (
+        <ul className="yx-plt-list" aria-label={t('stepEffect')}>
+          {effects.map((x, i) => (
+            <li key={`${i}-${x.kind}`}>
+              <span className="yx-plt-list__main">
+                <span>
+                  <strong>{t('effectN', { n: i + 1, kind: labelOf(x.kind) })}</strong> · <span className={tried && effectIncomplete(x) ? 'yx-plt-error' : 'yx-plt-muted'}>{effectIncomplete(x) ? t('effectChoose') : summary(x)}</span>
+                </span>
+              </span>
+              <Button size="sm" onClick={() => setEditing(i)}>
+                {t('effectEdit')}
+              </Button>
+              <Button size="sm" icon={Trash2} onClick={() => onChange(effects.filter((_, j) => j !== i))}>
+                {t('effectRemove')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {effects.length < options.max && (
+        <div className="yx-plt-row" role="group" aria-label={t('effectAdd')}>
+          {options.kinds.map((k) => (
+            <Button key={k.value} icon={Plus} onClick={() => (onChange([...effects, blankEffect(k.value)]), setEditing(effects.length))}>
+              {k.label}
+            </Button>
+          ))}
+        </div>
+      )}
+      <Drawer
+        open={e != null}
+        onOpenChange={(o) => !o && setEditing(null)}
+        title={e ? t('effectN', { n: editing! + 1, kind: labelOf(e.kind) }) : ''}
+        footer={
+          <Button variant="primary" onClick={() => setEditing(null)}>
+            {t('effectDone')}
+          </Button>
+        }
+      >
+        {e && editing !== null && (
+          <div className="yx-plt-stack">
+            {e.kind === 'desk_request' && (
+              <FormField label={t('effectDeskItem')} required helper={t('effectDeskHelp')} error={need(!e.itemId)}>
+                <Select options={options.deskItems} value={e.itemId || null} onChange={(v) => put(editing, { ...e, itemId: v ?? '' })} placeholder={options.deskItems.length ? t('effectPick') : t('effectNoItems')} searchable />
+              </FormField>
+            )}
+            {e.kind === 'document_request' && (
+              <FormField label={t('effectDocType')} required helper={t('effectDocHelp')} error={need(!e.typeKey)}>
+                <Select options={options.documentTypes} value={e.typeKey || null} onChange={(v) => put(editing, { ...e, typeKey: v ?? '' })} placeholder={t('effectPick')} searchable />
+              </FormField>
+            )}
+            {e.kind === 'pay_input' && (
+              <>
+                <FormField label={t('effectComponent')} required error={need(!e.componentCode)}>
+                  <Select options={options.payComponents} value={e.componentCode || null} onChange={(v) => put(editing, { ...e, componentCode: v ?? '' })} placeholder={t('effectPick')} searchable />
+                </FormField>
+                <FormField label={t('effectAmount')} required helper={numbers.length ? undefined : t('effectNoNumber')} error={need(!e.amountField)}>
+                  <Select options={numbers} value={e.amountField || null} onChange={(v) => put(editing, { ...e, amountField: v ?? '' })} placeholder={t('effectPick')} />
+                </FormField>
+                <FormField label={t('effectMonth')} optional helper={t('effectMonthHelp')}>
+                  <Select options={dates} value={e.monthField} onChange={(v) => put(editing, { ...e, monthField: v })} placeholder={t('effectThisMonth')} clearable />
+                </FormField>
+                <p className="yx-plt-muted">{t('effectPayNote')}</p>
+              </>
+            )}
+          </div>
+        )}
+      </Drawer>
+    </div>
+  );
+}
 
 export function LiveRequestTypeBuilder({ live }: { live: LiveRequestType }) {
   const t = useYxT('requestTypes');
@@ -189,7 +301,7 @@ export function LiveRequestTypeBuilder({ live }: { live: LiveRequestType }) {
 function Builder({ live, data }: { live: LiveRequestType; data: RequestTypeRecord }) {
   const t = useYxT('requestTypes');
   const toast = useToastIfAny();
-  const [d, setD] = useState<RequestTypeDraft>({ name: data.name, description: data.description, risk: data.risk, raisedBy: data.raisedBy, mobile: data.mobile, attachments: data.attachments, form: data.form });
+  const [d, setD] = useState<RequestTypeDraft>({ name: data.name, description: data.description, risk: data.risk, raisedBy: data.raisedBy, mobile: data.mobile, attachments: data.attachments, form: data.form, effects: data.effects ?? [] });
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -201,6 +313,7 @@ function Builder({ live, data }: { live: LiveRequestType; data: RequestTypeRecor
   };
   const retired = data.status === 'retired';
   const nameProblem = d.name.trim().length < 3 ? t('errName') : null;
+  const effectProblem = d.effects.some(effectIncomplete) ? t('effectIncomplete') : null;
   const fields = fieldCount(d.form);
   const run = async (fn: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -220,7 +333,7 @@ function Builder({ live, data }: { live: LiveRequestType; data: RequestTypeRecor
   const saveDraft = async (): Promise<number> => (dirty ? (await live.onSave({ ...d, name: d.name.trim(), description: d.description?.trim() || null }, data.version)).version : data.version);
   const save = async (exit: boolean) => {
     setTried(true);
-    if (nameProblem) return;
+    if (nameProblem || effectProblem) return;
     if (await run(async () => void (await saveDraft()), t('saved'))) {
       setDirty(false);
       if (exit) live.onBack();
@@ -228,7 +341,7 @@ function Builder({ live, data }: { live: LiveRequestType; data: RequestTypeRecor
   };
   const publish = () => {
     setTried(true);
-    if (nameProblem || !fields) return;
+    if (nameProblem || effectProblem || !fields) return;
     void run(async () => {
       const v = await saveDraft();
       await live.onPublish(v);
@@ -283,7 +396,7 @@ function Builder({ live, data }: { live: LiveRequestType; data: RequestTypeRecor
           layout="horizontal"
           finishLabel={t('publish', { version: (data.publishedVersion ?? 0) + 1 })}
           finishing={busy}
-          finishBlocked={!fields ? t('needField') : nameProblem ?? undefined}
+          finishBlocked={!fields ? t('needField') : nameProblem ?? effectProblem ?? undefined}
           onFinish={publish}
           onSaveAndExit={() => void save(true)}
           review={{ title: t('reviewTitle'), note: (
@@ -351,13 +464,11 @@ function Builder({ live, data }: { live: LiveRequestType; data: RequestTypeRecor
             {
               id: 'effect',
               title: t('stepEffect'),
+              description: t('effectsIntro', { max: data.effectOptions.max }),
               content: (
-                <div className="yx-plt-stack">
-                  <RadioGroup aria-label={t('stepEffect')} value="record" onChange={() => undefined} options={[{ value: 'record', label: t('effectRecord'), description: t('effectRecordText') }]} />
-                  <p className="yx-plt-muted">{t('effectLater')}</p>
-                </div>
+                <EffectsEditor effects={d.effects} options={data.effectOptions} form={d.form} onChange={(effects) => set({ effects })} tried={tried} />
               ),
-              summary: <p className="yx-plt-p">{t('effectRecord')}</p>,
+              summary: <p className="yx-plt-p">{d.effects.length ? d.effects.map((e) => data.effectOptions.kinds.find((k) => k.value === e.kind)?.label ?? e.kind).join(' · ') : t('effectRecord')}</p>,
             },
           ]}
         />

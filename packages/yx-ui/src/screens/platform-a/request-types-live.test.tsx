@@ -98,3 +98,66 @@ describe('PLT-24 request-type builder (live)', () => {
     await waitFor(() => expect(live.onRetire).toHaveBeenCalledWith(6));
   });
 });
+
+describe('PLT-24 effects on approval (live, part 3)', () => {
+  const toEffects = async (u: ReturnType<typeof userEvent.setup>) => {
+    await u.click(screen.getByRole('button', { name: 'Continue' }));
+    await u.click(screen.getByRole('button', { name: 'Continue' }));
+  };
+  it('lists the effects one per line; adds a document request in a drawer; saves them with the draft', async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const live = builderOf();
+    render(<RequestTypeBuilderScreen live={live} />);
+    await toEffects(u);
+    const list = screen.getByRole('list', { name: 'Effect on approval' });
+    expect(within(list).getByText('Effect 1: Task on a service desk')).toBeInTheDocument();
+    expect(within(list).getByText('Issue uniform from stores')).toBeInTheDocument();
+    expect(within(list).getByText('Uniform allowance (uniform_allow), amount from Quantity')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Ask for a document' }));
+    const drawer = screen.getByRole('dialog');
+    expect(within(drawer).getByText('Effect 3: Ask for a document')).toBeInTheDocument();
+    await u.click(within(drawer).getByRole('combobox', { name: /Document to ask for/ }));
+    await u.click(screen.getByRole('option', { name: 'Medical certificate' }));
+    await u.click(within(drawer).getByRole('button', { name: 'Done' }));
+    expect(within(screen.getByRole('list', { name: 'Effect on approval' })).getByText('Medical certificate')).toBeInTheDocument();
+    // At the limit, no more can be added.
+    expect(screen.queryByRole('group', { name: 'Add an effect' })).toBeNull();
+    await u.click(screen.getAllByRole('button', { name: 'Edit' })[1]);
+    expect(within(screen.getByRole('dialog')).getByText(/nothing is paid automatically/)).toBeInTheDocument();
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Done' }));
+    await u.click(screen.getByRole('button', { name: 'Save and exit' }));
+    await waitFor(() =>
+      expect(live.onSave).toHaveBeenCalledWith(
+        expect.objectContaining({ effects: [{ kind: 'desk_request', itemId: 'i1' }, { kind: 'pay_input', componentCode: 'uniform_allow', amountField: 'quantity', monthField: null }, { kind: 'document_request', typeKey: 'medical_cert' }] }),
+        6,
+      ),
+    );
+    expect(live.onBack).toHaveBeenCalled();
+  });
+
+  it('negative: an effect without its choice stops Save and Publish; a removed one is gone; a Sensitive number never feeds Payroll', async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const form = { ...LIVE_REQUEST_TYPE.form, sections: [{ ...LIVE_REQUEST_TYPE.form.sections[0], fields: [...LIVE_REQUEST_TYPE.form.sections[0].fields, { key: 'salary', type: 'number' as const, label: 'Current salary', sensitive: true }] }] };
+    const live = builderOf({ data: { ...LIVE_REQUEST_TYPE, form, effects: [] } });
+    render(<RequestTypeBuilderScreen live={live} />);
+    await toEffects(u);
+    await u.click(screen.getByRole('button', { name: 'Pay input for Payroll to check' }));
+    const drawer = screen.getByRole('dialog');
+    await u.click(within(drawer).getByRole('combobox', { name: /Amount from/ }));
+    expect(screen.getByRole('option', { name: 'Quantity' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Current salary' })).toBeNull();
+    await u.keyboard('{Escape}');
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Done' }));
+    await u.click(screen.getByRole('button', { name: 'Save and exit' }));
+    expect(screen.getByText('Choose one to keep this effect, or remove it.')).toBeInTheDocument();
+    expect(live.onSave).not.toHaveBeenCalled();
+    await u.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByText('An effect still needs a choice.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish version 3' })).toBeDisabled();
+    await u.click(screen.getByRole('button', { name: 'Back' }));
+    await u.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(screen.queryByText(/Effect 1:/)).toBeNull();
+    await u.click(screen.getByRole('button', { name: 'Save and exit' }));
+    await waitFor(() => expect(live.onSave).toHaveBeenCalledWith(expect.objectContaining({ effects: [] }), 6));
+  });
+});

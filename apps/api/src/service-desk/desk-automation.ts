@@ -38,6 +38,7 @@ export const RECIPES = [
 export class DeskAutomation implements RecordTypeHandler, OnModuleInit {
   readonly key = DESK_TICKET;
   readonly module = 'desk';
+  readonly label = 'Service Desk ticket';
   readonly triggers = [
     { key: 'created', label: 'A ticket is raised' },
     { key: 'updated', label: 'A ticket is changed' },
@@ -66,6 +67,17 @@ export class DeskAutomation implements RecordTypeHandler, OnModuleInit {
   }
 
   // ------------------------------------------------------------------------------------------ the record type
+
+  /** Workflow runner part 3: a ticket is about the person it was raised for (else the requester). */
+  async personOf(tx: Tx, org: string, id: string) {
+    const t = await tx.sdTicket.findFirst({ where: { organizationId: org, id }, select: { requestedForPersonId: true, requesterPersonId: true } });
+    return t ? (t.requestedForPersonId ?? t.requesterPersonId ?? null) : null;
+  }
+
+  /** Workflow runner (3062): a workflow on tickets is for one desk. */
+  scopes(tx: Tx, org: string) {
+    return tx.sdDesk.findMany({ where: { organizationId: org }, orderBy: { name: 'asc' }, select: { id: true, name: true }, take: 200 });
+  }
 
   async fields(tx: Tx, org: string, deskId: string | null): Promise<FieldDef[]> {
     const where = { organizationId: org, deskId: deskId ?? '00000000-0000-0000-0000-000000000000' };

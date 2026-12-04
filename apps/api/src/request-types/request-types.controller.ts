@@ -1,13 +1,14 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import type { ScopeUser } from '../access/scope';
-import { IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { TenantContext } from '@exam-platform/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentTenant } from '../auth/current-tenant.decorator';
 import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequirePermissions } from '../rbac/permissions.decorator';
+import { RequestEffectsService } from './request-effects.service';
 import { RequestTypesService } from './request-types.service';
 
 const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
@@ -46,6 +47,12 @@ export class RequestTypeSaveDto extends RequestTypeCreateDto {
   /** The P18 form; checked in full by the forms engine (parseForm). */
   @IsObject()
   form!: Record<string, unknown>;
+
+  /** Part 3: up to three effects from the allow-list; each checked in full by parseEffects / checkEffects. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  effects?: unknown[];
 }
 
 export class RequestTypeVersionDto {
@@ -59,7 +66,10 @@ export class RequestTypeVersionDto {
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('org.settings.manage')
 export class RequestTypesController {
-  constructor(private readonly types: RequestTypesService) {}
+  constructor(
+    private readonly types: RequestTypesService,
+    private readonly effects: RequestEffectsService,
+  ) {}
 
   @Get()
   list(@CurrentTenant() ctx: TenantContext) {
@@ -88,6 +98,14 @@ export class RequestTypesController {
   async publish(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RequestTypeVersionDto) {
     await this.types.companyWide(req.user as ScopeUser);
     return this.types.publish(ctx, id, dto.version);
+  }
+
+  /** Part 3: runs a failed effect again, only for a kind that is safe to repeat (audited). */
+  @Post('effects/:effectId/retry')
+  @HttpCode(200)
+  async retryEffect(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('effectId', ParseUUIDPipe) effectId: string) {
+    await this.types.companyWide(req.user as ScopeUser);
+    return this.effects.retry(ctx, effectId);
   }
 
   @Post(':id/retire')

@@ -684,6 +684,8 @@ export function buildNav(n: NavInput): NavArea[] {
       ]),
       ...sec('People & Access', [
         ...when(has('access.role.manage'), L('access', 'Roles & access', '/yx/settings/access')),
+        // Item 106: field access, for the same key (who decides access); never in a support session.
+        ...when(has('access.role.manage') && !support, L('field-access', 'Field access', '/yx/settings/field-access')),
         // Answer 2905: the company's groups for HR's groups key (and the older staff-groups key).
         ...when(!support && any('people.group.manage', 'users:manage_groups'), L('groups', 'Groups', GROUPS_PAGE)),
         ...when(settingsAdmin, L('custom-fields', 'Custom fields', '/yx/settings/custom-fields')),
@@ -699,6 +701,8 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(settingsAdmin && !support, L('automations', 'Automations', '/yx/settings/automations')),
         // Platform tools group 4 (PLT-59): every automation run, with the kill switches.
         ...when(settingsAdmin && !support, L('run-log', 'Run log', '/yx/settings/automations/runs')),
+        // Workflow runner part 1 (3062): multi-step workflows (drafts and versions), System admins.
+        ...when(settingsAdmin && !support, L('workflows', 'Workflows', '/yx/settings/workflows')),
         ...when(settingsAdmin && !support, L('lookup-tables', 'Lookup tables', '/yx/settings/lookup-tables')),
         ...when(settingsAdmin && !support, L('validation-rules', 'Validation rules', '/yx/settings/validation-rules')),
         // Answer 1563: the company audit log.

@@ -1144,3 +1144,12 @@ Field access follow-ups (builder 2) and the verification review, 3 Dec 2026:
 - 3069: birthdays show day and month on celebrations when date of birth is capped; pay-equity groups can have a single member. Suggested answer: hide birthdays when date of birth is capped, and suppress groups of fewer than 5.
 - 3070: a System Admin with no role is capped by the strictest role's row. Suggested answer: a "System Admin" audience row on the field access page (being built with the verification review).
 - Founder answer (3 Dec 2026): "ok for all" (suggested answers accepted).
+
+Workflow runner build (3 Dec 2026):
+- 3071: build the multi-step workflow runner in the five parts of `workflow-runner-design.md` (3062)? Suggested answer: yes, after the custom objects design note.
+- Founder answer (3 Dec 2026): "ok for 3071".
+
+Custom objects design note (`custom-objects-design.md`, 3037) questions, 3 Dec 2026:
+- 3072: Special values in custom objects are encrypted, so they can never be searched, sorted or reported on. Suggested answer: yes, as Aadhaar works today.
+- 3073: may people add their own custom-object records (e.g. "my certifications")? Suggested answer: per object, off by default.
+- Founder answer (3 Dec 2026): "ok for 3072-3073".

@@ -31529,5 +31529,229 @@
                               "Screens/Platform/Governance (PLT-31 · Policies page · live (Time & Leave))"
                     ],
                     "note": "Positive and negative (api policy-points e2e: company and place values, the newest change of each key with latest=1, every change without it; leave admins read it, an employee 403, another company sees none; latest=yes, an unknown key and too many keys 400. Kit policy-points-live.test 4 (the mapping: value in words, places, starter or customised, last change, pending, dated; only pages the viewer opens, unknown keys left out, a point once). Web nav test). Read only: each point is changed on its settings page with that page's own checks (keys, legal limits, the second person, audit); no new table, no file-like column. Desk walk 3 Dec 2026 (headless Chrome, own API and web): admin, leave admin and employee as above, every check passes; the admin's page fits once the walk account's passkey reminder bar is closed (48 px with it; a real admin has a passkey); found and fixed: 8 rows a page and a 'Changed on' column ran 383 px past the fold (now 5 a page, wider names, the row opens the page)."
+          },
+          {
+                    "id": "MT-PLT24-REQUEST-EFFECTS-LIVE",
+                    "area": "Platform tools group 1 part 3: what an approved company request does (a desk task, a document asked of the person, a pay input for Payroll to check), once per request, failures on the request and in the run log, Retry only where safe",
+                    "screen": "Settings › Request types › a type (step 3 Effect on approval, effect drawer); My requests › a company request (What the approval did); Settings › Run log and a run; Payroll › One-time pay",
+                    "url": "http://localhost:3000/yx/settings/request-types",
+                    "account": "A System admin (org.settings.manage company-wide); an employee who raises the request; the approver named in the type's policy; Payroll (payroll.input.manage); another company's System admin.",
+                    "steps": [
+                              "As the System admin: publish a desk catalogue item; open a request type with Amount (Number), For the month of (Date), Site (Short text) and Medical note (Long text, marked Sensitive). Step 3 Effect on approval: add 'Task on a service desk' (the item), 'Ask for a document' (a document type) and 'Pay input for Payroll to check' (a component, amount from Amount, month from For the month of). Save and publish; set the type's approval policy to one named approver.",
+                              "As the employee raise it (Amount 1500, a month next year, a Medical note). As the approver approve it.",
+                              "As the employee open My requests › the request: read What the approval did. As Payroll open One-time pay for that month; as the desk open the new desk request; as the employee open Me › Documents.",
+                              "As the System admin switch the pay component off, raise and approve another request, switch it back on. Open that request: read the status and the failed line; press Retry on it. Open Settings › Run log and the effect's run.",
+                              "Negative: in step 3 add an effect and leave its choice empty, then Save and exit / Continue to Review; look for the Sensitive Medical note in the amount list; add a fourth effect; as the employee open the run log; press Retry on a failed desk task; reject a request; as another company's admin open the run's address."
+                    ],
+                    "expected": "Step 1: one line per effect ('Effect 1: Task on a service desk · Site pass'), each edited in a drawer; the step says pay changes only after Payroll checks it; Publish freezes the effects with the version. Step 3: all three Done (desk request number, document asked of the person, 'Pay input for <month>, waiting for Payroll to check'); Payroll sees a draft one-time pay for that month from the request (nothing paid until Payroll sends it); the desk request has the open answers and never the Medical note; the person sees the document to upload. Step 4: 'Status: approved, but an effect failed', the reason on the pay line, Retry only for the System admin; Retry gives 'Effect run again' and the line turns Done; the run log lists each effect as '<type>: <effect> · v1' with the record Not shown; the run shows Done. Step 5: 'Choose one to keep this effect, or remove it.' and 'An effect still needs a choice.' (Publish off); the Medical note is not offered; no add buttons at three; the employee has no run log; the desk task has no Retry (not safe to run twice; the server answers 409); a rejected request runs nothing; the other company gets 404.",
+                    "stories": [
+                              "Screens/Platform/Customisation (PLT-24 · Request-type builder · live (unpublished changes); PLT-24 · A company request · approved, an effect failed (Retry))"
+                    ],
+                    "note": "Positive and negative (api request-effects e2e 5: only the allow-list (free code, a webhook, an unknown kind refused), a Sensitive or non-number amount field, a non-date month field, an unknown component or document type, another company's desk item, four effects, no settings key 403; effects frozen with the version; on approval each effect runs once (all done, attempts 1), the pay input a draft with source 'request' and sourceRef cr:<request>:<index> in the request's month, the desk task with the open answers and no Sensitive one, audited per effect; queuing and running again in parallel never repeats one (one pay input, one desk task); a failed effect leaves the request approved and shows on the record and in the run log; Retry 409 for the desk task, 403 without the key, 404 for another company, audited, idempotent; a rejected or record-only request runs nothing; RLS: another company reads and writes no effect row; rls-isolation list includes custom_request_effects). Kit: request-types-live.test 2 new (drawer add and save; missing choice, Sensitive field not offered, remove) and custom-request-live.test 2 new (failed effect with Retry; no Retry without the key or for a kind not safe to repeat; a refused retry says why). Walk 3 Dec 2026 (headless Chrome 1278 x 635, own API and web, a walk company; the passkey reminder bar of walk admins hidden before measuring): step 3 with three effects, the effect drawer, a missing choice stopping Save; the failed request, Retry turning it Done; the run log and the run; the employee's request with all three done and no Retry; the employee has no run log: 19 of 19. Found and fixed in the walk: the effect step ran 474px past the fold with each effect's settings inline (now one line per effect and a drawer); the request record ran 230px past (now the answers and the effects side by side, one line per effect, 'effect failed' in the status line). Not changed: the run log is builder 2's screen and fits with the walk-only passkey bar hidden."
+          },
+          {
+                    "id": "MT-106-FIELD-ACCESS-CLOSE",
+                    "area": "Field access (item 106) live for built-in fields, and PLT-18 duplicates retired (3043), 3 Dec 2026",
+                    "screen": "Settings › People & Access › Field access (FieldAccessScreen with live)",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test; a second HR admin (admin2@demo-org.test); an employee with the Compliance Owner role.",
+                    "steps": [
+                              "As the admin open Field access: read the matrix (every cell says No limit until the company sets one).",
+                              "Open Compliance Owner · Personal phone, pick Hidden, Save.",
+                              "As a Compliance Owner open a person whose phone you could see before.",
+                              "As the admin open Aadhaar for Compliance Owner and pick View."
+                    ],
+                    "expected": "Step 1: nothing has changed for anyone; the preview says who gains and who loses. Step 2: a closing applies at once with a toast and is in History and the audit log. Step 3: the phone is gone (cut on the server, not hidden in the page). Step 4: refused before anything is sent: Aadhaar is Special data and never opens past Masked for a role without its own key.",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): closing applied (database checked: status applied, rule hidden); floor refused in the drawer. The toast was not caught by the walk timing; the change was in the database. The matrix scrolls: 12 fields need the height."
+          },
+          {
+                    "id": "MT-106-FIELD-ACCESS-OPEN",
+                    "area": "Field access (item 106) live for built-in fields, and PLT-18 duplicates retired (3043), 3 Dec 2026",
+                    "screen": "Settings › People & Access › Field access: opening a field and the second person",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test (maker); a second HR admin admin2@demo-org.test (checker); employee arjun@demo-org.test.",
+                    "steps": [
+                              "As the admin open Compliance Owner · Personal phone (Hidden), pick View, press Send for approval with no reason; then with a reason.",
+                              "Still as the admin look at the waiting change.",
+                              "As the second HR admin open Field access, read the waiting change and press Approve (security key asked).",
+                              "Raise another opening and Send back with a note.",
+                              "As Arjun open /yx/settings/field-access; while acting for someone open it as the admin."
+                    ],
+                    "expected": "Step 1: no reason refused; with a reason it waits (\"another HR admin decides\"). Step 2: no Approve button on your own change; the API refuses it too. Step 3: applied, History shows both changes with who decided. Step 4: sent back with the note, nothing changes. Step 5: no access (403); while acting, nothing can be saved or approved (\"Not while acting for someone else.\").",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026: database checked: opening decided by admin2, not the maker; Approve buttons for the maker: 0; History 2 rows; Arjun 403 and no menu entry. The database also refuses a maker-applied opening (check constraint, e2e)."
+          },
+          {
+                    "id": "MT-106-FIELD-ACCESS-READS",
+                    "area": "Field access (item 106) live for built-in fields, and PLT-18 duplicates retired (3043), 3 Dec 2026",
+                    "screen": "People › a profile, reveal, edit personal details; HR compare; work authorisation",
+                    "url": "http://localhost:3000/yx/people",
+                    "account": "An HR business partner; a recruiter; a manager; the employee themself; a legal-entity scoped access admin.",
+                    "steps": [
+                              "Set Personal email to Masked for HR business partner; as the HRBP open the person and press Reveal.",
+                              "Set Date of birth to Hidden for Self; as the employee open your own profile and try to change it.",
+                              "Set Aadhaar to View for HR business partner, and PAN to View for Manager.",
+                              "Set Personal email reach to Same entity; as an HRBP open a person in another entity.",
+                              "As the scoped access admin open Field access; as an admin of another company read this company's changes."
+                    ],
+                    "expected": "Step 1: \"•••• test\" style mask; Reveal refused (\"shows this to you masked\"). Step 2: hidden; a change is refused by the API. Step 3: refused, floor. Step 4: hidden for that person. Step 5: refused (whole-company access only); the other company sees no rows and cannot approve (404).",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative, covered by apps/api/test/field-access.e2e-spec.ts (12 tests). Directory, search, the public API, webhooks and Ask YukthiX carry none of these fields (readers guard field-access-readers.spec.ts). Letters and payroll/statutory processing are not views (questions 3064, 3065)."
+          },
+          {
+                    "id": "MT-3043-PLT18-RETIRED",
+                    "area": "Field access (item 106) live for built-in fields, and PLT-18 duplicates retired (3043), 3 Dec 2026",
+                    "screen": "Storybook Platform A › PLT-18 access states",
+                    "url": "http://localhost:6006",
+                    "account": "Storybook (no sign-in); any user for a page without access.",
+                    "steps": [
+                              "Open PLT-18 in Storybook.",
+                              "As an employee open a page you have no key for, and a page that does not exist."
+                    ],
+                    "expected": "Step 1: only the \"not turned on\" state (desk and phone); denied, request and not found are gone. Step 2: the app's No access page with Request access, and the 6.3 Not found page.",
+                    "stories": [
+                              "Screens/Platform A/PLT-18"
+                    ],
+                    "note": "Retired as duplicates (3043); the design-live guard lists them as retired with the reason."
+          },
+          {
+                    "id": "MT-106-FA-REVIEW-CHANGES",
+                    "area": "Field access (item 106) security review fixes, 3 Dec 2026",
+                    "screen": "Settings › People & Access › Field access: openings, closings, waiting changes",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test (maker); a second HR admin admin2@demo-org.test.",
+                    "steps": [
+                              "Set Compliance Owner · Personal phone to View · Own record (Save).",
+                              "Open it again and pick Masked · Whole company.",
+                              "Send it for approval with a reason; then, while it waits, set the same cell to Hidden.",
+                              "As the second HR admin open Waiting for approval and press Approve on that change.",
+                              "Pick a role that holds no personal key (for example a viewer role) for Home address."
+                    ],
+                    "expected": "Step 1: Save, applied at once. Step 2: the button says Send for approval (fewer details for more people is an opening). Step 3: the closing applies at once (not refused as waiting). Step 4: refused, \"This field changed since the request was made\"; send it back. Step 5: the drawer says the role holds no key that shows the field, so a limit there changes nothing.",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): all five as expected (walk11). Also covered by apps/api/test/field-access-review.e2e-spec.ts (10 tests), including the database refusing a cap written without its applied change and an approval racing a closing."
+          },
+          {
+                    "id": "MT-106-FA-REVIEW-HIDDEN",
+                    "area": "Field access (item 106) security review fixes, 3 Dec 2026",
+                    "screen": "People › a person (record, People list and its export, Identity and bank changes queue, letters)",
+                    "url": "http://localhost:3000/yx/people/directory",
+                    "account": "HR Admin hr@demo-org.test with Personal phone set to Hidden for HR Admin; employee arjun@demo-org.test.",
+                    "steps": [
+                              "As the admin set HR Admin · Personal phone to Hidden.",
+                              "As HR open Divya Raghunathan's record, Overview › Personal; then the Directory, and export it with the Phone column.",
+                              "Set HR Admin · Legal name to Hidden; open Identity and bank changes.",
+                              "Set HR Admin · Home address to Hidden; issue an Address proof letter to someone.",
+                              "As HR try to raise a PAN change for someone with PAN capped below Edit.",
+                              "As Arjun open his own record."
+                    ],
+                    "expected": "Step 2: Personal phone says \"Hidden by field access\" (not \"Not on file\"); no digits in the list or the export. Step 3: the queue shows no before or after for legal name changes. Step 4: refused, the letter uses the home address, which field access does not show you in full. Step 5: refused, field access does not let you change PAN. Step 6: his own phone shows (no self cap).",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026: steps 1, 2 and 6 walked (walk11c: \"Hidden by field access\", no digits on the record or the directory); 3 to 5 covered by the every-endpoint e2e. Stated limits: document scans (PAN, Aadhaar, address proof) are not covered by field access (question 3067); the Service Desk shows a requester's main email to agents (question 3068); acting and support sessions get the strictest row (rules test; not walked)."
+          },
+          {
+                    "id": "MT-106-FA-VERIFY-LETTERS-DESK",
+                    "area": "Field access (item 106) verification review fixes, 3 Dec 2026",
+                    "screen": "People › Letters (register and file); Helpdesk people search and people list",
+                    "url": "http://localhost:3000/yx/people/letters",
+                    "account": "HR Admin hr@demo-org.test; System Admin admin@demo-org.test; a second admin admin2@demo-org.test.",
+                    "steps": [
+                              "As HR issue an Address proof letter to Divya while HR Admin may see the home address.",
+                              "As the admin set HR Admin · Home address to Hidden.",
+                              "As HR open Letters, find the letter and download it; then try Preview for another Address proof.",
+                              "As HR (a Helpdesk lead) search people for \"Divya\" when raising a ticket; as the admin open the Helpdesk people list and search \"Divya\"."
+                    ],
+                    "expected": "Step 1: issued. Step 3: the register lists the letter (no merged values); the download is refused, \"This letter shows home address, which your company's field access does not show you in full\"; the preview is refused the same way. Step 4: Divya is shown by her work email; her personal email never appears.",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Builder walk 3 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): all as expected (walk12). Also apps/api/test/field-access-review.e2e-spec.ts."
+          },
+          {
+                    "id": "MT-106-FA-VERIFY-RULES",
+                    "area": "Field access (item 106) verification review fixes, 3 Dec 2026",
+                    "screen": "Settings › People & Access › Field access: System Admin row, a role without the key, send back",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test; admin2@demo-org.test (no role).",
+                    "steps": [
+                              "Open Field access: find the column \"System Admin (no role)\".",
+                              "Set a role that holds no personal key (for example Recruiter) · Personal phone to Hidden; read the drawer.",
+                              "As admin2 open a person: the phone still shows.",
+                              "Set System Admin (no role) · Personal phone to Hidden; as admin2 open the person again.",
+                              "Send back a waiting change: the security key is asked first."
+                    ],
+                    "expected": "Step 2: the drawer says the role holds no key that shows the field, so a limit there changes nothing. Step 3: unchanged. Step 4: hidden for System Admins with no role. Step 5: no send back without the security key.",
+                    "stories": [
+                              "Screens/Access/Field access"
+                    ],
+                    "note": "Positive and negative. Walk: the System Admin row is listed (walk12); steps 2 to 5 covered by the e2e (N1, sending back). The database refuses a cap that does not carry the latest applied change, and the app cannot delete caps (e2e N2)."
+          },
+          {
+                    "id": "MT-PLT55-WORKFLOWS-PART1-LIVE",
+                    "area": "Workflow runner part 1 (3062, 3071): multi-step workflow definitions and versions (Settings › Workflows, the template gallery, the studio and versions), checked by one parser with hard limits; nothing runs yet (the runner is part 2)",
+                    "screen": "Settings › Workflows (list, New workflow); Template gallery (PLT-56); a workflow's studio (PLT-55: Canvas, Trigger, Error handling, Loops and limits); Versions (PLT-58: list, Compare, Use as draft)",
+                    "url": "http://localhost:3000/yx/settings/workflows",
+                    "account": "A System admin (org.settings.manage for the whole company); a settings admin for one location only; an employee; another company's System admin.",
+                    "steps": [
+                              "As the System admin set up a desk. Open Settings › Workflows: New workflow, leave it empty and press Add workflow; then name it, About: Service Desk ticket, Desk: your desk; add it (it opens in the studio).",
+                              "In the studio: Trigger tab: A ticket is raised. Canvas: select the Trigger step, press Send notification in Blocks, choose The desk leads and write a message. Save draft. Press Publish on the canvas, add a change note, Publish.",
+                              "Open Templates: Use this on 'Idle tickets: nudge the owner, then the leads'; press Add as a draft without a desk, then choose the desk and add it. Look at the canvas and the Loops and limits tab.",
+                              "Open a workflow published twice › Versions: read the list; open Compare; back on Versions press Use as draft on v1 and confirm.",
+                              "Negative: save a workflow with no trigger or a step not connected (read what stops Publish, then Publish); add a step after a loose step; try the Approval step block; open Settings › Workflows as the employee and as the location-only settings admin; as another company's admin open the workflow's address; name a new workflow like an existing one; Retire a workflow and try to change it."
+                    ],
+                    "expected": "Step 1: 'Enter a name …' and 'Choose what the workflow is about.' by the fields; after adding: toast '<name> added as a draft' and the studio. Step 2: toast 'Draft saved'; the Publish dialog; toast 'Version 1 published'; the header shows Published · v1. Step 3: 'Choose the desk it is for.'; then the draft with five steps (condition, message, wait 24 hours, condition, message) and nothing stopping Publish; limits: 25 steps, 50 moves, a wait of 1 hour to 30 days, 90 days, 1,000 open runs, no loops. Step 4: v2 Published, v1 Earlier; Compare lists the changes (waits read in hours); 'v1 is the draft' and the draft has v1's steps while v2 stays published. Step 5: the notice lists what stops Publish (e.g. 'Choose the first step.', 'Step … is not connected to the first step.') and Publish is refused with the reason; the Approval step block is locked ('a later release'); the employee and the location-only admin get no access and no Workflows in the menu; the other company gets not found; 'A workflow with this name exists. Pick another name.'; a retired workflow has no Save or Publish and the API refuses changes.",
+                    "stories": [
+                              "Screens/Platform/PLT-55…64 · Workflow Studio & assistant (Workflows · live list; PLT-55 · Studio · live (draft with unpublished changes); PLT-55 · Studio · live · what stops Publish; PLT-56 · Template gallery · live; PLT-58 · Versions · live)"
+                    ],
+                    "note": "Positive and negative (api workflows e2e 7: the settings key for the whole company only (an employee and a location-scoped settings admin 403), another company 404 on every route and none in its list; parseWorkflow refuses a script step, an unknown kind, 26 steps, a loop, a step to itself, waits of 0 or 721 hours, a wait-for without time-out or on a time trigger, a dangling or duplicate id, an unknown trigger, a condition on a field not allowed, an unknown part; an unfinished draft is saved with its problems and Publish refuses it; 25 steps in a row is allowed; Publish freezes a version (the database refuses changing it), a stale version 409, rollback into the draft, versions listed; templates install as checked drafts per desk (another company's desk 400); the run ledger: a run starts only on a switched-on workflow (none is switched on in part 1), chain depth 3, a 90-day deadline, one step row per idempotency key even with two deliveries at once, a rolled-back move leaves no row and its redelivery runs once, a Retry is a new key, waits 1 hour to 30 days, one open wait, a waiting run does not move, 50 moves then stopped (the database refuses 51), the deadline stops a run, a wait past the deadline refused, 1,000 open runs per workflow, company B cannot move company A's run; retire; the single-step automations untouched. rls-isolation lists the five tables; company-deletion: workflow_waits.resume_at classified as not a file). Kit: workflow-flow.test 2 (canvas <-> definition round trip; disabled steps, read-only kinds, a changed trigger) and workflows-live.test 8 (list, gallery, studio, versions, each with negatives). Walk 4 Dec 2026 (headless Chrome 1278 x 635, own API and web, a walk company): list, new workflow (empty add stopped), studio (approval locked; trigger chosen, a connected message step, Save draft with nothing stopping Publish, Publish v1), template gallery (desk required; installed with nothing stopping Publish), versions (compare reads waits in hours; v1 used as the draft), the employee has no access and no menu entry: 20 of 21. Found and fixed in the walk: the studio's canvas was taller than the window (it now fills what the window leaves; the page's own Publish moved to the canvas's), the versions page ran 371px past (the list and Compare are tabs), waits read '0 days · no timeout' (now hours), Publish after a save used the old version until the page reloaded (the studio keeps the saved version), the list grew past the fold (pages of 6). Not changed: Compare's list of changes scrolls when a version changes many steps (content). The canvas's own viewport and block list scroll inside the canvas by design."
+          },
+          {
+                    "id": "MT-PLT55-WORKFLOW-RUNNER-LIVE",
+                    "area": "Workflow runner part 2 (3062, 3071): workflows run. A switched-on workflow starts from its trigger, moves one step at a time (conditions, the module's actions, waits), stops at its limits, fails with the reason, and shows in the run log; switch on, pause, switch off; a dry run that changes nothing",
+                    "screen": "Settings › Workflows › a workflow (studio: Dry run, Switch on, Pause, Resume, Switch off); Settings › Run log and a run",
+                    "url": "http://localhost:3000/yx/settings/workflows",
+                    "account": "A System admin (org.settings.manage for the whole company); an employee who raises desk tickets; another company's System admin.",
+                    "steps": [
+                              "As the System admin, on a desk, make a workflow: trigger 'A ticket is raised'; a condition Subject contains 'printer'; Update record Priority 2; Update record 'Add a tag' printer. Publish it and press Switch on.",
+                              "As the employee raise a ticket 'The printer jams' and one 'Mouse broken' on that desk. As the admin open Settings › Run log: read both runs; open the printer one.",
+                              "In the studio press Dry run: read what each recent ticket would get. Then Pause (confirm), Resume, Switch off (confirm).",
+                              "Make a workflow with a Wait of 1 hour between two steps, switch it on, raise a ticket: read the run as Waiting in the run log; an hour later it goes on and is Done.",
+                              "Negative: Switch on a workflow never published; Switch on one with an approval step (made through the API); raise a ticket while the workflow is paused (nothing starts); open the run log as the employee; as another company's admin open the run's address; dry run a draft with an unfinished step."
+                    ],
+                    "expected": "Step 1: toast '<name> is on'; the list shows On · v1. Step 2: two runs Done: the printer ticket's has three steps (About printers: Yes, Priority 2: priority set, Tag it: tag added) and the ticket has priority 2 and the tag; the mouse ticket's run ends after the condition (No). Step 3: the dry run lists the recent tickets with 'Yes', 'Would set field', 'Would add tag' (a private ticket shows only that it was checked); nothing changes on any ticket; toasts '<name> is paused', '<name> is on', '<name> is off'. Step 4: the run is Waiting until the hour passes, then Done. Step 5: 'Publish a version first.'; 'Approval steps and waits for an event run in a later release: this workflow cannot be switched on yet.'; no run starts while paused; the employee has no run log; the other company gets not found; the dry run says what is unfinished.",
+                    "stories": [
+                              "Screens/Platform/PLT-55…64 · Workflow Studio & assistant (PLT-55 · Studio · live · switched on)"
+                    ],
+                    "note": "Positive and negative (api workflow-runner e2e 9, with the app's own scheduled jobs running beside it: switching on only a published workflow, refused with approval steps, pause only when on, an unknown status 400, the settings key (403) and another company (404) for status and dry run; a run starts from the ticket's event, moves condition -> set field -> add tag, keeps the condition trace, acts through the desk (audited workflow.step_done per action), shows in the run log and run detail (another company 404 and none in its log); the chain depth and 'already ran in this chain' start nothing; a move delivered three times at once and again, and the next move taken by two workers, run once (step rows and audit counted); company B cannot take A's move; a wait parks the run (resume about 4 hours later), the timer sweep resumes it once, then it finishes; 50 moves and the deadline stop a run with the reason and the owners get a notice; a step not in the version fails the run with the reason, the step row is failed, a redelivery does nothing, audited, no Retry; pause parks the next move (no move counted), no new run while paused, resume goes on to Done; switch off cancels an open run and its moves; the dry run's answer per ticket and nothing changed (runs, tickets, audits the same); an unfinished draft cannot be dry-run; retention deletes runs finished more than 30 days before (with their steps); company B cannot write A's move. rls-isolation lists workflow_moves; nothing file-like is new (workflow_moves: due_at, claimed_at, done_at; event_outbox.workflow_at). Kit: workflows-live.test 2 new (switch on, pause and switch off with confirms, dry run drawer with a private record; never published, refused switch, refused dry run) and workflow-flow.test (Add a tag round trip). Walk 4 Dec 2026 (headless Chrome 1278 x 635, own API and web whose own runner ran the seeded tickets): list On and Off; the run log shows the printer run Done (started by the ticket, run by the walk API) and its three steps; the studio switched on; the dry run; pause, resume, switch off; a workflow with an approval step refused with the reason; the employee has no run log: 15 of 16. Found and fixed in the walk: workflows with 'Add a tag' steps opened read-only (the canvas now offers Add a tag as an update), a read-only outline spilled past the canvas (the canvas box scrolls), the read-only note took a whole box (now in the header line). Not changed: with the switch-on refusal shown above a read-only workflow (approval steps, which only the API can make) the page runs 126 px past until the message is closed."
+          },
+          {
+                    "id": "MT-PLT55-WORKFLOW-APPROVALS-LIVE",
+                    "area": "Workflow runner part 3 (3062, 3071): approval steps (routed by the workflow's approval policy, decided in Approvals) and waits for an event, each resuming the run once; time-outs; switching off withdraws an open approval",
+                    "screen": "Settings › Workflows › a workflow (canvas Approval step with Yes / No; Error handling › Who approves); Settings › Approval policies (Workflow approvals); Approvals (the approver); Settings › Run log",
+                    "url": "http://localhost:3000/yx/settings/workflows",
+                    "account": "A System admin (org.settings.manage company-wide); an employee who raises desk tickets; the approver named in the workflow's policy; another company's admin.",
+                    "steps": [
+                              "As the System admin, on a desk, make a workflow: trigger 'A ticket is raised'; an Approval step 'Lead approves' (expires after 3 days); Yes: Update record 'Add a tag' approved; No: 'Add a tag' not-approved. Publish it. In Error handling press Open approval policy; set one step: the approver (named people). Switch the workflow on.",
+                              "As the employee raise a ticket on that desk. As the approver open Approvals: read the request and Approve it. As the admin open Run log and the run.",
+                              "Raise another ticket; as the approver Reject it. Raise a third and leave it: after 3 days it expires.",
+                              "Make a workflow with a wait for an event (made through the API: 'A ticket is assigned', within 4 hours, a time-out step); assign one ticket within the hours and leave another.",
+                              "Negative: as the employee look for the approval of your own ticket; name the employee in the policy too and try to approve your own ticket; a workflow with no saved policy on a person without a manager or HR (nobody can approve); switch a workflow off while an approval is open; another company's admin opens the policy or the approval; open a read-only workflow (a wait for an event) and press Switch on after someone else changed it."
+                    ],
+                    "expected": "Step 1: the Approval step shows the route and 'Yes / No'; the policy editor opens on '<workflow> approvals' (group Workflow approvals) and saves; 'Try it' shows the route; toast '<name> is on'. Step 2: the approver sees 'Lead approves: IT-…' (the ticket number and the workflow, never the ticket's words; a private ticket as 'A private record'), approves; the run is Done with 'Approved', then the tag. Step 3: rejected takes No (tag not-approved); after 3 days the request is withdrawn and the run takes No. Step 4: the assigned ticket's run goes on ('The event came'); the other takes the time-out step after 4 hours ('Timed out'). Step 5: the employee has no approval for their own ticket and cannot approve it ('You cannot approve a request you raised.'); with nobody to approve the run fails with 'No one can approve the step …'; switching off cancels the run and withdraws its approval (the approver's task closes); the other company gets not found; the read-only workflow shows 'Read-only on the canvas' and the refusal, and the page fits 1278 x 635.",
+                    "stories": [
+                              "Screens/Platform/PLT-55…64 · Workflow Studio & assistant (PLT-55 · Studio · live (draft with unpublished changes))"
+                    ],
+                    "note": "Positive and negative (api workflow-approvals e2e 6, with the app's own scheduled jobs running beside it: the workflow in the policy editor (Workflow approvals, the starter route words), its policy saved (403 without the key; another company refused and does not see it), Try it; approved: the request 'workflow.<id>' with the ticket number only, the person the ticket is about cannot approve (maker != checker), another company cannot decide, the decision resumes the run in its own transaction and the run is Done; the same decision again refused and the handler run again changes nothing (one approval_decided audit, the approver's decision audited once); not approved takes the rejected step; expiry after the days withdraws the request, takes the rejected step, a late decision is refused, audited; no approver: the run fails with the reason and no request is made; a wait for an event resumes on the ticket's event through the outbox, other records' and other triggers' events do nothing, the same event again does nothing, no event in time takes the time-out step; switching off cancels the run, withdraws the approval and closes the task; another company sees no workflow requests, waits or inbox items. Kit: workflows-live.test 2 new (an approval step with the route and Yes / No saved as next / rejected, the policy link; no link, a refused switch-on) and workflow-flow.test (approval round trip). The runner retries a crossed transaction (deadlock) instead of failing the run. Walk 4 Dec 2026 (headless Chrome 1278 x 635, own API and web whose own runner ran the seeded tickets; an approver): the studio with an approval step (editable, switched on), the step's route and Yes / No, the policy editor on the workflow's policy, the approver's inbox 'Lead approves: IT-…' without the ticket's words, approved by the approver on the web, the run Done with Approved and the tag, a read-only workflow with a refusal message fits, the employee has no approval for their own ticket: 17 of 18. Found and fixed in the walk: the read-only note wrapped beside the header buttons (now a 'Read-only on the canvas' badge), the canvas now takes the space the window leaves (any message above fits), the policy editor's 'no values' note took its own line (now in the version line). Not changed: the shared Approvals page with nothing waiting runs 39 px past (its chat-apps card), as noted before."
           }
 ]

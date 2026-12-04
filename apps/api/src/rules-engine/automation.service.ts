@@ -27,6 +27,8 @@ export interface Chain {
 const CHAINS = new WeakMap<object, Chain>();
 /** The chain a transaction belongs to while a rule's actions run in it (the module's events carry it on). */
 export const chainOf = (tx: object): Chain | undefined => CHAINS.get(tx);
+/** Workflow runner (3062): a workflow step's actions run in the same chain, so loop protection spans both. */
+export const withChain = (tx: object, chain: Chain) => void CHAINS.set(tx, chain);
 
 export interface TriggerDef {
   key: string;
@@ -75,6 +77,11 @@ export interface RecordTypeHandler {
   webhookBody(loaded: Loaded, recordId: string): Record<string, unknown>;
   /** Tell the rule's admins it failed or stopped (in-app). */
   tellAdmins(org: string, scopeId: string | null, ruleId: string, ruleName: string, why: string): Promise<void>;
+  /** Workflow runner (3062): the record type in words, and the scopes a workflow may be for (e.g. the company's desks). */
+  label?: string;
+  scopes?(tx: Tx, org: string): Promise<{ id: string; name: string }[]>;
+  /** Workflow runner part 3: the person a record is about (an approval step's route starts at their manager). */
+  personOf?(tx: Tx, org: string, recordId: string): Promise<string | null>;
 }
 
 export interface RuleInput {
@@ -162,6 +169,11 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
 
   register(h: RecordTypeHandler) {
     this.handlers.set(h.key, h);
+  }
+
+  /** Every registered record type (read only; the workflow studio's record-type list). */
+  recordTypes(): RecordTypeHandler[] {
+    return [...this.handlers.values()];
   }
 
   handler(key: string): RecordTypeHandler {

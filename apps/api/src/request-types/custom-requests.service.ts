@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
-import { buildViewer, inScopeSql, type ScopeUser, type Viewer } from '../access/scope';
+import { buildViewer, inScopeSql, tenantWide, type ScopeUser, type Viewer } from '../access/scope';
 import { FilesService } from '../documents/files.service';
 import { CompanyContext, Tx, inCompany } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
@@ -10,6 +10,7 @@ import { ApprovalsEngine } from '../workflow/approvals-engine.service';
 import { customPolicyKey } from '../workflow/approval-policies';
 import { hrApprovers } from '../time/time-core';
 import { ANSWER_KEYS, answerAccessFor, answersFor, fieldsFor, splitAnswers } from './answer-access';
+import { RequestEffectsService } from './request-effects.service';
 
 // Platform tools group 1 part 2: raising a company request type. Anyone with an employee record in the company raises a
 // published type for themselves; a type open to "HR on their behalf" may be raised for someone else by a holder of
@@ -22,7 +23,8 @@ import { ANSWER_KEYS, answerAccessFor, answersFor, fieldsFor, splitAnswers } fro
 export const FILE_AREA = 'custom-request';
 export const FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'] as const;
 const PROXY_KEY = 'request.raise_on_behalf';
-const KEYS = [PROXY_KEY, ...ANSWER_KEYS];
+const SETTINGS_KEY = 'org.settings.manage';
+const KEYS = [PROXY_KEY, SETTINGS_KEY, ...ANSWER_KEYS];
 const nameOf = (e: { preferredName: string | null; givenName: string; familyName: string | null }) => [e.preferredName || e.givenName, e.familyName].filter(Boolean).join(' ');
 const audit = (tx: Tx, c: CompanyContext, action: string, id: string, metadata: Record<string, unknown>) =>
   AuditService.recordIn(tx, c, { actorUserId: c.userId ?? null, action, entityType: 'custom_request', entityId: id, metadata });
@@ -34,6 +36,7 @@ export class CustomRequestsService {
     private readonly tenantPrisma: TenantPrismaService,
     private readonly engine: ApprovalsEngine,
     private readonly files: FilesService,
+    private readonly effects: RequestEffectsService,
   ) {}
 
   viewer(user: ScopeUser): Promise<Viewer> {
@@ -225,7 +228,10 @@ export class CustomRequestsService {
       const files = form.sections.flatMap((x) => x.fields).filter((f) => f.type === 'file').map((f) => answers[f.key]).filter((x): x is string => typeof x === 'string');
       const fileNames = Object.fromEntries((await tx.file.findMany({ where: { organizationId: org, id: { in: files }, area: FILE_AREA }, select: { id: true, fileName: true, scanStatus: true } })).map((f) => [f.id, { name: f.fileName, scan: f.scanStatus }]));
       const emp = await tx.employee.findFirst({ where: { organizationId: org, personId: row.personId }, select: { givenName: true, familyName: true, preferredName: true } });
-      return { id: row.id, type: t.name, version: row.version, person: emp ? nameOf(emp) : '', status: wf?.status ?? 'pending', submittedAt: row.createdAt, form, answers, names: Object.fromEntries(await this.namesOf(tx, org, form, answers)), files: fileNames, sensitiveHidden: access !== 'all' };
+      // Part 3: what the approval did. Retry is for a System admin (company-wide), on a kind that is safe to repeat.
+      const admin = tenantWide(v, SETTINGS_KEY) && !v.actingForOther;
+      const effects = (await this.effects.forRequest(tx, org, row.id)).map((e) => ({ ...e, retry: e.retry && admin }));
+      return { id: row.id, type: t.name, version: row.version, person: emp ? nameOf(emp) : '', status: wf?.status ?? 'pending', effectFailed: effects.some((e) => e.status === 'failed'), effects, submittedAt: row.createdAt, form, answers, names: Object.fromEntries(await this.namesOf(tx, org, form, answers)), files: fileNames, sensitiveHidden: access !== 'all' };
     });
   }
 

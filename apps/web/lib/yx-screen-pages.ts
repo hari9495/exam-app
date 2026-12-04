@@ -22,6 +22,9 @@ export const SCREEN_PAGES: Record<string, string> = {
   'PLT-34': '/yx/settings/lookup-tables',
   'PLT-35': '/yx/settings/automations',
   'PLT-36': '/yx/settings/validation-rules',
+  // Workflow runner part 1: the studio opens from the Workflows list; the gallery has its own page.
+  'PLT-55': '/yx/settings/workflows',
+  'PLT-56': '/yx/settings/workflows/templates',
   // People
   'PPL-01': '/yx/people/directory',
   'PPL-02': '/yx/people/org-chart',

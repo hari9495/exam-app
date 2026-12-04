@@ -383,15 +383,10 @@ export const PLT10Search: S = { name: 'PLT-10 · Settings home · search “prob
 export const PLT10NoResults: S = { name: 'PLT-10 · Settings home · no results', render: () => <SettingsHomeScreen defaultQuery="canteen menu" setupNeeded={false} /> };
 
 /* PLT-18 */
-export const PLT18Denied: S = { name: 'PLT-18 · Access denied', render: () => <AccessStateScreen kind="denied" /> };
-export const PLT18Request: S = { name: 'PLT-18 · Access denied · request access open', render: () => <AccessStateScreen kind="denied" requestOpen /> };
-export const PLT18Requested: S = { name: 'PLT-18 · Access denied · request sent', render: () => <AccessStateScreen kind="requested" /> };
-export const PLT18NotFound: S = { name: 'PLT-18 · Not found (also restricted cases)', render: () => <AccessStateScreen kind="not-found" /> };
 export const PLT18NotEnabled: S = { name: 'PLT-18 · Not enabled · admin', render: () => <AccessStateScreen kind="not-enabled" isAdmin /> };
-export const PLT18Phone: S = { name: 'PLT-18 · Access denied · phone', ...phone, render: () => <AccessStatePhone kind="denied" /> };
-export const PLT18PhonePrivate: S = { name: "PLT-18 · Someone else's payslip · phone (shows Not found)", ...phone, render: () => <AccessStatePhone kind="denied" recordType="payslip" /> };
 export const PLT18NotEnabledEmployee: S = { name: 'PLT-18 · Not enabled · employee', render: () => <AccessStateScreen kind="not-enabled" /> };
-export const PLT18PhoneNotFound: S = { name: 'PLT-18 · Not found · phone', ...phone, render: () => <AccessStatePhone kind="not-found" /> };
+// Answer 3043: "Access denied" and "Not found" were retired as duplicates (NoAccessState, 6.3 Not found).
+export const PLT18NotEnabledPhone: S = { name: 'PLT-18 · Not enabled · phone', ...phone, render: () => <AccessStatePhone kind="not-enabled" /> };
 
 /* PLT-20 */
 export const PLT20Palette: S = { name: 'PLT-20 · Command palette · recent and actions', render: () => <CommandPaletteScreen /> };

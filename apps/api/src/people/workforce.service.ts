@@ -7,6 +7,8 @@ import { entityTimeZone, isoDate, localDate, todayIst } from '../org-structure/o
 import { displayName, EmployeeHistoryService, Viewer, type RequestUser } from '../employee-history/employee-history.service';
 import { buildViewer, has, tenantWide } from '../access/scope';
 import { entitiesFor, payViewer, withPayScope } from '../payroll/pay-access';
+import { FieldAccessService } from '../field-access/field-access.service';
+import { maskFor } from '../field-access/field-access-rules';
 
 // People › Directory on the designed screen (PPL-01, design audit step 2): the whole workforce in one list for the
 // screen to filter, group and sort, the count cards with "vs last month" from monthly snapshots, saved views and export.
@@ -81,6 +83,7 @@ export class WorkforceService {
     private readonly history: EmployeeHistoryService,
     private readonly tenantPrisma: TenantPrismaService,
     private readonly prisma: PrismaService,
+    private readonly fieldAccess: FieldAccessService,
   ) {}
 
   /**
@@ -209,6 +212,13 @@ export class WorkforceService {
     const above = [...new Set([...pathIds.values()].flat())].filter((id) => !D.has(id));
     for (const a of await tx.department.findMany({ where: { ...org, id: { in: above } }, select: { id: true, name: true } })) D.set(a.id, a.name);
     const ref = (m: Map<string, string>, id: string | null) => (id ? { id, name: m.get(id) ?? null } : null);
+    // Item 106: the person's phone (a copy of the personal phone) follows field access per row, in the list and its export.
+    const gates = await this.fieldAccess.gates(tx, c, v, rows.filter((r) => r.phone !== null).map((r) => r.id));
+    const phoneOf = (r: (typeof rows)[number]) => {
+      if (r.phone === null) return null;
+      const l = gates.get(r.id)?.('personalPhone', 'view') ?? 'view';
+      return l === 'hidden' ? null : l === 'masked' ? maskFor('personalPhone', r.phone) : r.phone;
+    };
     return rows.map((r) => ({
       id: r.id,
       kind: 'employee' as const,
@@ -223,7 +233,7 @@ export class WorkforceService {
       ...(r.in_scope
         ? { employeeCode: r.employee_code, joinedOn: isoDate(r.joined_on), status: (r.notice || r.period_status === 'notice' ? 'Notice period' : r.on_leave ? 'On leave' : r.period_status === 'probation' ? 'Probation' : 'Active') as Status }
         : {}),
-      ...(r.phone !== null ? { phone: r.phone } : {}),
+      ...(phoneOf(r) !== null ? { phone: phoneOf(r) } : {}),
     }));
   }
 

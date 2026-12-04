@@ -4077,6 +4077,8 @@ model EventOutbox {
   processedAt    DateTime? @map("processed_at") @db.Timestamptz(3)
   /// P19 automation's own marker (the P04 dispatcher keeps processedAt).
   automationAt   DateTime? @map("automation_at") @db.Timestamptz(3)
+  /// Workflow runner part 2: the runner's own marker (neither the automations nor the runner delays the other).
+  workflowAt     DateTime? @map("workflow_at") @db.Timestamptz(3)
 
   @@map("event_outbox")
 }
@@ -4740,6 +4742,46 @@ model ApiKey {
 
   @@index([organizationId, createdAt(sort: Desc)], map: "api_keys_org_idx")
   @@map("api_keys")
+}
+
+/// Item 106: a company's cap on how far an audience sees one employee-record field (min with what keys open).
+model FieldAccessRule {
+  organizationId String   @map("organization_id") @db.Uuid
+  fieldSource    String   @map("field_source") @db.VarChar(10)
+  fieldKey       String   @map("field_key") @db.VarChar(60)
+  audience       String   @db.VarChar(60)
+  level          String   @db.VarChar(8)
+  reach          String   @db.VarChar(8)
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// The applied change that set this cap (a trigger refuses any other write).
+  changeId       String?  @map("change_id") @db.Uuid
+
+  @@id([organizationId, fieldSource, fieldKey, audience])
+  @@map("field_access_rules")
+}
+
+/// Item 106: a change to a field access cap; an opening waits for a second person, a closing applies at once.
+model FieldAccessChange {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  fieldSource    String    @map("field_source") @db.VarChar(10)
+  fieldKey       String    @map("field_key") @db.VarChar(60)
+  audience       String    @db.VarChar(60)
+  fromLevel      String    @map("from_level") @db.VarChar(8)
+  fromReach      String    @map("from_reach") @db.VarChar(8)
+  toLevel        String    @map("to_level") @db.VarChar(8)
+  toReach        String    @map("to_reach") @db.VarChar(8)
+  reason         String    @db.VarChar(500)
+  status         String    @default("pending") @db.VarChar(10)
+  raisedBy       String    @map("raised_by") @db.Uuid
+  raisedAt       DateTime  @default(now()) @map("raised_at") @db.Timestamptz(3)
+  decidedBy      String?   @map("decided_by") @db.Uuid
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  note           String?   @db.VarChar(500)
+
+  @@index([organizationId, status, raisedAt(sort: Desc)], map: "field_access_changes_org_idx")
+  @@map("field_access_changes")
 }
 
 model CalendarFeed {
@@ -5816,6 +5858,8 @@ model RequestType {
   mobile           Boolean  @default(true)
   attachments      Boolean  @default(false)
   effect           String   @default("record") @db.VarChar(20)
+  /// Part 3: up to three effects from the allow-list (desk_request, document_request, pay_input), frozen per version.
+  effects          Json     @default("[]")
   draft            Json     @default("{\"sections\":[],\"rules\":[]}")
   status           String   @default("draft") @db.VarChar(10)
   publishedVersion Int?     @map("published_version")
@@ -5863,6 +5907,153 @@ model CustomRequest {
   @@index([organizationId, typeId, createdAt], map: "custom_requests_type_idx")
   @@index([organizationId, personId, createdAt], map: "custom_requests_person_idx")
   @@map("custom_requests")
+}
+
+/// Part 3: one effect of an approved company request, run once (unique per request and effect).
+model CustomRequestEffect {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  requestId      String   @map("request_id") @db.Uuid
+  version        Int
+  effectIndex    Int      @map("effect_index") @db.SmallInt
+  kind           String   @db.VarChar(20)
+  status         String   @default("queued") @db.VarChar(10)
+  attempts       Int      @default(0)
+  result         String?  @db.VarChar(300)
+  linkType       String?  @map("link_type") @db.VarChar(20)
+  linkId         String?  @map("link_id") @db.Uuid
+  error          String?  @db.VarChar(500)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, requestId, effectIndex], map: "custom_request_effects_once_key")
+  @@index([organizationId, updatedAt], map: "custom_request_effects_log_idx")
+  @@map("custom_request_effects")
+}
+
+/// Workflow runner part 1 (3062, 3071): a multi-step workflow; its draft is edited freely, Publish freezes a version.
+model Workflow {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(100)
+  description    String?  @db.VarChar(300)
+  recordType     String   @map("record_type") @db.VarChar(40)
+  scopeId        String?  @map("scope_id") @db.Uuid
+  ownerModule    String   @map("owner_module") @db.VarChar(20)
+  status         String   @default("draft") @db.VarChar(10)
+  draft          Json     @default("{}")
+  layout         Json     @default("{}")
+  currentVersion Int?     @map("current_version")
+  templateKey    String?  @map("template_key") @db.VarChar(40)
+  version        Int      @default(1)
+  createdBy      String?  @map("created_by") @db.Uuid
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, id], map: "workflows_org_id_key")
+  @@map("workflows")
+}
+
+/// A published workflow version: frozen (a trigger refuses updates).
+model WorkflowVersion {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  workflowId     String   @map("workflow_id") @db.Uuid
+  version        Int
+  definition     Json
+  layout         Json     @default("{}")
+  note           String?  @db.VarChar(300)
+  publishedBy    String?  @map("published_by") @db.Uuid
+  publishedAt    DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, workflowId, version], map: "workflow_versions_key")
+  @@map("workflow_versions")
+}
+
+/// One run of a workflow on one record; keeps the version it started with.
+model WorkflowRun {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  workflowId     String    @map("workflow_id") @db.Uuid
+  version        Int
+  recordType     String    @map("record_type") @db.VarChar(40)
+  recordId       String    @map("record_id") @db.Uuid
+  trigger        String    @db.VarChar(40)
+  eventId        String?   @map("event_id") @db.Uuid
+  chainId        String    @map("chain_id") @db.Uuid
+  depth          Int       @default(0) @db.SmallInt
+  status         String    @default("queued") @db.VarChar(12)
+  currentStep    String?   @map("current_step") @db.VarChar(40)
+  moves          Int       @default(0)
+  retriesLeft    Int       @default(3) @map("retries_left") @db.SmallInt
+  nextRetryAt    DateTime? @map("next_retry_at") @db.Timestamptz(3)
+  startedAt      DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
+  deadlineAt     DateTime  @map("deadline_at") @db.Timestamptz(3)
+  error          String?   @db.VarChar(500)
+
+  @@unique([organizationId, id], map: "workflow_runs_org_id_key")
+  @@index([organizationId, workflowId, status], map: "workflow_runs_open_idx")
+  @@index([organizationId, recordType, recordId], map: "workflow_runs_record_idx")
+  @@index([organizationId, startedAt], map: "workflow_runs_started_idx")
+  @@map("workflow_runs")
+}
+
+/// One attempt of one step of a run; the idempotency key (run:step:n) is unique per company.
+model WorkflowRunStep {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  runId          String    @map("run_id") @db.Uuid
+  stepId         String    @map("step_id") @db.VarChar(40)
+  attempt        Int       @default(0) @db.SmallInt
+  status         String    @default("pending") @db.VarChar(10)
+  idempotencyKey String    @map("idempotency_key") @db.VarChar(120)
+  trace          Json      @default("[]")
+  result         String?   @db.VarChar(300)
+  error          String?   @db.VarChar(500)
+  startedAt      DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, idempotencyKey], map: "workflow_run_steps_once_key")
+  @@index([organizationId, runId, startedAt], map: "workflow_run_steps_run_idx")
+  @@map("workflow_run_steps")
+}
+
+/// Workflow runner part 2: one move of a run, written with the step before it; the relay hands it to the queue.
+model WorkflowMove {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  runId          String    @map("run_id") @db.Uuid
+  stepId         String    @map("step_id") @db.VarChar(40)
+  attempt        Int       @default(0) @db.SmallInt
+  status         String    @default("pending") @db.VarChar(10)
+  dueAt          DateTime  @default(now()) @map("due_at") @db.Timestamptz(3)
+  claimedAt      DateTime? @map("claimed_at") @db.Timestamptz(3)
+  doneAt         DateTime? @map("done_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, runId, stepId, attempt], map: "workflow_moves_once_key")
+  @@index([status, dueAt], map: "workflow_moves_due_idx")
+  @@index([organizationId, runId], map: "workflow_moves_run_idx")
+  @@map("workflow_moves")
+}
+
+/// A run waiting on a timer, an event or an approval (one open wait per run).
+model WorkflowWait {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  runId          String    @map("run_id") @db.Uuid
+  stepId         String    @map("step_id") @db.VarChar(40)
+  kind           String    @db.VarChar(10)
+  resumeAt       DateTime? @map("resume_at") @db.Timestamptz(3)
+  eventKey       String?   @map("event_key") @db.VarChar(120)
+  wfRequestId    String?   @map("wf_request_id") @db.Uuid
+  status         String    @default("open") @db.VarChar(10)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([status, resumeAt], map: "workflow_waits_due_idx")
+  @@map("workflow_waits")
 }
 
 model WfRequest {

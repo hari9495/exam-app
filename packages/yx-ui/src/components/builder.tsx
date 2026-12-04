@@ -1,4 +1,6 @@
 import {
+  createContext,
+  useContext,
   useId,
   useMemo,
   useRef,
@@ -59,6 +61,8 @@ export interface NodeConfig {
   expiresDays?: number | null;
   /** wait (P22 YX-WFS-06: every wait has a timeout) */
   waitDays?: number | null;
+  /** wait in hours (a schema with `waitHours`): the wait itself ends the step, 1 hour to 30 days. */
+  waitHours?: number | null;
   timeoutDays?: number | null;
   message?: string;
   /** update record */
@@ -99,6 +103,12 @@ export const BLOCKS: Record<NodeKind, { label: string; icon: IconComponent; lock
   script: { label: 'Script', icon: Code, locked: 'Wave 6' },
 };
 const KIND_ORDER: NodeKind[] = ['trigger', 'condition', 'approval', 'wait', 'notify', 'update', 'script'];
+/** Blocks a page locks, with the reason shown on them (e.g. a step kind that comes in a later release). */
+const LockedBlocks = createContext<Partial<Record<NodeKind, string>>>({});
+const useLockOf = () => {
+  const locked = useContext(LockedBlocks);
+  return (k: NodeKind) => locked[k] ?? BLOCKS[k].locked;
+};
 
 export const NODE_W = 240;
 export const NODE_H = 112;
@@ -107,11 +117,13 @@ const GAP_Y = 72;
 const PORT_LABEL: Record<OutputPort, string> = { next: 'Next', yes: 'Yes', no: 'No' };
 
 export const snap = (n: number) => Math.round(n / GRID) * GRID;
-export const portsFor = (kind: NodeKind): OutputPort[] => (kind === 'condition' ? ['yes', 'no'] : ['next']);
+/** A condition has Yes and No; with `schema.approvalRoute` an approval has Yes (approved) and No (not approved) too. */
+export const portsFor = (kind: NodeKind, schema?: RuleSchema): OutputPort[] => (kind === 'condition' || (kind === 'approval' && schema?.approvalRoute) ? ['yes', 'no'] : ['next']);
 const portX = (port: OutputPort) => (port === 'yes' ? NODE_W * 0.25 : port === 'no' ? NODE_W * 0.75 : NODE_W / 2);
 
 let seq = 0;
-const newId = (p: string) => `${p}-new-${++seq}`;
+// A random part as well: a saved flow loaded again must not get a new step with an id it already has.
+const newId = (p: string) => `${p}-${(++seq).toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
 const label = (opts: { value: string; label: string }[], v: string | null | undefined) => opts.find((o) => o.value === v)?.label;
 
@@ -124,11 +136,13 @@ export function nodeSummary(node: FlowNode, schema: RuleSchema): string {
     case 'condition':
       return (c.rule && summariseConditions(c.rule.conditions, schema.fields)) || 'No conditions yet';
     case 'approval': {
+      if (schema.approvalRoute) return c.expiresDays ? `${schema.approvalRoute} · expires after ${c.expiresDays} days` : schema.approvalRoute;
       const who = label(schema.recipients, c.approver);
       if (!who) return 'No approver chosen';
       return c.expiresDays ? `${who} · expires after ${c.expiresDays} days` : who;
     }
     case 'wait':
+      if (schema.waitHours) return c.waitHours ? `Wait ${c.waitHours} ${c.waitHours === 1 ? 'hour' : 'hours'}` : 'No wait time set';
       return `Wait ${c.waitDays ?? 0} days · ${c.timeoutDays ? `timeout after ${c.timeoutDays} days` : 'no timeout'}`;
     case 'notify':
       return label(schema.recipients, c.recipient) ? `To ${label(schema.recipients, c.recipient)}` : 'No recipient chosen';
@@ -151,8 +165,9 @@ export function validateFlow(flow: Flow, schema: RuleSchema): Record<string, str
     let msg: string | null = null;
     if (n.kind === 'trigger' && !c.trigger) msg = 'Choose the event that starts this workflow';
     else if (n.kind === 'condition' && (!c.rule || countConditions(c.rule.conditions, schema.fields) === 0)) msg = 'Add at least one condition';
-    else if (n.kind === 'approval' && !c.approver) msg = 'Choose who approves';
-    else if (n.kind === 'wait' && !c.timeoutDays) msg = 'Set a timeout for this wait';
+    else if (n.kind === 'approval' && !schema.approvalRoute && !c.approver) msg = 'Choose who approves';
+    else if (n.kind === 'wait' && schema.waitHours && !(Number.isInteger(c.waitHours) && (c.waitHours as number) >= 1 && (c.waitHours as number) <= 720)) msg = 'Wait 1 to 720 hours';
+    else if (n.kind === 'wait' && !schema.waitHours && !c.timeoutDays) msg = 'Set a timeout for this wait';
     else if (n.kind === 'notify' && !c.recipient) msg = 'Choose who to notify';
     else if (n.kind === 'update' && !c.field) msg = 'Choose the field to update';
     else if (n.kind !== 'trigger' && !incoming.has(n.id)) msg = 'Connect a step to this one';
@@ -179,7 +194,7 @@ function freeSpot(flow: Flow, x: number, y: number) {
 }
 
 function makeNode(kind: NodeKind, x: number, y: number): FlowNode {
-  const config: NodeConfig = kind === 'condition' ? { rule: emptyRule() } : kind === 'wait' ? { waitDays: 1, timeoutDays: null } : {};
+  const config: NodeConfig = kind === 'condition' ? { rule: emptyRule() } : kind === 'wait' ? { waitDays: 1, waitHours: 24, timeoutDays: null } : {};
   return { id: newId(kind), kind, title: BLOCKS[kind].label, x, y, config };
 }
 
@@ -341,7 +356,15 @@ export function PropertiesDrawer({ node, schema, error, onChange, onClose, onDel
             <ConditionBuilder schema={schema} parts={['if']} value={c.rule ?? emptyRule()} onChange={(rule) => setC({ rule })} showErrors={Boolean(error)} />
           </div>
         )}
-        {node.kind === 'approval' && (
+        {node.kind === 'approval' && schema.approvalRoute && (
+          <>
+            <p className="yx-builder__props-note">Approved goes to Yes; not approved (or expired) goes to No. Who approves: {schema.approvalRoute}.</p>
+            <FormField label="Expires after (days)" helper="If nobody decides in time, the request is withdrawn and the workflow takes No.">
+              <NumberField value={c.expiresDays ?? null} onChange={(expiresDays) => setC({ expiresDays })} min={1} max={30} />
+            </FormField>
+          </>
+        )}
+        {node.kind === 'approval' && !schema.approvalRoute && (
           <>
             <FormField label="Approver" required>
               <Select options={recipients} value={c.approver ?? null} onChange={(approver) => setC({ approver })} placeholder="Person or role" />
@@ -351,7 +374,12 @@ export function PropertiesDrawer({ node, schema, error, onChange, onClose, onDel
             </FormField>
           </>
         )}
-        {node.kind === 'wait' && (
+        {node.kind === 'wait' && schema.waitHours && (
+          <FormField label="Wait for (hours)" required helper="The wait ends by itself: 1 hour to 30 days (720 hours).">
+            <NumberField value={c.waitHours ?? null} onChange={(waitHours) => setC({ waitHours })} min={1} max={720} />
+          </FormField>
+        )}
+        {node.kind === 'wait' && !schema.waitHours && (
           <>
             <FormField label="Wait for (days)" required>
               <NumberField value={c.waitDays ?? null} onChange={(waitDays) => setC({ waitDays })} min={0} />
@@ -375,14 +403,17 @@ export function PropertiesDrawer({ node, schema, error, onChange, onClose, onDel
           <>
             <FormField label="Field" required>
               <Select
-                options={schema.fields.map((f) => ({ value: f.key, label: f.label }))}
+                options={(schema.updatable ?? schema.fields).map((f) => ({ value: f.key, label: f.label }))}
                 value={c.field ?? null}
-                onChange={(field) => setC({ field })}
+                onChange={(field) => setC({ field, value: '' })}
                 placeholder="Field"
               />
             </FormField>
             <FormField label="New value">
-              <TextField value={c.value ?? ''} onChange={(value) => setC({ value })} />
+              {(() => {
+                const opts = (schema.updatable ?? schema.fields).find((f) => f.key === c.field)?.options;
+                return opts ? <Select options={opts} value={c.value || null} onChange={(value) => setC({ value: value ?? '' })} placeholder="Value" /> : <TextField value={c.value ?? ''} onChange={(value) => setC({ value })} />;
+              })()}
             </FormField>
           </>
         )}
@@ -559,6 +590,8 @@ export interface BuilderCanvasProps {
   defaultZoom?: number;
   /** Default: shown when the flow has more than 8 steps. */
   miniMap?: boolean;
+  /** Blocks to lock, with the reason shown on each (added to Script, which is always locked). */
+  locked?: Partial<Record<NodeKind, string>>;
   /** `auto` (default): read-only outline below 768 px, editor above (§37). `read`: always the outline. `edit`: always the editor. */
   layout?: 'auto' | 'read' | 'edit';
   /** Version badge in the read-only view, e.g. "v7". */
@@ -590,6 +623,7 @@ function BuilderEditor({
   defaultZoom = 1,
   miniMap,
 }: BuilderCanvasProps) {
+  const lockOf = useLockOf();
   const [flow, setFlow] = useControllable(value, defaultValue, onChange);
   const [selected, setSelected] = useControllable(selectedId, defaultSelectedId, onSelectedChange);
   const [zoom, setZoom] = useState(defaultZoom);
@@ -629,7 +663,7 @@ function BuilderEditor({
     }
     // Click: add after the selected step's first free output, else below everything.
     const from = selNode && selNode.kind !== 'script' ? selNode : undefined;
-    const port = from && portsFor(from.kind).find((p) => !flow.edges.some((e) => e.from === from.id && e.port === p));
+    const port = from && portsFor(from.kind, schema).find((p) => !flow.edges.some((e) => e.from === from.id && e.port === p));
     if (from && port && kind !== 'trigger') {
       const r = addNodeAfter(flow, from, port, kind);
       setFlow(r.flow);
@@ -728,7 +762,7 @@ function BuilderEditor({
   });
 
   const connectionsText = (n: FlowNode) =>
-    portsFor(n.kind)
+    portsFor(n.kind, schema)
       .map((p) => {
         const e = flow.edges.find((x) => x.from === n.id && x.port === p);
         const to = e && byId.get(e.to)?.title;
@@ -738,7 +772,7 @@ function BuilderEditor({
 
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
     const kind = e.dataTransfer.getData('application/x-yx-block') as NodeKind;
-    if (!kind || !BLOCKS[kind] || BLOCKS[kind].locked) return;
+    if (!kind || !BLOCKS[kind] || lockOf(kind)) return;
     e.preventDefault();
     const r = world.current?.getBoundingClientRect();
     if (!r) return;
@@ -778,7 +812,7 @@ function BuilderEditor({
           <p className="yx-builder__palette-hint">Click to add after the selected step, or drag onto the canvas.</p>
           <ul>
             {KIND_ORDER.map((k) => {
-              const b = BLOCKS[k];
+              const b = { ...BLOCKS[k], locked: lockOf(k) };
               return (
                 <li key={k}>
                   <button
@@ -877,7 +911,7 @@ function BuilderEditor({
                       connections={connectionsText(n)}
                       style={{ left: n.x, top: n.y, width: NODE_W, height: NODE_H }}
                       buttonProps={nodeHandlers(n)}
-                      outputs={portsFor(n.kind).map((p) => (
+                      outputs={portsFor(n.kind, schema).map((p) => (
                         <OutputHandle
                           key={p}
                           node={n}
@@ -965,6 +999,7 @@ function BuilderEditor({
 }
 
 function OutputHandle({ node, port, flow, onAdd, onConnect }: { node: FlowNode; port: OutputPort; flow: Flow; onAdd: (k: NodeKind) => void; onConnect: (to: string) => void }) {
+  const lockOf = useLockOf();
   const current = flow.edges.find((e) => e.from === node.id && e.port === port)?.to;
   const targets = flow.nodes.filter((n) => n.id !== node.id && n.kind !== 'trigger' && n.id !== current);
   const where = port === 'next' ? '' : ` for ${PORT_LABEL[port]}`;
@@ -978,7 +1013,7 @@ function OutputHandle({ node, port, flow, onAdd, onConnect }: { node: FlowNode; 
         <MenuContent align="center">
           <MenuLabel>Add a step</MenuLabel>
           {KIND_ORDER.filter((k) => k !== 'trigger').map((k) => (
-            <MenuItem key={k} icon={BLOCKS[k].icon} disabled={Boolean(BLOCKS[k].locked)} onSelect={() => onAdd(k)} shortcut={BLOCKS[k].locked}>
+            <MenuItem key={k} icon={BLOCKS[k].icon} disabled={Boolean(lockOf(k))} onSelect={() => onAdd(k)} shortcut={lockOf(k)}>
               {BLOCKS[k].label}
             </MenuItem>
           ))}
@@ -1060,7 +1095,7 @@ function MiniMap({
 export function BuilderCanvas(props: BuilderCanvasProps) {
   const narrow = useNarrow();
   const { layout = 'auto' } = props;
-  return layout === 'read' || (layout === 'auto' && narrow) ? <WorkflowOutline {...props} /> : <BuilderEditor {...props} />;
+  return <LockedBlocks.Provider value={props.locked ?? {}}>{layout === 'read' || (layout === 'auto' && narrow) ? <WorkflowOutline {...props} /> : <BuilderEditor {...props} />}</LockedBlocks.Provider>;
 }
 
 /* ================================================================== WorkflowOutline (read-only phone view) */
@@ -1204,7 +1239,7 @@ function WorkflowOutline({
               )}
               <dt>Goes to</dt>
               <dd>
-                {portsFor(openNode.kind)
+                {portsFor(openNode.kind, schema)
                   .map((p) => {
                     const e = flow.edges.find((x) => x.from === openNode.id && x.port === p);
                     const to = (e && byId.get(e.to)?.title) ?? 'nothing (the workflow ends)';
