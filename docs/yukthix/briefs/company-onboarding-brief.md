@@ -77,12 +77,13 @@ decide all of this (founder decisions 25–28 Sep 2026); it was never wired.
 Out of scope: sample data (P15; ask the founder whether it is in the first release), cancellation flow (YX-GRO-13),
 referrals (YX-GRO-14), what's-new, payment collection.
 
-## Open question for the founder, before step 6
+## Trial limits: features only (founder, 5 Dec 2026)
 
-The usage-control brief and the pricing page set **trial number limits** (25 employees, 2 recruiter seats, 50 test
-attempts). The spec (P14 Q4, APX-E §1.6) limits **features** in a trial instead (no live bank files, statutory filings,
-partner add-ons, bulk WhatsApp / SMS) and sends companies above 200 employees to "Talk to us" without blocking them.
-Which is it: number limits, feature limits, or both? Build what is decided; until then build feature limits only.
+A trial has **no limit on numbers** (employees, recruiter seats, test attempts). It limits **features** only, as the
+spec says (P14 Q4, APX-E §1.6): no live bank files, no statutory filings, no partner add-ons, no bulk WhatsApp / SMS.
+Each refused feature shows the Switch on card (step 8). Large companies are not blocked; they get "Talk to us"
+(step 10). Enforce the feature limits in the API with the read-only guard of step 6, and test each one (refused in
+trial, allowed after switch-on).
 
 ## Checks every builder misses
 
@@ -111,4 +112,4 @@ Which is it: number limits, feature limits, or both? Build what is decided; unti
 ## Report
 
 What was built per step, the screens against their drawn designs (screenshots, live vs design), test counts, and the
-founder's answer on trial limits.
+the trial feature limits with their tests.

@@ -83,8 +83,8 @@ recruiter and the 3rd test start are refused until the company buys more.
    `packages/yx-ui/src/screens/console/`): paid and used per product, this month and last. The company's Settings,
    Account / plan screen: the same, for the org admin, with Buy more (the same purchase as at a refusal) and Lower
    from next month, and the list of past purchases. Build from the kit; if no kit piece fits, add it to the kit first.
-9. **Trial.** 30 days with limits of 25 employees, 2 recruiter seats and 50 attempts (defaults; staff can change them
-   per company in the console). Switching a product on during the trial ends its trial and starts paid use. Trial end,
+9. **Trial.** 30 days with **no limit on numbers** (founder, 5 Dec 2026): during a product's trial the paid-quantity
+   checks of steps 4–6 do not apply. A trial limits features only (company-onboarding brief). Switching a product on during the trial ends its trial and starts paid use. Trial end,
    extension, read-only and deletion follow the existing spec **P14 YX-TEN-08** (schedules SCH-16 and SCH-81…83 in
    `docs/yukthix/design/APX-A-notifications.md`): one 14-day extension (automatic at first value, otherwise on
    request), then 30 days read-only with full export, reminders on read-only days 15 and 25, deletion on day 30 with a
@@ -135,8 +135,8 @@ invoice reads.
 - Lowering: takes effect on the 1st, not before; cannot go below the count in use; no refund line is created.
 - Assess holds: an invited candidate starts after the month's other starts used the rest; cancelling an invitation
   frees its place; an expired invitation frees its place; a new month does not carry unused places.
-- Trial: at the trial limit, refused with the buy offer. (Trial end and read-only tests belong to the
-  company-onboarding brief.) Export works after suspension for non-payment.
+- Trial: a company in trial adds its 200th employee, 5th recruiter and 500th attempt without a refusal; the day it
+  switches on, the paid quantity applies. (Trial end and read-only tests belong to the company-onboarding brief.) Export works after suspension for non-payment.
 - Unpaid bill: during the grace everything works; in the read-only days a payroll run, its approval and payslips succeed while adding an employee is
   refused; after suspension the payroll run is refused.
 - Concurrency: two simultaneous requests for the last place, one succeeds and one is refused.
