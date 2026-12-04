@@ -15,7 +15,7 @@ import { TextArea } from '../../components/inputs';
 import { useToast } from '../../components/notify';
 import { Dialog } from '../../components/overlay';
 import { Segment } from '../../components/segment';
-import { Select } from '../../components/select';
+import { MultiSelect, Select } from '../../components/select';
 import { Card, DescriptionList, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
 import { DesktopFrame } from '../_kit/frames';
@@ -33,7 +33,10 @@ export interface FieldDef {
   statutory?: boolean;
   /** The key that lets a role past the floor (Aadhaar: employee.aadhaar.view). */
   floorKey?: string;
+  /** A company's own employee field (answer 3061); a Confidential one takes the identity floor. */
+  custom?: boolean;
 }
+const floorName = (f: FieldDef) => (f.cls === 'special' ? 'Special data' : f.custom ? 'a Confidential company field' : 'statutory identity');
 export interface RoleDef {
   id: string;
   name: string;
@@ -92,6 +95,8 @@ export function floorOf(field: FieldDef, role: RoleDef): AccessLevel {
 }
 /** Live: a role with no row is not capped (their keys decide). */
 export const NO_LIMIT: Cell = { level: 'edit', reach: 'company' };
+/** Role columns shown at first (answer 3066); the picker adds or removes any. */
+const ROLES_SHOWN = 5;
 const isNoLimit = (c: Cell) => c.level === 'edit' && c.reach === 'company';
 /** A change opens more (a higher level, or the same level further): it needs a second person. */
 /** More access: a higher level, or more records while the new level still shows something (View own to Masked company opens). */
@@ -148,6 +153,9 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
   const { toast } = useToast();
   const [view, setView] = useState(props.view ?? 'fields');
   const [group, setGroup] = useState<string>('All');
+  // Answer 3066: the roles shown as columns, picked above the matrix (none hidden behind "Columns (n hidden)").
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const shownRoles = roles.filter((r) => (picked ?? roles.slice(0, ROLES_SHOWN).map((x) => x.id)).includes(r.id));
   const [editing, setEditing] = useState<{ field: string; role: string } | null>(props.changeOpen ? { field: props.changeOpen.field, role: props.changeOpen.role } : null);
   const [to, setTo] = useState<Cell | null>(props.changeOpen?.to ?? null);
   const [reason, setReason] = useState(props.changeOpen?.reason ?? '');
@@ -172,7 +180,7 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
   const same = Boolean(from && target && from.level === target.level && from.reach === target.reach);
   const early = useTooEarly(
     [
-      beyond && field && { fieldId: 'fa-level', message: `${field.label} is ${field.cls === 'special' ? 'Special data' : 'statutory identity'}: it never opens past Masked for a role without its own key.` },
+      beyond && field && { fieldId: 'fa-level', message: `${field.label} is ${floorName(field)}: it never opens past Masked for a role without its own key.` },
       same && { fieldId: 'fa-level', message: 'Choose a different access first.' },
       loosening && reason.trim().length < 10 && { fieldId: 'fa-reason', message: 'Say why this role needs more, in a sentence or more.' },
     ].filter(Boolean) as { fieldId: string; message: string }[],
@@ -199,10 +207,11 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
   };
   const cols: TableColumn<FieldDef>[] = [
     { key: 'field', header: 'Field', value: (f) => f.label, render: (f) => <FieldName f={f} />, width: 240 },
-    ...roles.map(
+    ...shownRoles.map(
       (r): TableColumn<FieldDef> => ({
         key: r.id,
         header: r.name,
+        hideable: false,
         value: (f) => show(cells[f.key]?.[r.id] ?? blank),
         render: (f) => {
           const c = cells[f.key]?.[r.id] ?? blank;
@@ -251,7 +260,20 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
         </TabsList>
         <TabsContent value="fields">
           <div className="yx-fa-stack">
-            <Segment label="Field group" value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: g }))} />
+            <div className="yx-fa-pickers">
+              <Segment label="Field group" value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: g }))} />
+              <MultiSelect
+                aria-label="Roles shown"
+                placeholder="Choose roles"
+                value={shownRoles.map((r) => r.id)}
+                onChange={(v) => v.length && setPicked(v)}
+                options={roles.map((r) => ({ value: r.id, label: r.name }))}
+                maxChips={2}
+              />
+              <span className="yx-fa-muted">
+                {shownRoles.length} of {roles.length} roles shown
+              </span>
+            </div>
             <DataTable label="Field access by role" columns={cols} rows={shown} getRowId={(f) => f.key} />
             <p className="yx-fa-muted">Hidden: not shown at all. Masked: •••• and the last four characters. View: read. Edit: read and change (changes still follow their own approvals). Own, Team, Entity, All: their own record, the people under them, their legal entity, the whole company.</p>
           </div>
@@ -382,7 +404,7 @@ export function FieldAccessScreen(props: FieldAccessScreenProps) {
             {live && !live.canEdit && <InlineAlert tone="info" title="Not while acting for someone else." />}
             {(field.cls === 'special' || field.statutory) && (
               <InlineAlert tone="warning" title={`Floor: ${role.name} can reach Masked at most`}>
-                {field.cls === 'special' ? 'Special data (P02 §4.4) never opens past Masked without its own key.' : 'Statutory identity (PAN, UAN, ESIC, bank) never opens past Masked without the identity key.'}
+                {field.cls === 'special' ? 'Special data (P02 §4.4) never opens past Masked without its own key.' : field.custom ? 'A Confidential company field never opens past Masked without the identity key.' : 'Statutory identity (PAN, UAN, ESIC, bank) never opens past Masked without the identity key.'}
                 {floor === 'edit' ? ' This role holds the key, so the floor does not apply to it.' : ''}
               </InlineAlert>
             )}

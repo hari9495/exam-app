@@ -335,6 +335,7 @@ export function docRows(docs: QueueDocument[], today: string): RecordDoc[] {
       on: d.file && d.uploadedAt ? new Date(d.uploadedAt) : null,
       versions: d.versions ?? 0,
       expires: d.expiresOn ? day(d.expiresOn) : null,
+      ...(d.masked ? { masked: true } : {}),
     };
   });
 }

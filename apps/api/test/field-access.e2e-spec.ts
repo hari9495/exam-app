@@ -108,6 +108,15 @@ describe('Item 106: field access', () => {
     const crypto = moduleRef.get(OrgSecretsCryptoService);
     const seal = (kind: string, v: string) => ({ [`${kind}Enc`]: sealValue(crypto, org.A.id, ids.arjun, v), [`${kind}Hash`]: hashValue(crypto, org.A.id, kind, v), [`${kind}Last4`]: v.slice(-4) });
     await tenantPrisma.forTenant(asA(), (tx) => tx.employeeIdentifiers.create({ data: { organizationId: org.A.id, employeeId: ids.arjun, legalName: `Arjun Kumar ${run}`, ...seal('pan', 'ABCPK1234F'), ...seal('aadhaar', '468135790248') } }));
+    // The company's own employee fields (answer 3061): a Personal one and a Confidential one, with Arjun's values.
+    await tenantPrisma.forTenant(asA(), async (tx) => {
+      const def = (key: string, label: string, dataClass: string, archivedAt: Date | null = null) => tx.customFieldDefinition.create({ data: { organizationId: org.A.id, entityType: 'employee', key: `${key}_${run}`, label, fieldType: 'text', dataClass, archivedAt } });
+      ids.shirt = (await def('shirt', 'T-shirt size', 'personal')).id;
+      ids.blood = (await def('blood', 'Blood group', 'confidential')).id;
+      ids.gone = (await def('gone', 'Old field', 'personal', new Date())).id;
+      for (const [d, v] of [[ids.shirt, `XL-${run}`], [ids.blood, `B-POS-${run}`]]) await tx.customFieldValue.create({ data: { organizationId: org.A.id, definitionId: d!, entityType: 'employee', entityId: ids.arjun, valueText: v } });
+    });
+    ids.otherDef = (await tenantPrisma.forTenant({ organizationId: org.B.id, isSuperAdmin: false }, (tx) => tx.customFieldDefinition.create({ data: { organizationId: org.B.id, entityType: 'employee', key: `b_${run}`, label: 'B field', fieldType: 'text', dataClass: 'personal' } }))).id;
   }, 400_000);
 
   afterAll(async () => {
@@ -235,4 +244,77 @@ describe('Item 106: field access', () => {
     expect(JSON.stringify(dir.body)).not.toContain(PHONE.slice(-9));
     expect(JSON.stringify(dir.body)).not.toContain('234F');
   });
+
+  // ---------------------------------------------------------------- custom fields (answer 3061)
+  const customOf = async (who: Who) => (await api(who, 'get', `/people/employees/${ids.arjun}/custom-fields`).expect(200)).body.fields as { id: string; value: string | null; canEdit: boolean }[];
+  const cf = (key: string) => `custom:${ids[key]}`;
+
+  it('custom: no caps, nothing changes (HRBP reads and edits the Personal field; the Confidential one masked)', async () => {
+    const f = await customOf('hrbp');
+    expect(f.find((x) => x.id === ids.shirt)).toMatchObject({ value: `XL-${run}`, canEdit: true });
+    expect(f.find((x) => x.id === ids.blood)?.value).toBe(`•••• ${run.slice(-4)}`);
+    expect((await customOf('recruiter')).map((x) => x.id)).not.toContain(ids.shirt); // no personal key: a cap never opens it
+  });
+
+  it('custom: closing hides the field on the server and stops edits; masked shows the last four', async () => {
+    expect((await ask('admin', { field: cf('shirt'), audience: `role:${ids.hrbpRole}`, level: 'masked', reach: 'company' })).body.status).toBe('applied');
+    let f = await customOf('hrbp');
+    expect(f.find((x) => x.id === ids.shirt)).toMatchObject({ value: `•••• ${run.slice(-4)}`, canEdit: false });
+    await api('hrbp', 'put', `/people/employees/${ids.arjun}/custom-fields`).send({ values: { [ids.shirt!]: 'S' } }).expect(403);
+    await ask('admin', { field: cf('shirt'), audience: `role:${ids.hrbpRole}`, level: 'hidden', reach: 'own' });
+    f = await customOf('hrbp');
+    expect(f.map((x) => x.id)).not.toContain(ids.shirt);
+    expect(JSON.stringify(f)).not.toContain(`XL-${run}`);
+  });
+
+  it('custom: opening waits for a second person; the maker cannot approve; then it applies', async () => {
+    const r = (await ask('admin', { field: cf('shirt'), audience: `role:${ids.hrbpRole}`, level: 'view', reach: 'company' })).body;
+    expect(r.status).toBe('pending');
+    await up('admin');
+    await api('admin', 'post', `/access/field-access/changes/${r.id}/approve`).expect(403);
+    await up('admin2');
+    await api('admin2', 'post', `/access/field-access/changes/${r.id}/approve`).expect(200);
+    expect((await customOf('hrbp')).find((x) => x.id === ids.shirt)).toMatchObject({ value: `XL-${run}`, canEdit: false });
+    const rule = await tenantPrisma.forTenant(asA(), (tx) => tx.fieldAccessRule.findFirst({ where: { organizationId: org.A.id, fieldSource: 'custom', fieldKey: ids.shirt!, audience: `role:${ids.hrbpRole}` } }));
+    expect(rule).toMatchObject({ level: 'view', reach: 'company' });
+  });
+
+  it('custom: a Confidential field takes the floor (a role without the identity key, managers); a holder of the key may be capped', async () => {
+    expect((await ask('admin', { field: cf('blood'), audience: `role:${ids.recruiterRole}`, level: 'view', reach: 'company' }, 400)).body.message).toMatch(/Blood group is a Confidential company field: it never opens past Masked/);
+    await ask('admin', { field: cf('blood'), audience: 'manager', level: 'view', reach: 'team' }, 400);
+    expect((await ask('admin', { field: cf('blood'), audience: `role:${ids.hrbpRole}`, level: 'hidden', reach: 'own' })).body.status).toBe('applied');
+    expect((await customOf('hrbp')).map((x) => x.id)).not.toContain(ids.blood);
+  });
+
+  it("custom: the person's own cap: they still read it but cannot change it", async () => {
+    await ask('admin', { field: cf('shirt'), audience: 'self', level: 'view', reach: 'own' });
+    expect((await customOf('arjunU')).find((x) => x.id === ids.shirt)).toMatchObject({ value: `XL-${run}`, canEdit: false });
+    await api('arjunU', 'put', `/people/employees/${ids.arjun}/custom-fields`).send({ values: { [ids.shirt!]: 'M' } }).expect(403);
+  });
+
+  it('custom negatives: an archived field, another company\'s field and an unknown id are refused; a bad key is a 400', async () => {
+    for (const id of [ids.gone, ids.otherDef, randomUUID()]) expect((await ask('admin', { field: `custom:${id}`, audience: 'manager', level: 'hidden', reach: 'own' }, 400)).body.message).toBe('No such field.');
+    await ask('admin', { field: 'custom:not-a-uuid', audience: 'manager', level: 'hidden', reach: 'own' }, 400);
+    const listB = (await api('adminB', 'get', '/access/field-access').expect(200)).body;
+    expect(listB.fields.map((f: { key: string }) => f.key)).not.toContain(cf('shirt'));
+    expect(listB.history).toEqual([]);
+  });
+
+  it('custom: the matrix lists the live company fields with their class and floor; history names them', async () => {
+    const v = (await api('admin', 'get', '/access/field-access').expect(200)).body;
+    expect(v.fields).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: cf('shirt'), label: 'T-shirt size', group: 'Additional details', cls: 'personal', statutory: false, custom: true }),
+      expect.objectContaining({ key: cf('blood'), cls: 'confidential', statutory: true, floorKey: 'employee.identity.view' }),
+    ]));
+    expect(v.fields.map((f: { key: string }) => f.key)).not.toContain(cf('gone'));
+    expect(v.history.some((h: { field: string }) => h.field === cf('shirt'))).toBe(true);
+    expect(v.caps.some((c: { field: string }) => c.field === cf('blood'))).toBe(true);
+  });
+
+  it('custom: the directory carries no company field values (no other reader exists: the readers guard)', async () => {
+    const dir = await api('admin', 'get', '/people/directory').expect(200);
+    expect(JSON.stringify(dir.body)).not.toContain(`XL-${run}`);
+    expect(JSON.stringify(dir.body)).not.toContain(`B-POS-${run}`);
+  });
 });
+

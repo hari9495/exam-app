@@ -163,5 +163,33 @@ describe('Field access (live, item 106)', () => {
     await ue.click(within(d).getByRole('button', { name: 'Send for approval' }));
     expect(live.onAsk).toHaveBeenCalledWith('aadhaar', 'hrbp', { level: 'edit', reach: 'company' }, 'Back to what their keys open.');
   });
+
+  it('custom fields (3061) sit in the matrix with their class; a Confidential one takes the floor before anything is sent', async () => {
+    const id = 'custom:0f8fad5b-d9cb-469f-a165-70867728950e';
+    const fields = [...base.fields, { key: id, label: 'Blood group', group: 'Additional details', cls: 'confidential' as const, statutory: true, floorKey: 'employee.identity.view', custom: true }];
+    const live = liveOf();
+    showLive(live, { fields, changeOpen: { field: id, role: 'recruiter', to: { level: 'view', reach: 'company' } } });
+    const d = await screen.findByRole('dialog', { name: 'Blood group for Recruiter' });
+    expect(within(d).getByText('A Confidential company field never opens past Masked without the identity key.')).toBeInTheDocument();
+    await ue.click(within(d).getByRole('button', { name: 'Save' }));
+    expect(within(d).getByText(/Blood group is a Confidential company field: it never opens past Masked/)).toBeInTheDocument();
+    expect(live.onAsk).not.toHaveBeenCalled();
+    await ue.click(within(d).getByRole('radio', { name: 'Hidden' }));
+    await ue.click(within(d).getByRole('button', { name: 'Save' }));
+    expect(live.onAsk).toHaveBeenCalledWith(id, 'recruiter', { level: 'hidden', reach: 'company' }, '');
+  });
+
+  it('answer 3066: with many roles a picker above the matrix chooses the columns; none hide behind "Columns (n hidden)"', async () => {
+    const roles = [...base.roles, ...['A', 'B', 'C'].map((x) => ({ id: `extra${x}`, name: `Extra role ${x}`, keys: [], people: 1 }))];
+    showLive(liveOf(), { roles });
+    const table = screen.getByRole('table', { name: 'Field access by role' });
+    expect(within(table).queryByRole('columnheader', { name: 'Extra role A' })).toBeNull();
+    expect(screen.getByText('5 of 8 roles shown')).toBeInTheDocument();
+    expect(screen.queryByText(/hidden\)/)).toBeNull();
+    await ue.click(screen.getByRole('combobox', { name: 'Roles shown' }));
+    await ue.click(await screen.findByRole('option', { name: 'Extra role A' }));
+    expect(await within(screen.getByRole('table', { name: 'Field access by role' })).findByRole('columnheader', { name: /Extra role A/ })).toBeInTheDocument();
+    expect(screen.getByText('6 of 8 roles shown')).toBeInTheDocument();
+  });
 });
 

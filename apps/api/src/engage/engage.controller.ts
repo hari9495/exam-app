@@ -83,8 +83,8 @@ export class MyEngageController {
 
   // Batch G2 item 76: today's celebrations, and my own choices.
   @Get('celebrations')
-  celebrationsToday(@CurrentTenant() ctx: TenantContext) {
-    return this.celebrations.today(ctx);
+  celebrationsToday(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.celebrations.today(ctx, req.user as ScopeUser);
   }
 
   @Get('celebrations/mine')

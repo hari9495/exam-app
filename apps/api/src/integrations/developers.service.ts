@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { createHash, randomBytes } from 'crypto';
 import { AuditService, PrismaService, TenantContext, TenantPrismaService, resolvePermissionGrants } from '@exam-platform/shared';
 import { WebhooksService } from '../webhooks/webhooks.service';
+import { legacyIsOff, legacyOffOn } from '../public-api/legacy-key';
 
 /** What a key may read through the public API, and the key the person making it must hold for each (least privilege). */
 export const API_KEY_SCOPES = ['candidates.read', 'exams.read', 'invitations.read'] as const;
@@ -62,7 +63,9 @@ export class DevelopersService {
         status: r.revokedAt ? ('revoked' as const) : r.expiresAt.getTime() <= now ? ('expired' as const) : ('active' as const),
       }));
       const legacy = await tx.organization.findUnique({ where: { id: organizationId }, select: { apiKeyPrefix: true, apiKeyCreatedAt: true, apiKeyHash: true } });
-      return { keys, legacy: legacy?.apiKeyHash ? { prefix: legacy.apiKeyPrefix, createdAt: legacy.apiKeyCreatedAt?.toISOString() ?? null } : null, scopes: API_KEY_SCOPES, days: API_KEY_DAYS };
+      // Answer 3048: the day the older key stops working, and whether that day has come.
+      const offOn = await legacyOffOn(this.tenantPrisma);
+      return { keys, legacy: legacy?.apiKeyHash ? { prefix: legacy.apiKeyPrefix, createdAt: legacy.apiKeyCreatedAt?.toISOString() ?? null, offOn, off: legacyIsOff(offOn) } : null, scopes: API_KEY_SCOPES, days: API_KEY_DAYS };
     });
   }
 

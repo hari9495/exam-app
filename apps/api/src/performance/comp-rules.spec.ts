@@ -61,16 +61,20 @@ describe('pay band and pay equity (PM-7.07)', () => {
     expect(bandPosition(850_000, { min: 600_000, mid: 800_000, max: 1_000_000 })).toEqual({ position: 'within', quartile: 3 });
   });
 
-  it('suppresses a small group and computes the gaps', () => {
+  it('answer 3069: a group under 5 shows no numbers, and never exactly one group is hidden', () => {
     const rows = [
-      ...[100, 110, 120].map((pay) => ({ group: 'women', grade: 'G1', pay })),
-      ...[120, 130, 140].map((pay) => ({ group: 'men', grade: 'G1', pay })),
+      ...[100, 110, 120, 105, 115, 108].map((pay) => ({ group: 'women', grade: 'G1', pay })),
+      ...[120, 130, 140, 125, 135].map((pay) => ({ group: 'men', grade: 'G1', pay })),
       { group: 'other', grade: 'G1', pay: 125 },
     ];
-    const g = payGap(rows, 3);
+    const g = payGap(rows, 3); // the company setting is never below 5
     expect(g.find((x) => x.group === 'other')).toEqual({ group: 'other', count: null, suppressed: true });
-    expect(g.find((x) => x.group === 'women')).toMatchObject({ count: 3, suppressed: false });
-    expect((g.find((x) => x.group === 'women') as { meanGapPct: number }).meanGapPct).toBeLessThan(0);
+    // Secondary suppression: the smallest shown group (men, 5) is hidden too, so "other" cannot be worked out.
+    expect(g.find((x) => x.group === 'men')).toEqual({ group: 'men', count: null, suppressed: true });
+    expect(g.find((x) => x.group === 'women')).toMatchObject({ count: 6, suppressed: false });
+    const two = payGap(rows.filter((r) => r.group !== 'other'), 5);
+    expect(two.every((x) => !x.suppressed)).toBe(true);
+    expect((two.find((x) => x.group === 'women') as { meanGapPct: number }).meanGapPct).toBeLessThan(0);
   });
 
   it('flags people more than 10 % below their grade-and-role median', () => {

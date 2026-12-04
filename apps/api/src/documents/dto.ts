@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+import { GOVERNED_FIELDS } from '../field-access/field-access-rules';
 
 const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
 
@@ -136,4 +137,9 @@ export class DocumentTypeDto {
   @ArrayMaxSize(2)
   @IsIn(['person', 'hr'], { each: true })
   uploadBy!: string[];
+
+  /** Answer 3067: the employee-record field this document proves (it then follows that field's field access). */
+  @IsOptional()
+  @IsIn(GOVERNED_FIELDS.map((f) => f.key))
+  governedField?: string | null;
 }

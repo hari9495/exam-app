@@ -12,7 +12,11 @@ const READS = new RegExp(
     '|\\b(employee_personal_details|employee_identifiers|employee_bank_accounts|employee_intl_bank_accounts|employee_profile_requests|preboardings)\\b' +
     '|\\bprimary_(email|phone)\\b|\\.primary(Email|Phone)\\b' +
     // Helpers that return governed values: a method calling them is a reader too (review 5, indirection).
-    '|\\b(identityView|currentDisplay|letterData|personalView)\\(|\\bprimary(Email|Phone): true',
+    '|\\b(identityView|currentDisplay|letterData|personalView)\\(|\\bprimary(Email|Phone): true' +
+    // The company's own employee fields (answer 3061); the same table holds candidate and job fields.
+    `|\\bcustomFieldValue\\.${OP}\\b|\\bcustom_field_values\\b` +
+    // Documents (answer 3067): a PAN card, an Aadhaar copy, bank proof, a passport or address proof proves a field.
+    '|\\b(document|documentVersion)\\.find\\w*\\(|\\bdocument_versions\\b',
 );
 // A method or function declaration (class methods are indented two spaces).
 const DECL = /^ {2}(?:(?:private|public|protected|static|readonly)\s+)*(?:async\s+)?([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(|^(?:export\s+)?(?:async\s+)?function\s+(\w+)|^(?:export\s+)?const\s+(\w+)\s*=/;
@@ -43,12 +47,20 @@ const GATED: Record<string, string | RegExp> = {
   'documents/letters/fields.ts#letterData': 'documents/letters/letters.service.ts#mustSeeMerged', // preview and issue check the issuer first
   'documents/letters/letters.service.ts#prepare': 'documents/letters/letters.service.ts#mustSeeMerged', // through mayIssue
   'people/profile.service.ts#myChangeForm': '',
+  'people/profile.service.ts#fieldsView': 'people/profile.service.ts#customLevels', // the company's own fields (3061)
+  // Documents that prove a field (answer 3067): the list, the verification queue, the file and verifying.
+  'documents/documents.service.ts#forPerson': 'documents/documents.service.ts#docLevels',
+  'documents/documents.service.ts#queue': 'documents/documents.service.ts#docLevels',
+  'documents/documents.service.ts#file': 'documents/documents.service.ts#docLevels',
+  'documents/documents.service.ts#verify': 'documents/documents.service.ts#docLevels',
+  'people/profile.service.ts#activity': '', // "uploaded the PAN card" is not mentioned where the field is hidden
 };
 
 const JOINER = "a joiner before day one: not an employee record (field access governs employee records); the joining flow's own keys apply";
 const DESK = "a Service Desk requester's or customer's own contact (sending, matching, their own data); colleagues are shown by work email (review 4)";
 const PROCESS = 'payroll and statutory processing under the payroll keys; not a view of the record (question 3065)';
 const NONE = 'returns no value (a check, a count or a match)';
+const HIRING = "candidate and job custom fields (hiring), not the employee record's";
 const NAME = 'reads the whole person row for a name (or an address to send to); the row is never returned';
 
 /** Methods that never show a person's governed value to a viewer, and why. */
@@ -136,14 +148,43 @@ const NOT_A_VIEW: Record<string, string> = {
   'people/erasure.service.ts#due': NONE,
   'people/erasure.service.ts#erase': 'erasure clears the values; returns none',
   'people/identity-checks.service.ts#view': 'when identity was attested and by whom (not the values)',
-  'people/profile.service.ts#activity': 'that a change was asked for and decided (the kind, never the values)',
   'people/profile.service.ts#approve': 'returns the request id and status',
   'people/profile.service.ts#reject': 'returns the request id and status',
   'people/profile.service.ts#cancel': 'returns the request id and status',
   'people/profile.service.ts#pendingRequest': 'loads a request to decide it; returns none to the viewer',
   'people/profile.service.ts#birthday': 'the birthday as day and month only, unless the person hides it',
   'people/profile.service.ts#contactsOnFile': 'who is told of an identity or bank change (emails sent, never returned)',
+  'candidates/candidates.service.ts#create': HIRING,
+  'candidates/candidates.service.ts#list': HIRING,
+  'candidates/candidates.service.ts#update': HIRING,
+  'custom-fields/custom-field-values.ts#upsertCustomFieldValues': 'writes the values a caller already checked (setCustomFields gates which fields); returns none',
+  'pipeline/pipeline.service.ts#createJob': HIRING,
+  'pipeline/pipeline.service.ts#getBoard': HIRING,
+  'pipeline/pipeline.service.ts#getJob': HIRING,
+  'pipeline/pipeline.service.ts#updateJob': HIRING,
+  'public-applications/public-applications.service.ts#quickApply': HIRING,
+  'talent/merge.service.ts#merge': "moves a duplicate candidate's fields to the kept candidate; returns none",
   'documents/documents.service.ts#personName': NAME,
+  'documents/documents.service.ts#expirySweep': 'expiry reminders to the person and HR (the type and the day, never the file)',
+  'documents/documents.service.ts#fileOf': 'loads the file row for forPerson, queue and verify, which check field access first',
+  'documents/documents.service.ts#request': 'asks people to upload a document; returns who was asked',
+  'documents/documents.service.ts#statusesFor': 'statuses for joining and payroll checks; ' + NONE,
+  'documents/documents.service.ts#storeVersion': 'stores an upload; returns the document id',
+  'documents/documents.service.ts#uploaderName': NAME,
+  'documents/reverification.service.ts#dueRows': 'which documents are due for re-verification (the type and the day, never the file; question 3082)',
+  'documents/reverification.service.ts#remindSweep': 'reminders to re-verify; ' + NONE,
+  'lifecycle/exit-extras.service.ts#death': 'a death certificate on an exit (not a governed field)',
+  'lifecycle/exit-extras.service.ts#setPayees': 'a succession certificate on an exit (not a governed field)',
+  'lifecycle/joining.service.ts#updateCheck': 'a background check report (not a governed field)',
+  'lifecycle/journeys.service.ts#closeDocumentTasksIn': 'closes journey tasks for uploaded documents; ' + NONE,
+  'lifecycle/journeys.service.ts#startIn': 'closes journey tasks for uploaded documents; ' + NONE,
+  'people/disability.service.ts#certificate': 'the disability certificate (its own module and key)',
+  'people/disability.service.ts#declare': 'the disability certificate (its own module and key)',
+  'people/preclearance.service.ts#report': 'a contract note of a reported trade (not a governed field)',
+  'people/profile.service.ts#accessLog': "the person's own documents in their access log",
+  'people/profile.service.ts#checkProof': 'checks a proof document is the person\'s; ' + NONE,
+  'people/profile.service.ts#myData': "the person's own data export",
+  'request-types/request-effects.service.ts#askDocument': 'asks for a document when a request is approved; ' + NONE,
   'documents/letters/letters.service.ts#draftIn': NAME,
   'documents/letters/letters.service.ts#issueAs': NAME,
   'documents/letters/letters.service.ts#register': NAME,
