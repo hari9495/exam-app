@@ -5,11 +5,12 @@ import { formatMoney, PRODUCTS } from '../../lib/price';
 import { PriceCalculator } from '../../components/PriceCalculator';
 import { TickList } from '../../components/Tick';
 import { Cta } from '../../components/Cta';
+import { Compare } from '../../components/Compare';
 
 export const metadata: Metadata = {
   title: 'Pricing',
   alternates: { canonical: '/pricing/' },
-  description: 'One published price: ₹96 ($1) per employee, recruiter seat or test attempt a month. Every feature included, no tiers.',
+  description: 'One published price: ₹96 ($1) per employee, recruiter seat or test attempt a month. Every feature included, no 50-person minimum, no add-on modules.',
 };
 
 export default function Pricing() {
@@ -18,7 +19,7 @@ export default function Pricing() {
       <section className="hero">
         <div className="wrap" style={{ display: 'block' }}>
           <h1 style={{ maxWidth: '14em' }}>₹96 a person. Everything included.</h1>
-          <p className="lede">₹96 a month for each employee, recruiter seat or test attempt. $1 outside India. There is one price list, it is public, and it is the same for every company.</p>
+          <p className="lede">₹96 a month for each employee, recruiter seat or test attempt. $1 outside India. There is one price list, it is public, and it is the same for every company. You pay for the people you have, with no 50-person minimum.</p>
         </div>
       </section>
 
@@ -58,7 +59,9 @@ export default function Pricing() {
         </div>
       </section>
 
-      <section className="section">
+      <Compare />
+
+      <section className="section tint">
         <div className="wrap split">
           <div>
             <h2>What costs extra</h2>
@@ -68,7 +71,7 @@ export default function Pricing() {
         </div>
       </section>
 
-      <section className="section tint">
+      <section className="section">
         <div className="wrap">
           <div className="head reveal"><h2>The fine print, in plain words</h2></div>
           <dl className="deflist">

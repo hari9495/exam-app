@@ -3,6 +3,7 @@ import { ArrowRight, Check } from 'lucide-react';
 import type { Metadata } from 'next';
 import { PRODUCTS, SITE_URL, VALUES } from '../lib/content';
 import { formatMoney, productMonthly } from '../lib/price';
+import { greytHrLikeForLike, greytHrRecruit } from '../lib/compare';
 import { TickList } from '../components/Tick';
 import { Cta } from '../components/Cta';
 import { Screen } from '../components/Screen';
@@ -32,6 +33,7 @@ const JSON_LD = {
 export default function Home() {
   const hr = productMonthly('hr', EXAMPLE.employees, 'INR');
   const hire = productMonthly('hire', EXAMPLE.recruiters, 'INR');
+  const elsewhere = greytHrLikeForLike(EXAMPLE.employees) + greytHrRecruit(EXAMPLE.recruiters);
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, '\\u003c') }} />
@@ -39,7 +41,7 @@ export default function Home() {
         <div className="wrap">
           <div>
             <h1>Everything. Included.</h1>
-            <p className="lede">HR, payroll, hiring and assessment on one platform. ₹96 a person a month, with every feature switched on. No tiers, no add-on modules, no seat bundles.</p>
+            <p className="lede">HR, payroll, hiring and assessment on one platform. ₹96 a person a month for the people you have, with every feature switched on. No 50-person minimum, no add-on modules.</p>
             <div className="btn-row">
               <Link className="btn btn-primary" href="/contact/">Book a demo</Link>
               <Link className="btn btn-secondary" href="/pricing/">See the price list</Link>
@@ -63,6 +65,10 @@ export default function Home() {
               </tbody>
               <tfoot>
                 <tr><td colSpan={2}>Total, before GST</td><td className="amt num">{formatMoney(hr + hire, 'INR')}</td></tr>
+                <tr className="elsewhere">
+                  <td colSpan={2}><Link href="/pricing/#compare">greytHR for the same, at list prices</Link></td>
+                  <td className="amt num">{formatMoney(elsewhere, 'INR')}</td>
+                </tr>
               </tfoot>
             </table>
             <div className="sheet-foot">
