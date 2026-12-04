@@ -21,6 +21,7 @@ import type { FilterValue } from '../../lib/table';
 import { DesktopFrame, PhoneFrame } from '../_kit/frames';
 import { TODAY } from '../_kit/data';
 import { useRun } from '../org/org-kit';
+import { LiveJobsErrorsScreen, type LiveJobsErrors } from './jobs-live';
 import { SettingsFrame, payoutReadiness, readOnlyStatus, referralStatus, trialExtension, type PayoutChecks, type Referral, type ReferralStatus } from './platform-b-kit';
 
 /* ================================================================== PLT-38 Jobs & errors */
@@ -49,8 +50,13 @@ export function jobsForPersona(jobs: JobError[], persona: 'SA' | 'HR' | 'PA'): J
   return jobs.filter((j) => j.area === (persona === 'HR' ? 'people' : 'payroll'));
 }
 
-// PLT-38
-export function JobsErrorsScreen({ jobs, persona = 'SA', state = 'ready', skipOpen }: { jobs: JobError[]; persona?: 'SA' | 'HR' | 'PA'; state?: 'ready' | 'loading' | 'error'; skipOpen?: string }) {
+// PLT-38 (workflow runner part 4: live with `live`)
+export function JobsErrorsScreen(props: { jobs: JobError[]; persona?: 'SA' | 'HR' | 'PA'; state?: 'ready' | 'loading' | 'error'; skipOpen?: string } | { live: LiveJobsErrors }) {
+  if ('live' in props) return <LiveJobsErrorsScreen live={props.live} />;
+  return <JobsErrorsDesign {...props} />;
+}
+
+function JobsErrorsDesign({ jobs, persona = 'SA', state = 'ready', skipOpen }: { jobs: JobError[]; persona?: 'SA' | 'HR' | 'PA'; state?: 'ready' | 'loading' | 'error'; skipOpen?: string }) {
   const [filters, setFilters] = useState<FilterValue[]>([]);
   const [skipping, setSkipping] = useState<string | null>(skipOpen ?? null);
   const [reason, setReason] = useState('');

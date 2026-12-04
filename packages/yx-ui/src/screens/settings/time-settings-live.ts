@@ -252,6 +252,11 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
     ],
   },
   '1.6': { links: [], settings: [{ section: 'Set-up hub', key: 'setup.hub.time' }, { section: 'Set-up hub', key: 'setup.hub.payroll' }] },
+  // Workflow runner part 5 (PLT-62): a company switches Draft with AI off here; the drawn links open the live rule and workflow pages.
+  '1.8': {
+    links: ['rules.catalogue', 'rules.lookup_tables', 'rules.validation', 'rules.automations', 'wfs.studio', 'wfs.gallery'],
+    settings: [{ section: 'Workflow Studio', key: 'workflow.ai_build', synonyms: ['AI assistant', 'AI draft', 'draft with AI'] }],
+  },
   '5.7': {
     links: [],
     settings: [

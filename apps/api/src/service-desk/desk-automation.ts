@@ -39,6 +39,8 @@ export class DeskAutomation implements RecordTypeHandler, OnModuleInit {
   readonly key = DESK_TICKET;
   readonly module = 'desk';
   readonly label = 'Service Desk ticket';
+  /** Workflow runner part 4 (3063): setting a field, adding a tag and escalating end in the same state if run twice; a message would go twice, so notify is not listed. */
+  readonly repeatSafe = ['set_field', 'add_tag', 'escalate'] as const;
   readonly triggers = [
     { key: 'created', label: 'A ticket is raised' },
     { key: 'updated', label: 'A ticket is changed' },

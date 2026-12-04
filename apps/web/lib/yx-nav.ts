@@ -134,6 +134,8 @@ export const MORE_SETTINGS_PAGES: [string, string, string, string][] = [
   ['1.1', 'Company & branding', 'org', 'company-and-branding'],
   ['1.5', 'Employee records', 'org', 'employee-records'],
   ['1.6', 'Set-up hub settings', 'org', 'set-up-hub'],
+  // Workflow runner part 5: 1.8's Workflow Studio settings (Draft with AI on or off) and its links to the live rule and workflow pages.
+  ['1.8', 'Rules & automations', 'org', 'policies-rules-and-automations'],
   // S-8 (answer 1331): 5.1 has its own route (the type list and drawer), under the same folder.
   ['5.1', 'Document types', 'documents', 'document-types'],
   ['5.4', 'Notifications', 'documents', 'notifications'],
@@ -156,6 +158,7 @@ export const SETTINGS_PAGE_EDITORS: Record<string, string[]> = {
   '1.4': ['/yx/settings/structure'],
   '1.5': [...morePage('1.5'), '/yx/settings/custom-fields'],
   '1.6': ['/yx/settings/setup-hub', ...morePage('1.6'), `${SETTINGS_HOME}/modules`],
+  '1.8': [...morePage('1.8'), '/yx/settings/automations', '/yx/settings/workflows'],
   '2.1': ['/yx/settings/access', ...peoplePage('2.1')],
   '2.2': peoplePage('2.2'),
   '2.3': ['/yx/settings/security', ...peoplePage('2.3'), '/yx/settings/identity-providers', '/yx/settings/support-access'],
@@ -703,6 +706,8 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(settingsAdmin && !support, L('run-log', 'Run log', '/yx/settings/automations/runs')),
         // Workflow runner part 1 (3062): multi-step workflows (drafts and versions), System admins.
         ...when(settingsAdmin && !support, L('workflows', 'Workflows', '/yx/settings/workflows')),
+        // Workflow runner part 4 (PLT-38): everything that failed in the background, with Retry where safe.
+        ...when(settingsAdmin && !support, L('jobs', 'Jobs & errors', '/yx/settings/jobs')),
         ...when(settingsAdmin && !support, L('lookup-tables', 'Lookup tables', '/yx/settings/lookup-tables')),
         ...when(settingsAdmin && !support, L('validation-rules', 'Validation rules', '/yx/settings/validation-rules')),
         // Answer 1563: the company audit log.

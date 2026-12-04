@@ -887,10 +887,18 @@ export interface AssistantPanelProps {
   preview?: AssistantActionPreview;
   onClose?: () => void;
   defaultDraft?: string;
+  /** The input's hint (default: "Ask about leave, pay or policies"). */
+  placeholder?: string;
 }
 
-export function AssistantPanel({ messages, onSend, generating, onStop, onFeedback, preview, onClose, defaultDraft = '' }: AssistantPanelProps) {
+export function AssistantPanel({ messages, onSend, generating, onStop, onFeedback, preview, onClose, defaultDraft = '', placeholder = 'Ask about leave, pay or policies' }: AssistantPanelProps) {
   const [draft, setDraft] = useState(defaultDraft);
+  // The newest message stays in view.
+  const logRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length, generating]);
   const send = () => {
     const text = draft.trim();
     if (!text || generating) return;
@@ -912,7 +920,7 @@ export function AssistantPanel({ messages, onSend, generating, onStop, onFeedbac
         {onClose && <IconButton icon={X} label="Close assistant" onClick={onClose} />}
       </header>
 
-      <div className="yx-assistant__log" role="log" aria-live="polite">
+      <div ref={logRef} className="yx-assistant__log" role="log" aria-live="polite">
         <ol className="yx-assistant__list">
         {messages.map((m) => (
           <li key={m.id} className="yx-assistant__msg" data-role={m.role}>
@@ -1001,7 +1009,7 @@ export function AssistantPanel({ messages, onSend, generating, onStop, onFeedbac
         }}
       >
         <FormField label="Ask a question" hideLabel helper="Enter to send, Shift+Enter for a new line">
-          <TextArea rows={2} value={draft} onChange={setDraft} onKeyDown={onKeyDown} placeholder="Ask about leave, pay or policies" />
+          <TextArea rows={2} value={draft} onChange={setDraft} onKeyDown={onKeyDown} placeholder={placeholder} />
         </FormField>
         <Button type="submit" variant={preview ? 'secondary' : 'primary'} disabled={generating}>
           Send

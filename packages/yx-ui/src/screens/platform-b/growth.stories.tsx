@@ -159,3 +159,23 @@ export const Plt54Grace: S = { name: 'PLT-54 · Payout readiness · mandate pend
 export const Plt54Partial: S = { name: 'PLT-54 · Payout readiness · balance short, partial payout', render: () => <PayoutReadinessScreen checks={{ mandate: 'active', graceRunUsed: true, kyb: 'approved', fundingAccount: true, balance: 12500000, netPay: 17240500 }} /> };
 export const Plt54Blocked: S = { name: 'PLT-54 · Payout readiness · blocked (payroll admin view)', render: () => <PayoutReadinessScreen persona="PA" checks={{ mandate: 'failed', graceRunUsed: true, kyb: 'rejected', fundingAccount: false, balance: 0, netPay: 17240500 }} /> };
 export const Plt54Ready: S = { name: 'PLT-54 · Payout readiness · ready', render: () => <PayoutReadinessScreen checks={{ mandate: 'active', graceRunUsed: true, kyb: 'approved', fundingAccount: true, balance: 20000000, netPay: 17240500 }} /> };
+/* ---- Workflow runner part 4: PLT-38 live ---- */
+const jobsNoop = async () => undefined;
+export const Plt38Live: S = {
+  name: 'PLT-38 · Jobs & errors · live',
+  render: () => (
+    <JobsErrorsScreen
+      live={{
+        state: 'ready',
+        onRetry: () => undefined,
+        onRetryJob: jobsNoop,
+        onSkip: jobsNoop,
+        onOpenRun: () => undefined,
+        rows: [
+          { id: 'r1', kind: 'Automation', source: 'Workflow: Lead approves', record: 'IT-1001', error: 'No one can approve the step "Reporting manager".', attempts: 1, nextRetry: null, owner: 'Lakshmi Venkatesan', ageHours: 2, retry: true, noRetry: null, skip: true, runId: 'r1' },
+          { id: 'r2', kind: 'Automation', source: 'Workflow: Tell the leads', record: null, error: 'It failed.', attempts: 1, nextRetry: null, owner: null, ageHours: 5, retry: false, noRetry: 'This step is not safe to run twice (for example, it sends a message), so it is not retried.', skip: true, runId: 'r2' },
+        ],
+      }}
+    />
+  ),
+};

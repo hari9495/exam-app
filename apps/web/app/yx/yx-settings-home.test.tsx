@@ -82,7 +82,7 @@ describe('Settings S-1: home and search', () => {
     expect(entities).toHaveAttribute('href', '/yx/settings/legal-entities');
     await ue.click(entities);
     expect(push).toHaveBeenCalledWith('/yx/settings/legal-entities');
-    await ue.click(within(card).getByRole('link', { name: /All 6 pages in Organisation/ }));
+    await ue.click(within(card).getByRole('link', { name: /All 7 pages in Organisation/ }));
     expect(push).toHaveBeenCalledWith('/yx/settings/organisation');
   });
 

@@ -162,6 +162,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Settings S-6, 2.4 (answer 1330): approval steps a company set itself remind and escalate after these hours.
   'approval.remind_hours': { label: 'Approvals: remind the approver after (hours)', scopes: ['tenant'], dated: false, values: ['4', '8', '12', '24', '48'], default: '24' },
   'approval.escalate_hours': { label: 'Approvals: escalate to the approver\u2019s manager after (hours)', scopes: ['tenant'], dated: false, values: ['24', '48', '72', '96', '120'], default: '48' },
+  // Workflow runner part 5 (PLT-62): admins may ask the company's AI to draft a workflow (a person still publishes it).
+  'workflow.ai_build': { label: 'Workflows: draft workflows with the company\u2019s AI', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
   'policy.ai_writer': { label: 'Policies: write policy drafts with the company’s AI', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
   // HLP-14 (answer 106): unapproved policy drafts are discarded by the daily clean-up after this many days untouched.
   'policy.ai_draft.discard_days': { label: 'Policies: discard unapproved AI drafts after (days untouched)', scopes: ['tenant'], dated: false, values: ['30', '60', '90', '180', '365'], default: '90' },

@@ -163,6 +163,11 @@ export class RunsAdminService {
     const steps = await tx.workflowRunStep.findMany({ where: { organizationId: org, runId: r.id }, orderBy: [{ startedAt: 'asc' }, { attempt: 'asc' }] });
     const v = await tx.workflowVersion.findFirst({ where: { organizationId: org, workflowId: r.workflowId, version: r.version }, select: { definition: true } });
     const defSteps = ((v?.definition as { steps?: { id: string; kind: string; title?: string; action?: { type: string } }[] } | null)?.steps ?? []);
+    // Part 4 (3063): Retry for a failed run whose failed step is safe to repeat and has attempts left (Jobs & errors).
+    const lastFailed = [...steps].reverse().find((s) => s.status === 'failed');
+    const def = lastFailed ? defSteps.find((d) => d.id === lastFailed.stepId) : undefined;
+    const safe = def ? def.kind !== 'action' || (def.action?.type !== 'webhook' && Boolean(h?.repeatSafe?.includes(def.action?.type ?? ''))) : false;
+    const retry = r.status === 'failed' && Boolean(lastFailed) && safe && (lastFailed?.attempt ?? 3) < 3;
     const nameOf = (id: string) => {
       const d = defSteps.find((s) => s.id === id);
       return d ? (d.title || (d.kind === 'action' ? d.action?.type ?? 'action' : d.kind)) : id;
@@ -171,9 +176,10 @@ export class RunsAdminService {
       ...this.workflowRun(r, new Map(wf ? [[r.workflowId, wf.name]] : []), new Map([[`${r.recordType}|${r.recordId}`, label]])),
       depth: r.depth,
       durationMs: r.finishedAt ? r.finishedAt.getTime() - r.startedAt.getTime() : null,
-      steps: steps.map((s) => ({ type: nameOf(s.stepId), result: s.status === 'failed' ? `Failed: ${s.error ?? ''}` : s.status === 'waiting' ? (s.result ?? 'Waiting') : (s.result ?? s.status) })),
+      steps: steps.map((s) => ({ type: nameOf(s.stepId), status: (['failed', 'waiting', 'skipped'].includes(s.status) ? s.status : 'done') as 'done' | 'failed' | 'waiting' | 'skipped', result: s.status === 'failed' ? (s.error ?? 'It failed.') : s.status === 'waiting' ? (s.result ?? 'Waiting') : (s.result ?? s.status) })),
       why: explain(steps.flatMap((s) => (Array.isArray(s.trace) ? (s.trace as unknown as TraceRow[]) : [])), fields, { hideActual: label == null }),
-      retry: false,
+      retry,
+      retryKind: 'workflow' as const,
     };
   }
 
