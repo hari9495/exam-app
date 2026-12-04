@@ -71,7 +71,7 @@ export const PRODUCTS: Product[] = [
     descriptor: 'Tests, proctoring, interviews and evaluation',
     headline: 'Tests that are fair to candidates and clear for reviewers.',
     intro: 'Build tests from your own question bank, run them with the level of proctoring each role needs, and review results with the evidence beside them.',
-    unit: 'test attempt started',
+    unit: 'test attempt',
     groups: [
       { title: 'Building tests', items: ['Question bank with versions', 'AI drafts that a person reviews before use', 'Coding questions in 8 languages, run in a sandbox', 'Sections, timers and retake rules'] },
       { title: 'Running tests', items: ['Scheduled windows or slot booking', 'Webcam proctoring with live or recorded review', 'ID and face check before the test', 'Walk-in and campus drives'] },
@@ -79,7 +79,7 @@ export const PRODUCTS: Product[] = [
     ],
     proof: [
       { title: 'A person decides every flag', body: 'Proctoring raises a flag with the evidence. A person reviews it, and the candidate can appeal.' },
-      { title: 'You pay for each attempt', body: 'Each attempt a candidate starts costs ₹96. A month with no tests costs nothing.' },
+      { title: 'Pay for the tests you plan', body: 'Choose how many test attempts a month you need, at ₹96 each. Buy more before a big hiring drive.' },
       { title: 'Your invigilators, our tools', body: 'Your own staff watch live sessions in a console built for it.' },
     ],
     screen: { src: '/screens/assess-incident.webp', alt: 'YukthiX Assess integrity review for one test attempt: camera, screen and phone recordings, a timeline of flags with times, and a decision form a reviewer must fill in with a reason.', caption: 'A flagged attempt, with the recordings and timeline beside it. The score is a review aid; a reviewer records the decision and the reason.' },

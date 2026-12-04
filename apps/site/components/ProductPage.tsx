@@ -29,7 +29,7 @@ export function ProductPage({ slug }: { slug: Product['slug'] }) {
           <p className="lede">{p.intro}</p>
           <div className="price-line">
             <strong className="num">₹96</strong>
-            <span className="muted">per {p.unit} a month, every feature included. Minimum {formatMoney(min.INR, 'INR')} a month{slug === 'assess' ? ' in months with a test' : ''}.</span>
+            <span className="muted">per {p.unit} a month, every feature included. Minimum {formatMoney(min.INR, 'INR')} a month.</span>
           </div>
           <div className="btn-row">
             <a className="btn btn-primary" href={TRIAL_URL}>Start a 30-day trial</a>

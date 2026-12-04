@@ -36,7 +36,7 @@ export function PriceCalculator() {
               value={units[p.key]}
               onChange={(e) => setUnits({ ...units, [p.key]: e.target.value })}
             />
-            <span className="hint">{p.key === 'assess' ? 'Attempts started in a month. Enter 0 if you do not test.' : `Enter 0 if you do not need ${p.name}.`}</span>
+            <span className="hint">{p.key === 'assess' ? 'Test attempts a month. Enter 0 if you do not test.' : `Enter 0 if you do not need ${p.name}.`}</span>
           </div>
         ))}
       </form>

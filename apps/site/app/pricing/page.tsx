@@ -37,7 +37,7 @@ export default function Pricing() {
                   <td>Each {p.unit}</td>
                   <td><strong className="num">₹96</strong></td>
                   <td><strong className="num">$1</strong></td>
-                  <td className="num">{formatMoney(p.min.INR, 'INR')} / {formatMoney(p.min.USD, 'USD')}{p.key === 'assess' ? ', only in months with a test' : ''}</td>
+                  <td className="num">{formatMoney(p.min.INR, 'INR')} / {formatMoney(p.min.USD, 'USD')}</td>
                 </tr>
               ))}
               <tr>
@@ -75,7 +75,8 @@ export default function Pricing() {
         <div className="wrap">
           <div className="head reveal"><h2>The fine print, in plain words</h2></div>
           <dl className="deflist">
-            <div><dt>Who counts as an employee</dt><dd>Anyone active on any day of the month. People who left before the month began are not counted.</dd></div>
+            <div><dt>How the numbers work</dt><dd>You choose how many employees, recruiter seats and test attempts a month you pay for. When you reach a number, adding more waits until you buy more. Nothing already running stops: employees keep their pay and attendance, and a candidate in a test finishes it.</dd></div>
+            <div><dt>Who uses a seat</dt><dd>Employees who have left stop counting after their last working day. In YukthiX Hire, only recruiters use a seat; hiring managers and interviewers do not.</dd></div>
             <div><dt>Trial</dt><dd>30 days with no card. You start paying from the day you go live.</dd></div>
             <div><dt>Price changes</dt><dd>We tell you 90 days before any price rise. Price cuts apply straight away.</dd></div>
             <div><dt>Leaving</dt><dd>Export all your data at any time. No exit fee.</dd></div>
