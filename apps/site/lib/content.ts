@@ -6,6 +6,8 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:30
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3200';
 
 export const SIGN_IN_URL = `${APP_URL}/yx/sign-in`;
+// Self-serve 30-day trial of YukthiX HR in the app (POST /signup), no card.
+export const TRIAL_URL = `${APP_URL}/yx/trial`;
 export const legalUrl = (doc: 'privacy' | 'terms' | 'accessibility' | 'grievance' | 'open-source') => `${APP_URL}/yx/legal/${doc}`;
 
 export type FeatureGroup = { title: string; items: string[] };

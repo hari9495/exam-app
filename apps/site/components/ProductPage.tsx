@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { PRODUCTS, type Product } from '../lib/content';
+import { PRODUCTS, TRIAL_URL, type Product } from '../lib/content';
 import { formatMoney, PRODUCTS as PRICES } from '../lib/price';
 import { TickList } from './Tick';
 import { Cta } from './Cta';
@@ -32,8 +32,8 @@ export function ProductPage({ slug }: { slug: Product['slug'] }) {
             <span className="muted">per {p.unit} a month, every feature included. Minimum {formatMoney(min.INR, 'INR')} a month{slug === 'assess' ? ' in months with a test' : ''}.</span>
           </div>
           <div className="btn-row">
-            <Link className="btn btn-primary" href="/contact/">Book a demo</Link>
-            <Link className="btn btn-secondary" href="/pricing/">Work out your price</Link>
+            <a className="btn btn-primary" href={TRIAL_URL}>Start a 30-day trial</a>
+            <Link className="btn btn-secondary" href="/contact/">Book a demo</Link>
           </div>
         </div>
       </section>

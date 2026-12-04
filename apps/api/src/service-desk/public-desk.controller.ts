@@ -282,6 +282,19 @@ export class SignUpController {
   }
 }
 
+/** A company starts a 30-day YukthiX HR trial from the website's "Start a trial" button (no card). Same checks as
+ *  the Service Desk sign-up: bot challenge, strict rate limit, the same answer whatever the email. */
+@Controller('signup')
+export class TrialSignUpController {
+  constructor(private readonly directory: DirectoryService) {}
+
+  @Post()
+  @Throttle(STRICT_AUTH_THROTTLE)
+  signUp(@Body() dto: SignUpDto, @Req() req: Request) {
+    return this.directory.signUp(dto, req.ip ?? null, 'hrms');
+  }
+}
+
 /** US-G-032 SCIM 2.0 for one directory source: the bearer token works only here (sha256 in the database). */
 @Controller('desk/scim/:org/:source/v2')
 export class ScimController {

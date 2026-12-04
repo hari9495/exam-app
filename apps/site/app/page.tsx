@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight, Check } from 'lucide-react';
 import type { Metadata } from 'next';
-import { PRODUCTS, SITE_URL, VALUES } from '../lib/content';
+import { PRODUCTS, SITE_URL, TRIAL_URL, VALUES } from '../lib/content';
 import { formatMoney, productMonthly } from '../lib/price';
 import { greytHrLikeForLike, greytHrRecruit } from '../lib/compare';
 import { TickList } from '../components/Tick';
@@ -43,10 +43,10 @@ export default function Home() {
             <h1>Everything. Included.</h1>
             <p className="lede">HR, payroll, hiring and assessment on one platform. ₹96 a person a month for the people you have, with every feature switched on. No 50-person minimum, no add-on modules.</p>
             <div className="btn-row">
-              <Link className="btn btn-primary" href="/contact/">Book a demo</Link>
-              <Link className="btn btn-secondary" href="/pricing/">See the price list</Link>
+              <a className="btn btn-primary" href={TRIAL_URL}>Start a 30-day trial</a>
+              <Link className="btn btn-secondary" href="/contact/">Book a demo</Link>
             </div>
-            <p className="hero-note">30-day trial, no card needed. Outside India, $1 a person a month.</p>
+            <p className="hero-note">No card needed. You start paying from the day you go live. Outside India, $1 a person a month.</p>
           </div>
 
           <figure className="sheet fill" style={{ margin: 0 }} aria-labelledby="sheet-cap">

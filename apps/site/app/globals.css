@@ -225,3 +225,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .sheet tfoot tr.elsewhere td { font-weight: 400; color: var(--slate); padding-top: 0; }
 .sheet tfoot tr.elsewhere a { color: var(--slate); }
 .sheet.fill tfoot tr.elsewhere { animation-delay: 860ms; }
+/* Secondary button on the azure band: outline, so the trial stays the one primary action. */
+.btn-on-azure { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, 0.7); }
+.btn-on-azure:hover { background: var(--azure-700); color: #fff; }
