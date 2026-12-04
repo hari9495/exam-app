@@ -1,6 +1,6 @@
 // Workflow runner part 1: the studio canvas (Flow: nodes and edges) and the server's workflow definition (steps that
 // name the next step; workflow-runner-design.md §2), both ways. Pure. The canvas edits conditions, "send a message"
-// (notify), "update record" (set_field, and "Add a tag": add_tag) and waits in hours; a definition with any other step (an approval, a wait for
+// (notify), "update record" (set_field, and "Add a tag": add_tag), approvals (Yes / No, part 3) and waits in hours; a definition with any other step (an approval, a wait for
 // an event, an end, another action) is shown read-only (`editable: false`) so the canvas never drops what it cannot show.
 import type { Flow, FlowEdge, FlowNode, OutputPort } from '../components/builder';
 import { fromServerGroup, toServerGroup, type ServerGroup } from './forms';
@@ -33,7 +33,7 @@ const GAP = 160;
 
 /** Whether the canvas can edit every step of this definition. */
 export function canvasEditable(d: ServerDefinition): boolean {
-  return d.steps.every((s) => s.kind === 'condition' || (s.kind === 'wait' && 'hours' in s.for) || (s.kind === 'action' && ['notify', 'set_field', 'add_tag'].includes(s.action.type)));
+  return d.steps.every((s) => s.kind === 'condition' || s.kind === 'approval' || (s.kind === 'wait' && 'hours' in s.for) || (s.kind === 'action' && ['notify', 'set_field', 'add_tag'].includes(s.action.type)));
 }
 
 /** The server definition as a canvas flow. */
@@ -61,9 +61,14 @@ export function definitionToFlow(d: ServerDefinition, layout: FlowLayout, fields
     } else if (s.kind === 'wait') {
       nodes.push({ id: s.id, kind: 'wait', title: title || 'Wait', ...pos, config: { waitHours: 'hours' in s.for ? s.for.hours : null } });
       edge(s.id, s.next, 'next');
+    } else if (s.kind === 'approval') {
+      // Part 3: Yes is approved, No is not approved (or expired).
+      nodes.push({ id: s.id, kind: 'approval', title: title || 'Approval', ...pos, config: { expiresDays: typeof s.expiresDays === 'number' ? s.expiresDays : null } });
+      edge(s.id, s.next as string | null, 'yes');
+      edge(s.id, s.rejected as string | null, 'no');
     } else {
       // Read-only display of a step the canvas does not edit (the page shows the canvas read-only then).
-      nodes.push({ id: s.id, kind: s.kind === 'approval' ? 'approval' : 'wait', title: title || s.kind, ...pos, config: {} });
+      nodes.push({ id: s.id, kind: 'wait', title: title || s.kind, ...pos, config: {} });
       for (const [k, port] of [['next', 'next'], ['rejected', 'no'], ['timeout', 'no']] as const) edge(s.id, s[k] as string | null, port);
     }
   });
@@ -91,7 +96,8 @@ export function flowToDefinition(flow: Flow, schema: RuleSchema, trigger: Server
       }
       const value = numeric(field) && c.value !== undefined && c.value !== '' && !Number.isNaN(Number(c.value)) ? Number(c.value) : (c.value ?? '');
       steps.push({ id: n.id, kind: 'action', ...title, action: { type: 'set_field', field, value }, next: out(n.id, 'next') });
-    } else if (n.kind === 'wait') steps.push({ id: n.id, kind: 'wait', ...title, for: { hours: c.waitHours ?? 0 }, next: out(n.id, 'next') });
+    } else if (n.kind === 'approval') steps.push({ id: n.id, kind: 'approval', title: n.title.trim().slice(0, 100) || 'Approval', expiresDays: c.expiresDays ?? null, next: out(n.id, 'yes'), rejected: out(n.id, 'no') });
+    else if (n.kind === 'wait') steps.push({ id: n.id, kind: 'wait', ...title, for: { hours: c.waitHours ?? 0 }, next: out(n.id, 'next') });
   }
   const start = out(TRIGGER_NODE, 'next');
   const kept = new Set(steps.map((s) => s.id));
@@ -99,6 +105,7 @@ export function flowToDefinition(flow: Flow, schema: RuleSchema, trigger: Server
   const link = (x: string | null) => (x && kept.has(x) ? x : null);
   for (const s of steps) {
     if (s.kind === 'condition') Object.assign(s, { then: link(s.then), else: link(s.else) });
+    else if (s.kind === 'approval') Object.assign(s, { next: link(s.next as string | null), rejected: link(s.rejected as string | null) });
     else if ('next' in s) Object.assign(s, { next: link(s.next as string | null) });
   }
   const triggerType = flow.nodes.find((n) => n.kind === 'trigger')?.config?.trigger ?? trigger?.type ?? null;

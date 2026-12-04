@@ -3,8 +3,9 @@
 // (PLT-56: a template installs as a checked draft), the studio (PLT-55: the canvas edits conditions, messages, record
 // updates and waits in hours; Save keeps a draft with what is still missing; Publish freezes the next version) and the
 // versions page (PLT-58: compare and roll back into the draft). Part 2: a published workflow is switched on, paused or
-// switched off here, and a dry run walks the draft over recent records (nothing changes). Approval steps stay locked.
-import { useMemo, useState } from 'react';
+// switched off here, and a dry run walks the draft over recent records (nothing changes). Part 3: approval steps are on
+// the canvas (Yes approved, No not approved), routed by the workflow's approval policy.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, FlaskConical, History, Pause, Play, Plus, Square } from 'lucide-react';
 import { Button } from '../../components/button';
 import { Badge } from '../../components/display';
@@ -278,6 +279,8 @@ export interface WorkflowRecord {
   versions: { version: number; publishedAt: string; publishedBy: string; note: string | null; steps: number }[];
   schema: WorkflowSchema;
   limits: Record<string, number>;
+  /** Part 3: who approves the workflow's approval steps (its approval policy, or the starter route). */
+  approval?: { policyKey: string; starter: boolean; words: string };
 }
 export interface LiveWorkflowStudio {
   state: LoadState | 'not-found';
@@ -291,6 +294,8 @@ export interface LiveWorkflowStudio {
   /** Part 2: the draft walked over recent records (changes nothing). */
   onDryRun: () => Promise<WorkflowDryRun>;
   onRunLog: () => void;
+  /** Part 3: opens the approval policy editor on the workflow's policy. */
+  onOpenPolicy?: () => void;
   onVersions: () => void;
   onBack: () => void;
 }
@@ -301,8 +306,9 @@ export interface WorkflowDryRun {
 }
 
 /** The studio's rule schema from the server's (waits in hours; fields a step may set with their values). */
-export function studioSchema(s: WorkflowSchema): RuleSchema {
+export function studioSchema(s: WorkflowSchema, approvalRoute?: string): RuleSchema {
   return {
+    ...(approvalRoute ? { approvalRoute } : {}),
     triggers: s.triggers.map((t) => ({ value: t.value, label: t.label })),
     fields: s.fields,
     recipients: s.recipients,
@@ -321,7 +327,7 @@ export function LiveWorkflowStudio({ live }: { live: LiveWorkflowStudio }) {
 
 function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord }) {
   const toast = useToastIfAny();
-  const schema = useMemo(() => studioSchema(data.schema), [data.schema]);
+  const schema = useMemo(() => studioSchema(data.schema, data.approval?.words ?? 'the approval policy'), [data.schema, data.approval]);
   const editable = canvasEditable(data.definition) && data.status !== 'retired';
   const [flow, setFlow] = useState<Flow>(() => definitionToFlow(data.definition, data.layout, data.schema.fields));
   const [trigger, setTrigger] = useState<ServerTrigger | null>(data.definition.trigger);
@@ -337,6 +343,24 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
   const [retiring, setRetiring] = useState(false);
   const [switching, setSwitching] = useState<'paused' | 'off' | null>(null);
   const [dry, setDry] = useState<WorkflowDryRun | 'running' | null>(null);
+  // The canvas takes what the window leaves below it, whatever message shows above (fits 1278 x 635: desk walk 4 Dec 2026).
+  const canvasEl = useRef<HTMLDivElement | null>(null);
+  const [canvasH, setCanvasH] = useState<number | null>(null);
+  const fit = useCallback(() => {
+    const el = canvasEl.current;
+    if (!el || typeof window === 'undefined') return;
+    const bottom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--yx-space-6')) || 24;
+    setCanvasH(Math.max(200, Math.floor(window.innerHeight - el.getBoundingClientRect().top - bottom)));
+  }, []);
+  const canvasRef = useCallback((el: HTMLDivElement | null) => {
+    canvasEl.current = el;
+    fit();
+  }, [fit]);
+  useEffect(() => {
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [fit, failed, problems, editable, data.status]);
   const triggerKey = flow.nodes.find((n) => n.kind === 'trigger')?.config?.trigger ?? null;
   const triggerDef = data.schema.triggers.find((t) => t.value === triggerKey) ?? null;
   const setTriggerKey = (type: string | null) => {
@@ -454,7 +478,7 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
           <TabsTrigger value="limits">Loops and limits</TabsTrigger>
         </TabsList>
         <TabsContent value="canvas">
-          <div className="yxp-canvas yxp-canvas--fill">
+          <div ref={canvasRef} className="yxp-canvas yxp-canvas--fill" style={canvasH ? { height: canvasH } : undefined}>
             <BuilderCanvas
               layout={editable ? 'edit' : 'read'}
               name={name}
@@ -467,7 +491,6 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
                 setDirty(true);
               }}
               statusText={retired ? 'Retired' : dirty ? 'Unsaved changes' : data.publishedVersion ? `Published · v${data.publishedVersion}` : 'Draft'}
-              locked={{ approval: 'a later release' }}
               onPublish={() => (retired || !editable ? undefined : setPublishing(true))}
               version={data.publishedVersion ? `v${data.publishedVersion}` : undefined}
             />
@@ -496,6 +519,22 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
           </Card>
         </TabsContent>
         <TabsContent value="errors">
+          {data.approval && (
+            <Card title="Who approves">
+              <div className="yxp-stack yxp-stack--tight">
+                <p className="yxp-muted">
+                  Approval steps follow {data.approval.starter ? 'the starter route' : "this workflow's approval policy"}: {data.approval.words}. The person a record is about, and whoever approved an earlier step, never approve it.
+                </p>
+                {live.onOpenPolicy && (
+                  <div className="yxp-row">
+                    <Button size="sm" onClick={live.onOpenPolicy}>
+                      Open approval policy
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </Card>
+          )}
           <Card title="If a step fails">
             <p className="yxp-muted">A failed step stops the run and the System admins are told. Retry, for steps that are safe to run twice, comes with the runner.</p>
           </Card>

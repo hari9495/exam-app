@@ -103,8 +103,8 @@ describe('Workflow studio (live, PLT-55)', () => {
     render(<WorkflowStudioScreen live={live} />);
     expect(screen.getByText(/unpublished changes: runs use v2 until you publish/)).toBeInTheDocument();
     expect(screen.getAllByText('Tell the leads').length).toBeGreaterThan(0);
-    // Approval steps are locked until a later release.
-    expect(screen.getByRole('button', { name: /Approval step, available in a later release/ })).toBeDisabled();
+    // Part 3: approval steps are on the canvas.
+    expect(screen.getByRole('button', { name: 'Add approval step' })).not.toBeDisabled();
     await u.click(screen.getByRole('tab', { name: 'Trigger' }));
     await u.click(screen.getByRole('combobox', { name: /^Trigger/ }));
     await u.click(screen.getByRole('option', { name: 'An open ticket has no change for some hours' }));
@@ -134,7 +134,7 @@ describe('Workflow studio (live, PLT-55)', () => {
     expect(await screen.findByText('That did not go through')).toBeInTheDocument();
     expect(live.onSave).not.toHaveBeenCalled(); // nothing changed: the saved draft is what Publish checks
     r.unmount();
-    const approval = { ...WF_RECORD, definition: { ...WF_RECORD.definition, steps: [...WF_RECORD.definition.steps, { id: 'ok', kind: 'approval' as const, title: 'Manager', next: null, rejected: null }] } };
+    const approval = { ...WF_RECORD, definition: { ...WF_RECORD.definition, steps: [...WF_RECORD.definition.steps, { id: 'ev', kind: 'wait_for' as const, event: 'assigned', within: 4, next: null, timeout: null }] } };
     const ro = render(<WorkflowStudioScreen live={studioOf({ data: approval })} />);
     expect(screen.getByText(/shown read-only: it has steps the canvas does not edit yet/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
@@ -216,5 +216,48 @@ describe('Workflow studio: switch on, pause, switch off and dry run (runner part
     await u.click(screen.getByRole('button', { name: 'Dry run' }));
     expect(await screen.findByText('Step "tell": Choose who gets the message.')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('Workflow studio: approval steps (runner part 3)', () => {
+  const withApproval = {
+    ...WF_RECORD,
+    approval: { policyKey: 'workflow.w1', starter: true, words: 'Reporting manager, then HR (the starter route)' },
+    definition: {
+      ...WF_RECORD.definition,
+      steps: [
+        WF_RECORD.definition.steps[0],
+        { ...WF_RECORD.definition.steps[1], next: 'ok' },
+        { id: 'ok', kind: 'approval' as const, title: 'Lead approves', expiresDays: 3, next: 'wait', rejected: null },
+        WF_RECORD.definition.steps[2],
+      ],
+    },
+  };
+  it('an approval step follows the policy route, with Yes and No; saving keeps it; the policy opens from the studio', async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const live = studioOf({ data: withApproval, onOpenPolicy: vi.fn() });
+    render(<WorkflowStudioScreen live={live} />);
+    expect(screen.queryByText(/shown read-only/)).toBeNull();
+    expect(screen.getAllByText(/Reporting manager, then HR \(the starter route\) · expires after 3 days/).length).toBeGreaterThan(0);
+    await u.click(screen.getByRole('tab', { name: 'Trigger' }));
+    await u.click(screen.getByRole('combobox', { name: /^Trigger/ }));
+    await u.click(screen.getByRole('option', { name: 'A ticket is raised' }));
+    await u.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(live.onSave).toHaveBeenCalled());
+    const def = (live.onSave as ReturnType<typeof vi.fn>).mock.calls[0][0].definition;
+    expect(def.steps.find((s: { id: string }) => s.id === 'ok')).toEqual({ id: 'ok', kind: 'approval', title: 'Lead approves', expiresDays: 3, next: 'wait', rejected: null });
+    await u.click(screen.getByRole('tab', { name: 'Error handling' }));
+    await u.click(screen.getByRole('button', { name: 'Open approval policy' }));
+    expect(live.onOpenPolicy).toHaveBeenCalled();
+  });
+
+  it('negative: without a policy link there is no button; a refused switch-on (nobody approves) shows why', async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const live = studioOf({ data: withApproval, onStatus: vi.fn().mockRejectedValue(new Error('No one can approve the step "Reporting manager" for this request.')) });
+    render(<WorkflowStudioScreen live={live} />);
+    await u.click(screen.getByRole('tab', { name: 'Error handling' }));
+    expect(screen.queryByRole('button', { name: 'Open approval policy' })).toBeNull();
+    await u.click(screen.getByRole('button', { name: 'Switch on' }));
+    expect(await screen.findByText(/No one can approve the step/)).toBeInTheDocument();
   });
 });

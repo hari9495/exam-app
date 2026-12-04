@@ -39,7 +39,13 @@ describe('workflow definition <-> canvas', () => {
     expect(d.steps.map((s) => s.id)).toEqual(['urgent', 'tell', 'lower']);
     expect(d.steps.find((s) => s.id === 'tell')).toMatchObject({ next: null });
     expect(canvasEditable(DEF)).toBe(true);
-    expect(canvasEditable({ ...DEF, steps: [...DEF.steps, { id: 'ok', kind: 'approval', title: 'Manager', next: null, rejected: null }] })).toBe(false);
+    expect(canvasEditable({ ...DEF, steps: [...DEF.steps, { id: 'ev', kind: 'wait_for', event: 'assigned', within: 4, next: null, timeout: null }] })).toBe(false);
+    // Part 3: approvals are on the canvas: Yes is approved, No is not approved.
+    const appr: ServerDefinition = { ...DEF, start: 'ok', steps: [{ id: 'ok', kind: 'approval', title: 'Lead approves', expiresDays: 3, next: 'tell', rejected: null }, DEF.steps[1], { ...DEF.steps[2], next: null } as ServerDefinition['steps'][number]] };
+    expect(canvasEditable(appr)).toBe(true);
+    const f = definitionToFlow(appr, {}, schema.fields);
+    expect(f.edges.find((e) => e.from === 'ok')).toMatchObject({ port: 'yes', to: 'tell' });
+    expect(flowToDefinition(f, schema, DEF.trigger).definition.steps).toEqual(appr.steps);
     expect(canvasEditable({ ...DEF, steps: [{ id: 'esc', kind: 'action', action: { type: 'escalate', tier: 'L2' }, next: null }] })).toBe(false);
     // "Add a tag" round-trips as an update step on the tag pseudo-field.
     const tagged: ServerDefinition = { ...DEF, start: 'tag', steps: [{ id: 'tag', kind: 'action', title: 'Tag it', action: { type: 'add_tag', tag: 'printer' }, next: null }] };

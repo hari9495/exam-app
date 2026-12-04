@@ -117,7 +117,8 @@ const GAP_Y = 72;
 const PORT_LABEL: Record<OutputPort, string> = { next: 'Next', yes: 'Yes', no: 'No' };
 
 export const snap = (n: number) => Math.round(n / GRID) * GRID;
-export const portsFor = (kind: NodeKind): OutputPort[] => (kind === 'condition' ? ['yes', 'no'] : ['next']);
+/** A condition has Yes and No; with `schema.approvalRoute` an approval has Yes (approved) and No (not approved) too. */
+export const portsFor = (kind: NodeKind, schema?: RuleSchema): OutputPort[] => (kind === 'condition' || (kind === 'approval' && schema?.approvalRoute) ? ['yes', 'no'] : ['next']);
 const portX = (port: OutputPort) => (port === 'yes' ? NODE_W * 0.25 : port === 'no' ? NODE_W * 0.75 : NODE_W / 2);
 
 let seq = 0;
@@ -135,6 +136,7 @@ export function nodeSummary(node: FlowNode, schema: RuleSchema): string {
     case 'condition':
       return (c.rule && summariseConditions(c.rule.conditions, schema.fields)) || 'No conditions yet';
     case 'approval': {
+      if (schema.approvalRoute) return c.expiresDays ? `${schema.approvalRoute} · expires after ${c.expiresDays} days` : schema.approvalRoute;
       const who = label(schema.recipients, c.approver);
       if (!who) return 'No approver chosen';
       return c.expiresDays ? `${who} · expires after ${c.expiresDays} days` : who;
@@ -163,7 +165,7 @@ export function validateFlow(flow: Flow, schema: RuleSchema): Record<string, str
     let msg: string | null = null;
     if (n.kind === 'trigger' && !c.trigger) msg = 'Choose the event that starts this workflow';
     else if (n.kind === 'condition' && (!c.rule || countConditions(c.rule.conditions, schema.fields) === 0)) msg = 'Add at least one condition';
-    else if (n.kind === 'approval' && !c.approver) msg = 'Choose who approves';
+    else if (n.kind === 'approval' && !schema.approvalRoute && !c.approver) msg = 'Choose who approves';
     else if (n.kind === 'wait' && schema.waitHours && !(Number.isInteger(c.waitHours) && (c.waitHours as number) >= 1 && (c.waitHours as number) <= 720)) msg = 'Wait 1 to 720 hours';
     else if (n.kind === 'wait' && !schema.waitHours && !c.timeoutDays) msg = 'Set a timeout for this wait';
     else if (n.kind === 'notify' && !c.recipient) msg = 'Choose who to notify';
@@ -354,7 +356,15 @@ export function PropertiesDrawer({ node, schema, error, onChange, onClose, onDel
             <ConditionBuilder schema={schema} parts={['if']} value={c.rule ?? emptyRule()} onChange={(rule) => setC({ rule })} showErrors={Boolean(error)} />
           </div>
         )}
-        {node.kind === 'approval' && (
+        {node.kind === 'approval' && schema.approvalRoute && (
+          <>
+            <p className="yx-builder__props-note">Approved goes to Yes; not approved (or expired) goes to No. Who approves: {schema.approvalRoute}.</p>
+            <FormField label="Expires after (days)" helper="If nobody decides in time, the request is withdrawn and the workflow takes No.">
+              <NumberField value={c.expiresDays ?? null} onChange={(expiresDays) => setC({ expiresDays })} min={1} max={30} />
+            </FormField>
+          </>
+        )}
+        {node.kind === 'approval' && !schema.approvalRoute && (
           <>
             <FormField label="Approver" required>
               <Select options={recipients} value={c.approver ?? null} onChange={(approver) => setC({ approver })} placeholder="Person or role" />
@@ -653,7 +663,7 @@ function BuilderEditor({
     }
     // Click: add after the selected step's first free output, else below everything.
     const from = selNode && selNode.kind !== 'script' ? selNode : undefined;
-    const port = from && portsFor(from.kind).find((p) => !flow.edges.some((e) => e.from === from.id && e.port === p));
+    const port = from && portsFor(from.kind, schema).find((p) => !flow.edges.some((e) => e.from === from.id && e.port === p));
     if (from && port && kind !== 'trigger') {
       const r = addNodeAfter(flow, from, port, kind);
       setFlow(r.flow);
@@ -752,7 +762,7 @@ function BuilderEditor({
   });
 
   const connectionsText = (n: FlowNode) =>
-    portsFor(n.kind)
+    portsFor(n.kind, schema)
       .map((p) => {
         const e = flow.edges.find((x) => x.from === n.id && x.port === p);
         const to = e && byId.get(e.to)?.title;
@@ -901,7 +911,7 @@ function BuilderEditor({
                       connections={connectionsText(n)}
                       style={{ left: n.x, top: n.y, width: NODE_W, height: NODE_H }}
                       buttonProps={nodeHandlers(n)}
-                      outputs={portsFor(n.kind).map((p) => (
+                      outputs={portsFor(n.kind, schema).map((p) => (
                         <OutputHandle
                           key={p}
                           node={n}
@@ -1229,7 +1239,7 @@ function WorkflowOutline({
               )}
               <dt>Goes to</dt>
               <dd>
-                {portsFor(openNode.kind)
+                {portsFor(openNode.kind, schema)
                   .map((p) => {
                     const e = flow.edges.find((x) => x.from === openNode.id && x.port === p);
                     const to = (e && byId.get(e.to)?.title) ?? 'nothing (the workflow ends)';

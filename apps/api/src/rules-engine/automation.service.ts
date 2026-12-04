@@ -80,6 +80,8 @@ export interface RecordTypeHandler {
   /** Workflow runner (3062): the record type in words, and the scopes a workflow may be for (e.g. the company's desks). */
   label?: string;
   scopes?(tx: Tx, org: string): Promise<{ id: string; name: string }[]>;
+  /** Workflow runner part 3: the person a record is about (an approval step's route starts at their manager). */
+  personOf?(tx: Tx, org: string, recordId: string): Promise<string | null>;
 }
 
 export interface RuleInput {

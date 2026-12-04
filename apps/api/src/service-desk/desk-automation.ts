@@ -68,6 +68,12 @@ export class DeskAutomation implements RecordTypeHandler, OnModuleInit {
 
   // ------------------------------------------------------------------------------------------ the record type
 
+  /** Workflow runner part 3: a ticket is about the person it was raised for (else the requester). */
+  async personOf(tx: Tx, org: string, id: string) {
+    const t = await tx.sdTicket.findFirst({ where: { organizationId: org, id }, select: { requestedForPersonId: true, requesterPersonId: true } });
+    return t ? (t.requestedForPersonId ?? t.requesterPersonId ?? null) : null;
+  }
+
   /** Workflow runner (3062): a workflow on tickets is for one desk. */
   scopes(tx: Tx, org: string) {
     return tx.sdDesk.findMany({ where: { organizationId: org }, orderBy: { name: 'asc' }, select: { id: true, name: true }, take: 200 });

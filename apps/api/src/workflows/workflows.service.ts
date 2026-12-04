@@ -7,7 +7,9 @@ import { AutomationService, type Action, type RecordTypeHandler, type Trigger } 
 import { RuleError, evaluate } from '../rules-engine/conditions';
 import { WF_LIMITS, parseWorkflow, stepCount, type Definition, type Step } from './definition';
 import { OPEN_RUN } from './ledger';
+import { WorkflowRunner } from './runner.service';
 import { WORKFLOW_TEMPLATES } from './templates';
+import { CUSTOM_BUILT_IN, workflowPolicyKey, type PolicyStep } from '../workflow/approval-policies';
 
 // Workflow runner part 1 (3062, 3071; workflow-runner-design.md §1, §2, §7, §9 part 1): Settings › Workflows for System
 // admins (org.settings.manage for the whole company). A workflow is for one record type of the P19 engine (and one of
@@ -61,6 +63,7 @@ export class WorkflowsService {
     private readonly prisma: PrismaService,
     private readonly tenantPrisma: TenantPrismaService,
     private readonly engine: AutomationService,
+    private readonly runner: WorkflowRunner,
   ) {}
 
   /** Workflows are company-wide settings: the settings key for the whole company, never while acting for someone. */
@@ -213,11 +216,18 @@ export class WorkflowsService {
         changed: !live || canonical({ d: live.definition, l: live.layout }) !== canonical({ d: w.draft, l: w.layout }),
         versions: versions.map((v) => ({ version: v.version, publishedAt: v.publishedAt, publishedBy: (v.publishedBy && names.get(v.publishedBy)) || '', note: v.note, steps: stepCount(v.definition) })),
         schema: await this.schema(tx, org, h, w.scopeId),
+        // Part 3: who approves its approval steps: the workflow's approval policy, or the starter route.
+        approval: await this.approvalRoute(tx, org, w.id),
         limits: WF_LIMITS,
         updatedBy: (w.updatedBy && names.get(w.updatedBy)) || '',
         updatedAt: w.updatedAt,
       };
     });
+  }
+
+  private async approvalRoute(tx: Tx, org: string, id: string) {
+    const p = await tx.approvalPolicy.findFirst({ where: { organizationId: org, requestType: workflowPolicyKey(id) } });
+    return { policyKey: workflowPolicyKey(id), starter: !p, words: p ? (p.steps as unknown as PolicyStep[]).map((s) => s.name).join(' → ') : CUSTOM_BUILT_IN };
   }
 
   /** One published version (for the versions page's compare). */
@@ -281,8 +291,8 @@ export class WorkflowsService {
 
   /**
    * Part 2: switches a published workflow on (runs start from its trigger; parked runs go on), pauses it (no new runs;
-   * open runs wait before their next step) or switches it off (no new runs; open runs are cancelled). Steps the runner
-   * does not run yet (approvals, waits for an event, webhooks) keep it from being switched on.
+   * open runs wait before their next step) or switches it off (no new runs; open runs are cancelled, their approvals
+   * withdrawn). Webhook steps (not run yet) keep it from being switched on.
    */
   setStatus(ctx: TenantContext, id: string, version: number, to: 'active' | 'paused' | 'off') {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
@@ -297,7 +307,6 @@ export class WorkflowsService {
         if (!w.currentVersion) throw new ConflictException('Publish a version first.');
         const v = await tx.workflowVersion.findFirstOrThrow({ where: { organizationId: org, workflowId: id, version: w.currentVersion } });
         const steps = (v.definition as unknown as Definition).steps;
-        if (steps.some((s) => s.kind === 'approval' || s.kind === 'wait_for')) throw new ConflictException('Approval steps and waits for an event run in a later release: this workflow cannot be switched on yet.');
         if (steps.some((s) => s.kind === 'action' && s.action.type === 'webhook')) throw new ConflictException('Webhook steps run in a later release: this workflow cannot be switched on yet.');
       }
       const runs = (await tx.workflowRun.findMany({ where: { organizationId: org, workflowId: id, status: { in: [...OPEN_RUN] } }, select: { id: true } })).map((r) => r.id);
@@ -316,6 +325,8 @@ export class WorkflowsService {
   }
 
   private async cancelRuns(tx: Tx, org: string, runs: string[], why: string) {
+    // Part 3: an approval a cancelled run was waiting for is withdrawn (nobody keeps a task for it).
+    await this.runner.withdrawOpen(tx, org, runs, why);
     await tx.workflowWait.updateMany({ where: { organizationId: org, runId: { in: runs }, status: 'open' }, data: { status: 'cancelled' } });
     await tx.workflowMove.updateMany({ where: { organizationId: org, runId: { in: runs }, status: { in: ['pending', 'claimed', 'parked'] } }, data: { status: 'done', doneAt: new Date() } });
     await tx.workflowRun.updateMany({ where: { organizationId: org, id: { in: runs }, status: { in: [...OPEN_RUN] } }, data: { status: 'cancelled', error: why, finishedAt: new Date() } });
@@ -359,9 +370,12 @@ export class WorkflowsService {
           } else if (s.kind === 'end') {
             steps.push({ id: s.id, title: words(s), kind: s.kind, outcome: s.outcome === 'done' ? 'Ends' : 'Stops' });
             at = null;
+          } else if (s.kind === 'approval') {
+            steps.push({ id: s.id, title: words(s), kind: s.kind, outcome: 'Would ask for approval (shown as if approved)' });
+            at = s.next;
           } else {
-            steps.push({ id: s.id, title: words(s), kind: s.kind, outcome: 'Runs in a later release' });
-            at = null;
+            steps.push({ id: s.id, title: words(s), kind: s.kind, outcome: `Would wait for the event (up to ${s.within} hours; shown as if it came)` });
+            at = s.next;
           }
         }
         records.push({ record: l.label, steps });

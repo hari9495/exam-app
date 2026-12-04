@@ -91,13 +91,15 @@ export class WorkflowLedger {
    * Parks a run on a wait: a timer (hours), an event (with its time-out in hours) or an approval. A timer or time-out
    * is 1 hour to 30 days and must end before the run's deadline; a run has one open wait.
    */
-  async openWait(tx: Tx, org: string, runId: string, stepId: string, w: { kind: 'timer'; hours: number } | { kind: 'event'; eventKey: string; hours: number } | { kind: 'approval'; wfRequestId: string }, now = new Date()) {
+  async openWait(tx: Tx, org: string, runId: string, stepId: string, w: { kind: 'timer'; hours: number } | { kind: 'event'; eventKey: string; hours: number } | { kind: 'approval'; wfRequestId: string; hours?: number | null }, now = new Date()) {
     const run = await tx.workflowRun.findFirst({ where: { organizationId: org, id: runId } });
     if (!run || run.status !== 'running') throw new ConflictException('Only a running run can wait.');
     let resumeAt: Date | null = null;
-    if (w.kind !== 'approval') {
-      if (!Number.isInteger(w.hours) || w.hours < WF_LIMITS.waitHoursMin || w.hours > WF_LIMITS.waitHoursMax) throw new ConflictException(`A wait is ${WF_LIMITS.waitHoursMin} hour to ${WF_LIMITS.waitHoursMax / 24} days.`);
-      resumeAt = new Date(now.getTime() + w.hours * HOUR);
+    // An approval may expire (part 3): its expiry follows the same limits as a wait.
+    if (w.kind !== 'approval' || w.hours) {
+      const h = w.hours as number;
+      if (!Number.isInteger(h) || h < WF_LIMITS.waitHoursMin || h > WF_LIMITS.waitHoursMax) throw new ConflictException(`A wait is ${WF_LIMITS.waitHoursMin} hour to ${WF_LIMITS.waitHoursMax / 24} days.`);
+      resumeAt = new Date(now.getTime() + h * HOUR);
       if (resumeAt.getTime() > run.deadlineAt.getTime()) throw new ConflictException('The wait would end after the run\'s time limit.');
     }
     if (await tx.workflowWait.findFirst({ where: { organizationId: org, runId, status: 'open' }, select: { id: true } })) throw new ConflictException('This run is already waiting.');
