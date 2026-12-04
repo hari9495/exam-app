@@ -8,6 +8,9 @@ export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:32
 export const SIGN_IN_URL = `${APP_URL}/yx/sign-in`;
 // Self-serve 30-day trial of YukthiX HR in the app (POST /signup), no card.
 export const TRIAL_URL = `${APP_URL}/yx/trial`;
+// The app's product codes (organization_products); the trial page pre-selects the product from ?product=.
+const TRIAL_PRODUCT = { hr: 'hrms', hire: 'hire', assess: 'assess' } as const;
+export const trialUrl = (slug: keyof typeof TRIAL_PRODUCT) => `${TRIAL_URL}?product=${TRIAL_PRODUCT[slug]}`;
 export const legalUrl = (doc: 'privacy' | 'terms' | 'accessibility' | 'grievance' | 'open-source') => `${APP_URL}/yx/legal/${doc}`;
 
 export type FeatureGroup = { title: string; items: string[] };

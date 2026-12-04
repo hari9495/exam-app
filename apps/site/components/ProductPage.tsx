@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { PRODUCTS, TRIAL_URL, type Product } from '../lib/content';
+import { PRODUCTS, trialUrl, type Product } from '../lib/content';
 import { formatMoney, PRODUCTS as PRICES } from '../lib/price';
 import { TickList } from './Tick';
 import { Cta } from './Cta';
@@ -32,7 +32,7 @@ export function ProductPage({ slug }: { slug: Product['slug'] }) {
             <span className="muted">per {p.unit} a month, every feature included. Minimum {formatMoney(min.INR, 'INR')} a month.</span>
           </div>
           <div className="btn-row">
-            <a className="btn btn-primary" href={TRIAL_URL}>Start a 30-day trial</a>
+            <a className="btn btn-primary" href={trialUrl(slug)}>Start a 30-day trial</a>
             <Link className="btn btn-secondary" href="/contact/">Book a demo</Link>
           </div>
         </div>
@@ -77,7 +77,7 @@ export function ProductPage({ slug }: { slug: Product['slug'] }) {
         </div>
       </section>
 
-      <Cta title={`See ${p.name} with your own policies.`} />
+      <Cta title={`See ${p.name} with your own policies.`} trialHref={trialUrl(slug)} />
     </>
   );
 }
