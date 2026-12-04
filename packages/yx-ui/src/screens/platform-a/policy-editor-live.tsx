@@ -158,6 +158,8 @@ function TypeEditor({ live, row }: { live: LivePolicyEditor; row: PolicyTypeRow 
         <div className="yx-plt-stack">
           <p className="yx-plt-muted">
             {row.steps ? `Version ${row.version}${row.updatedBy ? `, by ${row.updatedBy}` : ''}${row.updatedAt ? ` on ${formatDate(new Date(row.updatedAt))}` : ''}.` : `Built in: ${row.builtIn || row.approvers}.${canEdit ? ' Add steps to set your own.' : ''}`}
+            {/* In the same line (the editor fits 1278 x 635 for types without values, e.g. workflow approvals). */}
+            {canEdit && !fields.length && ' This request type sends no values to test, so it has one route.'}
             {rules.length ? ' Requests that match no rule take these steps.' : ''}
           </p>
           {!steps.length && !canEdit && <EmptyState compact title="Built-in steps" description="This request type uses the steps its module sets." />}
@@ -166,7 +168,6 @@ function TypeEditor({ live, row }: { live: LivePolicyEditor; row: PolicyTypeRow 
           </FormField>
         </div>
       </Card>
-      {canEdit && !fields.length && <p className="yx-plt-muted">This request type sends no values to test, so it has one route.</p>}
     </div>
   );
 

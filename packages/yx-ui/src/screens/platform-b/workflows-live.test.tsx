@@ -136,7 +136,7 @@ describe('Workflow studio (live, PLT-55)', () => {
     r.unmount();
     const approval = { ...WF_RECORD, definition: { ...WF_RECORD.definition, steps: [...WF_RECORD.definition.steps, { id: 'ev', kind: 'wait_for' as const, event: 'assigned', within: 4, next: null, timeout: null }] } };
     const ro = render(<WorkflowStudioScreen live={studioOf({ data: approval })} />);
-    expect(screen.getByText(/shown read-only: it has steps the canvas does not edit yet/)).toBeInTheDocument();
+    expect(screen.getByText('Read-only on the canvas')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
     ro.unmount();
     render(<WorkflowStudioScreen live={studioOf({ data: { ...WF_RECORD, status: 'retired' } })} />);
@@ -237,7 +237,7 @@ describe('Workflow studio: approval steps (runner part 3)', () => {
     const u = userEvent.setup({ pointerEventsCheck: 0 });
     const live = studioOf({ data: withApproval, onOpenPolicy: vi.fn() });
     render(<WorkflowStudioScreen live={live} />);
-    expect(screen.queryByText(/shown read-only/)).toBeNull();
+    expect(screen.queryByText('Read-only on the canvas')).toBeNull();
     expect(screen.getAllByText(/Reporting manager, then HR \(the starter route\) · expires after 3 days/).length).toBeGreaterThan(0);
     await u.click(screen.getByRole('tab', { name: 'Trigger' }));
     await u.click(screen.getByRole('combobox', { name: /^Trigger/ }));

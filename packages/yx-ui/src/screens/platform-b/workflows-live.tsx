@@ -406,7 +406,9 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
   const retired = data.status === 'retired';
   const on = data.status === 'active';
   const paused = data.status === 'paused';
-  const status = retired ? <Badge>Retired</Badge> : on ? <Badge tone="success">On · v{data.publishedVersion}</Badge> : paused ? <Badge tone="warning">Paused · v{data.publishedVersion}</Badge> : data.publishedVersion ? <Badge tone="info">Off · v{data.publishedVersion}</Badge> : <Badge tone="info">Draft</Badge>;
+  // A short badge, not a sentence: the header stays one line high whatever else shows (fits 1278 x 635).
+  const readOnly = !editable && !retired ? <Badge tone="neutral">Read-only on the canvas</Badge> : null;
+  const stateBadge = retired ? <Badge>Retired</Badge> : on ? <Badge tone="success">On · v{data.publishedVersion}</Badge> : paused ? <Badge tone="warning">Paused · v{data.publishedVersion}</Badge> : data.publishedVersion ? <Badge tone="info">Off · v{data.publishedVersion}</Badge> : <Badge tone="info">Draft</Badge>;
   const setStatus = (to: 'active' | 'paused' | 'off') => void run(() => live.onStatus(to, ver), to === 'active' ? `${data.name} is on` : to === 'paused' ? `${data.name} is paused` : `${data.name} is off`).then(() => setSwitching(null));
   const dryRun = async () => {
     setDry('running');
@@ -422,8 +424,13 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
     <SettingsFrame active="Workflow Studio">
       <PageHeader
         title={data.name}
-        status={status}
-        description={`${data.recordType.label}${data.scope ? ` · ${data.scope.name}` : ''}${data.changed && data.publishedVersion ? ` · unpublished changes: runs use v${data.publishedVersion} until you publish` : ''}${!editable && !retired ? ' · shown read-only: it has steps the canvas does not edit yet (an approval, a wait for an event or another action)' : ''}`}
+        status={
+          <span className="yxp-row">
+            {stateBadge}
+            {readOnly}
+          </span>
+        }
+        description={`${data.recordType.label}${data.scope ? ` · ${data.scope.name}` : ''}${data.changed && data.publishedVersion ? ` · unpublished changes: runs use v${data.publishedVersion} until you publish` : ''}`}
         actions={
           <>
             <Button icon={ArrowLeft} onClick={live.onBack}>

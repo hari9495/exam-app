@@ -166,7 +166,7 @@ describe('Workflow runner part 3: approvals and waits for events', () => {
     // The decision resumed the run in its own transaction: the next move is waiting for the queue.
     expect(await sys((tx) => tx.workflowWait.findUniqueOrThrow({ where: { id: wait.id } }))).toMatchObject({ status: 'resumed' });
     await drive(statusIs(ids.wf, t, 'done'));
-    expect((await sys((tx) => tx.sdTicket.findFirstOrThrow({ where: { id: t } }))).tags).toEqual(['approved']);
+    expect((await sys((tx) => tx.sdTicket.findFirstOrThrow({ where: { id: t } }))).tags).toEqual(expect.arrayContaining(['approved'])); // other live workflows of this spec may tag it too
     // Exactly once: the same decision again is refused, and the handler run again does nothing.
     expect((await decide('approver', task.id, 'approve')).status).toBeGreaterThanOrEqual(400);
     await sys((tx) => runner.decided(tx, req, 'rejected'));
@@ -185,7 +185,7 @@ describe('Workflow runner part 3: approvals and waits for events', () => {
     const w1 = await sys(async (tx) => tx.workflowWait.findFirstOrThrow({ where: { runId: (await runOf(ids.wf, t))!.id } }));
     await decide('approver', (await taskOf('approver', w1.wfRequestId!))!.id, 'reject').expect(200);
     await drive(statusIs(ids.wf, t, 'done'));
-    expect((await sys((tx) => tx.sdTicket.findFirstOrThrow({ where: { id: t } }))).tags).toEqual(['not-approved']);
+    expect((await sys((tx) => tx.sdTicket.findFirstOrThrow({ where: { id: t } }))).tags).toEqual(expect.arrayContaining(['not-approved']));
     // Expiry: nobody decides within 2 days.
     const t2 = await ticket('Want a keyboard');
     await drive(statusIs(ids.wf, t2, 'waiting'));
@@ -199,7 +199,7 @@ describe('Workflow runner part 3: approvals and waits for events', () => {
     expect(await sys((tx) => tx.wfRequest.findUniqueOrThrow({ where: { id: w2.wfRequestId! } }))).toMatchObject({ status: 'withdrawn' });
     expect((await decide('approver', task2.id, 'approve')).status).toBeGreaterThanOrEqual(400);
     await drive(statusIs(ids.wf, t2, 'done'));
-    expect((await sys((tx) => tx.sdTicket.findFirstOrThrow({ where: { id: t2 } }))).tags).toEqual(['not-approved']);
+    expect((await sys((tx) => tx.sdTicket.findFirstOrThrow({ where: { id: t2 } }))).tags).toEqual(expect.arrayContaining(['not-approved']));
     expect(await sys((tx) => tx.auditLog.count({ where: { entityId: ids.wf, action: 'workflow.approval_expired' } }))).toBe(1);
   });
 
@@ -235,12 +235,13 @@ describe('Workflow runner part 3: approvals and waits for events', () => {
     await sys((tx) => tx.eventOutbox.create({ data: { organizationId: org.A.id, eventType: 'helpdesk.ticket.assigned', payload: { ticketId: t } } }));
     await drive(statusIs(ids.wfEvent, t, 'done'));
     expect(await runner.eventArrived(org.A.id, `desk.ticket:${t}:assigned`)).toBe(0);
-    expect((await sys((tx) => tx.sdTicket.findFirstOrThrow({ where: { id: t } }))).tags).toEqual(['owned']);
+    expect((await sys((tx) => tx.sdTicket.findFirstOrThrow({ where: { id: t } }))).tags).toEqual(expect.arrayContaining(['owned']));
+    expect((await sys((tx) => tx.sdTicket.findFirstOrThrow({ where: { id: t } }))).tags).not.toContain('no-owner');
     // No event within 4 hours: the time-out step.
     await drive(statusIs(ids.wfEvent, other, 'waiting'));
     expect(await runner.timers(new Date(Date.now() + 5 * 3_600_000))).toBeGreaterThanOrEqual(1);
     await drive(statusIs(ids.wfEvent, other, 'done'));
-    expect((await sys((tx) => tx.sdTicket.findFirstOrThrow({ where: { id: other } }))).tags).toEqual(['no-owner']);
+    expect((await sys((tx) => tx.sdTicket.findFirstOrThrow({ where: { id: other } }))).tags).toEqual(expect.arrayContaining(['no-owner']));
     expect(await sys(async (tx) => tx.workflowRunStep.findFirstOrThrow({ where: { runId: (await runOf(ids.wfEvent, other))!.id, stepId: 'owner' } }))).toMatchObject({ status: 'done', result: 'Timed out' });
   });
 
