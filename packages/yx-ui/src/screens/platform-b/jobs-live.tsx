@@ -10,6 +10,7 @@ import { EmptyState, InlineAlert, NoAccessState } from '../../components/feedbac
 import { FormField } from '../../components/field';
 import { TextArea } from '../../components/inputs';
 import { useToastIfAny } from '../../components/notify';
+import { MenuItem } from '../../components/menu';
 import { Dialog } from '../../components/overlay';
 import { PageHeader } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
@@ -81,20 +82,21 @@ export function LiveJobsErrorsScreen({ live }: { live: LiveJobsErrors }) {
       setBusy(null);
     }
   };
+  // Source first (never hidden); the record and the reason never hide to fit; extra facts give way first on a narrow page.
   const cols: TableColumn<LiveErrorRow>[] = [
-    { key: 'kind', header: 'Kind', type: 'status', value: (j) => j.kind, statusTone: () => 'neutral' },
-    { key: 'source', header: 'Source', value: (j) => j.source },
-    { key: 'record', header: 'Record', value: (j) => j.record ?? 'Not shown' },
-    { key: 'error', header: 'Why', value: (j) => j.error, render: (j) => (j.retry || !j.noRetry ? j.error : `${j.error} ${j.noRetry}`), width: 360 },
-    { key: 'attempts', header: 'Attempts', type: 'number', value: (j) => j.attempts },
-    { key: 'next', header: 'Next retry', value: (j) => j.nextRetry ?? '', render: (j) => (j.nextRetry ? when(j.nextRetry) : j.retry ? 'When you press Retry' : 'No retry') },
-    { key: 'owner', header: 'Owner', value: (j) => j.owner ?? '', render: (j) => j.owner ?? <Badge tone="neutral">System Admins</Badge> },
+    { key: 'source', header: 'Source', value: (j) => j.source, width: 180 },
+    { key: 'record', header: 'Record', value: (j) => j.record ?? 'Not shown', width: 110, hideable: false },
+    { key: 'error', header: 'Why', value: (j) => j.error, render: (j) => (j.retry || !j.noRetry ? j.error : `${j.error} ${j.noRetry}`), width: 440, hideable: false },
+    { key: 'attempts', header: 'Attempts', type: 'number', value: (j) => j.attempts, optional: true },
+    { key: 'next', header: 'Next retry', value: (j) => j.nextRetry ?? '', render: (j) => (j.nextRetry ? when(j.nextRetry) : j.retry ? 'When you press Retry' : 'No retry'), optional: true },
+    { key: 'kind', header: 'Kind', type: 'status', value: (j) => j.kind, statusTone: () => 'neutral', optional: true },
+    { key: 'owner', header: 'Owner', value: (j) => j.owner ?? '', render: (j) => j.owner ?? <Badge tone="neutral">System Admins</Badge>, optional: true },
   ];
   return (
     <SettingsFrame active="Jobs & errors">
       <PageHeader
         title="Jobs & errors"
-        description="Everything that failed in the background, with the reason. Retry is offered only where running it again cannot do something twice."
+        description="What failed in the background and why. Retry shows only where a second run cannot do something twice."
         facts={`${live.rows.length} open · ${retryable.length} can be retried`}
         actions={
           <Button icon={RotateCcw} disabled={!retryable.length || busy !== null} loading={busy === 'all'} onClick={() => void retry(retryable)}>
@@ -115,24 +117,31 @@ export function LiveJobsErrorsScreen({ live }: { live: LiveJobsErrors }) {
         state={live.state}
         errorTitle="We couldn't load jobs and errors."
         onRetry={live.onRetry}
-        pageSize={6}
-        rowButtons={(j) => (
-          <>
-            <Button size="sm" disabled={!j.retry || busy !== null} loading={busy === j.id} onClick={() => void retry([j])} aria-label={`Retry ${j.source}`}>
-              Retry
-            </Button>
-            {j.skip && (
-              <Button size="sm" disabled={busy !== null} onClick={() => (setSkipping(j), setReason(''), setTried(false))} aria-label={`Skip ${j.source}`}>
-                Skip
-              </Button>
-            )}
-            {j.runId && j.kind === 'Automation' && (
-              <Button size="sm" icon={ExternalLink} onClick={() => live.onOpenRun(j.runId!)} aria-label={`Open the run of ${j.source}`}>
-                Run
-              </Button>
-            )}
-          </>
-        )}
+        // Pages of 3: a row carries its full reason, and the page fits 1278 x 635 (walk 4 Dec 2026).
+        pageSize={3}
+        rowButtons={(j) =>
+          j.retry || j.skip ? (
+            <>
+              {j.retry && (
+                <Button size="sm" disabled={busy !== null} loading={busy === j.id} onClick={() => void retry([j])} aria-label={`Retry ${j.source}`}>
+                  Retry
+                </Button>
+              )}
+              {j.skip && (
+                <Button size="sm" disabled={busy !== null} onClick={() => (setSkipping(j), setReason(''), setTried(false))} aria-label={`Skip ${j.source}`}>
+                  Skip
+                </Button>
+              )}
+            </>
+          ) : null
+        }
+        rowActions={(j) =>
+          j.runId && j.kind === 'Automation' ? (
+            <MenuItem icon={ExternalLink} onSelect={() => live.onOpenRun(j.runId!)}>
+              Open the run
+            </MenuItem>
+          ) : null
+        }
         empty={<EmptyState title="No failures. Everything ran." description="Failed background work appears here with a plain reason, and Retry where it is safe." />}
       />
       <Dialog

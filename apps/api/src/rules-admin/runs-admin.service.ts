@@ -176,7 +176,7 @@ export class RunsAdminService {
       ...this.workflowRun(r, new Map(wf ? [[r.workflowId, wf.name]] : []), new Map([[`${r.recordType}|${r.recordId}`, label]])),
       depth: r.depth,
       durationMs: r.finishedAt ? r.finishedAt.getTime() - r.startedAt.getTime() : null,
-      steps: steps.map((s) => ({ type: nameOf(s.stepId), result: s.status === 'failed' ? `Failed: ${s.error ?? ''}` : s.status === 'waiting' ? (s.result ?? 'Waiting') : (s.result ?? s.status) })),
+      steps: steps.map((s) => ({ type: nameOf(s.stepId), status: (['failed', 'waiting', 'skipped'].includes(s.status) ? s.status : 'done') as 'done' | 'failed' | 'waiting' | 'skipped', result: s.status === 'failed' ? (s.error ?? 'It failed.') : s.status === 'waiting' ? (s.result ?? 'Waiting') : (s.result ?? s.status) })),
       why: explain(steps.flatMap((s) => (Array.isArray(s.trace) ? (s.trace as unknown as TraceRow[]) : [])), fields, { hideActual: label == null }),
       retry,
       retryKind: 'workflow' as const,

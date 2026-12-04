@@ -21,7 +21,9 @@ describe('Jobs & errors (live, PLT-38)', () => {
     const table = screen.getByRole('table', { name: 'Jobs and errors' });
     expect(within(table).getByText('Not shown')).toBeInTheDocument();
     expect(within(table).getByText(/not safe to run twice/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry Workflow: Tell the leads' })).toBeDisabled();
+    // Not safe to repeat or waiting for its own retry: no Retry button (the reason says why).
+    expect(screen.queryByRole('button', { name: 'Retry Workflow: Tell the leads' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry Workflow: Printer tickets' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Skip Workflow: Printer tickets' })).toBeNull();
     await u.click(screen.getByRole('button', { name: 'Retry Workflow: Lead approves' }));
     await waitFor(() => expect(live.onRetryJob).toHaveBeenCalledWith('r1'));
@@ -35,7 +37,8 @@ describe('Jobs & errors (live, PLT-38)', () => {
     await u.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Fixed by hand');
     await u.click(within(dialog).getByRole('button', { name: 'Skip with reason' }));
     await waitFor(() => expect(live.onSkip).toHaveBeenCalledWith('r2', 'Fixed by hand'));
-    await u.click(screen.getByRole('button', { name: 'Open the run of Workflow: Lead approves' }));
+    await u.click(screen.getByRole('button', { name: 'More actions for Workflow: Lead approves' }));
+    await u.click(await screen.findByRole('menuitem', { name: 'Open the run' }));
     expect(live.onOpenRun).toHaveBeenCalledWith('r1');
   });
 
