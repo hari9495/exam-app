@@ -8,6 +8,9 @@ import { NotificationsService } from '../notifications/notifications.service';
 import type { CompanyContext, Tx } from '../org-structure/org-structure.service';
 import { AutomationService, COMPANY_RUNS_PER_MINUTE, MAX_DEPTH, withChain, type Chain, type RecordTypeHandler, type Trigger } from '../rules-engine/automation.service';
 import { evaluate } from '../rules-engine/conditions';
+import { ApprovalsEngine, type Notice, type Outcome } from '../workflow/approvals-engine.service';
+import { workflowPolicyKey } from '../workflow/approval-policies';
+import type { Prisma } from '@prisma/client';
 import type { Definition, Step } from './definition';
 import { OPEN_RUN, WorkflowLedger } from './ledger';
 
@@ -23,13 +26,21 @@ import { OPEN_RUN, WorkflowLedger } from './ledger';
 //    actions are the module's own (as automations), audited, in the same chain as automations; a wait parks the run
 //    until its time (a sweep every minute resumes it).
 //  - A failure rolls the step back and stops the run with the reason (no Retry yet); the workflow's owners are told.
-// Approval steps, waits for events and webhook steps are not run yet: a workflow with them cannot be switched on.
+//  - Part 3: an approval step submits a request through the approvals engine ('workflow.<id>', routed by that workflow's
+//    approval policy; nobody to approve refuses the step); the decision resumes the run in the decision's own
+//    transaction (approved: next, not approved: the rejected step), once. A wait for an event resumes on the first
+//    matching event of the record, once; its time-out (and an approval's expiry) takes the time-out / rejected step.
+// Webhook steps are not run yet: a workflow with them cannot be switched on.
 
 export const RUNNER_QUEUE = 'workflow-runner';
 const RUNNER_JOBS = 'workflow-runner-jobs';
 const RETENTION_DAYS = 30;
 const HOUR = 3_600_000;
 const sysCtx = (org: string): CompanyContext => ({ organizationId: org, isSuperAdmin: false, userId: null, role: null, supportSessionId: null });
+/** What a wait for an event listens for: the record type, the record and the trigger. */
+const eventKey = (recordType: string, recordId: string, trigger: string) => `${recordType}:${recordId}:${trigger}`.slice(0, 120);
+/** Postgres deadlock (40P01) or serialization failure (40001), through Prisma or raw. */
+const transient = (e: unknown) => /40P01|40001|deadlock detected|could not serialize/i.test(`${(e as { code?: string })?.code ?? ''} ${(e as Error)?.message ?? ''} ${JSON.stringify((e as { meta?: unknown })?.meta ?? '')}`);
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
 /** The step a move leads to next (null: the run is done). */
@@ -47,6 +58,7 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
     private readonly engine: AutomationService,
     private readonly ledger: WorkflowLedger,
     private readonly notifications: NotificationsService,
+    private readonly approvals: ApprovalsEngine,
     @Inject(REDIS_CONNECTION) private readonly connection: Redis,
   ) {
     this.queue = logBullErrors(new Queue(RUNNER_QUEUE, bullOpts(connection)), RUNNER_QUEUE);
@@ -54,6 +66,18 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleInit() {
+    // Part 3: every workflow's approval steps route as 'workflow.<id>' through one handler.
+    this.approvals.register({
+      key: 'workflow.*',
+      label: 'Workflow approval',
+      risk: 'normal',
+      autoActions: false,
+      distinctSteps: true,
+      // Never out of the app: the title may name a record the approver's chat or phone should not show.
+      cardPreview: async () => 'neutral',
+      requesterLink: () => '/yx/me/requests',
+      onDecided: (tx, req, outcome) => this.decided(tx, req, outcome),
+    });
     this.workers = [
       logBullErrors(new Worker(RUNNER_QUEUE, (job) => this.runMove(job.data.org as string, job.data.moveId as string), { ...bullOpts(this.connection), concurrency: 4 }), RUNNER_QUEUE),
       logBullErrors(
@@ -142,6 +166,7 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
         if (!hit) continue;
         const raw = isObj(ev.payload?._chain) ? (ev.payload._chain as Partial<Chain>) : null;
         const chain: Chain = raw && typeof raw.id === 'string' && Number.isInteger(raw.depth) && Array.isArray(raw.fired) ? { id: raw.id, depth: raw.depth as number, fired: raw.fired.filter((x): x is string => typeof x === 'string') } : { id: randomUUID(), depth: 0, fired: [] };
+        n += await this.eventArrived(ev.organization_id, eventKey(h.key, hit.recordId, hit.trigger));
         n += await this.startFor(ev.organization_id, h, hit.recordId, hit.trigger, hit.changed ?? [], chain, ev.id);
       }
     }
@@ -224,6 +249,7 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
     let failed: { runId: string; workflowId: string; stepId: string; attempt: number; why: string } | null = null;
     let stopped: { runId: string; workflowId: string } | null = null;
     let ctxRun: { runId: string; workflowId: string; stepId: string; attempt: number } | null = null;
+    const notices: Notice[] = [];
     try {
       await this.inCompany(org, async (tx) => {
         const move = await tx.workflowMove.findFirst({ where: { organizationId: org, id: moveId } });
@@ -257,7 +283,7 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
           await this.ledger.finishRun(tx, org, run.id, 'cancelled', 'The record was deleted or closed.');
           return void (await done());
         }
-        const out = await this.runStep(tx, org, h, wf, run, step, loaded, begin.stepRowId);
+        const out = await this.runStep(tx, org, h, wf, run, step, loaded, begin.stepRowId, notices);
         if ('wait' in out) return void (await done());
         if ('end' in out) {
           if (out.end === 'done') await this.ledger.finishRun(tx, org, run.id, 'done');
@@ -272,6 +298,9 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
       const why = (e instanceof Error ? e.message : String(e)).slice(0, 500);
       const at = ctxRun as { runId: string; workflowId: string; stepId: string; attempt: number } | null;
       if (!at) throw e; // nothing known yet (the database away): the queue retries the same move
+      // Two transactions crossed (a deadlock, a serialization failure): nothing was kept; the queue retries the same
+      // move (its key makes that safe). Never a failed run for it.
+      if (transient(e)) throw e;
       failed = { ...at, why };
       // The step rolled back; keep its failure under the same key (so a redelivery does nothing) and stop the run.
       await this.inCompany(org, async (tx) => {
@@ -281,6 +310,7 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
         await AuditService.recordIn(tx, sysCtx(org), { actorUserId: null, action: 'workflow.run_failed', entityType: 'workflow', entityId: at.workflowId, metadata: { runId: at.runId, stepId: at.stepId } });
       });
     }
+    if (!failed && notices.length) await this.approvals.send(sysCtx(org), notices);
     const f = failed as { runId: string; workflowId: string; why: string } | null;
     if (f) await this.tellOwners(org, f.workflowId, f.runId, `A run failed: ${f.why.slice(0, 200)}`);
     const s = stopped as { runId: string; workflowId: string } | null;
@@ -288,7 +318,7 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Runs one step and says where the run goes next. Throws to fail the step (the caller rolls it back). */
-  private async runStep(tx: Tx, org: string, h: RecordTypeHandler, wf: { id: string; name: string; scopeId: string | null }, run: { id: string; recordId: string; chainId: string; depth: number }, step: Step, loaded: { values: Record<string, unknown>; hide?: boolean }, stepRowId: string): Promise<Next> {
+  private async runStep(tx: Tx, org: string, h: RecordTypeHandler, wf: { id: string; name: string; scopeId: string | null }, run: { id: string; recordId: string; chainId: string; depth: number }, step: Step, loaded: { values: Record<string, unknown>; hide?: boolean; label?: string }, stepRowId: string, notices: Notice[]): Promise<Next> {
     switch (step.kind) {
       case 'condition': {
         const fields = await h.fields(tx, org, wf.scopeId);
@@ -321,45 +351,170 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
       case 'end':
         await this.ledger.finishStep(tx, org, stepRowId, { status: 'done', result: step.outcome === 'done' ? 'Done' : 'Stopped here' });
         return { end: step.outcome };
-      default:
-        throw new Error('Approval steps and waits for an event run in a later release.');
+      case 'wait_for': {
+        await this.ledger.openWait(tx, org, run.id, step.id, { kind: 'event', eventKey: eventKey(h.key, run.recordId, step.event), hours: step.within });
+        const what = h.triggers.find((t) => t.key === step.event)?.label ?? step.event;
+        await this.ledger.finishStep(tx, org, stepRowId, { status: 'waiting', result: `Waiting for: ${what} (up to ${step.within} hours)` });
+        return { wait: true };
+      }
+      case 'approval': {
+        // The approver sees the step, the workflow and the record's name, never a private record's (P02).
+        const label = loaded.hide ? 'A private record' : (loaded.label ?? 'A record');
+        const person = h.personOf ? await h.personOf(tx, org, run.recordId) : null;
+        const requester = person ? ((await tx.employee.findFirst({ where: { organizationId: org, personId: person }, select: { userId: true } }))?.userId ?? null) : null;
+        // No fallback approvers: a step nobody can approve is refused (NO_APPROVER) and the run fails with the reason.
+        const sub = await this.approvals.submit(tx, sysCtx(org), {
+          type: workflowPolicyKey(wf.id),
+          subjectType: 'workflow_run',
+          subjectId: run.id,
+          title: `${step.title}: ${label}`.slice(0, 200),
+          summary: [
+            { label: 'Workflow', value: wf.name },
+            { label: 'Record', value: label },
+          ],
+          subjectPersonId: person,
+          requesterUserId: requester,
+          raisedByUserId: null,
+          steps: [],
+          payload: {},
+          payloadFields: [],
+          fallbackUserIds: [],
+          alwaysRoute: true,
+        });
+        notices.push(...sub.notices);
+        if (sub.status !== 'pending') {
+          // Decided at once (every step skipped): no wait.
+          const ok = sub.status === 'approved';
+          await this.ledger.finishStep(tx, org, stepRowId, { status: 'done', result: ok ? 'Approved' : 'Not approved' });
+          return ok ? { next: step.next } : step.rejected ? { next: step.rejected } : { end: 'stopped' };
+        }
+        await this.ledger.openWait(tx, org, run.id, step.id, { kind: 'approval', wfRequestId: sub.id, hours: step.expiresDays ? step.expiresDays * 24 : null });
+        await this.ledger.finishStep(tx, org, stepRowId, { status: 'waiting', result: 'Waiting for approval' });
+        return { wait: true };
+      }
     }
   }
 
-  /** Job every minute: timer waits that are due resume their run at the step after the wait. */
-  async timers(now = new Date()): Promise<number> {
-    const due = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) => tx.workflowWait.findMany({ where: { status: 'open', kind: 'timer', resumeAt: { lte: now } }, orderBy: { resumeAt: 'asc' }, take: 200, select: { id: true, organizationId: true } }));
+  /**
+   * After a wait (a timer, an event, a decision, a time-out): the waiting step is done with its result and the run goes
+   * on at `next` (parked while the workflow is paused), or ends: done, or stopped with the reason.
+   */
+  private async continueAfter(tx: Tx, org: string, run: { id: string; workflowId: string }, stepId: string, result: string, next: string | null, endWhy: string | null) {
+    await tx.workflowRunStep.updateMany({ where: { organizationId: org, runId: run.id, stepId, status: 'waiting' }, data: { status: 'done', result: result.slice(0, 300), finishedAt: new Date() } });
+    if (!next) {
+      if (endWhy) await this.ledger.stop(tx, org, run.id, endWhy);
+      else await this.ledger.finishRun(tx, org, run.id, 'done');
+      return;
+    }
+    const wf = await tx.workflow.findFirstOrThrow({ where: { organizationId: org, id: run.workflowId }, select: { status: true } });
+    const paused = wf.status === 'paused';
+    await tx.workflowRun.update({ where: { id: run.id }, data: { status: paused ? 'paused' : 'running' } });
+    await tx.workflowMove.createMany({ data: [{ organizationId: org, runId: run.id, stepId: next, status: paused ? 'parked' : 'pending' }], skipDuplicates: true });
+  }
+
+  /** The waiting step of a run, from the version the run started with. */
+  private async stepOf(tx: Tx, org: string, run: { workflowId: string; version: number }, stepId: string): Promise<Step | undefined> {
+    const v = await tx.workflowVersion.findFirstOrThrow({ where: { organizationId: org, workflowId: run.workflowId, version: run.version } });
+    return (v.definition as unknown as Definition).steps.find((s) => s.id === stepId);
+  }
+
+  /** Takes an open wait once (a conditional update); returns it with its run while the run is still waiting. */
+  private async take(tx: Tx, org: string, waitId: string, to: 'resumed' | 'timed_out') {
+    const took = await tx.workflowWait.updateMany({ where: { organizationId: org, id: waitId, status: 'open' }, data: { status: to } });
+    if (!took.count) return null;
+    const wait = await tx.workflowWait.findFirstOrThrow({ where: { organizationId: org, id: waitId } });
+    const run = await tx.workflowRun.findFirst({ where: { organizationId: org, id: wait.runId } });
+    return run && (run.status === 'waiting' || run.status === 'paused') ? { wait, run } : null;
+  }
+
+  /**
+   * Part 3: the approvals engine's decision on a workflow approval, in the decision's own transaction (the engine calls
+   * this once per decision). Approved: the step's next; not approved: its rejected step, or the run stops.
+   */
+  async decided(tx: Tx, req: Prisma.WfRequestGetPayload<object>, outcome: Outcome) {
+    if (req.subjectType !== 'workflow_run') return;
+    const org = req.organizationId;
+    const wait = await tx.workflowWait.findFirst({ where: { organizationId: org, wfRequestId: req.id, status: 'open' }, select: { id: true } });
+    if (!wait) return; // decided at once inside the step itself, or the run was cancelled
+    const got = await this.take(tx, org, wait.id, 'resumed');
+    if (!got) return;
+    const step = await this.stepOf(tx, org, got.run, got.wait.stepId);
+    if (!step || step.kind !== 'approval') return;
+    const ok = outcome === 'approved';
+    await this.continueAfter(tx, org, got.run, step.id, ok ? 'Approved' : 'Not approved', ok ? step.next : step.rejected, ok ? null : 'Not approved.');
+    await AuditService.recordIn(tx, sysCtx(org), { actorUserId: null, action: 'workflow.approval_decided', entityType: 'workflow', entityId: got.run.workflowId, metadata: { runId: got.run.id, stepId: step.id, wfRequestId: req.id, outcome } });
+  }
+
+  /** Part 3: an event of a record resumes the runs waiting for it (each once). */
+  async eventArrived(org: string, key: string): Promise<number> {
     let n = 0;
-    for (const w of due) {
-      try {
-        if (await this.inCompany(w.organizationId, (tx) => this.resume(tx, w.organizationId, w.id))) n++;
-      } catch (e) {
-        this.logger.warn(`workflow wait ${w.id}: ${(e as Error).message}`);
-      }
+    const waits = await this.inCompany(org, (tx) => tx.workflowWait.findMany({ where: { organizationId: org, kind: 'event', status: 'open', eventKey: key }, select: { id: true }, take: 100 }));
+    for (const w of waits) {
+      const ok = await this.inCompany(org, async (tx) => {
+        const got = await this.take(tx, org, w.id, 'resumed');
+        if (!got) return false;
+        const step = await this.stepOf(tx, org, got.run, got.wait.stepId);
+        await this.continueAfter(tx, org, got.run, got.wait.stepId, 'The event came', step && step.kind === 'wait_for' ? step.next : null, null);
+        return true;
+      });
+      if (ok) n++;
     }
     return n;
   }
 
-  /** Resumes one wait (once: the wait row is taken with a conditional update). */
-  async resume(tx: Tx, org: string, waitId: string): Promise<boolean> {
-    const took = await tx.workflowWait.updateMany({ where: { organizationId: org, id: waitId, status: 'open' }, data: { status: 'resumed' } });
-    if (!took.count) return false;
-    const wait = await tx.workflowWait.findFirstOrThrow({ where: { organizationId: org, id: waitId } });
-    const run = await tx.workflowRun.findFirst({ where: { organizationId: org, id: wait.runId } });
-    if (!run || run.status !== 'waiting') return false;
-    const wf = await tx.workflow.findFirstOrThrow({ where: { organizationId: org, id: run.workflowId } });
-    const v = await tx.workflowVersion.findFirstOrThrow({ where: { organizationId: org, workflowId: run.workflowId, version: run.version } });
-    const step = (v.definition as unknown as Definition).steps.find((s) => s.id === wait.stepId);
-    await tx.workflowRunStep.updateMany({ where: { organizationId: org, runId: run.id, stepId: wait.stepId, status: 'waiting' }, data: { status: 'done', finishedAt: new Date() } });
-    const next = step && step.kind === 'wait' ? step.next : null;
-    if (!next) {
-      await this.ledger.finishRun(tx, org, run.id, 'done');
-      return true;
+  /**
+   * Job every minute: due waits. A timer resumes at the step after it; a wait for an event that did not come takes its
+   * time-out step (or the run stops); an approval not decided in time is withdrawn and takes the rejected step (or the
+   * run stops). Waiting runs past their deadline stop (an approval they started is withdrawn).
+   */
+  async timers(now = new Date()): Promise<number> {
+    const due = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) => tx.workflowWait.findMany({ where: { status: 'open', resumeAt: { lte: now } }, orderBy: { resumeAt: 'asc' }, take: 200, select: { id: true, organizationId: true } }));
+    let n = 0;
+    for (const w of due) {
+      const notices: Notice[] = [];
+      try {
+        if (await this.inCompany(w.organizationId, (tx) => this.resume(tx, w.organizationId, w.id, notices))) n++;
+        if (notices.length) await this.approvals.send(sysCtx(w.organizationId), notices);
+      } catch (e) {
+        this.logger.warn(`workflow wait ${w.id}: ${(e as Error).message}`);
+      }
     }
-    const paused = wf.status === 'paused';
-    await tx.workflowRun.update({ where: { id: run.id }, data: { status: paused ? 'paused' : 'running' } });
-    await tx.workflowMove.createMany({ data: [{ organizationId: org, runId: run.id, stepId: next, status: paused ? 'parked' : 'pending' }], skipDuplicates: true });
+    const late = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) => tx.workflowRun.findMany({ where: { status: { in: ['waiting', 'paused'] }, deadlineAt: { lte: now } }, take: 200, select: { id: true, organizationId: true, workflowId: true } }));
+    for (const r of late) {
+      await this.inCompany(r.organizationId, async (tx) => {
+        await this.withdrawOpen(tx, r.organizationId, [r.id], 'The workflow run passed its time limit.');
+        await this.ledger.stop(tx, r.organizationId, r.id, 'The run passed its time limit of 90 days.', now);
+      });
+      await this.tellOwners(r.organizationId, r.workflowId, r.id, 'A run reached a limit and was stopped.');
+      n++;
+    }
+    return n;
+  }
+
+  /** Resumes one due wait (once). */
+  async resume(tx: Tx, org: string, waitId: string, notices: Notice[] = []): Promise<boolean> {
+    const open = await tx.workflowWait.findFirst({ where: { organizationId: org, id: waitId, status: 'open' }, select: { kind: true } });
+    if (!open) return false;
+    const got = await this.take(tx, org, waitId, open.kind === 'timer' ? 'resumed' : 'timed_out');
+    if (!got) return false;
+    const step = await this.stepOf(tx, org, got.run, got.wait.stepId);
+    if (open.kind === 'timer') await this.continueAfter(tx, org, got.run, got.wait.stepId, 'Waited', step && step.kind === 'wait' ? step.next : null, null);
+    else if (open.kind === 'event') {
+      const s = step && step.kind === 'wait_for' ? step : null;
+      await this.continueAfter(tx, org, got.run, got.wait.stepId, 'Timed out', s?.timeout ?? null, s?.timeout ? null : `The event did not come within ${s?.within ?? '?'} hours.`);
+    } else {
+      const s = step && step.kind === 'approval' ? step : null;
+      if (got.wait.wfRequestId) await this.approvals.withdraw(tx, sysCtx(org), got.wait.wfRequestId, null, 'The workflow approval expired.');
+      await this.continueAfter(tx, org, got.run, got.wait.stepId, 'Expired', s?.rejected ?? null, s?.rejected ? null : `Not decided within ${s?.expiresDays ?? '?'} days.`);
+      await AuditService.recordIn(tx, sysCtx(org), { actorUserId: null, action: 'workflow.approval_expired', entityType: 'workflow', entityId: got.run.workflowId, metadata: { runId: got.run.id, stepId: got.wait.stepId, wfRequestId: got.wait.wfRequestId } });
+    }
     return true;
+  }
+
+  /** Withdraws the open approval requests of runs being stopped or cancelled (nobody keeps a task for a dead run). */
+  async withdrawOpen(tx: Tx, org: string, runIds: string[], why: string) {
+    const waits = await tx.workflowWait.findMany({ where: { organizationId: org, runId: { in: runIds }, status: 'open', kind: 'approval' }, select: { wfRequestId: true } });
+    for (const w of waits) if (w.wfRequestId) await this.approvals.withdraw(tx, sysCtx(org), w.wfRequestId, null, why);
   }
 
   /** Nightly: finished runs are kept 30 days (as automation runs); done moves a day. */

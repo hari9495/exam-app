@@ -25,6 +25,7 @@ export default function YxWorkflowStudioPage() {
         onStatus: (status, version) => write(`${path}/status`, 'POST', { status, version }),
         onDryRun: () => write<WorkflowDryRun>(`${path}/dry-run`, 'POST'),
         onRunLog: () => router.push('/yx/settings/automations/runs'),
+        onOpenPolicy: () => router.push(`/yx/settings/approval-policies?type=${encodeURIComponent(`workflow.${id}`)}`),
         onVersions: () => router.push(`/yx/settings/workflows/${encodeURIComponent(id)}/versions`),
         onBack: () => router.push('/yx/settings/workflows'),
       }}

@@ -86,9 +86,25 @@ export const CUSTOM_STARTER: PolicyStep[] = [
   { name: 'HR', approver: 'hr', mode: 'any' },
 ];
 export const CUSTOM_BUILT_IN = 'Reporting manager, then HR (the starter route)';
+/**
+ * Workflow runner part 3 (3062, 3071): a workflow's approval steps route as 'workflow.<workflow id>', with the same
+ * starter route until the company saves a policy for it (no conditions: the step itself decides when it asks).
+ */
+export const WORKFLOW_GROUP = 'Workflow approvals';
+const WORKFLOW = /^workflow\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+export const workflowPolicyKey = (workflowId: string) => `workflow.${workflowId}`;
+/** A company's own type (a request type or a workflow): no built-in route, the starter route until a policy is saved. */
+const companyOwn = (t: PolicyType) => t.group === CUSTOM_GROUP || t.group === WORKFLOW_GROUP;
+const hasApproval = (d: unknown) => Array.isArray((d as { steps?: unknown[] } | null)?.steps) && (d as { steps: { kind?: string }[] }).steps.some((x) => x?.kind === 'approval');
+async function workflowType(tx: Tx, org: string, type: string): Promise<PolicyType | undefined> {
+  const m = WORKFLOW.exec(type);
+  if (!m) return undefined;
+  const w = await tx.workflow.findFirst({ where: { organizationId: org, id: m[1]!.toLowerCase(), status: { not: 'retired' } }, select: { id: true, name: true } });
+  return w ? { key: type, label: w.name, group: WORKFLOW_GROUP, mode: 'full', fields: [] } : undefined;
+}
 async function customType(tx: Tx, org: string, type: string): Promise<PolicyType | undefined> {
   const m = CUSTOM.exec(type);
-  if (!m) return undefined;
+  if (!m) return workflowType(tx, org, type);
   const r = await tx.requestType.findFirst({ where: { organizationId: org, id: m[1]!.toLowerCase(), status: { not: 'retired' } } });
   if (!r) return undefined;
   const v = r.publishedVersion ? await tx.requestTypeVersion.findFirst({ where: { organizationId: org, typeId: r.id, version: r.publishedVersion }, select: { form: true } }) : null;
@@ -387,7 +403,7 @@ export class ApprovalPolicies {
     const t = await policyTypeIn(tx, c.organizationId, type);
     if (!t || t.mode === 'locked') return null;
     const row = await tx.approvalPolicy.findFirst({ where: { organizationId: c.organizationId, requestType: type } });
-    if (!row && t.group === CUSTOM_GROUP) return this.choose(tx, c, type, { rules: [], steps: CUSTOM_STARTER }, 0, values, fieldsOf(t));
+    if (!row && companyOwn(t)) return this.choose(tx, c, type, { rules: [], steps: CUSTOM_STARTER }, 0, values, fieldsOf(t));
     return row ? this.choose(tx, c, type, bodyOf(row), row.version, values, fields) : null;
   }
 
@@ -403,7 +419,9 @@ export class ApprovalPolicies {
       const users = await tx.user.findMany({ where: { organizationId: c.organizationId, id: { in: rows.flatMap((r) => (r.updatedBy ? [r.updatedBy] : [])) } }, select: { id: true, name: true, email: true } });
       const h = await this.hours(tx, c);
       const own = await tx.requestType.findMany({ where: { organizationId: c.organizationId, status: { not: 'retired' } }, orderBy: { name: 'asc' }, take: 50, select: { id: true } });
-      const custom = (await Promise.all(own.map((r) => customType(tx, c.organizationId, customPolicyKey(r.id))))).filter((t): t is PolicyType => Boolean(t));
+      // Part 3: workflows with an approval step (in the draft or the published version) are listed too.
+      const flows = (await tx.workflow.findMany({ where: { organizationId: c.organizationId, status: { not: 'retired' } }, orderBy: { name: 'asc' }, take: 100, select: { id: true, draft: true } })).filter((w) => hasApproval(w.draft));
+      const custom = (await Promise.all([...own.map((r) => customType(tx, c.organizationId, customPolicyKey(r.id))), ...flows.map((w) => workflowType(tx, c.organizationId, workflowPolicyKey(w.id)))])).filter((t): t is PolicyType => Boolean(t));
       return {
         remindHours: h.remind,
         escalateHours: h.escalate,
@@ -421,7 +439,7 @@ export class ApprovalPolicies {
             payKey: PAY_APPROVE_KEYS[t.key] ?? null,
             steps: body?.steps ?? null,
             rules: body?.rules ?? [],
-            builtIn: BUILT_IN_WORDS[t.key] ?? (t.group === CUSTOM_GROUP ? CUSTOM_BUILT_IN : ''),
+            builtIn: BUILT_IN_WORDS[t.key] ?? (companyOwn(t) ? CUSTOM_BUILT_IN : ''),
             approvers: body ? [...body.rules.map((x) => `${x.name}: ${routeWords(x.steps)}`), `${body.rules.length ? `${OTHERWISE}: ` : ''}${routeWords(body.steps)}`].join('; ') : (BUILT_IN_WORDS[t.key] ?? CUSTOM_BUILT_IN),
             version: r?.version ?? 0,
             updatedBy: by ? by.name?.trim() || by.email : null,
@@ -580,7 +598,7 @@ export class ApprovalPolicies {
     if (!t) throw new NotFoundException('This request type has no approval policy here.');
     const draft = input.draft ? checkBody(type, input.draft, fieldsOf(t)) : null;
     return this.tenantPrisma.forTenant(c, async (tx) => {
-      const fields = t.group === CUSTOM_GROUP ? fieldsOf(t) : declaredFields(type);
+      const fields = companyOwn(t) ? fieldsOf(t) : declaredFields(type);
       let sub: SubmitInput;
       if (input.requestId) {
         const r = await tx.wfRequest.findFirst({ where: { organizationId: c.organizationId, id: input.requestId, requestType: type } });
@@ -618,7 +636,7 @@ export class ApprovalPolicies {
         sub = { type, subjectType: 'try', subjectId: '00000000-0000-0000-0000-000000000000', title: 'Try it', summary: [], subjectPersonId: person?.id ?? null, requesterUserId: emp?.userId ?? null, raisedByUserId: emp?.userId ?? null, steps: [], payload: values, payloadFields: [], fallbackUserIds: [], alwaysRoute: true };
       }
       const row = await tx.approvalPolicy.findFirst({ where: { organizationId: c.organizationId, requestType: type } });
-      const body = draft ?? (row && t.mode !== 'locked' ? bodyOf(row) : t.group === CUSTOM_GROUP ? { rules: [], steps: CUSTOM_STARTER } : null);
+      const body = draft ?? (row && t.mode !== 'locked' ? bodyOf(row) : companyOwn(t) ? { rules: [], steps: CUSTOM_STARTER } : null);
       const chosen = body ? await this.choose(tx, c, type, body, row?.version ?? 0, sub.payload, fields) : null;
       const out = await engine.route(tx, c, sub, chosen);
       const ids = [...new Set(out.steps.flatMap((s) => s.approverIds))];

@@ -31,6 +31,8 @@ export interface RuleSchema {
   updatable?: RuleField[];
   /** Waits are set in hours (1 to 720) and end by themselves (the workflow runner), instead of days with a timeout. */
   waitHours?: boolean;
+  /** Approval steps follow this route (the workflow's approval policy) instead of an approver per step; they then have Yes and No. */
+  approvalRoute?: string;
 }
 
 export type RuleOperator = 'is' | 'is_not' | 'one_of' | 'gt' | 'lt' | 'between' | 'contains' | 'empty';
