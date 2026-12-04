@@ -37,6 +37,7 @@ import { UpdateHrisConfigDto } from './dto/update-hris-config.dto';
 import { isAllowedWebhookUrl } from '../integrations/webhook-url-allowlist';
 import { getHrisConnector } from '../hris/providers';
 import { getWhatsappProvider, listWhatsappProviders, WhatsappConfigField } from '../whatsapp/providers';
+import { legacyIsOff, legacyOffMessage, legacyOffOn } from '../public-api/legacy-key';
 
 export interface BrandingResponse {
   // The organisation's own display name. Consumers render this in place of the
@@ -566,6 +567,9 @@ export class OrganizationsService {
 
   async generateApiKey(context: TenantContext, actorUserId: string): Promise<{ apiKey: string; apiKeyPrefix: string }> {
     const organizationId = this.requireOrganizationId(context);
+    // Answer 3048: no new older-style key once the switch-off day has come (it would be refused on every call).
+    const offOn = await this.legacyOffDay();
+    if (legacyIsOff(offOn)) throw new BadRequestException(legacyOffMessage(offOn));
     const { apiKey, apiKeyPrefix, apiKeyHash } = this.generateApiKeyValue();
 
     await this.prisma.organization.update({
@@ -579,6 +583,11 @@ export class OrganizationsService {
       entityId: organizationId,
     });
     return { apiKey, apiKeyPrefix };
+  }
+
+  /** The day the older key stops working (answer 3048; a platform setting). */
+  protected legacyOffDay(): Promise<string> {
+    return legacyOffOn(this.tenantPrisma);
   }
 
   async revokeApiKey(context: TenantContext, actorUserId: string): Promise<{ apiKeyConfigured: boolean }> {

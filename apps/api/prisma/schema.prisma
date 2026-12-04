@@ -8001,6 +8001,8 @@ model DocumentType {
   uploadBy             String[] @map("upload_by")
   active               Boolean  @default(true)
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Answer 3067: the employee-record field this document proves; it follows that field's field access.
+  governedField        String?  @map("governed_field") @db.VarChar(20)
 
   @@map("document_types")
 }

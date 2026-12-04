@@ -31755,6 +31755,106 @@
                     "note": "Positive and negative (api workflow-approvals e2e 6, with the app's own scheduled jobs running beside it: the workflow in the policy editor (Workflow approvals, the starter route words), its policy saved (403 without the key; another company refused and does not see it), Try it; approved: the request 'workflow.<id>' with the ticket number only, the person the ticket is about cannot approve (maker != checker), another company cannot decide, the decision resumes the run in its own transaction and the run is Done; the same decision again refused and the handler run again changes nothing (one approval_decided audit, the approver's decision audited once); not approved takes the rejected step; expiry after the days withdraws the request, takes the rejected step, a late decision is refused, audited; no approver: the run fails with the reason and no request is made; a wait for an event resumes on the ticket's event through the outbox, other records' and other triggers' events do nothing, the same event again does nothing, no event in time takes the time-out step; switching off cancels the run, withdraws the approval and closes the task; another company sees no workflow requests, waits or inbox items. Kit: workflows-live.test 2 new (an approval step with the route and Yes / No saved as next / rejected, the policy link; no link, a refused switch-on) and workflow-flow.test (approval round trip). The runner retries a crossed transaction (deadlock) instead of failing the run. Walk 4 Dec 2026 (headless Chrome 1278 x 635, own API and web whose own runner ran the seeded tickets; an approver): the studio with an approval step (editable, switched on), the step's route and Yes / No, the policy editor on the workflow's policy, the approver's inbox 'Lead approves: IT-…' without the ticket's words, approved by the approver on the web, the run Done with Approved and the tag, a read-only workflow with a refusal message fits, the employee has no approval for their own ticket: 17 of 18. Found and fixed in the walk: the read-only note wrapped beside the header buttons (now a 'Read-only on the canvas' badge), the canvas now takes the space the window leaves (any message above fits), the policy editor's 'no values' note took its own line (now in the version line). Not changed: the shared Approvals page with nothing waiting runs 39 px past (its chat-apps card), as noted before."
           },
           {
+                    "id": "MT-3061-FA-CUSTOM-FIELDS",
+                    "area": "Field access for custom fields (3061), role picker (3066), older API key switch-off (3048), 4 Dec 2026",
+                    "screen": "Settings › People & Access › Field access: Additional details; People › a record › Additional details",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test; HR Admin hr@demo-org.test; a second admin admin2@demo-org.test.",
+                    "steps": [
+                              "Open Field access, Field group Additional details: read Blood group, Forklift licence number and T-shirt size with their class.",
+                              "Set HR Admin · Blood group to Hidden (Save).",
+                              "As HR open Divya Raghunathan's record, Additional details.",
+                              "Set HR Admin · Blood group back to No limit: it waits for a second person; admin2 approves.",
+                              "Make a Confidential company field; try View for a role without the identity key."
+                    ],
+                    "expected": "Step 1: each field with its class. Step 2: applied at once. Step 3: Blood group is not there (cut on the server). Step 4: back after the approval. Step 5: refused, \"a Confidential company field: it never opens past Masked\".",
+                    "stories": [
+                              "Screens/People/Field access (106)/FLC-01c"
+                    ],
+                    "note": "Positive and negative. Builder walk 4 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): steps 1 to 3 as expected (walk13: HR sees Forklift licence number and T-shirt size only). Steps 4 and 5 covered by apps/api/test/field-access.e2e-spec.ts (20 tests). PPL-03 has no Special class for company fields (question 3080)."
+          },
+          {
+                    "id": "MT-3066-FA-ROLE-PICKER",
+                    "area": "Field access for custom fields (3061), role picker (3066), older API key switch-off (3048), 4 Dec 2026",
+                    "screen": "Settings › People & Access › Field access: Roles shown",
+                    "url": "http://localhost:3000/yx/settings/field-access",
+                    "account": "System Admin admin@demo-org.test (the demo company has 14 roles).",
+                    "steps": [
+                              "Open Field access: read the role columns and \"n of m roles shown\".",
+                              "Open Roles shown and add another role; remove one.",
+                              "Try to remove the last role."
+                    ],
+                    "expected": "Step 1: five role columns; no \"Columns (n hidden)\". Step 2: the column appears or goes; the count follows. Step 3: at least one role stays.",
+                    "stories": [
+                              "Screens/People/Field access (106)/FLC-01b"
+                    ],
+                    "note": "Positive and negative. Builder walk 4 Dec 2026: steps 1 and 2 as expected (Desk Collaborator added). Step 3 by the kit test."
+          },
+          {
+                    "id": "MT-3048-LEGACY-KEY-OFF",
+                    "area": "Field access for custom fields (3061), role picker (3066), older API key switch-off (3048), 4 Dec 2026",
+                    "screen": "Settings › Integrations & Developers › Developers › API keys; the public API; Console › Platform settings",
+                    "url": "http://localhost:3000/yx/settings/integrations/developers",
+                    "account": "System Admin admin@demo-org.test; YukthiX staff with platform settings.",
+                    "steps": [
+                              "Make an older company key; call the public API with it.",
+                              "Open Developers › API keys.",
+                              "As YukthiX staff set \"Public API: the older single company key stops working on\" to a past day; give a non-date too.",
+                              "Call the public API with the older key; open Developers again; try to make a new older key."
+                    ],
+                    "expected": "Step 1: the call works. Step 2: \"stops working on 3 Mar 2027\" with how to move to named keys. Step 3: a non-date refused. Step 4: refused (401) \"switched off on <day>. Create a named key in Settings › Integrations & Developers › Developers › API keys\"; the notice says it was switched off; no new older key. Named keys are not affected.",
+                    "stories": [],
+                    "note": "Positive and negative. Builder walk 4 Dec 2026: steps 1, 2 and 4 as expected (the day set in the walk database, then removed). Steps 3 and the new-key refusal by unit tests."
+          },
+          {
+                    "id": "MT-106-FA-ACTING",
+                    "area": "Field access for custom fields (3061), role picker (3066), older API key switch-off (3048), 4 Dec 2026",
+                    "screen": "Acting for someone (impersonation) on a person record and Field access",
+                    "url": "http://localhost:3000/yx/people/directory",
+                    "account": "System Admin admin@demo-org.test acting for Divya (panel@demo-org.test).",
+                    "steps": [
+                              "Act for Divya; open her own record.",
+                              "While acting, try to change field access."
+                    ],
+                    "expected": "Step 1: no employee record is read while acting (Not found): acting never sees more than the person. Step 2: refused (403).",
+                    "stories": [],
+                    "note": "Negative. Builder walk 4 Dec 2026 (walk13b): both as expected; Divya herself sees her own record. The strictest row for acting sessions is covered by the rules test."
+          },
+          {
+                    "id": "MT-3067-DOCS-FIELD-ACCESS",
+                    "area": "Document scans under field access (3067); birthdays and small groups (3069), 4 Dec 2026",
+                    "screen": "People › a record › Documents; Documents queue; Settings › Document types (It proves)",
+                    "url": "http://localhost:3000/yx/people/directory",
+                    "account": "HR Admin hr@demo-org.test; System Admin admin@demo-org.test; Divya panel@demo-org.test; admin acting for Divya.",
+                    "steps": [
+                              "As HR upload Divya's PAN card; open it.",
+                              "As the admin set HR Admin · PAN to Masked.",
+                              "As HR open Divya's Documents; download the PAN card; open the verification queue and try Verify.",
+                              "Set HR Admin · PAN to Hidden; as HR open Documents again and try the download.",
+                              "As Divya open My documents.",
+                              "Act for Divya: open her documents and the PAN card file.",
+                              "Settings › Document types: add a company type that proves Home address; change it later to another field."
+                    ],
+                    "expected": "Step 1: it opens. Step 3: listed, \"On file; your company's field access keeps its file closed to you\", no download or Verify; the download is refused naming the PAN. Step 4: not listed; the download is refused, \"does not show you this person's PAN\". Step 5: her own PAN card with its file. Step 6: the file is refused (acting never counts as the person). Step 7: added; the field it proves stays (a new type for another field).",
+                    "stories": [],
+                    "note": "Positive and negative. Builder walk 4 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): steps 1 to 6 as expected (walk14). Step 7 and the queue by apps/api/test/field-access-review.e2e-spec.ts (15 tests, run without the scanner, Gotenberg or the letter converter set)."
+          },
+          {
+                    "id": "MT-3069-BIRTHDAYS-SMALL-GROUPS",
+                    "area": "Document scans under field access (3067); birthdays and small groups (3069), 4 Dec 2026",
+                    "screen": "Engage celebrations; Home celebrations; a record (Birthday shown in directory); Performance › a compensation cycle › Pay equity",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "HR Admin hr@demo-org.test with Date of birth Hidden or Masked; Divya panel@demo-org.test; HR with compensation keys.",
+                    "steps": [
+                              "With HR Admin · Date of birth Hidden, as HR open Divya's record and today's celebrations on her birthday.",
+                              "As Divya open her own record.",
+                              "Run pay equity by gender on a cycle where one group has fewer than 5 people."
+                    ],
+                    "expected": "Step 1: no birthday on the record or in celebrations. Step 2: her own birthday shows. Step 3: that group says \"Too few to show\"; while exactly one group would be hidden the next smallest is hidden too.",
+                    "stories": [],
+                    "note": "Positive and negative. Walk: steps 1 and 2 (walk14: HR birthday null, Divya 03-14). Celebrations and the record by the every-endpoint e2e (Divya given a birthday today); pay equity by the comp-rules unit test."
+          },
+          {
                     "id": "MT-PLT38-JOBS-ERRORS-LIVE",
                     "area": "Workflow runner part 4 (3062, 3063, 3071): Jobs & errors lists failed scheduled jobs and failed runs with the reason and no private values; Retry only for steps safe to repeat (opt-in per action), each attempt with its own key; automatic retries with backoff within a budget; Skip with a reason; all audited. Approvals page fits 1278 x 635",
                     "screen": "Settings › Jobs & errors; Settings › Run log › a run (Retry); Approvals",

@@ -322,6 +322,13 @@ describe('Workflow runner part 2: runs', () => {
     // Earlier tests' runs can still be finishing in the background (a live workflow tags "seen"); wait until
     // nothing changes for a moment before the snapshot, so the check below is about the dry run only.
     const snap = () => sys((tx) => Promise.all([tx.workflowRun.count(), tx.sdTicket.findMany({ select: { id: true, priority: true, tags: true, version: true }, orderBy: { id: 'asc' } }), tx.auditLog.count({ where: { action: 'workflow.step_done' } })]));
+    // First wait until the runner has read every event and finished every move (its relay runs every 2 s, so
+    // "nothing changed for a moment" alone could pass before it starts on CI).
+    for (let i = 0; i < 120; i++) {
+      const [events, moves] = await sys((tx) => Promise.all([tx.eventOutbox.count({ where: { organizationId: org.A.id, workflowAt: null } }), tx.workflowMove.count({ where: { organizationId: org.A.id, doneAt: null } })]));
+      if (events === 0 && moves === 0) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
     let before = await snap();
     for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 500)); const again = await snap(); if (JSON.stringify(again) === JSON.stringify(before)) break; before = again; }
     const dry = (await api('admin', 'post', `/workflows/${ids.wf}/dry-run`).expect(200)).body;

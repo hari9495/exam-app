@@ -685,7 +685,7 @@ export function CompReviewScreen({ persona, rows: initial, budget, equity: sampl
                             <tr key={e.dimension}>
                               <th scope="row">{e.dimension}</th>
                               {e.suppressed ? (
-                                <td colSpan={persona !== 'mgr' ? 2 : 1}>Suppressed (fewer than 5)</td>
+                                <td colSpan={persona !== 'mgr' ? 2 : 1}>Too few to show</td>
                               ) : (
                                 <>
                                   {persona !== 'mgr' && <td className="yx-growth-num">{e.before}</td>}
