@@ -96,7 +96,9 @@ describe('Platform tools group 4: run log and run detail', () => {
     const failed = (await api('admin', 'get', '/rules/runs?status=Failed').expect(200)).body.runs as Row[];
     expect(failed.every((r) => r.status === 'Failed')).toBe(true);
     expect((await api('admin', 'get', `/rules/runs?ruleId=${ids.ruleA2}`).expect(200)).body.runs).toHaveLength(1);
-    await api('admin', 'get', '/rules/runs?status=Running').expect(400);
+    // Running and Waiting are the multi-step workflow runs' states (workflow runner part 2); anything else is refused.
+    await api('admin', 'get', '/rules/runs?status=Running').expect(200);
+    await api('admin', 'get', '/rules/runs?status=Sideways').expect(400);
   });
 
   it('a run: its steps and why, without the values of a record the reader cannot open', async () => {

@@ -41,6 +41,10 @@ describe('workflow definition <-> canvas', () => {
     expect(canvasEditable(DEF)).toBe(true);
     expect(canvasEditable({ ...DEF, steps: [...DEF.steps, { id: 'ok', kind: 'approval', title: 'Manager', next: null, rejected: null }] })).toBe(false);
     expect(canvasEditable({ ...DEF, steps: [{ id: 'esc', kind: 'action', action: { type: 'escalate', tier: 'L2' }, next: null }] })).toBe(false);
+    // "Add a tag" round-trips as an update step on the tag pseudo-field.
+    const tagged: ServerDefinition = { ...DEF, start: 'tag', steps: [{ id: 'tag', kind: 'action', title: 'Tag it', action: { type: 'add_tag', tag: 'printer' }, next: null }] };
+    expect(canvasEditable(tagged)).toBe(true);
+    expect(flowToDefinition(definitionToFlow(tagged, {}, schema.fields), schema, DEF.trigger).definition.steps).toEqual(tagged.steps);
     // A changed trigger drops the old trigger's settings.
     const t = { ...flow, nodes: flow.nodes.map((n) => (n.kind === 'trigger' ? { ...n, config: { trigger: 'created' } } : n)) };
     expect(flowToDefinition(t, schema, DEF.trigger).definition.trigger).toEqual({ type: 'created' });

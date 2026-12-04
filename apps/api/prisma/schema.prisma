@@ -4077,6 +4077,8 @@ model EventOutbox {
   processedAt    DateTime? @map("processed_at") @db.Timestamptz(3)
   /// P19 automation's own marker (the P04 dispatcher keeps processedAt).
   automationAt   DateTime? @map("automation_at") @db.Timestamptz(3)
+  /// Workflow runner part 2: the runner's own marker (neither the automations nor the runner delays the other).
+  workflowAt     DateTime? @map("workflow_at") @db.Timestamptz(3)
 
   @@map("event_outbox")
 }
@@ -6016,6 +6018,25 @@ model WorkflowRunStep {
   @@unique([organizationId, idempotencyKey], map: "workflow_run_steps_once_key")
   @@index([organizationId, runId, startedAt], map: "workflow_run_steps_run_idx")
   @@map("workflow_run_steps")
+}
+
+/// Workflow runner part 2: one move of a run, written with the step before it; the relay hands it to the queue.
+model WorkflowMove {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  runId          String    @map("run_id") @db.Uuid
+  stepId         String    @map("step_id") @db.VarChar(40)
+  attempt        Int       @default(0) @db.SmallInt
+  status         String    @default("pending") @db.VarChar(10)
+  dueAt          DateTime  @default(now()) @map("due_at") @db.Timestamptz(3)
+  claimedAt      DateTime? @map("claimed_at") @db.Timestamptz(3)
+  doneAt         DateTime? @map("done_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, runId, stepId, attempt], map: "workflow_moves_once_key")
+  @@index([status, dueAt], map: "workflow_moves_due_idx")
+  @@index([organizationId, runId], map: "workflow_moves_run_idx")
+  @@map("workflow_moves")
 }
 
 /// A run waiting on a timer, an event or an approval (one open wait per run).
