@@ -1,6 +1,6 @@
 // Workflow runner part 1: the studio canvas (Flow: nodes and edges) and the server's workflow definition (steps that
 // name the next step; workflow-runner-design.md §2), both ways. Pure. The canvas edits conditions, "send a message"
-// (notify), "update record" (set_field) and waits in hours; a definition with any other step (an approval, a wait for
+// (notify), "update record" (set_field, and "Add a tag": add_tag) and waits in hours; a definition with any other step (an approval, a wait for
 // an event, an end, another action) is shown read-only (`editable: false`) so the canvas never drops what it cannot show.
 import type { Flow, FlowEdge, FlowNode, OutputPort } from '../components/builder';
 import { fromServerGroup, toServerGroup, type ServerGroup } from './forms';
@@ -27,11 +27,13 @@ export interface FlowLayout {
 }
 
 export const TRIGGER_NODE = 'trigger';
+/** "Add a tag" is an update step on this pseudo-field (the desk's add_tag action). */
+export const TAG_FIELD = 'tag';
 const GAP = 160;
 
 /** Whether the canvas can edit every step of this definition. */
 export function canvasEditable(d: ServerDefinition): boolean {
-  return d.steps.every((s) => s.kind === 'condition' || (s.kind === 'wait' && 'hours' in s.for) || (s.kind === 'action' && (s.action.type === 'notify' || s.action.type === 'set_field')));
+  return d.steps.every((s) => s.kind === 'condition' || (s.kind === 'wait' && 'hours' in s.for) || (s.kind === 'action' && ['notify', 'set_field', 'add_tag'].includes(s.action.type)));
 }
 
 /** The server definition as a canvas flow. */
@@ -52,7 +54,8 @@ export function definitionToFlow(d: ServerDefinition, layout: FlowLayout, fields
       edge(s.id, s.else, 'no');
     } else if (s.kind === 'action') {
       const a = s.action;
-      if (a.type === 'set_field') nodes.push({ id: s.id, kind: 'update', title: title || 'Update record', ...pos, config: { field: String(a.field ?? '') || null, value: a.value === undefined || a.value === null ? '' : String(a.value) } });
+      if (a.type === 'add_tag') nodes.push({ id: s.id, kind: 'update', title: title || 'Add a tag', ...pos, config: { field: TAG_FIELD, value: typeof a.tag === 'string' ? a.tag : '' } });
+      else if (a.type === 'set_field') nodes.push({ id: s.id, kind: 'update', title: title || 'Update record', ...pos, config: { field: String(a.field ?? '') || null, value: a.value === undefined || a.value === null ? '' : String(a.value) } });
       else nodes.push({ id: s.id, kind: 'notify', title: title || 'Send notification', ...pos, config: { recipient: typeof a.to === 'string' ? a.to : null, message: typeof a.message === 'string' ? a.message : '' } });
       edge(s.id, s.next, 'next');
     } else if (s.kind === 'wait') {
@@ -82,6 +85,10 @@ export function flowToDefinition(flow: Flow, schema: RuleSchema, trigger: Server
     else if (n.kind === 'notify') steps.push({ id: n.id, kind: 'action', ...title, action: { type: 'notify', to: c.recipient ?? '', message: c.message ?? '' }, next: out(n.id, 'next') });
     else if (n.kind === 'update') {
       const field = c.field ?? '';
+      if (field === TAG_FIELD) {
+        steps.push({ id: n.id, kind: 'action', ...title, action: { type: 'add_tag', tag: (c.value ?? '').trim() }, next: out(n.id, 'next') });
+        continue;
+      }
       const value = numeric(field) && c.value !== undefined && c.value !== '' && !Number.isNaN(Number(c.value)) ? Number(c.value) : (c.value ?? '');
       steps.push({ id: n.id, kind: 'action', ...title, action: { type: 'set_field', field, value }, next: out(n.id, 'next') });
     } else if (n.kind === 'wait') steps.push({ id: n.id, kind: 'wait', ...title, for: { hours: c.waitHours ?? 0 }, next: out(n.id, 'next') });

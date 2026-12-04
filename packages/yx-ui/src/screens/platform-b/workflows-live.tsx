@@ -2,10 +2,10 @@
 // status, published version, steps), a new workflow (what it is about and for which desk), the template gallery
 // (PLT-56: a template installs as a checked draft), the studio (PLT-55: the canvas edits conditions, messages, record
 // updates and waits in hours; Save keeps a draft with what is still missing; Publish freezes the next version) and the
-// versions page (PLT-58: compare and roll back into the draft). Nothing runs yet: the runner is part 2, so a workflow
-// is never switched on here, and approval steps are locked until part 3.
+// versions page (PLT-58: compare and roll back into the draft). Part 2: a published workflow is switched on, paused or
+// switched off here, and a dry run walks the draft over recent records (nothing changes). Approval steps stay locked.
 import { useMemo, useState } from 'react';
-import { ArrowLeft, History, Plus } from 'lucide-react';
+import { ArrowLeft, FlaskConical, History, Pause, Play, Plus, Square } from 'lucide-react';
 import { Button } from '../../components/button';
 import { Badge } from '../../components/display';
 import { Drawer } from '../../components/drawer';
@@ -25,7 +25,7 @@ import { SettingsFrame } from './platform-b-kit';
 
 type LoadState = 'ready' | 'loading' | 'error' | 'no-access';
 const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
-const STATUS_WORD: Record<string, string> = { draft: 'Draft', active: 'On', paused: 'Paused', retired: 'Retired' };
+const STATUS_WORD: Record<string, string> = { draft: 'Off', active: 'On', paused: 'Paused', retired: 'Retired' };
 
 export interface WorkflowRecordType {
   key: string;
@@ -72,7 +72,7 @@ export function LiveWorkflowsScreen({ live }: { live: LiveWorkflows }) {
   const cols: TableColumn<WorkflowRow>[] = [
     { key: 'name', header: 'Workflow', value: (r) => r.name, render: (r) => <strong>{r.name}</strong> },
     { key: 'about', header: 'About', value: (r) => (r.scope ? `${r.recordType} · ${r.scope}` : r.recordType) },
-    { key: 'status', header: 'Status', type: 'status', value: (r) => (r.publishedVersion && r.status === 'draft' ? `Published · v${r.publishedVersion}` : (STATUS_WORD[r.status] ?? r.status)), statusTone: (_, r) => (r?.status === 'retired' ? 'neutral' : r?.publishedVersion ? 'success' : 'info') },
+    { key: 'status', header: 'Status', type: 'status', value: (r) => (r.status === 'draft' ? (r.publishedVersion ? `Off · v${r.publishedVersion}` : 'Draft') : `${STATUS_WORD[r.status] ?? r.status}${r.publishedVersion ? ` · v${r.publishedVersion}` : ''}`), statusTone: (_, r) => (r?.status === 'active' ? 'success' : r?.status === 'paused' ? 'warning' : r?.status === 'retired' ? 'neutral' : 'info') },
     { key: 'steps', header: 'Steps', type: 'number', value: (r) => r.steps },
     { key: 'changed', header: 'Changed', type: 'date', value: (r) => new Date(r.updatedAt) },
   ];
@@ -96,7 +96,7 @@ export function LiveWorkflowsScreen({ live }: { live: LiveWorkflows }) {
     <SettingsFrame active="Workflow Studio">
       <PageHeader
         title="Workflows"
-        description={`Multi-step workflows on the automation engine: conditions, messages, record updates and waits. ${live.used} of ${live.limit} in use. They are drafts and versions for now: running them comes next.`}
+        description={`Multi-step workflows on the automation engine: conditions, messages, record updates and waits. ${live.used} of ${live.limit} in use.`}
         actions={
           <>
             <Button onClick={live.onTemplates}>Templates</Button>
@@ -122,7 +122,7 @@ export function LiveWorkflowsScreen({ live }: { live: LiveWorkflows }) {
         open={adding}
         onOpenChange={setAdding}
         title="New workflow"
-        subtitle="It starts as a draft; nothing runs until you publish (and running comes in the next release)."
+        subtitle="It starts as a draft; nothing runs until you publish it and switch it on."
         notice={failed ? <InlineAlert tone="danger" title="Not added">{failed}</InlineAlert> : undefined}
         footer={
           <>
@@ -260,7 +260,7 @@ export interface WorkflowSchema {
   triggers: { value: string; label: string; time: boolean }[];
   fields: RuleField[];
   recipients: { value: string; label: string }[];
-  updatable: { key: string; label: string; options: { value: string; label: string }[]; numeric?: boolean }[];
+  updatable: { key: string; label: string; options?: { value: string; label: string }[]; numeric?: boolean }[];
 }
 export interface WorkflowRecord {
   id: string;
@@ -286,8 +286,18 @@ export interface LiveWorkflowStudio {
   onSave: (input: { name: string; description: string | null; definition: ServerDefinition; layout: FlowLayout }, version: number) => Promise<{ version: number; problems: string[] }>;
   onPublish: (version: number, note: string | null) => Promise<unknown>;
   onRetire: (version: number) => Promise<unknown>;
+  /** Part 2: switch on, pause, switch off. */
+  onStatus: (status: 'active' | 'paused' | 'off', version: number) => Promise<unknown>;
+  /** Part 2: the draft walked over recent records (changes nothing). */
+  onDryRun: () => Promise<WorkflowDryRun>;
+  onRunLog: () => void;
   onVersions: () => void;
   onBack: () => void;
+}
+export interface WorkflowDryRun {
+  checked: number;
+  /** `record` is null for a record the module keeps private (it was checked; its path is not shown). */
+  records: { record: string | null; steps: { id: string; title: string; kind: string; outcome: string }[] }[];
 }
 
 /** The studio's rule schema from the server's (waits in hours; fields a step may set with their values). */
@@ -296,7 +306,7 @@ export function studioSchema(s: WorkflowSchema): RuleSchema {
     triggers: s.triggers.map((t) => ({ value: t.value, label: t.label })),
     fields: s.fields,
     recipients: s.recipients,
-    updatable: s.updatable.map((u) => ({ key: u.key, label: u.label, type: u.numeric ? 'number' : 'choice', options: u.options })),
+    updatable: s.updatable.map((u) => ({ key: u.key, label: u.label, type: u.numeric ? 'number' : u.options ? 'choice' : 'text', ...(u.options ? { options: u.options } : {}) })),
     waitHours: true,
   };
 }
@@ -325,6 +335,8 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
   const [publishing, setPublishing] = useState(false);
   const [note, setNote] = useState('');
   const [retiring, setRetiring] = useState(false);
+  const [switching, setSwitching] = useState<'paused' | 'off' | null>(null);
+  const [dry, setDry] = useState<WorkflowDryRun | 'running' | null>(null);
   const triggerKey = flow.nodes.find((n) => n.kind === 'trigger')?.config?.trigger ?? null;
   const triggerDef = data.schema.triggers.find((t) => t.value === triggerKey) ?? null;
   const setTriggerKey = (type: string | null) => {
@@ -368,13 +380,26 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
       setPublishing(false);
     }, `Version ${(data.publishedVersion ?? 0) + 1} published`);
   const retired = data.status === 'retired';
-  const status = retired ? <Badge>Retired</Badge> : data.publishedVersion ? <Badge tone="success">Published · v{data.publishedVersion}</Badge> : <Badge tone="info">Draft</Badge>;
+  const on = data.status === 'active';
+  const paused = data.status === 'paused';
+  const status = retired ? <Badge>Retired</Badge> : on ? <Badge tone="success">On · v{data.publishedVersion}</Badge> : paused ? <Badge tone="warning">Paused · v{data.publishedVersion}</Badge> : data.publishedVersion ? <Badge tone="info">Off · v{data.publishedVersion}</Badge> : <Badge tone="info">Draft</Badge>;
+  const setStatus = (to: 'active' | 'paused' | 'off') => void run(() => live.onStatus(to, ver), to === 'active' ? `${data.name} is on` : to === 'paused' ? `${data.name} is paused` : `${data.name} is off`).then(() => setSwitching(null));
+  const dryRun = async () => {
+    setDry('running');
+    setFailed(null);
+    try {
+      setDry(await live.onDryRun());
+    } catch (e) {
+      setDry(null);
+      setFailed(errorText(e, 'The dry run did not go through.'));
+    }
+  };
   return (
     <SettingsFrame active="Workflow Studio">
       <PageHeader
         title={data.name}
         status={status}
-        description={`${data.recordType.label}${data.scope ? ` · ${data.scope.name}` : ''} · ${data.changed && data.publishedVersion ? `unpublished changes: v${data.publishedVersion} stays published until you publish` : 'drafts and versions (running comes next)'}`}
+        description={`${data.recordType.label}${data.scope ? ` · ${data.scope.name}` : ''}${data.changed && data.publishedVersion ? ` · unpublished changes: runs use v${data.publishedVersion} until you publish` : ''}${!editable && !retired ? ' · shown read-only: it has steps the canvas does not edit yet (an approval, a wait for an event or another action)' : ''}`}
         actions={
           <>
             <Button icon={ArrowLeft} onClick={live.onBack}>
@@ -385,9 +410,28 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
             </Button>
             {!retired && (
               <>
-                <Button onClick={() => setRetiring(true)} disabled={busy}>
-                  Retire
+                <Button icon={FlaskConical} onClick={() => void dryRun()} loading={dry === 'running'} disabled={busy}>
+                  Dry run
                 </Button>
+                {on ? (
+                  <Button icon={Pause} onClick={() => setSwitching('paused')} disabled={busy}>
+                    Pause
+                  </Button>
+                ) : (
+                  <Button icon={Play} onClick={() => setStatus('active')} disabled={busy || !data.publishedVersion}>
+                    {paused ? 'Resume' : 'Switch on'}
+                  </Button>
+                )}
+                {(on || paused) && (
+                  <Button icon={Square} onClick={() => setSwitching('off')} disabled={busy}>
+                    Switch off
+                  </Button>
+                )}
+                {!on && !paused && (
+                  <Button onClick={() => setRetiring(true)} disabled={busy}>
+                    Retire
+                  </Button>
+                )}
                 <Button variant="primary" onClick={save} loading={busy && !publishing} disabled={!editable}>
                   Save draft
                 </Button>
@@ -402,11 +446,6 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
         </InlineAlert>
       )}
       {!failed && problems.length > 0 && !retired && <InlineAlert tone="warning" title={`${problems.length} ${problems.length === 1 ? 'thing stops' : 'things stop'} Publish: ${problems.slice(0, 2).join(' ')}`} />}
-      {!editable && !retired && (
-        <InlineAlert tone="info" title="Shown read-only">
-          This workflow has steps the canvas does not edit yet (an approval, a wait for an event or another action).
-        </InlineAlert>
-      )}
       <Tabs defaultValue="canvas">
         <TabsList aria-label="Workflow">
           <TabsTrigger value="canvas">Canvas</TabsTrigger>
@@ -495,6 +534,60 @@ function Studio({ live, data }: { live: LiveWorkflowStudio; data: WorkflowRecord
           <TextArea value={note} onChange={setNote} rows={2} maxLength={300} />
         </FormField>
       </Dialog>
+      {switching && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setSwitching(null)}
+          title={switching === 'paused' ? `Pause ${data.name}?` : `Switch ${data.name} off?`}
+          consequence={switching === 'paused' ? 'No new runs start. Runs in progress wait before their next step until you resume.' : 'No new runs start, and runs in progress are cancelled. Their history stays in the run log.'}
+          confirmLabel={switching === 'paused' ? 'Pause' : 'Switch off'}
+          destructive={switching === 'off'}
+          onConfirm={() => setStatus(switching)}
+        />
+      )}
+      <Drawer
+        open={dry !== null}
+        onOpenChange={(o) => !o && setDry(null)}
+        size="lg"
+        title="Dry run"
+        subtitle={`${data.name} · the draft on recent records · nothing is changed, sent or started`}
+        footer={
+          <>
+            <Button onClick={live.onRunLog}>Run log</Button>
+            <Button variant="primary" onClick={() => setDry(null)}>
+              Close
+            </Button>
+          </>
+        }
+      >
+        {dry === 'running' ? (
+          <p className="yxp-muted" aria-live="polite">
+            Walking the draft over recent records…
+          </p>
+        ) : dry && dry.records.length === 0 ? (
+          <EmptyState title="No recent records to try it on." />
+        ) : dry ? (
+          <ol className="yxp-plain yxp-stack" aria-label="Dry run results">
+            {dry.records.map((r, i) => (
+              <li key={i}>
+                <strong>{r.record ?? 'A private record'}</strong>
+                {r.record === null ? (
+                  <p className="yxp-muted">Checked; what it would do is not shown for a private record.</p>
+                ) : (
+                  <ul className="yxp-plain">
+                    {r.steps.map((s) => (
+                      <li key={s.id} className="yxp-row">
+                        <Badge tone={s.outcome === 'No' ? 'neutral' : 'info'}>{s.outcome}</Badge>
+                        <span>{s.title}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </Drawer>
       {retiring && (
         <ConfirmDialog
           open

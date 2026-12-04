@@ -101,7 +101,7 @@ export { SwitchOnScreen, type LiveSwitchOn } from '../platform-b/growth-screens'
 export { FeatureRequestsScreen, type LiveFeatureRequests } from '../platform-b/growth-screens';
 export { DevelopersScreen, IntegrationsScreen, type LiveConnectKind, type LiveDevelopers, type LiveIntegrations } from '../platform-a/integrations';
 export { RunDetailScreen, RunLogScreen, TemplateGalleryScreen, WorkflowStudioScreen, WorkflowVersionsScreen, type LiveRunDetail, type LiveRunLog, type LiveRunRow } from '../platform-b/studio-screens';
-export { LiveWorkflowsScreen, type LiveTemplates, type LiveWorkflowStudio, type LiveWorkflowVersions, type LiveWorkflows, type WorkflowRecord, type WorkflowRow, type WorkflowRecordType } from '../platform-b/workflows-live';
+export { LiveWorkflowsScreen, type LiveTemplates, type LiveWorkflowStudio, type LiveWorkflowVersions, type LiveWorkflows, type WorkflowDryRun, type WorkflowRecord, type WorkflowRow, type WorkflowRecordType } from '../platform-b/workflows-live';
 export type { FlowLayout, ServerDefinition } from '../../lib/workflow-flow';
 export { AccessStatePhone, AccessStateScreen, type LiveAccessState } from '../platform-a/shell-home';
 export { ModulesScreen, type LiveModules, type ModuleRow, type ModulesChange, type ModulesScreenProps } from '../platform-a/modules';
