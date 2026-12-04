@@ -317,7 +317,11 @@ describe('Workflow runner part 2: runs', () => {
   });
 
   it('the dry run walks the draft over recent tickets and changes nothing', async () => {
-    const before = await sys((tx) => Promise.all([tx.workflowRun.count(), tx.sdTicket.findMany({ select: { id: true, priority: true, tags: true, version: true }, orderBy: { id: 'asc' } }), tx.auditLog.count({ where: { action: 'workflow.step_done' } })]));
+    // Earlier tests' runs can still be finishing in the background (a live workflow tags "seen"); wait until
+    // nothing changes for a moment before the snapshot, so the check below is about the dry run only.
+    const snap = () => sys((tx) => Promise.all([tx.workflowRun.count(), tx.sdTicket.findMany({ select: { id: true, priority: true, tags: true, version: true }, orderBy: { id: 'asc' } }), tx.auditLog.count({ where: { action: 'workflow.step_done' } })]));
+    let before = await snap();
+    for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 500)); const again = await snap(); if (JSON.stringify(again) === JSON.stringify(before)) break; before = again; }
     const dry = (await api('admin', 'post', `/workflows/${ids.wf}/dry-run`).expect(200)).body;
     expect(dry.checked).toBeGreaterThanOrEqual(3);
     const printer = dry.records.find((x: { steps: { outcome: string }[] }) => x.steps[0]?.outcome === 'Yes');
