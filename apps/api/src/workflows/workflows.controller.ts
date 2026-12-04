@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
+import { Throttle } from '@nestjs/throttler';
 import { Transform } from 'class-transformer';
 import { IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength } from 'class-validator';
 import { TenantContext } from '@exam-platform/shared';
@@ -8,6 +9,8 @@ import { CurrentTenant } from '../auth/current-tenant.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RequirePermissions } from '../rbac/permissions.decorator';
 import { PermissionsGuard } from '../rbac/permissions.guard';
+import { STRICT_AI_GENERATE_THROTTLE } from '../rate-limit-tiers';
+import { AI_DESCRIPTION_MAX } from './ai-draft';
 import { WorkflowJobsService } from './jobs.service';
 import { WorkflowsService } from './workflows.service';
 
@@ -33,6 +36,23 @@ export class WorkflowCreateDto {
   @IsOptional()
   @IsUUID()
   scopeId?: string | null;
+}
+
+/** Part 5 (PLT-62): what the admin asks the assistant to draft. */
+export class WorkflowAiDraftDto {
+  @IsString()
+  @Matches(/^[a-z][a-z0-9_.]{0,39}$/)
+  recordType!: string;
+
+  @IsOptional()
+  @IsUUID()
+  scopeId?: string | null;
+
+  @trim()
+  @IsString()
+  @MinLength(10)
+  @MaxLength(AI_DESCRIPTION_MAX)
+  description!: string;
 }
 
 export class WorkflowSaveDto {
@@ -138,6 +158,13 @@ export class WorkflowsController {
   async create(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: WorkflowCreateDto) {
     await this.can(req);
     return this.workflows.create(ctx, dto);
+  }
+
+  /** Part 5 (PLT-62): the assistant drafts a workflow (saved as a draft only; a person publishes it). */
+  @Post('ai-draft')
+  @Throttle(STRICT_AI_GENERATE_THROTTLE)
+  async aiDraft(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: WorkflowAiDraftDto) {
+    return this.workflows.aiDraft(ctx, dto, await this.can(req));
   }
 
   /** Part 4 (PLT-38): everything that failed in the background, with Retry where safe. */

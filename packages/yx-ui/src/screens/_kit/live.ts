@@ -100,7 +100,7 @@ export { QuickStartPanel, quickStartLanes, type LiveQuickStart } from '../platfo
 export { SwitchOnScreen, type LiveSwitchOn } from '../platform-b/growth-screens';
 export { FeatureRequestsScreen, type LiveFeatureRequests } from '../platform-b/growth-screens';
 export { DevelopersScreen, IntegrationsScreen, type LiveConnectKind, type LiveDevelopers, type LiveIntegrations } from '../platform-a/integrations';
-export { RunDetailScreen, RunLogScreen, TemplateGalleryScreen, WorkflowStudioScreen, WorkflowVersionsScreen, type LiveRunDetail, type LiveRunLog, type LiveRunRow } from '../platform-b/studio-screens';
+export { AiBuildPanelScreen, RunDetailScreen, RunLogScreen, TemplateGalleryScreen, WorkflowStudioScreen, WorkflowVersionsScreen, type LiveRunDetail, type LiveRunLog, type LiveRunRow } from '../platform-b/studio-screens';
 export { LiveWorkflowsScreen, type LiveTemplates, type LiveWorkflowStudio, type LiveWorkflowVersions, type LiveWorkflows, type WorkflowDryRun, type WorkflowRecord, type WorkflowRow, type WorkflowRecordType } from '../platform-b/workflows-live';
 export type { FlowLayout, ServerDefinition } from '../../lib/workflow-flow';
 export { AccessStatePhone, AccessStateScreen, type LiveAccessState } from '../platform-a/shell-home';
@@ -187,3 +187,4 @@ export { PoliciesPageScreen } from '../platform-a/governance';
 export { policyPoints, type LivePolicyPoints, type PolicyPointRow, type PolicyPointsInput } from '../platform-a/policy-points-live';
 export { JobsErrorsScreen } from '../platform-b/growth-screens';
 export type { LiveErrorRow, LiveJobsErrors } from '../platform-b/jobs-live';
+export type { LiveAiBuild } from '../platform-b/ai-build-live';

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { buildViewer, tenantWide, type ScopeUser } from '../access/scope';
@@ -10,6 +10,10 @@ import { OPEN_RUN } from './ledger';
 import { WorkflowRunner } from './runner.service';
 import { WORKFLOW_TEMPLATES } from './templates';
 import { CUSTOM_BUILT_IN, workflowPolicyKey, type PolicyStep } from '../workflow/approval-policies';
+import { AiInvocationService } from '../ai/ai-invocation.service';
+import { settingFor } from '../people/probation';
+import { cleanText, looksPersonal } from '../policies/policy-writer-rules';
+import { AI_DESCRIPTION_MAX, AI_DESCRIPTION_MIN, DRAFT_TOOL, aiSchemaFor, promptFor, readAnswer } from './ai-draft';
 
 // Workflow runner part 1 (3062, 3071; workflow-runner-design.md §1, §2, §7, §9 part 1): Settings › Workflows for System
 // admins (org.settings.manage for the whole company). A workflow is for one record type of the P19 engine (and one of
@@ -59,11 +63,14 @@ async function studioHints(tx: Tx, org: string, h: RecordTypeHandler, scopeId: s
 
 @Injectable()
 export class WorkflowsService {
+  private readonly logger = new Logger(WorkflowsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantPrisma: TenantPrismaService,
     private readonly engine: AutomationService,
     private readonly runner: WorkflowRunner,
+    private readonly ai: AiInvocationService,
   ) {}
 
   /** Workflows are company-wide settings: the settings key for the whole company, never while acting for someone. */
@@ -188,6 +195,79 @@ export class WorkflowsService {
       const w = await this.newRow(tx, c, { name: (input.name?.trim() || t.name).slice(0, 100), description: t.description, recordType: t.recordType, scopeId, draft: definition, templateKey: t.key });
       return { id: w.id };
     });
+  }
+
+  /**
+   * Part 5 (PLT-62, §8): the assistant drafts a workflow from the admin's words. The words are checked first (no emails,
+   * phone numbers or people's names: only the record type's schema and the words go to the AI); the company's AI and
+   * credits are used through AiInvocationService (its provider, its credit limit, the spend recorded); the answer is
+   * untrusted and parsed strictly by the same parser as Publish. A valid answer is saved as a new DRAFT workflow only:
+   * a person reviews it on the canvas and publishes it. Every request is audited (who, when, credits, the outcome; never
+   * the words).
+   */
+  async aiDraft(ctx: TenantContext, input: { recordType: string; scopeId?: string | null; description: string }, can: { integrations: boolean }) {
+    const CREDITS = 1;
+    const words = cleanText(input.description, AI_DESCRIPTION_MAX).trim();
+    if (words.length < AI_DESCRIPTION_MIN) throw new BadRequestException(`Describe the workflow in at least ${AI_DESCRIPTION_MIN} characters.`);
+    if (looksPersonal(words)) throw new BadRequestException('Leave emails and phone numbers out. Only your description and the record type\u2019s fields go to the AI.');
+    const scopeId = input.scopeId ?? null;
+    const pre = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      if ((await settingFor(tx, c, 'workflow.ai_build', { legalEntityId: '00000000-0000-0000-0000-000000000000' })) !== 'on') throw new ConflictException('Your company has switched off drafting workflows with AI. Build it on the canvas, or start from a template.');
+      if ((await tx.workflow.count({ where: { organizationId: org, status: { not: 'retired' } } })) >= MAX_WORKFLOWS) throw new ConflictException(`A company keeps up to ${MAX_WORKFLOWS} workflows. Retire one first.`);
+      if (await this.namesIn(tx, org, words)) throw new BadRequestException('Leave people\u2019s names out. Only your description and the record type\u2019s fields go to the AI.');
+      const h = this.handler(input.recordType);
+      await this.scopeOk(tx, org, h, scopeId);
+      await h.system(tx);
+      return { key: h.key, prompt: promptFor(aiSchemaFor(h, await h.fields(tx, org, scopeId)), words) };
+    });
+    const outcome = (action: string, meta: Record<string, unknown>) =>
+      inCompany(this.tenantPrisma, ctx, (tx, c) => audit(tx, c, action, c.organizationId, { recordType: pre.key, scopeId, ...meta })).catch(() => undefined);
+    let raw: Record<string, unknown>;
+    try {
+      raw = await this.ai.run(ctx, { source: 'workflow_ai_build', credits: CREDITS }, (p) => p.generateStructured({ modelTier: 'standard', maxTokens: 4000, prompt: pre.prompt, tool: DRAFT_TOOL }));
+    } catch (e) {
+      // No AI set up (400), no credits left (402) and the like: refused, nothing spent. Otherwise the AI failed.
+      await outcome('workflow.ai_draft_failed', { credits: 0, outcome: e instanceof HttpException ? `refused ${e.getStatus()}` : 'ai_error' });
+      if (e instanceof HttpException) throw e;
+      this.logger.warn(`workflow AI draft: ${(e as Error).message}`);
+      throw new ServiceUnavailableException('The AI did not answer. Try again in a moment, or build it on the canvas.');
+    }
+    const answer = readAnswer(raw);
+    if (!answer) {
+      await outcome('workflow.ai_draft_refused', { credits: CREDITS, reason: 'The answer was not a workflow.' });
+      throw new BadRequestException('The assistant did not send a workflow. Try again, or describe it differently.');
+    }
+    try {
+      return await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+        const org = c.organizationId;
+        const h = this.handler(pre.key);
+        const { definition } = await this.parse(tx, org, h, scopeId, answer.definition, true, can);
+        let name = answer.name;
+        for (let i = 2; i < 50 && (await tx.workflow.findFirst({ where: { organizationId: org, name: { equals: name, mode: 'insensitive' } }, select: { id: true } })); i++) name = `${answer.name.slice(0, 90)} (${i})`;
+        const w = await this.newRow(tx, c, { name, description: answer.explanation || null, recordType: h.key, scopeId, draft: definition });
+        await audit(tx, c, 'workflow.ai_drafted', w.id, { recordType: h.key, scopeId: w.scopeId, credits: CREDITS, steps: definition.steps.length, published: false });
+        return { id: w.id, name, explanation: answer.explanation, steps: definition.steps.length, credits: CREDITS };
+      });
+    } catch (e) {
+      // The parser's reason, as for a person's draft: limits, loops, a script step, a trigger, field or action not of this record type.
+      if (e instanceof BadRequestException) {
+        const reason = String((e.getResponse() as { message?: string }).message ?? e.message).slice(0, 300);
+        await outcome('workflow.ai_draft_refused', { credits: CREDITS, reason });
+        throw new BadRequestException(`The assistant's draft was refused: ${reason} Describe it again, or build it on the canvas.`);
+      }
+      throw e;
+    }
+  }
+
+  /** True when the text holds the full name of one of the company's people (any case). */
+  private async namesIn(tx: Tx, org: string, text: string): Promise<boolean> {
+    const rows = await tx.$queryRaw<{ hit: number }[]>`
+      SELECT 1 AS hit FROM employees e
+      WHERE e.organization_id = ${org}::uuid AND e.family_name IS NOT NULL AND length(e.given_name) >= 2
+        AND position(lower(e.given_name || ' ' || e.family_name) in lower(${text})) > 0
+      LIMIT 1`;
+    return rows.length > 0;
   }
 
   get(ctx: TenantContext, id: string, can: { integrations: boolean }) {

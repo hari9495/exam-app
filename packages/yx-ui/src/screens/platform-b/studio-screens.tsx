@@ -1,5 +1,6 @@
 // P22 Workflow Studio & AI assistant: PLT-55…64.
 import { LiveTryDrawer, type LiveTry } from './try-live';
+import { AiBuildLive, type LiveAiBuild } from './ai-build-live';
 import { LiveTemplateGallery, LiveWorkflowStudio, LiveWorkflowVersions, type LiveTemplates, type LiveWorkflowStudio as LiveStudio, type LiveWorkflowVersions as LiveVersions } from './workflows-live';
 import { useState, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, Code, Lock, Pause, Play, RotateCcw, SkipForward, Square, Undo2, Workflow } from 'lucide-react';
@@ -937,7 +938,15 @@ yx.log(message): void`}</pre>
 /* ================================================================== PLT-62 AI build panel */
 
 // PLT-62
-export function AiBuildPanelScreen({ name, schema, flow, messages, canPublish, generating, impact }: { name: string; schema: RuleSchema; flow: Flow | null; messages: AssistantMessage[]; canPublish: boolean; generating?: boolean; impact?: string }) {
+export function AiBuildPanelScreen(props: AiBuildPanelProps | { live: LiveAiBuild }) {
+  // Workflow runner part 5: the live panel (the admin's words, the assistant's draft, saved as a draft only).
+  if ('live' in props) return <AiBuildLive live={props.live} />;
+  return <AiBuildPanelDesign {...props} />;
+}
+
+type AiBuildPanelProps = { name: string; schema: RuleSchema; flow: Flow | null; messages: AssistantMessage[]; canPublish: boolean; generating?: boolean; impact?: string };
+
+function AiBuildPanelDesign({ name, schema, flow, messages, canPublish, generating, impact }: AiBuildPanelProps) {
   return (
     <SettingsFrame active="Workflow Studio">
       <div className="yxp-studio-ai">
