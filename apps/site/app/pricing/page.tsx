@@ -75,11 +75,14 @@ export default function Pricing() {
         <div className="wrap">
           <div className="head reveal"><h2>The fine print, in plain words</h2></div>
           <dl className="deflist">
-            <div><dt>How the numbers work</dt><dd>You choose how many employees, recruiter seats and test attempts a month you pay for. When you reach a number, adding more waits until you buy more. Nothing already running stops: employees keep their pay and attendance, and a candidate in a test finishes it.</dd></div>
-            <div><dt>Who uses a seat</dt><dd>Employees who have left stop counting after their last working day. In YukthiX Hire, only recruiters use a seat; hiring managers and interviewers do not.</dd></div>
-            <div><dt>Trial</dt><dd>30 days with no card. You start paying from the day you go live.</dd></div>
+            <div><dt>How the numbers work</dt><dd>You choose how many employees, recruiter seats and test attempts a month you pay for. When you reach a number, you can buy more on the spot and carry on. Extra bought mid-month is charged only for the days left in that month. Nothing already running ever stops: employees keep their pay and attendance, and a candidate in a test finishes it.</dd></div>
+            <div><dt>Who uses a seat</dt><dd>An employee who leaves counts until the end of the month of their last working day. In YukthiX Hire, only recruiters use a seat. Hiring managers and interviewers do not.</dd></div>
+            <div><dt>Test attempts</dt><dd>Sending invitations is free. Each open invitation keeps a place in the month’s attempts, so a candidate you invited can always take the test. Cancel an invitation and its place comes back. Unused attempts do not carry over to the next month.</dd></div>
+            <div><dt>Changing your numbers</dt><dd>Buy more at any time. Lower your numbers from the next month. There is no yearly lock-in.</dd></div>
+            <div><dt>Trial</dt><dd>30 days with no card, for up to 25 employees, 2 recruiter seats and 50 test attempts. You start paying when you buy. If you do not buy, the account becomes read-only for 15 days and then is paused. You can export your data for 30 days after that.</dd></div>
+            <div><dt>Late payment</dt><dd>You get 15 days’ grace after a bill is due. After that the account becomes read-only, but payroll still runs, so your employees are paid. If the bill is still unpaid 15 days later, the account is paused.</dd></div>
             <div><dt>Price changes</dt><dd>We tell you 90 days before any price rise. Price cuts apply straight away.</dd></div>
-            <div><dt>Leaving</dt><dd>Export all your data at any time. No exit fee.</dd></div>
+            <div><dt>Leaving</dt><dd>Export all your data at any time, even while a bill is unpaid. No exit fee.</dd></div>
             <div><dt>Support</dt><dd>Included: business hours, longer hours on payroll days, and round the clock for outages. Priority Support is an add-on.</dd></div>
             <div><dt>Taxes</dt><dd>GST, or the tax where you are, is added on top of these prices.</dd></div>
           </dl>

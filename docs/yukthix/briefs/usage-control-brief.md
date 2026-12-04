@@ -89,9 +89,10 @@ recruiter and the 3rd test start are refused until the company buys more.
    days after suspension, then the data is deleted after an email notice 7 days before. Reminders 7 days and 1 day
    before the trial ends.
 10. **Unpaid bill (states only; payment itself is out of scope).** Staff mark an invoice unpaid in the console.
-    Reminder 7 days before the due date, then 15 days' grace, then read-only, then suspended. **Data export is always
+    Reminder 7 days before the due date, then 15 days' grace with full use, then read-only for 15 days, then
+    suspended (the pricing page states these numbers). **Data export is always
     available, also after suspension for non-payment** (BambooHR refuses it; we promise it). Candidates and employees
-    see only neutral wording. **Payroll keeps running during the 15-day grace** (founder, 4 Dec 2026: unpaid
+    see only neutral wording. **Payroll keeps running through the grace and the read-only days** (founder, 4 Dec 2026: unpaid
     salaries hurt the employees, not the company that did not pay): the read-only state still allows a payroll run,
     its approval and payslips, and nothing else new. After suspension, no payroll run.
 
@@ -133,7 +134,7 @@ invoice reads.
   frees its place; an expired invitation frees its place; a new month does not carry unused places.
 - Trial: at the trial limit, refused with the buy offer; on the day after trial end the company is read-only; after
   15 more days suspended; export works in both states and after suspension for non-payment.
-- Unpaid bill: during the 15-day grace a payroll run, its approval and payslips succeed while adding an employee is
+- Unpaid bill: during the grace everything works; in the read-only days a payroll run, its approval and payslips succeed while adding an employee is
   refused; after suspension the payroll run is refused.
 - Concurrency: two simultaneous requests for the last place, one succeeds and one is refused.
 - Run suites one at a time, `--maxWorkers=2` (laptop memory rule).
