@@ -26,12 +26,16 @@ describe('AI build (live, PLT-62)', () => {
     const live = liveOf();
     render(<AiBuildPanelScreen live={live} />);
     expect(screen.getByText('Describe the automation you need.')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Describe the workflow you need')).toBeInTheDocument();
     await pick(u);
     await ask(u, 'Tell the leads about urgent tickets.');
     await waitFor(() => expect(live.onDraft).toHaveBeenCalledWith({ recordType: 'desk.ticket', scopeId: 'd1', description: 'Tell the leads about urgent tickets.' }));
     expect(await screen.findByText(new RegExp(`I drafted "${WF_RECORD.name}"\\. It tells the leads\\. It is saved as a draft and nothing runs`))).toBeInTheDocument();
     expect(screen.getByText(/The assistant can't publish or switch it on/)).toBeInTheDocument();
     expect(screen.getByText('Draft by the assistant · not published')).toBeInTheDocument();
+    // A preview only: the steps listed, no Publish or Test run beside it (a person publishes in the studio).
+    expect(screen.getByRole('list', { name: /steps in order/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Publish|Test run)/ })).toBeNull();
     await u.click(screen.getByRole('button', { name: 'Review in the studio' }));
     expect(live.onOpen).toHaveBeenCalledWith(WF_RECORD.id);
   });

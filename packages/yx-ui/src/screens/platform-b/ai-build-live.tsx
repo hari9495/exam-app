@@ -2,7 +2,7 @@
 // says what the workflow is about (and the desk) and describes it; the assistant drafts it through the same checks as a
 // person's draft. A refused draft comes back in the assistant's words with the reason. A valid draft is saved as a
 // draft only and shown on the canvas, read-only here: the person reviews it in the studio and publishes it themselves.
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, PenLine } from 'lucide-react';
 import { Button } from '../../components/button';
 import { BuilderCanvas } from '../../components/builder';
@@ -37,6 +37,31 @@ export function AiBuildLive({ live }: { live: LiveAiBuild }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ draft: WorkflowRecord; explanation: string } | null>(null);
   const draft = result?.draft ?? null;
+  // The panel takes what the window leaves below it (fits 1278 x 635), like the studio's canvas.
+  const boxEl = useRef<HTMLDivElement | null>(null);
+  const [boxH, setBoxH] = useState<number | null>(null);
+  const fit = useCallback(() => {
+    const el = boxEl.current;
+    if (!el || typeof window === 'undefined') return;
+    const bottom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--yx-space-6')) || 24;
+    setBoxH(Math.max(320, Math.floor(window.innerHeight - el.getBoundingClientRect().top - bottom)));
+  }, []);
+  const boxRef = useCallback((el: HTMLDivElement | null) => {
+    boxEl.current = el;
+    fit();
+  }, [fit]);
+  // Measured again when anything above it changes (a bar shown above the page, a note above the panel).
+  useLayoutEffect(fit);
+  useEffect(() => {
+    window.addEventListener('resize', fit);
+    const main = boxEl.current?.closest('main');
+    const ro = main && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fit) : null;
+    if (main) ro?.observe(main);
+    return () => {
+      window.removeEventListener('resize', fit);
+      ro?.disconnect();
+    };
+  }, [fit]);
   const schema = useMemo(() => (draft ? studioSchema(draft.schema, draft.approval?.words ?? 'the approval policy') : null), [draft]);
   const flow = useMemo(() => (draft && schema ? definitionToFlow(draft.definition, draft.layout, schema.fields) : null), [draft, schema]);
   if (live.state === 'no-access') return <NoAccessState grantedBy="your System Admin" what="workflows" />;
@@ -70,7 +95,7 @@ export function AiBuildLive({ live }: { live: LiveAiBuild }) {
           </Button>
         }
       />
-      <div className="yxp-studio-ai">
+      <div ref={boxRef} className="yxp-studio-ai yxp-studio-ai--fill" style={boxH ? { height: boxH } : undefined}>
         <div className="yxp-stack">
           {draft && flow && schema ? (
             <>
@@ -88,7 +113,7 @@ export function AiBuildLive({ live }: { live: LiveAiBuild }) {
                 </Button>
               </InlineAlert>
               <div className="yxp-canvas">
-                <BuilderCanvas layout="read" name={draft.name} schema={schema} defaultValue={flow} statusText="Draft by the assistant · not published" samples={[]} />
+                <BuilderCanvas layout="read" preview name={draft.name} schema={schema} defaultValue={flow} statusText="Draft by the assistant · not published" samples={[]} />
               </div>
             </>
           ) : (
@@ -107,7 +132,7 @@ export function AiBuildLive({ live }: { live: LiveAiBuild }) {
             </>
           )}
         </div>
-        <AssistantPanel messages={messages} onSend={(t) => void send(t)} generating={busy} defaultDraft={messages.length ? '' : EXAMPLE} />
+        <AssistantPanel messages={messages} onSend={(t) => void send(t)} generating={busy} defaultDraft={messages.length ? '' : EXAMPLE} placeholder="Describe the workflow you need" />
       </div>
     </SettingsFrame>
   );

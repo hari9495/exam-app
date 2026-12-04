@@ -596,6 +596,8 @@ export interface BuilderCanvasProps {
   layout?: 'auto' | 'read' | 'edit';
   /** Version badge in the read-only view, e.g. "v7". */
   version?: string;
+  /** The read-only outline as a preview beside other content (an AI draft): no phone note and no test run. */
+  preview?: boolean;
 }
 
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5];
@@ -1144,6 +1146,7 @@ function WorkflowOutline({
   defaultTestResults,
   samples = [],
   defaultSample,
+  preview,
 }: BuilderCanvasProps) {
   const flow = value ?? defaultValue;
   const errors = useMemo(() => validateFlow(flow, schema), [flow, schema]);
@@ -1201,12 +1204,16 @@ function WorkflowOutline({
           {errorCount > 0 && <Badge tone="danger">{errorCount === 1 ? '1 step needs fixing' : `${errorCount} steps need fixing`}</Badge>}
         </div>
       </header>
-      <InlineAlert tone="info" title="Edit this workflow on a computer">
-        On a phone you can read the steps and see the last test run. Open Workflow Studio on a computer to change it.
-      </InlineAlert>
-      <div>
-        <Button onClick={() => setTestOpen(true)}>Test run</Button>
-      </div>
+      {!preview && (
+        <>
+          <InlineAlert tone="info" title="Edit this workflow on a computer">
+            On a phone you can read the steps and see the last test run. Open Workflow Studio on a computer to change it.
+          </InlineAlert>
+          <div>
+            <Button onClick={() => setTestOpen(true)}>Test run</Button>
+          </div>
+        </>
+      )}
 
       {flow.nodes.length === 0 ? (
         <p className="yx-outline__ref">This workflow has no steps yet.</p>

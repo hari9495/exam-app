@@ -118,3 +118,8 @@
 .yxp-canvas--fill { height: max(calc(var(--yx-space-16) * 4.25), calc(100dvh - var(--yx-space-16) * 5.6)); overflow: auto; }
 .yxp-studio-ai { display: grid; gap: var(--yx-space-4); grid-template-columns: minmax(0, 1fr) calc(var(--yx-space-16) * 6.25); align-items: stretch; min-height: calc(var(--yx-space-16) * 11); }
 @media (max-width: 1023px) { .yxp-studio-ai { grid-template-columns: minmax(0, 1fr); } }
+/* Workflow runner part 5 (live PLT-62): the panel takes the height the window leaves (set from the page); the canvas and the assistant's log scroll inside it. */
+.yxp-studio-ai--fill { min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.yxp-studio-ai--fill > .yxp-stack { min-height: 0; height: 100%; }
+.yxp-studio-ai--fill .yxp-canvas { flex: 1; min-height: 0; height: auto; overflow: auto; }
+.yxp-studio-ai--fill > .yx-assistant { min-height: 0; height: 100%; }
