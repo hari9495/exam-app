@@ -1168,3 +1168,12 @@ Custom objects part 1 questions (builder 2) and the security review, 4 Dec 2026:
 - 3086: a menu section listing the custom objects a user can open (GET /objects/available). Suggested answer: yes, in part 2.
 - 3087: the plural name defaults to name + "s". Suggested answer: keep the default but show the plural field in the New object dialog.
 - Founder answer (4 Dec 2026): "ok for all" (suggested answers accepted).
+
+Report builder design note (`report-builder-design.md`, item 105) questions, 4 Dec 2026:
+- 3074: minimum group size. Suggested answer: 5; a company may raise it, never lower it.
+- 3075: who builds and shares reports by default. Suggested answer: as the note proposes (HR and System Admins build; sharing follows each viewer's own rights).
+- 3076: export cap. Suggested answer: 50,000 rows.
+- 3077: a cap on report runs per person. Suggested answer: yes.
+- 3078: schedules go only to people inside the company. Suggested answer: yes.
+- 3079: a read replica. Suggested answer: not in the first release; a seam for later.
+- Founder answer (4 Dec 2026): "ok for all" (suggested answers accepted).
