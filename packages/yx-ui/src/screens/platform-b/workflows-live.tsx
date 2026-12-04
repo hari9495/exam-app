@@ -6,7 +6,7 @@
 // switched off here, and a dry run walks the draft over recent records (nothing changes). Part 3: approval steps are on
 // the canvas (Yes approved, No not approved), routed by the workflow's approval policy.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, FlaskConical, History, Pause, Play, Plus, Square } from 'lucide-react';
+import { ArrowLeft, FlaskConical, History, Pause, Play, Plus, Sparkles, Square } from 'lucide-react';
 import { Button } from '../../components/button';
 import { Badge } from '../../components/display';
 import { Drawer } from '../../components/drawer';
@@ -58,6 +58,8 @@ export interface LiveWorkflows {
   onOpen: (id: string) => void;
   onCreate: (input: { name: string; recordType: string; scopeId: string | null }) => Promise<{ id: string }>;
   onTemplates: () => void;
+  /** Part 5 (PLT-62): the assistant drafts a workflow from the admin's words. */
+  onDraftWithAi?: () => void;
 }
 
 export function LiveWorkflowsScreen({ live }: { live: LiveWorkflows }) {
@@ -101,6 +103,11 @@ export function LiveWorkflowsScreen({ live }: { live: LiveWorkflows }) {
         actions={
           <>
             <Button onClick={live.onTemplates}>Templates</Button>
+            {live.onDraftWithAi && (
+              <Button icon={Sparkles} disabled={live.used >= live.limit} onClick={live.onDraftWithAi}>
+                Draft with AI
+              </Button>
+            )}
             <Button variant="primary" icon={Plus} disabled={live.used >= live.limit} onClick={() => setAdding(true)}>
               New workflow
             </Button>

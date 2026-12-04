@@ -20,7 +20,6 @@
     "platform-b: AgentActionsLogScreen",
     "platform-b: AgentPlanDesk",
     "platform-b: AgentPlanPhone",
-    "platform-b: AiBuildPanelScreen",
     "platform-b: CancellationConfirm",
     "platform-b: CancellationFlow",
     "platform-b: CopilotActionChat",

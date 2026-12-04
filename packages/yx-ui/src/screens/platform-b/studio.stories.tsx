@@ -218,6 +218,15 @@ export const Plt62Uncertain: S = {
   ),
 };
 
+export const Plt62Live: S = {
+  name: 'PLT-62 · AI build panel · live (choose the desk, describe it; the draft is saved, a person publishes)',
+  render: () => (
+    <AiBuildPanelScreen
+      live={{ state: 'ready', onRetry: () => {}, recordTypes: WF_RECORD_TYPES, onDraft: async () => ({ draft: WF_RECORD, explanation: 'When a ticket becomes priority 1 the leads hear; 4 hours later, still open, they hear again.' }), onOpen: () => {}, onBack: () => {} }}
+    />
+  ),
+};
+
 /* ---- PLT-63 / PLT-64 ---- */
 const PLAN: PlanStep[] = TRANSFER_PLAN.map((s) => ({ ...s, state: undefined, result: undefined }));
 const PLAN_PAY: PlanStep[] = [
