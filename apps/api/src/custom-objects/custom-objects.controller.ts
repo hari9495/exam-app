@@ -11,6 +11,8 @@ import { RequirePermissions } from '../rbac/permissions.decorator';
 import { ownSession } from '../org-structure/org-structure.controller';
 import type { ScopeUser } from '../access/scope';
 import { OBJECT_WRITE_THROTTLE } from '../rate-limit-tiers';
+import { SkipGlobalThrottle } from '../fail-open-throttler.guard';
+import { ObjectWriteThrottlerGuard } from './object-write-throttler.guard';
 import { CustomObjectsService } from './custom-objects.service';
 import { SCOPE_MODELS, type ScopeModel } from './object-rules';
 
@@ -159,6 +161,8 @@ export class CustomRecordsController {
   // Writes per company: 50 records a second at most (design note §5); bulk import comes later.
   @Post()
   @Throttle(OBJECT_WRITE_THROTTLE)
+  @SkipGlobalThrottle()
+  @UseGuards(ObjectWriteThrottlerGuard)
   create(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Body() dto: RecordWriteDto) {
     ownSession(req);
     return this.objects.createRecord(ctx, req.user as ScopeUser, key.slice(0, 40), dto.values);
@@ -166,6 +170,8 @@ export class CustomRecordsController {
 
   @Put(':id')
   @Throttle(OBJECT_WRITE_THROTTLE)
+  @SkipGlobalThrottle()
+  @UseGuards(ObjectWriteThrottlerGuard)
   update(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RecordWriteDto) {
     ownSession(req);
     return this.objects.updateRecord(ctx, req.user as ScopeUser, key.slice(0, 40), id, { values: dto.values, version: dto.version ?? 0 });
@@ -173,6 +179,9 @@ export class CustomRecordsController {
 
   @Post(':id/delete')
   @HttpCode(200)
+  @Throttle(OBJECT_WRITE_THROTTLE)
+  @SkipGlobalThrottle()
+  @UseGuards(ObjectWriteThrottlerGuard)
   remove(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Param('id', ParseUUIDPipe) id: string) {
     ownSession(req);
     return this.objects.removeRecord(ctx, req.user as ScopeUser, key.slice(0, 40), id);

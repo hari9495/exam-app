@@ -11,5 +11,6 @@ import { CustomObjectsService } from './custom-objects.service';
   imports: [AuthModule, CryptoModule, EmployeeHistoryModule, FieldAccessModule],
   controllers: [CustomObjectsAdminController, CustomRecordsController],
   providers: [CustomObjectsService],
+  exports: [CustomObjectsService],
 })
 export class CustomObjectsModule {}

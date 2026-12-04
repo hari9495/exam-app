@@ -140,8 +140,14 @@ export class FieldAccessService {
     return out;
   }
 
+  /** The System Admin audience's gate, with no one signed in (the whole-company export, scheduled or started). */
+  async adminGate(tx: Tx, c: CompanyContext): Promise<FieldGate> {
+    const ctx = await this.context(tx, c, { userId: null, grants: new Set(), scopes: new Map(), actingForOther: false }, true);
+    return ctx ? ctx.make({ self: false, manager: false, sameEntity: false }) : OPEN;
+  }
+
   /** What every gate needs once per viewer: the caps, the viewer's roles, the roles' keys and the fields' definitions. */
-  private async context(tx: Tx, c: CompanyContext, v: Viewer) {
+  private async context(tx: Tx, c: CompanyContext, v: Viewer, asAdmin = false) {
     const caps = await this.caps(tx, c.organizationId);
     if (!caps.size) return null;
     const org = c.organizationId;
@@ -156,7 +162,7 @@ export class FieldAccessService {
     // The custom object fields with a cap (item 103): their class, floor and the key that opens them.
     const objectKeys = [...new Set([...caps.keys()].map((k) => k.slice(0, k.indexOf('|'))).filter((k) => k.startsWith(OBJ)).map((k) => k.slice(OBJ.length, k.indexOf('.'))))];
     for (const f of objectKeys.length ? await objectFields(tx, org, objectKeys) : []) customs.set(f.key, f);
-    const admin = Boolean(v.userId && (await tx.user.findFirst({ where: { id: v.userId, organizationId: org }, select: { role: true } }))?.role === 'org_admin');
+    const admin = asAdmin || Boolean(v.userId && (await tx.user.findFirst({ where: { id: v.userId, organizationId: org }, select: { role: true } }))?.role === 'org_admin');
     return {
       own,
       make: (r: { self: boolean; manager: boolean; sameEntity: boolean }): FieldGate => {

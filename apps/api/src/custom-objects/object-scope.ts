@@ -57,7 +57,8 @@ export function objectScopeSql(c: CompanyContext, v: Viewer, who: ScopeWho, o: S
     }
     case 'owner': {
       const ownerEmp = Prisma.sql`(SELECT oe.id FROM employees oe WHERE oe.organization_id = ${a}.organization_id AND oe.user_id = ${a}.owner_user_id LIMIT 1)`;
-      const mine = who.userId ? Prisma.sql`${a}.owner_user_id = ${who.userId}::uuid` : Prisma.sql`FALSE`;
+      // The owner reads their own records; creating, editing or deleting them still needs that action's key (review MUST 1).
+      const mine = who.userId && (action === 'view' || v.grants.has(key)) ? Prisma.sql`${a}.owner_user_id = ${who.userId}::uuid` : Prisma.sql`FALSE`;
       // The owner's managers up the chain read (never write) the owner's records.
       const above = who.own && action === 'view' ? Prisma.sql`yx_scope_periods(${c.organizationId}::uuid, ${ownerEmp}, 'all_reports', NULL::uuid, ${who.own}::uuid) @> ${today}` : Prisma.sql`FALSE`;
       return Prisma.sql`(${mine} OR COALESCE(${above}, FALSE) OR COALESCE(${inScopeSql(c, v, key, ownerEmp, today, who.own)}, FALSE))`;

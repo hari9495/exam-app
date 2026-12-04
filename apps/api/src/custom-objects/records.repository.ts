@@ -6,6 +6,9 @@ import type { Slot } from './object-rules';
 // predicate (object-scope.ts) and adds it, so no channel can reach a record outside the viewer's scope; a guard test
 // fails if another file queries the table.
 
+/** The records table and its unique index, by name (the whole-company export skips them in its generic pass). */
+export const RECORD_TABLES: readonly string[] = ['custom_records', 'custom_record_uniques'];
+
 export interface RecordRow {
   id: string;
   object_id: string;
@@ -52,6 +55,13 @@ export async function getRecord(tx: Tx, c: CompanyContext, objectId: string, id:
     WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.object_id = ${objectId}::uuid AND cr.id = ${id}::uuid AND cr.deleted_at IS NULL AND (${scope})
     ${lock ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
   return row ?? null;
+}
+
+/** The whole-company export (System Admin): live records of published objects, without `protected` or the slots. */
+export async function exportRecords(tx: Tx, c: CompanyContext, limit: number): Promise<Omit<RecordRow, 'protected'>[]> {
+  return tx.$queryRaw<Omit<RecordRow, 'protected'>[]>`SELECT cr.id::text, cr.object_id::text, cr.schema_version, cr.data, cr.title, cr.person_id::text, cr.owner_user_id::text,
+      cr.legal_entity_id::text, cr.location_id::text, cr.department_id::text, cr.version, cr.created_by::text, cr.created_at, cr.updated_by::text, cr.updated_at
+    FROM custom_records cr WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.deleted_at IS NULL ORDER BY cr.object_id, cr.created_at LIMIT ${limit}`;
 }
 
 /** How many live records an object has (the 100,000 limit). */

@@ -15,7 +15,7 @@ import {
   type ObjectDefinition, type ObjectField, type ScopeModel, type Slot,
 } from './object-rules';
 import { mayCreateSql, objectScopeSql, type ScopeObject, type ScopeWho } from './object-scope';
-import { countRecords, getRecord, insertRecord, listRecords, softDeleteRecord, updateRecord, type RecordRow, type RecordWrite } from './records.repository';
+import { countRecords, exportRecords, getRecord, insertRecord, listRecords, softDeleteRecord, updateRecord, type RecordRow, type RecordWrite } from './records.repository';
 
 // Item 103 part 1 (custom objects; design note custom-objects-design.md; founder answers 3037, 3072, 3073). System
 // admins (org.settings.manage) define objects: a draft edited freely, Publish checks it and freezes the next version.
@@ -206,11 +206,12 @@ export class CustomObjectsService {
   private async levels(tx: Tx, c: CompanyContext, o: Obj, ctx: { v: Viewer; who: ScopeWho }, row: RecordRow, gate: FieldGate, canEdit: boolean): Promise<(f: ObjectField) => Level> {
     const self = Boolean(ctx.who.own && row.person_id === ctx.who.own && !ctx.who.acting);
     const special = ctx.v.grants.has(objectKey(o.key, 'special')) && !ctx.who.acting;
-    const personal = self || !row.person_id || ctx.who.systemAdmin || (!ctx.who.acting && (await this.history.reaches(tx, c, ctx.v, 'employee.personal.view', row.person_id, todayIst())));
+    const personal = self || !row.person_id || (ctx.who.systemAdmin && !ctx.who.acting) || (!ctx.who.acting && (await this.history.reaches(tx, c, ctx.v, 'employee.personal.view', row.person_id, todayIst())));
     const top: Level = canEdit ? 'edit' : 'view';
     return (f) => {
       let base: Level = top;
-      if (f.dataClass === 'personal' && !personal) base = 'hidden';
+      // Confidential needs at least what Personal needs (the personal key over the person), as built-in fields (review 4).
+      if ((f.dataClass === 'personal' || f.dataClass === 'confidential') && !personal) base = 'hidden';
       if (f.dataClass === 'special') base = special && !self ? top : 'masked';
       if (f.statutory && !special && !self) base = lower(base, 'masked');
       if (ctx.who.acting) base = lower(base, 'view');
@@ -250,7 +251,10 @@ export class CustomObjectsService {
 
   private shape(o: Obj, def: ObjectDefinition, row: RecordRow, levelOf: (f: ObjectField) => Level, person: string | null, canEdit: boolean) {
     const { values, levels } = redactRecord(def, this.values(o, def, row, levelOf), levelOf);
-    return { id: row.id, title: row.title, personId: row.person_id, person, values, levels, canEdit, version: row.version, updatedAt: new Date(row.updated_at).toISOString(), createdAt: new Date(row.created_at).toISOString() };
+    // The title is a copy of the title field's value: it shows only as that field does for this viewer (review 3).
+    const tf = o.titleField ? def.fields.find((f) => f.key === o.titleField) : undefined;
+    const title = tf && row.title !== null ? (levels[tf.key] === 'hidden' ? null : levels[tf.key] === 'masked' ? '••••' : row.title) : null;
+    return { id: row.id, title, personId: row.person_id, person, values, levels, canEdit, version: row.version, updatedAt: new Date(row.updated_at).toISOString(), createdAt: new Date(row.created_at).toISOString() };
   }
 
   /** A page of records: the scope predicate, then each row's gate (one load for the page), then the redaction. */
@@ -272,6 +276,11 @@ export class CustomObjectsService {
         return f.slot;
       };
       const filterSlot = await slotOf(q.filterField);
+      // Sorting by the title orders by the title field's value: only for a viewer who reads that field.
+      if (q.sort === 'title' && o.titleField) {
+        const probe = (await this.fieldAccess.recordGates(tx, c, me.v, [{ id: 'probe', personId: null, legalEntityId: null }])).get('probe')!;
+        if (!['view', 'edit'].includes(probe(`obj:${o.key}.${o.titleField}`, 'view'))) throw new ForbiddenException('You cannot sort by the title.');
+      }
       const sortSlot = q.sort === 'title' || q.sort === 'updated_at' || !q.sort ? ((q.sort ?? 'updated_at') as 'title' | 'updated_at') : await slotOf(q.sort);
       const page = Math.max(1, Math.min(200, Number(q.page) || 1));
       const { rows, total } = await listRecords(tx, c, o.id, view, { filter: filterSlot ? { slot: filterSlot, value: q.filterValue ?? '' } : null, sort: { slot: sortSlot!, dir: q.dir === 'asc' ? 'asc' : 'desc' }, limit: 50, offset: (page - 1) * 50 });
@@ -345,14 +354,23 @@ export class CustomObjectsService {
     for (const f of def.fields) {
       const v = values[f.key];
       if (v === undefined || v === null || v === '') continue;
-      if (f.dataClass === 'special') prot[f.key] = { enc: this.seal(o.organizationId, recordId, f.key, v), tail: `•••• ${String(Array.isArray(v) ? v.join(', ') : v).slice(-4)}` };
+      // The mask kept at rest: the last four only of a long text-like value; a fixed mark for anything short, a date, a
+      // choice or a number (the last four of "O+" or a date would be the value itself).
+      if (f.dataClass === 'special') {
+        const text = String(Array.isArray(v) ? v.join(', ') : v);
+        const tail = ['text', 'textarea', 'email', 'phone', 'url'].includes(f.type) && text.length >= 8 ? `•••• ${text.slice(-4)}` : '••••';
+        prot[f.key] = { enc: this.seal(o.organizationId, recordId, f.key, v), tail };
+      }
       else if (f.dataClass === 'confidential') prot[f.key] = v;
       else data[f.key] = v;
       if (f.slot) slots[f.slot] = f.slot === 'idx_num1' ? Number(v) : String(v).slice(0, 200);
     }
     const size = Buffer.byteLength(JSON.stringify(data)) + Buffer.byteLength(JSON.stringify(prot));
     if (size > OBJECT_LIMITS.recordBytes) throw new BadRequestException(`A record holds up to ${OBJECT_LIMITS.recordBytes / 1024} KB.`);
-    const t = o.titleField ? values[o.titleField] : null;
+    // Only a Public or Internal, non-statutory field of the published version becomes the title (review MUST 2: a draft
+    // pointing the title at a Special field must never copy its value into the plain, listed title column).
+    const tf = def.fields.find((f) => f.key === o.titleField && (f.dataClass === 'public' || f.dataClass === 'internal') && !f.statutory);
+    const t = tf ? values[tf.key] : null;
     return { schemaVersion: version, data, protected: prot, title: t === null || t === undefined ? null : String(t).slice(0, 200), personId: o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null, ...place, slots };
   }
 
@@ -365,7 +383,7 @@ export class CustomObjectsService {
       try {
         await tx.$executeRaw`INSERT INTO custom_record_uniques (organization_id, object_id, field_key, value_norm, record_id) VALUES (${org}::uuid, ${o.id}::uuid, ${f.key}, ${uniqueNorm(v)}, ${recordId}::uuid)`;
       } catch (e) {
-        if (String((e as Error).message).includes('custom_record_uniques_pkey') || (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === 'P2010' || e.code === 'P2002'))) throw new ConflictException(`Another record already has this ${f.label.toLowerCase()}.`);
+        if (String((e as Error).message).includes('custom_record_uniques_pkey') || (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === 'P2010' || e.code === 'P2002'))) throw new ConflictException(`This ${f.label.toLowerCase()} is already used. Use another.`);
         throw e;
       }
     }
@@ -387,6 +405,8 @@ export class CustomObjectsService {
       const { values, errors } = checkAnswers(def.form, input);
       if (Object.keys(errors).length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need fixing.', errors });
       await this.checkPicks(tx, org, def, values);
+      // One writer at a time counts against the limit, so two adds at once cannot both pass it.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`object-records:${o.id}`}))`;
       if ((await countRecords(tx, c, o.id)) >= OBJECT_LIMITS.records) throw new ConflictException(`An object holds up to ${OBJECT_LIMITS.records.toLocaleString('en-IN')} records.`);
       const id = randomUUID();
       const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
@@ -428,7 +448,8 @@ export class CustomObjectsService {
       const place = await this.place(tx, c, def, values, personId, me.who.own);
       // A record never moves out of the writer's reach by an edit.
       const [ok] = await tx.$queryRaw<{ ok: boolean }[]>`SELECT ${mayCreateSql(c, me.v, me.who, { ...me.scope }, { personId, ...place })} OR ${me.who.systemAdmin && !me.who.acting} AS ok`;
-      if (!ok?.ok && (personId !== row.person_id || place.legalEntityId !== row.legal_entity_id)) throw new ForbiddenException('You cannot move this record out of your reach.');
+      const moved = personId !== row.person_id || place.legalEntityId !== row.legal_entity_id || place.locationId !== row.location_id || place.departmentId !== row.department_id;
+      if (!ok?.ok && moved) throw new ForbiddenException('You cannot move this record out of your reach.');
       if (!(await updateRecord(tx, c, o.id, id, input.version, edit, this.write(o, def, id, values, place, o.publishedVersion!), user.userId ?? null))) throw new ConflictException('Someone else changed this record. Reload and try again.');
       await this.uniques(tx, org, o, def, id, values);
       await audit(tx, c, 'custom_record.updated', 'custom_record', id, { object: o.key, fields: changed });
@@ -445,6 +466,28 @@ export class CustomObjectsService {
       if (!(await softDeleteRecord(tx, c, o.id, id, objectScopeSql(c, me.v, me.who, me.scope, 'delete'), user.userId ?? null))) throw new NotFoundException('No such record.');
       await tx.customRecordUnique.deleteMany({ where: { organizationId: c.organizationId, recordId: id } });
       await audit(tx, c, 'custom_record.deleted', 'custom_record', id, { object: o.key });
+    });
+  }
+
+  /**
+   * The whole-company export's custom records (review 6): live rows only, `protected` and the slots left out, and every
+   * value through the one redaction with the System Admin audience's caps (Confidential and Special never leave).
+   */
+  async exportRows(tx: Tx, c: CompanyContext, limit: number): Promise<Record<string, unknown>[]> {
+    const rows = await exportRecords(tx, c, limit);
+    if (!rows.length) return [];
+    const gate = await this.fieldAccess.adminGate(tx, c);
+    const objects = await tx.customObject.findMany({ where: { organizationId: c.organizationId, id: { in: [...new Set(rows.map((r) => r.object_id))] } } });
+    const defs = new Map<string, { o: Obj; def: ObjectDefinition }>();
+    for (const o of objects) if (o.publishedVersion) defs.set(o.id, { o, def: await this.published(tx, o) });
+    return rows.flatMap((r) => {
+      const d = defs.get(r.object_id);
+      if (!d) return [];
+      const levelOf = (f: ObjectField) => gate(`obj:${d.o.key}.${f.key}`, 'view');
+      const { values } = redactRecord(d.def, r.data ?? {}, levelOf, 'personal');
+      const tf = d.def.fields.find((f) => f.key === d.o.titleField && (f.dataClass === 'public' || f.dataClass === 'internal') && !f.statutory);
+      const title = tf && ['view', 'edit'].includes(levelOf(tf)) ? r.title : null;
+      return [{ ...r, object_key: d.o.key, data: values, title }];
     });
   }
 

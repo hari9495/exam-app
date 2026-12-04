@@ -22,7 +22,7 @@ export const CREDENTIAL_THROTTLE = isTest ? { ...CREDENTIAL_THROTTLE_LIMITS, per
 export const REFRESH_THROTTLE = { default: { limit: isTest ? 10_000 : 30, ttl: seconds(60) } };
 export const STRICT_AI_GENERATE_THROTTLE = { default: { limit: isTest ? 10_000 : 10, ttl: seconds(60) } };
 export const MODERATE_UPLOAD_THROTTLE = { default: { limit: isTest ? 10_000 : 10, ttl: seconds(60) } };
-// Item 103: custom object record writes, 50 a second per caller (design note §5; bulk import queues above that).
+// Item 103: custom object record writes, 50 a second per company (ObjectWriteThrottlerGuard) (design note §5; bulk import queues above that).
 export const OBJECT_WRITE_THROTTLE = { default: { limit: isTest ? 10_000 : 50, ttl: seconds(1) } };
 export const PUBLIC_API_THROTTLE = { default: { limit: isTest ? 10_000 : 60, ttl: seconds(60) } };
 // Service Desk inbound mail webhook: one mail provider posts every company's mail from a few addresses. Each post is

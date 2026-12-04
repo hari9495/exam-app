@@ -172,7 +172,9 @@ export function redactRecord(def: ObjectDefinition, values: Record<string, unkno
       out[f.key] = null;
       continue;
     }
-    if (level === 'masked') {
+    // A Special value comes in already masked (its stored mark): kept as it is, never masked twice.
+    if (level === 'masked' && f.dataClass === 'special' && typeof v === 'string' && v.startsWith('••••')) out[f.key] = v;
+    else if (level === 'masked') {
       const fixed = ['date', 'choice', 'multi_choice', 'checkbox', 'number', 'person', 'location', 'cost_centre'].includes(f.type);
       out[f.key] = maskValue(Array.isArray(v) ? v.join(', ') : String(v), fixed);
     } else out[f.key] = v;

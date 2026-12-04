@@ -7,6 +7,7 @@ import { randomUUID } from 'crypto';
 import { PrismaService, TenantPrismaService } from '@exam-platform/shared';
 import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
+import { AccountService } from '../src/account/account.service';
 import { addDays, todayIst } from '../src/org-structure/org-validation';
 import { markSteppedUp } from './fixtures/step-up';
 
@@ -214,8 +215,9 @@ describe('Item 103: custom objects, part 1', () => {
     const lead = await as('divyaU'); // the key, no personal key
     expect(lead).not.toHaveProperty('note');
     expect(lead.blood).toBe(`•••• ${run.slice(-4)}`);
-    expect(lead.pan).toBe(`•••• ${PAN.slice(-4)}`); // statutory: Masked without obj.kit.special (the floor)
+    expect(lead).not.toHaveProperty('pan'); // Confidential (statutory) needs the personal key first (review 4)
     const hr = await as('hrAll');
+    expect(hr.pan).toBe(`•••• ${PAN.slice(-4)}`); // statutory: Masked without obj.kit.special (the floor)
     expect(hr).toMatchObject({ note: NOTE, deposit: 1500 });
     expect(JSON.stringify(hr)).not.toContain(BLOOD);
     const sp = await as('special');
@@ -258,6 +260,7 @@ describe('Item 103: custom objects, part 1', () => {
     const serial = `RACE-${run}`;
     const [a, b] = await Promise.all([api('hrAll', 'post', '/objects/kit/records').send({ values: { who: ids.meena, item: 'A', serial } }), api('hrAll', 'post', '/objects/kit/records').send({ values: { who: ids.meena, item: 'B', serial } })]);
     expect([a.status, b.status].sort()).toEqual([201, 409]);
+    expect([a, b].find((x) => x.status === 409)!.body.message).toBe('This serial is already used. Use another.'); // names no record
     await add('hrAll', 'kit', { who: ids.meena, item: 'C', colour: 'red' }, 400);
     await add('hrAll', 'kit', { who: randomUUID(), item: 'D' }, 400);
   });
@@ -275,5 +278,72 @@ describe('Item 103: custom objects, part 1', () => {
     await api('hrAll', 'post', `/objects/kit/records/${ids.kitMeena}/delete`).expect(200);
     expect((await list('hrAll', 'kit')).rows.map((r: { id: string }) => r.id)).not.toContain(ids.kitMeena);
     expect(await inA((tx) => tx.auditLog.count({ where: { action: 'custom_record.deleted', entityId: ids.kitMeena } }))).toBe(1);
+  });
+
+  // ---------------------------------------------------------------- independent review of 776f056a5 (MUST 1, 2; SHOULD 3-7)
+
+  it('review MUST 1: the owner model needs the action key to create, edit or delete; owning a record is not enough', async () => {
+    await add('arjunU', 'task', { name: `Mine ${run}` }, 403); // no obj.task.create: was 201
+    const objId = (await api('admin', 'get', '/objects/task').expect(200)).body.id;
+    const [row] = await inA((tx) => tx.$queryRawUnsafe<{ id: string }[]>(`INSERT INTO custom_records (organization_id, object_id, schema_version, data, title, owner_user_id) VALUES ('${org.A.id}', '${objId}', 1, '{"name":"Owned"}', 'Owned', '${users.arjunU}') RETURNING id::text AS id`));
+    await api('arjunU', 'get', `/objects/task/records/${row.id}`).expect(403); // no task key at all: the object stays closed
+    await api('arjunU', 'put', `/objects/task/records/${row.id}`).send({ values: { name: 'Changed' }, version: 1 }).expect(404);
+    await api('arjunU', 'post', `/objects/task/records/${row.id}/delete`).expect(404);
+    expect((await inA((tx) => tx.$queryRawUnsafe<{ d: string }[]>(`SELECT data->>'name' AS d FROM custom_records WHERE id = '${row.id}' AND deleted_at IS NULL`)))[0].d).toBe('Owned');
+  });
+
+  it('review MUST 2: a draft pointing the title at a Special field never copies the value into the title column', async () => {
+    const o = (await api('admin', 'get', '/objects/kit').expect(200)).body;
+    await api('admin', 'put', '/objects/kit/draft').send({ label: o.label, pluralLabel: o.pluralLabel, scopeModel: 'follows_person', personField: 'who', titleField: 'blood', definition: KIT, version: o.version }).expect(200);
+    const secret = `T-${BLOOD}`;
+    const id = (await add('special', 'kit', { who: ids.arjun, item: 'Visor', blood: secret })).body.id;
+    const [stored] = await inA((tx) => tx.$queryRawUnsafe<{ t: string | null }[]>(`SELECT title AS t FROM custom_records WHERE id = '${id}'`));
+    expect(stored.t).toBeNull(); // was the Special value in plain text
+    expect(JSON.stringify((await list('hrAll', 'kit')).rows)).not.toContain(secret);
+    const o2 = (await api('admin', 'get', '/objects/kit').expect(200)).body;
+    await api('admin', 'put', '/objects/kit/draft').send({ label: o2.label, pluralLabel: o2.pluralLabel, scopeModel: 'follows_person', personField: 'who', titleField: 'item', definition: KIT, version: o2.version }).expect(200);
+  });
+
+  it('review 4: Confidential needs at least the Personal rule (a team lead with the view key sees neither)', async () => {
+    const lead = (await api('divyaU', 'get', `/objects/kit/records/${ids.kitArjun}`).expect(200)).body.record.values;
+    expect(lead).not.toHaveProperty('note');
+    expect(lead).not.toHaveProperty('deposit'); // was 1500
+  });
+
+  it('review 7: an edit cannot move a record to a location outside the writer\'s scope', async () => {
+    const r = (await api('hrChennai', 'get', `/objects/van/records/${ids.vanMaa}`).expect(200)).body.record;
+    await api('hrChennai', 'put', `/objects/van/records/${ids.vanMaa}`).send({ values: { site: ids.blr }, version: r.version }).expect(403); // same entity, other location: was 200
+    expect((await api('hrChennai', 'get', `/objects/van/records/${ids.vanMaa}`).expect(200)).body.record.values.site).toBe(ids.maa);
+  });
+
+  it('nice: a short Special value is stored and shown as a fixed mark, never its last four', async () => {
+    const id = (await add('special', 'kit', { who: ids.arjun, item: 'Tag', blood: 'O+' })).body.id;
+    expect((await api('arjunU', 'get', `/objects/kit/records/${id}`).expect(200)).body.record.values.blood).toBe('••••'); // was "•••• O+"
+    const [p] = await inA((tx) => tx.$queryRawUnsafe<{ p: string }[]>(`SELECT protected::text AS p FROM custom_records WHERE id = '${id}'`));
+    expect(p.p).not.toContain('O+');
+  });
+
+  it('review 6: the whole-company export leaves out deleted records, protected values and slots, through the redaction', async () => {
+    const { tables } = await app.get(AccountService).readTables({ organizationId: org.A.id, isSuperAdmin: false, userId: users.admin } as never);
+    const rows = tables.custom_records as Record<string, unknown>[];
+    expect(rows.map((r) => r.id)).toContain(ids.kitArjun);
+    expect(rows.map((r) => r.id)).not.toContain(ids.kitMeena); // deleted above
+    expect(tables).not.toHaveProperty('custom_record_uniques');
+    const arjun = rows.find((r) => r.id === ids.kitArjun)!;
+    expect(Object.keys(arjun)).not.toEqual(expect.arrayContaining(['protected']));
+    expect(Object.keys(arjun).filter((k) => k.startsWith('idx_'))).toEqual([]);
+    expect(arjun.data).toMatchObject({ item: 'Helmet', note: NOTE });
+    expect(JSON.stringify(rows)).not.toContain(BLOOD);
+    expect(JSON.stringify(rows)).not.toContain(PAN);
+  });
+
+  it('review 3: the title follows the title field\'s access; sorting by it needs that field', async () => {
+    await up('admin');
+    await api('admin', 'post', '/access/field-access/changes').send({ field: 'obj:kit.item', audience: `role:${ids.hrAllRole}`, level: 'hidden', reach: 'own', reason: 'Items are stores only.' }).expect(201);
+    const rows = (await list('hrAll', 'kit')).rows as { id: string; title: string | null; values: Record<string, unknown> }[];
+    const arjun = rows.find((r) => r.id === ids.kitArjun)!;
+    expect(arjun.values).not.toHaveProperty('item');
+    expect(arjun.title).toBeNull(); // was "Helmet"
+    await api('hrAll', 'get', '/objects/kit/records?sort=title').expect(403);
   });
 });
