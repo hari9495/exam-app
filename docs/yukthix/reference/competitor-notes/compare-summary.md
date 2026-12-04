@@ -1161,3 +1161,10 @@ Field access follow-ups (builder 2), 4 Dec 2026:
 - 3083: HR with a Masked PAN cap can still upload a new version of that document. Suggested answer: refuse uploads below View.
 - 3084: the whole-company data export (System Admin) includes the personal-details rows. Suggested answer: keep it as the company's own data portability and say so on the export screen.
 - Founder answer (4 Dec 2026): "ok for all" (suggested answers accepted).
+
+Custom objects part 1 questions (builder 2) and the security review, 4 Dec 2026:
+- Security review of 776f056a5: owner-model create/edit/delete without keys, titleField repointable to a Special field after publish, title not field-access gated, Confidential needing less than Personal, acting seeing Personal values, the whole-company export reading records directly, unchecked location/department moves. All fixed in a671dc726 with failing-then-passing tests; re-verification before merge.
+- 3085: when an admin acts for a person, what of that person's own "follows the person" records? Revised suggested answer (after the review found acting could view): acting can view only what the acted-for person could, never Special, and never write.
+- 3086: a menu section listing the custom objects a user can open (GET /objects/available). Suggested answer: yes, in part 2.
+- 3087: the plural name defaults to name + "s". Suggested answer: keep the default but show the plural field in the New object dialog.
+- Founder answer (4 Dec 2026): "ok for all" (suggested answers accepted).
