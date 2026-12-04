@@ -222,7 +222,8 @@ html:has(.yx-phone) { scroll-padding-bottom: calc(var(--yx-space-16) + var(--yx-
 .yx-set-impact-list { margin: 0; padding-left: var(--yx-space-5); display: flex; flex-direction: column; gap: var(--yx-space-2); }
 .yx-save-bar:has(.yx-set-impact) .yx-save-bar__status { display: none; }
 .yx-save-bar:has(.yx-set-impact) .yx-save-bar__actions { flex: 1; align-items: center; }
-@media (min-width: 768px) { .yx-set-pill { bottom: calc(var(--yx-space-4) - var(--yx-space-12) - var(--yx-space-10)); } }
+/* The unsaved-changes pill keeps 16 px above the window's bottom on every size (the prototype frame's negative desktop
+   offset hid it below the window in the live app: desk walk 4 Dec 2026). */
 
 /* ---------- warnings, table checks, reminder chips, multi-select (founder review 1 Oct 2026) ---------- */
 .yx-set-warn { display: inline-flex; align-items: flex-start; gap: var(--yx-space-1); margin-top: var(--yx-space-1); font-size: var(--yx-text-sm); color: var(--yx-color-warning-text); }
