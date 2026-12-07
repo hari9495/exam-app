@@ -1,17 +1,18 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
+import { parse as parseCsv } from 'csv-parse/sync';
 import { OrgSecretsCryptoService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { buildViewer, tenantWide, type ScopeUser, type Viewer } from '../access/scope';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
 import { EmployeeHistoryService } from '../employee-history/employee-history.service';
-import { FieldAccessService, type FieldGate } from '../field-access/field-access.service';
+import { FieldAccessService, keysOf, type FieldGate } from '../field-access/field-access.service';
 import { RuleError } from '../rules-engine/conditions';
-import { checkAnswers, type Answers } from '../rules-engine/forms';
+import { checkAnswers, type Answers, type FormRule } from '../rules-engine/forms';
 import { lower, type Level } from '../field-access/field-access-rules';
 import {
-  LAYOUT_DEVICES, OBJECT_KEY, OBJECT_LIMITS, SCOPE_MODELS, checkObjectSettings, isProtected, layoutFor, objectKey, parseLayout, parseObjectDefinition, redactRecord, uniqueNorm,
+  LAYOUT_DEVICES, OBJECT_KEY, OBJECT_LIMITS, SCOPE_MODELS, checkObjectSettings, isProtected, layoutFor, layoutRuleState, objectKey, parseLayout, parseLayoutRules, parseObjectDefinition, redactRecord, uniqueNorm,
   type LayoutDevice, type LayoutSection, type ObjectDefinition, type ObjectField, type ScopeModel, type Slot,
 } from './object-rules';
 import { mayCreateSql, objectScopeSql, type ScopeObject, type ScopeWho } from './object-scope';
@@ -122,7 +123,13 @@ export class CustomObjectsService {
       const o = await this.objectOr404(tx, c.organizationId, key);
       const versions = await tx.customObjectVersion.findMany({ where: { organizationId: c.organizationId, objectId: o.id }, orderBy: { version: 'desc' }, select: { version: true, publishedAt: true, publishedBy: true } });
       const members = await tx.customObjectMember.findMany({ where: { organizationId: c.organizationId, objectId: o.id }, select: { userId: true } });
-      return { ...this.view(o), versions: versions.map((v) => ({ version: v.version, publishedAt: v.publishedAt.toISOString() })), members: members.map((m) => m.userId), limits: OBJECT_LIMITS };
+      // Part 3 (PLT-22 Relationships): published objects whose link fields point here.
+      const incoming: { key: string; label: string; field: string }[] = [];
+      for (const other of await tx.customObject.findMany({ where: { organizationId: c.organizationId, status: 'active', id: { not: o.id } }, orderBy: { label: 'asc' } })) {
+        const d = await this.published(tx, other).catch(() => null);
+        for (const f of d?.fields.filter((x) => x.type === 'record' && x.relation?.to === o.key) ?? []) incoming.push({ key: other.key, label: other.label, field: f.label });
+      }
+      return { ...this.view(o), versions: versions.map((v) => ({ version: v.version, publishedAt: v.publishedAt.toISOString() })), members: members.map((m) => m.userId), limits: OBJECT_LIMITS, incoming };
     });
   }
 
@@ -185,9 +192,17 @@ export class CustomObjectsService {
       }
       // A field made required must not stay hidden or locked on a saved page layout (the form could not be filled in).
       const required = new Set(def.form.sections.flatMap((s) => s.fields).filter((f) => f.required).map((f) => f.key));
-      for (const l of await tx.customObjectLayout.findMany({ where: { organizationId: org, objectId: o.id } })) {
+      const saved = await tx.customObjectLayout.findMany({ where: { organizationId: org, objectId: o.id } });
+      const roleNames = new Map((await tx.permissionProfile.findMany({ where: { organizationId: org, id: { in: saved.flatMap((l) => (l.roleId ? [l.roleId] : [])) } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
+      for (const l of saved) {
+        const where = `the ${l.device} page layout${l.roleId ? ` for ${roleNames.get(l.roleId) ?? 'a role'}` : ''}`;
         const bad = (l.sections as unknown as LayoutSection[]).flatMap((s) => s.fields).find((x) => (x.hidden || x.locked) && required.has(x.key));
-        if (bad) throw new BadRequestException(`"${def.fields.find((f) => f.key === bad.key)?.label ?? bad.key}" is now required but is hidden or locked on the ${l.device} page layout. Show it and unlock it there, then publish.`);
+        if (bad) throw new BadRequestException(`"${def.fields.find((f) => f.key === bad.key)?.label ?? bad.key}" is now required but is hidden or locked on ${where}. Show it and unlock it there, then publish.`);
+        try {
+          parseLayoutRules(def, l.rules);
+        } catch (e) {
+          throw new BadRequestException(`A rule on ${where} no longer fits this version: ${(e as Error).message}`);
+        }
       }
       const before = o.publishedVersion ? await this.published(tx, o).catch(() => null) : null;
       if (before) {
@@ -387,20 +402,88 @@ export class CustomObjectsService {
     }));
   }
 
-  /** The object's layouts for both devices (saved, or the form's sections), with fields since added brought in. */
-  private async layoutsOf(tx: Tx, o: Obj, def: ObjectDefinition) {
-    const saved = await tx.customObjectLayout.findMany({ where: { organizationId: o.organizationId, objectId: o.id } });
+  /** The roles a signed-in person holds today (none for an API key): they pick the page layout. */
+  private async roleIdsOf(tx: Tx, c: CompanyContext, userId: string | null | undefined): Promise<string[]> {
+    return (await this.fieldAccess.roles(tx, c.organizationId, userId ?? null)).map((r) => r.id);
+  }
+
+  /**
+   * The saved layouts that apply, per device (part 3): the layout of a role the person holds (of several, the first
+   * role by name), else the company's default. None saved for a device: that device is left out (the form's sections).
+   */
+  private async appliedLayouts(tx: Tx, o: Obj, roleIds: readonly string[]) {
+    const rows = await tx.customObjectLayout.findMany({ where: { organizationId: o.organizationId, objectId: o.id, OR: [{ roleId: null }, ...(roleIds.length ? [{ roleId: { in: [...roleIds] } }] : [])] } });
+    const roleRows = rows.filter((x) => x.roleId);
+    const names = roleRows.length ? new Map((await tx.permissionProfile.findMany({ where: { organizationId: o.organizationId, id: { in: roleRows.map((x) => x.roleId!) } }, select: { id: true, name: true } })).map((p) => [p.id, p.name])) : new Map<string, string>();
+    return LAYOUT_DEVICES.flatMap((d) => {
+      const mine = roleRows.filter((x) => x.device === d).sort((a, b) => (names.get(a.roleId!) ?? '').localeCompare(names.get(b.roleId!) ?? ''))[0];
+      const row = mine ?? rows.find((x) => x.device === d && !x.roleId);
+      return row ? [{ device: d as LayoutDevice, roleId: row.roleId, sections: row.sections as unknown as LayoutSection[], rules: row.rules as unknown as FormRule[], version: row.version }] : [];
+    });
+  }
+
+  /** The layouts this person sees for both devices (saved, or the form's sections), with fields since added brought in. */
+  private async layoutsOf(tx: Tx, o: Obj, def: ObjectDefinition, roleIds: readonly string[] = []) {
+    const rows = await this.appliedLayouts(tx, o, roleIds);
     const of = (d: LayoutDevice) => {
-      const row = saved.find((x) => x.device === d);
-      return { sections: layoutFor(def, row ? (row.sections as unknown as LayoutSection[]) : null), version: row?.version ?? 0, saved: Boolean(row) };
+      const row = rows.find((x) => x.device === d);
+      return { sections: layoutFor(def, row ? row.sections : null), rules: row?.rules ?? [], version: row?.version ?? 0, saved: Boolean(row) };
     };
     return { desk: of('desk'), phone: of('phone') };
   }
 
-  /** Fields locked on either layout: only a System Admin changes them (a layout locks; it never opens). */
-  private async lockedKeys(tx: Tx, o: Obj): Promise<Set<string>> {
-    const saved = await tx.customObjectLayout.findMany({ where: { organizationId: o.organizationId, objectId: o.id }, select: { sections: true } });
-    return new Set(saved.flatMap((x) => (x.sections as unknown as LayoutSection[]).flatMap((s) => s.fields.filter((f) => f.locked).map((f) => f.key))));
+  /**
+   * The writer's page layouts on a write (PLT-23, part 3). A field locked there, or locked by a layout rule for these
+   * values, is changed by a System Admin only (a layout locks; it never opens). A field a rule requires must be filled
+   * where the writer may edit it (`levelOf`; a field the gate hides from them is never asked of them).
+   */
+  private async layoutChecks(tx: Tx, o: Obj, def: ObjectDefinition, roleIds: readonly string[], values: Answers, changed: string[], levelOf: (f: ObjectField) => Level, admin: boolean) {
+    const locked = new Set<string>();
+    const required = new Set<string>();
+    for (const l of await this.appliedLayouts(tx, o, roleIds)) {
+      for (const s of l.sections) for (const f of s.fields) if (f.locked) locked.add(f.key);
+      const st = layoutRuleState(def, l.rules, values);
+      st.locked.forEach((k) => locked.add(k));
+      st.required.forEach((k) => required.add(k));
+    }
+    const hit = admin ? [] : def.fields.filter((f) => changed.includes(f.key) && locked.has(f.key));
+    if (hit.length) throw new ForbiddenException(`Locked on this object's page layout: ${hit.map((f) => f.label).join(', ')}. Ask your System Admin to change it.`);
+    const blank = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
+    const missing = def.fields.filter((f) => required.has(f.key) && blank(values[f.key]) && levelOf(f) === 'edit');
+    if (missing.length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need fixing.', errors: Object.fromEntries(missing.map((f) => [f.key, 'This is required.'])) });
+  }
+
+  /**
+   * Part 3: one history row per add or change. Old and new values are kept for Public, Internal and Personal fields that
+   * hold a plain answer; Confidential, Special, statutory, picker, link and file fields say "changed" only (their values
+   * stay in the record and its protected store).
+   */
+  private async logChange(tx: Tx, c: CompanyContext, o: Obj, def: ObjectDefinition, recordId: string, keys: string[], before: Record<string, unknown>, after: Record<string, unknown>, via: 'ui' | 'api' | 'import', userId: string | null) {
+    if (!keys.length) return;
+    const kept = (f: ObjectField) => ['public', 'internal', 'personal'].includes(f.dataClass) && !f.statutory && !['person', 'location', 'cost_centre', 'record', 'file'].includes(f.type);
+    const changes = def.fields.filter((f) => keys.includes(f.key)).map((f) => (kept(f) ? { field: f.key, from: before[f.key] ?? null, to: after[f.key] ?? null } : { field: f.key }));
+    await tx.customRecordChange.create({ data: { organizationId: c.organizationId, objectId: o.id, recordId, changedBy: userId, via, changes: changes as unknown as Prisma.InputJsonValue } });
+  }
+
+  /** A record's history as this viewer may see it: a field below View says "changed" with no values; Masked, a mark. */
+  private async historyOf(tx: Tx, c: CompanyContext, def: ObjectDefinition, recordId: string, levelOf: (f: ObjectField) => Level) {
+    const rows = await tx.customRecordChange.findMany({ where: { organizationId: c.organizationId, recordId }, orderBy: { changedAt: 'desc' }, take: 50 });
+    const ids = [...new Set(rows.flatMap((r) => (r.changedBy ? [r.changedBy] : [])))];
+    const who = new Map((ids.length ? await tx.user.findMany({ where: { organizationId: c.organizationId, id: { in: ids } }, select: { id: true, name: true, email: true } }) : []).map((u) => [u.id, u.name || u.email]));
+    return rows.map((r) => ({
+      id: r.id,
+      at: r.changedAt.toISOString(),
+      by: r.changedBy ? (who.get(r.changedBy) ?? 'Someone') : r.via === 'api' ? 'API key' : 'YukthiX',
+      via: r.via,
+      changes: (r.changes as unknown as { field: string; from?: unknown; to?: unknown }[]).flatMap((x): { field: string; label: string; changed?: true; from?: unknown; to?: unknown }[] => {
+        const f = def.fields.find((y) => y.key === x.field);
+        if (!f) return [];
+        const level = levelOf(f);
+        if (!('from' in x) || level === 'hidden') return [{ field: f.key, label: f.label, changed: true as const }];
+        if (level === 'masked') return [{ field: f.key, label: f.label, from: x.from == null ? null : '••••', to: x.to == null ? null : '••••' }];
+        return [{ field: f.key, label: f.label, from: x.from ?? null, to: x.to ?? null }];
+      }),
+    }));
   }
 
   /** Reverse lists (the designed "related" card): records of other objects whose link points here, as the viewer sees them. */
@@ -428,7 +511,7 @@ export class CustomObjectsService {
   }
 
   /** A page of records: the scope predicate, then each row's gate (one load for the page), then the redaction. */
-  records(ctx: TenantContext, user: ScopeUser, key: string, q: { filterField?: string; filterValue?: string; sort?: string; dir?: 'asc' | 'desc'; page?: number }) {
+  records(ctx: TenantContext, user: ScopeUser, key: string, q: { filterField?: string; filterValue?: string; sort?: string; dir?: 'asc' | 'desc'; page?: number; search?: string }) {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const o = await this.objectOr404(tx, c.organizationId, key);
       const def = await this.published(tx, o);
@@ -446,21 +529,23 @@ export class CustomObjectsService {
         return f.slot;
       };
       const filterSlot = await slotOf(q.filterField);
-      // Sorting by the title orders by the title field's value: only for a viewer who reads that field.
-      if (q.sort === 'title' && o.titleField) {
+      // Sorting by or searching the title reads the title field's value: only for a viewer who reads that field.
+      const search = q.search?.trim().slice(0, 100) || null;
+      if (search && !o.titleField) throw new BadRequestException('This object has no title field to search.');
+      if ((q.sort === 'title' || search) && o.titleField) {
         const probe = (await this.fieldAccess.recordGates(tx, c, me.v, [{ id: 'probe', personId: null, legalEntityId: null }])).get('probe')!;
-        if (!['view', 'edit'].includes(probe(`obj:${o.key}.${o.titleField}`, 'view'))) throw new ForbiddenException('You cannot sort by the title.');
+        if (!['view', 'edit'].includes(probe(`obj:${o.key}.${o.titleField}`, 'view'))) throw new ForbiddenException('You cannot search or sort by the title.');
       }
       const sortSlot = q.sort === 'title' || q.sort === 'updated_at' || !q.sort ? ((q.sort ?? 'updated_at') as 'title' | 'updated_at') : await slotOf(q.sort);
       const page = Math.max(1, Math.min(200, Number(q.page) || 1));
-      const { rows, total } = await listRecords(tx, c, o.id, view, { filter: filterSlot ? { slot: filterSlot, value: q.filterValue ?? '' } : null, sort: { slot: sortSlot!, dir: q.dir === 'asc' ? 'asc' : 'desc' }, limit: 50, offset: (page - 1) * 50 });
+      const { rows, total } = await listRecords(tx, c, o.id, view, { search, filter: filterSlot ? { slot: filterSlot, value: q.filterValue ?? '' } : null, sort: { slot: sortSlot!, dir: q.dir === 'asc' ? 'asc' : 'desc' }, limit: 50, offset: (page - 1) * 50 });
       const gates = await this.fieldAccess.recordGates(tx, c, me.v, rows.map((r) => ({ id: r.id, personId: r.person_id, legalEntityId: r.legal_entity_id })));
       const editable = new Set((await Promise.all(rows.map(async (r) => ((await getRecord(tx, c, o.id, r.id, objectScopeSql(c, me.v, me.who, me.scope, 'edit'))) ? r.id : null)))).filter((x): x is string => Boolean(x)));
       const names = await this.names(tx, c.organizationId, rows);
       const out = [];
       for (const r of rows) out.push(this.shape(o, def, r, await this.levels(tx, c, o, me, r, gates.get(r.id)!, editable.has(r.id)), r.person_id ? (names.get(r.person_id) ?? null) : null, editable.has(r.id)));
       const canCreate = !me.who.acting && (me.who.systemAdmin || me.v.grants.has(objectKey(o.key, 'create')) || (o.selfService && o.scopeModel === 'follows_person' && Boolean(me.who.own)));
-      return { object: this.view(o), fields: this.fieldList(def), form: def.form, rows: await this.decorate(tx, c, user, def, out), total, totalCapped: total > 10_000, page, canCreate, unlocked: me.who.systemAdmin && !me.who.acting, layouts: await this.layoutsOf(tx, o, def) };
+      return { object: this.view(o), fields: this.fieldList(def), form: def.form, rows: await this.decorate(tx, c, user, def, out), total, totalCapped: total > 10_000, page, canCreate, unlocked: me.who.systemAdmin && !me.who.acting, layouts: await this.layoutsOf(tx, o, def, await this.roleIdsOf(tx, c, user.userId)) };
     });
   }
 
@@ -485,7 +570,8 @@ export class CustomObjectsService {
       // The designed Activity aside: who added and changed it, and when (never which fields: a hidden field stays unnamed).
       const trail = await tx.auditLog.findMany({ where: { organizationId: c.organizationId, entityType: 'custom_record', entityId: row.id, action: { in: ['custom_record.created', 'custom_record.updated'] } }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, action: true, actorName: true, createdAt: true } });
       const activity = trail.map((a) => ({ id: a.id, actor: a.actorName ?? 'YukthiX', action: a.action === 'custom_record.created' ? 'added this record' : 'changed this record', at: a.createdAt.toISOString() }));
-      return { object: this.view(o), fields: this.fieldList(def), form: def.form, record, canDelete, related: await this.related(tx, c, user, o, row.id), layouts: await this.layoutsOf(tx, o, def), activity };
+      const history = await this.historyOf(tx, c, def, row.id, levelOf);
+      return { object: this.view(o), fields: this.fieldList(def), form: def.form, record, canDelete, related: await this.related(tx, c, user, o, row.id), layouts: await this.layoutsOf(tx, o, def, await this.roleIdsOf(tx, c, user.userId)), activity, history };
     });
   }
 
@@ -597,33 +683,141 @@ export class CustomObjectsService {
 
   createRecord(ctx: TenantContext, user: ScopeUser, key: string, input: unknown) {
     return this.withHook(ctx, inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      const org = c.organizationId;
-      const o = await this.objectOr404(tx, org, key);
+      const o = await this.objectOr404(tx, c.organizationId, key);
       const def = await this.published(tx, o);
       const me = await this.who(tx, c, user, o);
       if (me.who.acting) throw new ForbiddenException('Not while acting for someone else.');
-      const { values, errors } = checkAnswers(def.form, input);
-      if (Object.keys(errors).length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need fixing.', errors });
-      await this.checkPicks(tx, org, def, values);
-      // One writer at a time counts against the limit, so two adds at once cannot both pass it.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`object-records:${o.id}`}))`;
-      if ((await countRecords(tx, c, o.id)) >= OBJECT_LIMITS.records) throw new ConflictException(`An object holds up to ${OBJECT_LIMITS.records.toLocaleString('en-IN')} records.`);
-      const id = randomUUID();
-      const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
-      const place = await this.place(tx, c, def, values, personId, me.who.own);
-      const [ok] = await tx.$queryRaw<{ ok: boolean }[]>`SELECT ${mayCreateSql(c, me.v, me.who, me.scope, { personId, ...place })} AS ok`;
-      if (!ok?.ok) throw new ForbiddenException('You cannot add records here.');
-      // Field access on what is written: the writer's level on each field it sets must be Edit.
-      const pseudo = { id, person_id: personId, legal_entity_id: place.legalEntityId } as RecordRow;
-      const gate = (await this.fieldAccess.recordGates(tx, c, me.v, [{ id, personId, legalEntityId: place.legalEntityId }])).get(id)!;
-      this.refuseLocked(def, await this.levels(tx, c, o, me, pseudo, gate, true), Object.keys(values));
-      await this.checkLinks(tx, c, user, def, values, {}, id);
-      await insertRecord(tx, c, o.id, id, this.write(o, def, id, values, place, o.publishedVersion!), user.userId ?? null);
-      await this.uniques(tx, org, o, def, id, values);
-      await writeLinks(tx, c, id, this.linksOf(def, values));
-      await audit(tx, c, 'custom_record.created', 'custom_record', id, { object: o.key, fields: Object.keys(values) });
-      return { id, hook: await this.hookOf(tx, c, o, def, id, 'created', Object.keys(values), values) };
+      return this.addOne(tx, c, user, o, def, me, await this.roleIdsOf(tx, c, user.userId), input, 'ui');
     }));
+  }
+
+  /** One new record with every check of "New" (the screens and the import share it). */
+  private async addOne(tx: Tx, c: CompanyContext, user: ScopeUser, o: Obj, def: ObjectDefinition, me: { v: Viewer; who: ScopeWho; scope: ScopeObject }, roleIds: string[], input: unknown, via: 'ui' | 'import') {
+    const org = c.organizationId;
+    const { values, errors } = checkAnswers(def.form, input);
+    if (Object.keys(errors).length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need fixing.', errors });
+    await this.checkPicks(tx, org, def, values);
+    // One writer at a time counts against the limit, so two adds at once cannot both pass it.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`object-records:${o.id}`}))`;
+    if ((await countRecords(tx, c, o.id)) >= OBJECT_LIMITS.records) throw new ConflictException(`An object holds up to ${OBJECT_LIMITS.records.toLocaleString('en-IN')} records.`);
+    const id = randomUUID();
+    const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
+    const place = await this.place(tx, c, def, values, personId, me.who.own);
+    const [ok] = await tx.$queryRaw<{ ok: boolean }[]>`SELECT ${mayCreateSql(c, me.v, me.who, me.scope, { personId, ...place })} AS ok`;
+    if (!ok?.ok) throw new ForbiddenException('You cannot add records here.');
+    // Field access on what is written: the writer's level on each field it sets must be Edit.
+    const pseudo = { id, person_id: personId, legal_entity_id: place.legalEntityId } as RecordRow;
+    const gate = (await this.fieldAccess.recordGates(tx, c, me.v, [{ id, personId, legalEntityId: place.legalEntityId }])).get(id)!;
+    const levelOf = await this.levels(tx, c, o, me, pseudo, gate, true);
+    this.refuseLocked(def, levelOf, Object.keys(values));
+    // A lock governs changes to a saved record (the screens fill a locked field on a new one); rule requires apply.
+    await this.layoutChecks(tx, o, def, roleIds, values, [], levelOf, me.who.systemAdmin);
+    await this.checkLinks(tx, c, user, def, values, {}, id);
+    await insertRecord(tx, c, o.id, id, this.write(o, def, id, values, place, o.publishedVersion!), user.userId ?? null);
+    await this.uniques(tx, org, o, def, id, values);
+    await writeLinks(tx, c, id, this.linksOf(def, values));
+    await audit(tx, c, 'custom_record.created', 'custom_record', id, { object: o.key, fields: Object.keys(values), ...(via === 'import' ? { via } : {}) });
+    await this.logChange(tx, c, o, def, id, Object.keys(values), {}, values, via, user.userId ?? null);
+    return { id, hook: await this.hookOf(tx, c, o, def, id, 'created', Object.keys(values), values) };
+  }
+
+  /**
+   * PLT-26 import: a CSV (up to 500 rows, 1 MB), columns by field key or label. Every row goes through the very checks
+   * of "New" (scope, field access, layout rules, picks, links, uniques). A dry run checks every row and saves nothing;
+   * an import saves only when no row has an error (all or nothing). Audited with the counts, never values.
+   */
+  async importCsv(ctx: TenantContext, user: ScopeUser, key: string, file: { name: string; data: Buffer } | null, dryRun: boolean) {
+    if (!file?.data?.length) throw new BadRequestException('Choose a CSV file.');
+    if (file.data.length > IMPORT_LIMITS.bytes) throw new BadRequestException('A file holds up to 1 MB. Split it into smaller files.');
+    let rows: Record<string, string>[];
+    try {
+      rows = parseCsv(file.data.toString('utf8').replace(/^\uFEFF/, ''), { columns: true, skip_empty_lines: true, trim: true, max_record_size: 64 * 1024 });
+    } catch {
+      throw new BadRequestException('The file is not a readable CSV. Save it from Excel as "CSV UTF-8" and try again.');
+    }
+    if (!rows.length) throw new BadRequestException('The file has no rows under its header.');
+    if (rows.length > IMPORT_LIMITS.rows) throw new BadRequestException(`A file holds up to ${IMPORT_LIMITS.rows} rows. Split it into smaller files.`);
+    class Done extends Error {
+      constructor(readonly out: { ok: number; errors: { row: number; message: string }[] }) {
+        super('rolled back');
+      }
+    }
+    const hooks: Hook[] = [];
+    let result: { ok: number; errors: { row: number; message: string }[]; objectId: string };
+    try {
+      result = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+        const o = await this.objectOr404(tx, c.organizationId, key);
+        const def = await this.published(tx, o);
+        const me = await this.who(tx, c, user, o);
+        if (me.who.acting) throw new ForbiddenException('Not while acting for someone else.');
+        await this.mayOpen(tx, c, o, me);
+        const columns = new Map<string, ObjectField>();
+        const bad: string[] = [];
+        for (const h of Object.keys(rows[0])) {
+          const f = def.fields.find((x) => x.key === h.toLowerCase() || x.label.toLowerCase() === h.toLowerCase());
+          if (!f || f.type === 'record' || f.type === 'file' || f.type === 'formula') bad.push(h);
+          else columns.set(h, f);
+        }
+        if (bad.length) throw new BadRequestException(`These columns are not fields you can import: ${bad.slice(0, 10).join(', ')}. Use the template.`);
+        const roleIds = await this.roleIdsOf(tx, c, user.userId);
+        const errors: { row: number; message: string }[] = [];
+        let ok = 0;
+        for (const [i, r] of rows.entries()) {
+          await tx.$executeRawUnsafe('SAVEPOINT yx_import_row');
+          try {
+            const res = await this.addOne(tx, c, user, o, def, me, roleIds, await this.fromCsv(tx, c.organizationId, def, columns, r), 'import');
+            hooks.push(res.hook);
+            ok++;
+            await tx.$executeRawUnsafe('RELEASE SAVEPOINT yx_import_row');
+          } catch (e) {
+            await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT yx_import_row');
+            errors.push({ row: i + 2, message: rowMessage(def, e) });
+          }
+        }
+        if (dryRun || errors.length) throw new Done({ ok, errors });
+        return { ok, errors, objectId: o.id };
+      }, { timeout: 120_000 });
+    } catch (e) {
+      if (!(e instanceof Done)) throw e;
+      hooks.length = 0;
+      result = { ...e.out, objectId: '' };
+    }
+    const saved = !dryRun && !result.errors.length;
+    await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const o = await this.objectOr404(tx, c.organizationId, key);
+      await audit(tx, c, saved ? 'custom_record.imported' : 'custom_record.import_checked', 'custom_object', o.id, { key, file: file.name.slice(0, 120), rows: rows.length, ok: result.ok, errors: result.errors.length, dryRun });
+    });
+    for (const h of hooks) if (ctx.organizationId) await this.webhooks.enqueue(ctx.organizationId, h.event, h.data).catch((e: unknown) => this.logger.warn(`Webhook ${h.event} not queued: ${(e as Error).message}`));
+    return { rows: rows.length, ok: result.ok, saved: saved ? result.ok : 0, errors: result.errors.slice(0, 200), dryRun };
+  }
+
+  /** One CSV row as answers: a choice by value or label, yes / no, a person by work email or code, a place by name. */
+  private async fromCsv(tx: Tx, org: string, def: ObjectDefinition, columns: Map<string, ObjectField>, r: Record<string, string>): Promise<Record<string, unknown>> {
+    const out: Record<string, unknown> = {};
+    const formField = (k: string) => def.form.sections.flatMap((s) => s.fields).find((x) => x.key === k);
+    const choice = (k: string, v: string) => formField(k)?.options?.find((o) => o.value === v || o.label.toLowerCase() === v.toLowerCase())?.value ?? v;
+    for (const [h, f] of columns) {
+      const v = (r[h] ?? '').trim();
+      if (v === '') continue;
+      if (f.type === 'number') out[f.key] = Number.isFinite(Number(v)) ? Number(v) : v;
+      else if (f.type === 'checkbox') out[f.key] = ['yes', 'true', '1', 'y'].includes(v.toLowerCase()) ? true : ['no', 'false', '0', 'n'].includes(v.toLowerCase()) ? false : v;
+      else if (f.type === 'choice') out[f.key] = choice(f.key, v);
+      else if (f.type === 'multi_choice') out[f.key] = v.split(/[;|]/).map((x) => choice(f.key, x.trim())).filter(Boolean);
+      else if (f.type === 'person') {
+        const e = (await tx.employee.findFirst({ where: { organizationId: org, workEmail: v }, select: { id: true } })) ?? (await tx.employment.findFirst({ where: { organizationId: org, employeeCode: v }, select: { employeeId: true } }).then((x) => (x ? { id: x.employeeId } : null)));
+        if (!e) throw new BadRequestException(`${f.label}: no one with the work email or employee code "${v.slice(0, 60)}".`);
+        out[f.key] = e.id;
+      } else if (f.type === 'location') {
+        const l = await tx.location.findFirst({ where: { organizationId: org, OR: [{ code: v }, { name: { equals: v, mode: 'insensitive' } }] }, select: { id: true } });
+        if (!l) throw new BadRequestException(`${f.label}: no place named "${v.slice(0, 60)}".`);
+        out[f.key] = l.id;
+      } else if (f.type === 'cost_centre') {
+        const cc = await tx.costCentre.findFirst({ where: { organizationId: org, OR: [{ code: { equals: v, mode: 'insensitive' } }, { name: { equals: v, mode: 'insensitive' } }] }, select: { id: true } });
+        if (!cc) throw new BadRequestException(`${f.label}: no cost centre "${v.slice(0, 60)}".`);
+        out[f.key] = cc.id;
+      } else out[f.key] = v;
+    }
+    return out;
   }
 
   updateRecord(ctx: TenantContext, user: ScopeUser, key: string, id: string, input: { values: unknown; version: number }) {
@@ -645,12 +839,8 @@ export class CustomObjectsService {
       if (Object.keys(errors).length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need fixing.', errors });
       const changed = def.fields.filter((f) => f.key in sent && JSON.stringify(values[f.key] ?? null) !== JSON.stringify(current[f.key] ?? null)).map((f) => f.key);
       this.refuseLocked(def, levelOf, changed);
-      // Part 2 (PLT-23): a field locked on the page layout is changed by a System Admin only.
-      if (!(me.who.systemAdmin && !me.who.acting)) {
-        const locked = await this.lockedKeys(tx, o);
-        const hit = def.fields.filter((f) => changed.includes(f.key) && locked.has(f.key));
-        if (hit.length) throw new ForbiddenException(`Locked on this object's page layout: ${hit.map((f) => f.label).join(', ')}. Ask your System Admin to change it.`);
-      }
+      // Part 2 (PLT-23): a field locked on the page layout (or by its rules) is changed by a System Admin only.
+      await this.layoutChecks(tx, o, def, await this.roleIdsOf(tx, c, user.userId), values, changed, levelOf, me.who.systemAdmin && !me.who.acting);
       await this.checkPicks(tx, org, def, values);
       await this.checkLinks(tx, c, user, def, values, current, id);
       const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
@@ -665,6 +855,7 @@ export class CustomObjectsService {
       await this.uniques(tx, org, o, def, id, values);
       await writeLinks(tx, c, id, this.linksOf(def, values));
       await audit(tx, c, 'custom_record.updated', 'custom_record', id, { object: o.key, fields: changed });
+      await this.logChange(tx, c, o, def, id, changed, current, values, 'ui', user.userId ?? null);
       return { id, hook: changed.length ? await this.hookOf(tx, c, o, def, id, 'updated', changed, values) : null };
     }));
   }
@@ -716,19 +907,46 @@ export class CustomObjectsService {
 
   // ------------------------------------------------------------------------------------------ part 2: layouts (PLT-23)
 
-  /** The object's desk and phone layouts with its fields, for the layout builder (System admins). */
-  layouts(ctx: TenantContext, key: string) {
+  /** A role of this company for a layout (404 otherwise: another company's role is not found). */
+  private async layoutRole(tx: Tx, org: string, roleId: string) {
+    const role = await tx.permissionProfile.findFirst({ where: { organizationId: org, id: roleId, archivedAt: null }, select: { id: true, name: true, permissionsJson: true } });
+    if (!role) throw new NotFoundException('No such role.');
+    return role;
+  }
+
+  /**
+   * The layout builder (System admins): the object's fields, the company's roles (and which have their own layouts) and,
+   * for the default or one role, both devices' layouts. A role without its own layout shows the default (inherited).
+   */
+  layouts(ctx: TenantContext, key: string, roleId: string | null = null) {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      const o = await this.objectOr404(tx, c.organizationId, key);
+      const org = c.organizationId;
+      const o = await this.objectOr404(tx, org, key);
       const def = await this.published(tx, o).catch(() => {
         throw new ConflictException('Publish the object first: a layout places its published fields.');
       });
-      return { object: this.view(o), fields: this.fieldList(def), ...(await this.layoutsOf(tx, o, def)) };
+      if (roleId) await this.layoutRole(tx, org, roleId);
+      const rows = await tx.customObjectLayout.findMany({ where: { organizationId: org, objectId: o.id } });
+      const roles = await tx.permissionProfile.findMany({ where: { organizationId: org, archivedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true } });
+      const of = (d: LayoutDevice) => {
+        const own = rows.find((x) => x.device === d && x.roleId === roleId);
+        const base = own ?? rows.find((x) => x.device === d && !x.roleId);
+        return { sections: layoutFor(def, base ? (base.sections as unknown as LayoutSection[]) : null), rules: (base?.rules ?? []) as unknown as FormRule[], version: own?.version ?? 0, saved: Boolean(own), inherited: Boolean(roleId && !own) };
+      };
+      return {
+        object: this.view(o),
+        fields: this.fieldList(def),
+        form: def.form,
+        roleId,
+        roles: roles.map((r) => ({ id: r.id, name: r.name, desk: rows.some((x) => x.roleId === r.id && x.device === 'desk'), phone: rows.some((x) => x.roleId === r.id && x.device === 'phone') })),
+        desk: of('desk'),
+        phone: of('phone'),
+      };
     });
   }
 
-  /** Saves one device's layout (row lock by version; 0 = none saved yet). Audited with the hidden and locked keys. */
-  saveLayout(ctx: TenantContext, key: string, device: LayoutDevice, input: { sections: unknown; version: number }) {
+  /** Saves one device's layout for the default or one role (row lock by version; 0 = none saved yet). Audited. */
+  saveLayout(ctx: TenantContext, key: string, device: LayoutDevice, input: { sections: unknown; rules?: unknown; version: number; roleId?: string | null }) {
     if (!(LAYOUT_DEVICES as readonly string[]).includes(device)) throw new BadRequestException('Choose desk or phone.');
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
@@ -737,27 +955,85 @@ export class CustomObjectsService {
       const def = await this.published(tx, o).catch(() => {
         throw new ConflictException('Publish the object first: a layout places its published fields.');
       });
+      const roleId = input.roleId ?? null;
+      if (roleId) await this.layoutRole(tx, org, roleId);
       let sections: LayoutSection[];
+      let rules: FormRule[];
       try {
         sections = parseLayout(def, input.sections);
+        rules = parseLayoutRules(def, input.rules ?? []);
       } catch (e) {
         throw plain(e);
       }
-      const data = { sections: sections as unknown as Prisma.InputJsonValue, updatedBy: c.userId ?? null, updatedAt: new Date() };
+      const data = { sections: sections as unknown as Prisma.InputJsonValue, rules: rules as unknown as Prisma.InputJsonValue, updatedBy: c.userId ?? null, updatedAt: new Date() };
+      const clash = () => new ConflictException('Someone else changed this layout. Reload and try again.');
       if (input.version > 0) {
-        const n = await tx.customObjectLayout.updateMany({ where: { organizationId: org, objectId: o.id, device, version: input.version }, data: { ...data, version: { increment: 1 } } });
-        if (!n.count) throw new ConflictException('Someone else changed this layout. Reload and try again.');
+        const n = await tx.customObjectLayout.updateMany({ where: { organizationId: org, objectId: o.id, device, roleId, version: input.version }, data: { ...data, version: { increment: 1 } } });
+        if (!n.count) throw clash();
       } else {
+        // The partial unique indexes allow one row per object, role (or none) and device: the second of two saves fails.
         try {
-          await tx.customObjectLayout.create({ data: { organizationId: org, objectId: o.id, device, ...data } });
+          await tx.customObjectLayout.create({ data: { organizationId: org, objectId: o.id, device, roleId, ...data } });
         } catch (e) {
-          if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException('Someone else changed this layout. Reload and try again.');
+          if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw clash();
           throw e;
         }
       }
       const keys = (p: 'hidden' | 'locked') => sections.flatMap((x) => x.fields.filter((f) => f[p]).map((f) => f.key));
-      await audit(tx, c, 'custom_object.layout_saved', 'custom_object', o.id, { key, device, sections: sections.length, hidden: keys('hidden'), locked: keys('locked') });
-      return (await this.layoutsOf(tx, o, def))[device];
+      await audit(tx, c, 'custom_object.layout_saved', 'custom_object', o.id, { key, device, roleId, sections: sections.length, hidden: keys('hidden'), locked: keys('locked'), rules: rules.length });
+      const own = await tx.customObjectLayout.findFirst({ where: { organizationId: org, objectId: o.id, device, roleId } });
+      return { sections: layoutFor(def, sections), rules, version: own?.version ?? 0, saved: true, inherited: false };
+    });
+  }
+
+  /** A role's own layout for one device removed: that role sees the default layout again. Audited. */
+  resetLayout(ctx: TenantContext, key: string, device: LayoutDevice, roleId: string) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const o = await this.objectOr404(tx, org, key);
+      await this.layoutRole(tx, org, roleId);
+      const n = await tx.customObjectLayout.deleteMany({ where: { organizationId: org, objectId: o.id, device, roleId } });
+      if (n.count) await audit(tx, c, 'custom_object.layout_reset', 'custom_object', o.id, { key, device, roleId });
+      return { reset: n.count > 0 };
+    });
+  }
+
+  /**
+   * PLT-23 "Preview as role": each field as a holder of this role sees it on a record of someone else, with why a field
+   * is not shown. Their keys give the baseline, the role's field access caps lower it (the strictest of its rows), then
+   * the role's layout (its own, else the default) hides or locks. A layout never shows what field access hides.
+   */
+  previewAs(ctx: TenantContext, key: string, roleId: string, device: LayoutDevice) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const o = await this.objectOr404(tx, org, key);
+      const def = await this.published(tx, o).catch(() => {
+        throw new ConflictException('Publish the object first: a layout places its published fields.');
+      });
+      const role = await this.layoutRole(tx, org, roleId);
+      const keys = new Set(keysOf(role.permissionsJson));
+      const has = (a: 'view' | 'create' | 'edit' | 'special') => keys.has(objectKey(o.key, a));
+      const top: Level = has('edit') ? 'edit' : has('view') ? 'view' : 'hidden';
+      const caps = await tx.fieldAccessRule.findMany({ where: { organizationId: org, audience: `role:${roleId}`, fieldSource: 'object', fieldKey: { startsWith: `${o.key}.` } }, select: { fieldKey: true, level: true } });
+      const capOf = (f: ObjectField) => caps.filter((r) => r.fieldKey === `${o.key}.${f.key}`).reduce<Level | null>((m, r) => (m ? lower(m, r.level as Level) : (r.level as Level)), null);
+      const [layout] = (await this.appliedLayouts(tx, o, [roleId])).filter((l) => l.device === device);
+      const sections = layoutFor(def, layout?.sections ?? null);
+      const placed = new Map(sections.flatMap((s) => s.fields.map((f) => [f.key, f] as const)));
+      const ruled = layout ? layoutRuleState(def, layout.rules, {}) : { hidden: new Set<string>(), locked: new Set<string>(), required: new Set<string>() };
+      const fields = def.fields.map((f) => {
+        let level: Level = top;
+        // As levels(): the personal key matters only where a record belongs to a person.
+        if (o.personField && (f.dataClass === 'personal' || f.dataClass === 'confidential') && !keys.has('employee.personal.view')) level = 'hidden';
+        if (f.dataClass === 'special') level = has('special') ? top : lower(top, 'masked');
+        if (f.statutory && !has('special')) level = lower(level, 'masked');
+        const cap = capOf(f);
+        if (cap) level = lower(level, cap);
+        const onLayout = placed.get(f.key);
+        const reason = level === 'hidden' ? 'access' : onLayout?.hidden || ruled.hidden.has(f.key) ? 'layout' : null;
+        const locked = level === 'edit' && Boolean(onLayout?.locked || ruled.locked.has(f.key));
+        return { key: f.key, label: f.label, type: f.type, level: reason ? 'hidden' : locked ? 'view' : level, reason, capped: Boolean(cap), locked, required: ruled.required.has(f.key) };
+      });
+      return { role: { id: role.id, name: role.name }, device, canOpen: top !== 'hidden' || has('create'), layoutOf: layout?.roleId ? 'role' : layout ? 'default' : 'form', sections, fields };
     });
   }
 
@@ -825,6 +1101,98 @@ export class CustomObjectsService {
         for (const r of rows) if (titles.get(r.id)?.readable) out.push({ id: r.id, label: titles.get(r.id)!.title!, secondary: o.label, href: `/yx/objects/${o.key}?id=${r.id}` });
       }
       return out;
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------ part 3: saved views (PLT-26)
+
+  /** The viewer's own views and the company's shared ones for this object (opening the list's checks run each time). */
+  views(ctx: TenantContext, user: ScopeUser, key: string) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const o = await this.objectOr404(tx, c.organizationId, key);
+      const me = await this.who(tx, c, user, o);
+      await this.mayOpen(tx, c, o, me);
+      const rows = await tx.customObjectView.findMany({ where: { organizationId: c.organizationId, objectId: o.id, OR: [{ shared: true }, { userId: user.userId ?? '' }] }, orderBy: [{ shared: 'desc' }, { name: 'asc' }] });
+      return rows.map((r) => ({ id: r.id, name: r.name, shared: r.shared, mine: r.userId === user.userId, query: r.query }));
+    });
+  }
+
+  /** A view saved (own; shared by a System Admin only). Its fields must be this object's; values are checked on use. */
+  saveView(ctx: TenantContext, user: ScopeUser, key: string, input: { name: string; shared?: boolean; query: { search?: string; filterField?: string; filterValue?: string; sort?: string; dir?: 'asc' | 'desc'; columns?: string[] } }) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const o = await this.objectOr404(tx, c.organizationId, key);
+      const def = await this.published(tx, o);
+      const me = await this.who(tx, c, user, o);
+      await this.mayOpen(tx, c, o, me);
+      if (!user.userId || me.who.acting) throw new ForbiddenException('Not while acting for someone else.');
+      if (input.shared && !me.who.systemAdmin) throw new ForbiddenException('Only a System Admin shares a view with everyone.');
+      const q = input.query;
+      const known = new Set(def.fields.map((f) => f.key));
+      if (q.filterField && !def.fields.find((f) => f.key === q.filterField)?.slot) throw new BadRequestException('Filter on a field marked for filtering.');
+      if (q.sort && !['title', 'updated_at'].includes(q.sort) && !def.fields.find((f) => f.key === q.sort)?.slot) throw new BadRequestException('Sort on a field marked for it.');
+      if (q.columns?.some((k) => !known.has(k))) throw new BadRequestException('Show columns of this object only.');
+      if ((await tx.customObjectView.count({ where: { organizationId: c.organizationId, objectId: o.id, userId: user.userId } })) >= 20) throw new ConflictException('You have 20 views here. Delete one first.');
+      const query = { ...(q.search ? { search: q.search } : {}), ...(q.filterField ? { filterField: q.filterField, filterValue: q.filterValue ?? '' } : {}), ...(q.sort ? { sort: q.sort, dir: q.dir === 'asc' ? 'asc' : 'desc' } : {}), ...(q.columns ? { columns: q.columns } : {}) };
+      try {
+        const v = await tx.customObjectView.create({ data: { organizationId: c.organizationId, objectId: o.id, userId: user.userId, name: input.name, shared: Boolean(input.shared), query } });
+        await audit(tx, c, 'custom_object.view_saved', 'custom_object', o.id, { key, view: v.id, shared: v.shared });
+        return { id: v.id, name: v.name, shared: v.shared, mine: true, query };
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException('You have a view with that name. Choose another name.');
+        throw e;
+      }
+    });
+  }
+
+  /** A view removed: your own, or a shared one by a System Admin. */
+  removeView(ctx: TenantContext, user: ScopeUser, key: string, id: string) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const o = await this.objectOr404(tx, c.organizationId, key);
+      const me = await this.who(tx, c, user, o);
+      const v = await tx.customObjectView.findFirst({ where: { organizationId: c.organizationId, objectId: o.id, id } });
+      const may = v && !me.who.acting && (v.userId === user.userId || (v.shared && me.who.systemAdmin));
+      if (!may) throw new NotFoundException('No such view.');
+      await tx.customObjectView.delete({ where: { id: v.id } });
+      await audit(tx, c, 'custom_object.view_removed', 'custom_object', o.id, { key, view: v.id });
+      return {};
+    });
+  }
+
+  /**
+   * Part 3: the options of a link, place or cost centre field, searched and paged (20 a page; `more` when there are
+   * further pages). A link offers only records of the other object the viewer sees, by titles they read in full.
+   */
+  pickOptions(ctx: TenantContext, user: ScopeUser, key: string, field: string, raw: string, page = 1) {
+    const q = raw.trim().slice(0, 100);
+    const size = 20;
+    const at = Math.max(1, Math.min(500, page));
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const o = await this.objectOr404(tx, org, key);
+      const def = await this.published(tx, o);
+      await this.mayOpen(tx, c, o, await this.who(tx, c, user, o));
+      const f = def.fields.find((x) => x.key === field && ['record', 'location', 'cost_centre'].includes(x.type));
+      if (!f) throw new BadRequestException('Choose a link, place or cost centre field.');
+      let options: { value: string; label: string }[] = [];
+      let more = false;
+      if (f.type === 'record') {
+        const t = await this.target(tx, c, user, f.relation!.to);
+        if (t) {
+          const rows = await searchTitles(tx, c, t.o.id, q, objectScopeSql(c, t.me.v, t.me.who, t.me.scope, 'view'), size + 1, (at - 1) * size);
+          more = rows.length > size;
+          const titles = await this.titlesOf(tx, c, t.o, t.def, t.me, rows.slice(0, size));
+          options = rows.slice(0, size).flatMap((r) => (titles.get(r.id)?.readable ? [{ value: r.id, label: titles.get(r.id)!.title! }] : []));
+        }
+      } else {
+        const name = q ? { contains: q, mode: 'insensitive' as const } : undefined;
+        const rows =
+          f.type === 'location'
+            ? (await tx.location.findMany({ where: { organizationId: org, ...(name ? { name } : {}) }, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (at - 1) * size, take: size + 1, select: { id: true, name: true } })).map((x) => ({ value: x.id, label: x.name }))
+            : (await tx.costCentre.findMany({ where: { organizationId: org, ...(name ? { OR: [{ name }, { code: name }] } : {}) }, orderBy: [{ code: 'asc' }, { id: 'asc' }], skip: (at - 1) * size, take: size + 1, select: { id: true, name: true, code: true } })).map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }));
+        more = rows.length > size;
+        options = rows.slice(0, size);
+      }
+      return { options, page: at, more };
     });
   }
 
@@ -958,11 +1326,6 @@ export class CustomObjectsService {
     }
   }
 
-  private async refuseLayoutLocked(tx: Tx, o: Obj, def: ObjectDefinition, changed: string[]) {
-    const locked = await this.lockedKeys(tx, o);
-    const hit = def.fields.filter((f) => changed.includes(f.key) && locked.has(f.key));
-    if (hit.length) throw new ForbiddenException(`Locked on this object's page layout: ${hit.map((f) => f.label).join(', ')}.`);
-  }
 
   apiCreate(ctx: TenantContext, k: CallingApiKey, key: string, input: unknown) {
     return this.withHook(ctx, inCompany(this.tenantPrisma, ctx, async (tx, c) => {
@@ -970,8 +1333,10 @@ export class CustomObjectsService {
       const { o, def } = await this.apiObject(tx, c, k, key, 'create');
       const { values, errors } = checkAnswers(def.form, input);
       if (Object.keys(errors).length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need fixing.', errors });
-      this.refuseLocked(def, await this.apiLevels(tx, c, k, o, true), Object.keys(values));
-      await this.refuseLayoutLocked(tx, o, def, Object.keys(values));
+      const levelOf = await this.apiLevels(tx, c, k, o, true);
+      this.refuseLocked(def, levelOf, Object.keys(values));
+      // A key holds no role: the company's default layouts (and their rules) apply.
+      await this.layoutChecks(tx, o, def, [], values, [], levelOf, false);
       await this.checkPicks(tx, org, def, values);
       await this.apiCheckLinks(tx, c, k, def, values, {});
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`object-records:${o.id}`}))`;
@@ -983,6 +1348,7 @@ export class CustomObjectsService {
       await this.uniques(tx, org, o, def, id, values);
       await writeLinks(tx, c, id, this.linksOf(def, values));
       await audit(tx, c, 'custom_record.created', 'custom_record', id, { object: o.key, fields: Object.keys(values), via: 'api', apiKey: k.id });
+      await this.logChange(tx, c, o, def, id, Object.keys(values), {}, values, 'api', null);
       return { id, hook: await this.hookOf(tx, c, o, def, id, 'created', Object.keys(values), values) };
     }));
   }
@@ -998,8 +1364,9 @@ export class CustomObjectsService {
       const { values, errors } = checkAnswers(def.form, { ...current, ...sent });
       if (Object.keys(errors).length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need fixing.', errors });
       const changed = def.fields.filter((f) => f.key in sent && JSON.stringify(values[f.key] ?? null) !== JSON.stringify(current[f.key] ?? null)).map((f) => f.key);
-      this.refuseLocked(def, await this.apiLevels(tx, c, k, o, true), changed);
-      await this.refuseLayoutLocked(tx, o, def, changed);
+      const levelOf = await this.apiLevels(tx, c, k, o, true);
+      this.refuseLocked(def, levelOf, changed);
+      await this.layoutChecks(tx, o, def, [], values, changed, levelOf, false);
       await this.checkPicks(tx, org, def, values);
       await this.apiCheckLinks(tx, c, k, def, values, current);
       const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
@@ -1009,6 +1376,7 @@ export class CustomObjectsService {
       await this.uniques(tx, org, o, def, id, values);
       await writeLinks(tx, c, id, this.linksOf(def, values));
       await audit(tx, c, 'custom_record.updated', 'custom_record', id, { object: o.key, fields: changed, via: 'api', apiKey: k.id });
+      await this.logChange(tx, c, o, def, id, changed, current, values, 'api', null);
       return { id, hook: changed.length ? await this.hookOf(tx, c, o, def, id, 'updated', changed, values) : null };
     }));
   }
@@ -1033,6 +1401,18 @@ export class CustomObjectsService {
     if (hook && ctx.organizationId) await this.webhooks.enqueue(ctx.organizationId, hook.event, hook.data).catch((e: unknown) => this.logger.warn(`Webhook ${hook.event} not queued: ${(e as Error).message}`));
     return rest;
   }
+}
+
+/** PLT-26 import limits (a bigger file is split by the person importing). */
+export const IMPORT_LIMITS = { rows: 500, bytes: 1024 * 1024 } as const;
+
+/** A row's error in words: field messages by label, else the refusal's message. */
+function rowMessage(def: ObjectDefinition, e: unknown): string {
+  const body = e && typeof e === 'object' && 'getResponse' in e ? (e as { getResponse: () => unknown }).getResponse() : null;
+  const errs = body && typeof body === 'object' && 'errors' in body ? (body as { errors: Record<string, string> }).errors : null;
+  if (errs) return Object.entries(errs).map(([k, m]) => `${def.fields.find((f) => f.key === k)?.label ?? k}: ${m}`).join('; ');
+  if (e instanceof BadRequestException || e instanceof ForbiddenException || e instanceof ConflictException || e instanceof NotFoundException) return e.message;
+  throw e;
 }
 
 export interface Hook {

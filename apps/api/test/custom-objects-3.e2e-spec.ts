@@ -23,13 +23,13 @@ describe('Item 103: custom objects, part 3', () => {
   const PASSWORD = 'Corr3ct-Horse-Battery';
   const run = randomUUID().slice(0, 8);
   const server = () => app.getHttpServer();
-  type Who = 'admin' | 'adminB' | 'hr';
+  type Who = 'admin' | 'adminB' | 'hr' | 'clerk';
   const org = { A: { id: '', slug: '' }, B: { id: '', slug: '' } };
   const users: Partial<Record<Who, string>> = {};
   const token: Partial<Record<Who, string>> = {};
   const ids: Record<string, string> = {};
   const keys: Record<string, { id: string; key: string }> = {};
-  const api = (who: Who, method: 'get' | 'post' | 'put', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who]}`);
+  const api = (who: Who, method: 'get' | 'post' | 'put' | 'delete', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who]}`);
   const pub = (k: string, method: 'get' | 'post' | 'patch', path: string) => request(server())[method](`/api/v1/public${path}`).set('Authorization', `Bearer ${keys[k].key}`);
   const asOrg = (k: 'A' | 'B') => ({ organizationId: org[k].id, isSuperAdmin: false });
   const inA = <T,>(fn: (tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0]) => Promise<T>) => tenantPrisma.forTenant(asOrg('A'), fn);
@@ -69,13 +69,16 @@ describe('Item 103: custom objects, part 3', () => {
       ids.blr = (await tx.location.create({ data: { ...o, legalEntityId: ids.kf, name: 'Bengaluru', code: 'BLR', address: {}, country: 'IN', state: 'IN-KA', timezone: 'Asia/Kolkata' } })).id;
     });
     const passwordHash = await argon2.hash(PASSWORD);
-    const roster: [Who, 'A' | 'B', string][] = [['admin', 'A', 'org_admin'], ['adminB', 'B', 'org_admin'], ['hr', 'A', 'panel']];
+    const roster: [Who, 'A' | 'B', string][] = [['admin', 'A', 'org_admin'], ['adminB', 'B', 'org_admin'], ['hr', 'A', 'panel'], ['clerk', 'A', 'panel']];
     for (const [who, k, role] of roster) users[who] = (await tenantPrisma.forTenant(asOrg(k), (tx) => tx.user.create({ data: { organizationId: org[k].id, email: `${who}-${run}@co3.test`, name: `${who} ${run}`, passwordHash, role } }))).id;
     for (const [who, k] of roster) token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org[k].slug, email: `${who}-${run}@co3.test`, password: PASSWORD }).expect(200)).body.accessToken;
     // van: a vehicle per place, with an Internal colour, a Confidential note and a permit file.
     await define('admin', 'van', { scopeModel: 'entity', titleField: 'plate' }, [f('plate', { required: true, unique: true, indexed: true }), f('site', { type: 'location', required: true }), f('colour', { dataClass: 'internal' }), f('owner_note', { dataClass: 'confidential' }), f('permit', { type: 'file', dataClass: 'internal' })]);
     await define('adminB', 'van', { scopeModel: 'entity', titleField: 'plate' }, [f('plate', { required: true })]);
     ids.van1 = (await api('admin', 'post', '/objects/van/records').send({ values: { plate: `KA01-${run}`, site: ids.blr, colour: 'White', owner_note: `secret-${run}` } }).expect(201)).body.id;
+    // clerk: a role that adds and changes vans everywhere (the per-role layout tests).
+    ids.clerkRole = (await inA((tx) => tx.permissionProfile.create({ data: { organizationId: org.A.id, name: `Fleet clerk ${run}`, permissionsJson: JSON.stringify(['obj.van.view', 'obj.van.create', 'obj.van.edit']) } }))).id;
+    await inA((tx) => tx.roleGrant.create({ data: { organizationId: org.A.id, userId: users.clerk!, permissionProfileId: ids.clerkRole, validFrom: new Date('2025-01-01T00:00:00Z'), status: 'active', reason: 'Test', scopeType: 'tenant' } }));
     await makeKey('full', 'A', ['obj.van.view', 'obj.van.create', 'obj.van.edit']);
     await makeKey('reader', 'A', ['obj.van.view']);
     await makeKey('exams', 'A', ['exams.read']);
@@ -175,4 +178,150 @@ describe('Item 103: custom objects, part 3', () => {
     await api('admin', 'post', '/organizations/integrations/api-keys').send({ name: 'Bad', scopes: ['obj.van.delete'], days: 30 }).expect(400);
     await api('admin', 'post', '/organizations/integrations/api-keys').send({ name: 'Ghost', scopes: ['obj.ghost.view'], days: 30 }).expect(400);
   });
+
+  it('layouts per role: a role layout wins for its holders; rules require and lock; a layout never opens a field', async () => {
+    const lay = (q = '') => api('admin', 'get', `/objects/van/layouts${q}`);
+    const base = (await lay().expect(200)).body;
+    expect(base.roles.map((r: { id: string }) => r.id)).toContain(ids.clerkRole);
+    const mine = (await lay(`?role=${ids.clerkRole}`).expect(200)).body;
+    expect(mine.desk).toMatchObject({ inherited: true, saved: false, version: 0 });
+    await lay(`?role=${randomUUID()}`).expect(404); // not a role of this company
+    // The clerk's desk layout locks the colour and, when the plate starts KA99, requires the owner note's neighbour (colour).
+    const sections = mine.desk.sections.map((s: { fields: { key: string }[] }) => ({ ...s, fields: s.fields.map((x) => (x.key === 'colour' ? { ...x, locked: true } : x)) }));
+    const when = { id: 'g1', join: 'and', items: [{ id: 'c1', field: 'plate', operator: 'contains', value: 'KA99' }] };
+    const save = (body: Record<string, unknown>) => api('admin', 'put', '/objects/van/layouts/desk').send({ sections, version: 0, roleId: ids.clerkRole, ...body });
+    expect((await save({ rules: [{ id: 'r1', when, then: [{ action: 'hide', field: 'plate' }] }] }).expect(400)).body.message).toMatch(/required/); // plate is required: never hidden
+    expect((await save({ rules: [{ id: 'r1', when, then: [{ action: 'set', field: 'colour', value: 'x' }] }] }).expect(400)).body.message).toMatch(/shows, hides, requires or locks/);
+    const saved = (await save({ rules: [{ id: 'r1', when, then: [{ action: 'require', field: 'colour' }] }] }).expect(200)).body;
+    expect(saved).toMatchObject({ saved: true, inherited: false, version: 1 });
+    await save({ rules: [] }).expect(409); // a second "first save" of the same role and device
+    // The clerk's record pages carry their role's layout; the default stays for everyone else.
+    const clerkList = (await api('clerk', 'get', '/objects/van/records').expect(200)).body;
+    expect(clerkList.layouts.desk.rules).toHaveLength(1);
+    expect((await api('admin', 'get', '/objects/van/records').expect(200)).body.layouts.desk.rules).toEqual([]);
+    // Lock: the clerk cannot change the colour; the System Admin can.
+    const rec = (await api('clerk', 'post', '/objects/van/records').send({ values: { plate: `KA05-${run}`, site: ids.blr } }).expect(201)).body.id;
+    const got = (await api('clerk', 'get', `/objects/van/records/${rec}`).expect(200)).body.record;
+    expect((await api('clerk', 'put', `/objects/van/records/${rec}`).send({ values: { colour: 'Grey' }, version: got.version }).expect(403)).body.message).toMatch(/Locked on this object's page layout: colour/);
+    await api('admin', 'put', `/objects/van/records/${rec}`).send({ values: { colour: 'Grey' }, version: got.version }).expect(200);
+    // Require (rule): on the clerk's layout a KA99 plate needs the colour (a lock governs changes, not a new record).
+    expect((await api('clerk', 'post', '/objects/van/records').send({ values: { plate: `KA99-${run}`, site: ids.blr } }).expect(400)).body.errors).toHaveProperty('colour');
+    await api('clerk', 'post', '/objects/van/records').send({ values: { plate: `KA99-${run}`, site: ids.blr, colour: 'Blue' } }).expect(201);
+    await api('admin', 'post', '/objects/van/records').send({ values: { plate: `KA98-${run}`, site: ids.blr } }).expect(201); // the admin's layout is the default (no rule)
+    // Preview as role: field access closes the owner note to the clerk's role, and the colour is locked by the layout.
+    await markSteppedUp(tenantPrisma, token.admin!);
+    await api('admin', 'post', '/access/field-access/changes').send({ field: 'obj:van.owner_note', audience: `role:${ids.clerkRole}`, level: 'hidden', reach: 'own', reason: 'Owner notes are the fleet manager only.' }).expect(201);
+    const pv = (await api('admin', 'get', `/objects/van/layouts-preview?role=${ids.clerkRole}&device=desk`).expect(200)).body;
+    const byKey = Object.fromEntries(pv.fields.map((x: { key: string }) => [x.key, x]));
+    expect(pv).toMatchObject({ role: { id: ids.clerkRole }, layoutOf: 'role', canOpen: true });
+    expect(byKey.owner_note).toMatchObject({ level: 'hidden', reason: 'access' });
+    expect(byKey.colour).toMatchObject({ level: 'view', locked: true, reason: null });
+    expect(byKey.plate).toMatchObject({ level: 'edit', reason: null });
+    // A layout that shows the Confidential field does not open it: the gate still hides it for the clerk.
+    const shown = sections.map((s: { fields: { key: string }[] }) => ({ ...s, fields: s.fields.map((x) => ({ key: x.key, ...(x.key === 'colour' ? { locked: true } : {}) })) }));
+    await api('admin', 'put', '/objects/van/layouts/desk').send({ sections: shown, version: 1, roleId: ids.clerkRole, rules: [] }).expect(200);
+    const one = (await api('clerk', 'get', `/objects/van/records/${ids.van1}`).expect(200)).body.record;
+    expect(one.values).not.toHaveProperty('owner_note');
+    await api('admin', 'get', '/objects/van/layouts-preview').expect(400); // a role is needed
+    // Reset: the role goes back to the default; another company cannot reset this company's role layout.
+    await api('adminB', 'delete', `/objects/van/layouts/desk?role=${ids.clerkRole}`).expect(404);
+    expect((await api('admin', 'delete', `/objects/van/layouts/desk?role=${ids.clerkRole}`).expect(200)).body).toEqual({ reset: true });
+    expect((await lay(`?role=${ids.clerkRole}`).expect(200)).body.desk.inherited).toBe(true);
+    const got2 = (await api('clerk', 'get', `/objects/van/records/${rec}`).expect(200)).body.record;
+    await api('clerk', 'put', `/objects/van/records/${rec}`).send({ values: { colour: 'Teal' }, version: got2.version }).expect(200);
+    const audits = await inA((tx) => tx.auditLog.findMany({ where: { action: { in: ['custom_object.layout_saved', 'custom_object.layout_reset'] } } }));
+    expect(audits.map((a) => a.action)).toEqual(expect.arrayContaining(['custom_object.layout_saved', 'custom_object.layout_reset']));
+  });
+
+  it('history: old and new values field by field; Confidential says "changed"; a field hidden from the viewer has no values', async () => {
+    const id = (await api('admin', 'post', '/objects/van/records').send({ values: { plate: `KA20-${run}`, site: ids.blr, colour: 'White', owner_note: `n1-${run}` } }).expect(201)).body.id;
+    const v1 = (await api('admin', 'get', `/objects/van/records/${id}`).expect(200)).body.record.version;
+    await api('admin', 'put', `/objects/van/records/${id}`).send({ values: { colour: 'Red', owner_note: `n2-${run}` }, version: v1 }).expect(200);
+    const h = (await api('admin', 'get', `/objects/van/records/${id}`).expect(200)).body.history;
+    expect(h).toHaveLength(2);
+    expect(h[0].changes).toEqual(expect.arrayContaining([{ field: 'colour', label: 'colour', from: 'White', to: 'Red' }, { field: 'owner_note', label: 'owner note', changed: true }]));
+    expect(JSON.stringify(h)).not.toContain(`n1-${run}`);
+    expect(JSON.stringify(await inA((tx) => tx.customRecordChange.findMany({ where: { recordId: id } })))).not.toContain(`n2-${run}`); // never stored
+    // The clerk's role is capped to Hidden on the colour: their history names the change, without values.
+    await markSteppedUp(tenantPrisma, token.admin!);
+    await api('admin', 'post', '/access/field-access/changes').send({ field: 'obj:van.colour', audience: `role:${ids.clerkRole}`, level: 'hidden', reach: 'company', reason: 'Fleet clerks do not need it.' }).expect(201);
+    const hc = (await api('clerk', 'get', `/objects/van/records/${id}`).expect(200)).body.history;
+    expect(hc[0].changes).toEqual(expect.arrayContaining([{ field: 'colour', label: 'colour', changed: true }]));
+    expect(JSON.stringify(hc)).not.toContain('White');
+    // Another company never reads these rows.
+    expect(await tenantPrisma.forTenant(asOrg('B'), (tx) => tx.customRecordChange.count({ where: { recordId: id } }))).toBe(0);
+  });
+
+  it('picker: link, place and cost centre options are searched and paged; only records the viewer sees', async () => {
+    await define('admin', 'trip', { scopeModel: 'entity', titleField: 'name' }, [f('name', { required: true }), f('site', { type: 'location', required: true }), f('van', { type: 'record', relation: { to: 'van' } }), f('note')]);
+    for (let i = 0; i < 21; i++) await api('admin', 'post', '/objects/van/records').send({ values: { plate: `PG${String(i).padStart(2, '0')}-${run}`, site: ids.blr } }).expect(201);
+    const p1 = (await api('admin', 'get', '/objects/trip/records/pick?field=van&q=PG').expect(200)).body;
+    expect(p1).toMatchObject({ page: 1, more: true });
+    expect(p1.options).toHaveLength(20);
+    const p2 = (await api('admin', 'get', '/objects/trip/records/pick?field=van&q=PG&page=2').expect(200)).body;
+    expect(p2).toMatchObject({ page: 2, more: false });
+    expect(p2.options).toHaveLength(1);
+    expect(new Set([...p1.options, ...p2.options].map((x: { value: string }) => x.value)).size).toBe(21);
+    expect((await api('admin', 'get', '/objects/trip/records/pick?field=van&q=%25_').expect(200)).body.options).toEqual([]); // % and _ are plain text
+    expect((await api('admin', 'get', '/objects/trip/records/pick?field=site&q=bengal').expect(200)).body.options).toEqual([{ value: ids.blr, label: 'Bengaluru' }]);
+    await api('admin', 'get', '/objects/trip/records/pick?field=note').expect(400); // not a picker field
+    await api('hr', 'get', '/objects/trip/records/pick?field=van').expect(403); // cannot open trips
+    await api('adminB', 'get', '/objects/trip/records/pick?field=van').expect(404); // another company has no trip object
+    // PLT-22 Relationships: the van object lists the trip's link into it.
+    expect((await api('admin', 'get', '/objects/van').expect(200)).body.incoming).toEqual([{ key: 'trip', label: 'trip', field: 'van' }]);
+  });
+
+  it('list: title search; saved views (own, shared by a System Admin only); a view never widens the list', async () => {
+    const found = (await api('admin', 'get', `/objects/van/records?search=${encodeURIComponent(`PG0`)}`).expect(200)).body;
+    expect(found.rows.length).toBe(10);
+    expect(found.rows.every((r: { title: string }) => r.title.startsWith('PG0'))).toBe(true);
+    expect((await api('admin', 'get', '/objects/van/records?search=%25').expect(200)).body.rows).toEqual([]); // % is plain text
+    const mine = (await api('clerk', 'post', '/objects/van/records/views').send({ name: 'PG vans', query: { search: 'PG', sort: 'title', dir: 'asc', columns: ['plate', 'site'] } }).expect(201)).body;
+    expect(mine).toMatchObject({ name: 'PG vans', shared: false, mine: true, query: { search: 'PG', sort: 'title', dir: 'asc', columns: ['plate', 'site'] } });
+    await api('clerk', 'post', '/objects/van/records/views').send({ name: 'PG vans', query: {} }).expect(409);
+    await api('clerk', 'post', '/objects/van/records/views').send({ name: 'Everyone', shared: true, query: {} }).expect(403);
+    await api('clerk', 'post', '/objects/van/records/views').send({ name: 'Bad', query: { columns: ['ghost'] } }).expect(400);
+    await api('clerk', 'post', '/objects/van/records/views').send({ name: 'Bad', query: { filterField: 'colour', filterValue: 'x' } }).expect(400); // not filterable
+    await api('clerk', 'post', '/objects/van/records/views').send({ name: 'Bad', query: { evil: 1 } }).expect(400);
+    const shared = (await api('admin', 'post', '/objects/van/records/views').send({ name: 'All vans', shared: true, query: { sort: 'updated_at' } }).expect(201)).body;
+    const seen = (await api('clerk', 'get', '/objects/van/records/views').expect(200)).body;
+    expect(seen.map((v: { name: string }) => v.name)).toEqual(['All vans', 'PG vans']);
+    expect((await api('admin', 'get', '/objects/van/records/views').expect(200)).body.map((v: { name: string }) => v.name)).toEqual(['All vans']); // the clerk's own view is theirs
+    await api('clerk', 'post', `/objects/van/records/views/${shared.id}/delete`).expect(404); // not theirs
+    await api('hr', 'get', '/objects/van/records/views').expect(403);
+    await api('clerk', 'post', `/objects/van/records/views/${mine.id}/delete`).expect(200);
+    await api('admin', 'post', `/objects/van/records/views/${shared.id}/delete`).expect(200);
+  });
+
+  it('import: a dry run checks every row as "New" and saves nothing; an import is all or nothing; limits; audited', async () => {
+    const csv = (rows: string[]) => Buffer.from(['plate,site,colour', ...rows].join('\n'));
+    const up = (who: Who, body: Buffer, dry = true, name = 'vans.csv') => request(server()).post(`/api/v1/objects/van/records/import?dryRun=${dry}`).set('Authorization', `Bearer ${token[who]}`).attach('file', body, name);
+    const before = (await api('admin', 'get', '/objects/van/records').expect(200)).body.total;
+    const dry = (await up('admin', csv([`IM1-${run},Bengaluru,Red`, `IM2-${run},BLR,`, `KA01-${run},Bengaluru,Red`, `IM3-${run},Nowhere,Red`, `,Bengaluru,Red`])).expect(201)).body;
+    expect(dry).toMatchObject({ rows: 5, ok: 2, saved: 0, dryRun: true });
+    expect(dry.errors.map((e: { row: number }) => e.row)).toEqual([4, 5, 6]);
+    expect(dry.errors[0].message).toMatch(/already used/); // the unique plate
+    expect(dry.errors[1].message).toMatch(/no place named "Nowhere"/);
+    expect(dry.errors[2].message).toMatch(/^plate:/);
+    expect((await api('admin', 'get', '/objects/van/records').expect(200)).body.total).toBe(before);
+    // With errors nothing is saved, even when not a dry run.
+    expect((await up('admin', csv([`IM1-${run},Bengaluru,Red`, `IM3-${run},Nowhere,Red`]), false).expect(201)).body).toMatchObject({ ok: 1, saved: 0 });
+    expect((await api('admin', 'get', '/objects/van/records').expect(200)).body.total).toBe(before);
+    const done = (await up('admin', csv([`IM1-${run},Bengaluru,Red`, `IM2-${run},BLR,`]), false).expect(201)).body;
+    expect(done).toMatchObject({ rows: 2, ok: 2, saved: 2, errors: [] });
+    expect((await api('admin', 'get', '/objects/van/records').expect(200)).body.total).toBe(before + 2);
+    // The same field access as "New": a column the writer may not set fails its rows (the clerk's colour is Hidden).
+    expect((await up('clerk', csv([`IM5-${run},Bengaluru,Red`])).expect(201)).body.errors[0].message).toMatch(/You may not set: colour/);
+    await up('hr', csv([`IM6-${run},Bengaluru,`])).expect(403); // cannot open vans
+    // Limits and bad files.
+    expect((await up('admin', Buffer.from('plate,ghost\nX,1')).expect(400)).body.message).toMatch(/ghost/);
+    expect((await up('admin', Buffer.from(['plate,site', ...Array.from({ length: 501 }, (_, i) => `L${i},BLR`)].join('\n'))).expect(400)).body.message).toMatch(/500 rows/);
+    await up('admin', Buffer.from('plate,site\n')).expect(400);
+    const audits = await inA((tx) => tx.auditLog.findMany({ where: { action: { in: ['custom_record.imported', 'custom_record.import_checked'] } } }));
+    expect(audits.filter((a) => a.action === 'custom_record.imported')).toHaveLength(1);
+    expect(audits.map((a) => a.metadataJson).join()).not.toContain('IM1-'); // counts, never values
+    const changes = await inA((tx) => tx.customRecordChange.count({ where: { via: 'import' } }));
+    expect(changes).toBe(2);
+  });
 });
+

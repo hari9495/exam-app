@@ -32,7 +32,7 @@ async function objectFields(tx: Tx, org: string, only?: readonly string[]): Prom
     }
   });
 }
-const keysOf = (json: string): string[] => {
+export const keysOf = (json: string): string[] => {
   try {
     const k = JSON.parse(json);
     return Array.isArray(k) ? k.filter((x): x is string => typeof x === 'string') : [];
@@ -66,7 +66,7 @@ export class FieldAccessService {
   }
 
   /** The roles a user holds today (their permission profile and active role grants), with each role's keys. */
-  private async roles(tx: Tx, org: string, userId: string | null): Promise<{ id: string; keys: string[] }[]> {
+  async roles(tx: Tx, org: string, userId: string | null): Promise<{ id: string; keys: string[] }[]> {
     if (!userId) return [];
     const today = new Date(`${todayIst()}T00:00:00Z`);
     const user = await tx.user.findFirst({ where: { id: userId, organizationId: org }, select: { permissionProfileId: true } });

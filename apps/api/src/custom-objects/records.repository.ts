@@ -8,8 +8,9 @@ import type { Slot } from './object-rules';
 // fails if another file queries the table.
 
 /** The records table, its unique index and its links, by name (the whole-company export skips them in its generic pass: a
- * link of a Confidential field would give its value away; Public and Internal links are in each record's data). */
-export const RECORD_TABLES: readonly string[] = ['custom_records', 'custom_record_uniques', 'custom_record_links'];
+ * link of a Confidential field would give its value away; Public and Internal links are in each record's data; history
+ * holds old values the admin caps would hide). */
+export const RECORD_TABLES: readonly string[] = ['custom_records', 'custom_record_uniques', 'custom_record_links', 'custom_record_changes'];
 
 export interface RecordRow {
   id: string;
@@ -33,9 +34,14 @@ export interface RecordRow {
 const COLUMNS = Prisma.sql`cr.id::text, cr.object_id::text, cr.schema_version, cr.data, cr.protected, cr.title, cr.person_id::text, cr.owner_user_id::text,
   cr.legal_entity_id::text, cr.location_id::text, cr.department_id::text, cr.version, cr.created_by::text, cr.created_at, cr.updated_by::text, cr.updated_at`;
 
+/** A LIKE pattern for words typed by a person: \, % and _ match themselves. */
+const likeOf = (q: string) => `%${q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+
 export interface ListQuery {
   filter?: { slot: Slot; value: string | number } | null;
   sort?: { slot: Slot | 'updated_at' | 'title'; dir: 'asc' | 'desc' };
+  /** Part 3: words in the title (% and _ are plain text). */
+  search?: string | null;
   limit: number;
   offset: number;
 }
@@ -43,7 +49,8 @@ export interface ListQuery {
 /** A page of an object's records the scope predicate lets through, and the count (capped at 10,000). */
 export async function listRecords(tx: Tx, c: CompanyContext, objectId: string, scope: Prisma.Sql, q: ListQuery): Promise<{ rows: RecordRow[]; total: number }> {
   const where = Prisma.sql`cr.organization_id = ${c.organizationId}::uuid AND cr.object_id = ${objectId}::uuid AND cr.deleted_at IS NULL AND (${scope})
-    ${q.filter ? Prisma.sql`AND cr.${Prisma.raw(q.filter.slot)} = ${q.filter.slot === 'idx_num1' ? Prisma.sql`${Number(q.filter.value)}::numeric` : q.filter.slot === 'idx_date1' ? Prisma.sql`${String(q.filter.value)}::date` : Prisma.sql`${String(q.filter.value)}`}` : Prisma.empty}`;
+    ${q.filter ? Prisma.sql`AND cr.${Prisma.raw(q.filter.slot)} = ${q.filter.slot === 'idx_num1' ? Prisma.sql`${Number(q.filter.value)}::numeric` : q.filter.slot === 'idx_date1' ? Prisma.sql`${String(q.filter.value)}::date` : Prisma.sql`${String(q.filter.value)}`}` : Prisma.empty}
+    ${q.search ? Prisma.sql`AND lower(cr.title) LIKE ${likeOf(q.search)}` : Prisma.empty}`;
   const sort = q.sort ?? { slot: 'updated_at', dir: 'desc' };
   const order = Prisma.sql`ORDER BY cr.${Prisma.raw(sort.slot)} ${Prisma.raw(sort.dir === 'asc' ? 'ASC' : 'DESC')} NULLS LAST, cr.id`;
   const rows = await tx.$queryRaw<RecordRow[]>`SELECT ${COLUMNS} FROM custom_records cr WHERE ${where} ${order} LIMIT ${q.limit} OFFSET ${q.offset}`;
@@ -166,9 +173,9 @@ export async function linkingRecords(tx: Tx, c: CompanyContext, objectId: string
 }
 
 /** Search: titles that contain the text (% and _ are literal, escaped for LIKE; title only: never Personal or above, design note §5), in scope. */
-export async function searchTitles(tx: Tx, c: CompanyContext, objectId: string, q: string, scope: Prisma.Sql, limit: number): Promise<RecordRow[]> {
-  const like = `%${q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+export async function searchTitles(tx: Tx, c: CompanyContext, objectId: string, q: string, scope: Prisma.Sql, limit: number, offset = 0): Promise<RecordRow[]> {
+  const like = likeOf(q);
   return tx.$queryRaw<RecordRow[]>`SELECT ${COLUMNS} FROM custom_records cr
     WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.object_id = ${objectId}::uuid AND cr.deleted_at IS NULL AND cr.title IS NOT NULL AND lower(cr.title) LIKE ${like} AND (${scope})
-    ORDER BY cr.updated_at DESC, cr.id LIMIT ${limit}`;
+    ORDER BY cr.updated_at DESC, cr.id LIMIT ${limit} OFFSET ${offset}`;
 }

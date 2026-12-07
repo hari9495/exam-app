@@ -67,6 +67,7 @@ const GATED: Record<string, string | RegExp> = {
   'custom-objects/custom-objects.service.ts#openFile': '',
   'custom-objects/custom-objects.service.ts#exportCsv': '',
   'custom-objects/custom-objects.service.ts#search': 'custom-objects/custom-objects.service.ts#titlesOf',
+  'custom-objects/custom-objects.service.ts#pickOptions': 'custom-objects/custom-objects.service.ts#titlesOf',
 };
 
 const JOINER = "a joiner before day one: not an employee record (field access governs employee records); the joining flow's own keys apply";

@@ -16852,6 +16852,37 @@ model CustomRecordLink {
   @@map("custom_record_links")
 }
 
+/// Item 103 part 3: field-by-field record history (old and new values for Public, Internal and Personal fields only;
+/// Confidential and Special say "changed"). Redacted again for each viewer on read.
+model CustomRecordChange {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  objectId       String   @map("object_id") @db.Uuid
+  recordId       String   @map("record_id") @db.Uuid
+  changedAt      DateTime @default(now()) @map("changed_at") @db.Timestamptz(3)
+  changedBy      String?  @map("changed_by") @db.Uuid
+  via            String   @default("ui") @db.VarChar(8)
+  changes        Json     @default("[]")
+
+  @@index([organizationId, recordId, changedAt(sort: Desc)], map: "custom_record_changes_record_idx")
+  @@map("custom_record_changes")
+}
+
+/// Item 103 part 3 (PLT-26): a saved list view (search, filter, sort, columns); own, or shared by a System Admin.
+model CustomObjectView {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  objectId       String   @map("object_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  name           String   @db.VarChar(80)
+  shared         Boolean  @default(false)
+  query          Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, objectId, userId, name], map: "custom_object_views_name_key")
+  @@map("custom_object_views")
+}
+
 /// Item 103 part 2 (PLT-23): an object's page layout per device (sections, order, hidden and locked fields).
 model CustomObjectLayout {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -16862,7 +16893,10 @@ model CustomObjectLayout {
   version        Int      @default(1)
   updatedBy      String?  @map("updated_by") @db.Uuid
   updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// Part 3: the role this layout is for (null: the default for everyone); partial unique indexes in the migration SQL.
+  roleId         String?  @map("role_id") @db.Uuid
+  /// Part 3: the forms engine's show / hide / require / lock rules (at most 40).
+  rules          Json     @default("[]")
 
-  @@unique([organizationId, objectId, device], map: "custom_object_layouts_object_device_key")
   @@map("custom_object_layouts")
 }
