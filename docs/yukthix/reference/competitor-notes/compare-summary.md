@@ -1177,3 +1177,16 @@ Report builder design note (`report-builder-design.md`, item 105) questions, 4 D
 - 3078: schedules go only to people inside the company. Suggested answer: yes.
 - 3079: a read replica. Suggested answer: not in the first release; a seam for later.
 - Founder answer (4 Dec 2026): "ok for all" (suggested answers accepted).
+
+Copilot design note (`copilot-design.md`, plan group 9) questions, 7 Dec 2026 (answers as in the note's last section):
+- 3090: the copilot runs on the company's AI and credits; Ask YukthiX help stays on YukthiX's account. Suggested answer: yes.
+- 3091: off by default; a System Admin switches it on for the company. Suggested answer: yes.
+- 3092: version 1 allow-list per section 4.1 (own leave, attendance, requests, policies; apply / withdraw leave, regularise, raise a request, draft a claim). Suggested answer: yes.
+- 3093: no pay figures to the model in version 1. Suggested answer: yes.
+- 3094: keep conversations 30 days after the last message (company setting 7 to 90). Suggested answer: yes.
+- 3095: YukthiX staff never read copilot conversations. Suggested answer: yes.
+- 3096: 30 turns an hour and 150 a day per person, company-adjustable within a range. Suggested answer: yes.
+- 3097: only providers that don't train on the data and process in an allowed region (India by default). Suggested answer: yes.
+- 3098: in chat apps, confirm only read answers and leave applications; everything else opens the app. Suggested answer: yes.
+- 3099: managers may ask who in their team is off, never why. Suggested answer: yes.
+- Founder answer (7 Dec 2026): "ok for all", after asking what the copilot is.
