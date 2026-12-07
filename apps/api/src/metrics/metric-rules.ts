@@ -53,7 +53,7 @@ export interface EventRow {
 }
 
 // Part 5: more sources (report-builder-design.md §8): expense claims, learning enrolments, performance reviews, payslips.
-export type Source = 'workforce' | 'leave' | 'attendance' | 'expense' | 'learning' | 'performance' | 'pay' | 'desk';
+export type Source = 'workforce' | 'leave' | 'attendance' | 'expense' | 'learning' | 'performance' | 'pay' | 'desk' | `object:${string}`;
 export type Unit = 'people' | 'count' | 'percent' | 'days' | 'number';
 
 export interface MetricDef {

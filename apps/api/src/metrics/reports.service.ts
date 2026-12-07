@@ -52,6 +52,8 @@ import { MetricsService } from "./metrics.service";
 import { ShownSetsService } from "./shown-sets.service";
 import { monthSets, spanOf } from "./shown-sets";
 import { calcLookup, keysOf } from "./calc-metrics.store";
+import { objectMetrics } from "./object-sources";
+import { CustomObjectsService } from "../custom-objects/custom-objects.service";
 import { toCsv, toXlsx } from "../expenses/reports.service";
 import {
   LIMITS,
@@ -73,6 +75,8 @@ import {
   sourceOf,
   type CustomDef,
   type ReportPlan,
+  type ReportSource,
+  type ObjectMetric,
 } from "./report-rules";
 
 // Report builder part 2 (ANL-05; report-builder-design.md §3-§5; answers 3074-3077): build, save, share and run reports
@@ -145,10 +149,20 @@ export class ReportsService {
     private readonly metrics: MetricsService,
     private readonly crypto: OrgSecretsCryptoService,
     private readonly shown: ShownSetsService,
+    private readonly objects: CustomObjectsService,
   ) {}
 
   private async viewer(user: ScopeUser): Promise<Viewer> {
+    // Part 5: the view key of each custom object that is a source (restricted objects never are).
+    const objectKeys = user.organizationId
+      ? (
+          await this.tenantPrisma.forTenant({ organizationId: user.organizationId, isSuperAdmin: false }, (tx) =>
+            tx.customObject.findMany({ where: { organizationId: user.organizationId!, status: "active", publishedVersion: { not: null }, scopeModel: { not: "restricted" } }, select: { key: true } }),
+          )
+        ).map((o) => `obj.${o.key}.view`)
+      : [];
     const v = await buildViewer(this.prisma, this.tenantPrisma, user, [
+      ...objectKeys,
       ...REPORT_SCOPE_KEYS,
       ...REPORT_RECORD_KEYS,
       ...BASE_KEYS,
@@ -161,7 +175,45 @@ export class ReportsService {
       throw new ForbiddenException(
         "Reports run only in your own session, not while acting for someone or in a support session.",
       );
+    // The report screens open to a holder of a source's key: a built-in one, or a custom object's view key (the
+    // route no longer lists them, as objects are the company's own).
+    if (![...REPORT_SCOPE_KEYS, ...objectKeys].some((k) => has(v, k)) && user.role !== "org_admin")
+      throw new ForbiddenException(`Missing any of required permission(s): ${REPORT_SCOPE_KEYS.join(", ")}`);
+    // A System Admin reads every object company-wide (object-scope.ts), so its figures too.
+    if (user.role === "org_admin" && objectKeys.length) {
+      const scopes = new Map(v.scopes);
+      for (const k of objectKeys) scopes.set(k, [{ type: "tenant", id: null }]);
+      return { ...v, grants: new Set([...v.grants, ...objectKeys]), scopes };
+    }
     return v;
+  }
+
+  /**
+   * Part 4's calculated metrics and part 5's custom object figures, read once per request. An object's figures follow
+   * its published definition (no versions to pin), so a saved report always gets them current.
+   */
+  private async lookup(tx: Tx, org: string) {
+    const look = await calcLookup(tx, org);
+    const objects: MetricDef[] = await objectMetrics(tx, org);
+    return { ...look, published: [...look.published, ...objects], pinned: (pins: Record<string, number>) => [...look.pinned(pins), ...objects] };
+  }
+
+  /**
+   * Part 5: a custom object's records as the source's rows, through the object's ONE scope predicate and field access
+   * (custom-objects.service.ts reportRows). The people counted for the minimum are the records' people (else the
+   * records): each one once on every month-end, so a group is its number of people or records, never a headcount.
+   */
+  private async objectRows(tx: Tx, c: CompanyContext, v: Viewer, key: string, days: string[], plan: ReportPlan) {
+    const used = [...new Set([...plan.groupBy, ...filterFields(plan.filters), ...(plan.sort ? [plan.sort.field] : [])])]
+      .filter((k) => k.startsWith("objf:"))
+      .map((k) => k.slice("objf:".length));
+    const sumOf = `object.${key}.sum.`;
+    const sums = plan.measures.filter((m) => m.startsWith(sumOf)).map((m) => m.slice(sumOf.length));
+    const events: EventRow[] = await this.objects.reportRows(tx, c, v, key, `${days[0]!.slice(0, 7)}-01`, days[days.length - 1]!, used, sums);
+    const first = new Map<string, EventRow>();
+    for (const e of events) if (!first.has(e.emp)) first.set(e.emp, e);
+    const heads: HeadRow[] = days.flatMap((day) => [...first.values()].map((e) => ({ emp: e.emp, day, dims: e.dims })));
+    return { heads, events };
   }
 
   private customDefs(
@@ -232,7 +284,7 @@ export class ReportsService {
         const f = def ? customField(def) : fieldOf(g);
         return Boolean(f && offeredField(f, (k) => has(v, k)));
       };
-      const look = await calcLookup(tx, c.organizationId);
+      const look = await this.lookup(tx, c.organizationId);
       const roles = has(v, SHARE_KEY)
         ? await tx.permissionProfile.findMany({
             where: { organizationId: c.organizationId, archivedAt: null },
@@ -260,6 +312,8 @@ export class ReportsService {
           value: o,
           label: o,
         }));
+      for (const s of objectSourcesOf(look.published))
+        if (has(v, s.scopeKey)) Object.assign(values, s.choices);
       return {
         minGroup: minGroupOf(
           await settingFor(tx, c, "analytics.min_group", {
@@ -270,20 +324,20 @@ export class ReportsService {
         can: { build: has(v, BUILD_KEY), share: has(v, SHARE_KEY) },
         limits: LIMITS,
         roles,
-        sources: REPORT_SOURCES.filter((s) => has(v, s.scopeKey)).map((s) => ({
+        sources: [...REPORT_SOURCES, ...objectSourcesOf(look.published)].filter((s) => has(v, s.scopeKey)).map((s) => ({
           key: s.key,
           label: s.label,
           // Rows open records: only with a record key (security review MUST 1).
           rows: s.recordKeys.some((k) => has(v, k)),
           // Part 4: the company's calculated metrics on this source's rows, for people who hold every input's key.
           measures: [
-            ...s.measures.map((k) => metricOf(k)!),
+            ...s.measures.flatMap((k) => metricOf(k) ?? []),
             ...look.published.filter(
               (m) =>
                 m.source === s.metricSource &&
                 keysOf(m).every((k) => has(v, k)),
             ),
-          ].map(({ value: _v, ...m }) => m),
+          ].map(({ value: _v, ...m }) => ({ ...m, reportSource: undefined })),
           columns: columnsOf(s, custom).map((col) =>
             col.dim && !offered(col.key) ? { ...col, dim: false } : col,
           ),
@@ -415,7 +469,7 @@ export class ReportsService {
     calc: MetricDef[] = [],
   ) {
     await this.metrics.capRuns(tx, c);
-    const s = sourceOf(plan.source)!;
+    const s = sourceOf(plan.source, calc)!;
     if (!has(v, s.scopeKey))
       throw new ForbiddenException(
         `${s.label} reports need a key you do not hold.`,
@@ -442,16 +496,11 @@ export class ReportsService {
     if (last > todayIst().slice(0, 7) + "-31")
       throw new BadRequestException("Choose months up to this month.");
     // (1) Scope first: the source's rows in the viewer's scope for its key, on each row's own day.
-    const m0 = metricOf(s.measures[0]!)!;
-    const { heads: allHeads, events } = await this.metrics.sourceRows(
-      tx,
-      c,
-      v,
-      m0,
-      allDays,
-      own,
-      null,
-    );
+    const m0 = metricOf(s.measures[0]!) ?? calc.find((x) => x.key === s.measures[0])!;
+    const objectKey = s.key.startsWith("object:") ? s.key.slice("object:".length) : null;
+    const { heads: allHeads, events } = objectKey
+      ? await this.objectRows(tx, c, v, objectKey, allDays, plan)
+      : await this.metrics.sourceRows(tx, c, v, m0, allDays, own, null);
     const heads = allHeads;
     const rows: (HeadRow | EventRow)[] =
       s.rows === "heads" ? heads.filter((h) => h.day === last) : events;
@@ -543,7 +592,8 @@ export class ReportsService {
     const nameOf = (dim: string, id: string | null) =>
       id === null
         ? "Not set"
-        : (names.get(dim)?.get(id) ?? (governedOf(dim) ? id : "Removed"));
+        : (names.get(dim)?.get(id) ??
+          (s.choices?.[dim]?.find((o) => o.value === id)?.label ?? (governedOf(dim) || dim.startsWith("objf:") ? id : "Removed")));
     const scope = {
       companyWide: (v.scopes.get(s.scopeKey) ?? []).some(
         (x) => x.type === "tenant",
@@ -893,7 +943,7 @@ export class ReportsService {
     return this.refusedToo(ctx, null, () =>
       inCompany(this.tenantPrisma, ctx, async (tx, c) => {
         const custom = await this.customDefs(tx, c.organizationId);
-        const calc = (await calcLookup(tx, c.organizationId)).published;
+        const calc = (await this.lookup(tx, c.organizationId)).published;
         return this.execute(tx, c, v, this.parse(input, custom, calc), custom, null, LIMITS.detailRows, calc);
       }),
     );
@@ -923,10 +973,10 @@ export class ReportsService {
       },
     });
     const plan = ver!.plan as unknown as ReportPlan;
-    if (!has(v, sourceOf(plan.source)?.scopeKey ?? ""))
-      throw new NotFoundException("No such report.");
     // Part 4: calculated figures at the versions the report pinned (a number never changes silently).
-    const look = await calcLookup(tx, c.organizationId);
+    const look = await this.lookup(tx, c.organizationId);
+    if (!has(v, sourceOf(plan.source, look.published)?.scopeKey ?? ""))
+      throw new NotFoundException("No such report.");
     const pins = ver!.metricVersions as Record<string, number>;
     const calc = look.pinned(pins);
     // A report with a figure this person cannot open at all is not theirs to open (design §4).
@@ -986,20 +1036,20 @@ export class ReportsService {
         },
       });
       const custom = await this.customDefs(tx, c.organizationId);
-      const look = await calcLookup(tx, c.organizationId);
+      const look = await this.lookup(tx, c.organizationId);
       return defs.flatMap((d) => {
         const ver = vers.find(
           (x) => x.reportId === d.id && x.version === d.currentVersion,
         );
         const plan = ver?.plan as unknown as ReportPlan | undefined;
-        if (!plan || !has(v, sourceOf(plan.source)?.scopeKey ?? "")) return [];
+        if (!plan || !has(v, sourceOf(plan.source, look.published)?.scopeKey ?? "")) return [];
         const calc = look.pinned(ver!.metricVersions as Record<string, number>);
         if (!opens(v, plan, calc)) return [];
         return [
           {
             id: d.id,
             name: d.name,
-            source: sourceOf(plan.source)!.label,
+            source: sourceOf(plan.source, look.published)!.label,
             kind: plan.kind,
             chart: plan.chart,
             mine: d.ownerUserId === c.userId,
@@ -1074,9 +1124,9 @@ export class ReportsService {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const custom = await this.customDefs(tx, c.organizationId);
       // Part 4: a new or changed version pins the current published calculated metrics.
-      const current = (await calcLookup(tx, c.organizationId)).published;
+      const current = (await this.lookup(tx, c.organizationId)).published;
       const plan = this.parse(body.plan, custom, current);
-      if (!has(v, sourceOf(plan.source)!.scopeKey) || !opens(v, plan, current))
+      if (!has(v, sourceOf(plan.source, current)?.scopeKey ?? "") || !opens(v, plan, current))
         throw new ForbiddenException("You can only save reports you can run.");
       if (
         (await tx.reportDefinition.count({
@@ -1150,9 +1200,9 @@ export class ReportsService {
         );
       const custom = await this.customDefs(tx, c.organizationId);
       // Part 4: a new or changed version pins the current published calculated metrics.
-      const current = (await calcLookup(tx, c.organizationId)).published;
+      const current = (await this.lookup(tx, c.organizationId)).published;
       const plan = this.parse(body.plan, custom, current);
-      if (!has(v, sourceOf(plan.source)!.scopeKey) || !opens(v, plan, current))
+      if (!has(v, sourceOf(plan.source, current)?.scopeKey ?? "") || !opens(v, plan, current))
         throw new ForbiddenException("You can only save reports you can run.");
       const next = d.currentVersion + 1;
       const n = await tx.reportDefinition.updateMany({
@@ -1320,7 +1370,10 @@ export class ReportsService {
     let v: Viewer;
     try {
       v = await this.viewer(user);
-    } catch {
+    } catch (e) {
+      // Part 5: no source key at all is refused by the service now (it was the route's guard).
+      if (e instanceof ForbiddenException && /^Missing any/.test(e.message))
+        return { gets: "nothing", why: "Does not open this report (not shared with them, or no key for its source)" };
       return { gets: "nothing", why: "Cannot open reports now" };
     }
     try {
@@ -1340,3 +1393,10 @@ export class ReportsService {
     }
   }
 }
+
+/** Part 5: the custom object sources among a request's figures (each object once). */
+const objectSourcesOf = (calc: readonly MetricDef[]): ReportSource[] => [
+  ...new Map(
+    (calc as readonly Partial<ObjectMetric>[]).flatMap((m) => (m.reportSource ? [[m.reportSource.key, m.reportSource] as const] : [])),
+  ).values(),
+];

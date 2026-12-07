@@ -130,6 +130,10 @@ describe('buildNav: G4 report library and company documents', () => {
     expect(labels(nav(['attendance.view']), 'analytics')).toEqual(['Metric explorer', 'Metric catalogue', 'Report library', 'Schedules and exports']);
     expect(labels(nav(['people.analytics.view']), 'analytics')).toEqual(['Metric explorer', 'Metric catalogue', 'Report library']);
     expect(areas(nav(['analytics.reports.build']))).not.toContain('analytics');
+    // Part 5: a custom object's view key opens the builder and the library for that object's figures (not the explorer).
+    const assets = { objects: [{ key: 'asset', label: 'Asset', pluralLabel: 'Assets' }] };
+    expect(labels(nav(['obj.asset.view', 'analytics.reports.build'], assets), 'analytics')).toEqual(['Report builder', 'Report library']);
+    expect(areas(nav(['analytics.reports.build'], assets))).not.toContain('analytics');
     expect(areas(nav(['people.analytics.view', 'analytics.reports.build'], { support: true }))).not.toContain('analytics');
   });
 

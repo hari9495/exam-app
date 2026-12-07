@@ -43,7 +43,8 @@ export type SourceKey =
   | "learning.enrolments"
   | "performance.reviews"
   | "pay.payslips"
-  | "desk.tickets";
+  | "desk.tickets"
+  | `object:${string}`;
 export interface ReportSource {
   key: SourceKey;
   label: string;
@@ -62,7 +63,13 @@ export interface ReportSource {
   own: readonly { key: string; label: string }[];
   /** Part 5: its rows are Confidential (pay): a report on it is Confidential whatever it shows. */
   confidential?: true;
+  /** Part 5: a custom object's own columns (its places and Public or Internal choice fields), instead of the people ones. */
+  columns?: readonly ColumnInfo[];
+  /** Part 5: the options of a custom object's choice fields, for filters. */
+  choices?: Readonly<Record<string, readonly { value: string; label: string }[]>>;
 }
+/** Part 5: a custom object's figure carries its source (the company's objects are read per request, like calculated metrics). */
+export type ObjectMetric = MetricDef & { reportSource: ReportSource };
 
 export const REPORT_SOURCES: readonly ReportSource[] = [
   {
@@ -188,8 +195,9 @@ export const REPORT_SOURCES: readonly ReportSource[] = [
     own: [],
   },
 ];
-export const sourceOf = (key: string) =>
-  REPORT_SOURCES.find((s) => s.key === key);
+export const sourceOf = (key: string, calc: readonly MetricDef[] = []) =>
+  REPORT_SOURCES.find((s) => s.key === key) ??
+  (calc as readonly Partial<ObjectMetric>[]).find((m) => m.reportSource?.key === key)?.reportSource;
 export const REPORT_SCOPE_KEYS = [
   ...new Set(REPORT_SOURCES.map((s) => s.scopeKey)),
 ];
@@ -237,6 +245,7 @@ export function columnsOf(
   s: ReportSource,
   custom: readonly CustomDef[],
 ): ColumnInfo[] {
+  if (s.columns) return [...s.columns];
   const dims = new Set<string>([...PLACE_DIMS, ...Object.keys(RECORD_DIMS)]);
   return [
     ...COMMON.map((c) => ({
@@ -350,7 +359,7 @@ export function parseReport(
       "This report was made by a newer version. Reload the page.",
     );
   const s =
-    typeof input.source === "string" ? sourceOf(input.source) : undefined;
+    typeof input.source === "string" ? sourceOf(input.source, calc) : undefined;
   if (!s) throw new ReportError("Choose what the report starts from.");
   const kind = input.kind;
   if (kind !== "grouped" && kind !== "detail")
@@ -608,7 +617,7 @@ export function sensitivityOf(
 ): "Internal" | "Confidential" {
   const def = (k: string) => metricOf(k) ?? calc.find((x) => x.key === k);
   const conf =
-    sourceOf(plan.source)?.confidential === true ||
+    sourceOf(plan.source, calc)?.confidential === true ||
     plan.measures.some((m) => def(m)?.sensitivity === "Confidential") ||
     plan.columns.some((c) =>
       custom.some(

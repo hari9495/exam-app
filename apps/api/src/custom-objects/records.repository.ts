@@ -59,6 +59,13 @@ export async function getRecord(tx: Tx, c: CompanyContext, objectId: string, id:
   return row ?? null;
 }
 
+/** Report builder part 5: an object's records created from `first` to `last` (India dates) the scope predicate lets through. */
+export async function reportRecords(tx: Tx, c: CompanyContext, objectId: string, scope: Prisma.Sql, first: string, last: string): Promise<(RecordRow & { day: string })[]> {
+  const day = Prisma.sql`(cr.created_at AT TIME ZONE 'Asia/Kolkata')::date`;
+  return tx.$queryRaw<(RecordRow & { day: string })[]>`SELECT ${COLUMNS}, ${day}::text AS day FROM custom_records cr
+    WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.object_id = ${objectId}::uuid AND cr.deleted_at IS NULL AND ${day} BETWEEN ${first}::date AND ${last}::date AND (${scope})`;
+}
+
 /** The whole-company export (System Admin): live records of published objects, without `protected` or the slots. */
 export async function exportRecords(tx: Tx, c: CompanyContext, limit: number): Promise<Omit<RecordRow, 'protected'>[]> {
   return tx.$queryRaw<Omit<RecordRow, 'protected'>[]>`SELECT cr.id::text, cr.object_id::text, cr.schema_version, cr.data, cr.title, cr.person_id::text, cr.owner_user_id::text,
