@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ObjectDraft, ObjectFieldDraft } from '@yukthix/ui/frame';
 import { apiFetch, apiFetchBlob } from './api-client';
 import { useAuth } from './auth-context';
@@ -6,17 +6,19 @@ import { saveBlob } from './yx-pay';
 
 // Item 103 part 1 (custom objects): definitions (/objects, System admins) and records (/objects/:key/records: who
 // sees which record and each field's value are decided on the server).
-export function useObjects<T>(path: string | null) {
+/** `keep`: show the last answer while a new search or filter loads (the list keeps its search box). */
+export function useObjects<T>(path: string | null, keep = false) {
   const { accessToken } = useAuth();
-  return useQuery<T>({ queryKey: ['objects', path], queryFn: () => apiFetch(`/objects${path}`, {}, accessToken ?? undefined), enabled: Boolean(accessToken && path !== null), retry: false });
+  return useQuery<T>({ queryKey: ['objects', path], queryFn: () => apiFetch(`/objects${path}`, {}, accessToken ?? undefined), enabled: Boolean(accessToken && path !== null), retry: false, ...(keep ? { placeholderData: keepPreviousData } : {}) });
 }
 
 export function useObjectsWrite() {
   const { accessToken } = useAuth();
   const qc = useQueryClient();
-  return async <T = unknown>(path: string, method: 'POST' | 'PUT' = 'POST', body?: unknown): Promise<T> => {
+  return async <T = unknown>(path: string, method: 'POST' | 'PUT' | 'DELETE' | 'GET' = 'POST', body?: unknown): Promise<T> => {
     const out = (await apiFetch(`/objects${path}`, { method, ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }) }, accessToken ?? undefined)) as T;
-    await qc.invalidateQueries({ queryKey: ['objects'] });
+    // A read on demand (the layout preview) changes nothing, so nothing is fetched again.
+    if (method !== 'GET') await qc.invalidateQueries({ queryKey: ['objects'] });
     return out;
   };
 }
@@ -41,6 +43,7 @@ export interface ApiObject {
   personField: string | null;
   titleField: string | null;
   selfService: boolean;
+  sendWebhooks?: boolean;
   status: ObjectDraft['status'];
   publishedVersion: number | null;
   version: number;
@@ -54,6 +57,7 @@ export const toDraft = (o: ApiObject): ObjectDraft => ({
   personField: o.personField,
   titleField: o.titleField,
   selfService: o.selfService,
+  sendWebhooks: o.sendWebhooks,
   status: o.status,
   publishedVersion: o.publishedVersion,
   version: o.version,

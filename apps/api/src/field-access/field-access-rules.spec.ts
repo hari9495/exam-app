@@ -125,3 +125,11 @@ describe('field access rules', () => {
   });
 });
 
+
+describe('part 3 security review: an API key cap is for that key only', () => {
+  const key = 'apikey:11111111-1111-1111-1111-111111111111';
+  it('a key cap never hides the field from a person (matched or not, acting or not)', () => {
+    const r = rules({ [`obj:van.colour|${key}`]: { level: 'hidden', reach: 'company' } });
+    for (const who of [rel(), rel({ roles: roles('p1') }), rel({ admin: true }), rel({ acting: true }), rel({ manager: true })]) expect(capFor('obj:van.colour', who, r, ID)).toBe('edit');
+  });
+});

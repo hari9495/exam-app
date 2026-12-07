@@ -29,6 +29,21 @@
 .yx-shell__content:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: calc(var(--yx-focus-width) * -1); }
 .yx-shell__tabs { display: none; }
 
+/* FillPage: a screen that fits the content area on a laptop (no page scroll, rule: 1278 x 635). Its header and
+   toolbar stay put; the one child marked .yx-fill__body (or a DataTable) scrolls inside. Every wrapper between the content area and
+   the screen becomes a flex column so the height reaches it; siblings such as breadcrumbs keep their own height. */
+@media (min-width: 1024px) and (min-height: 480px) {
+  .yx-shell__content:has(.yx-fill), .yx-shell__content :has(.yx-fill) { display: flex; flex-direction: column; }
+  .yx-shell__content :has(.yx-fill), .yx-fill { flex: 1 1 auto; min-height: 0; }
+  .yx-shell__content:has(.yx-fill) > :not(.yx-fill):not(:has(.yx-fill)), .yx-shell__content :has(.yx-fill) > :not(.yx-fill):not(:has(.yx-fill)) { flex-shrink: 0; }
+  .yx-fill { display: flex; flex-direction: column; }
+  .yx-fill > * { flex-shrink: 0; }
+  .yx-fill > :is(.yx-fill__body, .yx-table) { flex: 0 1 auto; min-height: 0; overflow: auto; }
+  /* A table (the list's own card) or tabs: the bar stays, the rows or the open panel scroll. */
+  .yx-fill > :is(.yx-table, .yx-tabs.yx-fill__body) { display: flex; flex-direction: column; overflow: hidden; }
+  .yx-fill > .yx-table > .yx-table__scroll, .yx-fill > .yx-tabs.yx-fill__body > [role="tabpanel"]:not([hidden]) { flex: 0 1 auto; min-height: 0; overflow: auto; }
+}
+
 .yx-shell__skip {
   position: absolute; left: var(--yx-space-2); top: var(--yx-space-2); z-index: var(--yx-z-toast);
   transform: translateY(-200%);
@@ -327,7 +342,7 @@
 
 /* ---------- ListRow: a list row that opens something ---------- */
 .yx-list-row {
-  flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; gap: var(--yx-space-half);
+  flex: 1; min-width: 0; min-height: var(--yx-control-lg); display: flex; flex-direction: column; align-items: flex-start; gap: var(--yx-space-half);
   padding: var(--yx-space-1) var(--yx-space-2); margin: 0; text-align: left; font: inherit; color: inherit; cursor: pointer;
   background: none; border: var(--yx-border-width) solid transparent; border-radius: var(--yx-radius-control);
 }

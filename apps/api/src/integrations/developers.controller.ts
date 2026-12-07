@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req, UseGuards } fro
 import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsIn, IsString, MaxLength, MinLength } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsIn, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { TenantContext } from '@exam-platform/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { OwnSessionGuard } from '../auth/own-session.guard';
@@ -12,7 +12,7 @@ import { CurrentUserId } from '../auth/current-user-id.decorator';
 import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequireAnyPermission } from '../rbac/permissions.decorator';
 import { STRICT_AI_GENERATE_THROTTLE } from '../rate-limit-tiers';
-import { API_KEY_DAYS, API_KEY_SCOPES, DevelopersService, type Maker } from './developers.service';
+import { API_KEY_DAYS, DevelopersService, type Maker } from './developers.service';
 
 export class CreateApiKeyDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -23,8 +23,9 @@ export class CreateApiKeyDto {
 
   @IsArray()
   @ArrayNotEmpty({ message: 'Choose at least one thing the key may read.' })
-  @ArrayMaxSize(API_KEY_SCOPES.length)
-  @IsIn(API_KEY_SCOPES as unknown as string[], { each: true })
+  @ArrayMaxSize(60)
+  @IsString({ each: true })
+  @Matches(/^(candidates\.read|exams\.read|invitations\.read|obj\.[a-z][a-z0-9_]{1,39}\.(view|create|edit))$/, { each: true, message: 'A scope is candidates.read, exams.read, invitations.read or obj.<object>.view|create|edit.' })
   scopes!: string[];
 
   @IsIn(API_KEY_DAYS as unknown as number[], { message: 'A key lives 30, 90, 180 or 365 days.' })
