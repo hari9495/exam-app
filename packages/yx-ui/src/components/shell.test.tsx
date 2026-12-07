@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import {
+  ListRow,
   AppShell,
   ScopePicker,
   useKeySequences,
@@ -380,5 +381,21 @@ describe('TopBar + New (T2-F 81)', () => {
     unmount();
     render(<TopBar />);
     expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+  });
+});
+
+describe('ListRow', () => {
+  it('is one button named by its title and detail that opens on click', async () => {
+    const onClick = vi.fn();
+    render(<ListRow title="KA01 van" detail="White · Pune" onClick={onClick} />);
+    const row = screen.getByRole('button', { name: /KA01 van\s*White · Pune/ });
+    expect(row.className).toContain('yx-list-row');
+    await userEvent.click(row);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves out the detail line when there is none', () => {
+    render(<ListRow title="KA02 van" detail="" onClick={vi.fn()} />);
+    expect(document.querySelector('.yx-list-row__detail')).toBeNull();
   });
 });

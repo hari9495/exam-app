@@ -325,6 +325,16 @@
   font-size: var(--yx-text-xs); line-height: var(--yx-space-4); font-weight: var(--yx-weight-medium); font-variant-numeric: tabular-nums;
 }
 
+/* ---------- ListRow: a list row that opens something ---------- */
+.yx-list-row {
+  flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; gap: var(--yx-space-half);
+  padding: var(--yx-space-1) var(--yx-space-2); margin: 0; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: none; border: var(--yx-border-width) solid transparent; border-radius: var(--yx-radius-control);
+}
+.yx-list-row:hover { background: var(--yx-color-bg-subtle); border-color: var(--yx-color-border); }
+.yx-list-row:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: 2px; }
+.yx-list-row__detail { color: var(--yx-color-text-secondary); font-size: var(--yx-text-sm); }
+
 /* ---------- Card, DescriptionList ---------- */
 .yx-card {
   display: flex; flex-direction: column; min-width: 0;
