@@ -64,28 +64,32 @@ export class CustomObjectsService {
     private readonly store: FileStore,
   ) {}
 
-  /** Nightly: custom-object files no record holds (replaced, cleared, never attached) go a day after upload, rows and bytes. */
-  async purgeOrphanFiles(): Promise<number> {
+  /**
+   * Nightly: custom-object files no record holds (replaced, cleared, never attached) go a day after upload. Rows go in
+   * short transactions of at most `batch` (the function's cap is 200); the stored files are removed after each commit
+   * (a stored file left behind is harmless and only logged). `rounds` bounds one run per company.
+   */
+  async purgeOrphanFiles(batch = 200, rounds = 50): Promise<number> {
     const orgs = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) =>
       tx.$queryRaw<{ id: string }[]>`SELECT DISTINCT organization_id::text AS id FROM files WHERE area = 'custom-object' AND created_at < now() - interval '24 hours'`);
     let n = 0;
     for (const { id } of orgs) {
-      try {
-        // Rows go in the transaction; the bytes are dropped inside it, so a failed drop leaves the rows for the next run.
-        n += await this.tenantPrisma.forTenant({ organizationId: id, isSuperAdmin: false }, async (tx) => {
-          const refs = await tx.$queryRaw<{ ref: string }[]>`SELECT ref FROM purge_custom_object_files(${id}::uuid)`;
-          for (const r of refs) await this.store.drop(r.ref);
-          return refs.length;
-        });
-      } catch (e) {
-        this.logger.warn(`Custom-object files of ${id} not purged: ${(e as Error).message}`);
+      for (let round = 0; round < rounds; round++) {
+        let refs: { ref: string }[];
+        try {
+          refs = await this.tenantPrisma.forTenant({ organizationId: id, isSuperAdmin: false }, (tx) => tx.$queryRaw<{ ref: string }[]>`SELECT ref FROM purge_custom_object_files(${id}::uuid, ${batch}::int)`);
+        } catch (e) {
+          this.logger.warn(`Custom-object files of ${id} not purged: ${(e as Error).message}`);
+          break;
+        }
+        for (const r of refs) await this.store.drop(r.ref).catch((e: unknown) => this.logger.warn(`Stored custom-object file not removed (its row is gone): ${(e as Error).message}`));
+        n += refs.length;
+        if (refs.length < batch) break;
       }
     }
     if (n) this.logger.log(`Deleted ${n} custom-object files no record holds`);
     return n;
   }
-
-  // ------------------------------------------------------------------------------------------ definitions
 
   private async objectOr404(tx: Tx, org: string, key: string): Promise<Obj> {
     const o = await tx.customObject.findFirst({ where: { organizationId: org, key } });

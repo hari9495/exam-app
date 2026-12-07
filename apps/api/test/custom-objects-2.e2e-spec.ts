@@ -280,11 +280,25 @@ describe('Item 103: custom objects, part 2', () => {
     const stale = (await upload('admin', 'trip', 'stale').expect(201)).body.id as string;
     await inA((tx) => tx.file.updateMany({ where: { id: stale }, data: { createdAt: new Date(Date.now() - 23.5 * 3_600_000) } }));
     await add('admin', 'trip', { name: `Stale ${run}`, site: ids.blr, permit: stale }, 400);
-    expect(await app.get(CustomObjectsService).purgeOrphanFiles()).toBeGreaterThanOrEqual(2);
+    // Batches: one row a run here (the cap is 200), so the two orphans clear over two runs.
+    const gone = async () => 2 - (await inA((tx) => tx.file.count({ where: { id: { in: [lone, first] } } })));
+    await app.get(CustomObjectsService).purgeOrphanFiles(1, 1);
+    expect(await gone()).toBe(1);
+    await app.get(CustomObjectsService).purgeOrphanFiles(1, 1);
+    expect(await gone()).toBe(2);
+    await app.get(CustomObjectsService).purgeOrphanFiles();
     const left = (await inA((tx) => tx.file.findMany({ where: { id: { in: [lone, first, second, ids.permit, stale] } }, select: { id: true } }))).map((x) => x.id).sort();
     expect(left).toEqual([second, ids.permit, stale].sort()); // held files stay; the 23.5-hour upload is not due yet
     for (const { storageRef } of refs) await expect(app.get(FileStore).get(storageRef)).rejects.toThrow();
-    await expect(tenantPrisma.forTenant({ organizationId: org.B.id, isSuperAdmin: false }, (tx) => tx.$queryRawUnsafe(`SELECT * FROM purge_custom_object_files('${org.A.id}'::uuid)`))).rejects.toThrow(/its own company/);
+    await expect(tenantPrisma.forTenant({ organizationId: org.B.id, isSuperAdmin: false }, (tx) => tx.$queryRawUnsafe(`SELECT * FROM purge_custom_object_files('${org.A.id}'::uuid, 200)`))).rejects.toThrow(/its own company/);
+  });
+
+  it('review: the purge function resolves names safely (pg_temp last, tables fully qualified)', async () => {
+    const [fn] = await prisma.$queryRawUnsafe<{ config: string[]; src: string }[]>(`SELECT proconfig AS config, prosrc AS src FROM pg_proc WHERE proname = 'purge_custom_object_files'`);
+    expect(fn.config).toEqual(['search_path=public, pg_temp']);
+    expect(fn.src).toContain('public.custom_record_links');
+    expect(fn.src).toContain('DELETE FROM public.files');
+    expect(fn.src).not.toMatch(/FROM (files|custom_record_links)/);
   });
 
   it('review: the whole-company export leaves custom-object file rows out (a file name never ties to its record)', async () => {
