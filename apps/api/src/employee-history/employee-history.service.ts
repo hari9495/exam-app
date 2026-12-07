@@ -69,6 +69,8 @@ export const HISTORY_KEYS = [
   'employee.identity.manage',
   'employee.identity.approve',
   'employee.aadhaar.view',
+  // Question 3080: the company's own Special employee fields.
+  'employee.special_fields.view',
   // PPL-38: disability declarations (Special), the HR diversity role.
   'employee.disability.view',
   // PPL-43 / PPL-44: the compliance officer, for the designated persons in scope.

@@ -21,7 +21,7 @@ const base: NavInput = { has: () => false, role: 'panel', support: false, employ
 const ADMIN = buildNav({ ...base, has: () => true, role: 'org_admin' });
 const calls: [string, unknown][] = [];
 const BILLING = {
-  plan: { name: 'Growth', priceLabel: '₹99 a person a month', billingInterval: 'month' },
+  plan: { name: 'Growth', priceLabel: '₹96 a person a month', billingInterval: 'month' },
   lifecycle: 'active',
   trialEndsAt: null,
   products: [{ code: 'hrms', name: 'YukthiX HR', since: '2026-04-01' }],
@@ -64,7 +64,7 @@ describe('Settings S-9: Billing & Account', () => {
   it('8.1 shows the plan and products read only; 8.2 the usage; nothing to save or pay', async () => {
     routes();
     const { unmount } = show('plan-and-add-ons');
-    expect(await screen.findByText('Growth · ₹99 a person a month · billed monthly')).toBeInTheDocument();
+    expect(await screen.findByText('Growth · ₹96 a person a month · billed monthly')).toBeInTheDocument();
     expect(within(screen.getByRole('table', { name: 'Products' })).getByText('YukthiX HR')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Save changes|Pay now|Checkout)$/ })).toBeNull();
     unmount();

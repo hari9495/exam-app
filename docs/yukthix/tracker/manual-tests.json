@@ -32021,5 +32021,52 @@
                               "Screens/Analytics/ANL-04 · Metric explorer · Live · a split refused by field access"
                     ],
                     "note": "Positive and negative (api metrics e2e 7, metric-rules unit 5; real database, forced RLS, the app role): scope first (the admin's whole company; an attendance analyst scoped to one department counts only that department; company B sees nothing of A); headcount and attrition equal to People › Headcount and attrition (total, rate, hidden groups); the one redaction step: gender and a Personal company field allowed with the personal key and no caps; a Confidential company field refused without the identity key; no personal key: gender refused as a split and as a filter; the company caps gender at Masked, date of birth and the company field at Hidden: each refused from the next run; place splits never touch the gate; no inference: a filter leaving fewer than 5 people suppresses the whole figure and every month (Quality alone; men; Quality's single exit), secondary suppression in splits and filtered splits, a raised minimum of 10 used, 3 refused; acting for someone (impersonation) and a YukthiX support session refused; no key 403, an unknown metric 404, an unknown split 400; each run audited (metric, split, filter dimension, period; never the filter's value); 60 runs an hour a person (429), another person not capped; time and leave metrics from their own sources and keys. Kit: metric-explorer-live.test 2. Walk 7 Dec 2026 (headless Chrome 1278 x 635, own API and web; admin, capped analyst, employee): 14 of 14. Found and fixed in the walk: the page ran past the window (stat cards removed: the period's figure is on the scope line; charts 200 px; the definition card's facts on one line and a narrower aside so the table keeps table rows); a group hidden by secondary suppression said 'Fewer than 5 people' (now 'Not shown', with the rule written under the table and charts). Part 2 starts with: the report builder (ANL-05): parseReport, saved reports and versions, detail rows through redactReportRow, more filters, sharing and the library entries."
+          },
+          {
+                    "id": "MT-3080-SPECIAL-COMPANY-FIELDS",
+                    "area": "Field access follow-ups 3080 to 3084, 7 Dec 2026",
+                    "screen": "Settings › People & Access › Custom fields; a person record › Overview › Additional details",
+                    "url": "http://localhost:3000/yx/settings/custom-fields",
+                    "account": "System Admin admin@demo-org.test; HR Admin hr@demo-org.test with a role holding \"See Special company fields\"; HR without it; Divya panel@demo-org.test.",
+                    "steps": [
+                              "As the admin add an employee field \"Medical fitness\", class Special.",
+                              "As HR with the Special company fields key, edit Divya's Additional details and set a value of 8 or more characters.",
+                              "Open Divya's record as that HR; then as HR without the key; then as Divya (Me › Profile).",
+                              "As the admin try to change the field to Internal.",
+                              "In Roles & access › Field access, try to give HR Admin \"View\" on the field for the whole company.",
+                              "Change an existing Internal field with values to Special; open it again as the key holder."
+                    ],
+                    "expected": "Step 1: Special is offered with \"Encrypted, never searched ... Once Special, it stays Special\"; the field is listed. Step 2: saved. Step 3: the key holder sees the value in full (the view is recorded); HR without the key does not see the field; Divya sees \"•••• \" and the last four, with a Special badge. Step 4: refused, \"A Special field stays Special\". Step 5: refused, Special data is floored at Masked without the key. Step 6: the values are kept (sealed) and still read in full by the key holder.",
+                    "stories": [],
+                    "note": "Positive and negative. Builder walk 7 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): steps 1 to 4 as expected (walk16, walk16b: HR card \"B-NEG-WALK-0C86\", Divya \"•••• 0C86\"). Steps 5, 6, acting, the database (no plain value) and the export by apps/api/test/field-access-review.e2e-spec.ts."
+          },
+          {
+                    "id": "MT-3082-3083-DOCS-FIELD-ACCESS",
+                    "area": "Field access follow-ups 3080 to 3084, 7 Dec 2026",
+                    "screen": "People › Documents › Re-verification due; a person record › Documents (upload)",
+                    "url": "http://localhost:3000/yx/people/documents",
+                    "account": "HR Admin hr@demo-org.test; System Admin admin@demo-org.test (Field access); a second HR without caps.",
+                    "steps": [
+                              "Add a re-verification rule for the PAN card (every 12 months).",
+                              "Set HR Admin · PAN to Masked; as HR open the due list; upload a new PAN card for someone.",
+                              "Set HR Admin · PAN to Hidden; as HR open the due list and try asking for a fresh copy.",
+                              "As the second HR (no cap) do the same."
+                    ],
+                    "expected": "Step 2: the PAN card rows stay in the due list; the upload is refused, \"does not show you this person's PAN, so you cannot upload a copy of it\". Step 3: the PAN card rows are gone; asking is refused (not found). Step 4: listed, asking and uploading work.",
+                    "stories": [],
+                    "note": "Positive and negative. By apps/api/test/field-access-review.e2e-spec.ts (answers 3082 and 3083 cases); every staff upload counts, the first copy included (coordinator, 7 Dec)."
+          },
+          {
+                    "id": "MT-3084-EXPORT-LINE",
+                    "area": "Field access follow-ups 3080 to 3084, 7 Dec 2026",
+                    "screen": "Settings › Billing & Account › Data export & closure",
+                    "url": "http://localhost:3000/yx/settings/account/data-export-and-closure",
+                    "account": "System Admin admin@demo-org.test",
+                    "steps": [
+                              "Open the page and read \"Export all data\"."
+                    ],
+                    "expected": "It says the export includes people's personal details as the company's own data, so only a System Admin can start it.",
+                    "stories": [],
+                    "note": "Walk 7 Dec 2026: shown (walk16). Kit test in account-live.test.tsx."
           }
 ]

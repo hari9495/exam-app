@@ -1,7 +1,8 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
-import { json, urlencoded, raw } from 'express';
+import { json, urlencoded, raw, type Request } from 'express';
+import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
 import { configureTrustProxy } from '@exam-platform/shared';
 import { AppModule } from './app.module';
 import { InternalAppModule } from './internal-app.module';
@@ -9,7 +10,7 @@ import { assertProductionSecrets, resolveInternalBindHost } from './bootstrap-co
 import { mountSmsCallbackBody } from './sms-channel/sms-channel.controller';
 import { mountInboundMailBody } from './service-desk/channels.controller';
 import { mountInboundMsgBody } from './service-desk/esm3.controller';
-import { companyOriginPattern } from './auth/company-scope';
+import { corsOptionsFor } from './cors-options';
 import { ChatIoAdapter } from './service-desk/chat-io.adapter';
 
 // Express's default 100kb JSON body limit rejects the public job-application endpoint's
@@ -35,13 +36,9 @@ async function bootstrap() {
   app.use(json({ limit: JSON_BODY_LIMIT }));
   app.use(urlencoded({ extended: true, limit: JSON_BODY_LIMIT }));
   app.use(cookieParser());
-  // The web app at WEB_ORIGIN, and (YX_BASE_DOMAIN set) at each company's https://<slug>.<base>.
-  const companyOrigins = companyOriginPattern();
-  app.enableCors({
-    origin: companyOrigins ? [process.env.WEB_ORIGIN ?? '', companyOrigins].filter(Boolean) : process.env.WEB_ORIGIN,
-    credentials: true,
-    exposedHeaders: ['Content-Disposition'],
-  });
+  // The web app at WEB_ORIGIN and (YX_BASE_DOMAIN set) each company's https://<slug>.<base>; the marketing site
+  // (SITE_ORIGIN) only for POST /leads without cookies. Rules in cors-options.ts.
+  app.enableCors((req: Request, cb: (err: Error | null, options: CorsOptions) => void) => cb(null, corsOptionsFor(req.originalUrl, req.headers.origin)));
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
   app.setGlobalPrefix('api/v1');
   // SD-2.18: live chat sockets shared across API servers through Redis (D1).

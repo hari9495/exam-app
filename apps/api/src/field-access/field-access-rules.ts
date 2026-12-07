@@ -49,12 +49,14 @@ export const fieldOf = (key: string) => GOVERNED_FIELDS.find((f) => f.key === ke
 /** Custom fields are named `custom:<definition id>` in caps, changes and the gate. */
 export const CUSTOM = 'custom:';
 export const isCustomKey = (key: string) => key.startsWith(CUSTOM);
-const CUSTOM_KEYS: Record<string, string[]> = { public: ['employee.profile.view'], internal: ['employee.profile.view'], personal: ['employee.personal.view'], confidential: ['employee.identity.view'] };
+/** Question 3080: the key that opens the company's own Special employee fields (Aadhaar keeps its own). */
+export const SPECIAL_FIELDS_KEY = 'employee.special_fields.view';
+const CUSTOM_KEYS: Record<string, string[]> = { public: ['employee.profile.view'], internal: ['employee.profile.view'], personal: ['employee.personal.view'], confidential: ['employee.identity.view'], special: [SPECIAL_FIELDS_KEY] };
 
 /**
  * A company's own employee field (answer 3061) as a governed field. Its data class gives the keys that open it and the
- * floor: a Confidential field (read only with the identity key, and then masked) is floored like statutory identity.
- * PPL-03 has no Special class for company fields (question 3080). Dates and choices mask to a fixed mark.
+ * floor: a Confidential field (read only with the identity key, and then masked) is floored like statutory identity;
+ * a Special field (question 3080) by its own key, like Aadhaar. Dates and choices mask to a fixed mark.
  */
 export function customField(def: { id: string; label: string; dataClass: string; fieldType: string }): GovernedField {
   const cls = def.dataClass as FieldClass;
@@ -66,7 +68,7 @@ export function customField(def: { id: string; label: string; dataClass: string;
     custom: true,
     baseKeys: CUSTOM_KEYS[cls] ?? ['employee.profile.view'],
     fixedMask: def.fieldType === 'date' || def.fieldType === 'select',
-    ...(cls === 'confidential' ? { statutory: true, floorKey: 'employee.identity.view' } : {}),
+    ...(cls === 'confidential' ? { statutory: true, floorKey: 'employee.identity.view' } : cls === 'special' ? { floorKey: SPECIAL_FIELDS_KEY } : {}),
   };
 }
 
