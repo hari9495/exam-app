@@ -19,7 +19,8 @@ describe('Metric explorer (live, ANL-04)', () => {
     expect(screen.getByText(/Attrition rate 12.8 % · Whole company · 241.5 people on average/)).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Table' }));
     // Hidden groups say so (a secondary-suppressed group is not small, so not "fewer than 5"), with the rule under the table.
-    expect(screen.getAllByText('Not shown')).toHaveLength(2);
+    // Three rows a page (the page fits 1278 x 635): Quality on page 1, People on page 2.
+    expect(screen.getAllByText('Not shown')).toHaveLength(1);
     expect(screen.getByText(/Groups under 5 people show no figure; with one group hidden, the next smallest is hidden too/)).toBeInTheDocument();
     expect(screen.getByText('14.1 %')).toBeInTheDocument();
     await u.click(screen.getByRole('combobox', { name: /Split by/ }));
