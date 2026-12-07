@@ -422,3 +422,15 @@ describe("part 5 sources", () => {
     expect(ok({ source: "performance.reviews", measures: ["perf.average_score"] }).measures).toEqual(["perf.average_score"]);
   });
 });
+
+describe("security review MUST: figures of events need 5 people behind them", () => {
+  it("one released review in a department of 12 shows no average; a department with 5 reviewed people does", () => {
+    const heads = (dept: string, n: number): HeadRow[] => Array.from({ length: n }, (_x, i) => ({ emp: `${dept}${i}`, day: "2026-03-31", dims: { department: dept } }));
+    const ev = (dept: string, i: number) => ({ emp: `${dept}${i}`, day: "2026-03-10", weight: 3, kind: "scored", dims: { department: dept } });
+    const g = groupCells([metricOf("perf.average_score")!], ["department"], ["2026-03-31"], [...heads("fin", 12), ...heads("ops", 12), ...heads("hr", 12)], [ev("fin", 0), ...[0, 1, 2, 3, 4].map((i) => ev("ops", i)), ...[0, 1, 2, 3, 4, 5].map((i) => ev("hr", i))], 5);
+    expect(g.find((x) => x.keys[0] === "fin")!.hidden).toBe(true);
+    // Exactly one hidden: the smallest shown group goes too (secondary suppression), by headcount then value.
+    expect(g.filter((x) => !x.hidden)).toHaveLength(1);
+  });
+});
+

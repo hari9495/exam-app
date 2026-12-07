@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
+import { PrismaService, TenantContext, TenantPrismaService, loadTenantSecurityPolicy } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
 import { buildViewer, has, inScopeSql, tenantWide, type ScopeUser, type Viewer } from '../access/scope';
 import { todayIst } from '../org-structure/org-validation';
@@ -9,7 +9,7 @@ import { settingFor } from '../people/probation';
 import { period } from '../people/attrition.service';
 import { FieldAccessService } from '../field-access/field-access.service';
 import { CUSTOM, customField, fieldOf } from '../field-access/field-access-rules';
-import { DIM_WORDS, METRIC_KEYS, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
+import { DIM_WORDS, METRIC_KEYS, thinEvents, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
 import { ShownSetsService } from './shown-sets.service';
 import { calcDefs, keysOf } from './calc-metrics.store';
 import { monthSets, spanOf, type PeopleSet } from './shown-sets';
@@ -185,7 +185,11 @@ export class MetricsService {
       const desks = (
         tenantWide(v, 'desk.desk.create')
           ? await tx.sdDesk.findMany({ where: { organizationId: org }, select: { id: true } })
-          : await tx.sdDeskMember.findMany({ where: { organizationId: org, userId: v.userId ?? ZERO, role: { not: 'collaborator' }, validFrom: { lte: new Date(`${todayIst()}T00:00:00Z`) }, OR: [{ validTo: null }, { validTo: { gte: new Date(`${todayIst()}T00:00:00Z`) } }] }, select: { deskId: true } }).then((r) => r.map((x) => ({ id: x.deskId })))
+          : // Security review SHOULD: a seat opens its desk only as the desk itself allows (desk-access.ts actorOf): where
+            // the company asks two-step verification of everyone, only in a session that used it.
+            !v.twoStep && (await loadTenantSecurityPolicy(this.tenantPrisma, org)).mfaScope === 'all'
+            ? []
+            : await tx.sdDeskMember.findMany({ where: { organizationId: org, userId: v.userId ?? ZERO, role: { not: 'collaborator' }, validFrom: { lte: new Date(`${todayIst()}T00:00:00Z`) }, OR: [{ validTo: null }, { validTo: { gte: new Date(`${todayIst()}T00:00:00Z`) } }] }, select: { deskId: true } }).then((r) => r.map((x) => ({ id: x.deskId })))
       ).map((d) => d.id);
       const day = Prisma.sql`(t.created_at AT TIME ZONE 'Asia/Kolkata')::date`;
       const who = Prisma.sql`COALESCE((SELECT e.id FROM employees e WHERE e.organization_id = t.organization_id AND e.person_id = t.requester_person_id ORDER BY e.created_at DESC LIMIT 1), t.requester_person_id, t.id)`;
@@ -326,11 +330,13 @@ export class MetricsService {
     const E = keep(events);
     // (4)-(5) The figures, suppressed under the minimum: the whole result, each month, each group.
     const total = cell(m, days, H, E);
-    const tooFew = total.size < min;
+    // Part 5 security review MUST: too few people behind the events hides the figure, company-wide or not.
+    const thin = thinEvents(m, E, min);
+    const tooFew = total.size < min || thin;
     // Answer check 3103: a company under the minimum still sees its own whole-company figures (as on People ›
     // Headcount and attrition), never a split; a scoped or filtered result under the minimum stays hidden.
     const companyWide = (v.scopes.get(m.scopeKey) ?? []).some((s) => s.type === 'tenant');
-    const shown = !tooFew || (companyWide && !filter);
+    const shown = !thin && (!tooFew || (companyWide && !filter));
     const monthMin = monthMinFor(companyWide, !!filter, min);
     const names = await this.dimNames(tx, org, by);
     // Place splits name their ids; governed splits are already words (Female, 25–34, the field's option).
@@ -347,10 +353,10 @@ export class MetricsService {
       const ly = monthEnds(back(p.from), back(p.to));
       const prev = await this.sourceRows(tx, c, v, m, ly, own, null);
       // A filter on a governed field is not carried to last year (its gate was for this period's people).
-      compare = gFilter ? null : monthCells(m, ly, keep(prev.heads), keep(prev.events), monthMin);
+      compare = gFilter ? null : monthCells(m, ly, keep(prev.heads), keep(prev.events), monthMin, min);
       if (compare) compareSets = monthSets(compare, [...keep(prev.heads), ...keep(prev.events)]);
     }
-    const months = shown ? monthCells(m, days, H, E, monthMin) : days.map((d) => ({ month: d.slice(0, 7), value: null, hidden: true }));
+    const months = shown ? monthCells(m, days, H, E, monthMin, min) : days.map((d) => ({ month: d.slice(0, 7), value: null, hidden: true }));
     // Report builder part 3 (differencing): the people behind the total and every shown group, against earlier views.
     if (shown) {
       const rows = [...H, ...E];

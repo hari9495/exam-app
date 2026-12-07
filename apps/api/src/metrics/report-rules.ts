@@ -15,6 +15,7 @@ import {
   type HeadRow,
   type MetricDef,
   type Source,
+  thinEvents,
 } from "./metric-rules";
 
 export class ReportError extends Error {}
@@ -661,7 +662,12 @@ export function groupCells(
       e,
     };
   });
-  const hide = new Set(all.filter((g) => g.size < min).map((g) => g.k));
+  // Part 5 security review MUST: a group whose events have fewer than `min` people behind them is hidden too.
+  const hide = new Set(
+    all
+      .filter((g) => g.size < min || measures.some((m) => thinEvents(m, g.e, min)))
+      .map((g) => g.k),
+  );
   while (hide.size === 1 && all.length > 1) {
     const next = all
       .filter((g) => !hide.has(g.k))

@@ -8,6 +8,7 @@ import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platfor
 import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
 import { markSteppedUp } from './fixtures/step-up';
+import { invalidateTenantSecurityPolicy } from '@exam-platform/shared';
 
 // Report builder part 5 (report-builder-design.md §8): more sources — expense claims, learning, performance reviews and
 // payslips — against the real database (forced RLS, the app role). Security first, the same as every source: (1) rows
@@ -165,6 +166,11 @@ describe('Report builder part 5: more sources', () => {
       await tx.$executeRaw`SELECT set_config('app.pay_entities', ${`{${ids.kf}}`}, true)`;
       await slip(people.ops[0]!, 'revised', 1);
       for (const e of people.ops) await slip(e, 'approved', 50000);
+      // Security review MUST (April 2026): one off-cycle payslip, and one review released from a second cycle, in
+      // Operations (8 people): each figure is one person's.
+      await tx.payslip.create({ data: { ...o, employeeId: people.ops[1]!, employmentId: ems.get(people.ops[1]!)!, periodStart: new Date('2026-04-01T00:00:00Z'), runType: 'offcycle', calcVersion: 1, gross: 90000, deductions: 0, net: 90000, employerCost: 90000, ruleVersions: {}, snapshotHash: 'a'.repeat(64), resultHash: 'b'.repeat(64), status: 'approved' } });
+      const q4 = (await tx.reviewCycle.create({ data: { organizationId: org.A.id, name: `Probation ${run}`, kind: 'probation', periodFrom: new Date('2026-02-01T00:00:00Z'), periodTo: new Date('2026-03-31T00:00:00Z'), templateId: template, scaleId: scale, stages: [], eligibilityRules: {}, status: 'released' } })).id;
+      await tx.review.create({ data: { ...o, cycleId: q4, employeeId: people.ops[0]!, employmentId: ems.get(people.ops[0]!)!, managerEmployeeId: people.sales[0]!, stage: 'done', status: 'released', releasedAt: new Date('2026-04-10T06:00:00Z'), finalScore: 2 } });
     });
     // Desk: an IT desk (8 tickets from Operations in January, 6 solved, each answered after 2 hours, plus one from a
     // customer who is not an employee) and an HR desk (6 tickets from Sales). Raised on fixed days, not today.
@@ -295,11 +301,40 @@ describe('Report builder part 5: more sources', () => {
     // By department: Operations' 8 (the customer has no department, so no group); Sales' HR tickets are not the lead's.
     const g = groups((await runPlan('deskLead', { ...DESK, groupBy: ['department'] })).body);
     expect(g.Operations).toEqual({ 'desk.tickets_created': 8, 'desk.solved_rate': 75, 'desk.first_response_hours': 2 });
-    expect(g.Sales).toMatchObject({ 'desk.tickets_created': 0 });
+    // Sales: no tickets on the lead's desks, so nobody behind the figure: no number.
+    expect(g.Sales).toBeUndefined();
     // Negative: the key without a seat reads no desk; rows are never offered; company B sees none of A's tickets.
-    expect((await total('noSeat')).values).toMatchObject({ 'desk.tickets_created': 0 });
+    expect((await total('noSeat')).hidden).toBe(true);
     expect((await runPlan('deskLead', { ...DESK, kind: 'detail', measures: [], columns: ['employee'] }, 403)).body.message).toMatch(/figures only/);
     // (Company B has nobody, so its total is under the minimum: no number at all.)
     expect((await runPlan('adminB', DESK)).body.total.hidden).toBe(true);
+  });
+
+  it('security review MUST: one released review, or one off-cycle payslip, in a department of 8 shows no number', async () => {
+    const APRIL = { from: '2026-04', to: '2026-04' };
+    const perf = (await api('figures', 'post', '/analytics/reports/run').send({ plan: { ...plan({ source: 'performance.reviews', measures: ['perf.average_score'] }), period: APRIL } }).expect(200)).body;
+    expect(perf.total.hidden).toBe(true);
+    expect(perf.groups).toEqual([]);
+    await forget('payroll');
+    const pay = (await api('payroll', 'post', '/analytics/reports/run').send({ plan: { ...plan({ source: 'pay.payslips', measures: ['pay.average_gross', 'pay.gross'], groupBy: [], chart: 'line' }), period: APRIL } }).expect(200)).body;
+    expect(pay.total.hidden).toBe(true);
+    expect(JSON.stringify(pay)).not.toContain('90000');
+    // The metric explorer too, with the company-wide month exception (the admin's people key is company-wide).
+    const ex = (await api('payroll', 'get', '/metrics/series?metric=pay.average_gross&from=2026-04&to=2026-04').expect(200)).body;
+    expect(JSON.stringify(ex)).not.toContain('90000');
+  });
+
+  it('security review SHOULD: where the company asks two-step verification of everyone, a seat opens no desk in a session without it', async () => {
+    await tenantPrisma.forTenant(asA(), (tx) => tx.tenantSecurityPolicy.upsert({ where: { organizationId: org.A.id }, update: { mfaScope: 'all' }, create: { organizationId: org.A.id, mfaScope: 'all' } }));
+    invalidateTenantSecurityPolicy(org.A.id);
+    try {
+      const DESK = { source: 'desk.tickets', measures: ['desk.tickets_created'], groupBy: [] };
+      expect((await runPlan('deskLead', DESK)).body.total.hidden).toBe(true);
+      // The desk set-up key reads every desk without a seat (as the desk's own reports do).
+      expect((await runPlan('admin', DESK)).body.total.values).toMatchObject({ 'desk.tickets_created': 15 });
+    } finally {
+      await tenantPrisma.forTenant(asA(), (tx) => tx.tenantSecurityPolicy.deleteMany({ where: { organizationId: org.A.id } }));
+      invalidateTenantSecurityPolicy(org.A.id);
+    }
   });
 });

@@ -1,5 +1,5 @@
 import { figures, splitBy, type ExitRow, type HeadRow as AttritionHead } from '../people/attrition';
-import { ageBand, cell, metricOf, minGroupOf, monthCells, monthMinFor, monthEnds, offeredField, splitCells, type EventRow, type HeadRow } from './metric-rules';
+import { ageBand, cell, thinEvents, metricOf, minGroupOf, monthCells, monthMinFor, monthEnds, offeredField, splitCells, type EventRow, type HeadRow } from './metric-rules';
 
 // Report builder part 1: the metric layer's pure rules (suppression, the floor, identical attrition numbers).
 const days = monthEnds('2025-04', '2025-06');
@@ -123,5 +123,22 @@ describe('part 5 metrics', () => {
     expect(cell(metricOf('desk.first_response_hours')!, days, H, E).value).toBe(2.5);
     expect(cell(metricOf('desk.first_response_hours')!, days, H, [ev('created')]).value).toBeNull();
     expect(cell(metricOf('desk.solved_rate')!, days, H, []).value).toBeNull();
+  });
+  it('security review MUST: one released review in a group of 12 shows no number (split, total check, months, company-wide months too)', () => {
+    const twelve = heads('Finance', 12, 'f');
+    const ten = heads('Sales', 10, 's');
+    const one = [{ emp: 'f0', day: '2025-06-10', weight: 2, kind: 'scored', dims: { department: 'Finance' } }];
+    const five = [0, 1, 2, 3, 4].map((i) => ({ emp: `s${i}`, day: '2025-06-10', weight: 4, kind: 'scored', dims: { department: 'Sales' } }));
+    const avg = metricOf('perf.average_score')!;
+    const g = splitCells(avg, 'department', days, [...twelve, ...ten], [...one, ...five], 5);
+    expect(g.find((x) => x.id === 'Finance')!.hidden).toBe(true);
+    expect(thinEvents(avg, one, 5)).toBe(true);
+    expect(thinEvents(avg, five, 5)).toBe(false);
+    // A company-wide month (minimum 0 for heads) still needs 5 people behind its events.
+    const m = monthCells(avg, days, twelve, one, monthMinFor(true, false, 5), 5);
+    expect(m.every((x) => x.hidden && x.value === null)).toBe(true);
+    // Negative: headcount figures are not event figures; one off-cycle payslip is one person's pay.
+    expect(thinEvents(metricOf('workforce.headcount')!, [], 5)).toBe(false);
+    expect(thinEvents(metricOf('pay.gross')!, [{ emp: 'f1', day: '2025-06-01', weight: 90000, kind: 'gross', dims: {} }], 5)).toBe(true);
   });
 });

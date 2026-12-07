@@ -46,6 +46,7 @@ import {
   type EventRow,
   type HeadRow,
   type MetricDef,
+  thinEvents,
 } from "./metric-rules";
 import { MetricsService } from "./metrics.service";
 import { ShownSetsService } from "./shown-sets.service";
@@ -590,7 +591,8 @@ export class ReportsService {
       const size = allDays.length
         ? Math.round((H.length / allDays.length) * 10) / 10
         : 0;
-      const tooFew = size < min;
+      // Part 5 security review MUST: too few people behind the events hides the whole result as well.
+      const tooFew = size < min || measures.some((m) => thinEvents(m, E, min));
       let groups: ReturnType<typeof groupCells> = [];
       try {
         if (!tooFew)
