@@ -386,5 +386,29 @@ describe('Item 103: custom objects, part 3', () => {
     await api('admin', 'post', '/objects/club/records').send({ values: { name: `Chess ${run}` } }).expect(201);
     expect(await deliveries('object.club.created')).toHaveLength(0);
   });
+  it('answer 3137: "Send changes to your webhook" per object: on by default; off queues nothing; System Admins only; audited', async () => {
+    expect((await api('admin', 'get', '/objects/van').expect(200)).body.sendWebhooks).toBe(true);
+    // A role with the settings key is still not a System Admin.
+    const role = (await inA((tx) => tx.permissionProfile.create({ data: { organizationId: org.A.id, name: `Settings ${run}`, permissionsJson: JSON.stringify(['org.settings.manage']) } }))).id;
+    await inA((tx) => tx.roleGrant.create({ data: { organizationId: org.A.id, userId: users.dev!, permissionProfileId: role, validFrom: new Date('2025-01-01T00:00:00Z'), status: 'active', reason: 'Test', scopeType: 'tenant' } }));
+    await api('dev', 'put', '/objects/van/webhook').send({ on: false }).expect(403);
+    await api('hr', 'put', '/objects/van/webhook').send({ on: false }).expect(403);
+    await api('admin', 'put', '/objects/van/webhook').send({ on: 'no' }).expect(400);
+    await api('admin', 'put', '/objects/nothing/webhook').send({ on: false }).expect(404);
+    expect((await api('admin', 'get', '/objects/van').expect(200)).body.sendWebhooks).toBe(true);
+    await api('admin', 'put', '/objects/van/webhook').send({ on: false }).expect(200);
+    expect((await api('admin', 'get', '/objects/van').expect(200)).body.sendWebhooks).toBe(false);
+    const off = (await api('admin', 'post', '/objects/van/records').send({ values: { plate: `OFF-${run}`, site: ids.blr } }).expect(201)).body.id;
+    const got = (await api('admin', 'get', `/objects/van/records/${off}`).expect(200)).body.record;
+    await api('admin', 'put', `/objects/van/records/${off}`).send({ values: { colour: 'Red' }, version: got.version }).expect(200);
+    const sent = async () => [...(await deliveries('object.van.created')), ...(await deliveries('object.van.updated'))].map((d) => JSON.parse(d.payloadJson).recordId);
+    expect(await sent()).not.toContain(off);
+    await api('admin', 'put', '/objects/van/webhook').send({ on: true }).expect(200);
+    const on = (await api('admin', 'post', '/objects/van/records').send({ values: { plate: `ON-${run}`, site: ids.blr } }).expect(201)).body.id;
+    expect(await sent()).toContain(on);
+    const audits = await inA((tx) => tx.auditLog.findMany({ where: { action: 'custom_object.webhook_switched' }, orderBy: { createdAt: 'asc' } }));
+    expect(audits.map((a) => JSON.parse(a.metadataJson ?? '{}').on)).toEqual([false, true]);
+    expect(audits.every((a) => a.actorUserId === users.admin)).toBe(true);
+  });
 });
 

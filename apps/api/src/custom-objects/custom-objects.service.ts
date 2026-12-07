@@ -108,7 +108,7 @@ export class CustomObjectsService {
   }
 
   private view(o: Obj) {
-    return { id: o.id, key: o.key, label: o.label, pluralLabel: o.pluralLabel, description: o.description, scopeModel: o.scopeModel, personField: o.personField, titleField: o.titleField, selfService: o.selfService, status: o.status, publishedVersion: o.publishedVersion, version: o.version, draft: o.draft, updatedAt: o.updatedAt.toISOString() };
+    return { id: o.id, key: o.key, label: o.label, pluralLabel: o.pluralLabel, description: o.description, scopeModel: o.scopeModel, personField: o.personField, titleField: o.titleField, selfService: o.selfService, sendWebhooks: o.sendWebhooks, status: o.status, publishedVersion: o.publishedVersion, version: o.version, draft: o.draft, updatedAt: o.updatedAt.toISOString() };
   }
 
   list(ctx: TenantContext) {
@@ -152,6 +152,19 @@ export class CustomObjectsService {
         if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException('An object with this API name already exists.');
         throw e;
       }
+    });
+  }
+
+  /** Answer 3137: "Send changes to your webhook" for one object; on by default; a System Admin switches it (audited). */
+  setWebhook(ctx: TenantContext, user: ScopeUser, key: string, on: boolean) {
+    if (user.role !== 'org_admin' || user.impersonatorUserId) throw new ForbiddenException("Only a System Admin switches an object's webhook.");
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const o = await this.objectOr404(tx, c.organizationId, key);
+      if (o.sendWebhooks !== on) {
+        await tx.customObject.update({ where: { id: o.id }, data: { sendWebhooks: on, updatedBy: c.userId ?? null, updatedAt: new Date() } });
+        await audit(tx, c, 'custom_object.webhook_switched', 'custom_object', o.id, { object: o.key, on });
+      }
+      return { sendWebhooks: on };
     });
   }
 
@@ -1402,7 +1415,7 @@ export class CustomObjectsService {
    * Stripe and HubSpot thin events. Restricted objects (members only) never send one.
    */
   private hookOf(o: Obj, id: string, event: 'created' | 'updated' | 'deleted', fields: string[]): Hook | null {
-    if (o.scopeModel === 'restricted') return null;
+    if (o.scopeModel === 'restricted' || !o.sendWebhooks) return null;
     return { event: `object.${o.key}.${event}`, data: { object: o.key, recordId: id, event, fields, at: new Date().toISOString() } };
   }
 

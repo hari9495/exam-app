@@ -16760,6 +16760,8 @@ model CustomObject {
   personField      String?  @map("person_field") @db.VarChar(40)
   titleField       String?  @map("title_field") @db.VarChar(40)
   selfService      Boolean  @default(false) @map("self_service")
+  /// Answer 3137: "Send changes to your webhook" for this object (a System Admin switches it).
+  sendWebhooks     Boolean  @default(true) @map("send_webhooks")
   status           String   @default("draft") @db.VarChar(10)
   publishedVersion Int?     @map("published_version")
   draft            Json     @default("{\"sections\":[],\"rules\":[]}")

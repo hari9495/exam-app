@@ -17,7 +17,7 @@ import { formRuleFields } from '../desk/catalog-admin';
 import { FormField, FieldRow } from '../../components/field';
 import { TextField } from '../../components/inputs';
 import { Select } from '../../components/select';
-import { Checkbox, RadioGroup } from '../../components/choice';
+import { Checkbox, RadioGroup, Switch } from '../../components/choice';
 import { DataTable, type TableColumn } from '../../components/table';
 import { Card, DescriptionList, FillPage, ListRow, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from '../../components/menu';
@@ -56,6 +56,8 @@ export interface ObjectDraft {
   personField: string | null;
   titleField: string | null;
   selfService: boolean;
+  /** Answer 3137: "Send changes to your webhook" (on unless switched off). */
+  sendWebhooks?: boolean;
   status: 'draft' | 'active' | 'retired';
   publishedVersion: number | null;
   version: number;
@@ -79,6 +81,8 @@ export interface LiveObjectBuilder {
   incoming?: { key: string; label: string; field: string }[];
   /** Part 3 (PLT-22 Starters): a new draft object from a YukthiX starter (edited before it is published). */
   onUseStarter?: (s: ObjectStarter) => Promise<unknown>;
+  /** Answer 3137: switches this object's webhook events at once (System Admins). */
+  onWebhook?: (on: boolean) => Promise<unknown>;
 }
 
 export interface ObjectStarter {
@@ -305,6 +309,17 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
                   <Checkbox checked={draft.selfService} onChange={(v) => setDraft({ ...draft, selfService: v })} label="People add and change their own records" description="Off by default. Only for an object that follows the person." />
                 </div>
               </Card>
+              {live.onWebhook && (
+                <Card title="Webhook">
+                  <Switch
+                    checked={draft.sendWebhooks !== false}
+                    disabled={busy}
+                    onChange={(on) => void run(async () => (await live.onWebhook!(on), setDraft({ ...draft, sendWebhooks: on })), on ? 'Changes are sent to your webhook' : 'Changes are no longer sent to your webhook')}
+                    label="Send changes to your webhook"
+                    description="On by default. An event names the record and the fields that changed, never their values. Restricted objects never send one."
+                  />
+                </Card>
+              )}
             </TabsContent>
           </Tabs>
         </FillPage>

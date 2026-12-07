@@ -32161,5 +32161,25 @@
                     "status": "Not run",
                     "runs": [],
                     "ideas": []
+          },
+          {
+                    "id": "MT-103-WEBHOOK-SWITCH",
+                    "area": "Custom objects part 3 (item 103), 7 Dec 2026",
+                    "screen": "Settings › Objects builder (PLT-22): Scope model tab, Webhook card",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test (company webhook set in Developers); a staff user with Settings access who is not a System Admin.",
+                    "steps": [
+                              "As the System Admin open the Van object, Scope model tab: check the switch 'Send changes to your webhook'.",
+                              "Switch it off; add a van record; check Developers › webhook deliveries.",
+                              "Switch it back on; add another van record; check the deliveries again.",
+                              "Sign in as the non-admin settings user and open the same tab.",
+                              "Open the audit log and filter on the Van object."
+                    ],
+                    "expected": "Step 1: the switch is on by default. Step 2: toast 'Changes are no longer sent to your webhook'; no delivery for the new record. Step 3: toast 'Changes are sent to your webhook'; a delivery names the record and the changed field keys, never their values. Step 4: no switch is shown (the API also refuses with 403). Step 5: two 'webhook switched' entries by the System Admin.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-3.e2e-spec.ts (answer 3137 test), custom-objects-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
           }
 ]

@@ -142,6 +142,10 @@ export class ViewDto {
   @ValidateNested() @Type(() => ViewQueryDto)
   query!: ViewQueryDto;
 }
+export class WebhookSwitchDto {
+  @IsBoolean()
+  on!: boolean;
+}
 export class ImportQueryDto {
   /** A dry run unless "false" (the screen checks first, then imports). */
   @IsOptional() @IsIn(['true', 'false'])
@@ -232,6 +236,14 @@ export class CustomObjectsAdminController {
   @RequirePermissions('org.settings.manage')
   get(@CurrentTenant() ctx: TenantContext, @Param('key') key: string) {
     return this.objects.get(ctx, key.slice(0, 40));
+  }
+
+  /** Answer 3137: "Send changes to your webhook" for this object (System Admins only, audited). */
+  @Put(':key/webhook')
+  @RequirePermissions('org.settings.manage')
+  webhook(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Body() dto: WebhookSwitchDto) {
+    ownSession(req);
+    return this.objects.setWebhook(ctx, req.user as ScopeUser, key.slice(0, 40), dto.on);
   }
 
   @Put(':key/draft')

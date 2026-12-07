@@ -354,3 +354,25 @@ describe('part 3: PLT-22 Relationships and Starters; the paged picker; import', 
   });
 });
 
+
+describe('answer 3137: the per-object webhook switch', () => {
+  it('on by default; switching sends the change and toasts; a failure stays on; absent without onWebhook', async () => {
+    const onWebhook = vi.fn().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('Only a System Admin can change this.'));
+    const { unmount } = wrap(<ObjectBuilderScreen live={builder({ onWebhook })} />);
+    await ue.click(screen.getByRole('tab', { name: 'Scope model' }));
+    const sw = screen.getByRole('switch', { name: /Send changes to your webhook/ });
+    expect(sw).toBeChecked();
+    await ue.click(sw);
+    expect(onWebhook).toHaveBeenLastCalledWith(false);
+    expect((await screen.findAllByText('Changes are no longer sent to your webhook')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('switch', { name: /Send changes to your webhook/ })).not.toBeChecked();
+    await ue.click(screen.getByRole('switch', { name: /Send changes to your webhook/ }));
+    expect(onWebhook).toHaveBeenLastCalledWith(true);
+    expect((await screen.findAllByText(/Only a System Admin can change this/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole('switch', { name: /Send changes to your webhook/ })).not.toBeChecked();
+    unmount();
+    wrap(<ObjectBuilderScreen live={builder()} />);
+    await ue.click(screen.getByRole('tab', { name: 'Scope model' }));
+    expect(screen.queryByRole('switch', { name: /Send changes to your webhook/ })).toBeNull();
+  });
+});

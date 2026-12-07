@@ -43,6 +43,7 @@ export interface ApiObject {
   personField: string | null;
   titleField: string | null;
   selfService: boolean;
+  sendWebhooks?: boolean;
   status: ObjectDraft['status'];
   publishedVersion: number | null;
   version: number;
@@ -56,6 +57,7 @@ export const toDraft = (o: ApiObject): ObjectDraft => ({
   personField: o.personField,
   titleField: o.titleField,
   selfService: o.selfService,
+  sendWebhooks: o.sendWebhooks,
   status: o.status,
   publishedVersion: o.publishedVersion,
   version: o.version,
