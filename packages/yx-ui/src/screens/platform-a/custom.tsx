@@ -25,6 +25,7 @@ import { TODAY } from '../_kit/data';
 import { DiffTable, ListPage, Tile, Workspace, settingsPanel, toneFor } from './platform-kit';
 import { at } from './platform-data';
 import { LiveRequestTypeBuilder, LiveRequestTypesScreen, type LiveRequestType, type LiveRequestTypes, type RequestTypeRow } from './request-types-live';
+import { LiveObjectBuilderBody, LiveObjectRecordsBody, type LiveObjectBuilder, type LiveObjectRecords } from './custom-objects-live';
 
 const custPanel = () => settingsPanel('1.7 Customisation');
 
@@ -97,10 +98,22 @@ export interface ObjectBuilderProps {
   tab?: 'fields' | 'relationships' | 'scope' | 'starters';
   fieldSheet?: { label: string; cls: FieldClass; type: CustomField['type'] } | null;
   status?: 'Draft' | 'Active';
+  /** Item 103 part 1: the company's own objects from the API. */
+  live?: LiveObjectBuilder;
 }
 
 // PLT-22 · Custom object builder.
-export function ObjectBuilderScreen({ tab = 'fields', fieldSheet = null, status = 'Draft' }: ObjectBuilderProps) {
+export function ObjectBuilderScreen(props: ObjectBuilderProps) {
+  if (props.live)
+    return (
+      <DesktopFrame area="settings" panelTitle="Settings" panel={custPanel()}>
+        <LiveObjectBuilderBody live={props.live} />
+      </DesktopFrame>
+    );
+  return <ObjectBuilderDesign {...props} />;
+}
+
+function ObjectBuilderDesign({ tab = 'fields', fieldSheet = null, status = 'Draft' }: ObjectBuilderProps) {
   const [sheet, setSheet] = useState(fieldSheet);
   const [label, setLabel] = useState(fieldSheet?.label ?? '');
   const [cls, setCls] = useState<string | null>(fieldSheet?.cls ?? 'Internal');
@@ -647,7 +660,17 @@ function UniformRecordBody({ r }: { r: UniformRecord }) {
   );
 }
 
-export function CustomObjectScreen({ view, rows, importOpen, state = 'ready' }: { view: 'list' | 'record'; rows: UniformRecord[]; importOpen?: boolean; state?: 'ready' | 'loading' | 'error' }) {
+export function CustomObjectScreen({ view, rows, importOpen, state = 'ready', live }: { view: 'list' | 'record'; rows: UniformRecord[]; importOpen?: boolean; state?: 'ready' | 'loading' | 'error'; /** Item 103 part 1: an object's records from the API. */ live?: LiveObjectRecords }) {
+  if (live)
+    return (
+      <DesktopFrame area="people" panelTitle="People" panel={[{ items: [{ label: 'Directory' }, { label: 'Org chart' }] }, { label: 'More', items: [{ label: live.object?.pluralLabel ?? 'Records', active: true }] }]}>
+        <LiveObjectRecordsBody live={live} />
+      </DesktopFrame>
+    );
+  return <CustomObjectDesign view={view} rows={rows} importOpen={importOpen} state={state} />;
+}
+
+function CustomObjectDesign({ view, rows, importOpen, state = 'ready' }: { view: 'list' | 'record'; rows: UniformRecord[]; importOpen?: boolean; state?: 'ready' | 'loading' | 'error' }) {
   const [imp, setImp] = useState(Boolean(importOpen));
   const peoplePanel = [{ items: [{ label: 'Directory' }, { label: 'Org chart' }, { label: 'Onboarding' }, { label: 'Changes' }, { label: 'Exits' }, { label: 'Documents & letters' }, { label: 'Assets' }] }, { label: 'More', items: [{ label: 'Uniform & PPE issue', active: true }] }];
   return (

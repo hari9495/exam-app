@@ -16,12 +16,14 @@ const READS = new RegExp(
     // The company's own employee fields (answer 3061); the same table holds candidate and job fields.
     `|\\bcustomFieldValue\\.${OP}\\b|\\bcustom_field_values\\b` +
     // Documents (answer 3067): a PAN card, an Aadhaar copy, bank proof, a passport or address proof proves a field.
-    '|\\b(document|documentVersion)\\.find\\w*\\(|\\bdocument_versions\\b',
+    '|\\b(document|documentVersion)\\.find\\w*\\(|\\bdocument_versions\\b' +
+    // Custom object records (item 103): read only through the repository; every caller gates the values.
+    '|\\b(listRecords|getRecord)\\(',
 );
 // A method or function declaration (class methods are indented two spaces).
 const DECL = /^ {2}(?:(?:private|public|protected|static|readonly)\s+)*(?:async\s+)?([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(|^(?:export\s+)?(?:async\s+)?function\s+(\w+)|^(?:export\s+)?const\s+(\w+)\s*=/;
 const NOT_DECL = /^ {2}(if|for|while|switch|return|catch|await|const|let)\b/;
-const GATE = /(fieldAccess|fieldGate)\.gates?\(/;
+const GATE = /(fieldAccess|fieldGate)\.(gates?|recordGates)\(/;
 // A whole person row (no select) carries the main email and phone too (verification review, 5).
 const WHOLE_PERSON = /\bperson\.find\w*\(/;
 const isReader = (line: string) => READS.test(line) || (WHOLE_PERSON.test(line) && !/\bselect\s*:/.test(line));
@@ -54,6 +56,10 @@ const GATED: Record<string, string | RegExp> = {
   'documents/documents.service.ts#file': 'documents/documents.service.ts#docLevels',
   'documents/documents.service.ts#verify': 'documents/documents.service.ts#docLevels',
   'people/profile.service.ts#activity': '', // "uploaded the PAN card" is not mentioned where the field is hidden
+  // Custom object records (item 103): the list and the record read values through recordGates and redactRecord.
+  'custom-objects/custom-objects.service.ts#records': '',
+  'custom-objects/custom-objects.service.ts#record': '',
+  'custom-objects/custom-objects.service.ts#updateRecord': '',
 };
 
 const JOINER = "a joiner before day one: not an employee record (field access governs employee records); the joining flow's own keys apply";
@@ -165,6 +171,8 @@ const NOT_A_VIEW: Record<string, string> = {
   'public-applications/public-applications.service.ts#quickApply': HIRING,
   'talent/merge.service.ts#merge': "moves a duplicate candidate's fields to the kept candidate; returns none",
   'documents/documents.service.ts#personName': NAME,
+  'custom-objects/records.repository.ts#listRecords': 'the repository: adds the scope predicate; its callers gate the values',
+  'custom-objects/records.repository.ts#getRecord': 'the repository: adds the scope predicate; its callers gate the values',
   'documents/documents.service.ts#expirySweep': 'expiry reminders to the person and HR (the type and the day, never the file)',
   'documents/documents.service.ts#fileOf': 'loads the file row for forPerson, queue and verify, which check field access first',
   'documents/documents.service.ts#request': 'asks people to upload a document; returns who was asked',

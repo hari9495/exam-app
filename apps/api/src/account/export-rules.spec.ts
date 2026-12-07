@@ -16,4 +16,10 @@ describe('whole-company export rules (answer 1332)', () => {
   it('quotes catalogue names', () => {
     expect(ident('a"b')).toBe('"a""b"');
   });
+
+  it("item 103: a custom record's protected values (Confidential and sealed Special) stay out of the export", () => {
+    expect(exportColumn('protected', 'jsonb')).toBe(false);
+    expect(exportColumn('data', 'jsonb')).toBe(true);
+  });
 });
+

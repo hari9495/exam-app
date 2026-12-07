@@ -56,7 +56,8 @@ describe('Item 106: field access, security review', () => {
   const role = (k: string) => `role:${ids[k]}`;
   /** Every value seeded for Arjun that field access governs. */
   const SHIRT = `XL-${run}`;
-  const SECRETS = () => [PHONE.slice(-9), EMAIL, '1994-05-17', '12 Lake Road', '560001', LEGAL, NEW_LEGAL, '234F', '0248', SHIRT];
+  const KITNOTE = `kitnote-${run}`;
+  const SECRETS = () => [PHONE.slice(-9), EMAIL, '1994-05-17', '12 Lake Road', '560001', LEGAL, NEW_LEGAL, '234F', '0248', SHIRT, KITNOTE];
   const leaks = (body: unknown) => {
     const s = typeof body === 'string' ? body : JSON.stringify(body);
     return SECRETS().filter((x) => s.includes(x));
@@ -86,7 +87,7 @@ describe('Item 106: field access, security review', () => {
       ids.perm = (await tx.employmentType.create({ data: { ...x, name: 'Permanent', code: 'PERM', category: 'permanent' } })).id;
     });
     const profile = async (name: string, keys: string[]) => (await inA((tx) => tx.permissionProfile.create({ data: { organizationId: org.id, name, permissionsJson: JSON.stringify(keys) } }))).id;
-    const HR_KEYS = ['employee.profile.view', 'employee.personal.view', 'employee.identity.view', 'employee.identity.manage', 'employee.identity.approve', 'employee.profile.edit', 'employee.change.manage', 'employee.change.approve', 'employee.change.retro', 'employee.change.retro_override', 'employee.salary.view', 'employee.salary.manage', 'org.structure.view', 'letter.issue', 'desk.ticket.work', 'document.view', 'document.manage'];
+    const HR_KEYS = ['employee.profile.view', 'employee.personal.view', 'employee.identity.view', 'employee.identity.manage', 'employee.identity.approve', 'employee.profile.edit', 'employee.change.manage', 'employee.change.approve', 'employee.change.retro', 'employee.change.retro_override', 'employee.salary.view', 'employee.salary.manage', 'org.structure.view', 'letter.issue', 'desk.ticket.work', 'document.view', 'document.manage', 'obj.kitr.view'];
     ids.hrRole = await profile(`HR ${run}`, HR_KEYS);
     ids.hr2Role = await profile(`HR two ${run}`, HR_KEYS);
     ids.teamLead = await profile(`Team lead ${run}`, ['employee.profile.view', 'employee.personal.view']);
@@ -148,6 +149,12 @@ describe('Item 106: field access, security review', () => {
     { const r = await api('admin', 'get', `/letters/templates/${t.id}/preview`); expect(r.status === 200 ? 'ok' : `${r.status} ${JSON.stringify(r.body)}`).toBe('ok'); }
     await api('admin', 'post', `/letters/templates/${t.id}/activate`).expect(200);
     ids.tplAddress = t.id;
+    // A custom object about the person (item 103): its Personal field is a governed field like the record's own.
+    await api('admin', 'post', '/objects').send({ key: 'kitr', label: 'Kit', pluralLabel: 'Kits', scopeModel: 'follows_person', personField: 'who', titleField: 'item' }).expect(201);
+    const kv = (await api('admin', 'get', '/objects/kitr').expect(200)).body.version;
+    await api('admin', 'put', '/objects/kitr/draft').send({ label: 'Kit', pluralLabel: 'Kits', scopeModel: 'follows_person', personField: 'who', titleField: 'item', version: kv, definition: { sections: [{ id: 's1', columns: 1, fields: [{ key: 'who', type: 'person', label: 'Employee', required: true }, { key: 'item', type: 'text', label: 'Item', required: true }, { key: 'note', type: 'text', label: 'Note', dataClass: 'personal' }] }], rules: [] } }).expect(200);
+    await api('admin', 'post', '/objects/kitr/publish').expect(200);
+    ids.kitr = (await api('admin', 'post', '/objects/kitr/records').send({ values: { who: ids.arjun, item: 'Helmet', note: KITNOTE } }).expect(201)).body.id;
     // Arjun's PAN card (answer 3067: it follows the PAN's field access), uploaded by HR two.
     const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
     ids.panDoc = (await api('hr2', 'post', `/documents/people/${ids.arjunPerson}/pan_card`).attach('file', PNG, 'pan.png').expect(201)).body.id;
@@ -194,6 +201,8 @@ describe('Item 106: field access, security review', () => {
     out.deskSearch = (await api(who, 'get', '/desk/people?search=Arjun').expect(200)).body;
     out.letterRegister = (await api(who, 'get', `/letters/issued?personId=${ids.arjunPerson}`).expect(200)).body;
     out.documents = (await api(who, 'get', `/documents/people/${ids.arjunPerson}`).expect(200)).body;
+    out.objectList = (await api(who, 'get', '/objects/kitr/records').expect(200)).body;
+    out.objectRecord = (await api(who, 'get', `/objects/kitr/records/${ids.kitr}`).expect(200)).body;
     return out;
   };
 
@@ -202,6 +211,8 @@ describe('Item 106: field access, security review', () => {
     expect(leaks(seen.profile)).toEqual(expect.arrayContaining([PHONE.slice(-9), EMAIL, '1994-05-17', '12 Lake Road', LEGAL]));
     expect(leaks(seen.personalAnswer)).toContain(EMAIL);
     expect(leaks(seen.customFields)).toContain(SHIRT);
+    expect(leaks(seen.objectRecord)).toContain(KITNOTE);
+    expect(leaks(seen.objectList)).toContain(KITNOTE);
     // Answer 3067: the PAN card is listed with its file and opens; answer 3069: Divya's birthday shows.
     expect((seen.documents as { documents: { typeKey: string; file: unknown }[] }).documents.find((d) => d.typeKey === 'pan_card')?.file).toBeTruthy();
     await api('hr', 'get', `/documents/${ids.panDoc}/file`).expect(200);
@@ -334,7 +345,7 @@ describe('Item 106: field access, security review', () => {
 
   it('review 3, 4, 5, 8, 9: under a Hidden cap on every field, no endpoint carries any governed value', async () => {
     const all = ['personalEmail', 'personalPhone', 'address', 'dateOfBirth', 'gender', 'legalName', 'passport', 'pan', 'uan', 'esic', 'bankAccount', 'aadhaar'];
-    for (const field of [...all, `custom:${ids.shirt}`]) await ask('admin', { field, audience: role('hrRole'), level: 'hidden', reach: 'own' });
+    for (const field of [...all, `custom:${ids.shirt}`, 'obj:kitr.note']) await ask('admin', { field, audience: role('hrRole'), level: 'hidden', reach: 'own' });
     const seen = await everyEndpoint('hr');
     for (const [k, body] of Object.entries(seen)) expect([k, leaks(body)]).toEqual([k, []]);
     expect(seen.profile).toMatchObject({ personal: { gender: null }, identity: { pan: null, aadhaar: null } });

@@ -694,6 +694,7 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(settingsAdmin, L('custom-fields', 'Custom fields', '/yx/settings/custom-fields')),
         // Platform tools group 1 (Settings 1.7 Customisation): the company's own request types, System admins.
         ...when(settingsAdmin && !support, L('request-types', 'Request types', '/yx/settings/request-types')),
+        ...when(settingsAdmin && !support, L('custom-objects', 'Custom objects', '/yx/settings/objects')),
         // S-4 (answer 1323): the People & Access settings pages; HR's settings key changes them.
         ...when(settingsView, ...PEOPLE_SETTINGS_PAGES.map(([id, label, slug]) => L(`people-settings-${id}`, label, `${SETTINGS_HOME}/people/${slug}`))),
         // S-6 (answer 1330): the approval policy editor, beside 2.4 Approvals.
