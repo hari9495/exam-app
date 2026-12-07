@@ -35,7 +35,13 @@ describe('Additional details drawer', () => {
   it('a Confidential value comes masked, so its box starts empty', () => {
     render(<CustomFieldsDrawer fields={[field({ dataClass: 'confidential', value: '•••• 8899' })]} onSave={vi.fn()} onClose={vi.fn()} />);
     expect(screen.queryByDisplayValue('•••• 8899')).toBeNull();
-    expect(screen.getByText(/last four characters/)).toBeInTheDocument();
+    expect(screen.getByText(/start empty here/)).toBeInTheDocument();
+  });
+
+  it('answer 3080: a Special value starts empty too (masked or not), never put back in the box', () => {
+    render(<CustomFieldsDrawer fields={[field({ dataClass: 'special', value: '•••• 2468' }), field({ id: 'f2', label: 'Badge', dataClass: 'special', value: 'BADGE-1234' })]} onSave={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.queryByDisplayValue('•••• 2468')).toBeNull();
+    expect(screen.queryByDisplayValue('BADGE-1234')).toBeNull();
   });
 
   it('values read in words; empty is null ("Not set")', () => {
@@ -61,6 +67,18 @@ describe('Settings › Custom fields', () => {
     await ue.click(screen.getByRole('radio', { name: 'Public' }));
     await ue.click(screen.getByRole('button', { name: 'Add field' }));
     expect(onCreate).toHaveBeenCalledWith({ label: 'Shoe size', fieldType: 'text', dataClass: 'public', options: null });
+  });
+
+  it('answer 3080: Special is offered with what it means (encrypted, its own key, the person masked, stays Special)', async () => {
+    const ue = userEvent.setup();
+    const onCreate = vi.fn(async () => undefined);
+    render(<EmployeeFieldsScreen state="ready" fields={EMPLOYEE_FIELDS} canManage onCreate={onCreate} onUpdate={vi.fn()} onArchive={vi.fn()} />);
+    await ue.click(screen.getByRole('button', { name: 'Add custom field' }));
+    await ue.type(screen.getByRole('textbox', { name: /Name/ }), 'Medical fitness');
+    await ue.click(screen.getByRole('radio', { name: 'Special' }));
+    expect(screen.getAllByText(/Encrypted, never searched/).length).toBeGreaterThan(0);
+    await ue.click(screen.getByRole('button', { name: 'Add field' }));
+    expect(onCreate).toHaveBeenCalledWith({ label: 'Medical fitness', fieldType: 'text', dataClass: 'special', options: null });
   });
 
   it('without org.settings.manage the list is read-only', () => {

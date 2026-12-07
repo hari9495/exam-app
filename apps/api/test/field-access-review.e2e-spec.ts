@@ -11,6 +11,7 @@ import { OrgSecretsCryptoService, PrismaService, TenantPrismaService } from '@ex
 import { hashValue, sealValue } from '../src/people/profile.service';
 import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
+import { AccountService } from '../src/account/account.service';
 import { addDays, todayIst } from '../src/org-structure/org-validation';
 import { markSteppedUp } from './fixtures/step-up';
 
@@ -332,6 +333,17 @@ describe('Item 106: field access, security review', () => {
     expect((await api('divyaU', 'get', `/people/employees/${ids.divya}/profile`).expect(200)).body.birthday).toBe(todayIst().slice(5));
   });
 
+  it('answer 3083: a new copy of a document needs View on the field it proves; answer 3082: a Masked type stays due', async () => {
+    // HR is capped Masked on the PAN (above): a new PAN card from HR is refused; HR two (no cap) uploads one.
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    expect((await api('hr', 'post', `/documents/people/${ids.arjunPerson}/pan_card`).attach('file', PNG, 'pan2.png').expect(403)).body.message).toMatch(/does not show you this person's PAN, so you cannot upload a copy of it/);
+    await api('hr2', 'post', `/documents/people/${ids.arjunPerson}/pan_card`).attach('file', PNG, 'pan2.png').expect(201);
+    // A re-verification rule for the PAN card: Masked still lists the row (no file is shown there).
+    await api('hr2', 'post', '/documents/reverification/rules').send({ legalEntityId: ids.kf, typeKey: 'pan_card', everyMonths: 12, validFrom: addDays(todayIst(), -500) }).expect(201);
+    const due = (await api('hr', 'get', '/documents/reverification/due').expect(200)).body.rows as { employeeId: string; typeName: string }[];
+    expect(due.filter((r) => r.employeeId === ids.arjun).map((r) => r.typeName)).toEqual(['PAN card']);
+  });
+
   it('review 3, 4, 5, 8, 9: under a Hidden cap on every field, no endpoint carries any governed value', async () => {
     const all = ['personalEmail', 'personalPhone', 'address', 'dateOfBirth', 'gender', 'legalName', 'passport', 'pan', 'uan', 'esic', 'bankAccount', 'aadhaar'];
     for (const field of [...all, `custom:${ids.shirt}`]) await ask('admin', { field, audience: role('hrRole'), level: 'hidden', reach: 'own' });
@@ -359,10 +371,61 @@ describe('Item 106: field access, security review', () => {
     expect(leaks(await api('admin', 'get', '/desk/people-list?search=Arjun').expect(200).then((x) => x.body))).toEqual([]);
   });
 
+  it('answer 3082: under a Hidden cap the re-verification due list leaves the type out and asking for it is refused', async () => {
+    expect(((await api('hr', 'get', '/documents/reverification/due').expect(200)).body.rows as { employeeId: string }[]).map((r) => r.employeeId)).not.toContain(ids.arjun);
+    const due = (await api('hr2', 'get', '/documents/reverification/due').expect(200)).body.rows as { employeeId: string; ruleId: string }[];
+    const row = due.find((r) => r.employeeId === ids.arjun)!;
+    expect(row).toBeDefined(); // HR two is not capped: the row is there
+    await api('hr', 'post', '/documents/reverification/ask').send({ ruleId: row.ruleId, employeeId: ids.arjun }).expect(404);
+  });
+
   it("the person's own change form follows the self cap", async () => {
     await ask('admin', { field: 'legalName', audience: 'self', level: 'hidden', reach: 'own' });
     const f = (await api('arjunU', 'get', '/people/me/change-form').expect(200)).body;
     expect(f.current.legal_name).toBeNull();
     expect(leaks(f)).not.toContain(LEGAL);
+  });
+
+  it('answer 3080: a Special company field is sealed, opened only with its key (recorded), masked for the person, floored', async () => {
+    const BLOOD = `B-NEG-${run}`;
+    const grant = (await inA((tx) => tx.permissionProfile.create({ data: { organizationId: org.id, name: `Special fields ${run}`, permissionsJson: JSON.stringify(['employee.special_fields.view']) } }))).id;
+    await inA((tx) => tx.roleGrant.create({ data: { organizationId: org.id, userId: users.hr2!, permissionProfileId: grant, validFrom: new Date('2025-01-01T00:00:00Z'), status: 'active', reason: 'Medical team', scopeType: 'tenant' } }));
+    token.hr2 = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org.slug, email: `hr2-${run}@far.test`, password: PASSWORD }).expect(200)).body.accessToken;
+    const field = (await api('admin', 'post', '/people/custom-fields').send({ entityType: 'employee', label: 'Blood group', fieldType: 'text', dataClass: 'special' }).expect(201)).body.id as string;
+    const set = (await api('hr2', 'put', `/people/employees/${ids.arjun}/custom-fields`).send({ values: { [field]: BLOOD } }).expect(200)).body.fields as { id: string; value: unknown }[];
+    expect(set.find((f) => f.id === field)?.value).toBe(BLOOD); // the key holder reads it in full
+    const [row] = await inA((tx) => tx.$queryRawUnsafe<{ t: string | null; e: string; m: string }[]>(`SELECT value_text AS t, value_encrypted AS e, value_mask AS m FROM custom_field_values WHERE definition_id = '${field}'`));
+    expect(row.t).toBeNull();
+    expect(row.e).not.toContain(BLOOD);
+    expect(row.m).toBe(`•••• ${BLOOD.slice(-4)}`);
+    expect(await inA((tx) => tx.auditLog.count({ where: { action: 'employee.custom_fields.special_viewed', actorUserId: users.hr2 } }))).toBeGreaterThan(0);
+    // HR without the key: not shown at all; the person: masked; acting for the key holder: never in full.
+    const of = async (who: Who | string) => ((await request(server()).get(`/api/v1/people/employees/${ids.arjun}/custom-fields`).set('Authorization', `Bearer ${token[who as Who] ?? who}`).expect(200)).body.fields as { id: string; value: unknown }[]).find((f) => f.id === field);
+    expect(await of('hr')).toBeUndefined();
+    expect((await of('arjunU'))?.value).toBe(`•••• ${BLOOD.slice(-4)}`);
+    await up('admin');
+    const acting = (await api('admin', 'post', `/auth/impersonate/${users.hr2}`).expect(200)).body.accessToken as string;
+    const asActing = await request(server()).get(`/api/v1/people/employees/${ids.arjun}/custom-fields`).set('Authorization', `Bearer ${acting}`);
+    expect([200, 404]).toContain(asActing.status); // acting reaches no more than the person could, and never the key
+    expect(JSON.stringify(asActing.body)).not.toContain(BLOOD);
+    // The floor: nobody without the key can be given more than Masked; a Special field never goes down a class.
+    expect((await ask('admin', { field: `custom:${field}`, audience: role('hrRole'), level: 'view', reach: 'company' }, 400)).body.message).toMatch(/Special data/);
+    expect((await api('admin', 'put', `/people/custom-fields/${field}`).send({ dataClass: 'internal' }).expect(400)).body.message).toMatch(/stays Special/);
+    // Raising a field to Special seals the values it already has.
+    const badge = (await api('admin', 'post', '/people/custom-fields').send({ entityType: 'employee', label: 'Badge', fieldType: 'text', dataClass: 'internal' }).expect(201)).body.id as string;
+    await api('hr2', 'put', `/people/employees/${ids.arjun}/custom-fields`).send({ values: { [badge]: `BADGE-${run}` } }).expect(200);
+    await api('admin', 'put', `/people/custom-fields/${badge}`).send({ dataClass: 'special' }).expect(200);
+    const [b] = await inA((tx) => tx.$queryRawUnsafe<{ t: string | null; e: string | null }[]>(`SELECT value_text AS t, value_encrypted AS e FROM custom_field_values WHERE definition_id = '${badge}'`));
+    expect(b.t).toBeNull();
+    expect(b.e).toBeTruthy();
+    expect((await of('hr2'))?.value).toBe(BLOOD);
+    expect(((await api('hr2', 'get', `/people/employees/${ids.arjun}/custom-fields`).expect(200)).body.fields as { id: string; value: unknown }[]).find((f) => f.id === badge)?.value).toBe(`BADGE-${run}`);
+    // The whole-company export carries neither the sealed value nor its mask, nor the value in the clear.
+    const { tables } = await app.get(AccountService).readTables({ organizationId: org.id, isSuperAdmin: false, userId: users.admin } as never);
+    const cfv = JSON.stringify(tables.custom_field_values ?? []);
+    expect(cfv).not.toContain(BLOOD);
+    expect(cfv).not.toContain(`BADGE-${run}`);
+    expect(cfv).not.toContain('value_encrypted');
+    expect(cfv).not.toContain('value_mask');
   });
 });

@@ -1965,6 +1965,10 @@ model CustomFieldValue {
   valueText      String?   @map("value_text") @db.Text
   valueNumber    Float?    @map("value_number")
   valueDate      DateTime? @map("value_date") @db.Timestamptz(3)
+  /// Question 3080: a Special employee field's value, sealed with the organisation's key (never in the plain columns).
+  valueEncrypted String?   @map("value_encrypted") @db.Text
+  /// Its mask (the last four of a long text, else a fixed mark), shown to the person and anyone capped to Masked.
+  valueMask      String?   @map("value_mask") @db.VarChar(40)
   updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([organizationId, definitionId, entityId])

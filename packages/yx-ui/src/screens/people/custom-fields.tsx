@@ -21,7 +21,7 @@ import type { LoadState } from '../org/types';
 import { ClassBadge, useSay } from './people-kit';
 import type { FieldClass } from './people-logic';
 
-export type DataClass = 'public' | 'internal' | 'personal' | 'confidential';
+export type DataClass = 'public' | 'internal' | 'personal' | 'confidential' | 'special';
 export type CustomFieldType = 'text' | 'number' | 'date' | 'select';
 
 /** One field and its value on a person's record, as the server sends it (Confidential values come masked). */
@@ -59,12 +59,13 @@ const ENTITY_WHERE: Record<FieldEntity, string> = {
   job: 'Shown on each job, and filled in when a job is opened.',
 };
 
-export const CLASS_LABEL: Record<DataClass, FieldClass> = { public: 'Public', internal: 'Internal', personal: 'Personal', confidential: 'Confidential' };
+export const CLASS_LABEL: Record<DataClass, FieldClass> = { public: 'Public', internal: 'Internal', personal: 'Personal', confidential: 'Confidential', special: 'Special' };
 const CLASS_HELP: Record<DataClass, string> = {
   public: 'Everyone in the company sees it, like the directory.',
   internal: 'The person, their managers and HR see it.',
   personal: 'Only the person and HR with personal-data access see it. The person can change it.',
   confidential: 'Only the person and HR with identity access see it, and only the last four characters.',
+  special: 'Encrypted, never searched. Only HR with the Special company fields key sees it in full; the person sees it masked. Once Special, it stays Special.',
 };
 const TYPE_LABEL: Record<CustomFieldType, string> = { text: 'Text', number: 'Number', date: 'Date', select: 'Pick-list' };
 
@@ -79,7 +80,7 @@ export function customValueText(f: Pick<RecordCustomField, 'fieldType' | 'value'
 export function CustomFieldsDrawer({ fields, onSave, onClose }: { fields: RecordCustomField[]; onSave: (values: CustomValues) => Promise<void>; onClose: () => void }) {
   const editable = fields.filter((f) => f.canEdit);
   // A Confidential value comes masked: its box starts empty and is sent only when typed in.
-  const [values, setValues] = useState<CustomValues>(() => Object.fromEntries(editable.map((f) => [f.id, f.dataClass === 'confidential' ? null : f.value])));
+  const [values, setValues] = useState<CustomValues>(() => Object.fromEntries(editable.map((f) => [f.id, f.dataClass === 'confidential' || f.dataClass === 'special' ? null : f.value])));
   const [touched, setTouched] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,13 +97,13 @@ export function CustomFieldsDrawer({ fields, onSave, onClose }: { fields: Record
       setBusy(false);
     }
   };
-  const confidential = editable.some((f) => f.dataClass === 'confidential');
+  const confidential = editable.some((f) => f.dataClass === 'confidential' || f.dataClass === 'special');
   return (
     <Drawer
       open
       onOpenChange={(o) => !o && onClose()}
       title="Additional details"
-      description={confidential ? 'Confidential fields show only their last four characters. Type a new value to replace one.' : undefined}
+      description={confidential ? 'Confidential and Special fields start empty here. Type a new value to replace one.' : undefined}
       dirty={touched.length > 0}
       notice={error ? <InlineAlert tone="danger">{error}</InlineAlert> : undefined}
       footer={

@@ -37,7 +37,7 @@ describe('CustomFieldsService', () => {
       auditLog: { create: jest.fn() },
     };
     tenantPrisma = { forTenant: jest.fn().mockImplementation((_c, fn) => fn(tx)) };
-    service = new CustomFieldsService(tenantPrisma as any);
+    service = new CustomFieldsService(tenantPrisma as any, { encrypt: (s: string) => `enc(${s})`, decrypt: (s: string) => s.slice(4, -1) } as any);
   });
 
   describe('list', () => {

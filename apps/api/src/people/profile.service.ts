@@ -1,5 +1,5 @@
 import { FieldAccessService } from '../field-access/field-access.service';
-import { GOVERNED_FIELDS, fieldOf, maskFor, maskValue, type Level } from '../field-access/field-access-rules';
+import { GOVERNED_FIELDS, SPECIAL_FIELDS_KEY, fieldOf, maskFor, maskValue, type Level } from '../field-access/field-access-rules';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { assertNotHeld } from '../platform/containment';
 import { Prisma } from '@prisma/client';
@@ -7,7 +7,7 @@ import { OrgSecretsCryptoService, TenantContext, maskShaped, maskTail } from '@e
 import { audit, CompanyContext, Tx } from '../org-structure/org-structure.service';
 import { asDate, isCountry, isSubdivisionOf, isoDate, todayIst } from '../org-structure/org-validation';
 import { covers, has } from '../access/scope';
-import { serializeCustomFieldValues, upsertCustomFieldValues, type CustomFieldDefinitionLite } from '../custom-fields/custom-field-values';
+import { openCustomValue, sealCustomValue, serializeCustomFieldValues, upsertCustomFieldValues, type CustomFieldDefinitionLite } from '../custom-fields/custom-field-values';
 import type { CustomFieldDataClass } from '../custom-fields/dto/create-custom-field.dto';
 import { displayName, EmployeeHistoryService, Viewer } from '../employee-history/employee-history.service';
 import { EmailService } from '../email/email.service';
@@ -999,6 +999,8 @@ export class ProfileService {
     if (a && (self || covers(a.periods, todayIst()))) read.add('internal');
     if (self || (await this.can(tx, c, v, 'employee.personal.view', employeeId))) read.add('personal');
     if (self || (await this.can(tx, c, v, 'employee.identity.view', employeeId))) read.add('confidential');
+    // Question 3080: Special company fields need their own key over the person (the person sees their own masked).
+    if (self || (await this.can(tx, c, v, SPECIAL_FIELDS_KEY as Parameters<EmployeeHistoryService['reaches']>[3], employeeId))) read.add('special');
     const edit = new Set<CustomFieldDataClass>();
     if (!v.actingForOther) {
       if (self) edit.add('personal');
@@ -1015,27 +1017,39 @@ export class ProfileService {
    * What the viewer gets on each company field: the baseline from its data class (edit, view, or masked for
    * Confidential), then the company's field access cap (item 106, answer 3061) through the one gate.
    */
-  private async customLevels(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string, access: { read: Set<CustomFieldDataClass>; edit: Set<CustomFieldDataClass> }) {
+  private async customLevels(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string, access: { self: boolean; read: Set<CustomFieldDataClass>; edit: Set<CustomFieldDataClass> }) {
     const gate = await this.fieldGate.gate(tx, c, v, employeeId);
     const defs = await this.employeeFields(tx, c);
     return defs
       .map((d) => {
         const cls = d.dataClass as CustomFieldDataClass;
-        const baseline: Level = !access.read.has(cls) ? 'hidden' : access.edit.has(cls) ? 'edit' : cls === 'confidential' ? 'masked' : 'view';
+        // Special: the person their own masked (as Aadhaar); in full only with the key (the floor holds the rest).
+        const baseline: Level = !access.read.has(cls) ? 'hidden' : cls === 'special' && access.self ? 'masked' : access.edit.has(cls) ? 'edit' : cls === 'confidential' ? 'masked' : 'view';
         return { d, level: gate(`custom:${d.id}`, baseline) };
       })
       .filter((x) => x.level !== 'hidden');
   }
 
-  private async fieldsView(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string, access: { read: Set<CustomFieldDataClass>; edit: Set<CustomFieldDataClass> }) {
+  private async fieldsView(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string, access: { self: boolean; read: Set<CustomFieldDataClass>; edit: Set<CustomFieldDataClass> }) {
     const levels = await this.customLevels(tx, c, v, employeeId, access);
     const defs = levels.map((x) => x.d);
     if (!defs.length) return { fields: [] };
     // Only the values of the fields the viewer may read are fetched at all.
     const rows = await tx.customFieldValue.findMany({ where: { organizationId: c.organizationId, entityType: 'employee', entityId: employeeId, definitionId: { in: defs.map((d) => d.id) } } });
     const values = serializeCustomFieldValues(rows, defs as CustomFieldDefinitionLite[]);
+    // Question 3080: a Special value is opened only for a viewer who reads it in full; anyone else gets its mask.
+    const sealed = (d: (typeof defs)[number], level: Level) => {
+      const r = rows.find((x) => x.definitionId === d.id);
+      if (!r?.valueEncrypted) return null;
+      return level === 'masked' ? r.valueMask : openCustomValue(this.crypto, c.organizationId, d.id, employeeId, r.valueEncrypted);
+    };
+    const opened = defs.filter((d, i) => d.dataClass === 'special' && levels[i].level !== 'masked' && rows.some((r) => r.definitionId === d.id && r.valueEncrypted));
+    if (opened.length && !access.self) await audit(tx, c, 'employee.custom_fields.special_viewed', 'employee', employeeId, { fields: opened.map((d) => d.key) });
     return {
       fields: defs.map((d, i) => {
+        if (d.dataClass === 'special') {
+          return { id: d.id, label: d.label, fieldType: d.fieldType, options: d.optionsJson ? (JSON.parse(d.optionsJson) as string[]) : null, required: d.required, dataClass: d.dataClass, value: sealed(d, levels[i].level), canEdit: levels[i].level === 'edit' };
+        }
         const value = values[i].value;
         return {
           id: d.id,
@@ -1065,7 +1079,7 @@ export class ProfileService {
       const defs = (await this.customLevels(tx, c, v, employeeId, access)).filter((x) => ids.includes(x.d.id) && x.level === 'edit').map((x) => x.d);
       // Unknown, archived, hidden and read-only fields get one answer, so a field's existence is not leaked.
       if (!ids.length || defs.length !== ids.length) throw new ForbiddenException('You may not change one or more of these fields.');
-      await upsertCustomFieldValues(tx, c.organizationId, 'employee', employeeId, defs as CustomFieldDefinitionLite[], dto.values);
+      await upsertCustomFieldValues(tx, c.organizationId, 'employee', employeeId, defs as CustomFieldDefinitionLite[], dto.values, (d, v) => (defs.find((x) => x.id === d.id)?.dataClass === 'special' ? sealCustomValue(this.crypto, c.organizationId, d, employeeId, v) : null));
       await audit(tx, c, 'employee.custom_fields.updated', 'employee', employeeId, { fields: defs.map((d) => d.key), by: access.self ? 'self' : 'hr' });
       return this.fieldsView(tx, c, v, employeeId, access);
     });

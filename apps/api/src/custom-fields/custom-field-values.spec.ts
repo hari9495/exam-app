@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { coerceCustomFieldValue, upsertCustomFieldValues, serializeCustomFieldValues, CustomFieldDefinitionLite } from './custom-field-values';
+import { coerceCustomFieldValue, openCustomValue, sealCustomValue, upsertCustomFieldValues, serializeCustomFieldValues, CustomFieldDefinitionLite } from './custom-field-values';
 
 const textDef: CustomFieldDefinitionLite = { id: 'd1', key: 'visa', label: 'Visa', fieldType: 'text', optionsJson: null, required: false };
 const numDef: CustomFieldDefinitionLite = { id: 'd2', key: 'years', label: 'Years', fieldType: 'number', optionsJson: null, required: true };
@@ -87,5 +87,18 @@ describe('serializeCustomFieldValues', () => {
   it('returns null value for a definition with no row', () => {
     const out = serializeCustomFieldValues([], [textDef]);
     expect(out[0].value).toBeNull();
+  });
+});
+
+describe('question 3080: sealed Special values', () => {
+  const crypto = { encrypt: (s: string) => Buffer.from(s).toString('base64'), decrypt: (b: string) => Buffer.from(b, 'base64').toString() };
+  it('seals bound to the organisation, field and record; masks only a long text by its last four', () => {
+    const s = sealCustomValue(crypto, 'org1', textDef, 'emp1', { valueText: 'B-NEG-12345', valueNumber: null, valueDate: null });
+    expect(s.valueMask).toBe('•••• 2345');
+    expect(openCustomValue(crypto, 'org1', 'd1', 'emp1', s.valueEncrypted)).toBe('B-NEG-12345');
+    expect(() => openCustomValue(crypto, 'org1', 'd1', 'emp2', s.valueEncrypted)).toThrow(/does not belong/);
+    expect(sealCustomValue(crypto, 'org1', textDef, 'emp1', { valueText: 'O+', valueNumber: null, valueDate: null }).valueMask).toBe('••••');
+    expect(sealCustomValue(crypto, 'org1', dateDef, 'emp1', { valueText: null, valueNumber: null, valueDate: new Date('2026-01-02T00:00:00Z') }).valueMask).toBe('••••');
+    expect(openCustomValue(crypto, 'org1', 'd2', 'emp1', sealCustomValue(crypto, 'org1', numDef, 'emp1', { valueText: null, valueNumber: 7, valueDate: null }).valueEncrypted)).toBe(7);
   });
 });

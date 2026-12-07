@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { CustomFieldDefinition } from '@prisma/client';
-import { AuditService, TenantPrismaService, TenantContext } from '@exam-platform/shared';
+import { AuditService, OrgSecretsCryptoService, TenantPrismaService, TenantContext } from '@exam-platform/shared';
+import { sealCustomValue, type CustomFieldDefinitionLite } from './custom-field-values';
 import { CF_ENTITY_TYPES, CreateCustomFieldDto, type CustomFieldEntityType } from './dto/create-custom-field.dto';
 import { UpdateCustomFieldDto } from './dto/update-custom-field.dto';
 
@@ -13,7 +14,10 @@ export function slugify(label: string): string {
 
 @Injectable()
 export class CustomFieldsService {
-  constructor(private readonly tenantPrisma: TenantPrismaService) {}
+  constructor(
+    private readonly tenantPrisma: TenantPrismaService,
+    private readonly crypto: OrgSecretsCryptoService,
+  ) {}
 
   list(context: TenantContext, entityType: CustomFieldEntityType, includeArchived = false): Promise<CustomFieldDefinition[]> {
     return this.tenantPrisma.forTenant(context, (tx) =>
@@ -71,6 +75,18 @@ export class CustomFieldsService {
       if (!existing) throw new NotFoundException(`Custom field ${id} not found`);
       if (existing.fieldType === 'select' && dto.options !== undefined && dto.options.length === 0) {
         throw new BadRequestException('A select field needs at least one option');
+      }
+      // Question 3080: a Special field's values are sealed; it never becomes a lower class (they would be opened).
+      if (existing.dataClass === 'special' && dto.dataClass !== undefined && dto.dataClass !== 'special') {
+        throw new BadRequestException('A Special field stays Special: its values are encrypted. Make a new field for another class.');
+      }
+      if (existing.entityType === 'employee' && existing.dataClass !== 'special' && dto.dataClass === 'special') {
+        // The values already kept in plain columns are sealed in the same transaction (nothing stays readable).
+        const rows = await tx.customFieldValue.findMany({ where: { organizationId: orgId, definitionId: id } });
+        for (const r of rows) {
+          const sealed = sealCustomValue(this.crypto, orgId, { id: existing.id, fieldType: existing.fieldType as CustomFieldDefinitionLite['fieldType'] }, r.entityId, r);
+          await tx.customFieldValue.update({ where: { id: r.id }, data: { valueText: null, valueNumber: null, valueDate: null, ...sealed } });
+        }
       }
       const saved = await tx.customFieldDefinition.update({
         where: { id },
