@@ -31,13 +31,13 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
   let planId: string;
   let staffId: string;
   const org = { A: { id: '', slug: '' }, B: { id: '', slug: '' } };
-  type Who = 'admin' | 'admin2' | 'hirer' | 'analyst' | 'opsAnalyst' | 'emp' | 'adminB';
+  type Who = 'admin' | 'admin2' | 'hirer' | 'analyst' | 'opsAnalyst' | 'emp' | 'adminB' | 'entAdmin';
   const token: Record<string, string> = {};
   const users: Partial<Record<Who, string>> = {};
   const ids: Record<string, string> = {};
   const people: Record<string, string[]> = { ops: [], qa: [], sales: [] };
   const P = { from: '2026-01', to: '2026-03' };
-  const api = (who: string, method: 'get' | 'post' | 'put', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who] ?? who}`);
+  const api = (who: string, method: 'get' | 'post' | 'put' | 'patch', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who] ?? who}`);
   const asA = () => ({ organizationId: org.A.id, isSuperAdmin: false });
   // These checks are about one view at a time, so the differencing history (report builder part 3, tested in the
   // reports e2e) is cleared before each.
@@ -86,11 +86,15 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
       ['analyst', 'A', 'panel', ids.analystRole],
       ['opsAnalyst', 'A', 'panel', null],
       ['emp', 'A', 'panel', null],
+      ['entAdmin', 'A', 'panel', null],
       ['adminB', 'B', 'org_admin', null],
     ];
     for (const [who, k, role, permissionProfileId] of roster) {
       users[who] = (await tenantPrisma.forTenant({ organizationId: org[k].id, isSuperAdmin: false }, (tx) => tx.user.create({ data: { organizationId: org[k].id, email: `${who}-${run}@rb1.test`, name: `${who} ${run}`, passwordHash, role, permissionProfileId } }))).id;
     }
+    // A metric manager for one legal entity only (part 4 review MUST 1: metrics are company-wide, so not enough).
+    ids.metricMgr = await profile(`Metric manager ${run}`, ['analytics.metrics.manage', 'people.analytics.view']);
+    await tenantPrisma.forTenant(asA(), (tx) => tx.roleGrant.create({ data: { organizationId: org.A.id, userId: users.entAdmin!, permissionProfileId: ids.metricMgr, scopeType: 'legal_entity', legalEntityId: ids.kf, validFrom: new Date('2025-01-01T00:00:00Z'), status: 'active', reason: 'Kaveri Foods metrics' } }));
     // The attendance key for Operations only (a department-scoped grant).
     await tenantPrisma.forTenant(asA(), (tx) => tx.roleGrant.create({ data: { organizationId: org.A.id, userId: users.opsAnalyst!, permissionProfileId: ids.opsRole, scopeType: 'department_subtree', departmentId: ids.ops, validFrom: new Date('2025-01-01T00:00:00Z'), status: 'active', reason: 'Operations analyst' } }));
     for (const [who, k] of roster.map(([w, kk]) => [w, kk] as const)) token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org[k].slug, email: `${who}-${run}@rb1.test`, password: PASSWORD }).expect(200)).body.accessToken;
@@ -289,5 +293,123 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
     const leave = (await series('admin', { metric: 'leave.days_taken', by: 'department', compare: 'last_year' })).body as Series & { compare: unknown[] };
     expect(leave.total).toMatchObject({ hidden: false, value: 0 });
     expect(leave.compare).toHaveLength(3);
+  });
+  it('part 4: calculated metrics: the one parser, one area, publish and pin, a second person for Confidential, scope and keys as any metric', async () => {
+    const defs = (who: string) => api(who, 'get', '/metrics/definitions');
+    const create = (who: string, body: object) => api(who, 'post', '/metrics/definitions').send({ unit: 'number', ...body });
+    const act = (who: string, id: string, what: string, body: object) => api(who, 'post', `/metrics/definitions/${id}/${what}`).send(body);
+    // Keys: the analyst reads the catalogue (its own metrics only) and cannot add one; the employee holds no metric key.
+    const seen = (await defs('analyst').expect(200)).body as { can: { manage: boolean }; metrics: { key: string }[] };
+    expect(seen.can.manage).toBe(false);
+    expect(seen.metrics.map((m) => m.key)).toContain('workforce.headcount');
+    expect(seen.metrics.map((m) => m.key)).not.toContain('leave.days_taken');
+    await create('analyst', { name: 'Nope', formula: 'workforce.exits + 1' }).expect(403);
+    await defs('emp').expect(403);
+    // The one parser: no names outside the standard list, no functions or SQL, one area (with Headcount beside any).
+    for (const formula of ['salary.total + 1', 'max(workforce.exits)', 'workforce.exits; DROP TABLE users', 'leave.days_taken + time.absent_days', '(workforce.exits'])
+      expect((await create('admin', { name: `Bad ${formula.length}`, formula }).expect(400)).body.message).toBeTruthy();
+    // A draft: not in the explorer until published, and not shown to people who do not manage metrics.
+    const absent = (await create('admin', { name: 'Absent per ten', formula: 'time.absent_days × 10 ÷ workforce.headcount', description: 'Absent days for every ten people.' }).expect(201)).body as { id: string; key: string; rowVersion: number };
+    expect(absent.key).toBe('custom.absent_per_ten');
+    await create('admin2', { name: 'Absent per ten', formula: 'time.absent_days + 1' }).expect(409);
+    await series('admin', { metric: absent.key }, 404);
+    expect(((await defs('analyst')).body.metrics as { key: string }[]).map((m) => m.key)).not.toContain(absent.key);
+    // The preview: last month's figure in the person's own scope, through the same steps (no absences after January).
+    const pre = (await api('admin', 'post', '/metrics/definitions/preview').send({ formula: 'time.absent_days × 10 ÷ workforce.headcount', unit: 'number' }).expect(200)).body;
+    expect(pre).toMatchObject({ total: { hidden: false, value: 0 }, inherited: 'Internal' });
+    // Publish (Internal: at once), then it runs like any metric, from the very same rows as its inputs.
+    expect((await act('admin', absent.id, 'publish', { version: absent.rowVersion, note: 'First' }).expect(200)).body.status).toBe('published');
+    const one = async (metric: string) => ((await series('admin', { metric, by: 'department' })).body as Series).total.value!;
+    const [days, heads, calc] = [await one('time.absent_days'), await one('workforce.headcount'), await one(absent.key)];
+    expect(calc).toBe(Math.round(((days * 10) / heads) * 100) / 100);
+    const split = (await series('admin', { metric: absent.key, by: 'department' })).body as Series;
+    // Suppressed like any metric: Quality (3 people) and, by secondary suppression, the next smallest are hidden.
+    expect(hidden(split)).toEqual(['Quality', 'Sales']);
+    // Its keys: every input's. The ops analyst (attendance only) neither sees nor runs it; company B knows nothing of it.
+    expect(((await api('opsAnalyst', 'get', '/metrics').expect(200)).body.metrics as { key: string }[]).map((m) => m.key)).not.toContain(absent.key);
+    await series('opsAnalyst', { metric: absent.key }, 403);
+    expect(((await defs('adminB').expect(200)).body.metrics as { key: string }[]).map((m) => m.key)).not.toContain(absent.key);
+    await series('adminB', { metric: absent.key }, 404);
+    // In the report builder: a figure of the attendance source, saved with the version it pins.
+    await forget('admin');
+    const plan = { v: 1, source: 'time.attendance', kind: 'grouped', measures: [absent.key], groupBy: [], period: P, chart: 'table' };
+    const before = (await api('admin', 'post', '/analytics/reports/run').send({ plan }).expect(200)).body.total.values[absent.key];
+    expect(before).toBe(calc);
+    await api('admin', 'post', '/analytics/reports/run').send({ plan: { ...plan, source: 'leave.days' } }).expect(400);
+    const saved = (await api('admin', 'post', '/analytics/reports').send({ name: `Absence ${run}`, plan }).expect(201)).body as { id: string };
+    const ver = await tenantPrisma.forTenant(asA(), (tx) => tx.reportVersion.findFirst({ where: { organizationId: org.A.id, reportId: saved.id } }));
+    expect(ver!.metricVersions).toEqual({ [absent.key]: 1 });
+    // A new definition never changes a saved number silently: the report keeps v1 and says a newer one exists.
+    const cur = ((await defs('admin')).body.metrics as { key: string; rowVersion: number }[]).find((m) => m.key === absent.key)!;
+    await api('admin', 'patch', `/metrics/definitions/${absent.id}`).send({ name: 'Absent per ten', formula: 'time.absent_days × 100 ÷ workforce.headcount', unit: 'number', version: cur.rowVersion }).expect(200);
+    await act('admin', absent.id, 'publish', { version: cur.rowVersion + 1 }).expect(200);
+    expect((await api('admin', 'get', `/analytics/reports/${saved.id}`).expect(200)).body.newerDefinition).toBe(true);
+    await forget('admin');
+    expect((await api('admin', 'post', `/analytics/reports/${saved.id}/run`).expect(200)).body.total.values[absent.key]).toBe(before);
+    // Published versions are frozen in the database too.
+    await expect(tenantPrisma.forTenant(asA(), (tx) => tx.metricVersion.updateMany({ where: { organizationId: org.A.id }, data: { note: 'changed' } }))).rejects.toThrow(/cannot change/);
+    // Maker-checker: a Confidential metric waits for a second person; the maker cannot approve it.
+    const conf = (await create('admin', { name: 'Exits per ten', formula: 'workforce.exits × 10 ÷ workforce.headcount', sensitivity: 'Confidential' }).expect(201)).body as { id: string; key: string; rowVersion: number };
+    expect((await act('admin', conf.id, 'publish', { version: conf.rowVersion }).expect(200)).body.status).toBe('waiting');
+    await series('admin', { metric: conf.key }, 404);
+    await act('admin', conf.id, 'approve', { version: conf.rowVersion + 1 }).expect(403);
+    await act('admin2', conf.id, 'approve', { version: conf.rowVersion + 1 }).expect(200);
+    const v1 = await tenantPrisma.forTenant(asA(), async (tx) => tx.metricVersion.findFirst({ where: { organizationId: org.A.id, metricId: conf.id } }));
+    expect(v1).toMatchObject({ sensitivity: 'Confidential', madeBy: users.admin, approvedBy: users.admin2 });
+    // ...and in the database: a Confidential version without a second person is refused.
+    await expect(tenantPrisma.forTenant(asA(), (tx) => tx.metricVersion.create({ data: { organizationId: org.A.id, metricId: conf.id, version: 9, formula: 'workforce.exits', unit: 'number', sensitivity: 'Confidential', madeBy: users.admin!, approvedBy: users.admin! } }))).rejects.toThrow();
+    // Turned down: the request ends with a reason; the maker is told on the bell.
+    const conf2 = (await create('admin2', { name: 'Exits per hundred', formula: 'workforce.exits × 100 ÷ workforce.headcount', sensitivity: 'Confidential' }).expect(201)).body as { id: string; rowVersion: number };
+    await act('admin2', conf2.id, 'publish', { version: conf2.rowVersion }).expect(200);
+    await act('admin', conf2.id, 'reject', { version: conf2.rowVersion + 1, reason: 'Use average headcount' }).expect(200);
+    const told = await tenantPrisma.forTenant(asA(), (tx) => tx.userNotification.findFirst({ where: { organizationId: org.A.id, recipientUserId: users.admin2, type: 'analytics.metric.decided' } }));
+    expect(told?.contextText).toMatch(/Use average headcount/);
+    // Stale writes are refused; retiring keeps saved reports running on their pinned version.
+    await act('admin', absent.id, 'retire', { version: 1 }).expect(409);
+    const now = ((await defs('admin')).body.metrics as { key: string; rowVersion: number }[]).find((m) => m.key === absent.key)!;
+    await act('admin', absent.id, 'retire', { version: now.rowVersion }).expect(200);
+    expect(((await api('admin', 'get', '/metrics').expect(200)).body.metrics as { key: string }[]).map((m) => m.key)).not.toContain(absent.key);
+    await forget('admin');
+    await api('admin', 'post', `/analytics/reports/${saved.id}/run`).expect(200);
+    // The audit: created, published (with maker and checker), rejected, retired; formulas and keys, never a figure.
+    const acts = (await tenantPrisma.forTenant(asA(), (tx) => tx.auditLog.findMany({ where: { organizationId: org.A.id, action: { startsWith: 'analytics.metric.' }, NOT: { action: 'analytics.metric.run' } }, select: { action: true } }))).map((a) => a.action);
+    expect(acts).toEqual(expect.arrayContaining(['analytics.metric.created', 'analytics.metric.published', 'analytics.metric.publish_requested', 'analytics.metric.rejected', 'analytics.metric.retired']));
+    // Never while acting for someone.
+    await markSteppedUp(tenantPrisma, token.admin!);
+    const acting = (await api('admin', 'post', `/auth/impersonate/${users.analyst}`).expect(200)).body.accessToken as string;
+    await api(acting, 'get', '/metrics/definitions').expect(403);
+  });
+  it('part 4 review: company-wide managers only, the second person is neither author nor sender, one decision wins, no silent lowering', async () => {
+    const create = (who: string, body: object) => api(who, 'post', '/metrics/definitions').send({ unit: 'number', ...body });
+    const act = (who: string, id: string, what: string, body: object) => api(who, 'post', `/metrics/definitions/${id}/${what}`).send(body);
+    type Made = { id: string; key: string; rowVersion: number };
+    // MUST 1: a manager for one legal entity reads the catalogue but adds, publishes and approves nothing.
+    expect((await api('entAdmin', 'get', '/metrics/definitions').expect(200)).body.can.manage).toBe(false);
+    await create('entAdmin', { name: `Ent ${run}`, formula: 'workforce.exits + 1' }).expect(403);
+    const c3 = (await create('admin', { name: 'Exit share review', formula: 'workforce.exits × 100 ÷ workforce.headcount', sensitivity: 'Confidential' }).expect(201)).body as Made;
+    await act('entAdmin', c3.id, 'publish', { version: c3.rowVersion }).expect(403);
+    // SHOULD 2: A drafts, B sends it, A may not approve it.
+    await act('admin2', c3.id, 'publish', { version: c3.rowVersion }).expect(200);
+    await act('entAdmin', c3.id, 'approve', { version: c3.rowVersion + 1 }).expect(403);
+    await act('admin', c3.id, 'approve', { version: c3.rowVersion + 1 }).expect(403);
+    // SHOULD 4: approve and turn down at the same moment: exactly one decision goes through.
+    const c4 = (await create('admin', { name: 'Exit share race', formula: 'workforce.exits × 10 ÷ workforce.headcount', sensitivity: 'Confidential' }).expect(201)).body as Made;
+    await act('admin', c4.id, 'publish', { version: c4.rowVersion }).expect(200);
+    const both = await Promise.all([act('admin2', c4.id, 'approve', { version: c4.rowVersion + 1 }), act('admin2', c4.id, 'reject', { version: c4.rowVersion + 1, reason: 'Race' })]);
+    expect(both.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(both.filter((r) => r.status !== 200).every((r) => [400, 409].includes(r.status))).toBe(true);
+    // The version records its author, who sent it and the second person.
+    const c5 = (await create('admin', { name: 'Exit share kept', formula: 'workforce.exits ÷ workforce.headcount', sensitivity: 'Confidential' }).expect(201)).body as Made;
+    await act('admin', c5.id, 'publish', { version: c5.rowVersion }).expect(200);
+    await act('admin2', c5.id, 'approve', { version: c5.rowVersion + 1 }).expect(200);
+    const v5 = await tenantPrisma.forTenant(asA(), (tx) => tx.metricVersion.findFirst({ where: { organizationId: org.A.id, metricId: c5.id } }));
+    expect(v5).toMatchObject({ madeBy: users.admin, requestedBy: users.admin, approvedBy: users.admin2 });
+    // SHOULD 3, in the database: a Confidential metric never turns Internal without a second person.
+    const lower = (approvedBy: string | null) => tenantPrisma.forTenant(asA(), (tx) => tx.metricVersion.create({ data: { organizationId: org.A.id, metricId: c5.id, version: 2, formula: 'workforce.exits', unit: 'number', sensitivity: 'Internal', madeBy: users.admin!, approvedBy } }));
+    await expect(lower(null)).rejects.toThrow(/second person/);
+    // ...and through the API the lowering waits for a second person too.
+    const now = ((await api('admin', 'get', '/metrics/definitions').expect(200)).body.metrics as { key: string; rowVersion: number }[]).find((m) => m.key === c5.key)!;
+    await api('admin', 'patch', `/metrics/definitions/${c5.id}`).send({ name: 'Exit share kept', formula: 'workforce.exits ÷ workforce.headcount', unit: 'number', sensitivity: 'Internal', version: now.rowVersion }).expect(200);
+    expect((await act('admin', c5.id, 'publish', { version: now.rowVersion + 1 }).expect(200)).body.status).toBe('waiting');
   });
 });

@@ -11,6 +11,7 @@ import {
   sensitivityOf,
 } from "./report-rules";
 import { metricOf, type HeadRow } from "./metric-rules";
+import { calcMetric } from "./calc-metrics";
 
 // Report builder part 2: the one parser at every limit and one over, the filters, the group suppression (with secondary
 // suppression, the same groups for every figure) and the ONE redaction step for detail rows.
@@ -239,6 +240,33 @@ describe("parseReport", () => {
         custom,
       ),
     ).toBe("Confidential");
+  });
+});
+
+describe("calculated metrics in a report (part 4)", () => {
+  const leavePer10 = calcMetric({
+    key: "custom.leave_per_ten",
+    name: "Leave per 10 people",
+    description: "",
+    formula: "leave.days_taken × 10 ÷ workforce.headcount",
+    unit: "number",
+    version: 2,
+    sensitivity: "Confidential",
+    owner: "A",
+  });
+  const leave = { source: "leave.days", measures: ["custom.leave_per_ten"] };
+
+  it("a calculated figure is a measure of the source its rows come from, and keeps its sensitivity", () => {
+    const plan = parseReport({ ...base, ...leave }, custom, [leavePer10]);
+    expect(plan.measures).toEqual(["custom.leave_per_ten"]);
+    expect(sensitivityOf(plan, custom, [leavePer10])).toBe("Confidential");
+  });
+
+  it("negative: unknown to the company, or on another source's rows, it is refused", () => {
+    expect(() => parseReport({ ...base, ...leave }, custom)).toThrow(/has no figure/);
+    expect(() =>
+      parseReport({ ...base, measures: ["custom.leave_per_ten"] }, custom, [leavePer10]),
+    ).toThrow(/has no figure/);
   });
 });
 

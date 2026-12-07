@@ -16649,6 +16649,49 @@ model ReportVersion {
   @@map("report_versions")
 }
 
+/// Report builder part 4 (ANL-07): a company's calculated metric (`custom.<slug>`): owner, status, the unpublished
+/// draft and who must not approve it (maker-checker for Confidential). Figures are never stored.
+model MetricDefinition {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  key            String   @db.VarChar(50)
+  name           String   @db.VarChar(80)
+  ownerUserId    String   @map("owner_user_id") @db.Uuid
+  status         String   @default("draft") @db.VarChar(10)
+  currentVersion Int      @default(0) @map("current_version")
+  draft          Json?
+  draftBy        String?  @map("draft_by") @db.Uuid
+  pendingBy      String?  @map("pending_by") @db.Uuid
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, id], map: "metric_definitions_org_id_key")
+  @@unique([organizationId, key], map: "metric_definitions_org_key_key")
+  @@map("metric_definitions")
+}
+
+/// A published calculated-metric version: frozen formula, unit, sensitivity and the input versions (a trigger refuses updates).
+model MetricVersion {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  metricId       String    @map("metric_id") @db.Uuid
+  version        Int
+  formula        String    @db.VarChar(300)
+  unit           String    @db.VarChar(10)
+  description    String    @default("") @db.VarChar(500)
+  sensitivity    String    @db.VarChar(12)
+  inputs         Json      @default("{}")
+  note           String    @default("") @db.VarChar(200)
+  madeBy         String    @map("made_by") @db.Uuid
+  approvedBy     String?   @map("approved_by") @db.Uuid
+  requestedBy    String?   @map("requested_by") @db.Uuid
+  publishedAt    DateTime  @default(now()) @map("published_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, metricId, version], map: "metric_versions_key")
+  @@map("metric_versions")
+}
+
 /// Report builder part 3: the people a figure result counted (a sketch of keyed hashes), per viewer, for differencing.
 model AnalyticsShownSet {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

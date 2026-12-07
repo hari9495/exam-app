@@ -19,7 +19,7 @@ export interface MetricInfo {
   domain: string;
   definition: string;
   formula: string;
-  unit: 'people' | 'count' | 'percent' | 'days';
+  unit: 'people' | 'count' | 'percent' | 'days' | 'number';
   version: number;
   sensitivity: 'Internal' | 'Confidential';
   owner: string;
@@ -61,7 +61,7 @@ export interface LiveMetrics {
   onRetrySeries: () => void;
 }
 
-const UNIT: Record<MetricInfo['unit'], string> = { people: '', count: '', percent: '%', days: '' };
+const UNIT: Record<MetricInfo['unit'], string> = { people: '', count: '', percent: '%', days: '', number: '' };
 const SENS_TONE = { Internal: 'neutral', Confidential: 'warning' } as const;
 const monthWord = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const fmt = (m: MetricInfo, v: number | null | undefined) => (v == null ? '—' : m.unit === 'percent' ? `${v} %` : String(v));

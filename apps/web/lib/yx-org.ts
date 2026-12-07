@@ -273,6 +273,8 @@ export const YX_KEYS = [
   // Report builder part 2 (answer 3075): build and save, share with roles.
   'analytics.reports.build',
   'analytics.reports.share',
+  // Report builder part 4: calculated metrics.
+  'analytics.metrics.manage',
   'org.position.manage',
   'payroll.ledger.manage',
 ] as const;

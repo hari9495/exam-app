@@ -246,6 +246,8 @@ const refuseSpecial = (key: string, custom: readonly CustomDef[]) => {
 export function parseReport(
   input: unknown,
   custom: readonly CustomDef[],
+  /** Part 4: the company's calculated metrics this plan may use (a figure of the source's own rows). */
+  calc: readonly MetricDef[] = [],
 ): ReportPlan {
   if (!isObj(input)) throw new ReportError("A report plan is an object.");
   only(
@@ -288,7 +290,10 @@ export function parseReport(
     if (measures.length > LIMITS.measures)
       throw new ReportError(`Choose at most ${LIMITS.measures} figures.`);
     for (const m of measures)
-      if (!s.measures.includes(m) || !metricOf(m))
+      if (
+        !(s.measures.includes(m) && metricOf(m)) &&
+        !calc.some((x) => x.key === m && x.source === s.metricSource)
+      )
         throw new ReportError(`${s.label} has no figure ${m}.`);
     if (columns.length)
       throw new ReportError(
@@ -520,9 +525,11 @@ export function passes(
 export function sensitivityOf(
   plan: ReportPlan,
   custom: readonly CustomDef[],
+  calc: readonly MetricDef[] = [],
 ): "Internal" | "Confidential" {
+  const def = (k: string) => metricOf(k) ?? calc.find((x) => x.key === k);
   const conf =
-    plan.measures.some((m) => metricOf(m)?.sensitivity === "Confidential") ||
+    plan.measures.some((m) => def(m)?.sensitivity === "Confidential") ||
     plan.columns.some((c) =>
       custom.some(
         (d) => `custom:${d.id}` === c && d.dataClass === "confidential",

@@ -126,9 +126,9 @@ describe('buildNav: scorecard templates (answer 345)', () => {
 
 describe('buildNav: G4 report library and company documents', () => {
   it('Report builder (ANL-05) for the build key with a metric key, never in a support session; shared reports open from the library', () => {
-    expect(labels(nav(['people.analytics.view', 'analytics.reports.build']), 'analytics')).toEqual(['Metric explorer', 'Report builder', 'Report library']);
-    expect(labels(nav(['attendance.view']), 'analytics')).toEqual(['Metric explorer', 'Report library', 'Schedules and exports']);
-    expect(labels(nav(['people.analytics.view']), 'analytics')).toEqual(['Metric explorer', 'Report library']);
+    expect(labels(nav(['people.analytics.view', 'analytics.reports.build']), 'analytics')).toEqual(['Metric explorer', 'Report builder', 'Metric catalogue', 'Report library']);
+    expect(labels(nav(['attendance.view']), 'analytics')).toEqual(['Metric explorer', 'Metric catalogue', 'Report library', 'Schedules and exports']);
+    expect(labels(nav(['people.analytics.view']), 'analytics')).toEqual(['Metric explorer', 'Metric catalogue', 'Report library']);
     expect(areas(nav(['analytics.reports.build']))).not.toContain('analytics');
     expect(areas(nav(['people.analytics.view', 'analytics.reports.build'], { support: true }))).not.toContain('analytics');
   });

@@ -160,6 +160,9 @@ export { ReportLibraryScreen } from '../proctoring/analytics';
 export { MetricExplorerScreen } from '../proctoring/analytics';
 export { type AttritionSplit, type AttritionView, type LiveAttrition } from '../proctoring/attrition-live';
 export { type LiveMetrics, type MetricCatalogue, type MetricInfo, type MetricSeriesView } from '../proctoring/metric-explorer-live';
+// Report builder part 4 (ANL-07): the live metric catalogue and calculated metrics.
+export { MetricCatalogueScreen } from '../proctoring/analytics';
+export { type LiveMetricCatalogue, type MetricCatalogueView, type CatalogueMetric, type MetricDraftInput, type MetricPreview } from '../proctoring/metric-catalogue-live';
 export type { LiveReportLibrary, LiveReportRow } from '../proctoring/report-library-live';
 // Report builder part 2 (ANL-05): built reports.
 export { ReportBuilderScreen } from '../proctoring/analytics';

@@ -79,7 +79,6 @@
     "proctoring: DashboardBuilderScreen",
     "proctoring: IdReviewQueueScreen",
     "proctoring: InvigilatorAppScreen",
-    "proctoring: MetricCatalogueScreen",
     "proctoring: ProctorPlannerScreen",
     "proctoring: ProctoringSettingsScreen",
     "proctoring: SlotCalendarScreen",

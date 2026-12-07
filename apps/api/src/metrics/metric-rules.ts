@@ -53,7 +53,7 @@ export interface EventRow {
 }
 
 export type Source = 'workforce' | 'leave' | 'attendance';
-export type Unit = 'people' | 'count' | 'percent' | 'days';
+export type Unit = 'people' | 'count' | 'percent' | 'days' | 'number';
 
 export interface MetricDef {
   key: string;

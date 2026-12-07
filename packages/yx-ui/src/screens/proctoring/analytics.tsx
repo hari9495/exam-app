@@ -27,6 +27,7 @@ import { LiveAttritionScreen, type LiveAttrition } from './attrition-live';
 import { LiveMetricExplorer, type LiveMetrics } from './metric-explorer-live';
 import { LiveReportBuilderScreen, type LiveReportBuilder } from './report-builder-live';
 import { LiveReportSchedulesScreen, type LiveReportSchedules } from './report-schedules-live';
+import { LiveMetricCatalogueScreen, type LiveMetricCatalogue } from './metric-catalogue-live';
 
 const DEPTS = ['Engineering', 'Operations', 'Finance', 'People', 'Sales', 'Quality'];
 const SENS_TONE: Record<Sensitivity, 'neutral' | 'warning' | 'danger'> = { Internal: 'neutral', Confidential: 'warning', Special: 'danger' };
@@ -594,23 +595,30 @@ function SampleReportLibrary({ query = '', favouritesOnly = false }: { query?: s
 /* ANL-07 · Metric catalogue + calculated-metric builder               */
 /* ================================================================== */
 
-export function MetricCatalogueScreen({ selected = 'workforce.attrition_rate', builder = false, persona = 'HR' }: { selected?: string; builder?: boolean; persona?: 'HR' | 'Employee' }) {
+export function MetricCatalogueScreen(props: { selected?: string; builder?: boolean; persona?: 'HR' | 'Employee' } | { live: LiveMetricCatalogue }) {
+  // Report builder part 4: the live catalogue and calculated metrics.
+  if ('live' in props) return <LiveMetricCatalogueScreen live={props.live} />;
+  return <SampleMetricCatalogue {...props} />;
+}
+
+function SampleMetricCatalogue({ selected = 'workforce.attrition_rate', builder = false, persona = 'HR' }: { selected?: string; builder?: boolean; persona?: 'HR' | 'Employee' }) {
   // ANL-07
   const [sel, setSel] = useState(selected);
   const m = METRICS.find((x) => x.key === sel)!;
   const inputs: Sensitivity[] = ['Confidential', 'Internal'];
   return (
     <AnlFrame page="Metric catalogue">
-      <PageHeader title="Metric catalogue" description="Governed definitions. Standard metrics can't be changed; your company can add calculated metrics from them." actions={persona === 'HR' ? <Button variant="primary" icon={Plus}>New calculated metric</Button> : undefined} />
+      <PageHeader title="Metric catalogue" description="Governed definitions. Standard metrics are fixed; your company adds calculated ones." actions={persona === 'HR' ? <Button variant="primary" icon={Plus}>New calculated metric</Button> : undefined} />
       <div className="yx-prc-split" data-wide-aside>
         <DataTable
           label="Metrics"
+          cardSummary
           columns={[
             { key: 'name', header: 'Metric', value: (r: MetricRow) => r.name, render: (r) => <span className="yx-prc-row">{r.name} {r.calculated && <Badge tone="info">Calculated</Badge>}</span>, width: 220 },
             { key: 'key', header: 'Key', type: 'id', value: (r: MetricRow) => r.key, width: 220 },
-            { key: 'domain', header: 'Domain', value: (r: MetricRow) => r.domain, groupable: true, width: 130 },
+            { key: 'domain', header: 'Domain', value: (r: MetricRow) => r.domain, groupable: true, optional: true, width: 130 },
             { key: 'sens', header: 'Sensitivity', type: 'status', value: (r: MetricRow) => r.sensitivity, statusTone: (v) => SENS_TONE[v as Sensitivity], width: 120 },
-            { key: 'v', header: 'Version', value: (r: MetricRow) => `v${r.version}`, width: 80 },
+            { key: 'v', header: 'Version', value: (r: MetricRow) => `v${r.version}`, width: 80, optional: true },
           ]}
           rows={METRICS}
           getRowId={(r) => r.key}

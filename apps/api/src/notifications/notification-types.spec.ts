@@ -139,6 +139,8 @@ describe('notification catalog', () => {
       // Visitors slice 2 (604).
       'library.report.recipient_skipped',
       'library.report.schedule_paused',
+      'analytics.metric.approval',
+      'analytics.metric.decided',
       'visitor.walkin.approval.host',
       // Settings (1522, 1523).
       'settings.change.waiting',

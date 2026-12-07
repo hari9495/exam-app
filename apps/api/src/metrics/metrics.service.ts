@@ -9,6 +9,7 @@ import { FieldAccessService } from '../field-access/field-access.service';
 import { CUSTOM, customField, fieldOf } from '../field-access/field-access-rules';
 import { DIM_WORDS, METRIC_KEYS, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
 import { ShownSetsService } from './shown-sets.service';
+import { calcDefs, keysOf } from './calc-metrics.store';
 import { monthSets, spanOf, type PeopleSet } from './shown-sets';
 
 // Report builder part 1 (report-builder-design.md §2, §5, §7; answers 3074-3079): the metric explorer's API. The order is
@@ -46,7 +47,7 @@ export class MetricsService {
 
   /** The viewer, refused while acting for someone or in a support session (their own session only). */
   private async viewer(user: ScopeUser): Promise<Viewer> {
-    const v = await buildViewer(this.prisma, this.tenantPrisma, user, [...METRIC_KEYS, 'employee.personal.view', 'employee.profile.view', 'employee.identity.view']);
+    const v = await buildViewer(this.prisma, this.tenantPrisma, user, [...METRIC_KEYS, 'analytics.metrics.manage', 'employee.personal.view', 'employee.profile.view', 'employee.identity.view']);
     if (v.actingForOther) throw new ForbiddenException('Metrics answer only in your own session, not while acting for someone or in a support session.');
     return v;
   }
@@ -64,7 +65,8 @@ export class MetricsService {
       const min = minGroupOf(await settingFor(tx, c, 'analytics.min_group', { legalEntityId: ZERO }));
       return {
         minGroup: min,
-        metrics: STANDARD_METRICS.filter((m) => has(v, m.scopeKey)).map(({ value: _v, ...m }) => m),
+        // Part 4: the company's published calculated metrics, for people who hold every input's key.
+        metrics: [...STANDARD_METRICS, ...(await calcDefs(tx, c.organizationId))].filter((m) => keysOf(m).every((k) => has(v, k))).map(({ value: _v, ...m }) => m),
         dims: [
           ...PLACE_DIMS.map((d) => ({ key: d, label: DIM_WORDS[d], governed: false })),
           // Special fields and fields hidden to this viewer are never offered (the run refuses them with a 400 too).
@@ -184,10 +186,27 @@ export class MetricsService {
   }
 
   async series(ctx: TenantContext, user: ScopeUser, q: SeriesQuery) {
-    const m = metricOf(q.metric);
-    if (!m) throw new NotFoundException('No such metric.');
     const v = await this.viewer(user);
-    if (!has(v, m.scopeKey)) throw new ForbiddenException(`${m.name} needs a key you do not hold.`);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      // Part 4: a calculated metric runs exactly like a standard one (its current published version).
+      const m = metricOf(q.metric) ?? (await calcDefs(tx, c.organizationId)).find((x) => x.key === q.metric);
+      if (!m) throw new NotFoundException('No such metric.');
+      return this.seriesOf(tx, c, v, m, q, true);
+    });
+  }
+
+  /** Part 4: the preview of an unsaved calculated metric: its total for one month, through every step above. */
+  async previewOf(tx: Tx, c: CompanyContext, v: Viewer, m: MetricDef, month: string) {
+    const r = await this.seriesOf(tx, c, v, m, { metric: m.key, from: month, to: month }, false);
+    return { month, total: r.total, minGroup: r.minGroup, scope: r.scope };
+  }
+
+  async viewerFor(user: ScopeUser): Promise<Viewer> {
+    return this.viewer(user);
+  }
+
+  private async seriesOf(tx: Tx, c: CompanyContext, v: Viewer, m: MetricDef, q: SeriesQuery, withGroups: boolean) {
+    if (!keysOf(m).every((k) => has(v, k))) throw new ForbiddenException(`${m.name} needs a key you do not hold.`);
     const p = period(q.from, q.to);
     const days = monthEnds(p.from, p.to);
     const by = (q.by ?? 'department') as Dim;
@@ -197,83 +216,81 @@ export class MetricsService {
     const filter = q.where ? ((fDim === 'custom' ? `custom:${rest[0]}` : fDim) as Dim) : null;
     const filterValue = q.where ? (fDim === 'custom' ? rest.slice(1).join(':') : fValue) : null;
     if (filter && (!isDim(filter) || !filterValue)) throw new BadRequestException('Choose a filter from the list.');
-    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      await this.capRuns(tx, c);
-      const org = c.organizationId;
-      const min = minGroupOf(await settingFor(tx, c, 'analytics.min_group', { legalEntityId: ZERO }));
-      const own = await this.own(tx, c);
-      const gSplit = governedFieldOf(by) ? await this.governed(tx, org, by) : null;
-      const gFilter = filter && governedFieldOf(filter) ? await this.governed(tx, org, filter) : null;
-      const baseKeys = [...new Set([...(gSplit?.field.baseKeys ?? []), ...(gFilter?.field.baseKeys ?? [])])];
-      // (1) Scope first.
-      const { heads, events, baseOk } = await this.sourceRows(tx, c, v, m, days, own, baseKeys.length ? baseKeys : null);
-      const ids = [...new Set([...heads.map((h) => h.emp), ...events.map((e) => e.emp)])];
-      // (2) Governed splits and filters through the one gate, then their values.
-      const last = days[days.length - 1]!;
-      for (const [g, role] of [[gSplit, 'split by'], [gFilter, 'filter by']] as const) {
-        if (!g) continue;
-        await this.mayUse(tx, c, v, g, ids, baseOk, role);
-        const values = await this.governedValues(tx, org, g.key, ids, last);
-        const dim = role === 'split by' ? by : filter!;
-        for (const r of [...heads, ...events]) r.dims[dim] = values.get(r.emp) ?? null;
-      }
-      // (3) The filter.
-      const keep = <T extends { dims: Record<string, string | null> }>(rows: T[]) => (filter ? rows.filter((r) => (r.dims[filter] ?? '') === filterValue) : rows);
-      const H = keep(heads);
-      const E = keep(events);
-      // (4)-(5) The figures, suppressed under the minimum: the whole result, each month, each group.
-      const total = cell(m, days, H, E);
-      const tooFew = total.size < min;
-      // Answer check 3103: a company under the minimum still sees its own whole-company figures (as on People ›
-      // Headcount and attrition), never a split; a scoped or filtered result under the minimum stays hidden.
-      const companyWide = (v.scopes.get(m.scopeKey) ?? []).some((s) => s.type === 'tenant');
-      const shown = !tooFew || (companyWide && !filter);
-      const monthMin = monthMinFor(companyWide, !!filter, min);
-      const names = await this.dimNames(tx, org, by);
-      // Place splits name their ids; governed splits are already words (Female, 25–34, the field's option).
-      const name = (id: string | null) => (id === null ? 'Not set' : governedFieldOf(by) ? id : (names.get(id) ?? 'Removed'));
-      const groups = tooFew
-        ? []
-        : splitCells(m, by, days, H, E, min)
-            .map((g) => ({ ...g, name: name(g.id) }))
-            .sort((a, b) => Number(a.hidden) - Number(b.hidden) || a.name.localeCompare(b.name));
-      let compare: { month: string; value: number | null; hidden: boolean }[] | null = null;
-      let compareSets: PeopleSet[] = [];
-      if (q.compare === 'last_year' && shown) {
-        const back = (ym: string) => `${Number(ym.slice(0, 4)) - 1}${ym.slice(4)}`;
-        const ly = monthEnds(back(p.from), back(p.to));
-        const prev = await this.sourceRows(tx, c, v, m, ly, own, null);
-        // A filter on a governed field is not carried to last year (its gate was for this period's people).
-        compare = gFilter ? null : monthCells(m, ly, keep(prev.heads), keep(prev.events), monthMin);
-        if (compare) compareSets = monthSets(compare, [...keep(prev.heads), ...keep(prev.events)]);
-      }
-      const months = shown ? monthCells(m, days, H, E, monthMin) : days.map((d) => ({ month: d.slice(0, 7), value: null, hidden: true }));
-      // Report builder part 3 (differencing): the people behind the total and every shown group, against earlier views.
-      if (shown) {
-        const rows = [...H, ...E];
-        const span = spanOf(p.from, p.to);
-        const sets: PeopleSet[] = [{ people: rows.map((r) => r.emp), span }];
-        for (const g of groups) if (!g.hidden) sets.push({ people: rows.filter((r) => (r.dims[by] ?? null) === g.id).map((r) => r.emp), span });
-        // Security review MUST 2: every month shown on the chart (and last year's) is a figure too.
-        sets.push(...monthSets(months, rows), ...compareSets);
-        await this.shownSets.guard(tx, c, { metric: m.key, by, filter: filter ?? null, filterValue, from: p.from, to: p.to }, sets, min);
-      }
-      await audit(tx, c, 'analytics.metric.run', 'organization', org, { metric: m.key, version: m.version, by, filter: filter ?? null, from: p.from, to: p.to, rows: H.length + E.length, suppressed: tooFew });
-      const { value: _v, ...def } = m;
-      return {
-        metric: def,
-        from: p.from,
-        to: p.to,
-        by,
-        filter: filter ? { by: filter, value: filterValue } : null,
-        minGroup: min,
-        // The scope chip: whose figures these are.
-        scope: { people: shown ? total.size : null, companyWide },
-        total: shown ? { hidden: false as const, ...total } : { hidden: true as const },
-        months,
-        compare,
-        groups,
-      };
-    });
+    await this.capRuns(tx, c);
+    const org = c.organizationId;
+    const min = minGroupOf(await settingFor(tx, c, 'analytics.min_group', { legalEntityId: ZERO }));
+    const own = await this.own(tx, c);
+    const gSplit = governedFieldOf(by) ? await this.governed(tx, org, by) : null;
+    const gFilter = filter && governedFieldOf(filter) ? await this.governed(tx, org, filter) : null;
+    const baseKeys = [...new Set([...(gSplit?.field.baseKeys ?? []), ...(gFilter?.field.baseKeys ?? [])])];
+    // (1) Scope first.
+    const { heads, events, baseOk } = await this.sourceRows(tx, c, v, m, days, own, baseKeys.length ? baseKeys : null);
+    const ids = [...new Set([...heads.map((h) => h.emp), ...events.map((e) => e.emp)])];
+    // (2) Governed splits and filters through the one gate, then their values.
+    const last = days[days.length - 1]!;
+    for (const [g, role] of [[gSplit, 'split by'], [gFilter, 'filter by']] as const) {
+      if (!g) continue;
+      await this.mayUse(tx, c, v, g, ids, baseOk, role);
+      const values = await this.governedValues(tx, org, g.key, ids, last);
+      const dim = role === 'split by' ? by : filter!;
+      for (const r of [...heads, ...events]) r.dims[dim] = values.get(r.emp) ?? null;
+    }
+    // (3) The filter.
+    const keep = <T extends { dims: Record<string, string | null> }>(rows: T[]) => (filter ? rows.filter((r) => (r.dims[filter] ?? '') === filterValue) : rows);
+    const H = keep(heads);
+    const E = keep(events);
+    // (4)-(5) The figures, suppressed under the minimum: the whole result, each month, each group.
+    const total = cell(m, days, H, E);
+    const tooFew = total.size < min;
+    // Answer check 3103: a company under the minimum still sees its own whole-company figures (as on People ›
+    // Headcount and attrition), never a split; a scoped or filtered result under the minimum stays hidden.
+    const companyWide = (v.scopes.get(m.scopeKey) ?? []).some((s) => s.type === 'tenant');
+    const shown = !tooFew || (companyWide && !filter);
+    const monthMin = monthMinFor(companyWide, !!filter, min);
+    const names = await this.dimNames(tx, org, by);
+    // Place splits name their ids; governed splits are already words (Female, 25–34, the field's option).
+    const name = (id: string | null) => (id === null ? 'Not set' : governedFieldOf(by) ? id : (names.get(id) ?? 'Removed'));
+    const groups = tooFew || !withGroups
+      ? []
+      : splitCells(m, by, days, H, E, min)
+          .map((g) => ({ ...g, name: name(g.id) }))
+          .sort((a, b) => Number(a.hidden) - Number(b.hidden) || a.name.localeCompare(b.name));
+    let compare: { month: string; value: number | null; hidden: boolean }[] | null = null;
+    let compareSets: PeopleSet[] = [];
+    if (q.compare === 'last_year' && shown) {
+      const back = (ym: string) => `${Number(ym.slice(0, 4)) - 1}${ym.slice(4)}`;
+      const ly = monthEnds(back(p.from), back(p.to));
+      const prev = await this.sourceRows(tx, c, v, m, ly, own, null);
+      // A filter on a governed field is not carried to last year (its gate was for this period's people).
+      compare = gFilter ? null : monthCells(m, ly, keep(prev.heads), keep(prev.events), monthMin);
+      if (compare) compareSets = monthSets(compare, [...keep(prev.heads), ...keep(prev.events)]);
+    }
+    const months = shown ? monthCells(m, days, H, E, monthMin) : days.map((d) => ({ month: d.slice(0, 7), value: null, hidden: true }));
+    // Report builder part 3 (differencing): the people behind the total and every shown group, against earlier views.
+    if (shown) {
+      const rows = [...H, ...E];
+      const span = spanOf(p.from, p.to);
+      const sets: PeopleSet[] = [{ people: rows.map((r) => r.emp), span }];
+      for (const g of groups) if (!g.hidden) sets.push({ people: rows.filter((r) => (r.dims[by] ?? null) === g.id).map((r) => r.emp), span });
+      // Security review MUST 2: every month shown on the chart (and last year's) is a figure too.
+      sets.push(...monthSets(months, rows), ...compareSets);
+      await this.shownSets.guard(tx, c, { metric: m.key, by, filter: filter ?? null, filterValue, from: p.from, to: p.to }, sets, min);
+    }
+    await audit(tx, c, 'analytics.metric.run', 'organization', org, { metric: m.key, version: m.version, by, filter: filter ?? null, from: p.from, to: p.to, rows: H.length + E.length, suppressed: tooFew });
+    const { value: _v, ...def } = m;
+    return {
+      metric: def,
+      from: p.from,
+      to: p.to,
+      by,
+      filter: filter ? { by: filter, value: filterValue } : null,
+      minGroup: min,
+      // The scope chip: whose figures these are.
+      scope: { people: shown ? total.size : null, companyWide },
+      total: shown ? { hidden: false as const, ...total } : { hidden: true as const },
+      months,
+      compare,
+      groups,
+    };
   }
 }
