@@ -1324,6 +1324,23 @@ export function Card({ title, actions, footer, children, className, ...rest }: C
   );
 }
 
+export interface ListRowProps {
+  title: ReactNode;
+  /** One muted line under the title. */
+  detail?: ReactNode;
+  onClick: () => void;
+}
+
+/** A whole list row that opens something: title plus a muted detail line, full-width hit area. */
+export function ListRow({ title, detail, onClick }: ListRowProps) {
+  return (
+    <button type="button" className="yx-list-row" onClick={onClick}>
+      <strong>{title}</strong>
+      {detail ? <span className="yx-list-row__detail">{detail}</span> : null}
+    </button>
+  );
+}
+
 export interface DescriptionItem {
   label: string;
   value: ReactNode;
