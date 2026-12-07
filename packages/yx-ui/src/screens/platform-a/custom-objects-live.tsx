@@ -13,7 +13,7 @@ import { TextField } from '../../components/inputs';
 import { Select } from '../../components/select';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { DataTable, type TableColumn } from '../../components/table';
-import { Card, DescriptionList, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, DescriptionList, ListRow, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from '../../components/menu';
 import { Icon } from '../../components/foundations';
 import { useToast } from '../../components/notify';
@@ -524,10 +524,11 @@ export function LiveObjectRecordsBody({ live }: { live: LiveObjectRecords }) {
             <ul className="yx-plt-list">
               {live.rows.map((x) => (
                 <li key={x.id}>
-                  <button type="button" className="yx-plt-list__main" onClick={() => live.onOpen(x.id)}>
-                    <strong>{x.title ?? o.label}</strong>
-                    <span className="yx-plt-muted">{listFields.filter((f) => f.key !== o.titleField).slice(0, 2).map((f) => shown(f, x, live.picks)).join(' · ')}</span>
-                  </button>
+                  <ListRow
+                    title={x.title ?? o.label}
+                    detail={listFields.filter((f) => f.key !== o.titleField).slice(0, 2).map((f) => shown(f, x, live.picks)).join(' · ')}
+                    onClick={() => live.onOpen(x.id)}
+                  />
                 </li>
               ))}
             </ul>

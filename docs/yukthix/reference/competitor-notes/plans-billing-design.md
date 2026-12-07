@@ -1,390 +1,315 @@
-# Plans and billing: design note (2462 to 2465, AS-7)
+# Products and billing: design note (2462 to 2465, AS-7)
 
-Design-note writer, 7 Dec 2026. A design note only: nothing here is built. It covers the founder's parked item "plans
-and apps, like Zoho One, plus billing" (compare-summary.md, section "Plans and apps, like Zoho One", 18 Nov 2026:
-2462 to 2465 parked to the end; "it goes with AS-7 billing"). The rules come from spec P14
-(`docs/yukthix/design/P14-billing-tenant-lifecycle.md`, YX-BILL / YX-TEN / YX-CONSOLE), D18 (one published price),
-and two later founder briefs that are **queued but not built**: `docs/yukthix/briefs/usage-control-brief.md`
-(4 Dec 2026: prepaid quantities, blocks, buy on the spot, unpaid states) and
-`docs/yukthix/briefs/company-onboarding-brief.md` (4–5 Dec 2026: products at sign-up, trial end job, read-only guard,
-switch on). This note builds on both and does not repeat them. Where sources disagree, the open questions at the end
-say so, each with a suggested answer.
+Design-note writer, 7 Dec 2026. **Updated the same day with the founder's answers 3113 to 3136** (compare-summary.md,
+the 7 Dec billing answers section). A design note only: nothing here is built. The "one product only" design (answer
+3132: Hire-only and Assess-only companies, sign-ins without employee records, the hired handover, adding HR later) is
+in `one-product-design.md`; this note does not repeat it.
 
-Anything legal or tax below is marked **CA to confirm** or **lawyer to confirm**. No rate, code or limit is to be
-written into code: they go in rule sets (P07 data) or platform settings, so the CA's answer is a data change.
+Sources: spec P14 (`docs/yukthix/design/P14-billing-tenant-lifecycle.md`, YX-BILL / YX-TEN / YX-CONSOLE), D18 (one
+published price), and two founder briefs that are **queued but not built**: `docs/yukthix/briefs/usage-control-brief.md`
+(prepaid quantities, blocks, buy on the spot, unpaid states) and `docs/yukthix/briefs/company-onboarding-brief.md`
+(products at sign-up, trial end job, read-only guard, switch on). Where an answer changed a brief, this note wins.
+
+Anything legal or tax below is marked **CA to confirm** or **lawyer to confirm**. No rate, code or limit is written into
+code: they go in rule sets (P07 data) or platform settings, so the CA's answer is a data change.
+
+Wording (answer 3115, brand guidelines line 125): never "plan", "tiers", "premium" or "upgrade" in product text. Code
+names such as the `plans` table are named in backticks only.
 
 ## What exists, and what is missing
 
 | Exists (checked in the code) | Where | How billing uses it |
 | --- | --- | --- |
-| Catalogue: `products` (code, name, unit, `features[]`), dated `product_prices` (INR / USD, unit price, monthly minimum; never edited, a trigger refuses deleting one in force), `organization_products` (company × product, forced RLS) | `apps/api/prisma/schema.prisma` (models `Product`, `ProductPrice`, `OrganizationProduct`); migrations `20261012000000_platform_console`, `20261204120000_hrms_price_96` | The catalogue. Extended with app columns (section 2). Rows today: `hrms` ₹96 / $1, minimum ₹499 / $5; `service_desk` ₹999 / $10. **No `hire`, no `assess`** (the usage-control brief adds them). |
-| Price rules: a rise starts at least 90 days out, a cut may start at once, a cut slotted before a planned price may not turn it into a short-notice rise; step-up; audited | `apps/api/src/platform/platform.service.ts` (`isRise`, `schedulePrice`, `withdrawPrice`, `PRICE_NOTICE_DAYS = 90`); `platform.controller.ts` (`platform.plans.manage`, `@RequireStepUp()`); e2e `apps/api/test/platform-console.e2e-spec.ts` ("plans and prices") | Reused as is. The same rule applies to the bundle discount (a smaller discount is a rise). |
-| Staff console "Plans and prices" | `packages/yx-ui/src/screens/console/plans.tsx` (`PlansScreen`, `priceInput`), `console-shell.tsx` (`/staff/plans`, group Catalogue); web `apps/web/app/staff/(console)/plans` | Extended with apps, dependencies and the bundle (design first, section 9). |
-| Company lifecycle trial / active / suspended / closed, 30-day trial, one extension, staff extend with reason | `platform.service.ts` (`MOVES`, `createCompany`, `extendTrial`); `organizations.lifecycle`, `trial_ends_at` | Company-level. Per-app trial is new (section 4). |
-| Module switch and API gate: a switched-off module's routes answer 403 `MODULE_OFF`, data kept; People, Payroll, Compliance locked | `apps/api/src/org-structure/modules.ts` (`MODULES`, `ModuleGateInterceptor`, `modulesOff`); web `apps/web/lib/yx-modules.ts` | **The entitlement gate.** An app not held turns its modules off through the same interceptor (section 3). No second gate. |
-| Settings › Billing & Account 8.1 Plan & add-ons, 8.2 Usage & caps, 8.3 Invoices & payment, read only | `apps/api/src/account/account.service.ts` (`billing`), `GET /account/billing` (`org:manage_billing` or `billing.view`, answer 1884); `packages/yx-ui/src/screens/settings/account-live.tsx`; `apps/web/lib/yx-account-pages.tsx` | Becomes read-write (section 9). |
-| Old exam-app plans and Stripe: `plans` (seat / candidate / AI / proctoring limits), `organizations.plan_id`, `billing_status`, `stripe_customer_id`; Stripe webhook (signed, raw body) syncing status; invoices read from Stripe | `apps/api/src/billing/` (`plans.service.ts`, `billing-checkout.service.ts`, `stripe.client.ts`, `stripe-webhook.controller.ts`, `quota.service.ts`, `usage.service.ts`); answer 1971 removed the checkout and portal routes | Not built on (the usage brief says so too). Stripe moves behind the payment interface for USD only; `plans` keeps only the AI-credit hard limit until fair-use meters replace it (open question 10). |
-| One GST invoice engine (staffing desk and projects): paise as bigint, `gstSplit` (CGST + SGST half each, odd paisa to SGST; IGST inter-state), `creditProblem`, `splitTds`, `eInvoiceState`, `ageingBucket`, `nextReminder`, `financialYear`; a series per GSTIN per financial year (`number` ≤ 16 characters, CGST r.46(b)); credit notes against an invoice; receipts with TDS; invoice PDF from rule set `GST.INVOICE_R46`; GST state codes from rule set `GST.STATE_CODES` | `apps/api/src/staffing/billing-rules.ts`, `staffing-rules.ts`, `billing.service.ts` (`supplierState`, `taxes`, `nextNumber`, `credit`), `invoice-pdf.ts`; tables `staffing_invoice_series`, `staffing_invoices`, `staffing_receipts` | **Reuse the pure functions and the PDF builder** (move them to `packages/shared/src/billing/` in part 4, staffing imports them from there). New tables, not the staffing ones: those are the company's own invoices to its clients; YukthiX's invoices to the company must never show in its staffing desk. |
-| Usage alerts at 80 % / 100 %, de-duplicated per company, dimension, threshold, month | `quota.service.ts`, table `billing_notices` | Reused for the per-app quantity alerts (the usage brief step 7). |
-| Kept statutory records on company deletion (8 years at least), certificate | `company_statutory_tables()` (migration `202617z0000214_company_retention`), `purge_company`, `company-deletion.service.ts` | YukthiX's own invoices, credit notes, payments go in this list: they are YukthiX's tax records and outlive the company (section 2). |
-| Customer kit designs | `platform-a/integrations.tsx` `BillingScreen` (PLT-19: plan & add-ons, usage, invoices with Pay now, billable people); `platform-b/growth-screens.tsx` `SwitchOnCard` (PLT-40, live for modules), `TrialExtensionDialog` (PLT-42), `TrialReadOnlyScreen` / `Phone` (PLT-43), `CancellationFlow` / `CancellationConfirm` (PLT-52), `ReferralScreen` (PLT-53), `PayoutReadinessScreen` (PLT-54); `portals/console-finance.tsx` `ExportBillingScreen` (YX-14); `portals/partner.tsx` `PartnerBillingScreen` | All designed, none live except the PLT-40 module card (`design-live-guard.known.json` lists them). Made live in parts 5 and 7. |
+| Catalogue: `products` (code, name, unit, `features[]`), dated `product_prices` (INR / USD, unit price, monthly minimum; never edited, a trigger refuses deleting one in force), `organization_products` (company × product, forced RLS) | `apps/api/prisma/schema.prisma` (models `Product`, `ProductPrice`, `OrganizationProduct`); migrations `20261012000000_platform_console`, `20261204120000_hrms_price_96` | The catalogue. Rows today: `hrms` ₹96 / $1, minimum ₹499 / $5; `service_desk` ₹999 / $10. **No `hire`, no `assess`** (the usage-control brief adds them). |
+| Price rules: a rise starts at least 90 days out, a cut may start at once; step-up; audited | `apps/api/src/platform/platform.service.ts` (`isRise`, `schedulePrice`, `withdrawPrice`, `PRICE_NOTICE_DAYS = 90`); `platform.controller.ts` (`platform.plans.manage`, `@RequireStepUp()`) | Reused as is. A smaller multi-product discount is a rise. |
+| Staff console catalogue screen | `packages/yx-ui/src/screens/console/plans.tsx` (`PlansScreen`), web `apps/web/app/staff/(console)/plans` | Gains the product-to-module map and the discount (design first). |
+| Company lifecycle trial / active / suspended / closed, 30-day trial, one extension | `platform.service.ts` (`MOVES`, `createCompany`, `extendTrial`); `organizations.lifecycle`, `trial_ends_at` | Company-level. Per-product trial is new (section 5). |
+| Module switch and API gate: a switched-off module's routes answer 403 `MODULE_OFF`, data kept | `apps/api/src/org-structure/modules.ts` (`MODULES`, `ModuleGateInterceptor`); web `apps/web/lib/yx-modules.ts` | **The entitlement gate.** It has gaps: People, Payroll and Compliance have no API paths, Assess is not a module, Hiring misses `/jobs`, `/pipeline/entries`, `/interviews`, `/offers` (one-product-design.md, section 1). |
+| Settings › Billing & Account 8.1, 8.2, 8.3, read only | `apps/api/src/account/account.service.ts` (`billing`), `GET /account/billing`; `packages/yx-ui/src/screens/settings/account-live.tsx`; menu label "Plan & add-ons" at `apps/web/lib/yx-nav.ts:692` | Replaced by the one live billing page (PLT-19, answer 3125). The menu label changes (3115). |
+| Old exam-app plans and Stripe: `plans`, `organizations.plan_id`, `billing_status`, Stripe webhook; soft-limit emails | `apps/api/src/billing/` (`plans.service.ts`, `stripe-webhook.controller.ts`, `quota.service.ts`, `usage.service.ts`); "Consider upgrading your plan" at `quota.service.ts:71`; `checkSoftLimit` called at `apps/api/src/users/users.service.ts:167` | **Removed** (answer 3122): plan code, the upgrade email, the old candidate limit, staff plan routes. The `plans` table stays only for the AI usage limit. |
+| One GST invoice engine (staffing desk): paise as bigint, `gstSplit`, `creditProblem`, `splitTds`, `eInvoiceState`, `nextReminder`, `financialYear`; a series per GSTIN per financial year (≤ 16 characters); credit notes; receipts with TDS; PDF from rule set `GST.INVOICE_R46` | `apps/api/src/staffing/billing-rules.ts`, `billing.service.ts`, `invoice-pdf.ts` | **Reuse the pure functions and the PDF builder** (moved to `packages/shared/src/billing/`). New tables: YukthiX's invoices to a company never show in its staffing desk. |
+| Usage alerts at 80 % / 100 %, de-duplicated | `quota.service.ts`, table `billing_notices` | Reused for the per-product quantity alerts. |
+| Kept statutory records on company deletion | `company_statutory_tables()`, `purge_company` | YukthiX's invoices, credit notes and payments go in this list. |
+| Customer kit designs | `platform-a/integrations.tsx` `BillingScreen` (PLT-19); `platform-b/growth-screens.tsx` `SwitchOnCard` (PLT-40), `TrialExtensionDialog` (PLT-42), `TrialReadOnlyScreen` (PLT-43), `CancellationFlow` (PLT-52) | Only the PLT-40 module card is live. PLT-19 and PLT-40 change in the kit first (3125, 3123); PLT-40's design heading "This needs a paid plan" (`growth-screens.tsx:291`) breaks 3115. |
 
-**Missing** (nothing in code): apps and bundles in the catalogue, app dependencies, per-app trial, paid quantity and
-purchases (usage brief), invoices of YukthiX to companies, credit notes, payments, mandates, an Indian gateway,
-webhook idempotency (the Stripe handler is idempotent by state only, and trusts `metadata.organizationId` first),
-dunning job, console invoice and dunning queues, the customer app picker and payment-method screens, the `billing.*`
-notifications of APX-A (no code emits `billing.invoice.issued` or `billing.payment.failed` today).
+**Missing** (nothing in code): `hire` and `assess` rows, the product-to-module map, per-product trial, paid quantity and
+purchases (usage brief), YukthiX's invoices, credit notes, payments, mandates, an Indian gateway, webhook idempotency,
+the dunning job, console invoice and dunning queues, the product picker, the payment-method screen, the `billing.*`
+notifications of APX-A.
 
-## 1. Decisions this note follows
+## 1. Decisions (founder answers 3113 to 3136 unless marked)
 
-- **One price list, public, no tiers** (D18, YX-BILL-01 / 14; brand guidelines: never "tiers", "premium",
-  "upgrade"). A product (app) has exactly one price per unit and a monthly minimum. Prices are data, set in the
-  console, never in code (founder 18 Nov 2026).
-- **Prepaid quantity per product** (usage brief, founder 4 Dec 2026): the company pays in advance for a number of
-  units; use over it is refused; an admin buys more on the spot, charged for the days left in the month; lowering
-  starts next month. Nothing already running is ever stopped.
-- **Billing starts at go-live** (YX-BILL-12); trial 30 days, no card, no number limits, feature limits only
-  (YX-TEN-08, onboarding brief); one 14-day extension.
-- **Add = at once, prorated; remove = at the end of the paid month** (YX-BILL-06). Price rise 90 days' notice, cut at
-  once (YX-BILL-13, founder 8 Oct 2026).
-- **Unpaid bill** (usage brief step 10, site fine print): reminder 7 days before due, 15 days' grace with full use, 15
-  days read-only (payroll still runs), then suspended; export always allowed; employees keep payslips, Form 16 and
-  letters (YX-TEN-02); staff override with reason and expiry (YX-TEN-06).
-- **GST tax invoices**, corrections only by credit note (YX-BILL-04); card and bank data only at the gateway
-  (YX-BILL-05).
+- **Three products, one public price list** (D18). Each product has one price per unit and a monthly minimum, set in the
+  console as data, never in code.
+  - **YukthiX HR**: ₹96 an employee, everything HR included (3113). It stays one product. Separate prices for parts of
+    HR only after a website and brand change, with 6 months' notice and no customer losing a feature.
+  - **YukthiX Hire**: ₹96 a recruiter seat, **for every company, HR included** (3118). A seat is needed to post jobs or
+    move candidates. Hiring managers who only raise requisitions or review, and interviewers who only give feedback,
+    cost nothing.
+  - **YukthiX Assess**: ₹96 a test attempt started, always full price; proctoring costs nothing extra (3116, 3128).
+    Bought attempts end at month end, no rollover. An invitation still open at month end keeps its place into the next
+    month (site promise).
+  - **Service Desk**: hidden and not charged until its price is on the website (3119).
+- **Multi-product discount** (3114): automatic when a company holds 2 or more products; shown on the pricing page first.
+  It replaces the 18 Nov "one price for everything". The button is "Switch to YukthiX One" (3115); the name "One"
+  still needs a brand decision. Dropping back to one product ends the discount from the next month (3133).
+- **Pay in advance** (3117). The invoice shows the quantities bought, never a list of people.
+- **Monthly by default, no lock-in** (3120). Yearly prepay by bank transfer at the same price, no yearly discount.
+- **One price for every payment method** (3129): no card surcharge, no bank-transfer discount.
+- **Retired** (3130): band pricing, the yearly discount, the ₹799 Service Desk founding offer. Remove "no card fee" from
+  the site calculator (3129).
+- **Trials**: company trial 30 days (YX-TEN-08). A live company trying an extra product: 30 days, once per product (3123).
+- **Billing starts at go-live** (YX-BILL-12). The first-month minimum is charged only for the days live (3124).
+- **Buy more and lower** (usage brief, 3131): buy at once, charged for the days left. Lowering: monthly payers from the
+  next month; yearly payers at renewal, no cash refund. A yearly payer buying more mid-year pays for the months left.
+- **Unpaid bill** (3126, site fine print): due 7 days after the invoice date. The invoice email is the first reminder;
+  then reminders on the due date, +3 and +7 days. Then 15 days' grace with full use counted from the due date, 15 days
+  read-only (payroll still runs), then suspended. Export always allowed; employees keep payslips, Form 16 and letters.
+- **TDS** (3134): customers may deduct TDS. Record the amount kept back; reminders stop for it; the invoice closes when
+  the TDS certificate arrives.
+- **Refusal on the server** (3136): a product the company does not hold is refused by the API with `APP_NOT_HELD`,
+  not just hidden. Message: "YukthiX Hire is not switched on for your company." (3115).
+- **GST tax invoices**, corrections only by credit note (YX-BILL-04); card and bank data only at the gateway (YX-BILL-05).
 
 ## 2. Data model
 
 ### Platform tables (no `organization_id`; the catalogue exemption of `products`, P07 YX-STAT-10)
 
-- `products` (exists) gains: `kind` (`app` | `bundle`), `modules text[]` (ids from `MODULES` in `modules.ts` that
-  the app unlocks), `requires text[]` (product codes it needs; "HR apps need People"), `includes text[]` (bundle
-  only: the product codes it covers), `standalone boolean` (can be the company's only product: Hire, Assess,
-  Service Desk), `public boolean` (shown on the site and in the app picker), `position int`. A check refuses a
-  dependency cycle and a bundle inside a bundle (one SQL function used by the console and a constraint trigger).
-- `bundle_discounts`: `valid_from` date, `min_products int`, `discount_bp int` (basis points), reason, created by /
-  at; unique `(min_products, valid_from)`. Same rules as `product_prices`: no UPDATE (REVOKE), no DELETE once in
-  force (trigger); a **lower** discount is a price rise (90 days' notice, `isRise` extended).
-- `billing_invoice_series`: YukthiX's GSTIN, financial year (`2027-28`), prefix, `next_number`,
-  `next_credit_number`, version. Unique `(gstin, financial_year)`. As `staffing_invoice_series`, but YukthiX's own.
-- `billing_webhook_events`: provider, `event_id` (unique with provider), type, received at, processed at, result
-  (`applied` / `ignored` / `failed`), error. **No payload with card or bank data**; only the ids we need. No
-  `organization_id` column (the company is resolved from our own stored provider refs, section 7).
-- Rule sets (P07 data, `rule_sets`), values set and dated by the CA or lawyer, never in code:
-  `GST.SAAS_SUPPLY` (GST rate and SAC for YukthiX's subscription; **CA to confirm**: SAC 998314 or another code in
-  heading 9983 / 9973, rate 18 % as commonly applied); `GST.STATE_CODES` and `GST.EINVOICE_WINDOW` (exist);
-  `GST.CREDIT_NOTE_LIMIT` (last day a credit note may reduce output tax for a financial year; **CA to confirm**);
-  `RBI.RECURRING` (no-AFA limit per debit, pre-debit notice hours; **lawyer to confirm**, section 7).
-- Platform settings (YukthiX policy, `platform-settings.ts`, with defaults): trial days (30), extension days (14),
-  app trial days (14), invoice due days (7), grace days (15), read-only days (15), data kept after suspension (90,
-  P14 Q5), large-credit-note threshold needing a second staff member (₹10,000), YukthiX's GSTIN and address.
+- `products` (exists) gains: `modules text[]` (ids from `MODULES` that the product unlocks; one module may belong to
+  two products, e.g. the shared candidate list belongs to Hire and Assess), `standalone boolean` (can be the company's
+  only product), `public boolean` (on the site and in the product picker; Service Desk false, 3119), `position int`.
+  No bundles and no dependencies between products at launch (3113): HR, Hire and Assess each stand alone.
+- `bundle_discounts`: `valid_from` date, `min_products int` (2 at launch), `discount_bp int`, reason, created by / at;
+  unique `(min_products, valid_from)`. No UPDATE, no DELETE once in force; a lower discount is a rise (90 days).
+- `billing_invoice_series`: YukthiX's GSTIN, financial year, prefix, `next_number`, `next_credit_number`, version.
+- `billing_webhook_events`: provider, `event_id` (unique with provider), type, received / processed at, result, error.
+  No card or bank data.
+- Rule sets (dated, set by the CA or lawyer): `GST.SAAS_SUPPLY` (rate and SAC; **CA to confirm** 998314, 998315 or
+  997331), `GST.STATE_CODES`, `GST.EINVOICE_WINDOW` (exist), `GST.CREDIT_NOTE_LIMIT` (30 Nov of the next year, **CA to
+  confirm**), `RBI.RECURRING` (₹15,000 a debit without extra approval, 24 hours' pre-debit notice; **lawyer and Razorpay
+  to confirm**).
+- Platform settings (`platform-settings.ts`, with defaults): trial days 30, extension days 14, extra-product trial days
+  30, invoice due days 7, reminder days after due `[0, 3, 7]`, grace days 15, read-only days 15, data kept after
+  suspension 90 (P14 Q5), large-credit-note threshold ₹10,000, YukthiX's GSTIN and address.
 
-### Company tables (all: `organization_id`, forced RLS `tenant_isolation`, an `(organization_id, id)` key, **on the `rls-isolation` list**)
+### Company tables (all: `organization_id`, forced RLS, an `(organization_id, id)` key, **on the `rls-isolation` list**)
 
 | Table | Columns that matter | Notes |
 | --- | --- | --- |
-| `organization_products` (exists) | + `status` (`trial` / `live` / `ending`), `trial_ends_at`, `live_from` (billing starts, YX-BILL-12), `paid_quantity`, `next_quantity` (lowered, from the 1st), `ends_on` (removed at month end), `via_bundle` (the bundle code when held through One), `version` | The usage brief's "paid quantity on the company's product" lives here; part 0 builds it with these names. |
-| `product_quantity_changes` | product, kind (`switch_on` / `purchase` / `lower` / `staff_set` / `bundle_switch`), from, to, effective from, unit price (paise) and the price row id, days charged / days in month, amount (paise), by, reason, `invoice_id` (set when billed) | Append-only (no UPDATE except `invoice_id` once, by a trigger check). The usage brief's purchase record. |
-| `billing_profiles` | legal entity, legal name, GSTIN (null = unregistered), address, state code, PO number, billing contact emails, currency, expected TDS section, `is_default` | One per company at first; one per GSTIN later (YX-BILL-19). |
-| `billing_invoices` | profile, series, kind (`invoice` / `credit_note`), `credit_of`, number (≤ 16), status (`draft` / `issued`), period, invoice date, due on, supplier GSTIN and state, place of supply, `supply_type` (`domestic` / `export_lut`), currency, exchange rate, taxable, CGST, SGST, IGST, total, paid, TDS settled, `payment_state` (`due` / `part_paid` / `paid` / `written_off`), IRN and ack (when e-invoicing applies), issued by / at, version | Money in paise (bigint). Once issued, a trigger refuses UPDATE of any money, party or number column and any DELETE (as `product_prices`). Drafts carry no number. |
-| `billing_invoice_lines` | invoice, product code, kind (`month` / `purchase` / `minimum` / `discount` / `addon` / `credit`), description, SAC, quantity (hundredths), rate (paise), amount, `quantity_change_id`, `entity_split jsonb` (later, J15b) | |
-| `billing_payments` | provider (`bank` / `razorpay` / `stripe`), provider ref (unique per provider), received on, amount, TDS, currency, method label (masked: "UPI Autopay", "card ending 4242"), status, recorded by (staff, for bank) | |
+| `organization_products` (exists) | + `status` (`trial` / `live` / `ending` / `ended`), `trial_ends_at`, `trial_used boolean`, `live_from`, `paid_quantity`, `next_quantity`, `ends_on`, `billing_cycle` (`month` / `year`), `paid_until`, `version` | Part 0a builds the quantity columns with these names. `ended` keeps the row: data stays read-only (one-product-design.md, section 5). |
+| `product_quantity_changes` | product, kind (`switch_on` / `purchase` / `lower` / `staff_set` / `bundle_switch`), from, to, effective from, unit price (paise) and price row id, days or months charged, amount, by, reason, `invoice_id` | Append-only. The usage brief's purchase record. |
+| `billing_profiles` | legal name, GSTIN (null = unregistered), address, state code, PO number, billing contacts, currency, expected TDS section, `is_default` | One per company at first. |
+| `billing_invoices` | profile, series, kind (`invoice` / `credit_note`), `credit_of`, number (≤ 16), status, period, invoice date, due on, supplier GSTIN and state, place of supply, supply type, currency, exchange rate, taxable, CGST, SGST, IGST, total, paid, TDS kept back, `payment_state` (`due` / `part_paid` / `tds_pending` / `paid` / `written_off`), IRN, issued by / at, version | Paise as bigint. Issued = frozen by trigger. `tds_pending`: cash + TDS covers it, certificate not yet in (3134); no reminders. |
+| `billing_invoice_lines` | invoice, product code, kind (`month` / `purchase` / `minimum` / `discount` / `credit`), description, SAC, quantity, rate, amount, `quantity_change_id` | Quantities only, no names (3117). |
+| `billing_payments` | provider (`bank` / `razorpay` / `stripe`), provider ref, received on, amount, TDS, TDS certificate received at / by, currency, masked method label, status, recorded by | |
 | `billing_allocations` | payment, invoice, cash, TDS | `splitTds` reused. |
-| `billing_mandates` | provider, provider mandate / subscription id, kind (`upi_autopay` / `card` / `enach`), status, maximum per debit, created by, authorised at, revoked at | Tokens and ids only (YX-BILL-05). |
-| `billing_dunning_events` | invoice, step (`reminder` / `due` / `grace_ends` / `read_only` / `suspended` / `reinstated`), at, by (null = the job), override (`pause` / `extend` / `step`), reason, expires | YX-TEN-06 overrides are rows here. |
+| `billing_mandates` | provider, mandate id, kind (`enach` / `upi_autopay` / `card`), status, maximum per debit, authorised at, revoked at | Tokens and ids only. |
+| `billing_dunning_events` | invoice, step (`invoice_sent` / `due` / `due_plus_3` / `due_plus_7` / `grace_ends` / `read_only` / `suspended` / `reinstated`), at, by, override, reason, expires | |
 
-- `organizations.billing_status` (exists, Stripe values today) is reused with `ok` / `grace` / `read_only` /
-  `suspended` (a migration maps the old values; no real company data exists, answer 3112). It is **not**
-  `lifecycle`: an unpaid suspension must not block employees' own payslips or the admin's export, which a lifecycle
-  suspension (sign-in off) would.
-- **Support sessions**: none of these tables is in `support_session_excluded`; staff read billing through the
-  console's audited platform context (YX-CONSOLE-01), not through a support session.
-- **Stored files**: no file column. Invoice PDFs are built on request from the frozen rows (as the staffing PDF), so
-  nothing goes in `stored-files.ts`. If a later part stores PDFs, its `file_ref` goes in `STORED_FILE_COLUMNS`.
-- **Company deletion**: `billing_invoices`, `billing_invoice_lines`, `billing_payments`, `billing_allocations` go in
-  `company_statutory_tables()` (group "tax records", kept the statutory years, 8 by default; **CA to confirm** the
-  GST record period, CGST s.36). The rest cascade with the company.
+- `organizations.billing_status` (exists, Stripe values) is reused with `ok` / `grace` / `read_only` / `suspended`. It is
+  not `lifecycle`: an unpaid suspension must not block employees' own payslips or the admin's export.
+- Support sessions: staff read billing through the console's audited platform context, not a support session.
+- Invoice PDFs are built on request from frozen rows; no stored file column.
+- Company deletion: `billing_invoices`, `billing_invoice_lines`, `billing_payments`, `billing_allocations` go in
+  `company_statutory_tables()` (**CA to confirm** the years).
 
-## 3. Apps, bundles and entitlements
+## 3. Products, the discount and entitlements
 
-- **Catalogue rows** (data, seeded by a migration, prices set later in the console): the founder's draft list
-  People (base), Time, Payroll, Hire, Assess, Performance, Helpdesk, Engage & Learn, Expenses, Visitors & contract
-  labour, plus Service Desk (exists). Each app row lists its `modules` (e.g. Time → `time`; Visitors & contract labour
-  → `visitors`, `contract`) and `requires` (every HR app requires People; Hire, Assess, Service Desk require
-  nothing). `hrms` ("YukthiX HR") becomes a `bundle` that `includes` every HR app, so today's companies and prices
-  keep working unchanged. Which apps are `public` with their own price at launch is open question 1.
-- **YukthiX One**: holding the products listed for One gives the `bundle_discounts` rate on each line (YX-BILL-01:
-  automatic, never asked for). "Switch to One" adds the missing products in one step (prorated, section 5). Exact
-  meaning: open question 2.
-- **What a company may use** = modules of its held apps (trial or live, not ended), minus the modules it switched off
-  itself. One function `heldModules(tx, org)` next to `modulesOff`; `ModuleGateInterceptor` refuses a module of an
-  app not held with `403 APP_NOT_HELD` ("Time & Leave is not part of your plan. Your System Admin can add it in
-  Settings › Billing & Account."); the same 15-second cache, cleared on any change. The locked flag stays for
-  People / Payroll / Compliance **inside** a held app: they cannot be switched off by the company, but they are off
-  when their app is not held.
-- **Everywhere else follows the same function**: menu and rail (`apps/web/lib/yx-modules.ts` reads it from
-  `GET /org/modules`), Home tiles, global search (results of an unheld module are dropped server-side), notifications
-  (events of an unheld module are not delivered; statutory ones never suppressed, YX-NTF-14), reports and the public
-  API (same gate). Data is kept when an app ends.
-- **Dependencies**: adding an app adds what it requires (shown in the price before confirming); removing People while
-  Time is held is refused with the list; a dependency's end date is never before its dependants'.
+- **Catalogue rows** (data, by migration; prices set in the console): `hrms` (YukthiX HR: every HR module), `hire`
+  (YukthiX Hire: the Hiring module and the shared candidate list), `assess` (YukthiX Assess: a new Assess module and
+  the shared candidate list), `service_desk` (`public = false`, 3119). The exact module lists are in
+  one-product-design.md, section 1.
+- **YukthiX One**: holding 2 or more products gives the `bundle_discounts` rate on each product line, automatically.
+  "Switch to YukthiX One" adds the missing products in one step, prorated.
+- **What a company may use** = modules of its held products (trial or live; `ended` = read-only), minus modules it
+  switched off itself. One function `heldModules(tx, org)` next to `modulesOff`; `ModuleGateInterceptor` refuses a
+  module of a product not held with `403 APP_NOT_HELD`. Same 15-second cache, cleared on any change. Menus, Home,
+  search, notifications, reports, the public API and public routes follow the same function (one-product-design.md).
 - **Trial features** (onboarding brief): live bank files, statutory filings, partner add-ons, bulk SMS / WhatsApp are
-  refused per app in trial with the PLT-40 card.
+  refused per product in trial with the PLT-40 card.
 
 ## 4. Seats, quantities, proration
 
-- **Units** (usage brief): HR apps per active employee (and leavers to the month end of their last working day;
-  consultants paid in the month, YX-BILL-10); Hire per recruiter seat (hiring managers and interviewers free);
-  Assess per test attempt started, held at invitation; Service Desk per agent (`desks.service.ts` `seatCost`). Each
-  counter is one tested function the usage brief builds. A bundle's quantity is the employee count; products in the
-  bundle with another unit (attempts) keep their own quantity.
-- **Part month** (one function `partMonth(unitPaise, qty, from, monthEnd)`, in `packages/shared/src/billing/`): unit
-  price × quantity × days left (the purchase day counted) ÷ days in the month, half up to the paisa. Tested on the 1st,
-  the 15th, the last day, a 28- and 29-day February, and the IST day boundary.
-- **Price used**: the price in force on the 1st of the billing month for that whole month (a rise has 90 days'
-  notice, so no month is split by a price change); a mid-month purchase uses the same row.
-- **Monthly minimum** per product (YX-BILL-14): month line = max(quantity × price, minimum); in the first month after
-  go-live the minimum is prorated by days live (open question 12). A product with 0 units and not live costs 0
-  (Assess minimum only in a month with an attempt, YX-BILL-14).
-- **Invoice timing**: on the 1st (IST) one invoice per billing profile: this month's lines in advance (quantity on the
-  1st, after any lowering) plus last month's mid-month purchases in arrears. No true-up: use cannot exceed what was
-  paid for.
+- **Units**: HR per active employee (and leavers to the month end of their last working day); Hire per recruiter seat =
+  each active sign-in holding the recruiter key (`pipeline:manage` as the guard resolves it, `recruiterKeyHolders` in
+  `apps/api/src/hiring/recruiter-key.ts:14`); Assess per attempt started, held at invitation; Service Desk per agent.
+  One tested counter each (usage brief).
+- **Part month** (`partMonth(unitPaise, qty, from, monthEnd)` in `packages/shared/src/billing/`): price × quantity ×
+  days left (purchase day counted) ÷ days in the month, half up to the paisa. Tested on the 1st, the 15th, the last day,
+  February 28 / 29 and the IST day boundary.
+- **Price used**: the price in force on the 1st of the month for the whole month.
+- **Monthly minimum** per product: month line = max(quantity × price, minimum). First month after go-live: the minimum
+  is prorated by days live (3124). A product with 0 units and not live costs 0.
+- **Invoice timing**: monthly payers, on the 1st (IST), one invoice per billing profile: this month in advance plus last
+  month's mid-month purchases. Yearly payers: one invoice at the start of the paid year; buying more mid-year is billed
+  at once for the months left (3131). No true-up: use cannot exceed what was paid for.
 
 ## 5. Trials, adding, removing, cancelling, dunning
 
-- **Company trial** as YX-TEN-08 and the onboarding brief (job, read-only, deletion). **App trial** for a live company
-  adding an app: once per app, the app-trial days (14), no card, features limited as in a trial, then the app ends
-  unless switched on (open question 11). `organization_products.status = trial` with its own `trial_ends_at`.
-- **Switch on** (PLT-40): sets `live_from` today and the paid quantity (default: today's count), writes a
-  `switch_on` change with the part-month amount. Only `org:manage_billing`; others see who can.
-- **Add an app or switch to One**: at once, part-month lines for the rest of the month, dependencies added, the
-  bundle discount from the day the company qualifies.
-- **Buy more / lower** (usage brief): buy at once; lower from the 1st, never below the count in use on the 1st, no
-  refund.
-- **Remove an app** (PLT-52 cancellation flow with its reasons): `ends_on` = month end; the app stays usable until
-  then; then its modules go off, data kept; the company's last product ending is the cancellation path (YX-TEN-03:
-  30 days read-only with full export, deletion, certificate). Removing an app that leaves the bundle ends the discount
-  from the next month.
-- **Dunning job** (daily, IST, idempotent by invoice and step, a row in `billing_dunning_events` before any email):
-  reminder 7 days before due, due, grace 15 days with full use, `billing_status = read_only` for 15 days, then
-  `suspended`; payment of all overdue invoices reinstates at once (`reinstated`). **Read-only** reuses the onboarding
-  brief's guard and allows a payroll run, its approval and payslips (founder, 4 Dec 2026); **suspended** allows only
-  sign-in to billing, export, pay now, and every person's own payslips, Form 16 and letters. Candidates see only the
-  neutral wording. Staff overrides (pause, extend, move a step, payment plan) carry a reason and an expiry and are
-  shown to the company's admins.
+- **Company trial** as YX-TEN-08 and the onboarding brief. **Extra-product trial** for a live company: 30 days, once per
+  product (3123), no card, features limited as in a trial; then the product ends unless switched on.
+- **Switch on** (PLT-40): sets `live_from` today and the paid quantity, writes a `switch_on` change with the part-month
+  amount. Only `org:manage_billing`; others see who can.
+- **Add a product or Switch to YukthiX One**: at once, part-month lines, the discount from the day the company holds 2.
+- **Buy more / lower**: section 1.
+- **Remove a product** (PLT-52 with its reasons): `ends_on` = end of the paid month (monthly) or paid year (yearly). It
+  stays usable until then; then `ended`: data kept, read-only, export allowed (one-product-design.md, section 5). The
+  last product ending is the cancellation path (YX-TEN-03). Holding one product again ends the discount next month.
+- **Dunning job** (daily, IST, idempotent by invoice and step, a row before any email): invoice email (first reminder),
+  due date, +3, +7 (3126); grace to due + 15 with full use; `read_only` for 15 days; then `suspended`. Paying all
+  overdue invoices reinstates at once. An invoice in `tds_pending` gets no reminder. **Read-only** allows a payroll run,
+  its approval and payslips; **suspended** allows only billing, export, pay now and each person's own payslips, Form 16
+  and letters. Candidates see only the neutral wording. Staff overrides carry a reason and an expiry.
 
 ## 6. Invoices and credit notes with GST
 
-- **Parties**: supplier = YukthiX's GSTIN and state (platform setting); recipient = the billing profile. **Place of
-  supply** for a registered business = the recipient's state from its GSTIN; for an unregistered one = its address
-  state (**CA to confirm**, IGST Act s.12). Same state → CGST + SGST, else IGST (`gstSplit`). Rate and SAC from
-  `GST.SAAS_SUPPLY` on the invoice date.
-- **Numbering**: consecutive per GSTIN per financial year, ≤ 16 characters, separate credit-note counter
-  (`nextNumber` pattern with a row lock, so two issues never take one number and no gap is left by a rollback). The
-  financial year's series is opened by the billing run, never by a person on 1 April.
-- **Issue**: the monthly run drafts; an anomaly (total up or down more than 30 % on last month, a profile without
-  GSTIN where last month had one, a negative line) sends the draft to the console queue; otherwise it issues itself
-  (P14 flow 2). Issued = frozen (trigger). PDF from the r.46 field list (`GST.INVOICE_R46`, reused) with the
-  YukthiX name, both GSTINs, place of supply, SAC, tax split, the bank and virtual account details.
-- **Credit notes** only (YX-BILL-04): against one invoice, never more than what is left (`creditProblem`), with a
-  reason; GST at the original invoice's rate and supply; refused after `GST.CREDIT_NOTE_LIMIT` for that year (then a
-  financial-only adjustment, CA's call). Above the platform threshold, a second staff member approves (as nudges and
-  customer-success messages do).
-- **TDS by the customer**: a company paying YukthiX may deduct TDS (likely s.194J or s.194C; **CA to confirm** the
-  section and rate). A payment records cash + TDS; `splitTds` settles invoices; the invoice is paid when cash + TDS
-  covers it. The TDS amount stays "awaiting 26AS" until staff confirm it in the console (the staffing
-  `tds26asPaise` pattern); unmatched after the quarter's filing date goes to the console queue.
-- **E-invoice IRN** only while YukthiX's turnover requires it (YX-BILL-20, threshold held as dated data; **CA to
-  confirm**). Export invoices under LUT (YX-BILL-16 / 17) and one invoice per GSTIN (YX-BILL-19) are later parts.
+- **Parties**: supplier = YukthiX's GSTIN and state; recipient = the billing profile. Place of supply for a registered
+  business = its GSTIN state; for an unregistered one = its address state (**CA to confirm**). Same state → CGST + SGST,
+  else IGST (`gstSplit`).
+- **Numbering**: consecutive per GSTIN per financial year, ≤ 16 characters, new series each financial year, separate
+  credit-note counter, under a row lock.
+- **Issue**: the monthly run drafts; an anomaly (total moves more than 30 %, GSTIN missing, a negative line) goes to the
+  console queue; otherwise it issues itself. Issued = frozen. PDF from `GST.INVOICE_R46` with quantities, never names.
+- **Credit notes** only, against one invoice, never more than what is left, with a reason; refused after
+  `GST.CREDIT_NOTE_LIMIT`. Above ₹10,000 a second staff member approves.
+- **TDS by the customer** (3134): a payment records cash + TDS kept back; `splitTds` settles invoices. When cash + TDS
+  covers an invoice it moves to `tds_pending` (no reminders); staff close it to `paid` when the TDS certificate arrives.
+  Unmatched after the quarter's filing date goes to the console queue. **CA to confirm** section (s.393 entry 6(iii))
+  and rate (2 % or 10 %).
+- **E-invoice IRN** only above ₹5 crore turnover (**CA to confirm**; dated data). Export under LUT and one invoice per
+  GSTIN are later parts.
 
 ## 7. Payment provider (swappable)
 
-- **Interface** `PaymentProvider` in `apps/api/src/billing/providers/`: `createCustomer`, `createPaymentLink(invoice)`
-  (hosted page: UPI, card, net banking; YukthiX never sees card data), `createMandate(profile, maxPerDebit)`,
-  `chargeMandate(invoice)`, `cancelMandate`, `fetchPayment(ref)`, `verifyWebhook(rawBody, headers)`,
-  `parseEvent`. One implementation per provider; the company's currency picks it (INR: the Indian provider; USD:
-  Stripe, the existing `stripe.client.ts` moved behind the interface). Candidates for INR: **Razorpay** (P14 Q3
-  decision), Cashfree, Stripe India; the choice is one config value plus one adapter. **Bank transfer** is a provider
-  too (`bank`): staff record the receipt; a virtual account per company (YX-BILL-15) comes with the adapter that
-  supports it.
-- **Keys**: environment secrets only (as `STRIPE_WEBHOOK_SECRET` today), test keys outside production, never in code,
-  logs or the database. A key missing in production fails start-up for that provider only.
-- **Webhooks**: one public route per provider, raw body (as the Stripe route in `main.ts`), signature checked with a
-  timing-safe compare, 400 on a bad signature. **Idempotent**: insert `(provider, event_id)` into
-  `billing_webhook_events` first; a duplicate is 200 and does nothing. The event is a hint only: the handler
-  **re-fetches the payment from the provider** and checks amount, currency and our invoice id before recording it.
-  The company is found only from our stored provider refs (customer, order, mandate), never from metadata alone
-  (the current Stripe handler trusts `metadata.organizationId` first; fixed in part 5). Out-of-order events are safe:
-  states only move forward.
-- **Recurring debits** (RBI e-mandate rules, **lawyer to confirm** current values in `RBI.RECURRING`): additional
-  factor authentication at mandate set-up; debits above the no-AFA limit need AFA each time (YX-BILL-15 offers UPI
-  Autopay below ₹15,000 a month); a pre-debit notice at least 24 hours before each debit, with the amount and an
-  opt-out link; the customer can cancel a mandate at any time from the app and at their bank. e-NACH (bank mandate)
-  follows NPCI rules, not the card / UPI e-mandate ones. The 2 % bank-rail discount (YX-BILL-15) is a discount line,
-  never a card surcharge.
+- **Order** (3121, reverses answer 1971): (1) bank transfers recorded by staff, at launch; (2) e-NACH ready when paid
+  switch-on opens; (3) card / UPI autopay only up to ₹15,000 a debit (RBI 2026: above that each debit needs the
+  customer's approval), with a pre-debit notice at least 24 hours before; (4) US dollars through Razorpay international
+  first; Stripe only if its India access is granted (invite only).
+- **Interface** `PaymentProvider` in `apps/api/src/billing/providers/`: `createPaymentLink(invoice)`,
+  `createMandate(profile, maxPerDebit)`, `chargeMandate(invoice)`, `cancelMandate`, `fetchPayment(ref)`,
+  `verifyWebhook(rawBody, headers)`, `parseEvent`. Implementations: `bank` (staff record the receipt), `razorpay`
+  (INR and USD), `stripe` (only if granted). The existing `stripe.client.ts` moves behind it or is removed with the old
+  plan code (3122).
+- **Keys**: environment secrets only, never in code, logs or the database. A missing key fails start-up for that
+  provider only.
+- **Webhooks**: one public route per provider, raw body, timing-safe signature check, 400 on a bad signature.
+  Idempotent on `(provider, event_id)`. The event is a hint: the handler re-fetches the payment and checks amount,
+  currency and our invoice id. The company is found only from our stored provider refs, never from metadata.
+- **One price for every method** (3129): no surcharge line, no discount line for any payment method.
 
-## 8. Company policy (settings with defaults, settings registry)
+## 8. Company policy (settings registry, with defaults)
 
 | Key | Default | Who changes it |
 | --- | --- | --- |
 | `billing.contacts` | the System Admins' work emails | `org:manage_billing` |
-| `billing.po_number` | none (printed on invoices when set) | `org:manage_billing` |
-| `billing.buy_on_the_spot` | on (off = buy only from Settings, the refusal names who can) | `org:manage_billing` |
+| `billing.po_number` | none | `org:manage_billing` |
+| `billing.buy_on_the_spot` | on | `org:manage_billing` |
 | `billing.auto_pay` | on when a mandate exists | `org:manage_billing` |
-| `billing.invoice_split` | `company` (later: `legal_entity`, YX-BILL-19) | `org:manage_billing` |
 
-YukthiX policy (trial, grace, due days and the rest) is platform settings (section 2), not company settings.
+YukthiX policy (trial, grace, due days) is platform settings, not company settings.
 
 ## 9. Screens
 
-**Customer (Settings › Billing & Account)**, built only from the kit:
-- Live today, read only: 8.1, 8.2, 8.3 (`account-live.tsx`). The designed full page is PLT-19 `BillingScreen` (plan &
-  add-ons, usage, invoices with Pay now, billable people); open question 13 picks one.
-- Designed, to wire: PLT-40 Switch on (with the price now), PLT-42 / 43 trial, PLT-52 cancellation (per app),
-  PLT-53 referral (later part), PLT-54 payout readiness (payroll part).
-- **Design first in the kit** (none exists): (a) the **app picker**: apps with unit, price, what each needs, One vs
-  separate with the monthly total before confirming, "Switch to One"; (b) the **buy more / lower** dialog and the
-  refusal message with the offer (the usage brief needs it first); (c) **payment method**: mandate set-up, status,
-  cancel, pre-debit notice text; (d) **billing profile** form (GSTIN check with the PAN, address, state, PO,
-  contacts; the tenant wizard's `GSTIN` pattern reused); (e) the **dunning banners** (grace, read-only, suspended)
-  in the PLT-43 style.
+**Customer**, built only from the kit:
+- **One billing page** (3125): update PLT-19 `BillingScreen` in the kit first: HR, Hire and Assess at ₹96 with their
+  units and quantities, buy more, lower from next month, past purchases, invoices with Pay now, payment method, no
+  "plan" anywhere, no list of people. Then make it live and point 8.1 to 8.3 at it. The menu label "Plan & add-ons"
+  (`yx-nav.ts:692`) becomes "Products & billing" (3115).
+- Designed, to wire: PLT-40 Switch on (with price and the 30-day trial, kit change first: one-product-design.md,
+  section 5), PLT-42 / 43 trial, PLT-52 removal per product.
+- **Design first in the kit**: (a) the **product picker** (units, prices, the monthly total, the multi-product
+  discount, "Switch to YukthiX One"); (b) **buy more / lower** dialog and the refusal with the offer; (c) **payment
+  method** (bank details, e-NACH, autopay up to the limit, pre-debit notice text); (d) **billing profile** form; (e)
+  **dunning banners** in the PLT-43 style.
 
-**Staff console**: `PlansScreen` gains apps (modules, requires, public), the bundle and its discount history (design
-first). New, design first: **Invoices & payments** (draft queue with anomalies, issue, credit note with second
-person, record a bank receipt with TDS, 26AS confirmation), **Dunning** (companies by step, override with reason and
-expiry), and a **Billing** tab on the company page (products, quantities, purchases, invoices, mandate status, never
-HR data). `ExportBillingScreen` (YX-14) and `PartnerBillingScreen` wait for their parts.
+**Staff console**: `PlansScreen` gains the product-to-module map and the discount history (design first). New, design
+first: **Invoices & payments** (draft queue, issue, credit note with second person, record a bank receipt with TDS, mark
+the TDS certificate received), **Dunning**, and a **Billing** tab on the company page. Old staff plan routes go (3122).
 
 ## 10. Audit, security, permissions
 
-- **Customer keys**: `org:manage_billing` buys, lowers, adds and removes apps, switches to One, manages the profile and
-  payment methods, cancels; `billing.view` reads (answer 1884). **Step-up** on payment-method changes, removing an
-  app, switching to One and cancelling; never while acting for someone else (`ownSession`, as `/account/exports`).
-  Buy on the spot needs no step-up (the amount is shown, it is audited, and lowering undoes it next month).
-- **Staff keys** (new, `staff-roles.service.ts`): `platform.billing.view`, `platform.billing.manage` (issue, credit
-  note, record payments, dunning overrides); `platform.plans.manage` keeps the catalogue. Step-up on every money
-  write; second staff member for large credit notes and for any discount change.
-- **Money**: paise as bigint end to end, never floats; amounts computed on the server only; a request's price is
-  recomputed and must match what the screen showed (else 409 "The price changed; check it again").
-- **Concurrency**: quantity checks and writes in one transaction with a row lock on `organization_products`
-  (two admins buying, two joiners for the last place); invoice numbers under the series row lock.
-- **Audit** (`AuditService.recordIn`, amounts allowed, never card or bank data): `billing.app.added`,
-  `.app.removed`, `.trial.started`, `.switched_on`, `.quantity.bought`, `.quantity.lowered`, `.bundle.switched`,
-  `.profile.changed`, `.mandate.created`, `.mandate.cancelled`, `.invoice.issued`, `.credit_note.issued`,
-  `.payment.recorded`, `.dunning.step`, `.dunning.override`; `platform.bundle_discount.scheduled`, `.app.changed`.
-  Company-affecting staff actions are shown to the company's admins (YX-CONSOLE-02).
-- **Notifications**: the APX-A `billing.*` rows (`invoice.issued`, `payment.received`, `payment.failed`,
-  `grace.ending`, `subscription.suspended`, `trial.ending`) plus the pre-debit notice; candidates and employees never
-  hear about the company's bill.
+- **Customer keys**: `org:manage_billing` buys, lowers, adds and removes products, switches to YukthiX One, manages the
+  profile and payment methods, cancels; `billing.view` reads. **Step-up** on payment-method changes, removing a
+  product, switching to YukthiX One and cancelling; never while acting for someone else.
+- **Staff keys** (new): `platform.billing.view`, `platform.billing.manage`; `platform.plans.manage` keeps the catalogue.
+  Step-up on every money write; a second staff member for large credit notes and any discount change.
+- **Money**: paise as bigint; amounts computed on the server; the price shown must match at save (else 409 "The price
+  changed; check it again").
+- **Concurrency**: quantity checks and writes in one transaction with a row lock on `organization_products`.
+- **Audit**: `billing.product.added`, `.product.removed`, `.trial.started`, `.switched_on`, `.quantity.bought`,
+  `.quantity.lowered`, `.bundle.switched`, `.profile.changed`, `.mandate.created`, `.mandate.cancelled`,
+  `.invoice.issued`, `.credit_note.issued`, `.payment.recorded`, `.tds.certificate_received`, `.dunning.step`,
+  `.dunning.override`; `platform.bundle_discount.scheduled`, `platform.product.changed`.
+- **Notifications**: APX-A `billing.*` rows plus the pre-debit notice; candidates and employees never hear about the
+  company's bill.
 
 ## 11. Parts, in build order
 
-Part 0 is the two queued briefs (usage control, company onboarding); they must use the table and column names of
-section 2 so nothing is built twice. Sizes: S about 2–3 days, M about a week, L about two weeks.
+Part 0 is the two queued briefs; they use the names of section 2. Sizes: S about 2–3 days, M about a week.
 
 | Part | Size | What | Needs |
 | --- | --- | --- | --- |
-| 0a | M | Usage-control brief: `hire` / `assess` catalogue rows, paid quantity, counters, blocks, buy on the spot (`product_quantity_changes`), alerts, unpaid states | kit (b) first |
-| 0b | M | Company-onboarding brief: products at sign-up, trial job, read-only guard, switch on | 0a |
-| 1 | S | Catalogue: app columns, app and bundle rows, `bundle_discounts` with the rise rule, dependency check; console Plans with apps and bundle; old Stripe sync removed, `plans` kept for AI credits only | console design |
-| 2 | M | Entitlements: `heldModules`, `APP_NOT_HELD` in the module gate, menu, Home, search, notifications, API; dependencies; per-app trial; add / remove app; switch to One | 1, kit (a) |
-| 3 | M | Invoice engine: shared pure functions moved, billing profiles, series, monthly run, part month, minimums, discounts, GST, issue, freeze trigger, PDF, credit notes, console Invoices & payments, statutory-records list | 2 |
-| 4 | M | Payments: provider interface, bank receipts with TDS and 26AS, Indian gateway adapter (payment links, mandates, pre-debit notice), Stripe moved behind it, webhooks signed and idempotent | 3, kit (c) |
-| 5 | S | Dunning job, staff overrides, banners, `billing.*` notifications | 3, 4, kit (e) |
-| 6 | S | Customer screens live: billing page (open question 13), app picker, profile, payment method, cancellation per app | 2–5 |
-| 7 | L | Later, each its own brief: one invoice per GSTIN (YX-BILL-19), e-invoice IRN (20), export under LUT and FIRC (16 / 17), referral credits (21), partner billing (P16), add-on meters (YX-BILL-07 / 08), payout readiness (18) | when needed |
-
-Parts 1–6: about 4 weeks of one builder, close to the founder's "3–4 weeks"; 0a and 0b come before.
+| 0a | M | Usage-control brief: `hire` / `assess` rows, paid quantity, counters, blocks, buy on the spot, alerts, unpaid states | kit (b) first |
+| 0b | M | Company-onboarding brief: products at sign-up, trial job, read-only guard, switch on; **with one-product-design.md steps 1 to 3** | 0a |
+| 1 | S | Catalogue: `modules`, `standalone`, `public`; `bundle_discounts` with the rise rule; console catalogue screen; remove the old plan code, upgrade email, candidate limit and staff plan routes (3122) | console design |
+| 2 | M | Entitlements: `heldModules`, `APP_NOT_HELD`, menus, Home, search, notifications, public routes; per-product trial; add / remove product; Switch to YukthiX One; **with one-product-design.md steps 4 to 9** | 1, kit (a) |
+| 3 | M | Invoice engine: shared functions moved, profiles, series, monthly and yearly runs, part month, minimums, discount, GST, freeze trigger, PDF, credit notes, TDS pending, console Invoices & payments | 2 |
+| 4 | M | Payments: interface, bank receipts with TDS, e-NACH, autopay up to the limit with the pre-debit notice, Razorpay (INR and USD), webhooks signed and idempotent | 3, kit (c) |
+| 5 | S | Dunning job (3126 days), staff overrides, banners, `billing.*` notifications | 3, 4, kit (e) |
+| 6 | S | The one billing page live (PLT-19), product picker, profile, payment method, removal per product | 2–5 |
+| 7 | L | Later, each its own brief: one invoice per GSTIN, e-invoice IRN, export under LUT, referral credits, partner billing, add-on meters | when needed |
 
 ## 12. Tests (positive and negative)
 
-- **Catalogue**: an app with a cycle in `requires` refused; a bundle in a bundle refused; a lower discount within 90
-  days refused, a higher one at once; a discount in force never withdrawn; a company admin gets 403 on every catalogue
-  route.
-- **Entitlements**: each app's routes answer 403 `APP_NOT_HELD` when not held and work when held (one test per app,
-  generated from `MODULES`); the menu, search and notifications of another app are absent; data written while held is
-  intact after the app ends and back when re-added; removing People while Time is held refused; a module the company
-  switched off stays off when its app is held; company B's apps never affect company A (RLS).
-- **Part month and minimum**: the day maths (1st, 15th, last day, February 28 / 29, 23:59 IST); minimum applied, not
-  applied, prorated in the first month; Assess minimum 0 in a month with no attempt.
-- **Trial and changes**: app trial once per app, the second refused; switch on mid-month bills the days left; add an
-  app bills at once; remove keeps it to month end; switching to One adds the missing apps and the discount; a user
-  without `org:manage_billing` refused everywhere; step-up missing refused; acting for someone else refused.
-- **Invoices**: Karnataka → Karnataka CGST + SGST, Karnataka → Maharashtra IGST, unregistered recipient by address;
-  numbers consecutive with no gap after a failed issue; two issues at once get two numbers; a new financial year
-  restarts the series; an issued invoice cannot be updated or deleted (database refuses as the app role); a credit note
-  above what is left refused; a large credit note without a second staff member refused; the PDF carries every r.46
-  field.
-- **Payments**: a webhook with a bad signature 400 and nothing recorded; the same event twice records one payment; an
-  event whose re-fetched amount or currency differs is refused; an event for an unknown customer ref ignored, not
-  matched by metadata; cash + TDS settles an invoice; a partial payment leaves it part paid; no key in the repository
-  (a grep test for key patterns).
-- **Dunning**: each step on its day, once (job run twice changes nothing); read-only allows the payroll run and
-  payslips and refuses adding an employee; suspended allows export and own payslips and refuses the rest; paying
-  reinstates at once; a staff pause holds the schedule until it expires; candidates see the neutral wording.
-- **Lists**: every new company table is on the `rls-isolation` list; `company-deletion` passes with the billing tables
-  kept as statutory records; every new route is in its `endpoint-permissions.spec.ts`.
-- **Walks**: the billing page, app picker, buy dialog and console invoices at 1278 × 635 with no page scroll, as a
-  System Admin, a finance user with `billing.view`, an HR admin without billing keys, and a staff member without
+- **Catalogue**: a lower discount within 90 days refused, a higher one at once; a discount in force never withdrawn; a
+  company admin gets 403 on every catalogue route; Service Desk absent from the product picker.
+- **Entitlements**: one test per product generated from the product-to-module map: each module's routes answer 403
+  `APP_NOT_HELD` when not held and work when held; an `ended` product allows reads and export and refuses writes; a
+  module switched off by the company stays off when held; company B's products never affect company A.
+- **Part month and minimum**: the day maths; the first-month minimum prorated; Assess minimum 0 in a month with no
+  attempt; yearly buy-more charged for the months left.
+- **Trial and changes**: extra-product trial 30 days, once; a second trial refused; switch on mid-month bills the days
+  left; holding 2 products gives the discount, dropping to 1 ends it next month; a user without `org:manage_billing`
+  refused; step-up missing refused.
+- **Invoices**: CGST + SGST same state, IGST across states, unregistered by address; numbers with no gap; a new
+  financial year restarts the series; issued invoices cannot be changed; quantities shown, no names; a credit note
+  above what is left refused.
+- **Payments**: bad signature 400 and nothing recorded; the same event twice records one payment; a mismatched
+  re-fetch refused; cash + TDS moves the invoice to `tds_pending`, the certificate closes it; no key in the repository.
+- **Dunning**: each step on its day, once; no reminder for `tds_pending`; read-only allows the payroll run and payslips
+  and refuses adding an employee; suspended allows export and own payslips; paying reinstates.
+- **Lists**: every new company table on the `rls-isolation` list; billing tables kept on deletion; every route in its
+  `endpoint-permissions.spec.ts`.
+- **Walks**: billing page, product picker, buy dialog and console invoices at 1278 × 635 with no page scroll, as a
+  System Admin, a finance user with `billing.view`, an HR admin without billing keys, and staff without
   `platform.billing.manage`.
 
-## Open questions for the founder
+## Earlier open questions: all answered on 7 Dec 2026
 
-1. **How are the HR apps sold?** The site promises "₹96 a person. Everything included" and that Recruit, performance,
-   expenses and timesheets are "part of the ₹96"; the brand says never tiers or upgrades; 18 Nov asks for à la carte
-   apps. Suggested: build the mechanism for both; at launch keep HR as one product at ₹96 (the `hrms` bundle) and sell
-   à la carte only the standalone apps (Hire, Assess, Service Desk); separate HR app prices can be added later in the
-   console with no code. *Checked: `apps/site/app/pricing/page.tsx` lines 21–22, `apps/site/lib/switch.ts` line 27,
-   `BRAND-GUIDELINES.md` lines 44 and 125, DB rows `hrms` and `service_desk` only.*
-2. **What is YukthiX One?** Suggested: holding all products (HR, Hire, Assess, Service Desk), with the automatic
-   bundle discount of YX-BILL-01, not a separate per-employee price, because Assess is paid per attempt and Hire per
-   recruiter. *Checked: P14 YX-BILL-01, compare-summary line 336 ("a One discount"), site `PRODUCTS` units in
-   `apps/site/lib/price.ts`.*
-3. **"Upgrade to One" wording.** Suggested: "Switch to One"; the brand list forbids "upgrade". *Checked:
-   `BRAND-GUIDELINES.md` line 125.*
-4. **Assess unit: per attempt or per candidate-minute?** 18 Nov says "per candidate/minute"; the site and the 4 Dec
-   brief say per attempt started. Suggested: per attempt started; minutes only for a live-proctor add-on later.
-   *Checked: `apps/site/lib/price.ts`, usage-control brief table; `usage.service.ts` counts minutes for the old plans
-   only.*
-5. **Prepaid quantity or count in arrears?** P14 Q1 counts actives and bills in arrears; the 4 Dec brief and the site
-   use a prepaid number with buy on the spot. Suggested: prepaid (the later decision); P14's counting rules only decide
-   who uses a place. *Checked: usage-control brief "Why", site fine print "How the numbers work", P14 Q1.*
-6. **Does a company with HR pay for recruiter seats?** Suggested: no. HR includes the Hiring module (site promise);
-   the Hire product is for companies that buy hiring alone. *Checked: `switch.ts` line 27, `modules.ts` (Hiring is an
-   HR module), `desks.service.ts` `seatCost` ("Free: HR desk inside YukthiX HR", the same idea for the helpdesk).*
-7. **Service Desk** is in the catalogue (₹999 / agent) but not on the site. Suggested: keep it, `public = false` until
-   it launches. *Checked: migration `20261012000000_platform_console`, site `PRODUCTS`.*
-8. **Annual plans?** P14 Q3 has an annual discount; the site says "There is no yearly lock-in." Suggested: monthly only
-   at launch; annual prepay later as data. *Checked: P14 Q3, site fine print "Changing your numbers".*
-9. **Payment at launch.** Answer 1971 removed self-serve checkout; P14 Q3 chose Razorpay. Suggested: part 4 starts with
-   bank transfer recorded by staff (as the brief's "staff mark an invoice unpaid"), the Razorpay adapter before public
-   launch, Stripe only for USD. *Checked: `billing.controller.ts` comment (1971), usage-control brief step 10.*
-10. **Retire the old plans and Stripe sync?** Suggested: remove the Stripe subscription sync and plan picker code;
-    keep `plans` only for the AI-credit hard limit until fair-use meters replace it. *Checked: answer 3112 (no real
-    company data), `quota.service.ts` (AI credits is the only hard block), `organizations.plan_id` is required.*
-11. **App trial for a live company.** Suggested: 14 days, once per app, no card. *Checked: `extendTrial` and
-    `trial_ends_at` are company-level only; `organization_products` has no trial column.*
-12. **Minimum in the first month.** Suggested: prorate the minimum by days live, so switching on the 25th is not ₹499
-    for six days. *Checked: `productMonthly` in `apps/site/lib/price.ts` applies a whole-month minimum; no proration
-    code exists.*
-13. **Which billing page is the design?** Suggested: make PLT-19 `BillingScreen` live (it has Pay now and billable
-    people) and point the live 8.1–8.3 pages at it, so there is one page; its Sandbox tab shows only when P15 is
-    built. *Checked: `design-live-guard.known.json` ("platform-a: BillingScreen"), `account-live.tsx` header.*
-14. **Invoice due days.** Suggested: 7 days after the invoice date (the 8th for the 1st's invoice), a platform
-    setting. *Checked: no due-date rule in P14 §5 or the site fine print.*
+| Earlier question | Answer |
+| --- | --- |
+| 1 How are HR parts sold? | 3113: HR stays one product at ₹96, everything included. |
+| 2 What is YukthiX One? | 3114: an automatic discount for 2 or more products; the name needs a brand decision. |
+| 3 Wording | 3115: "Switch to YukthiX One"; never "plan". |
+| 4 Assess unit | 3116, 3128: per attempt started, full price, no rollover. |
+| 5 Prepaid or arrears | 3117: pay in advance. |
+| 6 Recruiter seats for HR companies | 3118: yes, ₹96 a recruiter seat for every company (reverses the earlier suggestion). |
+| 7 Service Desk | 3119: hidden and not charged until on the website. |
+| 8 Yearly | 3120: monthly by default; yearly prepay by bank transfer, same price. |
+| 9 Payment at launch | 3121: bank transfers first, e-NACH next, autopay up to ₹15,000, Razorpay for USD. |
+| 10 Old plans and Stripe sync | 3122: remove; keep `plans` for the AI usage limit only. |
+| 11 Extra-product trial | 3123: 30 days, once per product. |
+| 12 First-month minimum | 3124: only for the days live. |
+| 13 Which billing page | 3125: PLT-19, updated in the kit first. |
+| 14 Due days | 3126: 7 days; reminders on the due date, +3, +7. |
 
-**For the CA**: SAC and GST rate for the subscription; place of supply for unregistered customers; TDS section and rate
-customers will deduct; credit-note time limit; e-invoice threshold for YukthiX; GST record-keeping years.
-**For the lawyer**: current RBI e-mandate no-AFA limit and pre-debit notice rules; terms of service for buy on the
-spot and auto-pay.
+**Still open**: the name "One" (brand decision, 3114). **For the CA**: TDS section and rate; SAC code; place of supply;
+invoice number length and series; credit-note deadline; e-invoicing threshold; how long to keep billing records.
+**For Razorpay and the lawyer**: the e-NACH limit; the RBI autopay limit and notice; terms for buy on the spot and
+auto-pay.
 
 ## Not checked
 
-- Current RBI, GST and TDS values (none asserted; all go in rule sets for the CA or lawyer).
-- Razorpay, Cashfree and Stripe India API details (mandate flows, virtual accounts, webhook signature headers).
-- Whether `staffing_invoices` and the other staffing billing tables are on the `rls-isolation` list (not found by
-  name there; may be covered by a generic check).
-- The web menu entries (`apps/web/lib/yx-nav.ts`) for the new console and Settings pages (`yx-modules.ts` reading
-  `GET /org/modules` was checked).
-- Sign-up's product list (the onboarding brief says `DirectoryService.signUp` creates `hrms` only; not re-read).
-- How staff practice attempts are marked in Assess (the usage brief leaves it as a question).
+- Current RBI, GST and TDS values (none asserted; all go in rule sets).
+- Razorpay international, e-NACH and webhook details.
+- How staff practice attempts are marked in Assess (the usage brief leaves it open).
