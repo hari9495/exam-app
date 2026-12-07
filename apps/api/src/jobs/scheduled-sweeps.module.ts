@@ -38,6 +38,7 @@ import { ProjectsModule } from '../projects/projects.module';
 import { QuestionsModule } from '../questions/questions.module';
 import { InternalApplicationsModule } from '../internal-applications/internal-applications.module';
 import { AccountModule } from '../account/account.module';
+import { CustomObjectsModule } from '../custom-objects/custom-objects.module';
 
 @Module({
   imports: [
@@ -71,6 +72,7 @@ import { AccountModule } from '../account/account.module';
     InternalApplicationsModule,
     AccountModule,
     UserGroupsModule,
+    CustomObjectsModule,
   ],
   providers: [
     { provide: REDIS_CONNECTION, useFactory: createRedisConnection },

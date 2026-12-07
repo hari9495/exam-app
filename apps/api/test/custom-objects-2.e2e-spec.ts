@@ -10,6 +10,9 @@ import { PrismaService, TenantPrismaService } from '@exam-platform/shared';
 import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
 import { markSteppedUp } from './fixtures/step-up';
+import { CustomObjectsService } from '../src/custom-objects/custom-objects.service';
+import { AccountService } from '../src/account/account.service';
+import { FileStore } from '../src/documents/file-store';
 
 // Item 103 part 2 (custom objects), against the real database (forced RLS, the app role): link fields reach only records
 // the writer may open, never another company's; a linked record shows its title only to those who may open it; delete
@@ -252,6 +255,86 @@ describe('Item 103: custom objects, part 2', () => {
     await markSteppedUp(tenantPrisma, token.admin!);
     const acting = (await api('admin', 'post', `/auth/impersonate/${users.hrAll}`).expect(200)).body.accessToken as string;
     await upload(acting, 'trip', 'acting').expect(403);
+  });
+
+  it('review: two saves racing with one new file never give a 500 (one wins, the other is a plain refusal)', async () => {
+    const file = (await upload('admin', 'trip', 'race').expect(201)).body;
+    const both = await Promise.all([1, 2].map((i) => api('admin', 'post', '/objects/trip/records').send({ values: { name: `Race ${i} ${run}`, site: ids.blr, permit: file.id } })));
+    const codes = both.map((r) => r.status).sort();
+    expect(codes[0]).toBe(201);
+    expect([400, 409]).toContain(codes[1]); // 409 when both reach the insert, 400 when the second already sees the holder
+    expect(await inA((tx) => tx.customRecordLink.count({ where: { toId: file.id } }))).toBe(1);
+  });
+
+  it('review: files no record holds are purged a day after upload (rows and bytes); held files stay; a stale upload is not attached', async () => {
+    const lone = (await upload('admin', 'trip', 'lone').expect(201)).body.id as string;
+    const first = (await upload('admin', 'trip', 'first').expect(201)).body.id as string;
+    const second = (await upload('admin', 'trip', 'second').expect(201)).body.id as string;
+    const rec = (await add('admin', 'trip', { name: `Replace ${run}`, site: ids.blr, permit: first })).body;
+    const r = (await one('admin', 'trip', rec.id)).record;
+    await api('admin', 'put', `/objects/trip/records/${rec.id}`).send({ values: { permit: second }, version: r.version }).expect(200); // `first` is now held by nothing
+    const old = new Date(Date.now() - 2 * 24 * 3_600_000);
+    await inA((tx) => tx.file.updateMany({ where: { id: { in: [lone, first, second, ids.permit] } }, data: { createdAt: old } }));
+    const refs = await inA((tx) => tx.file.findMany({ where: { id: { in: [lone, first] } }, select: { storageRef: true } }));
+    // A day-old upload nobody holds is not attached any more (it is due for the purge): upload it again.
+    const stale = (await upload('admin', 'trip', 'stale').expect(201)).body.id as string;
+    await inA((tx) => tx.file.updateMany({ where: { id: stale }, data: { createdAt: new Date(Date.now() - 23.5 * 3_600_000) } }));
+    await add('admin', 'trip', { name: `Stale ${run}`, site: ids.blr, permit: stale }, 400);
+    // Batches: one row a run here (the cap is 200), so the two orphans clear over two runs.
+    const gone = async () => 2 - (await inA((tx) => tx.file.count({ where: { id: { in: [lone, first] } } })));
+    await app.get(CustomObjectsService).purgeOrphanFiles(1, 1);
+    expect(await gone()).toBe(1);
+    await app.get(CustomObjectsService).purgeOrphanFiles(1, 1);
+    expect(await gone()).toBe(2);
+    await app.get(CustomObjectsService).purgeOrphanFiles();
+    const left = (await inA((tx) => tx.file.findMany({ where: { id: { in: [lone, first, second, ids.permit, stale] } }, select: { id: true } }))).map((x) => x.id).sort();
+    expect(left).toEqual([second, ids.permit, stale].sort()); // held files stay; the 23.5-hour upload is not due yet
+    for (const { storageRef } of refs) await expect(app.get(FileStore).get(storageRef)).rejects.toThrow();
+    await expect(tenantPrisma.forTenant({ organizationId: org.B.id, isSuperAdmin: false }, (tx) => tx.$queryRawUnsafe(`SELECT * FROM purge_custom_object_files('${org.A.id}'::uuid, 200)`))).rejects.toThrow(/its own company/);
+  });
+
+  it('review: the purge function resolves names safely (pg_temp last, tables fully qualified)', async () => {
+    const [fn] = await prisma.$queryRawUnsafe<{ config: string[]; src: string }[]>(`SELECT proconfig AS config, prosrc AS src FROM pg_proc WHERE proname = 'purge_custom_object_files'`);
+    expect(fn.config).toEqual(['search_path=public, pg_temp']);
+    expect(fn.src).toContain('public.custom_record_links');
+    expect(fn.src).toContain('DELETE FROM public.files');
+    expect(fn.src).not.toMatch(/FROM (files|custom_record_links)/);
+  });
+
+  it('review: the whole-company export leaves custom-object file rows out (a file name never ties to its record)', async () => {
+    const { tables } = await app.get(AccountService).readTables({ organizationId: org.A.id, isSuperAdmin: false, userId: users.admin } as never);
+    expect((tables.files ?? []).filter((x) => x.area === 'custom-object')).toEqual([]);
+    expect(JSON.stringify(tables, (_k, v) => (typeof v === 'bigint' ? String(v) : v))).not.toContain('permit.pdf');
+  });
+
+  it('review: search finds a title with % and _ as typed', async () => {
+    const id = (await add('hrAll', 'van', { plate: `50%_off-${run}`, site: ids.blr })).body.id;
+    const res = await api('hrAll', 'get', `/workspace/search?q=${encodeURIComponent(`50%_off-${run}`)}`).expect(200);
+    expect(res.body.records.map((h: { id: string }) => h.id)).toEqual([id]);
+  });
+
+  it('review: titles and links follow the one "may open this object" rule (an owner-model record of their own, but no key)', async () => {
+    await define('admin', 'gear', { scopeModel: 'owner', titleField: 'name' }, [f('name', { required: true })]);
+    await define('admin', 'loan', { scopeModel: 'entity', titleField: 'name' }, [f('name', { required: true }), f('site', { type: 'location', required: true }), f('gear', { type: 'record', relation: { to: 'gear' } })]);
+    const role = (await inA((tx) => tx.permissionProfile.create({ data: { organizationId: org.A.id, name: `loan role ${run}`, permissionsJson: JSON.stringify(['obj.loan.view', 'obj.loan.create']) } }))).id;
+    await inA((tx) => tx.roleGrant.create({ data: { organizationId: org.A.id, userId: users.noKey!, permissionProfileId: role, validFrom: new Date('2025-01-01T00:00:00Z'), status: 'active', reason: 'Test', scopeType: 'tenant' } }));
+    const gearId = (await inA((tx) => tx.customObject.findFirst({ where: { organizationId: org.A.id, key: 'gear' } })))!.id;
+    // Their own gear record (owner model) — yet they hold no gear key, so they may not open gear at all.
+    const [mine] = await inA((tx) => tx.$queryRawUnsafe<{ id: string }[]>(`INSERT INTO custom_records (organization_id, object_id, schema_version, data, title, owner_user_id) VALUES ('${org.A.id}', '${gearId}', 1, '{"name":"Drill ${run}"}', 'Drill ${run}', '${users.noKey}') RETURNING id::text AS id`));
+    await add('noKey', 'loan', { name: 'X', site: ids.blr, gear: mine.id }, 400);
+    const loan = (await add('admin', 'loan', { name: `Loan ${run}`, site: ids.blr, gear: mine.id })).body.id;
+    const seen = await one('noKey', 'loan', loan);
+    expect(seen.record.links.gear).toMatchObject({ visible: false, title: null });
+    expect(JSON.stringify(seen)).not.toContain(`Drill ${run}`);
+    expect((await one('admin', 'loan', loan)).record.links.gear).toMatchObject({ visible: true, title: `Drill ${run}` });
+  });
+
+  it('review: publish is blocked while a now-required field is hidden or locked on a saved layout', async () => {
+    await define('admin', 'pub', { scopeModel: 'entity', titleField: 'name' }, [f('name', { required: true }), f('site', { type: 'location', required: true }), f('extra')]);
+    await api('admin', 'put', '/objects/pub/layouts/desk').send({ sections: [{ id: 'a', title: 'A', fields: [{ key: 'name' }, { key: 'site' }, { key: 'extra', hidden: true }] }], version: 0 }).expect(200);
+    const o = (await api('admin', 'get', '/objects/pub').expect(200)).body;
+    await api('admin', 'put', '/objects/pub/draft').send({ label: 'pub', pluralLabel: 'pubs', scopeModel: 'entity', titleField: 'name', definition: { sections: [{ id: 's1', columns: 1, fields: [f('name', { required: true }), f('site', { type: 'location', required: true }), f('extra', { required: true })] }], rules: [] }, version: o.version }).expect(200);
+    expect((await api('admin', 'post', '/objects/pub/publish').expect(400)).body.message).toMatch(/"extra" is now required but is hidden or locked on the desk page layout/);
   });
 
   it('RLS: another company cannot read or write the link and layout rows', async () => {

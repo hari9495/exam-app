@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CompanyContext, Tx } from '../org-structure/org-structure.service';
 import type { Slot } from './object-rules';
@@ -128,7 +129,11 @@ export interface RecordLink {
 export async function writeLinks(tx: Tx, c: CompanyContext, recordId: string, links: RecordLink[]): Promise<void> {
   await tx.$executeRaw`DELETE FROM custom_record_links WHERE organization_id = ${c.organizationId}::uuid AND record_id = ${recordId}::uuid`;
   for (const l of links)
-    await tx.$executeRaw`INSERT INTO custom_record_links (organization_id, record_id, field_key, to_type, to_id) VALUES (${c.organizationId}::uuid, ${recordId}::uuid, ${l.fieldKey}, ${l.toType}, ${l.toId}::uuid)`;
+    await tx.$executeRaw`INSERT INTO custom_record_links (organization_id, record_id, field_key, to_type, to_id) VALUES (${c.organizationId}::uuid, ${recordId}::uuid, ${l.fieldKey}, ${l.toType}, ${l.toId}::uuid)`.catch((e: unknown) => {
+      // Two saves at once with the same new file: the second meets the one-record-per-file index (a plain 409, not a 500).
+      if (l.toType === 'file' && String((e as { meta?: { code?: string } }).meta?.code ?? (e as Error).message).includes('23505')) throw new ConflictException('That file was just attached to another record. Upload it again.');
+      throw e;
+    });
 }
 
 /** How many live records link to this record ("restrict" on delete: it is not deleted while others point at it). */
@@ -160,7 +165,7 @@ export async function linkingRecords(tx: Tx, c: CompanyContext, objectId: string
     ORDER BY cr.updated_at DESC, cr.id LIMIT ${limit}`;
 }
 
-/** Search: titles that start a word with the text (title only: never Personal or above, design note §5), in scope. */
+/** Search: titles that contain the text (% and _ are literal, escaped for LIKE; title only: never Personal or above, design note §5), in scope. */
 export async function searchTitles(tx: Tx, c: CompanyContext, objectId: string, q: string, scope: Prisma.Sql, limit: number): Promise<RecordRow[]> {
   const like = `%${q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
   return tx.$queryRaw<RecordRow[]>`SELECT ${COLUMNS} FROM custom_records cr

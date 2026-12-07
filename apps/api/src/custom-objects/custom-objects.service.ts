@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { OrgSecretsCryptoService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
@@ -20,11 +20,14 @@ import {
   type RecordLink, type RecordRow, type RecordWrite,
 } from './records.repository';
 import { FilesService } from '../documents/files.service';
+import { FileStore } from '../documents/file-store';
 import { csvCell } from '../performance/calibration-rules';
 
 /** Item 103 part 2: what a file field takes (as case files): PDF, pictures, Word and Excel, up to 10 MB each. */
 export const OBJECT_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'] as const;
 export const OBJECT_FILE_MB = 10;
+/** An upload no record holds is deleted this long after it was made (the purge function's fixed 24 hours, less an hour so an attach never races the purge). */
+export const OBJECT_UPLOAD_ATTACH_HOURS = 23;
 /** A list's CSV export holds up to this many records (the rest are named as left out). */
 export const OBJECT_EXPORT_ROWS = 10_000;
 
@@ -50,6 +53,7 @@ export interface ObjectSettingsInput {
 
 @Injectable()
 export class CustomObjectsService {
+  private readonly logger = new Logger(CustomObjectsService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantPrisma: TenantPrismaService,
@@ -57,9 +61,35 @@ export class CustomObjectsService {
     private readonly fieldAccess: FieldAccessService,
     private readonly crypto: OrgSecretsCryptoService,
     private readonly files: FilesService,
+    private readonly store: FileStore,
   ) {}
 
-  // ------------------------------------------------------------------------------------------ definitions
+  /**
+   * Nightly: custom-object files no record holds (replaced, cleared, never attached) go a day after upload. Rows go in
+   * short transactions of at most `batch` (the function's cap is 200); the stored files are removed after each commit
+   * (a stored file left behind is harmless and only logged). `rounds` bounds one run per company.
+   */
+  async purgeOrphanFiles(batch = 200, rounds = 50): Promise<number> {
+    const orgs = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) =>
+      tx.$queryRaw<{ id: string }[]>`SELECT DISTINCT organization_id::text AS id FROM files WHERE area = 'custom-object' AND created_at < now() - interval '24 hours'`);
+    let n = 0;
+    for (const { id } of orgs) {
+      for (let round = 0; round < rounds; round++) {
+        let refs: { ref: string }[];
+        try {
+          refs = await this.tenantPrisma.forTenant({ organizationId: id, isSuperAdmin: false }, (tx) => tx.$queryRaw<{ ref: string }[]>`SELECT ref FROM purge_custom_object_files(${id}::uuid, ${batch}::int)`);
+        } catch (e) {
+          this.logger.warn(`Custom-object files of ${id} not purged: ${(e as Error).message}`);
+          break;
+        }
+        for (const r of refs) await this.store.drop(r.ref).catch((e: unknown) => this.logger.warn(`Stored custom-object file not removed (its row is gone): ${(e as Error).message}`));
+        n += refs.length;
+        if (refs.length < batch) break;
+      }
+    }
+    if (n) this.logger.log(`Deleted ${n} custom-object files no record holds`);
+    return n;
+  }
 
   private async objectOr404(tx: Tx, org: string, key: string): Promise<Obj> {
     const o = await tx.customObject.findFirst({ where: { organizationId: org, key } });
@@ -149,6 +179,12 @@ export class CustomObjectsService {
         if (f.relation!.to === o.key) throw new BadRequestException(`"${f.label}": a link goes to another object.`);
         const t = await tx.customObject.findFirst({ where: { organizationId: org, key: f.relation!.to }, select: { status: true } });
         if (!t || t.status !== 'active') throw new BadRequestException(`"${f.label}": link to a published object of your company.`);
+      }
+      // A field made required must not stay hidden or locked on a saved page layout (the form could not be filled in).
+      const required = new Set(def.form.sections.flatMap((s) => s.fields).filter((f) => f.required).map((f) => f.key));
+      for (const l of await tx.customObjectLayout.findMany({ where: { organizationId: org, objectId: o.id } })) {
+        const bad = (l.sections as unknown as LayoutSection[]).flatMap((s) => s.fields).find((x) => (x.hidden || x.locked) && required.has(x.key));
+        if (bad) throw new BadRequestException(`"${def.fields.find((f) => f.key === bad.key)?.label ?? bad.key}" is now required but is hidden or locked on the ${l.device} page layout. Show it and unlock it there, then publish.`);
       }
       const before = o.publishedVersion ? await this.published(tx, o).catch(() => null) : null;
       if (before) {
@@ -301,7 +337,10 @@ export class CustomObjectsService {
   private async target(tx: Tx, c: CompanyContext, user: ScopeUser, key: string) {
     const t = await tx.customObject.findFirst({ where: { organizationId: c.organizationId, key } });
     if (!t || t.status !== 'active' || !t.publishedVersion) return null;
-    return { o: t, def: await this.published(tx, t), me: await this.who(tx, c, user, t) };
+    const me = await this.who(tx, c, user, t);
+    // The one "may open this object" rule (as lists, search and related lists): no titles and no links without it.
+    if (!(await this.mayOpen(tx, c, t, me).then(() => true, () => false))) return null;
+    return { o: t, def: await this.published(tx, t), me };
   }
 
   /**
@@ -491,9 +530,11 @@ export class CustomObjectsService {
         const seen = t ? await recordsByIds(tx, c, t.o.id, [id], objectScopeSql(c, t.me.v, t.me.who, t.me.scope, 'view')) : [];
         if (!seen.length) throw new BadRequestException(`"${f.label}": choose a record you can see.`);
       } else if (f.type === 'file') {
-        const file = await tx.file.findFirst({ where: { organizationId: c.organizationId, id, area: 'custom-object' }, select: { uploadedBy: true } });
+        const file = await tx.file.findFirst({ where: { organizationId: c.organizationId, id, area: 'custom-object' }, select: { uploadedBy: true, createdAt: true } });
         const holder = file ? await holderOfFile(tx, c, id) : null;
-        if (!file || !c.userId || file.uploadedBy !== c.userId || (holder && holder.record_id !== recordId)) throw new BadRequestException(`"${f.label}": attach a file you uploaded for this record.`);
+        // An upload nobody attached is purged after a day: past OBJECT_UPLOAD_ATTACH_HOURS it must be uploaded again.
+        const stale = file && !holder && file.createdAt.getTime() < Date.now() - OBJECT_UPLOAD_ATTACH_HOURS * 3_600_000;
+        if (!file || stale || !c.userId || file.uploadedBy !== c.userId || (holder && holder.record_id !== recordId)) throw new BadRequestException(`"${f.label}": attach a file you uploaded for this record.`);
       }
     }
   }
