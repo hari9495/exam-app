@@ -113,4 +113,6 @@ export const SWEEP_SCHEDULE: SweepDefinition[] = [
   { id: 'scheduled-company-exports', cron: '30 20 * * *' },
   // T2-G 42: rule groups (after the day's job changes, 'employee-changes').
   { id: 'rule-groups', cron: '20 2 * * *' },
+  // Custom objects part 2 review: custom-object files no record holds are deleted a day after upload (04:40 IST).
+  { id: 'custom-object-files', cron: '10 23 * * *' },
 ];

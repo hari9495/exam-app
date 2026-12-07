@@ -8,7 +8,7 @@ import { UsageService } from '../billing/usage.service';
 import { BillingCheckoutService } from '../billing/billing-checkout.service';
 import { FileStore } from '../documents/file-store';
 import { SYSTEM_ADMIN_ROLE } from '../users/system-admins';
-import { MAX_ROWS_PER_TABLE, exportColumn, exportTable, ident } from './export-rules';
+import { MAX_ROWS_PER_TABLE, TABLE_FILTER, exportColumn, exportTable, ident } from './export-rules';
 import { CustomObjectsService } from '../custom-objects/custom-objects.service';
 import { RECORD_TABLES } from '../custom-objects/records.repository';
 
@@ -119,7 +119,7 @@ export class AccountService {
         for (const [table, columns] of byTable) {
           // Custom records go through their own redaction below; the unique index is derived from them.
           if (RECORD_TABLES.includes(table)) continue;
-          const list = await tx.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT ${columns.map(ident).join(', ')} FROM ${ident(table)} WHERE organization_id::text = $1 LIMIT ${MAX_ROWS_PER_TABLE + 1}`, organizationId);
+          const list = await tx.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT ${columns.map(ident).join(', ')} FROM ${ident(table)} WHERE organization_id::text = $1${TABLE_FILTER[table] ? ` AND ${TABLE_FILTER[table]}` : ''} LIMIT ${MAX_ROWS_PER_TABLE + 1}`, organizationId);
           if (list.length > MAX_ROWS_PER_TABLE) (cut.push(table), list.pop());
           if (list.length) (tables[table] = list, (rows += list.length));
         }

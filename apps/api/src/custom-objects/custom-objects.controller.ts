@@ -12,7 +12,7 @@ import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequirePermissions } from '../rbac/permissions.decorator';
 import { ownSession } from '../org-structure/org-structure.controller';
 import type { ScopeUser } from '../access/scope';
-import { MODERATE_UPLOAD_THROTTLE, OBJECT_WRITE_THROTTLE } from '../rate-limit-tiers';
+import { MODERATE_UPLOAD_THROTTLE, OBJECT_EXPORT_THROTTLE, OBJECT_WRITE_THROTTLE } from '../rate-limit-tiers';
 import { SkipGlobalThrottle } from '../fail-open-throttler.guard';
 import { ObjectWriteThrottlerGuard } from './object-write-throttler.guard';
 import { CustomObjectsService } from './custom-objects.service';
@@ -194,6 +194,7 @@ export class CustomRecordsController {
 
   /** The list as CSV: the same filter, scope and field access as the list (design note §5). Audited. */
   @Get('export')
+  @Throttle(OBJECT_EXPORT_THROTTLE)
   async exportCsv(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Query() q: RecordsQueryDto, @Res({ passthrough: true }) res: Response) {
     const f = await this.objects.exportCsv(ctx, req.user as ScopeUser, key.slice(0, 40), q);
     return out(res, { file: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(f.csv, 'utf8')]), name: f.name, contentType: 'text/csv; charset=utf-8' }); // BOM: Excel reads UTF-8

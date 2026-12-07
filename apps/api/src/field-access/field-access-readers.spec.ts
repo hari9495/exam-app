@@ -18,7 +18,7 @@ const READS = new RegExp(
     // Documents (answer 3067): a PAN card, an Aadhaar copy, bank proof, a passport or address proof proves a field.
     '|\\b(document|documentVersion)\\.find\\w*\\(|\\bdocument_versions\\b' +
     // Custom object records (item 103): read only through the repository; every caller gates the values.
-    '|\\b(listRecords|getRecord)\\(',
+    '|\\b(listRecords|getRecord|recordsByIds|linkingRecords|searchTitles|exportRecords)\\(',
 );
 // A method or function declaration (class methods are indented two spaces).
 const DECL = /^ {2}(?:(?:private|public|protected|static|readonly)\s+)*(?:async\s+)?([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(|^(?:export\s+)?(?:async\s+)?function\s+(\w+)|^(?:export\s+)?const\s+(\w+)\s*=/;
@@ -60,6 +60,13 @@ const GATED: Record<string, string | RegExp> = {
   'custom-objects/custom-objects.service.ts#records': '',
   'custom-objects/custom-objects.service.ts#record': '',
   'custom-objects/custom-objects.service.ts#updateRecord': '',
+  // Part 2 review: link titles, related lists and search show titles only, through titlesOf (recordGates) or levels.
+  // target's lines hold decorate's too (its generic signature is not read as a declaration here).
+  'custom-objects/custom-objects.service.ts#target': 'custom-objects/custom-objects.service.ts#titlesOf',
+  'custom-objects/custom-objects.service.ts#related': '',
+  'custom-objects/custom-objects.service.ts#openFile': '',
+  'custom-objects/custom-objects.service.ts#exportCsv': '',
+  'custom-objects/custom-objects.service.ts#search': 'custom-objects/custom-objects.service.ts#titlesOf',
 };
 
 const JOINER = "a joiner before day one: not an employee record (field access governs employee records); the joining flow's own keys apply";
@@ -173,6 +180,13 @@ const NOT_A_VIEW: Record<string, string> = {
   'documents/documents.service.ts#personName': NAME,
   'custom-objects/records.repository.ts#listRecords': 'the repository: adds the scope predicate; its callers gate the values',
   'custom-objects/records.repository.ts#getRecord': 'the repository: adds the scope predicate; its callers gate the values',
+  'custom-objects/records.repository.ts#recordsByIds': 'the repository: adds the scope predicate; its callers gate the values',
+  'custom-objects/records.repository.ts#linkingRecords': 'the repository: adds the scope predicate; its callers gate the values',
+  'custom-objects/records.repository.ts#searchTitles': 'the repository: adds the scope predicate; its callers gate the values',
+  'custom-objects/records.repository.ts#exportRecords': "the repository: the whole-company export's rows; exportRows redacts them",
+  'custom-objects/custom-objects.service.ts#removeRecord': 'checks the record is in the delete scope; ' + NONE,
+  'custom-objects/custom-objects.service.ts#checkLinks': 'checks a link or file the writer may attach; ' + NONE,
+  'custom-objects/custom-objects.service.ts#exportRows': "the whole-company export: every value through redactRecord with the System Admin audience's caps (adminGate); Confidential and Special never leave",
   'documents/documents.service.ts#expirySweep': 'expiry reminders to the person and HR (the type and the day, never the file)',
   'documents/documents.service.ts#fileOf': 'loads the file row for forPerson, queue and verify, which check field access first',
   'documents/documents.service.ts#request': 'asks people to upload a document; returns who was asked',
