@@ -16872,3 +16872,31 @@ model CustomRecordUnique {
   @@id([organizationId, objectId, fieldKey, valueNorm])
   @@map("custom_record_uniques")
 }
+
+/// Item 103 part 2: a record's links to another object's records and to its files (reverse lists, "restrict" on delete).
+model CustomRecordLink {
+  organizationId String @map("organization_id") @db.Uuid
+  recordId       String @map("record_id") @db.Uuid
+  fieldKey       String @map("field_key") @db.VarChar(40)
+  toType         String @map("to_type") @db.VarChar(10)
+  toId           String @map("to_id") @db.Uuid
+
+  @@id([organizationId, recordId, fieldKey, toId])
+  @@index([organizationId, toType, toId], map: "custom_record_links_to_idx")
+  @@map("custom_record_links")
+}
+
+/// Item 103 part 2 (PLT-23): an object's page layout per device (sections, order, hidden and locked fields).
+model CustomObjectLayout {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  objectId       String   @map("object_id") @db.Uuid
+  device         String   @db.VarChar(8)
+  sections       Json     @default("[]")
+  version        Int      @default(1)
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, objectId, device], map: "custom_object_layouts_object_device_key")
+  @@map("custom_object_layouts")
+}

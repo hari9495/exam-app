@@ -31951,6 +31951,57 @@
                     "note": "Positive and negative. Walk 4 Dec 2026: steps 1, 2, 4, 7 (Divya 1 row, read only, Blood group dash; acting list 403 and write 403 because acting never counts as the person). Steps 3, 5, 6, 8 and another company 404, wrong key 403, each scope model, each class to each audience, inference through filters, unique races and RLS writes by apps/api/test/custom-objects.e2e-spec.ts (12 tests) and field-access-review.e2e-spec.ts."
           },
           {
+                    "id": "MT-103-OBJECT-LINKS-FILES",
+                    "area": "Custom objects part 2 (item 103), 7 Dec 2026",
+                    "screen": "Object builder link and file fields; a record's links, files and related lists",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test; HR Admin hr@demo-org.test with the van and trip keys scoped to Chennai.",
+                    "steps": [
+                              "As the admin open New object, type Vehicle: the name for many fills as Vehicles; type over it with Fleet and change the name: Fleet stays.",
+                              "Make objects Van (Plate title, Site location) and Trip (Name title, Site location, Van = Link to a record of Van, Permit = File); try to make Van used Special and to save a link without Links to.",
+                              "Publish both. Add a Bengaluru van and a Chennai van; add a trip linking the Bengaluru van and attach a PDF permit; try a .exe.",
+                              "As HR (Chennai) add a trip linking the Bengaluru van; open a Chennai trip that links the Bengaluru van.",
+                              "As the admin open the Bengaluru van; try Delete.",
+                              "Download the permit before and after the virus scan; set Field access for HR · Trip · Permit to Hidden and open the trip as HR."
+                    ],
+                    "expected": "Step 1: plural follows the name until typed over. Step 2: Special is not offered for links and files; Save field stays off until Links to is chosen. Step 3: toasts \"Record added\"; the PDF uploads and shows \"virus scan running\"; the .exe is refused. Step 4: refused \"choose a record you can see\"; the Chennai trip shows \"A record you cannot open\" with no plate. Step 5: Trips (related) lists the trip; Delete refused \"N records link to this one. Remove those links first.\" Step 6: before the scan \"still being checked\"; after, the file downloads (audited); hidden: no file button, the download is refused.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: apps/api/test/custom-objects-2.e2e-spec.ts (links, related, restrict delete, files, scan, field access) and packages/yx-ui custom-objects-live.test.tsx."
+          },
+          {
+                    "id": "MT-103-OBJECT-LAYOUTS",
+                    "area": "Custom objects part 2 (item 103), 7 Dec 2026",
+                    "screen": "Page layout builder (PLT-23) for a custom object; the record and its phone view",
+                    "url": "http://localhost:3000/yx/settings/objects/layout?key=trip",
+                    "account": "System Admin admin@demo-org.test (two tabs); HR Admin hr@demo-org.test with the trip keys.",
+                    "steps": [
+                              "Open Trip in Custom objects and choose Page layout.",
+                              "Add a section Papers, move Permit and Note there by the field menu and by dragging; lock Note; try to hide Name (required); Save layout.",
+                              "In the second tab save a change from the old page.",
+                              "As HR open a trip on the desk, then on a phone (or the mobile view): sections as laid out; edit the trip and try to change Note.",
+                              "As the admin edit Note."
+                    ],
+                    "expected": "Step 2: toast \"Desk layout saved\"; hiding Name refused \"Name is required, so it stays on the page and open to edit.\". Step 3: refused \"Someone else changed this layout. Reload and try again.\". Step 4: Trip and Papers sections; the phone list and record; Note read only with \"Locked on this page layout.\" (the API also refuses it, 403). Step 5: saved.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-2.e2e-spec.ts (layouts) and the kit PLT-23 tests. Per-role layouts are not built (question raised)."
+          },
+          {
+                    "id": "MT-103-OBJECT-CHANNELS",
+                    "area": "Custom objects part 2 (item 103), 7 Dec 2026",
+                    "screen": "People › Records menu, top-bar search (Ctrl K and Search all) and the list CSV export",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "HR Admin hr@demo-org.test with the van keys for Chennai; an employee with no object key; a YukthiX support session.",
+                    "steps": [
+                              "As HR open People: the Records section lists Vans and Trips; as the employee: no Records section.",
+                              "As HR press Ctrl K and type part of a Chennai plate, then of a Bengaluru plate; type %.",
+                              "As HR open Vans and choose Export.",
+                              "As the employee and in a support session search the same plate."
+                    ],
+                    "expected": "Step 1: (3086) only objects the person may open. Step 2: the Chennai van opens from the result; the Bengaluru van and % find nothing. Step 3: a CSV of the Chennai vans only, hidden fields left out, text starting with = defused; the export is audited with counts, never values. Step 4: no records.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-2.e2e-spec.ts (search scope, export, available menu, acting) and web jest (nav, palette)."
+          },
+          {
                     "id": "MT-ANL04-METRIC-EXPLORER-LIVE",
                     "area": "Report builder part 1 (item 105, answers 2694, 3074-3079): the metric layer and Analytics › Metric explorer (ANL-04): governed metrics on the viewer's own scope, governed splits through field access, small groups and small results hidden with secondary suppression, the company's minimum group (Settings › Directory & privacy)",
                     "screen": "Analytics › Metric explorer; Settings › People & Access › Directory & privacy (Transparency and analytics)",

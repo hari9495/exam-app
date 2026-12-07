@@ -6,8 +6,9 @@ import type { Slot } from './object-rules';
 // predicate (object-scope.ts) and adds it, so no channel can reach a record outside the viewer's scope; a guard test
 // fails if another file queries the table.
 
-/** The records table and its unique index, by name (the whole-company export skips them in its generic pass). */
-export const RECORD_TABLES: readonly string[] = ['custom_records', 'custom_record_uniques'];
+/** The records table, its unique index and its links, by name (the whole-company export skips them in its generic pass: a
+ * link of a Confidential field would give its value away; Public and Internal links are in each record's data). */
+export const RECORD_TABLES: readonly string[] = ['custom_records', 'custom_record_uniques', 'custom_record_links'];
 
 export interface RecordRow {
   id: string;
@@ -113,4 +114,56 @@ export async function softDeleteRecord(tx: Tx, c: CompanyContext, objectId: stri
   const n = await tx.$executeRaw`UPDATE custom_records cr SET deleted_at = now(), updated_by = ${by}::uuid, updated_at = now(), version = cr.version + 1
     WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.object_id = ${objectId}::uuid AND cr.id = ${id}::uuid AND cr.deleted_at IS NULL AND (${scope})`;
   return n === 1;
+}
+
+// ------------------------------------------------------------------------------------------ part 2: links, search, export
+
+export interface RecordLink {
+  fieldKey: string;
+  toType: 'record' | 'file';
+  toId: string;
+}
+
+/** Replaces a record's links (its link and file fields) in the record's transaction; a file held by another record is refused. */
+export async function writeLinks(tx: Tx, c: CompanyContext, recordId: string, links: RecordLink[]): Promise<void> {
+  await tx.$executeRaw`DELETE FROM custom_record_links WHERE organization_id = ${c.organizationId}::uuid AND record_id = ${recordId}::uuid`;
+  for (const l of links)
+    await tx.$executeRaw`INSERT INTO custom_record_links (organization_id, record_id, field_key, to_type, to_id) VALUES (${c.organizationId}::uuid, ${recordId}::uuid, ${l.fieldKey}, ${l.toType}, ${l.toId}::uuid)`;
+}
+
+/** How many live records link to this record ("restrict" on delete: it is not deleted while others point at it). */
+export async function countLinksTo(tx: Tx, c: CompanyContext, recordId: string): Promise<number> {
+  const [n] = await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM custom_record_links l JOIN custom_records cr ON cr.organization_id = l.organization_id AND cr.id = l.record_id
+    WHERE l.organization_id = ${c.organizationId}::uuid AND l.to_type = 'record' AND l.to_id = ${recordId}::uuid AND cr.deleted_at IS NULL`;
+  return n?.n ?? 0;
+}
+
+/** Which record (live or deleted) holds this file, if any. */
+export async function holderOfFile(tx: Tx, c: CompanyContext, fileId: string): Promise<{ record_id: string; field_key: string } | null> {
+  const [row] = await tx.$queryRaw<{ record_id: string; field_key: string }[]>`SELECT record_id::text, field_key FROM custom_record_links
+    WHERE organization_id = ${c.organizationId}::uuid AND to_type = 'file' AND to_id = ${fileId}::uuid LIMIT 1`;
+  return row ?? null;
+}
+
+/** Records of one object by id, inside the scope predicate (link labels; ids outside the scope are simply not returned). */
+export async function recordsByIds(tx: Tx, c: CompanyContext, objectId: string, ids: string[], scope: Prisma.Sql): Promise<RecordRow[]> {
+  if (!ids.length) return [];
+  return tx.$queryRaw<RecordRow[]>`SELECT ${COLUMNS} FROM custom_records cr
+    WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.object_id = ${objectId}::uuid AND cr.id = ANY(${ids}::uuid[]) AND cr.deleted_at IS NULL AND (${scope})`;
+}
+
+/** The related list: live records of `objectId` whose link field `fieldKey` points at `toId`, inside the scope predicate. */
+export async function linkingRecords(tx: Tx, c: CompanyContext, objectId: string, fieldKey: string, toId: string, scope: Prisma.Sql, limit: number): Promise<RecordRow[]> {
+  return tx.$queryRaw<RecordRow[]>`SELECT ${COLUMNS} FROM custom_records cr
+    WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.object_id = ${objectId}::uuid AND cr.deleted_at IS NULL AND (${scope})
+      AND EXISTS (SELECT 1 FROM custom_record_links l WHERE l.organization_id = cr.organization_id AND l.record_id = cr.id AND l.field_key = ${fieldKey} AND l.to_type = 'record' AND l.to_id = ${toId}::uuid)
+    ORDER BY cr.updated_at DESC, cr.id LIMIT ${limit}`;
+}
+
+/** Search: titles that start a word with the text (title only: never Personal or above, design note §5), in scope. */
+export async function searchTitles(tx: Tx, c: CompanyContext, objectId: string, q: string, scope: Prisma.Sql, limit: number): Promise<RecordRow[]> {
+  const like = `%${q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+  return tx.$queryRaw<RecordRow[]>`SELECT ${COLUMNS} FROM custom_records cr
+    WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.object_id = ${objectId}::uuid AND cr.deleted_at IS NULL AND cr.title IS NOT NULL AND lower(cr.title) LIKE ${like} AND (${scope})
+    ORDER BY cr.updated_at DESC, cr.id LIMIT ${limit}`;
 }

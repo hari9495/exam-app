@@ -69,6 +69,8 @@ export interface NavInput {
   moduleOrder?: readonly string[];
   /** Runs learning sessions as an internal trainer. */
   trainer?: boolean;
+  /** Item 103 part 2 (answer 3086): the custom objects whose records this person may open (GET /objects/available). */
+  objects?: readonly { key: string; label: string; pluralLabel: string }[];
 }
 
 /** Possible same person is in the menu when the server sends its count: company-wide HR while a pair waits or for 90 days after any merge, even at 0. */
@@ -329,7 +331,10 @@ export function buildNav(n: NavInput): NavArea[] {
       ...when(has('succession.manage'), L('succession', 'Succession', '/yx/people/succession')),
     ]),
     // Founder decision 8 Oct 2026: HR checks people the Service Desk made for logins with no person.
+    // Answer 3086 and PLT-22 ("placed under People › More"): the company's objects the person may open (the server
+    // decides), never in a support session.
     ...sec('More', [
+      ...(support ? [] : (n.objects ?? []).map((o) => L(`object-${o.key}`, o.pluralLabel, `/yx/objects/${encodeURIComponent(o.key)}`))),
       ...when(!support && Boolean(n.samePerson), L('same-person', 'Possible same person', '/yx/people/same-person', 'possibleSamePerson')),
       ...when(has('lifecycle.exit.manage'), L('unions', 'Union register', '/yx/people/unions'), L('retrenchment', 'VRS schemes', '/yx/people/retrenchment')),
       ...when(has('document.manage'), L('reverification', 'Re-verification', '/yx/people/reverification')),

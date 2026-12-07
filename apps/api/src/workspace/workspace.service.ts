@@ -25,6 +25,7 @@ import { DeskAccessService, visibleTickets } from '../service-desk/desk-access';
 import { StatutoryFilingsService } from '../payroll/statutory-filings.service';
 import { ExpensePaymentsService } from '../expenses/payments.service';
 import { FieldAccessService } from '../field-access/field-access.service';
+import { CustomObjectsService } from '../custom-objects/custom-objects.service';
 
 export interface SearchHit {
   id: string;
@@ -38,6 +39,8 @@ export interface SearchResult {
   requests: SearchHit[];
   candidates: SearchHit[];
   tickets: SearchHit[];
+  /** Item 103 part 2: custom object records by title, each object's own scope and title field access. */
+  records: SearchHit[];
 }
 
 const LIMIT = 5;
@@ -288,12 +291,12 @@ export class WorkspaceService {
 
   async search(ctx: TenantContext, user: RequestUser, raw: string): Promise<SearchResult> {
     const q = raw.trim().slice(0, 100);
-    const empty: SearchResult = { people: [], requests: [], candidates: [], tickets: [] };
+    const empty: SearchResult = { people: [], requests: [], candidates: [], tickets: [], records: [] };
     if (q.length < 2 || !ctx.organizationId || !user.userId) return empty;
     const keys = await this.granted(user);
     // A YukthiX support session never sees hiring or tickets (D14); people stay as the directory shows them.
     const support = Boolean(user.actingSuperAdmin);
-    const [people, rest] = await Promise.all([
+    const [people, rest, records] = await Promise.all([
       this.searchPeople(ctx, user, q),
       inCompany(this.tenantPrisma, ctx, async (tx, c) => {
         const me = user.userId!;
@@ -326,6 +329,8 @@ export class WorkspaceService {
           ORDER BY t.created_at DESC LIMIT ${LIMIT}`;
         return { requests, candidates, tickets };
       }),
+      // A support session never reaches company records (as hiring and tickets).
+      support ? Promise.resolve([]) : this.service(CustomObjectsService).search(ctx, user, q),
     ]);
     const engine = this.service(ApprovalsEngine);
     const own = rest.tickets.map((t) => ({ id: t.id, label: t.number, secondary: `${t.subject} · Ticket · ${TICKET_STATUS[t.state] ?? t.state}`, href: `/yx/desk/help/${enc(t.id)}` }));
@@ -341,6 +346,7 @@ export class WorkspaceService {
       })),
       candidates: rest.candidates.map((c) => ({ id: c.id, label: c.name, secondary: `Candidate · ${c.email}`, href: `/yx/hiring/candidates/${enc(c.id)}` })),
       tickets: [...own, ...worked].slice(0, LIMIT),
+      records,
     };
   }
 

@@ -93,7 +93,8 @@ export interface SearchHit {
   secondary: string;
   href: string;
 }
-export type SearchResult = Record<'people' | 'requests' | 'candidates' | 'tickets', SearchHit[]>;
+/** `records` (item 103 part 2): custom object records by title; optional so older answers still read. */
+export type SearchResult = Record<'people' | 'requests' | 'candidates' | 'tickets', SearchHit[]> & { records?: SearchHit[] };
 
 /** Global search, 250 ms after typing stops; nothing under two letters. */
 export function useWorkspaceSearch(raw: string) {

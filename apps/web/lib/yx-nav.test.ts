@@ -12,6 +12,16 @@ const meOf = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'people'
 const ME6 = ['Profile', 'Documents & letters', 'Change requests', 'Declarations', 'Privacy', 'My exit'];
 
 describe('buildNav: areas', () => {
+  it('3086: People › More lists the objects the person may open (from the server); none without any, never in a support session', () => {
+    const objects = [{ key: 'van', label: 'Van', pluralLabel: 'Vans' }, { key: 'uniform_issue', label: 'Uniform issue', pluralLabel: 'Uniform issues' }];
+    const recs = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'people')?.sections.find((s) => s.label === 'More')?.items.filter((l) => l.id.startsWith('object-'));
+    expect(recs(nav([], { objects }))).toEqual([expect.objectContaining({ label: 'Vans', href: '/yx/objects/van' }), expect.objectContaining({ label: 'Uniform issues', href: '/yx/objects/uniform_issue' })]);
+    expect(recs(nav([], { objects: [] }))).toBeUndefined();
+    expect(recs(nav([]))).toBeUndefined();
+    expect(recs(nav([], { objects, support: true }))).toBeUndefined();
+    expect(recs(nav(['lifecycle.exit.manage'], { objects }))).toHaveLength(2); // beside HR's other More pages
+  });
+
   it('item 106: Field access beside Roles & access for access.role.manage, never in a support session or without the key', () => {
     const link = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'settings')?.sections.flatMap((x) => x.items).find((l) => l.id === 'field-access');
     expect(link(nav(['access.role.manage']))).toMatchObject({ label: 'Field access', href: '/yx/settings/field-access' });

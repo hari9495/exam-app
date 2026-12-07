@@ -30,6 +30,7 @@ export default function YxObjectsPage() {
         onSave: (d) => write(`/${encodeURIComponent(d.key)}/draft`, 'PUT', { label: d.label, pluralLabel: d.pluralLabel, scopeModel: d.scopeModel, personField: d.personField, titleField: d.titleField, selfService: d.selfService, definition: toDefinition(d), version: one.data?.version ?? d.version }),
         onPublish: () => write(`/${encodeURIComponent(key!)}/publish`, 'POST'),
         onOpenRecords: () => router.push(`/yx/objects/${encodeURIComponent(key!)}`),
+        onOpenLayout: () => router.push(`/yx/settings/objects/layout?key=${encodeURIComponent(key!)}`),
       }}
     />
   );
