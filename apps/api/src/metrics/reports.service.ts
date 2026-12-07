@@ -153,6 +153,8 @@ export class ReportsService {
       ...BASE_KEYS,
       BUILD_KEY,
       SHARE_KEY,
+      // Part 5: the desks a desk report reads (every desk with this key, else the person's seats).
+      "desk.desk.create",
     ]);
     if (v.actingForOther)
       throw new ForbiddenException(

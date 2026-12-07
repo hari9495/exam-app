@@ -27,7 +27,7 @@ describe('Report builder part 5: more sources', () => {
   const server = () => app.getHttpServer();
   let planId: string;
   const org = { A: { id: '', slug: '' }, B: { id: '', slug: '' } };
-  type Who = 'admin' | 'hirer' | 'perfOps' | 'figures' | 'payroll' | 'adminB';
+  type Who = 'admin' | 'hirer' | 'perfOps' | 'figures' | 'payroll' | 'deskLead' | 'noSeat' | 'adminB';
   const token: Record<string, string> = {};
   const users: Partial<Record<Who, string>> = {};
   const ids: Record<string, string> = {};
@@ -86,6 +86,8 @@ describe('Report builder part 5: more sources', () => {
     ids.figRole = await profile(`Figures ${run}`, ['expense.report.view', 'learning.report.view', 'perf.report.view', 'analytics.reports.build']);
     // Pay keys are never part of the company admin role: payroll reports and runs company-wide.
     ids.payRole = await profile(`Payroll ${run}`, ['payroll.reports.view', 'payroll.run.view', 'analytics.reports.build']);
+    // Desk reports: a lead on the IT desk only, and a holder of the key with no seat.
+    ids.deskRole = await profile(`Desk reports ${run}`, ['desk.report.view', 'analytics.reports.build']);
     const passwordHash = await argon2.hash(PASSWORD);
     const roster: [Who, 'A' | 'B', string, string | null][] = [
       ['admin', 'A', 'org_admin', null],
@@ -93,6 +95,8 @@ describe('Report builder part 5: more sources', () => {
       ['perfOps', 'A', 'panel', ids.buildRole],
       ['figures', 'A', 'panel', ids.figRole],
       ['payroll', 'A', 'panel', ids.payRole],
+      ['deskLead', 'A', 'panel', ids.deskRole],
+      ['noSeat', 'A', 'panel', ids.deskRole],
       ['adminB', 'B', 'org_admin', null],
     ];
     for (const [who, k, role, permissionProfileId] of roster)
@@ -161,6 +165,30 @@ describe('Report builder part 5: more sources', () => {
       await tx.$executeRaw`SELECT set_config('app.pay_entities', ${`{${ids.kf}}`}, true)`;
       await slip(people.ops[0]!, 'revised', 1);
       for (const e of people.ops) await slip(e, 'approved', 50000);
+    });
+    // Desk: an IT desk (8 tickets from Operations in January, 6 solved, each answered after 2 hours, plus one from a
+    // customer who is not an employee) and an HR desk (6 tickets from Sales). Raised on fixed days, not today.
+    await markSteppedUp(tenantPrisma, token.admin!);
+    for (const [k, name] of [['it', 'IT help'], ['hr', 'HR help']] as const)
+      ids[`${k}Desk`] = (await api('admin', 'post', '/desk/desks').send({ name: `${name} ${run}`, key: `${k.toUpperCase()}X${run.slice(0, 4).toUpperCase()}`, kind: k }).expect(201)).body.id;
+    await tenantPrisma.forTenant(asA(), async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.sd_system', 'on', true)`;
+      await tx.sdDeskMember.create({ data: { organizationId: org.A.id, deskId: ids.itDesk!, userId: users.deskLead!, role: 'lead', validFrom: new Date('2025-01-01T00:00:00Z') } });
+      const person = new Map((await tx.employee.findMany({ where: { organizationId: org.A.id }, select: { id: true, personId: true } })).map((e) => [e.id, e.personId]));
+      const customer = (await tx.person.create({ data: { organizationId: org.A.id, givenName: `Customer ${run}` } })).id;
+      let seq = 0;
+      const ticket = async (desk: string, requester: string, solved: boolean) => {
+        const type = (await tx.sdTicketType.findFirstOrThrow({ where: { organizationId: org.A.id, deskId: desk } })).id;
+        const status = (await tx.sdStatus.findFirstOrThrow({ where: { organizationId: org.A.id, deskId: desk } })).id;
+        const at = new Date('2026-01-12T04:00:00Z');
+        seq += 1;
+        await tx.sdTicket.create({
+          data: { organizationId: org.A.id, deskId: desk, seq, number: `T${run}-${seq}`, typeId: type, kind: 'incident', statusId: status, systemState: solved ? 'resolved' : 'open', priority: 3, subject: 'Laptop', requesterPersonId: requester, channel: 'portal', createdAt: at, firstResponseAt: new Date(at.getTime() + 2 * 3_600_000), resolvedAt: solved ? new Date('2026-01-14T04:00:00Z') : null },
+        });
+      };
+      for (const [i, e] of people.ops.entries()) await ticket(ids.itDesk!, person.get(e)!, i < 6);
+      await ticket(ids.itDesk!, customer, false);
+      for (const e of people.sales) await ticket(ids.hrDesk!, person.get(e)!, true);
     });
   }, 400_000);
 
@@ -254,5 +282,24 @@ describe('Report builder part 5: more sources', () => {
     expect((await runPlan('figures', PAY, 403)).body.message).toMatch(/key you do not hold/);
     expect((await runPlan('admin', PAY, 403)).body.message).toMatch(/key you do not hold/);
     expect((await runPlan('adminB', PAY, 403)).body.message).toMatch(/key you do not hold/);
+  });
+
+  it('desk: tickets on the desks the viewer reports on only; figures, never rows', async () => {
+    const DESK = { source: 'desk.tickets', measures: ['desk.tickets_created', 'desk.solved_rate', 'desk.first_response_hours'], groupBy: [] };
+    type Total = { total: { hidden: boolean; values?: Record<string, number | null> } };
+    const total = async (who: Who) => ((await runPlan(who, DESK)).body as Total).total;
+    // The IT lead: the IT desk's 9 tickets (the customer's included), 6 solved, first replies after 2 hours.
+    expect((await total('deskLead')).values).toEqual({ 'desk.tickets_created': 9, 'desk.solved_rate': 66.7, 'desk.first_response_hours': 2 });
+    // Every desk with the desk set-up key.
+    expect((await total('admin')).values).toMatchObject({ 'desk.tickets_created': 15 });
+    // By department: Operations' 8 (the customer has no department, so no group); Sales' HR tickets are not the lead's.
+    const g = groups((await runPlan('deskLead', { ...DESK, groupBy: ['department'] })).body);
+    expect(g.Operations).toEqual({ 'desk.tickets_created': 8, 'desk.solved_rate': 75, 'desk.first_response_hours': 2 });
+    expect(g.Sales).toMatchObject({ 'desk.tickets_created': 0 });
+    // Negative: the key without a seat reads no desk; rows are never offered; company B sees none of A's tickets.
+    expect((await total('noSeat')).values).toMatchObject({ 'desk.tickets_created': 0 });
+    expect((await runPlan('deskLead', { ...DESK, kind: 'detail', measures: [], columns: ['employee'] }, 403)).body.message).toMatch(/figures only/);
+    // (Company B has nobody, so its total is under the minimum: no number at all.)
+    expect((await runPlan('adminB', DESK)).body.total.hidden).toBe(true);
   });
 });

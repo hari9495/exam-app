@@ -41,7 +41,8 @@ export type SourceKey =
   | "expense.claims"
   | "learning.enrolments"
   | "performance.reviews"
-  | "pay.payslips";
+  | "pay.payslips"
+  | "desk.tickets";
 export interface ReportSource {
   key: SourceKey;
   label: string;
@@ -173,6 +174,17 @@ export const REPORT_SOURCES: readonly ReportSource[] = [
       { key: "weight", label: "Amount (₹)" },
     ],
     confidential: true,
+  },
+  // Desk tickets: figures only (no record key opens rows here; a ticket's visibility is the desk's own).
+  {
+    key: "desk.tickets",
+    label: "Helpdesk tickets",
+    metricSource: "desk",
+    rows: "events",
+    scopeKey: "desk.report.view",
+    recordKeys: [],
+    measures: ["desk.tickets_created", "desk.solved_rate", "desk.first_response_hours"],
+    own: [],
   },
 ];
 export const sourceOf = (key: string) =>

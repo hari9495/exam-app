@@ -53,7 +53,7 @@ export interface EventRow {
 }
 
 // Part 5: more sources (report-builder-design.md §8): expense claims, learning enrolments, performance reviews, payslips.
-export type Source = 'workforce' | 'leave' | 'attendance' | 'expense' | 'learning' | 'performance' | 'pay';
+export type Source = 'workforce' | 'leave' | 'attendance' | 'expense' | 'learning' | 'performance' | 'pay' | 'desk';
 export type Unit = 'people' | 'count' | 'percent' | 'days' | 'number';
 
 export interface MetricDef {
@@ -371,6 +371,53 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     value: (_days, _heads, events) => {
       const g = of(events, 'gross');
       return g.length ? Math.round((g.reduce((t, r) => t + r.weight, 0) / g.length) * 100) / 100 : null;
+    },
+  },
+  // Desk: three rows per ticket created in the period on the desks the viewer reports on: created, solved (when it is),
+  // and responded (weight = hours to the first response, when there was one). Figures only.
+  {
+    key: 'desk.tickets_created',
+    name: 'Tickets raised',
+    domain: 'Helpdesk',
+    definition: 'Tickets raised in the period on the desks you report on (merged tickets not counted).',
+    formula: 'count(tickets created in the period)',
+    unit: 'count',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'desk.report.view',
+    source: 'desk',
+    value: (_days, _heads, events) => of(events, 'created').length,
+  },
+  {
+    key: 'desk.solved_rate',
+    name: 'Tickets solved',
+    domain: 'Helpdesk',
+    definition: 'Of the tickets raised in the period, the share solved so far.',
+    formula: 'tickets raised in the period and solved ÷ tickets raised in the period × 100',
+    unit: 'percent',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'desk.report.view',
+    source: 'desk',
+    value: (_days, _heads, events) => share(of(events, 'solved').length, of(events, 'created').length),
+  },
+  {
+    key: 'desk.first_response_hours',
+    name: 'First response (hours)',
+    domain: 'Helpdesk',
+    definition: 'The average time from raising a ticket to the first reply, for tickets raised in the period that have one (clock hours).',
+    formula: 'average(first response − created) in hours',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'desk.report.view',
+    source: 'desk',
+    value: (_days, _heads, events) => {
+      const r = of(events, 'responded');
+      return r.length ? round1(r.reduce((t, x) => t + x.weight, 0) / r.length) : null;
     },
   },
 ];

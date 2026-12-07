@@ -2,7 +2,8 @@ import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Inj
 import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
-import { buildViewer, has, inScopeSql, type ScopeUser, type Viewer } from '../access/scope';
+import { buildViewer, has, inScopeSql, tenantWide, type ScopeUser, type Viewer } from '../access/scope';
+import { todayIst } from '../org-structure/org-validation';
 import { entitiesFor, withPayScope } from '../payroll/pay-access';
 import { settingFor } from '../people/probation';
 import { period } from '../people/attrition.service';
@@ -22,6 +23,17 @@ import { monthSets, spanOf, type PeopleSet } from './shown-sets';
 // Never while acting for someone or in a support session. Every run is audited and capped per person (answer 3077).
 
 const ZERO = '00000000-0000-0000-0000-000000000000';
+
+/** Reads desk tickets past their per-ticket visibility for a figure, as the desk's own reports do, then puts it back. */
+async function deskRead<T>(tx: Tx, fn: () => Promise<T>): Promise<T> {
+  const [{ prev }] = await tx.$queryRaw<{ prev: string | null }[]>`SELECT current_setting('app.sd_system', true) AS prev`;
+  await tx.$executeRaw`SELECT set_config('app.sd_system', 'on', true)`;
+  try {
+    return await fn();
+  } finally {
+    await tx.$executeRaw`SELECT set_config('app.sd_system', ${prev ?? ''}, true)`;
+  }
+}
 /** Answer 3077: runs per person per hour. */
 export const RUNS_PER_HOUR = 60;
 
@@ -48,7 +60,7 @@ export class MetricsService {
 
   /** The viewer, refused while acting for someone or in a support session (their own session only). */
   private async viewer(user: ScopeUser): Promise<Viewer> {
-    const v = await buildViewer(this.prisma, this.tenantPrisma, user, [...METRIC_KEYS, 'analytics.metrics.manage', 'employee.personal.view', 'employee.profile.view', 'employee.identity.view']);
+    const v = await buildViewer(this.prisma, this.tenantPrisma, user, [...METRIC_KEYS, 'desk.desk.create', 'analytics.metrics.manage', 'employee.personal.view', 'employee.profile.view', 'employee.identity.view']);
     if (v.actingForOther) throw new ForbiddenException('Metrics answer only in your own session, not while acting for someone or in a support session.');
     return v;
   }
@@ -164,6 +176,30 @@ export class MetricsService {
         ${at(Prisma.sql`p.employee_id`, Prisma.sql`p.period_start`)}
         WHERE p.organization_id = ${org}::uuid AND p.status = 'approved' AND p.period_start BETWEEN ${first}::date AND ${last}::date
           AND ${scope(Prisma.sql`p.employee_id`, Prisma.sql`p.period_start`)}`);
+    } else if (m.source === 'desk') {
+      // Desk (report-builder-design.md §2.1: a source with no person of its own states its own scope): tickets on the
+      // desks the viewer reports on, as the desk's own reports decide (service-desk/reports.service.ts deskScope):
+      // every desk with desk.desk.create, else the desks where they hold a seat other than collaborator today. The
+      // person is the requester's employee record, else the requester (a customer has no place, so no group of their
+      // own); figures only, never rows (ticket visibility is the desk's own).
+      const desks = (
+        tenantWide(v, 'desk.desk.create')
+          ? await tx.sdDesk.findMany({ where: { organizationId: org }, select: { id: true } })
+          : await tx.sdDeskMember.findMany({ where: { organizationId: org, userId: v.userId ?? ZERO, role: { not: 'collaborator' }, validFrom: { lte: new Date(`${todayIst()}T00:00:00Z`) }, OR: [{ validTo: null }, { validTo: { gte: new Date(`${todayIst()}T00:00:00Z`) } }] }, select: { deskId: true } }).then((r) => r.map((x) => ({ id: x.deskId })))
+      ).map((d) => d.id);
+      const day = Prisma.sql`(t.created_at AT TIME ZONE 'Asia/Kolkata')::date`;
+      const who = Prisma.sql`COALESCE((SELECT e.id FROM employees e WHERE e.organization_id = t.organization_id AND e.person_id = t.requester_person_id ORDER BY e.created_at DESC LIMIT 1), t.requester_person_id, t.id)`;
+      events = await deskRead(tx, () => tx.$queryRaw<Raw[]>`
+        WITH k AS (
+          SELECT ${who} AS emp, ${day} AS day, t.created_at, t.first_response_at, t.resolved_at FROM sd_tickets t
+          WHERE t.organization_id = ${org}::uuid AND t.desk_id = ANY(${desks}::uuid[]) AND t.merged_into_id IS NULL AND ${day} BETWEEN ${first}::date AND ${last}::date
+        )
+        SELECT k.emp::text AS emp, k.day, ${place('a')}, f.kind, f.w::float AS weight, ${base(Prisma.sql`k.emp`, Prisma.sql`k.day`)} AS base_ok
+        FROM k
+        CROSS JOIN LATERAL (VALUES ('created', 1::numeric), ('solved', CASE WHEN k.resolved_at IS NOT NULL THEN 1::numeric END),
+          ('responded', (extract(epoch FROM k.first_response_at - k.created_at) / 3600)::numeric)) AS f(kind, w)
+        ${at(Prisma.sql`k.emp`, Prisma.sql`k.day`)}
+        WHERE f.w IS NOT NULL`);
     } else
       events = await tx.$queryRaw<Raw[]>`
         SELECT d.employee_id::text AS emp, d.work_on AS day, ${place('a')}, CASE WHEN d.status = 'absent' THEN 'absent' ELSE 'late' END AS kind, 1::float AS weight, ${base(Prisma.sql`d.employee_id`, Prisma.sql`d.work_on`)} AS base_ok

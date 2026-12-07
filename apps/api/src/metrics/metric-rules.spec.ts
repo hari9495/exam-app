@@ -116,4 +116,12 @@ describe('part 5 metrics', () => {
     expect(cell(metricOf('pay.average_gross')!, days, H, E).value).toBe(40000);
     for (const k of ['pay.gross', 'pay.employer_cost', 'pay.average_gross']) expect(metricOf(k)!.sensitivity).toBe('Confidential');
   });
+  it('desk: tickets raised, the share solved and the first reply; negative: tickets with no reply do not count as 0 hours', () => {
+    const E = [ev('created'), ev('created'), ev('created'), ev('created'), ev('solved'), ev('solved'), ev('solved'), ev('responded', 1), ev('responded', 4)];
+    expect(cell(metricOf('desk.tickets_created')!, days, H, E).value).toBe(4);
+    expect(cell(metricOf('desk.solved_rate')!, days, H, E).value).toBe(75);
+    expect(cell(metricOf('desk.first_response_hours')!, days, H, E).value).toBe(2.5);
+    expect(cell(metricOf('desk.first_response_hours')!, days, H, [ev('created')]).value).toBeNull();
+    expect(cell(metricOf('desk.solved_rate')!, days, H, []).value).toBeNull();
+  });
 });
