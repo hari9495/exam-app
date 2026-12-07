@@ -110,8 +110,9 @@ export class DirectoryService {
 
   // ------------------------------------------------------------------------------------------ sign-up (US-B-121)
 
-  /** A company that uses only the Service Desk starts a 30-day trial; its first admin sets a password from the email. */
-  async signUp(dto: SignUpDto, ip: string | null) {
+  /** A company starts a 30-day trial of one product (the Service Desk, or YukthiX HR from the website); its first
+   *  admin sets a password from the email. */
+  async signUp(dto: SignUpDto, ip: string | null, product: 'service_desk' | 'hrms' = 'service_desk') {
     await assertHuman(dto.challengeToken, ip);
     if (RESERVED_SLUGS.has(dto.slug)) throw new ConflictException(`The company code "${dto.slug}" is taken. Choose another.`);
     const ctx: TenantContext = { organizationId: null, isSuperAdmin: true };
@@ -119,8 +120,9 @@ export class DirectoryService {
     const trialEndsAt = new Date(`${addDays(todayIst(), TRIAL_DAYS)}T00:00:00Z`);
     await this.tenantPrisma.forTenant({ organizationId: org.id, isSuperAdmin: false }, async (tx) => {
       await tx.organization.update({ where: { id: org.id }, data: { lifecycle: 'trial', trialEndsAt } });
-      await tx.organizationProduct.create({ data: { organizationId: org.id, productCode: 'service_desk' } });
-      await audit(tx, { ctx: { organizationId: org.id, isSuperAdmin: false }, userId: null as unknown as string }, 'desk.company.signed_up', 'organization', org.id, { products: ['service_desk'], trialEndsAt, ip });
+      await tx.organizationProduct.create({ data: { organizationId: org.id, productCode: product } });
+      const action = product === 'hrms' ? 'company.signed_up' : 'desk.company.signed_up';
+      await audit(tx, { ctx: { organizationId: org.id, isSuperAdmin: false }, userId: null as unknown as string }, action, 'organization', org.id, { products: [product], trialEndsAt, ip });
     });
     // The same answer whatever the email: the welcome link goes to the address given (that proves it).
     return { created: true, trialEndsAt };

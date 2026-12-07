@@ -38,7 +38,7 @@ export const PRODUCTS: Product[] = [
     name: 'YukthiX HR',
     unit: 'employee',
     prices: [
-      { id: 'p1', currency: 'INR', unitPrice: 99, minimumMonthly: 499, validFrom: '2026-10-01', reason: 'Launch price', createdAt: '2026-10-01T00:00:00Z', state: 'current' },
+      { id: 'p1', currency: 'INR', unitPrice: 96, minimumMonthly: 499, validFrom: '2026-10-01', reason: 'Launch price', createdAt: '2026-10-01T00:00:00Z', state: 'current' },
       { id: 'p2', currency: 'USD', unitPrice: 1, minimumMonthly: 5, validFrom: '2026-10-01', reason: 'Launch price', createdAt: '2026-10-01T00:00:00Z', state: 'current' },
       { id: 'p5', currency: 'INR', unitPrice: 109, minimumMonthly: 549, validFrom: '2027-04-01', reason: 'New financial year', createdAt: '2026-10-07T00:00:00Z', state: 'scheduled' },
     ],

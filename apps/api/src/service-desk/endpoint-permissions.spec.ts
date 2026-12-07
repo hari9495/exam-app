@@ -5,7 +5,7 @@ import { CalendarFeedController, DeskFilesController, DeskSetupController, DeskT
 import { STEP_UP_REQUIRED } from '../auth/step-up.decorator';
 import { DeskChannelsController, InboundMailController, PortalController } from './channels.controller';
 import { DeskInsightsController } from './insights.controller';
-import { ConsoleDeskController, MyHelpController, PortalHelpController, PublicHelpController, RateLinkController, ScimController, SignUpController, WallController, YukthixSupportController } from './public-desk.controller';
+import { ConsoleDeskController, MyHelpController, PortalHelpController, PublicHelpController, RateLinkController, ScimController, SignUpController, TrialSignUpController, WallController, YukthixSupportController } from './public-desk.controller';
 import { DeskCatalogController, DeskRulesController, MyCatalogController } from './esm.controller';
 import { WorkflowController } from '../workflow/workflow.controller';
 import { checkFile, safeName } from './attachments.service';
@@ -46,6 +46,7 @@ describe('every Service Desk endpoint declares a permission (YX-SEC-01)', () => 
     expect(undeclared(RateLinkController).sort()).toEqual(['answer', 'comment', 'info']);
     expect(undeclared(WallController)).toEqual(['wall']);
     expect(undeclared(SignUpController)).toEqual(['signUp']);
+    expect(undeclared(TrialSignUpController)).toEqual(['signUp']);
     expect(undeclared(ScimController).sort()).toEqual(['addGroup', 'config', 'create', 'deleteGroup', 'groups', 'patch', 'patchGroup', 'putGroup', 'remove', 'replace', 'user', 'users']);
   });
 

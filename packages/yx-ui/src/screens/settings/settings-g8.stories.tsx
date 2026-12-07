@@ -30,7 +30,7 @@ export const P8_6_ReadOnly: S = { name: '8.6 Analytics, status & tips · read-on
 
 // Settings S-9 (answers 1328, 1332): group 8 live, read-only billing and the data page, and the closure drawer.
 const BILLING: AccountBilling = {
-  plan: { name: 'Growth', priceLabel: '₹99 a person a month', billingInterval: 'month' },
+  plan: { name: 'Growth', priceLabel: '₹96 a person a month', billingInterval: 'month' },
   lifecycle: 'active',
   trialEndsAt: null,
   products: [{ code: 'hrms', name: 'YukthiX HR', since: '2026-04-01' }, { code: 'service_desk', name: 'YukthiX Service Desk', since: '2026-07-15' }],
