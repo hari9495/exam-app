@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { MetricExplorerScreen } from '../analytics';
+import { METRIC_SERIES, metricsLive } from '../metric-explorer-samples';
 
 const meta: Meta<typeof MetricExplorerScreen> = { title: 'Screens/Analytics/ANL-04 · Metric explorer', component: MetricExplorerScreen, parameters: { layout: 'fullscreen' } };
 export default meta;
@@ -30,3 +31,8 @@ const LIVE = { state: 'ready' as const, onRetry: () => {}, data: VIEW, by: 'depa
 export const LiveAttrition: S = { name: 'Live · headcount and attrition (T2-G 47)', args: { live: LIVE } };
 export const LiveAttritionLoading: S = { name: 'Live · headcount and attrition · loading', args: { live: { ...LIVE, state: 'loading', data: null } } };
 export const LiveAttritionNoAccess: S = { name: 'Live · headcount and attrition · no access', args: { live: { ...LIVE, state: 'no-access', data: null } } };
+
+// Report builder part 1: live for every governed metric (scope, field access and small groups applied by the API).
+export const LiveMetrics: S = { name: 'Live · every metric (report builder part 1)', args: { metrics: metricsLive() } };
+export const LiveMetricsTooFew: S = { name: 'Live · fewer than 5 people in the result', args: { metrics: metricsLive({ series: { state: 'ready', data: { ...METRIC_SERIES, total: { hidden: true }, groups: [], scope: { people: null, companyWide: false } } } }) } };
+export const LiveMetricsRefused: S = { name: 'Live · a split refused by field access', args: { metrics: metricsLive({ by: 'gender', series: { state: 'refused', data: null, message: "You can't split by Gender: it is hidden or masked for some people in your scope." } }) } };

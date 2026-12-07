@@ -1,0 +1,63 @@
+import { figures, splitBy, type ExitRow, type HeadRow as AttritionHead } from '../people/attrition';
+import { ageBand, cell, metricOf, minGroupOf, monthCells, monthEnds, splitCells, type EventRow, type HeadRow } from './metric-rules';
+
+// Report builder part 1: the metric layer's pure rules (suppression, the floor, identical attrition numbers).
+const days = monthEnds('2025-04', '2025-06');
+const heads = (dept: string, n: number, prefix: string): HeadRow[] => days.flatMap((day) => Array.from({ length: n }, (_, i) => ({ emp: `${prefix}${i}`, day, dims: { department: dept } })));
+const exit = (dept: string, kind: string | null, day = '2025-05-20'): EventRow => ({ emp: `x-${dept}-${kind}-${day}`, day, weight: 1, kind, dims: { department: dept } });
+
+describe('metric layer rules', () => {
+  it('the minimum is never below 5; a company may raise it', () => {
+    expect(minGroupOf(undefined)).toBe(5);
+    expect(minGroupOf('3')).toBe(5);
+    expect(minGroupOf('8')).toBe(8);
+    expect(minGroupOf('rubbish')).toBe(5);
+  });
+
+  it('headcount and attrition are the same numbers as People › Headcount and attrition', () => {
+    const H = [...heads('d1', 12, 'a'), ...heads('d2', 30, 'b'), ...heads('d3', 7, 'c')];
+    const E = [exit('d1', 'employee'), exit('d1', 'company'), exit('d2', 'employee'), exit('d2', null), exit('d3', 'employee')];
+    const asOld = (h: HeadRow): AttritionHead => ({ day: h.day, entity: null, department: h.dims.department ?? null, location: null, grade: null });
+    const asOldExit = (e: EventRow): ExitRow => ({ entity: null, department: e.dims.department ?? null, location: null, grade: null, initiatedBy: e.kind === 'employee' || e.kind === 'company' ? e.kind : null });
+    const old = figures(days, H.map(asOld), E.map(asOldExit));
+    expect(cell(metricOf('workforce.headcount')!, days, H, E).value).toBe(old.avgHeadcount);
+    expect(cell(metricOf('workforce.attrition_rate')!, days, H, E).value).toBe(old.rate);
+    expect(cell(metricOf('workforce.voluntary_attrition_rate')!, days, H, E).value).toBe(old.voluntaryRate);
+    expect(cell(metricOf('workforce.exits')!, days, H, E).value).toBe(old.exits);
+    // The split hides the same groups as the attrition page.
+    const oldSplit = splitBy('department', days, H.map(asOld), E.map(asOldExit));
+    const newSplit = splitCells(metricOf('workforce.attrition_rate')!, 'department', days, H, E, 5);
+    expect(newSplit.map((g) => [g.id, g.hidden, g.hidden ? null : g.value]).sort()).toEqual(oldSplit.map((g) => [g.id, g.hidden, g.hidden ? null : g.rate]).sort());
+  });
+
+  it('negative: a group under the minimum is hidden, and secondary suppression hides the next smallest', () => {
+    const H = [...heads('big', 40, 'a'), ...heads('mid', 9, 'b'), ...heads('tiny', 3, 'c')];
+    const g = splitCells(metricOf('workforce.headcount')!, 'department', days, H, [], 5);
+    expect(g.find((x) => x.id === 'tiny')!.hidden).toBe(true);
+    // Only one would be hidden, so the smallest shown one (mid) is hidden too: tiny = total - big - mid is not knowable.
+    expect(g.find((x) => x.id === 'mid')!.hidden).toBe(true);
+    expect(g.find((x) => x.id === 'big')).toMatchObject({ hidden: false, value: 40 });
+    // Two small groups hidden already: nothing more is hidden.
+    const g2 = splitCells(metricOf('workforce.headcount')!, 'department', days, [...H, ...heads('tiny2', 2, 'd')], [], 5);
+    expect(g2.filter((x) => x.hidden).map((x) => x.id).sort()).toEqual(['tiny', 'tiny2']);
+    // A company that raised the minimum to 10 hides mid on its own.
+    expect(splitCells(metricOf('workforce.headcount')!, 'department', days, [...H, ...heads('tiny2', 2, 'd')], [], 10).find((x) => x.id === 'mid')!.hidden).toBe(true);
+  });
+
+  it('a month with fewer people than the minimum shows no figure', () => {
+    const H = [...heads('d1', 6, 'a').filter((h) => h.day !== days[1]), ...heads('d1', 3, 'a').filter((h) => h.day === days[1])];
+    const m = monthCells(metricOf('workforce.headcount')!, days, H, [], 5);
+    expect(m.map((x) => x.hidden)).toEqual([false, true, false]);
+    expect(m[1]!.value).toBeNull();
+  });
+
+  it('leave days per person and the age bands', () => {
+    const H = heads('d1', 10, 'a');
+    const E: EventRow[] = [{ emp: 'a1', day: '2025-04-10', weight: 1, kind: 'leave', dims: { department: 'd1' } }, { emp: 'a2', day: '2025-05-10', weight: 0.5, kind: 'leave', dims: { department: 'd1' } }];
+    expect(cell(metricOf('leave.days_taken')!, days, H, E).value).toBe(1.5);
+    expect(cell(metricOf('leave.days_per_head')!, days, H, E).value).toBe(0.2);
+    expect(ageBand('2001-06-30', '2026-06-30')).toBe('25–34');
+    expect(ageBand('2001-07-01', '2026-06-30')).toBe('Under 25');
+    expect(ageBand(null, '2026-06-30')).toBeNull();
+  });
+});

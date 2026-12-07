@@ -164,6 +164,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'approval.escalate_hours': { label: 'Approvals: escalate to the approver\u2019s manager after (hours)', scopes: ['tenant'], dated: false, values: ['24', '48', '72', '96', '120'], default: '48' },
   // Workflow runner part 5 (PLT-62): admins may ask the company's AI to draft a workflow (a person still publishes it).
   'workflow.ai_build': { label: 'Workflows: draft workflows with the company\u2019s AI', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
+  // Report builder part 1 (answer 3074): metrics show no number for a group of fewer people than this; never below 5.
+  'analytics.min_group': { label: 'Reports: hide groups smaller than (people)', scopes: ['tenant'], dated: false, values: ['5', '6', '7', '8', '9', '10'], default: '5' },
   'policy.ai_writer': { label: 'Policies: write policy drafts with the company’s AI', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
   // HLP-14 (answer 106): unapproved policy drafts are discarded by the daily clean-up after this many days untouched.
   'policy.ai_draft.discard_days': { label: 'Policies: discard unapproved AI drafts after (days untouched)', scopes: ['tenant'], dated: false, values: ['30', '60', '90', '180', '365'], default: '90' },

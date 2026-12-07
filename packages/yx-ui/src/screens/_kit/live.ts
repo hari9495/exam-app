@@ -159,6 +159,7 @@ export type { LiveNeedRow, LiveSkillProfileData, LiveSkillSuggestions, LiveSkill
 export { ReportLibraryScreen } from '../proctoring/analytics';
 export { MetricExplorerScreen } from '../proctoring/analytics';
 export { type AttritionSplit, type AttritionView, type LiveAttrition } from '../proctoring/attrition-live';
+export { type LiveMetrics, type MetricCatalogue, type MetricInfo, type MetricSeriesView } from '../proctoring/metric-explorer-live';
 export type { LiveReportLibrary, LiveReportRow } from '../proctoring/report-library-live';
 export { CompanyDocumentsScreen } from '../people/company-docs';
 export type { CompanyDocRow, CompanyDocsData, LiveCompanyDocs, UploadInput } from '../people/company-docs';

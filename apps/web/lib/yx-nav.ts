@@ -237,6 +237,8 @@ export function panelOf(area: NavArea, linkId: string | undefined): { title: str
 
 /** Keys that open at least one report in the library (apps/api/src/library/report-catalogue.ts). */
 const REPORT_KEYS = ['payroll.reports.view', 'statutory.filing.view', 'expense.report.view', 'attendance.view', 'perf.report.view', 'learning.report.view', 'desk.report.view', 'visitors.log.view', 'visitors.desk.manage', 'ats.costs.manage'];
+/** Report builder part 1: the keys that open a governed metric (the API checks each metric's own key and scope). */
+const METRIC_KEYS = ['people.analytics.view', 'leave.view', 'attendance.view'];
 
 export function buildNav(n: NavInput): NavArea[] {
   const { has, support, employee, manager } = n;
@@ -770,6 +772,8 @@ export function buildNav(n: NavInput): NavArea[] {
     id: 'analytics',
     title: 'Analytics',
     sections: sec(undefined, [
+      // Report builder part 1 (ANL-04): governed metrics for holders of a metric's key, never in a support session.
+      ...when(!support && METRIC_KEYS.some(has), L('metric-explorer', 'Metric explorer', '/yx/analytics/explorer')),
       ...when(!support && (manager || REPORT_KEYS.some(has)), L('report-library', 'Report library', '/yx/analytics/reports')),
       // Answers 2690-2692: scheduled report emails (report keys) and the export log (exports.log.view).
       ...when(!support && (REPORT_KEYS.some(has) || has('exports.log.view')), L('report-schedules', 'Schedules and exports', '/yx/analytics/schedules')),

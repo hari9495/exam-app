@@ -1,0 +1,270 @@
+import { Test } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import request from 'supertest';
+import * as argon2 from 'argon2';
+import cookieParser from 'cookie-parser';
+import { randomUUID } from 'crypto';
+import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
+import { AppModule } from '../src/app.module';
+import { EmailService } from '../src/email/email.service';
+import { markSteppedUp } from './fixtures/step-up';
+import { giveStaffRoles } from './fixtures/staff-roles';
+
+// Report builder part 1 (report-builder-design.md §2, §5; answers 3074-3079) against the real database (forced RLS, the
+// app role). Security first: (1) every figure is built only from rows in the viewer's scope for the metric's key; (2) a
+// split or filter on a governed field (gender, age, a company field) passes the ONE field-access gate for every person
+// behind it (masked is not enough), else it is refused with the reason; (3) no inference: the whole result, each month
+// and each group under the company's minimum (5, raised, never lowered) show no number, with secondary suppression;
+// (4) never while acting for someone or in a support session. Headcount and attrition are the same numbers as
+// People › Headcount and attrition. Fixed months (January to March 2026): nothing depends on today's date.
+
+jest.setTimeout(400_000);
+
+describe('Report builder part 1: the metric layer and the metric explorer', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let tenantPrisma: TenantPrismaService;
+  const PASSWORD = 'Corr3ct-Horse-Battery';
+  const run = randomUUID().slice(0, 8);
+  const SUPER: TenantContext = { organizationId: null, isSuperAdmin: true };
+  const server = () => app.getHttpServer();
+  let planId: string;
+  let staffId: string;
+  const org = { A: { id: '', slug: '' }, B: { id: '', slug: '' } };
+  type Who = 'admin' | 'admin2' | 'hirer' | 'analyst' | 'opsAnalyst' | 'emp' | 'adminB';
+  const token: Record<string, string> = {};
+  const users: Partial<Record<Who, string>> = {};
+  const ids: Record<string, string> = {};
+  const people: Record<string, string[]> = { ops: [], qa: [], sales: [] };
+  const P = { from: '2026-01', to: '2026-03' };
+  const api = (who: string, method: 'get' | 'post' | 'put', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who] ?? who}`);
+  const asA = () => ({ organizationId: org.A.id, isSuperAdmin: false });
+  const series = (who: string, q: Record<string, string>, expect = 200) => api(who, 'get', `/metrics/series?${new URLSearchParams({ ...P, ...q })}`).expect(expect);
+  type Series = { total: { hidden: boolean; size?: number; value?: number | null }; groups: { id: string | null; name: string; hidden: boolean; size?: number; value?: number | null }[]; months: { month: string; value: number | null; hidden: boolean }[]; minGroup: number; scope: { people: number | null; companyWide: boolean } };
+  const shown = (s: Series) => Object.fromEntries(s.groups.filter((g) => !g.hidden).map((g) => [g.name, g.value]));
+  const hidden = (s: Series) => s.groups.filter((g) => g.hidden).map((g) => g.name).sort();
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(EmailService).useValue({ send: jest.fn(async () => ({ success: true })) }).compile();
+    app = moduleRef.createNestApplication();
+    app.use(cookieParser());
+    app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    await app.init();
+    prisma = moduleRef.get(PrismaService);
+    tenantPrisma = moduleRef.get(TenantPrismaService);
+    planId = (await prisma.plan.create({ data: { name: `rb1-plan-${run}`, candidateLimit: 1, aiCreditLimit: 1, proctoringMinutesLimit: 1 } })).id;
+    for (const k of ['A', 'B'] as const) {
+      const o = await prisma.organization.create({ data: { name: `RB1 ${k} ${run}`, slug: `rb1-${k.toLowerCase()}-${run}`, planId } });
+      org[k] = { id: o.id, slug: o.slug };
+    }
+    await tenantPrisma.forTenant(asA(), async (tx) => {
+      const o = { organizationId: org.A.id };
+      ids.kf = (await tx.legalEntity.create({ data: { ...o, name: 'Kaveri Foods', shortName: 'KFPL', isDefault: true } })).id;
+      ids.blr = (await tx.location.create({ data: { ...o, legalEntityId: ids.kf, name: 'Bengaluru', code: 'BLR', address: {}, country: 'IN', state: 'IN-KA', timezone: 'Asia/Kolkata' } })).id;
+      for (const [k, name] of [['ops', 'Operations'], ['qa', 'Quality'], ['sales', 'Sales']] as const) {
+        const id = randomUUID();
+        await tx.department.create({ data: { ...o, id, name, code: k.toUpperCase(), path: `/${id}/`, parentId: null } });
+        ids[k] = id;
+      }
+      ids.analystDesig = (await tx.designation.create({ data: { ...o, name: 'Associate', code: 'AS' } })).id;
+      ids.perm = (await tx.employmentType.create({ data: { ...o, name: 'Permanent', code: 'PERM', category: 'permanent' } })).id;
+    });
+    const profile = async (name: string, keys: string[]) => (await tenantPrisma.forTenant(asA(), (tx) => tx.permissionProfile.create({ data: { organizationId: org.A.id, name, permissionsJson: JSON.stringify(keys) } }))).id;
+    ids.hirerRole = await profile(`Hirer ${run}`, ['employee.profile.view', 'employee.change.manage', 'employee.change.retro', 'employee.change.retro_override', 'employee.salary.view', 'employee.salary.manage', 'employee.personal.view', 'employee.profile.edit', 'employee.identity.view', 'org.structure.view']);
+    ids.analystRole = await profile(`Analyst ${run}`, ['people.analytics.view', 'employee.profile.view', 'employee.personal.view']);
+    // The people analytics key is company-wide or per legal entity only; attendance is scoped like people's records.
+    ids.opsRole = await profile(`Ops attendance ${run}`, ['attendance.view']);
+    const passwordHash = await argon2.hash(PASSWORD);
+    const roster: [Who, 'A' | 'B', string, string | null][] = [
+      ['admin', 'A', 'org_admin', null],
+      ['admin2', 'A', 'org_admin', null],
+      ['hirer', 'A', 'panel', ids.hirerRole],
+      ['analyst', 'A', 'panel', ids.analystRole],
+      ['opsAnalyst', 'A', 'panel', null],
+      ['emp', 'A', 'panel', null],
+      ['adminB', 'B', 'org_admin', null],
+    ];
+    for (const [who, k, role, permissionProfileId] of roster) {
+      users[who] = (await tenantPrisma.forTenant({ organizationId: org[k].id, isSuperAdmin: false }, (tx) => tx.user.create({ data: { organizationId: org[k].id, email: `${who}-${run}@rb1.test`, name: `${who} ${run}`, passwordHash, role, permissionProfileId } }))).id;
+    }
+    // The attendance key for Operations only (a department-scoped grant).
+    await tenantPrisma.forTenant(asA(), (tx) => tx.roleGrant.create({ data: { organizationId: org.A.id, userId: users.opsAnalyst!, permissionProfileId: ids.opsRole, scopeType: 'department_subtree', departmentId: ids.ops, validFrom: new Date('2025-01-01T00:00:00Z'), status: 'active', reason: 'Operations analyst' } }));
+    for (const [who, k] of roster.map(([w, kk]) => [w, kk] as const)) token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org[k].slug, email: `${who}-${run}@rb1.test`, password: PASSWORD }).expect(200)).body.accessToken;
+    // 12 in Operations, 3 in Quality, 6 in Sales, all joined in June 2025 (before the months asked about).
+    const hire = async (dept: 'ops' | 'qa' | 'sales', i: number) => {
+      await markSteppedUp(tenantPrisma, token.hirer!);
+      const res = await api('hirer', 'post', '/people/employees').send({ legalEntityId: ids.kf, status: 'confirmed', reason: 'Joined', overrideReason: 'Migrated from the old system', joinedOn: '2025-06-01', givenName: `${dept}${i}`, familyName: run, workEmail: `${dept}${i}-${run}@rb1.test`, assignment: { locationId: ids.blr, departmentId: ids[dept], designationId: ids.analystDesig, employmentTypeId: ids.perm, managerEmployeeId: null }, compensation: { currency: 'INR', annualCtc: '500000' } });
+      if (res.status !== 201) throw new Error(`hire ${dept}${i}: ${res.status} ${JSON.stringify(res.body)}`);
+      people[dept]!.push(res.body.id as string);
+    };
+    for (const [dept, n] of [['ops', 12], ['qa', 3], ['sales', 6]] as const) for (let i = 0; i < n; i++) await hire(dept, i);
+    await tenantPrisma.forTenant(asA(), async (tx) => {
+      const o = { organizationId: org.A.id };
+      // Gender: Operations 8 female and 4 male; Quality and Sales all female. A company field "Shift" (Personal) and
+      // a Confidential "Band" (read only with the identity key).
+      const all = [...people.ops!, ...people.qa!, ...people.sales!];
+      for (const [i, e] of all.entries()) {
+        const gender = people.ops!.indexOf(e) >= 8 ? 'male' : 'female';
+        await tx.employeePersonalDetails.upsert({ where: { organizationId_employeeId: { organizationId: org.A.id, employeeId: e } }, update: { gender }, create: { ...o, employeeId: e, gender } });
+        void i;
+      }
+      ids.shift = (await tx.customFieldDefinition.create({ data: { ...o, entityType: 'employee', key: `shift_${run}`, label: 'Shift', fieldType: 'select', optionsJson: JSON.stringify(['Day', 'Night']), dataClass: 'personal' } })).id;
+      ids.band = (await tx.customFieldDefinition.create({ data: { ...o, entityType: 'employee', key: `band_${run}`, label: 'Band', fieldType: 'select', optionsJson: JSON.stringify(['A', 'B']), dataClass: 'confidential' } })).id;
+      for (const [i, e] of all.entries()) {
+        await tx.customFieldValue.create({ data: { ...o, definitionId: ids.shift, entityType: 'employee', entityId: e, valueText: i % 2 ? 'Night' : 'Day' } });
+        await tx.customFieldValue.create({ data: { ...o, definitionId: ids.band, entityType: 'employee', entityId: e, valueText: 'A' } });
+      }
+      // Two exits in Operations in February (one resigned, one with no exit case) and one in Quality.
+      for (const e of [people.ops![0]!, people.ops![1]!, people.qa![0]!]) await tx.employment.updateMany({ where: { organizationId: org.A.id, employeeId: e }, data: { exitedOn: new Date('2026-02-15T00:00:00Z') } });
+      // Absent days: 5 in Operations (January), 2 in Quality.
+      for (const [e, day] of [[people.ops![2]!, '2026-01-05'], [people.ops![3]!, '2026-01-06'], [people.ops![4]!, '2026-01-07'], [people.ops![5]!, '2026-01-08'], [people.ops![6]!, '2026-01-09'], [people.qa![1]!, '2026-01-05'], [people.qa![2]!, '2026-01-06']] as const)
+        await tx.attendanceDay.create({ data: { ...o, employeeId: e, workOn: new Date(`${day}T00:00:00Z`), mode: 'punch', status: 'absent' } });
+    });
+  }, 400_000);
+
+  afterAll(async () => {
+    await tenantPrisma
+      .forTenant(SUPER, async (tx) => {
+        const u = [...(Object.values(users) as string[]), ...(staffId ? [staffId] : [])];
+        await tx.refreshToken.deleteMany({ where: { userId: { in: u } } });
+        await tx.session.deleteMany({ where: { userId: { in: u } } });
+        await tx.organization.deleteMany({ where: { id: { in: [org.A.id, org.B.id] } } });
+        await tx.user.deleteMany({ where: { id: { in: u } } });
+      })
+      .catch((e) => console.warn('cleanup', e));
+    await prisma.plan.delete({ where: { id: planId } }).catch(() => undefined);
+    await app.close();
+  });
+
+  it('scope first: the whole company for the admin, Operations only for a department-scoped analyst, nothing of company A for company B', async () => {
+    const all = (await series('admin', { metric: 'workforce.headcount', by: 'department' })).body as Series;
+    // January to March: 21 people in January, 18 at the end of February and March (three left on 15 February).
+    expect(all.total).toMatchObject({ hidden: false, value: 19 });
+    expect(all.scope).toMatchObject({ companyWide: true });
+    // Quality (2-3 people) is hidden; secondary suppression hides the smallest shown group (Sales) too.
+    expect(shown(all)).toEqual({ Operations: 10.7 });
+    expect(hidden(all)).toEqual(['Quality', 'Sales']);
+    // Absent days for an analyst whose key reaches Operations only: Quality's two absences are not theirs to count.
+    const ops = (await series('opsAnalyst', { metric: 'time.absent_days', by: 'department' })).body as Series;
+    expect(ops.total).toMatchObject({ hidden: false, value: 5, size: 10.7 });
+    expect(ops.scope).toMatchObject({ companyWide: false });
+    expect(ops.groups.map((g) => g.name)).toEqual(['Operations']);
+    // And no people analytics key at all: workforce metrics are refused.
+    await series('opsAnalyst', { metric: 'workforce.headcount' }, 403);
+    const b = (await series('adminB', { metric: 'workforce.headcount', by: 'department' })).body as Series;
+    expect(b.total).toEqual({ hidden: true });
+    expect(b.groups).toEqual([]);
+  });
+
+  it('headcount and attrition are the same numbers as People › Headcount and attrition', async () => {
+    const old = (await api('admin', 'get', `/people/attrition?from=${P.from}&to=${P.to}&by=department`).expect(200)).body;
+    const rate = (await series('admin', { metric: 'workforce.attrition_rate', by: 'department' })).body as Series;
+    const head = (await series('admin', { metric: 'workforce.headcount', by: 'department' })).body as Series;
+    expect(rate.total.value).toBe(old.total.rate);
+    expect(head.total.value).toBe(old.total.avgHeadcount);
+    expect(hidden(rate)).toEqual(old.groups.filter((g: { hidden: boolean }) => g.hidden).map((g: { name: string }) => g.name).sort());
+  });
+
+  it('the one redaction step: a governed split or filter needs View on that field for everyone behind the figures', async () => {
+    // No caps: the analyst (personal key, company-wide) may split by gender and by a Personal company field.
+    const g = (await series('analyst', { metric: 'workforce.headcount', by: 'gender' })).body as Series;
+    // Allowed; 4 men are under 5, and with one group hidden the other is hidden too (else women = total - men).
+    expect(hidden(g)).toEqual(['Female', 'Male']);
+    expect(g.total).toMatchObject({ hidden: false, value: 19 });
+    expect(((await series('analyst', { metric: 'workforce.headcount', by: `custom:${ids.shift}` })).body as Series).groups.length).toBe(2);
+    // A Confidential company field needs the identity key: refused, with the reason.
+    expect((await series('analyst', { metric: 'workforce.headcount', by: `custom:${ids.band}` }, 400)).body.message).toMatch(/can't split by Band: it is hidden or masked/);
+    // The department-scoped analyst has no personal key: gender is refused as a split and as a filter.
+    expect((await series('opsAnalyst', { metric: 'time.absent_days', by: 'gender' }, 400)).body.message).toMatch(/can't split by Gender/);
+    expect((await series('opsAnalyst', { metric: 'time.absent_days', by: 'department', where: 'gender:Female' }, 400)).body.message).toMatch(/can't filter by Gender/);
+    // The company caps gender at Masked for the analyst's role: refused from the next run (nothing cached).
+    await markSteppedUp(tenantPrisma, token.admin!);
+    await api('admin', 'post', '/access/field-access/changes').send({ field: 'gender', audience: `role:${ids.analystRole}`, level: 'masked', reach: 'company', reason: 'Analysts do not need gender.' }).expect(201);
+    expect((await series('analyst', { metric: 'workforce.headcount', by: 'gender' }, 400)).body.message).toMatch(/can't split by Gender: it is hidden or masked/);
+    expect((await series('analyst', { metric: 'workforce.headcount', by: 'department', where: 'gender:Male' }, 400)).body.message).toMatch(/can't filter by Gender/);
+    // Age bands read the date of birth: the same gate.
+    await api('admin', 'post', '/access/field-access/changes').send({ field: 'dateOfBirth', audience: `role:${ids.analystRole}`, level: 'hidden', reach: 'company', reason: 'Analysts do not need ages.' }).expect(201);
+    expect((await series('analyst', { metric: 'workforce.headcount', by: 'age_band' }, 400)).body.message).toMatch(/can't split by Age band/);
+    // A capped company field (Shift) is refused too; place splits never touch the gate.
+    await api('admin', 'post', '/access/field-access/changes').send({ field: `custom:${ids.shift}`, audience: `role:${ids.analystRole}`, level: 'hidden', reach: 'company', reason: 'Not for analysts.' }).expect(201);
+    await series('analyst', { metric: 'workforce.headcount', by: `custom:${ids.shift}` }, 400);
+    await series('analyst', { metric: 'workforce.headcount', by: 'department' }, 200);
+  });
+
+  it('no inference: filters that leave fewer than 5 people, small months and small groups show no number; a raised minimum is used; a lower one is refused', async () => {
+    // Quality alone (3 people, then 2): the whole figure is suppressed, every month too.
+    const qa = (await series('admin', { metric: 'workforce.headcount', by: 'location', where: `department:${ids.qa}` })).body as Series;
+    expect(qa.total).toEqual({ hidden: true });
+    expect(qa.months.every((m) => m.hidden && m.value === null)).toBe(true);
+    // Men in the company (4): suppressed; men in Operations by location: suppressed.
+    expect(((await series('admin', { metric: 'workforce.headcount', by: 'department', where: 'gender:Male' })).body as Series).total).toEqual({ hidden: true });
+    // Exits filtered to Quality: the single person who left cannot be singled out.
+    const qaExits = (await series('admin', { metric: 'workforce.exits', by: 'department', where: `department:${ids.qa}` })).body as Series;
+    expect(qaExits.total).toEqual({ hidden: true });
+    // Women split by department: Operations 8, Sales 6 shown; Quality 3 hidden and so Sales too (secondary).
+    const women = (await series('admin', { metric: 'workforce.headcount', by: 'department', where: 'gender:Female' })).body as Series;
+    expect(hidden(women)).toEqual(['Quality', 'Sales']);
+    // The company raises the minimum to 10: Operations women (8) are hidden now; the whole of Sales (6) is hidden.
+    await markSteppedUp(tenantPrisma, token.admin!);
+    await api('admin', 'put', '/org/settings').send({ key: 'analytics.min_group', scopeType: 'tenant', value: '10' }).expect(200);
+    const raised = (await series('admin', { metric: 'workforce.headcount', by: 'department' })).body as Series;
+    expect(raised.minGroup).toBe(10);
+    expect(shown(raised)).toEqual({ Operations: 10.7 });
+    expect(((await series('admin', { metric: 'workforce.headcount', by: 'department', where: 'gender:Female' })).body as Series).groups.every((g) => g.hidden)).toBe(true);
+    // Never lower than 5 (answer 3074).
+    await api('admin', 'put', '/org/settings').send({ key: 'analytics.min_group', scopeType: 'tenant', value: '3' }).expect(400);
+    await api('admin', 'put', '/org/settings').send({ key: 'analytics.min_group', scopeType: 'tenant', value: '5' }).expect(200);
+  });
+
+  it('acting for someone and support sessions see no figures', async () => {
+    await markSteppedUp(tenantPrisma, token.admin!);
+    const acting = (await api('admin', 'post', `/auth/impersonate/${users.analyst}`).expect(200)).body.accessToken as string;
+    const a = await api(acting, 'get', `/metrics/series?metric=workforce.headcount&from=${P.from}&to=${P.to}`).expect(403);
+    expect(JSON.stringify(a.body)).not.toMatch(/"value":\d/);
+    await api(acting, 'get', '/metrics').expect(403);
+    // YukthiX staff inside the company in an approved support session.
+    const staffHash = await argon2.hash('SuperPassw0rd!');
+    staffId = (await tenantPrisma.forTenant(SUPER, (tx) => tx.user.create({ data: { email: `rb1-staff-${run}@platform.test`, passwordHash: staffHash, role: 'super_admin', organizationId: null } }))).id;
+    await giveStaffRoles(staffId, ['support_agent']);
+    const now = Date.now();
+    await tenantPrisma.forTenant(asA(), (tx) => tx.supportSession.create({ data: { organizationId: org.A.id, requestedBy: staffId, requestedByName: 'CI staff', requestedByEmail: `rb1-staff-${run}@platform.test`, reason: 'Metrics checks', hours: 2, status: 'approved', decidedBy: users.admin!, decidedByName: 'CI admin', decidedAt: new Date(now), startsAt: new Date(now), endsAt: new Date(now + 2 * 3_600_000) } }));
+    const staff = (await request(server()).post('/api/v1/auth/platform/login').send({ email: `rb1-staff-${run}@platform.test`, password: 'SuperPassw0rd!' }).expect(200)).body.accessToken as string;
+    await markSteppedUp(tenantPrisma, staff);
+    const inside = (await request(server()).post(`/api/v1/auth/super-admin/switch-into/${org.A.id}`).set('Authorization', `Bearer ${staff}`).expect(200)).body.accessToken as string;
+    const r = await api(inside, 'get', `/metrics/series?metric=workforce.headcount&from=${P.from}&to=${P.to}`);
+    expect(r.status).toBe(403);
+    expect(JSON.stringify(r.body)).not.toMatch(/"value":\d/);
+  });
+
+  it('keys, the run cap and the audit: no key no metric; runs audited without values; 60 an hour per person', async () => {
+    await api('emp', 'get', '/metrics').expect(403);
+    await series('emp', { metric: 'workforce.headcount' }, 403);
+    // The ops analyst sees the attendance metrics only (no people analytics or leave key).
+    expect(((await api('opsAnalyst', 'get', '/metrics').expect(200)).body.metrics as { key: string }[]).map((m) => m.key)).toEqual(['time.absent_days', 'time.late_days']);
+    await series('opsAnalyst', { metric: 'leave.days_taken' }, 403);
+    await series('admin', { metric: 'workforce.nonsense' }, 404);
+    await series('admin', { metric: 'workforce.headcount', by: 'salary' }, 400);
+    await series('admin', { metric: 'workforce.headcount', by: `custom:${randomUUID()}` }, 400);
+    // The audit row: metric, split, filter dimension and period; never the filter's value.
+    await series('analyst', { metric: 'workforce.headcount', by: 'department', where: `department:${ids.ops}` });
+    const row = await tenantPrisma.forTenant(asA(), (tx) => tx.auditLog.findFirst({ where: { organizationId: org.A.id, action: 'analytics.metric.run', actorUserId: users.analyst }, orderBy: { createdAt: 'desc' } }));
+    expect(JSON.parse(row!.metadataJson ?? '{}')).toMatchObject({ metric: 'workforce.headcount', by: 'department', filter: 'department', from: P.from, to: P.to });
+    expect(row!.metadataJson).not.toContain(ids.ops);
+    // The run cap (answer 3077).
+    const done = await tenantPrisma.forTenant(asA(), (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'analytics.metric.run', actorUserId: users.analyst, createdAt: { gte: new Date(Date.now() - 3_600_000) } } }));
+    await tenantPrisma.forTenant(asA(), (tx) => tx.auditLog.createMany({ data: Array.from({ length: 60 - done }, () => ({ organizationId: org.A.id, actorUserId: users.analyst!, action: 'analytics.metric.run', entityType: 'organization', entityId: org.A.id, metadataJson: '{}' })) }));
+    expect((await series('analyst', { metric: 'workforce.headcount' }, 429)).body.message).toMatch(/60 reports in the last hour/);
+    await series('admin', { metric: 'workforce.headcount' }, 200); // another person is not capped by it
+  });
+
+  it('time and leave metrics: their own sources and keys, suppressed the same way', async () => {
+    const absent = (await series('admin', { metric: 'time.absent_days', by: 'department' })).body as Series;
+    expect(absent.total).toMatchObject({ hidden: false, value: 7 });
+    expect(shown(absent)).toEqual({ Operations: 5 });
+    expect(hidden(absent)).toEqual(['Quality', 'Sales']);
+    const leave = (await series('admin', { metric: 'leave.days_taken', by: 'department', compare: 'last_year' })).body as Series & { compare: unknown[] };
+    expect(leave.total).toMatchObject({ hidden: false, value: 0 });
+    expect(leave.compare).toHaveLength(3);
+  });
+});
