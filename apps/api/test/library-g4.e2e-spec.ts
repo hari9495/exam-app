@@ -226,7 +226,7 @@ describe('G4 reports library and company documents', () => {
     });
     sent.length = 0;
     expect(await svc.sendDue(new Date())).toBe(1);
-    expect((await api('adminA', 'get', '/library/schedules').expect(200)).body.schedules[0].lastResult).toBe('Sent to 1 of 2');
+    expect((await api('adminA', 'get', '/library/schedules').expect(200)).body.schedules[0].lastResult).toBe('Sent to 1 of 2 · 1 no longer open it');
     // A confidential report (performance) is a link, never an attachment.
     const perf = (await api('hr', 'post', '/library/schedules').send({ reportId: 'perf.completion', frequency: 'daily', recipientIds: [users.hr] }).expect(201)).body;
     sent.length = 0;
@@ -250,7 +250,7 @@ describe('G4 reports library and company documents', () => {
     const mine = (await api('adminA', 'get', '/library/schedules').expect(200)).body.schedules.find((x: { id: string }) => x.id === made.id);
     expect(mine.lastResult).toBe('Sent to 1 of 2 · 1 without a work email');
     const bell = await inA((tx) => tx.userNotification.findFirst({ where: { recipientUserId: users.adminA, type: 'library.report.recipient_skipped', entityId: made.id } }));
-    expect(bell?.contextText).toMatch(new RegExp(`not sent to No work ${run}: no work email`));
+    expect(bell?.contextText).toMatch(new RegExp(`not sent to No work ${run} \\(no work email`));
     // Negative: the person without a work email gets no bell about it and no email.
     expect(await inA((tx) => tx.userNotification.count({ where: { recipientUserId: noWork, type: 'library.report.recipient_skipped' } }))).toBe(0);
     await api('adminA', 'post', `/library/schedules/${made.id}/end`).expect(200);

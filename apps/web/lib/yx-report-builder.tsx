@@ -11,7 +11,8 @@ import {
   type ReportResult,
   type SavedReportInfo,
 } from "@yukthix/ui/frame";
-import { apiFetch } from "./api-client";
+import { apiFetch, apiFetchBlob } from "./api-client";
+import { saveBlob } from "./yx-pay";
 import { useAuth } from "./auth-context";
 import { loadState, todayIst } from "./yx-org";
 import { useToast } from "@yukthix/ui";
@@ -163,6 +164,13 @@ export function ReportBuilderPage({ id }: { id?: string }) {
         saved: id && saved.data ? saved.data : null,
         onSave: (name, roles) => save.mutateAsync({ name, roles }),
         onShare: (roles) => share.mutateAsync(roles),
+        // Part 3: built again on the server for this person; the API refuses while acting for someone.
+        onExport: id
+          ? async (format) => {
+              const { blob, filename } = await apiFetchBlob(`/analytics/reports/${id}/export?format=${format}`, {}, auth);
+              saveBlob(blob, filename ?? `report.${format}`);
+            }
+          : undefined,
       }}
     />
   );

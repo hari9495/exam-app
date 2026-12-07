@@ -7,6 +7,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { ExpenseReportsService, REPORTS as EXPENSE_REPORTS, toCsv, type ReportKind as ExpenseKind } from '../expenses/reports.service';
 import { LearningReportsService } from '../learning/learning-reports.service';
 import { CATALOGUE_KEYS, REPORT_CATALOGUE, type CatalogueEntry } from './report-catalogue';
+import { ReportsService } from '../metrics/reports.service';
 
 // G4 (answers 2690-2692): scheduled report emails and the export log.
 // A schedule sends one library report daily, on weekdays, weekly (Mondays) or monthly (the 1st), at 07:00 India time.
@@ -51,6 +52,7 @@ export class ReportSchedulesService {
     private readonly expenses: ExpenseReportsService,
     private readonly learning: LearningReportsService,
     private readonly notifications: NotificationsService,
+    private readonly built: ReportsService,
   ) {}
 
   private opens(v: Viewer, r: CatalogueEntry) {
@@ -62,6 +64,61 @@ export class ReportSchedulesService {
     return u ? { userId: u.id, role: u.role, organizationId: org, permissionProfileId: u.permissionProfileId } : null;
   }
 
+  /** Report builder part 3: a built report is scheduled as `built:<id>` (the same schedules, sender and checks). */
+  private builtId = (reportId: string) => (/^built:[0-9a-f-]{36}$/.test(reportId) ? reportId.slice(6) : null);
+
+  /**
+   * What this person gets from the report today: nothing (and why), a link (Confidential, never attached, 2691), or
+   * their own CSV built with their own rights (`build`; the preview only checks).
+   */
+  private async copy(org: string, reportId: string, userId: string, build: boolean): Promise<{ gets: 'nothing' | 'link' | 'attachment'; why: string; name: string; href: string; file?: { name: string; csv: string } }> {
+    const u = await this.userAs(org, userId);
+    const id = this.builtId(reportId);
+    const r = REPORT_CATALOGUE.find((x) => x.id === reportId);
+    const href = id ? `/yx/analytics/builder/${id}` : (r?.href ?? '/yx/analytics');
+    if (!u) return { gets: 'nothing', why: 'Not an active person of the company', name: r?.name ?? '', href };
+    if (id) {
+      const out = await this.built.copyFor(org, u, id, build);
+      const name = 'name' in out ? out.name : '';
+      return { gets: out.gets, why: out.why, name, href, ...(out.gets === 'attachment' && out.csv !== undefined ? { file: { name: `${name.replace(/[^\w -]+/g, '').trim().slice(0, 60) || 'report'}.csv`, csv: out.csv } } : {}) };
+    }
+    if (!r || !r.keys.length) return { gets: 'nothing', why: 'No such report', name: '', href };
+    const v = await buildViewer(this.prisma, this.tenantPrisma, u, r.keys);
+    if (!r.keys.some((k) => has(v, k))) return { gets: 'nothing', why: 'Does not open this report', name: r.name, href };
+    if (r.sensitivity === 'Confidential') return { gets: 'link', why: 'Confidential: a link to sign in, never attached', name: r.name, href };
+    if (!build) return r.id.startsWith('exp.') || r.id === 'learning.compliance' ? { gets: 'attachment', why: 'Their own copy, built with their access when it is sent', name: r.name, href } : { gets: 'link', why: 'This report is opened in YukthiX', name: r.name, href };
+    const file = await this.attachment(r, org, u);
+    return file ? { gets: 'attachment', why: 'Their own copy', name: r.name, href, file } : { gets: 'link', why: 'This report is opened in YukthiX', name: r.name, href };
+  }
+
+  private workEmail(org: string, userId: string) {
+    return this.tenantPrisma.forTenant({ organizationId: org, isSuperAdmin: false }, (tx) => tx.employee.findFirst({ where: { organizationId: org, userId, workEmail: { not: null } }, select: { workEmail: true } }));
+  }
+
+  /** Before a schedule is saved: per recipient, the attachment, a link or nothing, and why (design §6). */
+  async preview(ctx: TenantContext, user: ScopeUser, dto: { reportId: string; recipientIds: string[] }) {
+    await this.maySchedule(ctx, user, dto.reportId);
+    const org = ctx.organizationId!;
+    const ids = [...new Set(dto.recipientIds)];
+    const people = await this.tenantPrisma.forTenant({ organizationId: org, isSuperAdmin: false }, (tx) => tx.user.findMany({ where: { organizationId: org, id: { in: ids } }, select: { id: true, name: true, email: true } }));
+    const out = [];
+    for (const id of ids) {
+      const c = await this.copy(org, dto.reportId, id, false);
+      const name = people.find((p) => p.id === id);
+      const noEmail = c.gets !== 'nothing' && !(await this.workEmail(org, id))?.workEmail;
+      out.push({ id, name: name?.name ?? name?.email ?? 'Not in this company', gets: noEmail ? ('nothing' as const) : c.gets, why: noEmail ? 'No work email on their employee record' : c.why });
+    }
+    return { recipients: out };
+  }
+
+  /** The owner may schedule this report: their own session (not acting for someone), and they open it. */
+  private async maySchedule(ctx: TenantContext, user: ScopeUser, reportId: string) {
+    const v = await buildViewer(this.prisma, this.tenantPrisma, user, CATALOGUE_KEYS);
+    if (v.actingForOther) throw new ForbiddenException('Schedules are made in your own session, not while acting for someone.');
+    const r = REPORT_CATALOGUE.find((x) => x.id === reportId && x.keys.length);
+    if (r ? !this.opens(v, r) : !this.builtId(reportId) || (await this.copy(ctx.organizationId!, reportId, user.userId ?? '', false)).gets === 'nothing') throw new NotFoundException('No such report.');
+  }
+
   /** My schedules, the reports I may schedule (key-based ones), and the people of the company. */
   async list(ctx: TenantContext, user: ScopeUser) {
     const v = await buildViewer(this.prisma, this.tenantPrisma, user, CATALOGUE_KEYS);
@@ -69,28 +126,35 @@ export class ReportSchedulesService {
       const rows = await tx.reportSchedule.findMany({ where: { organizationId: c.organizationId, createdBy: c.userId!, active: true }, orderBy: { createdAt: 'desc' } });
       const users = await tx.user.findMany({ where: { organizationId: c.organizationId, status: 'active' }, select: { id: true, name: true, email: true }, orderBy: { name: 'asc' }, take: 1000 });
       const name = (id: string) => users.find((u) => u.id === id)?.name ?? users.find((u) => u.id === id)?.email ?? 'Someone who has left';
+      // Part 3: built reports I may open (none while acting for someone) and the names of the built ones scheduled.
+      const mineBuilt = v.actingForOther ? [] : await this.built.list(ctx, user).catch(() => []);
+      const builtDefs = await tx.reportDefinition.findMany({ where: { organizationId: c.organizationId, id: { in: rows.map((s) => this.builtId(s.reportId)).filter((x): x is string => !!x) } }, select: { id: true, name: true } });
+      const builtOf = (reportId: string) => {
+        const id = this.builtId(reportId);
+        if (!id) return null;
+        return { name: builtDefs.find((x) => x.id === id)?.name ?? 'A removed report', sensitivity: mineBuilt.find((x) => x.id === id)?.sensitivity ?? 'Internal' };
+      };
       return {
         schedules: rows.map((s) => {
-          const r = REPORT_CATALOGUE.find((x) => x.id === s.reportId);
+          const r = REPORT_CATALOGUE.find((x) => x.id === s.reportId) ?? builtOf(s.reportId);
           return { id: s.id, reportId: s.reportId, target: r?.name ?? s.reportId, frequency: s.frequency, recipients: s.recipients.map(name), recipientIds: s.recipients, delivery: r?.sensitivity === 'Confidential' ? 'Email · link to sign in' : 'Email · CSV attached', sensitivity: r?.sensitivity ?? 'Internal', nextRunAt: s.nextRunAt.toISOString(), lastRunAt: s.lastRunAt?.toISOString() ?? null, lastResult: s.lastResult };
         }),
-        reports: REPORT_CATALOGUE.filter((r) => r.keys.length && this.opens(v, r)).map((r) => ({ id: r.id, name: r.name, sensitivity: r.sensitivity })),
+        reports: [
+          ...REPORT_CATALOGUE.filter((r) => r.keys.length && this.opens(v, r)).map((r) => ({ id: r.id, name: r.name, sensitivity: r.sensitivity })),
+          ...mineBuilt.map((r) => ({ id: `built:${r.id}`, name: r.name, sensitivity: r.sensitivity })),
+        ],
         people: users.map((u) => ({ id: u.id, name: u.name ?? u.email })),
       };
     });
   }
 
   async create(ctx: TenantContext, user: ScopeUser, dto: { reportId: string; frequency: Frequency; recipientIds: string[] }) {
-    const r = REPORT_CATALOGUE.find((x) => x.id === dto.reportId && x.keys.length);
-    const v = await buildViewer(this.prisma, this.tenantPrisma, user, CATALOGUE_KEYS);
-    if (!r || !this.opens(v, r)) throw new NotFoundException('No such report.');
+    await this.maySchedule(ctx, user, dto.reportId);
+    const r = { id: dto.reportId };
     const ids = [...new Set(dto.recipientIds)];
     // Each recipient must open the report today; at send time it is checked again.
-    for (const id of ids) {
-      const u = await this.userAs(ctx.organizationId!, id);
-      const rv = u ? await buildViewer(this.prisma, this.tenantPrisma, u, r.keys) : null;
-      if (!rv || !r.keys.some((k) => has(rv, k))) throw new BadRequestException('Each recipient must be someone who may open this report.');
-    }
+    for (const id of ids)
+      if ((await this.copy(ctx.organizationId!, dto.reportId, id, false)).gets === 'nothing') throw new BadRequestException('Each recipient must be someone who may open this report.');
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const s = await tx.reportSchedule.create({ data: { organizationId: c.organizationId, reportId: r.id, frequency: dto.frequency, recipients: ids, nextRunAt: nextRunAt(dto.frequency, new Date()), createdBy: c.userId! } });
       await audit(tx, c, 'library.report.scheduled', 'report_schedule', s.id, { reportId: r.id, frequency: dto.frequency, recipients: ids.length });
@@ -130,29 +194,45 @@ export class ReportSchedulesService {
       // Claim the run first, so two API instances never send the same one twice.
       const claimed = await this.tenantPrisma.forTenant({ organizationId: d.organizationId, isSuperAdmin: false }, (tx) => tx.reportSchedule.updateMany({ where: { id: d.id, active: true, nextRunAt: d.nextRunAt }, data: { nextRunAt: nextRunAt(d.frequency as Frequency, now), lastRunAt: now } }));
       if (!claimed.count) continue;
-      const r = REPORT_CATALOGUE.find((x) => x.id === d.reportId);
+      // Part 3: a schedule whose owner no longer opens the report pauses (nothing is sent; it resumes if they regain it).
+      const owner = await this.copy(d.organizationId, d.reportId, d.createdBy, false);
+      if (owner.gets === 'nothing') {
+        await this.tenantPrisma.forTenant({ organizationId: d.organizationId, isSuperAdmin: false }, async (tx) => {
+          await tx.reportSchedule.update({ where: { id: d.id }, data: { lastResult: 'Paused: the owner no longer opens this report' } });
+          await audit(tx, { organizationId: d.organizationId, isSuperAdmin: false, userId: null }, 'library.report.schedule_paused', 'report_schedule', d.id, { reportId: d.reportId });
+        });
+        await this.notifications
+          .notifySystem({ organizationId: d.organizationId, isSuperAdmin: false }, [d.createdBy], 'library.report.schedule_paused', { entityType: 'report_schedule', entityId: d.id, contextText: `Your scheduled report "${owner.name || 'report'}" is paused: you no longer open it.`.slice(0, 500), linkPath: '/yx/analytics/schedules' }, null)
+          .catch((e: Error) => this.logger.warn(`paused-schedule notice: ${e.message}`));
+        continue;
+      }
       let ok = 0;
       const noWork: string[] = [];
-      for (const userId of r ? d.recipients : []) {
+      const lost: string[] = [];
+      let title = owner.name;
+      for (const userId of d.recipients) {
         try {
-          const u = await this.userAs(d.organizationId, userId);
-          if (!u) continue;
-          const v = await buildViewer(this.prisma, this.tenantPrisma, u, r!.keys);
-          if (!r!.keys.some((k) => has(v, k))) continue;
-          const to = await this.tenantPrisma.forTenant({ organizationId: d.organizationId, isSuperAdmin: false }, (tx) => tx.employee.findFirst({ where: { organizationId: d.organizationId, userId, workEmail: { not: null } }, select: { workEmail: true } }));
+          const to = await this.workEmail(d.organizationId, userId);
+          const c = await this.copy(d.organizationId, d.reportId, userId, !!to?.workEmail);
+          if (c.gets === 'nothing') {
+            lost.push(userId);
+            continue;
+          }
           if (!to?.workEmail) {
             noWork.push(userId);
             continue;
           }
-          const file = await this.attachment(r!, d.organizationId, u);
-          const link = `${webOrigin()}${r!.href}`;
+          const nm = c.name || title;
+          title = nm;
+          const link = `${webOrigin()}${c.href}`;
           const word = WORD[d.frequency as Frequency];
+          const file = c.gets === 'attachment' ? c.file : undefined;
           await this.email.send({
             to: to.workEmail,
             organizationId: d.organizationId,
-            subject: `Your ${word} report: ${r!.name}`,
-            html: file ? `<p>Your ${word} report "${esc(r!.name)}" is attached. It holds only what you may see.</p>` : `<p>Your ${word} report "${esc(r!.name)}" is ready. ${r!.sensitivity === 'Confidential' ? 'It holds confidential data, so it is not attached. ' : ''}<a href="${esc(link)}">Sign in to YukthiX to open it</a>.</p>`,
-            text: file ? `Your ${word} report "${r!.name}" is attached.` : `Your ${word} report "${r!.name}" is ready. Sign in to YukthiX to open it: ${link}`,
+            subject: `Your ${word} report: ${nm}`,
+            html: file ? `<p>Your ${word} report "${esc(nm)}" is attached. It holds only what you may see.</p>` : `<p>Your ${word} report "${esc(nm)}" is ready. ${c.why.startsWith('Confidential') ? 'It holds confidential data, so it is not attached. ' : ''}<a href="${esc(link)}">Sign in to YukthiX to open it</a>.</p>`,
+            text: file ? `Your ${word} report "${nm}" is attached.` : `Your ${word} report "${nm}" is ready. Sign in to YukthiX to open it: ${link}`,
             ...(file ? { attachments: [{ filename: file.name, content: Buffer.from(file.csv) }] } : {}),
           });
           ok++;
@@ -161,16 +241,19 @@ export class ReportSchedulesService {
         }
       }
       sent += ok;
-      const skipped = noWork.length ? ` · ${noWork.length} without a work email` : '';
+      const skipped = `${noWork.length ? ` · ${noWork.length} without a work email` : ''}${lost.length ? ` · ${lost.length} no longer open it` : ''}`;
       const names = await this.tenantPrisma.forTenant({ organizationId: d.organizationId, isSuperAdmin: false }, async (tx) => {
         await tx.reportSchedule.update({ where: { id: d.id }, data: { lastResult: `Sent to ${ok} of ${d.recipients.length}${skipped}` } });
-        await audit(tx, { organizationId: d.organizationId, isSuperAdmin: false, userId: null }, 'library.report.schedule_sent', 'report_schedule', d.id, { reportId: d.reportId, sent: ok, recipients: d.recipients.length, noWorkEmail: noWork.length });
-        return noWork.length ? (await tx.user.findMany({ where: { organizationId: d.organizationId, id: { in: noWork } }, select: { name: true, email: true } })).map((u) => u.name ?? u.email) : [];
+        await audit(tx, { organizationId: d.organizationId, isSuperAdmin: false, userId: null }, 'library.report.schedule_sent', 'report_schedule', d.id, { reportId: d.reportId, sent: ok, recipients: d.recipients.length, noWorkEmail: noWork.length, noAccess: lost.length });
+        const who = async (ids: string[]) => (ids.length ? (await tx.user.findMany({ where: { organizationId: d.organizationId, id: { in: ids } }, select: { name: true, email: true } })).map((u) => u.name ?? u.email) : []);
+        return { noWork: await who(noWork), lost: await who(lost) };
       });
+      const list = (n: string[]) => `${n.slice(0, 5).join(', ')}${n.length > 5 ? ` and ${n.length - 5} more` : ''}`;
+      const why = [names.noWork.length ? `${list(names.noWork)} (no work email on their employee record)` : '', names.lost.length ? `${list(names.lost)} (no longer open it)` : ''].filter(Boolean).join('; ');
       // The owner is told in the bell (not by email: their own login may not be a work email either).
-      if (names.length && r)
+      if (why)
         await this.notifications
-          .notifySystem({ organizationId: d.organizationId, isSuperAdmin: false }, [d.createdBy], 'library.report.recipient_skipped', { entityType: 'report_schedule', entityId: d.id, contextText: `"${r.name}" was not sent to ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}: no work email on their employee record.`.slice(0, 500), linkPath: '/yx/analytics/schedules' }, null)
+          .notifySystem({ organizationId: d.organizationId, isSuperAdmin: false }, [d.createdBy], 'library.report.recipient_skipped', { entityType: 'report_schedule', entityId: d.id, contextText: `"${title}" was not sent to ${why}.`.slice(0, 500), linkPath: '/yx/analytics/schedules' }, null)
           .catch((e: Error) => this.logger.warn(`skipped-recipient notice: ${e.message}`));
     }
     return sent;
@@ -212,6 +295,8 @@ export const EXPORT_ACTIONS: Record<string, { what: string; sensitivity: 'Intern
   'account.export.sent': { what: 'Scheduled company data export', sensitivity: 'Confidential' },
   'account.export.failed': { what: 'Scheduled company data export (not sent)', sensitivity: 'Confidential' },
   'exports.log.downloaded': { what: 'Export log', sensitivity: 'Internal' },
+  // Report builder part 3: a built report downloaded (CSV or XLSX); its own sensitivity is in the entry.
+  'analytics.report.exported': { what: 'Built report', sensitivity: 'Internal' },
 };
 
 const num = (m: Record<string, unknown>, k: string) => (typeof m[k] === 'number' ? (m[k] as number) : 0);
@@ -259,7 +344,7 @@ export class ExportLogService {
         }
         const a = EXPORT_ACTIONS[r.action]!;
         const rows_ = typeof meta.rows === 'number' ? meta.rows : typeof meta.count === 'number' ? meta.count : null;
-        return { id: r.id, at: r.createdAt.toISOString(), who: r.actorName ?? r.actorEmail ?? 'System', what: a.what, detail: typeof meta.kind === 'string' ? meta.kind : typeof meta.report === 'string' ? meta.report : null, rows: rows_, sensitivity: a.sensitivity };
+        return { id: r.id, at: r.createdAt.toISOString(), who: r.actorName ?? r.actorEmail ?? 'System', what: a.what, detail: typeof meta.name === 'string' ? meta.name : typeof meta.kind === 'string' ? meta.kind : typeof meta.report === 'string' ? meta.report : null, rows: rows_, sensitivity: meta.sensitivity === 'Confidential' ? 'Confidential' : a.sensitivity };
       });
     });
   }

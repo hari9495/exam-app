@@ -28,6 +28,9 @@
 .yx-prc-mono { font-family: var(--yx-font-mono); font-variant-numeric: tabular-nums; }
 .yx-prc-p { margin: 0; }
 .yx-prc-list { margin: 0; padding-left: var(--yx-space-5); display: flex; flex-direction: column; gap: var(--yx-space-1); }
+/* Report builder part 3: who gets what from a schedule, one line per recipient. */
+.yx-prc-gets { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--yx-space-2); max-height: 160px; overflow-y: auto; }
+.yx-prc-gets li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--yx-space-2); }
 .yx-prc-plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .yx-prc-plain > li { padding: var(--yx-space-2) 0; border-bottom: var(--yx-border-width) solid var(--yx-color-border); display: flex; flex-wrap: wrap; align-items: center; gap: var(--yx-space-2); justify-content: space-between; }
 .yx-prc-plain > li:last-child { border-bottom: 0; }

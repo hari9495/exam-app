@@ -16649,6 +16649,20 @@ model ReportVersion {
   @@map("report_versions")
 }
 
+/// Report builder part 3: the people a figure result counted (a sketch of keyed hashes), per viewer, for differencing.
+model AnalyticsShownSet {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  planHash       String   @map("plan_hash") @db.VarChar(64)
+  size           Int
+  sketch         Bytes
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, userId, createdAt], map: "analytics_shown_sets_viewer_idx")
+  @@map("analytics_shown_sets")
+}
+
 /// G4 (item 21): a folder of company documents (everyone, or the document managers only).
 model CompanyDocFolder {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

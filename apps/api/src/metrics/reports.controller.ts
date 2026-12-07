@@ -8,13 +8,17 @@ import {
   ParseUUIDPipe,
   Post,
   Put,
+  Query,
   Req,
+  Res,
+  StreamableFile,
   UseGuards,
 } from "@nestjs/common";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import {
   ArrayMaxSize,
   IsArray,
+  IsIn,
   IsInt,
   IsObject,
   IsOptional,
@@ -49,6 +53,9 @@ export class UpdateReportDto {
   @IsString() @Length(1, 100) name!: string;
   @IsObject() plan!: Record<string, unknown>;
   @IsInt() @Min(1) version!: number;
+}
+export class ExportReportDto {
+  @IsIn(["csv", "xlsx"]) format!: "csv" | "xlsx";
 }
 export class ShareReportDto {
   @IsArray()
@@ -122,6 +129,23 @@ export class ReportsController {
     @Body() body: ShareReportDto,
   ) {
     return this.reports.share(ctx, req.user as ScopeUser, id, body.roleIds);
+  }
+
+  /** Part 3: the saved report as CSV or XLSX, built again on the server for this person (design §6). */
+  @Get(":id/export")
+  async exportSaved(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @CurrentTenant() ctx: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Query() q: ExportReportDto,
+  ) {
+    const f = await this.reports.exportSaved(ctx, req.user as ScopeUser, id, q.format);
+    res.setHeader("Content-Type", f.type);
+    res.setHeader("Content-Disposition", `attachment; filename="${f.name}"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return new StreamableFile(f.body);
   }
 
   @Post(":id/run")

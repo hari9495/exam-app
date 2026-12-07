@@ -8,6 +8,7 @@ import { period } from '../people/attrition.service';
 import { FieldAccessService } from '../field-access/field-access.service';
 import { CUSTOM, customField, fieldOf } from '../field-access/field-access-rules';
 import { DIM_WORDS, METRIC_KEYS, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
+import { ShownSetsService } from './shown-sets.service';
 
 // Report builder part 1 (report-builder-design.md §2, §5, §7; answers 3074-3079): the metric explorer's API. The order is
 // fixed and is the security: (1) the source rows IN THE VIEWER'S SCOPE for the metric's key (inScopeSql, dated: a row
@@ -39,6 +40,7 @@ export class MetricsService {
     private readonly prisma: PrismaService,
     private readonly tenantPrisma: TenantPrismaService,
     private readonly fieldAccess: FieldAccessService,
+    private readonly shownSets: ShownSetsService,
   ) {}
 
   /** The viewer, refused while acting for someone or in a support session (their own session only). */
@@ -241,6 +243,13 @@ export class MetricsService {
         const prev = await this.sourceRows(tx, c, v, m, ly, own, null);
         // A filter on a governed field is not carried to last year (its gate was for this period's people).
         compare = gFilter ? null : monthCells(m, ly, keep(prev.heads), keep(prev.events), monthMin);
+      }
+      // Report builder part 3 (differencing): the people behind the total and every shown group, against earlier views.
+      if (shown) {
+        const rows = [...H, ...E];
+        const sets: string[][] = [rows.map((r) => r.emp)];
+        for (const g of groups) if (!g.hidden) sets.push(rows.filter((r) => (r.dims[by] ?? null) === g.id).map((r) => r.emp));
+        await this.shownSets.guard(tx, c, { metric: m.key, by, filter: filter ?? null, filterValue, from: p.from, to: p.to }, sets, min);
       }
       await audit(tx, c, 'analytics.metric.run', 'organization', org, { metric: m.key, version: m.version, by, filter: filter ?? null, from: p.from, to: p.to, rows: H.length + E.length, suppressed: tooFew });
       const { value: _v, ...def } = m;

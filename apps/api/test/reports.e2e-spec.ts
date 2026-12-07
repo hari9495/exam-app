@@ -13,6 +13,7 @@ import { AppModule } from "../src/app.module";
 import { EmailService } from "../src/email/email.service";
 import { markSteppedUp } from "./fixtures/step-up";
 import { giveStaffRoles } from "./fixtures/staff-roles";
+import { ReportSchedulesService } from "../src/library/report-schedules.service";
 
 // Report builder part 2 (ANL-05; report-builder-design.md §3-§5, §9; answers 3074-3077) against the real database
 // (forced RLS, the app role). Security first: (1) every figure and row is built only from rows in the viewer's scope for
@@ -60,8 +61,15 @@ describe("Report builder part 2: built reports", () => {
     chart: "table",
     ...p,
   });
-  const runPlan = (who: string, p: Plan, expect = 200) =>
-    api(who, "post", "/analytics/reports/run")
+  // The part 2 checks are about one result at a time, so the differencing history (part 3) is cleared before each of
+  // their runs; the part 3 checks (their own fresh admins) keep it.
+  const PART3 = /^(diff|exp|sch)\d/;
+  const forget = (who: string) =>
+    PART3.test(who) || !users[who as Who]
+      ? Promise.resolve()
+      : tenantPrisma.forTenant(asA(), (tx) => tx.analyticsShownSet.deleteMany({ where: { organizationId: org.A.id, userId: users[who as Who]! } }));
+  const runPlan = async (who: string, p: Plan, expect = 200) =>
+    (await forget(who), api(who, "post", "/analytics/reports/run"))
       .send({ plan: plan(p) })
       .expect(expect);
   type Grouped = {
@@ -1318,7 +1326,8 @@ describe("Report builder part 2: built reports", () => {
         period: X,
         groupBy: ["department", "location"],
         filters: {
-          all: [{ field: "department", op: "is_not", value: ids.qa }],
+          // Part 3: "all but Quality" (3 people) would now be refused (fewer than 5 apart); Operations alone is not.
+          all: [{ field: "department", op: "is", value: ids.ops }],
         },
       },
       200,
@@ -1380,5 +1389,140 @@ describe("Report builder part 2: built reports", () => {
       /60 reports in the last hour/,
     );
     await runPlan("admin", HEADS, 200);
+  });
+  // ------------------------------------------------------------------ part 3: differencing, exports and schedules
+
+  // A fresh System admin per check (their own history of what they were shown, their own run cap).
+  const freshAdmin = async (who: string) => {
+    const id = (
+      await tenantPrisma.forTenant(asA(), (tx) =>
+        tx.user.create({ data: { organizationId: org.A.id, email: `${who}-${run}@rb2.test`, name: `${who} ${run}`, passwordHash: "x", role: "org_admin" } }),
+      )
+    ).id;
+    await tenantPrisma.forTenant(asA(), async (tx) => {
+      const person = await tx.person.create({ data: { organizationId: org.A.id, givenName: `${who}${run}` } });
+      await tx.employee.create({ data: { organizationId: org.A.id, personId: person.id, givenName: who, userId: id, workEmail: `${who}-work-${run}@rb2.test` } });
+    });
+    await tenantPrisma.forTenant(asA(), (tx) => tx.user.update({ where: { id }, data: { passwordHash: PASSWORD_HASH } }));
+    token[who] = (
+      await request(server()).post("/api/v1/auth/staff/login").send({ organizationSlug: org.A.slug, email: `${who}-${run}@rb2.test`, password: PASSWORD }).expect(200)
+    ).body.accessToken;
+    return id;
+  };
+  let PASSWORD_HASH = "";
+
+  it("part 3 differencing: two results whose people differ by fewer than the minimum are never both shown (all minus one refused; a normal second filter works)", async () => {
+    PASSWORD_HASH = await argon2.hash(PASSWORD);
+    await freshAdmin("diff1");
+    // One person (in Sales) works Night; everyone else Day. "Shift is Day" is the whole company minus that one person.
+    await tenantPrisma.forTenant(asA(), async (tx) => {
+      await tx.customFieldValue.updateMany({ where: { organizationId: org.A.id, definitionId: ids.shift }, data: { valueText: "Day" } });
+      await tx.customFieldValue.updateMany({ where: { organizationId: org.A.id, definitionId: ids.shift, entityId: people.sales![0]! }, data: { valueText: "Night" } });
+    });
+    const all = (await runPlan("diff1", HEADS)).body as Grouped;
+    expect(all.total.hidden).toBe(false);
+    // The same report again (nothing changed) is not compared with itself.
+    await runPlan("diff1", HEADS, 200);
+    // A no-op condition changes nothing: the same people, so it is shown (the people are compared, not the plans).
+    await runPlan("diff1", { ...HEADS, filters: { all: [{ field: "department", op: "is_not", value: ids.blr }] } }, 200);
+    // The trick: everyone but the Night worker. Refused, with the reason, and audited as refused.
+    const minus1 = await runPlan("diff1", { ...HEADS, filters: { all: [{ field: `custom:${ids.shift}`, op: "is", value: "Day" }] } }, 400);
+    expect(minus1.body.message).toMatch(/fewer than 5 people apart/);
+    expect(JSON.stringify(minus1.body)).not.toMatch(/"workforce.headcount":\d/);
+    // Also through the metric explorer (the same history): the whole company minus one is refused there too.
+    const ex = await api("diff1", "get", `/metrics/series?metric=workforce.headcount&from=${P.from}&to=${P.to}&by=department&where=${encodeURIComponent(`custom:${ids.shift}:Day`)}`);
+    expect(ex.status).toBe(400);
+    // A normal second filter (Operations alone: 9 people fewer) still works.
+    const ops = (await runPlan("diff1", { ...HEADS, filters: { all: [{ field: "department", op: "is", value: ids.ops }] } }, 200)).body as Grouped;
+    expect(ops.total.hidden).toBe(false);
+    // Someone else's history is their own: another admin may see "Shift is Day" (they never saw the whole company).
+    await freshAdmin("diff2");
+    await runPlan("diff2", { ...HEADS, filters: { all: [{ field: `custom:${ids.shift}`, op: "is", value: "Day" }] } }, 200);
+    await runPlan("diff2", HEADS, 400);
+    // Nothing kept is an id or a value: sizes, keyed sketches and plan hashes only.
+    const kept = await tenantPrisma.forTenant(asA(), (tx) => tx.analyticsShownSet.findMany({ where: { organizationId: org.A.id, userId: users.admin } }));
+    for (const k of kept) expect(Buffer.from(k.sketch).toString("latin1")).not.toContain(people.ops![0]!);
+  });
+
+  it("part 3 exports: CSV and XLSX built again on the server, formula-safe, audited in the export log; never while acting", async () => {
+    await freshAdmin("exp1");
+    await tenantPrisma.forTenant(asA(), (tx) => tx.employee.update({ where: { id: people.ops![11]! }, data: { preferredName: '=HYPERLINK("http://evil")' } }));
+    const rowsId = (await api("exp1", "post", "/analytics/reports").send({ name: `Ops rows ${run}`, plan: plan({ source: "people.employees", kind: "detail", columns: ["employee", "department"], measures: [], groupBy: [], filters: { all: [{ field: "department", op: "is", value: ids.ops }] } }) }).expect(201)).body.id as string;
+    const csv = await api("exp1", "get", `/analytics/reports/${rowsId}/export?format=csv`).expect(200);
+    expect(csv.headers["content-type"]).toMatch(/text\/csv/);
+    expect(csv.headers["content-disposition"]).toContain(`Ops rows ${run}.csv`);
+    expect(csv.text.split("\r\n")[0]).toBe("Employee,Department");
+    expect(csv.text).toContain(`"'=HYPERLINK(""http://evil"")`);
+    const groupedId = (await api("exp1", "post", "/analytics/reports").send({ name: `Heads ${run}`, plan: plan(HEADS) }).expect(201)).body.id as string;
+    const x = await api("exp1", "get", `/analytics/reports/${groupedId}/export?format=xlsx`).buffer(true).parse((res, cb) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => cb(null, Buffer.concat(chunks)));
+    }).expect(200);
+    expect(x.headers["content-type"]).toContain("spreadsheetml");
+    expect((x.body as Buffer).subarray(0, 2).toString()).toBe("PK");
+    const g = await api("exp1", "get", `/analytics/reports/${groupedId}/export?format=csv`).expect(200);
+    // Small groups stay out of the file as on screen (Quality: 3 people), and the file says so.
+    expect(g.text).not.toContain("Quality");
+    expect(g.text).toContain("Groups under 5 people are not shown");
+    await api("exp1", "get", `/analytics/reports/${groupedId}/export?format=pdf`).expect(400);
+    await api("emp", "get", `/analytics/reports/${groupedId}/export?format=csv`).expect(403);
+    const audit = await tenantPrisma.forTenant(asA(), (tx) => tx.auditLog.findFirst({ where: { organizationId: org.A.id, action: "analytics.report.exported", entityId: rowsId }, orderBy: { createdAt: "desc" } }));
+    expect(JSON.parse(audit!.metadataJson ?? "{}")).toMatchObject({ report: rowsId, version: 1, format: "csv", rows: expect.any(Number), fields: ["employee", "department"], filterHash: expect.stringMatching(/^[0-9a-f]{24}$/) });
+    expect(audit!.metadataJson).not.toContain(ids.ops);
+    const log = (await api("exp1", "get", "/library/exports").expect(200)).body as { what: string; detail: string | null }[];
+    expect(log.find((l) => l.what === "Built report" && l.detail === `Ops rows ${run}`)).toBeTruthy();
+    // Acting for someone: no export.
+    await markSteppedUp(tenantPrisma, token.exp1!);
+    const acting = (await api("exp1", "post", `/auth/impersonate/${users.viewer}`).expect(200)).body.accessToken as string;
+    await api(acting, "get", `/analytics/reports/${groupedId}/export?format=csv`).expect(403);
+    ids.part3Report = groupedId;
+  });
+
+  it("part 3 schedules: each recipient's own copy at send time, the preview says who gets what, Confidential is a link, the owner losing access pauses", async () => {
+    const owner = await freshAdmin("sch1");
+    const sent = app.get(EmailService).send as unknown as jest.Mock;
+    const id = (await api("sch1", "post", "/analytics/reports").send({ name: `Weekly heads ${run}`, plan: plan(HEADS), sharedRoleIds: [ids.viewerRole] }).expect(201)).body.id as string;
+    const conf = (await api("sch1", "post", "/analytics/reports").send({ name: `Bands ${run}`, plan: plan({ source: "people.employees", kind: "detail", columns: ["employee", `custom:${ids.band}`], measures: [], groupBy: [] }) }).expect(201)).body.id as string;
+    // The viewer gets a work email; the employee (who cannot open the report) and the plain admin are other cases.
+    await tenantPrisma.forTenant(asA(), async (tx) => {
+      const person = await tx.person.create({ data: { organizationId: org.A.id, givenName: `viewer${run}` } });
+      await tx.employee.create({ data: { organizationId: org.A.id, personId: person.id, givenName: "viewer", userId: users.viewer!, workEmail: `viewer-work-${run}@rb2.test` } });
+    });
+    const pv = (await api("sch1", "post", "/library/schedules/preview").send({ reportId: `built:${id}`, recipientIds: [owner, users.viewer, users.emp, users.admin] }).expect(200)).body.recipients as { id: string; gets: string; why: string }[];
+    expect(Object.fromEntries(pv.map((r) => [r.id, r.gets]))).toEqual({ [owner]: "attachment", [users.viewer!]: "attachment", [users.emp!]: "nothing", [users.admin!]: "nothing" });
+    expect(pv.find((r) => r.id === users.emp)!.why).toMatch(/Does not open/);
+    expect(pv.find((r) => r.id === users.admin)!.why).toMatch(/No work email|Does not open/);
+    const pc = (await api("sch1", "post", "/library/schedules/preview").send({ reportId: `built:${conf}`, recipientIds: [owner] }).expect(200)).body.recipients;
+    expect(pc[0]).toMatchObject({ gets: "link", why: expect.stringMatching(/Confidential/) });
+    // A recipient who cannot open it is refused when saving; the list offers built reports.
+    await api("sch1", "post", "/library/schedules").send({ reportId: `built:${id}`, frequency: "weekly", recipientIds: [users.emp] }).expect(400);
+    await api("emp", "post", "/library/schedules/preview").send({ reportId: `built:${id}`, recipientIds: [owner] }).expect(404);
+    const listed = (await api("sch1", "get", "/library/schedules").expect(200)).body;
+    expect(listed.reports.map((r: { id: string }) => r.id)).toEqual(expect.arrayContaining([`built:${id}`, `built:${conf}`]));
+    const s1 = (await api("sch1", "post", "/library/schedules").send({ reportId: `built:${id}`, frequency: "weekly", recipientIds: [owner, users.viewer] }).expect(201)).body.id as string;
+    const s2 = (await api("sch1", "post", "/library/schedules").send({ reportId: `built:${conf}`, frequency: "weekly", recipientIds: [owner] }).expect(201)).body.id as string;
+    const due = () => tenantPrisma.forTenant(asA(), (tx) => tx.reportSchedule.updateMany({ where: { id: { in: [s1, s2] } }, data: { nextRunAt: new Date(Date.now() - 1000) } }));
+    await due();
+    sent.mockClear();
+    await app.get(ReportSchedulesService).sendDue();
+    const mails = sent.mock.calls.map((c) => c[0] as { to: string; subject: string; text: string; attachments?: { content: Buffer }[] });
+    const heads = mails.filter((m) => m.subject.includes(`Weekly heads ${run}`));
+    expect(heads.map((m) => m.to).sort()).toEqual([`sch1-work-${run}@rb2.test`, `viewer-work-${run}@rb2.test`].sort());
+    // Each copy is built for its recipient: the viewer's own copy, suppressed as on screen.
+    for (const m of heads) expect(m.attachments?.[0]?.content.toString()).toContain("People (average)");
+    const bands = mails.filter((m) => m.subject.includes(`Bands ${run}`));
+    expect(bands).toHaveLength(1);
+    expect(bands[0]!.attachments).toBeUndefined();
+    expect(bands[0]!.text).toContain(`/yx/analytics/builder/${conf}`);
+    // The owner no longer opens the report (removed from the company's admins and the report unshared): it pauses.
+    await tenantPrisma.forTenant(asA(), (tx) => tx.user.update({ where: { id: owner }, data: { role: "panel" } }));
+    await due();
+    sent.mockClear();
+    await app.get(ReportSchedulesService).sendDue();
+    expect(sent.mock.calls.filter((c) => (c[0] as { subject: string }).subject.includes(run))).toHaveLength(0);
+    const after = await tenantPrisma.forTenant(asA(), (tx) => tx.reportSchedule.findUniqueOrThrow({ where: { id: s1 } }));
+    expect(after.lastResult).toMatch(/Paused/);
+    expect(after.active).toBe(true);
   });
 });

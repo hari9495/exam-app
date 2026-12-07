@@ -39,7 +39,10 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
   const P = { from: '2026-01', to: '2026-03' };
   const api = (who: string, method: 'get' | 'post' | 'put', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who] ?? who}`);
   const asA = () => ({ organizationId: org.A.id, isSuperAdmin: false });
-  const series = (who: string, q: Record<string, string>, expect = 200) => api(who, 'get', `/metrics/series?${new URLSearchParams({ ...P, ...q })}`).expect(expect);
+  // These checks are about one view at a time, so the differencing history (report builder part 3, tested in the
+  // reports e2e) is cleared before each.
+  const forget = (who: string) => (users[who as Who] ? tenantPrisma.forTenant(asA(), (tx) => tx.analyticsShownSet.deleteMany({ where: { organizationId: org.A.id, userId: users[who as Who]! } })) : Promise.resolve());
+  const series = async (who: string, q: Record<string, string>, expect = 200) => (await forget(who), api(who, 'get', `/metrics/series?${new URLSearchParams({ ...P, ...q })}`).expect(expect));
   type Series = { total: { hidden: boolean; size?: number; value?: number | null }; groups: { id: string | null; name: string; hidden: boolean; size?: number; value?: number | null }[]; months: { month: string; value: number | null; hidden: boolean }[]; minGroup: number; scope: { people: number | null; companyWide: boolean } };
   const shown = (s: Series) => Object.fromEntries(s.groups.filter((g) => !g.hidden).map((g) => [g.name, g.value]));
   const hidden = (s: Series) => s.groups.filter((g) => g.hidden).map((g) => g.name).sort();

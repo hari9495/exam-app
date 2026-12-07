@@ -24,6 +24,11 @@ export class ScheduleDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(50) @IsUUID('all', { each: true }) recipientIds!: string[];
 }
 
+export class SchedulePreviewDto {
+  @IsString() @MaxLength(60) reportId!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(50) @IsUUID('all', { each: true }) recipientIds!: string[];
+}
+
 export class FromQueryDto {
   @IsOptional() @IsISO8601({ strict: true }) @Matches(/^\d{4}-\d{2}-\d{2}$/) from?: string;
 }
@@ -88,6 +93,14 @@ export class LibraryController {
   schedule(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: ScheduleDto) {
     ownSession(req);
     return this.schedules.create(ctx, this.user(req), dto);
+  }
+
+  /** Report builder part 3: per recipient, the attachment, a link or nothing, and why, before the schedule is saved. */
+  @Post('schedules/preview')
+  @HttpCode(200)
+  schedulePreview(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: SchedulePreviewDto) {
+    ownSession(req);
+    return this.schedules.preview(ctx, this.user(req), dto);
   }
 
   @Post('schedules/:id/end')

@@ -4,7 +4,7 @@
 // through field access and suppressed under the company's minimum; this screen shows what it is given and says why a
 // number or a cell is missing ("Not shown", "Fewer than 5 people", or the API's refusal for a field it may not use).
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Download, Plus, X } from "lucide-react";
 import { Button, IconButton } from "../../components/button";
 import { BarChart, LineChart } from "../../components/charts";
 import { Badge } from "../../components/display";
@@ -16,6 +16,8 @@ import {
 } from "../../components/feedback";
 import { FormField } from "../../components/field";
 import { Dialog } from "../../components/overlay";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "../../components/menu";
+import { useToastIfAny } from "../../components/notify";
 import { MultiSelect, Select } from "../../components/select";
 import { Segment } from "../../components/segment";
 import { TextField } from "../../components/inputs";
@@ -134,6 +136,8 @@ export interface LiveReportBuilder {
   saved: SavedReportInfo | null;
   onSave: (name: string, sharedRoleIds: string[]) => Promise<unknown>;
   onShare: (roleIds: string[]) => Promise<unknown>;
+  /** Part 3: download the saved report, built again on the server for this person (absent while acting for someone). */
+  onExport?: (format: "csv" | "xlsx") => Promise<unknown>;
 }
 
 const OPS = [
@@ -179,6 +183,7 @@ export function startPlan(
 }
 
 export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
+  const toast = useToastIfAny()?.toast;
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<{
     field: string | null;
@@ -278,6 +283,28 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
               >
                 {live.saved.sensitivity}
               </Badge>
+            )}
+            {live.saved && live.onExport && (
+              <Menu>
+                <MenuTrigger asChild>
+                  <Button icon={Download}>Download</Button>
+                </MenuTrigger>
+                <MenuContent align="end">
+                  {(["csv", "xlsx"] as const).map((f) => (
+                    <MenuItem
+                      key={f}
+                      onSelect={() =>
+                        void live.onExport!(f).then(
+                          () => toast?.({ tone: "success", title: `${f === "csv" ? "CSV" : "Excel file"} downloaded.` }),
+                          (e: unknown) => toast?.({ tone: "error", title: e instanceof Error && e.message ? e.message : "That did not work. Try again." }),
+                        )
+                      }
+                    >
+                      {f === "csv" ? "CSV" : "Excel (XLSX)"}
+                    </MenuItem>
+                  ))}
+                </MenuContent>
+              </Menu>
             )}
             {live.saved?.mine && cat.can.share && (
               <Button
