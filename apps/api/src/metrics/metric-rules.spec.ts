@@ -1,5 +1,5 @@
 import { figures, splitBy, type ExitRow, type HeadRow as AttritionHead } from '../people/attrition';
-import { ageBand, cell, metricOf, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type EventRow, type HeadRow } from './metric-rules';
+import { ageBand, cell, metricOf, minGroupOf, monthCells, monthMinFor, monthEnds, offeredField, splitCells, type EventRow, type HeadRow } from './metric-rules';
 
 // Report builder part 1: the metric layer's pure rules (suppression, the floor, identical attrition numbers).
 const days = monthEnds('2025-04', '2025-06');
@@ -76,5 +76,14 @@ describe('metric layer rules', () => {
     expect(monthMinFor(false, false, 7)).toBe(7);
     const scoped = monthCells(metricOf('workforce.headcount')!, days, two, [], monthMinFor(false, false, 5));
     expect(scoped.every((x) => x.hidden && x.value === null)).toBe(true);
+  });
+
+  it('offers a governed split or filter only when it is not Special and the viewer holds a key that opens it', () => {
+    const holds = (keys: string[]) => (k: string) => keys.includes(k);
+    const personal = { cls: 'personal', baseKeys: ['employee.personal.view'] };
+    expect(offeredField(personal, holds(['employee.personal.view']))).toBe(true);
+    expect(offeredField(personal, holds(['employee.profile.view']))).toBe(false);
+    expect(offeredField({ cls: 'special', baseKeys: ['employee.identity.view'] }, holds(['employee.identity.view']))).toBe(false);
+    expect(offeredField({ cls: 'confidential', baseKeys: ['employee.identity.view'] }, holds([]))).toBe(false);
   });
 });

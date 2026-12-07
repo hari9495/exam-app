@@ -7,7 +7,7 @@ import { settingFor } from '../people/probation';
 import { period } from '../people/attrition.service';
 import { FieldAccessService } from '../field-access/field-access.service';
 import { CUSTOM, customField, fieldOf } from '../field-access/field-access-rules';
-import { DIM_WORDS, METRIC_KEYS, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
+import { DIM_WORDS, METRIC_KEYS, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
 
 // Report builder part 1 (report-builder-design.md §2, §5, §7; answers 3074-3079): the metric explorer's API. The order is
 // fixed and is the security: (1) the source rows IN THE VIEWER'S SCOPE for the metric's key (inScopeSql, dated: a row
@@ -64,17 +64,17 @@ export class MetricsService {
         metrics: STANDARD_METRICS.filter((m) => has(v, m.scopeKey)).map(({ value: _v, ...m }) => m),
         dims: [
           ...PLACE_DIMS.map((d) => ({ key: d, label: DIM_WORDS[d], governed: false })),
-          { key: 'gender', label: DIM_WORDS.gender, governed: true },
-          { key: 'age_band', label: DIM_WORDS.age_band, governed: true },
-          // Special company fields do not exist (question 3080); a Confidential one is floored by field access.
-          ...custom.map((d) => ({ key: `custom:${d.id}`, label: d.label, governed: true })),
+          // Special fields and fields hidden to this viewer are never offered (the run refuses them with a 400 too).
+          ...(['gender', 'age_band'] as const).filter((d) => offeredField(fieldOf(governedFieldOf(d)!)!, (k) => has(v, k))).map((d) => ({ key: d, label: DIM_WORDS[d], governed: true })),
+          ...custom.filter((d) => offeredField(customField({ ...d, fieldType: 'select' }), (k) => has(v, k))).map((d) => ({ key: `custom:${d.id}`, label: d.label, governed: true })),
         ],
       };
     });
   }
 
   /** (1) The month-end heads and the events of the metric's source, in the viewer's scope for its key. */
-  private async rows(tx: Tx, c: CompanyContext, v: Viewer, m: MetricDef, days: string[], own: string | null, baseKeys: readonly string[] | null): Promise<{ heads: HeadRow[]; events: EventRow[]; baseOk: boolean }> {
+  /** Shared with the report builder (part 2): the same scoped rows. */
+  async sourceRows(tx: Tx, c: CompanyContext, v: Viewer, m: MetricDef, days: string[], own: string | null, baseKeys: readonly string[] | null): Promise<{ heads: HeadRow[]; events: EventRow[]; baseOk: boolean }> {
     const org = c.organizationId;
     const first = `${days[0]!.slice(0, 7)}-01`;
     const last = days[days.length - 1]!;
@@ -162,7 +162,7 @@ export class MetricsService {
     return new Map(rows.map((r) => [r.employeeId, key === 'gender' ? (r.gender ? r.gender.charAt(0).toUpperCase() + r.gender.slice(1).replace(/_/g, ' ') : null) : ageBand(r.dateOfBirth ? r.dateOfBirth.toISOString().slice(0, 10) : null, last)]));
   }
 
-  private async names(tx: Tx, org: string, dim: string): Promise<Map<string, string>> {
+  async dimNames(tx: Tx, org: string, dim: string): Promise<Map<string, string>> {
     const where = { organizationId: org };
     const list =
       dim === 'entity' ? await tx.legalEntity.findMany({ where, select: { id: true, name: true } })
@@ -174,10 +174,10 @@ export class MetricsService {
     return new Map(list.map((x) => [x.id, String(x.name)]));
   }
 
-  /** Answer 3077: at most RUNS_PER_HOUR runs per person per hour (audited runs counted). */
-  private async capRuns(tx: Tx, c: CompanyContext) {
-    const n = await tx.auditLog.count({ where: { organizationId: c.organizationId, actorUserId: c.userId ?? undefined, action: 'analytics.metric.run', createdAt: { gte: new Date(Date.now() - 3_600_000) } } });
-    if (n >= RUNS_PER_HOUR) throw new HttpException(`You have run ${RUNS_PER_HOUR} reports in the last hour. Try again later.`, HttpStatus.TOO_MANY_REQUESTS);
+  /** Answer 3077: at most RUNS_PER_HOUR runs per person per hour (explorer and built reports together, audited runs counted). */
+  async capRuns(tx: Tx, c: CompanyContext) {
+    const n = await tx.auditLog.count({ where: { organizationId: c.organizationId, actorUserId: c.userId ?? undefined, action: { in: ['analytics.metric.run', 'analytics.report.run', 'analytics.report.refused'] }, createdAt: { gte: new Date(Date.now() - 3_600_000) } } });
+    if (n >= RUNS_PER_HOUR) throw new HttpException({ statusCode: HttpStatus.TOO_MANY_REQUESTS, message: `You have run ${RUNS_PER_HOUR} reports in the last hour. Try again later.`, retryAfterSeconds: 3600 }, HttpStatus.TOO_MANY_REQUESTS);
   }
 
   async series(ctx: TenantContext, user: ScopeUser, q: SeriesQuery) {
@@ -203,7 +203,7 @@ export class MetricsService {
       const gFilter = filter && governedFieldOf(filter) ? await this.governed(tx, org, filter) : null;
       const baseKeys = [...new Set([...(gSplit?.field.baseKeys ?? []), ...(gFilter?.field.baseKeys ?? [])])];
       // (1) Scope first.
-      const { heads, events, baseOk } = await this.rows(tx, c, v, m, days, own, baseKeys.length ? baseKeys : null);
+      const { heads, events, baseOk } = await this.sourceRows(tx, c, v, m, days, own, baseKeys.length ? baseKeys : null);
       const ids = [...new Set([...heads.map((h) => h.emp), ...events.map((e) => e.emp)])];
       // (2) Governed splits and filters through the one gate, then their values.
       const last = days[days.length - 1]!;
@@ -226,7 +226,7 @@ export class MetricsService {
       const companyWide = (v.scopes.get(m.scopeKey) ?? []).some((s) => s.type === 'tenant');
       const shown = !tooFew || (companyWide && !filter);
       const monthMin = monthMinFor(companyWide, !!filter, min);
-      const names = await this.names(tx, org, by);
+      const names = await this.dimNames(tx, org, by);
       // Place splits name their ids; governed splits are already words (Female, 25–34, the field's option).
       const name = (id: string | null) => (id === null ? 'Not set' : governedFieldOf(by) ? id : (names.get(id) ?? 'Removed'));
       const groups = tooFew
@@ -238,7 +238,7 @@ export class MetricsService {
       if (q.compare === 'last_year' && shown) {
         const back = (ym: string) => `${Number(ym.slice(0, 4)) - 1}${ym.slice(4)}`;
         const ly = monthEnds(back(p.from), back(p.to));
-        const prev = await this.rows(tx, c, v, m, ly, own, null);
+        const prev = await this.sourceRows(tx, c, v, m, ly, own, null);
         // A filter on a governed field is not carried to last year (its gate was for this period's people).
         compare = gFilter ? null : monthCells(m, ly, keep(prev.heads), keep(prev.events), monthMin);
       }

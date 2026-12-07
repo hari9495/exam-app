@@ -161,6 +161,9 @@ export { MetricExplorerScreen } from '../proctoring/analytics';
 export { type AttritionSplit, type AttritionView, type LiveAttrition } from '../proctoring/attrition-live';
 export { type LiveMetrics, type MetricCatalogue, type MetricInfo, type MetricSeriesView } from '../proctoring/metric-explorer-live';
 export type { LiveReportLibrary, LiveReportRow } from '../proctoring/report-library-live';
+// Report builder part 2 (ANL-05): built reports.
+export { ReportBuilderScreen } from '../proctoring/analytics';
+export { startPlan, type LiveReportBuilder, type ReportCatalogue, type ReportPlanView, type ReportResult, type SavedReportInfo } from '../proctoring/report-builder-live';
 export { CompanyDocumentsScreen } from '../people/company-docs';
 export type { CompanyDocRow, CompanyDocsData, LiveCompanyDocs, UploadInput } from '../people/company-docs';
 // G4 (2690-2692): scheduled report emails and the export log (ANL-08).
@@ -179,8 +182,8 @@ export { AutomationsScreen, AutomationDetailScreen, LookupTablesScreen, Validati
 export type { AutomationRow, AutomationRecord, AutomationDryRun, LiveAutomations, LiveAutomationDetail } from '../platform-b/automations-live';
 export type { LookupTableRow, LookupTableRecord, LiveLookupTables, LiveLookupTable, ValidationRuleRow, ValidationRuleRecord, ValidationRuleInput, LiveValidationRules } from '../platform-b/lookups-validation-live';
 // Platform tools group 1 (request types and custom forms): the designed screens with `live`.
-export { RequestTypesScreen, RequestTypeBuilderScreen, ObjectBuilderScreen, CustomObjectScreen } from '../platform-a/custom';
-export type { LiveObjectBuilder, LiveObjectRecords, LiveObjectRecord, LiveObjectField, ObjectDraft, ObjectFieldDraft, ObjectScopeModel } from '../platform-a/custom-objects-live';
+export { RequestTypesScreen, RequestTypeBuilderScreen, ObjectBuilderScreen, CustomObjectScreen, CustomObjectPhone, LayoutBuilderScreen } from '../platform-a/custom';
+export type { LiveLayoutBuilder, LiveLayoutSection, LiveObjectBuilder, LiveObjectRecords, LiveObjectRecord, LiveObjectField, ObjectDraft, ObjectFieldDraft, ObjectScopeModel } from '../platform-a/custom-objects-live';
 export type { RequestTypeRow, RequestTypeRecord, RequestTypeDraft, LiveRequestTypes, LiveRequestType } from '../platform-a/request-types-live';
 export { RequestSheetPhone } from '../platform-a/inbox';
 export { LiveCustomRequestRecordView, type CustomRequestForm, type CustomRequestRecord, type LiveCustomRequest, type LiveCustomRequestRecord } from '../platform-a/custom-request-live';

@@ -2,10 +2,10 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
-import { CustomObjectScreen, ObjectBuilderScreen } from './custom';
-import type { LiveObjectBuilder, LiveObjectRecords } from './custom-objects-live';
+import { CustomObjectPhone, CustomObjectScreen, LayoutBuilderScreen, ObjectBuilderScreen } from './custom';
+import { laidOut, moveLayoutField, pluralOf, type LiveLayoutBuilder, type LiveObjectBuilder, type LiveObjectRecords } from './custom-objects-live';
 
-// Item 103 part 1: the designed PLT-22 builder and PLT-26 list and record with `live`.
+// Item 103 parts 1 and 2: the designed PLT-22 builder, PLT-23 layout and PLT-26 list, record and phone with `live`.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
 const wrap = (ui: React.ReactElement) => render(<ToastProvider>{ui}</ToastProvider>);
 const DRAFT = { key: 'kit', label: 'Safety kit', pluralLabel: 'Safety kits', scopeModel: 'follows_person' as const, personField: 'who', titleField: 'item', selfService: false, status: 'draft' as const, publishedVersion: null, version: 3, fields: [{ key: 'who', label: 'Employee', type: 'person' as const, dataClass: 'internal' as const, required: true }, { key: 'item', label: 'Item', type: 'text' as const, dataClass: 'internal' as const, indexed: true }] };
@@ -78,5 +78,162 @@ describe('PLT-26 records (live)', () => {
     await ue.type(within(d).getByRole('textbox', { name: /Item/ }), 'Boots');
     await ue.click(within(d).getByRole('button', { name: 'Save' }));
     expect(live.onUpdate).toHaveBeenCalledWith('r1', { item: 'Boots' }, 1);
+  });
+});
+
+describe('part 2: link and file fields, the plural, layouts, links, files, related, export, phone', () => {
+  it('3087: the English plural of the last word', () => {
+    expect(['Vehicle', 'Walk bus', 'Category', 'Day', 'Box', 'Branch', ' '].map(pluralOf)).toEqual(['Vehicles', 'Walk buses', 'Categories', 'Days', 'Boxes', 'Branches', '']);
+  });
+  it('3087: the name for many follows the name + "s" until typed over', async () => {
+    const live = builder();
+    wrap(<ObjectBuilderScreen live={live} />);
+    await ue.click(screen.getByRole('button', { name: 'Objects' }));
+    await ue.click(await screen.findByRole('menuitem', { name: 'New object' }));
+    const d = await screen.findByRole('dialog');
+    await ue.type(within(d).getByRole('textbox', { name: /^Name(?! for)/ }), 'Vehicle');
+    expect(within(d).getByRole('textbox', { name: /Name for many/ })).toHaveValue('Vehicles');
+    await ue.clear(within(d).getByRole('textbox', { name: /Name for many/ }));
+    await ue.type(within(d).getByRole('textbox', { name: /Name for many/ }), 'Fleet');
+    await ue.type(within(d).getByRole('textbox', { name: /^Name(?! for)/ }), ' van');
+    expect(within(d).getByRole('textbox', { name: /Name for many/ })).toHaveValue('Fleet');
+    await ue.click(within(d).getByRole('button', { name: 'Add object' }));
+    expect(live.onCreate).toHaveBeenCalledWith(expect.objectContaining({ label: 'Vehicle van', pluralLabel: 'Fleet' }));
+  });
+
+  it('a link field needs the object it points at (never itself); Special is not offered for links and files', async () => {
+    wrap(<ObjectBuilderScreen live={builder({ objects: [{ key: 'kit', label: 'Safety kit', status: 'draft' }, { key: 'van', label: 'Van', status: 'active' }, { key: 'old', label: 'Old', status: 'retired' }] })} />);
+    await ue.click(screen.getByRole('button', { name: 'Add field' }));
+    const d = await screen.findByRole('dialog');
+    await ue.type(within(d).getByRole('textbox', { name: /Label/ }), 'Van used');
+    await ue.click(within(d).getByRole('combobox', { name: 'Type' }));
+    await ue.click(await screen.findByRole('option', { name: 'Link to a record' }));
+    expect(within(d).getByRole('button', { name: 'Save field' })).toBeDisabled();
+    await ue.click(within(d).getByRole('combobox', { name: 'Links to' }));
+    expect(screen.queryByRole('option', { name: 'Old' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Safety kit' })).toBeNull();
+    await ue.click(await screen.findByRole('option', { name: 'Van' }));
+    await ue.click(within(d).getByRole('combobox', { name: 'Data class' }));
+    expect(screen.queryByRole('option', { name: 'Special' })).toBeNull();
+    await ue.keyboard('{Escape}');
+    expect(within(d).queryByText(/Statutory/)).toBeNull();
+    expect(within(d).getByRole('button', { name: 'Save field' })).toBeEnabled();
+  });
+
+  const linked = (o: Partial<LiveObjectRecords> = {}) =>
+    records({
+      fields: [
+        { key: 'item', label: 'Item', type: 'text', dataClass: 'internal', statutory: false, required: true },
+        { key: 'van', label: 'Van', type: 'record', dataClass: 'internal', statutory: false, relation: { to: 'van' } },
+        { key: 'other', label: 'Other van', type: 'record', dataClass: 'internal', statutory: false, relation: { to: 'van' } },
+        { key: 'permit', label: 'Permit', type: 'file', dataClass: 'internal', statutory: false },
+        { key: 'note', label: 'Note', type: 'text', dataClass: 'internal', statutory: false },
+      ],
+      open: {
+        id: 'r1', title: 'Run', person: null, canEdit: true, canDelete: false, version: 2, updatedAt: '2026-12-04T05:00:00.000Z',
+        values: { item: 'Run', van: 'v1', other: 'v2', permit: 'f1', note: 'n' },
+        levels: { item: 'edit', van: 'edit', other: 'view', permit: 'edit', note: 'edit' },
+        links: { van: { id: 'v1', object: 'van', title: 'KA01', visible: true }, other: { id: 'v2', object: 'van', title: null, visible: false } },
+        files: { permit: { id: 'f1', name: 'permit.pdf', size: 10, scan: 'clean' } },
+      },
+      layout: [{ id: 'a', title: 'Trip', columns: 2, fields: [{ key: 'item' }, { key: 'van' }, { key: 'other' }, { key: 'permit' }] }, { id: 'b', title: 'Notes', columns: 1, fields: [{ key: 'note', locked: true }] }],
+      related: [{ object: { key: 'stop', label: 'Stop', pluralLabel: 'Stops' }, field: 'trip', rows: [{ id: 's1', title: 'Hosur' }], more: true }],
+      activity: [{ id: 'a1', actor: 'Meera', action: 'added this record', at: '2026-12-04T05:00:00.000Z' }],
+      onOpenLinked: vi.fn(),
+      onOpenFile: vi.fn().mockResolvedValue({}),
+      ...o,
+    });
+
+  it('a record: sections as laid out; a link opens only where the viewer may; the file downloads; related and activity show', async () => {
+    const live = linked();
+    wrap(<CustomObjectScreen view="list" rows={[]} live={live} />);
+    expect(screen.getByText('Trip')).toBeInTheDocument();
+    expect(screen.getByText('A record you cannot open')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'KA01' }));
+    expect(live.onOpenLinked).toHaveBeenCalledWith('van', 'v1');
+    await ue.click(screen.getByRole('button', { name: 'permit.pdf' }));
+    expect(live.onOpenFile).toHaveBeenCalledWith('r1', 'permit');
+    expect(screen.getByText('Stops (related)')).toBeInTheDocument();
+    expect(screen.getByText('More in Stops.')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Hosur' }));
+    expect(live.onOpenLinked).toHaveBeenCalledWith('stop', 's1');
+    expect(screen.getByText('added this record')).toBeInTheDocument();
+  });
+
+  it('editing: a locked field is read-only for everyone but a System admin; a link picks from the other object', async () => {
+    const live = linked({ recordPicks: { van: [{ value: 'v1', label: 'KA01' }, { value: 'v3', label: 'TN01' }] } });
+    const { unmount } = wrap(<CustomObjectScreen view="list" rows={[]} live={live} />);
+    await ue.click(screen.getByRole('button', { name: 'Edit' }));
+    const d = await screen.findByRole('dialog');
+    expect(within(d).getByText('Locked on this page layout.')).toBeInTheDocument();
+    expect(within(d).queryByRole('textbox', { name: /Note/ })).toBeNull();
+    await ue.click(within(d).getByRole('combobox', { name: 'Van' }));
+    await ue.click(await screen.findByRole('option', { name: 'TN01' }));
+    await ue.click(within(d).getByRole('button', { name: 'Save' }));
+    expect(live.onUpdate).toHaveBeenCalledWith('r1', expect.objectContaining({ van: 'v3' }), 2);
+    expect(live.onUpdate).toHaveBeenCalledWith('r1', expect.not.objectContaining({ note: 'n' }), 2);
+    unmount();
+    wrap(<CustomObjectScreen view="list" rows={[]} live={linked({ unlocked: true })} />);
+    await ue.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(within(await screen.findByRole('dialog')).getByRole('textbox', { name: /Note/ })).toBeInTheDocument();
+  });
+
+  it('the list exports through the API; the phone shows the designed list', async () => {
+    const live = records({ onExport: vi.fn().mockResolvedValue({}) });
+    const { unmount } = wrap(<CustomObjectScreen view="list" rows={[]} live={live} />);
+    await ue.click(screen.getByRole('button', { name: /Export/ }));
+    expect(screen.queryByRole('menuitem', { name: /Excel/ })).toBeNull();
+    await ue.click(await screen.findByRole('menuitem', { name: /CSV/ }));
+    expect(live.onExport).toHaveBeenCalled();
+    unmount();
+    const phone = records();
+    wrap(<CustomObjectPhone view="list" rows={[]} live={phone} />);
+    await ue.click(screen.getByRole('button', { name: /Helmet/ }));
+    expect(phone.onOpen).toHaveBeenCalledWith('r1');
+  });
+
+  it('laidOut and moveLayoutField: hidden fields leave the page; a field moves once', () => {
+    const fields = linked().fields;
+    expect(laidOut(fields, undefined)[0].fields).toHaveLength(5);
+    expect(laidOut(fields, [{ id: 'a', title: 'A', columns: 1, fields: [{ key: 'item' }, { key: 'note', hidden: true }] }])[0].fields.map((x) => x.f.key)).toEqual(['item']);
+    const moved = moveLayoutField([{ id: 'a', title: 'A', columns: 1, fields: [{ key: 'item' }, { key: 'note' }] }, { id: 'b', title: 'B', columns: 1, fields: [] }], 'note', 'b');
+    expect(moved.map((s) => s.fields.map((f) => f.key))).toEqual([['item'], ['note']]);
+  });
+});
+
+const layout = (o: Partial<LiveLayoutBuilder> = {}): LiveLayoutBuilder => ({
+  state: 'ready',
+  onRetry: vi.fn(),
+  object: { key: 'trip', label: 'Trip', pluralLabel: 'Trips' },
+  fields: [{ key: 'name', label: 'Name', required: true }, { key: 'note', label: 'Note' }],
+  layouts: { desk: { sections: [{ id: 'a', title: 'Main', columns: 1, fields: [{ key: 'name' }, { key: 'note' }] }], version: 0, saved: false }, phone: { sections: [{ id: 'a', title: 'Main', columns: 1, fields: [{ key: 'name' }, { key: 'note' }] }], version: 4, saved: true } },
+  onSave: vi.fn().mockResolvedValue({}),
+  ...o,
+});
+
+describe('PLT-23 page layout (live)', () => {
+  it('hides and locks a field, refuses a required one, saves the device with its version', async () => {
+    const live = layout();
+    wrap(<LayoutBuilderScreen live={live} />);
+    expect(screen.getByRole('button', { name: 'Save layout' })).toBeDisabled();
+    await ue.click(screen.getByRole('button', { name: 'Options for Name' }));
+    await ue.click(await screen.findByRole('menuitem', { name: 'Hide field' }));
+    expect(screen.getAllByText(/Name is required, so it stays on the page/).length).toBeGreaterThan(0);
+    await ue.click(screen.getByRole('button', { name: 'Options for Note' }));
+    await ue.click(await screen.findByRole('menuitem', { name: 'Lock field' }));
+    await ue.click(screen.getByRole('button', { name: 'Add section' }));
+    await ue.click(screen.getByRole('button', { name: 'Save layout' }));
+    expect(live.onSave).toHaveBeenCalledWith('desk', [expect.objectContaining({ id: 'a', fields: [{ key: 'name' }, { key: 'note', locked: true }] }), expect.objectContaining({ title: 'New section', fields: [] })], 0);
+  });
+
+  it('a save the API refuses stays on screen; no access and error states', async () => {
+    const live = layout({ onSave: vi.fn().mockRejectedValue(new Error('Someone else changed this layout. Reload and try again.')) });
+    const { unmount } = wrap(<LayoutBuilderScreen live={live} />);
+    await ue.click(screen.getByRole('button', { name: 'Add section' }));
+    await ue.click(screen.getByRole('button', { name: 'Save layout' }));
+    expect(await screen.findByText(/Someone else changed this layout/)).toBeInTheDocument();
+    unmount();
+    wrap(<LayoutBuilderScreen live={layout({ state: 'no-access' })} />);
+    expect(screen.getByText(/You don't have access to page layouts/)).toBeInTheDocument();
   });
 });

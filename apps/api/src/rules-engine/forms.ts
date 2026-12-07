@@ -7,12 +7,13 @@ import { FIELD_KEY, FieldDef, Group, RecordValues, RuleError, Value, evaluate, p
 // fields apply, drops answers to hidden fields, checks every answer by type and computes formula fields. The browser
 // shows the same thing live (yx-ui lib/forms.ts, display only).
 
-export const FIELD_TYPES = ['text', 'textarea', 'number', 'email', 'phone', 'url', 'date', 'choice', 'multi_choice', 'checkbox', 'person', 'location', 'cost_centre', 'asset', 'app', 'formula', 'separator', 'file'] as const;
+export const FIELD_TYPES = ['text', 'textarea', 'number', 'email', 'phone', 'url', 'date', 'choice', 'multi_choice', 'checkbox', 'person', 'location', 'cost_centre', 'asset', 'app', 'formula', 'separator', 'file', 'record'] as const;
 export type FormFieldType = (typeof FIELD_TYPES)[number];
 /** Live-data pickers (SD-2.02): the value is an id the module checks against its own records. */
 // Helpdesk item 2: 'asset' picks a device from the People asset register (the requester's own; an IT agent any).
 // Helpdesk plan item 3: 'app' picks one of the company's business applications (active ones only).
 export const PICKERS: FormFieldType[] = ['person', 'location', 'cost_centre', 'asset', 'app'];
+// Item 103 part 2: 'record' links to a record of another custom object (only forms that pass allowRecords: objects).
 export const LANGS = ['hi', 'ta', 'te'] as const;
 export const COLOURS = ['grey', 'blue', 'green', 'amber', 'red', 'purple'] as const;
 type Lang = (typeof LANGS)[number];
@@ -162,7 +163,7 @@ export function formSchema(def: Pick<FormDef, 'sections'>): FieldDef[] {
 }
 
 /** Checks a form definition from outside (an admin's save). Throws RuleError with a plain message. */
-export function parseForm(input: unknown, o: { allowQuestionnaires?: boolean; /** A file answer (an id of the upload pipeline): only forms whose module stores and scans it. */ allowFiles?: boolean; /** A caller with its own, larger limits (custom objects: 200 fields, 200 choices). */ limits?: Partial<Record<keyof typeof FORM_LIMITS, number>> } = {}): FormDef {
+export function parseForm(input: unknown, o: { allowQuestionnaires?: boolean; /** A file answer (an id of the upload pipeline): only forms whose module stores and scans it. */ allowFiles?: boolean; /** A link to a custom object's record (item 103 part 2): only custom objects, which check it. */ allowRecords?: boolean; /** A caller with its own, larger limits (custom objects: 200 fields, 200 choices). */ limits?: Partial<Record<keyof typeof FORM_LIMITS, number>> } = {}): FormDef {
   const L = { ...FORM_LIMITS, ...o.limits };
   if (input === undefined || input === null) return EMPTY_FORM;
   if (!isObj(input)) throw new RuleError('The form is not in the expected shape.');
@@ -182,6 +183,7 @@ export function parseForm(input: unknown, o: { allowQuestionnaires?: boolean; /*
     if (!Array.isArray(s.fields)) throw new RuleError('A section has no fields list.');
     const fields = s.fields.map((f) => parseField(f, keys, L.options));
     if (!o.allowFiles && fields.some((f) => f.type === 'file')) throw new RuleError('This form cannot ask for files.');
+    if (!o.allowRecords && fields.some((f) => f.type === 'record')) throw new RuleError('This form cannot link to records.');
     return { id: s.id, title: text(s.title, 'A section title', 120, true), titles: langs(s.titles, 'A section title'), columns, fields };
   });
   if (keys.size > L.fields) throw new RuleError(`A form has up to ${L.fields} fields.`);

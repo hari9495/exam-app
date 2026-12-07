@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { OrgSecretsCryptoService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
@@ -11,11 +11,25 @@ import { RuleError } from '../rules-engine/conditions';
 import { checkAnswers, type Answers } from '../rules-engine/forms';
 import { lower, type Level } from '../field-access/field-access-rules';
 import {
-  OBJECT_KEY, OBJECT_LIMITS, SCOPE_MODELS, checkObjectSettings, isProtected, objectKey, parseObjectDefinition, redactRecord, uniqueNorm,
-  type ObjectDefinition, type ObjectField, type ScopeModel, type Slot,
+  LAYOUT_DEVICES, OBJECT_KEY, OBJECT_LIMITS, SCOPE_MODELS, checkObjectSettings, isProtected, layoutFor, objectKey, parseLayout, parseObjectDefinition, redactRecord, uniqueNorm,
+  type LayoutDevice, type LayoutSection, type ObjectDefinition, type ObjectField, type ScopeModel, type Slot,
 } from './object-rules';
 import { mayCreateSql, objectScopeSql, type ScopeObject, type ScopeWho } from './object-scope';
-import { countRecords, exportRecords, getRecord, insertRecord, listRecords, softDeleteRecord, updateRecord, type RecordRow, type RecordWrite } from './records.repository';
+import {
+  countLinksTo, countRecords, exportRecords, getRecord, holderOfFile, insertRecord, linkingRecords, listRecords, recordsByIds, searchTitles, softDeleteRecord, updateRecord, writeLinks,
+  type RecordLink, type RecordRow, type RecordWrite,
+} from './records.repository';
+import { FilesService } from '../documents/files.service';
+import { FileStore } from '../documents/file-store';
+import { csvCell } from '../performance/calibration-rules';
+
+/** Item 103 part 2: what a file field takes (as case files): PDF, pictures, Word and Excel, up to 10 MB each. */
+export const OBJECT_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'] as const;
+export const OBJECT_FILE_MB = 10;
+/** An upload no record holds is deleted this long after it was made (the purge function's fixed 24 hours, less an hour so an attach never races the purge). */
+export const OBJECT_UPLOAD_ATTACH_HOURS = 23;
+/** A list's CSV export holds up to this many records (the rest are named as left out). */
+export const OBJECT_EXPORT_ROWS = 10_000;
 
 // Item 103 part 1 (custom objects; design note custom-objects-design.md; founder answers 3037, 3072, 3073). System
 // admins (org.settings.manage) define objects: a draft edited freely, Publish checks it and freezes the next version.
@@ -39,15 +53,43 @@ export interface ObjectSettingsInput {
 
 @Injectable()
 export class CustomObjectsService {
+  private readonly logger = new Logger(CustomObjectsService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantPrisma: TenantPrismaService,
     private readonly history: EmployeeHistoryService,
     private readonly fieldAccess: FieldAccessService,
     private readonly crypto: OrgSecretsCryptoService,
+    private readonly files: FilesService,
+    private readonly store: FileStore,
   ) {}
 
-  // ------------------------------------------------------------------------------------------ definitions
+  /**
+   * Nightly: custom-object files no record holds (replaced, cleared, never attached) go a day after upload. Rows go in
+   * short transactions of at most `batch` (the function's cap is 200); the stored files are removed after each commit
+   * (a stored file left behind is harmless and only logged). `rounds` bounds one run per company.
+   */
+  async purgeOrphanFiles(batch = 200, rounds = 50): Promise<number> {
+    const orgs = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) =>
+      tx.$queryRaw<{ id: string }[]>`SELECT DISTINCT organization_id::text AS id FROM files WHERE area = 'custom-object' AND created_at < now() - interval '24 hours'`);
+    let n = 0;
+    for (const { id } of orgs) {
+      for (let round = 0; round < rounds; round++) {
+        let refs: { ref: string }[];
+        try {
+          refs = await this.tenantPrisma.forTenant({ organizationId: id, isSuperAdmin: false }, (tx) => tx.$queryRaw<{ ref: string }[]>`SELECT ref FROM purge_custom_object_files(${id}::uuid, ${batch}::int)`);
+        } catch (e) {
+          this.logger.warn(`Custom-object files of ${id} not purged: ${(e as Error).message}`);
+          break;
+        }
+        for (const r of refs) await this.store.drop(r.ref).catch((e: unknown) => this.logger.warn(`Stored custom-object file not removed (its row is gone): ${(e as Error).message}`));
+        n += refs.length;
+        if (refs.length < batch) break;
+      }
+    }
+    if (n) this.logger.log(`Deleted ${n} custom-object files no record holds`);
+    return n;
+  }
 
   private async objectOr404(tx: Tx, org: string, key: string): Promise<Obj> {
     const o = await tx.customObject.findFirst({ where: { organizationId: org, key } });
@@ -132,6 +174,18 @@ export class CustomObjectsService {
         throw plain(e);
       }
       if (!def.fields.length) throw new BadRequestException('Add at least one field first.');
+      // Part 2: a link field points at another published object of this company (another company's key is not found).
+      for (const f of def.fields.filter((x) => x.type === 'record')) {
+        if (f.relation!.to === o.key) throw new BadRequestException(`"${f.label}": a link goes to another object.`);
+        const t = await tx.customObject.findFirst({ where: { organizationId: org, key: f.relation!.to }, select: { status: true } });
+        if (!t || t.status !== 'active') throw new BadRequestException(`"${f.label}": link to a published object of your company.`);
+      }
+      // A field made required must not stay hidden or locked on a saved page layout (the form could not be filled in).
+      const required = new Set(def.form.sections.flatMap((s) => s.fields).filter((f) => f.required).map((f) => f.key));
+      for (const l of await tx.customObjectLayout.findMany({ where: { organizationId: org, objectId: o.id } })) {
+        const bad = (l.sections as unknown as LayoutSection[]).flatMap((s) => s.fields).find((x) => (x.hidden || x.locked) && required.has(x.key));
+        if (bad) throw new BadRequestException(`"${def.fields.find((f) => f.key === bad.key)?.label ?? bad.key}" is now required but is hidden or locked on the ${l.device} page layout. Show it and unlock it there, then publish.`);
+      }
       const before = o.publishedVersion ? await this.published(tx, o).catch(() => null) : null;
       if (before) {
         // Part 1: a published field keeps its key, type and slot, and its class only tightens (the rest is part 5).
@@ -139,6 +193,7 @@ export class CustomObjectsService {
           const now = def.fields.find((x) => x.key === f.key);
           if (!now) throw new BadRequestException(`"${f.label}" is published; archiving a field comes with definition changes (part 5).`);
           if (now.type !== f.type) throw new BadRequestException(`"${f.label}" keeps its type once published.`);
+          if (now.relation?.to !== f.relation?.to) throw new BadRequestException(`"${f.label}" keeps the object it links to once published.`);
           if (now.slot !== f.slot || now.unique !== f.unique) throw new BadRequestException(`"${f.label}": filtering and uniqueness stay as published.`);
           const rank = ['public', 'internal', 'personal', 'confidential', 'special'];
           if (rank.indexOf(now.dataClass) < rank.indexOf(f.dataClass) || (f.statutory && !now.statutory)) throw new BadRequestException(`"${f.label}": a class only tightens once published (loosening needs a second person, part 5).`);
@@ -250,12 +305,123 @@ export class CustomObjectsService {
     return new Map(people.map((p) => [p.id, [p.preferredName || p.givenName, p.familyName].filter(Boolean).join(' ')]));
   }
 
+  private fieldList(def: ObjectDefinition) {
+    const required = new Set(def.form.sections.flatMap((s) => s.fields).filter((f) => f.required).map((f) => f.key));
+    return def.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, dataClass: f.dataClass, statutory: f.statutory, filterable: Boolean(f.slot), required: required.has(f.key), ...(f.relation ? { relation: f.relation } : {}) }));
+  }
+
   private shape(o: Obj, def: ObjectDefinition, row: RecordRow, levelOf: (f: ObjectField) => Level, person: string | null, canEdit: boolean) {
     const { values, levels } = redactRecord(def, this.values(o, def, row, levelOf), levelOf);
     // The title is a copy of the title field's value: it shows only as that field does for this viewer (review 3).
     const tf = o.titleField ? def.fields.find((f) => f.key === o.titleField) : undefined;
     const title = tf && row.title !== null ? (levels[tf.key] === 'hidden' ? null : levels[tf.key] === 'masked' ? '••••' : row.title) : null;
     return { id: row.id, title, personId: row.person_id, person, values, levels, canEdit, version: row.version, updatedAt: new Date(row.updated_at).toISOString(), createdAt: new Date(row.created_at).toISOString() };
+  }
+
+  // ------------------------------------------------------------------------------------------ part 2 helpers
+
+  /** Titles as this viewer sees them: the title field's level decides (hidden: none; masked: a mark). */
+  private async titlesOf(tx: Tx, c: CompanyContext, o: Obj, def: ObjectDefinition, me: { v: Viewer; who: ScopeWho }, rows: RecordRow[]): Promise<Map<string, { title: string | null; readable: boolean }>> {
+    const out = new Map<string, { title: string | null; readable: boolean }>();
+    const tf = o.titleField ? def.fields.find((f) => f.key === o.titleField) : undefined;
+    if (!rows.length) return out;
+    const gates = await this.fieldAccess.recordGates(tx, c, me.v, rows.map((r) => ({ id: r.id, personId: r.person_id, legalEntityId: r.legal_entity_id })));
+    for (const r of rows) {
+      const level = tf ? (await this.levels(tx, c, o, me, r, gates.get(r.id)!, false))(tf) : 'hidden';
+      out.set(r.id, { title: !tf || r.title === null || level === 'hidden' ? null : level === 'masked' ? '••••' : r.title, readable: level === 'view' || level === 'edit' });
+    }
+    return out;
+  }
+
+  /** The published object a link field points at, and who the viewer is there (null: retired or gone). */
+  private async target(tx: Tx, c: CompanyContext, user: ScopeUser, key: string) {
+    const t = await tx.customObject.findFirst({ where: { organizationId: c.organizationId, key } });
+    if (!t || t.status !== 'active' || !t.publishedVersion) return null;
+    const me = await this.who(tx, c, user, t);
+    // The one "may open this object" rule (as lists, search and related lists): no titles and no links without it.
+    if (!(await this.mayOpen(tx, c, t, me).then(() => true, () => false))) return null;
+    return { o: t, def: await this.published(tx, t), me };
+  }
+
+  /**
+   * Link labels and file facts for shaped records: a linked record shows its title only when the viewer sees that record
+   * (its own object's scope and title field access); a file shows its name only where the field is read in full.
+   */
+  private async decorate<T extends { values: Record<string, unknown>; levels: Record<string, Level> }>(tx: Tx, c: CompanyContext, user: ScopeUser, def: ObjectDefinition, rows: T[]) {
+    const full = (r: T, f: ObjectField) => (r.levels[f.key] === 'view' || r.levels[f.key] === 'edit') && typeof r.values[f.key] === 'string';
+    const labels = new Map<string, { object: string; title: string | null; visible: boolean }>();
+    const byTarget = new Map<string, Set<string>>();
+    for (const r of rows) for (const f of def.fields) if (f.type === 'record' && full(r, f)) (byTarget.get(f.relation!.to) ?? byTarget.set(f.relation!.to, new Set()).get(f.relation!.to)!).add(r.values[f.key] as string);
+    for (const [key, ids] of byTarget) {
+      const t = await this.target(tx, c, user, key);
+      const seen = t ? await recordsByIds(tx, c, t.o.id, [...ids], objectScopeSql(c, t.me.v, t.me.who, t.me.scope, 'view')) : [];
+      const titles = t ? await this.titlesOf(tx, c, t.o, t.def, t.me, seen) : new Map();
+      for (const id of ids) labels.set(id, { object: key, title: titles.get(id)?.title ?? null, visible: seen.some((x) => x.id === id) });
+    }
+    const fileIds = [...new Set(rows.flatMap((r) => def.fields.filter((f) => f.type === 'file' && full(r, f)).map((f) => r.values[f.key] as string)))];
+    const files = fileIds.length ? await tx.file.findMany({ where: { organizationId: c.organizationId, id: { in: fileIds } }, select: { id: true, fileName: true, size: true, scanStatus: true } }) : [];
+    // People, places and cost centres by name (where the field is read in full), not their ids.
+    const picked = (t: string) => [...new Set(rows.flatMap((r) => def.fields.filter((f) => f.type === t && full(r, f)).map((f) => r.values[f.key] as string)))];
+    const [pIds, lIds, cIds] = [picked('person'), picked('location'), picked('cost_centre')];
+    const org = c.organizationId;
+    const names = new Map<string, string>([
+      ...(pIds.length ? await tx.employee.findMany({ where: { organizationId: org, id: { in: pIds } }, select: { id: true, givenName: true, familyName: true, preferredName: true } }) : []).map((p) => [p.id, [p.preferredName || p.givenName, p.familyName].filter(Boolean).join(' ')] as [string, string]),
+      ...(lIds.length ? await tx.location.findMany({ where: { organizationId: org, id: { in: lIds } }, select: { id: true, name: true } }) : []).map((x) => [x.id, x.name] as [string, string]),
+      ...(cIds.length ? await tx.costCentre.findMany({ where: { organizationId: org, id: { in: cIds } }, select: { id: true, name: true, code: true } }) : []).map((x) => [x.id, `${x.code} · ${x.name}`] as [string, string]),
+    ]);
+    return rows.map((r) => ({
+      ...r,
+      names: Object.fromEntries(def.fields.filter((f) => ['person', 'location', 'cost_centre'].includes(f.type) && full(r, f) && names.has(r.values[f.key] as string)).map((f) => [f.key, names.get(r.values[f.key] as string)!])),
+      links: Object.fromEntries(def.fields.filter((f) => f.type === 'record' && full(r, f)).map((f) => [f.key, { id: r.values[f.key] as string, ...labels.get(r.values[f.key] as string)! }])),
+      files: Object.fromEntries(
+        def.fields
+          .filter((f) => f.type === 'file' && full(r, f))
+          .flatMap((f) => {
+            const x = files.find((y) => y.id === r.values[f.key]);
+            return x ? [[f.key, { id: x.id, name: x.fileName, size: x.size, scan: x.scanStatus }]] : [];
+          }),
+      ),
+    }));
+  }
+
+  /** The object's layouts for both devices (saved, or the form's sections), with fields since added brought in. */
+  private async layoutsOf(tx: Tx, o: Obj, def: ObjectDefinition) {
+    const saved = await tx.customObjectLayout.findMany({ where: { organizationId: o.organizationId, objectId: o.id } });
+    const of = (d: LayoutDevice) => {
+      const row = saved.find((x) => x.device === d);
+      return { sections: layoutFor(def, row ? (row.sections as unknown as LayoutSection[]) : null), version: row?.version ?? 0, saved: Boolean(row) };
+    };
+    return { desk: of('desk'), phone: of('phone') };
+  }
+
+  /** Fields locked on either layout: only a System Admin changes them (a layout locks; it never opens). */
+  private async lockedKeys(tx: Tx, o: Obj): Promise<Set<string>> {
+    const saved = await tx.customObjectLayout.findMany({ where: { organizationId: o.organizationId, objectId: o.id }, select: { sections: true } });
+    return new Set(saved.flatMap((x) => (x.sections as unknown as LayoutSection[]).flatMap((s) => s.fields.filter((f) => f.locked).map((f) => f.key))));
+  }
+
+  /** Reverse lists (the designed "related" card): records of other objects whose link points here, as the viewer sees them. */
+  private async related(tx: Tx, c: CompanyContext, user: ScopeUser, o: Obj, recordId: string) {
+    const out: { object: { key: string; label: string; pluralLabel: string }; field: string; rows: { id: string; title: string | null }[]; more: boolean }[] = [];
+    const others = await tx.customObject.findMany({ where: { organizationId: c.organizationId, status: 'active', id: { not: o.id } }, orderBy: { label: 'asc' } });
+    for (const x of others) {
+      const d = await this.published(tx, x).catch(() => null);
+      const links = d?.fields.filter((f) => f.type === 'record' && f.relation?.to === o.key) ?? [];
+      if (!d || !links.length) continue;
+      const mx = await this.who(tx, c, user, x);
+      if (!(await this.mayOpen(tx, c, x, mx).then(() => true, () => false))) continue;
+      for (const f of links) {
+        const rows = await linkingRecords(tx, c, x.id, f.key, recordId, objectScopeSql(c, mx.v, mx.who, mx.scope, 'view'), 6);
+        // A row shows here only if the viewer reads its link field (else the link itself is hidden from them).
+        const gates = await this.fieldAccess.recordGates(tx, c, mx.v, rows.map((r) => ({ id: r.id, personId: r.person_id, legalEntityId: r.legal_entity_id })));
+        const readable = [];
+        for (const r of rows) if (['view', 'edit'].includes((await this.levels(tx, c, x, mx, r, gates.get(r.id)!, false))(f))) readable.push(r);
+        if (!readable.length) continue;
+        const titles = await this.titlesOf(tx, c, x, d, mx, readable);
+        out.push({ object: { key: x.key, label: x.label, pluralLabel: x.pluralLabel }, field: f.label, rows: readable.slice(0, 5).map((r) => ({ id: r.id, title: titles.get(r.id)?.title ?? null })), more: readable.length > 5 });
+      }
+    }
+    return out;
   }
 
   /** A page of records: the scope predicate, then each row's gate (one load for the page), then the redaction. */
@@ -291,7 +457,7 @@ export class CustomObjectsService {
       const out = [];
       for (const r of rows) out.push(this.shape(o, def, r, await this.levels(tx, c, o, me, r, gates.get(r.id)!, editable.has(r.id)), r.person_id ? (names.get(r.person_id) ?? null) : null, editable.has(r.id)));
       const canCreate = !me.who.acting && (me.who.systemAdmin || me.v.grants.has(objectKey(o.key, 'create')) || (o.selfService && o.scopeModel === 'follows_person' && Boolean(me.who.own)));
-      return { object: this.view(o), fields: def.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, dataClass: f.dataClass, statutory: f.statutory, filterable: Boolean(f.slot) })), form: def.form, rows: out, total, totalCapped: total > 10_000, page, canCreate };
+      return { object: this.view(o), fields: this.fieldList(def), form: def.form, rows: await this.decorate(tx, c, user, def, out), total, totalCapped: total > 10_000, page, canCreate, unlocked: me.who.systemAdmin && !me.who.acting, layouts: await this.layoutsOf(tx, o, def) };
     });
   }
 
@@ -312,7 +478,11 @@ export class CustomObjectsService {
       const full = def.fields.filter((f) => isProtected(f) && ['view', 'edit'].includes(shaped.levels[f.key]) && shaped.values[f.key] != null).map((f) => f.key);
       if (full.length && row.person_id !== me.who.own) await audit(tx, c, 'custom_record.protected_viewed', 'custom_record', row.id, { object: o.key, fields: full });
       const canDelete = Boolean(await getRecord(tx, c, o.id, id, objectScopeSql(c, me.v, me.who, me.scope, 'delete')));
-      return { object: this.view(o), fields: def.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, dataClass: f.dataClass, statutory: f.statutory })), form: def.form, record: shaped, canDelete };
+      const [record] = await this.decorate(tx, c, user, def, [shaped]);
+      // The designed Activity aside: who added and changed it, and when (never which fields: a hidden field stays unnamed).
+      const trail = await tx.auditLog.findMany({ where: { organizationId: c.organizationId, entityType: 'custom_record', entityId: row.id, action: { in: ['custom_record.created', 'custom_record.updated'] } }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, action: true, actorName: true, createdAt: true } });
+      const activity = trail.map((a) => ({ id: a.id, actor: a.actorName ?? 'YukthiX', action: a.action === 'custom_record.created' ? 'added this record' : 'changed this record', at: a.createdAt.toISOString() }));
+      return { object: this.view(o), fields: this.fieldList(def), form: def.form, record, canDelete, related: await this.related(tx, c, user, o, row.id), layouts: await this.layoutsOf(tx, o, def), activity };
     });
   }
 
@@ -345,6 +515,32 @@ export class CustomObjectsService {
         f.type === 'cost_centre' ? await tx.costCentre.count({ where: { organizationId: org, id } }) : 1;
       if (!ok) throw new BadRequestException(`"${f.label}": choose from the list.`);
     }
+  }
+
+  /**
+   * Part 2: a link must be to a record the writer sees (its own object's scope); a file must be the writer's own upload
+   * for objects, held by no other record. Unchanged values are not checked again (another person's file stays).
+   */
+  private async checkLinks(tx: Tx, c: CompanyContext, user: ScopeUser, def: ObjectDefinition, values: Answers, current: Record<string, unknown>, recordId: string) {
+    for (const f of def.fields) {
+      const id = values[f.key];
+      if (typeof id !== 'string' || current[f.key] === id) continue;
+      if (f.type === 'record') {
+        const t = await this.target(tx, c, user, f.relation!.to);
+        const seen = t ? await recordsByIds(tx, c, t.o.id, [id], objectScopeSql(c, t.me.v, t.me.who, t.me.scope, 'view')) : [];
+        if (!seen.length) throw new BadRequestException(`"${f.label}": choose a record you can see.`);
+      } else if (f.type === 'file') {
+        const file = await tx.file.findFirst({ where: { organizationId: c.organizationId, id, area: 'custom-object' }, select: { uploadedBy: true, createdAt: true } });
+        const holder = file ? await holderOfFile(tx, c, id) : null;
+        // An upload nobody attached is purged after a day: past OBJECT_UPLOAD_ATTACH_HOURS it must be uploaded again.
+        const stale = file && !holder && file.createdAt.getTime() < Date.now() - OBJECT_UPLOAD_ATTACH_HOURS * 3_600_000;
+        if (!file || stale || !c.userId || file.uploadedBy !== c.userId || (holder && holder.record_id !== recordId)) throw new BadRequestException(`"${f.label}": attach a file you uploaded for this record.`);
+      }
+    }
+  }
+
+  private linksOf(def: ObjectDefinition, values: Answers): RecordLink[] {
+    return def.fields.flatMap((f): RecordLink[] => (f.type === 'record' || f.type === 'file') && typeof values[f.key] === 'string' ? [{ fieldKey: f.key, toType: f.type === 'record' ? 'record' : 'file', toId: values[f.key] as string }] : []);
   }
 
   /** Builds what is stored: `data` and `protected` (Special sealed, its last four kept for the mask), title, slots. */
@@ -418,8 +614,10 @@ export class CustomObjectsService {
       const pseudo = { id, person_id: personId, legal_entity_id: place.legalEntityId } as RecordRow;
       const gate = (await this.fieldAccess.recordGates(tx, c, me.v, [{ id, personId, legalEntityId: place.legalEntityId }])).get(id)!;
       this.refuseLocked(def, await this.levels(tx, c, o, me, pseudo, gate, true), Object.keys(values));
+      await this.checkLinks(tx, c, user, def, values, {}, id);
       await insertRecord(tx, c, o.id, id, this.write(o, def, id, values, place, o.publishedVersion!), user.userId ?? null);
       await this.uniques(tx, org, o, def, id, values);
+      await writeLinks(tx, c, id, this.linksOf(def, values));
       await audit(tx, c, 'custom_record.created', 'custom_record', id, { object: o.key, fields: Object.keys(values) });
       return { id };
     });
@@ -444,7 +642,14 @@ export class CustomObjectsService {
       if (Object.keys(errors).length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need fixing.', errors });
       const changed = def.fields.filter((f) => f.key in sent && JSON.stringify(values[f.key] ?? null) !== JSON.stringify(current[f.key] ?? null)).map((f) => f.key);
       this.refuseLocked(def, levelOf, changed);
+      // Part 2 (PLT-23): a field locked on the page layout is changed by a System Admin only.
+      if (!(me.who.systemAdmin && !me.who.acting)) {
+        const locked = await this.lockedKeys(tx, o);
+        const hit = def.fields.filter((f) => changed.includes(f.key) && locked.has(f.key));
+        if (hit.length) throw new ForbiddenException(`Locked on this object's page layout: ${hit.map((f) => f.label).join(', ')}. Ask your System Admin to change it.`);
+      }
       await this.checkPicks(tx, org, def, values);
+      await this.checkLinks(tx, c, user, def, values, current, id);
       const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
       // The record keeps its place unless its person or a location field says where it is (never the editor's own place).
       const placed = Boolean(personId) || def.fields.some((f) => f.type === 'location' && typeof values[f.key] === 'string');
@@ -455,6 +660,7 @@ export class CustomObjectsService {
       if (!ok?.ok && moved) throw new ForbiddenException('You cannot move this record out of your reach.');
       if (!(await updateRecord(tx, c, o.id, id, input.version, edit, this.write(o, def, id, values, place, o.publishedVersion!), user.userId ?? null))) throw new ConflictException('Someone else changed this record. Reload and try again.');
       await this.uniques(tx, org, o, def, id, values);
+      await writeLinks(tx, c, id, this.linksOf(def, values));
       await audit(tx, c, 'custom_record.updated', 'custom_record', id, { object: o.key, fields: changed });
       return { id };
     });
@@ -466,6 +672,11 @@ export class CustomObjectsService {
       await this.published(tx, o);
       const me = await this.who(tx, c, user, o);
       if (me.who.acting) throw new ForbiddenException('Not while acting for someone else.');
+      // Part 2: "restrict": a record others link to stays until those links are removed (only the count is said).
+      const del = objectScopeSql(c, me.v, me.who, me.scope, 'delete');
+      if (!(await getRecord(tx, c, o.id, id, del, true))) throw new NotFoundException('No such record.');
+      const n = await countLinksTo(tx, c, id);
+      if (n) throw new ConflictException(`${n} ${n === 1 ? 'record links' : 'records link'} to this one. Remove ${n === 1 ? 'that link' : 'those links'} first.`);
       if (!(await softDeleteRecord(tx, c, o.id, id, objectScopeSql(c, me.v, me.who, me.scope, 'delete'), user.userId ?? null))) throw new NotFoundException('No such record.');
       await tx.customRecordUnique.deleteMany({ where: { organizationId: c.organizationId, recordId: id } });
       await audit(tx, c, 'custom_record.deleted', 'custom_record', id, { object: o.key });
@@ -496,6 +707,171 @@ export class CustomObjectsService {
       const tf = d.def.fields.find((f) => f.key === d.o.titleField && (f.dataClass === 'public' || f.dataClass === 'internal') && !f.statutory);
       const title = tf && ['view', 'edit'].includes(levelOf(tf)) ? r.title : null;
       return [{ ...r, object_key: d.o.key, retired: d.o.status === 'retired', data: values, title }];
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------ part 2: layouts (PLT-23)
+
+  /** The object's desk and phone layouts with its fields, for the layout builder (System admins). */
+  layouts(ctx: TenantContext, key: string) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const o = await this.objectOr404(tx, c.organizationId, key);
+      const def = await this.published(tx, o).catch(() => {
+        throw new ConflictException('Publish the object first: a layout places its published fields.');
+      });
+      return { object: this.view(o), fields: this.fieldList(def), ...(await this.layoutsOf(tx, o, def)) };
+    });
+  }
+
+  /** Saves one device's layout (row lock by version; 0 = none saved yet). Audited with the hidden and locked keys. */
+  saveLayout(ctx: TenantContext, key: string, device: LayoutDevice, input: { sections: unknown; version: number }) {
+    if (!(LAYOUT_DEVICES as readonly string[]).includes(device)) throw new BadRequestException('Choose desk or phone.');
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const o = await this.objectOr404(tx, org, key);
+      if (o.status === 'retired') throw new ConflictException('This object is retired.');
+      const def = await this.published(tx, o).catch(() => {
+        throw new ConflictException('Publish the object first: a layout places its published fields.');
+      });
+      let sections: LayoutSection[];
+      try {
+        sections = parseLayout(def, input.sections);
+      } catch (e) {
+        throw plain(e);
+      }
+      const data = { sections: sections as unknown as Prisma.InputJsonValue, updatedBy: c.userId ?? null, updatedAt: new Date() };
+      if (input.version > 0) {
+        const n = await tx.customObjectLayout.updateMany({ where: { organizationId: org, objectId: o.id, device, version: input.version }, data: { ...data, version: { increment: 1 } } });
+        if (!n.count) throw new ConflictException('Someone else changed this layout. Reload and try again.');
+      } else {
+        try {
+          await tx.customObjectLayout.create({ data: { organizationId: org, objectId: o.id, device, ...data } });
+        } catch (e) {
+          if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException('Someone else changed this layout. Reload and try again.');
+          throw e;
+        }
+      }
+      const keys = (p: 'hidden' | 'locked') => sections.flatMap((x) => x.fields.filter((f) => f[p]).map((f) => f.key));
+      await audit(tx, c, 'custom_object.layout_saved', 'custom_object', o.id, { key, device, sections: sections.length, hidden: keys('hidden'), locked: keys('locked') });
+      return (await this.layoutsOf(tx, o, def))[device];
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------ part 2: files
+
+  /** An upload for a file field of this object (pending until scanned); attached when a record is saved with its id. */
+  async upload(ctx: TenantContext, user: ScopeUser, key: string, file: { name: string; data: Buffer } | null) {
+    if (!file?.data?.length) throw new BadRequestException('Choose a file to attach.');
+    const out = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const o = await this.objectOr404(tx, c.organizationId, key);
+      const def = await this.published(tx, o);
+      if (!def.fields.some((f) => f.type === 'file')) throw new BadRequestException('This object has no file fields.');
+      const me = await this.who(tx, c, user, o);
+      if (me.who.acting) throw new ForbiddenException('Not while acting for someone else.');
+      await this.mayOpen(tx, c, o, me);
+      const writes = (me.who.systemAdmin && !me.who.acting) || (['create', 'edit'] as const).some((a) => me.v.grants.has(objectKey(o.key, a))) || (o.selfService && o.scopeModel === 'follows_person' && Boolean(me.who.own));
+      if (!writes) throw new ForbiddenException(`You cannot add or change ${o.pluralLabel.toLowerCase()}.`);
+      const f = await this.files.storeIn(tx, c, { area: 'custom-object', name: file.name, data: file.data, allowedMime: OBJECT_FILE_TYPES, maxMb: OBJECT_FILE_MB, via: 'staff' });
+      return { id: f.id, name: f.fileName, size: f.size, scan: f.scanStatus, org: c.organizationId };
+    });
+    // Scanned once committed (inside the transaction the scan may not see it and waits for the sweep).
+    void this.files.scan(out.org, out.id).catch(() => undefined);
+    return { id: out.id, name: out.name, size: out.size, scan: out.scan };
+  }
+
+  /** A record's file: the record in scope, the field read in full by field access, and the file clean. Audited. */
+  async openFile(ctx: TenantContext, user: ScopeUser, key: string, id: string, fieldKey: string) {
+    const row = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const o = await this.objectOr404(tx, c.organizationId, key);
+      const def = await this.published(tx, o);
+      const me = await this.who(tx, c, user, o);
+      await this.mayOpen(tx, c, o, me);
+      const r = await getRecord(tx, c, o.id, id, objectScopeSql(c, me.v, me.who, me.scope, 'view'));
+      const f = def.fields.find((x) => x.key === fieldKey && x.type === 'file');
+      if (!r || !f) throw new NotFoundException('No such file.');
+      const gate = (await this.fieldAccess.recordGates(tx, c, me.v, [{ id: r.id, personId: r.person_id, legalEntityId: r.legal_entity_id }])).get(r.id)!;
+      if (!['view', 'edit'].includes((await this.levels(tx, c, o, me, r, gate, false))(f))) throw new ForbiddenException(`Your company's field access does not show you ${f.label}, so its file stays closed.`);
+      const fileId = this.values(o, def, r, () => 'view')[f.key];
+      if (typeof fileId !== 'string') throw new NotFoundException('No such file.');
+      const file = await tx.file.findFirstOrThrow({ where: { organizationId: c.organizationId, id: fileId } });
+      // only a clean file opens (bytes() refuses the rest): a refused open is not an "opened" entry
+      if (file.scanStatus === 'clean') await audit(tx, c, 'custom_record.file_opened', 'custom_record', r.id, { object: o.key, field: f.key, fileId, sha256: file.sha256 });
+      return file;
+    });
+    return { file: await this.files.bytes(row), name: row.fileName, contentType: row.mime };
+  }
+
+  // ------------------------------------------------------------------------------------------ part 2: search and export
+
+  /** Top-bar search: titles only (never Personal and above), each object's scope, 5 per object, titles the viewer reads. */
+  search(ctx: TenantContext, user: ScopeUser, raw: string) {
+    const q = raw.trim().slice(0, 100);
+    if (q.length < 2) return Promise.resolve([] as { id: string; label: string; secondary: string; href: string }[]);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const objects = await tx.customObject.findMany({ where: { organizationId: c.organizationId, status: 'active', titleField: { not: null } }, orderBy: { label: 'asc' } });
+      const out: { id: string; label: string; secondary: string; href: string }[] = [];
+      for (const o of objects) {
+        const def = await this.published(tx, o).catch(() => null);
+        if (!def) continue;
+        const me = await this.who(tx, c, user, o);
+        if (!(await this.mayOpen(tx, c, o, me).then(() => true, () => false))) continue;
+        const rows = await searchTitles(tx, c, o.id, q, objectScopeSql(c, me.v, me.who, me.scope, 'view'), 5);
+        const titles = await this.titlesOf(tx, c, o, def, me, rows);
+        // A title the viewer does not read in full never answers a search (a match would give it away).
+        for (const r of rows) if (titles.get(r.id)?.readable) out.push({ id: r.id, label: titles.get(r.id)!.title!, secondary: o.label, href: `/yx/objects/${o.key}?id=${r.id}` });
+      }
+      return out;
+    });
+  }
+
+  /**
+   * A list's CSV (design note §5): the same filter and scope as the list, every row through the gate and the one
+   * redaction, at most 10,000 rows. Audited with the row count and field keys, never values.
+   */
+  exportCsv(ctx: TenantContext, user: ScopeUser, key: string, q: { filterField?: string; filterValue?: string; sort?: string; dir?: 'asc' | 'desc' }) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const o = await this.objectOr404(tx, c.organizationId, key);
+      const def = await this.published(tx, o);
+      const me = await this.who(tx, c, user, o);
+      await this.mayOpen(tx, c, o, me);
+      const view = objectScopeSql(c, me.v, me.who, me.scope, 'view');
+      const f = q.filterField ? def.fields.find((x) => x.key === q.filterField) : undefined;
+      if (q.filterField && !f?.slot) throw new BadRequestException('You can filter only on the fields marked for it.');
+      if (f) {
+        const probe = (await this.fieldAccess.recordGates(tx, c, me.v, [{ id: 'probe', personId: null, legalEntityId: null }])).get('probe')!;
+        if ((f.dataClass === 'personal' && !(me.who.systemAdmin || tenantWide(me.v, 'employee.personal.view'))) || !['view', 'edit'].includes(probe(`obj:${o.key}.${f.key}`, 'view'))) throw new ForbiddenException(`You cannot filter on ${f.label}.`);
+      }
+      const shaped: (ReturnType<CustomObjectsService['shape']> & { links: Record<string, { title: string | null; visible: boolean }>; files: Record<string, { name: string }>; names: Record<string, string> })[] = [];
+      let total = 0;
+      for (let offset = 0; offset < OBJECT_EXPORT_ROWS; offset += 500) {
+        const page = await listRecords(tx, c, o.id, view, { filter: f?.slot ? { slot: f.slot, value: q.filterValue ?? '' } : null, sort: { slot: 'updated_at', dir: q.dir === 'asc' ? 'asc' : 'desc' }, limit: 500, offset });
+        total = page.total;
+        if (!page.rows.length) break;
+        const gates = await this.fieldAccess.recordGates(tx, c, me.v, page.rows.map((r) => ({ id: r.id, personId: r.person_id, legalEntityId: r.legal_entity_id })));
+        const names = await this.names(tx, c.organizationId, page.rows);
+        const rows = [];
+        for (const r of page.rows) rows.push(this.shape(o, def, r, await this.levels(tx, c, o, me, r, gates.get(r.id)!, false), r.person_id ? (names.get(r.person_id) ?? null) : null, false));
+        shaped.push(...((await this.decorate(tx, c, user, def, rows)) as typeof shaped));
+        if (page.rows.length < 500) break;
+      }
+      const cols = def.fields.filter((x) => shaped.some((r) => r.levels[x.key] !== 'hidden'));
+      const opt = (x: ObjectField, v: unknown) => def.form.sections.flatMap((s) => s.fields).find((y) => y.key === x.key)?.options?.find((op) => op.value === v)?.label ?? String(v);
+      const cell = (r: (typeof shaped)[number], x: ObjectField): unknown => {
+        const v = r.values[x.key];
+        if (r.levels[x.key] === 'hidden' || v === null || v === undefined) return '';
+        if (r.levels[x.key] === 'masked') return v;
+        if (x.type === 'record') return r.links[x.key]?.visible ? (r.links[x.key].title ?? 'A record') : 'A record you cannot open';
+        if (x.type === 'file') return r.files[x.key]?.name ?? '';
+        if (x.type === 'person' && x.key === o.personField) return r.person ?? '';
+        if (x.type === 'choice') return opt(x, v);
+        if (x.type === 'multi_choice' && Array.isArray(v)) return v.map((y) => opt(x, y)).join('; ');
+        if (x.type === 'checkbox') return v ? 'Yes' : 'No';
+        if (x.type === 'location' || x.type === 'cost_centre' || x.type === 'person') return r.names[x.key] ?? '';
+        return v;
+      };
+      const lines = [['Record', ...cols.map((x) => x.label), 'Updated'].map(csvCell).join(','), ...shaped.map((r) => [r.title ?? '', ...cols.map((x) => cell(r, x)), r.updatedAt].map((v) => (typeof v === 'number' ? String(v) : csvCell(v))).join(','))];
+      await audit(tx, c, 'custom_record.exported', 'custom_object', o.id, { object: o.key, rows: shaped.length, fields: cols.map((x) => x.key), cut: total > shaped.length });
+      return { name: `${o.key}-${todayIst()}.csv`, csv: lines.join('\r\n') + '\r\n', rows: shaped.length, cut: total > shaped.length };
     });
   }
 

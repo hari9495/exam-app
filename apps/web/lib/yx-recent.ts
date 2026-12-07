@@ -1,7 +1,7 @@
 // Ctrl K's Recent list (PLT-20): kept per person and company in this browser only, cleared on sign-out. Kept apart
 // from the palette so sign-out can clear it without loading the design library.
 
-export type RecentType = 'person' | 'candidate' | 'request' | 'ticket' | 'page';
+export type RecentType = 'person' | 'candidate' | 'request' | 'ticket' | 'record' | 'page';
 /** Only a label, a type and an in-app link are kept: never details, codes or anything secret. */
 export interface RecentEntry {
   label: string;
@@ -11,7 +11,7 @@ export interface RecentEntry {
 
 const PREFIX = 'yx-recent:';
 export const MAX_RECENT = 8;
-const TYPES: RecentType[] = ['person', 'candidate', 'request', 'ticket', 'page'];
+const TYPES: RecentType[] = ['person', 'candidate', 'request', 'ticket', 'record', 'page'];
 /** Per person and company, in this browser only. */
 export const recentKey = (userId: string, orgId: string | null | undefined) => `${PREFIX}${userId}:${orgId ?? 'none'}`;
 // A stored link opens only inside the app ("/x", never "//host" or "https:"), whatever was written to storage.

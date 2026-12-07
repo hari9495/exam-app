@@ -1407,7 +1407,7 @@ export function CommandPaletteScreen({ defaultSearch = '', persona = 'manager' }
 
 export interface SearchHit {
   id: string;
-  source: 'People' | 'Requests' | 'Documents' | 'Tickets' | 'Policies' | 'Candidates' | 'Settings';
+  source: 'People' | 'Requests' | 'Documents' | 'Tickets' | 'Policies' | 'Candidates' | 'Settings' | 'Records';
   title: string;
   subtitle: string;
   snippet?: string;
@@ -1587,7 +1587,7 @@ export function SearchResultsScreen({ query, hits, state = 'ready', persona = 'm
  * (tapped, not typed), recent searches, and icons on suggestions. */
 const MOBILE_SCOPES: { key: SearchHit['source'] | 'Actions'; label: string; sources: SearchHit['source'][] }[] = [
   { key: 'People', label: '@ People', sources: ['People', 'Candidates'] },
-  { key: 'Requests', label: '# References', sources: ['Requests', 'Tickets'] },
+  { key: 'Requests', label: '# References', sources: ['Requests', 'Tickets', 'Records'] },
   { key: 'Actions', label: '> Actions', sources: [] },
 ];
 const MOBILE_SUGGESTED = [

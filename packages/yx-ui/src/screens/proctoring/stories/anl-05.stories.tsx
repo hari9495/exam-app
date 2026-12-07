@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ReportBuilderScreen } from '../analytics';
+import { DETAIL_RESULT, GROUPED_RESULT, reportBuilderLive } from '../report-builder-samples';
 
 const meta: Meta<typeof ReportBuilderScreen> = { title: 'Screens/Analytics/ANL-05 · Report builder', component: ReportBuilderScreen, parameters: { layout: 'fullscreen' } };
 export default meta;
@@ -9,3 +10,11 @@ export const Grouped: S = { name: 'Grouped by department, locked columns' };
 export const WithChart: S = { name: 'Chart on', args: { chartOn: true } };
 export const Ungrouped: S = { args: { grouped: false } };
 export const Empty: S = { name: 'No rows match', args: { empty: true } };
+
+// Report builder part 2: live (scope, field access and small groups applied by the API).
+export const LiveGrouped: S = { name: 'Live · figures by department (report builder part 2)', args: { live: reportBuilderLive() } };
+export const LiveBars: S = { name: 'Live · bars', args: { live: reportBuilderLive({ plan: { ...reportBuilderLive().plan, chart: 'bar' } }) } };
+export const LiveRows: S = { name: 'Live · rows with Not shown cells', args: { live: reportBuilderLive({ plan: { ...reportBuilderLive().plan, kind: 'detail', measures: [], groupBy: [], columns: ['employee', 'department', 'gender', 'custom:band'], filters: null }, result: { state: 'ready', data: DETAIL_RESULT } }) } };
+export const LiveTooFew: S = { name: 'Live · fewer than 5 people', args: { live: reportBuilderLive({ result: { state: 'ready', data: { ...GROUPED_RESULT, total: { hidden: true }, groups: [], scope: { companyWide: false, people: null } } } }) } };
+export const LiveRefused: S = { name: 'Live · a group refused by field access', args: { live: reportBuilderLive({ result: { state: 'refused', data: null, message: "You can't group by Gender: it is hidden or masked for some people in your scope." } }) } };
+export const LiveShared: S = { name: 'Live · a report shared with me (run only)', args: { live: reportBuilderLive({ catalogue: { ...reportBuilderLive().catalogue!, can: { build: false, share: false } }, saved: { id: 'x', name: 'Headcount by department', mine: false, sharedRoleIds: [], sensitivity: 'Internal', newerDefinition: false } }) } };

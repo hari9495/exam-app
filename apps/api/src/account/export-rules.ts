@@ -17,3 +17,6 @@ export const MAX_ROWS_PER_TABLE = 50_000;
 
 /** A Postgres identifier from the catalogue, quoted. */
 export const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
+
+/** Review of custom objects part 2: a custom-object file's name could tie a Confidential value to its record, so those file rows stay out (the records go through their own redaction). */
+export const TABLE_FILTER: Readonly<Record<string, string>> = { files: `area <> 'custom-object'` };

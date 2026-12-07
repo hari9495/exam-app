@@ -46,6 +46,7 @@ import { QuestionReviewNudgesService } from '../questions/bank/review-nudges.ser
 import { SettingChangeNoticesService } from '../org-structure/setting-change-notices.service';
 
 import { ProjectsService } from '../projects/projects.service';
+import { CustomObjectsService } from '../custom-objects/custom-objects.service';
 import { ProjectCostService } from '../projects/project-cost.service';
 
 function msg(e: unknown): string {
@@ -107,6 +108,7 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
     internalApplications: InternalApplicationsService,
     scheduledExports: ScheduledExportService,
     userGroups: UserGroupsService,
+    customObjects: CustomObjectsService,
   ) {
     // Keys MUST match SWEEP_SCHEDULE ids.
     this.handlers = {
@@ -176,6 +178,8 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
       'scheduled-company-exports': () => scheduledExports.sweep(),
       // T2-G 42 (answer 2745): rule groups' members worked out again every night.
       'rule-groups': () => userGroups.sweep(),
+      // Custom objects part 2 review: files no record holds, a day after upload.
+      'custom-object-files': () => customObjects.purgeOrphanFiles(),
     };
     this.worker = logBullErrors(new Worker(SCHEDULED_SWEEPS_QUEUE_NAME, (job) => this.dispatch(job), bullOpts(this.connection)), SCHEDULED_SWEEPS_QUEUE_NAME);
     this.worker.on('failed', (job, err) => this.logger.error(`Sweep "${job?.name}" failed: ${msg(err)}`));

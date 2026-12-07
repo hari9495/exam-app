@@ -154,7 +154,8 @@ export interface ListPageProps<R> {
   onRowClick?: (r: R) => void;
   activeRowId?: string | null;
   pageSize?: number;
-  onExport?: boolean;
+  /** true: the designed Export button (stories); a function: the live export (CSV, which the API makes). */
+  onExport?: boolean | (() => void);
   /** The live app's retry for the error state (the stories show a fixed reference instead). */
   onRetry?: () => void;
   /** Drawers / dialogs opened from the list. */
@@ -212,7 +213,8 @@ export function ListPage<R>(p: ListPageProps<R>) {
         pageSize={p.pageSize}
         onRetry={p.state === 'error' ? (p.onRetry ?? (() => {})) : undefined}
         errorReference={p.state === 'error' && !p.onRetry ? 'REQ-7F3A-2291' : undefined}
-        onExport={p.onExport ? () => {} : undefined}
+        onExport={typeof p.onExport === 'function' ? p.onExport : p.onExport ? () => {} : undefined}
+        exportFormats={typeof p.onExport === 'function' ? ['csv'] : undefined}
         toolbar={
           p.filters ? (
             <FilterBar fields={p.filters} value={filters} onChange={setFilters} search={search} onSearchChange={setSearch} searchPlaceholder={p.searchPlaceholder} />

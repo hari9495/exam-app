@@ -1,0 +1,169 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ReportBuilderScreen,
+  startPlan,
+  type ReportCatalogue,
+  type ReportPlanView,
+  type ReportResult,
+  type SavedReportInfo,
+} from "@yukthix/ui/frame";
+import { apiFetch } from "./api-client";
+import { useAuth } from "./auth-context";
+import { loadState, todayIst } from "./yx-org";
+import { useToast } from "@yukthix/ui";
+
+/** The month choices for a report's period: this month and the 35 before it (YYYY-MM, newest first). */
+export function reportMonths(today: string) {
+  const [y, m] = today.slice(0, 7).split("-").map(Number) as [number, number];
+  return Array.from({ length: 36 }, (_x, i) => {
+    const d = new Date(Date.UTC(y, m - 1 - i, 1));
+    return {
+      value: d.toISOString().slice(0, 7),
+      label: d.toLocaleDateString("en-GB", {
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      }),
+    };
+  });
+}
+
+type Saved = SavedReportInfo & { plan: ReportPlanView; version: number };
+
+// Analytics › Report builder (ANL-05, report builder part 2): a new report, or a saved one (`id`). The API checks the
+// plan, cuts it to the person's scope, applies field access and hides small groups; this page only holds the choices.
+export function ReportBuilderPage({ id }: { id?: string }) {
+  const { accessToken } = useAuth();
+  const router = useRouter();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const months = useMemo(() => reportMonths(todayIst()), []);
+  const auth = accessToken ?? undefined;
+  const cat = useQuery<ReportCatalogue>({
+    queryKey: ["reports", "builder"],
+    queryFn: () => apiFetch("/analytics/reports/builder", {}, auth),
+    enabled: Boolean(accessToken),
+    retry: false,
+  });
+  const saved = useQuery<Saved>({
+    queryKey: ["reports", "saved", id],
+    queryFn: () => apiFetch(`/analytics/reports/${id}`, {}, auth),
+    enabled: Boolean(accessToken && id),
+    retry: false,
+  });
+  const [plan, setPlan] = useState<ReportPlanView | null>(null);
+  const [asked, setAsked] = useState<ReportPlanView | null>(null);
+  // A saved report starts from its plan; a new one from the first source the person may use.
+  useEffect(() => {
+    if (plan) return;
+    if (id && saved.data) setPlan(saved.data.plan);
+    else if (!id && cat.data?.sources[0])
+      setPlan(startPlan(cat.data.sources[0], months));
+  }, [id, saved.data, cat.data, plan, months]);
+  // A saved report runs as soon as it opens (with the viewer's own rights); a new one when Run is pressed.
+  useEffect(() => {
+    if (id && saved.data && !asked) setAsked(saved.data.plan);
+  }, [id, saved.data, asked]);
+  const runKey = JSON.stringify(asked);
+  const result = useQuery<ReportResult>({
+    queryKey: ["reports", "run", id ?? "new", runKey],
+    // A saved report the person may only run (shared with them) runs by its id; the builder sends the plan.
+    queryFn: () =>
+      id &&
+      saved.data &&
+      !saved.data.mine &&
+      JSON.stringify(saved.data.plan) === runKey
+        ? apiFetch(`/analytics/reports/${id}/run`, { method: "POST" }, auth)
+        : apiFetch(
+            "/analytics/reports/run",
+            { method: "POST", body: JSON.stringify({ plan: asked }) },
+            auth,
+          ),
+    enabled: Boolean(accessToken && asked),
+    retry: false,
+  });
+  const err = result.error as (Error & { status?: number }) | null;
+  const save = useMutation({
+    mutationFn: ({ name, roles }: { name: string; roles: string[] }) =>
+      id && saved.data
+        ? apiFetch(
+            `/analytics/reports/${id}`,
+            {
+              method: "PUT",
+              body: JSON.stringify({ name, plan, version: saved.data.version }),
+            },
+            auth,
+          )
+        : apiFetch(
+            "/analytics/reports",
+            {
+              method: "POST",
+              body: JSON.stringify({ name, plan, sharedRoleIds: roles }),
+            },
+            auth,
+          ),
+    onSuccess: (r: Saved) => {
+      void qc.invalidateQueries({ queryKey: ["reports"] });
+      void qc.invalidateQueries({ queryKey: ["library"] });
+      toast({ tone: "success", title: `Saved ${r.name}` });
+      if (!id) router.push(`/yx/analytics/builder/${r.id}`);
+    },
+  });
+  const share = useMutation({
+    mutationFn: (roleIds: string[]) =>
+      apiFetch(
+        `/analytics/reports/${id}/sharing`,
+        { method: "PUT", body: JSON.stringify({ roleIds }) },
+        auth,
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["reports", "saved", id] });
+      toast({ tone: "success", title: "Sharing saved" });
+    },
+  });
+  const state = loadState(cat, ...(id ? [saved] : []));
+  return (
+    <ReportBuilderScreen
+      live={{
+        state: state === "ready" && !plan ? "loading" : state,
+        onRetry: () => void (cat.refetch(), id && saved.refetch()),
+        catalogue: cat.data ?? null,
+        plan: plan ?? {
+          v: 1,
+          source: "",
+          kind: "grouped",
+          measures: [],
+          columns: [],
+          filters: null,
+          groupBy: [],
+          period: { from: months[1]!.value, to: months[1]!.value },
+          sort: null,
+          chart: "table",
+        },
+        onPlan: setPlan,
+        months,
+        onRun: () =>
+          plan && JSON.stringify(plan) === runKey
+            ? void result.refetch()
+            : setAsked(plan),
+        // A field the person may not use (field access) or a limit is refused with its reason: shown as such.
+        result: !asked
+          ? { state: "idle", data: null }
+          : result.isError
+            ? err?.status === 400 || err?.status === 429
+              ? { state: "refused", data: null, message: err.message }
+              : { state: "error", data: null }
+            : result.isFetching || !result.data
+              ? { state: "loading", data: null }
+              : { state: "ready", data: result.data },
+        saved: id && saved.data ? saved.data : null,
+        onSave: (name, roles) => save.mutateAsync({ name, roles }),
+        onShare: (roles) => share.mutateAsync(roles),
+      }}
+    />
+  );
+}

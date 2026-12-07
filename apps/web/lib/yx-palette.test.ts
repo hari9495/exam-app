@@ -63,6 +63,14 @@ describe('buildPalette', () => {
     expect(p.targets.get('person:p1')?.recent).toEqual({ label: 'Arjun Mehta', type: 'person', href: '/yx/people/directory?q=Arjun' });
   });
 
+  it('item 103 part 2: custom object records (as the server sent them) under #, remembered as a record', () => {
+    const search = { people: [], candidates: [], requests: [], tickets: [], records: [{ id: 'v1', label: 'KA01', secondary: 'Van', href: '/yx/objects/van?id=v1' }] };
+    const p = buildPalette(input({ typed: 'ka01', search }));
+    expect(labels(p, 'Requests and tickets')).toEqual(['KA01']);
+    expect(p.targets.get('record:v1')?.recent).toEqual({ label: 'KA01', type: 'record', href: '/yx/objects/van?id=v1' });
+    expect(labels(buildPalette(input({ typed: 'ka01', search: { people: [], candidates: [], requests: [], tickets: [] } })), 'Requests and tickets')).toEqual([]);
+  });
+
   it('a recent page the person can no longer open is dropped', () => {
     const p = buildPalette(input({ recent: [{ label: 'Runs', type: 'page', href: '/yx/payroll/runs' }] }));
     expect(headings(p)).not.toContain('Recent');

@@ -1211,3 +1211,33 @@ Three read-only reviewers checked about 480 answers (2004 to 3099) against test/
 - 3112 (2510): no real company data exists anywhere yet, so removing the /v2 holiday script was safe.
 - For the CA: the PF ceiling ₹25,000 from 17 Sep 2026 still needs an official source; checklist item 56 reworded (FBP claims not taxed until the CA confirms).
 - Founder answer (7 Dec 2026): "ok for 3100-3112".
+
+## Plans and billing answers (7 Dec 2026; founder answer "ok for 3113-3136")
+
+Checked against the website (apps/site pricing, calculator, switch pages), the 4 Dec usage-control and company-onboarding briefs, and research on Zoho, Keka, greytHR, Freshworks, HubSpot, Workable, Greenhouse, HackerRank, TestGorilla and the RBI 2026 e-mandate rules. Design note: plans-billing-design.md.
+
+- 3113: HR stays one product at ₹96, everything included. Separate HR app prices only after a website and brand change, with 6 months' notice and no customer losing a feature.
+- 3114: an automatic discount when a company holds 2 or more products, shown on the pricing page first. Replaces the 18 Nov "one price for everything" (Hire is per recruiter, Assess per attempt). The name "One" needs a brand decision.
+- 3115: wording "Switch to YukthiX One"; never "plan". A refusal says "... is not switched on for your company".
+- 3116: Assess is charged per test attempt started, full price; proctoring has no extra charge. Bought attempts end at month end, no rollover; an invitation still open at month end keeps its place into the next month (site promise).
+- 3117: pay in advance; the invoice shows the quantities bought, not a list of people.
+- 3118: ₹96 per recruiter seat for every company, HR included. Hiring managers who only raise requisitions or review, and interviewers who only give feedback, are free. Posting jobs or moving candidates needs a seat.
+- 3119: Service Desk hidden and not charged until its price is on the website.
+- 3120: monthly by default, no lock-in; yearly prepay by bank transfer at the same price, no yearly discount (site promise; competitors give 16-20%).
+- 3121: staff-recorded bank transfers first; e-NACH ready when paid switch-on opens. Card/UPI autopay only up to ₹15,000 a debit (RBI 2026, above that each debit needs approval), 24-hour pre-debit notice. US dollars through Razorpay international first; Stripe only if India access is granted (invite only). Reverses answer 1971.
+- 3122: remove the old plan code, the "Consider upgrading your plan" email, the old candidate limit and staff plan routes; keep the plans table only for the AI usage limit.
+- 3123: trial of an extra product: 30 days, once per product.
+- 3124: the first-month minimum is charged only for the days live.
+- 3125: update PLT-19 in the kit first (HR, Hire, Assess at ₹96, quantities, buy more, payment method, no "plan"), then make it the one live billing page.
+- 3126: due 7 days after the invoice date; the invoice email is the first reminder; then on the due date, +3 and +7 days.
+- 3127: greytHR switch page said recruiting was in the ₹96. Fixed 7 Dec 2026 (recruiting is Hire, ₹96 a recruiter seat).
+- 3128: test attempts are always full price (see 3116); the site fine print says so.
+- 3129: one price for every payment method; no card surcharge, no 2% bank discount; remove "no card fee" from the calculator.
+- 3130: band pricing, the yearly discount and the ₹799 Service Desk founding offer are retired.
+- 3131: lowering numbers: monthly payers from the next month; yearly payers at renewal, no cash refund. Buying more mid-year is charged for the months left.
+- 3132: a "one product only" design (Hire-only and Assess-only home, menu and settings in the kit first; users without employee records; the hired handover; adding HR later). Built with billing steps 0b and 2.
+- 3133: when a company drops back to one product, the multi-product discount ends from the next month.
+- 3134: customers may deduct TDS; record the amount kept back and close the invoice when the TDS certificate arrives, so reminders don't go out wrongly.
+- 3135: Hire-only hired handover: a webhook to the customer's HR system plus a download, both keeping the candidate id, with a duplicate check; when HR is added later, "convert to employee".
+- 3136: a product the company does not hold is refused by the server (APP_NOT_HELD), not just hidden in menus.
+- For the CA: TDS section (s.393 entry 6(iii)) and rate 2% or 10%; SAC code (998314 / 998315 / 997331); place of supply; invoice number at most 16 characters, new series each financial year; credit notes by 30 Nov of the next year; e-invoicing above ₹5 crore turnover; how long to keep billing records. For Razorpay: the e-NACH limit.

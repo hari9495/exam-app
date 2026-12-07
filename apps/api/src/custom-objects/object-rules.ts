@@ -16,14 +16,18 @@ export const OBJECT_LIMITS = {
   floored: 10, // Special and statutory fields
   records: 100_000,
   recordBytes: 64 * 1024,
+  relations: 10, // links to other objects' records
+  files: 10, // file fields (one file each)
 } as const;
 
 export const SCOPE_MODELS = ['follows_person', 'owner', 'entity', 'restricted'] as const;
 export type ScopeModel = (typeof SCOPE_MODELS)[number];
 export const DATA_CLASSES = ['public', 'internal', 'personal', 'confidential', 'special'] as const;
 export type DataClass = (typeof DATA_CLASSES)[number];
-/** Part 1 field types: the forms engine's, without files and the desk's own pickers (files and object links: part 2). */
-export const OBJECT_FIELD_TYPES = ['text', 'textarea', 'number', 'email', 'phone', 'url', 'date', 'choice', 'multi_choice', 'checkbox', 'person', 'location', 'cost_centre', 'formula'] as const;
+/** The forms engine's types, without the desk's own pickers; part 2 adds a link to another object's record and a file. */
+export const OBJECT_FIELD_TYPES = ['text', 'textarea', 'number', 'email', 'phone', 'url', 'date', 'choice', 'multi_choice', 'checkbox', 'person', 'location', 'cost_centre', 'formula', 'record', 'file'] as const;
+/** Types whose masked value is a fixed mark (the last four of an id, a date or a choice would be the value itself). */
+const FIXED_MASK: FormFieldType[] = ['date', 'choice', 'multi_choice', 'checkbox', 'number', 'person', 'location', 'cost_centre', 'record', 'file'];
 export const OBJECT_KEY = /^[a-z][a-z0-9_]{1,39}$/;
 const UNIQUE_TYPES: FormFieldType[] = ['text', 'number', 'email', 'phone'];
 const INDEX_SLOT: Partial<Record<FormFieldType, 'text' | 'num' | 'date'>> = { text: 'text', email: 'text', phone: 'text', choice: 'text', number: 'num', date: 'date' };
@@ -47,6 +51,8 @@ export interface ObjectField {
   unique: boolean;
   indexed: boolean;
   slot: Slot | null;
+  /** A 'record' field: the object whose records it links to (a lookup; part 2). */
+  relation?: { to: string };
 }
 export interface ObjectDefinition {
   form: FormDef;
@@ -61,7 +67,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
  */
 export function parseObjectDefinition(input: unknown): ObjectDefinition {
   if (!isObj(input)) throw new RuleError('The definition is not in the expected shape.');
-  const extras = new Map<string, { dataClass: unknown; statutory: unknown; unique: unknown; indexed: unknown }>();
+  const extras = new Map<string, { dataClass: unknown; statutory: unknown; unique: unknown; indexed: unknown; relation: unknown }>();
   const sections = Array.isArray(input.sections) ? input.sections : [];
   const stripped = {
     sections: sections.map((s) => {
@@ -70,21 +76,21 @@ export function parseObjectDefinition(input: unknown): ObjectDefinition {
         ...s,
         fields: s.fields.map((f) => {
           if (!isObj(f)) return f;
-          const { dataClass, statutory, unique, indexed, ...rest } = f;
-          if (typeof f.key === 'string') extras.set(f.key, { dataClass, statutory, unique, indexed });
+          const { dataClass, statutory, unique, indexed, relation, ...rest } = f;
+          if (typeof f.key === 'string') extras.set(f.key, { dataClass, statutory, unique, indexed, relation });
           return rest;
         }),
       };
     }),
     rules: input.rules ?? [],
   };
-  const form = parseForm(stripped, { limits: { fields: OBJECT_LIMITS.fields, options: OBJECT_LIMITS.options } });
+  const form = parseForm(stripped, { allowFiles: true, allowRecords: true, limits: { fields: OBJECT_LIMITS.fields, options: OBJECT_LIMITS.options } });
   const all = form.sections.flatMap((s) => s.fields);
   const fields: ObjectField[] = all
     .filter((f) => f.type !== 'separator')
     .map((f) => {
       if (!(OBJECT_FIELD_TYPES as readonly string[]).includes(f.type)) throw new RuleError(`"${f.label}": this type is not offered on objects yet.`);
-      const x = extras.get(f.key) ?? { dataClass: undefined, statutory: undefined, unique: undefined, indexed: undefined };
+      const x = extras.get(f.key) ?? { dataClass: undefined, statutory: undefined, unique: undefined, indexed: undefined, relation: undefined };
       const dataClass = (x.dataClass ?? 'internal') as DataClass;
       if (!(DATA_CLASSES as readonly string[]).includes(dataClass)) throw new RuleError(`"${f.label}": choose a data class.`);
       const cat = sensitiveCategory(f.label);
@@ -96,12 +102,23 @@ export function parseObjectDefinition(input: unknown): ObjectDefinition {
       if (unique && (!UNIQUE_TYPES.includes(f.type) || level >= DATA_CLASSES.indexOf('personal'))) throw new RuleError(`"${f.label}": only a Public or Internal text, number, email or phone field can be unique.`);
       if (indexed && (!INDEX_SLOT[f.type] || dataClass === 'confidential' || dataClass === 'special' || statutory)) throw new RuleError(`"${f.label}": only a text, choice, number or date field below Confidential can be filtered on.`);
       if ((dataClass === 'special' || statutory) && f.type === 'formula') throw new RuleError(`"${f.label}": a formula cannot be Special or statutory.`);
-      return { key: f.key, label: f.label, type: f.type, dataClass, statutory, unique, indexed, slot: null };
+      // A link or a file is an id: encrypting it hides nothing, so such a field is at most Confidential (its file's own
+      // access follows the field: a viewer below View on the field never opens the file).
+      if ((dataClass === 'special' || statutory) && (f.type === 'record' || f.type === 'file')) throw new RuleError(`"${f.label}": a link or a file is at most Confidential.`);
+      let relation: ObjectField['relation'];
+      if (f.type === 'record') {
+        const to = isObj(x.relation) ? x.relation.to : undefined;
+        if (typeof to !== 'string' || !OBJECT_KEY.test(to)) throw new RuleError(`"${f.label}": choose the object it links to.`);
+        relation = { to };
+      } else if (x.relation !== undefined) throw new RuleError(`"${f.label}": only a link field links to another object.`);
+      return { key: f.key, label: f.label, type: f.type, dataClass, statutory, unique, indexed, slot: null, ...(relation ? { relation } : {}) };
     });
   const count = (p: (f: ObjectField) => boolean) => fields.filter(p).length;
   if (count((f) => f.indexed) > OBJECT_LIMITS.indexed) throw new RuleError(`An object has up to ${OBJECT_LIMITS.indexed} fields to filter on.`);
   if (count((f) => f.unique) > OBJECT_LIMITS.unique) throw new RuleError(`An object has up to ${OBJECT_LIMITS.unique} unique fields.`);
   if (count((f) => f.dataClass === 'special' || f.statutory) > OBJECT_LIMITS.floored) throw new RuleError(`An object has up to ${OBJECT_LIMITS.floored} Special or statutory fields.`);
+  if (count((f) => f.type === 'record') > OBJECT_LIMITS.relations) throw new RuleError(`An object has up to ${OBJECT_LIMITS.relations} links to other objects.`);
+  if (count((f) => f.type === 'file') > OBJECT_LIMITS.files) throw new RuleError(`An object has up to ${OBJECT_LIMITS.files} file fields.`);
   // A formula that reads a Special or statutory field would give it away (3072: never searchable or reported either).
   const floored = new Set(fields.filter((f) => f.dataClass === 'special' || f.statutory).map((f) => f.key));
   const refs = (x: NonNullable<FormField['formula']>): string[] => x.args.flatMap((a) => ('op' in a ? refs(a) : 'field' in a ? [a.field] : []));
@@ -147,7 +164,7 @@ export function objectGovernedField(object: { key: string; label: string }, f: O
     statutory: f.statutory || undefined,
     floorKey: objectKey(object.key, 'special'),
     baseKeys: [objectKey(object.key, 'view')],
-    fixedMask: ['date', 'choice', 'multi_choice', 'checkbox', 'number', 'person', 'location', 'cost_centre'].includes(f.type),
+    fixedMask: FIXED_MASK.includes(f.type),
   };
 }
 
@@ -175,7 +192,7 @@ export function redactRecord(def: ObjectDefinition, values: Record<string, unkno
     // A Special value comes in already masked (its stored mark): kept as it is, never masked twice.
     if (level === 'masked' && f.dataClass === 'special' && typeof v === 'string' && v.startsWith('••••')) out[f.key] = v;
     else if (level === 'masked') {
-      const fixed = ['date', 'choice', 'multi_choice', 'checkbox', 'number', 'person', 'location', 'cost_centre'].includes(f.type);
+      const fixed = FIXED_MASK.includes(f.type);
       out[f.key] = maskValue(Array.isArray(v) ? v.join(', ') : String(v), fixed);
     } else out[f.key] = v;
   }
@@ -184,3 +201,58 @@ export function redactRecord(def: ObjectDefinition, values: Record<string, unkno
 
 /** The value kept in the unique index: trimmed and lower case. */
 export const uniqueNorm = (v: unknown) => String(v).trim().toLowerCase().slice(0, 300);
+
+// ------------------------------------------------------------------------------------------ layouts (PLT-23)
+
+export const LAYOUT_DEVICES = ['desk', 'phone'] as const;
+export type LayoutDevice = (typeof LAYOUT_DEVICES)[number];
+export const LAYOUT_LIMITS = { sections: 12, title: 120 } as const;
+export interface LayoutSection {
+  id: string;
+  title: string;
+  columns: 1 | 2;
+  fields: { key: string; hidden?: boolean; locked?: boolean }[];
+}
+
+/**
+ * Checks a page layout against the published definition (design note §5): sections in order, each field at most once,
+ * hidden or locked. A layout only hides or locks; it never shows a field field access hides (the gate runs after it).
+ * A required field is never hidden or locked (the form could not be filled in). Fields left out show in a last section.
+ */
+export function parseLayout(def: ObjectDefinition, input: unknown): LayoutSection[] {
+  if (!Array.isArray(input) || input.length > LAYOUT_LIMITS.sections) throw new RuleError(`A layout has 1 to ${LAYOUT_LIMITS.sections} sections.`);
+  if (!input.length) throw new RuleError(`A layout has 1 to ${LAYOUT_LIMITS.sections} sections.`);
+  const byKey = new Map(def.fields.map((f) => [f.key, f]));
+  const required = new Set(def.form.sections.flatMap((s) => s.fields).filter((f) => f.required).map((f) => f.key));
+  const seen = new Set<string>();
+  const ids = new Set<string>();
+  return input.map((s, i) => {
+    if (!isObj(s) || !Array.isArray(s.fields)) throw new RuleError('A section is not in the expected shape.');
+    const id = typeof s.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(s.id) ? s.id : `s${i + 1}`;
+    if (ids.has(id)) throw new RuleError('Two sections share an id.');
+    ids.add(id);
+    const title = typeof s.title === 'string' ? s.title.trim() : '';
+    if (!title || title.length > LAYOUT_LIMITS.title || /[<>]/.test(title)) throw new RuleError(`Give each section a title of up to ${LAYOUT_LIMITS.title} characters (no < or >).`);
+    const fields = s.fields.map((x) => {
+      if (!isObj(x) || typeof x.key !== 'string' || !byKey.has(x.key)) throw new RuleError('A layout lists a field the object does not have.');
+      if (seen.has(x.key)) throw new RuleError(`"${byKey.get(x.key)!.label}" is on the layout twice.`);
+      seen.add(x.key);
+      const hidden = x.hidden === true;
+      const locked = x.locked === true;
+      if ((hidden || locked) && required.has(x.key)) throw new RuleError(`"${byKey.get(x.key)!.label}" is required, so it cannot be hidden or locked.`);
+      return { key: x.key, ...(hidden ? { hidden } : {}), ...(locked ? { locked } : {}) };
+    });
+    return { id, title, columns: s.columns === 2 ? 2 : 1, fields } as LayoutSection;
+  });
+}
+
+/** The layout to show: the saved one with fields since added (or dropped) brought in line; none saved: the form's sections. */
+export function layoutFor(def: ObjectDefinition, saved: LayoutSection[] | null): LayoutSection[] {
+  const keys = new Set(def.fields.map((f) => f.key));
+  const base: LayoutSection[] = saved?.length
+    ? saved.map((s) => ({ ...s, fields: s.fields.filter((f) => keys.has(f.key)) }))
+    : def.form.sections.map((s, i) => ({ id: s.id || `s${i + 1}`, title: s.title ?? `Section ${i + 1}`, columns: s.columns, fields: s.fields.filter((f) => keys.has(f.key)).map((f) => ({ key: f.key })) }));
+  const placed = new Set(base.flatMap((s) => s.fields.map((f) => f.key)));
+  const rest = def.fields.filter((f) => !placed.has(f.key)).map((f) => ({ key: f.key }));
+  return rest.length ? [...base, { id: '__rest', title: 'More', columns: 1, fields: rest }] : base;
+}

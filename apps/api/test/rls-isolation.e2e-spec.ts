@@ -88,6 +88,8 @@ const LATER_SUPPORT_EXCLUDED = [
   'field_access_changes',
   // Item 103: custom objects, their versions and members, records and unique values (support never reads them).
   'custom_objects', 'custom_object_versions', 'custom_object_members', 'custom_records', 'custom_record_uniques',
+  // Item 103 part 2: record links and page layouts.
+  'custom_record_links', 'custom_object_layouts',
   // T2-G 45 (answer 2744): where the company's scheduled export goes (its secret encrypted).
   'company_export_destinations',
   // T2-G 2903: the company's person tags and the tags on each person.
@@ -114,7 +116,7 @@ const LATER_SUPPORT_EXCLUDED = [
   'it_suppliers', 'asset_contracts', 'asset_contract_assets', 'asset_licences', 'asset_licence_seats', 'asset_bookings',
   // Expenses cards; performance market rates, coach and disputes.
   'expense_cards', 'expense_card_lines', 'expense_card_mappings', 'expense_card_statements',
-  'comp_market_rates', 'comp_market_surveys', 'perf_coach_dismissals', 'perf_coach_prefs', 'perf_dispute_exports', 'perf_dispute_files', 'timesheet_files', 'lookup_tables', 'lookup_rows', 'request_types', 'request_type_versions', 'custom_requests', 'custom_request_effects', 'workflows', 'workflow_versions', 'workflow_runs', 'workflow_run_steps', 'workflow_waits', 'workflow_moves', 'perf_disputes', 'perf_home_snapshots',
+  'comp_market_rates', 'comp_market_surveys', 'perf_coach_dismissals', 'perf_coach_prefs', 'perf_dispute_exports', 'perf_dispute_files', 'timesheet_files', 'lookup_tables', 'lookup_rows', 'request_types', 'request_type_versions', 'custom_requests', 'custom_request_effects', 'workflows', 'workflow_versions', 'workflow_runs', 'workflow_run_steps', 'workflow_waits', 'workflow_moves', 'report_definitions', 'report_versions', 'perf_disputes', 'perf_home_snapshots',
   // Batch C item 6: late-mark penalty waivers (they change pay); answer 2527: a manager's requests for them.
   'late_mark_waivers', 'late_mark_waiver_requests',
   // Batch F item 32: private notes about a colleague (author only, also a RESTRICTIVE author_only policy).

@@ -21,10 +21,10 @@ export const SWITCH_PAGES: SwitchPage[] = [
     slug: 'greythr',
     vendor: 'greytHR',
     title: 'Moving from greytHR to YukthiX',
-    intro: 'Bring your employees, salary history and leave across, and pay for the people you have, with performance, expenses, timesheets and recruiting included.',
+    intro: 'Bring your employees, salary history and leave across, and pay for the people you have, with performance, expenses and timesheets included.',
     facts: [
       { title: 'No 50-employee base', body: `greytHR Essential and Growth each start with a base price that covers 50 employees, even if you have fewer. YukthiX is ₹96 for each employee, with a ₹499 monthly minimum.` },
-      { title: 'Nothing sold as an add-on', body: 'On greytHR’s pricing page, performance, expenses, timesheets, GPS live tracking, SSO, API and Recruit are add-ons. In YukthiX they are part of the ₹96.' },
+      { title: 'Nothing sold as an add-on', body: 'On greytHR’s pricing page, performance, expenses, timesheets, GPS live tracking, SSO and API are add-ons. In YukthiX they are part of the ₹96. Recruiting is YukthiX Hire, ₹96 a recruiter seat.' },
       { title: 'A 30-day trial', body: 'greytHR’s trial is 7 days. Ours is 30 days, with no card.' },
     ],
     prices: {

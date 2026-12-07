@@ -16615,6 +16615,40 @@ model ReportFavourite {
   @@map("report_favourites")
 }
 
+/// Report builder part 2 (ANL-05): a built report: its owner and the company roles it is shared with (the definition,
+/// never a result). A change is a new frozen version.
+model ReportDefinition {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(100)
+  ownerUserId    String   @map("owner_user_id") @db.Uuid
+  sharedRoleIds  String[] @default([]) @map("shared_role_ids") @db.Uuid
+  status         String   @default("active") @db.VarChar(10)
+  currentVersion Int      @map("current_version")
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, id], map: "report_definitions_org_id_key")
+  @@index([organizationId, ownerUserId], map: "report_definitions_owner_idx")
+  @@map("report_definitions")
+}
+
+/// A saved report's plan (JSON, checked by parseReport) and the metric versions it pins: frozen (a trigger refuses updates).
+model ReportVersion {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  reportId       String   @map("report_id") @db.Uuid
+  version        Int
+  plan           Json
+  metricVersions Json     @default("{}") @map("metric_versions")
+  savedBy        String   @map("saved_by") @db.Uuid
+  savedAt        DateTime @default(now()) @map("saved_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, reportId, version], map: "report_versions_key")
+  @@map("report_versions")
+}
+
 /// G4 (item 21): a folder of company documents (everyone, or the document managers only).
 model CompanyDocFolder {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -16837,4 +16871,32 @@ model CustomRecordUnique {
 
   @@id([organizationId, objectId, fieldKey, valueNorm])
   @@map("custom_record_uniques")
+}
+
+/// Item 103 part 2: a record's links to another object's records and to its files (reverse lists, "restrict" on delete).
+model CustomRecordLink {
+  organizationId String @map("organization_id") @db.Uuid
+  recordId       String @map("record_id") @db.Uuid
+  fieldKey       String @map("field_key") @db.VarChar(40)
+  toType         String @map("to_type") @db.VarChar(10)
+  toId           String @map("to_id") @db.Uuid
+
+  @@id([organizationId, recordId, fieldKey, toId])
+  @@index([organizationId, toType, toId], map: "custom_record_links_to_idx")
+  @@map("custom_record_links")
+}
+
+/// Item 103 part 2 (PLT-23): an object's page layout per device (sections, order, hidden and locked fields).
+model CustomObjectLayout {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  objectId       String   @map("object_id") @db.Uuid
+  device         String   @db.VarChar(8)
+  sections       Json     @default("[]")
+  version        Int      @default(1)
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, objectId, device], map: "custom_object_layouts_object_device_key")
+  @@map("custom_object_layouts")
 }
