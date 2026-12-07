@@ -135,7 +135,9 @@ describe('buildNav: G4 report library and company documents', () => {
 
   it('Report library for a report key or a manager, never a plain employee or a support session; Company documents for everyone with a job or the key', () => {
     expect(areas(nav([], { employee: true }))).not.toContain('analytics');
-    expect(labels(nav(['expense.report.view']), 'analytics')).toEqual(['Report library', 'Schedules and exports']);
+    // Report builder part 5: the expense report key opens expense metrics too.
+    expect(labels(nav(['expense.report.view']), 'analytics')).toEqual(['Metric explorer', 'Metric catalogue', 'Report library', 'Schedules and exports']);
+    expect(labels(nav(['statutory.filing.view']), 'analytics')).toEqual(['Report library', 'Schedules and exports']);
     expect(labels(nav([], { employee: true, manager: true }), 'analytics')).toEqual(['Report library']);
     expect(labels(nav(['exports.log.view']), 'analytics')).toEqual(['Schedules and exports']);
     expect(areas(nav(['expense.report.view'], { support: true }))).not.toContain('analytics');
