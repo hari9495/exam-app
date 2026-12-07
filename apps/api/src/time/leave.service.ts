@@ -654,6 +654,8 @@ export class LeaveService implements OnModuleInit {
    * HR person also holds leave.approve over them (then it is approved at once, audited).
    */
   async applyFor(ctx: TenantContext, user: ScopeUser, employeeId: string, dto: ApplyLeaveDto) {
+    // Answer 3100: only the person applying for themselves may tell colleagues; HR applying for someone may not.
+    if (dto.notifyUserIds?.length) throw new BadRequestException('Only the person taking the leave can choose colleagues to tell.');
     const notices: Notice[] = [];
     const res = await this.forSomeone(ctx, user, employeeId, (tx, c, f, today, v, own) => this.applyIn(tx, c, f, today, dto, notices, { v, own }), dto.from);
     await this.engine.send(ctx, notices);

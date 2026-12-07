@@ -372,6 +372,8 @@ export function GroupsPart(p: {
     ...(edit && !edit.name?.trim() ? [{ fieldId: 'pg-name', message: 'Name the group.' }] : []),
     ...(edit && (!edit.cutOffDay || edit.cutOffDay < 1 || edit.cutOffDay > 28) ? [{ fieldId: 'pg-cutoff', message: 'Choose a cut-off day from 1 to 28.' }] : []),
     ...(edit && !edit.id && edit.frequency !== 'monthly' && !/^\d{4}-\d{2}-\d{2}$/.test(edit.anchorDate ?? '') ? [{ fieldId: 'pg-anchor', message: 'Choose the first day of a pay period.' }] : []),
+    // Answer 3101 (wage-slip rules): payslips are shown by the day before pay day.
+    ...(edit && (edit.releaseDay ?? 0) > 0 && (edit.releaseDay ?? 0) >= (edit.payDay ?? 0) ? [{ fieldId: 'pg-release', message: 'Show payslips by the day before pay day.' }] : []),
   ]);
   const addEarly = useTooEarly([...(!pick.length ? [{ fieldId: 'pg-search', message: 'Find and tick the people to add.' }] : []), ...(!from ? [{ fieldId: 'pg-from', message: 'Choose the date they join the group.' }] : [])]);
   const show = (g: PayGroup) => {
@@ -488,7 +490,7 @@ export function GroupsPart(p: {
               <Select value={String(edit.payDay ?? 0)} onChange={(v) => v && setEdit({ ...edit, payDay: Number(v) })} options={PAY_DAYS} />
             </FormField>
             {/* Enterprise E5 (O17, answer 2657). */}
-            <FormField id="pg-release" label="Payslips shown to employees" helper="Published payslips stay hidden until then; publishing early needs a reason.">
+            <FormField id="pg-release" label="Payslips shown to employees" helper="By the day before pay day. Published payslips stay hidden until then; publishing early needs a reason." error={groupEarly.errorOf('pg-release')}>
               <Select value={String(edit.releaseDay ?? 0)} onChange={(v) => v && setEdit({ ...edit, releaseDay: Number(v) })} options={RELEASE_DAYS} />
             </FormField>
             <FormField id="pg-basis" label="Day basis for proration" required>
