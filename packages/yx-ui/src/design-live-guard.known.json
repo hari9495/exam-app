@@ -83,7 +83,6 @@
     "proctoring: MetricCatalogueScreen",
     "proctoring: ProctorPlannerScreen",
     "proctoring: ProctoringSettingsScreen",
-    "proctoring: ReportBuilderScreen",
     "proctoring: SlotCalendarScreen",
     "proctoring: TestCentresScreen",
     "settings: MobileCustomRequestScreen",

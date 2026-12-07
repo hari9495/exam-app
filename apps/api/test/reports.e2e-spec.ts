@@ -1047,10 +1047,14 @@ describe("Report builder part 2: built reports", () => {
     await api("viewer", "post", `/library/reports/built.${shared.id}/favourite`)
       .send({ on: true })
       .expect(200);
-    // Removing it takes it out of every list.
-    await api("viewer", "delete", `/analytics/reports/${shared.id}`).expect(
-      404,
-    );
+    // Only the owner removes it (a person it is shared with is told so); removing it takes it out of every list.
+    expect(
+      (
+        await api("viewer", "delete", `/analytics/reports/${shared.id}`).expect(
+          403,
+        )
+      ).body.message,
+    ).toMatch(/Only the person who made this report/);
     await api("admin", "delete", `/analytics/reports/${shared.id}`).expect(200);
     expect(
       (await api("viewer", "get", "/analytics/reports").expect(200)).body,
