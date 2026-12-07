@@ -9,6 +9,7 @@ import { FieldAccessService } from '../field-access/field-access.service';
 import { CUSTOM, customField, fieldOf } from '../field-access/field-access-rules';
 import { DIM_WORDS, METRIC_KEYS, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
 import { ShownSetsService } from './shown-sets.service';
+import { monthSets, spanOf, type PeopleSet } from './shown-sets';
 
 // Report builder part 1 (report-builder-design.md §2, §5, §7; answers 3074-3079): the metric explorer's API. The order is
 // fixed and is the security: (1) the source rows IN THE VIEWER'S SCOPE for the metric's key (inScopeSql, dated: a row
@@ -237,18 +238,24 @@ export class MetricsService {
             .map((g) => ({ ...g, name: name(g.id) }))
             .sort((a, b) => Number(a.hidden) - Number(b.hidden) || a.name.localeCompare(b.name));
       let compare: { month: string; value: number | null; hidden: boolean }[] | null = null;
+      let compareSets: PeopleSet[] = [];
       if (q.compare === 'last_year' && shown) {
         const back = (ym: string) => `${Number(ym.slice(0, 4)) - 1}${ym.slice(4)}`;
         const ly = monthEnds(back(p.from), back(p.to));
         const prev = await this.sourceRows(tx, c, v, m, ly, own, null);
         // A filter on a governed field is not carried to last year (its gate was for this period's people).
         compare = gFilter ? null : monthCells(m, ly, keep(prev.heads), keep(prev.events), monthMin);
+        if (compare) compareSets = monthSets(compare, [...keep(prev.heads), ...keep(prev.events)]);
       }
+      const months = shown ? monthCells(m, days, H, E, monthMin) : days.map((d) => ({ month: d.slice(0, 7), value: null, hidden: true }));
       // Report builder part 3 (differencing): the people behind the total and every shown group, against earlier views.
       if (shown) {
         const rows = [...H, ...E];
-        const sets: string[][] = [rows.map((r) => r.emp)];
-        for (const g of groups) if (!g.hidden) sets.push(rows.filter((r) => (r.dims[by] ?? null) === g.id).map((r) => r.emp));
+        const span = spanOf(p.from, p.to);
+        const sets: PeopleSet[] = [{ people: rows.map((r) => r.emp), span }];
+        for (const g of groups) if (!g.hidden) sets.push({ people: rows.filter((r) => (r.dims[by] ?? null) === g.id).map((r) => r.emp), span });
+        // Security review MUST 2: every month shown on the chart (and last year's) is a figure too.
+        sets.push(...monthSets(months, rows), ...compareSets);
         await this.shownSets.guard(tx, c, { metric: m.key, by, filter: filter ?? null, filterValue, from: p.from, to: p.to }, sets, min);
       }
       await audit(tx, c, 'analytics.metric.run', 'organization', org, { metric: m.key, version: m.version, by, filter: filter ?? null, from: p.from, to: p.to, rows: H.length + E.length, suppressed: tooFew });
@@ -263,7 +270,7 @@ export class MetricsService {
         // The scope chip: whose figures these are.
         scope: { people: shown ? total.size : null, companyWide },
         total: shown ? { hidden: false as const, ...total } : { hidden: true as const },
-        months: shown ? monthCells(m, days, H, E, monthMin) : days.map((d) => ({ month: d.slice(0, 7), value: null, hidden: true })),
+        months,
         compare,
         groups,
       };

@@ -39,3 +39,22 @@ export const tooClose = (a: Buffer, b: Buffer, min: number) => {
   const d = apartAtLeast(a, b);
   return d > 0 && d < min;
 };
+
+/** The people one shown figure counted and the months it covers ("YYYY-MM..YYYY-MM"). */
+export interface PeopleSet {
+  people: Iterable<string>;
+  span: string;
+}
+export const spanOf = (from: string, to: string) => `${from}..${to}`;
+const single = (span: string) => span.slice(0, 7) === span.slice(9, 16);
+/**
+ * Security review MUST 2: whether two sets are compared. A single month only with the same month (a chart's months
+ * differ from each other and from its whole period by joiners and leavers, which is not differencing); two periods of
+ * several months always, as before. A row kept before spans were stored (null) is compared with everything.
+ */
+export const comparable = (a: string, b: string | null) => b === null || a === b || (!single(a) && !single(b));
+
+/** Each shown month of a chart as its own set: the month-end heads and that month's events. */
+export function monthSets(months: readonly { month: string; hidden: boolean }[], rows: readonly { emp: string; day: string }[]): PeopleSet[] {
+  return months.filter((m) => !m.hidden).map((m) => ({ people: rows.filter((r) => r.day.slice(0, 7) === m.month).map((r) => r.emp), span: spanOf(m.month, m.month) }));
+}

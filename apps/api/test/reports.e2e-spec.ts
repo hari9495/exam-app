@@ -1444,6 +1444,37 @@ describe("Report builder part 2: built reports", () => {
     for (const k of kept) expect(Buffer.from(k.sketch).toString("latin1")).not.toContain(people.ops![0]!);
   });
 
+  it("part 3 review MUST 1 and 2: two runs sent at once cannot both pass; every month of a chart is a figure too", async () => {
+    await tenantPrisma.forTenant(asA(), async (tx) => {
+      await tx.customFieldValue.updateMany({ where: { organizationId: org.A.id, definitionId: ids.shift }, data: { valueText: "Day" } });
+      await tx.customFieldValue.updateMany({ where: { organizationId: org.A.id, definitionId: ids.shift, entityId: people.sales![0]! }, data: { valueText: "Night" } });
+    });
+    const minusOne = { filters: { all: [{ field: `custom:${ids.shift}`, op: "is", value: "Day" }] } };
+    // MUST 1: the whole company and "all minus one" sent together: the guard takes them one at a time, so one is refused.
+    await freshAdmin("diff3");
+    const both = await Promise.all([
+      api("diff3", "post", "/analytics/reports/run").send({ plan: plan(HEADS) }),
+      api("diff3", "post", "/analytics/reports/run").send({ plan: plan({ ...HEADS, ...minusOne }) }),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 400]);
+    // MUST 2: a line chart Jan-Mar shows March on its own; "March minus one person" afterwards is refused.
+    await freshAdmin("diff4");
+    const line = (await runPlan("diff4", { ...HEADS, groupBy: [], chart: "line" })).body as Grouped & { months: { month: string; hidden: boolean }[] };
+    expect(line.months.find((m) => m.month === "2026-03")?.hidden).toBe(false);
+    const march = { from: "2026-03", to: "2026-03" };
+    const refused = await api("diff4", "post", "/analytics/reports/run").send({ plan: { ...plan({ ...HEADS, groupBy: [], ...minusOne }), period: march } });
+    expect(refused.status).toBe(400);
+    expect(refused.body.message).toMatch(/fewer than 5 people apart/);
+    // The same chart under another plan (a no-op filter): the same people month by month, so it is shown; a month is
+    // compared only with the same month, never with the next one (joiners and leavers are not differencing).
+    await runPlan("diff4", { ...HEADS, groupBy: [], chart: "line", filters: { all: [{ field: "department", op: "is_not", value: ids.blr }] } }, 200);
+    // The explorer's months too (and last year's, which go through the same sets).
+    await freshAdmin("diff5");
+    await api("diff5", "get", `/metrics/series?metric=workforce.headcount&from=${P.from}&to=${P.to}&by=department&compare=last_year`).expect(200);
+    const ex = await api("diff5", "get", `/metrics/series?metric=workforce.headcount&from=2026-03&to=2026-03&by=department&where=${encodeURIComponent(`custom:${ids.shift}:Day`)}`);
+    expect(ex.status).toBe(400);
+  });
+
   it("part 3 exports: CSV and XLSX built again on the server, formula-safe, audited in the export log; never while acting", async () => {
     await freshAdmin("exp1");
     await tenantPrisma.forTenant(asA(), (tx) => tx.employee.update({ where: { id: people.ops![11]! }, data: { preferredName: '=HYPERLINK("http://evil")' } }));

@@ -16655,6 +16655,8 @@ model AnalyticsShownSet {
   organizationId String   @map("organization_id") @db.Uuid
   userId         String   @map("user_id") @db.Uuid
   planHash       String   @map("plan_hash") @db.VarChar(64)
+  /// The months counted, "YYYY-MM..YYYY-MM" (null: before the span was kept).
+  span           String?  @db.VarChar(16)
   size           Int
   sketch         Bytes
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)

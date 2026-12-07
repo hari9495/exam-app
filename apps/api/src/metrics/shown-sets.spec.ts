@@ -1,5 +1,5 @@
 import { createHmac } from 'crypto';
-import { apartAtLeast, sketchOf, tooClose } from './shown-sets';
+import { apartAtLeast, comparable, monthSets, sketchOf, spanOf, tooClose } from './shown-sets';
 
 // Report builder part 3: the differencing sketch. Hashes keyed as the service keys them (per company).
 const h = (id: string) => createHmac('sha256', 'company-key').update(id).digest('hex');
@@ -32,5 +32,32 @@ describe('shown sets (differencing)', () => {
   it('small sets: 6 people against the same 6 minus one is refused at 5', () => {
     const six = people(6, 's');
     expect(tooClose(sketchOf(six), sketchOf(six.slice(0, 5)), 5)).toBe(true);
+  });
+});
+
+describe('shown sets: which are compared, and the months of a chart', () => {
+  it('a single month only with the same month; periods of several months with each other, as before; old rows (no span) with everything', () => {
+    expect(comparable(spanOf('2026-12', '2026-12'), spanOf('2026-12', '2026-12'))).toBe(true);
+    expect(comparable(spanOf('2026-11', '2026-11'), spanOf('2026-12', '2026-12'))).toBe(false);
+    expect(comparable(spanOf('2026-01', '2026-12'), spanOf('2026-02', '2026-12'))).toBe(true);
+    expect(comparable(spanOf('2026-01', '2026-12'), spanOf('2026-12', '2026-12'))).toBe(false);
+    expect(comparable(spanOf('2026-12', '2026-12'), null)).toBe(true);
+  });
+
+  it('each shown month is its own set (its heads and events); a hidden month is not a figure', () => {
+    const rows = [
+      { emp: 'a', day: '2026-11-30' },
+      { emp: 'b', day: '2026-11-30' },
+      { emp: 'a', day: '2026-12-31' },
+      { emp: 'x', day: '2026-12-04' },
+    ];
+    const sets = monthSets(
+      [
+        { month: '2026-11', hidden: true },
+        { month: '2026-12', hidden: false },
+      ],
+      rows,
+    );
+    expect(sets).toEqual([{ people: ['a', 'x'], span: '2026-12..2026-12' }]);
   });
 });
