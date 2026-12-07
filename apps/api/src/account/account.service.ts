@@ -9,6 +9,8 @@ import { BillingCheckoutService } from '../billing/billing-checkout.service';
 import { FileStore } from '../documents/file-store';
 import { SYSTEM_ADMIN_ROLE } from '../users/system-admins';
 import { MAX_ROWS_PER_TABLE, exportColumn, exportTable, ident } from './export-rules';
+import { CustomObjectsService } from '../custom-objects/custom-objects.service';
+import { RECORD_TABLES } from '../custom-objects/records.repository';
 
 const PLATFORM = { organizationId: null, isSuperAdmin: true };
 export const EXPORT_HOURS_KEY = 'account.export.link_hours';
@@ -42,6 +44,7 @@ export class AccountService {
     private readonly usage: UsageService,
     private readonly checkout: BillingCheckoutService,
     private readonly files: FileStore,
+    private readonly objects: CustomObjectsService,
   ) {}
 
   private systemAdmin(user: AccountUser) {
@@ -112,12 +115,17 @@ export class AccountService {
     await inCompany(
       this.tenantPrisma,
       ctx,
-      async (tx) => {
+      async (tx, c) => {
         for (const [table, columns] of byTable) {
+          // Custom records go through their own redaction below; the unique index is derived from them.
+          if (RECORD_TABLES.includes(table)) continue;
           const list = await tx.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT ${columns.map(ident).join(', ')} FROM ${ident(table)} WHERE organization_id::text = $1 LIMIT ${MAX_ROWS_PER_TABLE + 1}`, organizationId);
           if (list.length > MAX_ROWS_PER_TABLE) (cut.push(table), list.pop());
           if (list.length) (tables[table] = list, (rows += list.length));
         }
+        const records = await this.objects.exportRows(tx, c, MAX_ROWS_PER_TABLE + 1);
+        if (records.length > MAX_ROWS_PER_TABLE) (cut.push(RECORD_TABLES[0]), records.pop());
+        if (records.length) (tables[RECORD_TABLES[0]] = records, (rows += records.length));
       },
       { timeout: 120_000 },
     );

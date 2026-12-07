@@ -27,6 +27,7 @@ export default function YxWorkflowsPage() {
         onOpen: (id) => router.push(`/yx/settings/workflows/${encodeURIComponent(id)}`),
         onCreate: (input) => write<{ id: string }>('', 'POST', input),
         onTemplates: () => router.push('/yx/settings/workflows/templates'),
+        onDraftWithAi: () => router.push('/yx/settings/workflows/ai'),
       }}
     />
   );

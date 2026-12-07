@@ -66,6 +66,7 @@ describe('Approvals inbox (founder review 30 Sep 2026)', () => {
     expect(screen.getByText('Hotel stay · Hosur')).toBeInTheDocument();
     expect(screen.queryByText('Casual leave · 2 days')).toBeNull();
     await u.click(within(kinds).getByRole('radio', { name: 'All · 7' }));
+    // All seven again, on one page.
     expect(screen.getByText('Casual leave · 2 days')).toBeInTheDocument();
   });
 

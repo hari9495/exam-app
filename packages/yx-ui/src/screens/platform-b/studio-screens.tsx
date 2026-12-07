@@ -1,5 +1,6 @@
 // P22 Workflow Studio & AI assistant: PLT-55…64.
 import { LiveTryDrawer, type LiveTry } from './try-live';
+import { AiBuildLive, type LiveAiBuild } from './ai-build-live';
 import { LiveTemplateGallery, LiveWorkflowStudio, LiveWorkflowVersions, type LiveTemplates, type LiveWorkflowStudio as LiveStudio, type LiveWorkflowVersions as LiveVersions } from './workflows-live';
 import { useState, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, Code, Lock, Pause, Play, RotateCcw, SkipForward, Square, Undo2, Workflow } from 'lucide-react';
@@ -491,11 +492,16 @@ export interface LiveRunLog {
   onToggle: (id: string, on: boolean) => Promise<unknown>;
   onPauseAll: () => Promise<{ paused: number }>;
 }
+/** A workflow step's state in the run detail (automation steps are always done). */
+export type StepState = 'done' | 'failed' | 'waiting' | 'skipped';
+const STEP_TONE: Record<StepState, 'success' | 'danger' | 'warning' | 'neutral'> = { done: 'success', failed: 'danger', waiting: 'warning', skipped: 'neutral' };
+const STEP_LABEL: Record<StepState, string> = { done: 'Done', failed: 'Failed', waiting: 'Waiting', skipped: 'Skipped' };
+
 export interface LiveRunDetail {
   state: 'loading' | 'ready' | 'error' | 'no-access' | 'not-found';
   onRetry: () => void;
   onBack: () => void;
-  run: (LiveRunRow & { depth: number; durationMs: number | null; steps: { type: string; result: string }[]; why: { text: string }[]; retry?: boolean }) | null;
+  run: (LiveRunRow & { depth: number; durationMs: number | null; steps: { type: string; result: string; status?: StepState }[]; why: { text: string }[]; retry?: boolean }) | null;
   /** Platform tools group 1 part 3: a failed effect of an approved request, of a kind safe to run again. */
   onRetryEffect?: () => Promise<{ status: string }>;
 }
@@ -587,7 +593,8 @@ function RetryEffect({ onRetry }: { onRetry: () => Promise<{ status: string }> }
     setBusy(true);
     try {
       const r = await onRetry();
-      toast({ tone: r.status === 'done' ? 'success' : 'error', title: r.status === 'done' ? 'Effect run again' : 'It failed again' });
+      // 'queued' (a workflow step, runner part 4): it runs again shortly through the queue.
+      toast({ tone: r.status === 'done' || r.status === 'queued' ? 'success' : 'error', title: r.status === 'done' ? 'Effect run again' : r.status === 'queued' ? 'Retry started: the step runs again shortly' : 'It failed again' });
     } catch (e) {
       toast({ tone: 'error', title: e instanceof Error && e.message ? e.message : 'That did not go through.' });
     } finally {
@@ -641,9 +648,11 @@ function RunDetailOnData({ live }: { live: LiveRunDetail }) {
             <ol className="yxp-trace">
               {run.steps.map((s, i) => (
                 <li key={`${s.type}-${i}`}>
-                  <Badge tone="success">Done</Badge>
-                  <strong>{s.type.replace(/_/g, ' ')}</strong>
-                  <span className="yxp-muted"> · {s.result}</span>
+                  <Badge tone={STEP_TONE[s.status ?? 'done']}>{STEP_LABEL[s.status ?? 'done']}</Badge>
+                  <span>
+                    <strong>{s.type.replace(/_/g, ' ')}</strong>
+                    <span className="yxp-muted"> · {s.result}</span>
+                  </span>
                 </li>
               ))}
             </ol>
@@ -929,7 +938,15 @@ yx.log(message): void`}</pre>
 /* ================================================================== PLT-62 AI build panel */
 
 // PLT-62
-export function AiBuildPanelScreen({ name, schema, flow, messages, canPublish, generating, impact }: { name: string; schema: RuleSchema; flow: Flow | null; messages: AssistantMessage[]; canPublish: boolean; generating?: boolean; impact?: string }) {
+export function AiBuildPanelScreen(props: AiBuildPanelProps | { live: LiveAiBuild }) {
+  // Workflow runner part 5: the live panel (the admin's words, the assistant's draft, saved as a draft only).
+  if ('live' in props) return <AiBuildLive live={props.live} />;
+  return <AiBuildPanelDesign {...props} />;
+}
+
+type AiBuildPanelProps = { name: string; schema: RuleSchema; flow: Flow | null; messages: AssistantMessage[]; canPublish: boolean; generating?: boolean; impact?: string };
+
+function AiBuildPanelDesign({ name, schema, flow, messages, canPublish, generating, impact }: AiBuildPanelProps) {
   return (
     <SettingsFrame active="Workflow Studio">
       <div className="yxp-studio-ai">

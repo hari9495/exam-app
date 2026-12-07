@@ -948,6 +948,8 @@ export function ApprovalsInboxScreen({ waiting, sent, history, defaultTab = 'wai
       <ListPage
         title={t('title')}
         description={t('description')}
+        // The list's normal page size: an inbox of many waiting requests genuinely needs the room (pages of 3 hid
+        // requests on later pages from managers and the walk-throughs, 7 Dec 2026).
         facts={`${t('facts', { n: items.length })}${overdue ? ` · ${t('overdue', { n: overdue })}` : ''}`}
         actions={<Button onClick={live ? () => setAway(true) : undefined}>{t('delegation')}</Button>}
         above={

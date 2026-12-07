@@ -219,7 +219,7 @@ export const PAY_SETTINGS: Record<string, { links: string[]; settings: Place[] }
 };
 
 /** Settings S-7 (answer 1321): the Organisation, Documents and Account pages that hold settings from Company rules. */
-export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[]; related?: { label: string; screenId: string }[] }> = {
+export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[]; related?: { label: string; screenId: string }[]; summary?: string }> = {
   '1.1': {
     links: [],
     settings: [
@@ -252,6 +252,15 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
     ],
   },
   '1.6': { links: [], settings: [{ section: 'Set-up hub', key: 'setup.hub.time' }, { section: 'Set-up hub', key: 'setup.hub.payroll' }] },
+  // Workflow runner part 5 (PLT-62): a company switches Draft with AI off here; the drawn links open the live rule and workflow pages.
+  // Not linked (desk walk 4 Dec 2026): the rule catalogue (no live catalogue yet; Time's policies page is not one) and the
+  // template gallery (opened from Workflows, not a menu page of its own).
+  '1.8': {
+    // The drawn summary also names rule approvals and limits, which have no live part here yet.
+    summary: 'Lookup tables, validation rules, automations and Workflow Studio, and whether your company’s AI may draft workflows.',
+    links: ['rules.lookup_tables', 'rules.validation', 'rules.automations', 'wfs.studio'],
+    settings: [{ section: 'Workflow Studio', key: 'workflow.ai_build', synonyms: ['AI assistant', 'AI draft', 'draft with AI'] }],
+  },
   '5.7': {
     links: [],
     settings: [
@@ -595,7 +604,7 @@ export function timeSettingsPage(design: SettingsPageDef, data: TimeSettingsData
   const kept = sections.filter((s) => s.settings.length > 0);
   const places = [...new Set(kept.flatMap((s) => s.settings.flatMap((d) => [...(d.scopeable ?? []), ...(d.overrides?.map((o) => o.scope) ?? [])])))];
   // The drawn note (e.g. "Changes need a second approver") describes sample data; live, the page's own state says it.
-  return { ...design, note: undefined, related: (spec as { related?: { label: string; screenId: string }[] }).related, scopes: places.length ? ['Company', ...places] : undefined, sections: kept };
+  return { ...design, ...((spec as { summary?: string }).summary ? { summary: (spec as { summary?: string }).summary } : {}), note: undefined, related: (spec as { related?: { label: string; screenId: string }[] }).related, scopes: places.length ? ['Company', ...places] : undefined, sections: kept };
 }
 
 /** The page's changes as company-wide settings, for PUT /org/settings (one each). */

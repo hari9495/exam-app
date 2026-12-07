@@ -22,8 +22,8 @@ export class PermissionProfilesController {
 
   @Get('assignable-permissions')
   @RequirePermissions('org:manage_users')
-  assignablePermissions() {
-    return this.profiles.assignablePermissions();
+  assignablePermissions(@CurrentTenant() tenant: TenantContext) {
+    return this.profiles.assignablePermissions(tenant);
   }
 
   // Permission changes are step-up actions (P12 §3, YX-IAM-02).

@@ -1161,3 +1161,32 @@ Field access follow-ups (builder 2), 4 Dec 2026:
 - 3083: HR with a Masked PAN cap can still upload a new version of that document. Suggested answer: refuse uploads below View.
 - 3084: the whole-company data export (System Admin) includes the personal-details rows. Suggested answer: keep it as the company's own data portability and say so on the export screen.
 - Founder answer (4 Dec 2026): "ok for all" (suggested answers accepted).
+
+Custom objects part 1 questions (builder 2) and the security review, 4 Dec 2026:
+- Security review of 776f056a5: owner-model create/edit/delete without keys, titleField repointable to a Special field after publish, title not field-access gated, Confidential needing less than Personal, acting seeing Personal values, the whole-company export reading records directly, unchecked location/department moves. All fixed in a671dc726 with failing-then-passing tests; re-verification before merge.
+- 3085: when an admin acts for a person, what of that person's own "follows the person" records? Revised suggested answer (after the review found acting could view): acting can view only what the acted-for person could, never Special, and never write.
+- 3086: a menu section listing the custom objects a user can open (GET /objects/available). Suggested answer: yes, in part 2.
+- 3087: the plural name defaults to name + "s". Suggested answer: keep the default but show the plural field in the New object dialog.
+- Founder answer (4 Dec 2026): "ok for all" (suggested answers accepted).
+
+Report builder design note (`report-builder-design.md`, item 105) questions, 4 Dec 2026:
+- 3074: minimum group size. Suggested answer: 5; a company may raise it, never lower it.
+- 3075: who builds and shares reports by default. Suggested answer: as the note proposes (HR and System Admins build; sharing follows each viewer's own rights).
+- 3076: export cap. Suggested answer: 50,000 rows.
+- 3077: a cap on report runs per person. Suggested answer: yes.
+- 3078: schedules go only to people inside the company. Suggested answer: yes.
+- 3079: a read replica. Suggested answer: not in the first release; a seam for later.
+- Founder answer (4 Dec 2026): "ok for all" (suggested answers accepted).
+
+Copilot design note (`copilot-design.md`, plan group 9) questions, 7 Dec 2026 (answers as in the note's last section):
+- 3090: the copilot runs on the company's AI and credits; Ask YukthiX help stays on YukthiX's account. Suggested answer: yes.
+- 3091: off by default; a System Admin switches it on for the company. Suggested answer: yes.
+- 3092: version 1 allow-list per section 4.1 (own leave, attendance, requests, policies; apply / withdraw leave, regularise, raise a request, draft a claim). Suggested answer: yes.
+- 3093: no pay figures to the model in version 1. Suggested answer: yes.
+- 3094: keep conversations 30 days after the last message (company setting 7 to 90). Suggested answer: yes.
+- 3095: YukthiX staff never read copilot conversations. Suggested answer: yes.
+- 3096: 30 turns an hour and 150 a day per person, company-adjustable within a range. Suggested answer: yes.
+- 3097: only providers that don't train on the data and process in an allowed region (India by default). Suggested answer: yes.
+- 3098: in chat apps, confirm only read answers and leave applications; everything else opens the app. Suggested answer: yes.
+- 3099: managers may ask who in their team is off, never why. Suggested answer: yes.
+- Founder answer (7 Dec 2026): "ok for all", after asking what the copilot is.

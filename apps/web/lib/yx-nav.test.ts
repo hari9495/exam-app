@@ -1,4 +1,4 @@
-import { accountLinks, activeLink, buildNav, pageLink, panelOf, samePersonInMenu, type NavInput } from './yx-nav';
+import { SETTINGS_PAGE_EDITORS, accountLinks, activeLink, buildNav, pageLink, panelOf, samePersonInMenu, type NavInput } from './yx-nav';
 
 // The menu by product area (design audit step 1). These replace the old WorkspaceShell menu tests: each link shows to
 // exactly the people who may open its page, by the same keys as before.
@@ -343,8 +343,17 @@ describe('buildNav: Settings', () => {
     expect(areas(nav(['org.structure.view']))).not.toContain('settings');
   });
 
+  it('workflow runner part 5: Rules & automations (1.8) holds Draft with AI for the settings admin; its front doors are the live workflow pages', () => {
+    const link = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'settings')?.sections.flatMap((s) => s.items).find((l) => l.label === 'Rules & automations');
+    expect(link(nav(['org.settings.manage']))?.href).toBe('/yx/settings/org/policies-rules-and-automations');
+    expect(SETTINGS_PAGE_EDITORS['1.8']).toEqual(['/yx/settings/org/policies-rules-and-automations', '/yx/settings/automations', '/yx/settings/workflows']);
+    // Negative: no page for someone without the settings key (an employee, a hiring admin).
+    expect(link(nav([]))).toBeUndefined();
+    expect(link(nav(['ats.settings.manage']))).toBeUndefined();
+  });
+
   it('the settings admin gets the S-7 pages (no retired Company rules), Countries and Translations; set-up pages follow their keys', () => {
-    expect(labels(nav(['org.settings.manage']), 'settings')).toEqual(['All settings', 'Set-up hub', 'Modules', 'Legal entities', 'Locations', 'Structure', 'Countries', 'Translations', 'Company & branding', 'Employee records', 'Set-up hub settings', 'Document types', 'Notifications', 'Policies', 'Help and tips', 'Expense settings', 'Performance settings', 'Assessment settings', 'Custom fields', 'Request types', 'Approvals', 'Access requests', 'Directory & privacy', 'Security rules', 'Onboarding & probation', 'Job changes & transfers', 'Exit & lifecycle policies', 'Assets', 'Employee relations & cases', 'Audit & data retention', 'Approval policies', 'Approval limits', 'Automations', 'Run log', 'Workflows', 'Lookup tables', 'Validation rules', 'Recycle bin', 'Attendance modes', 'Check-in & devices', 'Shifts & patterns', 'Weekly offs', 'Late & regularisation', 'Leave types', 'Holiday calendars', 'Leave year', 'Projects & timesheets', 'Visitors', 'Payroll policies', 'Payslip settings', 'Tax', 'Bonus & loan rules', 'Accounting & costing', 'Contract labour', 'Benefits & FBP', 'Hiring', 'Staffing desk']);
+    expect(labels(nav(['org.settings.manage']), 'settings')).toEqual(['All settings', 'Set-up hub', 'Modules', 'Legal entities', 'Locations', 'Structure', 'Countries', 'Translations', 'Company & branding', 'Employee records', 'Set-up hub settings', 'Rules & automations', 'Document types', 'Notifications', 'Policies', 'Help and tips', 'Expense settings', 'Performance settings', 'Assessment settings', 'Custom fields', 'Request types', 'Custom objects', 'Approvals', 'Access requests', 'Directory & privacy', 'Security rules', 'Onboarding & probation', 'Job changes & transfers', 'Exit & lifecycle policies', 'Assets', 'Employee relations & cases', 'Audit & data retention', 'Approval policies', 'Approval limits', 'Automations', 'Run log', 'Workflows', 'Jobs & errors', 'Lookup tables', 'Validation rules', 'Recycle bin', 'Attendance modes', 'Check-in & devices', 'Shifts & patterns', 'Weekly offs', 'Late & regularisation', 'Leave types', 'Holiday calendars', 'Leave year', 'Projects & timesheets', 'Visitors', 'Payroll policies', 'Payslip settings', 'Tax', 'Bonus & loan rules', 'Accounting & costing', 'Contract labour', 'Benefits & FBP', 'Hiring', 'Staffing desk']);
     // Settings 6.1 Hiring: recruiting, hiring admins and HR read it (the API decides who changes it).
     expect(labels(nav(['ats.settings.manage']), 'settings')).toEqual(['All settings', 'Hiring']);
     // AS-2 (Settings 6.5): a test owner with only the assessments settings key gets that page and nothing else.
@@ -778,6 +787,10 @@ describe('Platform tools group 3: the rules pages in Settings', () => {
     expect(activeLink(nav(['org.settings.manage']), '/yx/settings/request-types/abc')?.link.label).toBe('Request types');
     expect(link(nav(['employee.change.manage']), 'request-types')).toBeUndefined();
     expect(link(nav(['org.settings.manage'], { support: true }), 'request-types')).toBeUndefined();
+    // Item 103: Custom objects sit beside Request types for System admins (not in a support session).
+    expect(link(nav(['org.settings.manage']), 'custom-objects')?.href).toBe('/yx/settings/objects');
+    expect(link(nav(['employee.change.manage']), 'custom-objects')).toBeUndefined();
+    expect(link(nav(['org.settings.manage'], { support: true }), 'custom-objects')).toBeUndefined();
     // Group 3 part 2: lookup tables and validation rules, the same key.
     expect(link(nav(['org.settings.manage']), 'lookup-tables')?.href).toBe('/yx/settings/lookup-tables');
     expect(activeLink(nav(['org.settings.manage']), '/yx/settings/lookup-tables/abc')?.link.label).toBe('Lookup tables');

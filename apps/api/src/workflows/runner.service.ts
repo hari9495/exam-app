@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Queue, Worker } from 'bullmq';
 import { randomUUID } from 'crypto';
 import Redis from 'ioredis';
@@ -41,6 +41,10 @@ const sysCtx = (org: string): CompanyContext => ({ organizationId: org, isSuperA
 const eventKey = (recordType: string, recordId: string, trigger: string) => `${recordType}:${recordId}:${trigger}`.slice(0, 120);
 /** Postgres deadlock (40P01) or serialization failure (40001), through Prisma or raw. */
 const transient = (e: unknown) => /40P01|40001|deadlock detected|could not serialize/i.test(`${(e as { code?: string })?.code ?? ''} ${(e as Error)?.message ?? ''} ${JSON.stringify((e as { meta?: unknown })?.meta ?? '')}`);
+/** Part 4: retries per run (the retry budget) and the waits before each; a step has at most 4 attempts (0 to 3). */
+const RETRIES = 3;
+const BACKOFF_MS = [60_000, 10 * 60_000, 60 * 60_000];
+export const MAX_ATTEMPT = 3;
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
 /** The step a move leads to next (null: the run is done). */
@@ -301,20 +305,47 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
       // Two transactions crossed (a deadlock, a serialization failure): nothing was kept; the queue retries the same
       // move (its key makes that safe). Never a failed run for it.
       if (transient(e)) throw e;
-      failed = { ...at, why };
-      // The step rolled back; keep its failure under the same key (so a redelivery does nothing) and stop the run.
-      await this.inCompany(org, async (tx) => {
+      // The step rolled back; keep its failure under the same key (so a redelivery does nothing). Part 4 (3063): a step
+      // safe to repeat is retried with backoff while the run has retries left (a new attempt, a new key); else the run stops.
+      const retried = await this.inCompany(org, async (tx) => {
+        // Two workers failed the same move together: only the one that closes the move counts it (the budget is spent once).
+        const closed = await tx.workflowMove.updateMany({ where: { organizationId: org, id: moveId, status: { not: 'done' } }, data: { status: 'done', doneAt: new Date() } });
+        if (closed.count === 0) return null;
         await tx.$executeRaw`INSERT INTO workflow_run_steps (organization_id, run_id, step_id, attempt, status, idempotency_key, error, finished_at) VALUES (${org}::uuid, ${at.runId}::uuid, ${at.stepId}, ${at.attempt}, 'failed', ${`${at.runId}:${at.stepId}:${at.attempt}`}, ${why}, now()) ON CONFLICT (organization_id, idempotency_key) DO UPDATE SET status = 'failed', error = EXCLUDED.error, finished_at = now()`;
+        const run = await tx.workflowRun.findFirst({ where: { organizationId: org, id: at.runId } });
+        const safe = run ? await this.repeatSafe(tx, org, run, at.stepId) : false;
+        if (run && safe && run.retriesLeft > 0 && at.attempt < MAX_ATTEMPT) {
+          const wait = BACKOFF_MS[RETRIES - run.retriesLeft] ?? BACKOFF_MS[BACKOFF_MS.length - 1];
+          const at2 = new Date(Date.now() + wait);
+          await tx.workflowRun.update({ where: { id: run.id }, data: { status: 'retry_wait', retriesLeft: { decrement: 1 }, nextRetryAt: at2, error: why } });
+          await tx.workflowMove.createMany({ data: [{ organizationId: org, runId: run.id, stepId: at.stepId, attempt: at.attempt + 1, dueAt: at2 }], skipDuplicates: true });
+          await AuditService.recordIn(tx, sysCtx(org), { actorUserId: null, action: 'workflow.step_retry_scheduled', entityType: 'workflow', entityId: at.workflowId, metadata: { runId: at.runId, stepId: at.stepId, attempt: at.attempt + 1, at: at2.toISOString() } });
+          return true;
+        }
         await this.ledger.finishRun(tx, org, at.runId, 'failed', why);
-        await tx.workflowMove.updateMany({ where: { organizationId: org, id: moveId }, data: { status: 'done', doneAt: new Date() } });
-        await AuditService.recordIn(tx, sysCtx(org), { actorUserId: null, action: 'workflow.run_failed', entityType: 'workflow', entityId: at.workflowId, metadata: { runId: at.runId, stepId: at.stepId } });
+        await AuditService.recordIn(tx, sysCtx(org), { actorUserId: null, action: 'workflow.run_failed', entityType: 'workflow', entityId: at.workflowId, metadata: { runId: at.runId, stepId: at.stepId, attempt: at.attempt } });
+        return false;
       });
+      if (retried === false) failed = { ...at, why };
     }
     if (!failed && notices.length) await this.approvals.send(sysCtx(org), notices);
     const f = failed as { runId: string; workflowId: string; why: string } | null;
     if (f) await this.tellOwners(org, f.workflowId, f.runId, `A run failed: ${f.why.slice(0, 200)}`);
     const s = stopped as { runId: string; workflowId: string } | null;
     if (s) await this.tellOwners(org, s.workflowId, s.runId, 'A run reached a limit and was stopped.');
+  }
+
+  /**
+   * Part 4 (3063): whether a step is safe to run again. Conditions, waits, waits for events and ends change nothing; an
+   * approval step's request is written in the step's own transaction (a failure leaves none); an action only when its
+   * module lists it as repeat-safe (opt-in). A webhook step is never.
+   */
+  async repeatSafe(tx: Tx, org: string, run: { workflowId: string; version: number; recordType: string }, stepId: string): Promise<boolean> {
+    const step = await this.stepOf(tx, org, run, stepId);
+    if (!step) return false;
+    if (step.kind !== 'action') return true;
+    if (step.action.type === 'webhook') return false;
+    return Boolean(this.handler(run.recordType)?.repeatSafe?.includes(step.action.type));
   }
 
   /** Runs one step and says where the run goes next. Throws to fail the step (the caller rolls it back). */
@@ -515,6 +546,24 @@ export class WorkflowRunner implements OnModuleInit, OnModuleDestroy {
   async withdrawOpen(tx: Tx, org: string, runIds: string[], why: string) {
     const waits = await tx.workflowWait.findMany({ where: { organizationId: org, runId: { in: runIds }, status: 'open', kind: 'approval' }, select: { wfRequestId: true } });
     for (const w of waits) if (w.wfRequestId) await this.approvals.withdraw(tx, sysCtx(org), w.wfRequestId, null, why);
+  }
+
+  /** Part 4: the company's moves the queue gave up on (after its attempts), for Jobs & errors. */
+  async failedMoves(org: string) {
+    const jobs = await this.queue.getFailed(0, 500);
+    const mine = jobs.filter((j) => j?.data?.org === org);
+    const moves = mine.length ? await this.inCompany(org, (tx) => tx.workflowMove.findMany({ where: { organizationId: org, id: { in: mine.map((j) => j.data.moveId as string) } }, select: { id: true, runId: true } })) : [];
+    const runOf = new Map(moves.map((m) => [m.id, m.runId]));
+    return mine.map((j) => ({ id: String(j.id), runId: runOf.get(j.data.moveId as string) ?? null, attempts: j.attemptsMade, at: j.finishedOn ?? j.timestamp }));
+  }
+
+  /** Part 4: hands a move the queue gave up on to the queue again (its step's key keeps it once). Another company's: not found. */
+  async retryMoveJob(org: string, jobId: string): Promise<string | null> {
+    const j = await this.queue.getJob(jobId);
+    if (!j || j.data?.org !== org) throw new NotFoundException('No such job.');
+    await j.retry();
+    const m = await this.inCompany(org, (tx) => tx.workflowMove.findFirst({ where: { organizationId: org, id: j.data.moveId as string }, select: { runId: true } }));
+    return m?.runId ?? null;
   }
 
   /** Nightly: finished runs are kept 30 days (as automation runs); done moves a day. */

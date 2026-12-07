@@ -80,6 +80,11 @@ export interface RecordTypeHandler {
   /** Workflow runner (3062): the record type in words, and the scopes a workflow may be for (e.g. the company's desks). */
   label?: string;
   scopes?(tx: Tx, org: string): Promise<{ id: string; name: string }[]>;
+  /**
+   * Workflow runner part 4 (3063): the module's actions that are safe to run twice (setting a field to a value, adding a
+   * tag): only a failed step of one of these is retried. Opt-in: an action not listed is never retried.
+   */
+  repeatSafe?: readonly string[];
   /** Workflow runner part 3: the person a record is about (an approval step's route starts at their manager). */
   personOf?(tx: Tx, org: string, recordId: string): Promise<string | null>;
 }
