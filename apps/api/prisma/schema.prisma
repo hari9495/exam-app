@@ -16762,6 +16762,13 @@ model CustomObject {
   selfService      Boolean  @default(false) @map("self_service")
   /// Answer 3137: "Send changes to your webhook" for this object (a System Admin switches it).
   sendWebhooks     Boolean  @default(true) @map("send_webhooks")
+  /// Part 5: fields removed from a published version ({key, type, label, at}); values kept 30 days, then stripped.
+  archivedFields   Json     @default("[]") @map("archived_fields")
+  /// Part 5: a publish waiting for a second person ({by, at, version, reasons}).
+  pendingPublish   Json?    @map("pending_publish")
+  /// Part 5: records are deleted this many months after `retentionFrom` (a date field, or "person_left"); 0 keeps them.
+  retentionMonths  Int      @default(0) @map("retention_months") @db.SmallInt
+  retentionFrom    String?  @map("retention_from") @db.VarChar(40)
   status           String   @default("draft") @db.VarChar(10)
   publishedVersion Int?     @map("published_version")
   draft            Json     @default("{\"sections\":[],\"rules\":[]}")
@@ -16774,6 +16781,28 @@ model CustomObject {
   @@unique([organizationId, id], map: "custom_objects_org_id_key")
   @@unique([organizationId, key], map: "custom_objects_org_key_key")
   @@map("custom_objects")
+}
+
+/// Part 5: a publish applied to existing records, or values copied between two fields, in batches of 500.
+model CustomObjectJob {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  objectId       String    @map("object_id") @db.Uuid
+  kind           String    @db.VarChar(10)
+  targetVersion  Int       @map("target_version")
+  fromField      String?   @map("from_field") @db.VarChar(40)
+  toField        String?   @map("to_field") @db.VarChar(40)
+  cursor         String?   @db.Uuid
+  status         String    @default("queued") @db.VarChar(10)
+  total          Int       @default(0)
+  done           Int       @default(0)
+  skipped        Int       @default(0)
+  error          String?   @db.VarChar(300)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  @@map("custom_object_jobs")
 }
 
 model CustomObjectVersion {

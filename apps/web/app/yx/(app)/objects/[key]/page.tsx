@@ -11,7 +11,7 @@ import { usePhone } from '../../../../../lib/yx-phone';
 import { useObjects, useObjectsDownload, useObjectsWrite } from '../../../../../lib/yx-objects';
 
 type Layouts = Record<'desk' | 'phone', { sections: LiveLayoutSection[]; rules?: LiveObjectRecords['layoutRules'] }>;
-type Page = { canCreate: boolean; unlocked?: boolean; object: { key: string; label: string; pluralLabel: string }; fields: (LiveObjectField & { options?: { value: string; label: string }[] })[]; form: { sections: { fields: { key: string; required?: boolean; options?: { value: string; label: string }[] }[] }[] }; rows: LiveObjectRecord[]; total: number; layouts?: Layouts };
+type Page = { canCreate: boolean; canRestore?: boolean; unlocked?: boolean; object: { key: string; label: string; pluralLabel: string }; fields: (LiveObjectField & { options?: { value: string; label: string }[] })[]; form: { sections: { fields: { key: string; required?: boolean; options?: { value: string; label: string }[] }[] }[] }; rows: LiveObjectRecord[]; total: number; layouts?: Layouts };
 type View = NonNullable<LiveObjectRecords['views']>[number];
 type One = { record: LiveObjectRecord; canDelete: boolean; related?: LiveObjectRecords['related']; activity?: LiveObjectRecords['activity']; history?: LiveObjectRecords['history'] };
 
@@ -76,6 +76,7 @@ export default function YxObjectRecordsPage() {
         onCreate: (values) => write(base, 'POST', { values }),
         onUpdate: (rid, values, version) => write(`${base}/${encodeURIComponent(rid)}`, 'PUT', { values, version }),
         onDelete: (rid) => write(`${base}/${encodeURIComponent(rid)}/delete`, 'POST'),
+        deleted: list.data?.canRestore ? { load: () => write(`${base}/deleted`, 'GET'), onRestore: (rid) => write(`${base}/${encodeURIComponent(rid)}/restore`, 'POST') } : undefined,
         onUpload: (file) => {
           const body = new FormData();
           body.append('file', file);

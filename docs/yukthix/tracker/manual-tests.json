@@ -32181,5 +32181,115 @@
                     "status": "Not run",
                     "runs": [],
                     "ideas": []
+          },
+          {
+                    "id": "MT-103-REMOVE-FIELD",
+                    "area": "Custom objects part 5 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Objects builder: Fields tab, field drawer, Removed fields card",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test and a second System Admin; a staff user with obj.<key>.delete; one with view only.",
+                    "steps": [
+                              "Open a published object with records; open a field and press Remove field; publish.",
+                              "Open a record of that object; edit another field and save.",
+                              "Back in the builder, under Removed fields press Bring back; publish.",
+                              "Remove the field again, publish, then add a new field with the same key but another type; publish."
+                    ],
+                    "expected": "Step 1: published; the field is gone from the list and the record. Step 2: saves; nothing about the removed field. Step 3: the field shows again with the values it had. Step 4: refused: '... was removed with its ... values; bring it back as ..., or give the new field another key.'",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5.e2e-spec.ts, custom-objects-live.test.tsx (part 5).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-RETYPE",
+                    "area": "Custom objects part 5 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Objects builder: field drawer (type), Record changes tab",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test and a second System Admin; a staff user with obj.<key>.delete; one with view only.",
+                    "steps": [
+                              "Change a short text field to long text; publish; open Record changes.",
+                              "Change a date field to number; publish."
+                    ],
+                    "expected": "Step 1: published; a 'Version N applied to the records' row fills to Done with a progress bar. Step 2: refused with the way to do it (add a new field, copy the values, remove the old one).",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5.e2e-spec.ts, custom-objects-live.test.tsx (part 5).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-SECOND-PERSON",
+                    "area": "Custom objects part 5 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Objects builder: publish alert",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test and a second System Admin; a staff user with obj.<key>.delete; one with view only.",
+                    "steps": [
+                              "As System Admin 1 change a Special field to Confidential (or the scope model on Scope model tab); publish.",
+                              "Press Publish again as System Admin 1.",
+                              "Sign in as System Admin 2, open the object and press 'Publish as second person'.",
+                              "Check the audit log."
+                    ],
+                    "expected": "Step 1: toast 'Sent: another System Admin publishes this version'; a warning lists the reason. Step 2: Publish is disabled (waiting). Step 3: published; the warning goes. Step 4: the publish names both people.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5.e2e-spec.ts, custom-objects-live.test.tsx (part 5).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-COPY-VALUES",
+                    "area": "Custom objects part 5 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Objects builder: Record changes tab, Copy values dialog",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test and a second System Admin; a staff user with obj.<key>.delete; one with view only.",
+                    "steps": [
+                              "Add a number field; publish; open Record changes and press Copy values between fields.",
+                              "Choose a text field From and the number field Into; press Check.",
+                              "Press Copy N values; watch the job.",
+                              "Try copying a Confidential field into an Internal field."
+                    ],
+                    "expected": "Step 2: counts of to copy / do not fit / already filled / empty, with examples. Step 3: toast; the job finishes Done; only empty targets are filled. Step 4: refused: copy into a field of the same class or higher.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5.e2e-spec.ts, custom-objects-live.test.tsx (part 5).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-RESTORE",
+                    "area": "Custom objects part 5 (item 103), 8 Dec 2026",
+                    "screen": "People › More › <object>: Deleted drawer",
+                    "url": "http://localhost:3000/yx/objects/asset",
+                    "account": "System Admin admin@demo-org.test and a second System Admin; a staff user with obj.<key>.delete; one with view only.",
+                    "steps": [
+                              "As the user with the delete key delete a record; press Deleted in the list toolbar.",
+                              "Press Restore.",
+                              "Sign in as the view-only user and open the list."
+                    ],
+                    "expected": "Step 1: the record shows with its deleted date and its last day (30 days on). Step 2: toast 'Restored: it is back in the list'; it is in the list again. Step 3: no Deleted button.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5.e2e-spec.ts, custom-objects-live.test.tsx (part 5).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-RETENTION",
+                    "area": "Custom objects part 5 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Objects builder: Scope model tab, Keep records card",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test and a second System Admin; a staff user with obj.<key>.delete; one with view only.",
+                    "steps": [
+                              "Choose Delete records 'After \"<date field>\"' with 6 months; save the draft.",
+                              "Choose 'After the person leaves' with 12 months; save.",
+                              "Set a company legal hold (Settings › Audit) and wait for the nightly run (or ask the developer to run it)."
+                    ],
+                    "expected": "Steps 1-2: saved; audit 'retention set'. Step 3: nothing is deleted while the hold is active; after it is released, records past the time are deleted (restorable 30 days), then purged.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5.e2e-spec.ts, custom-objects-live.test.tsx (part 5).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
           }
 ]

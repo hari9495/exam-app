@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { parse as parseCsv } from 'csv-parse/sync';
@@ -12,12 +12,13 @@ import { RuleError } from '../rules-engine/conditions';
 import { checkAnswers, type Answers, type FormRule } from '../rules-engine/forms';
 import { lower, type Level } from '../field-access/field-access-rules';
 import {
-  LAYOUT_DEVICES, OBJECT_KEY, OBJECT_LIMITS, SCOPE_MODELS, checkObjectSettings, isProtected, layoutFor, layoutRuleState, objectKey, parseLayout, parseLayoutRules, parseObjectDefinition, redactRecord, uniqueNorm,
-  type LayoutDevice, type LayoutSection, type ObjectDefinition, type ObjectField, type ScopeModel, type Slot,
+  ARCHIVE_DAYS, LAYOUT_DEVICES, OBJECT_KEY, OBJECT_LIMITS, SCOPE_MODELS, checkObjectSettings, classifyChange, convertValue, isProtected, layoutFor, layoutRuleState, objectKey, parseLayout, parseLayoutRules, parseObjectDefinition, redactRecord, uniqueNorm,
+  type ArchivedField, type LayoutDevice, type LayoutSection, type ObjectDefinition, type ObjectField, type ScopeModel, type Slot,
 } from './object-rules';
 import { mayCreateSql, objectScopeSql, type ScopeObject, type ScopeWho } from './object-scope';
 import {
-  countLinksTo, countRecords, exportRecords, getRecord, holderOfFile, insertRecord, linkingRecords, listRecords, recordsByIds, searchTitles, softDeleteRecord, updateRecord, writeLinks,
+  countAllRecords, countLinksTo, countRecords, deleteRetained, deletedRecords, duplicateValues, exportRecords, getRecord, holderOfFile, insertRecord, linkingRecords, listRecords, purgeDeleted,
+  recordsAfter, recordsByIds, restoreRecord, rewriteRecord, searchTitles, softDeleteRecord, staleRecords, stripField, updateRecord, writeLinks,
   type RecordLink, type RecordRow, type RecordWrite,
 } from './records.repository';
 import { FilesService } from '../documents/files.service';
@@ -52,7 +53,18 @@ export interface ObjectSettingsInput {
   personField?: string | null;
   titleField?: string | null;
   selfService?: boolean;
+  /** Part 5: delete records this many months after `retentionFrom` (0 keeps them, the default). */
+  retentionMonths?: number;
+  retentionFrom?: string | null;
 }
+
+/** Part 5: a deleted record can be brought back this long; the nightly sweep then purges it. */
+export const RESTORE_DAYS = 30;
+/** Part 5: records a job writes in one transaction. */
+export const JOB_BATCH = 500;
+type Pending = { by: string | null; at: string; version: number; reasons: string[] };
+type Settings = { scopeModel: string; personField: string | null; titleField: string | null };
+const archivedOf = (o: Obj) => (Array.isArray(o.archivedFields) ? (o.archivedFields as unknown as ArchivedField[]) : []);
 
 @Injectable()
 export class CustomObjectsService {
@@ -108,7 +120,8 @@ export class CustomObjectsService {
   }
 
   private view(o: Obj) {
-    return { id: o.id, key: o.key, label: o.label, pluralLabel: o.pluralLabel, description: o.description, scopeModel: o.scopeModel, personField: o.personField, titleField: o.titleField, selfService: o.selfService, sendWebhooks: o.sendWebhooks, status: o.status, publishedVersion: o.publishedVersion, version: o.version, draft: o.draft, updatedAt: o.updatedAt.toISOString() };
+    return { id: o.id, key: o.key, label: o.label, pluralLabel: o.pluralLabel, description: o.description, scopeModel: o.scopeModel, personField: o.personField, titleField: o.titleField, selfService: o.selfService, sendWebhooks: o.sendWebhooks, status: o.status, publishedVersion: o.publishedVersion, version: o.version, draft: o.draft, updatedAt: o.updatedAt.toISOString(),
+      archivedFields: archivedOf(o), pendingPublish: (o.pendingPublish as Pending | null) ?? null, pendingSettings: (o.draft as { settings?: Settings }).settings ?? null, retentionMonths: o.retentionMonths, retentionFrom: o.retentionFrom };
   }
 
   list(ctx: TenantContext) {
@@ -129,7 +142,12 @@ export class CustomObjectsService {
         const d = await this.published(tx, other).catch(() => null);
         for (const f of d?.fields.filter((x) => x.type === 'record' && x.relation?.to === o.key) ?? []) incoming.push({ key: other.key, label: other.label, field: f.label });
       }
-      return { ...this.view(o), versions: versions.map((v) => ({ version: v.version, publishedAt: v.publishedAt.toISOString() })), members: members.map((m) => m.userId), limits: OBJECT_LIMITS, incoming };
+      // Part 5: the object's latest jobs (a publish applied to the records, values copied between fields) with progress.
+      const jobs = await tx.customObjectJob.findMany({ where: { organizationId: c.organizationId, objectId: o.id }, orderBy: { createdAt: 'desc' }, take: 5 });
+      return {
+        ...this.view(o), versions: versions.map((v) => ({ version: v.version, publishedAt: v.publishedAt.toISOString() })), members: members.map((m) => m.userId), limits: OBJECT_LIMITS, incoming,
+        jobs: jobs.map((j) => ({ id: j.id, kind: j.kind, version: j.targetVersion, from: j.fromField, to: j.toField, status: j.status, total: j.total, done: j.done, skipped: j.skipped, error: j.error, createdAt: j.createdAt.toISOString(), finishedAt: j.finishedAt?.toISOString() ?? null })),
+      };
     });
   }
 
@@ -174,25 +192,35 @@ export class CustomObjectsService {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const o = await this.objectOr404(tx, c.organizationId, key);
       if (o.status === 'retired') throw new ConflictException('This object is retired.');
-      // A published object's scope model, person field and title field change only with a second person (part 5): kept
-      // here. The title is a stored copy of one field, so a new title field would show old rows' values at its level.
+      // A published object's scope model, person field and title field stay as published until the next Publish (part 5):
+      // the new ones wait in the draft; Publish writes the records again (scope model and person field with a second person).
       const locked = o.publishedVersion ? { scopeModel: o.scopeModel, personField: o.personField, titleField: o.titleField } : {};
-      const n = await tx.customObject.updateMany({ where: { id: o.id, version: dto.version }, data: { ...s, ...locked, draft: (dto.definition ?? { sections: [], rules: [] }) as Prisma.InputJsonValue, version: { increment: 1 }, updatedBy: c.userId ?? null, updatedAt: new Date() } });
+      const asked: Settings = { scopeModel: s.scopeModel, personField: s.personField, titleField: s.titleField };
+      const moved = o.publishedVersion && (asked.scopeModel !== o.scopeModel || asked.personField !== o.personField || asked.titleField !== o.titleField);
+      const { settings: _ignored, ...definition } = (dto.definition ?? { sections: [], rules: [] }) as Record<string, unknown>;
+      const retention = await this.retentionOf(tx, o, dto);
+      const n = await tx.customObject.updateMany({
+        where: { id: o.id, version: dto.version },
+        data: { ...s, ...locked, ...retention, pendingPublish: Prisma.DbNull, draft: (moved ? { ...definition, settings: asked } : definition) as Prisma.InputJsonValue, version: { increment: 1 }, updatedBy: c.userId ?? null, updatedAt: new Date() },
+      });
       if (!n.count) throw new ConflictException('Someone else changed this object. Reload and try again.');
+      if (retention.retentionMonths !== o.retentionMonths || retention.retentionFrom !== o.retentionFrom) await audit(tx, c, 'custom_object.retention_set', 'custom_object', o.id, { object: o.key, months: retention.retentionMonths, from: retention.retentionFrom });
       return this.view(await tx.customObject.findFirstOrThrow({ where: { id: o.id } }));
     });
   }
 
   /** Checks the draft again and freezes it as the next version; the object is then live. Audited with the field diff. */
-  publish(ctx: TenantContext, key: string) {
-    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+  async publish(ctx: TenantContext, key: string) {
+    const done = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       const o = await this.objectOr404(tx, org, key);
       if (o.status === 'retired') throw new ConflictException('This object is retired.');
+      const was: Settings = { scopeModel: o.scopeModel, personField: o.personField, titleField: o.titleField };
+      const want: Settings = (o.draft as { settings?: Settings }).settings ?? was;
       let def: ObjectDefinition;
       try {
         def = parseObjectDefinition(o.draft);
-        checkObjectSettings(def, { scopeModel: o.scopeModel as ScopeModel, personField: o.personField, titleField: o.titleField });
+        checkObjectSettings(def, { scopeModel: want.scopeModel as ScopeModel, personField: want.personField, titleField: want.titleField });
       } catch (e) {
         throw plain(e);
       }
@@ -218,26 +246,62 @@ export class CustomObjectsService {
         }
       }
       const before = o.publishedVersion ? await this.published(tx, o).catch(() => null) : null;
+      // Part 5 (design note section 7): what this version does to the records already there.
+      let archived = archivedOf(o);
+      let change: ReturnType<typeof classifyChange> | null = null;
+      let requestedBy: string | null = null;
       if (before) {
-        // Part 1: a published field keeps its key, type and slot, and its class only tightens (the rest is part 5).
-        for (const f of before.fields) {
-          const now = def.fields.find((x) => x.key === f.key);
-          if (!now) throw new BadRequestException(`"${f.label}" is published; archiving a field comes with definition changes (part 5).`);
-          if (now.type !== f.type) throw new BadRequestException(`"${f.label}" keeps its type once published.`);
-          if (now.relation?.to !== f.relation?.to) throw new BadRequestException(`"${f.label}" keeps the object it links to once published.`);
-          if (now.slot !== f.slot || now.unique !== f.unique) throw new BadRequestException(`"${f.label}": filtering and uniqueness stay as published.`);
-          const rank = ['public', 'internal', 'personal', 'confidential', 'special'];
-          if (rank.indexOf(now.dataClass) < rank.indexOf(f.dataClass) || (f.statutory && !now.statutory)) throw new BadRequestException(`"${f.label}": a class only tightens once published (loosening needs a second person, part 5).`);
-          if (isProtected(now) !== isProtected(f)) throw new BadRequestException(`"${f.label}": moving a value into or out of the protected store comes with definition changes (part 5).`);
+        try {
+          change = classifyChange(before, def, archived, { before: was, after: want });
+        } catch (e) {
+          throw plain(e);
         }
+        if (o.retentionMonths && o.retentionFrom !== 'person_left') {
+          const rf = def.fields.find((f) => f.key === o.retentionFrom);
+          if (!rf || rf.type !== 'date' || isProtected(rf)) throw new BadRequestException(`Retention counts from "${before.fields.find((f) => f.key === o.retentionFrom)?.label ?? o.retentionFrom}": change retention before removing or changing that field.`);
+        }
+        if (o.retentionMonths && o.retentionFrom === 'person_left' && !want.personField) throw new BadRequestException('Retention counts from when the person leaves: change retention before removing the person.');
+        for (const f of change.madeUnique) {
+          const dup = await duplicateValues(tx, c, o.id, f.key, 6);
+          if (dup.length) throw new ConflictException(`"${f.label}" cannot be unique yet: ${dup.length > 5 ? 'more than 5' : dup.length} ${dup.length === 1 ? 'value is' : 'values are'} used by more than one record (${dup.slice(0, 5).join(', ')}). Change those records first.`);
+        }
+        if (change.secondPerson.length) {
+          const p = o.pendingPublish as Pending | null;
+          if (!p || p.version !== o.version) {
+            const pending: Pending = { by: c.userId ?? null, at: new Date().toISOString(), version: o.version, reasons: change.secondPerson };
+            await tx.customObject.update({ where: { id: o.id }, data: { pendingPublish: pending as unknown as Prisma.InputJsonValue } });
+            await audit(tx, c, 'custom_object.publish_requested', 'custom_object', o.id, { key, reasons: change.secondPerson });
+            return { key, pending, job: null as string | null };
+          }
+          if (!c.userId || p.by === c.userId) throw new ForbiddenException(`Another System Admin publishes this version: ${change.secondPerson.join('; ')}.`);
+          requestedBy = p.by;
+        }
+        const now = new Date().toISOString();
+        archived = [...archived.filter((a) => !change!.restored.includes(a.key)), ...change.archived.map((f) => ({ key: f.key, type: f.type, label: f.label, dataClass: f.dataClass, statutory: f.statutory, at: now }))];
       }
       const version = (o.publishedVersion ?? 0) + 1;
-      await tx.customObjectVersion.create({ data: { organizationId: org, objectId: o.id, version, definition: o.draft as Prisma.InputJsonValue, publishedBy: c.userId ?? null } });
-      await tx.customObject.update({ where: { id: o.id }, data: { status: 'active', publishedVersion: version, version: { increment: 1 }, updatedBy: c.userId ?? null, updatedAt: new Date() } });
+      const { settings: _s, ...definition } = o.draft as Record<string, unknown>;
+      await tx.customObjectVersion.create({ data: { organizationId: org, objectId: o.id, version, definition: definition as Prisma.InputJsonValue, publishedBy: c.userId ?? null } });
+      await tx.customObject.update({
+        where: { id: o.id },
+        data: { status: 'active', publishedVersion: version, ...want, archivedFields: archived as unknown as Prisma.InputJsonValue, pendingPublish: Prisma.DbNull, draft: definition as Prisma.InputJsonValue, version: { increment: 1 }, updatedBy: c.userId ?? null, updatedAt: new Date() },
+      });
+      // Records written at an older version are written again by one job (the newest version's job covers the older ones).
+      let job: string | null = null;
+      const total = change?.rewrite ? await countAllRecords(tx, c, o.id) : 0;
+      if (total) {
+        await tx.customObjectJob.updateMany({ where: { organizationId: org, objectId: o.id, kind: 'apply', status: { in: ['queued', 'running'] } }, data: { status: 'done', error: `Included in version ${version}.`, finishedAt: new Date() } });
+        job = (await tx.customObjectJob.create({ data: { organizationId: org, objectId: o.id, kind: 'apply', targetVersion: version, total, createdBy: c.userId ?? null } })).id;
+      }
       const keys = (d: ObjectDefinition | null) => new Set(d?.fields.map((f) => f.key) ?? []);
-      await audit(tx, c, 'custom_object.version_published', 'custom_object', o.id, { key, version, added: [...keys(def)].filter((k) => !keys(before).has(k)), classes: Object.fromEntries(def.fields.map((f) => [f.key, f.dataClass])) });
-      return { key, version };
+      await audit(tx, c, 'custom_object.version_published', 'custom_object', o.id, {
+        key, version, added: [...keys(def)].filter((k) => !keys(before).has(k)), classes: Object.fromEntries(def.fields.map((f) => [f.key, f.dataClass])),
+        ...(change ? { archived: change.archived.map((f) => f.key), restored: change.restored, secondPerson: change.secondPerson, requestedBy } : {}), job,
+      });
+      return { key, version, job };
     });
+    if (done.job) void this.runJobs(ctx.organizationId!).catch((e: unknown) => this.logger.warn(`Object jobs not run now (the sweep picks them up): ${(e as Error).message}`));
+    return done;
   }
 
   retire(ctx: TenantContext, key: string) {
@@ -308,7 +372,9 @@ export class CustomObjectsService {
 
   /** The record's values: `data` as kept; `protected` opened only for fields the viewer reads in full (Special decrypted). */
   private values(o: Obj, def: ObjectDefinition, row: RecordRow, levelOf: (f: ObjectField) => Level): Record<string, unknown> {
-    const out: Record<string, unknown> = { ...(row.data ?? {}) };
+    // Only the version's fields: a removed field's stored value (kept 30 days) is not an answer on the form.
+    const known = new Set(def.fields.map((f) => f.key));
+    const out: Record<string, unknown> = Object.fromEntries(Object.entries(row.data ?? {}).filter(([k]) => known.has(k)));
     for (const f of def.fields.filter(isProtected)) {
       const raw = (row.protected ?? {})[f.key];
       const level = levelOf(f);
@@ -561,7 +627,9 @@ export class CustomObjectsService {
       const out = [];
       for (const r of rows) out.push(this.shape(o, def, r, await this.levels(tx, c, o, me, r, gates.get(r.id)!, editable.has(r.id)), r.person_id ? (names.get(r.person_id) ?? null) : null, editable.has(r.id)));
       const canCreate = !me.who.acting && (me.who.systemAdmin || me.v.grants.has(objectKey(o.key, 'create')) || (o.selfService && o.scopeModel === 'follows_person' && Boolean(me.who.own)));
-      return { object: this.view(o), fields: this.fieldList(def), form: def.form, rows: await this.decorate(tx, c, user, def, out), total, totalCapped: total > 10_000, page, canCreate, unlocked: me.who.systemAdmin && !me.who.acting, layouts: await this.layoutsOf(tx, o, def, await this.roleIdsOf(tx, c, user.userId)) };
+      // Part 5: who may bring deleted records back (the list itself is cut to their delete scope).
+      const canRestore = !me.who.acting && (me.who.systemAdmin || me.v.grants.has(objectKey(o.key, 'delete')));
+      return { object: this.view(o), fields: this.fieldList(def), form: def.form, rows: await this.decorate(tx, c, user, def, out), total, totalCapped: total > 10_000, page, canCreate, canRestore, unlocked: me.who.systemAdmin && !me.who.acting, layouts: await this.layoutsOf(tx, o, def, await this.roleIdsOf(tx, c, user.userId)) };
     });
   }
 
@@ -649,9 +717,14 @@ export class CustomObjectsService {
   }
 
   /** Builds what is stored: `data` and `protected` (Special sealed, its last four kept for the mask), title, slots. */
-  private write(o: Obj, def: ObjectDefinition, recordId: string, values: Answers, place: { legalEntityId: string | null; locationId: string | null; departmentId: string | null }, version: number): RecordWrite {
+  private write(o: Obj, def: ObjectDefinition, recordId: string, values: Answers, place: { legalEntityId: string | null; locationId: string | null; departmentId: string | null }, version: number, was?: RecordRow): RecordWrite {
     const data: Record<string, unknown> = {};
     const prot: Record<string, unknown> = {};
+    // Part 5: a removed field's values stay as stored (sealed as they were) until the sweep strips them.
+    for (const a of was ? archivedOf(o) : []) {
+      if (was!.data?.[a.key] !== undefined) data[a.key] = was!.data[a.key];
+      if (was!.protected?.[a.key] !== undefined) prot[a.key] = was!.protected[a.key];
+    }
     const slots: RecordWrite['slots'] = {};
     for (const f of def.fields) {
       const v = values[f.key];
@@ -874,9 +947,9 @@ export class CustomObjectsService {
       const [ok] = await tx.$queryRaw<{ ok: boolean }[]>`SELECT ${mayCreateSql(c, me.v, me.who, { ...me.scope }, { personId, ...place })} OR ${me.who.systemAdmin && !me.who.acting} AS ok`;
       const moved = personId !== row.person_id || place.legalEntityId !== row.legal_entity_id || place.locationId !== row.location_id || place.departmentId !== row.department_id;
       if (!ok?.ok && moved) throw new ForbiddenException('You cannot move this record out of your reach.');
-      if (!(await updateRecord(tx, c, o.id, id, input.version, edit, this.write(o, def, id, values, place, o.publishedVersion!), user.userId ?? null))) throw new ConflictException('Someone else changed this record. Reload and try again.');
+      if (!(await updateRecord(tx, c, o.id, id, input.version, edit, this.write(o, def, id, values, place, o.publishedVersion!, row), user.userId ?? null))) throw new ConflictException('Someone else changed this record. Reload and try again.');
       await this.uniques(tx, org, o, def, id, values);
-      await writeLinks(tx, c, id, this.linksOf(def, values));
+      await writeLinks(tx, c, id, this.linksOf(def, values), archivedOf(o).map((a) => a.key));
       await audit(tx, c, 'custom_record.updated', 'custom_record', id, { object: o.key, fields: changed });
       await this.logChange(tx, c, o, def, id, changed, current, values, 'ui', user.userId ?? null);
       return { id, hook: changed.length ? this.hookOf(o, id, 'updated', changed) : null };
@@ -899,6 +972,270 @@ export class CustomObjectsService {
       await audit(tx, c, 'custom_record.deleted', 'custom_record', id, { object: o.key });
       return { hook: this.hookOf(o, id, 'deleted', []) };
     }));
+  }
+
+  // ------------------------------------------------------------------ part 5: restore, retention, jobs and the sweep
+
+  /** Deleted records the viewer may bring back (holders of obj.<key>.delete, within 30 days), newest first. */
+  deletedList(ctx: TenantContext, user: ScopeUser, key: string) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const o = await this.objectOr404(tx, c.organizationId, key);
+      await this.published(tx, o);
+      const me = await this.who(tx, c, user, o);
+      const rows = await deletedRecords(tx, c, o.id, objectScopeSql(c, me.v, me.who, me.scope, 'delete'), RESTORE_DAYS, 200);
+      return rows.map((r) => ({ id: r.id, title: r.title, deletedAt: r.deleted_at.toISOString(), purgeAfter: new Date(r.deleted_at.getTime() + RESTORE_DAYS * 86_400_000).toISOString() }));
+    });
+  }
+
+  /** Brings a deleted record back (its unique values must still be free). Audited; the webhook says "restored". */
+  restore(ctx: TenantContext, user: ScopeUser, key: string, id: string) {
+    return this.withHook(ctx, inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const o = await this.objectOr404(tx, c.organizationId, key);
+      const def = await this.published(tx, o);
+      const me = await this.who(tx, c, user, o);
+      if (me.who.acting) throw new ForbiddenException('Not while acting for someone else.');
+      const row = await restoreRecord(tx, c, o.id, id, objectScopeSql(c, me.v, me.who, me.scope, 'delete'), RESTORE_DAYS, user.userId ?? null);
+      if (!row) throw new NotFoundException(`No such deleted record (a record can be brought back for ${RESTORE_DAYS} days).`);
+      await this.uniques(tx, c.organizationId, o, def, id, this.rawValues(o, row));
+      await audit(tx, c, 'custom_record.restored', 'custom_record', id, { object: o.key });
+      return { id, hook: this.hookOf(o, id, 'restored', []) };
+    }));
+  }
+
+  /** The retention asked for, checked: a published date field below Confidential, or when the person leaves. */
+  private async retentionOf(tx: Tx, o: Obj, dto: ObjectSettingsInput): Promise<{ retentionMonths: number; retentionFrom: string | null }> {
+    if (dto.retentionMonths === undefined) return { retentionMonths: o.retentionMonths, retentionFrom: o.retentionFrom };
+    const months = dto.retentionMonths;
+    if (!months) return { retentionMonths: 0, retentionFrom: null };
+    const from = dto.retentionFrom ?? null;
+    if (!o.publishedVersion) throw new BadRequestException('Publish the object first: retention counts from one of its published fields.');
+    if (from === 'person_left') {
+      if (!o.personField) throw new BadRequestException('"After the person leaves" needs the Person field the record is about.');
+    } else {
+      const f = (await this.published(tx, o)).fields.find((x) => x.key === from);
+      if (!f || f.type !== 'date' || isProtected(f)) throw new BadRequestException('Count retention from a date field below Confidential, or from when the person leaves.');
+    }
+    return { retentionMonths: months, retentionFrom: from };
+  }
+
+  /** Every stored value of a record (Special opened), without removed fields: what a job writes again. */
+  private rawValues(o: Obj, row: RecordRow): Answers {
+    const gone = new Set(archivedOf(o).map((a) => a.key));
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(row.data ?? {})) if (!gone.has(k)) out[k] = v;
+    for (const [k, v] of Object.entries(row.protected ?? {})) if (!gone.has(k)) out[k] = v && typeof v === 'object' && 'enc' in v ? this.open(o.organizationId, row.id, k, (v as { enc: string }).enc) : v;
+    return out as Answers;
+  }
+
+  /** A record written again at `def` (types widened to text keep their value as text), keeping its place unless it has a person or a place field. */
+  private async rebuild(tx: Tx, c: CompanyContext, o: Obj, def: ObjectDefinition, row: RecordRow, values: Answers, version: number) {
+    for (const f of def.fields) if ((f.type === 'text' || f.type === 'textarea') && typeof values[f.key] === 'number') values[f.key] = String(values[f.key]);
+    const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
+    const placed = Boolean(personId) || def.fields.some((f) => f.type === 'location' && typeof values[f.key] === 'string');
+    const place = placed ? await this.place(tx, c, def, values, personId, null) : { legalEntityId: row.legal_entity_id, locationId: row.location_id, departmentId: row.department_id };
+    return this.write(o, def, row.id, values, place, version, row);
+  }
+
+  /**
+   * Copies one field's values into another (design note section 7: a type change is a new field filled by copying). A
+   * dry run lists the values that would not convert; the copy is a job that fills only empty targets. The target is never
+   * below the source's class (a copy never makes a value easier to read).
+   */
+  async copyValues(ctx: TenantContext, key: string, input: { from: string; to: string; dryRun: boolean }) {
+    const done = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const o = await this.objectOr404(tx, c.organizationId, key);
+      const def = await this.published(tx, o);
+      const from = def.fields.find((f) => f.key === input.from);
+      const to = def.fields.find((f) => f.key === input.to);
+      if (!from || !to || from.key === to.key) throw new BadRequestException('Choose two different fields of the published object.');
+      if (['person', 'location', 'cost_centre', 'record', 'file', 'formula'].includes(to.type)) throw new BadRequestException(`"${to.label}" is not filled by copying: choose a text, number, date, choice or yes / no field.`);
+      const rank = ['public', 'internal', 'personal', 'confidential', 'special'];
+      if (rank.indexOf(to.dataClass) < rank.indexOf(from.dataClass) || (from.statutory && !to.statutory)) throw new BadRequestException(`"${to.label}" is ${to.dataClass}, below "${from.label}" (${from.dataClass}${from.statutory ? ', statutory' : ''}): copy into a field of the same class or higher.`);
+      if (await tx.customObjectJob.count({ where: { organizationId: c.organizationId, objectId: o.id, status: { in: ['queued', 'running'] } } })) throw new ConflictException('A job is still running on this object. Wait for it to finish.');
+      const target = def.form.sections.flatMap((s) => s.fields).find((f) => f.key === to.key)!;
+      if (!input.dryRun) {
+        const total = await countRecords(tx, c, o.id);
+        const job = await tx.customObjectJob.create({ data: { organizationId: c.organizationId, objectId: o.id, kind: 'convert', targetVersion: o.publishedVersion!, fromField: from.key, toField: to.key, total, createdBy: c.userId ?? null } });
+        await audit(tx, c, 'custom_object.copy_started', 'custom_object', o.id, { object: o.key, from: from.key, to: to.key, job: job.id });
+        return { job: job.id, total };
+      }
+      // Only a Public or Internal source's values are shown as examples (the rest by record title only).
+      const showValue = rank.indexOf(from.dataClass) <= 1 && !from.statutory;
+      let cursor: string | null = null, copy = 0, filled = 0, empty = 0, fail = 0;
+      const examples: { recordId: string; title: string | null; value: string | null }[] = [];
+      for (let round = 0; round * JOB_BATCH < OBJECT_LIMITS.records; round++) {
+        const rows: RecordRow[] = await recordsAfter(tx, c, o.id, cursor, JOB_BATCH);
+        for (const row of rows) {
+          const values = this.rawValues(o, row);
+          const v = values[from.key];
+          if (v === undefined || v === null || v === '') empty++;
+          else if (values[to.key] !== undefined && values[to.key] !== null && values[to.key] !== '') filled++;
+          else {
+            const cand = convertValue(v, target);
+            if (cand !== undefined && !checkAnswers(def.form, { ...values, [to.key]: cand as never }).errors[to.key]) copy++;
+            else {
+              fail++;
+              if (examples.length < 20) examples.push({ recordId: row.id, title: row.title, value: showValue ? String(Array.isArray(v) ? v.join(', ') : v).slice(0, 80) : null });
+            }
+          }
+        }
+        cursor = rows.at(-1)?.id ?? cursor;
+        if (rows.length < JOB_BATCH) break;
+      }
+      return { dryRun: true, copy, alreadyFilled: filled, empty, notConverted: fail, examples };
+    });
+    if ('job' in done) void this.runJobs(ctx.organizationId!).catch((e: unknown) => this.logger.warn(`Object jobs not run now (the sweep picks them up): ${(e as Error).message}`));
+    return done;
+  }
+
+  /** A failed job is queued again by a System Admin (it resumes where it stopped). */
+  retryJob(ctx: TenantContext, key: string, id: string) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const o = await this.objectOr404(tx, c.organizationId, key);
+      const n = await tx.customObjectJob.updateMany({ where: { organizationId: c.organizationId, objectId: o.id, id, status: 'failed' }, data: { status: 'queued', error: null, finishedAt: null } });
+      if (!n.count) throw new NotFoundException('No such stopped job.');
+      await audit(tx, c, 'custom_object.job_retried', 'custom_object', o.id, { object: o.key, job: id });
+      return { id, status: 'queued' };
+    }).then((r) => {
+      void this.runJobs(ctx.organizationId!).catch((e: unknown) => this.logger.warn(`Object jobs not run now (the sweep picks them up): ${(e as Error).message}`));
+      return r;
+    });
+  }
+
+  /** Runs open jobs (one company's, or all) a batch per transaction; every 5 minutes and right after a publish or copy. */
+  async runJobs(org?: string, rounds = 400): Promise<number> {
+    const open = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) =>
+      tx.customObjectJob.findMany({ where: { status: { in: ['queued', 'running'] }, ...(org ? { organizationId: org } : {}) }, orderBy: { createdAt: 'asc' }, take: 50, select: { id: true, organizationId: true } }));
+    let n = 0;
+    for (const j of open) {
+      const c: CompanyContext = { organizationId: j.organizationId, isSuperAdmin: false, userId: null, role: null, supportSessionId: null };
+      for (let round = 0; round < rounds; round++) {
+        try {
+          n++;
+          if (!(await this.tenantPrisma.forTenant(c, (tx) => this.jobBatch(tx, c, j.id)))) break;
+        } catch (e) {
+          this.logger.error(`Custom-object job ${j.id} stopped: ${(e as Error).message}`);
+          const error = (e instanceof HttpException ? e.message : 'Stopped on an unexpected error (logged). Run it again; it resumes where it stopped.').slice(0, 300);
+          await this.tenantPrisma.forTenant(c, (tx) => tx.customObjectJob.update({ where: { id: j.id }, data: { status: 'failed', error, finishedAt: new Date() } })).catch(() => undefined);
+          break;
+        }
+      }
+    }
+    return n;
+  }
+
+  /** One batch of a job, inside the job's row lock; true while more is left. */
+  private async jobBatch(tx: Tx, c: CompanyContext, id: string): Promise<boolean> {
+    await tx.$queryRaw`SELECT id FROM custom_object_jobs WHERE id = ${id}::uuid FOR UPDATE`;
+    const j = await tx.customObjectJob.findFirst({ where: { organizationId: c.organizationId, id } });
+    if (!j || j.status === 'done' || j.status === 'failed') return false;
+    const o = await tx.customObject.findFirstOrThrow({ where: { organizationId: c.organizationId, id: j.objectId } });
+    const finish = async (error: string | null = null) => {
+      await tx.customObjectJob.update({ where: { id }, data: { status: 'done', error, finishedAt: new Date() } });
+      if (!error) await audit(tx, c, 'custom_object.job_done', 'custom_object', o.id, { object: o.key, job: id, kind: j.kind, version: j.targetVersion, done: j.done, skipped: j.skipped, ...(j.kind === 'convert' ? { from: j.fromField, to: j.toField } : {}) });
+      return false;
+    };
+    if (!o.publishedVersion || (j.kind === 'apply' && o.publishedVersion !== j.targetVersion)) return finish(`Included in version ${o.publishedVersion}.`);
+    const v = await tx.customObjectVersion.findFirstOrThrow({ where: { organizationId: c.organizationId, objectId: o.id, version: o.publishedVersion } });
+    const def = parseObjectDefinition(v.definition);
+    let done = 0, skipped = 0, cursor = j.cursor, rows: RecordRow[];
+    if (j.kind === 'apply') {
+      rows = await staleRecords(tx, c, o.id, j.targetVersion, JOB_BATCH);
+      for (const row of rows as (RecordRow & { deleted_at: Date | null })[]) {
+        const values = this.rawValues(o, row);
+        await rewriteRecord(tx, c, o.id, row.id, await this.rebuild(tx, c, o, def, row, values, j.targetVersion), false);
+        if (!row.deleted_at) await this.uniques(tx, c.organizationId, o, def, row.id, values);
+        done++;
+      }
+    } else {
+      const from = def.fields.find((f) => f.key === j.fromField);
+      const to = def.form.sections.flatMap((s) => s.fields).find((f) => f.key === j.toField);
+      const toField = def.fields.find((f) => f.key === j.toField);
+      if (!from || !to || !toField) throw new ConflictException('A field of this copy was removed. Start the copy again.');
+      rows = await recordsAfter(tx, c, o.id, j.cursor, JOB_BATCH);
+      for (const row of rows) {
+        cursor = row.id;
+        const values = this.rawValues(o, row);
+        const val = values[from.key];
+        const has = (x: unknown) => x !== undefined && x !== null && x !== '';
+        if (!has(val) || has(values[to.key])) continue;
+        const cand = convertValue(val, to);
+        const checked = cand === undefined ? null : checkAnswers(def.form, { ...values, [to.key]: cand as never });
+        const taken = checked && toField.unique ? await tx.customRecordUnique.count({ where: { organizationId: c.organizationId, objectId: o.id, fieldKey: to.key, valueNorm: uniqueNorm(checked.values[to.key]) } }) : 0;
+        if (!checked || checked.errors[to.key] || taken) {
+          skipped++;
+          continue;
+        }
+        const next = { ...values, [to.key]: checked.values[to.key] } as Answers;
+        await rewriteRecord(tx, c, o.id, row.id, await this.rebuild(tx, c, o, def, row, next, o.publishedVersion), true);
+        await this.uniques(tx, c.organizationId, o, def, row.id, next);
+        done++;
+      }
+    }
+    await tx.customObjectJob.update({ where: { id }, data: { status: 'running', done: { increment: done }, skipped: { increment: skipped }, cursor } });
+    if (rows.length === JOB_BATCH) return true;
+    j.done += done;
+    j.skipped += skipped;
+    return finish();
+  }
+
+  /**
+   * Nightly (design note section 6): records past each object's retention are deleted (restorable for 30 days; never under
+   * a legal hold or while a live record links to them); removed fields' values are stripped 30 days after removal; deleted
+   * records past 30 days are purged. A batch of 500 per transaction; `rounds` bounds one run per object.
+   */
+  async sweepRecords(rounds = 200): Promise<{ retained: number; stripped: number; purged: number }> {
+    const objects = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) => tx.customObject.findMany({ orderBy: [{ organizationId: 'asc' }, { key: 'asc' }] }));
+    const out = { retained: 0, stripped: 0, purged: 0 };
+    const cutoff = Date.now() - ARCHIVE_DAYS * 86_400_000;
+    for (const o of objects) {
+      const c: CompanyContext = { organizationId: o.organizationId, isSuperAdmin: false, userId: null, role: null, supportSessionId: null };
+      try {
+        for (let round = 0; o.retentionMonths > 0 && o.retentionFrom && round < rounds; round++) {
+          const ids = await this.tenantPrisma.forTenant(c, async (tx) => {
+            const got = await deleteRetained(tx, c, o.id, o.retentionFrom!, o.retentionMonths, JOB_BATCH);
+            if (got.length) {
+              await tx.customRecordUnique.deleteMany({ where: { organizationId: o.organizationId, recordId: { in: got } } });
+              await audit(tx, c, 'custom_record.retention_deleted', 'custom_object', o.id, { object: o.key, months: o.retentionMonths, from: o.retentionFrom, count: got.length, records: got });
+            }
+            return got;
+          });
+          out.retained += ids.length;
+          if (ids.length < JOB_BATCH) break;
+        }
+        for (const a of archivedOf(o).filter((x) => new Date(x.at).getTime() < cutoff)) {
+          for (let round = 0; round < rounds; round++) {
+            const n = await this.tenantPrisma.forTenant(c, async (tx) => {
+              const got = await stripField(tx, c, o.id, a.key, JOB_BATCH);
+              if (got < JOB_BATCH) {
+                // Last batch: the field is gone for good (its key may be used again for a new field).
+                const now = await tx.customObject.findFirstOrThrow({ where: { id: o.id } });
+                await tx.customObject.update({ where: { id: o.id }, data: { archivedFields: archivedOf(now).filter((x) => x.key !== a.key) as unknown as Prisma.InputJsonValue } });
+                await audit(tx, c, 'custom_object.field_stripped', 'custom_object', o.id, { object: o.key, field: a.key, removedAt: a.at });
+              }
+              return got;
+            });
+            out.stripped += n;
+            if (n < JOB_BATCH) break;
+          }
+        }
+      } catch (e) {
+        this.logger.warn(`Custom object ${o.id}: retention or strip stopped: ${(e as Error).message}`);
+      }
+    }
+    for (const org of [...new Set(objects.map((o) => o.organizationId))]) {
+      const c: CompanyContext = { organizationId: org, isSuperAdmin: false, userId: null, role: null, supportSessionId: null };
+      for (let round = 0; round < rounds; round++) {
+        const n = await this.tenantPrisma.forTenant(c, (tx) => purgeDeleted(tx, c, JOB_BATCH)).catch((e: unknown) => {
+          this.logger.warn(`Deleted custom records of ${org} not purged: ${(e as Error).message}`);
+          return 0;
+        });
+        out.purged += n;
+        if (n < JOB_BATCH) break;
+      }
+    }
+    if (out.retained || out.stripped || out.purged) this.logger.log(`Custom records: ${out.retained} past retention deleted, ${out.stripped} removed-field values stripped, ${out.purged} purged`);
+    return out;
   }
 
   /**
@@ -1396,9 +1733,9 @@ export class CustomObjectsService {
       const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
       const placed = Boolean(personId) || def.fields.some((f) => f.type === 'location' && typeof values[f.key] === 'string');
       const place = placed ? await this.place(tx, c, def, values, personId, null) : { legalEntityId: row.legal_entity_id, locationId: row.location_id, departmentId: row.department_id };
-      if (!(await updateRecord(tx, c, o.id, id, input.version, Prisma.sql`TRUE`, this.write(o, def, id, values, place, o.publishedVersion!), null))) throw new ConflictException('Someone else changed this record. Read it again and retry.');
+      if (!(await updateRecord(tx, c, o.id, id, input.version, Prisma.sql`TRUE`, this.write(o, def, id, values, place, o.publishedVersion!, row), null))) throw new ConflictException('Someone else changed this record. Read it again and retry.');
       await this.uniques(tx, org, o, def, id, values);
-      await writeLinks(tx, c, id, this.linksOf(def, values));
+      await writeLinks(tx, c, id, this.linksOf(def, values), archivedOf(o).map((a) => a.key));
       await audit(tx, c, 'custom_record.updated', 'custom_record', id, { object: o.key, fields: changed, via: 'api', apiKey: k.id });
       await this.logChange(tx, c, o, def, id, changed, current, values, 'api', null);
       return { id, hook: changed.length ? this.hookOf(o, id, 'updated', changed) : null };
@@ -1414,7 +1751,7 @@ export class CustomObjectsService {
    * value. The receiver reads the record with a scoped API key (field access and the key's caps apply there), as
    * Stripe and HubSpot thin events. Restricted objects (members only) never send one.
    */
-  private hookOf(o: Obj, id: string, event: 'created' | 'updated' | 'deleted', fields: string[]): Hook | null {
+  private hookOf(o: Obj, id: string, event: 'created' | 'updated' | 'deleted' | 'restored', fields: string[]): Hook | null {
     if (o.scopeModel === 'restricted' || !o.sendWebhooks) return null;
     return { event: `object.${o.key}.${event}`, data: { object: o.key, recordId: id, event, fields, at: new Date().toISOString() } };
   }

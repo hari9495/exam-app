@@ -303,3 +303,110 @@ export function layoutFor(def: ObjectDefinition, saved: LayoutSection[] | null):
   const rest = def.fields.filter((f) => !placed.has(f.key)).map((f) => ({ key: f.key }));
   return rest.length ? [...base, { id: '__rest', title: 'More', columns: 1, fields: rest }] : base;
 }
+
+// Part 5 (design note section 7): what a new version does to the records already there.
+
+/** A field removed from a published version: hidden at once, its values kept this long, then stripped. */
+export const ARCHIVE_DAYS = 30;
+export interface ArchivedField { key: string; type: FormFieldType; label: string; dataClass: DataClass; statutory: boolean; at: string }
+/** Types a field widens to in place (its values stay valid as they are, written again as text). */
+const WIDENS: Partial<Record<FormFieldType, FormFieldType[]>> = { text: ['textarea'], number: ['text', 'textarea'], date: ['text', 'textarea'] };
+export const widens = (from: FormFieldType, to: FormFieldType) => from === to || Boolean(WIDENS[from]?.includes(to));
+const RANK = DATA_CLASSES as readonly string[];
+
+export interface VersionChange {
+  /** Published fields this version removes (archived). */
+  archived: ObjectField[];
+  /** Archived fields this version brings back (their values are still there). */
+  restored: string[];
+  /** Why the version needs a second person (empty: the publisher alone publishes it). */
+  secondPerson: string[];
+  /** The records must be written again (storage, slots, uniques, title or scope columns change). */
+  rewrite: boolean;
+  /** Fields made unique: refused while duplicates exist. */
+  madeUnique: ObjectField[];
+}
+
+/**
+ * Compares a new version with the published one. Refused (RuleError): a type change other than a safe widening, a
+ * link pointing elsewhere, an archived field brought back as another type, removing the title or person field.
+ */
+export function classifyChange(
+  before: ObjectDefinition,
+  after: ObjectDefinition,
+  archived: ArchivedField[],
+  settings: { before: { scopeModel: string; personField: string | null; titleField: string | null }; after: { scopeModel: string; personField: string | null; titleField: string | null } },
+): VersionChange {
+  const now = new Map(after.fields.map((f) => [f.key, f]));
+  const was = new Map(before.fields.map((f) => [f.key, f]));
+  const out: VersionChange = { archived: [], restored: [], secondPerson: [], rewrite: false, madeUnique: [] };
+  for (const f of before.fields) {
+    const n = now.get(f.key);
+    if (!n) {
+      if (f.key === settings.after.titleField || f.key === settings.after.personField) throw new RuleError(`"${f.label}" is the record's ${f.key === settings.after.titleField ? 'title' : 'person'}: choose another one before removing it.`);
+      out.archived.push(f);
+      out.rewrite = true; // its slot and unique rows go
+      continue;
+    }
+    if (!widens(f.type, n.type)) throw new RuleError(`"${f.label}" cannot change from ${f.type} to ${n.type} in place. Add a new ${n.type} field, copy the values into it, then remove "${f.label}".`);
+    if (n.relation?.to !== f.relation?.to) throw new RuleError(`"${f.label}" keeps the object it links to once published.`);
+    if (RANK.indexOf(n.dataClass) < RANK.indexOf(f.dataClass)) out.secondPerson.push(`"${n.label}" goes from ${f.dataClass} to ${n.dataClass}`);
+    if (f.statutory && !n.statutory) out.secondPerson.push(`"${n.label}" is no longer statutory`);
+    if (n.unique && !f.unique) out.madeUnique.push(n);
+    if (n.type !== f.type || n.slot !== f.slot || n.unique !== f.unique || n.dataClass !== f.dataClass) out.rewrite = true;
+  }
+  for (const n of after.fields) {
+    if (was.has(n.key)) continue;
+    const a = archived.find((x) => x.key === n.key);
+    if (a) {
+      if (a.type !== n.type) throw new RuleError(`"${n.label}" was removed with its ${a.type} values; bring it back as ${a.type}, or give the new field another key.`);
+      out.restored.push(n.key);
+      out.rewrite = true;
+      // Its kept values were stored at the old class: bringing them back lower is a loosening (records written before).
+      if (RANK.indexOf(n.dataClass) < RANK.indexOf(a.dataClass ?? 'special')) out.secondPerson.push(`"${n.label}" comes back as ${n.dataClass}, below ${a.dataClass ?? 'its old class'}`);
+      if ((a.statutory ?? true) && !n.statutory) out.secondPerson.push(`"${n.label}" comes back no longer statutory`);
+      if (n.unique) out.madeUnique.push(n);
+    }
+  }
+  const s = settings;
+  if (s.before.scopeModel !== s.after.scopeModel) out.secondPerson.push(`who sees the records changes from ${s.before.scopeModel.replace('_', ' ')} to ${s.after.scopeModel.replace('_', ' ')}`);
+  if (s.before.personField !== s.after.personField) out.secondPerson.push('the person a record is about changes');
+  if (s.before.scopeModel !== s.after.scopeModel || s.before.personField !== s.after.personField || s.before.titleField !== s.after.titleField) out.rewrite = true;
+  return out;
+}
+
+/** A value copied from one field into another of a different type: the candidate, or undefined when it does not convert. */
+export function convertValue(v: unknown, to: Pick<FormField, 'type' | 'options'>): unknown {
+  if (v === undefined || v === null || v === '') return undefined;
+  const text = Array.isArray(v) ? v.map(String).join(', ') : String(v).trim();
+  switch (to.type) {
+    case 'text':
+    case 'textarea':
+    case 'email':
+    case 'phone':
+    case 'url':
+      return text;
+    case 'number': {
+      const n = Number(text.replace(/,/g, ''));
+      return text !== '' && Number.isFinite(n) ? n : undefined;
+    }
+    case 'date': {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+      const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(text); // day first, as in India
+      return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : undefined;
+    }
+    case 'checkbox':
+      return /^(true|yes|y|1)$/i.test(text) ? true : /^(false|no|n|0)$/i.test(text) ? false : undefined;
+    case 'choice': {
+      const o = (to.options ?? []).find((x) => x.value.toLowerCase() === text.toLowerCase() || x.label.toLowerCase() === text.toLowerCase());
+      return o?.value;
+    }
+    case 'multi_choice': {
+      const parts = (Array.isArray(v) ? v.map(String) : text.split(',')).map((x) => x.trim()).filter(Boolean);
+      const vals = parts.map((p) => (to.options ?? []).find((x) => x.value.toLowerCase() === p.toLowerCase() || x.label.toLowerCase() === p.toLowerCase())?.value);
+      return vals.length && vals.every(Boolean) ? vals : undefined;
+    }
+    default:
+      return undefined; // people, places, links and files are ids: never converted from another type
+  }
+}

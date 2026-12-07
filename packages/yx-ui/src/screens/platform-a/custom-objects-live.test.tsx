@@ -376,3 +376,78 @@ describe('answer 3137: the per-object webhook switch', () => {
     expect(screen.queryByRole('switch', { name: /Send changes to your webhook/ })).toBeNull();
   });
 });
+
+describe('part 5: changes with data present', () => {
+  const LIVE = { ...DRAFT, status: 'active' as const, publishedVersion: 2 };
+  const ASKED = { by: 'u-other', at: '2026-12-01T05:00:00.000Z', reasons: ['"PAN" goes from special to confidential'] };
+
+  it('a publish another System Admin asked for: reasons shown; publishing it does not save first; my own request waits', async () => {
+    const onSave = vi.fn().mockResolvedValue({});
+    const onPublish = vi.fn().mockResolvedValue({ key: 'kit' });
+    const { unmount } = wrap(<ObjectBuilderScreen live={builder({ data: { ...LIVE, pendingPublish: ASKED }, me: 'u-me', onSave, onPublish })} />);
+    expect(screen.getByText('Another System Admin asked you to publish this version')).toBeInTheDocument();
+    expect(screen.getByText(/"PAN" goes from special to confidential/)).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Publish as second person' }));
+    expect(onPublish).toHaveBeenCalledTimes(1);
+    expect(onSave).not.toHaveBeenCalled();
+    unmount();
+    wrap(<ObjectBuilderScreen live={builder({ data: { ...LIVE, pendingPublish: { ...ASKED, by: 'u-me' } }, me: 'u-me' })} />);
+    expect(screen.getByText('Waiting for another System Admin to publish')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
+  });
+
+  it('a publish that needs a second person says it was sent', async () => {
+    wrap(<ObjectBuilderScreen live={builder({ data: LIVE, onPublish: vi.fn().mockResolvedValue({ key: 'kit', pending: ASKED }) })} />);
+    await ue.click(screen.getByRole('button', { name: 'Publish' }));
+    expect((await screen.findAllByText('Sent: another System Admin publishes this version')).length).toBeGreaterThan(0);
+  });
+
+  it('a removed field can be brought back into the draft; jobs show progress and a stopped one runs again', async () => {
+    const onRetryJob = vi.fn().mockResolvedValue({});
+    const job = { id: 'j1', kind: 'apply' as const, version: 2, from: null, to: null, status: 'failed' as const, total: 1000, done: 500, skipped: 3, error: 'The database was busy.', createdAt: '2026-12-01T05:00:00.000Z' };
+    wrap(<ObjectBuilderScreen live={builder({ data: { ...LIVE, archivedFields: [{ key: 'old_tag', type: 'text', label: 'Old tag', dataClass: 'internal', at: '2026-12-01T05:00:00.000Z' }], jobs: [job] }, onRetryJob, onCopyValues: vi.fn() })} />);
+    expect(screen.getByText(/Old tag · .* · values kept until/)).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Bring back' }));
+    expect(screen.getByRole('button', { name: 'Back in the draft' })).toBeDisabled();
+    await ue.click(screen.getByRole('tab', { name: /Record changes/ }));
+    expect(screen.getByRole('meter', { name: 'Records done' })).toHaveAttribute('aria-valuenow', '500');
+    expect(screen.getByText('3 did not convert (left empty)')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Run again' }));
+    expect(onRetryJob).toHaveBeenCalledWith('j1');
+  });
+
+  it('copy values: checked first (nothing changes), then copied; an error stays in the dialog', async () => {
+    const onCopyValues = vi.fn().mockResolvedValueOnce({ copy: 2, alreadyFilled: 1, empty: 0, notConverted: 1, examples: [{ recordId: 'r1', title: 'Helmet', value: 'twelve' }] }).mockRejectedValueOnce(new Error('Wait for the change on the records to finish.'));
+    wrap(<ObjectBuilderScreen live={builder({ data: { ...LIVE, fields: [...LIVE.fields, { key: 'size', label: 'Size', type: 'number', dataClass: 'internal' }] }, onCopyValues })} />);
+    await ue.click(screen.getByRole('tab', { name: /Record changes/ }));
+    await ue.click(screen.getByRole('button', { name: 'Copy values between fields' }));
+    const d = await screen.findByRole('dialog');
+    expect(within(d).getByRole('button', { name: 'Check' })).toBeDisabled();
+    await ue.click(within(d).getByRole('combobox', { name: 'From' }));
+    await ue.click(await screen.findByRole('option', { name: 'Item' }));
+    await ue.click(within(d).getByRole('combobox', { name: 'Into' }));
+    await ue.click(await screen.findByRole('option', { name: 'Size (Number)' }));
+    await ue.click(within(d).getByRole('button', { name: 'Check' }));
+    expect(onCopyValues).toHaveBeenLastCalledWith({ from: 'item', to: 'size', dryRun: true });
+    expect(await within(d).findByText(/2 to copy · 1 do not fit · 1 already filled · 0 empty/)).toBeInTheDocument();
+    await ue.click(within(d).getByRole('button', { name: 'Copy 2 values' }));
+    expect(onCopyValues).toHaveBeenLastCalledWith({ from: 'item', to: 'size', dryRun: false });
+    expect(await within(d).findByText(/Wait for the change on the records to finish/)).toBeInTheDocument();
+  });
+
+  it('deleted records: listed with their last day, restored with a toast; no button without the delete key', async () => {
+    const onRestore = vi.fn().mockResolvedValue({});
+    const load = vi.fn().mockResolvedValue([{ id: 'r9', title: 'Gloves', deletedAt: '2026-12-01T05:00:00.000Z', purgeAfter: '2026-12-31T05:00:00.000Z' }]);
+    const { unmount } = wrap(<CustomObjectScreen view="list" rows={[]} live={records({ deleted: { load, onRestore } })} />);
+    await ue.click(screen.getByRole('button', { name: 'Deleted' }));
+    const d = await screen.findByRole('dialog');
+    expect(await within(d).findByText(/Gloves · deleted .* · gone after/)).toBeInTheDocument();
+    await ue.click(within(d).getByRole('button', { name: 'Restore' }));
+    expect(onRestore).toHaveBeenCalledWith('r9');
+    expect((await screen.findAllByText('Restored: it is back in the list')).length).toBeGreaterThan(0);
+    expect(await within(d).findByText('Nothing deleted in the last 30 days.')).toBeInTheDocument();
+    unmount();
+    wrap(<CustomObjectScreen view="list" rows={[]} live={records()} />);
+    expect(screen.queryByRole('button', { name: 'Deleted' })).toBeNull();
+  });
+});

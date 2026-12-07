@@ -115,4 +115,7 @@ export const SWEEP_SCHEDULE: SweepDefinition[] = [
   { id: 'rule-groups', cron: '20 2 * * *' },
   // Custom objects part 2 review: custom-object files no record holds are deleted a day after upload (04:40 IST).
   { id: 'custom-object-files', cron: '10 23 * * *' },
+  // Custom objects part 5: retention, removed fields and the purge nightly (04:55 IST); open jobs every 5 minutes.
+  { id: 'custom-object-records', cron: '25 23 * * *' },
+  { id: 'custom-object-jobs', cron: '*/5 * * * *' },
 ];

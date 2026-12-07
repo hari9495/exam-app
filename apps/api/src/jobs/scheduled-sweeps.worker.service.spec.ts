@@ -62,7 +62,7 @@ describe('ScheduledSweepsWorkerService', () => {
       userGroups: { sweep: jest.fn().mockResolvedValue(0) },
       internalApplications: { releaseHandOver: jest.fn().mockResolvedValue(0) },
       scheduledExports: { sweep: jest.fn().mockResolvedValue(0) },
-      customObjects: { purgeOrphanFiles: jest.fn().mockResolvedValue(0) },
+      customObjects: { purgeOrphanFiles: jest.fn().mockResolvedValue(0), sweepRecords: jest.fn().mockResolvedValue(0), runJobs: jest.fn().mockResolvedValue(0) },
     };
     const service = new ScheduledSweepsWorkerService(
       connection as never,
@@ -181,6 +181,8 @@ describe('ScheduledSweepsWorkerService', () => {
       'internal-release-handover': services.internalApplications.releaseHandOver,
       'scheduled-company-exports': services.scheduledExports.sweep,
       'custom-object-files': services.customObjects.purgeOrphanFiles,
+      'custom-object-records': services.customObjects.sweepRecords,
+      'custom-object-jobs': services.customObjects.runJobs,
     };
     for (const { id } of SWEEP_SCHEDULE) {
       await mockWorker.processor!({ name: id });

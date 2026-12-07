@@ -5,7 +5,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowLeft, Boxes, ChevronDown, Download, EyeOff, GripVertical, Lock, Monitor, MoveRight, Plus, Smartphone, Upload } from 'lucide-react';
 import { Button, IconButton } from '../../components/button';
 import { Badge } from '../../components/display';
-import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
+import { EmptyState, ErrorState, InlineAlert, Meter, NoAccessState, Skeleton } from '../../components/feedback';
+import { formatDate } from '../../lib/format';
 import { Drawer } from '../../components/drawer';
 import { ConfirmDialog, Dialog } from '../../components/overlay';
 import { Segment } from '../../components/segment';
@@ -15,7 +16,7 @@ import { evalGroup, fromServerGroup, toServerGroup, type FormDef, type FormEffec
 import { summariseConditions, type Rule } from '../../lib/rules';
 import { formRuleFields } from '../desk/catalog-admin';
 import { FormField, FieldRow } from '../../components/field';
-import { TextField } from '../../components/inputs';
+import { NumberField, TextField } from '../../components/inputs';
 import { Select } from '../../components/select';
 import { Checkbox, RadioGroup, Switch } from '../../components/choice';
 import { DataTable, type TableColumn } from '../../components/table';
@@ -62,7 +63,47 @@ export interface ObjectDraft {
   publishedVersion: number | null;
   version: number;
   fields: ObjectFieldDraft[];
+  /** Part 5: fields removed from a published version (values kept 30 days; bring one back with the same type). */
+  archivedFields?: ObjectArchivedField[];
+  /** Part 5: a publish waiting for a second System Admin. */
+  pendingPublish?: { by: string | null; at: string; reasons: string[] } | null;
+  /** Part 5: records go this many months after `retentionFrom` (a date field, or "person_left"); 0 keeps them. */
+  retentionMonths?: number;
+  retentionFrom?: string | null;
+  /** Part 5: the latest jobs on the records (a version applied, values copied), with progress. */
+  jobs?: ObjectJob[];
 }
+export interface ObjectArchivedField {
+  key: string;
+  type: ObjectFieldType;
+  label: string;
+  dataClass?: ObjectDataClass;
+  statutory?: boolean;
+  at: string;
+}
+export interface ObjectJob {
+  id: string;
+  kind: 'apply' | 'convert';
+  version: number;
+  from: string | null;
+  to: string | null;
+  status: 'queued' | 'running' | 'done' | 'failed';
+  total: number;
+  done: number;
+  skipped: number;
+  error: string | null;
+  createdAt: string;
+}
+/** Part 5: a dry run of copying one field into another (nothing changed). */
+export interface CopyCheck {
+  copy: number;
+  alreadyFilled: number;
+  empty: number;
+  notConverted: number;
+  examples: { recordId: string; title: string | null; value: string | null }[];
+}
+/** Part 5: a removed field's values are kept this many days. */
+export const ARCHIVE_DAYS = 30;
 export interface LiveObjectBuilder {
   state: LoadState;
   onRetry: () => void;
@@ -83,6 +124,11 @@ export interface LiveObjectBuilder {
   onUseStarter?: (s: ObjectStarter) => Promise<unknown>;
   /** Answer 3137: switches this object's webhook events at once (System Admins). */
   onWebhook?: (on: boolean) => Promise<unknown>;
+  /** Part 5: who is signed in (a publish they asked for waits for someone else). */
+  me?: string | null;
+  /** Part 5: copy one field's values into another; `dryRun` checks and changes nothing. */
+  onCopyValues?: (input: { from: string; to: string; dryRun: boolean }) => Promise<CopyCheck | { job: string; total: number }>;
+  onRetryJob?: (id: string) => Promise<unknown>;
 }
 
 export interface ObjectStarter {
@@ -160,12 +206,12 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
   const [creating, setCreating] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const run = async (what: () => Promise<unknown>, done: string) => {
+  const run = async (what: () => Promise<unknown>, done: string | ((result: unknown) => string)) => {
     setBusy(true);
     setFailed(null);
     try {
-      await what();
-      toast({ tone: 'success', title: done });
+      const result = await what();
+      toast({ tone: 'success', title: typeof done === 'string' ? done : done(result) });
     } catch (e) {
       setFailed(e instanceof Error ? e.message : 'That did not go through.');
     } finally {
@@ -181,6 +227,29 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
   const fields = draft?.fields ?? [];
   const published = Boolean(draft?.publishedVersion);
   const retired = draft?.status === 'retired';
+  const [copying, setCopying] = useState(false);
+  // Part 5: the second person publishes the version asked for as it is (saving the draft first would withdraw the request).
+  const pending = draft?.pendingPublish ?? null;
+  const mine = Boolean(pending && live.me && pending.by === live.me);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(live.data);
+  const publish = () =>
+    void run(
+      async () => {
+        if (dirty || !pending) await live.onSave(draft!);
+        return live.onPublish();
+      },
+      (r) => ((r as { pending?: unknown } | undefined)?.pending ? 'Sent: another System Admin publishes this version' : 'Published: the new version is live'),
+    );
+  const bringBack = (a: ObjectArchivedField) => draft && setDraft({ ...draft, fields: [...draft.fields, { key: a.key, label: a.label, type: a.type, dataClass: a.dataClass ?? 'internal', statutory: a.statutory }] });
+  const removeField = () => {
+    if (!draft || !editingKey) return;
+    setDraft({ ...draft, fields: draft.fields.filter((x) => x.key !== editingKey) });
+    setSheet(null);
+    setEditingKey(null);
+  };
+  const keepUntil = (at: string) => formatDate(new Date(new Date(at).getTime() + ARCHIVE_DAYS * 86_400_000));
+  const labelOf = (k: string | null) => fields.find((f) => f.key === k)?.label ?? k ?? '';
+  const retentionFields = fields.filter((f) => f.type === 'date' && f.dataClass !== 'confidential' && f.dataClass !== 'special');
   // One menu to switch object or start a new one, so the header keeps the design's single row of actions.
   const picker = (
     <>
@@ -249,8 +318,8 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
                     <Button loading={busy} onClick={() => void run(() => live.onSave(draft), 'Draft saved')}>
                       Save draft
                     </Button>
-                    <Button variant="primary" loading={busy} onClick={() => void run(async () => (await live.onSave(draft), await live.onPublish()), 'Published: the new version is live')}>
-                      Publish
+                    <Button variant="primary" loading={busy} disabled={mine && !dirty} onClick={publish}>
+                      {pending && !mine && !dirty ? 'Publish as second person' : 'Publish'}
                     </Button>
                   </>
                 )}
@@ -258,11 +327,18 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
             }
           />
           {failed && <InlineAlert tone="danger" title="That did not go through">{failed}</InlineAlert>}
+          {pending && (
+            <InlineAlert tone="warning" title={mine ? 'Waiting for another System Admin to publish' : 'Another System Admin asked you to publish this version'}>
+              {`${pending.reasons.join('; ')}. Asked on ${formatDate(new Date(pending.at))}. `}
+              {mine ? 'Changing the draft withdraws the request.' : 'Check the change, then publish it as the second person.'}
+            </InlineAlert>
+          )}
           <Tabs defaultValue="fields" className="yx-fill__body">
             <TabsList aria-label="Object builder">
               <TabsTrigger value="fields" count={fields.length}>Fields</TabsTrigger>
               <TabsTrigger value="relationships">Relationships</TabsTrigger>
               <TabsTrigger value="scope">Scope model</TabsTrigger>
+              {published && (live.onCopyValues || draft.jobs?.length) ? <TabsTrigger value="changes" count={draft.jobs?.filter((j) => j.status === 'queued' || j.status === 'running').length || undefined}>Record changes</TabsTrigger> : null}
               {live.onUseStarter && <TabsTrigger value="starters">Starters</TabsTrigger>}
             </TabsList>
             <TabsContent value="relationships">
@@ -291,23 +367,92 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
                   <span className="yx-plt-muted">A field can link to a record of another object, or hold a file.</span>
                 </div>
                 <DataTable label="Fields" columns={columns} rows={fields} getRowId={(r) => r.key} onRowClick={(r) => { setEditingKey(r.key); setSheet(r); }} empty={<EmptyState compact title="No fields yet" description="Add the fields a record holds." />} />
+                {Boolean(draft.archivedFields?.length) && (
+                  <Card title="Removed fields">
+                    <p className="yx-plt-muted">{`Hidden since they were removed; their values are kept ${ARCHIVE_DAYS} days. Bring one back, then publish, to show them again.`}</p>
+                    <div className="yx-plt-stack">
+                      {draft.archivedFields!.map((a) => (
+                        <div key={a.key} className="yx-plt-row">
+                          <span>{`${a.label} · ${TYPE_LABEL[a.type]} · values kept until ${keepUntil(a.at)}`}</span>
+                          <Button size="sm" disabled={fields.some((f) => f.key === a.key)} onClick={() => bringBack(a)}>
+                            {fields.some((f) => f.key === a.key) ? 'Back in the draft' : 'Bring back'}
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </Card>
+                )}
               </div>
             </TabsContent>
+            {published && (live.onCopyValues || draft.jobs?.length) ? (
+              <TabsContent value="changes">
+                <div className="yx-plt-stack">
+                  {live.onCopyValues && (
+                    <div className="yx-plt-row">
+                      <Button onClick={() => setCopying(true)}>Copy values between fields</Button>
+                      <span className="yx-plt-muted">To change a field&apos;s type: add the new field, copy the values into it, then remove the old one.</span>
+                    </div>
+                  )}
+                  <Card title="Changes to records">
+                    <p className="yx-plt-muted">A published version that changes how records are kept, and each copy, is applied to the records in the background.</p>
+                    {draft.jobs?.length ? (
+                      <div className="yx-plt-stack">
+                        {draft.jobs.map((j) => (
+                          <div key={j.id} className="yx-plt-row">
+                            <span>{j.kind === 'apply' ? `Version ${j.version} applied to the records` : `Copy "${labelOf(j.from)}" into "${labelOf(j.to)}"`}</span>
+                            <Meter label="Records done" value={j.done} max={Math.max(j.total, 1)} warnAt={101} dangerAt={101} valueText={`${j.done.toLocaleString('en-IN')} of ${j.total.toLocaleString('en-IN')}`} />
+                            <Badge tone={j.status === 'done' ? 'success' : j.status === 'failed' ? 'danger' : 'info'}>{j.status === 'done' ? 'Done' : j.status === 'failed' ? 'Stopped' : j.status === 'running' ? 'Running' : 'Waiting'}</Badge>
+                            {j.skipped > 0 && <span className="yx-plt-muted">{`${j.skipped} did not convert (left empty)`}</span>}
+                            {j.error && <span className="yx-plt-muted">{j.error}</span>}
+                            {j.status === 'failed' && live.onRetryJob && (
+                              <Button size="sm" loading={busy} onClick={() => void run(() => live.onRetryJob!(j.id), 'Started again: it goes on where it stopped')}>
+                                Run again
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <EmptyState compact title="No changes to records yet" />
+                    )}
+                  </Card>
+                </div>
+              </TabsContent>
+            ) : null}
             <TabsContent value="scope">
               <Card title="Who can see records">
                 <div className="yx-plt-stack">
-                  <RadioGroup aria-label="Scope model" value={draft.scopeModel} onChange={(v) => setDraft({ ...draft, scopeModel: v as ObjectScopeModel })} disabled={published} options={(Object.keys(SCOPE_LABEL) as ObjectScopeModel[]).map((v) => ({ value: v, label: SCOPE_LABEL[v] }))} />
-                  {published && <InlineAlert tone="info" title="The scope model, the person field and the title stay as published (changing them needs a second person)." />}
+                  <RadioGroup aria-label="Scope model" value={draft.scopeModel} onChange={(v) => setDraft({ ...draft, scopeModel: v as ObjectScopeModel })} options={(Object.keys(SCOPE_LABEL) as ObjectScopeModel[]).map((v) => ({ value: v, label: SCOPE_LABEL[v] }))} />
+                  {published && <InlineAlert tone="info" title="Changes here apply when you publish. A new scope model or person field needs another System Admin to publish it; the records are then written again." />}
                   <FieldRow>
                     <FormField label="The person a record is about" optional={draft.scopeModel !== 'follows_person'}>
-                      <Select aria-label="Person field" disabled={published} value={draft.personField ?? 'none'} onChange={(v) => setDraft({ ...draft, personField: v === 'none' ? null : v })} options={[{ value: 'none', label: 'None' }, ...fields.filter((f) => f.type === 'person').map((f) => ({ value: f.key, label: f.label }))]} />
+                      <Select aria-label="Person field" value={draft.personField ?? 'none'} onChange={(v) => setDraft({ ...draft, personField: v === 'none' ? null : v })} options={[{ value: 'none', label: 'None' }, ...fields.filter((f) => f.type === 'person').map((f) => ({ value: f.key, label: f.label }))]} />
                     </FormField>
                     <FormField label="Title in lists and search" optional>
-                      <Select aria-label="Title field" disabled={published} value={draft.titleField ?? 'none'} onChange={(v) => setDraft({ ...draft, titleField: v === 'none' ? null : v })} options={[{ value: 'none', label: 'None' }, ...fields.filter((f) => (f.dataClass === 'public' || f.dataClass === 'internal') && !f.statutory).map((f) => ({ value: f.key, label: f.label }))]} />
+                      <Select aria-label="Title field" value={draft.titleField ?? 'none'} onChange={(v) => setDraft({ ...draft, titleField: v === 'none' ? null : v })} options={[{ value: 'none', label: 'None' }, ...fields.filter((f) => (f.dataClass === 'public' || f.dataClass === 'internal') && !f.statutory).map((f) => ({ value: f.key, label: f.label }))]} />
                     </FormField>
                   </FieldRow>
                   <Checkbox checked={draft.selfService} onChange={(v) => setDraft({ ...draft, selfService: v })} label="People add and change their own records" description="Off by default. Only for an object that follows the person." />
                 </div>
+              </Card>
+              <Card title="Keep records">
+                <p className="yx-plt-muted">Off by default: records are kept until someone deletes them. A deleted record can be brought back for 30 days; nothing is deleted while a legal hold covers the person or the company.</p>
+                <FieldRow>
+                  <FormField label="Delete records" helper={published ? 'Applies from the next nightly run after you save the draft.' : 'Publish the object first: retention counts from one of its published fields.'}>
+                    <Select
+                      aria-label="Delete records"
+                      disabled={!published}
+                      value={draft.retentionMonths ? (draft.retentionFrom ?? 'keep') : 'keep'}
+                      onChange={(v) => setDraft({ ...draft, retentionFrom: !v || v === 'keep' ? null : v, retentionMonths: !v || v === 'keep' ? 0 : draft.retentionMonths || 12 })}
+                      options={[{ value: 'keep', label: 'Never (keep them)' }, ...retentionFields.map((f) => ({ value: f.key, label: `After "${f.label}"` })), ...(draft.personField ? [{ value: 'person_left', label: 'After the person leaves' }] : [])]}
+                    />
+                  </FormField>
+                  {draft.retentionMonths ? (
+                    <FormField label="Months after">
+                      <NumberField aria-label="Months after" value={draft.retentionMonths} min={1} max={120} onChange={(n) => setDraft({ ...draft, retentionMonths: n ?? 1 })} />
+                    </FormField>
+                  ) : null}
+                </FieldRow>
               </Card>
               {live.onWebhook && (
                 <Card title="Webhook">
@@ -325,8 +470,9 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
         </FillPage>
       )}
       {sheet && (
-        <Drawer open onOpenChange={(o) => !o && setSheet(null)} title={sheet.label ? `Field · ${sheet.label}` : 'Add field'} size="lg" footer={<><Button onClick={() => setSheet(null)}>Cancel</Button><Button variant="primary" disabled={needsSpecial || needsTarget || sheet.label.trim().length < 2} onClick={saveField}>Save field</Button></>}>
+        <Drawer open onOpenChange={(o) => !o && setSheet(null)} title={sheet.label ? `Field · ${sheet.label}` : 'Add field'} size="lg" footer={<>{editingKey && <Button variant="danger" onClick={removeField}>Remove field</Button>}<Button onClick={() => setSheet(null)}>Cancel</Button><Button variant="primary" disabled={needsSpecial || needsTarget || sheet.label.trim().length < 2} onClick={saveField}>Save field</Button></>}>
           <div className="yx-plt-stack">
+            {editingKey && published && draft?.publishedVersion && <InlineAlert tone="info" title={`Removing a published field hides it when you publish; its values are kept ${ARCHIVE_DAYS} days. A type changes in place only from short text to long text, or from a number or date to text.`} />}
             <FieldRow>
               <FormField label="Label" required>
                 <TextField value={sheet.label} onChange={(v) => setSheet({ ...sheet, label: v })} maxLength={120} />
@@ -337,7 +483,7 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
             </FieldRow>
             <FieldRow>
               <FormField label="Type">
-                <Select aria-label="Type" disabled={Boolean(editingKey && published)} options={(Object.keys(TYPE_LABEL) as ObjectFieldType[]).map((t) => ({ value: t, label: TYPE_LABEL[t] }))} value={sheet.type} onChange={(v) => v && setSheet({ ...sheet, type: v as ObjectFieldType })} />
+                <Select aria-label="Type" options={(Object.keys(TYPE_LABEL) as ObjectFieldType[]).map((t) => ({ value: t, label: TYPE_LABEL[t] }))} value={sheet.type} onChange={(v) => v && setSheet({ ...sheet, type: v as ObjectFieldType })} />
               </FormField>
               <FormField label="Data class" error={needsSpecial ? `This looks like ${sensitive} data. Set the class to Special.` : null}>
                 <Select aria-label="Data class" options={(Object.keys(CLASS_LABEL) as ObjectDataClass[]).filter((c) => !linkish || c !== 'special').map((c) => ({ value: c, label: CLASS_LABEL[c] }))} value={sheet.dataClass} onChange={(v) => v && setSheet({ ...sheet, dataClass: v as ObjectDataClass })} />
@@ -371,7 +517,78 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
         </Drawer>
       )}
       {creating && <NewObject onClose={() => setCreating(false)} onCreate={live.onCreate} />}
+      {copying && live.onCopyValues && draft && <CopyValues fields={fields} onCopy={live.onCopyValues} onClose={() => setCopying(false)} />}
     </>
+  );
+}
+
+/** Part 5: one field's values copied into another, checked first (nothing changes until Copy). */
+function CopyValues({ fields, onCopy, onClose }: { fields: ObjectFieldDraft[]; onCopy: NonNullable<LiveObjectBuilder['onCopyValues']>; onClose: () => void }) {
+  const { toast } = useToast();
+  const [from, setFrom] = useState<string | null>(null);
+  const [to, setTo] = useState<string | null>(null);
+  const [check, setCheck] = useState<CopyCheck | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const fillable = fields.filter((f) => !['person', 'location', 'cost_centre', 'record', 'file'].includes(f.type));
+  const go = async (dryRun: boolean) => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      const r = await onCopy({ from: from!, to: to!, dryRun });
+      if (dryRun) setCheck(r as CopyCheck);
+      else {
+        toast({ tone: 'success', title: 'Copying started: follow it under Record changes' });
+        onClose();
+      }
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : 'That did not go through.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      size="md"
+      onOpenChange={(o) => !o && onClose()}
+      title="Copy values between fields"
+      description="Only empty fields are filled. A value that does not fit the new field is left out and listed first."
+      notice={failed ? <InlineAlert tone="danger" title="That did not go through">{failed}</InlineAlert> : undefined}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          {check ? (
+            <Button variant="primary" loading={busy} disabled={!check.copy} onClick={() => void go(false)}>
+              {`Copy ${check.copy.toLocaleString('en-IN')} ${check.copy === 1 ? 'value' : 'values'}`}
+            </Button>
+          ) : (
+            <Button variant="primary" loading={busy} disabled={!from || !to || from === to} onClick={() => void go(true)}>
+              Check
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className="yx-plt-stack">
+        <FieldRow>
+          <FormField label="From">
+            <Select aria-label="From" value={from} onChange={(v) => (setFrom(v), setCheck(null))} options={fields.filter((f) => f.key !== to).map((f) => ({ value: f.key, label: f.label }))} />
+          </FormField>
+          <FormField label="Into" helper="Its class is the same as the first field's or higher.">
+            <Select aria-label="Into" value={to} onChange={(v) => (setTo(v), setCheck(null))} options={fillable.filter((f) => f.key !== from).map((f) => ({ value: f.key, label: `${f.label} (${TYPE_LABEL[f.type]})` }))} />
+          </FormField>
+        </FieldRow>
+        {check && (
+          <>
+            <InlineAlert tone={check.notConverted ? 'warning' : 'success'} title={`${check.copy.toLocaleString('en-IN')} to copy · ${check.notConverted.toLocaleString('en-IN')} do not fit · ${check.alreadyFilled.toLocaleString('en-IN')} already filled · ${check.empty.toLocaleString('en-IN')} empty`} />
+            {check.examples.length > 0 && (
+              <DescriptionList items={check.examples.map((x) => ({ label: x.title ?? 'A record', value: x.value ?? 'Its value is not shown (above Internal)' }))} />
+            )}
+          </>
+        )}
+      </div>
+    </Dialog>
   );
 }
 
@@ -506,6 +723,53 @@ export interface LiveObjectRecords {
   onImport?: (file: File, dryRun: boolean) => Promise<RecordImportResult>;
   /** The designed phone list and record (CustomObjectPhone). */
   phone?: boolean;
+  /** Part 5: records deleted in the last 30 days that the viewer may delete, and bringing one back. */
+  deleted?: { load: () => Promise<{ id: string; title: string | null; deletedAt: string; purgeAfter: string }[]>; onRestore: (id: string) => Promise<unknown> };
+}
+
+/** Part 5: deleted records, kept 30 days; one at a time back into the list. */
+function DeletedDrawer({ label, deleted, onClose }: { label: string; deleted: NonNullable<LiveObjectRecords['deleted']>; onClose: () => void }) {
+  const { toast } = useToast();
+  const [rows, setRows] = useState<{ id: string; title: string | null; deletedAt: string; purgeAfter: string }[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const load = () => deleted.load().then(setRows, (e: unknown) => setFailed(e instanceof Error ? e.message : 'These did not load.'));
+  useEffect(() => void load(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const restore = async (id: string) => {
+    setBusy(id);
+    setFailed(null);
+    try {
+      await deleted.onRestore(id);
+      toast({ tone: 'success', title: 'Restored: it is back in the list' });
+      setRows((r) => (r ?? []).filter((x) => x.id !== id));
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : 'That did not go through.');
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Drawer open onOpenChange={(o) => !o && onClose()} title={`Deleted ${label.toLowerCase()}`} footer={<Button onClick={onClose}>Close</Button>}>
+      <div className="yx-plt-stack">
+        <InlineAlert tone="info" title="A deleted record can be brought back for 30 days; after that it is gone for good." />
+        {failed && <InlineAlert tone="danger" title="That did not go through">{failed}</InlineAlert>}
+        {!rows ? (
+          <Skeleton height={120} />
+        ) : rows.length ? (
+          rows.map((x) => (
+            <div key={x.id} className="yx-plt-row">
+              <span>{`${x.title ?? 'A record'} · deleted ${formatDate(new Date(x.deletedAt))} · gone after ${formatDate(new Date(x.purgeAfter))}`}</span>
+              <Button size="sm" loading={busy === x.id} onClick={() => void restore(x.id)}>
+                Restore
+              </Button>
+            </div>
+          ))
+        ) : (
+          <EmptyState compact title="Nothing deleted in the last 30 days." />
+        )}
+      </div>
+    </Drawer>
+  );
 }
 
 const shown = (f: LiveObjectField, r: LiveObjectRecord, picks: LiveObjectRecords['picks']): string => {
@@ -664,6 +928,7 @@ export function LiveObjectRecordsBody({ live }: { live: LiveObjectRecords }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [cols, setCols] = useState<string[] | null>(null);
   const [importing, setImporting] = useState(false);
+  const [showDeleted, setShowDeleted] = useState(false);
   if (live.state === 'no-access') return <NoAccessState grantedBy="your System Admin" what={live.object?.pluralLabel.toLowerCase() ?? 'these records'} />;
   if (live.state === 'error') return <ErrorState title="These records did not load" description="Try again in a moment." onRetry={live.onRetry} />;
   if (live.state === 'loading' || !live.object) return <Skeleton height={320} />;
@@ -813,6 +1078,7 @@ export function LiveObjectRecordsBody({ live }: { live: LiveObjectRecords }) {
           facts={`${live.total.toLocaleString('en-IN')}${live.total > 10_000 ? '+' : ''} ${live.total === 1 ? 'record' : 'records'}`}
           actions={
             <>
+              {live.deleted && <Button onClick={() => setShowDeleted(true)}>Deleted</Button>}
               {live.canCreate && live.onImport && (
                 <Button icon={Upload} onClick={() => setImporting(true)}>
                   Import
@@ -852,6 +1118,7 @@ export function LiveObjectRecordsBody({ live }: { live: LiveObjectRecords }) {
           }
           empty={<EmptyState title={`No ${o.pluralLabel.toLowerCase()} you can see yet.`} />}
         >
+          {showDeleted && live.deleted && <DeletedDrawer label={o.pluralLabel} deleted={live.deleted} onClose={() => setShowDeleted(false)} />}
           {importing && live.onImport && <ImportDialog object={o} fields={live.fields} onImport={live.onImport} onClose={() => setImporting(false)} />}
         </ListPage>
         </FillPage>
