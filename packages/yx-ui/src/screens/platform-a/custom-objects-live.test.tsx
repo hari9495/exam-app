@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { CustomObjectPhone, CustomObjectScreen, LayoutBuilderScreen, ObjectBuilderScreen } from './custom';
-import { laidOut, moveLayoutField, pluralOf, type LiveLayoutBuilder, type LiveObjectBuilder, type LiveObjectRecords } from './custom-objects-live';
+import { OBJECT_STARTERS, PickField, historyText, laidOut, layoutRuleState, moveLayoutField, pluralOf, type LiveLayoutBuilder, type LiveObjectBuilder, type LiveObjectRecords } from './custom-objects-live';
 
 // Item 103 parts 1 and 2: the designed PLT-22 builder, PLT-23 layout and PLT-26 list, record and phone with `live`.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
@@ -223,7 +223,7 @@ describe('PLT-23 page layout (live)', () => {
     await ue.click(await screen.findByRole('menuitem', { name: 'Lock field' }));
     await ue.click(screen.getByRole('button', { name: 'Add section' }));
     await ue.click(screen.getByRole('button', { name: 'Save layout' }));
-    expect(live.onSave).toHaveBeenCalledWith('desk', [expect.objectContaining({ id: 'a', fields: [{ key: 'name' }, { key: 'note', locked: true }] }), expect.objectContaining({ title: 'New section', fields: [] })], 0);
+    expect(live.onSave).toHaveBeenCalledWith('desk', [expect.objectContaining({ id: 'a', fields: [{ key: 'name' }, { key: 'note', locked: true }] }), expect.objectContaining({ title: 'New section', fields: [] })], 0, []);
   });
 
   it('a save the API refuses stays on screen; no access and error states', async () => {
@@ -236,4 +236,121 @@ describe('PLT-23 page layout (live)', () => {
     wrap(<LayoutBuilderScreen live={layout({ state: 'no-access' })} />);
     expect(screen.getByText(/You don't have access to page layouts/)).toBeInTheDocument();
   });
+
+  it('part 3: a role picker, a role back to the default, and Preview as role (field access shown, never opened)', async () => {
+    const onRole = vi.fn();
+    const onReset = vi.fn().mockResolvedValue({});
+    const onPreview = vi.fn().mockResolvedValue({ layoutOf: 'role', canOpen: true, fields: [{ key: 'name', label: 'Name', level: 'edit', reason: null, locked: false, required: false }, { key: 'note', label: 'Note', level: 'hidden', reason: 'access', locked: false, required: false }] });
+    const base = layout();
+    const live = layout({ roles: [{ id: 'r1', name: 'Fleet clerk', desk: true, phone: false }], roleId: 'r1', onRole, onReset, onPreview, layouts: { ...base.layouts!, desk: { ...base.layouts!.desk, version: 2, saved: true } } });
+    wrap(<LayoutBuilderScreen live={live} />);
+    expect(screen.getByRole('heading', { name: /Trip page layout · Fleet clerk/ })).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Use the default layout' }));
+    expect(onReset).toHaveBeenCalledWith('desk');
+    expect((await screen.findAllByText('Fleet clerk sees the default desk layout again')).length).toBeGreaterThan(0);
+    await ue.click(screen.getByRole('combobox', { name: 'Preview as role' }));
+    await ue.click(await screen.findByRole('option', { name: 'Fleet clerk' }));
+    expect(onPreview).toHaveBeenCalledWith('r1', 'desk');
+    expect(await screen.findByText('Hidden by field access')).toBeInTheDocument();
+    expect(screen.getByText('Sample value · can edit')).toBeInTheDocument();
+  });
+
+  it('part 3: a show / hide rule from the field menu; a required field is never hidden by a rule', async () => {
+    const form = { sections: [{ id: 'a', columns: 1 as const, fields: [{ key: 'name', label: 'Name', type: 'text' as const, required: true }, { key: 'note', label: 'Note', type: 'text' as const }] }], rules: [] };
+    const live = layout({ form });
+    wrap(<LayoutBuilderScreen live={live} />);
+    await ue.click(screen.getByRole('button', { name: 'Options for Name' }));
+    await ue.click(await screen.findByRole('menuitem', { name: 'Add show / hide rule' }));
+    await ue.click(await screen.findByRole('radio', { name: 'Hide when' }));
+    await ue.click(screen.getByRole('button', { name: 'Save rule' }));
+    expect(screen.getAllByText(/Name is required, so a rule cannot hide or lock it/).length).toBeGreaterThan(0);
+    await ue.click(screen.getByRole('radio', { name: 'Require when' }));
+    await ue.click(screen.getByRole('button', { name: 'Save rule' }));
+    expect(screen.getByText(/Require Name when/)).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Save layout' }));
+    expect(live.onSave).toHaveBeenCalledWith('desk', expect.any(Array), 0, [expect.objectContaining({ then: [{ action: 'require', field: 'name' }] })]);
+  });
+
+  it('layoutRuleState: show-ruled fields stay hidden until their rule fires; hide, require and lock by answers', () => {
+    const when = (v: string) => ({ id: 'g', join: 'and' as const, items: [{ id: 'c', field: 'kind', operator: 'is' as const, value: v }] });
+    const rules = [{ id: 'r1', when: when('car'), then: [{ action: 'show' as const, field: 'licence' }] }, { id: 'r2', when: when('bike'), then: [{ action: 'hide' as const, field: 'seats' }, { action: 'require' as const, field: 'helmet' }, { action: 'lock' as const, field: 'kind' }] }];
+    expect([...layoutRuleState(rules, { kind: 'bike' }).hidden].sort()).toEqual(['licence', 'seats']);
+    const car = layoutRuleState(rules, { kind: 'car' });
+    expect([...car.hidden]).toEqual([]);
+    expect([...layoutRuleState(rules, { kind: 'bike' }).required]).toEqual(['helmet']);
+    expect([...layoutRuleState(rules, { kind: 'bike' }).locked]).toEqual(['kind']);
+    expect(layoutRuleState(undefined, {}).hidden.size).toBe(0);
+  });
 });
+
+describe('part 3: record history in words', () => {
+  it('old → new by label, a choice by its label, blank as a dash, a hidden field as "changed"', () => {
+    const fields = [{ key: 'colour', label: 'Colour', type: 'choice', options: [{ value: 'w', label: 'White' }, { value: 'r', label: 'Red' }] }, { key: 'note', label: 'Note', type: 'text' }] as Parameters<typeof historyText>[0];
+    expect(historyText(fields, [{ field: 'colour', label: 'Colour', from: 'w', to: 'r' }, { field: 'note', label: 'Note', changed: true }])).toBe('Colour: White → Red; Note changed');
+    expect(historyText(fields, [{ field: 'note', label: 'Note', from: null, to: 'x' }])).toBe('Note: — → x');
+    expect(historyText(fields, [])).toBe('changed this record');
+  });
+});
+
+describe('part 3: PLT-22 Relationships and Starters; the paged picker; import', () => {
+  it('Relationships draws the links out and in; Add relationship opens a link field; a starter starts a draft', async () => {
+    const onUseStarter = vi.fn().mockResolvedValue({});
+    wrap(<ObjectBuilderScreen live={builder({ incoming: [{ key: 'trip', label: 'Trip', field: 'Kit used' }], onUseStarter })} />);
+    await ue.click(screen.getByRole('tab', { name: 'Relationships' }));
+    expect(screen.getByRole('img', { name: /Safety kit links to Employee; Trip link here/ })).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Add relationship' }));
+    const d = await screen.findByRole('dialog');
+    expect(within(d).getByText('Links to')).toBeInTheDocument();
+    await ue.keyboard('{Escape}');
+    await ue.click(screen.getByRole('tab', { name: 'Starters' }));
+    expect(screen.getAllByRole('button', { name: 'Use starter' })).toHaveLength(OBJECT_STARTERS.length);
+    await ue.click(screen.getAllByRole('button', { name: 'Use starter' })[0]);
+    expect(onUseStarter).toHaveBeenCalledWith(OBJECT_STARTERS[0]);
+    expect((await screen.findAllByText('Vehicle started as a draft')).length).toBeGreaterThan(0);
+  });
+
+  it('starters: each is a valid draft shape (a title field it has; a person field where it follows the person)', () => {
+    for (const st of OBJECT_STARTERS) {
+      const keys = st.fields.map((f) => f.key);
+      expect(keys).toContain(st.titleField);
+      if (st.scopeModel === 'follows_person') expect(st.fields.find((f) => f.key === st.personField)?.type).toBe('person');
+      expect(new Set(keys).size).toBe(keys.length);
+    }
+  });
+
+  it('PickField: loads the first page, searches on the server, and "Show more matches" loads the next page', async () => {
+    const load = vi.fn(async (q: string, page: number) => ({ options: [{ value: `${q || 'all'}-${page}`, label: `Van ${q || 'all'} ${page}` }], more: page < 2 }));
+    const onChange = vi.fn();
+    wrap(<PickField label="Van" value={null} current={null} onChange={onChange} load={load} />);
+    expect(load).toHaveBeenCalledWith('', 1);
+    await ue.click(screen.getByRole('combobox', { name: 'Van' }));
+    await ue.click(await screen.findByRole('option', { name: 'Show more matches…' }));
+    expect(load).toHaveBeenCalledWith('', 2);
+    expect(onChange).not.toHaveBeenCalled();
+    await ue.click(screen.getByRole('combobox', { name: 'Van' }));
+    await ue.click(await screen.findByRole('option', { name: 'Van all 2' }));
+    expect(onChange).toHaveBeenCalledWith('all-2');
+  });
+
+  it('import: Check file shows the rows to fix and saves nothing; a clean check offers the import', async () => {
+    const onImport = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: 2, ok: 1, saved: 0, dryRun: true, errors: [{ row: 3, message: 'plate: Answer this.' }] })
+      .mockResolvedValueOnce({ rows: 2, ok: 2, saved: 0, dryRun: true, errors: [] })
+      .mockResolvedValueOnce({ rows: 2, ok: 2, saved: 2, dryRun: false, errors: [] });
+    wrap(<CustomObjectScreen view="list" rows={[]} live={records({ canCreate: true, onImport })} />);
+    await ue.click(screen.getByRole('button', { name: 'Import' }));
+    const d = await screen.findByRole('dialog');
+    await ue.click(within(d).getByRole('button', { name: 'Check file' }));
+    expect(within(d).getByText('Choose the CSV file first.')).toBeInTheDocument();
+    const input = d.querySelector('input[type="file"]') as HTMLInputElement;
+    await ue.upload(input, new File(['plate'+String.fromCharCode(10)+'A'], 'kits.csv', { type: 'text/csv' }));
+    await ue.click(within(d).getByRole('button', { name: 'Check file' }));
+    expect(await within(d).findByText('Row 3: plate: Answer this.')).toBeInTheDocument();
+    await ue.click(within(d).getByRole('button', { name: 'Check file' }));
+    await ue.click(await within(d).findByRole('button', { name: 'Import 2 records' }));
+    expect(onImport).toHaveBeenLastCalledWith(expect.any(File), false);
+    expect((await screen.findAllByText('2 records imported')).length).toBeGreaterThan(0);
+  });
+});
+

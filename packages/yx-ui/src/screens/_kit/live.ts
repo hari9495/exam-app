@@ -180,7 +180,7 @@ export type { AutomationRow, AutomationRecord, AutomationDryRun, LiveAutomations
 export type { LookupTableRow, LookupTableRecord, LiveLookupTables, LiveLookupTable, ValidationRuleRow, ValidationRuleRecord, ValidationRuleInput, LiveValidationRules } from '../platform-b/lookups-validation-live';
 // Platform tools group 1 (request types and custom forms): the designed screens with `live`.
 export { RequestTypesScreen, RequestTypeBuilderScreen, ObjectBuilderScreen, CustomObjectScreen, CustomObjectPhone, LayoutBuilderScreen } from '../platform-a/custom';
-export type { LiveLayoutBuilder, LiveLayoutSection, LiveObjectBuilder, LiveObjectRecords, LiveObjectRecord, LiveObjectField, ObjectDraft, ObjectFieldDraft, ObjectScopeModel } from '../platform-a/custom-objects-live';
+export type { RecordImportResult, LayoutPreview, LiveLayoutBuilder, LiveLayoutSection, LiveObjectBuilder, LiveObjectRecords, LiveObjectRecord, LiveObjectField, ObjectDraft, ObjectFieldDraft, ObjectScopeModel } from '../platform-a/custom-objects-live';
 export type { RequestTypeRow, RequestTypeRecord, RequestTypeDraft, LiveRequestTypes, LiveRequestType } from '../platform-a/request-types-live';
 export { RequestSheetPhone } from '../platform-a/inbox';
 export { LiveCustomRequestRecordView, type CustomRequestForm, type CustomRequestRecord, type LiveCustomRequest, type LiveCustomRequestRecord } from '../platform-a/custom-request-live';
