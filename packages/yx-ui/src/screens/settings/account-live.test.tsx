@@ -9,7 +9,7 @@ import { ClosureRequestDrawer, StorageDrawer, dataPage, invoicesPage, planPage, 
 // Settings S-9 (answers 1328, 1332): group 8 live.
 const pageOf = (id: string) => SETTINGS_GROUPS.flatMap((g) => g.pages).find((p) => p.id === id)!;
 const B: AccountBilling = {
-  plan: { name: 'Growth', priceLabel: '₹99 a person a month', billingInterval: 'month' },
+  plan: { name: 'Growth', priceLabel: '₹96 a person a month', billingInterval: 'month' },
   lifecycle: 'trial',
   trialEndsAt: '2026-12-01',
   products: [{ code: 'hrms', name: 'YukthiX HR', since: '2026-04-01' }],
@@ -22,7 +22,7 @@ const field = (page: ReturnType<typeof planPage>, key: string) => allSettings(pa
 describe('group 8 live (S-9)', () => {
   it('8.1 to 8.3 show the plan, products, usage and invoices, read only, with no drawn sample values', () => {
     const p = planPage(pageOf('8.1'), B);
-    expect(field(p, 'plan.current')!.value).toBe('Growth · ₹99 a person a month · billed monthly');
+    expect(field(p, 'plan.current')!.value).toBe('Growth · ₹96 a person a month · billed monthly');
     expect(field(p, 'plan.trial')!.value).toBe('Until 1 Dec 2026');
     expect(field(p, 'plan.products')).toMatchObject({ readOnlyList: true, rows: [['YukthiX HR', '1 Apr 2026']] });
     expect(field(p, 'plan.addons')).toBeUndefined();

@@ -220,7 +220,7 @@ describe('YukthiX platform console (step 3)', () => {
     it('one plan per product with the decided launch prices', async () => {
       const plans = (await api('staff', 'get', '/platform/products').expect(200)).body;
       const price = (code: string, currency: string) => plans.find((p: { code: string }) => p.code === code).prices.find((r: { currency: string; state: string }) => r.currency === currency && r.state === 'current');
-      expect(price('hrms', 'INR')).toMatchObject({ unitPrice: 99, minimumMonthly: 499 });
+      expect(price('hrms', 'INR')).toMatchObject({ unitPrice: 96, minimumMonthly: 499 });
       expect(price('hrms', 'USD')).toMatchObject({ unitPrice: 1, minimumMonthly: 5 });
       expect(price('service_desk', 'INR')).toMatchObject({ unitPrice: 999, minimumMonthly: 999 });
       expect(price('service_desk', 'USD')).toMatchObject({ unitPrice: 10, minimumMonthly: 10 });

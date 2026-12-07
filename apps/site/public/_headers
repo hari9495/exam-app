@@ -1,0 +1,8 @@
+# Security headers for static hosts that read this file (Cloudflare Pages, Netlify).
+# On another host, set the same headers in its config. Add a Content-Security-Policy there once the API address is final.
+/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()

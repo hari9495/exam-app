@@ -334,6 +334,8 @@ export interface DeskSignUpInput {
 export interface DeskSignUpScreenProps {
   onSubmit: (input: DeskSignUpInput) => Promise<void>;
   signInHref: string;
+  /** The heading; the HR trial reuses this screen with its own. */
+  title?: string;
 }
 
 const slugOf = (s: string) =>
@@ -344,7 +346,7 @@ const slugOf = (s: string) =>
     .slice(0, 50);
 
 /** A company that uses only the Service Desk starts a 30-day trial; the first admin sets a password from the email. */
-export function DeskSignUpScreen({ onSubmit, signInHref }: DeskSignUpScreenProps) {
+export function DeskSignUpScreen({ onSubmit, signInHref, title = 'Start your Service Desk' }: DeskSignUpScreenProps) {
   const [company, setCompany] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
@@ -369,7 +371,7 @@ export function DeskSignUpScreen({ onSubmit, signInHref }: DeskSignUpScreenProps
     });
   };
   return (
-    <AuthFrame title={sent ? 'Check your email' : 'Start your Service Desk'} subtitle={sent ? undefined : 'Free for 30 days. No card needed.'}>
+    <AuthFrame title={sent ? 'Check your email' : title} subtitle={sent ? undefined : 'Free for 30 days. No card needed.'}>
       {sent ? (
         <div className="yx-auth__form">
           <Text as="p" role="status">
