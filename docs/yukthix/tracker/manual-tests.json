@@ -31872,5 +31872,52 @@
                               "Screens/Platform/PLT-38…43, 50…54 · Jobs, trial & account · PLT-50 · What’s new · Help tab (live parts)"
                     ],
                     "note": "Positive and negative (api workflow-jobs e2e 4, with the app's own scheduled jobs running beside it, waiting until the queue has drained: automatic retries at 1, 10 and 60 minutes within the run's budget of 3, then failed with no Retry (4 attempts, 4 keys, no request made, 3 retry_scheduled audits); Retry by hand after the policy is saved: two presses at once give one 200 and one 409, one approval request, step_retried audited by the admin, run detail offers Retry; a step not safe to repeat is never retried (409 with the reason), Skip needs a reason of 5+ characters, then 200, then 409, reason and person kept, audited, a waiting run cannot be skipped; employee and approver 403, another company 404 and an empty list, a bad job id 404, a sensitive ticket's record never shown). Opt-in per action (3063): desk set_field, add_tag and escalate are safe to repeat; notify and webhook are not. Found and fixed while testing: when the app's worker and another worker failed the same move together, the retry budget was spent twice (now only the worker that closes the move counts it). Kit: jobs-live.test 2 (Retry only where offered, Retry all, Skip with a reason, open the run from the row menu; refused retry, nothing retryable, empty, no access). Walk 4 Dec 2026 (headless Chrome 1278 x 635, own API and web; admin, approver, an approver with nothing waiting, employee): Jobs & errors with three rows (each with its ticket number and reason, Retry only on the retryable one), Skip refused then done, Open the run, Retry from the list (the run went on to the approval, one request, audited), Approvals with four waiting and with none, the employee sees no jobs: 24 of 27 on the last full run, then the jobs page and its Skip dialog fit (re-measured after the column fix). Found and fixed in the walk: the reason column was hidden to fit (now never hidden; Attempts, Kind, Owner and Next retry give way), three row buttons wrapped (now Retry and Skip, Open the run in the row menu), the run detail called a failed step Done and its long result broke the row. Not changed: a run detail with two or more failed attempts runs about 19 px past (one more step card each), because there are more steps to show."
+          },
+          {
+                    "id": "MT-3080-SPECIAL-COMPANY-FIELDS",
+                    "area": "Field access follow-ups 3080 to 3084, 7 Dec 2026",
+                    "screen": "Settings › People & Access › Custom fields; a person record › Overview › Additional details",
+                    "url": "http://localhost:3000/yx/settings/custom-fields",
+                    "account": "System Admin admin@demo-org.test; HR Admin hr@demo-org.test with a role holding \"See Special company fields\"; HR without it; Divya panel@demo-org.test.",
+                    "steps": [
+                              "As the admin add an employee field \"Medical fitness\", class Special.",
+                              "As HR with the Special company fields key, edit Divya's Additional details and set a value of 8 or more characters.",
+                              "Open Divya's record as that HR; then as HR without the key; then as Divya (Me › Profile).",
+                              "As the admin try to change the field to Internal.",
+                              "In Roles & access › Field access, try to give HR Admin \"View\" on the field for the whole company.",
+                              "Change an existing Internal field with values to Special; open it again as the key holder."
+                    ],
+                    "expected": "Step 1: Special is offered with \"Encrypted, never searched ... Once Special, it stays Special\"; the field is listed. Step 2: saved. Step 3: the key holder sees the value in full (the view is recorded); HR without the key does not see the field; Divya sees \"•••• \" and the last four, with a Special badge. Step 4: refused, \"A Special field stays Special\". Step 5: refused, Special data is floored at Masked without the key. Step 6: the values are kept (sealed) and still read in full by the key holder.",
+                    "stories": [],
+                    "note": "Positive and negative. Builder walk 7 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): steps 1 to 4 as expected (walk16, walk16b: HR card \"B-NEG-WALK-0C86\", Divya \"•••• 0C86\"). Steps 5, 6, acting, the database (no plain value) and the export by apps/api/test/field-access-review.e2e-spec.ts."
+          },
+          {
+                    "id": "MT-3082-3083-DOCS-FIELD-ACCESS",
+                    "area": "Field access follow-ups 3080 to 3084, 7 Dec 2026",
+                    "screen": "People › Documents › Re-verification due; a person record › Documents (upload)",
+                    "url": "http://localhost:3000/yx/people/documents",
+                    "account": "HR Admin hr@demo-org.test; System Admin admin@demo-org.test (Field access); a second HR without caps.",
+                    "steps": [
+                              "Add a re-verification rule for the PAN card (every 12 months).",
+                              "Set HR Admin · PAN to Masked; as HR open the due list; upload a new PAN card for someone.",
+                              "Set HR Admin · PAN to Hidden; as HR open the due list and try asking for a fresh copy.",
+                              "As the second HR (no cap) do the same."
+                    ],
+                    "expected": "Step 2: the PAN card rows stay in the due list; the upload is refused, \"does not show you this person's PAN, so you cannot upload a copy of it\". Step 3: the PAN card rows are gone; asking is refused (not found). Step 4: listed, asking and uploading work.",
+                    "stories": [],
+                    "note": "Positive and negative. By apps/api/test/field-access-review.e2e-spec.ts (answers 3082 and 3083 cases); every staff upload counts, the first copy included (coordinator, 7 Dec)."
+          },
+          {
+                    "id": "MT-3084-EXPORT-LINE",
+                    "area": "Field access follow-ups 3080 to 3084, 7 Dec 2026",
+                    "screen": "Settings › Billing & Account › Data export & closure",
+                    "url": "http://localhost:3000/yx/settings/account/data-export-and-closure",
+                    "account": "System Admin admin@demo-org.test",
+                    "steps": [
+                              "Open the page and read \"Export all data\"."
+                    ],
+                    "expected": "It says the export includes people's personal details as the company's own data, so only a System Admin can start it.",
+                    "stories": [],
+                    "note": "Walk 7 Dec 2026: shown (walk16). Kit test in account-live.test.tsx."
           }
 ]
