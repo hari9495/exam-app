@@ -3,6 +3,7 @@ import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platfor
 import { audit, inCompany } from '../org-structure/org-structure.service';
 import { ScopeUser, Viewer, buildViewer, has } from '../access/scope';
 import { EmailService } from '../email/email.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { ExpenseReportsService, REPORTS as EXPENSE_REPORTS, toCsv, type ReportKind as ExpenseKind } from '../expenses/reports.service';
 import { LearningReportsService } from '../learning/learning-reports.service';
 import { CATALOGUE_KEYS, REPORT_CATALOGUE, type CatalogueEntry } from './report-catalogue';
@@ -12,7 +13,8 @@ import { CATALOGUE_KEYS, REPORT_CATALOGUE, type CatalogueEntry } from './report-
 // Each recipient's copy is built with their own rights when it is sent; anyone who no longer opens the report gets
 // nothing. Confidential reports (pay, performance) are never attached: the email links to YukthiX, where the person
 // signs in to see them (2691). Internal reports attach a CSV when the area can build one for the recipient; otherwise
-// the email links too.
+// the email links too. Answer check 3106: a report goes only to the recipient's work email (the email of their employee
+// record, which a linked login always shares); a recipient without one is skipped and the schedule's owner told.
 export const FREQUENCIES = ['daily', 'weekdays', 'weekly', 'monthly'] as const;
 export type Frequency = (typeof FREQUENCIES)[number];
 const webOrigin = () => (process.env.WEB_ORIGIN ?? 'http://localhost:3000').replace(/\/$/, '');
@@ -48,6 +50,7 @@ export class ReportSchedulesService {
     private readonly email: EmailService,
     private readonly expenses: ExpenseReportsService,
     private readonly learning: LearningReportsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private opens(v: Viewer, r: CatalogueEntry) {
@@ -129,19 +132,23 @@ export class ReportSchedulesService {
       if (!claimed.count) continue;
       const r = REPORT_CATALOGUE.find((x) => x.id === d.reportId);
       let ok = 0;
+      const noWork: string[] = [];
       for (const userId of r ? d.recipients : []) {
         try {
           const u = await this.userAs(d.organizationId, userId);
           if (!u) continue;
           const v = await buildViewer(this.prisma, this.tenantPrisma, u, r!.keys);
           if (!r!.keys.some((k) => has(v, k))) continue;
-          const to = await this.tenantPrisma.forTenant({ organizationId: d.organizationId, isSuperAdmin: false }, (tx) => tx.user.findFirst({ where: { id: userId }, select: { email: true } }));
-          if (!to) continue;
+          const to = await this.tenantPrisma.forTenant({ organizationId: d.organizationId, isSuperAdmin: false }, (tx) => tx.employee.findFirst({ where: { organizationId: d.organizationId, userId, workEmail: { not: null } }, select: { workEmail: true } }));
+          if (!to?.workEmail) {
+            noWork.push(userId);
+            continue;
+          }
           const file = await this.attachment(r!, d.organizationId, u);
           const link = `${webOrigin()}${r!.href}`;
           const word = WORD[d.frequency as Frequency];
           await this.email.send({
-            to: to.email,
+            to: to.workEmail,
             organizationId: d.organizationId,
             subject: `Your ${word} report: ${r!.name}`,
             html: file ? `<p>Your ${word} report "${esc(r!.name)}" is attached. It holds only what you may see.</p>` : `<p>Your ${word} report "${esc(r!.name)}" is ready. ${r!.sensitivity === 'Confidential' ? 'It holds confidential data, so it is not attached. ' : ''}<a href="${esc(link)}">Sign in to YukthiX to open it</a>.</p>`,
@@ -154,10 +161,17 @@ export class ReportSchedulesService {
         }
       }
       sent += ok;
-      await this.tenantPrisma.forTenant({ organizationId: d.organizationId, isSuperAdmin: false }, async (tx) => {
-        await tx.reportSchedule.update({ where: { id: d.id }, data: { lastResult: `Sent to ${ok} of ${d.recipients.length}` } });
-        await audit(tx, { organizationId: d.organizationId, isSuperAdmin: false, userId: null }, 'library.report.schedule_sent', 'report_schedule', d.id, { reportId: d.reportId, sent: ok, recipients: d.recipients.length });
+      const skipped = noWork.length ? ` · ${noWork.length} without a work email` : '';
+      const names = await this.tenantPrisma.forTenant({ organizationId: d.organizationId, isSuperAdmin: false }, async (tx) => {
+        await tx.reportSchedule.update({ where: { id: d.id }, data: { lastResult: `Sent to ${ok} of ${d.recipients.length}${skipped}` } });
+        await audit(tx, { organizationId: d.organizationId, isSuperAdmin: false, userId: null }, 'library.report.schedule_sent', 'report_schedule', d.id, { reportId: d.reportId, sent: ok, recipients: d.recipients.length, noWorkEmail: noWork.length });
+        return noWork.length ? (await tx.user.findMany({ where: { organizationId: d.organizationId, id: { in: noWork } }, select: { name: true, email: true } })).map((u) => u.name ?? u.email) : [];
       });
+      // The owner is told in the bell (not by email: their own login may not be a work email either).
+      if (names.length && r)
+        await this.notifications
+          .notifySystem({ organizationId: d.organizationId, isSuperAdmin: false }, [d.createdBy], 'library.report.recipient_skipped', { entityType: 'report_schedule', entityId: d.id, contextText: `"${r.name}" was not sent to ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}: no work email on their employee record.`.slice(0, 500), linkPath: '/yx/analytics/schedules' }, null)
+          .catch((e: Error) => this.logger.warn(`skipped-recipient notice: ${e.message}`));
     }
     return sent;
   }

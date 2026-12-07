@@ -51,11 +51,15 @@ export class ScheduledReportsService {
     const [analytics, summary, recipients] = await Promise.all([
       this.dashboard.getAnalytics(ctx, { window: '7d' }),
       this.dashboard.getSummary(ctx, '7d'),
-      this.tenantPrisma.forTenant(ctx, (tx) =>
-        tx.user.findMany({ where: { id: { in: recipientIds }, organizationId, status: 'active' }, select: { email: true } }),
-      ),
+      // Answer check 3106: only active people, and only to the work email of their employee record (never a login's own
+      // email, which may be personal); anyone without one is skipped.
+      this.tenantPrisma.forTenant(ctx, async (tx) => {
+        const active = (await tx.user.findMany({ where: { id: { in: recipientIds }, organizationId, status: 'active' }, select: { id: true } })).map((u) => u.id);
+        return tx.employee.findMany({ where: { organizationId, userId: { in: active }, workEmail: { not: null } }, select: { userId: true, workEmail: true } });
+      }),
     ]);
-    const emails = recipients.map((r: { email: string }) => r.email).filter(Boolean);
+    const emails = [...new Set(recipients.map((r) => r.workEmail).filter((e): e is string => Boolean(e)))];
+    if (emails.length < recipientIds.length) this.logger.log(`Weekly hiring digest for org ${organizationId}: ${recipientIds.length - emails.length} recipient(s) skipped (inactive or no work email)`);
     if (emails.length === 0) return; // configured recipients no longer valid — don't stamp lastSentAt, retry next run
 
     const html = renderDigestHtml(orgName, analytics, summary);

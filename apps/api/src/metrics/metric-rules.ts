@@ -12,6 +12,10 @@ export { monthEnds };
 export const MIN_GROUP_FLOOR = 5;
 export const minGroupOf = (setting: string | null | undefined) => Math.max(MIN_GROUP_FLOOR, Number(setting) || MIN_GROUP_FLOOR);
 
+/** Answer check 3103 review: a company-wide unfiltered result shows every month (it is the company's own figure, at any
+ *  range); a scoped or filtered result hides months under the minimum. */
+export const monthMinFor = (companyWide: boolean, filtered: boolean, min: number) => (companyWide && !filtered ? 0 : min);
+
 /** Splits from the assignment in force that day (never governed fields). */
 export const PLACE_DIMS = ['entity', 'department', 'location', 'grade', 'employment_type'] as const;
 export type PlaceDim = (typeof PLACE_DIMS)[number];

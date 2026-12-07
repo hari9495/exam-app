@@ -1196,16 +1196,16 @@ Copilot design note (`copilot-design.md`, plan group 9) questions, 7 Dec 2026 (a
 
 Three read-only reviewers checked about 480 answers (2004 to 3099) against test/yukthix-main; main findings confirmed in the code. 0 answers built wrong; 2 answers wrong (2594, 2657), 5 conflicts, 11 stale lines (updated above), plus items to confirm.
 
-- 3100 (2323): the API refuses `notifyUserIds` on the HR apply-for-someone route; only the person applying for themselves may notify colleagues.
-- 3101 (2657, wrong): a payslip release date may not be later than the day before pay day; refused when saved, on the pay group and on one month's dates (wage-slip rules).
-- 3102 (2541): build it: a new offer letter template starts on "Accepts it".
-- 3103 (3074): Headcount and attrition uses the company minimum group setting (`analytics.min_group`), the same as the metric explorer; a company under the minimum sees its own whole-company total but no splits, on both pages.
+- 3100 (2323): the API refuses `notifyUserIds` on the HR apply-for-someone route; only the person applying for themselves may notify colleagues. Built (builder 1, feat/yukthix-answer-fixes, 7 Dec 2026).
+- 3101 (2657, wrong): a payslip release date may not be later than the day before pay day; refused when saved, on the pay group and on one month's dates (wage-slip rules). Built (builder 1, feat/yukthix-answer-fixes, 7 Dec 2026).
+- 3102 (2541): build it: a new offer letter template starts on "Accepts it". Built (builder 1, feat/yukthix-answer-fixes, 7 Dec 2026).
+- 3103 (3074): Headcount and attrition uses the company minimum group setting (`analytics.min_group`), the same as the metric explorer; a company under the minimum sees its own whole-company total but no splits, on both pages. Built (builder 1, feat/yukthix-answer-fixes, 7 Dec 2026).
 - 3104 (3097, replaces it): a platform list of approved AI providers, each recorded with no-training terms and processing region; by default any listed provider is allowed; a company may turn on "India only" (then no copilot until an India-hosted provider is listed). The default provider is not India-hosted.
 - 3105 (3098): chat-app copilot cards stay neutral (2876): "Leave request, 2 days", never the leave type.
-- 3106 (3078): scheduled reports go only to a work email; a recipient without one is skipped and the report owner is told. Builder checks how logins are set up first.
-- 3107 (2439): candidate erasure also removes their survey answers, including copies in the bin.
-- 3108 (2592): Settings warns when a workplace with 10 or more people has no committee of its own; the lawyer confirms POSH section 4(1).
-- 3109 (2577 vs 2594; 2594 wrong): the PPL-33 "my data" export exists. The author gets "private notes I wrote" in their export now; whether the subject must get them is a lawyer question, until then they do not.
+- 3106 (3078): scheduled reports go only to a work email; a recipient without one is skipped and the report owner is told. Builder checks how logins are set up first. Built (builder 1, feat/yukthix-answer-fixes, 7 Dec 2026).
+- 3107 (2439): candidate erasure also removes their survey answers, including copies in the bin. Built (builder 1, feat/yukthix-answer-fixes, 7 Dec 2026).
+- 3108 (2592): Settings warns when a workplace with 10 or more people has no committee of its own; the lawyer confirms POSH section 4(1). Built (builder 1, feat/yukthix-answer-fixes, 7 Dec 2026).
+- 3109 (2577 vs 2594; 2594 wrong): the PPL-33 "my data" export exists. The author gets "private notes I wrote" in their export now; whether the subject must get them is a lawyer question, until then they do not. Built (builder 1, feat/yukthix-answer-fixes, 7 Dec 2026).
 - 3110 (2870): the timesheet second approver stays inside timesheet line approvals (not the approvals engine), no while-away handover unless a customer asks.
 - 3111 (2360): a one-time recovery code may be used for the salary step-up. Keep.
 - 3112 (2510): no real company data exists anywhere yet, so removing the /v2 holiday script was safe.

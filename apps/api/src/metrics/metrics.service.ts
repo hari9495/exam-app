@@ -7,7 +7,7 @@ import { settingFor } from '../people/probation';
 import { period } from '../people/attrition.service';
 import { FieldAccessService } from '../field-access/field-access.service';
 import { CUSTOM, customField, fieldOf } from '../field-access/field-access-rules';
-import { DIM_WORDS, METRIC_KEYS, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, offeredField, minGroupOf, monthCells, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
+import { DIM_WORDS, METRIC_KEYS, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
 
 // Report builder part 1 (report-builder-design.md §2, §5, §7; answers 3074-3079): the metric explorer's API. The order is
 // fixed and is the security: (1) the source rows IN THE VIEWER'S SCOPE for the metric's key (inScopeSql, dated: a row
@@ -221,6 +221,11 @@ export class MetricsService {
       // (4)-(5) The figures, suppressed under the minimum: the whole result, each month, each group.
       const total = cell(m, days, H, E);
       const tooFew = total.size < min;
+      // Answer check 3103: a company under the minimum still sees its own whole-company figures (as on People ›
+      // Headcount and attrition), never a split; a scoped or filtered result under the minimum stays hidden.
+      const companyWide = (v.scopes.get(m.scopeKey) ?? []).some((s) => s.type === 'tenant');
+      const shown = !tooFew || (companyWide && !filter);
+      const monthMin = monthMinFor(companyWide, !!filter, min);
       const names = await this.dimNames(tx, org, by);
       // Place splits name their ids; governed splits are already words (Female, 25–34, the field's option).
       const name = (id: string | null) => (id === null ? 'Not set' : governedFieldOf(by) ? id : (names.get(id) ?? 'Removed'));
@@ -230,12 +235,12 @@ export class MetricsService {
             .map((g) => ({ ...g, name: name(g.id) }))
             .sort((a, b) => Number(a.hidden) - Number(b.hidden) || a.name.localeCompare(b.name));
       let compare: { month: string; value: number | null; hidden: boolean }[] | null = null;
-      if (q.compare === 'last_year' && !tooFew) {
+      if (q.compare === 'last_year' && shown) {
         const back = (ym: string) => `${Number(ym.slice(0, 4)) - 1}${ym.slice(4)}`;
         const ly = monthEnds(back(p.from), back(p.to));
         const prev = await this.sourceRows(tx, c, v, m, ly, own, null);
         // A filter on a governed field is not carried to last year (its gate was for this period's people).
-        compare = gFilter ? null : monthCells(m, ly, keep(prev.heads), keep(prev.events), min);
+        compare = gFilter ? null : monthCells(m, ly, keep(prev.heads), keep(prev.events), monthMin);
       }
       await audit(tx, c, 'analytics.metric.run', 'organization', org, { metric: m.key, version: m.version, by, filter: filter ?? null, from: p.from, to: p.to, rows: H.length + E.length, suppressed: tooFew });
       const { value: _v, ...def } = m;
@@ -247,9 +252,9 @@ export class MetricsService {
         filter: filter ? { by: filter, value: filterValue } : null,
         minGroup: min,
         // The scope chip: whose figures these are.
-        scope: { people: tooFew ? null : total.size, companyWide: (v.scopes.get(m.scopeKey) ?? []).some((s) => s.type === 'tenant') },
-        total: tooFew ? { hidden: true as const } : { hidden: false as const, ...total },
-        months: tooFew ? days.map((d) => ({ month: d.slice(0, 7), value: null, hidden: true })) : monthCells(m, days, H, E, min),
+        scope: { people: shown ? total.size : null, companyWide },
+        total: shown ? { hidden: false as const, ...total } : { hidden: true as const },
+        months: shown ? monthCells(m, days, H, E, monthMin) : days.map((d) => ({ month: d.slice(0, 7), value: null, hidden: true })),
         compare,
         groups,
       };

@@ -137,6 +137,7 @@ describe('notification catalog', () => {
       'clra.licence.expiring',
       'clra.alert.new',
       // Visitors slice 2 (604).
+      'library.report.recipient_skipped',
       'visitor.walkin.approval.host',
       // Settings (1522, 1523).
       'settings.change.waiting',

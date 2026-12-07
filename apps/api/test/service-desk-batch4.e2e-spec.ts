@@ -396,12 +396,18 @@ describe('Service Desk batch 4: knowledge, ratings, reports, directory, privacy,
       expect(out).toContain(`Private matter ${run}`);
       await api('agentB', 'get', `/desk/reports/custom/${rep}/run`).expect(403);
       // Each scheduled copy is built with its recipient's own rights: a recipient without report rights gets nothing.
-      await api('lead', 'post', `/desk/reports/custom/${rep}/schedules`).send({ frequency: 'daily', recipients: [users.lead, users.divya] }).expect(201);
+      // Security review 3106: copies go to the work email of the recipient's employee record (a login's email may be
+      // personal); a recipient with report rights but no employee record (author2) is skipped. Made in the database.
+      await system(async (tx) => {
+        const person = await tx.person.create({ data: { organizationId: org.A.id, givenName: `lead${run}` } });
+        await tx.employee.create({ data: { organizationId: org.A.id, personId: person.id, givenName: 'lead', userId: users.lead, workEmail: `lead-work@${STAFF_DOMAIN}` } });
+      });
+      await api('lead', 'post', `/desk/reports/custom/${rep}/schedules`).send({ frequency: 'daily', recipients: [users.lead, users.divya, users.author2] }).expect(201);
       await system((tx) => tx.sdReportSchedule.updateMany({ where: { reportId: rep }, data: { nextRunAt: new Date(Date.now() - 1000) } }));
       const before = sent.length;
       await app.get((await import('../src/service-desk/reports.service')).ReportsService).sendScheduled();
       const copies = sent.slice(before).filter((m) => m.subject === 'Report: Open IT');
-      expect(copies.map((m) => m.to)).toEqual([`lead@${STAFF_DOMAIN}`]);
+      expect(copies.map((m) => m.to)).toEqual([`lead-work@${STAFF_DOMAIN}`]);
       expect(copies[0].attachments?.[0].content.toString()).toContain("'=HYPERLINK");
       // ...but a copy that leaves the app by email never holds private or sensitive tickets (review fix).
       expect(copies[0].attachments?.[0].content.toString()).not.toContain('Private matter');

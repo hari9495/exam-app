@@ -31,6 +31,16 @@ describe('Metric explorer (live, ANL-04)', () => {
     expect(onMetric).toHaveBeenCalledWith('time.absent_days');
   });
 
+  // Answer check 3103: a whole company under its minimum sees its own figures but no split (as Headcount and attrition).
+  it('a whole company under the minimum sees its figures and no split', async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    render(<MetricExplorerScreen metrics={metricsLive({ series: { state: 'ready', data: { ...METRIC_SERIES, total: { hidden: false, size: 4, value: 25 }, groups: [], scope: { people: 4, companyWide: true } } } })} />);
+    expect(screen.getByText(/Whole company · 4 people on average/)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Table' }));
+    expect(screen.getByText('Your company has fewer than 5 people on average, so it is not split.')).toBeInTheDocument();
+    expect(screen.queryByText('Not shown')).toBeNull();
+  });
+
   it('negative: fewer than 5 people shows no figures; a refused split says why; no access; a load error', () => {
     const r = render(<MetricExplorerScreen metrics={metricsLive({ series: { state: 'ready', data: { ...METRIC_SERIES, total: { hidden: true }, groups: [], scope: { people: null, companyWide: false } } } })} />);
     expect(screen.getByText('Fewer than 5 people in this result')).toBeInTheDocument();

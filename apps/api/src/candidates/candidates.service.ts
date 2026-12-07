@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { lockedFieldEdits } from '@exam-platform/shared';
-import { Candidate, CandidateProfile } from '@prisma/client';
+import { Candidate, CandidateProfile, Prisma } from '@prisma/client';
+import { CHILDREN_KEY } from '../recycle-bin/bin';
 import { TenantPrismaService } from '@exam-platform/shared';
 import { TenantContext } from '@exam-platform/shared';
 import { AuditService } from '@exam-platform/shared';
@@ -796,6 +797,17 @@ export class CandidatesService {
       // HIR-25: the interview transcripts and AI draft scorecards are about the candidate: deleted outright.
       await tx.interviewTranscript.deleteMany({ where: { organizationId: context.organizationId as string, interviewId: { in: erasedInterviews.map((i) => i.id) } } });
       await tx.interviewScorecardDraft.deleteMany({ where: { organizationId: context.organizationId as string, interviewId: { in: erasedInterviews.map((i) => i.id) } } });
+      // Answer check 3107: their survey answers go, and so do the copies kept in the recycle bin with a deleted survey,
+      // so restoring that survey never brings them back.
+      await tx.surveyResponse.deleteMany({ where: { organizationId: context.organizationId as string, candidateId } });
+      const binned = await tx.recycleBinItem.findMany({ where: { organizationId: context.organizationId as string, kind: 'survey' }, select: { id: true, data: true } });
+      for (const b of binned) {
+        const data = b.data as { [CHILDREN_KEY]?: { surveyResponse?: { candidateId?: string }[] } } & Record<string, unknown>;
+        const rows = data[CHILDREN_KEY]?.surveyResponse ?? [];
+        if (!rows.some((r) => r.candidateId === candidateId)) continue;
+        const kept = { ...data, [CHILDREN_KEY]: { ...data[CHILDREN_KEY], surveyResponse: rows.filter((r) => r.candidateId !== candidateId) } };
+        await tx.recycleBinItem.update({ where: { id: b.id }, data: { data: kept as Prisma.InputJsonObject } });
+      }
       await tx.candidateRefreshToken.deleteMany({ where: { invitationId: { in: invitationIds } } });
       await tx.invitation.updateMany({
         where: { id: { in: invitationIds }, status: 'invited' },

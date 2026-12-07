@@ -194,6 +194,12 @@ describe('G4 reports library and company documents', () => {
   });
   it('answers 2690 and 2691: schedules for reports the person opens, to people who open them; each copy built for its recipient; confidential ones are a link', async () => {
     const svc = app.get(ReportSchedulesService);
+    // Answer check 3106: reports go to the work email of the recipient's employee record, so the admin gets one.
+    // (Made in the database: no one may create their own employee record through the app.)
+    await inA(async (tx) => {
+      const person = await tx.person.create({ data: { organizationId: org.A.id, givenName: `adminA${run}` } });
+      await tx.employee.create({ data: { organizationId: org.A.id, personId: person.id, givenName: 'adminA', userId: users.adminA, workEmail: `adminA@g4-${run}.test` } });
+    });
     await api('emp1', 'post', '/library/schedules').send({ reportId: 'learning.compliance', frequency: 'weekly', recipientIds: [users.emp1] }).expect(404);
     await api('adminA', 'post', '/library/schedules').send({ reportId: 'learning.compliance', frequency: 'hourly', recipientIds: [users.adminA] }).expect(400);
     await api('adminA', 'post', '/library/schedules').send({ reportId: 'learning.compliance', frequency: 'weekly', recipientIds: [] }).expect(400);
@@ -209,6 +215,7 @@ describe('G4 reports library and company documents', () => {
     sent.length = 0;
     expect(await svc.sendDue(at)).toBe(2);
     expect(sent.map((m) => m.attachments?.[0]?.filename)).toEqual(['compliance-training.csv', 'compliance-training.csv']);
+    expect(sent.map((m) => m.to).sort()).toEqual([`adminA@g4-${run}.test`, `hr@g4-${run}.test`]);
     expect(await svc.sendDue(at)).toBe(0);
     // HR loses training reports: next time only the admin gets it.
     await inA(async (tx) => {
@@ -230,6 +237,23 @@ describe('G4 reports library and company documents', () => {
     await api('adminA', 'post', `/library/schedules/${made.id}/end`).expect(200);
     expect((await api('adminA', 'get', '/library/schedules').expect(200)).body.schedules).toEqual([]);
     expect(await inA((tx) => tx.auditLog.count({ where: { action: 'library.report.scheduled' } }))).toBe(2);
+  });
+
+  it('answer check 3106: a recipient without a work email is skipped and the owner told in the bell; the others still get it', async () => {
+    const svc = app.get(ReportSchedulesService);
+    // A second admin login with no employee record (so no work email).
+    const noWork = (await inA((tx) => tx.user.create({ data: { organizationId: org.A.id, email: `nowork@g4-${run}.test`, name: `No work ${run}`, passwordHash: 'x', role: 'org_admin' } }))).id;
+    const made = (await api('adminA', 'post', '/library/schedules').send({ reportId: 'perf.completion', frequency: 'daily', recipientIds: [users.adminA, noWork] }).expect(201)).body;
+    sent.length = 0;
+    expect(await svc.sendDue(new Date(Date.parse(made.nextRunAt) + 60_000))).toBe(1);
+    expect(sent.map((m) => m.to)).toEqual([`adminA@g4-${run}.test`]);
+    const mine = (await api('adminA', 'get', '/library/schedules').expect(200)).body.schedules.find((x: { id: string }) => x.id === made.id);
+    expect(mine.lastResult).toBe('Sent to 1 of 2 · 1 without a work email');
+    const bell = await inA((tx) => tx.userNotification.findFirst({ where: { recipientUserId: users.adminA, type: 'library.report.recipient_skipped', entityId: made.id } }));
+    expect(bell?.contextText).toMatch(new RegExp(`not sent to No work ${run}: no work email`));
+    // Negative: the person without a work email gets no bell about it and no email.
+    expect(await inA((tx) => tx.userNotification.count({ where: { recipientUserId: noWork, type: 'library.report.recipient_skipped' } }))).toBe(0);
+    await api('adminA', 'post', `/library/schedules/${made.id}/end`).expect(200);
   });
 
   it('answer 2692: the export log lists the company exports for its key holders only, and downloads as CSV', async () => {

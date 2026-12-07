@@ -274,6 +274,39 @@ describe('HLP-06 speak-up filing', () => {
     for (const m of setup.members.filter((x: { team: string; locationId: string | null }) => x.team === 'ic' && x.locationId === loc)) await api('adminA', 'post', `/setup/members/${m.id}/remove`).expect(201);
   });
 
+  // Answer check 3108 (POSH Act s.4(1)): Settings names a workplace of 10 or more people without its own committee.
+  it('answer check 3108: a workplace of 10 or more people without its own committee is listed; 9 people or its own committee, not', async () => {
+    const d = (x: string) => new Date(`${x}T00:00:00Z`);
+    const [big, small] = await inA(async (tx) => {
+      const o = { organizationId: org.A.id };
+      const e = await tx.legalEntity.create({ data: { ...o, name: 'POSH 3108 Ltd', shortName: `P8${run.slice(0, 4).toUpperCase()}` } });
+      const loc = (name: string, code: string) => tx.location.create({ data: { ...o, legalEntityId: e.id, name, code, address: {}, country: 'IN', state: 'IN-MH', timezone: 'Asia/Kolkata' } });
+      const big = await loc('Pune office', 'PNQ');
+      const small = await loc('Nashik depot', 'ISK');
+      const depId = randomUUID();
+      const dep = await tx.department.create({ data: { ...o, id: depId, name: 'Sales 3108', code: `S8${run.slice(0, 4)}`, path: `/${depId}/` } });
+      const des = await tx.designation.create({ data: { ...o, name: 'Rep 3108', code: `R8${run.slice(0, 4)}` } });
+      const typ = await tx.employmentType.create({ data: { ...o, name: 'Perm 3108', code: `P8${run.slice(0, 4)}`, category: 'permanent' } });
+      let i = 0;
+      for (const [l, n] of [[big, 10], [small, 9]] as const)
+        for (let k = 0; k < n; k++, i++) {
+          const person = await tx.person.create({ data: { ...o, givenName: `P${i}${run}` } });
+          const emp = await tx.employee.create({ data: { ...o, personId: person.id, givenName: `P${i}` } });
+          const em = await tx.employment.create({ data: { ...o, employeeId: emp.id, legalEntityId: e.id, employeeCode: `P8-${i}`, codeScopeKey: e.id, joinedOn: d('2020-01-01') } });
+          const ch = await tx.employeeChange.create({ data: { ...o, employeeId: emp.id, employmentId: em.id, changeType: 'join', effectiveDate: d('2020-01-01'), status: 'effective', appliedAt: new Date(), payload: {}, reason: 'join' } });
+          await tx.employeeAssignment.create({ data: { ...o, legalEntityId: e.id, employeeId: emp.id, employmentId: em.id, validFrom: d('2020-01-01'), locationId: l.id, departmentId: dep.id, designationId: des.id, employmentTypeId: typ.id, changeId: ch.id } });
+        }
+      return [big.id, small.id];
+    });
+    const listed = async () => ((await api('adminA', 'get', '/setup').expect(200)).body.noCommittee as { id: string; people: number }[]).filter((x) => x.id === big || x.id === small);
+    expect(await listed()).toEqual([{ id: big, name: 'Pune office', people: 10 }]);
+    // Only the System Admin's set-up shows it.
+    await api('hr', 'get', '/setup').expect(403);
+    const m = (await api('adminA', 'post', '/setup/members').send({ team: 'ic', ...IC, userId: users.ethics2, role: 'presiding', locationId: big }).expect(201)).body;
+    expect(await listed()).toEqual([]);
+    await api('adminA', 'post', `/setup/members/${m.id}/remove`).expect(201);
+  });
+
   it('answer 2597: a POSH complaint keeps on whose behalf, why late and conciliation in their own fields; other kinds refuse them', async () => {
     const posh = { kind: 'posh', summary: 'Unwelcome remarks at the team offsite dinner.', happenedOn: shift(-120) };
     await api('divya', 'post', '/reports').send({ ...REPORT, conciliation: true }).expect(400);

@@ -1,5 +1,5 @@
 import { figures, splitBy, type ExitRow, type HeadRow as AttritionHead } from '../people/attrition';
-import { ageBand, cell, metricOf, minGroupOf, monthCells, monthEnds, offeredField, splitCells, type EventRow, type HeadRow } from './metric-rules';
+import { ageBand, cell, metricOf, minGroupOf, monthCells, monthMinFor, monthEnds, offeredField, splitCells, type EventRow, type HeadRow } from './metric-rules';
 
 // Report builder part 1: the metric layer's pure rules (suppression, the floor, identical attrition numbers).
 const days = monthEnds('2025-04', '2025-06');
@@ -24,10 +24,16 @@ describe('metric layer rules', () => {
     expect(cell(metricOf('workforce.attrition_rate')!, days, H, E).value).toBe(old.rate);
     expect(cell(metricOf('workforce.voluntary_attrition_rate')!, days, H, E).value).toBe(old.voluntaryRate);
     expect(cell(metricOf('workforce.exits')!, days, H, E).value).toBe(old.exits);
-    // The split hides the same groups as the attrition page.
-    const oldSplit = splitBy('department', days, H.map(asOld), E.map(asOldExit));
-    const newSplit = splitCells(metricOf('workforce.attrition_rate')!, 'department', days, H, E, 5);
-    expect(newSplit.map((g) => [g.id, g.hidden, g.hidden ? null : g.value]).sort()).toEqual(oldSplit.map((g) => [g.id, g.hidden, g.hidden ? null : g.rate]).sort());
+    // The split hides the same groups as the attrition page, at the floor and at a company's raised minimum (3103).
+    for (const min of [5, 8, 13]) {
+      const oldSplit = splitBy('department', days, H.map(asOld), E.map(asOldExit), min);
+      const newSplit = splitCells(metricOf('workforce.attrition_rate')!, 'department', days, H, E, min);
+      expect(newSplit.map((g) => [g.id, g.hidden, g.hidden ? null : g.value]).sort()).toEqual(oldSplit.map((g) => [g.id, g.hidden, g.hidden ? null : g.rate]).sort());
+    }
+    // Under the company's minimum both pages give no split (the explorer's total check, the attrition page's split).
+    const total = cell(metricOf('workforce.headcount')!, days, H, E);
+    expect(splitBy('department', days, H.map(asOld), E.map(asOldExit), 50)).toEqual([]);
+    expect(total.size < 50).toBe(true);
   });
 
   it('negative: a group under the minimum is hidden, and secondary suppression hides the next smallest', () => {
@@ -68,5 +74,17 @@ describe('metric layer rules', () => {
     expect(offeredField(personal, holds(['employee.profile.view']))).toBe(false);
     expect(offeredField({ cls: 'special', baseKeys: ['employee.identity.view'] }, holds(['employee.identity.view']))).toBe(false);
     expect(offeredField({ cls: 'confidential', baseKeys: ['employee.identity.view'] }, holds([]))).toBe(false);
+  });
+
+  it('3103: company-wide unfiltered months show at every range; scoped or filtered months keep the minimum', () => {
+    // Two people all quarter: under 5 every month. A long range whose total reaches 5 must not hide these months.
+    const two = heads('Sales', 2, 's');
+    const cw = monthCells(metricOf('workforce.headcount')!, days, two, [], monthMinFor(true, false, 5));
+    expect(cw.every((x) => !x.hidden && x.value === 2)).toBe(true);
+    expect(monthMinFor(true, false, 5)).toBe(0);
+    expect(monthMinFor(true, true, 5)).toBe(5);
+    expect(monthMinFor(false, false, 7)).toBe(7);
+    const scoped = monthCells(metricOf('workforce.headcount')!, days, two, [], monthMinFor(false, false, 5));
+    expect(scoped.every((x) => x.hidden && x.value === null)).toBe(true);
   });
 });

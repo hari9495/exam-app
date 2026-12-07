@@ -191,6 +191,10 @@ describe('Leave decisions (29 Oct 2026)', () => {
 
     it('a repeat is refused (the same day), and the company can make notice apply to HR too', async () => {
       expect((await api('hrNoPay', 'post', `/time/hr/leave/${ids.empEmp}`).send({ leaveTypeId: ids.EL, from: work(1), to: work(1) }).expect(400)).body.message).toMatch(/already has leave/);
+      // Answer 3100: HR applying for someone may not tell colleagues (only the person applying for themselves may); nothing is saved.
+      const before = await inA((tx) => tx.leaveRequest.count({ where: { employeeId: ids.peerEmp } }));
+      expect((await api('hrNoPay', 'post', `/time/hr/leave/${ids.peerEmp}`).send({ leaveTypeId: ids.SL, from: work(3), to: work(3), notifyUserIds: [users.mgr] }).expect(400)).body.message).toMatch(/Only the person taking the leave/);
+      expect(await inA((tx) => tx.leaveRequest.count({ where: { employeeId: ids.peerEmp } }))).toBe(before);
       await setting('leave.notice.on_behalf', 'apply');
       expect((await api('hrNoPay', 'post', `/time/hr/leave/${ids.peerEmp}`).send({ leaveTypeId: ids.EL, from: work(1), to: work(1) }).expect(400)).body.message).toMatch(/Earned leave needs 5 days' notice/);
       await setting('leave.notice.on_behalf', 'skip');

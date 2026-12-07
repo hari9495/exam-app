@@ -1375,6 +1375,8 @@ function NewTemplateDrawer({ mode, data, entities, onClose, onStarter, onSpec }:
                   setType(v);
                   // The starter's default: one appointment, confirmation or relieving letter per person; certificates repeat.
                   setOnce(data.starters.find((s) => s.letterType === v)?.onePerPerson ? 'one' : 'many');
+                  // An offer is accepted by the candidate, so it starts on "Accepts it" (answer check 3102).
+                  if (v === 'offer') setSigns('yes');
                 }}
                 searchable
                 onSearchChange={setQuery}
