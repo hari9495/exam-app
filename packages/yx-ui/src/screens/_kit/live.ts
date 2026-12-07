@@ -161,6 +161,9 @@ export { MetricExplorerScreen } from '../proctoring/analytics';
 export { type AttritionSplit, type AttritionView, type LiveAttrition } from '../proctoring/attrition-live';
 export { type LiveMetrics, type MetricCatalogue, type MetricInfo, type MetricSeriesView } from '../proctoring/metric-explorer-live';
 export type { LiveReportLibrary, LiveReportRow } from '../proctoring/report-library-live';
+// Report builder part 2 (ANL-05): built reports.
+export { ReportBuilderScreen } from '../proctoring/analytics';
+export { startPlan, type LiveReportBuilder, type ReportCatalogue, type ReportPlanView, type ReportResult, type SavedReportInfo } from '../proctoring/report-builder-live';
 export { CompanyDocumentsScreen } from '../people/company-docs';
 export type { CompanyDocRow, CompanyDocsData, LiveCompanyDocs, UploadInput } from '../people/company-docs';
 // G4 (2690-2692): scheduled report emails and the export log (ANL-08).
