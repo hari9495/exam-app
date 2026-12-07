@@ -1,3 +1,5 @@
+process.env.SD_SCANNER = 'none'; // no scanner: an upload stays "being checked" until the test marks it clean
+delete process.env.SD_CLAMD_HOST;
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
@@ -224,7 +226,11 @@ describe('Item 103: custom objects, part 2', () => {
     const csv = res.text;
     expect(csv).toContain(`TN01-${run}`);
     expect(csv).not.toContain(`KA01-${run}`);
-    expect(csv.split('\r\n')[0]).not.toContain('owner note'); // Confidential, no personal key: hidden, so no column
+    expect(csv.split('\r\n')[0]).toContain('owner note'); // Confidential on a record with no person: shown (part 1 rule)
+    expect(csv).toContain(`TN01-${run},Chennai,`); // the place by name, not its id
+    expect(csv).not.toContain(ids.maa);
+    const trips = (await api('hrAll', 'get', '/objects/trip/records/export').expect(200)).text;
+    expect(trips).not.toContain('permit.pdf'); // hidden by field access for this role: the cell is empty
     const all = (await api('hrAll', 'get', '/objects/van/records/export').expect(200)).text;
     expect(all).toContain(`secret-${run}`);
     await add('hrAll', 'van', { plate: `=HYPERLINK("x")${run}`.slice(0, 40), site: ids.blr });

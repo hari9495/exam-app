@@ -30,7 +30,7 @@ describe('custom object definitions', () => {
 
   it('refuses unknown keys, files and unknown classes', () => {
     expect(() => parseObjectDefinition(def([field('a', { colour: 'red' })]))).toThrow();
-    expect(() => parseObjectDefinition(def([field('a', { type: 'signature' })]))).toThrow(/not offered/);
+    expect(() => parseObjectDefinition(def([field('a', { type: 'asset' })]))).toThrow(/not offered/);
     expect(() => parseObjectDefinition(def([field('a', { dataClass: 'secret' })]))).toThrow(/data class/);
   });
 

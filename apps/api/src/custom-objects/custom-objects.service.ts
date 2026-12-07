@@ -20,7 +20,7 @@ import {
   type RecordLink, type RecordRow, type RecordWrite,
 } from './records.repository';
 import { FilesService } from '../documents/files.service';
-import { csvCell } from '../account/scheduled-export.service';
+import { csvCell } from '../performance/calibration-rules';
 
 /** Item 103 part 2: what a file field takes (as case files): PDF, pictures, Word and Excel, up to 10 MB each. */
 export const OBJECT_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'] as const;
@@ -743,7 +743,8 @@ export class CustomObjectsService {
       const fileId = this.values(o, def, r, () => 'view')[f.key];
       if (typeof fileId !== 'string') throw new NotFoundException('No such file.');
       const file = await tx.file.findFirstOrThrow({ where: { organizationId: c.organizationId, id: fileId } });
-      await audit(tx, c, 'custom_record.file_opened', 'custom_record', r.id, { object: o.key, field: f.key, fileId, sha256: file.sha256 });
+      // only a clean file opens (bytes() refuses the rest): a refused open is not an "opened" entry
+      if (file.scanStatus === 'clean') await audit(tx, c, 'custom_record.file_opened', 'custom_record', r.id, { object: o.key, field: f.key, fileId, sha256: file.sha256 });
       return file;
     });
     return { file: await this.files.bytes(row), name: row.fileName, contentType: row.mime };
@@ -803,6 +804,13 @@ export class CustomObjectsService {
         if (page.rows.length < 500) break;
       }
       const cols = def.fields.filter((x) => shaped.some((r) => r.levels[x.key] !== 'hidden'));
+      // Places and cost centres by name, not their ids.
+      const idsOf = (t: string) => [...new Set(shaped.flatMap((r) => cols.filter((x) => x.type === t && typeof r.values[x.key] === 'string').map((x) => r.values[x.key] as string)))];
+      const [locIds, ccIds] = [idsOf('location'), idsOf('cost_centre')];
+      const placeNames = new Map<string, string>([
+        ...(locIds.length ? await tx.location.findMany({ where: { organizationId: c.organizationId, id: { in: locIds } }, select: { id: true, name: true } }) : []).map((l) => [l.id, l.name] as [string, string]),
+        ...(ccIds.length ? await tx.costCentre.findMany({ where: { organizationId: c.organizationId, id: { in: ccIds } }, select: { id: true, name: true } }) : []).map((l) => [l.id, l.name] as [string, string]),
+      ]);
       const opt = (x: ObjectField, v: unknown) => def.form.sections.flatMap((s) => s.fields).find((y) => y.key === x.key)?.options?.find((op) => op.value === v)?.label ?? String(v);
       const cell = (r: (typeof shaped)[number], x: ObjectField): unknown => {
         const v = r.values[x.key];
@@ -814,9 +822,10 @@ export class CustomObjectsService {
         if (x.type === 'choice') return opt(x, v);
         if (x.type === 'multi_choice' && Array.isArray(v)) return v.map((y) => opt(x, y)).join('; ');
         if (x.type === 'checkbox') return v ? 'Yes' : 'No';
+        if (x.type === 'location' || x.type === 'cost_centre') return placeNames.get(String(v)) ?? '';
         return v;
       };
-      const lines = [['Record', ...cols.map((x) => x.label), 'Updated'].map(csvCell).join(','), ...shaped.map((r) => [r.title ?? '', ...cols.map((x) => cell(r, x)), r.updatedAt].map(csvCell).join(','))];
+      const lines = [['Record', ...cols.map((x) => x.label), 'Updated'].map(csvCell).join(','), ...shaped.map((r) => [r.title ?? '', ...cols.map((x) => cell(r, x)), r.updatedAt].map((v) => (typeof v === 'number' ? String(v) : csvCell(v))).join(','))];
       await audit(tx, c, 'custom_record.exported', 'custom_object', o.id, { object: o.key, rows: shaped.length, fields: cols.map((x) => x.key), cut: total > shaped.length });
       return { name: `${o.key}-${todayIst()}.csv`, csv: lines.join('\r\n') + '\r\n', rows: shaped.length, cut: total > shaped.length };
     });
