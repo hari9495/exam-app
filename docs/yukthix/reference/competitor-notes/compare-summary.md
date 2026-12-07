@@ -1241,3 +1241,14 @@ Checked against the website (apps/site pricing, calculator, switch pages), the 4
 - 3135: Hire-only hired handover: a webhook to the customer's HR system plus a download, both keeping the candidate id, with a duplicate check; when HR is added later, "convert to employee".
 - 3136: a product the company does not hold is refused by the server (APP_NOT_HELD), not just hidden in menus.
 - For the CA: TDS section (s.393 entry 6(iii)) and rate 2% or 10%; SAC code (998314 / 998315 / 997331); place of supply; invoice number at most 16 characters, new series each financial year; credit notes by 30 Nov of the next year; e-invoicing above ₹5 crore turnover; how long to keep billing records. For Razorpay: the e-NACH limit.
+
+## One-product answers (7 Dec 2026; founder answer "ok for 3137-3143")
+
+Design note: one-product-design.md (3132). Code claims spot-checked (offer-builder.dto.ts templateVersionId, recruiter-key.ts, yx-nav.ts:692, growth-screens.tsx:291).
+- 3137: each custom object has a "send changes to your webhook" switch, on by default (Public and Internal fields only, never files).
+- 3138: a System Admin of a Hire company uses a recruiter seat; an admin without a seat gets a role without recruiting rights.
+- 3139: Assess gets its own menu area beside Hire for every company that holds Assess (replaces 2001, "Hire › Assessments").
+- 3140: after a product is switched off, its data stays readable and exportable, read-only, for as long as the company is a customer; candidate retention rules keep running.
+- 3141: a Hire-only company makes a simple offer: annual CTC plus up to 10 typed lines, with the offer letter template and today's approvals (no Payroll salary template needed).
+- 3142: no number limit on free hiring managers and interviewers; they are limited by what they can do (no posting jobs, no moving candidates).
+- 3143: buying more mid-year is one bill sent at once for the months left, with the current month counted by days.
