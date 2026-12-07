@@ -774,7 +774,9 @@ export function buildNav(n: NavInput): NavArea[] {
     sections: sec(undefined, [
       // Report builder part 1 (ANL-04): governed metrics for holders of a metric's key, never in a support session.
       ...when(!support && METRIC_KEYS.some(has), L('metric-explorer', 'Metric explorer', '/yx/analytics/explorer')),
-      ...when(!support && (manager || REPORT_KEYS.some(has)), L('report-library', 'Report library', '/yx/analytics/reports')),
+      // Report builder part 2 (ANL-05): build with the build key; reports shared with a role open from the library.
+      ...when(!support && has('analytics.reports.build') && METRIC_KEYS.some(has), L('report-builder', 'Report builder', '/yx/analytics/builder')),
+      ...when(!support && (manager || REPORT_KEYS.some(has) || METRIC_KEYS.some(has)), L('report-library', 'Report library', '/yx/analytics/reports')),
       // Answers 2690-2692: scheduled report emails (report keys) and the export log (exports.log.view).
       ...when(!support && (REPORT_KEYS.some(has) || has('exports.log.view')), L('report-schedules', 'Schedules and exports', '/yx/analytics/schedules')),
     ]),

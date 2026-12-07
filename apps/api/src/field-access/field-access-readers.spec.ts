@@ -60,6 +60,9 @@ const GATED: Record<string, string | RegExp> = {
   'custom-objects/custom-objects.service.ts#records': '',
   'custom-objects/custom-objects.service.ts#record': '',
   'custom-objects/custom-objects.service.ts#updateRecord': '',
+  // Analytics (item 105): governed values are read only after every person behind the figures or rows passed the gate.
+  'metrics/metrics.service.ts#governedValues': 'metrics/metrics.service.ts#mayUse',
+  'metrics/reports.service.ts#governedValues': 'metrics/reports.service.ts#execute',
 };
 
 const JOINER = "a joiner before day one: not an employee record (field access governs employee records); the joining flow's own keys apply";

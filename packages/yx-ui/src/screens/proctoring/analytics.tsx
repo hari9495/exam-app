@@ -25,6 +25,7 @@ import { EXPORTS, METRICS, MONTHS, REPORTS, SCHEDULES, d, type MetricRow, type R
 import { LiveReportLibraryScreen, type LiveReportLibrary } from './report-library-live';
 import { LiveAttritionScreen, type LiveAttrition } from './attrition-live';
 import { LiveMetricExplorer, type LiveMetrics } from './metric-explorer-live';
+import { LiveReportBuilderScreen, type LiveReportBuilder } from './report-builder-live';
 import { LiveReportSchedulesScreen, type LiveReportSchedules } from './report-schedules-live';
 
 const DEPTS = ['Engineering', 'Operations', 'Finance', 'People', 'Sales', 'Quality'];
@@ -457,7 +458,11 @@ const REPORT_COLUMNS = [
   { key: 'rating', label: 'Last rating', locked: true },
 ];
 
-export function ReportBuilderScreen({ grouped = true, chartOn = false, empty = false }: { grouped?: boolean; chartOn?: boolean; empty?: boolean }) {
+export function ReportBuilderScreen(props: { grouped?: boolean; chartOn?: boolean; empty?: boolean } | { live: LiveReportBuilder }) {
+  return 'live' in props ? <LiveReportBuilderScreen live={props.live} /> : <ReportBuilderDesign {...props} />;
+}
+
+function ReportBuilderDesign({ grouped = true, chartOn = false, empty = false }: { grouped?: boolean; chartOn?: boolean; empty?: boolean }) {
   // ANL-05
   const [cols, setCols] = useState(['name', 'dept', 'loc', 'lwd', 'reason']);
   const [chartView, setChart] = useState(chartOn);
