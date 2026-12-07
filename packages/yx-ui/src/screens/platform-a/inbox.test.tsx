@@ -66,8 +66,8 @@ describe('Approvals inbox (founder review 30 Sep 2026)', () => {
     expect(screen.getByText('Hotel stay · Hosur')).toBeInTheDocument();
     expect(screen.queryByText('Casual leave · 2 days')).toBeNull();
     await u.click(within(kinds).getByRole('radio', { name: 'All · 7' }));
-    // All seven again, three to a page (the page fits 1278 x 635).
-    expect(screen.getByText(/1–3 of 7/)).toBeInTheDocument();
+    // All seven again, on one page.
+    expect(screen.getByText('Casual leave · 2 days')).toBeInTheDocument();
   });
 
   it('negative: one kind only shows no picker', () => {
