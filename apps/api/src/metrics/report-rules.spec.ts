@@ -40,6 +40,12 @@ const custom = [
     fieldType: "text",
     dataClass: "internal",
   },
+  {
+    id: "00000000-0000-0000-0000-00000000000d",
+    label: "Disability",
+    fieldType: "select",
+    dataClass: "special",
+  },
 ];
 const ok = (p: object) => parseReport({ ...base, ...p }, custom);
 const no = (p: object, msg: RegExp) =>
@@ -86,7 +92,9 @@ describe("parseReport", () => {
       "dateOfBirth",
       "age_band",
       "joined_on",
-      ...custom.map((d) => `custom:${d.id}`),
+      ...custom
+        .filter((d) => d.dataClass !== "special")
+        .map((d) => `custom:${d.id}`),
     ];
     expect(
       ok({ kind: "detail", measures: [], groupBy: [], columns: cols }).columns,
@@ -130,6 +138,18 @@ describe("parseReport", () => {
       /Special data/,
     );
     no({ sort: { field: "aadhaar", dir: "asc" } }, /Special data/);
+    // A Special company field (3080) is refused like Aadhaar as a group, filter, column and sort.
+    const sp = `custom:${custom[3]!.id}`;
+    no({ groupBy: [sp] }, /Special data/);
+    no(
+      { filters: { all: [{ field: sp, op: "is", value: "x" }] } },
+      /Special data/,
+    );
+    no(
+      { kind: "detail", measures: [], groupBy: [], columns: ["employee", sp] },
+      /Special data/,
+    );
+    no({ sort: { field: sp, dir: "asc" } }, /Special data/);
     no({ groupBy: ["dateOfBirth"] }, /can't group by Date of birth/);
     no({ groupBy: [`custom:${custom[2]!.id}`] }, /can't group by Notes/);
     no(

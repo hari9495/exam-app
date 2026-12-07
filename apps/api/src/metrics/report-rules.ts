@@ -141,7 +141,7 @@ export interface ColumnInfo {
   dim: boolean;
 }
 
-/** A source's columns with the company's own employee fields (Special company fields do not exist, question 3080). */
+/** A source's columns with the company's own employee fields (never the Special ones). */
 export function columnsOf(
   s: ReportSource,
   custom: readonly CustomDef[],
@@ -154,12 +154,15 @@ export function columnsOf(
       dim: dims.has(c.key),
     })),
     ...s.own.map((c) => ({ ...c, governed: false, dim: false })),
-    ...custom.map((d) => ({
-      key: `custom:${d.id}`,
-      label: d.label,
-      governed: true,
-      dim: d.fieldType === "select",
-    })),
+    // Special company fields (3080) are never a column, a filter or a group.
+    ...custom
+      .filter((d) => d.dataClass !== "special")
+      .map((d) => ({
+        key: `custom:${d.id}`,
+        label: d.label,
+        governed: true,
+        dim: d.fieldType === "select",
+      })),
   ];
 }
 
@@ -215,9 +218,11 @@ const monthsBetween = (from: string, to: string) =>
   1;
 
 /** Special data (health, disability, Aadhaar ...) is never a column, a filter, a group or a sort, for anyone. */
-const special = (key: string) => fieldOf(key)?.cls === "special";
-const refuseSpecial = (key: string) => {
-  if (special(key))
+const special = (key: string, custom: readonly CustomDef[] = []) =>
+  fieldOf(key)?.cls === "special" ||
+  custom.some((d) => `custom:${d.id}` === key && d.dataClass === "special");
+const refuseSpecial = (key: string, custom: readonly CustomDef[]) => {
+  if (special(key, custom))
     throw new ReportError("Special data is never used in reports.");
 };
 
@@ -265,7 +270,7 @@ export function parseReport(
     input.columns === undefined ? [] : strings(input.columns, "Columns");
   const groupBy =
     input.groupBy === undefined ? [] : strings(input.groupBy, "Group by");
-  for (const k of [...columns, ...groupBy]) refuseSpecial(k);
+  for (const k of [...columns, ...groupBy]) refuseSpecial(k, custom);
   if (kind === "grouped") {
     if (!measures.length) throw new ReportError("Choose at least one figure.");
     if (measures.length > LIMITS.measures)
@@ -319,7 +324,7 @@ export function parseReport(
         `Use at most ${LIMITS.conditions} filter conditions.`,
       );
     const field = String(x.field ?? "");
-    refuseSpecial(field);
+    refuseSpecial(field, custom);
     if (!col(field)?.dim)
       throw new ReportError(
         `You can't filter by ${col(field)?.label ?? field}.`,
@@ -367,7 +372,7 @@ export function parseReport(
       throw new ReportError("Sort is a field and a direction.");
     only(input.sort, ["field", "dir"], "Sort");
     const field = String(input.sort.field ?? "");
-    refuseSpecial(field);
+    refuseSpecial(field, custom);
     const dir =
       input.sort.dir === "desc"
         ? "desc"

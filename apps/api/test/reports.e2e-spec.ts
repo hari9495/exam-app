@@ -366,6 +366,19 @@ describe("Report builder part 2: built reports", () => {
           },
         })
       ).id;
+      ids.health = (
+        await tx.customFieldDefinition.create({
+          data: {
+            ...o,
+            entityType: "employee",
+            key: `health_${run}`,
+            label: "Health",
+            fieldType: "select",
+            optionsJson: JSON.stringify(["Fit", "Unfit"]),
+            dataClass: "special",
+          },
+        })
+      ).id;
       for (const [i, e] of all.entries()) {
         await tx.customFieldValue.create({
           data: {
@@ -499,6 +512,42 @@ describe("Report builder part 2: built reports", () => {
       { ...HEADS, groupBy: [`custom:${ids.band}`] },
       400,
     );
+    // A Special company field (3080): not offered even to the System admin, refused as a group, filter and column.
+    const adminCat = (
+      await api("admin", "get", "/analytics/reports/builder").expect(200)
+    ).body as Cat;
+    expect(JSON.stringify(adminCat)).not.toContain(ids.health);
+    const sp = `custom:${ids.health}`;
+    expect(
+      (await runPlan("admin", { ...HEADS, groupBy: [sp] }, 400)).body.message,
+    ).toMatch(/Special data/);
+    expect(
+      (
+        await runPlan(
+          "admin",
+          {
+            ...HEADS,
+            filters: { all: [{ field: sp, op: "is", value: "Fit" }] },
+          },
+          400,
+        )
+      ).body.message,
+    ).toMatch(/Special data/);
+    expect(
+      (
+        await runPlan(
+          "admin",
+          {
+            ...HEADS,
+            kind: "detail",
+            measures: [],
+            groupBy: [],
+            columns: ["employee", sp],
+          },
+          400,
+        )
+      ).body.message,
+    ).toMatch(/Special data/);
     const refused = async (p: Plan, msg: RegExp) =>
       expect((await runPlan("admin", p, 400)).body.message).toMatch(msg);
     await refused(

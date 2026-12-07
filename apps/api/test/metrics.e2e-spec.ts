@@ -111,6 +111,7 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
       }
       ids.shift = (await tx.customFieldDefinition.create({ data: { ...o, entityType: 'employee', key: `shift_${run}`, label: 'Shift', fieldType: 'select', optionsJson: JSON.stringify(['Day', 'Night']), dataClass: 'personal' } })).id;
       ids.band = (await tx.customFieldDefinition.create({ data: { ...o, entityType: 'employee', key: `band_${run}`, label: 'Band', fieldType: 'select', optionsJson: JSON.stringify(['A', 'B']), dataClass: 'confidential' } })).id;
+      ids.health = (await tx.customFieldDefinition.create({ data: { ...o, entityType: 'employee', key: `health_${run}`, label: 'Health', fieldType: 'select', optionsJson: JSON.stringify(['Fit', 'Unfit']), dataClass: 'special' } })).id;
       for (const [i, e] of all.entries()) {
         await tx.customFieldValue.create({ data: { ...o, definitionId: ids.shift, entityType: 'employee', entityId: e, valueText: i % 2 ? 'Night' : 'Day' } });
         await tx.customFieldValue.create({ data: { ...o, definitionId: ids.band, entityType: 'employee', entityId: e, valueText: 'A' } });
@@ -186,6 +187,10 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
     const ops = await dims('opsAnalyst');
     expect(ops).toContain('department');
     for (const k of ['gender', 'age_band', `custom:${ids.shift}`, `custom:${ids.band}`]) expect(ops).not.toContain(k);
+    // A Special company field (3080) is never offered, even to the System admin, and is refused when typed in.
+    expect(await dims('admin')).not.toContain(`custom:${ids.health}`);
+    expect((await series('admin', { metric: 'workforce.headcount', by: `custom:${ids.health}` }, 400)).body.message).toMatch(/Special data is never used/);
+    expect((await series('admin', { metric: 'workforce.headcount', by: 'department', where: `custom:${ids.health}:Fit` }, 400)).body.message).toMatch(/Special data is never used/);
     // Aadhaar (Special) typed in by hand is refused as a split and as a filter.
     expect((await series('analyst', { metric: 'workforce.headcount', by: 'aadhaar' }, 400)).body.message).toMatch(/Choose a split from the list/);
     expect((await series('analyst', { metric: 'workforce.headcount', by: 'department', where: 'aadhaar:1234' }, 400)).body.message).toMatch(/Choose a filter from the list/);
