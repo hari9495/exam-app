@@ -1,17 +1,19 @@
 'use client';
 
+import { useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { useQueries, useQuery } from '@tanstack/react-query';
-import { CustomObjectScreen, type LiveLayoutSection, type LiveObjectField, type LiveObjectRecord, type LiveObjectRecords } from '@yukthix/ui/frame';
+import { useQuery } from '@tanstack/react-query';
+import { CustomObjectScreen, type RecordImportResult, type LiveLayoutSection, type LiveObjectField, type LiveObjectRecord, type LiveObjectRecords } from '@yukthix/ui/frame';
 import { apiFetch } from '../../../../../lib/api-client';
 import { useAuth } from '../../../../../lib/auth-context';
 import { rulesState } from '../../../../../lib/yx-rules-admin';
 import { usePhone } from '../../../../../lib/yx-phone';
 import { useObjects, useObjectsDownload, useObjectsWrite } from '../../../../../lib/yx-objects';
 
-type Layouts = Record<'desk' | 'phone', { sections: LiveLayoutSection[] }>;
+type Layouts = Record<'desk' | 'phone', { sections: LiveLayoutSection[]; rules?: LiveObjectRecords['layoutRules'] }>;
 type Page = { canCreate: boolean; unlocked?: boolean; object: { key: string; label: string; pluralLabel: string }; fields: (LiveObjectField & { options?: { value: string; label: string }[] })[]; form: { sections: { fields: { key: string; required?: boolean; options?: { value: string; label: string }[] }[] }[] }; rows: LiveObjectRecord[]; total: number; layouts?: Layouts };
-type One = { record: LiveObjectRecord; canDelete: boolean; related?: LiveObjectRecords['related']; activity?: LiveObjectRecords['activity'] };
+type View = NonNullable<LiveObjectRecords['views']>[number];
+type One = { record: LiveObjectRecord; canDelete: boolean; related?: LiveObjectRecords['related']; activity?: LiveObjectRecords['activity']; history?: LiveObjectRecords['history'] };
 
 // People › More › <object> (item 103, PLT-26 live): the records the viewer reaches (the object's scope) with each field
 // as field access lets them see it (hidden fields are not sent; masked ones are cut on the server). Part 2: the saved
@@ -23,22 +25,26 @@ export default function YxObjectRecordsPage() {
   const phone = usePhone();
   const { accessToken } = useAuth();
   const base = `/${encodeURIComponent(key)}/records`;
-  const list = useObjects<Page>(base);
+  // Part 3 (PLT-26): the API searches titles and filters one field; a saved view sets both, the sort and the columns.
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<{ field: string; value: string } | null>(null);
+  const [viewId, setViewId] = useState('all');
+  const views = useObjects<View[]>(`${base}/views`);
+  const chosen = views.data?.find((v) => v.id === viewId);
+  const qs = new URLSearchParams({
+    ...(search ? { search } : {}),
+    ...(filter ? { filterField: filter.field, filterValue: filter.value } : {}),
+    ...(chosen?.query.sort ? { sort: chosen.query.sort, dir: chosen.query.dir ?? 'desc' } : {}),
+  }).toString();
+  const list = useObjects<Page>(`${base}${qs ? `?${qs}` : ''}`, true);
   const one = useObjects<One>(id ? `${base}/${encodeURIComponent(id)}` : null);
   const write = useObjectsWrite();
   const download = useObjectsDownload();
   const people = useQuery<{ rows: { id: string; name: string }[] }>({ queryKey: ['objects', 'people'], queryFn: () => apiFetch('/people/workforce', {}, accessToken ?? undefined), enabled: Boolean(accessToken), retry: false });
-  // shortcut: the first 20 places and cost centres (the request forms' picker); a search picker in part 3.
-  const pick = (kind: string) => ({ queryKey: ['objects', 'pick', kind], queryFn: () => apiFetch(`/custom-requests/pick?kind=${kind}`, {}, accessToken ?? undefined) as Promise<{ id: string; label: string }[]>, enabled: Boolean(accessToken), retry: false });
-  const [places, centres] = useQueries({ queries: [pick('locations'), pick('cost-centres')] });
   const form = list.data?.form.sections.flatMap((s) => s.fields) ?? [];
   const fields = (list.data?.fields ?? []).map((f) => ({ ...f, required: form.find((x) => x.key === f.key)?.required, options: form.find((x) => x.key === f.key)?.options }));
-  // shortcut: a link field picks from the first page of the other object's records the viewer may open; a search picker when objects grow past it.
-  const targets = [...new Set(fields.filter((f) => f.type === 'record' && f.relation).map((f) => f.relation!.to))];
-  const picks = useQueries({
-    queries: targets.map((t) => ({ queryKey: ['objects', `/${t}/records`], queryFn: () => apiFetch(`/objects/${encodeURIComponent(t)}/records`, {}, accessToken ?? undefined) as Promise<Page>, enabled: Boolean(accessToken), retry: false })),
-  });
-  const recordPicks = Object.fromEntries(targets.map((t, i) => [t, (picks[i]?.data?.rows ?? []).map((r) => ({ value: r.id, label: r.title ?? r.id.slice(0, 8) }))]));
+  // Part 3: link, place and cost centre fields search the API, 20 a page (only records the viewer sees).
+  const onPick = (field: string, q: string, page: number) => apiFetch(`/objects${base}/pick?field=${encodeURIComponent(field)}&q=${encodeURIComponent(q)}&page=${page}`, {}, accessToken ?? undefined) as Promise<{ options: { value: string; label: string }[]; more: boolean }>;
   const href = (k: string, rid: string | null) => (rid ? `/yx/objects/${encodeURIComponent(k)}?id=${encodeURIComponent(rid)}` : `/yx/objects/${encodeURIComponent(k)}`);
   const state = rulesState(list);
   return (
@@ -56,15 +62,15 @@ export default function YxObjectRecordsPage() {
         unlocked: Boolean(list.data?.unlocked),
         picks: {
           person: (people.data?.rows ?? []).map((p) => ({ value: p.id, label: p.name })),
-          location: (places.data ?? []).map((p) => ({ value: p.id, label: p.label })),
-          cost_centre: (centres.data ?? []).map((p) => ({ value: p.id, label: p.label })),
         },
-        recordPicks,
+        onPick,
         layout: list.data?.layouts?.[phone ? 'phone' : 'desk'].sections,
+        layoutRules: list.data?.layouts?.[phone ? 'phone' : 'desk'].rules,
         phone: Boolean(phone),
         open: one.data ? { ...one.data.record, canDelete: one.data.canDelete } : null,
         related: one.data?.related,
         activity: one.data?.activity,
+        history: one.data?.history,
         onOpen: (rid) => router.push(href(key, rid)),
         onOpenLinked: (k, rid) => router.push(href(k, rid)),
         onCreate: (values) => write(base, 'POST', { values }),
@@ -76,7 +82,27 @@ export default function YxObjectRecordsPage() {
           return write<{ id: string; name: string }>(`/${encodeURIComponent(key)}/files`, 'POST', body);
         },
         onOpenFile: (rid, field) => download(`${base}/${encodeURIComponent(rid)}/files/${encodeURIComponent(field)}`, 'file'),
-        onExport: () => download(`${base}/export`, `${key}.csv`),
+        onExport: () => download(`${base}/export${qs ? `?${qs}` : ''}`, `${key}.csv`),
+        onSearch: setSearch,
+        onFilter: setFilter,
+        views: views.data,
+        view: viewId,
+        onView: (v) => {
+          const q = views.data?.find((x) => x.id === v)?.query;
+          setViewId(v);
+          setSearch(q?.search ?? '');
+          setFilter(q?.filterField ? { field: q.filterField, value: q.filterValue ?? '' } : null);
+        },
+        onSaveView: async (name, shared, columns) => {
+          const v = await write<View>(`${base}/views`, 'POST', { name, shared, query: { ...(search ? { search } : {}), ...(filter ? { filterField: filter.field, filterValue: filter.value } : {}), columns } });
+          setViewId(v.id);
+          return v;
+        },
+        onImport: (file, dryRun) => {
+          const body = new FormData();
+          body.append('file', file);
+          return write<RecordImportResult>(`${base}/import?dryRun=${dryRun}`, 'POST', body);
+        },
       }}
     />
   );

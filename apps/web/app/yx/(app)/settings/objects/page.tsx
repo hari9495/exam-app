@@ -31,6 +31,13 @@ export default function YxObjectsPage() {
         onPublish: () => write(`/${encodeURIComponent(key!)}/publish`, 'POST'),
         onOpenRecords: () => router.push(`/yx/objects/${encodeURIComponent(key!)}`),
         onOpenLayout: () => router.push(`/yx/settings/objects/layout?key=${encodeURIComponent(key!)}`),
+        incoming: (one.data as (ApiObject & { incoming?: { key: string; label: string; field: string }[] }) | undefined)?.incoming,
+        // PLT-22 starters: a new draft object, then its fields (the API checks the draft as any other).
+        onUseStarter: async (st) => {
+          const made = await write<ApiObject>('', 'POST', { key: st.key, label: st.label, pluralLabel: st.pluralLabel, scopeModel: st.scopeModel });
+          await write(`/${encodeURIComponent(st.key)}/draft`, 'PUT', { label: st.label, pluralLabel: st.pluralLabel, scopeModel: st.scopeModel, personField: st.personField, titleField: st.titleField, selfService: false, definition: toDefinition({ ...toDraft(made), fields: st.fields }), version: made.version });
+          open(st.key);
+        },
       }}
     />
   );
