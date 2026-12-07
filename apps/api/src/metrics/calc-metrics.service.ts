@@ -6,9 +6,10 @@ import { todayIst } from '../org-structure/org-validation';
 import { has, type ScopeUser, type Viewer } from '../access/scope';
 import { companyKeyHolders } from '../access/key-holders';
 import { NotificationsService } from '../notifications/notifications.service';
-import { CALC_LIMITS, CALC_UNITS, FormulaError, calcKeyOf, calcMetric, inheritedSensitivity, parseFormula, sourceOfInputs, type CalcVersion } from './calc-metrics';
-import { STANDARD_METRICS, metricOf, type MetricDef, type Unit } from './metric-rules';
+import { CALC_LIMITS, CALC_UNITS, FormulaError, calcKeyOf, calcMetric, inheritedSensitivity, parseFormula, sourceOfInputs } from './calc-metrics';
+import { STANDARD_METRICS, metricOf, type Unit } from './metric-rules';
 import { MetricsService } from './metrics.service';
+import { names } from './calc-metrics.store';
 
 // Report builder part 4 (ANL-07; report-builder-design.md §2.2): the metric catalogue and calculated metrics. Anyone who
 // holds a metric key reads the catalogue (only the metrics whose every key they hold). Holders of
@@ -19,53 +20,12 @@ import { MetricsService } from './metrics.service';
 
 export const MANAGE_KEY = 'analytics.metrics.manage';
 type Sens = 'Internal' | 'Confidential';
-interface Draft {
+export interface Draft {
   formula: string;
   unit: Unit;
   description: string;
   sensitivity: Sens;
 }
-type Calc = MetricDef & { keys: string[]; calculated: true };
-
-/** The keys a metric needs: a calculated metric's inputs', or the standard metric's own. */
-export const keysOf = (m: MetricDef): string[] => (m as Partial<Calc>).keys ?? [m.scopeKey];
-
-/**
- * The company's calculated metrics as MetricDefs: the current published version of each (`pins` absent), or exactly the
- * versions a saved report pinned (published or retired since: the report keeps its numbers).
- */
-export async function calcDefs(tx: Tx, org: string, pins?: Record<string, number>): Promise<Calc[]> {
-  const keys = pins ? Object.keys(pins).filter((k) => k.startsWith('custom.')) : null;
-  if (keys && !keys.length) return [];
-  const defs = await tx.metricDefinition.findMany({ where: { organizationId: org, ...(keys ? { key: { in: keys } } : { status: 'published' }) } });
-  const want = defs.map((d) => ({ metricId: d.id, version: keys ? (pins![d.key] ?? 0) : d.currentVersion })).filter((w) => w.version > 0);
-  if (!want.length) return [];
-  const vers = await tx.metricVersion.findMany({ where: { organizationId: org, OR: want } });
-  const owners = await names(tx, org, defs.map((d) => d.ownerUserId));
-  return defs.flatMap((d) => {
-    const ver = vers.find((x) => x.metricId === d.id);
-    return ver ? [calcMetric(versionOf(d, ver, owners))] : [];
-  });
-}
-
-const versionOf = (d: { key: string; name: string; ownerUserId: string }, ver: { formula: string; unit: string; description: string; sensitivity: string; version: number }, owners: Map<string, string>): CalcVersion => ({
-  key: d.key,
-  name: d.name,
-  description: ver.description,
-  formula: ver.formula,
-  unit: ver.unit as Unit,
-  version: ver.version,
-  sensitivity: ver.sensitivity as Sens,
-  owner: owners.get(d.ownerUserId) ?? 'Someone who left',
-});
-
-async function names(tx: Tx, org: string, ids: (string | null)[]): Promise<Map<string, string>> {
-  const want = [...new Set(ids.filter((x): x is string => Boolean(x)))];
-  if (!want.length) return new Map();
-  const users = await tx.user.findMany({ where: { organizationId: org, id: { in: want } }, select: { id: true, name: true, email: true } });
-  return new Map(users.map((u) => [u.id, u.name?.trim() || u.email]));
-}
-
 export interface DraftInput {
   name: string;
   formula: string;
@@ -172,6 +132,7 @@ export class CalcMetricsService {
       const owners = manage ? await companyKeyHolders(tx, org, MANAGE_KEY, todayIst()) : [];
       const ownerNames = await names(tx, org, owners);
       return {
+        me: c.userId,
         can: { manage },
         limits: CALC_LIMITS,
         units: CALC_UNITS,
@@ -284,7 +245,7 @@ export class CalcMetricsService {
       if (d.pendingBy === c.userId) throw new ForbiddenException('A second person must approve your change.');
       const draft = d.draft as unknown as Draft & { note?: string };
       await this.freeze(tx, c, d, this.check(v, { name: d.name, ...draft }), draft.note ?? '', d.pendingBy, c.userId!);
-      await this.notifications.notifySystem({ organizationId: c.organizationId, isSuperAdmin: false }, [d.pendingBy], 'analytics.metric.decided', { entityType: 'metric', entityId: id, contextText: `Your change to "${d.name}" was approved and published.`, linkPath: '/yx/analytics/metrics' }, c.userId);
+      await this.notifications.notifySystem({ organizationId: c.organizationId, isSuperAdmin: false }, [d.pendingBy], 'analytics.metric.decided', { entityType: 'metric', entityId: id, contextText: `Your change to "${d.name}" was approved and published.`, linkPath: '/yx/analytics/metrics' }, null, c.userId);
       return { id, status: 'published' as const, rowVersion: d.version + 1 };
     });
   }
@@ -299,7 +260,7 @@ export class CalcMetricsService {
       await tx.metricDefinition.update({ where: { id }, data: { pendingBy: null, version: { increment: 1 }, updatedAt: new Date() } });
       const withdrawn = d.pendingBy === c.userId;
       await audit(tx, c, withdrawn ? 'analytics.metric.withdrawn' : 'analytics.metric.rejected', 'metric', id, { key: d.key, reason: body.reason.trim().slice(0, 500) });
-      if (!withdrawn) await this.notifications.notifySystem({ organizationId: c.organizationId, isSuperAdmin: false }, [d.pendingBy], 'analytics.metric.decided', { entityType: 'metric', entityId: id, contextText: `Your change to "${d.name}" was not approved: ${body.reason.trim()}`.slice(0, 500), linkPath: '/yx/analytics/metrics' }, c.userId);
+      if (!withdrawn) await this.notifications.notifySystem({ organizationId: c.organizationId, isSuperAdmin: false }, [d.pendingBy], 'analytics.metric.decided', { entityType: 'metric', entityId: id, contextText: `Your change to "${d.name}" was not approved: ${body.reason.trim()}`.slice(0, 500), linkPath: '/yx/analytics/metrics' }, null, c.userId);
       return { id, status: withdrawn ? ('withdrawn' as const) : ('rejected' as const), rowVersion: d.version + 1 };
     });
   }

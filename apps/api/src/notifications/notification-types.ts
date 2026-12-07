@@ -198,6 +198,9 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   // Answer check 3106: a scheduled report skipped a recipient with no work email.
   { type: 'library.report.recipient_skipped', group: 'reminders', label: 'Your scheduled report was not sent to someone (no work email, or they no longer open it)' },
   { type: 'library.report.schedule_paused', group: 'reminders', label: 'Your scheduled report is paused: you no longer open it' },
+  // Report builder part 4: a Confidential calculated metric waits for a second person; the maker hears the outcome.
+  { type: 'analytics.metric.approval', group: 'approvals', label: 'A Confidential calculated metric waits for a second person to publish it' },
+  { type: 'analytics.metric.decided', group: 'approvals', label: 'Your calculated metric change was approved or turned down' },
   { type: 'visitor.walkin.approval.host', group: 'approvals', label: 'A walk-in visitor is asking for you at reception' },
   // T2-G 45 (answer 2744): the scheduled company data export could not be sent to the company's storage.
   { type: 'account.export.failed', group: 'reminders', label: 'The scheduled data export to your storage did not go through' },

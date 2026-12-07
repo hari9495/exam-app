@@ -45,10 +45,12 @@ import {
   offeredField,
   type EventRow,
   type HeadRow,
+  type MetricDef,
 } from "./metric-rules";
 import { MetricsService } from "./metrics.service";
 import { ShownSetsService } from "./shown-sets.service";
 import { monthSets, spanOf } from "./shown-sets";
+import { calcLookup, keysOf } from "./calc-metrics.store";
 import { toCsv, toXlsx } from "../expenses/reports.service";
 import {
   LIMITS,
@@ -126,6 +128,13 @@ const PLAN_SIZE = 16_000;
 /** Part 3: the most rows an export may hold (above it: narrow the filters). */
 export const EXPORT_ROWS = 50_000;
 
+/** Part 4: whether this person holds the key of every metric a plan's figures are built from. */
+const opens = (v: Viewer, plan: ReportPlan, calc: MetricDef[]) =>
+  plan.measures.every((k) => {
+    const m = metricOf(k) ?? calc.find((x) => x.key === k);
+    return !m || keysOf(m).every((key) => has(v, key));
+  });
+
 @Injectable()
 export class ReportsService {
   constructor(
@@ -169,11 +178,11 @@ export class ReportsService {
     });
   }
 
-  private parse(input: unknown, custom: CustomDef[]): ReportPlan {
+  private parse(input: unknown, custom: CustomDef[], calc: MetricDef[] = []): ReportPlan {
     if (JSON.stringify(input ?? null).length > PLAN_SIZE)
       throw new BadRequestException("This report is too large.");
     try {
-      return parseReport(input, custom);
+      return parseReport(input, custom, calc);
     } catch (e) {
       if (e instanceof ReportError) throw new BadRequestException(e.message);
       throw e;
@@ -220,6 +229,7 @@ export class ReportsService {
         const f = def ? customField(def) : fieldOf(g);
         return Boolean(f && offeredField(f, (k) => has(v, k)));
       };
+      const look = await calcLookup(tx, c.organizationId);
       const roles = has(v, SHARE_KEY)
         ? await tx.permissionProfile.findMany({
             where: { organizationId: c.organizationId, archivedAt: null },
@@ -262,10 +272,15 @@ export class ReportsService {
           label: s.label,
           // Rows open records: only with a record key (security review MUST 1).
           rows: s.recordKeys.some((k) => has(v, k)),
-          measures: s.measures.map((k) => {
-            const { value: _v, ...m } = metricOf(k)!;
-            return m;
-          }),
+          // Part 4: the company's calculated metrics on this source's rows, for people who hold every input's key.
+          measures: [
+            ...s.measures.map((k) => metricOf(k)!),
+            ...look.published.filter(
+              (m) =>
+                m.source === s.metricSource &&
+                keysOf(m).every((k) => has(v, k)),
+            ),
+          ].map(({ value: _v, ...m }) => m),
           columns: columnsOf(s, custom).map((col) =>
             col.dim && !offered(col.key) ? { ...col, dim: false } : col,
           ),
@@ -393,6 +408,8 @@ export class ReportsService {
     report: { id: string; version: number } | null,
     /** Rows kept: the screen's limit, or the export's (part 3). */
     rowLimit: number = LIMITS.detailRows,
+    /** Part 4: the calculated metrics the plan may use (current, or a saved report's pinned versions). */
+    calc: MetricDef[] = [],
   ) {
     await this.metrics.capRuns(tx, c);
     const s = sourceOf(plan.source)!;
@@ -561,7 +578,13 @@ export class ReportsService {
 
     if (plan.kind === "grouped") {
       // (4)-(5) The figures, suppressed: the whole result, then each group (and each month for a line).
-      const measures = plan.measures.map((k) => metricOf(k)!);
+      const measures = plan.measures.map(
+        (k) => metricOf(k) ?? calc.find((x) => x.key === k)!,
+      );
+      // Part 4: a calculated figure needs the key of every metric it is built from.
+      const locked = measures.find((m) => !keysOf(m).every((k) => has(v, k)));
+      if (locked)
+        throw new ForbiddenException(`${locked.name} needs a key you do not hold.`);
       const size = allDays.length
         ? Math.round((H.length / allDays.length) * 10) / 10
         : 0;
@@ -851,7 +874,8 @@ export class ReportsService {
     return this.refusedToo(ctx, null, () =>
       inCompany(this.tenantPrisma, ctx, async (tx, c) => {
         const custom = await this.customDefs(tx, c.organizationId);
-        return this.execute(tx, c, v, this.parse(input, custom), custom, null);
+        const calc = (await calcLookup(tx, c.organizationId)).published;
+        return this.execute(tx, c, v, this.parse(input, custom, calc), custom, null, LIMITS.detailRows, calc);
       }),
     );
   }
@@ -882,7 +906,13 @@ export class ReportsService {
     const plan = ver!.plan as unknown as ReportPlan;
     if (!has(v, sourceOf(plan.source)?.scopeKey ?? ""))
       throw new NotFoundException("No such report.");
-    return { d, ver: ver!, plan, mine };
+    // Part 4: calculated figures at the versions the report pinned (a number never changes silently).
+    const look = await calcLookup(tx, c.organizationId);
+    const pins = ver!.metricVersions as Record<string, number>;
+    const calc = look.pinned(pins);
+    // A report with a figure this person cannot open at all is not theirs to open (design §4).
+    if (!opens(v, plan, calc)) throw new NotFoundException("No such report.");
+    return { d, ver: ver!, plan, mine, calc, look };
   }
 
   private view(
@@ -891,6 +921,9 @@ export class ReportsService {
     pins: Record<string, number>,
     mine: boolean,
     custom: CustomDef[],
+    calc: MetricDef[],
+    /** The current published calculated metrics, for "a newer definition exists". */
+    current: MetricDef[],
   ) {
     return {
       id: d.id,
@@ -900,10 +933,11 @@ export class ReportsService {
       version: d.version,
       reportVersion: d.currentVersion,
       plan,
-      sensitivity: sensitivityOf(plan, custom),
+      sensitivity: sensitivityOf(plan, custom, calc),
       // A pinned figure whose definition has a newer version: shown, never changed silently.
       newerDefinition: Object.entries(pins).some(
-        ([k, ver]) => (metricOf(k)?.version ?? ver) > ver,
+        ([k, ver]) =>
+          (metricOf(k)?.version ?? current.find((x) => x.key === k)?.version ?? ver) > ver,
       ),
       updatedAt: d.updatedAt,
     };
@@ -932,12 +966,15 @@ export class ReportsService {
         },
       });
       const custom = await this.customDefs(tx, c.organizationId);
+      const look = await calcLookup(tx, c.organizationId);
       return defs.flatMap((d) => {
         const ver = vers.find(
           (x) => x.reportId === d.id && x.version === d.currentVersion,
         );
         const plan = ver?.plan as unknown as ReportPlan | undefined;
         if (!plan || !has(v, sourceOf(plan.source)?.scopeKey ?? "")) return [];
+        const calc = look.pinned(ver!.metricVersions as Record<string, number>);
+        if (!opens(v, plan, calc)) return [];
         return [
           {
             id: d.id,
@@ -947,7 +984,7 @@ export class ReportsService {
             chart: plan.chart,
             mine: d.ownerUserId === c.userId,
             shared: d.sharedRoleIds.length > 0,
-            sensitivity: sensitivityOf(plan, custom),
+            sensitivity: sensitivityOf(plan, custom, calc),
           },
         ];
       });
@@ -957,13 +994,15 @@ export class ReportsService {
   async get(ctx: TenantContext, user: ScopeUser, id: string) {
     const v = await this.viewer(user);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      const { d, ver, plan, mine } = await this.opened(tx, c, v, user, id);
+      const { d, ver, plan, mine, calc, look } = await this.opened(tx, c, v, user, id);
       return this.view(
         d,
         plan,
         ver.metricVersions as Record<string, number>,
         mine,
         await this.customDefs(tx, c.organizationId),
+        calc,
+        look.published,
       );
     });
   }
@@ -972,20 +1011,20 @@ export class ReportsService {
     const v = await this.viewer(user);
     return this.refusedToo(ctx, id, () =>
       inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-        const { d, plan } = await this.opened(tx, c, v, user, id);
+        const { d, plan, calc } = await this.opened(tx, c, v, user, id);
         const custom = await this.customDefs(tx, c.organizationId);
         // Re-checked at every run: a field removed or a limit changed since it was saved refuses with the reason.
-        return this.execute(tx, c, v, this.parse(plan, custom), custom, {
+        return this.execute(tx, c, v, this.parse(plan, custom, calc), custom, {
           id: d.id,
           version: d.currentVersion,
-        });
+        }, LIMITS.detailRows, calc);
       }),
     );
   }
 
-  private pins(plan: ReportPlan) {
+  private pins(plan: ReportPlan, calc: MetricDef[]) {
     return Object.fromEntries(
-      plan.measures.map((k) => [k, metricOf(k)!.version]),
+      plan.measures.map((k) => [k, (metricOf(k) ?? calc.find((x) => x.key === k))!.version]),
     );
   }
 
@@ -1014,8 +1053,10 @@ export class ReportsService {
       throw new ForbiddenException("Sharing reports needs the share key.");
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const custom = await this.customDefs(tx, c.organizationId);
-      const plan = this.parse(body.plan, custom);
-      if (!has(v, sourceOf(plan.source)!.scopeKey))
+      // Part 4: a new or changed version pins the current published calculated metrics.
+      const current = (await calcLookup(tx, c.organizationId)).published;
+      const plan = this.parse(body.plan, custom, current);
+      if (!has(v, sourceOf(plan.source)!.scopeKey) || !opens(v, plan, current))
         throw new ForbiddenException("You can only save reports you can run.");
       if (
         (await tx.reportDefinition.count({
@@ -1055,7 +1096,7 @@ export class ReportsService {
           reportId: d.id,
           version: 1,
           plan: plan as unknown as Prisma.InputJsonValue,
-          metricVersions: this.pins(plan),
+          metricVersions: this.pins(plan, current),
           savedBy: c.userId!,
         },
       });
@@ -1065,7 +1106,7 @@ export class ReportsService {
         kind: plan.kind,
         shared: share.length,
       });
-      return this.view(d, plan, this.pins(plan), true, custom);
+      return this.view(d, plan, this.pins(plan, current), true, custom, current, current);
     });
   }
 
@@ -1088,8 +1129,10 @@ export class ReportsService {
           "Only the person who made this report can change it. Save a copy instead.",
         );
       const custom = await this.customDefs(tx, c.organizationId);
-      const plan = this.parse(body.plan, custom);
-      if (!has(v, sourceOf(plan.source)!.scopeKey))
+      // Part 4: a new or changed version pins the current published calculated metrics.
+      const current = (await calcLookup(tx, c.organizationId)).published;
+      const plan = this.parse(body.plan, custom, current);
+      if (!has(v, sourceOf(plan.source)!.scopeKey) || !opens(v, plan, current))
         throw new ForbiddenException("You can only save reports you can run.");
       const next = d.currentVersion + 1;
       const n = await tx.reportDefinition.updateMany({
@@ -1111,7 +1154,7 @@ export class ReportsService {
           reportId: id,
           version: next,
           plan: plan as unknown as Prisma.InputJsonValue,
-          metricVersions: this.pins(plan),
+          metricVersions: this.pins(plan, current),
           savedBy: c.userId!,
         },
       });
@@ -1123,7 +1166,7 @@ export class ReportsService {
       const fresh = (await tx.reportDefinition.findFirst({
         where: { organizationId: c.organizationId, id },
       }))!;
-      return this.view(fresh, plan, this.pins(plan), true, custom);
+      return this.view(fresh, plan, this.pins(plan, current), true, custom, current, current);
     });
   }
 
@@ -1190,13 +1233,14 @@ export class ReportsService {
    * Confidential report without every figure's own key. The export audit is written by the caller.
    */
   private async table(tx: Tx, c: CompanyContext, v: Viewer, user: ScopeUser, id: string) {
-    const { d, plan } = await this.opened(tx, c, v, user, id);
+    const { d, plan, calc } = await this.opened(tx, c, v, user, id);
     const custom = await this.customDefs(tx, c.organizationId);
-    const parsed = this.parse(plan, custom);
-    const sensitivity = sensitivityOf(parsed, custom);
-    if (sensitivity === "Confidential" && !parsed.measures.every((k) => has(v, metricOf(k)?.scopeKey ?? "")))
+    const parsed = this.parse(plan, custom, calc);
+    const sensitivity = sensitivityOf(parsed, custom, calc);
+    const def = (k: string) => metricOf(k) ?? calc.find((x) => x.key === k);
+    if (sensitivity === "Confidential" && !parsed.measures.every((k) => keysOf(def(k)!).every((key) => has(v, key))))
       throw new ForbiddenException("This report is Confidential: exporting it needs the key of each of its figures.");
-    const r = await this.execute(tx, c, v, parsed, custom, { id: d.id, version: d.currentVersion }, EXPORT_ROWS);
+    const r = await this.execute(tx, c, v, parsed, custom, { id: d.id, version: d.currentVersion }, EXPORT_ROWS, calc);
     let columns: { key: string; label: string }[];
     let rows: Record<string, string | number | null>[];
     if (r.kind === "detail") {
@@ -1261,9 +1305,9 @@ export class ReportsService {
     }
     try {
       return await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-        const { d, plan } = await this.opened(tx, c, v, user, id);
+        const { d, plan, calc } = await this.opened(tx, c, v, user, id);
         const custom = await this.customDefs(tx, c.organizationId);
-        if (sensitivityOf(plan, custom) === "Confidential") return { gets: "link" as const, name: d.name, why: "Confidential: a link to sign in, never attached" };
+        if (sensitivityOf(plan, custom, calc) === "Confidential") return { gets: "link" as const, name: d.name, why: "Confidential: a link to sign in, never attached" };
         if (!build) return { gets: "attachment" as const, name: d.name, why: "Their own copy, built with their access when it is sent" };
         const t = await this.table(tx, c, v, user, id);
         await audit(tx, c, "analytics.report.sent", "report", id, { report: id, version: d.currentVersion, rows: t.rows.length });

@@ -9,7 +9,7 @@ import { FieldAccessService } from '../field-access/field-access.service';
 import { CUSTOM, customField, fieldOf } from '../field-access/field-access-rules';
 import { DIM_WORDS, METRIC_KEYS, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
 import { ShownSetsService } from './shown-sets.service';
-import { calcDefs, keysOf } from './calc-metrics.service';
+import { calcDefs, keysOf } from './calc-metrics.store';
 import { monthSets, spanOf, type PeopleSet } from './shown-sets';
 
 // Report builder part 1 (report-builder-design.md §2, §5, §7; answers 3074-3079): the metric explorer's API. The order is
@@ -47,7 +47,7 @@ export class MetricsService {
 
   /** The viewer, refused while acting for someone or in a support session (their own session only). */
   private async viewer(user: ScopeUser): Promise<Viewer> {
-    const v = await buildViewer(this.prisma, this.tenantPrisma, user, [...METRIC_KEYS, 'employee.personal.view', 'employee.profile.view', 'employee.identity.view']);
+    const v = await buildViewer(this.prisma, this.tenantPrisma, user, [...METRIC_KEYS, 'analytics.metrics.manage', 'employee.personal.view', 'employee.profile.view', 'employee.identity.view']);
     if (v.actingForOther) throw new ForbiddenException('Metrics answer only in your own session, not while acting for someone or in a support session.');
     return v;
   }

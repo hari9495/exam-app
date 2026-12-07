@@ -213,9 +213,34 @@ still reach them; see question 1375.
 
 | story (sub-page) | verdict | note |
 |---|---|---|
-| Definition · Definition, owner, changelog | design only, feature not built | no metric registry or changelog (section 3) |
-| CalculatedMetric · Calculated-metric builder | design only, feature not built | no `tenant_metrics`; the formula must allow only governed metrics and + - x / (YX-MET-11) |
-| ReadOnly · All users (read-only) | design only, feature not built | as Definition |
+| Definition · Definition, owner, changelog | live (report builder part 4) | `/yx/analytics/metrics`, `LiveMetricCatalogueScreen`; standard metrics from code, calculated ones from `metric_definitions` / `metric_versions` |
+| CalculatedMetric · Calculated-metric builder | live (report builder part 4) | formula of standard metric keys, numbers, + − × ÷ and brackets (`calc-metrics.ts`, never SQL); preview of last month through the explorer's own steps |
+| ReadOnly · All users (read-only) | live (report builder part 4) | anyone holding a metric key; no builder or actions without `analytics.metrics.manage` |
+
+**Feature sheet, report builder part 4** (report-builder-design.md §2.2, §2.3, §8 part 4):
+
+- **Rules.**
+  - A calculated metric is built from standard metrics only: no chains, at most 5 inputs and 300 characters.
+  - All inputs come from one area. Headcount may join any area, counted over the same month-end people.
+  - Its unit is one of number, percent, days, people or count.
+  - Sensitivity is inherited from the most restrictive input; it can be raised, never lowered.
+  - Each publish freezes a version (a trigger refuses updates). A saved report pins the version it used and says when a
+    newer one exists.
+  - Retiring a metric keeps saved reports running on their pinned version.
+  - A company has at most 100 calculated metrics.
+- **Who.**
+  - Anyone holding a metric key reads the catalogue, but only the metrics whose every input key they hold.
+  - `analytics.metrics.manage` (System Admins and the HR Admin template) adds, edits, publishes and retires.
+  - A Confidential version, or any change to a Confidential metric, waits for a second holder of the key. The maker
+    cannot approve it, and the database refuses a Confidential version without a second person.
+  - The owner must be a company-wide holder of the manage key.
+  - Nothing works while acting for someone or in a support session.
+- **Figures.** A calculated metric is a MetricDef like any other. It uses the same scoped rows, field gates, suppression,
+  differencing guard and run cap, in the explorer and the report builder.
+- **Question for the founder.** The differencing guard is strict across periods. For example, viewing "last 12 months"
+  and then "last 11 months" is refused when fewer than the minimum number of people differ between the two periods.
+  Builder 1 kept this strict for now, as the coordinator decided; it can be loosened to compare only the same period if
+  the founder prefers.
 
 ### C. Schedules and Ask (ANL-08, ANL-09)
 

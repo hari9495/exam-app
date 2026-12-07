@@ -27,6 +27,7 @@ import { LiveAttritionScreen, type LiveAttrition } from './attrition-live';
 import { LiveMetricExplorer, type LiveMetrics } from './metric-explorer-live';
 import { LiveReportBuilderScreen, type LiveReportBuilder } from './report-builder-live';
 import { LiveReportSchedulesScreen, type LiveReportSchedules } from './report-schedules-live';
+import { LiveMetricCatalogueScreen, type LiveMetricCatalogue } from './metric-catalogue-live';
 
 const DEPTS = ['Engineering', 'Operations', 'Finance', 'People', 'Sales', 'Quality'];
 const SENS_TONE: Record<Sensitivity, 'neutral' | 'warning' | 'danger'> = { Internal: 'neutral', Confidential: 'warning', Special: 'danger' };
@@ -594,7 +595,13 @@ function SampleReportLibrary({ query = '', favouritesOnly = false }: { query?: s
 /* ANL-07 · Metric catalogue + calculated-metric builder               */
 /* ================================================================== */
 
-export function MetricCatalogueScreen({ selected = 'workforce.attrition_rate', builder = false, persona = 'HR' }: { selected?: string; builder?: boolean; persona?: 'HR' | 'Employee' }) {
+export function MetricCatalogueScreen(props: { selected?: string; builder?: boolean; persona?: 'HR' | 'Employee' } | { live: LiveMetricCatalogue }) {
+  // Report builder part 4: the live catalogue and calculated metrics.
+  if ('live' in props) return <LiveMetricCatalogueScreen live={props.live} />;
+  return <SampleMetricCatalogue {...props} />;
+}
+
+function SampleMetricCatalogue({ selected = 'workforce.attrition_rate', builder = false, persona = 'HR' }: { selected?: string; builder?: boolean; persona?: 'HR' | 'Employee' }) {
   // ANL-07
   const [sel, setSel] = useState(selected);
   const m = METRICS.find((x) => x.key === sel)!;

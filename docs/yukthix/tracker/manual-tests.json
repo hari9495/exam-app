@@ -32231,5 +32231,25 @@
                               "Screens/Analytics/ANL-08 · Schedules and exports"
                     ],
                     "note": "Builder 1, branch feat/yukthix-report-builder-3 (7 Dec 2026). Differencing: a fixed 256-bucket sketch of per-company keyed hashes of the counted employee ids per shown figure (whole result and each shown group), kept 30 days per viewer (analytics_shown_sets, forced RLS); a pair whose people differ by 1 to min-1 is refused; the same plan re-run is not compared with itself. e2e reports (part 3 tests), unit shown-sets.spec, kit report-builder-live and report-schedules-live tests."
+          },
+          {
+                    "id": "MT-ANL07-METRIC-CATALOGUE-LIVE",
+                    "area": "Report builder part 4 (report-builder-design.md §8, ANL-07): the metric catalogue live, and calculated metrics (arithmetic formula over standard metrics of one area, owner, versions, Confidential changes approved by a second person, reports pinned to the version they were saved with)",
+                    "screen": "Analytics › Metric catalogue",
+                    "url": "http://localhost:3000/yx/analytics/metrics",
+                    "account": "A System admin (holds Manage metrics); a second System admin; an attendance analyst (reads metrics, cannot manage); an employee with no analytics key.",
+                    "steps": [
+                              "As the admin open Analytics › Metric catalogue. Pick a standard metric (Headcount) and read its definition, owner and where it is used.",
+                              "Press New calculated metric. Name 'Exit rate', formula 'workforce.exits / workforce.headcount * 100', unit Percent, sensitivity Internal. Press Preview, then Save draft, then Publish.",
+                              "Use 'Exit rate' in the Report builder (Workforce source), save the report. Back in the catalogue change the formula and publish version 2. Open the saved report.",
+                              "Make a Confidential calculated metric and publish it. As the second admin open it, Approve. Repeat, and as the second admin Reject with a reason.",
+                              "Negative: save with an empty name; a formula with an unknown key, 'workforce.exits /', two areas mixed (workforce + attendance), a number alone, more than 5 inputs; save a metric built from a Confidential metric as Internal; the maker approving their own Confidential change; the analyst looking for New calculated metric; the employee opening /yx/analytics/metrics; acting for someone (impersonation)."
+                    ],
+                    "expected": "Step 1: the list shows standard and calculated metrics; the detail gives the definition, owner, unit, sensitivity and 'Used in' reports; fits 1278 x 635 with no page scroll bar. Step 2: the preview shows last month's value; Save draft and Publish each give a toast; the history lists version 1 with who and when ('3 Nov 2026' style dates). Step 3: the metric is offered under Workforce figures; the saved report keeps running version 1 and says a newer definition exists. Step 4: publishing a Confidential change shows 'Waiting for a second person'; the second admin gets a bell notice; Approve publishes it; Reject sends the maker a bell notice with the reason and the draft stays. Step 5: each bad formula is refused with a plain message under the formula (for example 'Use metrics of one area (with Headcount if you need it): they must count the same people.' or 'Use at least one metric.'); a metric built from a Confidential metric cannot be saved below Confidential; the maker sees no Approve and the API answers 403; no New calculated metric for the analyst; no Metric catalogue entry and a 403 for the employee; no changes while acting.",
+                    "stories": [
+                              "Screens/Analytics/ANL-07 · Metric catalogue · Live · catalogue and calculated metrics (report builder part 4)",
+                              "Screens/Analytics/ANL-07 · Metric catalogue · Live · Confidential change waits for a second person"
+                    ],
+                    "note": "Builder 1, branch feat/yukthix-report-builder-4 (7 Dec 2026). Tables metric_definitions and metric_versions (forced RLS, on the rls-isolation list); versions frozen by a trigger; a DB check needs a different approver for Confidential versions. Possible founder question: a long-range period followed by a slightly shorter one (last 12 months then last 11 months) is refused by the differencing guard; kept strict for now. Checks: API tsc (6144 MB) exit 0, kit and web tsc exit 0; API unit 37/37 (metrics, notification types); kit vitest proctoring 220/220 and guards (design-live updated: the catalogue is now live; kit-guard platform-a 10 > 9 is from custom objects part 2, not this branch); web jest 272 suites 1969/1969; e2e metrics 8/8, reports 12/12, library-g4 7/7, rls-isolation 39/39; prisma validate OK. Found by e2e: the metric viewer did not load the manage key, so admins could not add metrics (fixed)."
           }
 ]
