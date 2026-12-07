@@ -32211,5 +32211,25 @@
                     "expected": "Step 1: a \"Private notes I wrote\" section with Arjun's name, the note and the date. Step 2: Arjun's export has the section empty and never the note. Step 3: the section is empty.",
                     "stories": [],
                     "note": "Builder 1, branch feat/yukthix-answer-fixes (7 Dec 2026), answer check 3100-3109. e2e performance-pm2."
+          },
+          {
+                    "id": "MT-ANL05-REPORT-EXPORTS-SCHEDULES",
+                    "area": "Report builder part 3 (report-builder-design.md §5.3, §6): differencing refused by the people counted; built reports downloaded as CSV or Excel (built again on the server, audited in the export log) and scheduled by email (each recipient's own copy; Confidential a link; who gets what shown before saving; the owner losing access pauses)",
+                    "screen": "Analytics › Report builder (a saved report); Analytics › Schedules and exports; Analytics › Metric explorer",
+                    "url": "http://localhost:3000/yx/analytics/schedules",
+                    "account": "A System admin with a work email on their employee record; a viewer whose role a report is shared with (work email set); an employee who cannot open reports; another System admin.",
+                    "steps": [
+                              "As the admin open a saved report (Analytics › Report library › a built report). Press Download › CSV, then Download › Excel (XLSX). Open both files. Open Analytics › Schedules and exports › Export log.",
+                              "Open a saved Rows report with a person whose name starts with '=' and download the CSV.",
+                              "Analytics › Schedules and exports › New schedule: choose the built report, then recipients: yourself, the viewer, the employee. Read 'Who gets what'. Remove the employee and save. Do the same for a report with a Confidential column.",
+                              "In the builder run Headcount by department for a period, then add a filter that leaves out exactly one person (for example a company field only one person has) and Run. Then filter to one department and Run.",
+                              "Negative: act for someone (impersonation) and open the saved report (no Download; the API answers 403); as the employee call GET /api/v1/analytics/reports/<id>/export?format=csv; take away the owner's access to the report and let the schedule run."
+                    ],
+                    "expected": "Step 1: a toast 'CSV downloaded.' / 'Excel file downloaded.'; the files hold the same groups as the screen (no group under the minimum, and a line 'Groups under 5 people are not shown'); the export log lists 'Built report · <name>' with its rows and sensitivity. Step 2: the cell starts with an apostrophe (no formula). Step 3: per recipient 'CSV attached', 'Link to sign in' (Confidential) or 'Nothing' with the reason (does not open the report, or no work email); saving with the employee is refused. Each recipient's email holds their own copy; the Confidential one holds a link only. Step 4: the second run is refused: 'This result counts almost the same people as one you were shown before (fewer than 5 people apart)...'; the department run works. The same applies in the Metric explorer. Step 5: no export while acting (403), 403 for the employee; the schedule's Last run reads 'Paused: the owner no longer opens this report' and the owner gets a bell notice; nothing is sent.",
+                    "stories": [
+                              "Screens/Analytics/ANL-05 · Report builder · Live · figures by department (report builder part 2)",
+                              "Screens/Analytics/ANL-08 · Schedules and exports"
+                    ],
+                    "note": "Builder 1, branch feat/yukthix-report-builder-3 (7 Dec 2026). Differencing: a fixed 256-bucket sketch of per-company keyed hashes of the counted employee ids per shown figure (whole result and each shown group), kept 30 days per viewer (analytics_shown_sets, forced RLS); a pair whose people differ by 1 to min-1 is refused; the same plan re-run is not compared with itself. e2e reports (part 3 tests), unit shown-sets.spec, kit report-builder-live and report-schedules-live tests."
           }
 ]

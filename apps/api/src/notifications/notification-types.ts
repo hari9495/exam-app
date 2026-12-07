@@ -196,7 +196,8 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   { type: 'settings.change.waiting', group: 'approvals', label: 'A payroll setting change waits for a second person' },
   { type: 'settings.change.decided', group: 'approvals', label: 'Your payroll setting change was approved, rejected or lapsed' },
   // Answer check 3106: a scheduled report skipped a recipient with no work email.
-  { type: 'library.report.recipient_skipped', group: 'reminders', label: 'Your scheduled report was not sent to someone without a work email' },
+  { type: 'library.report.recipient_skipped', group: 'reminders', label: 'Your scheduled report was not sent to someone (no work email, or they no longer open it)' },
+  { type: 'library.report.schedule_paused', group: 'reminders', label: 'Your scheduled report is paused: you no longer open it' },
   { type: 'visitor.walkin.approval.host', group: 'approvals', label: 'A walk-in visitor is asking for you at reception' },
   // T2-G 45 (answer 2744): the scheduled company data export could not be sent to the company's storage.
   { type: 'account.export.failed', group: 'reminders', label: 'The scheduled data export to your storage did not go through' },

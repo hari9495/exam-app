@@ -66,16 +66,6 @@ describe('metric layer rules', () => {
     expect(ageBand('2001-07-01', '2026-06-30')).toBe('Under 25');
     expect(ageBand(null, '2026-06-30')).toBeNull();
   });
-
-  it('offers a governed split or filter only when it is not Special and the viewer holds a key that opens it', () => {
-    const holds = (keys: string[]) => (k: string) => keys.includes(k);
-    const personal = { cls: 'personal', baseKeys: ['employee.personal.view'] };
-    expect(offeredField(personal, holds(['employee.personal.view']))).toBe(true);
-    expect(offeredField(personal, holds(['employee.profile.view']))).toBe(false);
-    expect(offeredField({ cls: 'special', baseKeys: ['employee.identity.view'] }, holds(['employee.identity.view']))).toBe(false);
-    expect(offeredField({ cls: 'confidential', baseKeys: ['employee.identity.view'] }, holds([]))).toBe(false);
-  });
-
   it('3103: company-wide unfiltered months show at every range; scoped or filtered months keep the minimum', () => {
     // Two people all quarter: under 5 every month. A long range whose total reaches 5 must not hide these months.
     const two = heads('Sales', 2, 's');
@@ -86,5 +76,14 @@ describe('metric layer rules', () => {
     expect(monthMinFor(false, false, 7)).toBe(7);
     const scoped = monthCells(metricOf('workforce.headcount')!, days, two, [], monthMinFor(false, false, 5));
     expect(scoped.every((x) => x.hidden && x.value === null)).toBe(true);
+  });
+
+  it('offers a governed split or filter only when it is not Special and the viewer holds a key that opens it', () => {
+    const holds = (keys: string[]) => (k: string) => keys.includes(k);
+    const personal = { cls: 'personal', baseKeys: ['employee.personal.view'] };
+    expect(offeredField(personal, holds(['employee.personal.view']))).toBe(true);
+    expect(offeredField(personal, holds(['employee.profile.view']))).toBe(false);
+    expect(offeredField({ cls: 'special', baseKeys: ['employee.identity.view'] }, holds(['employee.identity.view']))).toBe(false);
+    expect(offeredField({ cls: 'confidential', baseKeys: ['employee.identity.view'] }, holds([]))).toBe(false);
   });
 });

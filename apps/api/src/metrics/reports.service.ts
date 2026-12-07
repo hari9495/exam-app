@@ -47,6 +47,9 @@ import {
   type HeadRow,
 } from "./metric-rules";
 import { MetricsService } from "./metrics.service";
+import { ShownSetsService } from "./shown-sets.service";
+import { monthSets, spanOf } from "./shown-sets";
+import { toCsv, toXlsx } from "../expenses/reports.service";
 import {
   LIMITS,
   REPORT_SCOPE_KEYS,
@@ -120,6 +123,8 @@ type Def = {
   updatedAt: Date;
 };
 const PLAN_SIZE = 16_000;
+/** Part 3: the most rows an export may hold (above it: narrow the filters). */
+export const EXPORT_ROWS = 50_000;
 
 @Injectable()
 export class ReportsService {
@@ -129,6 +134,7 @@ export class ReportsService {
     private readonly fieldAccess: FieldAccessService,
     private readonly metrics: MetricsService,
     private readonly crypto: OrgSecretsCryptoService,
+    private readonly shown: ShownSetsService,
   ) {}
 
   private async viewer(user: ScopeUser): Promise<Viewer> {
@@ -385,6 +391,8 @@ export class ReportsService {
     plan: ReportPlan,
     custom: CustomDef[],
     report: { id: string; version: number } | null,
+    /** Rows kept: the screen's limit, or the export's (part 3). */
+    rowLimit: number = LIMITS.detailRows,
   ) {
     await this.metrics.capRuns(tx, c);
     const s = sourceOf(plan.source)!;
@@ -586,6 +594,33 @@ export class ReportsService {
         );
       }
       const hidden = tooFew ? 1 : groups.filter((g) => g.hidden).length;
+      const months =
+        plan.chart === "line" && !tooFew
+          ? monthCells(measures[0]!, allDays, H, E, min)
+          : null;
+      // Part 3 (differencing): the people behind every figure shown, compared with what this viewer saw before.
+      if (!tooFew) {
+        const keyOf = (dims: Record<string, string | null>) => JSON.stringify(plan.groupBy.map((g) => dims[g] ?? null));
+        const shownKeys = new Set(groups.filter((g) => !g.hidden).map((g) => JSON.stringify(g.keys)));
+        const byGroup = new Map<string, string[]>();
+        for (const r of [...H, ...E]) {
+          const k = keyOf(r.dims);
+          if (shownKeys.has(k)) (byGroup.get(k) ?? byGroup.set(k, []).get(k)!).push(r.emp);
+        }
+        const span = spanOf(plan.period.from, plan.period.to);
+        await this.shown.guard(
+          tx,
+          c,
+          plan,
+          [
+            { people: [...H, ...E].map((r) => r.emp), span },
+            ...(plan.groupBy.length ? [...byGroup.values()].map((people) => ({ people, span })) : []),
+            // Security review MUST 2: each month of a line chart is a figure too.
+            ...(months ? monthSets(months, [...H, ...E]) : []),
+          ],
+          min,
+        );
+      }
       const near = await this.differencing(tx, c, shape);
       await done(H.length + E.length, tooFew, hidden, near);
       if (near)
@@ -630,10 +665,7 @@ export class ReportsService {
             names: g.keys.map((id, i) => nameOf(plan.groupBy[i]!, id)),
           })),
         someHidden: hidden > 0,
-        months:
-          plan.chart === "line" && !tooFew
-            ? monthCells(measures[0]!, allDays, H, E, min)
-            : null,
+        months,
       };
     }
 
@@ -651,6 +683,11 @@ export class ReportsService {
         s.recordKeys.some((k) => rec.get(`${r.emp}|${r.day}`)?.has(k)) &&
         passes(plan.filters, r.dims),
     );
+    // Security review SHOULD 4: an export over its limit is refused before any lookup or redaction runs.
+    if (rowLimit > LIMITS.detailRows && kept.length > rowLimit)
+      throw new BadRequestException(
+        `This report has more than ${rowLimit.toLocaleString("en-IN")} rows. Narrow the filters and export again.`,
+      );
     const people = await tx.employee.findMany({
       where: {
         organizationId: org,
@@ -739,8 +776,8 @@ export class ReportsService {
         label: columnsOf(s, custom).find((x) => x.key === k)?.label ?? k,
       })),
       total: out.length,
-      truncated: out.length > LIMITS.detailRows,
-      rows: out.slice(0, LIMITS.detailRows),
+      truncated: out.length > rowLimit,
+      rows: out.slice(0, rowLimit),
     };
   }
 
@@ -1143,5 +1180,99 @@ export class ReportsService {
       await audit(tx, c, "analytics.report.removed", "report", id, {});
       return { removed: true };
     });
+  }
+
+  // ---------------------------------------------------------------- part 3: exports and scheduled copies (design §6)
+
+  /**
+   * The saved report as a table, built again on the server for this person (their scope, field access, suppression;
+   * never the browser's copy). Refused while acting for someone (viewer()), above EXPORT_ROWS rows, and for a
+   * Confidential report without every figure's own key. The export audit is written by the caller.
+   */
+  private async table(tx: Tx, c: CompanyContext, v: Viewer, user: ScopeUser, id: string) {
+    const { d, plan } = await this.opened(tx, c, v, user, id);
+    const custom = await this.customDefs(tx, c.organizationId);
+    const parsed = this.parse(plan, custom);
+    const sensitivity = sensitivityOf(parsed, custom);
+    if (sensitivity === "Confidential" && !parsed.measures.every((k) => has(v, metricOf(k)?.scopeKey ?? "")))
+      throw new ForbiddenException("This report is Confidential: exporting it needs the key of each of its figures.");
+    const r = await this.execute(tx, c, v, parsed, custom, { id: d.id, version: d.currentVersion }, EXPORT_ROWS);
+    let columns: { key: string; label: string }[];
+    let rows: Record<string, string | number | null>[];
+    if (r.kind === "detail") {
+      if (r.total > EXPORT_ROWS)
+        throw new BadRequestException(`This report has more than ${EXPORT_ROWS.toLocaleString("en-IN")} rows. Narrow the filters and export again.`);
+      columns = r.columns;
+      rows = r.rows.map((x) => Object.fromEntries(r.columns.map((col) => [col.key, x.hidden.includes(col.key) ? "Not shown" : (x.values[col.key] ?? null)])));
+    } else {
+      if (r.total.hidden)
+        throw new BadRequestException(`Fewer than ${r.minGroup} people are in this report, so it has no figures to export.`);
+      columns = [
+        ...r.groupBy.map((g, i) => ({ key: `g${i}`, label: g.label })),
+        { key: "people", label: "People (average)" },
+        ...r.measures.map((m) => ({ key: m.key, label: m.name })),
+      ];
+      rows = r.groups.map((g) => ({ ...Object.fromEntries(g.names.map((n, i) => [`g${i}`, n])), people: g.size, ...g.values }));
+      rows.push({ ...(r.groupBy.length ? { g0: "Total" } : {}), people: r.total.size, ...r.total.values });
+      if (r.someHidden) rows.push({ [columns[0]!.key]: `Groups under ${r.minGroup} people are not shown` });
+    }
+    return { d, plan: parsed, sensitivity, columns, rows };
+  }
+
+  /** Download a saved report as CSV or XLSX, with the export-log audit (report, version, rows, field keys, filter hash). */
+  async exportSaved(ctx: TenantContext, user: ScopeUser, id: string, format: "csv" | "xlsx") {
+    const v = await this.viewer(user);
+    return this.refusedToo(ctx, id, () =>
+      inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+        const t = await this.table(tx, c, v, user, id);
+        const conds = filterConds(t.plan.filters).sort();
+        await audit(tx, c, "analytics.report.exported", "report", id, {
+          report: id,
+          name: t.d.name,
+          version: t.d.currentVersion,
+          format,
+          rows: t.rows.length,
+          sensitivity: t.sensitivity,
+          fields: [...new Set([...t.plan.measures, ...t.plan.groupBy, ...t.plan.columns])],
+          filterHash: conds.length ? this.crypto.hmac("analytics.report.filter", `${c.organizationId}:${JSON.stringify(conds)}`).slice(0, 24) : null,
+        });
+        const base = t.d.name.replace(/[^\w -]+/g, "").trim().slice(0, 60) || "report";
+        return format === "csv"
+          ? { name: `${base}.csv`, type: "text/csv; charset=utf-8", body: Buffer.from(toCsv(t), "utf8") }
+          : { name: `${base}.xlsx`, type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body: await toXlsx({ kind: "Report", columns: t.columns, rows: t.rows } as unknown as Parameters<typeof toXlsx>[0]) };
+      }),
+    );
+  }
+
+  /**
+   * For a schedule (ReportSchedulesService): what this person gets from the saved report today. "nothing" when they no
+   * longer open it; "link" for a Confidential report (never attached, 2691); otherwise their own CSV, built with their
+   * own rights at send time (`build` true) or only checked (`build` false, the preview).
+   */
+  async copyFor(org: string, user: ScopeUser, id: string, build: boolean): Promise<
+    { gets: "nothing"; why: string } | { gets: "link"; name: string; why: string } | { gets: "attachment"; name: string; csv?: string; why: string }
+  > {
+    const ctx: TenantContext = { organizationId: org, isSuperAdmin: false, userId: user.userId, role: user.role, permissionProfileId: user.permissionProfileId };
+    let v: Viewer;
+    try {
+      v = await this.viewer(user);
+    } catch {
+      return { gets: "nothing", why: "Cannot open reports now" };
+    }
+    try {
+      return await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+        const { d, plan } = await this.opened(tx, c, v, user, id);
+        const custom = await this.customDefs(tx, c.organizationId);
+        if (sensitivityOf(plan, custom) === "Confidential") return { gets: "link" as const, name: d.name, why: "Confidential: a link to sign in, never attached" };
+        if (!build) return { gets: "attachment" as const, name: d.name, why: "Their own copy, built with their access when it is sent" };
+        const t = await this.table(tx, c, v, user, id);
+        await audit(tx, c, "analytics.report.sent", "report", id, { report: id, version: d.currentVersion, rows: t.rows.length });
+        return { gets: "attachment" as const, name: d.name, csv: toCsv(t), why: "Their own copy" };
+      });
+    } catch (e) {
+      if (e instanceof NotFoundException) return { gets: "nothing", why: "Does not open this report (not shared with them, or no key for its source)" };
+      if (e instanceof BadRequestException || e instanceof ForbiddenException) return { gets: "link", name: "", why: String(e.message) };
+      throw e;
+    }
   }
 }

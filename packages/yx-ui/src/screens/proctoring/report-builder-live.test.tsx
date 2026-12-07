@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ToastProvider } from "../../components/notify";
 import { ReportBuilderScreen } from "./analytics";
 import {
   DETAIL_RESULT,
@@ -220,5 +221,26 @@ describe("Report builder (live, ANL-05)", () => {
     );
     expect(screen.getByRole("radio", { name: "Figures" })).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "Rows" })).toBeNull();
+  });
+  // Report builder part 3: a saved report downloads as CSV or XLSX (built on the server); a new report cannot.
+  it("part 3: a saved report offers Download as CSV or Excel; a refusal shows its reason; a new one has no Download", async () => {
+    const u = userEvent.setup({ pointerEventsCheck: 0 });
+    const r1 = render(<ReportBuilderScreen live={reportBuilderLive({ onExport: vi.fn() })} />);
+    expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+    r1.unmount();
+    const onExport = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("This report has more than 50,000 rows. Narrow the filters and export again."));
+    render(
+      <ToastProvider>
+        <ReportBuilderScreen live={reportBuilderLive({ onExport, saved: { id: "x", name: "Heads", mine: true, sharedRoleIds: [], sensitivity: "Internal", newerDefinition: false } })} />
+      </ToastProvider>,
+    );
+    await u.click(screen.getByRole("button", { name: "Download" }));
+    await u.click(await screen.findByRole("menuitem", { name: "Excel (XLSX)" }));
+    expect(onExport).toHaveBeenCalledWith("xlsx");
+    expect(await screen.findByText("Excel file downloaded.")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Download" }));
+    await u.click(await screen.findByRole("menuitem", { name: "CSV" }));
+    expect(onExport).toHaveBeenLastCalledWith("csv");
+    expect(await screen.findByText(/more than 50,000 rows/)).toBeInTheDocument();
   });
 });

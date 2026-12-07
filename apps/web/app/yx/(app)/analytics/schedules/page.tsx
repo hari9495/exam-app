@@ -26,6 +26,8 @@ export default function YxReportSchedulesPage() {
         people: data.data?.people ?? [],
         onCreate: (input) => write('/schedules', input),
         onEnd: (id) => write(`/schedules/${encodeURIComponent(id)}/end`),
+        // Report builder part 3: who gets what, before saving.
+        onPreview: (input) => write('/schedules/preview', input),
         exportLog: log.data ? { rows: log.data, onDownload: () => download('/exports/csv', 'export-log.csv') } : null,
         importLog: imports.data ? { rows: imports.data } : null,
       }}
