@@ -392,6 +392,8 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
     await act('admin2', c3.id, 'publish', { version: c3.rowVersion }).expect(200);
     await act('entAdmin', c3.id, 'approve', { version: c3.rowVersion + 1 }).expect(403);
     await act('admin', c3.id, 'approve', { version: c3.rowVersion + 1 }).expect(403);
+    // The catalogue names the draft's author, so the screen hides Approve for them.
+    expect(((await api('admin2', 'get', '/metrics/definitions').expect(200)).body.metrics as { key: string; draftBy?: string }[]).find((m) => m.key === c3.key)?.draftBy).toBe(users.admin);
     // SHOULD 4: approve and turn down at the same moment: exactly one decision goes through.
     const c4 = (await create('admin', { name: 'Exit share race', formula: 'workforce.exits × 10 ÷ workforce.headcount', sensitivity: 'Confidential' }).expect(201)).body as Made;
     await act('admin', c4.id, 'publish', { version: c4.rowVersion }).expect(200);
