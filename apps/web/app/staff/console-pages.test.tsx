@@ -65,7 +65,7 @@ beforeEach(() => {
 });
 
 const COMPANY = { id: 'c2', name: 'Godavari Agro', slug: 'godavari-agro', lifecycle: 'trial', signInAllowed: true, trialEndsAt: '2026-11-07T00:00:00Z', createdAt: '2026-10-08T09:00:00Z', products: ['hrms'], employees: 0 };
-const PRODUCTS = [{ code: 'hrms', name: 'YukthiX HR', unit: 'employee', prices: [{ id: 'p1', currency: 'INR', unitPrice: 99, minimumMonthly: 499, validFrom: '2026-10-01', reason: 'Launch price', createdAt: '2026-10-01T00:00:00Z', state: 'current' }] }];
+const PRODUCTS = [{ code: 'hrms', name: 'YukthiX HR', unit: 'employee', prices: [{ id: 'p1', currency: 'INR', unitPrice: 96, minimumMonthly: 499, validFrom: '2026-10-01', reason: 'Launch price', createdAt: '2026-10-01T00:00:00Z', state: 'current' }] }];
 const SESSION = { id: 's1', organizationId: 'c2', company: 'Godavari Agro', mine: true, requestedBy: 'Anand Iyer', requestedByEmail: 'anand@yukthix.test', reason: 'Payroll stuck at readiness', ticket: null, hours: 4, status: 'approved', decidedBy: 'Sunita Rao', decidedAt: '2026-10-08T09:00:00Z', decisionNote: null, startsAt: '2026-10-08T09:00:00Z', endsAt: '2099-01-01T00:00:00Z', endedBy: null, endedAt: null, createdAt: '2026-10-08T08:00:00Z' };
 
 describe('console layout', () => {

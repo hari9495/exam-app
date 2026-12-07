@@ -31,7 +31,7 @@ import { DirectoryService } from './directory.service';
 import { DeskInsightsController } from './insights.controller';
 import { KbService } from './kb.service';
 import { PrivacyService } from './privacy.service';
-import { ConsoleDeskController, MyHelpController, PortalHelpController, PublicHelpController, RateLinkController, ScimController, SignUpController, WallController, YukthixSupportController } from './public-desk.controller';
+import { ConsoleDeskController, MyHelpController, PortalHelpController, PublicHelpController, RateLinkController, ScimController, SignUpController, TrialSignUpController, WallController, YukthixSupportController } from './public-desk.controller';
 import { ReportsService } from './reports.service';
 import { SupportBridgeService } from './support-bridge.service';
 import { SurveysService } from './surveys.service';
@@ -91,6 +91,7 @@ import { WidgetService } from './widget.service';
     RateLinkController,
     WallController,
     SignUpController,
+    TrialSignUpController,
     ScimController,
     YukthixSupportController,
     ConsoleDeskController,
