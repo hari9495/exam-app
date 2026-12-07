@@ -178,6 +178,17 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
     // The department-scoped analyst has no personal key: gender is refused as a split and as a filter.
     expect((await series('opsAnalyst', { metric: 'time.absent_days', by: 'gender' }, 400)).body.message).toMatch(/can't split by Gender/);
     expect((await series('opsAnalyst', { metric: 'time.absent_days', by: 'department', where: 'gender:Female' }, 400)).body.message).toMatch(/can't filter by Gender/);
+    // Not offered either: a split or filter hidden to the viewer never appears in the choices, and Special data never does.
+    const dims = async (who: string) => ((await api(who, 'get', '/metrics').expect(200)).body.dims as { key: string }[]).map((d) => d.key);
+    const mine = await dims('analyst');
+    expect(mine).toEqual(expect.arrayContaining(['department', 'gender', 'age_band', `custom:${ids.shift}`]));
+    expect(mine).not.toContain(`custom:${ids.band}`);
+    const ops = await dims('opsAnalyst');
+    expect(ops).toContain('department');
+    for (const k of ['gender', 'age_band', `custom:${ids.shift}`, `custom:${ids.band}`]) expect(ops).not.toContain(k);
+    // Aadhaar (Special) typed in by hand is refused as a split and as a filter.
+    expect((await series('analyst', { metric: 'workforce.headcount', by: 'aadhaar' }, 400)).body.message).toMatch(/Choose a split from the list/);
+    expect((await series('analyst', { metric: 'workforce.headcount', by: 'department', where: 'aadhaar:1234' }, 400)).body.message).toMatch(/Choose a filter from the list/);
     // The company caps gender at Masked for the analyst's role: refused from the next run (nothing cached).
     await markSteppedUp(tenantPrisma, token.admin!);
     await api('admin', 'post', '/access/field-access/changes').send({ field: 'gender', audience: `role:${ids.analystRole}`, level: 'masked', reach: 'company', reason: 'Analysts do not need gender.' }).expect(201);

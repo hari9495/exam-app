@@ -25,6 +25,11 @@ export const CUSTOM_DIM = /^custom:[0-9a-f-]{36}$/;
 export const isDim = (d: string): d is Dim => (PLACE_DIMS as readonly string[]).includes(d) || d in RECORD_DIMS || CUSTOM_DIM.test(d);
 /** The governed field a split reads, or null for a place split. */
 export const governedFieldOf = (d: Dim): string | null => (d in RECORD_DIMS ? RECORD_DIMS[d as RecordDim] : d.startsWith('custom:') ? d : null);
+/**
+ * Whether a governed field is offered as a split or filter choice: never Special, and only when the viewer holds one of
+ * the keys that open it (otherwise it is hidden to them everywhere). The run still checks every person through the gate.
+ */
+export const offeredField = (f: { cls: string; baseKeys: readonly string[] }, holds: (key: string) => boolean): boolean => f.cls !== 'special' && f.baseKeys.some(holds);
 
 export const DIM_WORDS: Record<PlaceDim | RecordDim, string> = { entity: 'Legal entity', department: 'Department', location: 'Location', grade: 'Grade', employment_type: 'Employment type', gender: 'Gender', age_band: 'Age band' };
 

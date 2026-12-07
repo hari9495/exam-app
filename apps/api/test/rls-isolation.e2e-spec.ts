@@ -114,7 +114,7 @@ const LATER_SUPPORT_EXCLUDED = [
   'it_suppliers', 'asset_contracts', 'asset_contract_assets', 'asset_licences', 'asset_licence_seats', 'asset_bookings',
   // Expenses cards; performance market rates, coach and disputes.
   'expense_cards', 'expense_card_lines', 'expense_card_mappings', 'expense_card_statements',
-  'comp_market_rates', 'comp_market_surveys', 'perf_coach_dismissals', 'perf_coach_prefs', 'perf_dispute_exports', 'perf_dispute_files', 'timesheet_files', 'lookup_tables', 'lookup_rows', 'request_types', 'request_type_versions', 'custom_requests', 'custom_request_effects', 'workflows', 'workflow_versions', 'workflow_runs', 'workflow_run_steps', 'workflow_waits', 'workflow_moves', 'perf_disputes', 'perf_home_snapshots',
+  'comp_market_rates', 'comp_market_surveys', 'perf_coach_dismissals', 'perf_coach_prefs', 'perf_dispute_exports', 'perf_dispute_files', 'timesheet_files', 'lookup_tables', 'lookup_rows', 'request_types', 'request_type_versions', 'custom_requests', 'custom_request_effects', 'workflows', 'workflow_versions', 'workflow_runs', 'workflow_run_steps', 'workflow_waits', 'workflow_moves', 'report_definitions', 'report_versions', 'perf_disputes', 'perf_home_snapshots',
   // Batch C item 6: late-mark penalty waivers (they change pay); answer 2527: a manager's requests for them.
   'late_mark_waivers', 'late_mark_waiver_requests',
   // Batch F item 32: private notes about a colleague (author only, also a RESTRICTIVE author_only policy).
