@@ -125,7 +125,8 @@
 .yx-plt-canvas { display: grid; grid-template-columns: calc(var(--yx-space-16) * 3) minmax(0, 1fr) calc(var(--yx-space-16) * 4); gap: var(--yx-space-4); align-items: start; }
 @media (max-width: 1023px) { .yx-plt-canvas { grid-template-columns: minmax(0, 1fr); } }
 /* Part 3: the live builders fit the screen; each column scrolls on its own (no page scroll at 1278 x 635). */
-@media (min-width: 1024px) { .yx-plt-canvas[data-fit] > * { max-height: calc(100dvh - var(--yx-space-16) * 3.5); overflow-y: auto; } }
+/* In a FillPage the canvas takes the height left under the header; each column scrolls on its own. */
+@media (min-width: 1024px) and (min-height: 480px) { .yx-fill > .yx-plt-canvas[data-fit] { grid-template-rows: minmax(0, 1fr); overflow: hidden; } .yx-fill > .yx-plt-canvas[data-fit] > * { max-height: 100%; overflow-y: auto; } }
 .yx-plt-palette-field {
   display: flex; align-items: center; gap: var(--yx-space-2); width: 100%;
   min-height: var(--yx-target-min); padding: 0 var(--yx-space-3);

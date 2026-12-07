@@ -19,7 +19,7 @@ import { TextField } from '../../components/inputs';
 import { Select } from '../../components/select';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { DataTable, type TableColumn } from '../../components/table';
-import { Card, DescriptionList, ListRow, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, DescriptionList, FillPage, ListRow, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from '../../components/menu';
 import { Icon } from '../../components/foundations';
 import { useToast } from '../../components/notify';
@@ -226,7 +226,7 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
       {!draft ? (
         <EmptyState title="No custom objects yet" description="Make an object for what your company tracks: a vehicle register, a uniform issue, a club." action={<Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>New object</Button>} />
       ) : (
-        <>
+        <FillPage>
           <ObjectHeader
             name={draft.label}
             icon={Boxes}
@@ -254,7 +254,7 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
             }
           />
           {failed && <InlineAlert tone="danger" title="That did not go through">{failed}</InlineAlert>}
-          <Tabs defaultValue="fields">
+          <Tabs defaultValue="fields" className="yx-fill__body">
             <TabsList aria-label="Object builder">
               <TabsTrigger value="fields" count={fields.length}>Fields</TabsTrigger>
               <TabsTrigger value="relationships">Relationships</TabsTrigger>
@@ -307,7 +307,7 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
               </Card>
             </TabsContent>
           </Tabs>
-        </>
+        </FillPage>
       )}
       {sheet && (
         <Drawer open onOpenChange={(o) => !o && setSheet(null)} title={sheet.label ? `Field · ${sheet.label}` : 'Add field'} size="lg" footer={<><Button onClick={() => setSheet(null)}>Cancel</Button><Button variant="primary" disabled={needsSpecial || needsTarget || sheet.label.trim().length < 2} onClick={saveField}>Save field</Button></>}>
@@ -790,6 +790,7 @@ export function LiveObjectRecordsBody({ live }: { live: LiveObjectRecords }) {
   return (
     <>
       {!r ? (
+        <FillPage>
         <ListPage
           key={live.view ?? 'all'}
           title={o.pluralLabel}
@@ -838,6 +839,7 @@ export function LiveObjectRecordsBody({ live }: { live: LiveObjectRecords }) {
         >
           {importing && live.onImport && <ImportDialog object={o} fields={live.fields} onImport={live.onImport} onClose={() => setImporting(false)} />}
         </ListPage>
+        </FillPage>
       ) : (
         <>
           <ObjectHeader
@@ -1045,7 +1047,7 @@ function LayoutEditor({ live }: { live: LiveLayoutBuilder }) {
   const addSection = () => set([...sections, { id: `s${Date.now().toString(36)}`, title: 'New section', columns: 1, fields: [] }], 'Section added at the end.');
   const seen = preview ? new Map(preview.fields.map((f) => [f.key, f])) : null;
   return (
-    <>
+    <FillPage>
       <PageHeader
         title={`${live.object!.label} page layout${roleName ? ` · ${roleName}` : ''}`}
         description="Drag fields between sections, or use each field's menu. Hiding a field doesn't change who can see it; a locked field is changed only by a System Admin."
@@ -1072,7 +1074,7 @@ function LayoutEditor({ live }: { live: LiveLayoutBuilder }) {
       </span>
       {failed && <InlineAlert tone="danger" title="Not saved">{failed}</InlineAlert>}
       {said.includes('required') && <InlineAlert tone="danger" title="Can’t hide or lock this field">{said}</InlineAlert>}
-      <div className="yx-plt-canvas" data-fit>
+      <div className="yx-plt-canvas yx-fill__body" data-fit>
         <Card title="Sections">
           <div className="yx-plt-stack" data-gap="sm">
             {live.roles && live.onRole && (
@@ -1231,6 +1233,6 @@ function LayoutEditor({ live }: { live: LiveLayoutBuilder }) {
           <p className="yx-plt-muted">A rule only shows, hides, requires or locks on this layout. It never shows a field that field access hides.</p>
         </div>
       </Dialog>
-    </>
+    </FillPage>
   );
 }
