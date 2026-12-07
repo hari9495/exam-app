@@ -1,10 +1,10 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
 import { memoryStorage } from 'multer';
 import { Throttle } from '@nestjs/throttler';
-import { Transform } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
 import { TenantContext } from '@exam-platform/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentTenant } from '../auth/current-tenant.decorator';
@@ -24,6 +24,9 @@ const out = (res: Response, f: { file: Buffer; name: string; contentType: string
   res.set({ 'Content-Type': f.contentType, 'Content-Disposition': `attachment; filename="${f.name.replace(/[^A-Za-z0-9._-]/g, '_')}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" });
   return new StreamableFile(f.file);
 };
+
+// Part 3 (PLT-26 import): one CSV of up to 1 MB (the service checks the size and rows again).
+const CSV_UPLOAD = FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 1024 * 1024, files: 1 } });
 
 const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
 const KEY = /^[a-z][a-z0-9_]{1,39}$/;
@@ -78,6 +81,10 @@ export class RecordsQueryDto {
   @IsOptional() @IsIn(['asc', 'desc'])
   dir?: 'asc' | 'desc';
 
+  /** Part 3 (PLT-26): words in the record's title. */
+  @IsOptional() @IsString() @MaxLength(100)
+  search?: string;
+
   @IsOptional() @Transform(({ value }) => Number(value)) @IsInt() @Min(1)
   page?: number;
 }
@@ -87,6 +94,69 @@ export class LayoutDto {
 
   @IsInt() @Min(0)
   version!: number;
+
+  /** Part 3: the role this layout is for (none: the default for everyone). */
+  @IsOptional() @IsUUID()
+  roleId?: string | null;
+
+  /** Part 3: the forms engine's show / hide / require / lock rules (the service checks them). */
+  @IsOptional() @IsArray() @ArrayMaxSize(40)
+  rules?: unknown[];
+}
+export class PickQueryDto {
+  @IsString() @Matches(KEY)
+  field!: string;
+
+  @IsOptional() @IsString() @MaxLength(100)
+  q?: string;
+
+  @IsOptional() @Transform(({ value }) => Number(value)) @IsInt() @Min(1)
+  page?: number;
+}
+export class ViewQueryDto {
+  @IsOptional() @IsString() @MaxLength(100)
+  search?: string;
+
+  @IsOptional() @IsString() @Matches(KEY)
+  filterField?: string;
+
+  @IsOptional() @IsString() @MaxLength(200)
+  filterValue?: string;
+
+  @IsOptional() @IsString() @Matches(/^([a-z][a-z0-9_]{1,39}|title|updated_at)$/)
+  sort?: string;
+
+  @IsOptional() @IsIn(['asc', 'desc'])
+  dir?: 'asc' | 'desc';
+
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @Matches(KEY, { each: true })
+  columns?: string[];
+}
+export class ViewDto {
+  @trim() @IsString() @Length(1, 80) @Matches(/^[^<>]*$/, { message: 'Leave out < and >.' })
+  name!: string;
+
+  @IsOptional() @IsBoolean()
+  shared?: boolean;
+
+  @ValidateNested() @Type(() => ViewQueryDto)
+  query!: ViewQueryDto;
+}
+export class WebhookSwitchDto {
+  @IsBoolean()
+  on!: boolean;
+}
+export class ImportQueryDto {
+  /** A dry run unless "false" (the screen checks first, then imports). */
+  @IsOptional() @IsIn(['true', 'false'])
+  dryRun?: 'true' | 'false';
+}
+export class LayoutRoleQueryDto {
+  @IsOptional() @IsUUID()
+  role?: string;
+
+  @IsOptional() @IsIn(LAYOUT_DEVICES as unknown as string[])
+  device?: LayoutDevice;
 }
 export class RecordWriteDto {
   @IsObject()
@@ -123,8 +193,26 @@ export class CustomObjectsAdminController {
 
   @Get(':key/layouts')
   @RequirePermissions('org.settings.manage')
-  layouts(@CurrentTenant() ctx: TenantContext, @Param('key') key: string) {
-    return this.objects.layouts(ctx, key.slice(0, 40));
+  layouts(@CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Query() q: LayoutRoleQueryDto) {
+    return this.objects.layouts(ctx, key.slice(0, 40), q.role ?? null);
+  }
+
+  /** PLT-23 "Preview as role": what a holder of the role sees on each field, and why a field is not shown. */
+  @Get(':key/layouts-preview')
+  @RequirePermissions('org.settings.manage')
+  preview(@CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Query() q: LayoutRoleQueryDto) {
+    if (!q.role) throw new BadRequestException('Choose a role to preview.');
+    return this.objects.previewAs(ctx, key.slice(0, 40), q.role, q.device ?? 'desk');
+  }
+
+  /** A role's own layout removed: the role goes back to the default layout. */
+  @Delete(':key/layouts/:device')
+  @RequirePermissions('org.settings.manage')
+  resetLayout(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Param('device') device: string, @Query() q: LayoutRoleQueryDto) {
+    ownSession(req);
+    if (!(LAYOUT_DEVICES as readonly string[]).includes(device)) throw new BadRequestException('Choose desk or phone.');
+    if (!q.role) throw new BadRequestException('Choose the role whose layout goes back to the default.');
+    return this.objects.resetLayout(ctx, key.slice(0, 40), device as LayoutDevice, q.role);
   }
 
   @Put(':key/layouts/:device')
@@ -148,6 +236,14 @@ export class CustomObjectsAdminController {
   @RequirePermissions('org.settings.manage')
   get(@CurrentTenant() ctx: TenantContext, @Param('key') key: string) {
     return this.objects.get(ctx, key.slice(0, 40));
+  }
+
+  /** Answer 3137: "Send changes to your webhook" for this object (System Admins only, audited). */
+  @Put(':key/webhook')
+  @RequirePermissions('org.settings.manage')
+  webhook(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Body() dto: WebhookSwitchDto) {
+    ownSession(req);
+    return this.objects.setWebhook(ctx, req.user as ScopeUser, key.slice(0, 40), dto.on);
   }
 
   @Put(':key/draft')
@@ -200,6 +296,31 @@ export class CustomRecordsController {
     return out(res, { file: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(f.csv, 'utf8')]), name: f.name, contentType: 'text/csv; charset=utf-8' }); // BOM: Excel reads UTF-8
   }
 
+  /** Part 3 (PLT-26): saved list views (own and shared). */
+  @Get('views')
+  views(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string) {
+    return this.objects.views(ctx, req.user as ScopeUser, key.slice(0, 40));
+  }
+
+  @Post('views')
+  saveView(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Body() dto: ViewDto) {
+    ownSession(req);
+    return this.objects.saveView(ctx, req.user as ScopeUser, key.slice(0, 40), dto);
+  }
+
+  @Post('views/:viewId/delete')
+  @HttpCode(200)
+  removeView(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Param('viewId', ParseUUIDPipe) viewId: string) {
+    ownSession(req);
+    return this.objects.removeView(ctx, req.user as ScopeUser, key.slice(0, 40), viewId);
+  }
+
+  /** Part 3: a link, place or cost centre field's options, searched and paged (the first-page shortcut removed). */
+  @Get('pick')
+  pick(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Query() q: PickQueryDto) {
+    return this.objects.pickOptions(ctx, req.user as ScopeUser, key.slice(0, 40), q.field, q.q ?? '', q.page ?? 1);
+  }
+
   @Get(':id/files/:fieldKey')
   async file(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Param('id', ParseUUIDPipe) id: string, @Param('fieldKey') fieldKey: string, @Res({ passthrough: true }) res: Response) {
     return out(res, await this.objects.openFile(ctx, req.user as ScopeUser, key.slice(0, 40), id, fieldKey.slice(0, 40)));
@@ -210,7 +331,16 @@ export class CustomRecordsController {
     return this.objects.record(ctx, req.user as ScopeUser, key.slice(0, 40), id);
   }
 
-  // Writes per company: 50 records a second at most (design note §5); bulk import comes later.
+  /** PLT-26 import: a CSV checked row by row as "New" ("dryRun" saves nothing); saved only when no row fails. */
+  @Post('import')
+  @Throttle(MODERATE_UPLOAD_THROTTLE)
+  @UseInterceptors(CSV_UPLOAD)
+  importCsv(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Query() q: ImportQueryDto, @UploadedFile() file: Express.Multer.File | undefined) {
+    ownSession(req);
+    return this.objects.importCsv(ctx, req.user as ScopeUser, key.slice(0, 40), file ? { name: file.originalname, data: file.buffer } : null, q.dryRun !== 'false');
+  }
+
+  // Writes per company: 50 records a second at most (design note §5); the import is its own route above.
   @Post()
   @Throttle(OBJECT_WRITE_THROTTLE)
   @SkipGlobalThrottle()

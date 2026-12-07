@@ -1,5 +1,5 @@
 import { RuleError } from '../rules-engine/conditions';
-import { parseForm, type FormDef, type FormField, type FormFieldType } from '../rules-engine/forms';
+import { parseForm, resolveForm, type Answers, type FormDef, type FormField, type FormFieldType, type FormRule } from '../rules-engine/forms';
 import { maskValue, type FieldClass, type GovernedField, type Level } from '../field-access/field-access-rules';
 
 // Item 103 part 1 (custom objects; design note custom-objects-design.md, founder answers 3037, 3072, 3073): the pure
@@ -244,6 +244,53 @@ export function parseLayout(def: ObjectDefinition, input: unknown): LayoutSectio
     });
     return { id, title, columns: s.columns === 2 ? 2 : 1, fields } as LayoutSection;
   });
+}
+
+/** Part 3: what a layout rule may do (the forms engine's show / hide / require / lock; never set or limit values). */
+export const LAYOUT_RULE_ACTIONS = ['show', 'hide', 'require', 'lock'] as const;
+export const LAYOUT_RULES_MAX = 40;
+
+/**
+ * Part 3 (PLT-23): a layout's rules, checked by the forms engine against the published form (fields and conditions
+ * must exist). Only show, hide, require and lock; a required field is never hidden or locked by a rule (as by the layout).
+ */
+export function parseLayoutRules(def: ObjectDefinition, input: unknown): FormRule[] {
+  if (input === undefined || input === null) return [];
+  if (!Array.isArray(input) || input.length > LAYOUT_RULES_MAX) throw new RuleError(`A layout has up to ${LAYOUT_RULES_MAX} rules.`);
+  for (const r of input) {
+    if (!isObj(r) || !Array.isArray(r.then)) throw new RuleError('A rule is not in the expected shape.');
+    for (const e of r.then) if (!isObj(e) || !(LAYOUT_RULE_ACTIONS as readonly string[]).includes(e.action as string)) throw new RuleError('A layout rule shows, hides, requires or locks a field.');
+  }
+  const form = parseForm({ sections: def.form.sections, rules: input }, { allowFiles: true, allowRecords: true, limits: { fields: OBJECT_LIMITS.fields, options: OBJECT_LIMITS.options, rules: LAYOUT_RULES_MAX } });
+  const required = new Set(def.form.sections.flatMap((s) => s.fields).filter((f) => f.required).map((f) => f.key));
+  const label = (k: string) => def.fields.find((f) => f.key === k)?.label ?? k;
+  for (const e of form.rules.flatMap((r) => r.then)) if ((e.action === 'hide' || e.action === 'lock') && required.has(e.field)) throw new RuleError(`"${label(e.field)}" is required, so a rule cannot hide or lock it.`);
+  // Security review (part 3): a rule may not hang on a Personal, Confidential, Special or statutory answer: what the
+  // form shows or locks would tell a viewer about a value they cannot read.
+  const fieldsOf = (g: unknown): string[] => (isObj(g) && Array.isArray(g.items) ? g.items.flatMap((x) => (isObj(x) && typeof x.field === 'string' ? [x.field] : fieldsOf(x))) : []);
+  for (const r of form.rules)
+    for (const k of fieldsOf(r.when)) {
+      const f = def.fields.find((x) => x.key === k);
+      if (f && (f.dataClass === 'personal' || f.dataClass === 'confidential' || f.dataClass === 'special' || f.statutory)) throw new RuleError(`A rule cannot depend on "${f.label}": it holds Personal or more sensitive data.`);
+    }
+  return form.rules;
+}
+
+/**
+ * The fields a layout's rules require and lock for these values (the forms engine decides). Display only otherwise:
+ * a rule's hide never removes a value (the record keeps it), and field access still runs after the layout.
+ */
+export function layoutRuleState(def: ObjectDefinition, rules: readonly FormRule[], values: Answers): { required: Set<string>; locked: Set<string>; hidden: Set<string> } {
+  const out = { required: new Set<string>(), locked: new Set<string>(), hidden: new Set<string>() };
+  if (!rules.length) return out;
+  const { state } = resolveForm({ sections: def.form.sections, rules: [...rules] }, values);
+  const formRequired = new Set(def.form.sections.flatMap((s) => s.fields).filter((f) => f.required).map((f) => f.key));
+  for (const [k, st] of Object.entries(state)) {
+    if (st.required && !formRequired.has(k)) out.required.add(k);
+    if (st.locked) out.locked.add(k);
+    if (!st.visible) out.hidden.add(k);
+  }
+  return out;
 }
 
 /** The layout to show: the saved one with fields since added (or dropped) brought in line; none saved: the form's sections. */

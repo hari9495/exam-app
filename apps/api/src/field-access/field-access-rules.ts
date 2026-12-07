@@ -82,7 +82,7 @@ export const higher = (a: Level, b: Level): Level => (RANK[a] >= RANK[b] ? a : b
 export const above = (a: Level, b: Level) => RANK[a] > RANK[b];
 
 /** 'admin': System Admins with no role (their keys come from the base role only; answer 3070 suggested). */
-export type Audience = 'self' | 'manager' | 'admin' | `role:${string}`;
+export type Audience = 'self' | 'manager' | 'admin' | `role:${string}` | `apikey:${string}`;
 export interface Cap {
   level: Level;
   reach: Reach;
@@ -141,7 +141,8 @@ export const roleCounts = (baseKeys: readonly string[], keys: readonly string[])
  */
 export function capFor(field: string, r: Relation, rules: ReadonlyMap<string, Cap>, baseKeys: readonly string[] = [], roleKeys: RoleKeys = new Map()): Level {
   const at = (aud: string) => rules.get(`${field}|${aud}`);
-  const counts = (aud: string) => !aud.startsWith('role:') || roleCounts(baseKeys, roleKeys.get(aud.slice(5)) ?? []);
+  // An API key's caps are for that integration only (security review, part 3): never a person's.
+  const counts = (aud: string) => !aud.startsWith('apikey:') && (!aud.startsWith('role:') || roleCounts(baseKeys, roleKeys.get(aud.slice(5)) ?? []));
   const strictest = (acting: boolean): Level => {
     let lo: Level | null = null;
     for (const [k, c] of rules) {

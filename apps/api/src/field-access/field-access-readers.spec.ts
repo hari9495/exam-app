@@ -70,6 +70,7 @@ const GATED: Record<string, string | RegExp> = {
   'custom-objects/custom-objects.service.ts#openFile': '',
   'custom-objects/custom-objects.service.ts#exportCsv': '',
   'custom-objects/custom-objects.service.ts#search': 'custom-objects/custom-objects.service.ts#titlesOf',
+  'custom-objects/custom-objects.service.ts#pickOptions': 'custom-objects/custom-objects.service.ts#titlesOf',
 };
 
 const JOINER = "a joiner before day one: not an employee record (field access governs employee records); the joining flow's own keys apply";
@@ -188,6 +189,10 @@ const NOT_A_VIEW: Record<string, string> = {
   'custom-objects/records.repository.ts#searchTitles': 'the repository: adds the scope predicate; its callers gate the values',
   'custom-objects/records.repository.ts#exportRecords': "the repository: the whole-company export's rows; exportRows redacts them",
   'custom-objects/custom-objects.service.ts#removeRecord': 'checks the record is in the delete scope; ' + NONE,
+  'custom-objects/custom-objects.service.ts#apiRecords': "the public API (design §5): values through redactRecord with the Internal ceiling and the key's own caps (apiLevels); Personal and above, statutory and files never go out",
+  'custom-objects/custom-objects.service.ts#apiRecord': "the public API (design §5): values through redactRecord with the Internal ceiling and the key's own caps (apiLevels); Personal and above, statutory and files never go out",
+  'custom-objects/custom-objects.service.ts#apiUpdate': 'the public API: reads the stored record to merge a change (only fields the key may edit change); returns the id',
+  'custom-objects/custom-objects.service.ts#apiCheckLinks': 'checks a link the key may make; ' + NONE,
   'custom-objects/custom-objects.service.ts#checkLinks': 'checks a link or file the writer may attach; ' + NONE,
   'custom-objects/custom-objects.service.ts#exportRows': "the whole-company export: every value through redactRecord with the System Admin audience's caps (adminGate); Confidential and Special never leave",
   'documents/documents.service.ts#expirySweep': 'expiry reminders to the person and HR (the type and the day, never the file)',

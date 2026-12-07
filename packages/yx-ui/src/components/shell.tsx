@@ -1324,6 +1324,14 @@ export function Card({ title, actions, footer, children, className, ...rest }: C
   );
 }
 
+/**
+ * A screen that fits the content area on a laptop with no page scroll: header and toolbar stay put, and the child
+ * with className "yx-fill__body" (or a DataTable placed directly inside) scrolls inside. Builders and long lists.
+ */
+export function FillPage({ children }: { children: ReactNode }) {
+  return <div className="yx-fill">{children}</div>;
+}
+
 export interface ListRowProps {
   title: ReactNode;
   /** One muted line under the title. */

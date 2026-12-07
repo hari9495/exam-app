@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import {
   ListRow,
+  FillPage,
   AppShell,
   ScopePicker,
   useKeySequences,
@@ -397,5 +398,19 @@ describe('ListRow', () => {
   it('leaves out the detail line when there is none', () => {
     render(<ListRow title="KA02 van" detail="" onClick={vi.fn()} />);
     expect(document.querySelector('.yx-list-row__detail')).toBeNull();
+  });
+});
+
+describe('FillPage', () => {
+  it('wraps the screen so its body scrolls inside instead of the page (1278 x 635 rule)', () => {
+    render(
+      <FillPage>
+        <h1>Builder</h1>
+        <div className="yx-fill__body">Canvas</div>
+      </FillPage>,
+    );
+    const fill = screen.getByRole('heading', { name: 'Builder' }).parentElement!;
+    expect(fill.className).toBe('yx-fill');
+    expect(screen.getByText('Canvas').parentElement).toBe(fill);
   });
 });

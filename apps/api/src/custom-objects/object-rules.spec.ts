@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative, sep } from 'path';
 import { Prisma } from '@prisma/client';
-import { OBJECT_LIMITS, checkObjectSettings, layoutFor, objectGovernedField, parseLayout, parseObjectDefinition, redactRecord } from './object-rules';
+import { OBJECT_LIMITS, checkObjectSettings, layoutFor, objectGovernedField, parseLayout, parseLayoutRules, parseObjectDefinition, redactRecord } from './object-rules';
 import { objectScopeSql } from './object-scope';
 
 // Item 103 part 1: the pure rules of custom objects (design note §9, unit).
@@ -125,5 +125,20 @@ describe('item 103: custom_records is read and written only through the reposito
   it('no other file queries the table', () => {
     const readers = files(SRC).filter((f) => /custom_records\b|\.customRecord\./.test(readFileSync(f, 'utf8'))).map((f) => relative(SRC, f).split(sep).join('/'));
     expect(readers.sort()).toEqual(['custom-objects/records.repository.ts']);
+  });
+});
+
+describe('part 3 security review: layout rules never hang on sensitive answers', () => {
+  const d = parseObjectDefinition(def([field('plate', { required: true }), field('colour'), field('note', { dataClass: 'personal' }), field('secret', { dataClass: 'confidential' }), field('pan', { dataClass: 'confidential', statutory: true })]));
+  const rule = (on: string) => [{ id: 'r1', when: { id: 'g', join: 'and', items: [{ id: 'c', field: on, operator: 'is', value: 'x' }] }, then: [{ action: 'require', field: 'colour' }] }];
+  it('accepts a rule on an Internal answer', () => {
+    expect(parseLayoutRules(d, rule('plate'))).toHaveLength(1);
+  });
+  it.each(['note', 'secret', 'pan'])('refuses a rule that depends on %s', (k) => {
+    expect(() => parseLayoutRules(d, rule(k))).toThrow(/cannot depend on/);
+  });
+  it('looks inside nested groups too', () => {
+    const nested = [{ id: 'r1', when: { id: 'g', join: 'or', items: [{ id: 'c', field: 'plate', operator: 'is', value: 'x' }, { id: 'g2', join: 'and', items: [{ id: 'c2', field: 'secret', operator: 'empty' }] }] }, then: [{ action: 'lock', field: 'colour' }] }];
+    expect(() => parseLayoutRules(d, nested)).toThrow(/cannot depend on/);
   });
 });

@@ -32271,5 +32271,118 @@
                               "Screens/Analytics/ANL-05 · Report builder · Live · figures by department (report builder part 2)"
                     ],
                     "note": "Builder 1, branch feat/yukthix-report-builder-5 (7 Dec 2026). Payslips open the database pay guard only for the entities the payroll reports key reaches. Helpdesk tickets follow the desk's own report scope (desk.desk.create: every desk; else seats other than collaborator). Security review fixes (8 Dec 2026): figures from events need 5 distinct people behind them (minPeopleFromEvents), the company-wide month exception included; desk seats honour the two-step policy. Custom objects (option a): one source per published, non-restricted object, looked up per company at run time; obj.<key>.view opens the report screens; every record through the object's scope predicate and field access. Checks: API tsc (6144 MB) and kit tsc exit 0; unit metrics and custom objects 62/62; e2e report-sources 8/8, report-objects 4/4, metrics 9/9, reports 12/12, scheduled-reports-work-email 1/1, rls-isolation 39/39, custom-objects 21/21, service-desk-hlp05 7/7; web jest 272 suites 1969/1969. Desk walk at 1278 x 635 (headless): 15 pass, 0 fail - new sources offered, Payslips hidden from the System Admin without payroll.reports.view (and its run refused 403), a custom object offered and run (fewer than 5: no number), Personal field refused, employee refused and no menu entry; every page fits with no scroll."
+          },
+          {
+                    "id": "MT-103-ROLE-LAYOUTS",
+                    "area": "Custom objects part 3 (item 103), 7 Dec 2026",
+                    "screen": "Settings › Objects › page layout (PLT-23): Layout for, Rules, Preview as role",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test; a user whose only object role is a Fleet clerk role (view, add, change vans); a second company admin.",
+                    "steps": [
+                              "As the System Admin open the van page layout, pick Fleet clerk under Layout for, lock Colour and add a rule \"Require Colour when Plate starts KA99\"; save.",
+                              "As the clerk add a van with plate KA99… and no colour; then with a colour.",
+                              "As the clerk open a saved van and try to change the colour; as the System Admin change it.",
+                              "Try to hide or lock a required field (Plate) with a rule.",
+                              "Choose Preview as role → Fleet clerk; then Use the default layout.",
+                              "Close Owner note to the clerk role in Field access, put it on the clerk layout, and open a van as the clerk."
+                    ],
+                    "expected": "Step 1: saved with a toast. Step 2: the first add says Colour is required; the second saves. Step 3: the clerk is refused (\"Locked on this object's page layout\"), the admin saves. Step 4: refused, a required field stays on the page. Step 5: the preview lists every field with its level and why (access or layout), and never opens a record; reset returns the clerk to the default layout, audited. Step 6: the owner note stays hidden: a layout never shows what field access hides.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-3.e2e-spec.ts (layouts per role) and custom-objects-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-RECORD-HISTORY",
+                    "area": "Custom objects part 3 (item 103), 7 Dec 2026",
+                    "screen": "A custom object record: History",
+                    "url": "http://localhost:3000/yx/objects/van",
+                    "account": "System Admin admin@demo-org.test; a user whose only object role is a Fleet clerk role (view, add, change vans); a second company admin.",
+                    "steps": [
+                              "As the System Admin change a van's colour and owner note; open History.",
+                              "As the clerk (Colour capped to Hidden for the role) open the same van's History."
+                    ],
+                    "expected": "Step 1: who, when, and colour White → Red; the owner note (Confidential) shows \"changed\" with no values. Step 2: colour shows \"changed\" only; no old or new value anywhere. Person, place, link and file fields always show \"changed\" only.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-3.e2e-spec.ts (history).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-LINK-PICKER",
+                    "area": "Custom objects part 3 (item 103), 7 Dec 2026",
+                    "screen": "A record form: a link, place or cost centre field",
+                    "url": "http://localhost:3000/yx/objects/van",
+                    "account": "System Admin admin@demo-org.test; a user whose only object role is a Fleet clerk role (view, add, change vans); a second company admin.",
+                    "steps": [
+                              "Open New van and type part of a site name in Site; then Show more matches…",
+                              "In a link field type part of a title, and type % and _.",
+                              "As a user who cannot read the linked object, open the same picker."
+                    ],
+                    "expected": "Step 1: 20 matches at a time, more on Show more matches. Step 2: % and _ are matched literally. Step 3: refused; no titles shown.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-3.e2e-spec.ts (picker).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-LIST-VIEWS-IMPORT",
+                    "area": "Custom objects part 3 (item 103), 7 Dec 2026",
+                    "screen": "Object list (PLT-26): search, Filter, Views, Columns, Import",
+                    "url": "http://localhost:3000/yx/objects/van",
+                    "account": "System Admin admin@demo-org.test; a user whose only object role is a Fleet clerk role (view, add, change vans); a second company admin.",
+                    "steps": [
+                              "Search by plate; filter Colour = White; hide a column; Save view as \"White vans\"; reload and pick the view.",
+                              "As a non System Admin try to share a view; save two views with the same name.",
+                              "Import: download the template, upload a CSV with one bad row, Check file.",
+                              "Fix the row, Check file, Import N records.",
+                              "Upload a file over 1 MB or over 500 rows."
+                    ],
+                    "expected": "Step 1: the list, filter and columns come back with the view. Step 2: sharing is System Admin only; the second name clashes. Step 3: row errors listed, nothing saved. Step 4: all rows saved, a toast, audited, History says via import. Step 5: refused with the limit named.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-3.e2e-spec.ts (list search and views, import) and custom-objects-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-RELATIONSHIPS-STARTERS",
+                    "area": "Custom objects part 3 (item 103), 7 Dec 2026",
+                    "screen": "Settings › Objects builder (PLT-22): Relationships and Starters tabs",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test; a user whose only object role is a Fleet clerk role (view, add, change vans); a second company admin.",
+                    "steps": [
+                              "Open the Trip object, Relationships tab; Add relationship.",
+                              "Open Starters and use Vehicle."
+                    ],
+                    "expected": "Step 1: links out of Trip and links into it from other objects are drawn; Add relationship opens a new link field. Step 2: a Vehicle draft is created with its fields and opens; nothing is published until Publish.",
+                    "stories": [],
+                    "note": "Positive. Automated: custom-objects-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-WEBHOOK-SWITCH",
+                    "area": "Custom objects part 3 (item 103), 7 Dec 2026",
+                    "screen": "Settings › Objects builder (PLT-22): Scope model tab, Webhook card",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test (company webhook set in Developers); a staff user with Settings access who is not a System Admin.",
+                    "steps": [
+                              "As the System Admin open the Van object, Scope model tab: check the switch 'Send changes to your webhook'.",
+                              "Switch it off; add a van record; check Developers › webhook deliveries.",
+                              "Switch it back on; add another van record; check the deliveries again.",
+                              "Sign in as the non-admin settings user and open the same tab.",
+                              "Open the audit log and filter on the Van object."
+                    ],
+                    "expected": "Step 1: the switch is on by default. Step 2: toast 'Changes are no longer sent to your webhook'; no delivery for the new record. Step 3: toast 'Changes are sent to your webhook'; a delivery names the record and the changed field keys, never their values. Step 4: no switch is shown (the API also refuses with 403). Step 5: two 'webhook switched' entries by the System Admin.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-3.e2e-spec.ts (answer 3137 test), custom-objects-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
           }
 ]
