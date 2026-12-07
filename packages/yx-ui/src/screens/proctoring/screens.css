@@ -5,6 +5,8 @@
 .yx-prc-row[data-between] { justify-content: space-between; }
 .yx-prc-split { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--yx-space-16) * 5.5); gap: var(--yx-space-6); align-items: start; }
 .yx-prc-split[data-wide-aside] { grid-template-columns: minmax(0, 1fr) calc(var(--yx-space-16) * 7); }
+/* The live Metric explorer: a narrow definition aside, so the figures' table keeps table rows at 1278 x 635. */
+.yx-prc-split[data-narrow-aside] { grid-template-columns: minmax(0, 1fr) calc(var(--yx-space-16) * 4.375); }
 .yx-prc-facets { display: grid; grid-template-columns: calc(var(--yx-space-16) * 4) minmax(0, 1fr); gap: var(--yx-space-6); align-items: start; }
 .yx-prc-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--yx-space-4); }
 .yx-prc-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--yx-space-4); }

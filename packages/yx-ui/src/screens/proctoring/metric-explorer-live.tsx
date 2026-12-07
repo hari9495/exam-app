@@ -4,12 +4,12 @@
 // is given and says why a number is missing ("Fewer than 5 people", or the refusal for a split it may not use).
 import { useState } from 'react';
 import { Button, ButtonGroup } from '../../components/button';
-import { BarChart, LineChart, StatCard } from '../../components/charts';
+import { BarChart, LineChart } from '../../components/charts';
 import { Badge } from '../../components/display';
 import { ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
 import { FormField } from '../../components/field';
 import { Select } from '../../components/select';
-import { Card, DescriptionList, PageHeader } from '../../components/shell';
+import { Card, PageHeader } from '../../components/shell';
 import { DataTable } from '../../components/table';
 import { AnlFrame, ScopeChip } from './proctoring-shared';
 
@@ -84,9 +84,9 @@ export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
   const d = s.state === 'ready' ? s.data : null;
   const dimWord = cat.dims.find((x) => x.key === live.by)?.label ?? 'Group';
   const shown = d ? d.groups.filter((g): g is Extract<MetricSeriesView['groups'][number], { hidden: false }> => !g.hidden) : [];
-  // Each number drills to the view that explains it (§22: no number without a drill).
-  const go = (v: typeof view, label: string) => ({ label, href: `#${v}`, onClick: (e: { preventDefault: () => void }) => (e.preventDefault(), setView(v)) });
-  const scopeWord = d ? (d.total.hidden ? 'Fewer than the minimum of people in your scope' : `${d.scope.companyWide ? 'Whole company' : 'Your scope'} · ${d.scope.people} people on average`) : '';
+  const small = d ? `Groups under ${d.minGroup} people show no figure; with one group hidden, the next smallest is hidden too.` : undefined;
+  // The period's figure rides on the scope line (whose figures, how many people), so the chart keeps the room.
+  const scopeWord = d && m ? (d.total.hidden ? 'Fewer than the minimum of people in your scope' : `${m.name} ${fmt(m, d.total.value)} · ${d.scope.companyWide ? 'Whole company' : 'Your scope'} · ${d.scope.people} people on average`) : '';
   return (
     <AnlFrame page="Explorer">
       {header}
@@ -126,7 +126,7 @@ export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
             </ButtonGroup>
             <ScopeChip scope={scopeWord} period={`${monthWord(d.from)} to ${monthWord(d.to)}`} fresh="as of now" />
           </div>
-          <div className="yx-prc-split">
+          <div className="yx-prc-split" data-narrow-aside>
             <div className="yx-prc-stack">
               {d.total.hidden ? (
                 <InlineAlert tone="info" title={`Fewer than ${d.minGroup} people in this result`}>
@@ -134,32 +134,28 @@ export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
                 </InlineAlert>
               ) : view === 'trend' ? (
                 <LineChart
+                  height={200}
                   title={`${m.name} by month`}
                   categories={d.months.map((x) => monthWord(x.month))}
                   series={[{ name: 'This period', values: d.months.map((x) => x.value) }, ...(d.compare ? [{ name: 'Same period last year', values: d.compare.map((x) => x.value) }] : [])]}
-                  footnote={d.months.some((x) => x.hidden) ? `Months with fewer than ${d.minGroup} people show no figure.` : undefined}
+                  footnote={d.months.some((x) => x.hidden) ? `Months with fewer than ${d.minGroup} people show no figure.` : small}
                 />
               ) : view === 'breakdown' ? (
-                <BarChart title={`${m.name} by ${dimWord.toLowerCase()}`} categories={shown.map((g) => g.name)} series={[{ name: m.name, values: shown.map((g) => g.value) }]} groupSizes={shown.map((g) => g.size)} minGroupSize={d.minGroup} />
+                <BarChart height={200} title={`${m.name} by ${dimWord.toLowerCase()}`} categories={shown.map((g) => g.name)} series={[{ name: m.name, values: shown.map((g) => g.value) }]} groupSizes={shown.map((g) => g.size)} minGroupSize={d.minGroup} footnote={small} />
               ) : (
                 <DataTable
                   label={`${m.name} by ${dimWord.toLowerCase()}`}
                   columns={[
                     { key: 'name', header: dimWord, value: (g: MetricSeriesView['groups'][number]) => g.name, width: 200 },
-                    { key: 'value', header: m.name, type: 'number', value: (g: MetricSeriesView['groups'][number]) => (g.hidden ? null : g.value), render: (g) => (g.hidden ? `Fewer than ${d.minGroup} people` : `${fmt(m, g.value)}${UNIT[m.unit] && m.unit !== 'percent' ? ` ${UNIT[m.unit]}` : ''}`), width: 220 },
+                    { key: 'value', header: m.name, type: 'number', value: (g: MetricSeriesView['groups'][number]) => (g.hidden ? null : g.value), render: (g) => (g.hidden ? 'Not shown' : `${fmt(m, g.value)}${UNIT[m.unit] && m.unit !== 'percent' ? ` ${UNIT[m.unit]}` : ''}`), width: 220 },
                     { key: 'size', header: 'People (average)', type: 'number', value: (g: MetricSeriesView['groups'][number]) => (g.hidden ? null : g.size), render: (g) => (g.hidden ? '' : String(g.size)), width: 160 },
                   ]}
                   rows={d.groups}
                   getRowId={(g) => g.id ?? 'none'}
-                  pageSize={5}
+                  pageSize={3}
                 />
               )}
-              {!d.total.hidden && (
-                <div className="yx-prc-grid4">
-                  <StatCard label={m.name} value={d.total.value ?? 0} unit={m.unit === 'percent' ? '%' : undefined} drill={go('trend', 'See it by month')} />
-                  <StatCard label="People (average)" value={d.total.size} drill={go('table', `By ${dimWord.toLowerCase()}`)} />
-                </div>
-              )}
+              {view === 'table' && !d.total.hidden && <p className="yx-prc-small">{small}</p>}
             </div>
             <Card title="Definition">
               <div className="yx-prc-stack">
@@ -167,8 +163,10 @@ export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
                 <code className="yx-anl-formula" tabIndex={0} role="region" aria-label={`Formula for ${m.name}`}>
                   {m.formula}
                 </code>
-                <DescriptionList items={[{ label: 'Key', value: m.key, mono: true }, { label: 'Version', value: `v${m.version}` }, { label: 'Sensitivity', value: <Badge tone={SENS_TONE[m.sensitivity]}>{m.sensitivity}</Badge> }, { label: 'Owner', value: m.owner }]} />
-                <p className="yx-prc-small">Groups under {d.minGroup} people show no figure, and with one group hidden the next smallest is hidden too.</p>
+                {/* Key, version, sensitivity and owner on one line, so the page fits 1278 x 635. */}
+                <p className="yx-prc-small">
+                  <code className="yx-prc-mono">{m.key}</code> · v{m.version} · <Badge tone={SENS_TONE[m.sensitivity]}>{m.sensitivity}</Badge> · Owner {m.owner}
+                </p>
               </div>
             </Card>
           </div>

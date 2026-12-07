@@ -14,11 +14,13 @@ describe('Metric explorer (live, ANL-04)', () => {
     expect(screen.getByRole('heading', { name: 'Metric explorer' })).toBeInTheDocument();
     expect(screen.getByText('Exits in the period as a share of the average month-end headcount.')).toBeInTheDocument();
     expect(screen.getByText('workforce.attrition_rate')).toBeInTheDocument();
-    expect(screen.getByText('v1')).toBeInTheDocument();
-    expect(screen.getByText('YukthiX')).toBeInTheDocument();
-    expect(screen.getByText(/Whole company · 241.5 people on average/)).toBeInTheDocument();
+    expect(screen.getByText(/· v1 ·/)).toBeInTheDocument();
+    expect(screen.getByText(/Owner YukthiX/)).toBeInTheDocument();
+    expect(screen.getByText(/Attrition rate 12.8 % · Whole company · 241.5 people on average/)).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Table' }));
-    expect(screen.getAllByText('Fewer than 5 people')).toHaveLength(2);
+    // Hidden groups say so (a secondary-suppressed group is not small, so not "fewer than 5"), with the rule under the table.
+    expect(screen.getAllByText('Not shown')).toHaveLength(2);
+    expect(screen.getByText(/Groups under 5 people show no figure; with one group hidden, the next smallest is hidden too/)).toBeInTheDocument();
     expect(screen.getByText('14.1 %')).toBeInTheDocument();
     await u.click(screen.getByRole('combobox', { name: /Split by/ }));
     await u.click(screen.getByRole('option', { name: 'Location' }));
