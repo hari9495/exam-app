@@ -48,6 +48,7 @@ import {
 } from "./metric-rules";
 import { MetricsService } from "./metrics.service";
 import { ShownSetsService } from "./shown-sets.service";
+import { monthSets, spanOf } from "./shown-sets";
 import { toCsv, toXlsx } from "../expenses/reports.service";
 import {
   LIMITS,
@@ -593,6 +594,10 @@ export class ReportsService {
         );
       }
       const hidden = tooFew ? 1 : groups.filter((g) => g.hidden).length;
+      const months =
+        plan.chart === "line" && !tooFew
+          ? monthCells(measures[0]!, allDays, H, E, min)
+          : null;
       // Part 3 (differencing): the people behind every figure shown, compared with what this viewer saw before.
       if (!tooFew) {
         const keyOf = (dims: Record<string, string | null>) => JSON.stringify(plan.groupBy.map((g) => dims[g] ?? null));
@@ -602,7 +607,19 @@ export class ReportsService {
           const k = keyOf(r.dims);
           if (shownKeys.has(k)) (byGroup.get(k) ?? byGroup.set(k, []).get(k)!).push(r.emp);
         }
-        await this.shown.guard(tx, c, plan, [[...H, ...E].map((r) => r.emp), ...(plan.groupBy.length ? byGroup.values() : [])], min);
+        const span = spanOf(plan.period.from, plan.period.to);
+        await this.shown.guard(
+          tx,
+          c,
+          plan,
+          [
+            { people: [...H, ...E].map((r) => r.emp), span },
+            ...(plan.groupBy.length ? [...byGroup.values()].map((people) => ({ people, span })) : []),
+            // Security review MUST 2: each month of a line chart is a figure too.
+            ...(months ? monthSets(months, [...H, ...E]) : []),
+          ],
+          min,
+        );
       }
       const near = await this.differencing(tx, c, shape);
       await done(H.length + E.length, tooFew, hidden, near);
@@ -648,10 +665,7 @@ export class ReportsService {
             names: g.keys.map((id, i) => nameOf(plan.groupBy[i]!, id)),
           })),
         someHidden: hidden > 0,
-        months:
-          plan.chart === "line" && !tooFew
-            ? monthCells(measures[0]!, allDays, H, E, min)
-            : null,
+        months,
       };
     }
 
@@ -669,6 +683,11 @@ export class ReportsService {
         s.recordKeys.some((k) => rec.get(`${r.emp}|${r.day}`)?.has(k)) &&
         passes(plan.filters, r.dims),
     );
+    // Security review SHOULD 4: an export over its limit is refused before any lookup or redaction runs.
+    if (rowLimit > LIMITS.detailRows && kept.length > rowLimit)
+      throw new BadRequestException(
+        `This report has more than ${rowLimit.toLocaleString("en-IN")} rows. Narrow the filters and export again.`,
+      );
     const people = await tx.employee.findMany({
       where: {
         organizationId: org,
