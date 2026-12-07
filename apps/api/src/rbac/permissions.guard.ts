@@ -192,7 +192,8 @@ export class PermissionsGuard implements CanActivate {
     }
   }
 
-  private async checkMfa(user: RequestUser, keys: string[], sensitiveAction: boolean): Promise<void> {
+  // Public: routes whose keys are checked in the service (custom-object records) run the same floor (ObjectSessionGuard).
+  async checkMfa(user: RequestUser, keys: string[], sensitiveAction: boolean): Promise<void> {
     if (user.session && mfaSatisfied(user.session)) {
       return;
     }
