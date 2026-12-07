@@ -15,6 +15,7 @@ import type { ScopeUser } from '../access/scope';
 import { MODERATE_UPLOAD_THROTTLE, OBJECT_EXPORT_THROTTLE, OBJECT_WRITE_THROTTLE } from '../rate-limit-tiers';
 import { SkipGlobalThrottle } from '../fail-open-throttler.guard';
 import { ObjectWriteThrottlerGuard } from './object-write-throttler.guard';
+import { ObjectSessionGuard } from './object-session.guard';
 import { CustomObjectsService } from './custom-objects.service';
 import { LAYOUT_DEVICES, SCOPE_MODELS, type LayoutDevice, type ScopeModel } from './object-rules';
 
@@ -187,6 +188,7 @@ export class CustomObjectsAdminController {
   }
 
   @Get('available')
+  @UseGuards(ObjectSessionGuard)
   available(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
     return this.objects.available(ctx, req.user as ScopeUser);
   }
@@ -225,6 +227,7 @@ export class CustomObjectsAdminController {
 
   /** A file for a file field (anyone who may add or change this object's records; the service decides). */
   @Post(':key/files')
+  @UseGuards(ObjectSessionGuard)
   @Throttle(MODERATE_UPLOAD_THROTTLE)
   @UseInterceptors(UPLOAD)
   upload(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @UploadedFile() file: Express.Multer.File | undefined) {
@@ -279,7 +282,7 @@ export class CustomObjectsAdminController {
 
 /** Item 103: records. Who reaches which record is the object's scope predicate (the service), not a route key. */
 @Controller('objects/:key/records')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, ObjectSessionGuard)
 export class CustomRecordsController {
   constructor(private readonly objects: CustomObjectsService) {}
 
