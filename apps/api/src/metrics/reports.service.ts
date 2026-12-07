@@ -746,6 +746,21 @@ export class ReportsService {
       absent: "Absent",
       late: "Late",
       leave: "Leave",
+      // Part 5 sources.
+      submitted: "Submitted",
+      sent_back: "Sent back",
+      approved: "Approved",
+      partly_approved: "Partly approved",
+      rejected: "Rejected",
+      withdrawn: "Withdrawn",
+      assigned: "Assigned",
+      assigned_completed: "Assigned (since completed)",
+      completed: "Completed",
+      scored: "Yes",
+      unscored: "No score",
+      gross: "Gross",
+      net: "Net",
+      cost: "Employer cost",
     };
     let out = kept.map((r, i) => {
       const raw: Record<string, string | number | null> = {

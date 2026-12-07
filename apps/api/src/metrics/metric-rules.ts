@@ -52,7 +52,8 @@ export interface EventRow {
   dims: Record<string, string | null>;
 }
 
-export type Source = 'workforce' | 'leave' | 'attendance';
+// Part 5: more sources (report-builder-design.md §8): expense claims, learning enrolments, performance reviews, payslips.
+export type Source = 'workforce' | 'leave' | 'attendance' | 'expense' | 'learning' | 'performance' | 'pay';
 export type Unit = 'people' | 'count' | 'percent' | 'days' | 'number';
 
 export interface MetricDef {
@@ -76,6 +77,12 @@ export interface MetricDef {
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const sum = (rows: readonly EventRow[]) => round1(rows.reduce((t, r) => t + r.weight, 0));
 const avgHeads = (days: readonly string[], heads: readonly HeadRow[]) => (days.length ? heads.length / days.length : 0);
+const of = (rows: readonly EventRow[], ...kinds: string[]) => rows.filter((r) => r.kind !== null && kinds.includes(r.kind));
+const perHead = (n: number, days: readonly string[], heads: readonly HeadRow[]) => {
+  const avg = avgHeads(days, heads);
+  return avg > 0 ? round1(n / avg) : null;
+};
+const share = (part: number, whole: number) => (whole > 0 ? round1((part / whole) * 100) : null);
 const asAttrition = (heads: readonly HeadRow[], events: readonly EventRow[], days: readonly string[]) =>
   figures(
     days,
@@ -199,6 +206,172 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     scopeKey: 'attendance.view',
     source: 'attendance',
     value: (_days, _heads, events) => events.filter((e) => e.kind === 'late').length,
+  },
+  // Part 5: expense claims (one row per claim submitted in the period; the amount only for claims in rupees).
+  {
+    key: 'expense.claims',
+    name: 'Expense claims',
+    domain: 'Expenses',
+    definition: 'Expense claims submitted in the period (drafts not counted).',
+    formula: 'count(claims submitted in the period)',
+    unit: 'count',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'expense.report.view',
+    source: 'expense',
+    value: (_days, _heads, events) => events.length,
+  },
+  {
+    key: 'expense.approved_amount',
+    name: 'Approved expense amount (₹)',
+    domain: 'Expenses',
+    definition: 'The approved amount of claims submitted in the period that were approved in full or in part, for claims in rupees.',
+    formula: 'sum(approved amount of approved or partly approved claims in INR)',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'expense.report.view',
+    source: 'expense',
+    value: (_days, _heads, events) => Math.round(of(events, 'approved', 'partly_approved').reduce((t, r) => t + r.weight, 0) * 100) / 100,
+  },
+  {
+    key: 'expense.claims_per_head',
+    name: 'Expense claims per person',
+    domain: 'Expenses',
+    definition: 'Expense claims submitted in the period divided by the average month-end headcount.',
+    formula: 'expense claims ÷ average month-end headcount',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'expense.report.view',
+    source: 'expense',
+    value: (days, heads, events) => perHead(events.length, days, heads),
+  },
+  // Learning: a row when a course is assigned in the period (marked if that enrolment is completed) and a row when one
+  // is completed in the period.
+  {
+    key: 'learning.enrolments',
+    name: 'Course enrolments',
+    domain: 'Learning',
+    definition: 'Courses assigned to people in the period (by rule, renewal, nomination or their own choice).',
+    formula: 'count(enrolments assigned in the period)',
+    unit: 'count',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'learning.report.view',
+    source: 'learning',
+    value: (_days, _heads, events) => of(events, 'assigned', 'assigned_completed').length,
+  },
+  {
+    key: 'learning.completions',
+    name: 'Course completions',
+    domain: 'Learning',
+    definition: 'Courses completed in the period, whenever they were assigned.',
+    formula: 'count(enrolments completed in the period)',
+    unit: 'count',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'learning.report.view',
+    source: 'learning',
+    value: (_days, _heads, events) => of(events, 'completed').length,
+  },
+  {
+    key: 'learning.completion_rate',
+    name: 'Course completion rate',
+    domain: 'Learning',
+    definition: 'Of the courses assigned in the period, the share completed so far.',
+    formula: 'completed enrolments assigned in the period ÷ enrolments assigned in the period × 100',
+    unit: 'percent',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'learning.report.view',
+    source: 'learning',
+    value: (_days, _heads, events) => share(of(events, 'assigned_completed').length, of(events, 'assigned', 'assigned_completed').length),
+  },
+  // Performance: one row per review released to the person in the period.
+  {
+    key: 'perf.reviews_released',
+    name: 'Reviews released',
+    domain: 'Performance',
+    definition: 'Performance reviews released to people in the period.',
+    formula: 'count(reviews released in the period)',
+    unit: 'count',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'perf.report.view',
+    source: 'performance',
+    value: (_days, _heads, events) => events.length,
+  },
+  {
+    key: 'perf.average_score',
+    name: 'Average review score',
+    domain: 'Performance',
+    definition: 'The average final score (the calibrated score where there is one) of reviews released in the period that have a score.',
+    formula: 'average(calibrated or final score of released reviews)',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Confidential',
+    owner: 'YukthiX',
+    scopeKey: 'perf.report.view',
+    source: 'performance',
+    value: (_days, _heads, events) => {
+      const scored = of(events, 'scored');
+      return scored.length ? Math.round((scored.reduce((t, r) => t + r.weight, 0) / scored.length) * 100) / 100 : null;
+    },
+  },
+  // Pay: approved payslips whose pay period starts in the period (the latest approved version of each), three rows
+  // each: gross, net and employer cost. Confidential, with the payroll reports key.
+  {
+    key: 'pay.gross',
+    name: 'Gross pay (₹)',
+    domain: 'Pay',
+    definition: 'Gross pay on approved payslips for pay periods in the period.',
+    formula: 'sum(gross of approved payslips)',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Confidential',
+    owner: 'YukthiX',
+    scopeKey: 'payroll.reports.view',
+    source: 'pay',
+    value: (_days, _heads, events) => Math.round(of(events, 'gross').reduce((t, r) => t + r.weight, 0) * 100) / 100,
+  },
+  {
+    key: 'pay.employer_cost',
+    name: 'Employer cost (₹)',
+    domain: 'Pay',
+    definition: 'The employer’s cost on approved payslips for pay periods in the period (gross plus employer contributions).',
+    formula: 'sum(employer cost of approved payslips)',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Confidential',
+    owner: 'YukthiX',
+    scopeKey: 'payroll.reports.view',
+    source: 'pay',
+    value: (_days, _heads, events) => Math.round(of(events, 'cost').reduce((t, r) => t + r.weight, 0) * 100) / 100,
+  },
+  {
+    key: 'pay.average_gross',
+    name: 'Average gross per payslip (₹)',
+    domain: 'Pay',
+    definition: 'Gross pay on approved payslips for pay periods in the period, divided by the number of those payslips.',
+    formula: 'sum(gross) ÷ count(approved payslips)',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Confidential',
+    owner: 'YukthiX',
+    scopeKey: 'payroll.reports.view',
+    source: 'pay',
+    value: (_days, _heads, events) => {
+      const g = of(events, 'gross');
+      return g.length ? Math.round((g.reduce((t, r) => t + r.weight, 0) / g.length) * 100) / 100 : null;
+    },
   },
 ];
 

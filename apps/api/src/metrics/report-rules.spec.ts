@@ -408,3 +408,17 @@ describe("differencing (security review SHOULD 2)", () => {
     expect(a).toEqual(b);
   });
 });
+
+describe("part 5 sources", () => {
+  it("a report on payslips is Confidential even with no Confidential measure or column", () => {
+    const pay = ok({ source: "pay.payslips", kind: "detail", measures: [], groupBy: [], columns: ["day", "kind", "weight"] });
+    expect(sensitivityOf(pay, custom)).toBe("Confidential");
+    expect(sensitivityOf(ok({ source: "expense.claims", kind: "detail", measures: [], groupBy: [], columns: ["day", "kind"] }), custom)).toBe("Internal");
+  });
+
+  it("negative: a source takes only its own measures", () => {
+    no({ source: "expense.claims", measures: ["pay.gross"] }, /./);
+    no({ source: "learning.enrolments", measures: ["workforce.headcount"] }, /./);
+    expect(ok({ source: "performance.reviews", measures: ["perf.average_score"] }).measures).toEqual(["perf.average_score"]);
+  });
+});

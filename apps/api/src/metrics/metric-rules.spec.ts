@@ -87,3 +87,33 @@ describe('metric layer rules', () => {
     expect(offeredField({ cls: 'confidential', baseKeys: ['employee.identity.view'] }, holds([]))).toBe(false);
   });
 });
+
+describe('part 5 metrics', () => {
+  const ev = (kind: string, weight = 1, emp = 'a1'): EventRow => ({ emp, day: '2025-05-10', weight, kind, dims: { department: 'd1' } });
+  const H = heads('d1', 10, 'a');
+  it('expenses: claims, the approved amount (approved in full or part only) and claims per person', () => {
+    const E = [ev('submitted', 0), ev('approved', 1200.5), ev('partly_approved', 300), ev('rejected', 0), ev('sent_back', 0)];
+    expect(cell(metricOf('expense.claims')!, days, H, E).value).toBe(5);
+    expect(cell(metricOf('expense.approved_amount')!, days, H, E).value).toBe(1500.5);
+    expect(cell(metricOf('expense.claims_per_head')!, days, H, E).value).toBe(0.5);
+  });
+  it('learning: enrolments, completions and the completion rate of those assigned in the period', () => {
+    const E = [ev('assigned'), ev('assigned'), ev('assigned_completed'), ev('assigned_completed'), ev('completed'), ev('completed'), ev('completed')];
+    expect(cell(metricOf('learning.enrolments')!, days, H, E).value).toBe(4);
+    expect(cell(metricOf('learning.completions')!, days, H, E).value).toBe(3);
+    expect(cell(metricOf('learning.completion_rate')!, days, H, E).value).toBe(50);
+  });
+  it('performance: reviews released and the average of scored ones; negative: unscored reviews do not pull the average down', () => {
+    const E = [ev('scored', 4), ev('scored', 3), ev('unscored', 0)];
+    expect(cell(metricOf('perf.reviews_released')!, days, H, E).value).toBe(3);
+    expect(cell(metricOf('perf.average_score')!, days, H, E).value).toBe(3.5);
+    expect(cell(metricOf('perf.average_score')!, days, H, [ev('unscored', 0)]).value).toBeNull();
+  });
+  it('pay: gross, employer cost and average gross are Confidential and never mix the three figures', () => {
+    const E = [ev('gross', 50000), ev('net', 42000), ev('cost', 56000), ev('gross', 30000, 'a2'), ev('net', 26000, 'a2'), ev('cost', 33600, 'a2')];
+    expect(cell(metricOf('pay.gross')!, days, H, E).value).toBe(80000);
+    expect(cell(metricOf('pay.employer_cost')!, days, H, E).value).toBe(89600);
+    expect(cell(metricOf('pay.average_gross')!, days, H, E).value).toBe(40000);
+    for (const k of ['pay.gross', 'pay.employer_cost', 'pay.average_gross']) expect(metricOf(k)!.sensitivity).toBe('Confidential');
+  });
+});

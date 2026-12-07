@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
 import { buildViewer, has, inScopeSql, type ScopeUser, type Viewer } from '../access/scope';
+import { entitiesFor, withPayScope } from '../payroll/pay-access';
 import { settingFor } from '../people/probation';
 import { period } from '../people/attrition.service';
 import { FieldAccessService } from '../field-access/field-access.service';
@@ -115,7 +116,55 @@ export class MetricsService {
         ${at(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)}
         WHERE d.organization_id = ${org}::uuid AND d.active AND d.counted_as IN ('leave', 'sandwich') AND d.leave_on BETWEEN ${first}::date AND ${last}::date
           AND ${scope(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)}`;
-    else
+    else if (m.source === 'expense') {
+      // Part 5: one row per claim submitted in the period; the weight is the approved amount of claims in rupees.
+      const day = Prisma.sql`(c.submitted_at AT TIME ZONE 'Asia/Kolkata')::date`;
+      events = await tx.$queryRaw<Raw[]>`
+        SELECT c.employee_id::text AS emp, ${day} AS day, ${place('a')}, c.status AS kind,
+          (CASE WHEN c.currency = 'INR' THEN COALESCE(c.approved_total, 0) ELSE 0 END)::float AS weight, ${base(Prisma.sql`c.employee_id`, day)} AS base_ok
+        FROM expense_claims c
+        ${at(Prisma.sql`c.employee_id`, day)}
+        WHERE c.organization_id = ${org}::uuid AND c.submitted_at IS NOT NULL AND c.status <> 'draft' AND ${day} BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`c.employee_id`, day)}`;
+    } else if (m.source === 'learning') {
+      // A row when a course is assigned in the period (marked when that enrolment is completed), and one when a course
+      // is completed in the period.
+      const done = Prisma.sql`(e.completed_at AT TIME ZONE 'Asia/Kolkata')::date`;
+      events = await tx.$queryRaw<Raw[]>`
+        SELECT e.employee_id::text AS emp, e.assigned_on AS day, ${place('a')}, CASE WHEN e.status = 'completed' THEN 'assigned_completed' ELSE 'assigned' END AS kind, 1::float AS weight,
+          ${base(Prisma.sql`e.employee_id`, Prisma.sql`e.assigned_on`)} AS base_ok
+        FROM learning_enrolments e
+        ${at(Prisma.sql`e.employee_id`, Prisma.sql`e.assigned_on`)}
+        WHERE e.organization_id = ${org}::uuid AND e.status IN ('enrolled', 'in_progress', 'completed', 'no_show', 'failed') AND e.assigned_on BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`e.employee_id`, Prisma.sql`e.assigned_on`)}
+        UNION ALL
+        SELECT e.employee_id::text, ${done}, ${place('a')}, 'completed', 1::float, ${base(Prisma.sql`e.employee_id`, done)}
+        FROM learning_enrolments e
+        ${at(Prisma.sql`e.employee_id`, done)}
+        WHERE e.organization_id = ${org}::uuid AND e.status = 'completed' AND e.completed_at IS NOT NULL AND ${done} BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`e.employee_id`, done)}`;
+    } else if (m.source === 'performance') {
+      // One row per review released in the period; the weight is its calibrated (else final) score.
+      const day = Prisma.sql`(r.released_at AT TIME ZONE 'Asia/Kolkata')::date`;
+      events = await tx.$queryRaw<Raw[]>`
+        SELECT r.employee_id::text AS emp, ${day} AS day, ${place('a')}, CASE WHEN COALESCE(r.calibrated_score, r.final_score) IS NULL THEN 'unscored' ELSE 'scored' END AS kind,
+          COALESCE(r.calibrated_score, r.final_score, 0)::float AS weight, ${base(Prisma.sql`r.employee_id`, day)} AS base_ok
+        FROM reviews r
+        ${at(Prisma.sql`r.employee_id`, day)}
+        WHERE r.organization_id = ${org}::uuid AND r.released_at IS NOT NULL AND ${day} BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`r.employee_id`, day)}`;
+    } else if (m.source === 'pay') {
+      // Approved payslips (a revised one is no longer approved) whose pay period starts in the period: three rows each,
+      // gross, net and employer cost. Off-cycle payslips count too.
+      // The database pay guard opens only the legal entities the payroll reports key reaches (pay-access.ts).
+      events = await withPayScope(tx, await entitiesFor(tx, c, v, 'payroll.reports.view'), () => tx.$queryRaw<Raw[]>`
+        SELECT p.employee_id::text AS emp, p.period_start AS day, ${place('a')}, f.kind, f.amount::float AS weight, ${base(Prisma.sql`p.employee_id`, Prisma.sql`p.period_start`)} AS base_ok
+        FROM payslips p
+        CROSS JOIN LATERAL (VALUES ('gross', p.gross), ('net', p.net), ('cost', p.employer_cost)) AS f(kind, amount)
+        ${at(Prisma.sql`p.employee_id`, Prisma.sql`p.period_start`)}
+        WHERE p.organization_id = ${org}::uuid AND p.status = 'approved' AND p.period_start BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`p.employee_id`, Prisma.sql`p.period_start`)}`);
+    } else
       events = await tx.$queryRaw<Raw[]>`
         SELECT d.employee_id::text AS emp, d.work_on AS day, ${place('a')}, CASE WHEN d.status = 'absent' THEN 'absent' ELSE 'late' END AS kind, 1::float AS weight, ${base(Prisma.sql`d.employee_id`, Prisma.sql`d.work_on`)} AS base_ok
         FROM attendance_days d

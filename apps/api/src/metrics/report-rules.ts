@@ -34,7 +34,14 @@ export const LIMITS = {
 } as const;
 
 export type SourceKey =
-  "people.employees" | "people.exits" | "leave.days" | "time.attendance";
+  | "people.employees"
+  | "people.exits"
+  | "leave.days"
+  | "time.attendance"
+  | "expense.claims"
+  | "learning.enrolments"
+  | "performance.reviews"
+  | "pay.payslips";
 export interface ReportSource {
   key: SourceKey;
   label: string;
@@ -51,6 +58,8 @@ export interface ReportSource {
   measures: readonly string[];
   /** Columns only this source has. */
   own: readonly { key: string; label: string }[];
+  /** Part 5: its rows are Confidential (pay): a report on it is Confidential whatever it shows. */
+  confidential?: true;
 }
 
 export const REPORT_SOURCES: readonly ReportSource[] = [
@@ -107,6 +116,63 @@ export const REPORT_SOURCES: readonly ReportSource[] = [
       { key: "day", label: "Date" },
       { key: "kind", label: "Marked" },
     ],
+  },
+  // Part 5 (report-builder-design.md §8): more sources, each with its own key, the records key its rows need and the
+  // same columns as the rest (who, where that day, governed fields) plus its own.
+  {
+    key: "expense.claims",
+    label: "Expense claims",
+    metricSource: "expense",
+    rows: "events",
+    scopeKey: "expense.report.view",
+    recordKeys: ["expense.claim.view"],
+    measures: ["expense.claims", "expense.approved_amount", "expense.claims_per_head"],
+    own: [
+      { key: "day", label: "Submitted on" },
+      { key: "kind", label: "Status" },
+      { key: "weight", label: "Approved amount (₹)" },
+    ],
+  },
+  {
+    key: "learning.enrolments",
+    label: "Learning",
+    metricSource: "learning",
+    rows: "events",
+    scopeKey: "learning.report.view",
+    recordKeys: ["learning.manage"],
+    measures: ["learning.enrolments", "learning.completions", "learning.completion_rate"],
+    own: [
+      { key: "day", label: "Date" },
+      { key: "kind", label: "What happened" },
+    ],
+  },
+  {
+    key: "performance.reviews",
+    label: "Performance reviews",
+    metricSource: "performance",
+    rows: "events",
+    scopeKey: "perf.report.view",
+    recordKeys: ["perf.review.view"],
+    measures: ["perf.reviews_released", "perf.average_score"],
+    own: [
+      { key: "day", label: "Released on" },
+      { key: "kind", label: "Scored" },
+    ],
+  },
+  {
+    key: "pay.payslips",
+    label: "Payslips",
+    metricSource: "pay",
+    rows: "events",
+    scopeKey: "payroll.reports.view",
+    recordKeys: ["payroll.run.view"],
+    measures: ["pay.gross", "pay.employer_cost", "pay.average_gross"],
+    own: [
+      { key: "day", label: "Pay period" },
+      { key: "kind", label: "Figure" },
+      { key: "weight", label: "Amount (₹)" },
+    ],
+    confidential: true,
   },
 ];
 export const sourceOf = (key: string) =>
@@ -529,6 +595,7 @@ export function sensitivityOf(
 ): "Internal" | "Confidential" {
   const def = (k: string) => metricOf(k) ?? calc.find((x) => x.key === k);
   const conf =
+    sourceOf(plan.source)?.confidential === true ||
     plan.measures.some((m) => def(m)?.sensitivity === "Confidential") ||
     plan.columns.some((c) =>
       custom.some(
