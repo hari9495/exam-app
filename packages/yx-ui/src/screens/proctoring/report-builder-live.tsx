@@ -259,7 +259,7 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
     <AnlFrame page="Reports">
       <PageHeader
         title={title}
-        description={`Start from ${s.label.toLowerCase()} · each person who runs it sees their own scope`}
+        description="Each person who runs it sees their own scope."
         actions={
           <>
             {live.saved && (
@@ -282,6 +282,18 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
                 )}
               >
                 Share
+              </Button>
+            )}
+            {editable && (
+              <Button
+                icon={Plus}
+                onClick={() => (
+                  setDraft({ field: null, op: "in", value: [] }),
+                  setMissing({}),
+                  setAdding(true)
+                )}
+              >
+                Add filter
               </Button>
             )}
             {canSave && (
@@ -307,7 +319,7 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
         }
       />
       {editable ? (
-        <div className="yx-prc-grid4">
+        <div className="yx-prc-grid4" data-dense>
           <FormField label="Start from">
             <Select
               value={s.key}
@@ -393,19 +405,23 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
               </FormField>
             </>
           ) : (
-            <FormField label="Columns">
-              <MultiSelect
-                aria-label="Columns"
-                value={p.columns}
-                onChange={(v) => set({ columns: v, sort: null })}
-                options={s.columns.map((c) => ({
-                  value: c.key,
-                  label: c.label,
-                  description: c.governed ? "Field access applies" : undefined,
-                }))}
-                maxChips={2}
-              />
-            </FormField>
+            <div className="yx-prc-span2">
+              <FormField label="Columns">
+                <MultiSelect
+                  aria-label="Columns"
+                  value={p.columns}
+                  onChange={(v) => set({ columns: v, sort: null })}
+                  options={s.columns.map((c) => ({
+                    value: c.key,
+                    label: c.label,
+                    description: c.governed
+                      ? "Field access applies"
+                      : undefined,
+                  }))}
+                  maxChips={2}
+                />
+              </FormField>
+            </div>
           )}
           <FormField label="From">
             <Select
@@ -422,39 +438,29 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
             />
           </FormField>
           {p.kind === "grouped" && (
-            <FormField label="Show as">
-              <Segment
-                label="Show as"
-                value={p.chart}
-                onChange={(chart) =>
-                  set({
-                    chart,
-                    ...(chart === "line" || chart === "figure"
-                      ? { groupBy: [] }
-                      : {}),
-                  })
-                }
-                options={[
-                  { value: "table", label: "Table" },
-                  { value: "bar", label: "Bars" },
-                  { value: "line", label: "Line" },
-                  { value: "figure", label: "Figure" },
-                ]}
-              />
-            </FormField>
+            <div className="yx-prc-span2">
+              <FormField label="Show as">
+                <Segment
+                  label="Show as"
+                  value={p.chart}
+                  onChange={(chart) =>
+                    set({
+                      chart,
+                      ...(chart === "line" || chart === "figure"
+                        ? { groupBy: [] }
+                        : {}),
+                    })
+                  }
+                  options={[
+                    { value: "table", label: "Table" },
+                    { value: "bar", label: "Bars" },
+                    { value: "line", label: "Line" },
+                    { value: "figure", label: "Figure" },
+                  ]}
+                />
+              </FormField>
+            </div>
           )}
-          <FormField label="Filters">
-            <Button
-              icon={Plus}
-              onClick={() => (
-                setDraft({ field: null, op: "in", value: [] }),
-                setMissing({}),
-                setAdding(true)
-              )}
-            >
-              Add filter
-            </Button>
-          </FormField>
         </div>
       ) : (
         <p className="yx-prc-small yx-prc-muted">
@@ -465,33 +471,44 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
           you: you see only your own scope.
         </p>
       )}
-      {conds.length > 0 && (
-        <ul className="yx-prc-row yx-prc-plain" aria-label="Filters">
-          {conds.map((c, i) => (
-            <li key={`${c.field}-${i}`} className="yx-prc-row">
-              <Badge tone="neutral">
-                {label(c.field)}{" "}
-                {c.op === "not_in" || c.op === "is_not" ? "is not" : "is"}{" "}
-                {valueWord(c)}
-              </Badge>
-              {editable && (
-                <IconButton
-                  icon={X}
-                  size="sm"
-                  label={`Remove filter ${label(c.field)}`}
-                  onClick={() =>
-                    set({
-                      filters:
-                        conds.length > 1
-                          ? { all: conds.filter((_x, j) => j !== i) }
-                          : null,
-                    })
-                  }
-                />
-              )}
-            </li>
-          ))}
-        </ul>
+      {(conds.length > 0 || d) && (
+        <div className="yx-prc-row">
+          {conds.length > 0 && (
+            <ul className="yx-prc-row yx-prc-chips" aria-label="Filters">
+              {conds.map((c, i) => (
+                <li key={`${c.field}-${i}`} className="yx-prc-row">
+                  <Badge tone="neutral">
+                    {label(c.field)}{" "}
+                    {c.op === "not_in" || c.op === "is_not" ? "is not" : "is"}{" "}
+                    {valueWord(c)}
+                  </Badge>
+                  {editable && (
+                    <IconButton
+                      icon={X}
+                      size="sm"
+                      label={`Remove filter ${label(c.field)}`}
+                      onClick={() =>
+                        set({
+                          filters:
+                            conds.length > 1
+                              ? { all: conds.filter((_x, j) => j !== i) }
+                              : null,
+                        })
+                      }
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {d && (
+            <ScopeChip
+              scope={scopeWord}
+              period={`${monthWord(d.period.from)} to ${monthWord(d.period.to)}`}
+              fresh="as of now"
+            />
+          )}
+        </div>
       )}
       {live.saved?.newerDefinition && (
         <InlineAlert
@@ -515,11 +532,6 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
         <Skeleton height={260} />
       ) : (
         <div className="yx-prc-stack">
-          <ScopeChip
-            scope={scopeWord}
-            period={`${monthWord(d.period.from)} to ${monthWord(d.period.to)}`}
-            fresh="as of now"
-          />
           {d.kind === "grouped" ? (
             <Grouped d={d} chart={p.chart} small={small} />
           ) : (
@@ -607,7 +619,9 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
         }
         description="Sharing shares the report, never its figures: each person who opens it sees only their own scope."
         notice={
-          saveError ? <InlineAlert tone="danger" title={saveError} /> : undefined
+          saveError ? (
+            <InlineAlert tone="danger" title={saveError} />
+          ) : undefined
         }
         preventClose={busy}
         footer={
@@ -694,7 +708,7 @@ function Grouped({
   if (chart === "line" && d.months)
     return (
       <LineChart
-        height={200}
+        height={110}
         title={`${m0?.name} by month`}
         categories={d.months.map((x) => monthWord(x.month))}
         series={[
@@ -710,7 +724,7 @@ function Grouped({
   if (chart === "bar")
     return (
       <BarChart
-        height={200}
+        height={110}
         title={`${m0?.name} by ${d.groupBy.map((g) => g.label.toLowerCase()).join(" and ")}`}
         categories={shown.map(groupWord)}
         series={d.measures.map((m) => ({
@@ -765,7 +779,8 @@ function Grouped({
               ]
         }
         getRowId={(r) => JSON.stringify(r.keys)}
-        pageSize={4}
+        // A pager only when the groups do not fit, so the page needs no scroll bar at 1278 x 635.
+        pageSize={d.groups.length > 3 ? 3 : undefined}
       />
       <p className="yx-prc-small">{small}</p>
     </>
@@ -788,7 +803,9 @@ function Detail({ d }: { d: Extract<ReportResult, { kind: "detail" }> }) {
         }))}
         rows={d.rows}
         getRowId={(r) => r.id}
-        pageSize={5}
+        // The rows scroll inside the table (header frozen), so the page itself needs no scroll bar at 1278 x 635.
+        virtual
+        height={140}
       />
       <p className="yx-prc-small">
         {d.truncated
