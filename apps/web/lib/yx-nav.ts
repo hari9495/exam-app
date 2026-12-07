@@ -69,6 +69,8 @@ export interface NavInput {
   moduleOrder?: readonly string[];
   /** Runs learning sessions as an internal trainer. */
   trainer?: boolean;
+  /** Item 103 part 2 (answer 3086): the custom objects whose records this person may open (GET /objects/available). */
+  objects?: readonly { key: string; label: string; pluralLabel: string }[];
 }
 
 /** Possible same person is in the menu when the server sends its count: company-wide HR while a pair waits or for 90 days after any merge, even at 0. */
@@ -339,7 +341,9 @@ export function buildNav(n: NavInput): NavArea[] {
   ];
   // Someone with no People work beyond the directory opens People on their own pages (Me).
   const peopleAdmin = hr || manager || peopleWork.length > 1;
-  const people: NavArea = { id: 'people', title: 'People', sections: peopleAdmin ? [...peopleWork, ...me] : [...me, ...peopleWork] };
+  // Answer 3086: the company's objects the person may open (the server decides), never in a support session.
+  const objectsSec = sec('Records', support ? [] : (n.objects ?? []).map((o) => L(`object-${o.key}`, o.pluralLabel, `/yx/objects/${encodeURIComponent(o.key)}`)));
+  const people: NavArea = { id: 'people', title: 'People', sections: peopleAdmin ? [...peopleWork, ...objectsSec, ...me] : [...me, ...peopleWork, ...objectsSec] };
 
   const time: NavArea = {
     id: 'time',

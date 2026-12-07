@@ -102,6 +102,8 @@ function Frame({ children }: { children: React.ReactNode }) {
   // Projects P-1: the menu shows Projects once the company switched it on, to key holders and project managers.
   const projectsOn = useQuery<{ enabled: boolean; canOpen: boolean; lineApprovals?: number; reports?: boolean }>({ queryKey: ['projects', '/status'], queryFn: () => apiFetch('/projects/status', {}, accessToken ?? undefined), enabled: Boolean(accessToken) && !actingSuperAdmin, retry: false });
   // Shares the cache with My security, so the banner clears as soon as a factor is added there.
+  // Answer 3086: the custom objects whose records the person may open (People › Records).
+  const objects = useQuery<{ key: string; label: string; pluralLabel: string }[]>({ queryKey: ['objects', '/available'], queryFn: () => apiFetch('/objects/available', {}, accessToken ?? undefined), enabled: Boolean(accessToken) && !actingSuperAdmin, retry: false, staleTime: 60_000 });
   const mfa = useQuery<MfaStatus>({ queryKey: ['yx', 'mfa'], queryFn: () => apiFetch('/auth/mfa', {}, accessToken ?? undefined), enabled: Boolean(accessToken) });
   // Answer 948 (C-5): planned maintenance, the day before and during a window. Never blocks anything by itself.
   const availability = useQuery<{ maintenance: { phase: 'upcoming' | 'now'; title: string; startsAt: string; endsAt: string } | null; incident?: CurrentIncident | null }>({ queryKey: ['yx', 'availability'], queryFn: () => apiFetch('/availability', {}, accessToken ?? undefined), enabled: Boolean(accessToken), retry: false, refetchInterval: (q) => (q.state.data?.maintenance?.phase === 'now' ? 60_000 : 15 * 60_000) });
@@ -178,12 +180,13 @@ function Frame({ children }: { children: React.ReactNode }) {
         projectReports: Boolean(projectsOn.data?.reports),
         panellist: Boolean(myInterviews.data?.length),
         trainer: Boolean(learningRoles.data?.trainer),
+        objects: objects.data,
         modulesOff,
         moduleOrder,
       })),
     // perms.data drives perms.has
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [terms, locale, perms.data, role, support, employee, team.data, people.data, myClearance.data, myTasks.data, firstDays.data, counts.data, staffingDesk.data, assessmentsOn.data, projectsOn.data, myInterviews.data, modulesOff, moduleOrder],
+    [terms, locale, perms.data, role, support, employee, team.data, people.data, myClearance.data, myTasks.data, firstDays.data, counts.data, staffingDesk.data, assessmentsOn.data, projectsOn.data, myInterviews.data, objects.data, modulesOff, moduleOrder],
   );
   // Ctrl K as designed (PLT-20): Recent, Actions, people, requests and tickets, pages when typed.
   const palette = useYxPalette({ nav: withAccount(nav, { support, employee }), pathname, open: paletteOpen, userId: me.data?.id, orgId: me.data?.organizationId, waiting: counts.data?.approvals, self: employee && !support, help: !support,

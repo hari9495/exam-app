@@ -162,7 +162,7 @@ export async function linkingRecords(tx: Tx, c: CompanyContext, objectId: string
 
 /** Search: titles that start a word with the text (title only: never Personal or above, design note §5), in scope. */
 export async function searchTitles(tx: Tx, c: CompanyContext, objectId: string, q: string, scope: Prisma.Sql, limit: number): Promise<RecordRow[]> {
-  const like = `%${q.toLowerCase().replace(/[\%_]/g, (m) => `\${m}`)}%`;
+  const like = `%${q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
   return tx.$queryRaw<RecordRow[]>`SELECT ${COLUMNS} FROM custom_records cr
     WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.object_id = ${objectId}::uuid AND cr.deleted_at IS NULL AND cr.title IS NOT NULL AND lower(cr.title) LIKE ${like} AND (${scope})
     ORDER BY cr.updated_at DESC, cr.id LIMIT ${limit}`;

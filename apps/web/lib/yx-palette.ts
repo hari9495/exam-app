@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarCheck, CalendarPlus, CheckSquare, CircleDot, FileText, HelpCircle, House, MessageSquare, Receipt, Ticket, UserRound, Users, Wand2 } from 'lucide-react';
+import { Boxes, CalendarCheck, CalendarPlus, CheckSquare, CircleDot, FileText, HelpCircle, House, MessageSquare, Receipt, Ticket, UserRound, Users, Wand2 } from 'lucide-react';
 import { useKeySequences, type PaletteGroup, type PaletteItem } from '@yukthix/ui';
 import { SCREEN_RAIL } from '@yukthix/ui/frame';
 import { activeLink, type NavArea } from './yx-nav';
@@ -14,8 +14,8 @@ export { clearAllRecent, MAX_RECENT, type RecentEntry } from './yx-recent';
 // Ctrl K as designed (PLT-20, founder review 19 Oct 2026): Recent and Actions on open; people, requests and tickets
 // from the server as the person types; pages and settings only when typed. Pure parts are unit-tested.
 
-const ICON: Record<Exclude<RecentType, 'page'>, PaletteItem['icon']> = { person: UserRound, candidate: Users, request: FileText, ticket: Ticket };
-const KIND: Record<Exclude<RecentType, 'page'>, string> = { person: 'Person', candidate: 'Candidate', request: 'Request', ticket: 'Ticket' };
+const ICON: Record<Exclude<RecentType, 'page'>, PaletteItem['icon']> = { person: UserRound, candidate: Users, request: FileText, ticket: Ticket, record: Boxes };
+const KIND: Record<Exclude<RecentType, 'page'>, string> = { person: 'Person', candidate: 'Candidate', request: 'Request', ticket: 'Ticket', record: 'Record' };
 const areaIcon = (a: NavArea) => SCREEN_RAIL.find((r) => r.id === a.id)?.icon;
 /** Where a page sits: "People › Changes", "Time"; the Home area's own pages by their group ("Me"). */
 const whereOf = (a: NavArea, section?: string) => (a.id === 'home' ? (section ?? 'Home') : [a.title, section].filter(Boolean).join(' › '));
@@ -113,10 +113,10 @@ export function buildPalette(p: PaletteInput): { groups: PaletteGroup[]; targets
   // server matched them on fields the row may not show (an email, a reference).
   const kw = term ? [term] : [];
   const r = p.search;
-  const hit = (key: 'person' | 'candidate' | 'request' | 'ticket', h: { id: string; label: string; secondary: string; href: string }) =>
+  const hit = (key: 'person' | 'candidate' | 'request' | 'ticket' | 'record', h: { id: string; label: string; secondary: string; href: string }) =>
     item({ id: `${key}:${h.id}`, label: h.label, secondary: h.secondary, icon: ICON[key], keywords: kw }, { href: h.href, recent: { label: key === 'request' || key === 'ticket' ? `${h.label} · ${h.secondary.split(' · ')[0]}` : h.label, type: key, href: h.href } });
   const people = [...(r?.people ?? []).map((h) => hit('person', h)), ...(r?.candidates ?? []).map((h) => hit('candidate', h))];
-  const requests = [...(r?.requests ?? []).map((h) => hit('request', h)), ...(r?.tickets ?? []).map((h) => hit('ticket', h))];
+  const requests = [...(r?.requests ?? []).map((h) => hit('request', h)), ...(r?.tickets ?? []).map((h) => hit('ticket', h)), ...(r?.records ?? []).map((h) => hit('record', h))];
 
   // Pages and settings: only once something is typed, so opening Ctrl K is never a list of every menu page.
   const pageItem = ({ a, s, l }: (typeof links)[number]) => item({ id: `go:${l.href}`, label: l.label, secondary: whereOf(a, s.label), icon: areaIcon(a), keywords: [a.title, s.label ?? ''] }, { href: l.href, recent: { label: l.label, type: 'page', href: l.href } });

@@ -1,5 +1,7 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import { Request } from 'express';
+import { BadRequestException, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Request, Response } from 'express';
+import { memoryStorage } from 'multer';
 import { Throttle } from '@nestjs/throttler';
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Min } from 'class-validator';
@@ -10,11 +12,18 @@ import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequirePermissions } from '../rbac/permissions.decorator';
 import { ownSession } from '../org-structure/org-structure.controller';
 import type { ScopeUser } from '../access/scope';
-import { OBJECT_WRITE_THROTTLE } from '../rate-limit-tiers';
+import { MODERATE_UPLOAD_THROTTLE, OBJECT_WRITE_THROTTLE } from '../rate-limit-tiers';
 import { SkipGlobalThrottle } from '../fail-open-throttler.guard';
 import { ObjectWriteThrottlerGuard } from './object-write-throttler.guard';
 import { CustomObjectsService } from './custom-objects.service';
-import { SCOPE_MODELS, type ScopeModel } from './object-rules';
+import { LAYOUT_DEVICES, SCOPE_MODELS, type LayoutDevice, type ScopeModel } from './object-rules';
+
+// Item 103 part 2: a file field takes one file of up to 10 MB (the service checks the type and size again).
+const UPLOAD = FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+const out = (res: Response, f: { file: Buffer; name: string; contentType: string }) => {
+  res.set({ 'Content-Type': f.contentType, 'Content-Disposition': `attachment; filename="${f.name.replace(/[^A-Za-z0-9._-]/g, '_')}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" });
+  return new StreamableFile(f.file);
+};
 
 const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
 const KEY = /^[a-z][a-z0-9_]{1,39}$/;
@@ -72,6 +81,13 @@ export class RecordsQueryDto {
   @IsOptional() @Transform(({ value }) => Number(value)) @IsInt() @Min(1)
   page?: number;
 }
+export class LayoutDto {
+  @IsArray() @ArrayMaxSize(12)
+  sections!: unknown[];
+
+  @IsInt() @Min(0)
+  version!: number;
+}
 export class RecordWriteDto {
   @IsObject()
   values!: Record<string, unknown>;
@@ -103,6 +119,29 @@ export class CustomObjectsAdminController {
   @Get('available')
   available(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
     return this.objects.available(ctx, req.user as ScopeUser);
+  }
+
+  @Get(':key/layouts')
+  @RequirePermissions('org.settings.manage')
+  layouts(@CurrentTenant() ctx: TenantContext, @Param('key') key: string) {
+    return this.objects.layouts(ctx, key.slice(0, 40));
+  }
+
+  @Put(':key/layouts/:device')
+  @RequirePermissions('org.settings.manage')
+  saveLayout(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Param('device') device: string, @Body() dto: LayoutDto) {
+    ownSession(req);
+    if (!(LAYOUT_DEVICES as readonly string[]).includes(device)) throw new BadRequestException('Choose desk or phone.');
+    return this.objects.saveLayout(ctx, key.slice(0, 40), device as LayoutDevice, dto);
+  }
+
+  /** A file for a file field (anyone who may add or change this object's records; the service decides). */
+  @Post(':key/files')
+  @Throttle(MODERATE_UPLOAD_THROTTLE)
+  @UseInterceptors(UPLOAD)
+  upload(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @UploadedFile() file: Express.Multer.File | undefined) {
+    ownSession(req);
+    return this.objects.upload(ctx, req.user as ScopeUser, key.slice(0, 40), file ? { name: file.originalname, data: file.buffer } : null);
   }
 
   @Get(':key')
@@ -151,6 +190,18 @@ export class CustomRecordsController {
   @Get()
   list(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Query() q: RecordsQueryDto) {
     return this.objects.records(ctx, req.user as ScopeUser, key.slice(0, 40), q);
+  }
+
+  /** The list as CSV: the same filter, scope and field access as the list (design note §5). Audited. */
+  @Get('export')
+  async exportCsv(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Query() q: RecordsQueryDto, @Res({ passthrough: true }) res: Response) {
+    const f = await this.objects.exportCsv(ctx, req.user as ScopeUser, key.slice(0, 40), q);
+    return out(res, { file: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(f.csv, 'utf8')]), name: f.name, contentType: 'text/csv; charset=utf-8' }); // BOM: Excel reads UTF-8
+  }
+
+  @Get(':id/files/:fieldKey')
+  async file(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Param('id', ParseUUIDPipe) id: string, @Param('fieldKey') fieldKey: string, @Res({ passthrough: true }) res: Response) {
+    return out(res, await this.objects.openFile(ctx, req.user as ScopeUser, key.slice(0, 40), id, fieldKey.slice(0, 40)));
   }
 
   @Get(':id')
