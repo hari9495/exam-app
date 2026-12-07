@@ -35,6 +35,8 @@ describe('group 8 live (S-9)', () => {
     const p = dataPage(pageOf('8.5'), D, true);
     expect(field(p, 'export.download')).toBeUndefined();
     expect(field(p, 'closure.start')!.helper).toMatch(/kept for 30 days/);
+    // Answer 3084: the export says it includes personal details as the company's own data, for the System Admin only.
+    expect(field(p, 'export.run')!.helper).toMatch(/includes people's personal details as the company's own data, so only a System Admin can start it/);
   });
 
   it('8.5: an open link offers Download; an expired one says so; a request can be withdrawn; a viewer gets no actions', () => {

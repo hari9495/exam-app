@@ -69,6 +69,7 @@ export const PERMISSIONS = [
   { key: 'employee.identity.manage', description: 'Raise identity, bank and legal-name changes for someone else' },
   { key: 'employee.identity.approve', description: 'Approve identity, bank and legal-name changes raised by someone else' },
   { key: 'employee.aadhaar.view', description: 'See Special data: Aadhaar in full and the identity panel (every view recorded)' },
+  { key: 'employee.special_fields.view', description: 'See Special company fields in full (encrypted; every full view recorded)' },
   // Step 3, the YukthiX platform console (P14 §7) and support sessions (P02 Q8). Platform keys are staff only.
   { key: 'platform.companies.view', description: 'See companies, their lifecycle and products (YukthiX staff)' },
   { key: 'platform.companies.manage', description: 'Create companies and change their lifecycle (YukthiX staff)' },

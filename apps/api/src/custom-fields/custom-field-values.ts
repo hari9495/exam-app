@@ -22,6 +22,41 @@ export interface CustomFieldRead {
 
 const TEXT_MAX = 4000;
 
+/** Question 3080: a Special employee field's stored form (sealed) and the mask shown at Masked. */
+export interface SealedValue {
+  valueEncrypted: string;
+  valueMask: string;
+}
+type Coerced = { valueText: string | null; valueNumber: number | null; valueDate: Date | null };
+interface Sealer {
+  encrypt(plain: string): string;
+  decrypt(blob: string): string;
+}
+
+const plainOf = (c: Coerced) => (c.valueText ?? (c.valueNumber !== null ? c.valueNumber : c.valueDate ? c.valueDate.toISOString().slice(0, 10) : null));
+
+/**
+ * Seals a Special value with the organisation's key, bound to its field and record (a blob copied to another field or
+ * person does not open). The mask: the last four of a long text only; a fixed mark for a date, a choice, a number or
+ * a short text (their last four would be the value).
+ */
+export function sealCustomValue(crypto: Sealer, organizationId: string, def: Pick<CustomFieldDefinitionLite, 'id' | 'fieldType'>, entityId: string, c: Coerced): SealedValue {
+  const v = plainOf(c);
+  const text = String(v);
+  return {
+    valueEncrypted: crypto.encrypt(`${organizationId}:${def.id}:${entityId}:${JSON.stringify(v)}`),
+    valueMask: def.fieldType === 'text' && text.length >= 8 ? `•••• ${text.slice(-4)}` : '••••',
+  };
+}
+
+/** Opens a sealed value; a blob that belongs to another field or record is refused. */
+export function openCustomValue(crypto: Sealer, organizationId: string, definitionId: string, entityId: string, blob: string): string | number | null {
+  const plain = crypto.decrypt(blob);
+  const prefix = `${organizationId}:${definitionId}:${entityId}:`;
+  if (!plain.startsWith(prefix)) throw new Error('A stored value does not belong to this record.');
+  return JSON.parse(plain.slice(prefix.length)) as string | number | null;
+}
+
 function parseOptions(optionsJson: string | null): string[] {
   if (!optionsJson) return [];
   try {
@@ -77,6 +112,8 @@ export async function upsertCustomFieldValues(
   entityId: string,
   definitions: CustomFieldDefinitionLite[],
   input: Record<string, unknown>,
+  /** Question 3080: seals the value of a Special field (null: kept in the plain columns). */
+  seal?: (def: CustomFieldDefinitionLite, c: Coerced) => SealedValue | null,
 ): Promise<void> {
   const byId = new Map(definitions.map((d) => [d.id, d]));
   for (const key of Object.keys(input)) {
@@ -89,16 +126,14 @@ export async function upsertCustomFieldValues(
       await tx.customFieldValue.deleteMany({ where: { organizationId, definitionId: def.id, entityId } });
       continue;
     }
+    const sealed = seal?.(def, coerced) ?? null;
+    const values = sealed
+      ? { valueText: null, valueNumber: null, valueDate: null, valueEncrypted: sealed.valueEncrypted, valueMask: sealed.valueMask }
+      : { valueText: coerced.valueText, valueNumber: coerced.valueNumber, valueDate: coerced.valueDate, valueEncrypted: null, valueMask: null };
     await tx.customFieldValue.upsert({
       where: { organizationId_definitionId_entityId: { organizationId, definitionId: def.id, entityId } },
-      create: {
-        organizationId, definitionId: def.id, entityType, entityId,
-        valueText: coerced.valueText, valueNumber: coerced.valueNumber, valueDate: coerced.valueDate,
-      },
-      update: {
-        valueText: coerced.valueText, valueNumber: coerced.valueNumber, valueDate: coerced.valueDate,
-        updatedAt: new Date(),
-      },
+      create: { organizationId, definitionId: def.id, entityType, entityId, ...values },
+      update: { ...values, updatedAt: new Date() },
     });
   }
 }

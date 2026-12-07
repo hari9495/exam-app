@@ -6,6 +6,7 @@ import { todayIst } from '../org-structure/org-validation';
 import { ScopeUser, Viewer, buildViewer, covers, implicitPeriods, tenantWide } from '../access/scope';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ownOf, reachesDocument } from './person-access';
+import { DocumentsService } from './documents.service';
 import { dueOn, dueStatus, remindNow } from './reverification-rules';
 
 // PPL-42 re-verification cycles (founder 20 Oct 2026). HR sets dated rules per legal entity: which document type is
@@ -37,6 +38,7 @@ export class ReverificationService {
     private readonly prisma: PrismaService,
     private readonly tenantPrisma: TenantPrismaService,
     private readonly notifications: NotificationsService,
+    private readonly documents: DocumentsService,
   ) {}
 
   private viewer(user: ScopeUser) {
@@ -186,6 +188,8 @@ export class ReverificationService {
         if (!t || x.person.employee_id === own.employeeId) continue;
         // Only people and document classes the viewer manages (document.manage + the type's class, in scope).
         if (!(await reachesDocument(tx, c, v, 'document.manage', t.sensitivity, x.person.person_id, own))) continue;
+        // Answer 3082: like the documents, a type proving a field the viewer's field access hides is left out.
+        if ((await this.documents.provesLevels(tx, c, v, x.person.person_id))(t.key) === 'hidden') continue;
         const name = [x.person.preferred_name || x.person.given_name, x.person.family_name].filter(Boolean).join(' ');
         const docStatus = x.doc?.status ?? null;
         const asked = Boolean(x.ask);
@@ -222,6 +226,7 @@ export class ReverificationService {
       const own = await ownOf(tx, c, v);
       if (own.employeeId === dto.employeeId) throw new ForbiddenException('You cannot ask yourself for a document.');
       if (!(await reachesDocument(tx, c, v, 'document.manage', t.sensitivity, row.person.person_id, own))) throw new NotFoundException('Nothing to re-verify for this person.');
+      if ((await this.documents.provesLevels(tx, c, v, row.person.person_id))(t.key) === 'hidden') throw new NotFoundException('Nothing to re-verify for this person.');
       if (row.ask) throw new ConflictException('A fresh copy was already asked for this due date.');
       const doc = row.doc
         ? await tx.document.update({ where: { id: row.doc.id }, data: { status: 'requested', requestedBy: c.userId ?? null, version: { increment: 1 } } })
@@ -247,7 +252,10 @@ export class ReverificationService {
       const types = await this.types(tx, c.organizationId);
       const out = [];
       let any = self || team;
+      // 3082 (security review): a line whose field the viewer's field access hides is left out, as on the due list.
+      const levelOf = emp.personId && !self ? await this.documents.provesLevels(tx, c, v, emp.personId) : null;
       for (const x of await this.dueRows(tx, c, emp.id)) {
+        if (levelOf && levelOf(x.rule.typeKey) === 'hidden') continue;
         const t = types.find((y) => y.key === x.rule.typeKey);
         const hr = Boolean(t) && (await reachesDocument(tx, c, v, 'document.manage', t!.sensitivity, emp.personId, own));
         any ||= hr;
