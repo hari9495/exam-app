@@ -442,6 +442,8 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Manager access', key: 'access.manager.view_scope', synonyms: ['manager sees'] },
       { section: 'Team pay access', key: 'pay_access.days', synonyms: ['team pay'] },
       { section: 'Team pay access', key: 'pay_access.scope' },
+      // Report builder part 1 (answer 3074): metrics hide groups smaller than this (5, a company may raise it).
+      { section: 'Transparency and analytics', key: 'analytics.min_group', synonyms: ['minimum group', 'suppression', 'anonymity', 'small groups'] },
       { section: 'Privacy', key: 'privacy.who_accessed', synonyms: ['who looked'] },
       { section: 'Privacy', key: 'privacy.retention.internal_years', synonyms: ['retention'] },
       { section: 'Privacy', key: 'privacy.retention.personal_years' },

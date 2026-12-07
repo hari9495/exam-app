@@ -1,7 +1,7 @@
 // Analytics (P09, 11-analytics §6.2): home, role dashboards, dashboard builder, metric explorer, report builder,
 // report library, metric catalogue + calculated metrics, schedules + export log, Ask analytics. ANL-01 … ANL-09.
 import { useMemo, useState, type ReactNode } from 'react';
-import { BarChart3, Download, Info, Lock, Plus, Search, Star } from 'lucide-react';
+import { BarChart3, Download, Lock, Plus, Search, Star } from 'lucide-react';
 import { Button, ButtonGroup } from '../../components/button';
 import { Badge, AiBadge } from '../../components/display';
 import { DataTable } from '../../components/table';
@@ -24,19 +24,15 @@ import { deliveryMode, inheritedSensitivity, suppress, type Sensitivity } from '
 import { EXPORTS, METRICS, MONTHS, REPORTS, SCHEDULES, d, type MetricRow, type ReportRow, type ScheduleRow } from './proctoring-data';
 import { LiveReportLibraryScreen, type LiveReportLibrary } from './report-library-live';
 import { LiveAttritionScreen, type LiveAttrition } from './attrition-live';
+import { LiveMetricExplorer, type LiveMetrics } from './metric-explorer-live';
 import { LiveReportSchedulesScreen, type LiveReportSchedules } from './report-schedules-live';
 
 const DEPTS = ['Engineering', 'Operations', 'Finance', 'People', 'Sales', 'Quality'];
 const SENS_TONE: Record<Sensitivity, 'neutral' | 'warning' | 'danger'> = { Internal: 'neutral', Confidential: 'warning', Special: 'danger' };
 
 /** Scope + freshness chip shown on every widget (YX-MET-05). */
-export function ScopeChip({ scope = 'Kaveri Foods Pvt Ltd · all entities', period = 'FY 2026-27', fresh = 'data as of today 2:00 am' }: { scope?: string; period?: string; fresh?: string }) {
-  return (
-    <span className="yx-anl-scope">
-      <Icon icon={Info} /> {scope} · {period} · {fresh}
-    </span>
-  );
-}
+export { ScopeChip } from './proctoring-shared';
+import { ScopeChip } from './proctoring-shared';
 
 const stat = (id: string, label: string, value: number, extra: Partial<Parameters<typeof StatCard>[0]> = {}): DashboardWidget => ({
   id,
@@ -375,7 +371,8 @@ export function DashboardBuilderScreen({ wizard = true, step = 'chart', share = 
 /* ANL-04 · Metric explorer                                            */
 /* ================================================================== */
 
-export function MetricExplorerScreen(props: { view?: 'trend' | 'breakdown' | 'table'; dimension?: string; suppressed?: boolean; loading?: boolean; /** T2-G 47 (answer 2747): live, for headcount and attrition. */ live?: LiveAttrition }) {
+export function MetricExplorerScreen(props: { view?: 'trend' | 'breakdown' | 'table'; dimension?: string; suppressed?: boolean; loading?: boolean; /** T2-G 47 (answer 2747): live, for headcount and attrition. */ live?: LiveAttrition; /** Report builder part 1: live, every governed metric. */ metrics?: LiveMetrics }) {
+  if (props.metrics) return <LiveMetricExplorer live={props.metrics} />;
   return props.live ? <LiveAttritionScreen live={props.live} /> : <MetricExplorerDesign {...props} />;
 }
 

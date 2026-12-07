@@ -3,6 +3,8 @@
 import type { RegistryDef } from './time-settings-live';
 
 export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
+  // Report builder part 1 (answer 3074): Settings 2.2, metrics hide groups smaller than this (never below 5).
+  "analytics.min_group": { "label": "Reports: hide groups smaller than (people)", "values": ["5", "6", "7", "8", "9", "10"], "default": "5", "scopes": ["tenant"] },
   // T2-F 79 (answer 2884): Settings 2.2 Home page, who may personalise their own home.
   "home.personalise_roles": { "label": "Roles that may personalise their own home", "values": ["employee", "manager", "hr", "finance", "recruiter"], "default": "", "multi": true, "labels": { "employee": "Employee", "manager": "Manager", "hr": "HR", "finance": "Finance", "recruiter": "Recruiter" }, "scopes": ["tenant"] },
   // IT assets part 1 (answer 2712): Settings 2.8.

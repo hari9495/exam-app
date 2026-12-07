@@ -1,0 +1,258 @@
+import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
+import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
+import { buildViewer, has, inScopeSql, type ScopeUser, type Viewer } from '../access/scope';
+import { settingFor } from '../people/probation';
+import { period } from '../people/attrition.service';
+import { FieldAccessService } from '../field-access/field-access.service';
+import { CUSTOM, customField, fieldOf } from '../field-access/field-access-rules';
+import { DIM_WORDS, METRIC_KEYS, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, minGroupOf, monthCells, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
+
+// Report builder part 1 (report-builder-design.md §2, §5, §7; answers 3074-3079): the metric explorer's API. The order is
+// fixed and is the security: (1) the source rows IN THE VIEWER'S SCOPE for the metric's key (inScopeSql, dated: a row
+// counts only when the person was in scope that day); (2) a split or filter on a governed field (gender, age, a company
+// field) only when field access gives the viewer at least View on it for EVERY person in the result (the ONE gate,
+// FieldAccessService.gates; masked is not enough; Special data never); (3) the filter; (4) the figures; (5) suppression:
+// the whole result, each month and each group under the company's minimum shows no number, with secondary suppression.
+// Never while acting for someone or in a support session. Every run is audited and capped per person (answer 3077).
+
+const ZERO = '00000000-0000-0000-0000-000000000000';
+/** Answer 3077: runs per person per hour. */
+export const RUNS_PER_HOUR = 60;
+
+export interface SeriesQuery {
+  metric: string;
+  from?: string;
+  to?: string;
+  by?: string;
+  /** One filter, `dim:value` (part 2's builder adds more). */
+  where?: string;
+  compare?: 'none' | 'last_year';
+}
+
+type Raw = { emp: string; day: Date; entity: string | null; department: string | null; location: string | null; grade: string | null; employment_type: string | null; kind?: string | null; weight?: number | null; base_ok?: boolean | null };
+
+@Injectable()
+export class MetricsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tenantPrisma: TenantPrismaService,
+    private readonly fieldAccess: FieldAccessService,
+  ) {}
+
+  /** The viewer, refused while acting for someone or in a support session (their own session only). */
+  private async viewer(user: ScopeUser): Promise<Viewer> {
+    const v = await buildViewer(this.prisma, this.tenantPrisma, user, [...METRIC_KEYS, 'employee.personal.view', 'employee.profile.view', 'employee.identity.view']);
+    if (v.actingForOther) throw new ForbiddenException('Metrics answer only in your own session, not while acting for someone or in a support session.');
+    return v;
+  }
+
+  private async own(tx: Tx, c: CompanyContext): Promise<string | null> {
+    if (!c.userId) return null;
+    return (await tx.employee.findFirst({ where: { organizationId: c.organizationId, userId: c.userId }, select: { id: true } }))?.id ?? null;
+  }
+
+  /** The metrics this person may open, and the splits on offer (governed splits are checked when used). */
+  async catalogue(ctx: TenantContext, user: ScopeUser) {
+    const v = await this.viewer(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const custom = await tx.customFieldDefinition.findMany({ where: { organizationId: c.organizationId, entityType: 'employee', fieldType: 'select', archivedAt: null }, select: { id: true, label: true, dataClass: true }, orderBy: { position: 'asc' } });
+      const min = minGroupOf(await settingFor(tx, c, 'analytics.min_group', { legalEntityId: ZERO }));
+      return {
+        minGroup: min,
+        metrics: STANDARD_METRICS.filter((m) => has(v, m.scopeKey)).map(({ value: _v, ...m }) => m),
+        dims: [
+          ...PLACE_DIMS.map((d) => ({ key: d, label: DIM_WORDS[d], governed: false })),
+          { key: 'gender', label: DIM_WORDS.gender, governed: true },
+          { key: 'age_band', label: DIM_WORDS.age_band, governed: true },
+          // Special company fields do not exist (question 3080); a Confidential one is floored by field access.
+          ...custom.map((d) => ({ key: `custom:${d.id}`, label: d.label, governed: true })),
+        ],
+      };
+    });
+  }
+
+  /** (1) The month-end heads and the events of the metric's source, in the viewer's scope for its key. */
+  private async rows(tx: Tx, c: CompanyContext, v: Viewer, m: MetricDef, days: string[], own: string | null, baseKeys: readonly string[] | null): Promise<{ heads: HeadRow[]; events: EventRow[]; baseOk: boolean }> {
+    const org = c.organizationId;
+    const first = `${days[0]!.slice(0, 7)}-01`;
+    const last = days[days.length - 1]!;
+    const scope = (emp: Prisma.Sql, day: Prisma.Sql) => inScopeSql(c, v, m.scopeKey, emp, day, own);
+    // The governed split's base keys on the same row and day (item 106: the gate lowers this baseline, never raises it).
+    const base = (emp: Prisma.Sql, day: Prisma.Sql) => (baseKeys?.length ? Prisma.sql`(${Prisma.join(baseKeys.map((k) => inScopeSql(c, v, k, emp, day, own)), ' OR ')})` : Prisma.sql`TRUE`);
+    const place = (a: string) => Prisma.raw(`${a}.legal_entity_id::text AS entity, ${a}.department_id::text AS department, ${a}.location_id::text AS location, ${a}.grade_id::text AS grade, ${a}.employment_type_id::text AS employment_type`);
+    const at = (emp: Prisma.Sql, day: Prisma.Sql) => Prisma.sql`LEFT JOIN LATERAL (SELECT * FROM employee_assignments x WHERE x.organization_id = ${org}::uuid AND x.employee_id = ${emp} AND x.superseded_at IS NULL
+        AND x.valid_from <= ${day} AND (x.valid_to IS NULL OR x.valid_to >= ${day}) ORDER BY x.valid_from DESC LIMIT 1) a ON TRUE`;
+    const heads = await tx.$queryRaw<Raw[]>`
+      SELECT DISTINCT ON (m.day, em.id) em.employee_id::text AS emp, m.day, ${place('a')}, ${base(Prisma.sql`em.employee_id`, Prisma.sql`m.day`)} AS base_ok
+      FROM unnest(${days}::date[]) AS m(day)
+      JOIN employments em ON em.organization_id = ${org}::uuid AND em.joined_on <= m.day AND (em.exited_on IS NULL OR em.exited_on > m.day)
+      JOIN employee_assignments a ON a.organization_id = em.organization_id AND a.employment_id = em.id AND a.superseded_at IS NULL
+        AND a.valid_from <= m.day AND (a.valid_to IS NULL OR a.valid_to >= m.day)
+      WHERE ${scope(Prisma.sql`em.employee_id`, Prisma.sql`m.day`)}
+      ORDER BY m.day, em.id, a.valid_from DESC`;
+    let events: Raw[] = [];
+    if (m.source === 'workforce')
+      events = await tx.$queryRaw<Raw[]>`
+        SELECT em.employee_id::text AS emp, em.exited_on AS day, ${place('a')}, ec.initiated_by AS kind, 1::float AS weight, ${base(Prisma.sql`em.employee_id`, Prisma.sql`em.exited_on`)} AS base_ok
+        FROM employments em
+        LEFT JOIN LATERAL (SELECT * FROM employee_assignments x WHERE x.organization_id = em.organization_id AND x.employment_id = em.id AND x.superseded_at IS NULL
+          AND x.valid_from <= em.exited_on ORDER BY x.valid_from DESC LIMIT 1) a ON TRUE
+        LEFT JOIN LATERAL (SELECT ec.initiated_by FROM exit_cases ec WHERE ec.organization_id = em.organization_id AND ec.employment_id = em.id AND ec.status NOT IN ('withdrawn', 'rejected') ORDER BY ec.created_at DESC LIMIT 1) ec ON TRUE
+        WHERE em.organization_id = ${org}::uuid AND em.exited_on BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`em.employee_id`, Prisma.sql`em.exited_on`)}`;
+    else if (m.source === 'leave')
+      events = await tx.$queryRaw<Raw[]>`
+        SELECT d.employee_id::text AS emp, d.leave_on AS day, ${place('a')}, 'leave' AS kind, d.portion::float AS weight, ${base(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)} AS base_ok
+        FROM leave_request_days d
+        JOIN leave_requests r ON r.organization_id = d.organization_id AND r.id = d.request_id AND r.status = 'approved'
+        ${at(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)}
+        WHERE d.organization_id = ${org}::uuid AND d.active AND d.counted_as IN ('leave', 'sandwich') AND d.leave_on BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)}`;
+    else
+      events = await tx.$queryRaw<Raw[]>`
+        SELECT d.employee_id::text AS emp, d.work_on AS day, ${place('a')}, CASE WHEN d.status = 'absent' THEN 'absent' ELSE 'late' END AS kind, 1::float AS weight, ${base(Prisma.sql`d.employee_id`, Prisma.sql`d.work_on`)} AS base_ok
+        FROM attendance_days d
+        ${at(Prisma.sql`d.employee_id`, Prisma.sql`d.work_on`)}
+        WHERE d.organization_id = ${org}::uuid AND d.work_on BETWEEN ${first}::date AND ${last}::date AND (d.status = 'absent' OR COALESCE(d.late_minutes, 0) > 0)
+          AND ${scope(Prisma.sql`d.employee_id`, Prisma.sql`d.work_on`)}`;
+    const dims = (r: Raw) => ({ entity: r.entity, department: r.department, location: r.location, grade: r.grade, employment_type: r.employment_type });
+    const ymd = (d: Date) => d.toISOString().slice(0, 10);
+    return {
+      heads: heads.map((r) => ({ emp: r.emp, day: ymd(r.day), dims: dims(r) })),
+      events: events.map((r) => ({ emp: r.emp, day: ymd(r.day), weight: Number(r.weight ?? 1), kind: r.kind ?? null, dims: dims(r) })),
+      baseOk: [...heads, ...events].every((r) => r.base_ok !== false),
+    };
+  }
+
+  /** The governed field behind a split, refused with the reason when it cannot be used (or does not exist). */
+  private async governed(tx: Tx, org: string, dim: Dim) {
+    const key = governedFieldOf(dim)!;
+    if (!key.startsWith(CUSTOM)) return { key, field: fieldOf(key)!, label: DIM_WORDS[dim as keyof typeof DIM_WORDS] };
+    const def = await tx.customFieldDefinition.findFirst({ where: { organizationId: org, id: key.slice(CUSTOM.length), entityType: 'employee', archivedAt: null } });
+    if (!def || def.fieldType !== 'select') throw new BadRequestException('Choose a split from the list.');
+    return { key, field: customField(def), label: def.label };
+  }
+
+  /**
+   * (2) The field-use rule: every person behind the figures must be readable at View on the field (their base key in
+   * scope that day, and the company's cap through the one gate). Otherwise the split or filter is refused with the
+   * reason, so "group by" or "where" can never reveal what a record would hide.
+   */
+  private async mayUse(tx: Tx, c: CompanyContext, v: Viewer, g: { key: string; field: { cls: string }; label: string }, ids: string[], baseOk: boolean, role: 'split by' | 'filter by') {
+    const refuse = () => new BadRequestException(`You can't ${role} ${g.label}: it is hidden or masked for some people in your scope.`);
+    if (g.field.cls === 'special') throw new BadRequestException(`You can't ${role} ${g.label}: Special data is never used in reports.`);
+    if (!baseOk) throw refuse();
+    const gates = await this.fieldAccess.gates(tx, c, v, ids);
+    for (const id of ids) {
+      const level = gates.get(id)?.(g.key, 'view') ?? 'view';
+      if (level !== 'view' && level !== 'edit') throw refuse();
+    }
+  }
+
+  /** The governed values for the people in the result (read only after the gate allowed it). */
+  private async governedValues(tx: Tx, org: string, key: string, ids: string[], last: string): Promise<Map<string, string | null>> {
+    if (!ids.length) return new Map();
+    if (key.startsWith(CUSTOM)) {
+      const rows = await tx.customFieldValue.findMany({ where: { organizationId: org, definitionId: key.slice(CUSTOM.length), entityType: 'employee', entityId: { in: ids } }, select: { entityId: true, valueText: true } });
+      return new Map(rows.map((r) => [r.entityId, r.valueText?.trim() || null]));
+    }
+    const rows = await tx.employeePersonalDetails.findMany({ where: { organizationId: org, employeeId: { in: ids } }, select: { employeeId: true, gender: true, dateOfBirth: true } });
+    return new Map(rows.map((r) => [r.employeeId, key === 'gender' ? (r.gender ? r.gender.charAt(0).toUpperCase() + r.gender.slice(1).replace(/_/g, ' ') : null) : ageBand(r.dateOfBirth ? r.dateOfBirth.toISOString().slice(0, 10) : null, last)]));
+  }
+
+  private async names(tx: Tx, org: string, dim: string): Promise<Map<string, string>> {
+    const where = { organizationId: org };
+    const list =
+      dim === 'entity' ? await tx.legalEntity.findMany({ where, select: { id: true, name: true } })
+      : dim === 'department' ? await tx.department.findMany({ where, select: { id: true, name: true } })
+      : dim === 'location' ? await tx.location.findMany({ where, select: { id: true, name: true } })
+      : dim === 'grade' ? await tx.grade.findMany({ where, select: { id: true, name: true } })
+      : dim === 'employment_type' ? await tx.employmentType.findMany({ where, select: { id: true, name: true } })
+      : [];
+    return new Map(list.map((x) => [x.id, String(x.name)]));
+  }
+
+  /** Answer 3077: at most RUNS_PER_HOUR runs per person per hour (audited runs counted). */
+  private async capRuns(tx: Tx, c: CompanyContext) {
+    const n = await tx.auditLog.count({ where: { organizationId: c.organizationId, actorUserId: c.userId ?? undefined, action: 'analytics.metric.run', createdAt: { gte: new Date(Date.now() - 3_600_000) } } });
+    if (n >= RUNS_PER_HOUR) throw new HttpException(`You have run ${RUNS_PER_HOUR} reports in the last hour. Try again later.`, HttpStatus.TOO_MANY_REQUESTS);
+  }
+
+  async series(ctx: TenantContext, user: ScopeUser, q: SeriesQuery) {
+    const m = metricOf(q.metric);
+    if (!m) throw new NotFoundException('No such metric.');
+    const v = await this.viewer(user);
+    if (!has(v, m.scopeKey)) throw new ForbiddenException(`${m.name} needs a key you do not hold.`);
+    const p = period(q.from, q.to);
+    const days = monthEnds(p.from, p.to);
+    const by = (q.by ?? 'department') as Dim;
+    if (!isDim(by)) throw new BadRequestException('Choose a split from the list.');
+    const [fDim, ...rest] = q.where ? q.where.split(':') : [];
+    const fValue = rest.join(':');
+    const filter = q.where ? ((fDim === 'custom' ? `custom:${rest[0]}` : fDim) as Dim) : null;
+    const filterValue = q.where ? (fDim === 'custom' ? rest.slice(1).join(':') : fValue) : null;
+    if (filter && (!isDim(filter) || !filterValue)) throw new BadRequestException('Choose a filter from the list.');
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      await this.capRuns(tx, c);
+      const org = c.organizationId;
+      const min = minGroupOf(await settingFor(tx, c, 'analytics.min_group', { legalEntityId: ZERO }));
+      const own = await this.own(tx, c);
+      const gSplit = governedFieldOf(by) ? await this.governed(tx, org, by) : null;
+      const gFilter = filter && governedFieldOf(filter) ? await this.governed(tx, org, filter) : null;
+      const baseKeys = [...new Set([...(gSplit?.field.baseKeys ?? []), ...(gFilter?.field.baseKeys ?? [])])];
+      // (1) Scope first.
+      const { heads, events, baseOk } = await this.rows(tx, c, v, m, days, own, baseKeys.length ? baseKeys : null);
+      const ids = [...new Set([...heads.map((h) => h.emp), ...events.map((e) => e.emp)])];
+      // (2) Governed splits and filters through the one gate, then their values.
+      const last = days[days.length - 1]!;
+      for (const [g, role] of [[gSplit, 'split by'], [gFilter, 'filter by']] as const) {
+        if (!g) continue;
+        await this.mayUse(tx, c, v, g, ids, baseOk, role);
+        const values = await this.governedValues(tx, org, g.key, ids, last);
+        const dim = role === 'split by' ? by : filter!;
+        for (const r of [...heads, ...events]) r.dims[dim] = values.get(r.emp) ?? null;
+      }
+      // (3) The filter.
+      const keep = <T extends { dims: Record<string, string | null> }>(rows: T[]) => (filter ? rows.filter((r) => (r.dims[filter] ?? '') === filterValue) : rows);
+      const H = keep(heads);
+      const E = keep(events);
+      // (4)-(5) The figures, suppressed under the minimum: the whole result, each month, each group.
+      const total = cell(m, days, H, E);
+      const tooFew = total.size < min;
+      const names = await this.names(tx, org, by);
+      // Place splits name their ids; governed splits are already words (Female, 25–34, the field's option).
+      const name = (id: string | null) => (id === null ? 'Not set' : governedFieldOf(by) ? id : (names.get(id) ?? 'Removed'));
+      const groups = tooFew
+        ? []
+        : splitCells(m, by, days, H, E, min)
+            .map((g) => ({ ...g, name: name(g.id) }))
+            .sort((a, b) => Number(a.hidden) - Number(b.hidden) || a.name.localeCompare(b.name));
+      let compare: { month: string; value: number | null; hidden: boolean }[] | null = null;
+      if (q.compare === 'last_year' && !tooFew) {
+        const back = (ym: string) => `${Number(ym.slice(0, 4)) - 1}${ym.slice(4)}`;
+        const ly = monthEnds(back(p.from), back(p.to));
+        const prev = await this.rows(tx, c, v, m, ly, own, null);
+        // A filter on a governed field is not carried to last year (its gate was for this period's people).
+        compare = gFilter ? null : monthCells(m, ly, keep(prev.heads), keep(prev.events), min);
+      }
+      await audit(tx, c, 'analytics.metric.run', 'organization', org, { metric: m.key, version: m.version, by, filter: filter ?? null, from: p.from, to: p.to, rows: H.length + E.length, suppressed: tooFew });
+      const { value: _v, ...def } = m;
+      return {
+        metric: def,
+        from: p.from,
+        to: p.to,
+        by,
+        filter: filter ? { by: filter, value: filterValue } : null,
+        minGroup: min,
+        // The scope chip: whose figures these are.
+        scope: { people: tooFew ? null : total.size, companyWide: (v.scopes.get(m.scopeKey) ?? []).some((s) => s.type === 'tenant') },
+        total: tooFew ? { hidden: true as const } : { hidden: false as const, ...total },
+        months: tooFew ? days.map((d) => ({ month: d.slice(0, 7), value: null, hidden: true })) : monthCells(m, days, H, E, min),
+        compare,
+        groups,
+      };
+    });
+  }
+}
