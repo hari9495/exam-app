@@ -1,5 +1,5 @@
 import { figures, splitBy, type ExitRow, type HeadRow as AttritionHead } from '../people/attrition';
-import { ageBand, cell, metricOf, minGroupOf, monthCells, monthEnds, splitCells, type EventRow, type HeadRow } from './metric-rules';
+import { ageBand, cell, metricOf, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type EventRow, type HeadRow } from './metric-rules';
 
 // Report builder part 1: the metric layer's pure rules (suppression, the floor, identical attrition numbers).
 const days = monthEnds('2025-04', '2025-06');
@@ -65,5 +65,16 @@ describe('metric layer rules', () => {
     expect(ageBand('2001-06-30', '2026-06-30')).toBe('25–34');
     expect(ageBand('2001-07-01', '2026-06-30')).toBe('Under 25');
     expect(ageBand(null, '2026-06-30')).toBeNull();
+  });
+  it('3103: company-wide unfiltered months show at every range; scoped or filtered months keep the minimum', () => {
+    // Two people all quarter: under 5 every month. A long range whose total reaches 5 must not hide these months.
+    const two = heads('Sales', 2, 's');
+    const cw = monthCells(metricOf('workforce.headcount')!, days, two, [], monthMinFor(true, false, 5));
+    expect(cw.every((x) => !x.hidden && x.value === 2)).toBe(true);
+    expect(monthMinFor(true, false, 5)).toBe(0);
+    expect(monthMinFor(true, true, 5)).toBe(5);
+    expect(monthMinFor(false, false, 7)).toBe(7);
+    const scoped = monthCells(metricOf('workforce.headcount')!, days, two, [], monthMinFor(false, false, 5));
+    expect(scoped.every((x) => x.hidden && x.value === null)).toBe(true);
   });
 });

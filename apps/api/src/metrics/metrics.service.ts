@@ -7,7 +7,7 @@ import { settingFor } from '../people/probation';
 import { period } from '../people/attrition.service';
 import { FieldAccessService } from '../field-access/field-access.service';
 import { CUSTOM, customField, fieldOf } from '../field-access/field-access-rules';
-import { DIM_WORDS, METRIC_KEYS, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, minGroupOf, monthCells, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
+import { DIM_WORDS, METRIC_KEYS, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
 
 // Report builder part 1 (report-builder-design.md §2, §5, §7; answers 3074-3079): the metric explorer's API. The order is
 // fixed and is the security: (1) the source rows IN THE VIEWER'S SCOPE for the metric's key (inScopeSql, dated: a row
@@ -225,7 +225,7 @@ export class MetricsService {
       // Headcount and attrition), never a split; a scoped or filtered result under the minimum stays hidden.
       const companyWide = (v.scopes.get(m.scopeKey) ?? []).some((s) => s.type === 'tenant');
       const shown = !tooFew || (companyWide && !filter);
-      const monthMin = tooFew ? 0 : min;
+      const monthMin = monthMinFor(companyWide, !!filter, min);
       const names = await this.names(tx, org, by);
       // Place splits name their ids; governed splits are already words (Female, 25–34, the field's option).
       const name = (id: string | null) => (id === null ? 'Not set' : governedFieldOf(by) ? id : (names.get(id) ?? 'Removed'));

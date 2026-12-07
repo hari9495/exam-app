@@ -33,7 +33,8 @@ describe('ScheduledReportsService', () => {
   beforeEach(() => {
     tx = {
       organization: { findMany: jest.fn().mockResolvedValue([buildOrg()]), update: jest.fn().mockResolvedValue({}) },
-      user: { findMany: jest.fn().mockResolvedValue([{ email: 'u1@x.io' }]) },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: 'u1' }]) },
+      employee: { findMany: jest.fn(async ({ where }: { where: { userId: { in: string[] } } }) => [{ userId: 'u1', workEmail: 'u1@work.io' }].filter((e) => where.userId.in.includes(e.userId))) },
     };
     tenantPrisma = { forTenant: jest.fn((_c: unknown, fn: (t: unknown) => unknown) => fn(tx)) };
     dashboard = { getAnalytics: jest.fn().mockResolvedValue(analytics), getSummary: jest.fn().mockResolvedValue(summary) };
@@ -45,10 +46,25 @@ describe('ScheduledReportsService', () => {
     await service.sweep(now);
     expect(email.send).toHaveBeenCalledTimes(1);
     const arg = email.send.mock.calls[0][0];
-    expect(arg).toEqual(expect.objectContaining({ to: 'u1@x.io', organizationId: 'org-1', subject: expect.stringContaining('Acme') }));
+    expect(arg).toEqual(expect.objectContaining({ to: 'u1@work.io', organizationId: 'org-1', subject: expect.stringContaining('Acme') }));
     expect(arg.attachments[0].filename).toBe('weekly-report.csv');
     expect(Buffer.isBuffer(arg.attachments[0].content)).toBe(true);
     expect(tx.organization.update).toHaveBeenCalledWith({ where: { id: 'org-1' }, data: { scheduledReportLastSentAt: now } });
+  });
+
+  // Answer check 3106: only a work email from the employee record; a login without one is skipped.
+  it('sends only to work emails: a recipient with no employee work email is skipped (and nothing is stamped if none)', async () => {
+    tx.organization.findMany.mockResolvedValue([buildOrg({ recipients: ['u1', 'u2'] })]);
+    tx.user.findMany.mockResolvedValue([{ id: 'u1' }, { id: 'u2' }]);
+    await service.sweep(now);
+    expect(email.send.mock.calls.map((c) => c[0].to)).toEqual(['u1@work.io']);
+    expect(tx.employee.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId: { in: ['u1', 'u2'] }, workEmail: { not: null } }) }));
+    email.send.mockClear();
+    tx.organization.update.mockClear();
+    tx.employee.findMany.mockResolvedValue([]);
+    await service.sweep(now);
+    expect(email.send).not.toHaveBeenCalled();
+    expect(tx.organization.update).not.toHaveBeenCalled();
   });
 
   it('skips an org whose last send was under 7 days ago', async () => {

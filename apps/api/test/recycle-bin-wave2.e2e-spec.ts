@@ -2,6 +2,9 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { PrismaClient } from '@prisma/client';
 import { PrismaService, TenantPrismaService } from '@exam-platform/shared';
 import { bootAdminApp } from './dual-app';
 import { EmailService } from '../src/email/email.service';
@@ -110,6 +113,39 @@ describe('Recycle bin wave 2: records come back with their child rows', () => {
     await api('adminA', 'post', `/recycle-bin/items/${item.id}/restore`).expect(200);
     const back = await inA((tx) => tx.surveyResponse.findMany({ where: { surveyId: binned.id } }));
     expect(back.map((r) => r.candidateId)).toEqual([other]);
+  });
+
+  // Security review 3107: a candidate erased before erasure covered survey answers still had them; the data migration
+  // removes them, live and in binned surveys, and leaves everyone else's answers alone.
+  it('the clean-up migration removes survey answers of candidates erased before the change, live and in the bin', async () => {
+    const q = '[{"id":"q1","type":"rating","text":"How was it?"}]';
+    const old = await inA((tx) => tx.candidate.create({ data: { organizationId: org.A!, email: `old-${run}@rb2.test`, name: `Erased long ago ${run}` } }));
+    const kept = await inA((tx) => tx.candidate.create({ data: { organizationId: org.A!, email: `kept-${run}@rb2.test`, name: `Not erased ${run}` } }));
+    const live = await inA((tx) => tx.surveyDefinition.create({ data: { organizationId: org.A!, name: `Old live ${run}`, questionsJson: q } }));
+    const binned = await inA((tx) => tx.surveyDefinition.create({ data: { organizationId: org.A!, name: `Old binned ${run}`, questionsJson: q } }));
+    const answer = (surveyId: string, candidateId: string, t: string) => inA((tx) => tx.surveyResponse.create({ data: { organizationId: org.A!, surveyId, candidateId, entryId: randomUUID(), token: `${t}-${run}`, status: 'submitted', answersJson: '{"q1":3}', submittedAt: new Date() } }));
+    await answer(live.id, old.id, 'old-live');
+    await answer(live.id, kept.id, 'kept-live');
+    await answer(binned.id, old.id, 'old-bin');
+    await answer(binned.id, kept.id, 'kept-bin');
+    await api('adminA', 'delete', `/surveys/${binned.id}`).expect(200);
+    // Erased the old way: only the stamp, the answers stay (as before the change).
+    await inA((tx) => tx.candidate.update({ where: { id: old.id }, data: { erasedAt: new Date('2026-01-05T00:00:00Z') } }));
+    const sql = readFileSync(join(__dirname, '../prisma/migrations/202617z0001010_erased_candidate_survey_answers/migration.sql'), 'utf8');
+    const statements = sql.split('\n').filter((l) => !l.startsWith('--')).join('\n').split(/;\s*\n/).map((x) => x.trim()).filter(Boolean);
+    const owner = new PrismaClient({ datasources: { db: { url: process.env.MIGRATION_DATABASE_URL } } });
+    try {
+      await owner.$transaction(statements.map((x) => owner.$executeRawUnsafe(x.replace(/;$/, ''))));
+    } finally {
+      await owner.$disconnect();
+    }
+    expect(await inA((tx) => tx.surveyResponse.count({ where: { candidateId: old.id } }))).toBe(0);
+    expect(await inA((tx) => tx.surveyResponse.count({ where: { candidateId: kept.id } }))).toBe(1);
+    const item = await inA((tx) => tx.recycleBinItem.findFirstOrThrow({ where: { kind: 'survey', entityId: binned.id } }));
+    expect(JSON.stringify(item.data)).not.toContain(old.id);
+    expect(JSON.stringify(item.data)).toContain(kept.id);
+    await api('adminA', 'post', `/recycle-bin/items/${item.id}/restore`).expect(200);
+    expect((await inA((tx) => tx.surveyResponse.findMany({ where: { surveyId: binned.id } }))).map((r) => r.candidateId)).toEqual([kept.id]);
   });
 
   it('nothing comes back without the settings key, from another company, or over a group of the same name (not even members)', async () => {

@@ -86,6 +86,9 @@ describe('Apply for someone (TIM-17 HR → TIM-18, live)', () => {
     expect(within(dlg).queryByText('Delegate to')).toBeNull();
     await ue.click(within(dlg).getByRole('button', { name: 'Send request' }));
     await waitFor(() => expect(a.onApply).toHaveBeenCalledWith('e1', expect.objectContaining({ leaveTypeId: 'el', from: '2026-11-03', to: '2026-11-03' })));
+    // Answer check 3100: HR applying for someone never sends colleagues to tell (the API refuses it with a 400).
+    expect(a.onApply.mock.calls[0]![1]).not.toHaveProperty('notifyUserIds');
+    expect(within(dlg).queryByLabelText(/notify/i)).toBeNull();
     expect((await screen.findAllByText('Leave applied for Arjun Kumar · sent for approval')).length).toBeGreaterThan(0);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Apply leave for someone' })).toBeNull());
   });

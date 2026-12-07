@@ -719,10 +719,14 @@ export class ReportsService {
         try {
           const actor = await this.access.actorFor(s.organizationId, userId);
           if (!actor || !has(actor, 'desk.report.view')) continue;
+          // Answer check 3106: only to the work email of the person's employee record (a login's email may be personal).
+          const to = await this.tenantPrisma.forTenant(actor.ctx, (tx) => tx.employee.findFirst({ where: { organizationId: s.organizationId, userId, workEmail: { not: null } }, select: { workEmail: true } }));
+          if (!to?.workEmail) {
+            this.logger.log(`Desk scheduled report ${s.id}: recipient ${userId} skipped (no work email)`);
+            continue;
+          }
           const rep = await this.runCustom(actor, s.reportId, true);
-          const to = await this.tenantPrisma.forTenant(actor.ctx, (tx) => tx.user.findFirst({ where: { organizationId: s.organizationId, id: userId }, select: { email: true } }));
-          if (!to) continue;
-          await this.email.send({ to: to.email, organizationId: s.organizationId, subject: `Report: ${rep.title}`, html: `<p>Your ${s.frequency} report "${esc(rep.title)}" is attached (${rep.rows.length} rows). It holds only tickets you may see.</p>`, text: `Your ${s.frequency} report "${rep.title}" is attached (${rep.rows.length} rows).`, attachments: [{ filename: `${rep.title.replace(/[^\w -]+/g, '').slice(0, 60) || 'report'}.csv`, content: Buffer.from(toCsv(rep.columns, rep.rows)) }] });
+          await this.email.send({ to: to.workEmail, organizationId: s.organizationId, subject: `Report: ${rep.title}`, html: `<p>Your ${s.frequency} report "${esc(rep.title)}" is attached (${rep.rows.length} rows). It holds only tickets you may see.</p>`, text: `Your ${s.frequency} report "${rep.title}" is attached (${rep.rows.length} rows).`, attachments: [{ filename: `${rep.title.replace(/[^\w -]+/g, '').slice(0, 60) || 'report'}.csv`, content: Buffer.from(toCsv(rep.columns, rep.rows)) }] });
           ok++;
         } catch (e) {
           this.logger.warn(`Scheduled report not sent: ${(e as Error).message}`);
