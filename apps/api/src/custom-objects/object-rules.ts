@@ -265,6 +265,14 @@ export function parseLayoutRules(def: ObjectDefinition, input: unknown): FormRul
   const required = new Set(def.form.sections.flatMap((s) => s.fields).filter((f) => f.required).map((f) => f.key));
   const label = (k: string) => def.fields.find((f) => f.key === k)?.label ?? k;
   for (const e of form.rules.flatMap((r) => r.then)) if ((e.action === 'hide' || e.action === 'lock') && required.has(e.field)) throw new RuleError(`"${label(e.field)}" is required, so a rule cannot hide or lock it.`);
+  // Security review (part 3): a rule may not hang on a Personal, Confidential, Special or statutory answer: what the
+  // form shows or locks would tell a viewer about a value they cannot read.
+  const fieldsOf = (g: unknown): string[] => (isObj(g) && Array.isArray(g.items) ? g.items.flatMap((x) => (isObj(x) && typeof x.field === 'string' ? [x.field] : fieldsOf(x))) : []);
+  for (const r of form.rules)
+    for (const k of fieldsOf(r.when)) {
+      const f = def.fields.find((x) => x.key === k);
+      if (f && (f.dataClass === 'personal' || f.dataClass === 'confidential' || f.dataClass === 'special' || f.statutory)) throw new RuleError(`A rule cannot depend on "${f.label}": it holds Personal or more sensitive data.`);
+    }
   return form.rules;
 }
 

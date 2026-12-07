@@ -141,7 +141,8 @@ export const roleCounts = (baseKeys: readonly string[], keys: readonly string[])
  */
 export function capFor(field: string, r: Relation, rules: ReadonlyMap<string, Cap>, baseKeys: readonly string[] = [], roleKeys: RoleKeys = new Map()): Level {
   const at = (aud: string) => rules.get(`${field}|${aud}`);
-  const counts = (aud: string) => !aud.startsWith('role:') || roleCounts(baseKeys, roleKeys.get(aud.slice(5)) ?? []);
+  // An API key's caps are for that integration only (security review, part 3): never a person's.
+  const counts = (aud: string) => !aud.startsWith('apikey:') && (!aud.startsWith('role:') || roleCounts(baseKeys, roleKeys.get(aud.slice(5)) ?? []));
   const strictest = (acting: boolean): Level => {
     let lo: Level | null = null;
     for (const [k, c] of rules) {

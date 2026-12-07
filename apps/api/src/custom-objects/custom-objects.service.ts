@@ -440,12 +440,15 @@ export class CustomObjectsService {
   private async layoutChecks(tx: Tx, o: Obj, def: ObjectDefinition, roleIds: readonly string[], values: Answers, changed: string[], levelOf: (f: ObjectField) => Level, admin: boolean) {
     const locked = new Set<string>();
     const required = new Set<string>();
-    for (const l of await this.appliedLayouts(tx, o, roleIds)) {
-      for (const s of l.sections) for (const f of s.fields) if (f.locked) locked.add(f.key);
-      const st = layoutRuleState(def, l.rules, values);
-      st.locked.forEach((k) => locked.add(k));
-      st.required.forEach((k) => required.add(k));
+    // Security review (part 3): a lock on ANY saved layout the person falls under (the default and each of their
+    // roles', both devices) holds, as before role layouts; a role layout never frees a field the default locks.
+    const all = await tx.customObjectLayout.findMany({ where: { organizationId: o.organizationId, objectId: o.id, OR: [{ roleId: null }, ...(roleIds.length ? [{ roleId: { in: [...roleIds] } }] : [])] }, select: { sections: true, rules: true } });
+    for (const l of all) {
+      for (const s of l.sections as unknown as LayoutSection[]) for (const f of s.fields) if (f.locked) locked.add(f.key);
+      layoutRuleState(def, l.rules as unknown as FormRule[], values).locked.forEach((k) => locked.add(k));
     }
+    // Require rules come from the layouts the person actually fills in.
+    for (const l of await this.appliedLayouts(tx, o, roleIds)) layoutRuleState(def, l.rules, values).required.forEach((k) => required.add(k));
     const hit = admin ? [] : def.fields.filter((f) => changed.includes(f.key) && locked.has(f.key));
     if (hit.length) throw new ForbiddenException(`Locked on this object's page layout: ${hit.map((f) => f.label).join(', ')}. Ask your System Admin to change it.`);
     const blank = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
@@ -676,6 +679,10 @@ export class CustomObjectsService {
   }
 
   /** Values the writer may not set (field access below Edit on that field for them) are refused, naming the fields. */
+  private sentKeys(def: ObjectDefinition, sent: Record<string, unknown>) {
+    return def.fields.filter((f) => Object.prototype.hasOwnProperty.call(sent, f.key)).map((f) => f.key);
+  }
+
   private refuseLocked(def: ObjectDefinition, levelOf: (f: ObjectField) => Level, changed: string[]) {
     const locked = def.fields.filter((f) => changed.includes(f.key) && levelOf(f) !== 'edit');
     if (locked.length) throw new ForbiddenException(`You may not set: ${locked.map((f) => f.label).join(', ')}.`);
@@ -718,7 +725,7 @@ export class CustomObjectsService {
     await writeLinks(tx, c, id, this.linksOf(def, values));
     await audit(tx, c, 'custom_record.created', 'custom_record', id, { object: o.key, fields: Object.keys(values), ...(via === 'import' ? { via } : {}) });
     await this.logChange(tx, c, o, def, id, Object.keys(values), {}, values, via, user.userId ?? null);
-    return { id, hook: await this.hookOf(tx, c, o, def, id, 'created', Object.keys(values), values) };
+    return { id, hook: this.hookOf(o, id, 'created', Object.keys(values)) };
   }
 
   /**
@@ -766,7 +773,7 @@ export class CustomObjectsService {
           await tx.$executeRawUnsafe('SAVEPOINT yx_import_row');
           try {
             const res = await this.addOne(tx, c, user, o, def, me, roleIds, await this.fromCsv(tx, c.organizationId, def, columns, r), 'import');
-            hooks.push(res.hook);
+            if (res.hook) hooks.push(res.hook);
             ok++;
             await tx.$executeRawUnsafe('RELEASE SAVEPOINT yx_import_row');
           } catch (e) {
@@ -835,6 +842,9 @@ export class CustomObjectsService {
       // What the writer cannot read stays as stored; only the fields they send and may edit change.
       const current = this.values(o, def, row, () => 'view');
       const sent = (input.values && typeof input.values === 'object' ? input.values : {}) as Record<string, unknown>;
+      // Security review (part 3): a field the writer cannot read is refused whenever it is sent, changed or not, and
+      // before any check, so a guess at a hidden value gets the same answer right or wrong.
+      this.refuseLocked(def, (f) => (levelOf(f) === 'hidden' || levelOf(f) === 'masked' ? 'hidden' : 'edit'), this.sentKeys(def, sent));
       const { values, errors } = checkAnswers(def.form, { ...current, ...sent });
       if (Object.keys(errors).length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need fixing.', errors });
       const changed = def.fields.filter((f) => f.key in sent && JSON.stringify(values[f.key] ?? null) !== JSON.stringify(current[f.key] ?? null)).map((f) => f.key);
@@ -856,7 +866,7 @@ export class CustomObjectsService {
       await writeLinks(tx, c, id, this.linksOf(def, values));
       await audit(tx, c, 'custom_record.updated', 'custom_record', id, { object: o.key, fields: changed });
       await this.logChange(tx, c, o, def, id, changed, current, values, 'ui', user.userId ?? null);
-      return { id, hook: changed.length ? await this.hookOf(tx, c, o, def, id, 'updated', changed, values) : null };
+      return { id, hook: changed.length ? this.hookOf(o, id, 'updated', changed) : null };
     }));
   }
 
@@ -874,7 +884,7 @@ export class CustomObjectsService {
       if (!(await softDeleteRecord(tx, c, o.id, id, objectScopeSql(c, me.v, me.who, me.scope, 'delete'), user.userId ?? null))) throw new NotFoundException('No such record.');
       await tx.customRecordUnique.deleteMany({ where: { organizationId: c.organizationId, recordId: id } });
       await audit(tx, c, 'custom_record.deleted', 'custom_record', id, { object: o.key });
-      return { hook: await this.hookOf(tx, c, o, def, id, 'deleted', [], {}) };
+      return { hook: this.hookOf(o, id, 'deleted', []) };
     }));
   }
 
@@ -1349,7 +1359,7 @@ export class CustomObjectsService {
       await writeLinks(tx, c, id, this.linksOf(def, values));
       await audit(tx, c, 'custom_record.created', 'custom_record', id, { object: o.key, fields: Object.keys(values), via: 'api', apiKey: k.id });
       await this.logChange(tx, c, o, def, id, Object.keys(values), {}, values, 'api', null);
-      return { id, hook: await this.hookOf(tx, c, o, def, id, 'created', Object.keys(values), values) };
+      return { id, hook: this.hookOf(o, id, 'created', Object.keys(values)) };
     }));
   }
 
@@ -1361,11 +1371,12 @@ export class CustomObjectsService {
       if (!row) throw new NotFoundException('No such record.');
       const current = this.values(o, def, row, () => 'view');
       const sent = (input.values && typeof input.values === 'object' ? input.values : {}) as Record<string, unknown>;
+      const levelOf = await this.apiLevels(tx, c, k, o, true);
+      // Security review (part 3): every field sent must be one the key may edit, changed or not (no guessing).
+      this.refuseLocked(def, levelOf, this.sentKeys(def, sent));
       const { values, errors } = checkAnswers(def.form, { ...current, ...sent });
       if (Object.keys(errors).length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need fixing.', errors });
       const changed = def.fields.filter((f) => f.key in sent && JSON.stringify(values[f.key] ?? null) !== JSON.stringify(current[f.key] ?? null)).map((f) => f.key);
-      const levelOf = await this.apiLevels(tx, c, k, o, true);
-      this.refuseLocked(def, levelOf, changed);
       await this.layoutChecks(tx, o, def, [], values, changed, levelOf, false);
       await this.checkPicks(tx, org, def, values);
       await this.apiCheckLinks(tx, c, k, def, values, current);
@@ -1377,7 +1388,7 @@ export class CustomObjectsService {
       await writeLinks(tx, c, id, this.linksOf(def, values));
       await audit(tx, c, 'custom_record.updated', 'custom_record', id, { object: o.key, fields: changed, via: 'api', apiKey: k.id });
       await this.logChange(tx, c, o, def, id, changed, current, values, 'api', null);
-      return { id, hook: changed.length ? await this.hookOf(tx, c, o, def, id, 'updated', changed, values) : null };
+      return { id, hook: changed.length ? this.hookOf(o, id, 'updated', changed) : null };
     }));
   }
 
@@ -1385,14 +1396,14 @@ export class CustomObjectsService {
    * Design §5 (Webhooks): object.<key>.created / updated / deleted with the record id, the object key and the changed
    * field keys; values only of Public and Internal fields the company has not capped for System Admins (never files).
    */
-  private async hookOf(tx: Tx, c: CompanyContext, o: Obj, def: ObjectDefinition, id: string, event: 'created' | 'updated' | 'deleted', fields: string[], values: Answers): Promise<Hook> {
-    const gate = await this.fieldAccess.adminGate(tx, c);
-    const out: Record<string, unknown> = {};
-    for (const f of def.fields) {
-      if (event === 'deleted' || !fields.includes(f.key) || !(f.dataClass === 'public' || f.dataClass === 'internal') || f.statutory || f.type === 'file') continue;
-      if (['view', 'edit'].includes(gate(`obj:${o.key}.${f.key}`, 'view'))) out[f.key] = values[f.key] ?? null;
-    }
-    return { event: `object.${o.key}.${event}`, data: { object: o.key, recordId: id, fields, values: out, at: new Date().toISOString() } };
+  /**
+   * Security review (part 3): a thin event: the record id, the object, the event and the changed field keys, never a
+   * value. The receiver reads the record with a scoped API key (field access and the key's caps apply there), as
+   * Stripe and HubSpot thin events. Restricted objects (members only) never send one.
+   */
+  private hookOf(o: Obj, id: string, event: 'created' | 'updated' | 'deleted', fields: string[]): Hook | null {
+    if (o.scopeModel === 'restricted') return null;
+    return { event: `object.${o.key}.${event}`, data: { object: o.key, recordId: id, event, fields, at: new Date().toISOString() } };
   }
 
   /** After the commit: the company webhook (never fails the write; signed and allow-listed by the webhook worker). */

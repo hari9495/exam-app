@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import { AuditService, PrismaService, TenantContext, TenantPrismaService, resolvePermissionGrants } from '@exam-platform/shared';
+import { Prisma } from '@prisma/client';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import { legacyIsOff, legacyOffOn } from '../public-api/legacy-key';
 
@@ -79,9 +80,10 @@ export class DevelopersService {
   /** The scopes this person may put on a key: those whose matching key they hold. */
   private async allowed(ctx: TenantContext, maker: Maker, wanted: readonly string[] = []): Promise<Set<string>> {
     const objectScopes = wanted.filter((s) => OBJECT_API_SCOPE.test(s));
-    const held = await resolvePermissionGrants(this.prisma, this.tenantPrisma, { role: maker.role, organizationId: ctx.organizationId ?? null, permissionProfileId: maker.permissionProfileId, userId: maker.userId }, [...new Set([...Object.values(SCOPE_NEEDS), ...objectScopes])]);
-    // An object scope is the object's own key (obj.<key>.view …): the maker holds it, or is a System Admin (who defines objects).
-    return new Set([...API_KEY_SCOPES.filter((s) => held.has(SCOPE_NEEDS[s])), ...objectScopes.filter((s) => held.has(s) || maker.role === 'org_admin')]);
+    const held = await resolvePermissionGrants(this.prisma, this.tenantPrisma, { role: maker.role, organizationId: ctx.organizationId ?? null, permissionProfileId: maker.permissionProfileId, userId: maker.userId }, [...new Set(Object.values(SCOPE_NEEDS))]);
+    // Security review (part 3): an object scope reads and writes records company-wide with no place limit, so only a
+    // System Admin (who defines objects) may put one on a key, never a holder of a place-scoped object key.
+    return new Set([...API_KEY_SCOPES.filter((s) => held.has(SCOPE_NEEDS[s])), ...objectScopes.filter(() => maker.role === 'org_admin')]);
   }
 
   /** Object scopes name a live object that the API serves (restricted objects are members-only, never the API). */
@@ -125,9 +127,23 @@ export class DevelopersService {
       const k = newKey();
       await tx.apiKey.update({ where: { id: old.id }, data: { revokedAt: new Date(), revokedBy: maker.userId } });
       const row = await tx.apiKey.create({ data: { organizationId, name: old.name, prefix: k.prefix, keyHash: k.keyHash, scopes: old.scopes, expiresAt: new Date(Date.now() + life), createdBy: maker.userId, rotatedFrom: old.id } });
+      await this.carryCaps(tx, organizationId, old.id, row.id, maker.userId);
       await AuditService.recordIn(tx, ctx, { actorUserId: maker.userId, action: 'integration.api_key.rotated', entityType: 'api_key', entityId: row.id, metadata: { from: old.id, oldPrefix: old.prefix, prefix: row.prefix, name: row.name } });
       return { id: row.id, key: k.key, prefix: k.prefix, name: row.name, expiresAt: row.expiresAt.toISOString() };
     });
+  }
+
+  /**
+   * Security review (part 3): the new key keeps the old key's field access caps. Each cap is applied again for the new
+   * audience as a closing from the key's full reach (an applied change carries it, as every cap must).
+   */
+  private async carryCaps(tx: Prisma.TransactionClient, organizationId: string, from: string, to: string, userId: string) {
+    const caps = await tx.fieldAccessRule.findMany({ where: { organizationId, audience: `apikey:${from}` } });
+    for (const cap of caps) {
+      const now = new Date();
+      const change = await tx.fieldAccessChange.create({ data: { organizationId, fieldSource: cap.fieldSource, fieldKey: cap.fieldKey, audience: `apikey:${to}`, fromLevel: 'edit', fromReach: 'company', toLevel: cap.level, toReach: cap.reach, reason: 'Kept when the API key was rotated.', status: 'applied', raisedBy: userId, raisedAt: now, decidedBy: userId, decidedAt: now } });
+      await tx.fieldAccessRule.create({ data: { organizationId, fieldSource: cap.fieldSource, fieldKey: cap.fieldKey, audience: `apikey:${to}`, level: cap.level, reach: cap.reach, updatedBy: userId, changeId: change.id } });
+    }
   }
 
   async revokeKey(ctx: TenantContext, userId: string, id: string) {
@@ -137,6 +153,8 @@ export class DevelopersService {
       if (!old) throw new NotFoundException('No such API key.');
       if (old.revokedAt) throw new ConflictException('This key is already revoked.');
       await tx.apiKey.update({ where: { id: old.id }, data: { revokedAt: new Date(), revokedBy: userId } });
+      // The key's own field access caps go with it (owner function: the app may not delete caps; revoked keys only).
+      await tx.$queryRaw`SELECT drop_api_key_caps(${organizationId}::uuid, ${old.id}::uuid) AS n`;
       await AuditService.recordIn(tx, ctx, { actorUserId: userId, action: 'integration.api_key.revoked', entityType: 'api_key', entityId: old.id, metadata: { name: old.name, prefix: old.prefix } });
       return { revoked: true };
     });
