@@ -183,18 +183,24 @@ export async function searchTitles(tx: Tx, c: CompanyContext, objectId: string, 
 
 // ------------------------------------------------------------------------- part 5: jobs, restore, retention and purge
 
-/** A batch of an object's records (deleted ones too) not yet written at `version`, row-locked (another runner skips them). */
+/** A batch of an object's records (deleted ones too) not yet written at `version`, row-locked (review 8: another runner waits, never skips). */
 export async function staleRecords(tx: Tx, c: CompanyContext, objectId: string, version: number, limit: number): Promise<(RecordRow & { deleted_at: Date | null })[]> {
   return tx.$queryRaw`SELECT ${COLUMNS}, cr.deleted_at FROM custom_records cr
     WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.object_id = ${objectId}::uuid AND cr.schema_version < ${version}
-    ORDER BY cr.id LIMIT ${limit} FOR UPDATE SKIP LOCKED`;
+    ORDER BY cr.id LIMIT ${limit} FOR UPDATE`;
 }
 
-/** The next live records after `cursor` (a copy job's batch), row-locked. */
-export async function recordsAfter(tx: Tx, c: CompanyContext, objectId: string, cursor: string | null, limit: number): Promise<RecordRow[]> {
+/** Records not yet written at `version` (the apply job finishes only at 0). */
+export async function countStale(tx: Tx, c: CompanyContext, objectId: string, version: number): Promise<number> {
+  const [n] = await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM custom_records cr WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.object_id = ${objectId}::uuid AND cr.schema_version < ${version}`;
+  return n?.n ?? 0;
+}
+
+/** The next live records after `cursor`: row-locked for a copy job's batch; a plain read for a dry run (review 10). */
+export async function recordsAfter(tx: Tx, c: CompanyContext, objectId: string, cursor: string | null, limit: number, lock = true): Promise<RecordRow[]> {
   return tx.$queryRaw`SELECT ${COLUMNS} FROM custom_records cr
     WHERE cr.organization_id = ${c.organizationId}::uuid AND cr.object_id = ${objectId}::uuid AND cr.deleted_at IS NULL AND (${cursor}::uuid IS NULL OR cr.id > ${cursor}::uuid)
-    ORDER BY cr.id LIMIT ${limit} FOR UPDATE`;
+    ORDER BY cr.id LIMIT ${limit} ${lock ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
 }
 
 /** Writes a record again for a job. Its own version (the edit check) moves only when its values change (`bump`). */
@@ -254,7 +260,8 @@ export async function deleteRetained(tx: Tx, c: CompanyContext, objectId: string
     WHERE cr.organization_id = ${org}::uuid AND cr.id IN (
       SELECT r.id FROM custom_records r
       WHERE r.organization_id = ${org}::uuid AND r.object_id = ${objectId}::uuid AND r.deleted_at IS NULL AND ${due}
-        AND NOT EXISTS (SELECT 1 FROM audit_legal_holds h WHERE h.organization_id = r.organization_id AND h.released_at IS NULL AND h.from_at <= now() AND h.to_at > now()
+        -- Review 2: any unreleased hold on the person or the company (its from / to is the period it covers, not when it applies).
+        AND NOT EXISTS (SELECT 1 FROM audit_legal_holds h WHERE h.organization_id = r.organization_id AND h.released_at IS NULL
           AND (h.employee_id IS NULL OR h.employee_id = r.person_id))
         AND NOT EXISTS (SELECT 1 FROM custom_record_links l JOIN custom_records x ON x.organization_id = l.organization_id AND x.id = l.record_id AND x.deleted_at IS NULL
           WHERE l.organization_id = r.organization_id AND l.to_type = 'record' AND l.to_id = r.id)
@@ -275,8 +282,8 @@ export async function stripField(tx: Tx, c: CompanyContext, objectId: string, ke
       ORDER BY r.id LIMIT ${limit} FOR UPDATE SKIP LOCKED)`;
 }
 
-/** Deleted records past the restore window, a batch at a time (the owner function: the app role cannot delete records). */
-export async function purgeDeleted(tx: Tx, c: CompanyContext, limit: number): Promise<number> {
-  const [r] = await tx.$queryRaw<{ n: number }[]>`SELECT purge_custom_records(${c.organizationId}::uuid, ${limit}::int) AS n`;
-  return r?.n ?? 0;
+/** Deleted records past the restore window (never under a legal hold), a batch at a time (the owner function: the app role cannot delete records); the ids. */
+export async function purgeDeleted(tx: Tx, c: CompanyContext, limit: number): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id::text AS id FROM purge_custom_records(${c.organizationId}::uuid, ${limit}::int)`;
+  return rows.map((r) => r.id);
 }

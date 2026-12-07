@@ -16835,6 +16835,8 @@ model CustomObjectVersion {
   version        Int
   definition     Json
   publishedBy    String?  @map("published_by") @db.Uuid
+  /// Review 13: who asked for a version that needed a second person (never the publisher).
+  requestedBy    String?  @map("requested_by") @db.Uuid
   publishedAt    DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
 
   @@unique([objectId, version], map: "custom_object_versions_object_version_key")

@@ -10,14 +10,14 @@ import { EmployeeHistoryService } from '../employee-history/employee-history.ser
 import { FieldAccessService, keysOf, type FieldGate } from '../field-access/field-access.service';
 import { RuleError } from '../rules-engine/conditions';
 import { checkAnswers, type Answers, type FormRule } from '../rules-engine/forms';
-import { lower, type Level } from '../field-access/field-access-rules';
+import { NO_CAP, isOpening, lower, type Level } from '../field-access/field-access-rules';
 import {
   ARCHIVE_DAYS, LAYOUT_DEVICES, OBJECT_KEY, OBJECT_LIMITS, SCOPE_MODELS, checkObjectSettings, classifyChange, convertValue, isProtected, layoutFor, layoutRuleState, objectKey, parseLayout, parseLayoutRules, parseObjectDefinition, redactRecord, uniqueNorm,
   type ArchivedField, type LayoutDevice, type LayoutSection, type ObjectDefinition, type ObjectField, type ScopeModel, type Slot,
 } from './object-rules';
 import { mayCreateSql, objectScopeSql, type ScopeObject, type ScopeWho } from './object-scope';
 import {
-  countAllRecords, countLinksTo, countRecords, deleteRetained, deletedRecords, duplicateValues, exportRecords, getRecord, holderOfFile, insertRecord, linkingRecords, listRecords, purgeDeleted,
+  countAllRecords, countLinksTo, countRecords, countStale, deleteRetained, deletedRecords, duplicateValues, exportRecords, getRecord, holderOfFile, insertRecord, linkingRecords, listRecords, purgeDeleted,
   recordsAfter, recordsByIds, restoreRecord, rewriteRecord, searchTitles, softDeleteRecord, staleRecords, stripField, updateRecord, writeLinks,
   type RecordLink, type RecordRow, type RecordWrite,
 } from './records.repository';
@@ -210,7 +210,7 @@ export class CustomObjectsService {
   }
 
   /** Checks the draft again and freezes it as the next version; the object is then live. Audited with the field diff. */
-  async publish(ctx: TenantContext, key: string) {
+  async publish(ctx: TenantContext, key: string, user?: ScopeUser) {
     const done = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       const o = await this.objectOr404(tx, org, key);
@@ -260,12 +260,18 @@ export class CustomObjectsService {
           const rf = def.fields.find((f) => f.key === o.retentionFrom);
           if (!rf || rf.type !== 'date' || isProtected(rf)) throw new BadRequestException(`Retention counts from "${before.fields.find((f) => f.key === o.retentionFrom)?.label ?? o.retentionFrom}": change retention before removing or changing that field.`);
         }
+        // Review 4: a removed field past its 30 days is being stripped; it cannot come back with its values.
+        const late = change.restored.map((k) => archived.find((a) => a.key === k)!).find((a) => new Date(a.at).getTime() < Date.now() - ARCHIVE_DAYS * 86_400_000);
+        if (late) throw new BadRequestException(`"${late.label}" was removed over ${ARCHIVE_DAYS} days ago and its values are being deleted: give the new field another key.`);
         if (o.retentionMonths && o.retentionFrom === 'person_left' && !want.personField) throw new BadRequestException('Retention counts from when the person leaves: change retention before removing the person.');
         for (const f of change.madeUnique) {
           const dup = await duplicateValues(tx, c, o.id, f.key, 6);
           if (dup.length) throw new ConflictException(`"${f.label}" cannot be unique yet: ${dup.length > 5 ? 'more than 5' : dup.length} ${dup.length === 1 ? 'value is' : 'values are'} used by more than one record (${dup.slice(0, 5).join(', ')}). Change those records first.`);
         }
         if (change.secondPerson.length) {
+          // Review 1: both the request and the second publish are a System Admin's, in their own session (org.settings.manage
+          // alone, which an HR Admin holds, is not enough to be the second person).
+          if (!user || user.role !== 'org_admin' || user.impersonatorUserId) throw new ForbiddenException(`Only a System Admin, in their own session, publishes this version: ${change.secondPerson.join('; ')}.`);
           const p = o.pendingPublish as Pending | null;
           if (!p || p.version !== o.version) {
             const pending: Pending = { by: c.userId ?? null, at: new Date().toISOString(), version: o.version, reasons: change.secondPerson };
@@ -281,7 +287,7 @@ export class CustomObjectsService {
       }
       const version = (o.publishedVersion ?? 0) + 1;
       const { settings: _s, ...definition } = o.draft as Record<string, unknown>;
-      await tx.customObjectVersion.create({ data: { organizationId: org, objectId: o.id, version, definition: definition as Prisma.InputJsonValue, publishedBy: c.userId ?? null } });
+      await tx.customObjectVersion.create({ data: { organizationId: org, objectId: o.id, version, definition: definition as Prisma.InputJsonValue, publishedBy: c.userId ?? null, requestedBy } });
       await tx.customObject.update({
         where: { id: o.id },
         data: { status: 'active', publishedVersion: version, ...want, archivedFields: archived as unknown as Prisma.InputJsonValue, pendingPublish: Prisma.DbNull, draft: definition as Prisma.InputJsonValue, version: { increment: 1 }, updatedBy: c.userId ?? null, updatedAt: new Date() },
@@ -384,6 +390,16 @@ export class CustomObjectsService {
       else if (level !== 'masked' && typeof raw === 'object' && raw && 'enc' in raw) out[f.key] = this.open(o.organizationId, row.id, f.key, (raw as { enc: string }).enc);
     }
     return out;
+  }
+
+  /**
+   * Review 7: what a writer edits on top of. A record a job has not yet rewritten at the published version still holds a
+   * loosened field's value in the protected store: read both stores so the edit keeps it.
+   */
+  private currentOf(o: Obj, def: ObjectDefinition, row: RecordRow): Record<string, unknown> {
+    if (row.schema_version >= (o.publishedVersion ?? 0)) return this.values(o, def, row, () => 'view');
+    const raw = this.rawValues(o, row);
+    return Object.fromEntries(def.fields.filter((f) => f.key in raw).map((f) => [f.key, raw[f.key]]));
   }
 
   private seal(org: string, recordId: string, field: string, value: unknown) {
@@ -540,7 +556,7 @@ export class CustomObjectsService {
    * hold a plain answer; Confidential, Special, statutory, picker, link and file fields say "changed" only (their values
    * stay in the record and its protected store).
    */
-  private async logChange(tx: Tx, c: CompanyContext, o: Obj, def: ObjectDefinition, recordId: string, keys: string[], before: Record<string, unknown>, after: Record<string, unknown>, via: 'ui' | 'api' | 'import', userId: string | null) {
+  private async logChange(tx: Tx, c: CompanyContext, o: Obj, def: ObjectDefinition, recordId: string, keys: string[], before: Record<string, unknown>, after: Record<string, unknown>, via: 'ui' | 'api' | 'import' | 'copy', userId: string | null) {
     if (!keys.length) return;
     const kept = (f: ObjectField) => ['public', 'internal', 'personal'].includes(f.dataClass) && !f.statutory && !['person', 'location', 'cost_centre', 'record', 'file'].includes(f.type);
     const changes = def.fields.filter((f) => keys.includes(f.key)).map((f) => (kept(f) ? { field: f.key, from: before[f.key] ?? null, to: after[f.key] ?? null } : { field: f.key }));
@@ -926,7 +942,7 @@ export class CustomObjectsService {
       const gate = (await this.fieldAccess.recordGates(tx, c, me.v, [{ id, personId: row.person_id, legalEntityId: row.legal_entity_id }])).get(id)!;
       const levelOf = await this.levels(tx, c, o, me, row, gate, true);
       // What the writer cannot read stays as stored; only the fields they send and may edit change.
-      const current = this.values(o, def, row, () => 'view');
+      const current = this.currentOf(o, def, row);
       const sent = (input.values && typeof input.values === 'object' ? input.values : {}) as Record<string, unknown>;
       // Security review (part 3): a field the writer cannot read is refused whenever it is sent, changed or not, and
       // before any check, so a guess at a hidden value gets the same answer right or wrong.
@@ -980,10 +996,12 @@ export class CustomObjectsService {
   deletedList(ctx: TenantContext, user: ScopeUser, key: string) {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const o = await this.objectOr404(tx, c.organizationId, key);
-      await this.published(tx, o);
+      const def = await this.published(tx, o);
       const me = await this.who(tx, c, user, o);
       const rows = await deletedRecords(tx, c, o.id, objectScopeSql(c, me.v, me.who, me.scope, 'delete'), RESTORE_DAYS, 200);
-      return rows.map((r) => ({ id: r.id, title: r.title, deletedAt: r.deleted_at.toISOString(), purgeAfter: new Date(r.deleted_at.getTime() + RESTORE_DAYS * 86_400_000).toISOString() }));
+      // Review 6: the title shows only as the title field does for this viewer.
+      const titles = await this.titlesOf(tx, c, o, def, me, rows);
+      return rows.map((r) => ({ id: r.id, title: titles.get(r.id)?.title ?? null, deletedAt: r.deleted_at.toISOString(), purgeAfter: new Date(r.deleted_at.getTime() + RESTORE_DAYS * 86_400_000).toISOString() }));
     });
   }
 
@@ -1027,11 +1045,14 @@ export class CustomObjectsService {
     return out as Answers;
   }
 
-  /** A record written again at `def` (types widened to text keep their value as text), keeping its place unless it has a person or a place field. */
+  /**
+   * A record written again at `def` (types widened to text keep their value as text). Review 11: it keeps its stored
+   * place unless its person or a location value changed (a leaver's records stay where they were).
+   */
   private async rebuild(tx: Tx, c: CompanyContext, o: Obj, def: ObjectDefinition, row: RecordRow, values: Answers, version: number) {
     for (const f of def.fields) if ((f.type === 'text' || f.type === 'textarea') && typeof values[f.key] === 'number') values[f.key] = String(values[f.key]);
     const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
-    const placed = Boolean(personId) || def.fields.some((f) => f.type === 'location' && typeof values[f.key] === 'string');
+    const placed = personId !== row.person_id || def.fields.some((f) => f.type === 'location' && typeof values[f.key] === 'string' && values[f.key] !== row.location_id);
     const place = placed ? await this.place(tx, c, def, values, personId, null) : { legalEntityId: row.legal_entity_id, locationId: row.location_id, departmentId: row.department_id };
     return this.write(o, def, row.id, values, place, version, row);
   }
@@ -1051,6 +1072,14 @@ export class CustomObjectsService {
       if (['person', 'location', 'cost_centre', 'record', 'file', 'formula'].includes(to.type)) throw new BadRequestException(`"${to.label}" is not filled by copying: choose a text, number, date, choice or yes / no field.`);
       const rank = ['public', 'internal', 'personal', 'confidential', 'special'];
       if (rank.indexOf(to.dataClass) < rank.indexOf(from.dataClass) || (from.statutory && !to.statutory)) throw new BadRequestException(`"${to.label}" is ${to.dataClass}, below "${from.label}" (${from.dataClass}${from.statutory ? ', statutory' : ''}): copy into a field of the same class or higher.`);
+      // Review 5: the target's field-access rules must be at least as strict as the source's, for every audience.
+      const rules = await tx.fieldAccessRule.findMany({ where: { organizationId: c.organizationId, fieldSource: 'object', fieldKey: { in: [`${o.key}.${from.key}`, `${o.key}.${to.key}`] } } });
+      const capOf = (k: string, audience: string) => {
+        const r = rules.find((x) => x.fieldKey === `${o.key}.${k}` && x.audience === audience);
+        return r ? { level: r.level as Level, reach: r.reach as never } : NO_CAP;
+      };
+      const looser = [...new Set(rules.map((r) => r.audience))].find((a) => isOpening(capOf(from.key, a), capOf(to.key, a)));
+      if (looser) throw new BadRequestException(`"${to.label}" has looser field-access rules than "${from.label}" (${looser}): set the same rules on it first.`);
       if (await tx.customObjectJob.count({ where: { organizationId: c.organizationId, objectId: o.id, status: { in: ['queued', 'running'] } } })) throw new ConflictException('A job is still running on this object. Wait for it to finish.');
       const target = def.form.sections.flatMap((s) => s.fields).find((f) => f.key === to.key)!;
       if (!input.dryRun) {
@@ -1064,7 +1093,8 @@ export class CustomObjectsService {
       let cursor: string | null = null, copy = 0, filled = 0, empty = 0, fail = 0;
       const examples: { recordId: string; title: string | null; value: string | null }[] = [];
       for (let round = 0; round * JOB_BATCH < OBJECT_LIMITS.records; round++) {
-        const rows: RecordRow[] = await recordsAfter(tx, c, o.id, cursor, JOB_BATCH);
+        // Review 10: a dry run only reads (no row locks).
+        const rows: RecordRow[] = await recordsAfter(tx, c, o.id, cursor, JOB_BATCH, false);
         for (const row of rows) {
           const values = this.rawValues(o, row);
           const v = values[from.key];
@@ -1130,21 +1160,31 @@ export class CustomObjectsService {
     const j = await tx.customObjectJob.findFirst({ where: { organizationId: c.organizationId, id } });
     if (!j || j.status === 'done' || j.status === 'failed') return false;
     const o = await tx.customObject.findFirstOrThrow({ where: { organizationId: c.organizationId, id: j.objectId } });
-    const finish = async (error: string | null = null) => {
+    const finish = async (error: string | null = null, audited = !error) => {
       await tx.customObjectJob.update({ where: { id }, data: { status: 'done', error, finishedAt: new Date() } });
-      if (!error) await audit(tx, c, 'custom_object.job_done', 'custom_object', o.id, { object: o.key, job: id, kind: j.kind, version: j.targetVersion, done: j.done, skipped: j.skipped, ...(j.kind === 'convert' ? { from: j.fromField, to: j.toField } : {}) });
+      if (audited) await audit(tx, c, 'custom_object.job_done', 'custom_object', o.id, { object: o.key, job: id, kind: j.kind, version: j.targetVersion, done: j.done, skipped: j.skipped, ...(j.kind === 'convert' ? { from: j.fromField, to: j.toField } : {}) });
       return false;
     };
     if (!o.publishedVersion || (j.kind === 'apply' && o.publishedVersion !== j.targetVersion)) return finish(`Included in version ${o.publishedVersion}.`);
     const v = await tx.customObjectVersion.findFirstOrThrow({ where: { organizationId: c.organizationId, objectId: o.id, version: o.publishedVersion } });
     const def = parseObjectDefinition(v.definition);
     let done = 0, skipped = 0, cursor = j.cursor, rows: RecordRow[];
+    const clashed: string[] = [];
     if (j.kind === 'apply') {
       rows = await staleRecords(tx, c, o.id, j.targetVersion, JOB_BATCH);
       for (const row of rows as (RecordRow & { deleted_at: Date | null })[]) {
         const values = this.rawValues(o, row);
         await rewriteRecord(tx, c, o.id, row.id, await this.rebuild(tx, c, o, def, row, values, j.targetVersion), false);
-        if (!row.deleted_at) await this.uniques(tx, c.organizationId, o, def, row.id, values);
+        if (!row.deleted_at) {
+          // Review 9: a value another record already holds is left out of the unique index (checked first: a failed
+          // insert would abort the batch); the record counts as skipped and is named in the job.
+          const clash = await this.uniqueClashes(tx, c.organizationId, o, def, row.id, values);
+          if (clash.length) {
+            skipped++;
+            clashed.push(row.id);
+          }
+          await this.uniques(tx, c.organizationId, o, def, row.id, Object.fromEntries(Object.entries(values).filter(([k]) => !clash.includes(k))) as Answers);
+        }
         done++;
       }
     } else {
@@ -1169,14 +1209,31 @@ export class CustomObjectsService {
         const next = { ...values, [to.key]: checked.values[to.key] } as Answers;
         await rewriteRecord(tx, c, o.id, row.id, await this.rebuild(tx, c, o, def, row, next, o.publishedVersion), true);
         await this.uniques(tx, c.organizationId, o, def, row.id, next);
+        // Review 14: the copy shows in the record's history.
+        await this.logChange(tx, c, o, def, row.id, [to.key], values, next, 'copy', j.createdBy);
         done++;
       }
     }
-    await tx.customObjectJob.update({ where: { id }, data: { status: 'running', done: { increment: done }, skipped: { increment: skipped }, cursor } });
+    const note = clashed.length ? `${[j.error, `${clashed.length} ${clashed.length === 1 ? 'record keeps a value' : 'records keep a value'} another record has: ${clashed.join(', ')}`].filter(Boolean).join('; ')}`.slice(0, 2000) : j.error;
+    if (clashed.length) await audit(tx, c, 'custom_object.job_unique_clash', 'custom_object', o.id, { object: o.key, job: id, records: clashed });
+    await tx.customObjectJob.update({ where: { id }, data: { status: 'running', done: { increment: done }, skipped: { increment: skipped }, cursor, error: note } });
     if (rows.length === JOB_BATCH) return true;
+    // Review 8: an apply job ends only when no stale record is left (a record locked or written meanwhile is caught next round).
+    if (j.kind === 'apply' && (await countStale(tx, c, o.id, j.targetVersion)) > 0) return true;
     j.done += done;
     j.skipped += skipped;
-    return finish();
+    return finish(note, true);
+  }
+
+  /** Review 9: the unique fields whose value another record of the object already holds. */
+  private async uniqueClashes(tx: Tx, org: string, o: Obj, def: ObjectDefinition, recordId: string, values: Answers): Promise<string[]> {
+    const out: string[] = [];
+    for (const f of def.fields.filter((x) => x.unique)) {
+      const v = values[f.key];
+      if (v === undefined || v === null || v === '') continue;
+      if (await tx.customRecordUnique.count({ where: { organizationId: org, objectId: o.id, fieldKey: f.key, valueNorm: uniqueNorm(v), recordId: { not: recordId } } })) out.push(f.key);
+    }
+    return out;
   }
 
   /**
@@ -1193,28 +1250,37 @@ export class CustomObjectsService {
       try {
         for (let round = 0; o.retentionMonths > 0 && o.retentionFrom && round < rounds; round++) {
           const ids = await this.tenantPrisma.forTenant(c, async (tx) => {
-            const got = await deleteRetained(tx, c, o.id, o.retentionFrom!, o.retentionMonths, JOB_BATCH);
+            // Review 4: the retention is read again for every batch (a change or switch-off stops the sweep at once).
+            const [now] = await tx.$queryRaw<{ months: number; from: string | null }[]>`SELECT retention_months AS months, retention_from AS "from" FROM custom_objects WHERE id = ${o.id}::uuid FOR SHARE`;
+            if (!now?.months || !now.from) return null;
+            const got = await deleteRetained(tx, c, o.id, now.from, now.months, JOB_BATCH);
             if (got.length) {
               await tx.customRecordUnique.deleteMany({ where: { organizationId: o.organizationId, recordId: { in: got } } });
-              await audit(tx, c, 'custom_record.retention_deleted', 'custom_object', o.id, { object: o.key, months: o.retentionMonths, from: o.retentionFrom, count: got.length, records: got });
+              await audit(tx, c, 'custom_record.retention_deleted', 'custom_object', o.id, { object: o.key, months: now.months, from: now.from, count: got.length, records: got });
             }
             return got;
           });
+          if (!ids) break;
           out.retained += ids.length;
           if (ids.length < JOB_BATCH) break;
         }
         for (const a of archivedOf(o).filter((x) => new Date(x.at).getTime() < cutoff)) {
           for (let round = 0; round < rounds; round++) {
             const n = await this.tenantPrisma.forTenant(c, async (tx) => {
+              // Review 4: the object row is locked and the field must still be removed (same removal) before any value
+              // goes, so a restore (which writes this row) never races the strip.
+              await tx.$queryRaw`SELECT id FROM custom_objects WHERE id = ${o.id}::uuid FOR UPDATE`;
+              const now = await tx.customObject.findFirstOrThrow({ where: { id: o.id } });
+              if (!archivedOf(now).some((x) => x.key === a.key && x.at === a.at)) return null;
               const got = await stripField(tx, c, o.id, a.key, JOB_BATCH);
               if (got < JOB_BATCH) {
                 // Last batch: the field is gone for good (its key may be used again for a new field).
-                const now = await tx.customObject.findFirstOrThrow({ where: { id: o.id } });
                 await tx.customObject.update({ where: { id: o.id }, data: { archivedFields: archivedOf(now).filter((x) => x.key !== a.key) as unknown as Prisma.InputJsonValue } });
                 await audit(tx, c, 'custom_object.field_stripped', 'custom_object', o.id, { object: o.key, field: a.key, removedAt: a.at });
               }
               return got;
             });
+            if (n === null) break;
             out.stripped += n;
             if (n < JOB_BATCH) break;
           }
@@ -1226,7 +1292,12 @@ export class CustomObjectsService {
     for (const org of [...new Set(objects.map((o) => o.organizationId))]) {
       const c: CompanyContext = { organizationId: org, isSuperAdmin: false, userId: null, role: null, supportSessionId: null };
       for (let round = 0; round < rounds; round++) {
-        const n = await this.tenantPrisma.forTenant(c, (tx) => purgeDeleted(tx, c, JOB_BATCH)).catch((e: unknown) => {
+        const n = await this.tenantPrisma.forTenant(c, async (tx) => {
+          const ids = await purgeDeleted(tx, c, JOB_BATCH);
+          // Review 12: every purge batch is audited with the records it removed for good.
+          if (ids.length) await audit(tx, c, 'custom_record.purged', 'organization', org, { count: ids.length, records: ids });
+          return ids.length;
+        }).catch((e: unknown) => {
           this.logger.warn(`Deleted custom records of ${org} not purged: ${(e as Error).message}`);
           return 0;
         });
@@ -1719,7 +1790,7 @@ export class CustomObjectsService {
       const { o, def } = await this.apiObject(tx, c, k, key, 'edit');
       const row = await getRecord(tx, c, o.id, id, Prisma.sql`TRUE`, true);
       if (!row) throw new NotFoundException('No such record.');
-      const current = this.values(o, def, row, () => 'view');
+      const current = this.currentOf(o, def, row);
       const sent = (input.values && typeof input.values === 'object' ? input.values : {}) as Record<string, unknown>;
       const levelOf = await this.apiLevels(tx, c, k, o, true);
       // Security review (part 3): every field sent must be one the key may edit, changed or not (no guessing).

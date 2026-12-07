@@ -278,7 +278,7 @@ export class CustomObjectsAdminController {
   @RequirePermissions('org.settings.manage')
   publish(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string) {
     ownSession(req);
-    return this.objects.publish(ctx, key.slice(0, 40));
+    return this.objects.publish(ctx, key.slice(0, 40), req.user as ScopeUser);
   }
 
   @Post(':key/retire')
@@ -292,6 +292,7 @@ export class CustomObjectsAdminController {
   /** Part 5: one field's values copied into another (a dry run first lists what would not convert). */
   @Post(':key/copy-values')
   @HttpCode(200)
+  @Throttle(OBJECT_EXPORT_THROTTLE) // review 10: a dry run reads every record
   @RequirePermissions('org.settings.manage')
   copyValues(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Body() dto: CopyValuesDto) {
     ownSession(req);
