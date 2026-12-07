@@ -608,16 +608,17 @@ function SampleMetricCatalogue({ selected = 'workforce.attrition_rate', builder 
   const inputs: Sensitivity[] = ['Confidential', 'Internal'];
   return (
     <AnlFrame page="Metric catalogue">
-      <PageHeader title="Metric catalogue" description="Governed definitions. Standard metrics can't be changed; your company can add calculated metrics from them." actions={persona === 'HR' ? <Button variant="primary" icon={Plus}>New calculated metric</Button> : undefined} />
+      <PageHeader title="Metric catalogue" description="Governed definitions. Standard metrics are fixed; your company adds calculated ones." actions={persona === 'HR' ? <Button variant="primary" icon={Plus}>New calculated metric</Button> : undefined} />
       <div className="yx-prc-split" data-wide-aside>
         <DataTable
           label="Metrics"
+          cardSummary
           columns={[
             { key: 'name', header: 'Metric', value: (r: MetricRow) => r.name, render: (r) => <span className="yx-prc-row">{r.name} {r.calculated && <Badge tone="info">Calculated</Badge>}</span>, width: 220 },
             { key: 'key', header: 'Key', type: 'id', value: (r: MetricRow) => r.key, width: 220 },
-            { key: 'domain', header: 'Domain', value: (r: MetricRow) => r.domain, groupable: true, width: 130 },
+            { key: 'domain', header: 'Domain', value: (r: MetricRow) => r.domain, groupable: true, optional: true, width: 130 },
             { key: 'sens', header: 'Sensitivity', type: 'status', value: (r: MetricRow) => r.sensitivity, statusTone: (v) => SENS_TONE[v as Sensitivity], width: 120 },
-            { key: 'v', header: 'Version', value: (r: MetricRow) => `v${r.version}`, width: 80 },
+            { key: 'v', header: 'Version', value: (r: MetricRow) => `v${r.version}`, width: 80, optional: true },
           ]}
           rows={METRICS}
           getRowId={(r) => r.key}

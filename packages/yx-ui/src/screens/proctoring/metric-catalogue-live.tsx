@@ -85,7 +85,7 @@ export function LiveMetricCatalogueScreen({ live }: { live: LiveMetricCatalogue 
   const [sel, setSel] = useState<string | null>(null);
   // null: the definition; 'new' or a metric's key: the builder.
   const [editing, setEditing] = useState<string | null>(null);
-  const header = (action?: ReactNode) => <PageHeader title="Metric catalogue" description="Governed definitions. Standard metrics can't be changed; your company can add calculated metrics from them." actions={action} />;
+  const header = (action?: ReactNode) => <PageHeader title="Metric catalogue" description="Governed definitions. Standard metrics are fixed; your company adds calculated ones." actions={action} />;
   const cat = live.catalogue;
   if (live.state !== 'ready' || !cat)
     return (
@@ -107,15 +107,19 @@ export function LiveMetricCatalogueScreen({ live }: { live: LiveMetricCatalogue 
           </Button>
         ) : undefined,
       )}
-      <div className="yx-prc-split" data-wide-aside>
+      {editing ? (
+        <MetricBuilder key={editing} live={live} cat={cat} metric={edited} onDone={(key) => (setEditing(null), key && setSel(key))} toast={toast} />
+      ) : (
+        <div className="yx-prc-split" data-wide-aside>
         <DataTable
           label="Metrics"
+          cardSummary
           columns={[
             { key: 'name', header: 'Metric', value: (r: CatalogueMetric) => r.name, render: (r) => <span className="yx-prc-row">{r.name} {r.calculated && <Badge tone="info">Calculated</Badge>}</span>, width: 220 },
             { key: 'key', header: 'Key', type: 'id', value: (r: CatalogueMetric) => r.key, width: 210 },
-            { key: 'domain', header: 'Domain', value: (r: CatalogueMetric) => r.domain, groupable: true, width: 120 },
+            { key: 'domain', header: 'Domain', value: (r: CatalogueMetric) => r.domain, groupable: true, optional: true, width: 120 },
             { key: 'sens', header: 'Sensitivity', type: 'status', value: (r: CatalogueMetric) => r.sensitivity, statusTone: (v) => SENS_TONE[v as Sens], width: 120 },
-            { key: 'v', header: 'Version', value: (r: CatalogueMetric) => (r.version ? `v${r.version}` : 'Draft'), width: 80 },
+            { key: 'v', header: 'Version', value: (r: CatalogueMetric) => (r.version ? `v${r.version}` : 'Draft'), width: 80, optional: true },
           ]}
           rows={cat.metrics}
           getRowId={(r) => r.key}
@@ -124,18 +128,17 @@ export function LiveMetricCatalogueScreen({ live }: { live: LiveMetricCatalogue 
             setEditing(null);
           }}
           activeRowId={m?.key}
-          pageSize={8}
+          pageSize={5}
         />
-        {editing ? (
-          <MetricBuilder key={editing} live={live} cat={cat} metric={edited} onDone={(key) => (setEditing(null), key && setSel(key))} toast={toast} />
-        ) : m ? (
+        {m ? (
           <MetricDetail live={live} cat={cat} m={m} onEdit={() => setEditing(m.key)} toast={toast} />
         ) : (
           <Card title="No metrics">
             <p className="yx-prc-p">You hold no metric keys yet.</p>
           </Card>
         )}
-      </div>
+        </div>
+      )}
     </AnlFrame>
   );
 }
@@ -173,9 +176,8 @@ function MetricDetail({ live, cat, m, onEdit, toast }: { live: LiveMetricCatalog
   };
   const mine = m.pendingBy?.id === live.me;
   return (
-    <Card title={m.name}>
+    <Card title={m.name} actions={manage ? <Badge tone={m.pendingBy ? 'warning' : m.status === 'draft' ? 'neutral' : 'success'}>{statusWord(m)}</Badge> : undefined}>
       <div className="yx-prc-stack">
-        {manage && <Badge tone={m.pendingBy ? 'warning' : m.status === 'draft' ? 'neutral' : 'success'}>{statusWord(m)}</Badge>}
         {shown.definition && <p className="yx-prc-p">{shown.definition}</p>}
         <code className="yx-anl-formula" tabIndex={0} role="region" aria-label={`Formula for ${m.name}`}>
           {shown.formula}
@@ -268,7 +270,8 @@ function MetricBuilder({ live, cat, metric, onDone, toast }: { live: LiveMetricC
   const [missing, setMissing] = useState<{ name?: string; formula?: string }>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const set = (p: Partial<MetricDraftInput>) => setD({ ...d, ...p });
+  // An edit clears the message under the field it fixes.
+  const set = (p: Partial<MetricDraftInput>) => (setD((cur) => ({ ...cur, ...p })), setMissing((m) => ({ ...m, ...('name' in p ? { name: undefined } : {}), ...('formula' in p ? { formula: undefined } : {}) })));
   const runPreview = async () => {
     if (!d.formula.trim()) return setMissing({ formula: 'Enter a formula.' });
     setPreview({ state: 'loading' });
@@ -285,10 +288,10 @@ function MetricBuilder({ live, cat, metric, onDone, toast }: { live: LiveMetricC
     setBusy(true);
     setError(null);
     try {
-      if (metric?.id) await live.onUpdate(metric.id, metric.rowVersion!, d);
-      else await live.onCreate(d);
+      const made = metric?.id ? await live.onUpdate(metric.id, metric.rowVersion!, d) : await live.onCreate(d);
       toast?.({ tone: 'success', title: 'Draft saved. Publish it to use it in reports.' });
-      onDone(metric?.key ?? null);
+      // Open the saved metric (a new one's key comes back from the API).
+      onDone(metric?.key ?? (made as { key?: string } | undefined)?.key ?? null);
     } catch (e) {
       setError(errorOf(e));
     } finally {
@@ -299,37 +302,44 @@ function MetricBuilder({ live, cat, metric, onDone, toast }: { live: LiveMetricC
   return (
     <Card title={metric ? `Edit ${metric.name}` : 'New calculated metric'}>
       <div className="yx-prc-stack">
+        {/* Two columns: what the metric is on the left, who sees it and the preview on the right (fits 1278 x 635). */}
         <div className="yx-prc-grid2">
-          <FormField label="Name" required error={missing.name} helper={metric?.version ? 'A published metric keeps its name.' : undefined}>
-            <TextField value={d.name} onChange={(name) => set({ name })} maxLength={80} readOnly={Boolean(metric?.version)} />
-          </FormField>
-          <FormField label="Unit">
-            <Select value={d.unit} onChange={(u) => u && set({ unit: u as MetricInfo['unit'] })} options={cat.units.map((u) => ({ value: u, label: UNIT_WORD[u] }))} />
-          </FormField>
+          <div className="yx-prc-stack">
+            <div className="yx-prc-grid2">
+              <FormField label="Name" required error={missing.name} helper={metric?.version ? 'A published metric keeps its name.' : undefined}>
+                <TextField value={d.name} onChange={(name) => set({ name })} maxLength={80} readOnly={Boolean(metric?.version)} />
+              </FormField>
+              <FormField label="Unit">
+                <Select value={d.unit} onChange={(u) => u && set({ unit: u as MetricInfo['unit'] })} options={cat.units.map((u) => ({ value: u, label: UNIT_WORD[u] }))} />
+              </FormField>
+            </div>
+            <FormField label="Formula" required error={missing.formula} helper="Metric keys, numbers, + − × ÷ and brackets. No SQL.">
+              <TextField value={d.formula} onChange={(formula) => (set({ formula }), setPreview({ state: 'idle' }))} maxLength={300} className="yx-prc-mono" />
+            </FormField>
+            <FormField label="What it means" optional>
+              <TextField value={d.description} onChange={(description) => set({ description })} maxLength={500} />
+            </FormField>
+          </div>
+          <div className="yx-prc-stack">
+            <div className="yx-prc-grid2">
+              <FormField label="Sensitivity">
+                <Segment label="Sensitivity" value={d.sensitivity} onChange={(sensitivity) => set({ sensitivity })} options={[{ value: 'Internal', label: 'Internal' }, { value: 'Confidential', label: 'Confidential' }]} />
+              </FormField>
+              <FormField label="Owner">
+                <Select value={d.ownerUserId} onChange={(ownerUserId) => set({ ownerUserId })} options={cat.owners.map((o) => ({ value: o.id, label: o.name }))} searchable />
+              </FormField>
+            </div>
+            {preview.state === 'refused' && <InlineAlert tone="warning" title={preview.message ?? 'This formula is refused.'} />}
+            {p && (
+              <DescriptionList
+                items={[
+                  { label: `Preview, ${monthWord(p.month)}`, value: p.total.hidden ? `Fewer than ${p.minGroup} people: no figure` : p.total.value === null ? 'No value (a division by zero, or no data)' : String(p.total.value) },
+                  { label: 'Inherited sensitivity', value: p.inherited },
+                ]}
+              />
+            )}
+          </div>
         </div>
-        <FormField label="Formula" required error={missing.formula} helper={`Metric keys, numbers and + − × ÷ with brackets. No SQL. For example ${cat.inputs[0]?.key ?? 'leave.days_taken'} × 10 ÷ workforce.headcount`}>
-          <TextField value={d.formula} onChange={(formula) => (set({ formula }), setPreview({ state: 'idle' }))} maxLength={300} className="yx-prc-mono" />
-        </FormField>
-        <div className="yx-prc-grid2">
-          <FormField label="Sensitivity" helper="Raised, never lowered below its inputs.">
-            <Segment label="Sensitivity" value={d.sensitivity} onChange={(sensitivity) => set({ sensitivity })} options={[{ value: 'Internal', label: 'Internal' }, { value: 'Confidential', label: 'Confidential' }]} />
-          </FormField>
-          <FormField label="Owner">
-            <Select value={d.ownerUserId} onChange={(ownerUserId) => set({ ownerUserId })} options={cat.owners.map((o) => ({ value: o.id, label: o.name }))} searchable />
-          </FormField>
-        </div>
-        <FormField label="What it means" optional>
-          <TextField value={d.description} onChange={(description) => set({ description })} maxLength={500} />
-        </FormField>
-        {preview.state === 'refused' && <InlineAlert tone="warning" title={preview.message ?? 'This formula is refused.'} />}
-        {p && (
-          <DescriptionList
-            items={[
-              { label: `Preview, ${monthWord(p.month)}`, value: p.total.hidden ? `Fewer than ${p.minGroup} people: no figure` : p.total.value === null ? 'No value (a division by zero, or no data)' : String(p.total.value) },
-              { label: 'Inherited sensitivity', value: p.inherited },
-            ]}
-          />
-        )}
         {error && <InlineAlert tone="danger" title={error} />}
         <div className="yx-prc-row">
           <Button variant="primary" loading={busy} onClick={save}>
