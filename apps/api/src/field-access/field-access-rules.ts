@@ -14,7 +14,8 @@ export type FieldClass = 'public' | 'internal' | 'personal' | 'confidential' | '
 export interface GovernedField {
   key: string;
   label: string;
-  group: 'Contact' | 'Identity' | 'Statutory' | 'Special' | 'Additional details';
+  /** Contact, Identity, Statutory, Special, Additional details, or an object's label (item 103). */
+  group: string;
   cls: FieldClass;
   /** PAN, UAN, ESIC, bank account: statutory identity, floored like Special data. */
   statutory?: boolean;

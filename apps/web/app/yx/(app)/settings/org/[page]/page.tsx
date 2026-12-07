@@ -14,12 +14,10 @@ import { apiFetch } from '../../../../../../lib/api-client';
 const PAGES = ['1.1', '1.5', '1.6', '1.8'];
 /** 1.8's drawn editor links → the live pages (shown when the viewer's menu has them). */
 const LINKS: Record<string, string> = {
-  'rules.catalogue': '/yx/time/policies',
   'rules.lookup_tables': '/yx/settings/lookup-tables',
   'rules.validation': '/yx/settings/validation-rules',
   'rules.automations': '/yx/settings/automations',
   'wfs.studio': '/yx/settings/workflows',
-  'wfs.gallery': '/yx/settings/workflows/templates',
 };
 const canEdit = (has: (k: string) => boolean) => has('org.settings.manage');
 

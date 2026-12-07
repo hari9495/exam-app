@@ -457,14 +457,19 @@ describe('Time and leave batch 1', () => {
       const change = await inA((tx) => tx.holidayFeedChange.create({ data: { organizationId: org.A.id, feedId: feed.id, calendarId: ids.cal, action: 'add', holidayOn: new Date(`${d(40)}T00:00:00Z`), name: 'Feed day' } }));
       expect((await api('hrAdmin', 'post', `/time/setup/calendars/${ids.cal}/clone`).expect(409)).body.message).toMatch(/^Review the holiday feed change first/);
       await inA((tx) => tx.holidayFeedChange.update({ where: { id: change.id }, data: { status: 'ignored' } }));
+      // Late in December the suite's relative festival dates fall in next year: top this year up to 3 dates to confirm.
+      const year = today.slice(0, 4);
+      const nextBefore = (await calOf()).holidays.filter((x: { on: string }) => x.on.startsWith(next)).map((x: { on: string }) => x.on);
+      const moving = await inA((tx) => tx.holiday.count({ where: { organizationId: org.A.id, calendarId: ids.cal, kind: { in: ['festival', 'optional', 'restricted'] }, holidayOn: { gte: new Date(`${year}-01-01T00:00:00Z`), lte: new Date(`${year}-12-31T00:00:00Z`) } } }));
+      for (let i = moving; i < 3; i++) await inA((tx) => tx.holiday.create({ data: { organizationId: org.A.id, calendarId: ids.cal, holidayOn: new Date(`${year}-06-1${i}T00:00:00Z`), name: `Mid-year festival ${i}`, kind: 'festival' } }));
       const res = (await api('hrAdmin', 'post', `/time/setup/calendars/${ids.cal}/clone`).expect(201)).body;
       expect(res).toEqual(expect.objectContaining({ year: Number(next), toConfirm: 3 }));
       await api('hrAdmin', 'post', `/time/setup/calendars/${ids.cal}/clone`).expect(409);
       const cal = await calOf();
       const drafts = cal.drafts.filter((x: { on: string }) => x.on.startsWith(next));
       expect(drafts.filter((x: { confirm: boolean }) => x.confirm)).toHaveLength(3);
-      expect(cal.holidays.some((x: { on: string }) => x.on.startsWith(next))).toBe(false);
-      expect((await api('emp', 'get', '/time/me/leave').expect(200)).body.holidays.list.some((x: { on: string }) => x.on.startsWith(next))).toBe(false);
+      expect(cal.holidays.filter((x: { on: string }) => x.on.startsWith(next)).map((x: { on: string }) => x.on)).toEqual(nextBefore);
+      expect((await api('emp', 'get', '/time/me/leave').expect(200)).body.holidays.list.some((x: { on: string }) => x.on.startsWith(next) && !nextBefore.includes(x.on))).toBe(false);
       expect((await api('hrAdmin', 'post', `/time/setup/calendars/${ids.cal}/publish`).send({ year: Number(next) }).expect(409)).body.message).toBe('Confirm the 3 festival dates first.');
       const [first, second, third] = drafts.filter((x: { confirm: boolean }) => x.confirm);
       await api('hrAdmin', 'post', `/time/setup/holiday-drafts/${first.id}/confirm`).send({ on: today }).expect(400);
@@ -478,7 +483,7 @@ describe('Time and leave batch 1', () => {
       const after = await calOf();
       expect(after.drafts).toEqual([]);
       expect(after.publishedAt).toEqual(expect.any(String));
-      expect(after.holidays.filter((x: { on: string }) => x.on.startsWith(next))).toHaveLength(drafts.length - 1);
+      expect(after.holidays.filter((x: { on: string }) => x.on.startsWith(next))).toHaveLength(drafts.length - 1 + nextBefore.length);
       await api('hrAdmin', 'post', `/time/setup/calendars/${ids.cal}/publish`).send({ year: Number(next) }).expect(404);
       const actions = (await inA((tx) => tx.auditLog.findMany({ where: { entityId: ids.cal }, select: { action: true } }))).map((a) => a.action);
       expect(actions).toEqual(expect.arrayContaining(['holiday.calendar.cloned', 'holiday.draft.confirmed', 'holiday.draft.removed', 'holiday.calendar.published']));
