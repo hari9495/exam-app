@@ -48,7 +48,7 @@ const KIND_FIELD: Record<Kind, string | null> = { pan: 'pan', aadhaar: 'aadhaar'
 export const PROOF_TYPE: Partial<Record<Kind, string>> = { bank_salary: 'bank_proof', bank_reimbursement: 'bank_proof', pan: 'pan_card', aadhaar: 'aadhaar', legal_name: 'name_change_proof', passport: 'passport' };
 const FIELD_LABEL: Record<string, string> = { pan: 'PAN', uan: 'UAN', esic: 'ESIC IP number', bank_salary: 'Salary bank account', bank_reimbursement: 'Reimbursement bank account' };
 /** Views of someone's Confidential / Special data, shown to them in "Who accessed my data" (P02 §7, P08). */
-export const SENSITIVE_VIEW_ACTIONS = ['employee.pay.viewed', 'employee.identity.viewed', 'employee.aadhaar.viewed', 'employee.identity_checks.viewed', 'employee.disability.viewed', 'compliance.declaration.viewed'] as const;
+export const SENSITIVE_VIEW_ACTIONS = ['employee.pay.viewed', 'employee.identity.viewed', 'employee.aadhaar.viewed', 'employee.identity_checks.viewed', 'employee.disability.viewed', 'compliance.declaration.viewed', 'employee.custom_fields.special_viewed'] as const;
 /** PPL-33 Context: where the look happened, from what each view records. */
 const PAY_CONTEXT: Record<string, string> = { as_of: 'Your record, as on a date', history: 'Your job history', segments: 'Your pay history', change: 'A change to your job or pay', batch: 'A bulk change', impact: 'Checking a change before it was made' };
 
@@ -1074,8 +1074,12 @@ export class ProfileService {
   /** Sets the given fields only; each must be one the viewer edits. Audited with the field keys, never values (P08). */
   setCustomFields(ctx: TenantContext, v: Viewer, employeeId: string, dto: CustomFieldValuesDto) {
     return this.history.run(ctx, async (tx, c) => {
-      const access = await this.fieldAccess(tx, c, v, employeeId);
       const ids = Object.keys(dto.values);
+      // Security review (3080): the definitions are locked while the values are written, so a field made Special at the
+      // same moment waits, and this save then reads its new class (and seals the value).
+      const uuids = ids.filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x));
+      if (uuids.length) await tx.$queryRaw`SELECT id FROM custom_field_definitions WHERE organization_id = ${c.organizationId}::uuid AND id = ANY(${uuids}::uuid[]) FOR SHARE`;
+      const access = await this.fieldAccess(tx, c, v, employeeId);
       const defs = (await this.customLevels(tx, c, v, employeeId, access)).filter((x) => ids.includes(x.d.id) && x.level === 'edit').map((x) => x.d);
       // Unknown, archived, hidden and read-only fields get one answer, so a field's existence is not leaked.
       if (!ids.length || defs.length !== ids.length) throw new ForbiddenException('You may not change one or more of these fields.');
@@ -1286,9 +1290,9 @@ export class ProfileService {
             at: r.createdAt,
             who: r.actorName || r.actorEmail || 'YukthiX system',
             role: roleOf(r.actorUserId),
-            what: doc ? docType.get(r.entityId!)! : r.action === 'employee.pay.viewed' ? 'Pay' : r.action === 'employee.aadhaar.viewed' ? 'Aadhaar' : r.action === 'employee.identity_checks.viewed' ? 'Identity checks' : r.action === 'employee.disability.viewed' ? 'Disability declaration' : r.action === 'compliance.declaration.viewed' ? 'Annual declaration (holdings and related persons)' : (FIELD_LABEL[String(meta.field)] ?? 'Identity details'),
+            what: doc ? docType.get(r.entityId!)! : r.action === 'employee.pay.viewed' ? 'Pay' : r.action === 'employee.aadhaar.viewed' ? 'Aadhaar' : r.action === 'employee.identity_checks.viewed' ? 'Identity checks' : r.action === 'employee.disability.viewed' ? 'Disability declaration' : r.action === 'compliance.declaration.viewed' ? 'Annual declaration (holdings and related persons)' : r.action === 'employee.custom_fields.special_viewed' ? 'Special company fields' : (FIELD_LABEL[String(meta.field)] ?? 'Identity details'),
             context: doc ? 'Your documents' : r.action === 'employee.pay.viewed' ? (PAY_CONTEXT[String(meta.what)] ?? 'Your record') : r.action === 'employee.identity_checks.viewed' ? 'The identity panel on your record' : r.action === 'employee.disability.viewed' ? 'Disability declarations list' : r.action === 'compliance.declaration.viewed' ? 'Compliance review' : 'Shown in full on your record',
-            className: ['employee.aadhaar.viewed', 'employee.identity_checks.viewed', 'employee.disability.viewed'].includes(r.action) ? 'special' : 'confidential',
+            className: ['employee.aadhaar.viewed', 'employee.identity_checks.viewed', 'employee.disability.viewed', 'employee.custom_fields.special_viewed'].includes(r.action) ? 'special' : 'confidential',
           };
         }),
       };

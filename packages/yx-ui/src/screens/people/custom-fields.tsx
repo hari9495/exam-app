@@ -65,7 +65,7 @@ const CLASS_HELP: Record<DataClass, string> = {
   internal: 'The person, their managers and HR see it.',
   personal: 'Only the person and HR with personal-data access see it. The person can change it.',
   confidential: 'Only the person and HR with identity access see it, and only the last four characters.',
-  special: 'Encrypted, never searched. Only HR with the Special company fields key sees it in full; the person sees it masked. Once Special, it stays Special.',
+  special: 'Encrypted, never searched. Only HR with the Special company fields key sees it in full; the person sees it masked. Once Special, it stays Special. Values saved before are encrypted now; older plain copies stay in backups until they age out.',
 };
 const TYPE_LABEL: Record<CustomFieldType, string> = { text: 'Text', number: 'Number', date: 'Date', select: 'Pick-list' };
 

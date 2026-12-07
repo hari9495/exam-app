@@ -11,6 +11,8 @@ describe('slugify', () => {
   });
 });
 
+const F1 = '00000000-0000-4000-8000-000000000001';
+
 describe('CustomFieldsService', () => {
   let service: CustomFieldsService;
   let tenantPrisma: { forTenant: jest.Mock };
@@ -22,6 +24,7 @@ describe('CustomFieldsService', () => {
       update: jest.Mock;
     };
     auditLog: { create: jest.Mock };
+    $queryRaw?: jest.Mock;
   };
   const context = { organizationId: 'org-1', isSuperAdmin: false } as any;
 
@@ -35,7 +38,9 @@ describe('CustomFieldsService', () => {
       },
       // Answer 2425: every change is audited in the same transaction.
       auditLog: { create: jest.fn() },
-    };
+      // Security review (3080): the definition row is locked before a change.
+      $queryRaw: jest.fn(async () => []),
+    } as typeof tx;
     tenantPrisma = { forTenant: jest.fn().mockImplementation((_c, fn) => fn(tx)) };
     service = new CustomFieldsService(tenantPrisma as any, { encrypt: (s: string) => `enc(${s})`, decrypt: (s: string) => s.slice(4, -1) } as any);
   });
@@ -144,7 +149,7 @@ describe('CustomFieldsService', () => {
       });
       tx.customFieldDefinition.update.mockResolvedValue({ id: 'f1' });
 
-      await service.update(context, 'f1', {
+      await service.update(context, F1, {
         label: 'New Label',
         entityType: 'job',
         key: 'hacked',
@@ -161,7 +166,7 @@ describe('CustomFieldsService', () => {
     it('throws NotFoundException when the field does not exist', async () => {
       tx.customFieldDefinition.findFirst.mockResolvedValue(null);
 
-      await expect(service.update(context, 'missing', { label: 'X' } as any)).rejects.toThrow(NotFoundException);
+      await expect(service.update(context, '00000000-0000-4000-8000-000000000009', { label: 'X' } as any)).rejects.toThrow(NotFoundException);
       expect(tx.customFieldDefinition.update).not.toHaveBeenCalled();
     });
 
@@ -174,7 +179,7 @@ describe('CustomFieldsService', () => {
         fieldType: 'select',
       });
 
-      await expect(service.update(context, 'f1', { options: [] } as any)).rejects.toThrow(BadRequestException);
+      await expect(service.update(context, F1, { options: [] } as any)).rejects.toThrow(BadRequestException);
       expect(tx.customFieldDefinition.update).not.toHaveBeenCalled();
     });
 
@@ -188,10 +193,34 @@ describe('CustomFieldsService', () => {
       });
       tx.customFieldDefinition.update.mockResolvedValue({ id: 'f1' });
 
-      await service.update(context, 'f1', { showOnApply: true } as any);
+      await service.update(context, F1, { showOnApply: true } as any);
 
       const dataArg = tx.customFieldDefinition.update.mock.calls[0][0].data;
       expect(dataArg).not.toHaveProperty('showOnApply');
+    });
+  });
+
+  describe('security review (3080)', () => {
+    it('refuses Special on a candidate or job field with a 400 (create and update)', async () => {
+      await expect(service.create(context, { entityType: 'candidate', label: 'Medical', fieldType: 'text', dataClass: 'special' } as any)).rejects.toThrow(/Only a field about people/);
+      tx.customFieldDefinition.findFirst.mockResolvedValue({ id: F1, organizationId: 'org-1', entityType: 'job', key: 'band', fieldType: 'text', dataClass: 'internal' });
+      await expect(service.update(context, F1, { dataClass: 'special' } as any)).rejects.toThrow(BadRequestException);
+      expect(tx.customFieldDefinition.update).not.toHaveBeenCalled();
+    });
+
+    it('locks the definition first and seals only values not sealed yet', async () => {
+      const values = { findMany: jest.fn(async () => [{ id: 'v1', entityId: 'e1', valueText: 'ABC12345', valueNumber: null, valueDate: null }]), update: jest.fn() };
+      Object.assign(tx, { customFieldValue: values });
+      tx.customFieldDefinition.findFirst.mockResolvedValue({ id: F1, organizationId: 'org-1', entityType: 'employee', key: 'badge', fieldType: 'text', dataClass: 'internal' });
+      await service.update(context, F1, { dataClass: 'special' } as any);
+      expect(tx.$queryRaw).toHaveBeenCalled();
+      expect(tx.$queryRaw!.mock.invocationCallOrder[0]).toBeLessThan(tx.customFieldDefinition.findFirst.mock.invocationCallOrder[0]);
+      expect(values.findMany).toHaveBeenCalledWith({ where: { organizationId: 'org-1', definitionId: F1, valueEncrypted: null } });
+      expect(values.update.mock.calls[0][0].data).toMatchObject({ valueText: null });
+    });
+
+    it('a field id that is not a uuid is not found (never a server error)', async () => {
+      await expect(service.update(context, 'not-a-uuid', { label: 'X' } as any)).rejects.toThrow(NotFoundException);
     });
   });
 

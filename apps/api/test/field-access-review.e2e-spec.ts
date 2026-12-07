@@ -38,7 +38,7 @@ describe('Item 106: field access, security review', () => {
   const users: Partial<Record<Who, string>> = {};
   const token: Partial<Record<Who, string>> = {};
   const ids: Record<string, string> = {};
-  const api = (who: Who, method: 'get' | 'post' | 'put', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who]}`);
+  const api = (who: Who, method: 'get' | 'post' | 'put' | 'patch', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who]}`);
   const up = (who: Who) => markSteppedUp(tenantPrisma, token[who]!);
   const asA = () => ({ organizationId: org.id, isSuperAdmin: false });
   const inA = <T,>(fn: (tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0]) => Promise<T>) => tenantPrisma.forTenant(asA(), fn);
@@ -377,6 +377,12 @@ describe('Item 106: field access, security review', () => {
     const row = due.find((r) => r.employeeId === ids.arjun)!;
     expect(row).toBeDefined(); // HR two is not capped: the row is there
     await api('hr', 'post', '/documents/reverification/ask').send({ ruleId: row.ruleId, employeeId: ids.arjun }).expect(404);
+    // Security review: the record's "Coming up" leaves the PAN card line out for HR (Hidden); HR two still sees it.
+    const coming = async (who: Who) => (await api(who, 'get', `/documents/reverification/person/${ids.arjun}`).expect(200)).body.items as { typeName?: string }[];
+    expect((await coming('hr2')).map((x) => x.typeName)).toContain('PAN card');
+    expect((await coming('hr')).map((x) => x.typeName)).not.toContain('PAN card');
+    // Asking for a PAN card is refused under Hidden, whether or not the person has one (nothing says it exists).
+    expect((await api('hr', 'post', '/documents/requests').send({ personIds: [ids.arjunPerson], typeKey: 'pan_card' }).expect(403)).body.message).toMatch(/does not show you this person's PAN, so you cannot ask for it/);
   });
 
   it("the person's own change form follows the self cap", async () => {
@@ -427,5 +433,30 @@ describe('Item 106: field access, security review', () => {
     expect(cfv).not.toContain(`BADGE-${run}`);
     expect(cfv).not.toContain('value_encrypted');
     expect(cfv).not.toContain('value_mask');
+  });
+
+  it('security review 3080: making Special twice at once loses nothing; a save racing it is sealed; the database refuses plain values', async () => {
+    const LOCKER = `LOCKER-${run}`;
+    const read = async (id: string) => ((await api('hr2', 'get', `/people/employees/${ids.arjun}/custom-fields`).expect(200)).body.fields as { id: string; value: unknown }[]).find((f) => f.id === id)?.value;
+    const locker = (await api('admin', 'post', '/people/custom-fields').send({ entityType: 'employee', label: 'Locker', fieldType: 'text', dataClass: 'internal' }).expect(201)).body.id as string;
+    await api('hr2', 'put', `/people/employees/${ids.arjun}/custom-fields`).send({ values: { [locker]: LOCKER } }).expect(200);
+    const both = await Promise.all([1, 2].map(() => api('admin', 'put', `/people/custom-fields/${locker}`).send({ dataClass: 'special' })));
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    expect(await read(locker)).toBe(LOCKER); // was an empty sealed value when the second change sealed the first one's result
+    // A value saved while the field becomes Special: whichever goes first, the stored value is sealed.
+    const desk = (await api('admin', 'post', '/people/custom-fields').send({ entityType: 'employee', label: 'Desk', fieldType: 'text', dataClass: 'internal' }).expect(201)).body.id as string;
+    await Promise.all([api('hr2', 'put', `/people/employees/${ids.arjun}/custom-fields`).send({ values: { [desk]: `DESK-${run}` } }), api('admin', 'put', `/people/custom-fields/${desk}`).send({ dataClass: 'special' })]);
+    const [d] = await inA((tx) => tx.$queryRawUnsafe<{ t: string | null; e: string | null }[]>(`SELECT value_text AS t, value_encrypted AS e FROM custom_field_values WHERE definition_id = '${desk}'`));
+    expect(d.t).toBeNull();
+    expect(d.e).toBeTruthy();
+    // The database itself refuses a plain value for a Special field.
+    await expect(inA((tx) => tx.$executeRawUnsafe(`UPDATE custom_field_values SET value_encrypted = NULL, value_mask = NULL, value_text = 'plain' WHERE definition_id = '${locker}'`))).rejects.toThrow(/kept only sealed/);
+    // A candidate or job field is never Special: a clear 400, not a server error.
+    for (const entityType of ['candidate', 'job']) expect((await api('admin', 'post', '/custom-fields').send({ entityType, label: `Medical ${entityType}`, fieldType: 'text', dataClass: 'special' }).expect(400)).body.message).toMatch(/Only a field about people/);
+    const job = (await api('admin', 'post', '/custom-fields').send({ entityType: 'job', label: `Grade band ${run}`, fieldType: 'text' }).expect(201)).body.id as string;
+    expect((await api('admin', 'patch', `/custom-fields/${job}`).send({ dataClass: 'special' }).expect(400)).body.message).toMatch(/Only a field about people/);
+    // The person's "Who accessed my data" shows the full views of their Special fields, like Aadhaar.
+    const log = (await api('arjunU', 'get', '/people/me/access-log').expect(200)).body.entries as { what: string; className: string }[];
+    expect(log).toEqual(expect.arrayContaining([expect.objectContaining({ what: 'Special company fields', className: 'special' })]));
   });
 });

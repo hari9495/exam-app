@@ -381,6 +381,8 @@ export class DocumentsService {
       for (const personId of [...new Set(dto.personIds)]) {
         const r = await this.may(tx, c, v, 'manage', t, personId);
         if (r.self) throw new ForbiddenException('You cannot ask yourself for a document.');
+        // 3082 (security review): checked before looking for the document, so the answer never shows whether it exists.
+        if (t.governedField && (await this.docLevels(tx, c, v, personId))(t) === 'hidden') throw new ForbiddenException(`Your company's field access does not show you this person's ${this.fieldName(t.governedField)}, so you cannot ask for it.`);
         const exists = await tx.document.findFirst({ where: { organizationId: c.organizationId, personId, typeKey: t.key } });
         if (exists && exists.status !== 'rejected' && exists.status !== 'expired') continue;
         if (exists) await tx.document.update({ where: { id: exists.id }, data: { status: 'requested', requestedBy: c.userId ?? null, version: { increment: 1 } } });

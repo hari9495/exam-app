@@ -252,7 +252,10 @@ export class ReverificationService {
       const types = await this.types(tx, c.organizationId);
       const out = [];
       let any = self || team;
+      // 3082 (security review): a line whose field the viewer's field access hides is left out, as on the due list.
+      const levelOf = emp.personId && !self ? await this.documents.provesLevels(tx, c, v, emp.personId) : null;
       for (const x of await this.dueRows(tx, c, emp.id)) {
+        if (levelOf && levelOf(x.rule.typeKey) === 'hidden') continue;
         const t = types.find((y) => y.key === x.rule.typeKey);
         const hr = Boolean(t) && (await reachesDocument(tx, c, v, 'document.manage', t!.sensitivity, emp.personId, own));
         any ||= hr;

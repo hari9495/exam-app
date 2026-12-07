@@ -77,6 +77,7 @@ describe('Settings › Custom fields', () => {
     await ue.type(screen.getByRole('textbox', { name: /Name/ }), 'Medical fitness');
     await ue.click(screen.getByRole('radio', { name: 'Special' }));
     expect(screen.getAllByText(/Encrypted, never searched/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/older plain copies stay in backups until they age out/).length).toBeGreaterThan(0);
     await ue.click(screen.getByRole('button', { name: 'Add field' }));
     expect(onCreate).toHaveBeenCalledWith({ label: 'Medical fitness', fieldType: 'text', dataClass: 'special', options: null });
   });
