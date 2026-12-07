@@ -935,10 +935,11 @@ export class ReportsService {
       plan,
       sensitivity: sensitivityOf(plan, custom, calc),
       // A pinned figure whose definition has a newer version: shown, never changed silently.
-      newerDefinition: Object.entries(pins).some(
-        ([k, ver]) =>
-          (metricOf(k)?.version ?? current.find((x) => x.key === k)?.version ?? ver) > ver,
-      ),
+      newerDefinition:
+        Object.entries(pins).some(
+          ([k, ver]) =>
+            (metricOf(k)?.version ?? current.find((x) => x.key === k)?.version ?? ver) > ver,
+        ) || calc.some((m) => (m as { newerInputs?: boolean }).newerInputs === true),
       updatedAt: d.updatedAt,
     };
   }

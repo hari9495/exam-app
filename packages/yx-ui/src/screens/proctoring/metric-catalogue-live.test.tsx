@@ -57,6 +57,19 @@ describe('Metric catalogue (live, ANL-07)', () => {
     expect(onApprove).toHaveBeenCalledWith(CALC_WAITING.id, 2);
   });
 
+  it('the checker sees the change beside what is published: formula, unit, sensitivity and meaning', () => {
+    // A published Confidential metric whose waiting change makes it Internal, in percent, with a new meaning.
+    const lowering = { ...CALC_PUBLISHED, sensitivity: 'Confidential' as const, pendingBy: { id: 'u-ravi', name: 'Ravi Kumar' }, draft: { formula: 'leave.days_taken × 100 ÷ workforce.headcount', unit: 'percent' as const, description: 'Leave days per hundred people.', sensitivity: 'Internal' as const } };
+    render(<MetricCatalogueScreen live={catalogueLive({ catalogue: { ...CATALOGUE, metrics: [lowering] }, me: 'u-asha' })} />);
+    const change = screen.getByText('A change is not published yet').closest('[role="status"], [role="alert"], .yx-inline-alert, div')!.parentElement!;
+    expect(within(change).getByText('leave.days_taken × 100 ÷ workforce.headcount')).toBeInTheDocument();
+    expect(within(change).getByText(/A number → Percent/)).toBeInTheDocument();
+    expect(within(change).getByText(/Leave days taken for every ten people\. → Leave days per hundred people\./)).toBeInTheDocument();
+    const sens = within(change).getByText('Sensitivity').closest('div')!;
+    expect(within(sens).getByText('Confidential')).toBeInTheDocument();
+    expect(within(sens).getByText('Internal')).toBeInTheDocument();
+  });
+
   it('the builder: missing parts are named on Save; the preview shows last month; a refused formula says why', async () => {
     const onCreate = vi.fn().mockResolvedValue({});
     const onPreview = vi.fn().mockRejectedValueOnce(new Error('salary.total is not a standard metric.')).mockResolvedValueOnce({ month: '2026-11', total: { hidden: false, size: 240, value: 4.2 }, minGroup: 5, sensitivity: 'Internal', inherited: 'Internal' });

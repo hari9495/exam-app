@@ -31,7 +31,7 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
   let planId: string;
   let staffId: string;
   const org = { A: { id: '', slug: '' }, B: { id: '', slug: '' } };
-  type Who = 'admin' | 'admin2' | 'hirer' | 'analyst' | 'opsAnalyst' | 'emp' | 'adminB';
+  type Who = 'admin' | 'admin2' | 'hirer' | 'analyst' | 'opsAnalyst' | 'emp' | 'adminB' | 'entAdmin';
   const token: Record<string, string> = {};
   const users: Partial<Record<Who, string>> = {};
   const ids: Record<string, string> = {};
@@ -86,11 +86,15 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
       ['analyst', 'A', 'panel', ids.analystRole],
       ['opsAnalyst', 'A', 'panel', null],
       ['emp', 'A', 'panel', null],
+      ['entAdmin', 'A', 'panel', null],
       ['adminB', 'B', 'org_admin', null],
     ];
     for (const [who, k, role, permissionProfileId] of roster) {
       users[who] = (await tenantPrisma.forTenant({ organizationId: org[k].id, isSuperAdmin: false }, (tx) => tx.user.create({ data: { organizationId: org[k].id, email: `${who}-${run}@rb1.test`, name: `${who} ${run}`, passwordHash, role, permissionProfileId } }))).id;
     }
+    // A metric manager for one legal entity only (part 4 review MUST 1: metrics are company-wide, so not enough).
+    ids.metricMgr = await profile(`Metric manager ${run}`, ['analytics.metrics.manage', 'people.analytics.view']);
+    await tenantPrisma.forTenant(asA(), (tx) => tx.roleGrant.create({ data: { organizationId: org.A.id, userId: users.entAdmin!, permissionProfileId: ids.metricMgr, scopeType: 'legal_entity', legalEntityId: ids.kf, validFrom: new Date('2025-01-01T00:00:00Z'), status: 'active', reason: 'Kaveri Foods metrics' } }));
     // The attendance key for Operations only (a department-scoped grant).
     await tenantPrisma.forTenant(asA(), (tx) => tx.roleGrant.create({ data: { organizationId: org.A.id, userId: users.opsAnalyst!, permissionProfileId: ids.opsRole, scopeType: 'department_subtree', departmentId: ids.ops, validFrom: new Date('2025-01-01T00:00:00Z'), status: 'active', reason: 'Operations analyst' } }));
     for (const [who, k] of roster.map(([w, kk]) => [w, kk] as const)) token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org[k].slug, email: `${who}-${run}@rb1.test`, password: PASSWORD }).expect(200)).body.accessToken;
@@ -374,5 +378,38 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
     await markSteppedUp(tenantPrisma, token.admin!);
     const acting = (await api('admin', 'post', `/auth/impersonate/${users.analyst}`).expect(200)).body.accessToken as string;
     await api(acting, 'get', '/metrics/definitions').expect(403);
+  });
+  it('part 4 review: company-wide managers only, the second person is neither author nor sender, one decision wins, no silent lowering', async () => {
+    const create = (who: string, body: object) => api(who, 'post', '/metrics/definitions').send({ unit: 'number', ...body });
+    const act = (who: string, id: string, what: string, body: object) => api(who, 'post', `/metrics/definitions/${id}/${what}`).send(body);
+    type Made = { id: string; key: string; rowVersion: number };
+    // MUST 1: a manager for one legal entity reads the catalogue but adds, publishes and approves nothing.
+    expect((await api('entAdmin', 'get', '/metrics/definitions').expect(200)).body.can.manage).toBe(false);
+    await create('entAdmin', { name: `Ent ${run}`, formula: 'workforce.exits + 1' }).expect(403);
+    const c3 = (await create('admin', { name: 'Exit share review', formula: 'workforce.exits × 100 ÷ workforce.headcount', sensitivity: 'Confidential' }).expect(201)).body as Made;
+    await act('entAdmin', c3.id, 'publish', { version: c3.rowVersion }).expect(403);
+    // SHOULD 2: A drafts, B sends it, A may not approve it.
+    await act('admin2', c3.id, 'publish', { version: c3.rowVersion }).expect(200);
+    await act('entAdmin', c3.id, 'approve', { version: c3.rowVersion + 1 }).expect(403);
+    await act('admin', c3.id, 'approve', { version: c3.rowVersion + 1 }).expect(403);
+    // SHOULD 4: approve and turn down at the same moment: exactly one decision goes through.
+    const c4 = (await create('admin', { name: 'Exit share race', formula: 'workforce.exits × 10 ÷ workforce.headcount', sensitivity: 'Confidential' }).expect(201)).body as Made;
+    await act('admin', c4.id, 'publish', { version: c4.rowVersion }).expect(200);
+    const both = await Promise.all([act('admin2', c4.id, 'approve', { version: c4.rowVersion + 1 }), act('admin2', c4.id, 'reject', { version: c4.rowVersion + 1, reason: 'Race' })]);
+    expect(both.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(both.filter((r) => r.status !== 200).every((r) => [400, 409].includes(r.status))).toBe(true);
+    // The version records its author, who sent it and the second person.
+    const c5 = (await create('admin', { name: 'Exit share kept', formula: 'workforce.exits ÷ workforce.headcount', sensitivity: 'Confidential' }).expect(201)).body as Made;
+    await act('admin', c5.id, 'publish', { version: c5.rowVersion }).expect(200);
+    await act('admin2', c5.id, 'approve', { version: c5.rowVersion + 1 }).expect(200);
+    const v5 = await tenantPrisma.forTenant(asA(), (tx) => tx.metricVersion.findFirst({ where: { organizationId: org.A.id, metricId: c5.id } }));
+    expect(v5).toMatchObject({ madeBy: users.admin, requestedBy: users.admin, approvedBy: users.admin2 });
+    // SHOULD 3, in the database: a Confidential metric never turns Internal without a second person.
+    const lower = (approvedBy: string | null) => tenantPrisma.forTenant(asA(), (tx) => tx.metricVersion.create({ data: { organizationId: org.A.id, metricId: c5.id, version: 2, formula: 'workforce.exits', unit: 'number', sensitivity: 'Internal', madeBy: users.admin!, approvedBy } }));
+    await expect(lower(null)).rejects.toThrow(/second person/);
+    // ...and through the API the lowering waits for a second person too.
+    const now = ((await api('admin', 'get', '/metrics/definitions').expect(200)).body.metrics as { key: string; rowVersion: number }[]).find((m) => m.key === c5.key)!;
+    await api('admin', 'patch', `/metrics/definitions/${c5.id}`).send({ name: 'Exit share kept', formula: 'workforce.exits ÷ workforce.headcount', unit: 'number', sensitivity: 'Internal', version: now.rowVersion }).expect(200);
+    expect((await act('admin', c5.id, 'publish', { version: now.rowVersion + 1 }).expect(200)).body.status).toBe('waiting');
   });
 });

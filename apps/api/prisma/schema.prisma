@@ -16685,6 +16685,7 @@ model MetricVersion {
   note           String    @default("") @db.VarChar(200)
   madeBy         String    @map("made_by") @db.Uuid
   approvedBy     String?   @map("approved_by") @db.Uuid
+  requestedBy    String?   @map("requested_by") @db.Uuid
   publishedAt    DateTime  @default(now()) @map("published_at") @db.Timestamptz(3)
 
   @@unique([organizationId, metricId, version], map: "metric_versions_key")

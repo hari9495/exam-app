@@ -5,7 +5,7 @@ import type { MetricDef, Unit } from './metric-rules';
 // Report builder part 4: reading a company's calculated metrics as MetricDefs (shared by the explorer, the builder and
 // the catalogue; a file of its own so the services do not import each other).
 type Sens = 'Internal' | 'Confidential';
-export type Calc = MetricDef & { keys: string[]; calculated: true };
+export type Calc = MetricDef & { keys: string[]; calculated: true; newerInputs: boolean };
 
 /** The keys a metric needs: a calculated metric's inputs', or the standard metric's own. */
 export const keysOf = (m: MetricDef): string[] => (m as Partial<Calc>).keys ?? [m.scopeKey];
@@ -42,7 +42,7 @@ export async function calcDefs(tx: Tx, org: string): Promise<Calc[]> {
   return (await calcLookup(tx, org)).published;
 }
 
-const versionOf = (d: { key: string; name: string; ownerUserId: string }, ver: { formula: string; unit: string; description: string; sensitivity: string; version: number }, owners: Map<string, string>): CalcVersion => ({
+const versionOf = (d: { key: string; name: string; ownerUserId: string }, ver: { formula: string; unit: string; description: string; sensitivity: string; version: number; inputs: unknown }, owners: Map<string, string>): CalcVersion => ({
   key: d.key,
   name: d.name,
   description: ver.description,
@@ -51,6 +51,7 @@ const versionOf = (d: { key: string; name: string; ownerUserId: string }, ver: {
   version: ver.version,
   sensitivity: ver.sensitivity as Sens,
   owner: owners.get(d.ownerUserId) ?? 'Someone who left',
+  inputs: (ver.inputs ?? {}) as Record<string, number>,
 });
 
 export async function names(tx: Tx, org: string, ids: (string | null)[]): Promise<Map<string, string>> {

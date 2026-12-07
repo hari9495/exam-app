@@ -129,10 +129,12 @@ export interface CalcVersion {
   version: number;
   sensitivity: 'Internal' | 'Confidential';
   owner: string;
+  /** The standard metric versions this version was built on (metric_versions.inputs). */
+  inputs?: Record<string, number>;
 }
 
 /** A published version as a MetricDef: its value is the formula over the inputs' values on the very same rows. */
-export function calcMetric(v: CalcVersion): MetricDef & { keys: string[]; calculated: true } {
+export function calcMetric(v: CalcVersion): MetricDef & { keys: string[]; calculated: true; newerInputs: boolean } {
   const { ast, inputs } = parseFormula(v.formula);
   const source = sourceOfInputs(inputs);
   const defs = inputs.map((k) => metricOf(k)!);
@@ -151,6 +153,9 @@ export function calcMetric(v: CalcVersion): MetricDef & { keys: string[]; calcul
     source,
     keys: keysOfInputs(inputs),
     calculated: true,
+    // A standard input changed since this version was built: its figures follow the input's new definition, so they
+    // are flagged "newer definition" (never changed silently).
+    newerInputs: Object.entries(v.inputs ?? {}).some(([k, ver]) => metricOf(k) !== undefined && metricOf(k)!.version !== ver),
     value: (days: readonly string[], heads: readonly HeadRow[], events: readonly EventRow[]) =>
       evaluate(ast, Object.fromEntries(defs.map((d) => [d.key, d.key === HEADCOUNT && source !== 'workforce' ? d.value(days, heads, []) : d.value(days, heads, events)]))),
   };

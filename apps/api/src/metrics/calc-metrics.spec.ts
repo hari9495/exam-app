@@ -80,4 +80,12 @@ describe('calculated metrics: the formula parser', () => {
     expect(three.find((c) => c.id === 'big')).toMatchObject({ hidden: false, value: 5 });
     expect(three.find((c) => c.id === 'tiny')).toMatchObject({ hidden: true });
   });
+  it('a version built on older standard inputs is flagged newer definition, never recomputed silently', () => {
+    const base = { key: 'custom.exit_rate', name: 'Exit rate', description: '', formula: 'workforce.exits ÷ workforce.headcount', unit: 'percent' as const, version: 1, sensitivity: 'Internal' as const, owner: 'A' };
+    const at = (k: string) => metricOf(k)!.version;
+    expect(calcMetric({ ...base, inputs: { 'workforce.exits': at('workforce.exits'), 'workforce.headcount': at('workforce.headcount') } }).newerInputs).toBe(false);
+    expect(calcMetric({ ...base, inputs: { 'workforce.exits': at('workforce.exits') - 1, 'workforce.headcount': at('workforce.headcount') } }).newerInputs).toBe(true);
+    // A version saved before input versions were kept has nothing to compare: not flagged.
+    expect(calcMetric(base).newerInputs).toBe(false);
+  });
 });

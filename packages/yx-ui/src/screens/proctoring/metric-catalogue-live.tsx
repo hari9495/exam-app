@@ -185,10 +185,19 @@ function MetricDetail({ live, cat, m, onEdit, toast }: { live: LiveMetricCatalog
         <DescriptionList items={[{ label: 'Unit', value: UNIT_WORD[shown.unit] }, { label: 'Owner', value: m.owner }, { label: 'Sensitivity', value: <Badge tone={SENS_TONE[shown.sensitivity]}>{shown.sensitivity}</Badge> }, { label: 'Used in', value: `${m.usedIn} saved ${m.usedIn === 1 ? 'report' : 'reports'}` }]} />
         {m.draft && m.version > 0 && (
           <InlineAlert tone="info" title="A change is not published yet">
-            New formula: <code className="yx-prc-mono">{m.draft.formula}</code>. Reports keep v{m.version} until it is published.
+            Reports keep v{m.version} until it is published. What changes (now, then the change):
+            {/* The checker decides on the draft, so every part of it shows beside what is published now. */}
+            <DescriptionList
+              items={[
+                { label: 'Formula', value: <>{m.formula} → <code className="yx-prc-mono">{m.draft.formula}</code></> },
+                { label: 'Unit', value: `${UNIT_WORD[m.unit]} → ${UNIT_WORD[m.draft.unit]}` },
+                { label: 'Sensitivity', value: <><Badge tone={SENS_TONE[m.sensitivity]}>{m.sensitivity}</Badge> → <Badge tone={SENS_TONE[m.draft.sensitivity]}>{m.draft.sensitivity}</Badge></> },
+                { label: 'What it means', value: `${m.definition || 'Nothing'} → ${m.draft.description || 'Nothing'}` },
+              ]}
+            />
           </InlineAlert>
         )}
-        {m.pendingBy && <InlineAlert tone="warning" title={mine ? 'Waits for a second person' : `${m.pendingBy.name} asks you to approve this Confidential change`}>{mine ? 'Someone else who manages metrics must approve it.' : 'Check the formula above, then approve or turn it down.'}</InlineAlert>}
+        {m.pendingBy && <InlineAlert tone="warning" title={mine ? 'Waits for a second person' : `${m.pendingBy.name} asks you to approve this Confidential change`}>{mine ? 'Someone else who manages metrics must approve it.' : 'Check the change above, then approve or turn it down.'}</InlineAlert>}
         {error && !ask && <InlineAlert tone="danger" title={error} />}
         {manage && (
           <div className="yx-prc-row">

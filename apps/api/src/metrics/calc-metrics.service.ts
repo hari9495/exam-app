@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
-import { has, type ScopeUser, type Viewer } from '../access/scope';
+import { has, tenantWide, type ScopeUser, type Viewer } from '../access/scope';
 import { companyKeyHolders } from '../access/key-holders';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CALC_LIMITS, CALC_UNITS, FormulaError, calcKeyOf, calcMetric, inheritedSensitivity, parseFormula, sourceOfInputs } from './calc-metrics';
@@ -62,7 +62,8 @@ export class CalcMetricsService {
   }
 
   private manager(v: Viewer) {
-    if (!has(v, MANAGE_KEY)) throw new ForbiddenException('Calculated metrics need the metric manager key.');
+    // Metrics are company-wide: a manager scoped to part of the company (one legal entity) may not change them.
+    if (!tenantWide(v, MANAGE_KEY)) throw new ForbiddenException('Calculated metrics need the metric manager key for the whole company.');
   }
 
   private async owner(tx: Tx, c: CompanyContext, id: string | undefined) {
@@ -81,7 +82,7 @@ export class CalcMetricsService {
   /** ANL-07: every metric this person may open, with its definition, versions and where it is used. */
   async catalogue(ctx: TenantContext, user: ScopeUser) {
     const v = await this.metrics.viewerFor(user);
-    const manage = has(v, MANAGE_KEY);
+    const manage = tenantWide(v, MANAGE_KEY);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       const defs = await tx.metricDefinition.findMany({ where: { organizationId: org, status: { not: 'retired' } }, orderBy: { name: 'asc' } });
@@ -224,13 +225,13 @@ export class CalcMetricsService {
       const cur = d.currentVersion ? await tx.metricVersion.findFirst({ where: { organizationId: c.organizationId, metricId: id, version: d.currentVersion } }) : null;
       const note = (body.note ?? '').trim().slice(0, 200);
       if (draft.sensitivity === 'Confidential' || cur?.sensitivity === 'Confidential') {
-        await tx.metricDefinition.update({ where: { id }, data: { pendingBy: c.userId, draft: { ...draft, note } as unknown as Prisma.InputJsonValue, version: { increment: 1 }, updatedAt: new Date() } });
+        await this.claim(tx, c.organizationId, id, d.version, { pendingBy: c.userId, draft: { ...draft, note } as unknown as Prisma.InputJsonValue });
         await audit(tx, c, 'analytics.metric.publish_requested', 'metric', id, { key: d.key, formula: draft.formula, sensitivity: draft.sensitivity });
         const checkers = (await companyKeyHolders(tx, c.organizationId, MANAGE_KEY, todayIst())).filter((u) => u !== c.userId);
         await this.notifications.notifySystem({ organizationId: c.organizationId, isSuperAdmin: false }, checkers, 'analytics.metric.approval', { entityType: 'metric', entityId: id, contextText: `The Confidential metric "${d.name}" waits for a second person to publish it.`, linkPath: '/yx/analytics/metrics' }, null);
         return { id, status: 'waiting' as const, rowVersion: d.version + 1 };
       }
-      await this.freeze(tx, c, d, draftChecked, note, c.userId!, null);
+      await this.freeze(tx, c, d, draftChecked, note, d.draftBy ?? c.userId!, null, c.userId);
       return { id, status: 'published' as const, rowVersion: d.version + 1 };
     });
   }
@@ -242,9 +243,10 @@ export class CalcMetricsService {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const d = await this.load(tx, c.organizationId, id, body.version);
       if (!d.pendingBy) throw new BadRequestException('Nothing waits for approval on this metric.');
-      if (d.pendingBy === c.userId) throw new ForbiddenException('A second person must approve your change.');
+      // The second person is neither the one who asked to publish nor the draft's author.
+      if (d.pendingBy === c.userId || d.draftBy === c.userId) throw new ForbiddenException('A second person must approve this change: you made or sent it.');
       const draft = d.draft as unknown as Draft & { note?: string };
-      await this.freeze(tx, c, d, this.check(v, { name: d.name, ...draft }), draft.note ?? '', d.pendingBy, c.userId!);
+      await this.freeze(tx, c, d, this.check(v, { name: d.name, ...draft }), draft.note ?? '', d.draftBy ?? d.pendingBy, c.userId!, d.pendingBy);
       await this.notifications.notifySystem({ organizationId: c.organizationId, isSuperAdmin: false }, [d.pendingBy], 'analytics.metric.decided', { entityType: 'metric', entityId: id, contextText: `Your change to "${d.name}" was approved and published.`, linkPath: '/yx/analytics/metrics' }, null, c.userId);
       return { id, status: 'published' as const, rowVersion: d.version + 1 };
     });
@@ -257,7 +259,7 @@ export class CalcMetricsService {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const d = await this.load(tx, c.organizationId, id, body.version);
       if (!d.pendingBy) throw new BadRequestException('Nothing waits for approval on this metric.');
-      await tx.metricDefinition.update({ where: { id }, data: { pendingBy: null, version: { increment: 1 }, updatedAt: new Date() } });
+      await this.claim(tx, c.organizationId, id, d.version, { pendingBy: null });
       const withdrawn = d.pendingBy === c.userId;
       await audit(tx, c, withdrawn ? 'analytics.metric.withdrawn' : 'analytics.metric.rejected', 'metric', id, { key: d.key, reason: body.reason.trim().slice(0, 500) });
       if (!withdrawn) await this.notifications.notifySystem({ organizationId: c.organizationId, isSuperAdmin: false }, [d.pendingBy], 'analytics.metric.decided', { entityType: 'metric', entityId: id, contextText: `Your change to "${d.name}" was not approved: ${body.reason.trim()}`.slice(0, 500), linkPath: '/yx/analytics/metrics' }, null, c.userId);
@@ -272,18 +274,27 @@ export class CalcMetricsService {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const d = await this.load(tx, c.organizationId, id, body.version);
       if (d.currentVersion === 0) {
-        await tx.metricDefinition.delete({ where: { id } });
+        const gone = await tx.metricDefinition.deleteMany({ where: { organizationId: c.organizationId, id, version: d.version } });
+        if (gone.count !== 1) throw new ConflictException('Someone changed this metric. Reload and try again.');
         await audit(tx, c, 'analytics.metric.removed', 'metric', id, { key: d.key });
         return { id, status: 'removed' as const };
       }
-      await tx.metricDefinition.update({ where: { id }, data: { status: 'retired', draft: Prisma.DbNull, pendingBy: null, version: { increment: 1 }, updatedAt: new Date() } });
+      await this.claim(tx, c.organizationId, id, d.version, { status: 'retired', draft: Prisma.DbNull, pendingBy: null });
       await audit(tx, c, 'analytics.metric.retired', 'metric', id, { key: d.key, version: d.currentVersion });
       return { id, status: 'retired' as const };
     });
   }
 
-  private async freeze(tx: Tx, c: CompanyContext, d: { id: string; key: string; currentVersion: number }, draft: Draft & { inputs: string[] }, note: string, madeBy: string, approvedBy: string | null) {
+  /** Change the definition only if nobody changed it since it was read (the row version); otherwise 409. */
+  private async claim(tx: Tx, org: string, id: string, version: number, data: Prisma.MetricDefinitionUpdateManyMutationInput) {
+    const n = await tx.metricDefinition.updateMany({ where: { organizationId: org, id, version }, data: { ...data, version: { increment: 1 }, updatedAt: new Date() } });
+    if (n.count !== 1) throw new ConflictException('Someone changed this metric. Reload and try again.');
+  }
+
+  private async freeze(tx: Tx, c: CompanyContext, d: { id: string; key: string; currentVersion: number; version: number }, draft: Draft & { inputs: string[] }, note: string, madeBy: string, approvedBy: string | null, requestedBy: string | null = null) {
     const version = d.currentVersion + 1;
+    // Claim the definition first: of two decisions at once, exactly one goes through.
+    await this.claim(tx, c.organizationId, d.id, d.version, { status: 'published', currentVersion: version, draft: Prisma.DbNull, draftBy: null, pendingBy: null });
     await tx.metricVersion.create({
       data: {
         organizationId: c.organizationId,
@@ -298,9 +309,9 @@ export class CalcMetricsService {
         note: note.slice(0, 200),
         madeBy,
         approvedBy,
+        requestedBy,
       },
     });
-    await tx.metricDefinition.update({ where: { id: d.id }, data: { status: 'published', currentVersion: version, draft: Prisma.DbNull, draftBy: null, pendingBy: null, version: { increment: 1 }, updatedAt: new Date() } });
-    await audit(tx, c, 'analytics.metric.published', 'metric', d.id, { key: d.key, version, formula: draft.formula, sensitivity: draft.sensitivity, madeBy, approvedBy });
+    await audit(tx, c, 'analytics.metric.published', 'metric', d.id, { key: d.key, version, formula: draft.formula, sensitivity: draft.sensitivity, madeBy, approvedBy, requestedBy });
   }
 }
