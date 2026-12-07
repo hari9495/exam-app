@@ -9,7 +9,7 @@ import { allSettings } from './settings-logic';
 const page18 = SETTINGS_GROUPS.flatMap((g) => g.pages).find((p) => p.id === '1.8')!;
 const reg: Record<string, RegistryDef> = { 'workflow.ai_build': { label: 'Workflows: draft workflows with the company’s AI', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' } };
 const data = (company: Record<string, string> = {}): TimeSettingsData => ({ registry: reg, company, elsewhere: {}, limits: {}, canEdit: true, canGuard: false, lastChange: null });
-const LINKS = new Set(['rules.automations', 'wfs.studio', 'wfs.gallery']);
+const LINKS = new Set(['rules.automations', 'wfs.studio', 'rules.catalogue', 'wfs.gallery']);
 
 describe('Settings 1.8: Draft with AI on the Policies, rules & automations page', () => {
   it('Draft with AI is a toggle in Workflow Studio, on by default (starter), off when the company switched it off', () => {
@@ -18,6 +18,8 @@ describe('Settings 1.8: Draft with AI on the Policies, rules & automations page'
     const f = allSettings(on).find((d) => d.key === 'workflow.ai_build')!;
     expect(f).toMatchObject({ kind: 'toggle', value: true, starter: true });
     expect(on.sections.find((s) => s.settings.some((d) => d.key === 'workflow.ai_build'))?.title).toBe('Workflow Studio');
+    // The live summary names only what the page holds (no rule approvals or limits yet).
+    expect(on.summary).toMatch(/^Lookup tables, validation rules, automations and Workflow Studio/);
     const off = timeSettingsPage(page18, data({ 'workflow.ai_build': 'off' }), LINKS);
     expect(allSettings(off).find((d) => d.key === 'workflow.ai_build')).toMatchObject({ value: false, starter: false });
     // Saving the toggle off writes the company value the API reads.
@@ -26,9 +28,10 @@ describe('Settings 1.8: Draft with AI on the Policies, rules & automations page'
 
   it('the drawn links show only when the viewer may open them; drawn toggles with no setting yet are left out', () => {
     const keys = allSettings(timeSettingsPage(page18, data(), LINKS)).map((d) => d.key);
-    expect(keys).toEqual(expect.arrayContaining(['rules.automations', 'wfs.studio', 'wfs.gallery', 'workflow.ai_build']));
-    // Negative: links the viewer's menu lacks, and the drawn sample toggles (wfs.ai_build, the kill switch), are not shown.
-    for (const k of ['rules.catalogue', 'rules.validation', 'wfs.ai_build', 'wfs.ai_do', 'wfs.kill_switch', 'rules.promotion_required']) expect(keys).not.toContain(k);
+    expect(keys).toEqual(expect.arrayContaining(['rules.automations', 'wfs.studio', 'workflow.ai_build']));
+    // Negative: links the viewer's menu lacks, links with no live page behind them (the rule catalogue, the template
+    // gallery: desk walk 4 Dec 2026) even when offered, and the drawn sample toggles (wfs.ai_build, the kill switch).
+    for (const k of ['rules.catalogue', 'wfs.gallery', 'rules.validation', 'wfs.ai_build', 'wfs.ai_do', 'wfs.kill_switch', 'rules.promotion_required']) expect(keys).not.toContain(k);
     expect(allSettings(timeSettingsPage(page18, data(), new Set())).map((d) => d.key)).toEqual(['workflow.ai_build']);
   });
 });
