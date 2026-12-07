@@ -1252,3 +1252,28 @@ Design note: one-product-design.md (3132). Code claims spot-checked (offer-build
 - 3141: a Hire-only company makes a simple offer: annual CTC plus up to 10 typed lines, with the offer letter template and today's approvals (no Payroll salary template needed).
 - 3142: no number limit on free hiring managers and interviewers; they are limited by what they can do (no posting jobs, no moving candidates).
 - 3143: buying more mid-year is one bill sent at once for the months left, with the current month counted by days.
+
+## Billing and product-separation gap answers (7 Dec 2026; founder answer "ok for 3144-3163")
+
+From an independent gap check against Stripe, Razorpay, Zoho, Atlassian, Chargebee and HubSpot practice; claims spot-checked (PriceCalculator.tsx:17-24 currency switch, content.ts:101-108 paid extras, plans-billing-design.md:101-103 invoice columns, content.ts:42 contract labour, no product check in jobs/scheduled-sweeps.worker.service.ts).
+- 3144: the billing country sets the currency (India = rupees); it locks at the first invoice, staff-only change with a reason; dollar billing waits for LUT export invoices (YX-BILL-16/17), moved into billing part 4.
+- 3145: each invoice copies the buyer's name, GSTIN, address and state at issue; a GSTIN change applies forward only; past invoices fixed by credit note plus new invoice; GSTIN format and checksum checked on save.
+- 3146: card and e-NACH payers get the tax invoice on the 1st; yearly and bank-transfer payers get a numbered proforma, then the tax invoice (or receipt voucher) on payment; each issued PDF stored once with a checksum, kept at least 8 years; a written-off invoice gets a credit note. CA to confirm.
+- 3147: invoice lines for usage, add-on and one-time charges (SMS, storage, AI use, Priority Support, custom work), each with its SAC and unit; a staff one-off invoice with step-up sign-in and a second approver.
+- 3148: dispute events mark the invoice disputed, alert staff and pause the unpaid-bill steps; a lost dispute reopens it; overpaid or unmatched money becomes customer credit; cash refunds staff only, with a second approver, a credit note and a reason.
+- 3149: count active employments from the joining date; long leave and suspended count; consultants paid that month count (YX-BILL-10); contract labour does not count (sold inside the ₹96); admins see the counted list; the count on the 1st is kept.
+- 3150: after HR is switched off, while the company is a customer, every employee and former employee keeps their own payslips, Form 16 and letters.
+- 3151: several billing profiles from the start; each product billed to a chosen profile; a separate invoice per GSTIN (YX-BILL-19).
+- 3152: closing raises a final invoice, then 30 days read-only with full export, then deletion with a certificate; after non-payment suspension data is kept 90 days, then the same; yearly closure has no refund and use runs to the end of the paid year; one line added to the site fine print.
+- 3153: an attempt counts at the first question shown; a retake is a new attempt; an abandoned attempt counts; a proctoring flag changes nothing; a reset for our technical fault is free (with a reason); an invitation carried over counts in the month the attempt starts; practice attempts are flagged and never charged.
+- 3154: Assess trials get 50 attempts (staff can change), then "Talk to us" (site fine print changes); HR and Hire trials have no number limit; a second sign-up from the same email domain or GSTIN needs staff approval.
+- 3155: read-only stage: no new jobs, test invitations or campaigns, but anything already scheduled still happens; suspended stage: the careers page shows neutral wording, API keys answer 403, webhooks pause. Written as a table per product.
+- 3156: a Razorpay virtual account per billing profile, printed on the invoice; the daily settlement report is imported (gateway fees and their GST); unmatched money goes to the console queue.
+- 3157: no custom prices ever, only the published multi-product discount; a quote is a dated calculator printout with GST, valid 30 days; PO numbers supported; longer payment terms only by staff exception with a reason and an expiry.
+- 3158: yearly payers keep their price for the paid year, including buy-more; renewal notices 30 and 7 days before; the 90-day price notice also goes to billing contacts; rupee and dollar prices change separately.
+- 3159: a console Revenue tab: monthly recurring revenue per product and currency; new, more, less and lost; receivables ageing; TDS certificates awaited. Staff billing-view permission only.
+- 3160: every scheduled job, outgoing email and webhook checks held products first; a guard test lists every job and fails if one does not check; the product cache is cleared across servers (Redis) or kept at most 15 seconds.
+- 3161: a second approver for every write-off, refund, staff quantity below use, or unpaid-bill override longer than 30 days; each audited with the reason and shown to the company's admins.
+- 3162: a "Billing" role for every company type: billing view (optionally manage), no recruiter seat, no employee record needed; billing contacts can be any email, confirmed by a link; a bounced invoice email alerts the System Admin.
+- 3163: help, Ask YukthiX sources and the integrations list are filtered by held products; each custom object and report records its product and follows the held-products check; emails use the company's brand with the product name in the subject.
+- For the CA: LUT export invoices (3144), proforma before payment (3146), invoice record retention (3146).
