@@ -189,7 +189,7 @@ Top 5 must-builds. They do not fit batches A to G, so they go in a new batch:
   1. D4: PT rule files for every PT state (M).
   2. D14: loan perquisite worked out into TDS (M).
   3. D10: new Income Tax Act section numbers with the old ones in brackets (S).
-  4. B2: "PF only below the ₹15,000 ceiling" component flag (S).
+  4. B2: "PF only below the ₹15,000 ceiling" component flag (S). (Updated 7 Dec 2026, answer check: PF wage ceiling is dated: ₹15,000, then ₹25,000 from 17 Sep 2026, statutory finding 1.)
   5. A2: block run approval when the entity's TAN, PAN or a PT registration is missing (S).
 
 The rest of the payroll Must tier (B8 / E5 flexible benefits, D5 LWF states, E1 open and lock declaration windows,
@@ -201,7 +201,7 @@ A3 "Not ready for payroll" on People, E2 HR declares on behalf) follows in batch
   - PT rule files for every PT state;
   - the loan perquisite in TDS;
   - the new Income Tax Act section names;
-  - the "PF only below ₹15,000" component flag;
+  - the "PF only below ₹15,000" component flag; (Updated 7 Dec 2026, answer check: the ceiling is dated, see statutory finding 1.)
   - blocking pay-run approval when PAN, TAN or PT registration is missing.
 
   LWF for every state and the bonus minimum wage per state go into H too.
@@ -298,7 +298,7 @@ Reference: the Income Tax Department site's Accessibility menu (font size, satur
 - 2342: fold into current leave work now: a ceiling (maximum balance) per service band (O10), and a period of ineligibility, "no accrual for the first N months", as a setting (O11).
 ### Accessibility batch: builder questions (17 Nov 2026), each with a suggested answer
 
-- 2350: High contrast is one look today (black on white). Add a dark high-contrast look (white on black) too, chosen by the Light / Dark choice? Suggested: yes, later, as its own small item; the device's own high-contrast mode already works.
+- 2350: High contrast is one look today (black on white). Add a dark high-contrast look (white on black) too, chosen by the Light / Dark choice? Suggested: yes, later, as its own small item; the device's own high-contrast mode already works. (Updated 7 Dec 2026, answer check: closed by 2394: one high-contrast look, black page with yellow accents.)
 - 2351: On a shared computer, a signed-in person whose account has never saved choices keeps what this browser has (for example text made bigger on the sign-in page). Keep that, or reset to normal at sign-in? Suggested: keep it (a low-vision person who enlarged the sign-in page should not lose it); their first change saves to their own account.
 - 2352: The public page `/yx/legal/accessibility` says "every screen in our design library is checked automatically", which is more than is true (the key screens are). Replace its text with the draft statement in `docs/yukthix/accessibility-statement.md` once you approve it, and which contact address goes in it? Suggested: yes, with accessibility@ the YukthiX domain.
 - 2353: A support or impersonation session uses the menu but saves only in that browser, never on the person's account. OK? Suggested: yes.
@@ -307,7 +307,7 @@ Reference: the Income Tax Department site's Accessibility menu (font size, satur
 - 2356: Fix gap G-1 (the page behind an open dialog is hidden from screen readers but still in the code: 14 screen states flagged by axe) by making it inert, as the next small item? Suggested: yes.
 
 **Founder answers (17 Nov 2026, "ok for all"):**
-- 2350 to 2356 (accessibility): all as suggested. Dark high contrast later as a small item; a shared computer keeps the browser's choices until the person saves their own; replace the public accessibility page with the draft statement, contact accessibility@ the YukthiX domain; support and impersonation sessions save in the browser only; big cursor stays 40 px; old candidate and /v2 pages wait for replacement; fix G-1 (make the page behind an open dialog inert) next.
+- 2350 to 2356 (accessibility): all as suggested. Dark high contrast later as a small item; a shared computer keeps the browser's choices until the person saves their own; replace the public accessibility page with the draft statement, contact accessibility@ the YukthiX domain; support and impersonation sessions save in the browser only; big cursor stays 40 px; old candidate and /v2 pages wait for replacement; fix G-1 (make the page behind an open dialog inert) next. (Updated 7 Dec 2026, answer check: dark high contrast closed by 2394.)
 - 2360 to 2369 (batch B): all as suggested. Salary step-up needs a passkey or app factor (set-up prompt otherwise); HR and payroll pages only, not employees' own pay pages; salary keys are employee.salary.*, pay.range.* and payroll.* except payroll.query.handle; the re-check can be turned off (default on, audited, needs step-up); activity sentences in English now; the Accounts tab uses the security-admin key and user.manage plus step-up, never yourself or the last System Admin; add an invitation resend (never-signed-in only, old link revoked, 3 a day); recycle-bin first wave as listed (payroll and statutory never deletable); bin keeps 180 days by default, 30 to 365; the /v2 bin redirects to the new page.
 - 2370 (17 Nov 2026, "ok"): when someone cancels "Confirm it's you" on a salary page, show "Confirm it's you to see salary details" with a Try again button (small kit follow-up).
 - 2371 (17 Nov 2026, "ok"): the salary re-check keeps covering all payroll pages, including set-up screens with no amounts.
@@ -353,7 +353,7 @@ Reference: the Income Tax Department site's Accessibility menu (font size, satur
   - user groups go in 2.1 Roles & access;
   - a cross-company user search is added to the staff console;
   - ANL-02 goes live with hiring metrics;
-  - old approval chains and drip campaigns are retired, with existing data moved into the new approvals and HIR-20 campaigns;
+  - old approval chains and drip campaigns are retired, with existing data moved into the new approvals and HIR-20 campaigns; (Updated 7 Dec 2026, answer check: narrowed by 2511 and 2513: only pending approvals moved; drips became empty draft campaigns, members not moved.)
   - a stage message template editor goes on 6.1 Hiring;
   - offer templates move into Letters (5.2), used by the HIR-09 offer builder;
   - candidate experience surveys are kept and built later with Engage;
@@ -371,7 +371,7 @@ Reference: the Income Tax Department site's Accessibility menu (font size, satur
 - 2458: everyone gets every component for now; per-grade eligibility later.
 - 2459: the year-end settlement is allowed only from the March pay month.
 - 2460: the exit settlement starts automatically when F&F is handed off.
-- 2461: FBP claims are taxable under the new regime (also added to the CA checklist).
+- 2461: FBP claims are taxable under the new regime (also added to the CA checklist). (Updated 7 Dec 2026, answer check: our view; not applied until the CA confirms checklist item 56, per 2480.)
 
 ## Old branch audit (18 Nov 2026; founder answers 2471 to 2476, "ok for all")
 Audit of 69 local branches not in test main: 54 already in (by content or merged PRs), 9 redone later, 0 abandoned, 6 with missing work.
@@ -420,8 +420,8 @@ Audit of 69 local branches not in test main: 54 already in (by content or merged
   - 2520: the old recruiter-name field becomes "who signs" (the entity's signatory).
   - 2521: moved offer letters need no separate approval; offers already go through the P03 offer route.
   - 2522: moved templates come in switched on (preview recorded as seen by the system).
-  - 2523: the 6.1 e-sign switch changes the Letters offer templates under the hiring settings key until the issue step, then it moves to Letters only.
-  - 2524: until offers are issued as P05 letters, the offer email is built from the letter text and extra letter fields drop out. "Issue offers as real P05 letters with OTP e-accept" is scheduled right after batch C.
+  - 2523: the 6.1 e-sign switch changes the Letters offer templates under the hiring settings key until the issue step, then it moves to Letters only. (Updated 7 Dec 2026, answer check: done: the switch is now in Settings › Letter templates only.)
+  - 2524: until offers are issued as P05 letters, the offer email is built from the letter text and extra letter fields drop out. "Issue offers as real P05 letters with OTP e-accept" is scheduled right after batch C. (Updated 7 Dec 2026, answer check: done: offers are issued as P05 letters.)
 - 2525 (18 Nov 2026, "ok"): the reassign reason must be at least 10 characters (same as late-mark waivers).
 - 2526 (18 Nov 2026, "ok"): "Everyone's pending" works by company or legal entity only; a location-only grant sees nothing.
 - 2527 to 2529 (18 Nov 2026), batch C, awaiting founder: a manager "ask HR to waive" request in a later batch; WFH dots from the actual check-in place; half day against half the shift, and above the last band = no band.
@@ -550,7 +550,7 @@ Because of its size, the batch is built in five parts, each with its own commits
 - 2646: derived approver groups are "holders of a key in the request's entity, department or location" (for example payroll.run.approve in this entity = the finance head). No free-form formulas. Suggested answer: yes.
 - 2647: old approval chains move into rules re-runnably, keyed on the chain id. "Hiring manager" becomes a new approver kind (the job's hiring manager). The old tables and endpoints are dropped in a later release than the data move. Suggested answer: yes.
 - 2648: the approval emails become company-editable notices per event (requested, reminder, escalated, approved, turned down, sent back) on 5.4 Notifications, for every request type. The old approval-email rows are copied onto the hiring types' events. Suggested answer: yes.
-- 2649: /v2/approvals redirects to /yx/approvals once its pending requests have moved, and /v2/offer-template redirects to the Letters offer templates when the offer-issue work merges. Both pages are then deleted. Suggested answer: yes.
+- 2649: /v2/approvals redirects to /yx/approvals once its pending requests have moved, and /v2/offer-template redirects to the Letters offer templates when the offer-issue work merges. Both pages are then deleted. Suggested answer: yes. (Updated 7 Dec 2026, answer check: redirects done; the unreachable /v2/approvals page is deleted 7 Dec 2026.)
   - Update (26 Nov 2026 merge): the /v2/approvals and /v2/offer-template redirects and the move of pending requests are already done by the retire-v2-console and offer-issue branches; 2647 and 2648 still stand for E2 (the chains as rules, the approval emails as notices).
 - 2650: Hiring › Approvals stays in the Hiring menu, but opens the same editor filtered to requisitions and offers (one editor, one engine). Suggested answer: yes.
 - 2651: back-dated pay. Each component gets "recalculate when" switches (salary change, joining date, LOP, statutory rule), with defaults from its flags. A trigger only drafts a worksheet; payroll still checks and approves it (maker-checker), and can discard it with a reason. Suggested answer: yes.
@@ -591,8 +591,8 @@ Because of its size, the batch is built in five parts, each with its own commits
 - 2520: the old {{recruiterName}} became {{signatory_name}} (who signs the letter). Suggested answer: keep it; an offer letter is signed by the entity's signatory, not the recruiter.
 - 2521: moved offer letters have "needs approval" off. Suggested answer: keep it; offers already go through the P03 offer route.
 - 2522: a moved template is switched on with its preview counted as seen by the system (the database requires a preview before "on"); a name HR already uses in Letters waits as a draft. Suggested answer: keep it, so offers keep their company text the day it moves.
-- 2523: the 6.1 Hiring e-sign switches now change the Letters offer templates' "person signs", under the hiring settings key (not letter.template.manage). Suggested answer: keep it until the issue step, then move the switch to Letters only.
-- 2524: until offers are issued as P05 letters, the offer email is made from the letter's text; letter fields other than the eight offer ones (and sections) drop out of the email. Suggested answer: accept; the next step issues the real letter.
+- 2523: the 6.1 Hiring e-sign switches now change the Letters offer templates' "person signs", under the hiring settings key (not letter.template.manage). Suggested answer: keep it until the issue step, then move the switch to Letters only. (Updated 7 Dec 2026, answer check: done: the switch is now in Settings › Letter templates only.)
+- 2524: until offers are issued as P05 letters, the offer email is made from the letter's text; letter fields other than the eight offer ones (and sections) drop out of the email. Suggested answer: accept; the next step issues the real letter. (Updated 7 Dec 2026, answer check: done: offers are issued as P05 letters.)
 
 **Builder questions (batch C items 15, 6 and 16, 18 Nov 2026), each with the default built:**
 - 2527: answer 2505 says a manager can only ask for a late-mark waiver. No "ask HR to waive" flow is built yet; managers do not see Late marks. Suggested answer: add a small request (the manager picks the days and a reason, HR waives from the same Late marks list) in a later batch.
@@ -724,7 +724,7 @@ Because of its size, the batch is built in five parts, each with its own commits
 - 2630-2632 (the 11 /v2 pages with no replacement, builder 1, 25 Nov):
   - 2630: /v2/approvals, /v2/offer-template and the approval-email list stay until the Enterprise approval rules editor (E2) replaces them.
     - Update (26 Nov 2026 merge): /v2/approvals and /v2/offer-template are retired (redirected) by the retire-v2-console and offer-issue branches. Only the approval-email list (Settings 5.4) and the hiring approval chains wait for E2.
-  - 2631: /v2 brand, campaigns, settings/easy-apply and settings/pipelines get YukthiX versions in a small hiring-settings batch right after batch G, then the old pages are deleted.
+  - 2631: /v2 brand, campaigns, settings/easy-apply and settings/pipelines get YukthiX versions in a small hiring-settings batch right after batch G, then the old pages are deleted. (Updated 7 Dec 2026, answer check: brand: no page, /v2/brand deleted (2698); campaigns: redirect only (2699).)
   - 2632: /v2 all-users, organizations, plans, platform-admins and system-logs move into the staff console with the platform screens, then the old pages are deleted.
 - Founder answers (25 Nov 2026, "ok for all"): 2630-2632 and 2660-2669 approved exactly as suggested; 2640-2658 (Enterprise plan, on feat/yukthix-retire-v2-settings) approved exactly as suggested.
 - G3 built (25 Nov 2026): Learning goes forward on PR #210's build (courses, catalogue, player, course builder, assignment rules, compliance, requests through Approvals, external training, trainers, sessions with QR check-in, the team view and the person's Learning tab); this branch's own G3a/G3b were reverted. Added on top: rating a session and the manager's training check (LRN-12), overdue timing by 2609 (company settings), results visible only per 2608, a classroom course completes only by attending, skills profile and suggestions (LRN-10, LRN-15), team skills (LRN-09), training needs and budgets (LRN-11), the committees' counts for HR (2620) and POSH awareness course completions in the annual report (2624).
@@ -821,7 +821,7 @@ Because of its size, the batch is built in five parts, each with its own commits
     - Kit (1): `LinksFrame` → check in T2-F whether a live page should use it; else drop it from the kit.
     - Growth (6): `RewardsScreen`, `PerksScreen` (wait for a rewards partner, 2603); `AiCourseDraftScreen` (AI work, 2607); `MyTestsScreen` (with the assessments question bank, 2677); `SkillsLibraryScreen` (one library in Settings › Performance, 2671: drop or point there); `EnrolmentSheet` → T2-C if Learning is touched, else with the next Learning pass.
     - Hiring (5): `InternalJobsPhone`, `ReferralsPhone`, `ScorecardPhone`, `TimesheetApprovalsPhone` → T2-H (phone); `AiInterviewReviewScreen` → the AI work.
-    - Ops (1): `StatutorySetupScreen` (CMP-02) stays parked with the payroll partner (2611).
+    - Ops (1): `StatutorySetupScreen` (CMP-02) stays parked with the payroll partner (2611). (Updated 7 Dec 2026, answer check: retired by 3023.)
     - Pay (2): `GroupHealthScreen` (PAY-43) and `RunReadinessScreen` stay out with the platform tools and partners (2658).
     - People (11, all phone): `AssetAcknowledgePhone`, `BfsiPhone`, `CertificateRequestPhone`, `ClearancePhone`, `DisabilityPhone`, `ExitInterviewPhone`, `MyDocumentsPhone`, `PreclearancePhone`, `ProfileChangePhone`, `ResignationPhone`, `WhoAccessedPhone` → T2-H.
     - Time (15, phone or kiosk): `AttendanceCalendarPhone`, `DayCardPhone`, `ExceptionsPhone`, `FieldVisitPhone`, `HybridPhone`, `LeaveHomePhone`, `MobileCheckInSheet`, `MyShiftsPhone`, `OpenShiftsPhone`, `PrefillPhone`, `StandbyPhone`, `TeamLeaveCalendarPhone`, `TeamTodayPhone` → T2-H; `HomeClockScreen` (its clock card is already on the live Home, `attendance.tsx:2460`) → T2-A makes the live Home use the screen or drops the wrapper; `D` is a date helper in `time/live/kit.tsx:28` that the guard mistakes for a screen → renamed in T2-A (no screen).
@@ -915,7 +915,7 @@ Because of its size, the batch is built in five parts, each with its own commits
   - 2661 kudos in reviews (M): missing. Kudos are live in Engage (kudos.service); the review screens show none. To build: the period's kudos on the review by value, as context, never scored, the person can hide one (2846).
   - The 5 live copies to re-wire to their designed screens (2411; design-live-guard.known.json liveCopies): CompCyclesScreen (Performance › Comp), PerformanceReportsScreen (Reports), PerformanceSetupScreen (Settings › Performance), PipsScreen (PIPs), ReviewerBlocksScreen (Reviewer blocks). Each page renders the designed screen with `live`, the copy is deleted, and the guard's known list shrinks; parts of a design with no API yet are left out, not faked (2847).
   - Order: the 5 re-wires first (no new answer needed), then 72's company default, 2661, 68, 70, 71. Each item: API, kit story first for any new need, web, P+N tests, endpoint permissions, new tables in rls-isolation, Settings pages in yx-nav, a manual test.
-- 2842: 68 "What is expected of me": what it shows and where. Suggested answer: under Performance › What is expected of me, read-only: the competencies set for the person's designation (or grade), each with its weight and behaviours, then the company's core values; no ratings; the manager sees the same page for each report.
+- 2842: 68 "What is expected of me": what it shows and where. Suggested answer: under Performance › What is expected of me, read-only: the competencies set for the person's designation (or grade), each with its weight and behaviours, then the company's core values; no ratings; the manager sees the same page for each report. (Updated 7 Dec 2026, answer check: competencies carry no weight (2880): the page shows the expected level and behaviours.)
 - 2843: 70 agenda templates: who makes them. Suggested answer: HR makes company templates in Settings › Performance; a manager may save their own; picking one fills the 1:1's agenda, which stays editable.
 - 2844: 71 goal templates and import: who uses them. Suggested answer: HR keeps goal templates (by department or designation) that anyone adding a goal can start from; a CSV import of goals for many people is for holders of the goal-setting key in scope, with a preview and a reason per refused row, like the competency import.
 - 2845: 72 the bell-curve guide as a company setting. Suggested answer: a company default guide (Settings › Performance, off by default) that fills a new calibration session's guide, still changeable per session; it never blocks sign-off.
@@ -999,7 +999,7 @@ Because of its size, the batch is built in five parts, each with its own commits
   - Order: 86, 78, 43 and the LinksFrame guard first (no answer needed), then 79, 80, 81, 82, 87, 77 after the answers.
 - 2884: 79 where a person's Home layout is kept. Suggested answer: in YukthiX per person (a small table, so it follows them to any device), with "Reset to company layout"; the company layout stays the role default; pinned widgets cannot be hidden.
 - 2885: 80 the rail's "last used" slot. Suggested answer: one slot below the areas with the last area opened that is not on the person's rail; kept in this browser like Ctrl K Recent; nothing shown until one is used.
-- 2886: 81 what "+ New" offers. Suggested answer: the drawn PLT-05 type picker with the request types the person may raise (leave, attendance correction, expense claim, helpdesk ticket, letter or certificate, and for managers a job request); picking one opens that type's live form; the full inline sheet with every form waits for the approvals pass.
+- 2886: 81 what "+ New" offers. Suggested answer: the drawn PLT-05 type picker with the request types the person may raise (leave, attendance correction, expense claim, helpdesk ticket, letter or certificate, and for managers a job request); picking one opens that type's live form; the full inline sheet with every form waits for the approvals pass. (Updated 7 Dec 2026, answer check: built for holders of the requisition key, not only managers.)
 - 2887: 82 moved pages. Suggested answer: in-app pages that moved show a stub for 6 months ("This page has moved to …", the link, and it opens the new page after 5 seconds); /v2 and outside links keep redirecting at once.
 - 2888: 87 About me. Suggested answer: optional, up to 500 characters, written by the person on their profile (no approval), seen by everyone who can open their profile; HR can clear it with a reason; never on exports.
 - 2889: 43 reusable rule groups (admin A3). Suggested answer: build grade and employment type now; when A3 groups exist, a template may also name a group.
@@ -1190,3 +1190,24 @@ Copilot design note (`copilot-design.md`, plan group 9) questions, 7 Dec 2026 (a
 - 3098: in chat apps, confirm only read answers and leave applications; everything else opens the app. Suggested answer: yes.
 - 3099: managers may ask who in their team is off, never why. Suggested answer: yes.
 - Founder answer (7 Dec 2026): "ok for all", after asking what the copilot is.
+
+
+## Answer check (7 Dec 2026; founder asked to re-check every recorded answer against the code; founder answers 3100 to 3112, "ok")
+
+Three read-only reviewers checked about 480 answers (2004 to 3099) against test/yukthix-main; main findings confirmed in the code. 0 answers built wrong; 2 answers wrong (2594, 2657), 5 conflicts, 11 stale lines (updated above), plus items to confirm.
+
+- 3100 (2323): the API refuses `notifyUserIds` on the HR apply-for-someone route; only the person applying for themselves may notify colleagues.
+- 3101 (2657, wrong): a payslip release date may not be later than the day before pay day; refused when saved, on the pay group and on one month's dates (wage-slip rules).
+- 3102 (2541): build it: a new offer letter template starts on "Accepts it".
+- 3103 (3074): Headcount and attrition uses the company minimum group setting (`analytics.min_group`), the same as the metric explorer; a company under the minimum sees its own whole-company total but no splits, on both pages.
+- 3104 (3097, replaces it): a platform list of approved AI providers, each recorded with no-training terms and processing region; by default any listed provider is allowed; a company may turn on "India only" (then no copilot until an India-hosted provider is listed). The default provider is not India-hosted.
+- 3105 (3098): chat-app copilot cards stay neutral (2876): "Leave request, 2 days", never the leave type.
+- 3106 (3078): scheduled reports go only to a work email; a recipient without one is skipped and the report owner is told. Builder checks how logins are set up first.
+- 3107 (2439): candidate erasure also removes their survey answers, including copies in the bin.
+- 3108 (2592): Settings warns when a workplace with 10 or more people has no committee of its own; the lawyer confirms POSH section 4(1).
+- 3109 (2577 vs 2594; 2594 wrong): the PPL-33 "my data" export exists. The author gets "private notes I wrote" in their export now; whether the subject must get them is a lawyer question, until then they do not.
+- 3110 (2870): the timesheet second approver stays inside timesheet line approvals (not the approvals engine), no while-away handover unless a customer asks.
+- 3111 (2360): a one-time recovery code may be used for the salary step-up. Keep.
+- 3112 (2510): no real company data exists anywhere yet, so removing the /v2 holiday script was safe.
+- For the CA: the PF ceiling ₹25,000 from 17 Sep 2026 still needs an official source; checklist item 56 reworded (FBP claims not taxed until the CA confirms).
+- Founder answer (7 Dec 2026): "ok for 3100-3112".
