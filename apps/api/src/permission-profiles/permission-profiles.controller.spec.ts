@@ -50,7 +50,7 @@ describe('PermissionProfilesController', () => {
   });
 
   it('GET /organizations/permission-profiles/assignable-permissions delegates to assignablePermissions', async () => {
-    const result = await controller.assignablePermissions();
+    const result = await controller.assignablePermissions(tenant);
     expect(service.assignablePermissions).toHaveBeenCalled();
     expect(result).toEqual([{ key: 'pipeline:manage', description: 'Manage pipeline' }]);
   });

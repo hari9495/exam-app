@@ -31912,6 +31912,45 @@
                     "note": "Kit: settings-automations.test (the toggle on by default, off when switched off, saved as off; the live summary; links only when the viewer may open them; no rule catalogue or gallery link; no sample toggles). Web: the nav entry and its front doors; the settings home counts 7 Organisation pages. Walk 4 Dec 2026 (headless Chrome 1278 x 635, own API and web; admin and employee): 19 of 19. Found and fixed in the walk: 'Rule catalogue › Open policies' opened Time & Leave's policies page (not a rule catalogue; the link is left out until a live catalogue exists); the template gallery link never showed (not a menu page; Workflows opens it); the drawn summary named rule approvals and limits the page does not have (now a one-line summary of what it holds, and the page fits); the shared 'unsaved changes' pill sat below the window on desktop on every settings page longer than the window (a prototype-frame offset; it now keeps 16 px above the bottom). Not changed: while a change is unsaved the shared save bar sits after the content (the pill keeps Save in view)."
           },
           {
+                    "id": "MT-103-OBJECT-BUILDER",
+                    "area": "Custom objects part 1 (item 103), 4 Dec 2026",
+                    "screen": "Settings › Custom objects (object builder)",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test",
+                    "steps": [
+                              "New object: name \"Uniform issue\", scope \"Follows the person\"; add it.",
+                              "Add fields: Employee (Person, required), Item (Short text, Internal, Filter and sort), Blood group (Short text).",
+                              "Type the label \"Medical fitness\" for a new field with class Internal.",
+                              "Set Blood group to Special; on Scope model pick Employee as the person and Item as the title; Publish.",
+                              "After publishing try to change the scope model, the person field, a field type, and lower Blood group to Internal.",
+                              "Try a 5th \"Filter and sort\" field, a Unique field on a Special field, and a Special field as the title.",
+                              "Retire the object."
+                    ],
+                    "expected": "Step 1: toast \"Object added as a draft\"; draft badge. Step 3: \"Set the class to Special\" and Save field disabled. Step 4: toast \"Published: the new version is live\"; badge Published v1; Open records shows. Step 5: scope and person are locked; the type is locked; the class cannot go down (refused naming the field). Step 6: each refused with the limit in plain words. Step 7: Retired badge; Save draft and Publish gone; records still open for reading.",
+                    "stories": [],
+                    "note": "Positive and negative. Builder walk 4 Dec 2026 (headless Chrome, 1278 x 635, own servers and database): steps 1, 3, 4, 7 as expected, no page scroll (walk15). Steps 5 and 6 by apps/api/src/custom-objects/object-rules.spec.ts and apps/api/test/custom-objects.e2e-spec.ts."
+          },
+          {
+                    "id": "MT-103-OBJECT-RECORDS-ACCESS",
+                    "area": "Custom objects part 1 (item 103), 4 Dec 2026",
+                    "screen": "Custom object records (/yx/objects/<key>) and one record",
+                    "url": "http://localhost:3000/yx/objects/uniform_issue",
+                    "account": "System Admin admin@demo-org.test; HR Admin hr@demo-org.test (no object key, then with obj.uniform_issue.view scoped to Chennai); Divya panel@demo-org.test; a role with obj.uniform_issue.special; the admin acting for Divya.",
+                    "steps": [
+                              "As the admin add a record for Divya (Item Helmet, Blood group O+) and one for an employee in another entity.",
+                              "As HR with no key open the object.",
+                              "Give HR Admin obj.uniform_issue.view scoped to the Chennai location; open the list; filter Item = Helmet; open a record outside Chennai by its link.",
+                              "As Divya open the object.",
+                              "As the Special key holder open Divya's record.",
+                              "Field access: set HR Admin · Uniform issue · Item to Hidden; as HR open the list and filter by Item.",
+                              "Act for Divya and open the object; try to add a record.",
+                              "Add a second record with the same value in a Unique field."
+                    ],
+                    "expected": "Step 1: toast \"Record added\". Step 2: only their own records (none); no others. Step 3: only Chennai people's records; Blood group Masked; the outside record 404. Step 4: her own Helmet record, read only (self-service off), Blood group Masked (Special stays masked for the person). Step 5: O+ in full; the opening is audited. Step 6: Item hidden in list and record; the filter on Item is refused. Step 7: refused, and no write while acting. Step 8: refused \"already used\".",
+                    "stories": [],
+                    "note": "Positive and negative. Walk 4 Dec 2026: steps 1, 2, 4, 7 (Divya 1 row, read only, Blood group dash; acting list 403 and write 403 because acting never counts as the person). Steps 3, 5, 6, 8 and another company 404, wrong key 403, each scope model, each class to each audience, inference through filters, unique races and RLS writes by apps/api/test/custom-objects.e2e-spec.ts (12 tests) and field-access-review.e2e-spec.ts."
+          },
+          {
                     "id": "MT-ANL04-METRIC-EXPLORER-LIVE",
                     "area": "Report builder part 1 (item 105, answers 2694, 3074-3079): the metric layer and Analytics › Metric explorer (ANL-04): governed metrics on the viewer's own scope, governed splits through field access, small groups and small results hidden with secondary suppression, the company's minimum group (Settings › Directory & privacy)",
                     "screen": "Analytics › Metric explorer; Settings › People & Access › Directory & privacy (Transparency and analytics)",

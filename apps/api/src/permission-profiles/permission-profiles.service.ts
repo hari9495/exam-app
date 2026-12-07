@@ -33,9 +33,17 @@ export class PermissionProfilesService {
     private readonly audit: AuditService,
   ) {}
 
-  // The catalog a profile editor may pick from -- not tenant-scoped (see assignable-permissions.ts).
-  async assignablePermissions(): Promise<AssignablePermission[]> {
-    return assignablePermissions(this.prisma);
+  // The catalog a profile editor may pick from: the global catalog plus, for the company, the keys generated for its
+  // live custom objects (item 103: obj.<key>.view / create / edit / delete / special, under the object's name).
+  async assignablePermissions(context?: TenantContext): Promise<AssignablePermission[]> {
+    return [...(await assignablePermissions(this.prisma)), ...(context ? await this.objectKeys(context) : [])];
+  }
+
+  private async objectKeys(context: TenantContext): Promise<AssignablePermission[]> {
+    if (!context.organizationId) return [];
+    const objects = (await this.tenantPrisma.forTenant(context, (tx) => tx.customObject?.findMany({ where: { organizationId: context.organizationId as string, status: 'active' }, select: { key: true, label: true } }))) ?? [];
+    const words: Record<string, string> = { view: 'see records of', create: 'add records to', edit: 'change records of', delete: 'delete records of', special: 'read Special and statutory fields of' };
+    return objects.flatMap((o) => Object.entries(words).map(([a, w]) => ({ key: `obj.${o.key}.${a}`, description: `${o.label}: ${w} this object` })));
   }
 
   async list(context: TenantContext): Promise<PermissionProfileDto[]> {
@@ -55,7 +63,7 @@ export class PermissionProfilesService {
   }
 
   async create(context: TenantContext, actorUserId: string, dto: UpsertPermissionProfileDto): Promise<PermissionProfileDto> {
-    await this.validatePermissions(dto.permissions);
+    await this.validatePermissions(dto.permissions, context);
     const fieldPermissions = this.validateFieldPermissions(dto.fieldPermissions);
 
     let created: PermissionProfile;
@@ -87,7 +95,7 @@ export class PermissionProfilesService {
 
   async update(context: TenantContext, actorUserId: string, id: string, dto: UpdatePermissionProfileDto): Promise<PermissionProfileDto> {
     if (dto.permissions !== undefined) {
-      await this.validatePermissions(dto.permissions);
+      await this.validatePermissions(dto.permissions, context);
     }
     const fieldPermissions = dto.fieldPermissions !== undefined ? this.validateFieldPermissions(dto.fieldPermissions) : undefined;
 
@@ -175,8 +183,9 @@ export class PermissionProfilesService {
 
   // permissions must be a subset of the assignable catalog: reject a non-assignable key (even if
   // it's a real permission) and reject any key the Permission catalog doesn't recognize at all.
-  private async validatePermissions(permissions: string[]): Promise<void> {
-    const catalog = await assignablePermissions(this.prisma);
+  private async validatePermissions(permissions: string[], context?: TenantContext): Promise<void> {
+    // Only a profile naming an object key reads the company's objects.
+    const catalog = await this.assignablePermissions(permissions.some((k) => k.startsWith('obj.')) ? context : undefined);
     const catalogKeys = new Set(catalog.map((p) => p.key));
     for (const key of permissions) {
       if (!isAssignableKey(key)) {

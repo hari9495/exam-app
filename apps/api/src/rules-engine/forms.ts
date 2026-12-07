@@ -162,12 +162,13 @@ export function formSchema(def: Pick<FormDef, 'sections'>): FieldDef[] {
 }
 
 /** Checks a form definition from outside (an admin's save). Throws RuleError with a plain message. */
-export function parseForm(input: unknown, o: { allowQuestionnaires?: boolean; /** A file answer (an id of the upload pipeline): only forms whose module stores and scans it. */ allowFiles?: boolean } = {}): FormDef {
+export function parseForm(input: unknown, o: { allowQuestionnaires?: boolean; /** A file answer (an id of the upload pipeline): only forms whose module stores and scans it. */ allowFiles?: boolean; /** A caller with its own, larger limits (custom objects: 200 fields, 200 choices). */ limits?: Partial<Record<keyof typeof FORM_LIMITS, number>> } = {}): FormDef {
+  const L = { ...FORM_LIMITS, ...o.limits };
   if (input === undefined || input === null) return EMPTY_FORM;
   if (!isObj(input)) throw new RuleError('The form is not in the expected shape.');
   onlyKeys(input, ['sections', 'rules'], 'The form');
   const rawSections = input.sections ?? [];
-  if (!Array.isArray(rawSections) || rawSections.length > FORM_LIMITS.sections) throw new RuleError(`A form has up to ${FORM_LIMITS.sections} sections.`);
+  if (!Array.isArray(rawSections) || rawSections.length > L.sections) throw new RuleError(`A form has up to ${L.sections} sections.`);
   const keys = new Map<string, FormField>();
   const sections: FormSection[] = rawSections.map((s) => {
     if (!isObj(s)) throw new RuleError('A section is not in the expected shape.');
@@ -179,11 +180,11 @@ export function parseForm(input: unknown, o: { allowQuestionnaires?: boolean; /*
       return { id: s.id, title: text(s.title, 'A section title', 120, true), columns, fields: [], questionnaireId: s.questionnaireId };
     }
     if (!Array.isArray(s.fields)) throw new RuleError('A section has no fields list.');
-    const fields = s.fields.map((f) => parseField(f, keys));
+    const fields = s.fields.map((f) => parseField(f, keys, L.options));
     if (!o.allowFiles && fields.some((f) => f.type === 'file')) throw new RuleError('This form cannot ask for files.');
     return { id: s.id, title: text(s.title, 'A section title', 120, true), titles: langs(s.titles, 'A section title'), columns, fields };
   });
-  if (keys.size > FORM_LIMITS.fields) throw new RuleError(`A form has up to ${FORM_LIMITS.fields} fields.`);
+  if (keys.size > L.fields) throw new RuleError(`A form has up to ${L.fields} fields.`);
   // Formulas and dependent lists may point only at fields that exist (checked once every key is known).
   const refs = (x: Formula): string[] => x.args.flatMap((a) => ('op' in a ? refs(a) : 'field' in a ? [a.field] : []));
   for (const f of keys.values()) if (f.type === 'formula') f.formula = parseFormula(f.formula, keys);
@@ -231,7 +232,7 @@ export function parseForm(input: unknown, o: { allowQuestionnaires?: boolean; /*
   return { sections, rules };
 }
 
-function parseField(x: unknown, keys: Map<string, FormField>): FormField {
+function parseField(x: unknown, keys: Map<string, FormField>, maxOptions: number = FORM_LIMITS.options): FormField {
   if (!isObj(x)) throw new RuleError('A field is not in the expected shape.');
   onlyKeys(x, ['key', 'type', 'label', 'labels', 'help', 'required', 'sensitive', 'min', 'max', 'options', 'dependsOn', 'optionsBy', 'formula', 'width'], 'A field');
   if (typeof x.key !== 'string' || !FIELD_KEY.test(x.key) || x.key.includes('.')) throw new RuleError('A field key is lower case letters, digits and _ (up to 40).');
@@ -252,7 +253,7 @@ function parseField(x: unknown, keys: Map<string, FormField>): FormField {
   }
   if (f.min !== undefined && f.max !== undefined && f.min > f.max) throw new RuleError(`"${f.label}": the smallest value is above the largest.`);
   if (type === 'choice' || type === 'multi_choice') {
-    if (!Array.isArray(x.options) || !x.options.length || x.options.length > FORM_LIMITS.options) throw new RuleError(`"${f.label}" needs 1 to ${FORM_LIMITS.options} choices.`);
+    if (!Array.isArray(x.options) || !x.options.length || x.options.length > maxOptions) throw new RuleError(`"${f.label}" needs 1 to ${maxOptions} choices.`);
     const seen = new Set<string>();
     f.options = x.options.map((op) => {
       if (!isObj(op)) throw new RuleError(`"${f.label}": a choice is not in the expected shape.`);
@@ -271,7 +272,7 @@ function parseField(x: unknown, keys: Map<string, FormField>): FormField {
     if (type !== 'choice' || typeof x.dependsOn !== 'string') throw new RuleError(`Only a pick-list can depend on another field ("${f.label}").`);
     f.dependsOn = x.dependsOn;
     if (!isObj(x.optionsBy)) throw new RuleError(`"${f.label}": list the values offered under each choice.`);
-    f.optionsBy = Object.fromEntries(Object.entries(x.optionsBy).slice(0, FORM_LIMITS.options)) as Record<string, string[]>;
+    f.optionsBy = Object.fromEntries(Object.entries(x.optionsBy).slice(0, maxOptions)) as Record<string, string[]>;
   }
   if (type === 'formula') f.formula = x.formula as Formula; // checked once every key is known
   if (x.width === 'half') f.width = 'half';

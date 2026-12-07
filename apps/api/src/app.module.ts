@@ -125,6 +125,7 @@ import { StatutoryModule } from './statutory/statutory.module';
 import { RulesAdminModule } from './rules-admin/rules-admin.module';
 import { RequestTypesModule } from './request-types/request-types.module';
 import { FieldAccessModule } from './field-access/field-access.module';
+import { CustomObjectsModule } from './custom-objects/custom-objects.module';
 import { WorkflowsModule } from './workflows/workflows.module';
 import { DEFAULT_THROTTLE_LIMIT } from './rate-limit-tiers';
 import { FailOpenThrottlerGuard } from './fail-open-throttler.guard';
@@ -253,6 +254,7 @@ import { SentryShutdownFlush } from './sentry-shutdown.provider';
     RulesAdminModule,
     RequestTypesModule,
     FieldAccessModule,
+    CustomObjectsModule,
     WorkflowsModule,
     WorkspaceModule,
   ],

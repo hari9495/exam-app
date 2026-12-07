@@ -4,14 +4,34 @@ import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-struc
 import { todayIst } from '../org-structure/org-validation';
 import { EmployeeHistoryService, type Viewer } from '../employee-history/employee-history.service';
 import { Prisma } from '@prisma/client';
+import { objectGovernedField, parseObjectDefinition } from '../custom-objects/object-rules';
 import { CUSTOM, GOVERNED_FIELDS, NO_CAP, capFor, ceilingOf, customField, effective, fieldOf, floorName, isCustomKey, isOpening, roleCounts, type Audience, type Cap, type GovernedField, type Level, type Reach, type Relation } from './field-access-rules';
 
 /** Answers what the viewer gets on each governed field of one record: the lower of their baseline and the company cap. */
 export type FieldGate = (field: string, baseline: Level) => Level;
 const OPEN: FieldGate = (_f, b) => b;
-/** Built-in fields are stored by key; custom fields (answer 3061) as source 'custom' with the definition id. */
-const stored = (field: string) => (isCustomKey(field) ? { fieldSource: 'custom', fieldKey: field.slice(CUSTOM.length) } : { fieldSource: 'builtin', fieldKey: field });
-const named = (r: { fieldSource: string; fieldKey: string }) => (r.fieldSource === 'custom' ? `${CUSTOM}${r.fieldKey}` : r.fieldKey);
+/**
+ * Built-in fields are stored by key; custom fields (answer 3061) as source 'custom' with the definition id; custom object
+ * fields (item 103) as source 'object' with "<object key>.<field key>".
+ */
+const OBJ = 'obj:';
+const stored = (field: string) =>
+  isCustomKey(field) ? { fieldSource: 'custom', fieldKey: field.slice(CUSTOM.length) } : field.startsWith(OBJ) ? { fieldSource: 'object', fieldKey: field.slice(OBJ.length) } : { fieldSource: 'builtin', fieldKey: field };
+const named = (r: { fieldSource: string; fieldKey: string }) => (r.fieldSource === 'custom' ? `${CUSTOM}${r.fieldKey}` : r.fieldSource === 'object' ? `${OBJ}${r.fieldKey}` : r.fieldKey);
+/** The governed fields of the company's live objects (their published versions), optionally only these object keys. */
+async function objectFields(tx: Tx, org: string, only?: readonly string[]): Promise<GovernedField[]> {
+  const objects = await tx.customObject.findMany({ where: { organizationId: org, status: 'active', ...(only ? { key: { in: [...only] } } : {}) }, orderBy: { label: 'asc' } });
+  const versions = objects.length ? await tx.customObjectVersion.findMany({ where: { organizationId: org, OR: objects.map((o) => ({ objectId: o.id, version: o.publishedVersion ?? -1 })) } }) : [];
+  return objects.flatMap((o) => {
+    const v = versions.find((x) => x.objectId === o.id && x.version === o.publishedVersion);
+    if (!v) return [];
+    try {
+      return parseObjectDefinition(v.definition).fields.map((f) => objectGovernedField(o, f));
+    } catch {
+      return [];
+    }
+  });
+}
 const keysOf = (json: string): string[] => {
   try {
     const k = JSON.parse(json);
@@ -78,18 +98,10 @@ export class FieldAccessService {
    */
   async gates(tx: Tx, c: CompanyContext, v: Viewer, employeeIds: readonly string[]): Promise<Map<string, FieldGate>> {
     const ids = [...new Set(employeeIds)];
-    const caps = await this.caps(tx, c.organizationId);
-    if (!caps.size || !ids.length) return new Map(ids.map((id) => [id, OPEN]));
+    const ctx = ids.length ? await this.context(tx, c, v) : null;
+    if (!ctx) return new Map(ids.map((id) => [id, OPEN]));
     const org = c.organizationId;
-    const own = await this.history.ownEmployeeId(tx, c, v);
-    const roles = await this.roles(tx, org, v.userId);
-    // The keys of every role with a row, so a role without the field's key never counts (review N1).
-    const capRoles = [...new Set([...caps.keys()].map((k) => k.slice(k.indexOf('|') + 1)).filter((a) => a.startsWith('role:')).map((a) => a.slice(5)))];
-    const roleKeys = new Map((await tx.permissionProfile.findMany({ where: { organizationId: org, id: { in: capRoles } }, select: { id: true, permissionsJson: true } })).map((p) => [p.id, keysOf(p.permissionsJson)]));
-    // The company's own fields with a cap (their class gives the keys that open them).
-    const customIds = [...new Set([...caps.keys()].map((k) => k.slice(0, k.indexOf('|'))).filter(isCustomKey).map((k) => k.slice(CUSTOM.length)))];
-    const customs = new Map((customIds.length ? await tx.customFieldDefinition.findMany({ where: { organizationId: org, id: { in: customIds }, entityType: 'employee' }, select: { id: true, label: true, dataClass: true, fieldType: true } }) : []).map((d) => [`${CUSTOM}${d.id}`, customField(d)]));
-    const admin = Boolean(v.userId && (await tx.user.findFirst({ where: { id: v.userId, organizationId: org }, select: { role: true } }))?.role === 'org_admin');
+    const { own } = ctx;
     let managed = new Set<string>();
     const entity = new Map<string, string | null>();
     if (own) {
@@ -106,21 +118,62 @@ export class FieldAccessService {
     const out = new Map<string, FieldGate>();
     for (const id of ids) {
       const self = own === id;
-      const rel: Relation = {
-        self,
-        manager: managed.has(id),
-        sameEntity: Boolean(own && !self && entity.get(own) && entity.get(own) === entity.get(id)),
-        roles,
-        // Acting for someone else (impersonation, a support session) never widens: the strictest row applies.
-        acting: v.actingForOther,
-        admin,
-      };
-      out.set(id, (field, baseline) => {
-        const f = fieldOf(field) ?? customs.get(field);
-        return f ? effective(baseline, capFor(field, rel, caps, f.baseKeys, roleKeys)) : baseline;
-      });
+      out.set(id, ctx.make({ self, manager: managed.has(id), sameEntity: Boolean(own && !self && entity.get(own) && entity.get(own) === entity.get(id)) }));
     }
     return out;
+  }
+
+  /**
+   * Item 103: the gates for custom object records. A record about a person is related to the viewer as that person is
+   * (self, manager, same entity); any other record by its own legal entity (never "self" or "manager").
+   */
+  async recordGates(tx: Tx, c: CompanyContext, v: Viewer, rows: readonly { id: string; personId: string | null; legalEntityId: string | null }[]): Promise<Map<string, FieldGate>> {
+    const out = new Map<string, FieldGate>();
+    const byPerson = await this.gates(tx, c, v, rows.flatMap((r) => (r.personId ? [r.personId] : [])));
+    const loose = rows.filter((r) => !r.personId);
+    const ctx = loose.length ? await this.context(tx, c, v) : null;
+    const ownEntity = ctx?.own ? (await tx.employment.findFirst({ where: { organizationId: c.organizationId, employeeId: ctx.own }, orderBy: { joinedOn: 'desc' }, select: { legalEntityId: true } }))?.legalEntityId ?? null : null;
+    for (const r of rows) {
+      if (r.personId) out.set(r.id, byPerson.get(r.personId) ?? OPEN);
+      else out.set(r.id, ctx ? ctx.make({ self: false, manager: false, sameEntity: Boolean(ownEntity && ownEntity === r.legalEntityId) }) : OPEN);
+    }
+    return out;
+  }
+
+  /** The System Admin audience's gate, with no one signed in (the whole-company export, scheduled or started). */
+  async adminGate(tx: Tx, c: CompanyContext): Promise<FieldGate> {
+    const ctx = await this.context(tx, c, { userId: null, grants: new Set(), scopes: new Map(), actingForOther: false }, true);
+    return ctx ? ctx.make({ self: false, manager: false, sameEntity: false }) : OPEN;
+  }
+
+  /** What every gate needs once per viewer: the caps, the viewer's roles, the roles' keys and the fields' definitions. */
+  private async context(tx: Tx, c: CompanyContext, v: Viewer, asAdmin = false) {
+    const caps = await this.caps(tx, c.organizationId);
+    if (!caps.size) return null;
+    const org = c.organizationId;
+    const own = await this.history.ownEmployeeId(tx, c, v);
+    const roles = await this.roles(tx, org, v.userId);
+    // The keys of every role with a row, so a role without the field's key never counts (review N1).
+    const capRoles = [...new Set([...caps.keys()].map((k) => k.slice(k.indexOf('|') + 1)).filter((a) => a.startsWith('role:')).map((a) => a.slice(5)))];
+    const roleKeys = new Map((await tx.permissionProfile.findMany({ where: { organizationId: org, id: { in: capRoles } }, select: { id: true, permissionsJson: true } })).map((p) => [p.id, keysOf(p.permissionsJson)]));
+    // The company's own fields with a cap (their class gives the keys that open them).
+    const customIds = [...new Set([...caps.keys()].map((k) => k.slice(0, k.indexOf('|'))).filter(isCustomKey).map((k) => k.slice(CUSTOM.length)))];
+    const customs = new Map((customIds.length ? await tx.customFieldDefinition.findMany({ where: { organizationId: org, id: { in: customIds }, entityType: 'employee' }, select: { id: true, label: true, dataClass: true, fieldType: true } }) : []).map((d) => [`${CUSTOM}${d.id}`, customField(d)]));
+    // The custom object fields with a cap (item 103): their class, floor and the key that opens them.
+    const objectKeys = [...new Set([...caps.keys()].map((k) => k.slice(0, k.indexOf('|'))).filter((k) => k.startsWith(OBJ)).map((k) => k.slice(OBJ.length, k.indexOf('.'))))];
+    for (const f of objectKeys.length ? await objectFields(tx, org, objectKeys) : []) customs.set(f.key, f);
+    const admin = asAdmin || Boolean(v.userId && (await tx.user.findFirst({ where: { id: v.userId, organizationId: org }, select: { role: true } }))?.role === 'org_admin');
+    return {
+      own,
+      make: (r: { self: boolean; manager: boolean; sameEntity: boolean }): FieldGate => {
+        // Acting for someone else (impersonation, a support session) never widens: the strictest row applies.
+        const rel: Relation = { ...r, roles, acting: v.actingForOther, admin };
+        return (field, baseline) => {
+          const f = fieldOf(field) ?? customs.get(field);
+          return f ? effective(baseline, capFor(field, rel, caps, f.baseKeys, roleKeys)) : baseline;
+        };
+      },
+    };
   }
 
   // ------------------------------------------------------------------------------------------ admin
@@ -173,7 +226,7 @@ export class FieldAccessService {
   /** The built-in fields, then the company's own live employee fields (answer 3061). */
   private async fields(tx: Tx, org: string): Promise<GovernedField[]> {
     const defs = await tx.customFieldDefinition.findMany({ where: { organizationId: org, entityType: 'employee', archivedAt: null }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { id: true, label: true, dataClass: true, fieldType: true } });
-    return [...GOVERNED_FIELDS, ...defs.map(customField)];
+    return [...GOVERNED_FIELDS, ...defs.map(customField), ...(await objectFields(tx, org))];
   }
 
   private async check(tx: Tx, org: string, dto: { field: string; audience: string; level: Level; reach: Reach }) {

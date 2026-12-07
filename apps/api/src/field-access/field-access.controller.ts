@@ -19,7 +19,7 @@ const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.t
 
 export class FieldAccessPreviewDto {
   @IsString()
-  @Matches(new RegExp(`^(${GOVERNED_FIELDS.map((f) => f.key).join('|')}|custom:[0-9a-f-]{36})$`), { message: 'field is a built-in field or custom:<id>' })
+  @Matches(new RegExp(`^(${GOVERNED_FIELDS.map((f) => f.key).join('|')}|custom:[0-9a-f-]{36}|obj:[a-z][a-z0-9_]{1,39}\\.[a-z][a-z0-9_]{0,39})$`), { message: 'field is a built-in field, custom:<id> or obj:<object>.<field>' })
   field!: string;
 
   @IsString()
