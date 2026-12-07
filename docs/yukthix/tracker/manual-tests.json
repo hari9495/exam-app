@@ -32068,5 +32068,98 @@
                     "expected": "It says the export includes people's personal details as the company's own data, so only a System Admin can start it.",
                     "stories": [],
                     "note": "Walk 7 Dec 2026: shown (walk16). Kit test in account-live.test.tsx."
+          },
+          {
+                    "id": "MT-103-ROLE-LAYOUTS",
+                    "area": "Custom objects part 3 (item 103), 7 Dec 2026",
+                    "screen": "Settings › Objects › page layout (PLT-23): Layout for, Rules, Preview as role",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test; a user whose only object role is a Fleet clerk role (view, add, change vans); a second company admin.",
+                    "steps": [
+                              "As the System Admin open the van page layout, pick Fleet clerk under Layout for, lock Colour and add a rule \"Require Colour when Plate starts KA99\"; save.",
+                              "As the clerk add a van with plate KA99… and no colour; then with a colour.",
+                              "As the clerk open a saved van and try to change the colour; as the System Admin change it.",
+                              "Try to hide or lock a required field (Plate) with a rule.",
+                              "Choose Preview as role → Fleet clerk; then Use the default layout.",
+                              "Close Owner note to the clerk role in Field access, put it on the clerk layout, and open a van as the clerk."
+                    ],
+                    "expected": "Step 1: saved with a toast. Step 2: the first add says Colour is required; the second saves. Step 3: the clerk is refused (\"Locked on this object's page layout\"), the admin saves. Step 4: refused, a required field stays on the page. Step 5: the preview lists every field with its level and why (access or layout), and never opens a record; reset returns the clerk to the default layout, audited. Step 6: the owner note stays hidden: a layout never shows what field access hides.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-3.e2e-spec.ts (layouts per role) and custom-objects-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-RECORD-HISTORY",
+                    "area": "Custom objects part 3 (item 103), 7 Dec 2026",
+                    "screen": "A custom object record: History",
+                    "url": "http://localhost:3000/yx/objects/van",
+                    "account": "System Admin admin@demo-org.test; a user whose only object role is a Fleet clerk role (view, add, change vans); a second company admin.",
+                    "steps": [
+                              "As the System Admin change a van's colour and owner note; open History.",
+                              "As the clerk (Colour capped to Hidden for the role) open the same van's History."
+                    ],
+                    "expected": "Step 1: who, when, and colour White → Red; the owner note (Confidential) shows \"changed\" with no values. Step 2: colour shows \"changed\" only; no old or new value anywhere. Person, place, link and file fields always show \"changed\" only.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-3.e2e-spec.ts (history).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-LINK-PICKER",
+                    "area": "Custom objects part 3 (item 103), 7 Dec 2026",
+                    "screen": "A record form: a link, place or cost centre field",
+                    "url": "http://localhost:3000/yx/objects/van",
+                    "account": "System Admin admin@demo-org.test; a user whose only object role is a Fleet clerk role (view, add, change vans); a second company admin.",
+                    "steps": [
+                              "Open New van and type part of a site name in Site; then Show more matches…",
+                              "In a link field type part of a title, and type % and _.",
+                              "As a user who cannot read the linked object, open the same picker."
+                    ],
+                    "expected": "Step 1: 20 matches at a time, more on Show more matches. Step 2: % and _ are matched literally. Step 3: refused; no titles shown.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-3.e2e-spec.ts (picker).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-LIST-VIEWS-IMPORT",
+                    "area": "Custom objects part 3 (item 103), 7 Dec 2026",
+                    "screen": "Object list (PLT-26): search, Filter, Views, Columns, Import",
+                    "url": "http://localhost:3000/yx/objects/van",
+                    "account": "System Admin admin@demo-org.test; a user whose only object role is a Fleet clerk role (view, add, change vans); a second company admin.",
+                    "steps": [
+                              "Search by plate; filter Colour = White; hide a column; Save view as \"White vans\"; reload and pick the view.",
+                              "As a non System Admin try to share a view; save two views with the same name.",
+                              "Import: download the template, upload a CSV with one bad row, Check file.",
+                              "Fix the row, Check file, Import N records.",
+                              "Upload a file over 1 MB or over 500 rows."
+                    ],
+                    "expected": "Step 1: the list, filter and columns come back with the view. Step 2: sharing is System Admin only; the second name clashes. Step 3: row errors listed, nothing saved. Step 4: all rows saved, a toast, audited, History says via import. Step 5: refused with the limit named.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-3.e2e-spec.ts (list search and views, import) and custom-objects-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-RELATIONSHIPS-STARTERS",
+                    "area": "Custom objects part 3 (item 103), 7 Dec 2026",
+                    "screen": "Settings › Objects builder (PLT-22): Relationships and Starters tabs",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test; a user whose only object role is a Fleet clerk role (view, add, change vans); a second company admin.",
+                    "steps": [
+                              "Open the Trip object, Relationships tab; Add relationship.",
+                              "Open Starters and use Vehicle."
+                    ],
+                    "expected": "Step 1: links out of Trip and links into it from other objects are drawn; Add relationship opens a new link field. Step 2: a Vehicle draft is created with its fields and opens; nothing is published until Publish.",
+                    "stories": [],
+                    "note": "Positive. Automated: custom-objects-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
           }
 ]
