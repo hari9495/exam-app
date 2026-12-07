@@ -36,6 +36,8 @@ export interface ReportSourceInfo {
   label: string;
   measures: MetricInfo[];
   columns: ReportColumnInfo[];
+  /** Rows open people's records: only with a record key for this source; figures need the analytics key only. */
+  rows?: boolean;
 }
 export interface ReportCatalogue {
   minGroup: number;
@@ -86,6 +88,8 @@ export type ReportResult =
             values: Record<string, number | null>;
           };
       groups: (Hidden | Shown)[];
+      /** Groups under the minimum were left out (not even their names are sent). */
+      someHidden?: boolean;
       months: { month: string; value: number | null; hidden: boolean }[] | null;
     }
   | {
@@ -247,7 +251,9 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
     }
   };
   const small = d
-    ? `Groups under ${d.minGroup} people show no figure; with one group hidden, the next smallest is hidden too.`
+    ? d.kind === "grouped" && d.someHidden
+      ? `Some groups had fewer than ${d.minGroup} people and are left out (with one left out, the next smallest is too), so no one person can be picked out.`
+      : `Groups under ${d.minGroup} people show no figure; with one group hidden, the next smallest is hidden too.`
     : "";
   const scopeWord = d
     ? d.kind === "grouped" && d.total.hidden
@@ -365,7 +371,9 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
               }
               options={[
                 { value: "grouped", label: "Figures" },
-                { value: "detail", label: "Rows" },
+                ...(s.rows === false
+                  ? []
+                  : [{ value: "detail" as const, label: "Rows" }]),
               ]}
             />
           </FormField>

@@ -78,6 +78,7 @@ describe("Report builder part 2: built reports", () => {
       values?: Record<string, number | null>;
     }[];
     minGroup: number;
+    someHidden?: boolean;
     scope: { people: number | null; companyWide: boolean };
   };
   type Detail = {
@@ -95,11 +96,13 @@ describe("Report builder part 2: built reports", () => {
         .filter((g) => !g.hidden)
         .map((g) => [g.names.join(" · "), g.values![m]]),
     );
-  const hidden = (s: Grouped) =>
-    s.groups
-      .filter((g) => g.hidden)
-      .map((g) => g.names.join(" · "))
-      .sort();
+  // Review SHOULD 4: hidden groups are left out entirely (no names); only that some were is said.
+  const leftOut = (s: Grouped, names: string[]) => {
+    expect(s.someHidden).toBe(true);
+    expect(s.groups.every((g) => !g.hidden)).toBe(true);
+    const seen = s.groups.map((g) => g.names.join(" · "));
+    for (const n of names) expect(seen).not.toContain(n);
+  };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
@@ -635,6 +638,94 @@ describe("Report builder part 2: built reports", () => {
     await refused({ ...HEADS, chart: "line" }, /remove the groups/);
   });
 
+  it("rows open records: the analytics key alone gives figures only; rows need the record key, in its scope (review MUST 1)", async () => {
+    await markSteppedUp(tenantPrisma, token.admin!);
+    const share = async (name: string, p: Plan) =>
+      (
+        await api("admin", "post", "/analytics/reports")
+          .send({ name, plan: plan(p), sharedRoleIds: [ids.viewerRole] })
+          .expect(201)
+      ).body as { id: string };
+    const DETAIL = { kind: "detail", measures: [], groupBy: [] };
+    const people = await share(`People rows ${run}`, {
+      ...HEADS,
+      ...DETAIL,
+      columns: ["employee", "department"],
+    });
+    const exits = await share(`Exit rows ${run}`, {
+      ...HEADS,
+      ...DETAIL,
+      source: "people.exits",
+      columns: ["employee", "day", "kind"],
+    });
+    // Negative: the viewer holds people analytics only. Figures yes; rows of people or exits no, and Rows is not offered.
+    for (const r of [people, exits])
+      expect(
+        (
+          await api("viewer", "post", `/analytics/reports/${r.id}/run`).expect(
+            403,
+          )
+        ).body.message,
+      ).toMatch(/need a key that opens their records/);
+    const cat = (
+      await api("viewer", "get", "/analytics/reports/builder").expect(200)
+    ).body as {
+      sources: { key: string; rows: boolean }[];
+    };
+    expect(cat.sources.map((x) => [x.key, x.rows])).toEqual([
+      ["people.employees", false],
+      ["people.exits", false],
+    ]);
+    // Positive: with employee records for Operations only, the same report shows Operations people only.
+    const profile = await tenantPrisma.forTenant(asA(), (tx) =>
+      tx.permissionProfile.create({
+        data: {
+          organizationId: org.A.id,
+          name: `Ops records ${run}`,
+          permissionsJson: JSON.stringify(["employee.profile.view"]),
+        },
+      }),
+    );
+    await tenantPrisma.forTenant(asA(), (tx) =>
+      tx.roleGrant.create({
+        data: {
+          organizationId: org.A.id,
+          userId: users.viewer!,
+          permissionProfileId: profile.id,
+          scopeType: "department_subtree",
+          departmentId: ids.ops,
+          validFrom: new Date("2025-01-01T00:00:00Z"),
+          status: "active",
+          reason: "Operations records",
+        },
+      }),
+    );
+    const rows = (
+      await api("viewer", "post", `/analytics/reports/${people.id}/run`).expect(
+        200,
+      )
+    ).body as Detail;
+    expect(rows.rows.length).toBeGreaterThan(0);
+    expect(new Set(rows.rows.map((r) => r.values.department))).toEqual(
+      new Set(["Operations"]),
+    );
+    // Exits still need the exit key: refused.
+    await api("viewer", "post", `/analytics/reports/${exits.id}/run`).expect(
+      403,
+    );
+    // The admin (every key, whole company) sees every department's people.
+    const all = (
+      await api("admin", "post", `/analytics/reports/${people.id}/run`).expect(
+        200,
+      )
+    ).body as Detail;
+    expect(
+      new Set(all.rows.map((r) => r.values.department)).size,
+    ).toBeGreaterThan(1);
+    for (const r of [people, exits])
+      await api("admin", "delete", `/analytics/reports/${r.id}`).expect(200);
+  });
+
   it("scope first: a shared report runs with each viewer’s own scope; company B sees nothing of A", async () => {
     const all = (await runPlan("admin", ABSENT)).body as Grouped;
     expect(all.total).toMatchObject({
@@ -642,7 +733,7 @@ describe("Report builder part 2: built reports", () => {
       values: { "time.absent_days": 7 },
     });
     expect(shown(all, "time.absent_days")).toEqual({ Operations: 5 });
-    expect(hidden(all)).toEqual(["Quality", "Sales"]);
+    leftOut(all, ["Quality", "Sales"]);
     await markSteppedUp(tenantPrisma, token.admin!);
     const saved = (
       await api("admin", "post", "/analytics/reports")
@@ -848,8 +939,17 @@ describe("Report builder part 2: built reports", () => {
           r.values[`custom:${ids.shift}`] === null,
       ),
     ).toBe(true);
-    // The admin (no cap) still groups by gender; place columns never touch the gate.
-    await runPlan("admin", { ...HEADS, groupBy: ["gender"] }, 200);
+    // The admin (no cap) still groups by gender; place columns never touch the gate. (Another period, so the
+    // differencing flag of review SHOULD 2 is not raised here.)
+    await runPlan(
+      "admin",
+      {
+        ...HEADS,
+        groupBy: ["gender"],
+        period: { from: "2026-02", to: "2026-03" },
+      },
+      200,
+    );
     await runPlan("analyst", HEADS, 200);
   });
 
@@ -885,7 +985,7 @@ describe("Report builder part 2: built reports", () => {
       "Operations · Female": 6.7,
       "Sales · Female": 6,
     });
-    expect(hidden(two)).toEqual(["Operations · Male", "Quality · Female"]);
+    leftOut(two, ["Operations · Male", "Quality · Female"]);
     // Exactly one group under 5: the smallest shown one is hidden too (secondary suppression).
     const one = (
       await runPlan("admin", {
@@ -898,7 +998,8 @@ describe("Report builder part 2: built reports", () => {
         },
       })
     ).body as Grouped;
-    expect(one.groups.every((g) => g.hidden)).toBe(true);
+    expect(one.groups).toEqual([]);
+    expect(one.someHidden).toBe(true);
     expect(one.total).toMatchObject({ hidden: false, size: 13 });
     // Rows are not figures: Quality's two people on 31 March are listed (the field gate applies, not the minimum).
     const qaRows = (
@@ -1140,7 +1241,7 @@ describe("Report builder part 2: built reports", () => {
     }
   });
 
-  it("the audit and the run cap: runs audited with a hash of the filters, never their values; 60 an hour per person", async () => {
+  it("the audit and the run cap: keys and per-company filter hashes, never values; differencing flagged; refused runs count; 60 an hour", async () => {
     await runPlan("analyst", {
       ...HEADS,
       filters: { all: [{ field: "department", op: "is", value: ids.ops }] },
@@ -1159,14 +1260,105 @@ describe("Report builder part 2: built reports", () => {
       source: "people.employees",
       kind: "grouped",
       report: null,
-      filterHash: expect.stringMatching(/^[0-9a-f]{16}$/),
+      // Review SHOULD 3: what was grouped, filtered and read, as keys; the conditions as keyed hashes.
+      groupBy: ["department"],
+      columns: [],
+      filterFields: ["department"],
+      governed: [],
+      shape: {
+        source: "people.employees",
+        groupBy: ["department"],
+        conds: [expect.stringMatching(/^[0-9a-f]{24}$/)],
+      },
     });
     expect(row!.metadataJson).not.toContain(ids.ops);
+    // Review SHOULD 2: one grouping more than a grouped run of the same period is flagged for the admins, not refused.
+    const X = { from: "2026-01", to: "2026-02" };
+    const lastRun = () =>
+      tenantPrisma.forTenant(asA(), (tx) =>
+        tx.auditLog.findFirst({
+          where: {
+            organizationId: org.A.id,
+            action: "analytics.report.run",
+            actorUserId: users.admin,
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+      );
+    await runPlan("admin", { ...HEADS, period: X }, 200);
+    const first = await lastRun();
+    await runPlan(
+      "admin",
+      { ...HEADS, period: X, groupBy: ["department", "gender"] },
+      200,
+    );
+    const second = await lastRun();
+    expect(JSON.parse(second!.metadataJson ?? "{}").differencing).toBe(
+      first!.id,
+    );
+    const flag = await tenantPrisma.forTenant(asA(), (tx) =>
+      tx.auditLog.findFirst({
+        where: {
+          organizationId: org.A.id,
+          action: "analytics.report.differencing",
+          actorUserId: users.admin,
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+    );
+    expect(JSON.parse(flag!.metadataJson ?? "{}")).toMatchObject({
+      source: "people.employees",
+      earlierRun: first!.id,
+    });
+    // Two changes at once (another grouping and a filter) are not flagged.
+    await runPlan(
+      "admin",
+      {
+        ...HEADS,
+        period: X,
+        groupBy: ["department", "location"],
+        filters: {
+          all: [{ field: "department", op: "is_not", value: ids.qa }],
+        },
+      },
+      200,
+    );
+    expect(
+      JSON.parse((await lastRun())!.metadataJson ?? "{}").differencing,
+    ).toBeNull();
+    // Review SHOULD 4: a refused run (400) is audited and counts toward the hourly cap.
+    const refusedBefore = await tenantPrisma.forTenant(asA(), (tx) =>
+      tx.auditLog.count({
+        where: {
+          organizationId: org.A.id,
+          action: "analytics.report.refused",
+          actorUserId: users.analyst,
+        },
+      }),
+    );
+    await runPlan("analyst", { ...HEADS, groupBy: ["aadhaar"] }, 400);
+    expect(
+      await tenantPrisma.forTenant(asA(), (tx) =>
+        tx.auditLog.count({
+          where: {
+            organizationId: org.A.id,
+            action: "analytics.report.refused",
+            actorUserId: users.analyst,
+          },
+        }),
+      ),
+    ).toBe(refusedBefore + 1);
     const done = await tenantPrisma.forTenant(asA(), (tx) =>
       tx.auditLog.count({
         where: {
           organizationId: org.A.id,
-          action: { in: ["analytics.report.run", "analytics.metric.run"] },
+          action: {
+            in: [
+              "analytics.report.run",
+              "analytics.metric.run",
+              "analytics.report.refused",
+            ],
+          },
           actorUserId: users.analyst,
           createdAt: { gte: new Date(Date.now() - 3_600_000) },
         },

@@ -1,4 +1,6 @@
 import {
+  filterConds,
+  oneStepApart,
   LIMITS,
   ReportError,
   filterFields,
@@ -327,5 +329,54 @@ describe("redactReportRow", () => {
   it("an export never carries more than the screen", () => {
     const r = redactReportRow(["gender"], "r1", raw, () => "masked", "export");
     expect(r.values.gender).toBe("••••");
+  });
+});
+
+describe("differencing (security review SHOULD 2)", () => {
+  const base = {
+    source: "people.employees",
+    from: "2026-01",
+    to: "2026-03",
+    groupBy: ["department"],
+    conds: ["a"],
+  };
+  it("one group-by or one filter condition apart, same source and period, is caught", () => {
+    expect(
+      oneStepApart(base, { ...base, groupBy: ["department", "gender"] }),
+    ).toBe(true);
+    expect(oneStepApart(base, { ...base, conds: ["a", "b"] })).toBe(true);
+    expect(oneStepApart(base, { ...base, conds: [] })).toBe(true);
+    expect(oneStepApart(base, { ...base, conds: ["b"] })).toBe(false); // two changes (one out, one in)
+  });
+  it("the same run, two changes, or another source or period is not", () => {
+    expect(oneStepApart(base, base)).toBe(false);
+    expect(
+      oneStepApart(base, {
+        ...base,
+        groupBy: ["department", "gender"],
+        conds: [],
+      }),
+    ).toBe(false);
+    expect(
+      oneStepApart(base, { ...base, source: "people.exits", conds: [] }),
+    ).toBe(false);
+    expect(oneStepApart(base, { ...base, to: "2026-04", conds: [] })).toBe(
+      false,
+    );
+  });
+  it("filter conditions are compared whatever their order or nesting", () => {
+    const a = filterConds({
+      all: [
+        { field: "department", op: "in", value: ["y", "x"] },
+        { any: [{ field: "gender", op: "is", value: "Male" }] },
+      ],
+    });
+    const b = filterConds({
+      any: [
+        { field: "gender", op: "is", value: "Male" },
+        { field: "department", op: "in", value: ["x", "y"] },
+      ],
+    });
+    expect(a).toEqual(b);
   });
 });

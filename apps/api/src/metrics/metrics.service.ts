@@ -176,7 +176,7 @@ export class MetricsService {
 
   /** Answer 3077: at most RUNS_PER_HOUR runs per person per hour (explorer and built reports together, audited runs counted). */
   async capRuns(tx: Tx, c: CompanyContext) {
-    const n = await tx.auditLog.count({ where: { organizationId: c.organizationId, actorUserId: c.userId ?? undefined, action: { in: ['analytics.metric.run', 'analytics.report.run'] }, createdAt: { gte: new Date(Date.now() - 3_600_000) } } });
+    const n = await tx.auditLog.count({ where: { organizationId: c.organizationId, actorUserId: c.userId ?? undefined, action: { in: ['analytics.metric.run', 'analytics.report.run', 'analytics.report.refused'] }, createdAt: { gte: new Date(Date.now() - 3_600_000) } } });
     if (n >= RUNS_PER_HOUR) throw new HttpException({ statusCode: HttpStatus.TOO_MANY_REQUESTS, message: `You have run ${RUNS_PER_HOUR} reports in the last hour. Try again later.`, retryAfterSeconds: 3600 }, HttpStatus.TOO_MANY_REQUESTS);
   }
 
