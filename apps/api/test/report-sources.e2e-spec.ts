@@ -8,7 +8,8 @@ import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platfor
 import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
 import { markSteppedUp } from './fixtures/step-up';
-import { invalidateTenantSecurityPolicy } from '@exam-platform/shared';
+import { MFA_REQUIRED_CODE, invalidateTenantSecurityPolicy } from '@exam-platform/shared';
+import { enableSalaryRecheck } from './fixtures/salary-recheck';
 
 // Report builder part 5 (report-builder-design.md §8): more sources — expense claims, learning, performance reviews and
 // payslips — against the real database (forced RLS, the app role). Security first, the same as every source: (1) rows
@@ -145,7 +146,8 @@ describe('Report builder part 5: more sources', () => {
       const course2 = (await tx.learningCourse.create({ data: { organizationId: org.A.id, title: `Hygiene ${run}` } })).id;
       for (const [i, e] of people.ops.entries())
         await tx.learningEnrolment.create({ data: { organizationId: org.A.id, employeeId: e, courseId: course, source: 'rule', assignedOn: new Date('2026-01-10T00:00:00Z'), status: i < 4 ? 'completed' : 'enrolled', completedAt: i < 4 ? new Date('2026-02-01T06:00:00Z') : null } });
-      for (const e of people.ops.slice(0, 2))
+      // Completed by two more people (Operations has 6 people behind its completions: the minimum is met).
+      for (const e of people.ops.slice(4, 6))
         await tx.learningEnrolment.create({ data: { organizationId: org.A.id, employeeId: e, courseId: course2, source: 'self', assignedOn: new Date('2025-12-10T00:00:00Z'), status: 'completed', completedAt: new Date('2026-01-20T06:00:00Z') } });
       await tx.learningEnrolment.create({ data: { organizationId: org.A.id, employeeId: people.ops[7]!, courseId: course2, source: 'self', assignedOn: new Date('2026-01-12T00:00:00Z'), status: 'requested' } });
       // Performance: 8 reviews released in February in Operations, 6 scored (3, 4, 3, 4, 3, 4) and 2 not scored; 6 in
@@ -336,5 +338,35 @@ describe('Report builder part 5: more sources', () => {
       await tenantPrisma.forTenant(asA(), (tx) => tx.tenantSecurityPolicy.deleteMany({ where: { organizationId: org.A.id } }));
       invalidateTenantSecurityPolicy(org.A.id);
     }
+  });
+
+  it('verify MUST 1: the report routes keep the two-step floor and the salary re-check (password-only sessions refused)', async () => {
+    const PAY = { source: 'pay.payslips', measures: ['pay.gross'], groupBy: [] };
+    const fresh = async () => (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org.A.slug, email: `payroll-${run}@rb5.test`, password: PASSWORD }).expect(200)).body.accessToken as string;
+    const as = (t: string, method: 'get' | 'post', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${t}`);
+    // Two-step for everyone: a password-only session is refused on run and on export (before any report is looked up).
+    await tenantPrisma.forTenant(asA(), (tx) => tx.tenantSecurityPolicy.upsert({ where: { organizationId: org.A.id }, update: { mfaScope: 'all' }, create: { organizationId: org.A.id, mfaScope: 'all' } }));
+    invalidateTenantSecurityPolicy(org.A.id);
+    const due = (d: Date) => tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) => tx.user.update({ where: { id: users.payroll! }, data: { mfaEnrolmentDueAt: d } }));
+    await due(new Date('2026-01-01T00:00:00Z')); // past the enrolment grace
+    try {
+      const t = await fresh();
+      expect((await as(t, 'post', '/analytics/reports/run').send({ plan: plan(PAY) }).expect(403)).body.code).toBe(MFA_REQUIRED_CODE);
+      expect((await as(t, 'get', `/analytics/reports/${randomUUID()}/export?format=csv`).expect(403)).body.code).toBe(MFA_REQUIRED_CODE);
+      expect((await as(t, 'get', '/analytics/reports/builder').expect(403)).body.code).toBe(MFA_REQUIRED_CODE);
+    } finally {
+      await tenantPrisma.forTenant(asA(), (tx) => tx.tenantSecurityPolicy.deleteMany({ where: { organizationId: org.A.id } }));
+      invalidateTenantSecurityPolicy(org.A.id);
+      await due(new Date(Date.now() + 14 * 86_400_000));
+    }
+    // The salary re-check (on by default): Payslips need a recent "Confirm it's you"; then they open.
+    enableSalaryRecheck();
+    const t = await fresh();
+    await forget('payroll');
+    expect((await as(t, 'post', '/analytics/reports/run').send({ plan: plan(PAY) }).expect(403)).body.message).toMatch(/Confirm it is you/);
+    await markSteppedUp(tenantPrisma, t);
+    await as(t, 'post', '/analytics/reports/run').send({ plan: plan(PAY) }).expect(200);
+    // Negative control: a person with no salary key is not asked to confirm (the perf analyst runs reviews as before).
+    await runPlan('figures', { source: 'performance.reviews', measures: ['perf.reviews_released'], groupBy: [] });
   });
 });

@@ -19,7 +19,7 @@ describe('part 5 custom object sources', () => {
     expect(reportable({ dataClass: 'public', statutory: true })).toBe(false);
     const ms = objectSource(o, def);
     expect(ms.map((m) => m.key)).toEqual(['object.asset.records', 'object.asset.sum.cost']);
-    expect(ms[0]!.reportSource.columns!.map((c) => c.key)).toEqual(['entity', 'department', 'location', 'objf:kind']);
+    expect(ms[0]!.reportSource.columns!.map((c) => c.key)).toEqual(['entity', 'department', 'location', 'objf:asset.kind']);
     expect(ms[0]!.scopeKey).toBe('obj.asset.view');
   });
 

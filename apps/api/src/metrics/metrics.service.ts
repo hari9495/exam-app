@@ -79,7 +79,7 @@ export class MetricsService {
       return {
         minGroup: min,
         // Part 4: the company's published calculated metrics, for people who hold every input's key.
-        metrics: [...STANDARD_METRICS, ...(await calcDefs(tx, c.organizationId))].filter((m) => keysOf(m).every((k) => has(v, k))).map(({ value: _v, ...m }) => m),
+        metrics: [...STANDARD_METRICS, ...(await calcDefs(tx, c.organizationId))].filter((m) => keysOf(m).every((k) => has(v, k))).map(({ value: _v, thinInputs: _t, ...m }) => m),
         dims: [
           ...PLACE_DIMS.map((d) => ({ key: d, label: DIM_WORDS[d], governed: false })),
           // Special fields and fields hidden to this viewer are never offered (the run refuses them with a 400 too).
@@ -368,7 +368,7 @@ export class MetricsService {
       await this.shownSets.guard(tx, c, { metric: m.key, by, filter: filter ?? null, filterValue, from: p.from, to: p.to }, sets, min);
     }
     await audit(tx, c, 'analytics.metric.run', 'organization', org, { metric: m.key, version: m.version, by, filter: filter ?? null, from: p.from, to: p.to, rows: H.length + E.length, suppressed: tooFew });
-    const { value: _v, ...def } = m;
+    const { value: _v, thinInputs: _t, ...def } = m;
     return {
       metric: def,
       from: p.from,

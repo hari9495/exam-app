@@ -205,8 +205,9 @@ export class ReportsService {
    */
   private async objectRows(tx: Tx, c: CompanyContext, v: Viewer, key: string, days: string[], plan: ReportPlan) {
     const used = [...new Set([...plan.groupBy, ...filterFields(plan.filters), ...(plan.sort ? [plan.sort.field] : [])])]
-      .filter((k) => k.startsWith("objf:"))
-      .map((k) => k.slice("objf:".length));
+      // Part 5 verify: object fields are keyed by object and field (objf:<object>.<field>), so choices never collide.
+      .filter((k) => k.startsWith(`objf:${key}.`))
+      .map((k) => k.slice(`objf:${key}.`.length));
     const sumOf = `object.${key}.sum.`;
     const sums = plan.measures.filter((m) => m.startsWith(sumOf)).map((m) => m.slice(sumOf.length));
     const events: EventRow[] = await this.objects.reportRows(tx, c, v, key, `${days[0]!.slice(0, 7)}-01`, days[days.length - 1]!, used, sums);
@@ -337,7 +338,7 @@ export class ReportsService {
                 m.source === s.metricSource &&
                 keysOf(m).every((k) => has(v, k)),
             ),
-          ].map(({ value: _v, ...m }) => ({ ...m, reportSource: undefined })),
+          ].map(({ value: _v, thinInputs: _t, ...m }) => ({ ...m, reportSource: undefined })),
           columns: columnsOf(s, custom).map((col) =>
             col.dim && !offered(col.key) ? { ...col, dim: false } : col,
           ),
@@ -720,7 +721,7 @@ export class ReportsService {
         period: plan.period,
         minGroup: min,
         scope: { ...scope, people: tooFew ? null : size },
-        measures: measures.map(({ value: _v, ...m }) => m),
+        measures: measures.map(({ value: _v, thinInputs: _t, ...m }) => m),
         groupBy: plan.groupBy.map((g) => ({
           key: g,
           label: columnsOf(s, custom).find((x) => x.key === g)?.label ?? g,
