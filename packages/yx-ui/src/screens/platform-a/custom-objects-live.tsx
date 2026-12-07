@@ -2,7 +2,7 @@
 // decides everything (definitions are checked on publish; who sees which record is the object's scope; each field's
 // value comes through field access, masked or left out on the server). These screens only show what it sent.
 import { useState, type ReactNode } from 'react';
-import { ArrowLeft, Boxes, Download, EyeOff, GripVertical, Lock, Monitor, MoveRight, Plus, Smartphone } from 'lucide-react';
+import { ArrowLeft, Boxes, ChevronDown, Download, EyeOff, GripVertical, Lock, Monitor, MoveRight, Plus, Smartphone } from 'lucide-react';
 import { Button, IconButton } from '../../components/button';
 import { Badge } from '../../components/display';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
@@ -71,6 +71,15 @@ export interface LiveObjectBuilder {
   onOpenLayout?: () => void;
 }
 
+/** The usual English plural of a name's last word (bus: buses, category: categories, vehicle: vehicles). */
+export function pluralOf(name: string) {
+  const n = name.trim();
+  if (!n) return '';
+  if (/[^aeiou]y$/i.test(n)) return `${n.slice(0, -1)}ies`;
+  if (/(s|x|z|ch|sh)$/i.test(n)) return `${n}es`;
+  return `${n}s`;
+}
+
 const TYPE_LABEL: Record<ObjectFieldType, string> = { text: 'Short text', textarea: 'Long text', number: 'Number', email: 'Email', phone: 'Phone', url: 'Web address', date: 'Date', choice: 'Pick one', multi_choice: 'Pick several', checkbox: 'Tick box', person: 'Person', location: 'Location', cost_centre: 'Cost centre', record: 'Link to a record', file: 'File' };
 const CLASS_LABEL: Record<ObjectDataClass, string> = { public: 'Public', internal: 'Internal', personal: 'Personal', confidential: 'Confidential', special: 'Special' };
 const SCOPE_LABEL: Record<ObjectScopeModel, string> = { follows_person: 'Follows the person', owner: 'Owner and their managers', entity: 'By legal entity, location and department', restricted: 'Named members only' };
@@ -106,15 +115,28 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
   const fields = draft?.fields ?? [];
   const published = Boolean(draft?.publishedVersion);
   const retired = draft?.status === 'retired';
+  // One menu to switch object or start a new one, so the header keeps the design's single row of actions.
   const picker = (
-    <div className="yx-plt-row">
-      {live.objects.length > 0 && <Select aria-label="Object" value={draft?.key ?? null} onChange={(k) => k && live.onOpen(k)} options={live.objects.map((o) => ({ value: o.key, label: `${o.label}${o.status === 'draft' ? ' (draft)' : o.status === 'retired' ? ' (retired)' : ''}` }))} />}
-      <Button icon={Plus} onClick={() => setCreating(true)}>
-        New object
-      </Button>
+    <>
+      <Menu>
+        <MenuTrigger asChild>
+          <Button icon={ChevronDown}>Objects</Button>
+        </MenuTrigger>
+        <MenuContent align="end">
+          <MenuLabel>Open an object</MenuLabel>
+          {live.objects.map((o) => (
+            <MenuItem key={o.key} onSelect={() => live.onOpen(o.key)}>
+              {`${o.label}${o.status === 'draft' ? ' (draft)' : o.status === 'retired' ? ' (retired)' : ''}`}
+            </MenuItem>
+          ))}
+          <MenuItem icon={Plus} onSelect={() => setCreating(true)}>
+            New object
+          </MenuItem>
+        </MenuContent>
+      </Menu>
       {published && live.onOpenRecords && <Button onClick={live.onOpenRecords}>Open records</Button>}
       {published && live.onOpenLayout && <Button onClick={live.onOpenLayout}>Page layout</Button>}
-    </div>
+    </>
   );
   const columns: TableColumn<ObjectFieldDraft>[] = [
     { key: 'label', header: 'Field', value: (r) => r.label },
@@ -146,7 +168,7 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
           <ObjectHeader
             name={draft.label}
             icon={Boxes}
-            secondary={`Custom object · api name ${draft.key}`}
+            secondary={`Custom object · api name ${draft.key} · placed under People › More`}
             status={<Badge tone={draft.status === 'active' ? 'success' : draft.status === 'retired' ? 'neutral' : 'info'}>{draft.status === 'active' ? `Published v${draft.publishedVersion}` : draft.status === 'retired' ? 'Retired' : 'Draft'}</Badge>}
             facts={[
               { label: 'Fields', value: `${fields.length} of 200` },
@@ -260,9 +282,9 @@ function Builder({ live }: { live: LiveObjectBuilder }) {
 function NewObject({ onClose, onCreate }: { onClose: () => void; onCreate: LiveObjectBuilder['onCreate'] }) {
   const { toast } = useToast();
   const [label, setLabel] = useState('');
-  // 3087: the name for many starts as the name + "s" and follows it until the admin types their own.
+  // 3087: the name for many follows the name (an English plural) until the admin types their own.
   const [plural, setPlural] = useState<string | null>(null);
-  const many = plural ?? (label.trim() ? `${label.trim()}s` : '');
+  const many = plural ?? pluralOf(label);
   const [scope, setScope] = useState<ObjectScopeModel>('entity');
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -270,7 +292,7 @@ function NewObject({ onClose, onCreate }: { onClose: () => void; onCreate: LiveO
     setBusy(true);
     setFailed(null);
     try {
-      await onCreate({ key: apiNameFrom(label), label: label.trim(), pluralLabel: many.trim() || `${label.trim()}s`, scopeModel: scope });
+      await onCreate({ key: apiNameFrom(label), label: label.trim(), pluralLabel: many.trim() || pluralOf(label), scopeModel: scope });
       toast({ tone: 'success', title: 'Object added as a draft' });
       onClose();
     } catch (e) {
@@ -324,6 +346,8 @@ export interface LiveObjectRecord {
   /** Part 2: linked records (the title only when the viewer may open that record) and files, for fields read in full. */
   links?: Record<string, { id: string; object: string; title: string | null; visible: boolean }>;
   files?: Record<string, { id: string; name: string; size: number; scan: string }>;
+  /** People, places and cost centres by name (from the API), where the field is read in full. */
+  names?: Record<string, string>;
 }
 /** Part 2 (PLT-23): a layout section as the API sends it for this device. */
 export interface LiveLayoutSection {
@@ -335,7 +359,7 @@ export interface LiveLayoutSection {
 export interface LiveObjectRecords {
   state: LoadState;
   onRetry: () => void;
-  object: { key: string; label: string; pluralLabel: string } | null;
+  object: { key: string; label: string; pluralLabel: string; titleField?: string | null } | null;
   fields: LiveObjectField[];
   rows: LiveObjectRecord[];
   total: number;
@@ -373,7 +397,7 @@ const shown = (f: LiveObjectField, r: LiveObjectRecord, picks: LiveObjectRecords
   if (f.type === 'checkbox') return v ? 'Yes' : 'No';
   if (f.type === 'record') return r.links?.[f.key]?.visible ? (r.links[f.key].title ?? 'A record') : 'A record you cannot open';
   if (f.type === 'file') return r.files?.[f.key]?.name ?? 'A file';
-  if ((f.type === 'person' || f.type === 'location' || f.type === 'cost_centre') && typeof v === 'string') return picks?.[f.type]?.find((p) => p.value === v)?.label ?? v;
+  if ((f.type === 'person' || f.type === 'location' || f.type === 'cost_centre') && typeof v === 'string') return r.names?.[f.key] ?? picks?.[f.type]?.find((p) => p.value === v)?.label ?? v;
   if ((f.type === 'choice' || f.type === 'multi_choice') && f.options) return (Array.isArray(v) ? v : [v]).map((x) => f.options!.find((o) => o.value === x)?.label ?? String(x)).join(', ');
   return Array.isArray(v) ? v.join(', ') : String(v);
 };
@@ -502,7 +526,7 @@ export function LiveObjectRecordsBody({ live }: { live: LiveObjectRecords }) {
                 <li key={x.id}>
                   <button type="button" className="yx-plt-list__main" onClick={() => live.onOpen(x.id)}>
                     <strong>{x.title ?? o.label}</strong>
-                    <span className="yx-plt-muted">{listFields.slice(0, 2).map((f) => shown(f, x, live.picks)).join(' · ')}</span>
+                    <span className="yx-plt-muted">{listFields.filter((f) => f.key !== o.titleField).slice(0, 2).map((f) => shown(f, x, live.picks)).join(' · ')}</span>
                   </button>
                 </li>
               ))}

@@ -321,8 +321,18 @@ export class CustomObjectsService {
     }
     const fileIds = [...new Set(rows.flatMap((r) => def.fields.filter((f) => f.type === 'file' && full(r, f)).map((f) => r.values[f.key] as string)))];
     const files = fileIds.length ? await tx.file.findMany({ where: { organizationId: c.organizationId, id: { in: fileIds } }, select: { id: true, fileName: true, size: true, scanStatus: true } }) : [];
+    // People, places and cost centres by name (where the field is read in full), not their ids.
+    const picked = (t: string) => [...new Set(rows.flatMap((r) => def.fields.filter((f) => f.type === t && full(r, f)).map((f) => r.values[f.key] as string)))];
+    const [pIds, lIds, cIds] = [picked('person'), picked('location'), picked('cost_centre')];
+    const org = c.organizationId;
+    const names = new Map<string, string>([
+      ...(pIds.length ? await tx.employee.findMany({ where: { organizationId: org, id: { in: pIds } }, select: { id: true, givenName: true, familyName: true, preferredName: true } }) : []).map((p) => [p.id, [p.preferredName || p.givenName, p.familyName].filter(Boolean).join(' ')] as [string, string]),
+      ...(lIds.length ? await tx.location.findMany({ where: { organizationId: org, id: { in: lIds } }, select: { id: true, name: true } }) : []).map((x) => [x.id, x.name] as [string, string]),
+      ...(cIds.length ? await tx.costCentre.findMany({ where: { organizationId: org, id: { in: cIds } }, select: { id: true, name: true, code: true } }) : []).map((x) => [x.id, `${x.code} · ${x.name}`] as [string, string]),
+    ]);
     return rows.map((r) => ({
       ...r,
+      names: Object.fromEntries(def.fields.filter((f) => ['person', 'location', 'cost_centre'].includes(f.type) && full(r, f) && names.has(r.values[f.key] as string)).map((f) => [f.key, names.get(r.values[f.key] as string)!])),
       links: Object.fromEntries(def.fields.filter((f) => f.type === 'record' && full(r, f)).map((f) => [f.key, { id: r.values[f.key] as string, ...labels.get(r.values[f.key] as string)! }])),
       files: Object.fromEntries(
         def.fields
@@ -790,7 +800,7 @@ export class CustomObjectsService {
         const probe = (await this.fieldAccess.recordGates(tx, c, me.v, [{ id: 'probe', personId: null, legalEntityId: null }])).get('probe')!;
         if ((f.dataClass === 'personal' && !(me.who.systemAdmin || tenantWide(me.v, 'employee.personal.view'))) || !['view', 'edit'].includes(probe(`obj:${o.key}.${f.key}`, 'view'))) throw new ForbiddenException(`You cannot filter on ${f.label}.`);
       }
-      const shaped: (ReturnType<CustomObjectsService['shape']> & { links: Record<string, { title: string | null; visible: boolean }>; files: Record<string, { name: string }> })[] = [];
+      const shaped: (ReturnType<CustomObjectsService['shape']> & { links: Record<string, { title: string | null; visible: boolean }>; files: Record<string, { name: string }>; names: Record<string, string> })[] = [];
       let total = 0;
       for (let offset = 0; offset < OBJECT_EXPORT_ROWS; offset += 500) {
         const page = await listRecords(tx, c, o.id, view, { filter: f?.slot ? { slot: f.slot, value: q.filterValue ?? '' } : null, sort: { slot: 'updated_at', dir: q.dir === 'asc' ? 'asc' : 'desc' }, limit: 500, offset });
@@ -804,13 +814,6 @@ export class CustomObjectsService {
         if (page.rows.length < 500) break;
       }
       const cols = def.fields.filter((x) => shaped.some((r) => r.levels[x.key] !== 'hidden'));
-      // Places and cost centres by name, not their ids.
-      const idsOf = (t: string) => [...new Set(shaped.flatMap((r) => cols.filter((x) => x.type === t && typeof r.values[x.key] === 'string').map((x) => r.values[x.key] as string)))];
-      const [locIds, ccIds] = [idsOf('location'), idsOf('cost_centre')];
-      const placeNames = new Map<string, string>([
-        ...(locIds.length ? await tx.location.findMany({ where: { organizationId: c.organizationId, id: { in: locIds } }, select: { id: true, name: true } }) : []).map((l) => [l.id, l.name] as [string, string]),
-        ...(ccIds.length ? await tx.costCentre.findMany({ where: { organizationId: c.organizationId, id: { in: ccIds } }, select: { id: true, name: true } }) : []).map((l) => [l.id, l.name] as [string, string]),
-      ]);
       const opt = (x: ObjectField, v: unknown) => def.form.sections.flatMap((s) => s.fields).find((y) => y.key === x.key)?.options?.find((op) => op.value === v)?.label ?? String(v);
       const cell = (r: (typeof shaped)[number], x: ObjectField): unknown => {
         const v = r.values[x.key];
@@ -822,7 +825,7 @@ export class CustomObjectsService {
         if (x.type === 'choice') return opt(x, v);
         if (x.type === 'multi_choice' && Array.isArray(v)) return v.map((y) => opt(x, y)).join('; ');
         if (x.type === 'checkbox') return v ? 'Yes' : 'No';
-        if (x.type === 'location' || x.type === 'cost_centre') return placeNames.get(String(v)) ?? '';
+        if (x.type === 'location' || x.type === 'cost_centre' || x.type === 'person') return r.names[x.key] ?? '';
         return v;
       };
       const lines = [['Record', ...cols.map((x) => x.label), 'Updated'].map(csvCell).join(','), ...shaped.map((r) => [r.title ?? '', ...cols.map((x) => cell(r, x)), r.updatedAt].map((v) => (typeof v === 'number' ? String(v) : csvCell(v))).join(','))];

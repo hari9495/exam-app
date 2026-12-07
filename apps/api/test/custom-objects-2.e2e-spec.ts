@@ -229,6 +229,7 @@ describe('Item 103: custom objects, part 2', () => {
     expect(csv.split('\r\n')[0]).toContain('owner note'); // Confidential on a record with no person: shown (part 1 rule)
     expect(csv).toContain(`TN01-${run},Chennai,`); // the place by name, not its id
     expect(csv).not.toContain(ids.maa);
+    expect((await one('hrChennai', 'van', ids.vanMaa)).record.names).toEqual({ site: 'Chennai' }); // the screens show names too
     const trips = (await api('hrAll', 'get', '/objects/trip/records/export').expect(200)).text;
     expect(trips).not.toContain('permit.pdf'); // hidden by field access for this role: the cell is empty
     const all = (await api('hrAll', 'get', '/objects/van/records/export').expect(200)).text;

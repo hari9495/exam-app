@@ -28,6 +28,9 @@ export default function YxObjectRecordsPage() {
   const write = useObjectsWrite();
   const download = useObjectsDownload();
   const people = useQuery<{ rows: { id: string; name: string }[] }>({ queryKey: ['objects', 'people'], queryFn: () => apiFetch('/people/workforce', {}, accessToken ?? undefined), enabled: Boolean(accessToken), retry: false });
+  // shortcut: the first 20 places and cost centres (the request forms' picker); a search picker in part 3.
+  const pick = (kind: string) => ({ queryKey: ['objects', 'pick', kind], queryFn: () => apiFetch(`/custom-requests/pick?kind=${kind}`, {}, accessToken ?? undefined) as Promise<{ id: string; label: string }[]>, enabled: Boolean(accessToken), retry: false });
+  const [places, centres] = useQueries({ queries: [pick('locations'), pick('cost-centres')] });
   const form = list.data?.form.sections.flatMap((s) => s.fields) ?? [];
   const fields = (list.data?.fields ?? []).map((f) => ({ ...f, required: form.find((x) => x.key === f.key)?.required, options: form.find((x) => x.key === f.key)?.options }));
   // shortcut: a link field picks from the first page of the other object's records the viewer may open; a search picker when objects grow past it.
@@ -51,7 +54,11 @@ export default function YxObjectRecordsPage() {
         total: list.data?.total ?? 0,
         canCreate: Boolean(list.data?.canCreate),
         unlocked: Boolean(list.data?.unlocked),
-        picks: { person: (people.data?.rows ?? []).map((p) => ({ value: p.id, label: p.name })) },
+        picks: {
+          person: (people.data?.rows ?? []).map((p) => ({ value: p.id, label: p.name })),
+          location: (places.data ?? []).map((p) => ({ value: p.id, label: p.label })),
+          cost_centre: (centres.data ?? []).map((p) => ({ value: p.id, label: p.label })),
+        },
         recordPicks,
         layout: list.data?.layouts?.[phone ? 'phone' : 'desk'].sections,
         phone: Boolean(phone),

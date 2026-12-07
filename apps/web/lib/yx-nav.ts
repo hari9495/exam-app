@@ -331,7 +331,10 @@ export function buildNav(n: NavInput): NavArea[] {
       ...when(has('succession.manage'), L('succession', 'Succession', '/yx/people/succession')),
     ]),
     // Founder decision 8 Oct 2026: HR checks people the Service Desk made for logins with no person.
+    // Answer 3086 and PLT-22 ("placed under People › More"): the company's objects the person may open (the server
+    // decides), never in a support session.
     ...sec('More', [
+      ...(support ? [] : (n.objects ?? []).map((o) => L(`object-${o.key}`, o.pluralLabel, `/yx/objects/${encodeURIComponent(o.key)}`))),
       ...when(!support && Boolean(n.samePerson), L('same-person', 'Possible same person', '/yx/people/same-person', 'possibleSamePerson')),
       ...when(has('lifecycle.exit.manage'), L('unions', 'Union register', '/yx/people/unions'), L('retrenchment', 'VRS schemes', '/yx/people/retrenchment')),
       ...when(has('document.manage'), L('reverification', 'Re-verification', '/yx/people/reverification')),
@@ -341,9 +344,7 @@ export function buildNav(n: NavInput): NavArea[] {
   ];
   // Someone with no People work beyond the directory opens People on their own pages (Me).
   const peopleAdmin = hr || manager || peopleWork.length > 1;
-  // Answer 3086: the company's objects the person may open (the server decides), never in a support session.
-  const objectsSec = sec('Records', support ? [] : (n.objects ?? []).map((o) => L(`object-${o.key}`, o.pluralLabel, `/yx/objects/${encodeURIComponent(o.key)}`)));
-  const people: NavArea = { id: 'people', title: 'People', sections: peopleAdmin ? [...peopleWork, ...objectsSec, ...me] : [...me, ...peopleWork, ...objectsSec] };
+  const people: NavArea = { id: 'people', title: 'People', sections: peopleAdmin ? [...peopleWork, ...me] : [...me, ...peopleWork] };
 
   const time: NavArea = {
     id: 'time',

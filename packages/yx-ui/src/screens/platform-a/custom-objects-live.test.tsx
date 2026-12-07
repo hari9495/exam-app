@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { CustomObjectPhone, CustomObjectScreen, LayoutBuilderScreen, ObjectBuilderScreen } from './custom';
-import { laidOut, moveLayoutField, type LiveLayoutBuilder, type LiveObjectBuilder, type LiveObjectRecords } from './custom-objects-live';
+import { laidOut, moveLayoutField, pluralOf, type LiveLayoutBuilder, type LiveObjectBuilder, type LiveObjectRecords } from './custom-objects-live';
 
 // Item 103 parts 1 and 2: the designed PLT-22 builder, PLT-23 layout and PLT-26 list, record and phone with `live`.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
@@ -82,10 +82,14 @@ describe('PLT-26 records (live)', () => {
 });
 
 describe('part 2: link and file fields, the plural, layouts, links, files, related, export, phone', () => {
+  it('3087: the English plural of the last word', () => {
+    expect(['Vehicle', 'Walk bus', 'Category', 'Day', 'Box', 'Branch', ' '].map(pluralOf)).toEqual(['Vehicles', 'Walk buses', 'Categories', 'Days', 'Boxes', 'Branches', '']);
+  });
   it('3087: the name for many follows the name + "s" until typed over', async () => {
     const live = builder();
     wrap(<ObjectBuilderScreen live={live} />);
-    await ue.click(screen.getByRole('button', { name: 'New object' }));
+    await ue.click(screen.getByRole('button', { name: 'Objects' }));
+    await ue.click(await screen.findByRole('menuitem', { name: 'New object' }));
     const d = await screen.findByRole('dialog');
     await ue.type(within(d).getByRole('textbox', { name: /^Name(?! for)/ }), 'Vehicle');
     expect(within(d).getByRole('textbox', { name: /Name for many/ })).toHaveValue('Vehicles');
