@@ -202,6 +202,9 @@ export class FieldAccessService {
       const h = await holders(p.id);
       out.push({ id: `role:${p.id}`, name: p.name, keys, people: h.count, names: h.names });
     }
+    // Custom objects part 3: a working named API key that reads or writes objects is an audience for object fields.
+    const apiKeys = await tx.apiKey.findMany({ where: { organizationId: org, revokedAt: null, expiresAt: { gt: new Date() } }, orderBy: { name: 'asc' }, select: { id: true, name: true, scopes: true } });
+    for (const k of apiKeys.filter((x) => x.scopes.some((s) => s.startsWith('obj.')))) out.push({ id: `apikey:${k.id}`, name: `API key: ${k.name}`, keys: [], people: 0, names: [] });
     return out;
   }
 
@@ -243,6 +246,8 @@ export class FieldAccessService {
     if (!noLimit && dto.level !== 'hidden' && dto.level !== 'masked' && ceiling === 'masked')
       throw new BadRequestException(`${field.label} is ${floorName(field)}: it never opens past Masked for ${aud.name} without its own key.`);
     if (dto.audience === 'self' && dto.reach !== 'own') throw new BadRequestException("The person's own row covers only their own record.");
+    if (dto.audience.startsWith('apikey:') && !field.key.startsWith(OBJ)) throw new BadRequestException('An API key reads only custom object fields.');
+    if (dto.audience.startsWith('apikey:') && dto.reach !== 'company') throw new BadRequestException("An API key's row covers every record (the whole company).");
     const current = await tx.fieldAccessRule.findUnique({ where: { organizationId_fieldSource_fieldKey_audience: { organizationId: org, ...stored(field.key), audience: aud.id } } });
     const from: Cap = current ? { level: current.level as Level, reach: current.reach as Reach } : NO_CAP;
     return { field, aud, from };

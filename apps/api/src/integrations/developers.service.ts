@@ -8,6 +8,9 @@ import { legacyIsOff, legacyOffOn } from '../public-api/legacy-key';
 export const API_KEY_SCOPES = ['candidates.read', 'exams.read', 'invitations.read'] as const;
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 export const SCOPE_NEEDS: Record<ApiKeyScope, string> = { 'candidates.read': 'candidate:manage', 'exams.read': 'exam:manage', 'invitations.read': 'exam:manage' };
+/** Custom objects part 3: a key may read (view), add (create) or change (edit) one object's records through the public API. */
+export const OBJECT_API_SCOPE = /^obj\.[a-z][a-z0-9_]{1,39}\.(view|create|edit)$/;
+export const isKeyScope = (s: string) => (API_KEY_SCOPES as readonly string[]).includes(s) || OBJECT_API_SCOPE.test(s);
 /** How long a key may live: no key lives for ever (a year at most). */
 export const API_KEY_DAYS = [30, 90, 180, 365] as const;
 /** Active keys a company may hold at once. */
@@ -65,19 +68,36 @@ export class DevelopersService {
       const legacy = await tx.organization.findUnique({ where: { id: organizationId }, select: { apiKeyPrefix: true, apiKeyCreatedAt: true, apiKeyHash: true } });
       // Answer 3048: the day the older key stops working, and whether that day has come.
       const offOn = await legacyOffOn(this.tenantPrisma);
-      return { keys, legacy: legacy?.apiKeyHash ? { prefix: legacy.apiKeyPrefix, createdAt: legacy.apiKeyCreatedAt?.toISOString() ?? null, offOn, off: legacyIsOff(offOn) } : null, scopes: API_KEY_SCOPES, days: API_KEY_DAYS };
+      // Each live object the API serves gives three scopes (read, add, change), named after the object.
+      const objects = await tx.customObject.findMany({ where: { organizationId, status: 'active', scopeModel: { not: 'restricted' } }, orderBy: { label: 'asc' }, select: { key: true, pluralLabel: true } });
+      const acts = [['view', 'read'], ['create', 'add'], ['edit', 'change']] as const;
+      const objectScopes = objects.flatMap((o) => acts.map(([a, word]) => ({ value: `obj.${o.key}.${a}`, label: `${o.pluralLabel}: ${word}` })));
+      return { keys, legacy: legacy?.apiKeyHash ? { prefix: legacy.apiKeyPrefix, createdAt: legacy.apiKeyCreatedAt?.toISOString() ?? null, offOn, off: legacyIsOff(offOn) } : null, scopes: [...API_KEY_SCOPES, ...objectScopes.map((s) => s.value)], labels: Object.fromEntries(objectScopes.map((s) => [s.value, s.label])), days: API_KEY_DAYS };
     });
   }
 
   /** The scopes this person may put on a key: those whose matching key they hold. */
-  private async allowed(ctx: TenantContext, maker: Maker): Promise<Set<string>> {
-    const held = await resolvePermissionGrants(this.prisma, this.tenantPrisma, { role: maker.role, organizationId: ctx.organizationId ?? null, permissionProfileId: maker.permissionProfileId, userId: maker.userId }, [...new Set(Object.values(SCOPE_NEEDS))]);
-    return new Set(API_KEY_SCOPES.filter((s) => held.has(SCOPE_NEEDS[s])));
+  private async allowed(ctx: TenantContext, maker: Maker, wanted: readonly string[] = []): Promise<Set<string>> {
+    const objectScopes = wanted.filter((s) => OBJECT_API_SCOPE.test(s));
+    const held = await resolvePermissionGrants(this.prisma, this.tenantPrisma, { role: maker.role, organizationId: ctx.organizationId ?? null, permissionProfileId: maker.permissionProfileId, userId: maker.userId }, [...new Set([...Object.values(SCOPE_NEEDS), ...objectScopes])]);
+    // An object scope is the object's own key (obj.<key>.view …): the maker holds it, or is a System Admin (who defines objects).
+    return new Set([...API_KEY_SCOPES.filter((s) => held.has(SCOPE_NEEDS[s])), ...objectScopes.filter((s) => held.has(s) || maker.role === 'org_admin')]);
+  }
+
+  /** Object scopes name a live object that the API serves (restricted objects are members-only, never the API). */
+  private async checkObjects(ctx: TenantContext, scopes: readonly string[]) {
+    const keys = [...new Set(scopes.filter((s) => OBJECT_API_SCOPE.test(s)).map((s) => s.split('.')[1]))];
+    if (!keys.length) return;
+    const found = await this.tenantPrisma.forTenant(ctx, (tx) => tx.customObject.findMany({ where: { organizationId: this.org(ctx), key: { in: keys }, status: 'active', scopeModel: { not: 'restricted' } }, select: { key: true } }));
+    const missing = keys.filter((k) => !found.some((f) => f.key === k));
+    if (missing.length) throw new BadRequestException(`No live object the API can serve: ${missing.join(', ')}.`);
   }
 
   async createKey(ctx: TenantContext, maker: Maker, dto: { name: string; scopes: string[]; days: number }) {
     const organizationId = this.org(ctx);
-    const allowed = await this.allowed(ctx, maker);
+    if (dto.scopes.some((s) => !isKeyScope(s))) throw new BadRequestException('A scope is not one a key may carry.');
+    await this.checkObjects(ctx, dto.scopes);
+    const allowed = await this.allowed(ctx, maker, dto.scopes);
     const beyond = dto.scopes.filter((s) => !allowed.has(s));
     if (beyond.length) throw new ForbiddenException(`You cannot give a key more than you hold: ${beyond.join(', ')}.`);
     return this.tenantPrisma.forTenant(ctx, async (tx) => {
@@ -93,7 +113,8 @@ export class DevelopersService {
   /** A new key with the same name, scopes and length of life replaces this one, which stops at once. */
   async rotateKey(ctx: TenantContext, maker: Maker, id: string) {
     const organizationId = this.org(ctx);
-    const allowed = await this.allowed(ctx, maker);
+    const before = await this.tenantPrisma.forTenant(ctx, (tx) => tx.apiKey.findFirst({ where: { id, organizationId }, select: { scopes: true } }));
+    const allowed = await this.allowed(ctx, maker, before?.scopes ?? []);
     return this.tenantPrisma.forTenant(ctx, async (tx) => {
       const old = await tx.apiKey.findFirst({ where: { id, organizationId } });
       if (!old) throw new NotFoundException('No such API key.');

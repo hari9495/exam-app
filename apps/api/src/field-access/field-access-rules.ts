@@ -82,7 +82,7 @@ export const higher = (a: Level, b: Level): Level => (RANK[a] >= RANK[b] ? a : b
 export const above = (a: Level, b: Level) => RANK[a] > RANK[b];
 
 /** 'admin': System Admins with no role (their keys come from the base role only; answer 3070 suggested). */
-export type Audience = 'self' | 'manager' | 'admin' | `role:${string}`;
+export type Audience = 'self' | 'manager' | 'admin' | `role:${string}` | `apikey:${string}`;
 export interface Cap {
   level: Level;
   reach: Reach;

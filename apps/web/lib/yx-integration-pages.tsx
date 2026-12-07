@@ -88,7 +88,7 @@ export function IntegrationSettingsPage({ id }: { id: string }) {
   const usage = useApi<ApiUsage>(accessToken, '/organizations/api-usage?window=30', id === '7.7');
   const calendar = useApi<CalendarConnection[]>(accessToken, '/calendar/connections', id === '7.5');
   // PLT-15: the company's named API keys (Developers).
-  const keys = useApi<{ keys: LiveDevelopers['keys']; legacy: LiveDevelopers['legacy']; scopes: string[]; days: number[] }>(accessToken, '/organizations/integrations/api-keys', id === '7.7');
+  const keys = useApi<{ keys: LiveDevelopers['keys']; legacy: LiveDevelopers['legacy']; scopes: string[]; labels?: Record<string, string>; days: number[] }>(accessToken, '/organizations/integrations/api-keys', id === '7.7');
   // PLT-14: the connected app opened in Integrations, and its delivery log.
   const [appId, setAppId] = useState<string | null>(null);
   const appRuns = useApi<{ id: string; createdAt: string; eventType: string; httpStatusCode: number | null; attemptCount: number; status: string; errorDetail: string | null }[]>(accessToken, `/organizations/integrations/connected-apps/${appId}/deliveries`, id === '7.1' && Boolean(appId));
@@ -204,7 +204,7 @@ export function IntegrationSettingsPage({ id }: { id: string }) {
           canEdit: !acting,
           keys: keys.data?.keys ?? [],
           legacy: keys.data?.legacy ?? null,
-          scopes: (keys.data?.scopes ?? []).map((v) => ({ value: v, label: SCOPE_LABEL[v] ?? v })),
+          scopes: (keys.data?.scopes ?? []).map((v) => ({ value: v, label: SCOPE_LABEL[v] ?? keys.data?.labels?.[v] ?? v })),
           days: keys.data?.days ?? [90],
           onCreate: (input) => call('POST', '/organizations/integrations/api-keys', input) as Promise<{ key: string; name: string; expiresAt: string }>,
           onRotate: (keyId) => call('POST', `/organizations/integrations/api-keys/${keyId}/rotate`) as Promise<{ key: string; name: string; expiresAt: string }>,

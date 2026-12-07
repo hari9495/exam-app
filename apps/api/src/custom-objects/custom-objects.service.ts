@@ -21,6 +21,8 @@ import {
 } from './records.repository';
 import { FilesService } from '../documents/files.service';
 import { FileStore } from '../documents/file-store';
+import { WebhooksService } from '../webhooks/webhooks.service';
+import type { CallingApiKey } from '../public-api/current-api-key-org.decorator';
 import { csvCell } from '../performance/calibration-rules';
 
 /** Item 103 part 2: what a file field takes (as case files): PDF, pictures, Word and Excel, up to 10 MB each. */
@@ -62,6 +64,7 @@ export class CustomObjectsService {
     private readonly crypto: OrgSecretsCryptoService,
     private readonly files: FilesService,
     private readonly store: FileStore,
+    private readonly webhooks: WebhooksService,
   ) {}
 
   /**
@@ -593,7 +596,7 @@ export class CustomObjectsService {
   }
 
   createRecord(ctx: TenantContext, user: ScopeUser, key: string, input: unknown) {
-    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+    return this.withHook(ctx, inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       const o = await this.objectOr404(tx, org, key);
       const def = await this.published(tx, o);
@@ -619,12 +622,12 @@ export class CustomObjectsService {
       await this.uniques(tx, org, o, def, id, values);
       await writeLinks(tx, c, id, this.linksOf(def, values));
       await audit(tx, c, 'custom_record.created', 'custom_record', id, { object: o.key, fields: Object.keys(values) });
-      return { id };
-    });
+      return { id, hook: await this.hookOf(tx, c, o, def, id, 'created', Object.keys(values), values) };
+    }));
   }
 
   updateRecord(ctx: TenantContext, user: ScopeUser, key: string, id: string, input: { values: unknown; version: number }) {
-    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+    return this.withHook(ctx, inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       const o = await this.objectOr404(tx, org, key);
       const def = await this.published(tx, o);
@@ -662,14 +665,14 @@ export class CustomObjectsService {
       await this.uniques(tx, org, o, def, id, values);
       await writeLinks(tx, c, id, this.linksOf(def, values));
       await audit(tx, c, 'custom_record.updated', 'custom_record', id, { object: o.key, fields: changed });
-      return { id };
-    });
+      return { id, hook: changed.length ? await this.hookOf(tx, c, o, def, id, 'updated', changed, values) : null };
+    }));
   }
 
   removeRecord(ctx: TenantContext, user: ScopeUser, key: string, id: string) {
-    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+    return this.withHook(ctx, inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const o = await this.objectOr404(tx, c.organizationId, key);
-      await this.published(tx, o);
+      const def = await this.published(tx, o);
       const me = await this.who(tx, c, user, o);
       if (me.who.acting) throw new ForbiddenException('Not while acting for someone else.');
       // Part 2: "restrict": a record others link to stays until those links are removed (only the count is said).
@@ -680,7 +683,8 @@ export class CustomObjectsService {
       if (!(await softDeleteRecord(tx, c, o.id, id, objectScopeSql(c, me.v, me.who, me.scope, 'delete'), user.userId ?? null))) throw new NotFoundException('No such record.');
       await tx.customRecordUnique.deleteMany({ where: { organizationId: c.organizationId, recordId: id } });
       await audit(tx, c, 'custom_record.deleted', 'custom_record', id, { object: o.key });
-    });
+      return { hook: await this.hookOf(tx, c, o, def, id, 'deleted', [], {}) };
+    }));
   }
 
   /**
@@ -890,4 +894,148 @@ export class CustomObjectsService {
       return out;
     });
   }
+
+  // ------------------------------------------------------------------------------------------ part 3: public API, webhooks
+
+  /**
+   * Design §5 (Public API): a named key whose scopes list the object and action. The key sees the whole company's records
+   * of the object (it has no place), only Public and Internal fields (the Internal ceiling: Personal, Confidential,
+   * Special, statutory and files never go out) and less where the company capped the key on the field access page.
+   */
+  private async apiObject(tx: Tx, c: CompanyContext, k: CallingApiKey, key: string, action: 'view' | 'create' | 'edit') {
+    const scope = `obj.${key}.${action}`;
+    if (!k.id || !k.scopes.includes(scope)) throw new ForbiddenException(`This API key may not do this: it needs the ${scope} scope.`);
+    const o = await tx.customObject.findFirst({ where: { organizationId: c.organizationId, key, status: 'active' } });
+    // Restricted objects are members-only: never served through the API (as another company's object: not found).
+    if (!o || !o.publishedVersion || o.scopeModel === 'restricted') throw new NotFoundException('No such object.');
+    return { o, def: await this.published(tx, o) };
+  }
+
+  /** The key's caps (the field access page, audience apikey:<id>); every record, so the reach is the whole company. */
+  private async apiLevels(tx: Tx, c: CompanyContext, k: CallingApiKey, o: Obj, canEdit: boolean): Promise<(f: ObjectField) => Level> {
+    const rows = await tx.fieldAccessRule.findMany({ where: { organizationId: c.organizationId, audience: `apikey:${k.id}`, fieldSource: 'object' }, select: { fieldKey: true, level: true } });
+    const caps = new Map(rows.map((r) => [r.fieldKey, r.level as Level]));
+    return (f) => {
+      if (!(f.dataClass === 'public' || f.dataClass === 'internal') || f.statutory || f.type === 'file') return 'hidden';
+      const base: Level = canEdit ? 'edit' : 'view';
+      const cap = caps.get(`${o.key}.${f.key}`);
+      return cap ? lower(base, cap) : base;
+    };
+  }
+
+  private apiShape(o: Obj, def: ObjectDefinition, row: RecordRow, levelOf: (f: ObjectField) => Level) {
+    const { values } = redactRecord(def, this.values(o, def, row, levelOf), levelOf, 'internal');
+    return { id: row.id, object: o.key, values, version: row.version, createdAt: new Date(row.created_at).toISOString(), updatedAt: new Date(row.updated_at).toISOString() };
+  }
+
+  apiRecords(ctx: TenantContext, k: CallingApiKey, key: string, page = 1, pageSize = 50) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const { o, def } = await this.apiObject(tx, c, k, key, 'view');
+      const levelOf = await this.apiLevels(tx, c, k, o, false);
+      const size = Math.max(1, Math.min(100, pageSize));
+      const at = Math.max(1, Math.min(10_000, page));
+      const { rows, total } = await listRecords(tx, c, o.id, Prisma.sql`TRUE`, { filter: null, sort: { slot: 'updated_at', dir: 'desc' }, limit: size, offset: (at - 1) * size });
+      return { data: rows.map((r) => this.apiShape(o, def, r, levelOf)), page: at, pageSize: size, total };
+    });
+  }
+
+  apiRecord(ctx: TenantContext, k: CallingApiKey, key: string, id: string) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const { o, def } = await this.apiObject(tx, c, k, key, 'view');
+      const row = await getRecord(tx, c, o.id, id, Prisma.sql`TRUE`);
+      if (!row) throw new NotFoundException('No such record.');
+      return this.apiShape(o, def, row, await this.apiLevels(tx, c, k, o, false));
+    });
+  }
+
+  /** A link from the API: the key reads the linked object too, and the record is live there (files: never through the API). */
+  private async apiCheckLinks(tx: Tx, c: CompanyContext, k: CallingApiKey, def: ObjectDefinition, values: Answers, current: Record<string, unknown>) {
+    for (const f of def.fields.filter((x) => x.type === 'record')) {
+      const id = values[f.key];
+      if (typeof id !== 'string' || current[f.key] === id) continue;
+      const to = k.scopes.includes(`obj.${f.relation!.to}.view`) ? await tx.customObject.findFirst({ where: { organizationId: c.organizationId, key: f.relation!.to, status: 'active', scopeModel: { not: 'restricted' } } }) : null;
+      if (!to || !(await recordsByIds(tx, c, to.id, [id], Prisma.sql`TRUE`)).length) throw new BadRequestException(`"${f.label}": choose a record this key can read.`);
+    }
+  }
+
+  private async refuseLayoutLocked(tx: Tx, o: Obj, def: ObjectDefinition, changed: string[]) {
+    const locked = await this.lockedKeys(tx, o);
+    const hit = def.fields.filter((f) => changed.includes(f.key) && locked.has(f.key));
+    if (hit.length) throw new ForbiddenException(`Locked on this object's page layout: ${hit.map((f) => f.label).join(', ')}.`);
+  }
+
+  apiCreate(ctx: TenantContext, k: CallingApiKey, key: string, input: unknown) {
+    return this.withHook(ctx, inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const { o, def } = await this.apiObject(tx, c, k, key, 'create');
+      const { values, errors } = checkAnswers(def.form, input);
+      if (Object.keys(errors).length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need fixing.', errors });
+      this.refuseLocked(def, await this.apiLevels(tx, c, k, o, true), Object.keys(values));
+      await this.refuseLayoutLocked(tx, o, def, Object.keys(values));
+      await this.checkPicks(tx, org, def, values);
+      await this.apiCheckLinks(tx, c, k, def, values, {});
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`object-records:${o.id}`}))`;
+      if ((await countRecords(tx, c, o.id)) >= OBJECT_LIMITS.records) throw new ConflictException(`An object holds up to ${OBJECT_LIMITS.records.toLocaleString('en-IN')} records.`);
+      const id = randomUUID();
+      const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
+      const place = await this.place(tx, c, def, values, personId, null);
+      await insertRecord(tx, c, o.id, id, this.write(o, def, id, values, place, o.publishedVersion!), null);
+      await this.uniques(tx, org, o, def, id, values);
+      await writeLinks(tx, c, id, this.linksOf(def, values));
+      await audit(tx, c, 'custom_record.created', 'custom_record', id, { object: o.key, fields: Object.keys(values), via: 'api', apiKey: k.id });
+      return { id, hook: await this.hookOf(tx, c, o, def, id, 'created', Object.keys(values), values) };
+    }));
+  }
+
+  apiUpdate(ctx: TenantContext, k: CallingApiKey, key: string, id: string, input: { values: unknown; version: number }) {
+    return this.withHook(ctx, inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const { o, def } = await this.apiObject(tx, c, k, key, 'edit');
+      const row = await getRecord(tx, c, o.id, id, Prisma.sql`TRUE`, true);
+      if (!row) throw new NotFoundException('No such record.');
+      const current = this.values(o, def, row, () => 'view');
+      const sent = (input.values && typeof input.values === 'object' ? input.values : {}) as Record<string, unknown>;
+      const { values, errors } = checkAnswers(def.form, { ...current, ...sent });
+      if (Object.keys(errors).length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need fixing.', errors });
+      const changed = def.fields.filter((f) => f.key in sent && JSON.stringify(values[f.key] ?? null) !== JSON.stringify(current[f.key] ?? null)).map((f) => f.key);
+      this.refuseLocked(def, await this.apiLevels(tx, c, k, o, true), changed);
+      await this.refuseLayoutLocked(tx, o, def, changed);
+      await this.checkPicks(tx, org, def, values);
+      await this.apiCheckLinks(tx, c, k, def, values, current);
+      const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
+      const placed = Boolean(personId) || def.fields.some((f) => f.type === 'location' && typeof values[f.key] === 'string');
+      const place = placed ? await this.place(tx, c, def, values, personId, null) : { legalEntityId: row.legal_entity_id, locationId: row.location_id, departmentId: row.department_id };
+      if (!(await updateRecord(tx, c, o.id, id, input.version, Prisma.sql`TRUE`, this.write(o, def, id, values, place, o.publishedVersion!), null))) throw new ConflictException('Someone else changed this record. Read it again and retry.');
+      await this.uniques(tx, org, o, def, id, values);
+      await writeLinks(tx, c, id, this.linksOf(def, values));
+      await audit(tx, c, 'custom_record.updated', 'custom_record', id, { object: o.key, fields: changed, via: 'api', apiKey: k.id });
+      return { id, hook: changed.length ? await this.hookOf(tx, c, o, def, id, 'updated', changed, values) : null };
+    }));
+  }
+
+  /**
+   * Design §5 (Webhooks): object.<key>.created / updated / deleted with the record id, the object key and the changed
+   * field keys; values only of Public and Internal fields the company has not capped for System Admins (never files).
+   */
+  private async hookOf(tx: Tx, c: CompanyContext, o: Obj, def: ObjectDefinition, id: string, event: 'created' | 'updated' | 'deleted', fields: string[], values: Answers): Promise<Hook> {
+    const gate = await this.fieldAccess.adminGate(tx, c);
+    const out: Record<string, unknown> = {};
+    for (const f of def.fields) {
+      if (event === 'deleted' || !fields.includes(f.key) || !(f.dataClass === 'public' || f.dataClass === 'internal') || f.statutory || f.type === 'file') continue;
+      if (['view', 'edit'].includes(gate(`obj:${o.key}.${f.key}`, 'view'))) out[f.key] = values[f.key] ?? null;
+    }
+    return { event: `object.${o.key}.${event}`, data: { object: o.key, recordId: id, fields, values: out, at: new Date().toISOString() } };
+  }
+
+  /** After the commit: the company webhook (never fails the write; signed and allow-listed by the webhook worker). */
+  private async withHook<T extends { hook?: Hook | null }>(ctx: TenantContext, done: Promise<T>): Promise<Omit<T, 'hook'>> {
+    const { hook, ...rest } = await done;
+    if (hook && ctx.organizationId) await this.webhooks.enqueue(ctx.organizationId, hook.event, hook.data).catch((e: unknown) => this.logger.warn(`Webhook ${hook.event} not queued: ${(e as Error).message}`));
+    return rest;
+  }
+}
+
+export interface Hook {
+  event: string;
+  data: Record<string, unknown>;
 }
