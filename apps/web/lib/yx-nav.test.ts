@@ -115,6 +115,14 @@ describe('buildNav: scorecard templates (answer 345)', () => {
 });
 
 describe('buildNav: G4 report library and company documents', () => {
+  it('Report builder (ANL-05) for the build key with a metric key, never in a support session; shared reports open from the library', () => {
+    expect(labels(nav(['people.analytics.view', 'analytics.reports.build']), 'analytics')).toEqual(['Metric explorer', 'Report builder', 'Report library']);
+    expect(labels(nav(['attendance.view']), 'analytics')).toEqual(['Metric explorer', 'Report library', 'Schedules and exports']);
+    expect(labels(nav(['people.analytics.view']), 'analytics')).toEqual(['Metric explorer', 'Report library']);
+    expect(areas(nav(['analytics.reports.build']))).not.toContain('analytics');
+    expect(areas(nav(['people.analytics.view', 'analytics.reports.build'], { support: true }))).not.toContain('analytics');
+  });
+
   it('Report library for a report key or a manager, never a plain employee or a support session; Company documents for everyone with a job or the key', () => {
     expect(areas(nav([], { employee: true }))).not.toContain('analytics');
     expect(labels(nav(['expense.report.view']), 'analytics')).toEqual(['Report library', 'Schedules and exports']);

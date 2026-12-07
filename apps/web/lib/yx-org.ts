@@ -270,6 +270,9 @@ export const YX_KEYS = [
   'people.group.manage',
   // T2-G 47 (answer 2747): headcount and attrition.
   'people.analytics.view',
+  // Report builder part 2 (answer 3075): build and save, share with roles.
+  'analytics.reports.build',
+  'analytics.reports.share',
   'org.position.manage',
   'payroll.ledger.manage',
 ] as const;

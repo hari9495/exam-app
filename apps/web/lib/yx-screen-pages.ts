@@ -113,6 +113,7 @@ export const SCREEN_PAGES: Record<string, string> = {
   'CLB-01': '/yx/contract-labour/contractors',
   'CLB-04': '/yx/contract-labour/registers',
   'ANL-04': '/yx/analytics/explorer',
+  'ANL-05': '/yx/analytics/builder',
   'ANL-08': '/yx/analytics/schedules',
   'VIS-02': '/yx/visitors/invites',
 };
