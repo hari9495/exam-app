@@ -291,8 +291,9 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
     expect(shown(absent)).toEqual({ Operations: 5 });
     expect(hidden(absent)).toEqual(['Quality', 'Sales']);
     const leave = (await series('admin', { metric: 'leave.days_taken', by: 'department', compare: 'last_year' })).body as Series & { compare: unknown[] };
-    expect(leave.total).toMatchObject({ hidden: false, value: 0 });
-    expect(leave.compare).toHaveLength(3);
+    // Part 5 verify SHOULD: leave days are an event figure: none taken means nobody behind it, so no number.
+    expect(leave.total).toMatchObject({ hidden: true });
+    expect(leave.compare).toBeNull(); // and no last-year comparison beside a hidden figure
   });
   it('part 4: calculated metrics: the one parser, one area, publish and pin, a second person for Confidential, scope and keys as any metric', async () => {
     const defs = (who: string) => api(who, 'get', '/metrics/definitions');
@@ -314,9 +315,10 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
     await create('admin2', { name: 'Absent per ten', formula: 'time.absent_days + 1' }).expect(409);
     await series('admin', { metric: absent.key }, 404);
     expect(((await defs('analyst')).body.metrics as { key: string }[]).map((m) => m.key)).not.toContain(absent.key);
-    // The preview: last month's figure in the person's own scope, through the same steps (no absences after January).
+    // The preview: last month's figure in the person's own scope, through the same steps. No absences after January, so
+    // no one is behind the absent days: no number (part 5 verify: a calculated metric is as thin as its inputs).
     const pre = (await api('admin', 'post', '/metrics/definitions/preview').send({ formula: 'time.absent_days × 10 ÷ workforce.headcount', unit: 'number' }).expect(200)).body;
-    expect(pre).toMatchObject({ total: { hidden: false, value: 0 }, inherited: 'Internal' });
+    expect(pre).toMatchObject({ total: { hidden: true }, inherited: 'Internal' });
     // Publish (Internal: at once), then it runs like any metric, from the very same rows as its inputs.
     expect((await act('admin', absent.id, 'publish', { version: absent.rowVersion, note: 'First' }).expect(200)).body.status).toBe('published');
     const one = async (metric: string) => ((await series('admin', { metric, by: 'department' })).body as Series).total.value!;
@@ -392,6 +394,8 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
     await act('admin2', c3.id, 'publish', { version: c3.rowVersion }).expect(200);
     await act('entAdmin', c3.id, 'approve', { version: c3.rowVersion + 1 }).expect(403);
     await act('admin', c3.id, 'approve', { version: c3.rowVersion + 1 }).expect(403);
+    // The catalogue names the draft's author, so the screen hides Approve for them.
+    expect(((await api('admin2', 'get', '/metrics/definitions').expect(200)).body.metrics as { key: string; draftBy?: string }[]).find((m) => m.key === c3.key)?.draftBy).toBe(users.admin);
     // SHOULD 4: approve and turn down at the same moment: exactly one decision goes through.
     const c4 = (await create('admin', { name: 'Exit share race', formula: 'workforce.exits × 10 ÷ workforce.headcount', sensitivity: 'Confidential' }).expect(201)).body as Made;
     await act('admin', c4.id, 'publish', { version: c4.rowVersion }).expect(200);

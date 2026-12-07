@@ -34,6 +34,8 @@ export interface CatalogueMetric extends MetricInfo {
   draft?: { formula: string; unit: MetricInfo['unit']; description: string; sensitivity: Sens } | null;
   /** Who asked to publish and waits for a second person. */
   pendingBy?: { id: string; name: string } | null;
+  /** Who wrote the draft (managers only): never the second person. */
+  draftBy?: string | null;
   history: { version: number; note: string; by: string; approvedBy: string | null; at: string | null }[];
 }
 export interface MetricCatalogueView {
@@ -174,7 +176,9 @@ function MetricDetail({ live, cat, m, onEdit, toast }: { live: LiveMetricCatalog
     if (ask === 'reject') return act(() => live.onReject(m.id!, m.rowVersion!, text.trim()), m.pendingBy?.id === live.me ? 'Request withdrawn.' : 'Change turned down. The maker is told why.');
     if (ask === 'retire') return act(() => live.onRetire(m.id!, m.rowVersion!), m.version ? `${m.name} is retired.` : 'Draft removed.');
   };
+  // mine: I sent it (I may withdraw it). own: I sent or wrote it, so I am not the second person.
   const mine = m.pendingBy?.id === live.me;
+  const own = mine || (Boolean(m.draftBy) && m.draftBy === live.me);
   return (
     <Card title={m.name} actions={manage ? <Badge tone={m.pendingBy ? 'warning' : m.status === 'draft' ? 'neutral' : 'success'}>{statusWord(m)}</Badge> : undefined}>
       <div className="yx-prc-stack">
@@ -197,11 +201,11 @@ function MetricDetail({ live, cat, m, onEdit, toast }: { live: LiveMetricCatalog
             />
           </InlineAlert>
         )}
-        {m.pendingBy && <InlineAlert tone="warning" title={mine ? 'Waits for a second person' : `${m.pendingBy.name} asks you to approve this Confidential change`}>{mine ? 'Someone else who manages metrics must approve it.' : 'Check the change above, then approve or turn it down.'}</InlineAlert>}
+        {m.pendingBy && <InlineAlert tone="warning" title={own ? 'Waits for a second person' : `${m.pendingBy.name} asks you to approve this Confidential change`}>{own ? 'Someone else who manages metrics must approve it: you wrote or sent this change.' : 'Check the change above, then approve or turn it down.'}</InlineAlert>}
         {error && !ask && <InlineAlert tone="danger" title={error} />}
         {manage && (
           <div className="yx-prc-row">
-            {m.pendingBy && !mine && (
+            {m.pendingBy && !own && (
               <Button variant="primary" loading={busy} onClick={() => act(() => live.onApprove(m.id!, m.rowVersion!), `${m.name} is approved and published.`)}>
                 Approve and publish
               </Button>

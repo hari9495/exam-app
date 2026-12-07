@@ -57,6 +57,18 @@ describe('Metric catalogue (live, ANL-07)', () => {
     expect(onApprove).toHaveBeenCalledWith(CALC_WAITING.id, 2);
   });
 
+  it("the draft's author never sees Approve, even when someone else sent the change", () => {
+    // Asha wrote the draft, Ravi sent it for approval: Asha is not the second person.
+    const view = { ...CATALOGUE, metrics: [{ ...CALC_WAITING, draftBy: 'u-asha' }] };
+    const { unmount } = render(<MetricCatalogueScreen live={catalogueLive({ catalogue: view, me: 'u-asha' })} />);
+    expect(screen.queryByRole('button', { name: 'Approve and publish' })).not.toBeInTheDocument();
+    expect(screen.getByText('Waits for a second person', { selector: '[class*="alert"] *, [role="status"] *, [role="alert"] *, h2, h3, h4, strong, p, div' })).toBeInTheDocument();
+    unmount();
+    // A third manager approves.
+    render(<MetricCatalogueScreen live={catalogueLive({ catalogue: view, me: 'u-meena' })} />);
+    expect(screen.getByRole('button', { name: 'Approve and publish' })).toBeInTheDocument();
+  });
+
   it('the checker sees the change beside what is published: formula, unit, sensitivity and meaning', () => {
     // A published Confidential metric whose waiting change makes it Internal, in percent, with a new meaning.
     const lowering = { ...CALC_PUBLISHED, sensitivity: 'Confidential' as const, pendingBy: { id: 'u-ravi', name: 'Ravi Kumar' }, draft: { formula: 'leave.days_taken × 100 ÷ workforce.headcount', unit: 'percent' as const, description: 'Leave days per hundred people.', sensitivity: 'Internal' as const } };

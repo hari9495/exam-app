@@ -52,7 +52,8 @@ export interface EventRow {
   dims: Record<string, string | null>;
 }
 
-export type Source = 'workforce' | 'leave' | 'attendance';
+// Part 5: more sources (report-builder-design.md §8): expense claims, learning enrolments, performance reviews, payslips.
+export type Source = 'workforce' | 'leave' | 'attendance' | 'expense' | 'learning' | 'performance' | 'pay' | 'desk' | `object:${string}`;
 export type Unit = 'people' | 'count' | 'percent' | 'days' | 'number';
 
 export interface MetricDef {
@@ -69,6 +70,16 @@ export interface MetricDef {
   /** The key that opens it, and whose scope cuts the rows (heads and events alike). */
   scopeKey: string;
   source: Source;
+  /**
+   * Part 5 security review MUST: a figure of events (a sum, an average, a count of what people did) shows only when at
+   * least the minimum of distinct people are behind its events, whatever the headcount of the group (one released review
+   * in a department of 12 is that person's score). The company-wide month exception never skips this.
+   */
+  minPeopleFromEvents?: true;
+  /** The event kinds the figure reads: only their people count for the minimum (all events when absent). */
+  eventKinds?: readonly string[];
+  /** A calculated metric: too thin when any of its inputs is. */
+  thinInputs?: readonly MetricDef[];
   /** The figure over the period from its month-end heads and events. */
   value(days: readonly string[], heads: readonly HeadRow[], events: readonly EventRow[]): number | null;
 }
@@ -76,6 +87,12 @@ export interface MetricDef {
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const sum = (rows: readonly EventRow[]) => round1(rows.reduce((t, r) => t + r.weight, 0));
 const avgHeads = (days: readonly string[], heads: readonly HeadRow[]) => (days.length ? heads.length / days.length : 0);
+const of = (rows: readonly EventRow[], ...kinds: string[]) => rows.filter((r) => r.kind !== null && kinds.includes(r.kind));
+const perHead = (n: number, days: readonly string[], heads: readonly HeadRow[]) => {
+  const avg = avgHeads(days, heads);
+  return avg > 0 ? round1(n / avg) : null;
+};
+const share = (part: number, whole: number) => (whole > 0 ? round1((part / whole) * 100) : null);
 const asAttrition = (heads: readonly HeadRow[], events: readonly EventRow[], days: readonly string[]) =>
   figures(
     days,
@@ -153,6 +170,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     owner: 'YukthiX',
     scopeKey: 'leave.view',
     source: 'leave',
+    minPeopleFromEvents: true,
     value: (_days, _heads, events) => sum(events),
   },
   {
@@ -167,6 +185,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     owner: 'YukthiX',
     scopeKey: 'leave.view',
     source: 'leave',
+    minPeopleFromEvents: true,
     value: (days, heads, events) => {
       const avg = avgHeads(days, heads);
       return avg > 0 ? round1(sum(events) / avg) : null;
@@ -184,6 +203,8 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     owner: 'YukthiX',
     scopeKey: 'attendance.view',
     source: 'attendance',
+    minPeopleFromEvents: true,
+    eventKinds: ['absent'],
     value: (_days, _heads, events) => events.filter((e) => e.kind === 'absent').length,
   },
   {
@@ -198,7 +219,247 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     owner: 'YukthiX',
     scopeKey: 'attendance.view',
     source: 'attendance',
+    minPeopleFromEvents: true,
+    eventKinds: ['late'],
     value: (_days, _heads, events) => events.filter((e) => e.kind === 'late').length,
+  },
+  // Part 5: expense claims (one row per claim submitted in the period; the amount only for claims in rupees).
+  {
+    key: 'expense.claims',
+    name: 'Expense claims',
+    domain: 'Expenses',
+    definition: 'Expense claims submitted in the period (drafts not counted).',
+    formula: 'count(claims submitted in the period)',
+    unit: 'count',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'expense.report.view',
+    source: 'expense',
+    minPeopleFromEvents: true,
+    value: (_days, _heads, events) => events.length,
+  },
+  {
+    key: 'expense.approved_amount',
+    name: 'Approved expense amount (₹)',
+    domain: 'Expenses',
+    definition: 'The approved amount of claims submitted in the period that were approved in full or in part, for claims in rupees.',
+    formula: 'sum(approved amount of approved or partly approved claims in INR)',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'expense.report.view',
+    source: 'expense',
+    minPeopleFromEvents: true,
+    eventKinds: ['approved', 'partly_approved'],
+    value: (_days, _heads, events) => Math.round(of(events, 'approved', 'partly_approved').reduce((t, r) => t + r.weight, 0) * 100) / 100,
+  },
+  {
+    key: 'expense.claims_per_head',
+    name: 'Expense claims per person',
+    domain: 'Expenses',
+    definition: 'Expense claims submitted in the period divided by the average month-end headcount.',
+    formula: 'expense claims ÷ average month-end headcount',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'expense.report.view',
+    source: 'expense',
+    minPeopleFromEvents: true,
+    value: (days, heads, events) => perHead(events.length, days, heads),
+  },
+  // Learning: a row when a course is assigned in the period (marked if that enrolment is completed) and a row when one
+  // is completed in the period.
+  {
+    key: 'learning.enrolments',
+    name: 'Course enrolments',
+    domain: 'Learning',
+    definition: 'Courses assigned to people in the period (by rule, renewal, nomination or their own choice).',
+    formula: 'count(enrolments assigned in the period)',
+    unit: 'count',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'learning.report.view',
+    source: 'learning',
+    minPeopleFromEvents: true,
+    eventKinds: ['assigned', 'assigned_completed'],
+    value: (_days, _heads, events) => of(events, 'assigned', 'assigned_completed').length,
+  },
+  {
+    key: 'learning.completions',
+    name: 'Course completions',
+    domain: 'Learning',
+    definition: 'Courses completed in the period, whenever they were assigned.',
+    formula: 'count(enrolments completed in the period)',
+    unit: 'count',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'learning.report.view',
+    source: 'learning',
+    minPeopleFromEvents: true,
+    eventKinds: ['completed'],
+    value: (_days, _heads, events) => of(events, 'completed').length,
+  },
+  {
+    key: 'learning.completion_rate',
+    name: 'Course completion rate',
+    domain: 'Learning',
+    definition: 'Of the courses assigned in the period, the share completed so far.',
+    formula: 'completed enrolments assigned in the period ÷ enrolments assigned in the period × 100',
+    unit: 'percent',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'learning.report.view',
+    source: 'learning',
+    minPeopleFromEvents: true,
+    eventKinds: ['assigned', 'assigned_completed'],
+    value: (_days, _heads, events) => share(of(events, 'assigned_completed').length, of(events, 'assigned', 'assigned_completed').length),
+  },
+  // Performance: one row per review released to the person in the period.
+  {
+    key: 'perf.reviews_released',
+    name: 'Reviews released',
+    domain: 'Performance',
+    definition: 'Performance reviews released to people in the period.',
+    formula: 'count(reviews released in the period)',
+    unit: 'count',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'perf.report.view',
+    source: 'performance',
+    minPeopleFromEvents: true,
+    value: (_days, _heads, events) => events.length,
+  },
+  {
+    key: 'perf.average_score',
+    name: 'Average review score',
+    domain: 'Performance',
+    definition: 'The average final score (the calibrated score where there is one) of reviews released in the period that have a score.',
+    formula: 'average(calibrated or final score of released reviews)',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Confidential',
+    owner: 'YukthiX',
+    scopeKey: 'perf.report.view',
+    source: 'performance',
+    minPeopleFromEvents: true,
+    eventKinds: ['scored'],
+    value: (_days, _heads, events) => {
+      const scored = of(events, 'scored');
+      return scored.length ? Math.round((scored.reduce((t, r) => t + r.weight, 0) / scored.length) * 100) / 100 : null;
+    },
+  },
+  // Pay: approved payslips whose pay period starts in the period (the latest approved version of each), three rows
+  // each: gross, net and employer cost. Confidential, with the payroll reports key.
+  {
+    key: 'pay.gross',
+    name: 'Gross pay (₹)',
+    domain: 'Pay',
+    definition: 'Gross pay on approved payslips for pay periods in the period.',
+    formula: 'sum(gross of approved payslips)',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Confidential',
+    owner: 'YukthiX',
+    scopeKey: 'payroll.reports.view',
+    source: 'pay',
+    minPeopleFromEvents: true,
+    eventKinds: ['gross'],
+    value: (_days, _heads, events) => Math.round(of(events, 'gross').reduce((t, r) => t + r.weight, 0) * 100) / 100,
+  },
+  {
+    key: 'pay.employer_cost',
+    name: 'Employer cost (₹)',
+    domain: 'Pay',
+    definition: 'The employer’s cost on approved payslips for pay periods in the period (gross plus employer contributions).',
+    formula: 'sum(employer cost of approved payslips)',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Confidential',
+    owner: 'YukthiX',
+    scopeKey: 'payroll.reports.view',
+    source: 'pay',
+    minPeopleFromEvents: true,
+    eventKinds: ['cost'],
+    value: (_days, _heads, events) => Math.round(of(events, 'cost').reduce((t, r) => t + r.weight, 0) * 100) / 100,
+  },
+  {
+    key: 'pay.average_gross',
+    name: 'Average gross per payslip (₹)',
+    domain: 'Pay',
+    definition: 'Gross pay on approved payslips for pay periods in the period, divided by the number of those payslips.',
+    formula: 'sum(gross) ÷ count(approved payslips)',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Confidential',
+    owner: 'YukthiX',
+    scopeKey: 'payroll.reports.view',
+    source: 'pay',
+    minPeopleFromEvents: true,
+    eventKinds: ['gross'],
+    value: (_days, _heads, events) => {
+      const g = of(events, 'gross');
+      return g.length ? Math.round((g.reduce((t, r) => t + r.weight, 0) / g.length) * 100) / 100 : null;
+    },
+  },
+  // Desk: three rows per ticket created in the period on the desks the viewer reports on: created, solved (when it is),
+  // and responded (weight = hours to the first response, when there was one). Figures only.
+  {
+    key: 'desk.tickets_created',
+    name: 'Tickets raised',
+    domain: 'Helpdesk',
+    definition: 'Tickets raised in the period on the desks you report on (merged tickets not counted).',
+    formula: 'count(tickets created in the period)',
+    unit: 'count',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'desk.report.view',
+    source: 'desk',
+    minPeopleFromEvents: true,
+    eventKinds: ['created'],
+    value: (_days, _heads, events) => of(events, 'created').length,
+  },
+  {
+    key: 'desk.solved_rate',
+    name: 'Tickets solved',
+    domain: 'Helpdesk',
+    definition: 'Of the tickets raised in the period, the share solved so far.',
+    formula: 'tickets raised in the period and solved ÷ tickets raised in the period × 100',
+    unit: 'percent',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'desk.report.view',
+    source: 'desk',
+    minPeopleFromEvents: true,
+    eventKinds: ['created'],
+    value: (_days, _heads, events) => share(of(events, 'solved').length, of(events, 'created').length),
+  },
+  {
+    key: 'desk.first_response_hours',
+    name: 'First response (hours)',
+    domain: 'Helpdesk',
+    definition: 'The average time from raising a ticket to the first reply, for tickets raised in the period that have one (clock hours).',
+    formula: 'average(first response − created) in hours',
+    unit: 'number',
+    version: 1,
+    sensitivity: 'Internal',
+    owner: 'YukthiX',
+    scopeKey: 'desk.report.view',
+    source: 'desk',
+    minPeopleFromEvents: true,
+    eventKinds: ['responded'],
+    value: (_days, _heads, events) => {
+      const r = of(events, 'responded');
+      return r.length ? round1(r.reduce((t, x) => t + x.weight, 0) / r.length) : null;
+    },
   },
 ];
 
@@ -216,6 +477,14 @@ export interface Cell {
 export type GroupCell = { id: string | null; hidden: false } & Cell;
 export type HiddenCell = { id: string | null; hidden: true };
 
+/** The distinct people behind a set of events. */
+export const eventPeople = (events: readonly EventRow[]) => new Set(events.map((e) => e.emp)).size;
+/** Part 5 security review MUST: a figure of events with fewer than `min` distinct people behind it shows no number. */
+export const thinEvents = (m: Pick<MetricDef, 'minPeopleFromEvents' | 'eventKinds' | 'thinInputs'>, events: readonly EventRow[], min: number): boolean =>
+  m.thinInputs
+    ? m.thinInputs.some((d) => thinEvents(d, events, min))
+    : Boolean(m.minPeopleFromEvents) && eventPeople(m.eventKinds ? events.filter((e) => m.eventKinds!.includes(e.kind ?? '')) : events) < min;
+
 /** One figure over the period, or hidden when its people are fewer than the minimum. */
 export function cell(m: MetricDef, days: readonly string[], heads: readonly HeadRow[], events: readonly EventRow[]): Cell {
   return { size: round1(avgHeads(days, heads)), value: m.value(days, heads, events) };
@@ -228,7 +497,7 @@ export function cell(m: MetricDef, days: readonly string[], heads: readonly Head
 export function splitCells(m: MetricDef, dim: string, days: readonly string[], heads: readonly HeadRow[], events: readonly EventRow[], min: number): (GroupCell | HiddenCell)[] {
   const ids = [...new Set([...heads.map((h) => h.dims[dim] ?? null), ...events.map((e) => e.dims[dim] ?? null)])];
   const all = ids.map((id) => ({ id, c: cell(m, days, heads.filter((h) => (h.dims[dim] ?? null) === id), events.filter((e) => (e.dims[dim] ?? null) === id)) }));
-  const hide = new Set(all.filter((g) => g.c.size < min).map((g) => g.id));
+  const hide = new Set(all.filter((g) => g.c.size < min || thinEvents(m, events.filter((e) => (e.dims[dim] ?? null) === g.id), min)).map((g) => g.id));
   while (hide.size === 1) {
     const next = all.filter((g) => !hide.has(g.id)).sort((a, b) => a.c.size - b.c.size || (a.c.value ?? 0) - (b.c.value ?? 0))[0];
     if (!next) break;
@@ -237,12 +506,16 @@ export function splitCells(m: MetricDef, dim: string, days: readonly string[], h
   return all.map(({ id, c }) => (hide.has(id) ? { id, hidden: true as const } : { id, hidden: false as const, ...c }));
 }
 
-/** Each month's figure over that month alone; a month whose people are under `min` shows none. */
-export function monthCells(m: MetricDef, days: readonly string[], heads: readonly HeadRow[], events: readonly EventRow[], min: number): { month: string; value: number | null; hidden: boolean }[] {
+/**
+ * Each month's figure over that month alone; a month whose people are under `min` shows none, nor one whose events have
+ * fewer than `eventMin` people behind them (the company's minimum even when `min` is 0 for company-wide months).
+ */
+export function monthCells(m: MetricDef, days: readonly string[], heads: readonly HeadRow[], events: readonly EventRow[], min: number, eventMin: number = min): { month: string; value: number | null; hidden: boolean }[] {
   return days.map((day) => {
     const h = heads.filter((x) => x.day === day);
-    if (h.length < min) return { month: monthOf(day), value: null, hidden: true };
-    return { month: monthOf(day), value: m.value([day], h, events.filter((e) => monthOf(e.day) === monthOf(day))), hidden: false };
+    const e = events.filter((x) => monthOf(x.day) === monthOf(day));
+    if (h.length < min || thinEvents(m, e, eventMin)) return { month: monthOf(day), value: null, hidden: true };
+    return { month: monthOf(day), value: m.value([day], h, e), hidden: false };
   });
 }
 

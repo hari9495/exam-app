@@ -1,13 +1,15 @@
 import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
+import { PrismaService, TenantContext, TenantPrismaService, loadTenantSecurityPolicy } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
-import { buildViewer, has, inScopeSql, type ScopeUser, type Viewer } from '../access/scope';
+import { buildViewer, has, inScopeSql, tenantWide, type ScopeUser, type Viewer } from '../access/scope';
+import { todayIst } from '../org-structure/org-validation';
+import { entitiesFor, withPayScope } from '../payroll/pay-access';
 import { settingFor } from '../people/probation';
 import { period } from '../people/attrition.service';
 import { FieldAccessService } from '../field-access/field-access.service';
 import { CUSTOM, customField, fieldOf } from '../field-access/field-access-rules';
-import { DIM_WORDS, METRIC_KEYS, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
+import { DIM_WORDS, METRIC_KEYS, thinEvents, PLACE_DIMS, STANDARD_METRICS, ageBand, cell, governedFieldOf, isDim, metricOf, offeredField, minGroupOf, monthCells, monthMinFor, monthEnds, splitCells, type Dim, type EventRow, type HeadRow, type MetricDef } from './metric-rules';
 import { ShownSetsService } from './shown-sets.service';
 import { calcDefs, keysOf } from './calc-metrics.store';
 import { monthSets, spanOf, type PeopleSet } from './shown-sets';
@@ -21,6 +23,17 @@ import { monthSets, spanOf, type PeopleSet } from './shown-sets';
 // Never while acting for someone or in a support session. Every run is audited and capped per person (answer 3077).
 
 const ZERO = '00000000-0000-0000-0000-000000000000';
+
+/** Reads desk tickets past their per-ticket visibility for a figure, as the desk's own reports do, then puts it back. */
+async function deskRead<T>(tx: Tx, fn: () => Promise<T>): Promise<T> {
+  const [{ prev }] = await tx.$queryRaw<{ prev: string | null }[]>`SELECT current_setting('app.sd_system', true) AS prev`;
+  await tx.$executeRaw`SELECT set_config('app.sd_system', 'on', true)`;
+  try {
+    return await fn();
+  } finally {
+    await tx.$executeRaw`SELECT set_config('app.sd_system', ${prev ?? ''}, true)`;
+  }
+}
 /** Answer 3077: runs per person per hour. */
 export const RUNS_PER_HOUR = 60;
 
@@ -47,7 +60,7 @@ export class MetricsService {
 
   /** The viewer, refused while acting for someone or in a support session (their own session only). */
   private async viewer(user: ScopeUser): Promise<Viewer> {
-    const v = await buildViewer(this.prisma, this.tenantPrisma, user, [...METRIC_KEYS, 'analytics.metrics.manage', 'employee.personal.view', 'employee.profile.view', 'employee.identity.view']);
+    const v = await buildViewer(this.prisma, this.tenantPrisma, user, [...METRIC_KEYS, 'desk.desk.create', 'analytics.metrics.manage', 'employee.personal.view', 'employee.profile.view', 'employee.identity.view']);
     if (v.actingForOther) throw new ForbiddenException('Metrics answer only in your own session, not while acting for someone or in a support session.');
     return v;
   }
@@ -66,7 +79,7 @@ export class MetricsService {
       return {
         minGroup: min,
         // Part 4: the company's published calculated metrics, for people who hold every input's key.
-        metrics: [...STANDARD_METRICS, ...(await calcDefs(tx, c.organizationId))].filter((m) => keysOf(m).every((k) => has(v, k))).map(({ value: _v, ...m }) => m),
+        metrics: [...STANDARD_METRICS, ...(await calcDefs(tx, c.organizationId))].filter((m) => keysOf(m).every((k) => has(v, k))).map(({ value: _v, thinInputs: _t, ...m }) => m),
         dims: [
           ...PLACE_DIMS.map((d) => ({ key: d, label: DIM_WORDS[d], governed: false })),
           // Special fields and fields hidden to this viewer are never offered (the run refuses them with a 400 too).
@@ -115,7 +128,83 @@ export class MetricsService {
         ${at(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)}
         WHERE d.organization_id = ${org}::uuid AND d.active AND d.counted_as IN ('leave', 'sandwich') AND d.leave_on BETWEEN ${first}::date AND ${last}::date
           AND ${scope(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)}`;
-    else
+    else if (m.source === 'expense') {
+      // Part 5: one row per claim submitted in the period; the weight is the approved amount of claims in rupees.
+      const day = Prisma.sql`(c.submitted_at AT TIME ZONE 'Asia/Kolkata')::date`;
+      events = await tx.$queryRaw<Raw[]>`
+        SELECT c.employee_id::text AS emp, ${day} AS day, ${place('a')}, c.status AS kind,
+          (CASE WHEN c.currency = 'INR' THEN COALESCE(c.approved_total, 0) ELSE 0 END)::float AS weight, ${base(Prisma.sql`c.employee_id`, day)} AS base_ok
+        FROM expense_claims c
+        ${at(Prisma.sql`c.employee_id`, day)}
+        WHERE c.organization_id = ${org}::uuid AND c.submitted_at IS NOT NULL AND c.status <> 'draft' AND ${day} BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`c.employee_id`, day)}`;
+    } else if (m.source === 'learning') {
+      // A row when a course is assigned in the period (marked when that enrolment is completed), and one when a course
+      // is completed in the period.
+      const done = Prisma.sql`(e.completed_at AT TIME ZONE 'Asia/Kolkata')::date`;
+      events = await tx.$queryRaw<Raw[]>`
+        SELECT e.employee_id::text AS emp, e.assigned_on AS day, ${place('a')}, CASE WHEN e.status = 'completed' THEN 'assigned_completed' ELSE 'assigned' END AS kind, 1::float AS weight,
+          ${base(Prisma.sql`e.employee_id`, Prisma.sql`e.assigned_on`)} AS base_ok
+        FROM learning_enrolments e
+        ${at(Prisma.sql`e.employee_id`, Prisma.sql`e.assigned_on`)}
+        WHERE e.organization_id = ${org}::uuid AND e.status IN ('enrolled', 'in_progress', 'completed', 'no_show', 'failed') AND e.assigned_on BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`e.employee_id`, Prisma.sql`e.assigned_on`)}
+        UNION ALL
+        SELECT e.employee_id::text, ${done}, ${place('a')}, 'completed', 1::float, ${base(Prisma.sql`e.employee_id`, done)}
+        FROM learning_enrolments e
+        ${at(Prisma.sql`e.employee_id`, done)}
+        WHERE e.organization_id = ${org}::uuid AND e.status = 'completed' AND e.completed_at IS NOT NULL AND ${done} BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`e.employee_id`, done)}`;
+    } else if (m.source === 'performance') {
+      // One row per review released in the period; the weight is its calibrated (else final) score.
+      const day = Prisma.sql`(r.released_at AT TIME ZONE 'Asia/Kolkata')::date`;
+      events = await tx.$queryRaw<Raw[]>`
+        SELECT r.employee_id::text AS emp, ${day} AS day, ${place('a')}, CASE WHEN COALESCE(r.calibrated_score, r.final_score) IS NULL THEN 'unscored' ELSE 'scored' END AS kind,
+          COALESCE(r.calibrated_score, r.final_score, 0)::float AS weight, ${base(Prisma.sql`r.employee_id`, day)} AS base_ok
+        FROM reviews r
+        ${at(Prisma.sql`r.employee_id`, day)}
+        WHERE r.organization_id = ${org}::uuid AND r.released_at IS NOT NULL AND ${day} BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`r.employee_id`, day)}`;
+    } else if (m.source === 'pay') {
+      // Approved payslips (a revised one is no longer approved) whose pay period starts in the period: three rows each,
+      // gross, net and employer cost. Off-cycle payslips count too.
+      // The database pay guard opens only the legal entities the payroll reports key reaches (pay-access.ts).
+      events = await withPayScope(tx, await entitiesFor(tx, c, v, 'payroll.reports.view'), () => tx.$queryRaw<Raw[]>`
+        SELECT p.employee_id::text AS emp, p.period_start AS day, ${place('a')}, f.kind, f.amount::float AS weight, ${base(Prisma.sql`p.employee_id`, Prisma.sql`p.period_start`)} AS base_ok
+        FROM payslips p
+        CROSS JOIN LATERAL (VALUES ('gross', p.gross), ('net', p.net), ('cost', p.employer_cost)) AS f(kind, amount)
+        ${at(Prisma.sql`p.employee_id`, Prisma.sql`p.period_start`)}
+        WHERE p.organization_id = ${org}::uuid AND p.status = 'approved' AND p.period_start BETWEEN ${first}::date AND ${last}::date
+          AND ${scope(Prisma.sql`p.employee_id`, Prisma.sql`p.period_start`)}`);
+    } else if (m.source === 'desk') {
+      // Desk (report-builder-design.md §2.1: a source with no person of its own states its own scope): tickets on the
+      // desks the viewer reports on, as the desk's own reports decide (service-desk/reports.service.ts deskScope):
+      // every desk with desk.desk.create, else the desks where they hold a seat other than collaborator today. The
+      // person is the requester's employee record, else the requester (a customer has no place, so no group of their
+      // own); figures only, never rows (ticket visibility is the desk's own).
+      const desks = (
+        tenantWide(v, 'desk.desk.create')
+          ? await tx.sdDesk.findMany({ where: { organizationId: org }, select: { id: true } })
+          : // Security review SHOULD: a seat opens its desk only as the desk itself allows (desk-access.ts actorOf): where
+            // the company asks two-step verification of everyone, only in a session that used it.
+            !v.twoStep && (await loadTenantSecurityPolicy(this.tenantPrisma, org)).mfaScope === 'all'
+            ? []
+            : await tx.sdDeskMember.findMany({ where: { organizationId: org, userId: v.userId ?? ZERO, role: { not: 'collaborator' }, validFrom: { lte: new Date(`${todayIst()}T00:00:00Z`) }, OR: [{ validTo: null }, { validTo: { gte: new Date(`${todayIst()}T00:00:00Z`) } }] }, select: { deskId: true } }).then((r) => r.map((x) => ({ id: x.deskId })))
+      ).map((d) => d.id);
+      const day = Prisma.sql`(t.created_at AT TIME ZONE 'Asia/Kolkata')::date`;
+      const who = Prisma.sql`COALESCE((SELECT e.id FROM employees e WHERE e.organization_id = t.organization_id AND e.person_id = t.requester_person_id ORDER BY e.created_at DESC LIMIT 1), t.requester_person_id, t.id)`;
+      events = await deskRead(tx, () => tx.$queryRaw<Raw[]>`
+        WITH k AS (
+          SELECT ${who} AS emp, ${day} AS day, t.created_at, t.first_response_at, t.resolved_at FROM sd_tickets t
+          WHERE t.organization_id = ${org}::uuid AND t.desk_id = ANY(${desks}::uuid[]) AND t.merged_into_id IS NULL AND ${day} BETWEEN ${first}::date AND ${last}::date
+        )
+        SELECT k.emp::text AS emp, k.day, ${place('a')}, f.kind, f.w::float AS weight, ${base(Prisma.sql`k.emp`, Prisma.sql`k.day`)} AS base_ok
+        FROM k
+        CROSS JOIN LATERAL (VALUES ('created', 1::numeric), ('solved', CASE WHEN k.resolved_at IS NOT NULL THEN 1::numeric END),
+          ('responded', (extract(epoch FROM k.first_response_at - k.created_at) / 3600)::numeric)) AS f(kind, w)
+        ${at(Prisma.sql`k.emp`, Prisma.sql`k.day`)}
+        WHERE f.w IS NOT NULL`);
+    } else
       events = await tx.$queryRaw<Raw[]>`
         SELECT d.employee_id::text AS emp, d.work_on AS day, ${place('a')}, CASE WHEN d.status = 'absent' THEN 'absent' ELSE 'late' END AS kind, 1::float AS weight, ${base(Prisma.sql`d.employee_id`, Prisma.sql`d.work_on`)} AS base_ok
         FROM attendance_days d
@@ -241,11 +330,13 @@ export class MetricsService {
     const E = keep(events);
     // (4)-(5) The figures, suppressed under the minimum: the whole result, each month, each group.
     const total = cell(m, days, H, E);
-    const tooFew = total.size < min;
+    // Part 5 security review MUST: too few people behind the events hides the figure, company-wide or not.
+    const thin = thinEvents(m, E, min);
+    const tooFew = total.size < min || thin;
     // Answer check 3103: a company under the minimum still sees its own whole-company figures (as on People ›
     // Headcount and attrition), never a split; a scoped or filtered result under the minimum stays hidden.
     const companyWide = (v.scopes.get(m.scopeKey) ?? []).some((s) => s.type === 'tenant');
-    const shown = !tooFew || (companyWide && !filter);
+    const shown = !thin && (!tooFew || (companyWide && !filter));
     const monthMin = monthMinFor(companyWide, !!filter, min);
     const names = await this.dimNames(tx, org, by);
     // Place splits name their ids; governed splits are already words (Female, 25–34, the field's option).
@@ -262,10 +353,10 @@ export class MetricsService {
       const ly = monthEnds(back(p.from), back(p.to));
       const prev = await this.sourceRows(tx, c, v, m, ly, own, null);
       // A filter on a governed field is not carried to last year (its gate was for this period's people).
-      compare = gFilter ? null : monthCells(m, ly, keep(prev.heads), keep(prev.events), monthMin);
+      compare = gFilter ? null : monthCells(m, ly, keep(prev.heads), keep(prev.events), monthMin, min);
       if (compare) compareSets = monthSets(compare, [...keep(prev.heads), ...keep(prev.events)]);
     }
-    const months = shown ? monthCells(m, days, H, E, monthMin) : days.map((d) => ({ month: d.slice(0, 7), value: null, hidden: true }));
+    const months = shown ? monthCells(m, days, H, E, monthMin, min) : days.map((d) => ({ month: d.slice(0, 7), value: null, hidden: true }));
     // Report builder part 3 (differencing): the people behind the total and every shown group, against earlier views.
     if (shown) {
       const rows = [...H, ...E];
@@ -277,7 +368,7 @@ export class MetricsService {
       await this.shownSets.guard(tx, c, { metric: m.key, by, filter: filter ?? null, filterValue, from: p.from, to: p.to }, sets, min);
     }
     await audit(tx, c, 'analytics.metric.run', 'organization', org, { metric: m.key, version: m.version, by, filter: filter ?? null, from: p.from, to: p.to, rows: H.length + E.length, suppressed: tooFew });
-    const { value: _v, ...def } = m;
+    const { value: _v, thinInputs: _t, ...def } = m;
     return {
       metric: def,
       from: p.from,

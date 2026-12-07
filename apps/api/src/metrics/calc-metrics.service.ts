@@ -126,6 +126,8 @@ export class CalcMetricsService {
             // The unpublished change and who waits for a second person (maker-checker), for managers only.
             draft: manage ? draft : null,
             pendingBy: manage && d.pendingBy ? { id: d.pendingBy, name: who.get(d.pendingBy) ?? 'Someone' } : null,
+            // The draft's author: never the second person either (the screen hides Approve for them).
+            draftBy: manage ? d.draftBy : null,
             history: mine.map((x) => ({ version: x.version, note: x.note || 'No note', by: who.get(x.madeBy) ?? 'Someone who left', approvedBy: x.approvedBy ? (who.get(x.approvedBy) ?? 'Someone who left') : null, at: x.publishedAt })),
           },
         ];

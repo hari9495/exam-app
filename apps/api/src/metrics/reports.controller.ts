@@ -31,10 +31,9 @@ import { TenantContext } from "@exam-platform/shared";
 import type { ScopeUser } from "../access/scope";
 import { CurrentTenant } from "../auth/current-tenant.decorator";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
-import { RequireAnyPermission } from "../rbac/permissions.decorator";
 import { PermissionsGuard } from "../rbac/permissions.guard";
-import { REPORT_SCOPE_KEYS } from "./report-rules";
 import { ReportsService } from "./reports.service";
+import { ReportsGuard } from "./reports.guard";
 
 export class RunReportDto {
   /** The plan; checked field by field by parseReport (unknown parts refused). */
@@ -68,8 +67,9 @@ export class ShareReportDto {
 // reports shared with their role; building and saving need analytics.reports.build, sharing analytics.reports.share
 // (the service checks those and refuses acting and support sessions).
 @Controller("analytics/reports")
-@UseGuards(JwtAuthGuard, PermissionsGuard)
-@RequireAnyPermission(...REPORT_SCOPE_KEYS)
+// Part 5: the keys are checked by the service (a built-in source's key, or a custom object's view key: the company's own).
+// The two-step floor and the salary re-check run on the source keys the person holds (ReportsGuard).
+@UseGuards(JwtAuthGuard, PermissionsGuard, ReportsGuard)
 export class ReportsController {
   constructor(private readonly reports: ReportsService) {}
 

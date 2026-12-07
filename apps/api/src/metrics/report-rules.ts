@@ -15,6 +15,7 @@ import {
   type HeadRow,
   type MetricDef,
   type Source,
+  thinEvents,
 } from "./metric-rules";
 
 export class ReportError extends Error {}
@@ -34,7 +35,16 @@ export const LIMITS = {
 } as const;
 
 export type SourceKey =
-  "people.employees" | "people.exits" | "leave.days" | "time.attendance";
+  | "people.employees"
+  | "people.exits"
+  | "leave.days"
+  | "time.attendance"
+  | "expense.claims"
+  | "learning.enrolments"
+  | "performance.reviews"
+  | "pay.payslips"
+  | "desk.tickets"
+  | `object:${string}`;
 export interface ReportSource {
   key: SourceKey;
   label: string;
@@ -51,7 +61,15 @@ export interface ReportSource {
   measures: readonly string[];
   /** Columns only this source has. */
   own: readonly { key: string; label: string }[];
+  /** Part 5: its rows are Confidential (pay): a report on it is Confidential whatever it shows. */
+  confidential?: true;
+  /** Part 5: a custom object's own columns (its places and Public or Internal choice fields), instead of the people ones. */
+  columns?: readonly ColumnInfo[];
+  /** Part 5: the options of a custom object's choice fields, for filters. */
+  choices?: Readonly<Record<string, readonly { value: string; label: string }[]>>;
 }
+/** Part 5: a custom object's figure carries its source (the company's objects are read per request, like calculated metrics). */
+export type ObjectMetric = MetricDef & { reportSource: ReportSource };
 
 export const REPORT_SOURCES: readonly ReportSource[] = [
   {
@@ -108,9 +126,78 @@ export const REPORT_SOURCES: readonly ReportSource[] = [
       { key: "kind", label: "Marked" },
     ],
   },
+  // Part 5 (report-builder-design.md §8): more sources, each with its own key, the records key its rows need and the
+  // same columns as the rest (who, where that day, governed fields) plus its own.
+  {
+    key: "expense.claims",
+    label: "Expense claims",
+    metricSource: "expense",
+    rows: "events",
+    scopeKey: "expense.report.view",
+    recordKeys: ["expense.claim.view"],
+    measures: ["expense.claims", "expense.approved_amount", "expense.claims_per_head"],
+    own: [
+      { key: "day", label: "Submitted on" },
+      { key: "kind", label: "Status" },
+      { key: "weight", label: "Approved amount (₹)" },
+    ],
+  },
+  {
+    key: "learning.enrolments",
+    label: "Learning",
+    metricSource: "learning",
+    rows: "events",
+    scopeKey: "learning.report.view",
+    recordKeys: ["learning.manage"],
+    measures: ["learning.enrolments", "learning.completions", "learning.completion_rate"],
+    own: [
+      { key: "day", label: "Date" },
+      { key: "kind", label: "What happened" },
+    ],
+  },
+  {
+    key: "performance.reviews",
+    label: "Performance reviews",
+    metricSource: "performance",
+    rows: "events",
+    scopeKey: "perf.report.view",
+    recordKeys: ["perf.review.view"],
+    measures: ["perf.reviews_released", "perf.average_score"],
+    own: [
+      { key: "day", label: "Released on" },
+      { key: "kind", label: "Scored" },
+    ],
+  },
+  {
+    key: "pay.payslips",
+    label: "Payslips",
+    metricSource: "pay",
+    rows: "events",
+    scopeKey: "payroll.reports.view",
+    recordKeys: ["payroll.run.view"],
+    measures: ["pay.gross", "pay.employer_cost", "pay.average_gross"],
+    own: [
+      { key: "day", label: "Pay period" },
+      { key: "kind", label: "Figure" },
+      { key: "weight", label: "Amount (₹)" },
+    ],
+    confidential: true,
+  },
+  // Desk tickets: figures only (no record key opens rows here; a ticket's visibility is the desk's own).
+  {
+    key: "desk.tickets",
+    label: "Helpdesk tickets",
+    metricSource: "desk",
+    rows: "events",
+    scopeKey: "desk.report.view",
+    recordKeys: [],
+    measures: ["desk.tickets_created", "desk.solved_rate", "desk.first_response_hours"],
+    own: [],
+  },
 ];
-export const sourceOf = (key: string) =>
-  REPORT_SOURCES.find((s) => s.key === key);
+export const sourceOf = (key: string, calc: readonly MetricDef[] = []) =>
+  REPORT_SOURCES.find((s) => s.key === key) ??
+  (calc as readonly Partial<ObjectMetric>[]).find((m) => m.reportSource?.key === key)?.reportSource;
 export const REPORT_SCOPE_KEYS = [
   ...new Set(REPORT_SOURCES.map((s) => s.scopeKey)),
 ];
@@ -158,6 +245,7 @@ export function columnsOf(
   s: ReportSource,
   custom: readonly CustomDef[],
 ): ColumnInfo[] {
+  if (s.columns) return [...s.columns];
   const dims = new Set<string>([...PLACE_DIMS, ...Object.keys(RECORD_DIMS)]);
   return [
     ...COMMON.map((c) => ({
@@ -271,7 +359,7 @@ export function parseReport(
       "This report was made by a newer version. Reload the page.",
     );
   const s =
-    typeof input.source === "string" ? sourceOf(input.source) : undefined;
+    typeof input.source === "string" ? sourceOf(input.source, calc) : undefined;
   if (!s) throw new ReportError("Choose what the report starts from.");
   const kind = input.kind;
   if (kind !== "grouped" && kind !== "detail")
@@ -529,6 +617,7 @@ export function sensitivityOf(
 ): "Internal" | "Confidential" {
   const def = (k: string) => metricOf(k) ?? calc.find((x) => x.key === k);
   const conf =
+    sourceOf(plan.source, calc)?.confidential === true ||
     plan.measures.some((m) => def(m)?.sensitivity === "Confidential") ||
     plan.columns.some((c) =>
       custom.some(
@@ -582,7 +671,12 @@ export function groupCells(
       e,
     };
   });
-  const hide = new Set(all.filter((g) => g.size < min).map((g) => g.k));
+  // Part 5 security review MUST: a group whose events have fewer than `min` people behind them is hidden too.
+  const hide = new Set(
+    all
+      .filter((g) => g.size < min || measures.some((m) => thinEvents(m, g.e, min)))
+      .map((g) => g.k),
+  );
   while (hide.size === 1 && all.length > 1) {
     const next = all
       .filter((g) => !hide.has(g.k))

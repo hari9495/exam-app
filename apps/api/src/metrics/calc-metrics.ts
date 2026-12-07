@@ -151,6 +151,9 @@ export function calcMetric(v: CalcVersion): MetricDef & { keys: string[]; calcul
     owner: v.owner,
     scopeKey: lead.scopeKey,
     source,
+    // Part 5 verify MUST 2: a figure from events needs its people behind it, through every input.
+    minPeopleFromEvents: defs.some((d) => d.minPeopleFromEvents) || undefined,
+    thinInputs: defs,
     keys: keysOfInputs(inputs),
     calculated: true,
     // A standard input changed since this version was built: its figures follow the input's new definition, so they

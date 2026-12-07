@@ -16,8 +16,9 @@ import {
   type LayoutDevice, type LayoutSection, type ObjectDefinition, type ObjectField, type ScopeModel, type Slot,
 } from './object-rules';
 import { mayCreateSql, objectScopeSql, type ScopeObject, type ScopeWho } from './object-scope';
+import { reportable } from '../metrics/object-sources';
 import {
-  countLinksTo, countRecords, exportRecords, getRecord, holderOfFile, insertRecord, linkingRecords, listRecords, recordsByIds, searchTitles, softDeleteRecord, updateRecord, writeLinks,
+  countLinksTo, countRecords, exportRecords, getRecord, reportRecords, holderOfFile, insertRecord, linkingRecords, listRecords, recordsByIds, searchTitles, softDeleteRecord, updateRecord, writeLinks,
   type RecordLink, type RecordRow, type RecordWrite,
 } from './records.repository';
 import { FilesService } from '../documents/files.service';
@@ -263,6 +264,52 @@ export class CustomObjectsService {
   }
 
   // ------------------------------------------------------------------------------------------ records
+
+  /**
+   * Report builder part 5: an object's records as report rows (one 'record' row each, and one per Public or Internal
+   * number field with its value), through the ONE scope predicate (view). `used` are the fields a report groups or
+   * filters by: Public or Internal choice fields only, and each must be readable at View on EVERY record in the result
+   * (field access), else refused with the reason; `sums` are the number fields the report totals, checked the same way.
+   * Restricted objects are never a source. `v` is the report's viewer
+   * (a System Admin holds the view key company-wide there; reports never run while acting for someone).
+   */
+  async reportRows(tx: Tx, c: CompanyContext, v: Viewer, key: string, first: string, last: string, used: readonly string[], sums: readonly string[] = []) {
+    const o = await this.objectOr404(tx, c.organizationId, key);
+    if (o.scopeModel === 'restricted') throw new NotFoundException('No such object.');
+    const def = await this.published(tx, o);
+    const me = { v, who: { own: await this.history.ownEmployeeId(tx, c, v), userId: v.userId, systemAdmin: false, acting: v.actingForOther } };
+    const scope: ScopeObject = { id: o.id, key: o.key, scopeModel: o.scopeModel as ScopeModel, selfService: o.selfService };
+    const rows = await reportRecords(tx, c, o.id, objectScopeSql(c, v, me.who, scope, 'view'), first, last);
+    const fields = used.map((k) => {
+      const f = def.fields.find((x) => x.key === k);
+      if (!f || !reportable(f) || (f.type !== 'choice' && f.type !== 'checkbox')) throw new BadRequestException('Choose a field from the list.');
+      return f;
+    });
+    const nums = sums.map((k) => {
+      const f = def.fields.find((x) => x.key === k);
+      if (!f || !reportable(f) || f.type !== 'number') throw new BadRequestException('Choose a figure from the list.');
+      return f;
+    });
+    const checked = [...fields, ...nums];
+    if (checked.length && rows.length) {
+      const gates = await this.fieldAccess.recordGates(tx, c, v, rows.map((r) => ({ id: r.id, personId: r.person_id, legalEntityId: r.legal_entity_id })));
+      for (const r of rows) {
+        const levelOf = await this.levels(tx, c, o, me, r, gates.get(r.id)!, false);
+        const no = checked.find((f) => !['view', 'edit'].includes(levelOf(f)));
+        if (no) throw new BadRequestException(`You can't use ${no.label} in a report: it is hidden or masked for some ${o.pluralLabel.toLowerCase()} in your scope.`);
+      }
+    }
+    return rows.flatMap((r) => {
+      const dims: Record<string, string | null> = { entity: r.legal_entity_id, department: r.department_id, location: r.location_id, grade: null, employment_type: null };
+      for (const f of fields) dims[`objf:${o.key}.${f.key}`] = r.data?.[f.key] == null ? null : String(r.data[f.key]);
+      // The person a figure is about: the record's person, else the record itself (groups count people or records).
+      const emp = r.person_id ?? r.id;
+      return [
+        { emp, day: r.day, kind: 'record', weight: 1, dims },
+        ...nums.filter((f) => typeof r.data?.[f.key] === 'number').map((f) => ({ emp, day: r.day, kind: f.key, weight: r.data[f.key] as number, dims })),
+      ];
+    });
+  }
 
   /** Who the viewer is for this object: their object keys with scopes, their own record, System admin, acting. */
   private async who(tx: Tx, c: CompanyContext, user: ScopeUser, o: Obj): Promise<{ v: Viewer; who: ScopeWho; scope: ScopeObject }> {
