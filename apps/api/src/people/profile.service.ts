@@ -1107,6 +1107,10 @@ export class ProfileService {
       const docs = p.personId ? await tx.document.findMany({ where: { organizationId: org, personId: p.personId }, orderBy: { createdAt: 'asc' }, select: { typeKey: true, status: true, expiresOn: true, createdAt: true } }) : [];
       const types = await this.docTypeNames(tx, org, docs.map((d) => d.typeKey));
       const letters = p.personId ? await tx.letterIssue.findMany({ where: { organizationId: org, personId: p.personId, status: 'issued' }, orderBy: { issuedAt: 'asc' }, select: { title: true, referenceNo: true, issuedAt: true } }) : [];
+      // Answer check 3109: the private notes this person wrote about colleagues are their own data, so they get them.
+      // Notes others wrote about them are not included (whether the subject must get them is open with the lawyer).
+      const notes = c.userId ? await tx.perfPersonNote.findMany({ where: { organizationId: org, authorUserId: c.userId }, orderBy: { createdAt: 'asc' }, select: { employeeId: true, text: true, createdAt: true, updatedAt: true } }) : [];
+      const about = new Map((await tx.employee.findMany({ where: { organizationId: org, id: { in: [...new Set(notes.map((n) => n.employeeId))] } }, select: { id: true, givenName: true, familyName: true, preferredName: true } })).map((e) => [e.id, [e.preferredName ?? e.givenName, e.familyName].filter(Boolean).join(' ')]));
       await audit(tx, c, 'employee.data.exported', 'employee', own, {});
       return {
         company: access.company,
@@ -1120,6 +1124,7 @@ export class ProfileService {
         documents: docs.map((d) => ({ type: types.get(d.typeKey) ?? d.typeKey, status: d.status, addedOn: isoDate(d.createdAt), expiresOn: d.expiresOn ? isoDate(d.expiresOn) : null })),
         letters: letters.map((l) => ({ title: l.title, reference: l.referenceNo, issuedOn: l.issuedAt ? isoDate(l.issuedAt) : null })),
         changeRequests: requests.map((r) => ({ change: r.label, status: r.status, askedOn: isoDate(r.requestedAt), decidedOn: r.decidedAt ? isoDate(r.decidedAt) : null })),
+        privateNotesIWrote: notes.map((n) => ({ about: about.get(n.employeeId) ?? 'Someone who has left', note: n.text, writtenOn: isoDate(n.createdAt), changedOn: n.updatedAt > n.createdAt ? isoDate(n.updatedAt) : null })),
         viewedBy: access.entries.map((e) => ({ who: e.who, role: e.role, what: e.what, context: e.context, at: e.at.toISOString() })),
       };
     });

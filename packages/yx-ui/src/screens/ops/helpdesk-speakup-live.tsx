@@ -903,6 +903,8 @@ export interface SpeakUpSetupData {
   users: { id: string; name: string; email: string }[];
   /** Answer 2592: the workplaces that may have their own Internal Committee. */
   locations?: { id: string; name: string }[];
+  /** Answer check 3108 (POSH Act s.4(1)): workplaces with 10 or more people and no Internal Committee of their own. */
+  noCommittee?: { id: string; name: string; people: number }[];
   settings: {
     anonymous: string;
     ackDays: number;
@@ -1114,6 +1116,12 @@ export function SpeakUpSetupScreen({ live }: { live: LiveSpeakUpSetup }) {
               </InlineAlert>
             ) : null;
           })()}
+          {d.noCommittee && d.noCommittee.length > 0 && (
+            <InlineAlert tone="warning" title="A workplace needs its own Internal Committee">
+              {d.noCommittee.map((l) => `${l.name} (${l.people} people)`).join(", ")}{" "}
+              {d.noCommittee.length === 1 ? "has" : "have"} 10 or more people but no committee of {d.noCommittee.length === 1 ? "its" : "their"} own, as the POSH Act asks. Until one is added, complaints from there go to the company&apos;s committee. Add one with Add on Internal Committee and choose the workplace.
+            </InlineAlert>
+          )}
           <div className="yx-ops-grid" data-min="lg">
             {TEAMS.map((t) => {
               const rows = d.members.filter((m) => m.team === t.team);

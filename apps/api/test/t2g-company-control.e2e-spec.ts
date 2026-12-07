@@ -322,7 +322,7 @@ describe('T2-G: company control', () => {
   });
   describe('47 headcount and attrition', () => {
     const month = today.slice(0, 7);
-    type Report = { months: { month: string; headcount: number }[]; total: { avgHeadcount: number; exits: number; notRecorded: number; rate: number | null }; groups: { name: string; hidden: boolean; exits?: number }[] };
+    type Report = { minGroup: number; months: { month: string; headcount: number }[]; total: { avgHeadcount: number; exits: number; notRecorded: number; rate: number | null }; groups: { name: string; hidden: boolean; exits?: number }[] };
 
     it('only the people analytics key (company-wide) reads it; bad periods and splits are a 400', async () => {
       await api('plainA', 'get', '/people/attrition').expect(403);
@@ -333,12 +333,12 @@ describe('T2-G: company control', () => {
       await api('adminA', 'get', '/people/attrition?from=april').expect(400);
     });
 
-    it('headcount on the month end, only this company; groups under 5 people show no numbers', async () => {
+    it('headcount on the month end, only this company; a company under the minimum gets its totals and no split (3103)', async () => {
       const r = (await api('adminA', 'get', `/people/attrition?from=${month}&to=${month}&by=department`).expect(200)).body as Report;
       expect(r.months).toEqual([{ month, headcount: 2 }]);
       expect(r.total).toEqual(expect.objectContaining({ avgHeadcount: 2, exits: 0, rate: 0 }));
-      expect(r.groups.map((g) => [g.name, g.hidden])).toEqual([['ENG', true], ['OPS', true]]);
-      expect(JSON.stringify(r.groups)).not.toMatch(/avgHeadcount/);
+      expect(r.minGroup).toBe(5);
+      expect(r.groups).toEqual([]);
       expect(((await api('adminB', 'get', `/people/attrition?from=${month}&to=${month}`).expect(200)).body as Report).months[0]!.headcount).toBe(2);
     });
 
@@ -353,7 +353,8 @@ describe('T2-G: company control', () => {
       const csv = await api('adminA', 'get', `/people/attrition/export?from=${month}&to=${month}&by=location`).expect(200);
       expect(csv.headers['content-type']).toMatch(/text\/csv/);
       expect(csv.text).toContain('Whole company,1,1,0,0,1,100,0');
-      expect(csv.text).toContain('Fewer than 5 people');
+      // Under the minimum: the whole company only, no group lines.
+      expect(csv.text).not.toMatch(/Fewer than|Bengaluru|Hosur/);
       expect(await inA((tx) => tx.auditLog.count({ where: { action: 'people.attrition.exported' } }))).toBe(1);
       await api('plainA', 'get', `/people/attrition/export?from=${month}&to=${month}`).expect(403);
     });

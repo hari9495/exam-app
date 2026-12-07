@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Button, ButtonGroup } from '../../components/button';
 import { BarChart, LineChart } from '../../components/charts';
 import { Badge } from '../../components/display';
-import { ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
+import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
 import { FormField } from '../../components/field';
 import { Select } from '../../components/select';
 import { Card, PageHeader } from '../../components/shell';
@@ -85,6 +85,8 @@ export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
   const dimWord = cat.dims.find((x) => x.key === live.by)?.label ?? 'Group';
   const shown = d ? d.groups.filter((g): g is Extract<MetricSeriesView['groups'][number], { hidden: false }> => !g.hidden) : [];
   const small = d ? `Groups under ${d.minGroup} people show no figure; with one group hidden, the next smallest is hidden too.` : undefined;
+  // Answer check 3103: a whole company under its minimum sees its own figures, never a split.
+  const noSplit = d && !d.total.hidden && d.total.size < d.minGroup ? `Your company has fewer than ${d.minGroup} people on average, so it is not split.` : undefined;
   // The period's figure rides on the scope line (whose figures, how many people), so the chart keeps the room.
   const scopeWord = d && m ? (d.total.hidden ? 'Fewer than the minimum of people in your scope' : `${m.name} ${fmt(m, d.total.value)} · ${d.scope.companyWide ? 'Whole company' : 'Your scope'} · ${d.scope.people} people on average`) : '';
   return (
@@ -141,7 +143,7 @@ export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
                   footnote={d.months.some((x) => x.hidden) ? `Months with fewer than ${d.minGroup} people show no figure.` : small}
                 />
               ) : view === 'breakdown' ? (
-                <BarChart height={200} title={`${m.name} by ${dimWord.toLowerCase()}`} categories={shown.map((g) => g.name)} series={[{ name: m.name, values: shown.map((g) => g.value) }]} groupSizes={shown.map((g) => g.size)} minGroupSize={d.minGroup} footnote={small} />
+                <BarChart height={200} title={`${m.name} by ${dimWord.toLowerCase()}`} categories={shown.map((g) => g.name)} series={[{ name: m.name, values: shown.map((g) => g.value) }]} groupSizes={shown.map((g) => g.size)} minGroupSize={d.minGroup} footnote={noSplit ? undefined : small} emptyText={noSplit} />
               ) : (
                 <DataTable
                   label={`${m.name} by ${dimWord.toLowerCase()}`}
@@ -153,9 +155,10 @@ export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
                   rows={d.groups}
                   getRowId={(g) => g.id ?? 'none'}
                   pageSize={3}
+                  empty={noSplit ? <EmptyState compact title={noSplit} /> : undefined}
                 />
               )}
-              {view === 'table' && !d.total.hidden && <p className="yx-prc-small">{small}</p>}
+              {view === 'table' && !d.total.hidden && !noSplit && <p className="yx-prc-small">{small}</p>}
             </div>
             <Card title="Definition">
               <div className="yx-prc-stack">

@@ -153,7 +153,11 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
     // And no people analytics key at all: workforce metrics are refused.
     await series('opsAnalyst', { metric: 'workforce.headcount' }, 403);
     const b = (await series('adminB', { metric: 'workforce.headcount', by: 'department' })).body as Series;
-    expect(b.total).toEqual({ hidden: true });
+    // Company B is under the minimum: its admin sees B's own whole-company figure (answer check 3103), never a split.
+    expect(b.total).toMatchObject({ hidden: false });
+    expect(b.total).toHaveProperty('size', expect.any(Number));
+    expect((b.total as { size: number }).size).toBeLessThan(5);
+    expect(b.scope).toMatchObject({ companyWide: true });
     expect(b.groups).toEqual([]);
   });
 

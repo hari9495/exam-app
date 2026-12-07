@@ -24,10 +24,16 @@ describe('metric layer rules', () => {
     expect(cell(metricOf('workforce.attrition_rate')!, days, H, E).value).toBe(old.rate);
     expect(cell(metricOf('workforce.voluntary_attrition_rate')!, days, H, E).value).toBe(old.voluntaryRate);
     expect(cell(metricOf('workforce.exits')!, days, H, E).value).toBe(old.exits);
-    // The split hides the same groups as the attrition page.
-    const oldSplit = splitBy('department', days, H.map(asOld), E.map(asOldExit));
-    const newSplit = splitCells(metricOf('workforce.attrition_rate')!, 'department', days, H, E, 5);
-    expect(newSplit.map((g) => [g.id, g.hidden, g.hidden ? null : g.value]).sort()).toEqual(oldSplit.map((g) => [g.id, g.hidden, g.hidden ? null : g.rate]).sort());
+    // The split hides the same groups as the attrition page, at the floor and at a company's raised minimum (3103).
+    for (const min of [5, 8, 13]) {
+      const oldSplit = splitBy('department', days, H.map(asOld), E.map(asOldExit), min);
+      const newSplit = splitCells(metricOf('workforce.attrition_rate')!, 'department', days, H, E, min);
+      expect(newSplit.map((g) => [g.id, g.hidden, g.hidden ? null : g.value]).sort()).toEqual(oldSplit.map((g) => [g.id, g.hidden, g.hidden ? null : g.rate]).sort());
+    }
+    // Under the company's minimum both pages give no split (the explorer's total check, the attrition page's split).
+    const total = cell(metricOf('workforce.headcount')!, days, H, E);
+    expect(splitBy('department', days, H.map(asOld), E.map(asOldExit), 50)).toEqual([]);
+    expect(total.size < 50).toBe(true);
   });
 
   it('negative: a group under the minimum is hidden, and secondary suppression hides the next smallest', () => {

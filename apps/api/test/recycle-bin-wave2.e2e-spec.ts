@@ -88,6 +88,30 @@ describe('Recycle bin wave 2: records come back with their child rows', () => {
     expect(responses).toEqual([expect.objectContaining({ token: tok, status: 'submitted', answersJson: '{"q1":5}' })]);
   });
 
+  // Answer check 3107: erasing a candidate removes their survey answers, live and in the bin; a restore leaves them out.
+  it("a candidate's erasure removes their survey answers, including bin copies; restoring the survey brings back only others'", async () => {
+    const cand = await inA((tx) => tx.candidate.create({ data: { organizationId: org.A!, email: `erase-${run}@rb2.test`, name: `Erase me ${run}` } }));
+    const other = randomUUID();
+    const q = '[{"id":"q1","type":"rating","text":"How was it?"}]';
+    const live = await inA((tx) => tx.surveyDefinition.create({ data: { organizationId: org.A!, name: `Live ${run}`, questionsJson: q } }));
+    const binned = await inA((tx) => tx.surveyDefinition.create({ data: { organizationId: org.A!, name: `Binned ${run}`, questionsJson: q } }));
+    const answer = (surveyId: string, candidateId: string, t: string) => inA((tx) => tx.surveyResponse.create({ data: { organizationId: org.A!, surveyId, candidateId, entryId: randomUUID(), token: `${t}-${run}`, status: 'submitted', answersJson: '{"q1":4}', submittedAt: new Date() } }));
+    await answer(live.id, cand.id, 'live-mine');
+    await answer(binned.id, cand.id, 'bin-mine');
+    await answer(binned.id, other, 'bin-other');
+    await api('adminA', 'delete', `/surveys/${binned.id}`).expect(200);
+    // Negative first: someone without the data-rights key cannot erase, and nothing is removed.
+    await api('plainA', 'post', `/candidates/${cand.id}/erase`).expect(403);
+    expect(await inA((tx) => tx.surveyResponse.count({ where: { candidateId: cand.id } }))).toBe(1);
+    await api('adminA', 'post', `/candidates/${cand.id}/erase`).expect(201);
+    expect(await inA((tx) => tx.surveyResponse.count({ where: { candidateId: cand.id } }))).toBe(0);
+    const item = await inA((tx) => tx.recycleBinItem.findFirstOrThrow({ where: { kind: 'survey', entityId: binned.id } }));
+    expect(JSON.stringify(item.data)).not.toContain(cand.id);
+    await api('adminA', 'post', `/recycle-bin/items/${item.id}/restore`).expect(200);
+    const back = await inA((tx) => tx.surveyResponse.findMany({ where: { surveyId: binned.id } }));
+    expect(back.map((r) => r.candidateId)).toEqual([other]);
+  });
+
   it('nothing comes back without the settings key, from another company, or over a group of the same name (not even members)', async () => {
     const name = `Night shift ${run}`;
     const group = await inA((tx) => tx.userGroup.create({ data: { organizationId: org.A!, name } }));
