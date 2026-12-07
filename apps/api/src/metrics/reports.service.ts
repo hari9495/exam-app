@@ -5,9 +5,9 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import {
+  OrgSecretsCryptoService,
   PrismaService,
   TenantContext,
   TenantPrismaService,
@@ -57,8 +57,12 @@ import {
   governedOf,
   groupCells,
   parseReport,
+  REPORT_RECORD_KEYS,
+  filterConds,
+  oneStepApart,
   passes,
   redactReportRow,
+  type RunShape,
   sensitivityOf,
   sourceOf,
   type CustomDef,
@@ -72,8 +76,8 @@ import {
 // (3) the filters; (4) the figures; (5) suppression: the whole result and every group under the company's minimum show
 // no number, with secondary suppression; detail rows instead go through the ONE redaction step. Sharing shares the
 // definition, never a result: every viewer runs it with their own scope and gates. Never while acting for someone or
-// in a support session (the tables are support_session_excluded too). Every run is audited (filters as a hash, never
-// values) and counts against the per-person cap.
+// in a support session (the tables are support_session_excluded too). Every run is audited (keys and per-company keyed
+// filter hashes, never values) and counts against the per-person cap, refused runs too.
 
 const ZERO = "00000000-0000-0000-0000-000000000000";
 export const BUILD_KEY = "analytics.reports.build";
@@ -124,11 +128,13 @@ export class ReportsService {
     private readonly tenantPrisma: TenantPrismaService,
     private readonly fieldAccess: FieldAccessService,
     private readonly metrics: MetricsService,
+    private readonly crypto: OrgSecretsCryptoService,
   ) {}
 
   private async viewer(user: ScopeUser): Promise<Viewer> {
     const v = await buildViewer(this.prisma, this.tenantPrisma, user, [
       ...REPORT_SCOPE_KEYS,
+      ...REPORT_RECORD_KEYS,
       ...BASE_KEYS,
       BUILD_KEY,
       SHARE_KEY,
@@ -248,6 +254,8 @@ export class ReportsService {
         sources: REPORT_SOURCES.filter((s) => has(v, s.scopeKey)).map((s) => ({
           key: s.key,
           label: s.label,
+          // Rows open records: only with a record key (security review MUST 1).
+          rows: s.recordKeys.some((k) => has(v, k)),
           measures: s.measures.map((k) => {
             const { value: _v, ...m } = metricOf(k)!;
             return m;
@@ -384,6 +392,11 @@ export class ReportsService {
       throw new ForbiddenException(
         `${s.label} reports need a key you do not hold.`,
       );
+    // Security review MUST 1: rows open records, so they need a record key; the analytics key gives figures only.
+    if (plan.kind === "detail" && !s.recordKeys.some((k) => has(v, k)))
+      throw new ForbiddenException(
+        `Rows of ${s.label.toLowerCase()} need a key that opens their records. You can see figures only.`,
+      );
     const org = c.organizationId;
     const min = minGroupOf(
       await settingFor(tx, c, "analytics.min_group", { legalEntityId: ZERO }),
@@ -484,10 +497,17 @@ export class ReportsService {
     ) => list.filter((r) => passes(plan.filters, r.dims));
     const H = keep(heads);
     const E = keep(events);
-    const filterHash = createHash("sha256")
-      .update(JSON.stringify(plan.filters ?? null))
-      .digest("hex")
-      .slice(0, 16);
+    // Security review SHOULD 3: the filter conditions as hashes keyed per company (never values, not reversible).
+    const conds = filterConds(plan.filters).map((x) =>
+      this.crypto.hmac("analytics.report.filter", `${org}:${x}`).slice(0, 24),
+    );
+    const shape: RunShape = {
+      source: s.key,
+      from: plan.period.from,
+      to: plan.period.to,
+      groupBy: plan.groupBy,
+      conds,
+    };
     const names = new Map<string, Map<string, string>>();
     for (const d of new Set([...plan.groupBy, ...plan.columns]))
       if (PLACE.includes(d))
@@ -501,7 +521,12 @@ export class ReportsService {
         (x) => x.type === "tenant",
       ),
     };
-    const done = async (n: number, suppressed: boolean) =>
+    const done = async (
+      n: number,
+      suppressed: boolean,
+      hidden = 0,
+      near: string | null = null,
+    ) =>
       audit(
         tx,
         c,
@@ -514,8 +539,15 @@ export class ReportsService {
           source: s.key,
           kind: plan.kind,
           rows: n,
-          filterHash,
           suppressed,
+          hidden,
+          // Keys only, never values: what was shown, grouped and filtered, and the governed fields it read.
+          columns: plan.columns,
+          groupBy: plan.groupBy,
+          filterFields: filterFields(plan.filters),
+          governed: [...fields.keys()],
+          // Only grouped runs are compared for differencing (rows are not figures).
+          ...(plan.kind === "grouped" ? { shape, differencing: near } : {}),
         },
       );
 
@@ -553,7 +585,23 @@ export class ReportsService {
               ),
         );
       }
-      await done(H.length + E.length, tooFew);
+      const hidden = tooFew ? 1 : groups.filter((g) => g.hidden).length;
+      const near = await this.differencing(tx, c, shape);
+      await done(H.length + E.length, tooFew, hidden, near);
+      if (near)
+        await audit(
+          tx,
+          c,
+          "analytics.report.differencing",
+          report ? "report" : "organization",
+          report?.id ?? org,
+          {
+            report: report?.id ?? null,
+            source: s.key,
+            earlierRun: near,
+            hidden,
+          },
+        );
       return {
         kind: "grouped" as const,
         source: { key: s.key, label: s.label },
@@ -574,10 +622,14 @@ export class ReportsService {
                 measures.map((m) => [m.key, m.value(allDays, H, E)]),
               ),
             },
-        groups: groups.map((g) => ({
-          ...g,
-          names: g.keys.map((id, i) => nameOf(plan.groupBy[i]!, id)),
-        })),
+        // Security review SHOULD 4: a hidden group is left out (not even its name, which could say who left).
+        groups: groups
+          .filter((g) => !g.hidden)
+          .map((g) => ({
+            ...g,
+            names: g.keys.map((id, i) => nameOf(plan.groupBy[i]!, id)),
+          })),
+        someHidden: hidden > 0,
         months:
           plan.chart === "line" && !tooFew
             ? monthCells(measures[0]!, allDays, H, E, min)
@@ -586,7 +638,19 @@ export class ReportsService {
     }
 
     // Detail rows: the people the viewer may open, each through the ONE redaction step. No suppression (not a figure).
-    const kept = rows.filter((r) => passes(plan.filters, r.dims));
+    const rec = await this.baseIn(
+      tx,
+      c,
+      v,
+      own,
+      s.recordKeys,
+      rows.map((r) => ({ emp: r.emp, day: r.day })),
+    );
+    const kept = rows.filter(
+      (r) =>
+        s.recordKeys.some((k) => rec.get(`${r.emp}|${r.day}`)?.has(k)) &&
+        passes(plan.filters, r.dims),
+    );
     const people = await tx.employee.findMany({
       where: {
         organizationId: org,
@@ -680,6 +744,66 @@ export class ReportsService {
     };
   }
 
+  /**
+   * Security review SHOULD 2 (differencing): a grouped run one step from a grouped run by the same person in the last
+   * 24 hours (same source and period, one group-by or one filter condition different) could be subtracted from it to
+   * show a group under the minimum. It is flagged: the run's audit says so and a separate
+   * analytics.report.differencing entry names both runs for the admins' review (Settings › Audit log).
+   * shortcut: flagged, not refused, since drilling down one step is the everyday use; upgrade to refusing (or to
+   * suppressing by the earlier run's group sizes) if the flags show abuse.
+   */
+  private async differencing(
+    tx: Tx,
+    c: CompanyContext,
+    shape: RunShape,
+  ): Promise<string | null> {
+    const recent = await tx.auditLog.findMany({
+      where: {
+        organizationId: c.organizationId,
+        actorUserId: c.userId ?? undefined,
+        action: "analytics.report.run",
+        createdAt: { gte: new Date(Date.now() - 86_400_000) },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: { id: true, metadataJson: true },
+    });
+    for (const r of recent) {
+      let m: { shape?: RunShape } = {};
+      try {
+        m = JSON.parse(String(r.metadataJson ?? "{}")) as typeof m;
+      } catch {
+        continue;
+      }
+      if (m.shape && oneStepApart(shape, m.shape)) return r.id;
+    }
+    return null;
+  }
+
+  /** Security review SHOULD 4: a refused run (400) is audited outside the rolled-back run and counts toward the cap. */
+  private async refusedToo<T>(
+    ctx: TenantContext,
+    report: string | null,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof BadRequestException)
+        await inCompany(this.tenantPrisma, ctx, (tx, c) =>
+          audit(
+            tx,
+            c,
+            "analytics.report.refused",
+            report ? "report" : "organization",
+            report ?? c.organizationId,
+            { report, reason: String(e.message).slice(0, 300) },
+          ),
+        );
+      throw e;
+    }
+  }
+
   /** An unsaved plan, from the builder (the build key). */
   async run(ctx: TenantContext, user: ScopeUser, input: unknown) {
     const v = await this.viewer(user);
@@ -687,10 +811,12 @@ export class ReportsService {
       throw new ForbiddenException(
         "Building reports needs the report builder key.",
       );
-    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      const custom = await this.customDefs(tx, c.organizationId);
-      return this.execute(tx, c, v, this.parse(input, custom), custom, null);
-    });
+    return this.refusedToo(ctx, null, () =>
+      inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+        const custom = await this.customDefs(tx, c.organizationId);
+        return this.execute(tx, c, v, this.parse(input, custom), custom, null);
+      }),
+    );
   }
 
   /** May this person open the saved report: theirs, or shared with a role they hold, and they hold its source's key. */
@@ -807,15 +933,17 @@ export class ReportsService {
 
   async runSaved(ctx: TenantContext, user: ScopeUser, id: string) {
     const v = await this.viewer(user);
-    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      const { d, plan } = await this.opened(tx, c, v, user, id);
-      const custom = await this.customDefs(tx, c.organizationId);
-      // Re-checked at every run: a field removed or a limit changed since it was saved refuses with the reason.
-      return this.execute(tx, c, v, this.parse(plan, custom), custom, {
-        id: d.id,
-        version: d.currentVersion,
-      });
-    });
+    return this.refusedToo(ctx, id, () =>
+      inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+        const { d, plan } = await this.opened(tx, c, v, user, id);
+        const custom = await this.customDefs(tx, c.organizationId);
+        // Re-checked at every run: a field removed or a limit changed since it was saved refuses with the reason.
+        return this.execute(tx, c, v, this.parse(plan, custom), custom, {
+          id: d.id,
+          version: d.currentVersion,
+        });
+      }),
+    );
   }
 
   private pins(plan: ReportPlan) {

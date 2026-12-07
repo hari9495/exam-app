@@ -86,8 +86,9 @@ export const GROUPED_RESULT: Extract<ReportResult, { kind: "grouped" }> = {
       size: 78.2,
       values: { "workforce.headcount": 78.2 },
     },
-    { keys: ["d-qa"], names: ["Quality"], hidden: true },
   ],
+  // The API leaves hidden groups out (no names) and says that some were (security review SHOULD 4).
+  someHidden: true,
   months: null,
 };
 

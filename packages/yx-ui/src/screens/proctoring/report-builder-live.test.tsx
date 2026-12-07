@@ -28,9 +28,10 @@ describe("Report builder (live, ANL-05)", () => {
     ).toBeInTheDocument();
     // Headcount and the group size are both the average heads here: the same figure in two columns.
     expect(screen.getAllByText("160.3")).toHaveLength(2);
-    expect(screen.getAllByText("Not shown")).toHaveLength(1);
+    // Hidden groups are left out with no name; the note says some were.
+    expect(screen.queryByText("Quality")).toBeNull();
     expect(
-      screen.getByText(/Groups under 5 people show no figure/),
+      screen.getByText(/Some groups had fewer than 5 people and are left out/),
     ).toBeInTheDocument();
     expect(
       within(screen.getByRole("list", { name: "Filters" })).getByText(
@@ -203,5 +204,21 @@ describe("Report builder (live, ANL-05)", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+  });
+
+  it("negative: without a record key for the source, Rows is not offered (figures only)", () => {
+    const base = reportBuilderLive();
+    render(
+      <ReportBuilderScreen
+        live={reportBuilderLive({
+          catalogue: {
+            ...base.catalogue!,
+            sources: base.catalogue!.sources.map((x) => ({ ...x, rows: false })),
+          },
+        })}
+      />,
+    );
+    expect(screen.getByRole("radio", { name: "Figures" })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Rows" })).toBeNull();
   });
 });

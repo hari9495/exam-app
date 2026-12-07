@@ -41,8 +41,13 @@ export interface ReportSource {
   /** The metric layer's rows it reads (part 1): month-end heads or the period's events. */
   metricSource: Source;
   rows: "heads" | "events";
-  /** The key whose scope cuts its rows (the metrics' key). */
+  /** The key whose scope cuts its rows (the metrics' key): figures only, suppressed. */
   scopeKey: string;
+  /**
+   * Security review MUST 1: detail rows open people's records, so they need a key that opens those records (any one),
+   * in scope for each row's person and day, on top of the scope key. The analytics key alone gives figures only.
+   */
+  recordKeys: readonly string[];
   measures: readonly string[];
   /** Columns only this source has. */
   own: readonly { key: string; label: string }[];
@@ -55,6 +60,7 @@ export const REPORT_SOURCES: readonly ReportSource[] = [
     metricSource: "workforce",
     rows: "heads",
     scopeKey: "people.analytics.view",
+    recordKeys: ["employee.profile.view"],
     measures: ["workforce.headcount"],
     own: [{ key: "joined_on", label: "Joined on" }],
   },
@@ -64,6 +70,7 @@ export const REPORT_SOURCES: readonly ReportSource[] = [
     metricSource: "workforce",
     rows: "events",
     scopeKey: "people.analytics.view",
+    recordKeys: ["lifecycle.exit.view", "lifecycle.exit.manage"],
     measures: [
       "workforce.exits",
       "workforce.attrition_rate",
@@ -81,6 +88,7 @@ export const REPORT_SOURCES: readonly ReportSource[] = [
     metricSource: "leave",
     rows: "events",
     scopeKey: "leave.view",
+    recordKeys: ["leave.view"],
     measures: ["leave.days_taken", "leave.days_per_head"],
     own: [
       { key: "day", label: "Leave day" },
@@ -93,6 +101,7 @@ export const REPORT_SOURCES: readonly ReportSource[] = [
     metricSource: "attendance",
     rows: "events",
     scopeKey: "attendance.view",
+    recordKeys: ["attendance.view"],
     measures: ["time.absent_days", "time.late_days"],
     own: [
       { key: "day", label: "Date" },
@@ -104,6 +113,9 @@ export const sourceOf = (key: string) =>
   REPORT_SOURCES.find((s) => s.key === key);
 export const REPORT_SCOPE_KEYS = [
   ...new Set(REPORT_SOURCES.map((s) => s.scopeKey)),
+];
+export const REPORT_RECORD_KEYS = [
+  ...new Set(REPORT_SOURCES.flatMap((s) => s.recordKeys)),
 ];
 
 /** A company's employee field as the parser sees it (the definition, never a value). */
@@ -427,6 +439,62 @@ export function filterFields(g: CondGroup | null): string[] {
       : [...(x.all ?? []), ...(x.any ?? [])].forEach(walk);
   walk(g);
   return [...new Set(out)];
+}
+
+/** Every condition of the filters, flattened (field, op and values), for the differencing check. */
+export function filterConds(g: CondGroup | null): string[] {
+  if (!g) return [];
+  const out: string[] = [];
+  const walk = (x: CondNode) =>
+    "field" in x
+      ? out.push(
+          JSON.stringify([
+            x.field,
+            x.op,
+            [...(Array.isArray(x.value) ? x.value : [x.value])].sort(),
+          ]),
+        )
+      : [...(x.all ?? []), ...(x.any ?? [])].forEach(walk);
+  walk(g);
+  return out.sort();
+}
+
+/** What a grouped run is, for the differencing check (filter conditions as per-company keyed hashes, never values). */
+export interface RunShape {
+  source: string;
+  from: string;
+  to: string;
+  groupBy: readonly string[];
+  conds: readonly string[];
+}
+const oneApart = (a: readonly string[], b: readonly string[]) => {
+  const x = [...a].sort();
+  const y = [...b].sort();
+  const extra = (p: string[], q: string[]) => {
+    const left = [...q];
+    return p.filter((v) => {
+      const i = left.indexOf(v);
+      if (i < 0) return true;
+      left.splice(i, 1);
+      return false;
+    });
+  };
+  return extra(x, y).length + extra(y, x).length === 1;
+};
+/**
+ * Security review SHOULD 2 (differencing): two grouped runs of the same source and period that differ by exactly one
+ * group-by or one filter condition can be subtracted to reveal a hidden group. shortcut: a nested any/all filter is
+ * compared as its flat list of conditions; upgrade to comparing the filter trees if reports start nesting them often.
+ */
+export function oneStepApart(a: RunShape, b: RunShape): boolean {
+  if (a.source !== b.source || a.from !== b.from || a.to !== b.to) return false;
+  const sameGroups =
+    [...a.groupBy].sort().join() === [...b.groupBy].sort().join();
+  const sameConds = [...a.conds].sort().join() === [...b.conds].sort().join();
+  return (
+    (sameConds && oneApart(a.groupBy, b.groupBy)) ||
+    (sameGroups && oneApart(a.conds, b.conds))
+  );
 }
 
 /** Does a row's dimensions pass the filters? */
