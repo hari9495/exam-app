@@ -20,10 +20,10 @@ export function objectSource(o: { key: string; pluralLabel: string; scopeModel: 
   const metricSource = `object:${o.key}` as const;
   const base = { version: 1, sensitivity: 'Internal' as const, owner: 'YukthiX', scopeKey, source: metricSource, domain: o.pluralLabel, minPeopleFromEvents: true as const };
   const metrics: MetricDef[] = [
-    { ...base, key: `object.${o.key}.records`, name: `${o.pluralLabel} added`, definition: `${o.pluralLabel} added in the period.`, formula: 'count(records created in the period)', unit: 'count', value: (_d, _h, e) => e.filter((r) => r.kind === 'record').length },
+    { ...base, key: `object.${o.key}.records`, name: `${o.pluralLabel} added`, definition: `${o.pluralLabel} added in the period.`, formula: 'count(records created in the period)', unit: 'count', eventKinds: ['record'], value: (_d, _h, e) => e.filter((r) => r.kind === 'record').length },
     ...def.fields
       .filter((f) => reportable(f) && f.type === 'number')
-      .map((f): MetricDef => ({ ...base, key: `object.${o.key}.sum.${f.key}`, name: `${f.label} (total)`, definition: `The total of ${f.label} on ${o.pluralLabel.toLowerCase()} added in the period.`, formula: `sum(${f.key})`, unit: 'number', value: (_d, _h, e) => sum(e, f.key) })),
+      .map((f): MetricDef => ({ ...base, key: `object.${o.key}.sum.${f.key}`, name: `${f.label} (total)`, definition: `The total of ${f.label} on ${o.pluralLabel.toLowerCase()} added in the period.`, formula: `sum(${f.key})`, unit: 'number', eventKinds: [f.key], value: (_d, _h, e) => sum(e, f.key) })),
   ];
   const options = new Map(def.form.sections.flatMap((x) => x.fields).map((f) => [f.key, f.options ?? []]));
   const groupable = def.fields.filter((f) => reportable(f) && (f.type === 'choice' || f.type === 'checkbox'));
@@ -38,11 +38,11 @@ export function objectSource(o: { key: string; pluralLabel: string; scopeModel: 
     own: [],
     columns: [
       ...(['entity', 'department', 'location'] as const).map((d) => ({ key: d, label: DIM_WORDS[d], governed: false, dim: true })),
-      ...groupable.map((f) => ({ key: `objf:${f.key}`, label: f.label, governed: false, dim: true })),
+      ...groupable.map((f) => ({ key: `objf:${o.key}.${f.key}`, label: f.label, governed: false, dim: true })),
     ],
     // The choices a filter offers (the options, never anyone's value).
     choices: Object.fromEntries(
-      groupable.map((f) => [`objf:${f.key}`, f.type === 'checkbox' ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }] : (options.get(f.key) ?? []).map((x) => ({ value: x.value, label: x.label }))]),
+      groupable.map((f) => [`objf:${o.key}.${f.key}`, f.type === 'checkbox' ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }] : (options.get(f.key) ?? []).map((x) => ({ value: x.value, label: x.label }))]),
     ),
   };
   return metrics.map((m) => ({ ...m, reportSource: source }));

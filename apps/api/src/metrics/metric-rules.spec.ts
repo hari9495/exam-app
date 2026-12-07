@@ -1,4 +1,7 @@
 import { figures, splitBy, type ExitRow, type HeadRow as AttritionHead } from '../people/attrition';
+import { calcMetric } from './calc-metrics';
+import { objectSource } from './object-sources';
+import type { ObjectDefinition } from '../custom-objects/object-rules';
 import { ageBand, cell, thinEvents, metricOf, minGroupOf, monthCells, monthMinFor, monthEnds, offeredField, splitCells, type EventRow, type HeadRow } from './metric-rules';
 
 // Report builder part 1: the metric layer's pure rules (suppression, the floor, identical attrition numbers).
@@ -140,5 +143,41 @@ describe('part 5 metrics', () => {
     // Negative: headcount figures are not event figures; one off-cycle payslip is one person's pay.
     expect(thinEvents(metricOf('workforce.headcount')!, [], 5)).toBe(false);
     expect(thinEvents(metricOf('pay.gross')!, [{ emp: 'f1', day: '2025-06-01', weight: 90000, kind: 'gross', dims: {} }], 5)).toBe(true);
+  });
+
+  describe('part 5 verify: people are counted only among the events a figure reads', () => {
+    const ev = (n: number, kind: (i: number) => string, extra: Record<string, unknown> = {}) =>
+      Array.from({ length: n }, (_x, i) => ({ emp: `p${i}`, day: '2025-06-10', weight: 3, kind: kind(i), dims: { department: 'Ops' }, ...extra }));
+    it('5 released reviews with only 1 scored hide the average; 5 scored show it', () => {
+      expect(thinEvents(metricOf('perf.average_score')!, ev(5, (i) => (i ? 'unscored' : 'scored')), 5)).toBe(true);
+      expect(thinEvents(metricOf('perf.average_score')!, ev(5, () => 'scored'), 5)).toBe(false);
+      expect(thinEvents(metricOf('perf.reviews_released')!, ev(5, (i) => (i ? 'unscored' : 'scored')), 5)).toBe(false);
+    });
+    it('5 claimants with 1 approved hide the approved amount, not the claim count', () => {
+      const claims = ev(5, (i) => (i ? 'submitted' : 'approved'));
+      expect(thinEvents(metricOf('expense.approved_amount')!, claims, 5)).toBe(true);
+      expect(thinEvents(metricOf('expense.claims')!, claims, 5)).toBe(false);
+    });
+    it('5 records with the number filled on 1 hide its total, not the record count', () => {
+      const fields = [{ key: 'cost', type: 'number', label: 'Cost', dataClass: 'internal', statutory: false }];
+      const [records, cost] = objectSource({ key: 'asset', pluralLabel: 'Assets', scopeModel: 'entity' }, { fields, form: { sections: [{ fields }] } } as unknown as ObjectDefinition);
+      const rows = [...ev(5, () => 'record'), ...ev(1, () => 'cost')];
+      expect(thinEvents(cost!, rows, 5)).toBe(true);
+      expect(thinEvents(records!, rows, 5)).toBe(false);
+    });
+    it('a calculated metric is too thin when any input is: perf.average_score * 1 with one scored review in a group of 12', () => {
+      const calc = calcMetric({ key: 'custom.score_x', name: 'Score', description: '', formula: 'perf.average_score * 1', unit: 'number', version: 1, sensitivity: 'Confidential', owner: 'x' } as Parameters<typeof calcMetric>[0]);
+      const g = splitCells(calc, 'department', days, heads('Finance', 12, 'f'), [{ emp: 'f0', day: '2025-06-10', weight: 2, kind: 'scored', dims: { department: 'Finance' } }], 5);
+      expect(g.find((x) => x.id === 'Finance')!.hidden).toBe(true);
+    });
+    it('SHOULD: one person’s 3 leave days in a team of 8 show no number; absent and late days too', () => {
+      const one = [0, 1, 2].map((i) => ({ emp: 'o0', day: `2025-06-1${i}`, weight: 1, kind: 'leave', dims: { department: 'Ops' } }));
+      const g = splitCells(metricOf('leave.days_taken')!, 'department', days, heads('Ops', 8, 'o'), one, 5);
+      expect(g.find((x) => x.id === 'Ops')!.hidden).toBe(true);
+      expect(thinEvents(metricOf('time.absent_days')!, ev(1, () => 'absent'), 5)).toBe(true);
+      expect(thinEvents(metricOf('time.late_days')!, ev(1, () => 'late'), 5)).toBe(true);
+      // Exits and attrition stay as they are.
+      expect(thinEvents(metricOf('workforce.exits')!, ev(1, () => 'employee'), 5)).toBe(false);
+    });
   });
 });

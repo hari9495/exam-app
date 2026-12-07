@@ -301,7 +301,7 @@ export class CustomObjectsService {
     }
     return rows.flatMap((r) => {
       const dims: Record<string, string | null> = { entity: r.legal_entity_id, department: r.department_id, location: r.location_id, grade: null, employment_type: null };
-      for (const f of fields) dims[`objf:${f.key}`] = r.data?.[f.key] == null ? null : String(r.data[f.key]);
+      for (const f of fields) dims[`objf:${o.key}.${f.key}`] = r.data?.[f.key] == null ? null : String(r.data[f.key]);
       // The person a figure is about: the record's person, else the record itself (groups count people or records).
       const emp = r.person_id ?? r.id;
       return [

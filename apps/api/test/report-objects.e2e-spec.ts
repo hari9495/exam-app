@@ -130,8 +130,8 @@ describe('Report builder part 5: custom object sources', () => {
     expect(s.measures.map((m: { key: string }) => m.key).sort()).toEqual(['object.asset.records', 'object.asset.sum.cost']);
     expect(s.rows).toBe(false);
     const cols = s.columns.map((c: { key: string }) => c.key);
-    expect(cols).toContain('objf:kind');
-    expect(cols).not.toContain('objf:band'); // Confidential
+    expect(cols).toContain('objf:asset.kind');
+    expect(cols).not.toContain('objf:asset.band'); // Confidential
     expect(JSON.stringify(cat)).not.toContain('allowance'); // Personal
     expect(JSON.stringify(cat)).not.toContain('77777');
     // Negative: no report key and no object key: no report screens; another company never sees A's object.
@@ -142,7 +142,7 @@ describe('Report builder part 5: custom object sources', () => {
   it('figures through the object scope; small groups show no number; grouping by a choice field', async () => {
     const all = await runPlan('hrAll', {});
     expect(all.total.values).toEqual({ 'object.asset.records': 9, 'object.asset.sum.cost': 7600 });
-    const g = groups(await runPlan('hrAll', { groupBy: ['objf:kind'] }));
+    const g = groups(await runPlan('hrAll', { groupBy: ['objf:asset.kind'] }));
     expect(g.Phone).toBeUndefined(); // 2 records: under the minimum
     expect(JSON.stringify(g)).not.toContain('600');
     // Chennai's scope: 2 records, under the minimum: no number.
@@ -154,8 +154,8 @@ describe('Report builder part 5: custom object sources', () => {
   });
 
   it('negative: Personal or Confidential fields, a restricted object, another company, rows', async () => {
-    await runPlan('hrAll', { groupBy: ['objf:band'] }, 400);
-    await runPlan('hrAll', { groupBy: ['objf:allowance'] }, 400);
+    await runPlan('hrAll', { groupBy: ['objf:asset.band'] }, 400);
+    await runPlan('hrAll', { groupBy: ['objf:asset.allowance'] }, 400);
     await runPlan('hrAll', { measures: ['object.asset.sum.allowance'] }, 400);
     await runPlan('hrAll', { source: 'object:vault', measures: ['object.vault.records'] }, 400);
     await runPlan('adminB', {}, 400);
@@ -166,7 +166,7 @@ describe('Report builder part 5: custom object sources', () => {
     await markSteppedUp(tenantPrisma, token.admin!);
     for (const field of ['kind', 'cost'])
       expect((await api('admin', 'post', '/access/field-access/changes').send({ field: `obj:asset.${field}`, audience: `role:${ids.hrAllRole}`, level: 'hidden', reach: 'own', reason: 'Stores only.' }).expect(201)).body.status).toBe('applied');
-    expect((await runPlan('hrAll', { measures: ['object.asset.records'], groupBy: ['objf:kind'] }, 400)).message).toMatch(/can't use Kind in a report/);
+    expect((await runPlan('hrAll', { measures: ['object.asset.records'], groupBy: ['objf:asset.kind'] }, 400)).message).toMatch(/can't use Kind in a report/);
     expect((await runPlan('hrAll', {}, 400)).message).toMatch(/can't use cost in a report/);
     // The record count without those fields still runs.
     expect((await runPlan('hrAll', { measures: ['object.asset.records'] })).total.values).toEqual({ 'object.asset.records': 9 });

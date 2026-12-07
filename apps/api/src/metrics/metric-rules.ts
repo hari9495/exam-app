@@ -76,6 +76,10 @@ export interface MetricDef {
    * in a department of 12 is that person's score). The company-wide month exception never skips this.
    */
   minPeopleFromEvents?: true;
+  /** The event kinds the figure reads: only their people count for the minimum (all events when absent). */
+  eventKinds?: readonly string[];
+  /** A calculated metric: too thin when any of its inputs is. */
+  thinInputs?: readonly MetricDef[];
   /** The figure over the period from its month-end heads and events. */
   value(days: readonly string[], heads: readonly HeadRow[], events: readonly EventRow[]): number | null;
 }
@@ -166,6 +170,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     owner: 'YukthiX',
     scopeKey: 'leave.view',
     source: 'leave',
+    minPeopleFromEvents: true,
     value: (_days, _heads, events) => sum(events),
   },
   {
@@ -180,6 +185,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     owner: 'YukthiX',
     scopeKey: 'leave.view',
     source: 'leave',
+    minPeopleFromEvents: true,
     value: (days, heads, events) => {
       const avg = avgHeads(days, heads);
       return avg > 0 ? round1(sum(events) / avg) : null;
@@ -197,6 +203,8 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     owner: 'YukthiX',
     scopeKey: 'attendance.view',
     source: 'attendance',
+    minPeopleFromEvents: true,
+    eventKinds: ['absent'],
     value: (_days, _heads, events) => events.filter((e) => e.kind === 'absent').length,
   },
   {
@@ -211,6 +219,8 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     owner: 'YukthiX',
     scopeKey: 'attendance.view',
     source: 'attendance',
+    minPeopleFromEvents: true,
+    eventKinds: ['late'],
     value: (_days, _heads, events) => events.filter((e) => e.kind === 'late').length,
   },
   // Part 5: expense claims (one row per claim submitted in the period; the amount only for claims in rupees).
@@ -242,6 +252,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     scopeKey: 'expense.report.view',
     source: 'expense',
     minPeopleFromEvents: true,
+    eventKinds: ['approved', 'partly_approved'],
     value: (_days, _heads, events) => Math.round(of(events, 'approved', 'partly_approved').reduce((t, r) => t + r.weight, 0) * 100) / 100,
   },
   {
@@ -274,6 +285,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     scopeKey: 'learning.report.view',
     source: 'learning',
     minPeopleFromEvents: true,
+    eventKinds: ['assigned', 'assigned_completed'],
     value: (_days, _heads, events) => of(events, 'assigned', 'assigned_completed').length,
   },
   {
@@ -289,6 +301,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     scopeKey: 'learning.report.view',
     source: 'learning',
     minPeopleFromEvents: true,
+    eventKinds: ['completed'],
     value: (_days, _heads, events) => of(events, 'completed').length,
   },
   {
@@ -304,6 +317,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     scopeKey: 'learning.report.view',
     source: 'learning',
     minPeopleFromEvents: true,
+    eventKinds: ['assigned', 'assigned_completed'],
     value: (_days, _heads, events) => share(of(events, 'assigned_completed').length, of(events, 'assigned', 'assigned_completed').length),
   },
   // Performance: one row per review released to the person in the period.
@@ -335,6 +349,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     scopeKey: 'perf.report.view',
     source: 'performance',
     minPeopleFromEvents: true,
+    eventKinds: ['scored'],
     value: (_days, _heads, events) => {
       const scored = of(events, 'scored');
       return scored.length ? Math.round((scored.reduce((t, r) => t + r.weight, 0) / scored.length) * 100) / 100 : null;
@@ -355,6 +370,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     scopeKey: 'payroll.reports.view',
     source: 'pay',
     minPeopleFromEvents: true,
+    eventKinds: ['gross'],
     value: (_days, _heads, events) => Math.round(of(events, 'gross').reduce((t, r) => t + r.weight, 0) * 100) / 100,
   },
   {
@@ -370,6 +386,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     scopeKey: 'payroll.reports.view',
     source: 'pay',
     minPeopleFromEvents: true,
+    eventKinds: ['cost'],
     value: (_days, _heads, events) => Math.round(of(events, 'cost').reduce((t, r) => t + r.weight, 0) * 100) / 100,
   },
   {
@@ -385,6 +402,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     scopeKey: 'payroll.reports.view',
     source: 'pay',
     minPeopleFromEvents: true,
+    eventKinds: ['gross'],
     value: (_days, _heads, events) => {
       const g = of(events, 'gross');
       return g.length ? Math.round((g.reduce((t, r) => t + r.weight, 0) / g.length) * 100) / 100 : null;
@@ -405,6 +423,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     scopeKey: 'desk.report.view',
     source: 'desk',
     minPeopleFromEvents: true,
+    eventKinds: ['created'],
     value: (_days, _heads, events) => of(events, 'created').length,
   },
   {
@@ -420,6 +439,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     scopeKey: 'desk.report.view',
     source: 'desk',
     minPeopleFromEvents: true,
+    eventKinds: ['created'],
     value: (_days, _heads, events) => share(of(events, 'solved').length, of(events, 'created').length),
   },
   {
@@ -435,6 +455,7 @@ export const STANDARD_METRICS: readonly MetricDef[] = [
     scopeKey: 'desk.report.view',
     source: 'desk',
     minPeopleFromEvents: true,
+    eventKinds: ['responded'],
     value: (_days, _heads, events) => {
       const r = of(events, 'responded');
       return r.length ? round1(r.reduce((t, x) => t + x.weight, 0) / r.length) : null;
@@ -459,7 +480,10 @@ export type HiddenCell = { id: string | null; hidden: true };
 /** The distinct people behind a set of events. */
 export const eventPeople = (events: readonly EventRow[]) => new Set(events.map((e) => e.emp)).size;
 /** Part 5 security review MUST: a figure of events with fewer than `min` distinct people behind it shows no number. */
-export const thinEvents = (m: Pick<MetricDef, 'minPeopleFromEvents'>, events: readonly EventRow[], min: number) => Boolean(m.minPeopleFromEvents) && eventPeople(events) < min;
+export const thinEvents = (m: Pick<MetricDef, 'minPeopleFromEvents' | 'eventKinds' | 'thinInputs'>, events: readonly EventRow[], min: number): boolean =>
+  m.thinInputs
+    ? m.thinInputs.some((d) => thinEvents(d, events, min))
+    : Boolean(m.minPeopleFromEvents) && eventPeople(m.eventKinds ? events.filter((e) => m.eventKinds!.includes(e.kind ?? '')) : events) < min;
 
 /** One figure over the period, or hidden when its people are fewer than the minimum. */
 export function cell(m: MetricDef, days: readonly string[], heads: readonly HeadRow[], events: readonly EventRow[]): Cell {
