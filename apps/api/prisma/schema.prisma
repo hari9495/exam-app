@@ -15883,7 +15883,7 @@ model CopilotMessage {
   credits        Int                 @default(0) @db.SmallInt
   outcome        String?             @db.VarChar(20)
   createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  conversation   CopilotConversation @relation(fields: [organizationId, conversationId], references: [organizationId, id], onDelete: Cascade)
+  conversation   CopilotConversation @relation(fields: [organizationId, conversationId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction, map: "copilot_messages_conversation_fkey")
 
   @@unique([organizationId, id], map: "copilot_messages_org_id_key")
   @@index([conversationId, createdAt], map: "copilot_messages_conversation_idx")
