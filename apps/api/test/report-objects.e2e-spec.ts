@@ -161,7 +161,7 @@ describe('Report builder part 5: custom object sources', () => {
       // 9 records in scope, each once on May's one month-end: at least 9 + 9 rows, sized on screen (not queued).
       expect(size).toHaveBeenCalledTimes(1);
       expect(size.mock.calls[0]![0]).toBeGreaterThanOrEqual(18);
-      expect(size.mock.calls[0]![1]).toBe(false);
+      expect(size.mock.calls[0]![1]).toBe('screen');
       size.mockReturnValueOnce('refuse');
       expect((await runPlan('hrAll', { measures: ['object.asset.records'] }, 400)).message).toMatch(/^This report is too large \(about [\d,]+ thousand rows\)/);
     } finally {

@@ -14,7 +14,7 @@ import { ShownSetsService } from './shown-sets.service';
 import { calcDefs, keysOf } from './calc-metrics.store';
 import { monthSets, spanOf, type PeopleSet } from './shown-sets';
 import { SCREEN_STATEMENT_MS, SCREEN_TX_MS, TOO_LARGE, limitStatements, liveDb, plannerDb, refusedSize, runSize, tooSlow, type ReportsDb } from './reports-db';
-import { ensureSnapshots, pastDays } from './snapshots';
+import { ensureSnapshots, pastDays, withSnapshots } from './snapshots';
 
 // Report builder part 1 (report-builder-design.md §2, §5, §7; answers 3074-3079): the metric explorer's API. The order is
 // fixed and is the security: (1) the source rows IN THE VIEWER'S SCOPE for the metric's key (inScopeSql, dated: a row
@@ -115,9 +115,10 @@ export class MetricsService {
         AND x.valid_from <= ${day} AND (x.valid_to IS NULL OR x.valid_to >= ${day}) ORDER BY x.valid_from DESC LIMIT 1) a ON TRUE`;
     // Part 6: past month-ends come from the month-end snapshot (built when missing; scope and base keys still applied
     // here, at read); this month is read live. The planner estimates the live query for every day (the worst case).
-    const past = db.planning ? [] : pastDays(days);
+    const built = db.planning ? [] : pastDays(days);
+    const readLive = await ensureSnapshots(tx, org, built);
+    const past = built.filter((d) => !readLive.includes(d));
     const live = days.filter((d) => !past.includes(d));
-    await ensureSnapshots(this.tenantPrisma, tx, org, past);
     const snapped = past.length
       ? await db.rows<Raw>(Prisma.sql`
       SELECT s.employee_id::text AS emp, s.day, ${place('s')}, ${base(Prisma.sql`s.employee_id`, Prisma.sql`s.day`)} AS base_ok
@@ -302,22 +303,28 @@ export class MetricsService {
     // Part 6: every statement stops after 15 s on screen; too slow reads as too large.
     try {
       return await onTime(() =>
-        inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-          await limitStatements(tx, SCREEN_STATEMENT_MS);
-          // Part 4: a calculated metric runs exactly like a standard one (its current published version).
-          const m = metricOf(q.metric) ?? (await calcDefs(tx, c.organizationId)).find((x) => x.key === q.metric);
-          if (!m) throw new NotFoundException('No such metric.');
-          return this.seriesOf(tx, c, v, m, q, true);
-        }, { timeout: SCREEN_TX_MS }),
+        withSnapshots(this.tenantPrisma, () =>
+          inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+            await limitStatements(tx, SCREEN_STATEMENT_MS);
+            // Part 4: a calculated metric runs exactly like a standard one (its current published version).
+            const m = metricOf(q.metric) ?? (await calcDefs(tx, c.organizationId)).find((x) => x.key === q.metric);
+            if (!m) throw new NotFoundException('No such metric.');
+            return this.seriesOf(tx, c, v, m, q, true);
+          }, { timeout: SCREEN_TX_MS }),
+        ),
       );
     } catch (e) {
-      // Part 6 review: a refused run (too large, too slow) is audited outside the rolled-back run and counts toward the cap.
-      if (e instanceof BadRequestException)
-        await inCompany(this.tenantPrisma, ctx, (tx, c) =>
-          audit(tx, c, 'analytics.metric.refused', 'organization', c.organizationId, { metric: q.metric, from: q.from ?? null, to: q.to ?? null, reason: String(e.message).slice(0, 300) }),
-        );
+      await this.refused(ctx, e, { metric: q.metric, from: q.from ?? null, to: q.to ?? null });
       throw e;
     }
+  }
+
+  /** Part 6 review: a refused figure (too large, too slow) is audited outside the rolled-back run and counts toward the cap. */
+  async refused(ctx: TenantContext, e: unknown, meta: Record<string, string | null>): Promise<void> {
+    if (e instanceof BadRequestException)
+      await inCompany(this.tenantPrisma, ctx, (tx, c) =>
+        audit(tx, c, 'analytics.metric.refused', 'organization', c.organizationId, { ...meta, reason: String(e.message).slice(0, 300) }),
+      );
   }
 
   /** Part 4: the preview of an unsaved calculated metric: its total for one month, through every step above. */
@@ -348,11 +355,11 @@ export class MetricsService {
     const gSplit = governedFieldOf(by) ? await this.governed(tx, org, by) : null;
     const gFilter = filter && governedFieldOf(filter) ? await this.governed(tx, org, filter) : null;
     const baseKeys = [...new Set([...(gSplit?.field.baseKeys ?? []), ...(gFilter?.field.baseKeys ?? [])])];
-    // Part 6: the planner's estimate first; a figure over the hard limit is refused with the reason (the explorer runs
-    // one metric on screen, so it is never queued).
+    // Part 6: the planner's estimate first; the explorer and the calculated-metric preview run inline (never queued),
+    // so above QUEUE_ROWS they are refused with the reason.
     const planner = plannerDb(tx);
     await this.sourceRows(tx, c, v, m, days, own, baseKeys.length ? baseKeys : null, planner);
-    if (runSize(planner.estimate(), true) === 'refuse') throw new BadRequestException(refusedSize(planner.estimate()));
+    if (runSize(planner.estimate(), 'inline') === 'refuse') throw new BadRequestException(refusedSize(planner.estimate()));
     // (1) Scope first.
     const { heads, events, baseOk } = await this.sourceRows(tx, c, v, m, days, own, baseKeys.length ? baseKeys : null);
     const ids = [...new Set([...heads.map((h) => h.emp), ...events.map((e) => e.emp)])];

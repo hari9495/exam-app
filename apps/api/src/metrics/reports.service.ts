@@ -60,8 +60,10 @@ import { CustomObjectsService } from "../custom-objects/custom-objects.service";
 import { toCsv, toXlsx } from "../expenses/reports.service";
 import { randomUUID } from "crypto";
 import { Queue } from "bullmq";
-import { QUEUED_STATEMENT_MS, QUEUED_TX_MS, SCREEN_STATEMENT_MS, SCREEN_TX_MS, TOO_LARGE, QueueRun, limitStatements, plannerDb, refusedSize, runSize, tooSlow } from "./reports-db";
-import { KEEP_RUN_S, REPORT_RUNS_QUEUE, RUNS_PER_PERSON, type ReportRunJob, type ReportRunOutcome, type RunUser } from "./report-runs.queue";
+import type Redis from "ioredis";
+import { withSnapshots } from "./snapshots";
+import { QUEUED_STATEMENT_MS, QUEUED_TX_MS, SCREEN_STATEMENT_MS, SCREEN_TX_MS, TOO_LARGE, QueueRun, limitStatements, plannerDb, refusedSize, runSize, tooSlow, type RunMode } from "./reports-db";
+import { KEEP_RUN_S, PERSON_LEASE_S, REPORT_RUNS_QUEUE, RUNS_PER_PERSON, dropLease, personLeases, takeLease, type ReportRunJob, type ReportRunOutcome, type RunUser } from "./report-runs.queue";
 import {
   LIMITS,
   REPORT_SCOPE_KEYS,
@@ -211,7 +213,7 @@ export class ReportsService {
    * (custom-objects.service.ts reportRows). The people counted for the minimum are the records' people (else the
    * records): each one once on every month-end, so a group is its number of people or records, never a headcount.
    */
-  private async objectRows(tx: Tx, c: CompanyContext, v: Viewer, key: string, days: string[], plan: ReportPlan, queued: boolean) {
+  private async objectRows(tx: Tx, c: CompanyContext, v: Viewer, key: string, days: string[], plan: ReportPlan, mode: RunMode) {
     const used = [...new Set([...plan.groupBy, ...filterFields(plan.filters), ...(plan.sort ? [plan.sort.field] : [])])]
       // Part 5 verify: object fields are keyed by object and field (objf:<object>.<field>), so choices never collide.
       .filter((k) => k.startsWith(`objf:${key}.`))
@@ -224,7 +226,7 @@ export class ReportsService {
     // Part 6 review: the records are capped per object, but each person or record is repeated on every month-end;
     // sized exactly (before the repeats are built) with the planner's limits.
     const rows = events.length + first.size * days.length;
-    const size = runSize(rows, queued);
+    const size = runSize(rows, mode);
     if (size === "refuse") throw new BadRequestException(refusedSize(rows));
     if (size === "queue") throw new QueueRun(rows);
     const heads: HeadRow[] = days.flatMap((day) => [...first.values()].map((e) => ({ emp: e.emp, day, dims: e.dims })));
@@ -482,11 +484,11 @@ export class ReportsService {
     rowLimit: number = LIMITS.detailRows,
     /** Part 4: the calculated metrics the plan may use (current, or a saved report's pinned versions). */
     calc: MetricDef[] = [],
-    /** Part 6: already in the background (a queued run, an export, a schedule): never queued again, 60 s statements. */
-    queued = false,
+    /** Part 6: on screen (15 s statements, queued when large), or in the worker / inline (60 s, never queued: RunMode). */
+    mode: RunMode = "screen",
   ) {
     await this.metrics.capRuns(tx, c);
-    await limitStatements(tx, queued ? QUEUED_STATEMENT_MS : SCREEN_STATEMENT_MS);
+    await limitStatements(tx, mode === "screen" ? SCREEN_STATEMENT_MS : QUEUED_STATEMENT_MS);
     const s = sourceOf(plan.source, calc)!;
     if (!has(v, s.scopeKey))
       throw new ForbiddenException(
@@ -521,12 +523,12 @@ export class ReportsService {
     if (!objectKey) {
       const planner = plannerDb(tx);
       await this.metrics.sourceRows(tx, c, v, m0, allDays, own, null, planner);
-      const size = runSize(planner.estimate(), queued);
+      const size = runSize(planner.estimate(), mode);
       if (size === "refuse") throw new BadRequestException(refusedSize(planner.estimate()));
       if (size === "queue") throw new QueueRun(planner.estimate());
     }
     const { heads: allHeads, events } = objectKey
-      ? await this.objectRows(tx, c, v, objectKey, allDays, plan, queued)
+      ? await this.objectRows(tx, c, v, objectKey, allDays, plan, mode)
       : await this.metrics.sourceRows(tx, c, v, m0, allDays, own, null);
     const heads = allHeads;
     const rows: (HeadRow | EventRow)[] =
@@ -970,12 +972,12 @@ export class ReportsService {
         "Building reports needs the report builder key.",
       );
     return this.queuedIfLarge(ctx, user, { kind: "plan", plan: input }, () =>
-      this.refusedToo(ctx, null, () =>
+      this.refusedToo(ctx, null, () => withSnapshots(this.tenantPrisma, () =>
         inCompany(this.tenantPrisma, ctx, async (tx, c) => {
           const custom = await this.customDefs(tx, c.organizationId);
           const calc = (await this.lookup(tx, c.organizationId)).published;
-          return this.execute(tx, c, v, this.parse(input, custom, calc), custom, null, LIMITS.detailRows, calc, queued);
-        }, { timeout: queued ? QUEUED_TX_MS : SCREEN_TX_MS }),
+          return this.execute(tx, c, v, this.parse(input, custom, calc), custom, null, LIMITS.detailRows, calc, queued ? "worker" : "screen");
+        }, { timeout: queued ? QUEUED_TX_MS : SCREEN_TX_MS })),
       ),
     );
   }
@@ -995,17 +997,22 @@ export class ReportsService {
       return await fn();
     } catch (e) {
       if (!(e instanceof QueueRun)) throw e;
-      const mine = (await this.runs.getJobs(["waiting", "active", "delayed", "prioritized"])).filter(
-        (j) => (j?.data as ReportRunJob | undefined)?.ctx.organizationId === ctx.organizationId && (j?.data as ReportRunJob).user.userId === user.userId,
-      );
-      if (mine.length >= RUNS_PER_PERSON)
-        throw new HttpException({ statusCode: HttpStatus.TOO_MANY_REQUESTS, message: `You already have ${RUNS_PER_PERSON} large reports running. Wait for one to finish.` }, HttpStatus.TOO_MANY_REQUESTS);
       const runId = randomUUID();
+      // N1: one lease per waiting or running run (atomic in Redis, so two requests at once cannot both pass).
+      const redis = (await this.runs.client) as unknown as Redis;
+      const lease = personLeases(ctx.organizationId ?? "", user.userId ?? "");
+      if (!(await takeLease(redis, lease, runId, RUNS_PER_PERSON, PERSON_LEASE_S)))
+        throw new HttpException({ statusCode: HttpStatus.TOO_MANY_REQUESTS, message: `You already have ${RUNS_PER_PERSON} large reports running. Wait for one to finish.` }, HttpStatus.TOO_MANY_REQUESTS);
       const data: ReportRunJob = { ctx, user: { userId: user.userId, role: user.role, organizationId: user.organizationId, permissionProfileId: user.permissionProfileId, actingSuperAdmin: user.actingSuperAdmin, impersonatorUserId: user.impersonatorUserId, session: user.session ? { assuranceLevel: user.session.assuranceLevel ?? null } : null, sessionId: user.sessionId }, ...job };
-      await inCompany(this.tenantPrisma, ctx, (tx, c) =>
-        audit(tx, c, "analytics.report.queued", job.kind === "saved" ? "report" : "organization", job.kind === "saved" ? job.id : c.organizationId, { report: job.kind === "saved" ? job.id : null, run: runId, rows: e.rows }),
-      );
-      await this.runs.add("run", data, { jobId: runId, removeOnComplete: { age: KEEP_RUN_S }, removeOnFail: { age: KEEP_RUN_S } });
+      try {
+        await inCompany(this.tenantPrisma, ctx, (tx, c) =>
+          audit(tx, c, "analytics.report.queued", job.kind === "saved" ? "report" : "organization", job.kind === "saved" ? job.id : c.organizationId, { report: job.kind === "saved" ? job.id : null, run: runId, rows: e.rows }),
+        );
+        await this.runs.add("run", data, { jobId: runId, removeOnComplete: { age: KEEP_RUN_S }, removeOnFail: { age: KEEP_RUN_S } });
+      } catch (err) {
+        await dropLease(redis, lease, runId);
+        throw err;
+      }
       return { queued: true as const, runId };
     }
   }
@@ -1163,7 +1170,7 @@ export class ReportsService {
   async runSaved(ctx: TenantContext, user: ScopeUser, id: string, queued = false) {
     const v = await this.viewer(user);
     return this.queuedIfLarge(ctx, user, { kind: "saved", id }, () =>
-      this.refusedToo(ctx, id, () =>
+      this.refusedToo(ctx, id, () => withSnapshots(this.tenantPrisma, () =>
         inCompany(this.tenantPrisma, ctx, async (tx, c) => {
           const { d, plan, calc } = await this.opened(tx, c, v, user, id);
           const custom = await this.customDefs(tx, c.organizationId);
@@ -1171,8 +1178,8 @@ export class ReportsService {
           return this.execute(tx, c, v, this.parse(plan, custom, calc), custom, {
             id: d.id,
             version: d.currentVersion,
-          }, LIMITS.detailRows, calc, queued);
-        }, { timeout: queued ? QUEUED_TX_MS : SCREEN_TX_MS }),
+          }, LIMITS.detailRows, calc, queued ? "worker" : "screen");
+        }, { timeout: queued ? QUEUED_TX_MS : SCREEN_TX_MS })),
       ),
     );
   }
@@ -1396,8 +1403,8 @@ export class ReportsService {
     if (sensitivity === "Confidential" && !parsed.measures.every((k) => keysOf(def(k)!).every((key) => has(v, key))))
       throw new ForbiddenException("This report is Confidential: exporting it needs the key of each of its figures.");
     // Part 6: exports and scheduled copies are not queued (shortcut: a queued export is not built yet); they get the
-    // background limits (60 s statements) and are refused above 20 million rows.
-    const r = await this.execute(tx, c, v, parsed, custom, { id: d.id, version: d.currentVersion }, EXPORT_ROWS, calc, true);
+    // background limits (60 s statements) and are refused above QUEUE_ROWS rows (inline: held in the request).
+    const r = await this.execute(tx, c, v, parsed, custom, { id: d.id, version: d.currentVersion }, EXPORT_ROWS, calc, "inline");
     let columns: { key: string; label: string }[];
     let rows: Record<string, string | number | null>[];
     if (r.kind === "detail") {
@@ -1423,7 +1430,7 @@ export class ReportsService {
   /** Download a saved report as CSV or XLSX, with the export-log audit (report, version, rows, field keys, filter hash). */
   async exportSaved(ctx: TenantContext, user: ScopeUser, id: string, format: "csv" | "xlsx") {
     const v = await this.viewer(user);
-    return this.refusedToo(ctx, id, () =>
+    return this.refusedToo(ctx, id, () => withSnapshots(this.tenantPrisma, () =>
       inCompany(this.tenantPrisma, ctx, async (tx, c) => {
         const t = await this.table(tx, c, v, user, id);
         const conds = filterConds(t.plan.filters).sort();
@@ -1441,7 +1448,7 @@ export class ReportsService {
         return format === "csv"
           ? { name: `${base}.csv`, type: "text/csv; charset=utf-8", body: Buffer.from(toCsv(t), "utf8") }
           : { name: `${base}.xlsx`, type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body: await toXlsx({ kind: "Report", columns: t.columns, rows: t.rows } as unknown as Parameters<typeof toXlsx>[0]) };
-      }, { timeout: QUEUED_TX_MS }),
+      }, { timeout: QUEUED_TX_MS })),
     );
   }
 
@@ -1464,7 +1471,7 @@ export class ReportsService {
       return { gets: "nothing", why: "Cannot open reports now" };
     }
     try {
-      return await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      return await withSnapshots(this.tenantPrisma, () => inCompany(this.tenantPrisma, ctx, async (tx, c) => {
         const { d, plan, calc } = await this.opened(tx, c, v, user, id);
         const custom = await this.customDefs(tx, c.organizationId);
         if (sensitivityOf(plan, custom, calc) === "Confidential") return { gets: "link" as const, name: d.name, why: "Confidential: a link to sign in, never attached" };
@@ -1472,7 +1479,7 @@ export class ReportsService {
         const t = await this.table(tx, c, v, user, id);
         await audit(tx, c, "analytics.report.sent", "report", id, { report: id, version: d.currentVersion, rows: t.rows.length });
         return { gets: "attachment" as const, name: d.name, csv: toCsv(t), why: "Their own copy" };
-      }, { timeout: QUEUED_TX_MS });
+      }, { timeout: QUEUED_TX_MS }));
     } catch (e) {
       if (tooSlow(e)) return { gets: "link", name: "", why: TOO_LARGE };
       if (e instanceof NotFoundException) return { gets: "nothing", why: "Does not open this report (not shared with them, or no key for its source)" };

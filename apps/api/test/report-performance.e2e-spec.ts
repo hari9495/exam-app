@@ -10,9 +10,10 @@ import { EmailService } from '../src/email/email.service';
 import { markSteppedUp } from './fixtures/step-up';
 import * as reportsDb from '../src/metrics/reports-db';
 import { Queue } from 'bullmq';
-import { KEEP_RUN_S, REPORT_RUNS_QUEUE } from '../src/metrics/report-runs.queue';
+import type Redis from 'ioredis';
+import { KEEP_RUN_S, LEASE_S, REPORT_RUNS_QUEUE, companyLeases, personLeases, takeLease } from '../src/metrics/report-runs.queue';
 import { SIGNED_OUT } from '../src/metrics/report-runs.worker.service';
-import { ReportSnapshotsService } from '../src/metrics/snapshots';
+import { ReportSnapshotsService, SNAP_BUSY } from '../src/metrics/snapshots';
 
 // Report builder part 6 (report-builder-design.md §7): performance. Against the real database (forced RLS, the app
 // role): (1) every source's date index exists; (2) past month-ends are read from report_snapshots, give the same
@@ -244,6 +245,8 @@ describe('Report builder part 6: performance', () => {
       if (other.body?.runId) ids.push(other.body.runId);
     } finally {
       for (const id of ids) await (await runs.getJob(id))?.remove();
+      // Removed by hand while waiting (no worker gave them back): their leases go with them.
+      await (await runs.client).del(personLeases(org.A.id, users.admin!), personLeases(org.A.id, users.hirer!));
       await runs.resume();
     }
   });
@@ -395,5 +398,91 @@ describe('Report builder part 6: performance', () => {
     // Everyone joined in June 2025: the first month-end with anyone on it.
     expect(days[0]).toBe('2025-06-30');
     expect(days[days.length - 1]).toBe('2026-03-31');
+  });
+
+  it('a lease left by a run whose process died stops counting after its time; the next run goes through', async () => {
+    const redis = (await runs.client) as unknown as Redis;
+    const key = companyLeases(org.A.id);
+    const then = Date.now() - LEASE_S * 1000 - 1000;
+    // Two runs "crashed" a lease-time ago, holding the company's whole share (nothing ever gives their leases back).
+    expect(await takeLease(redis, key, 'crashed-1', 2, LEASE_S, then)).toBe(true);
+    expect(await takeLease(redis, key, 'crashed-2', 2, LEASE_S, then)).toBe(true);
+    // While they were live a third run had to wait.
+    expect(await takeLease(redis, key, 'probe', 2, LEASE_S, then + 500)).toBe(false);
+    jest.spyOn(reportsDb, 'runSize').mockReturnValueOnce('queue');
+    const q = await runPlan();
+    expect(q.body).toEqual({ queued: true, runId: expect.any(String) });
+    expect((await waitFor(q.body.runId)).state).toBe('ready');
+    // The dead leases were dropped and the finished run gave its own back.
+    expect(await redis.zcard(key)).toBe(0);
+    expect(await redis.zcard(personLeases(org.A.id, users.admin!))).toBe(0);
+    // Two requests at once can never both take the last place (atomic in Redis).
+    const race = personLeases(org.A.id, `race-${run}`);
+    const got = await Promise.all([1, 2, 3, 4].map((i) => takeLease(redis, race, `r${i}`, 1, 60)));
+    expect(got.filter(Boolean)).toHaveLength(1);
+    await redis.del(race);
+  });
+
+  it('runs held in the request (export, explorer, preview) are sized as inline: refused above the queue limit; a refused preview is audited', async () => {
+    const saved = (await api('admin', 'post', '/analytics/reports').send({ name: `Inline ${run}`, plan }).expect(201)).body as { id: string };
+    const size = jest.spyOn(reportsDb, 'runSize');
+    await forget('admin');
+    // (Its status depends on the people left by now; what matters is how it was sized.)
+    await api('admin', 'get', `/analytics/reports/${saved.id}/export?format=csv`);
+    expect(size.mock.calls.map((c) => c[1])).toEqual(['inline']);
+    size.mockClear();
+    await forget('admin');
+    await api('admin', 'get', `/metrics/series?metric=workforce.headcount&from=${P.from}&to=${P.to}`).expect(200);
+    expect(size.mock.calls.map((c) => c[1])).toEqual(['inline']);
+    // An export the planner sizes just over the queue limit is refused with the reason (never held in the request).
+    size.mockImplementationOnce(() => 'refuse');
+    await forget('admin');
+    const big = await api('admin', 'get', `/analytics/reports/${saved.id}/export?format=csv`);
+    expect(big.status).toBe(400);
+    expect(big.body.message).toMatch(/^This report is too large/);
+    // The calculated-metric preview: refused (too slow) and audited like the explorer.
+    const before = await audits('analytics.metric.refused');
+    jest.spyOn(reportsDb, 'limitStatements').mockImplementationOnce((tx) => tx.$executeRawUnsafe('SET LOCAL statement_timeout = 1'));
+    await forget('admin');
+    const pre = await api('admin', 'post', '/metrics/definitions/preview').send({ formula: 'workforce.headcount × 2', unit: 'number' });
+    expect(pre.status).toBe(400);
+    expect(pre.body.message).toBe(reportsDb.TOO_LARGE);
+    expect(await audits('analytics.metric.refused')).toBe(before + 1);
+    // Without the spy the preview works and adds no refusal.
+    await forget('admin');
+    await api('admin', 'post', '/metrics/definitions/preview').send({ formula: 'workforce.headcount × 2', unit: 'number' }).expect(200);
+    expect(await audits('analytics.metric.refused')).toBe(before + 1);
+  });
+
+  it('a busy company lock: the nightly rebuild skips the company at once, an on-demand build says try again', async () => {
+    const snaps = app.get(ReportSnapshotsService);
+    let release!: () => void;
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    // An HR writer holding the company's lock (shared, as the stale-snapshot triggers do).
+    const holder = tenantPrisma.forTenant(asA(), async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('snap:' || ${org.A.id}::text))`;
+      locked();
+      await new Promise<void>((r) => (release = r));
+    }, { timeout: 90_000 });
+    await isLocked;
+    try {
+      const t0 = Date.now();
+      expect(await snaps.rebuild(org.A.id, '2026-04-15')).toBe(0);
+      expect(Date.now() - t0).toBeLessThan(15_000);
+      await tenantPrisma.forTenant(asA(), (tx) => tx.$executeRaw`DELETE FROM report_snapshots WHERE organization_id = ${org.A.id}::uuid`);
+      await forget('admin');
+      const t1 = Date.now();
+      const r = await api('admin', 'post', '/analytics/reports/run').send({ plan });
+      expect(r.status).toBe(503);
+      expect(r.body.message).toBe(SNAP_BUSY);
+      expect(Date.now() - t1).toBeLessThan(15_000);
+    } finally {
+      release();
+      await holder;
+    }
+    // Free again: the run builds its days (outside its own transaction) and works.
+    expect((await runPlan()).status).toBe(200);
+    expect((await snapDays('A')).length).toBe(3);
   });
 });

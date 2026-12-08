@@ -9,6 +9,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { CALC_LIMITS, CALC_UNITS, FormulaError, calcKeyOf, calcMetric, inheritedSensitivity, parseFormula, sourceOfInputs } from './calc-metrics';
 import { STANDARD_METRICS, metricOf, type Unit } from './metric-rules';
 import { MetricsService, onTime } from './metrics.service';
+import { withSnapshots } from './snapshots';
 import { SCREEN_STATEMENT_MS, SCREEN_TX_MS, limitStatements } from './reports-db';
 import { names } from './calc-metrics.store';
 
@@ -169,13 +170,21 @@ export class CalcMetricsService {
       return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
     })();
     // Part 6 review: the same 15 s statement limit as any figure on screen; too slow reads as too large.
-    return onTime(() =>
-      inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-        await limitStatements(tx, SCREEN_STATEMENT_MS);
-        const m = calcMetric({ key: 'custom.preview', name: 'Preview', description: '', formula: d.formula, unit: d.unit, version: 0, sensitivity: d.sensitivity, owner: '' });
-        return { ...(await this.metrics.previewOf(tx, c, v, m, month)), sensitivity: d.sensitivity, inherited: inheritedSensitivity(d.inputs), inputs: d.inputs };
-      }, { timeout: SCREEN_TX_MS }),
-    );
+    try {
+      return await onTime(() =>
+        withSnapshots(this.tenantPrisma, () =>
+          inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+            await limitStatements(tx, SCREEN_STATEMENT_MS);
+            const m = calcMetric({ key: 'custom.preview', name: 'Preview', description: '', formula: d.formula, unit: d.unit, version: 0, sensitivity: d.sensitivity, owner: '' });
+            return { ...(await this.metrics.previewOf(tx, c, v, m, month)), sensitivity: d.sensitivity, inherited: inheritedSensitivity(d.inputs), inputs: d.inputs };
+          }, { timeout: SCREEN_TX_MS }),
+        ),
+      );
+    } catch (e) {
+      // Verify SHOULD 2: a refused preview is audited like the explorer's (and counts toward the hourly cap).
+      await this.metrics.refused(ctx, e, { metric: 'custom.preview', from: month, to: month });
+      throw e;
+    }
   }
 
   async create(ctx: TenantContext, user: ScopeUser, body: DraftInput) {

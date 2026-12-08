@@ -3,16 +3,14 @@ import { DelayedError, Job, Worker } from 'bullmq';
 import Redis from 'ioredis';
 import { OrgSecretsCryptoService, TenantPrismaService, isUuid } from '@exam-platform/shared';
 import { REDIS_CONNECTION, logBullErrors, bullOpts } from '../jobs/redis-connection';
-import { REPORT_RUNS_QUEUE_NAME, RUNS_PER_COMPANY, type ReportRunJob, type ReportRunOutcome } from './report-runs.queue';
+import { LEASE_S, PERSON_LEASE_S, REPORT_RUNS_QUEUE_NAME, RUNS_PER_COMPANY, companyLeases, dropLease, personLeases, refreshLease, takeLease, type ReportRunJob, type ReportRunOutcome } from './report-runs.queue';
 import { ReportsService } from './reports.service';
 
-/** A company's running count expires on its own if a process dies mid-run (longer than any run's transaction). */
-const COUNT_TTL_S = 300;
 export const SIGNED_OUT = 'You signed out or your access changed: run the report again.';
 
 /**
  * Runs queued reports with the person's own rights: one at a time per process (every row is held in memory), at most
- * RUNS_PER_COMPANY of one company at a time across all processes (a Redis counter), and only while the session that
+ * RUNS_PER_COMPANY of one company at a time across all processes (Redis leases that end on their own), and only while the session that
  * queued it is still live (a sign-out or a change of rights revokes it).
  */
 @Injectable()
@@ -34,19 +32,26 @@ export class ReportRunsWorkerService implements OnModuleDestroy {
   }
 
   async handle(job: Job<ReportRunJob>, token?: string): Promise<ReportRunOutcome> {
-    const key = `${process.env.BULLMQ_PREFIX ?? 'bull'}:report-runs:org:${job.data.ctx.organizationId ?? ''}`;
-    const n = await this.connection.incr(key);
-    await this.connection.expire(key, COUNT_TTL_S);
-    if (n > RUNS_PER_COMPANY) {
-      await this.connection.decr(key);
-      // The company already has its share running: try again shortly.
+    const org = job.data.ctx.organizationId ?? '';
+    const run = job.id ?? '';
+    const company = companyLeases(org);
+    if (!(await takeLease(this.connection, company, run, RUNS_PER_COMPANY))) {
+      // The company already has its share running: try again shortly (taking no lease, so nothing to give back).
       await job.moveToDelayed(Date.now() + 2_000, token);
       throw new DelayedError();
     }
+    const person = personLeases(org, job.data.user.userId ?? '');
+    // Refreshed while the run lasts; a process that dies leaves leases that end on their own (LEASE_S, PERSON_LEASE_S).
+    const beat = setInterval(() => {
+      void refreshLease(this.connection, company, run).catch(() => undefined);
+      void refreshLease(this.connection, person, run, PERSON_LEASE_S).catch(() => undefined);
+    }, (LEASE_S * 1000) / 3);
     try {
       return await this.run(job.data);
     } finally {
-      await this.connection.decr(key);
+      clearInterval(beat);
+      await dropLease(this.connection, company, run);
+      await dropLease(this.connection, person, run);
     }
   }
 
