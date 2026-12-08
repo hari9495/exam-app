@@ -411,6 +411,7 @@ function MyRequests({ live }: { live: LiveMyDataRequests }) {
       key: 'act',
       header: 'Action',
       value: () => '',
+      width: 200,
       render: (r) =>
         r.canConfirm ? (
           <Button size="sm" loading={busy === r.id} onClick={() => void run(r.id, () => live.onConfirm(r.id))}>
