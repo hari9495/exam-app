@@ -87,6 +87,8 @@
 | Analytics | **YukthiX Analytics** | Included with every product; named only when sold as a capability |
 | Whole platform | **YukthiX** (or "the YukthiX platform") | Never "YukthiX HR Suite" in public copy; that is the internal project name |
 
+**New products (founder, 8 Dec 2026, Q5a):** every new product follows the same rule: YukthiX plus one plain word, preferably a verb for what it does for you (Hire, Assess). Planned: **YukthiX Write** (writing assistant) and **YukthiX Speak** (voice typing; or YukthiX Voice), both to be reserved after a trademark check. No invented sub-brand names. YukthiX HR stays as it is: buyers search for "HR software". Each product gets an icon from the logo family rule (3.1a).
+
 Rules: the product name is always the two words together ("YukthiX Hire", never "Hire" alone in public copy). Descriptors stay in English in every language. Other named things:
 - Partner programme: **YukthiX Partners**; badge: **YukthiX Verified Partner**.
 - Developer platform: **YukthiX Developers** (docs, API, sandbox).
@@ -317,8 +319,10 @@ Brand health signals: unprompted recall in the target segments, website conversi
 | Q3 | Promise / tagline: **"Everything. Included."**; positioning statement adopted (1.5–1.6) | 27 Sep 2026 |
 | Q4 | Personality: Straightforward, Confident, Warm, Precise, each with a "but never" (1.7) | 27 Sep 2026 |
 | Q5 | Architecture: master brand + descriptor: YukthiX HR / Hire / Assess / Analytics (1.9) | 27 Sep 2026 |
+| Q5a | New products keep master brand + plain word (verb where possible): YukthiX Write, YukthiX Speak reserved pending trademark check; YukthiX HR unchanged (1.9) | 8 Dec 2026 |
 | Q6 | Name story: yukti + X; pronounced YOOK-thee-eks (1.10) | 27 Sep 2026 |
 | Q7 | Logo: custom wordmark + X monogram by a professional designer; brief issued (3.1) | 27 Sep 2026 |
+| Q7a | Logo direction A, "the YukthiX dot": three arms + a dot (the products still to come); each product = its own sign + the same dot. Files and rules in brand/logo/ (build-logo.cjs). Final after a trademark search in India | 8 Dec 2026 |
 | Q8 | Colour: Azure `#3B5FE3` is the brand colour; palette v1.0 (3.2) | 27 Sep 2026 |
 | Q9 | Imagery: real Indian workplace photography; flat geometric illustration (3.5–3.6) | 27 Sep 2026 |
 | Q10 | "Powered by YukthiX" on by default on tenant surfaces; white-label (included) removes it; consent and Secure Client screens always YukthiX-branded (5.1) | 27 Sep 2026 |
