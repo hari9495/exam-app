@@ -15850,6 +15850,54 @@ model AssistantDailyCount {
   @@map("assistant_daily_counts")
 }
 
+/// Copilot part 1 (copilot-design.md section 9): the person's own conversation with the company copilot.
+model CopilotConversation {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  channel        String           @default("web") @db.VarChar(10)
+  startedAt      DateTime         @default(now()) @map("started_at") @db.Timestamptz(3)
+  lastAt         DateTime         @default(now()) @map("last_at") @db.Timestamptz(3)
+  turns          Int              @default(0) @db.SmallInt
+  messages       CopilotMessage[]
+
+  @@unique([organizationId, id], map: "copilot_conversations_org_id_key")
+  @@index([organizationId, userId, lastAt(sort: Desc)], map: "copilot_conversations_user_idx")
+  @@index([lastAt], map: "copilot_conversations_last_idx")
+  @@map("copilot_conversations")
+}
+
+/// One message; an answer carries its tool calls (name, arguments hash, rows) and the credits it used, never the rows.
+model CopilotMessage {
+  id             String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  userId         String              @map("user_id") @db.Uuid
+  conversationId String              @map("conversation_id") @db.Uuid
+  role           String              @db.VarChar(10)
+  text           String              @db.VarChar(4000)
+  tools          Json                @default("[]")
+  credits        Int                 @default(0) @db.SmallInt
+  outcome        String?             @db.VarChar(20)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  conversation   CopilotConversation @relation(fields: [organizationId, conversationId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([organizationId, id], map: "copilot_messages_org_id_key")
+  @@index([conversationId, createdAt], map: "copilot_messages_conversation_idx")
+  @@map("copilot_messages")
+}
+
+/// Copilot turns per person per India hour (copilot.turns_per_hour, copilot.turns_per_day).
+model CopilotUsage {
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  day            DateTime @db.Date
+  hour           Int      @db.SmallInt
+  turns          Int      @default(0)
+
+  @@id([userId, day, hour])
+  @@map("copilot_usage")
+}
+
 /// Answer 2105: a feature request sent from Ask YukthiX, for the staff Feature requests list.
 model FeatureRequest {
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

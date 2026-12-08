@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { SETTINGS_GROUPS } from './settings-groups';
 import { allSettings } from './settings-logic';
-import { ConnectionDrawer, ShownOnceDrawer, aiPage, calendarPage, developersPage, integrationsPage, type IntegrationsState } from './integrations-live';
+import { ConnectionDrawer, ShownOnceDrawer, aiPage, copilotChanges, calendarPage, developersPage, integrationsPage, type IntegrationsState } from './integrations-live';
 
 // Settings S-10 (answer 1327): group 7 live.
 const pageOf = (id: string) => SETTINGS_GROUPS.flatMap((g) => g.pages).find((p) => p.id === id)!;
@@ -28,6 +28,27 @@ describe('group 7 live (S-10)', () => {
     expect(field(aiPage(pageOf('7.6'), S), 'ai.current').value).toBe('YukthiX AI (counts against your AI credits)');
     expect(field(aiPage(pageOf('7.6'), { ...S, aiKeyConfigured: true }), 'ai.current').value).toBe('Your own key: Anthropic');
     expect(keys(aiPage(pageOf('7.6'), S)).some((k) => k.startsWith('ai.feature'))).toBe(false);
+  });
+
+  it('copilot part 1: 7.6 shows the copilot settings (starter until changed) and its provider; the switch is locked without the access key', () => {
+    const p = aiPage(pageOf('7.6'), S, { values: { 'copilot.enabled': 'on', 'copilot.keep_days': '14' }, provider: 'api.anthropic.com · processes in US', canGuard: true });
+    expect(field(p, 'copilot.enabled')).toMatchObject({ value: true, starter: false, sensitive: true });
+    expect(field(p, 'copilot.enabled').locked).toBeUndefined();
+    expect(field(p, 'copilot.keep_days')).toMatchObject({ value: '14', starter: false });
+    expect(field(p, 'copilot.turns_per_hour')).toMatchObject({ value: '30', starter: true });
+    expect(field(p, 'copilot.provider').value).toBe('api.anthropic.com · processes in US');
+    // Negative: without the access key the switch and "India only" are locked; the limits are not.
+    const locked = aiPage(pageOf('7.6'), S, { values: {}, provider: 'off', canGuard: false });
+    expect(field(locked, 'copilot.enabled')).toMatchObject({ value: false, locked: expect.stringMatching(/manages access/) });
+    expect(field(locked, 'copilot.india_only').locked).toBeTruthy();
+    expect(field(locked, 'copilot.turns_per_day').locked).toBeUndefined();
+    // Without copilot data (not loaded) there is no copilot section.
+    expect(keys(aiPage(pageOf('7.6'), S)).some((k) => k.startsWith('copilot.'))).toBe(false);
+    expect(copilotChanges({ 'copilot.enabled': true, 'copilot.india_only': false, 'copilot.keep_days': '7', 'copilot.provider': 'x', 'ai.other': 1 })).toEqual([
+      { key: 'copilot.enabled', value: 'on' },
+      { key: 'copilot.india_only', value: 'off' },
+      { key: 'copilot.keep_days', value: '7' },
+    ]);
   });
 
   it('1903: with its own AI key, the company can stop using it; negative: with none there is nothing to stop', () => {

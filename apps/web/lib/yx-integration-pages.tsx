@@ -8,6 +8,7 @@ import {
   ConnectionDrawer,
   ShownOnceDrawer,
   aiPage,
+  copilotChanges,
   calendarPage,
   developersPage,
   integrationsPage,
@@ -26,7 +27,7 @@ import { DevelopersScreen, IntegrationsScreen, type LiveConnectKind, type LiveDe
 import { useRouter } from 'next/navigation';
 import { apiFetch } from './api-client';
 import { useAuth } from './auth-context';
-import { loadState } from './yx-org';
+import { loadState, useYxPermissions } from './yx-org';
 
 /** PLT-15: what each API key scope reads. */
 const SCOPE_LABEL: Record<string, string> = { 'candidates.read': 'Candidates', 'exams.read': 'Exams and results', 'invitations.read': 'Invitations' };
@@ -88,6 +89,10 @@ export function IntegrationSettingsPage({ id }: { id: string }) {
   const usage = useApi<ApiUsage>(accessToken, '/organizations/api-usage?window=30', id === '7.7');
   const calendar = useApi<CalendarConnection[]>(accessToken, '/calendar/connections', id === '7.5');
   // PLT-15: the company's named API keys (Developers).
+  // Copilot part 1: the company's copilot settings and which provider answers (or why it is off), on 7.6.
+  const settings = useApi<{ overrides: { key: string; scopeType: string; value: unknown }[] }>(accessToken, '/org/settings', id === '7.6');
+  const copilotState = useApi<{ on: boolean; reason: string | null; provider: { host: string; region: string } | null }>(accessToken, '/copilot', id === '7.6');
+  const perms = useYxPermissions();
   const keys = useApi<{ keys: LiveDevelopers['keys']; legacy: LiveDevelopers['legacy']; scopes: string[]; labels?: Record<string, string>; days: number[] }>(accessToken, '/organizations/integrations/api-keys', id === '7.7');
   // PLT-14: the connected app opened in Integrations, and its delivery log.
   const [appId, setAppId] = useState<string | null>(null);
@@ -101,10 +106,15 @@ export function IntegrationSettingsPage({ id }: { id: string }) {
     const design = pageOf(id);
     if (!ready) return design;
     if (id === '7.1') return integrationsPage(design, { apps: apps.data!, state: state.data!, sms: provider(sms.data, 'sms'), smsProviders: smsProviders.data!, whatsapp: provider(wa.data, 'whatsapp'), whatsappProviders: waProviders.data! });
-    if (id === '7.6') return aiPage(design, state.data!);
+    if (id === '7.6') {
+      const values = Object.fromEntries((settings.data?.overrides ?? []).filter((o) => o.scopeType === 'tenant' && o.key.startsWith('copilot.')).map((o) => [o.key, String(o.value)]));
+      const c = copilotState.data;
+      const provider = !c ? '—' : c.on && c.provider ? `${c.provider.host} · processes in ${c.provider.region}` : (c.reason ?? 'Off');
+      return aiPage(design, state.data!, settings.data ? { values, provider, canGuard: perms.has('access.role.manage') } : undefined);
+    }
     if (id === '7.7') return developersPage(design, state.data!, deliveries.data!, usage.data ?? null);
     return calendarPage(design, calendar.data!);
-  }, [id, ready, apps.data, state.data, sms.data, smsProviders.data, wa.data, waProviders.data, deliveries.data, usage.data, calendar.data]);
+  }, [id, ready, settings.data, copilotState.data, perms, apps.data, state.data, sms.data, smsProviders.data, wa.data, waProviders.data, deliveries.data, usage.data, calendar.data]);
   const call = async (method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) => {
     const out = await apiFetch(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, accessToken ?? undefined);
     await queryClient.invalidateQueries({ queryKey: ['yx', 'integrations'] });
@@ -228,14 +238,19 @@ export function IntegrationSettingsPage({ id }: { id: string }) {
         pageId={id}
         live={{
           page,
-          canEdit: false,
+          // 7.6: the copilot settings save with the page (HR's settings key; the switch also needs the access key).
+          canEdit: id === '7.6' && !acting && perms.has('org.settings.manage'),
           lastChange: null,
           state: (() => {
             const st = loadState(...needed);
             return st === 'ready' ? 'ready' : st === 'loading' ? 'loading' : st === 'no-access' ? 'no-access' : 'error';
           })(),
           onRetry: () => needed.forEach((q) => void q.refetch()),
-          onSave: async () => undefined,
+          onSave: async (values) => {
+            for (const c of copilotChanges(values)) await call('PUT', '/org/settings', { key: c.key, scopeType: 'tenant', value: c.value });
+            await queryClient.invalidateQueries({ queryKey: ['copilot'] });
+            toast({ tone: 'success', title: 'Copilot settings saved' });
+          },
           onOpenScreen: onOpen,
           listEditors: id === '7.1' && !acting ? { 'integrations.connections': (i) => setOpen({ kind: 'app', app: i === 'new' ? null : apps.data?.[i] ?? null }) } : undefined,
         }}

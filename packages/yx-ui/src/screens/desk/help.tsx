@@ -168,7 +168,7 @@ function useRaiseForm(desks: RaiseDesk[], suggest?: { onSuggest?: (q: string) =>
   };
 }
 
-export type HelpTab = 'page' | 'assistant' | 'ask' | 'new' | 'tours';
+export type HelpTab = 'page' | 'assistant' | 'copilot' | 'ask' | 'new' | 'tours';
 
 export interface HelpDrawerProps {
   open: boolean;
@@ -193,6 +193,8 @@ export interface HelpDrawerProps {
   tours?: ReactNode;
   /** Ask YukthiX (answers 2101 to 2108): the help assistant's tab, shown when given. */
   assistant?: ReactNode;
+  /** Copilot part 1: the company copilot (the person's own leave, attendance, requests, policies), shown when given. */
+  copilot?: ReactNode;
   /** The tab it opens on: This page when it has articles, else Ask. */
   defaultTab?: HelpTab;
 }
@@ -243,6 +245,7 @@ export function HelpDrawer(props: HelpDrawerProps) {
           <TabsList aria-label="Help sections">
             {page && <TabsTrigger value="page">This page</TabsTrigger>}
             {props.assistant !== undefined && <TabsTrigger value="assistant">Ask YukthiX</TabsTrigger>}
+            {props.copilot !== undefined && <TabsTrigger value="copilot">Copilot</TabsTrigger>}
             <TabsTrigger value="ask">Ask</TabsTrigger>
             {props.whatsNew !== undefined && <TabsTrigger value="new">What's new</TabsTrigger>}
             {props.tours !== undefined && <TabsTrigger value="tours">Tours</TabsTrigger>}
@@ -279,6 +282,7 @@ export function HelpDrawer(props: HelpDrawerProps) {
             </div>
           </TabsContent>
           {props.assistant !== undefined && <TabsContent value="assistant">{props.assistant}</TabsContent>}
+          {props.copilot !== undefined && <TabsContent value="copilot">{props.copilot}</TabsContent>}
           {props.whatsNew !== undefined && <TabsContent value="new">{props.whatsNew}</TabsContent>}
           {props.tours !== undefined && <TabsContent value="tours">{props.tours}</TabsContent>}
         </Tabs>

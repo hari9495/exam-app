@@ -889,9 +889,11 @@ export interface AssistantPanelProps {
   defaultDraft?: string;
   /** The input's hint (default: "Ask about leave, pay or policies"). */
   placeholder?: string;
+  /** Which assistant answers (default "Ask YukthiX"; the company copilot says "Copilot"). */
+  title?: string;
 }
 
-export function AssistantPanel({ messages, onSend, generating, onStop, onFeedback, preview, onClose, defaultDraft = '', placeholder = 'Ask about leave, pay or policies' }: AssistantPanelProps) {
+export function AssistantPanel({ messages, onSend, generating, onStop, onFeedback, preview, onClose, defaultDraft = '', placeholder = 'Ask about leave, pay or policies', title = 'Ask YukthiX' }: AssistantPanelProps) {
   const [draft, setDraft] = useState(defaultDraft);
   // The newest message stays in view.
   const logRef = useRef<HTMLDivElement | null>(null);
@@ -913,9 +915,9 @@ export function AssistantPanel({ messages, onSend, generating, onStop, onFeedbac
   };
 
   return (
-    <aside className="yx-assistant" aria-label="Ask YukthiX">
+    <aside className="yx-assistant" aria-label={title}>
       <header className="yx-assistant__head">
-        <h2 className="yx-assistant__title">Ask YukthiX</h2>
+        <h2 className="yx-assistant__title">{title}</h2>
         <AiBadge />
         {onClose && <IconButton icon={X} label="Close assistant" onClick={onClose} />}
       </header>

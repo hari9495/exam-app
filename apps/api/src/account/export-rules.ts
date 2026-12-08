@@ -1,8 +1,9 @@
 // Settings S-9, 8.5 (answer 1332): what a whole-company export leaves out. Secrets never leave YukthiX (password and key
 // hashes, tokens, second-factor secrets, sessions); encrypted fields stay encrypted at rest and are left out (bytea).
 
-/** Tables whose rows are sign-in or key material, or YukthiX's own records about the company: never exported. */
-const SKIP_TABLE = /(session|token|mfa|webauthn|passkey|otp|password|api_key|secret|recovery|credential|company_exports|support_)/i;
+/** Tables whose rows are sign-in or key material, or YukthiX's own records about the company: never exported. Copilot
+ * chats are each person's own (owner-only RLS), so a company export never carries the exporting admin's chats (review 3). */
+const SKIP_TABLE = /(session|token|mfa|webauthn|passkey|otp|password|api_key|secret|recovery|credential|company_exports|support_|copilot_)/i;
 /** Columns that hold a secret, a hash of one, or a file's storage reference. */
 const SKIP_COLUMN = /(password|secret|token|hash|otp|private_key|credential|totp|recovery|cipher|encrypted|file_ref|storage_key)/i;
 /** Item 103: a custom record's Confidential and Special values (Special sealed) stay at rest, as encrypted fields do. */
