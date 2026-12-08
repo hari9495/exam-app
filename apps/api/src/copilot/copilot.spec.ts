@@ -130,6 +130,20 @@ describe('copilot part 2: the action tools', () => {
     expect(checkArgs(spec, { on: '2026-03-02', kind: 'approve', reason: 'x' })).toMatchObject({ error: expect.stringMatching(/one of/) });
   });
 
+  it('review 1: the raise card shows the description exactly as sent, however long', async () => {
+    const raise = ACTION_TOOLS.find((t) => t.name === 'request.raise')!;
+    const description = 'word '.repeat(390).trim();
+    const desks = { requesters: { who: () => ({}), desks: async () => [{ id: '00000000-0000-4000-8000-000000000001', name: 'Facilities', key: 'FAC' }] } } as never;
+    const out = await raise.prepare(desks, { ctx: {}, user: {} } as never, { desk: 'FAC', subject: 'Light', description }, '2026-03-02');
+    expect(out.preview.changes.find((c) => c.field === 'Description')!.value).toBe(out.payload.description);
+    expect(out.payload.description).toBe(description);
+  });
+
+  it('review 7: a fix for a day not yet started is refused before any service runs', async () => {
+    const fix = ACTION_TOOLS.find((t) => t.name === 'attendance.regularise')!;
+    await expect(fix.prepare(none, none, { on: '2026-03-03', kind: 'full_day', reason: 'Client site all day' }, '2026-03-02')).rejects.toThrow(/once it has started/);
+  });
+
   it('prepare and submit use the app DTO: a bad payload is refused before any service runs', async () => {
     const claim = ACTION_TOOLS.find((t) => t.name === 'expense.draft_claim')!;
     await expect(claim.prepare(none, none, { title: 'Client visit' }, '2026-03-02')).resolves.toMatchObject({ payload: { title: 'Client visit' } });
@@ -140,9 +154,9 @@ describe('copilot part 2: the action tools', () => {
 
   it('the signature covers who, the company, the tool, the payload and the expiry', () => {
     process.env.JWT_ACCESS_SECRET ??= 'unit-test-only';
-    const p = { id: 'a', organizationId: 'o', userId: 'u', tool: 'leave.apply', payload: { from: '2026-03-02', to: '2026-03-03' }, expiresAt: new Date('2026-03-02T10:00:00Z') };
+    const p = { id: 'a', organizationId: 'o', userId: 'u', tool: 'leave.apply', payload: { from: '2026-03-02', to: '2026-03-03' }, preview: { title: 'Apply Casual leave' }, expiresAt: new Date('2026-03-02T10:00:00Z') };
     const s = sign(p);
     expect(sign({ ...p, payload: { to: '2026-03-03', from: '2026-03-02' } })).toBe(s);
-    for (const other of [{ userId: 'v' }, { organizationId: 'p' }, { tool: 'leave.withdraw' }, { payload: { from: '2026-03-02', to: '2026-03-09' } }, { expiresAt: new Date('2026-03-02T11:00:00Z') }]) expect(sign({ ...p, ...other })).not.toBe(s);
+    for (const other of [{ userId: 'v' }, { organizationId: 'p' }, { tool: 'leave.withdraw' }, { payload: { from: '2026-03-02', to: '2026-03-09' } }, { expiresAt: new Date('2026-03-02T11:00:00Z') }, { preview: { title: 'Apply Sick leave' } }]) expect(sign({ ...p, ...other })).not.toBe(s);
   });
 });

@@ -76,11 +76,17 @@ export class CopilotController {
     return this.copilot.decide(me(req, ctx), id, 'edited');
   }
 
+  /** Edit's form: the values of the person's own card sent to the app (only after Edit). */
+  @Get('proposals/:id/draft')
+  draft(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.copilot.draft(me(req, ctx), id);
+  }
+
   /** PLT-48: the agent actions log, for System Admins and auditors (from the audit rows; never anyone's chat). */
   @Get('actions')
   @RequirePermissions('audit.view')
-  actions(@CurrentTenant() ctx: TenantContext) {
-    return this.copilot.actions(companyContext(ctx));
+  actions(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.copilot.actions(companyContext(ctx), req.user as ScopeUser);
   }
 
   @Delete('conversations/:id')

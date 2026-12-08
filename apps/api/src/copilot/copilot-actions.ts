@@ -7,6 +7,7 @@ import type { LeaveService } from '../time/leave.service';
 import type { AttendanceService } from '../time/attendance.service';
 import type { ExpenseClaimsService } from '../expenses/claims.service';
 import type { RequesterService } from '../service-desk/requester.service';
+import type { ApprovalsEngine } from '../workflow/approvals-engine.service';
 import { ApplyLeaveDto, RegulariseDto } from '../time/dto';
 import { ClaimDto } from '../expenses/claims-dto';
 import { RaiseTicketDto } from '../service-desk/dto';
@@ -24,6 +25,7 @@ export interface ActServices {
   attendance: AttendanceService;
   claims: ExpenseClaimsService;
   requesters: RequesterService;
+  engine: ApprovalsEngine;
 }
 
 /** The person, in their own session: the context and user the controllers get. */
@@ -51,8 +53,8 @@ export interface ActionTool {
   /** The API path the action lives on: a module switched off removes the tool (moduleOfPath). */
   path: string;
   args: Record<string, ArgSpec>;
-  /** Where Edit opens the app's own form. */
-  edit: (payload: Record<string, unknown>) => string;
+  /** The app's own form Edit opens; the page reads the card's values through ?copilot=<proposal id> (never in the address). */
+  form: string;
   prepare: (s: ActServices, a: Actor, args: Record<string, string>, today: string) => Promise<Prepared>;
   submit: (s: ActServices, a: Actor, payload: Record<string, unknown>) => Promise<{ id: string; ref: string; message: string }>;
 }
@@ -82,7 +84,7 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
     description: 'Prepare a leave request for the person to confirm: a leave type (its name or code), the first and last day, and a reason.',
     path: '/time/me/leave',
     args: { type: { type: 'text', max: 60, required: true }, from: { type: 'date', required: true }, to: { type: 'date', required: true }, reason: { type: 'text', max: 500 } },
-    edit: () => '/yx/time/leave?apply=1',
+    form: '/yx/time/leave',
     prepare: async (s, a, args) => {
       const me = await s.leave.me(a.ctx);
       const t = me.balances.find((b) => same(b.code, args.type) || same(b.name, args.type));
@@ -91,6 +93,7 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
       // The same summary the Apply sheet shows (TIM-18): days, balance after, and what stops the request.
       const plan = await s.leave.preview(a.ctx, dto);
       if (plan.blocks.length) throw new BadRequestException(plan.blocks.join(' '));
+      const approver = await s.engine.firstApproverName(a.ctx, a.ctx.userId);
       return {
         payload: plain(dto),
         preview: {
@@ -100,6 +103,7 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
             { field: 'Leave type', value: t.name },
             ...(plan.balanceAfter !== null ? [{ field: 'Balance after', value: `${plan.balanceAfter} days`, masked: true }] : []),
             ...(args.reason ? [{ field: 'Reason', value: args.reason }] : []),
+            { field: 'Goes to', value: approver ?? 'Your approvers' },
             ...plan.warnings.map((w) => ({ field: 'Note', value: w })),
           ],
           dataUsed: ['Your leave balance', 'Leave policy'],
@@ -118,7 +122,7 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
     description: "Prepare withdrawing one of the person's own leave requests still waiting for approval, by its first day.",
     path: '/time/me/leave',
     args: { from: { type: 'date', required: true } },
-    edit: () => '/yx/time/leave',
+    form: '/yx/time/leave',
     prepare: async (s, a, args) => {
       const h = await s.leave.history(a.ctx, { page: 1, pageSize: 20, from: args.from, to: args.from, statuses: ['pending', 'sent_back'] });
       const r = h.rows.find((x) => x.from === args.from);
@@ -149,8 +153,10 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
     description: "Prepare a fix of the person's own attendance on one day for approval: the day, what went wrong (missed_in, missed_out, wrong_time, full_day), the times (HH:MM) and a reason of at least 10 characters.",
     path: '/time/me/regularise',
     args: { on: { type: 'date', required: true }, kind: { type: 'enum', values: KINDS, required: true }, in: { type: 'time' }, out: { type: 'time' }, reason: { type: 'text', max: 500, required: true } },
-    edit: (p) => `/yx/time/attendance?request=regularise${typeof p.on === 'string' ? `&day=${p.on}` : ''}`,
-    prepare: async (s, a, args) => {
+    form: '/yx/time/attendance?request=regularise',
+    prepare: async (s, a, args, today) => {
+      // The service's own first check (locked months, the limit and a waiting fix are checked again at Confirm).
+      if (args.on > today) throw new BadRequestException('You can fix a day once it has started.');
       const dto = await checked(RegulariseDto, { on: args.on, kind: args.kind, ...(args.in ? { inMinute: minutes(args.in) } : {}), ...(args.out ? { outMinute: minutes(args.out) } : {}), reason: args.reason });
       const m = await s.attendance.me(a.ctx, args.on.slice(0, 7));
       return {
@@ -180,7 +186,7 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
     description: 'Prepare a request to one of the help desks the person may raise to (the desk by name), with a subject and a description.',
     path: '/desk/my/tickets',
     args: { desk: { type: 'text', max: 80, required: true }, subject: { type: 'text', max: 200, required: true }, description: { type: 'text', max: 2000, required: true } },
-    edit: () => '/yx/desk/help?new=1',
+    form: '/yx/desk/help?new=1',
     prepare: async (s, a, args) => {
       const who = requester(s, a);
       const desks = await s.requesters.desks(who);
@@ -194,7 +200,8 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
           changes: [
             { field: 'Desk', value: d.name },
             { field: 'Subject', value: dto.subject },
-            { field: 'Description', value: dto.description.length > 300 ? `${dto.description.slice(0, 299)}…` : dto.description },
+            // Review 1: the whole description, exactly as sent (never a shortened card hiding the rest).
+            { field: 'Description', value: dto.description },
           ],
           dataUsed: ['Help desks you can raise to'],
         },
@@ -212,7 +219,7 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
     description: 'Prepare a DRAFT expense claim with a title only; the person adds bills and submits it in Expenses.',
     path: '/expenses/claims',
     args: { title: { type: 'text', max: 150, required: true } },
-    edit: () => '/yx/expenses/claims',
+    form: '/yx/expenses?new=1',
     prepare: async (_s, _a, args) => {
       const dto = await checked(ClaimDto, { title: args.title });
       return {

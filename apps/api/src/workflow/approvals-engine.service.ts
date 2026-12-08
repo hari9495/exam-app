@@ -364,6 +364,14 @@ export class ApprovalsEngine {
     return t;
   }
 
+  /** Copilot part 2 (design 4.1): who a person's own request goes to first (their manager), by name; null: no one. */
+  async firstApproverName(ctx: CompanyContext, userId: string): Promise<string | null> {
+    return this.tenantPrisma.forTenant(ctx, async (tx) => {
+      const m = await this.managerOf(tx, ctx.organizationId, null, userId, 1);
+      return m ? ((await tx.user.findFirst({ where: { organizationId: ctx.organizationId, id: m }, select: { name: true } }))?.name ?? null) : null;
+    });
+  }
+
   // ------------------------------------------------------------------------------------------ resolving approvers
 
   private async managerOf(tx: Tx, org: string, personId: string | null, userId: string | null, level: number): Promise<string | null> {

@@ -29,7 +29,7 @@ describe('Copilot part 2: confirmed actions and the agent actions log', () => {
   const server = () => app.getHttpServer();
   let planId: string;
   const org = { A: { id: '', slug: '' }, B: { id: '', slug: '' } };
-  type Who = 'admin' | 'hr' | 'mgr' | 'emp' | 'adminB';
+  type Who = 'admin' | 'hr' | 'mgr' | 'emp' | 'adminB' | 'aud';
   const users = {} as Record<Who, string>;
   const token = {} as Record<Who, string>;
   const ids: Record<string, string> = {};
@@ -98,6 +98,7 @@ describe('Copilot part 2: confirmed actions and the agent actions log', () => {
       ['mgr', 'A', 'panel', false],
       ['emp', 'A', 'panel', false],
       ['adminB', 'B', 'org_admin', false],
+      ['aud', 'A', 'panel', false],
     ];
     for (const [who, k, role, hr] of roster) {
       const o = org[k].id;
@@ -116,6 +117,9 @@ describe('Copilot part 2: confirmed actions and the agent actions log', () => {
       ids.desig = (await tx.designation.create({ data: { ...o, name: 'Analyst', code: 'AN' } })).id;
       ids.perm = (await tx.employmentType.create({ data: { ...o, name: 'Permanent', code: 'PERM', category: 'permanent' } })).id;
       await tx.locationAttendanceRule.create({ data: { ...o, locationId: ids.loc, validFrom: new Date('2024-01-01T00:00:00Z'), shiftStart: 570, shiftEnd: 1110, weeklyOffs: [] } });
+      // An auditor for this legal entity only (review 2).
+      const role = await tx.permissionProfile.create({ data: { ...o, name: `aud-${run}`, permissionsJson: JSON.stringify(['audit.view']) } });
+      await tx.roleGrant.create({ data: { ...o, userId: users.aud, permissionProfileId: role.id, scopeType: 'legal_entity', legalEntityId: ids.entity, validFrom: new Date('2020-01-01T00:00:00Z'), status: 'active', reason: 'Entity auditor', grantedBy: users.admin } });
     });
     const hire = async (who: Who, manager: string | null) =>
       (await api('admin', 'post', '/people/employees').send({ legalEntityId: ids.entity, status: 'confirmed', reason: 'Joined', overrideReason: 'Joined before this year (test data)', givenName: who, familyName: run, joinedOn: `${Y - 1}-01-01`, userId: users[who], workEmail: `${who}@cop2-${run}.test`, assignment: { locationId: ids.loc, departmentId: ids.dept, designationId: ids.desig, employmentTypeId: ids.perm, managerEmployeeId: manager } }).expect(201)).body.id as string;
@@ -130,6 +134,9 @@ describe('Copilot part 2: confirmed actions and the agent actions log', () => {
     ids.desk = (await api('admin', 'post', '/desk/desks').send({ name: 'Facilities', key: 'FAC', kind: 'facilities' }).expect(201)).body.id;
     await setting('copilot.enabled', 'on').expect(200);
   }, 300_000);
+
+  // Many questions in one run: the hourly question limit is not what these tests are about (copilot-1 covers it).
+  beforeEach(() => tenantPrisma.forTenant(SUPER, (tx) => tx.copilotUsage.deleteMany({ where: { organizationId: org.A.id } })));
 
   afterAll(async () => {
     await tenantPrisma
@@ -236,7 +243,11 @@ describe('Copilot part 2: confirmed actions and the agent actions log', () => {
 
   it('cancel and edit close it (edit says where the app form is); neither can be confirmed after', async () => {
     const [x, y] = await prepare('emp', tool('attendance.regularise', { on: d(-2), kind: 'missed_in', in: '09:30', reason: 'Forgot to punch in' }), tool('expense.draft_claim', { title: 'Hotel' }), answer('ok'));
-    expect((await api('emp', 'post', `/copilot/proposals/${x.id}/edit`).expect(200)).body).toMatchObject({ status: 'edited', href: `/yx/time/attendance?request=regularise&day=${d(-2)}` });
+    expect((await api('emp', 'post', `/copilot/proposals/${x.id}/edit`).expect(200)).body).toMatchObject({ status: 'edited', href: `/yx/time/attendance?request=regularise&copilot=${x.id}` });
+    // The form reads the card's values from the API (the person's own, only once sent to the app), never the address.
+    expect((await api('emp', 'get', `/copilot/proposals/${x.id}/draft`).expect(200)).body).toEqual({ tool: 'attendance.regularise', payload: { on: d(-2), kind: 'missed_in', inMinute: 570, reason: 'Forgot to punch in' } });
+    await api('mgr', 'get', `/copilot/proposals/${x.id}/draft`).expect(404);
+    await api('emp', 'get', `/copilot/proposals/${y.id}/draft`).expect(404);
     expect((await api('emp', 'post', `/copilot/proposals/${y.id}/cancel`).expect(200)).body).toMatchObject({ status: 'cancelled', href: null });
     expect((await api('emp', 'post', `/copilot/proposals/${x.id}/confirm`).expect(409)).body.message).toMatch(/opened in the app/);
     expect((await api('emp', 'post', `/copilot/proposals/${y.id}/confirm`).expect(409)).body.message).toMatch(/cancelled/);
@@ -312,5 +323,91 @@ describe('Copilot part 2: confirmed actions and the agent actions log', () => {
     expect((await api('adminB', 'get', '/copilot/actions').expect(200)).body.rows).toEqual([]);
     // No reason, subject, description or claim title the person typed is in any copilot audit row.
     expect(JSON.stringify(await copilotAudits())).not.toContain(run);
+  });
+
+  it('review 1: the raise card shows the whole description, exactly what is sent; longer than the limit is refused', async () => {
+    const long = `Line one ${run}. ` + 'The light over desk 4 flickers all day. '.repeat(40);
+    const [card] = await prepare('emp', tool('request.raise', { desk: 'Facilities', subject: 'Light flickers', description: long.trim() }), answer('ok'));
+    const shown = card.changes.find((c) => c.field === 'Description')!.value;
+    expect(shown).toBe(long.trim());
+    expect(((await proposal(card.id)).payload as { description: string }).description).toBe(shown);
+    const none = await prepare('emp', tool('request.raise', { desk: 'Facilities', subject: 'Too long', description: 'x'.repeat(2001) }), answer('ok'));
+    expect(none).toEqual([]);
+  });
+
+  it('review 2: the agent actions log is for whole-company audit readers; an entity-only auditor is refused', async () => {
+    expect((await api('aud', 'get', '/copilot/actions').expect(403)).body.message).toMatch(/whole company/);
+    await api('admin', 'get', '/copilot/actions').expect(200);
+  });
+
+  it('review 3: a confirm stuck running is failed by the sweep (result unknown, audited) and then deleted with its chat', async () => {
+    const [card] = await prepare('emp', tool('expense.draft_claim', { title: 'Stuck' }), answer('ok'));
+    const at = new Date(Date.now() - 2 * 3_600_000);
+    await tenantPrisma.forTenant(SUPER, async (tx) => {
+      const p = await tx.copilotProposal.findUniqueOrThrow({ where: { id: card.id } });
+      await tx.copilotProposal.update({ where: { id: card.id }, data: { status: 'running', expiresAt: at, signature: sign({ ...p, expiresAt: at }) } });
+    });
+    // A newer running one (within the hour) is left alone.
+    const [fresh] = await prepare('emp', tool('expense.draft_claim', { title: 'Running now' }), answer('ok'));
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.copilotProposal.update({ where: { id: fresh.id }, data: { status: 'running' } }));
+    const swept = await copilot.sweep();
+    expect(swept.stuck).toBeGreaterThanOrEqual(1);
+    expect(await proposal(card.id)).toMatchObject({ status: 'failed', reason: expect.stringMatching(/not known/) });
+    expect((await proposal(fresh.id)).status).toBe('running');
+    expect((await copilotAudits()).some((a) => a.action === 'copilot.failed' && a.entityId === card.id)).toBe(true);
+    const chat = (await proposal(card.id)).conversationId!;
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.copilotConversation.delete({ where: { id: chat } }));
+    await copilot.sweep();
+    expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.copilotProposal.count({ where: { id: card.id } }))).toBe(0);
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.copilotProposal.update({ where: { id: fresh.id }, data: { status: 'failed' } }));
+  });
+
+  it('review 4: the leave card names who it goes to; copilot.confirmed links to the module record', async () => {
+    const [card] = await prepare('emp', tool('leave.apply', { type: 'CL', from: d(80), to: d(80) }), answer('ok'));
+    expect(card.changes).toEqual(expect.arrayContaining([{ field: 'Goes to', value: `mgr ${run}` }]));
+    await api('emp', 'post', `/copilot/proposals/${card.id}/confirm`).expect(200);
+    const resultId = (await proposal(card.id)).resultId!;
+    const confirmed = (await copilotAudits()).find((a) => a.action === 'copilot.confirmed' && a.entityId === card.id)!;
+    expect(confirmed.metadata).toMatchObject({ tool: 'leave.apply', resultId });
+    expect(await leaveOf(resultId)).toMatchObject({ employeeId: ids.empEmp });
+  });
+
+  it('review 5: a card changed after signing (what the person saw) is refused like a changed payload', async () => {
+    const [card] = await prepare('emp', tool('expense.draft_claim', { title: 'Shown title' }), answer('ok'));
+    await tenantPrisma.forTenant(SUPER, async (tx) => {
+      const p = await tx.copilotProposal.findUniqueOrThrow({ where: { id: card.id } });
+      await tx.copilotProposal.update({ where: { id: card.id }, data: { preview: { ...(p.preview as object), title: 'Something else' } } });
+    });
+    await api('emp', 'post', `/copilot/proposals/${card.id}/confirm`).expect(409);
+    expect((await proposal(card.id)).status).toBe('failed');
+  });
+
+  it('review 6: deleting a chat cancels its open cards (audited) and deletes them; another person cannot delete it', async () => {
+    const [card] = await prepare('emp', tool('expense.draft_claim', { title: 'Will go' }), answer('ok'));
+    const chat = (await proposal(card.id)).conversationId!;
+    await api('mgr', 'delete', `/copilot/conversations/${chat}`).expect(404);
+    await api('emp', 'delete', `/copilot/conversations/${chat}`).expect(200);
+    expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.copilotProposal.count({ where: { id: card.id } }))).toBe(0);
+    expect((await copilotAudits()).some((a) => a.action === 'copilot.cancelled' && a.entityId === card.id)).toBe(true);
+  });
+
+  it('review 7: a fix for a day not yet started is refused at prepare (no card); a past day gets one', async () => {
+    const none = await prepare('emp', tool('attendance.regularise', { on: d(3), kind: 'full_day', reason: 'Working from a client site' }), answer('ok'));
+    expect(none).toEqual([]);
+    expect(fake.prompts[1]).toContain('once it has started');
+    const [card] = await prepare('emp', tool('attendance.regularise', { on: d(-3), kind: 'full_day', reason: 'Working from a client site' }), answer('ok'));
+    expect(card.status).toBe('proposed');
+  });
+
+  it('Edit pre-fills the app form from the card (through the API, never the address), for each action', async () => {
+    const cards = await prepare('emp', tool('leave.apply', { type: 'CL', from: d(90), to: d(91), reason: 'Trip' }), tool('request.raise', { desk: 'Facilities', subject: 'Fan noise', description: 'The fan is loud' }), tool('expense.draft_claim', { title: 'Taxi to airport' }), answer('ok'));
+    const hrefs = [];
+    for (const c of cards) hrefs.push((await api('emp', 'post', `/copilot/proposals/${c.id}/edit`).expect(200)).body.href as string);
+    expect(hrefs).toEqual([`/yx/time/leave?copilot=${cards[0].id}`, `/yx/desk/help?new=1&copilot=${cards[1].id}`, `/yx/expenses?new=1&copilot=${cards[2].id}`]);
+    for (const h of hrefs) expect(h).not.toMatch(/Trip|Fan|Taxi/);
+    expect((await api('emp', 'get', `/copilot/proposals/${cards[0].id}/draft`).expect(200)).body).toEqual({ tool: 'leave.apply', payload: { leaveTypeId: ids.CL, from: d(90), to: d(91), reason: 'Trip' } });
+    expect((await api('emp', 'get', `/copilot/proposals/${cards[1].id}/draft`).expect(200)).body.payload).toEqual({ deskId: ids.desk, subject: 'Fan noise', description: 'The fan is loud' });
+    expect((await api('emp', 'get', `/copilot/proposals/${cards[2].id}/draft`).expect(200)).body.payload).toEqual({ title: 'Taxi to airport' });
+    await api('adminB', 'get', `/copilot/proposals/${cards[2].id}/draft`).expect(404);
   });
 });

@@ -1,7 +1,8 @@
 import { ConflictException, ForbiddenException, GoneException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { Prisma } from '@prisma/client';
-import { TenantContext, TenantPrismaService } from '@exam-platform/shared';
+import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
+import { payViewer } from '../payroll/pay-access';
 import { AiInvocationService } from '../ai/ai-invocation.service';
 import { audit, inCompany, type CompanyContext, type Tx } from '../org-structure/org-structure.service';
 import { companySetting } from '../time/time-core';
@@ -15,7 +16,7 @@ import { PoliciesService } from '../policies/policies.service';
 import { ExpenseClaimsService } from '../expenses/claims.service';
 import { RequesterService } from '../service-desk/requester.service';
 import { keyedHash } from '../common/keyed-hash';
-import type { ScopeUser } from '../access/scope';
+import { tenantWide, type ScopeUser } from '../access/scope';
 import { ACTION_TOOLS, type ActionTool, type ActServices, type Actor, type Preview } from './copilot-actions';
 import { LIMITS, argsHash, buildPrompt, checkArgs, parseStep, resultText, stepTool } from './copilot-core';
 import { READ_TOOLS, type ReadTool, type ToolServices } from './copilot-tools';
@@ -52,6 +53,7 @@ export class CopilotService {
   private readonly acts: ActServices;
 
   constructor(
+    private readonly prisma: PrismaService,
     private readonly tenantPrisma: TenantPrismaService,
     private readonly ai: AiInvocationService,
     leave: LeaveService,
@@ -62,7 +64,7 @@ export class CopilotService {
     requesters: RequesterService,
   ) {
     this.services = { leave, attendance, engine, policies };
-    this.acts = { leave, attendance, claims, requesters };
+    this.acts = { leave, attendance, claims, requesters, engine };
   }
 
   /** Section 8: never while acting for someone else, never in a support session. */
@@ -187,7 +189,7 @@ export class CopilotService {
         const id = randomUUID();
         const expiresAt = new Date(Date.now() + LIMITS.proposalMinutes * 60_000);
         const payload = p.payload as Prisma.InputJsonValue;
-        await tx.copilotProposal.create({ data: { id, organizationId: c.organizationId, userId: me.userId, conversationId: conversation.id, messageId: saved.id, tool: p.tool, payload, preview: p.preview as unknown as Prisma.InputJsonValue, signature: sign({ id, organizationId: c.organizationId, userId: me.userId, tool: p.tool, payload: p.payload, expiresAt }), expiresAt } });
+        await tx.copilotProposal.create({ data: { id, organizationId: c.organizationId, userId: me.userId, conversationId: conversation.id, messageId: saved.id, tool: p.tool, payload, preview: p.preview as unknown as Prisma.InputJsonValue, signature: sign({ id, organizationId: c.organizationId, userId: me.userId, tool: p.tool, payload: p.payload, preview: p.preview, expiresAt }), expiresAt } });
         await audit(tx, c, 'copilot.proposed', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: p.preview.title, payloadHash: payloadHash(p.payload), fields: Object.keys(p.payload) });
       }
       const done = await tx.copilotConversation.findUniqueOrThrow({ where: { id: conversation.id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
@@ -320,6 +322,18 @@ export class CopilotService {
     }
   }
 
+  /**
+   * Edit's form reads the card's values here (the person's own proposal, sent to the app); the form is filled in and
+   * the person saves it themselves through the app's normal call. The values never go in the address.
+   */
+  async draft(me: Me, id: string) {
+    return inCompany(this.tenantPrisma, me, async (tx, c) => {
+      const p = await tx.copilotProposal.findFirst({ where: { id, organizationId: c.organizationId, userId: me.userId, status: 'edited' } });
+      if (!p) throw new NotFoundException('No such prepared action.');
+      return { tool: p.tool, payload: p.payload as Record<string, unknown> };
+    });
+  }
+
   /** Cancel, or Edit (closes it and opens the app's own form): only an open proposal of the person's own. */
   async decide(me: Me, id: string, how: 'cancelled' | 'edited') {
     return inCompany(this.tenantPrisma, me, async (tx, c) => {
@@ -330,11 +344,11 @@ export class CopilotService {
       if (!n.count) throw new ConflictException(DONE_WORDS[p.status === 'proposed' ? 'expired' : p.status] ?? 'This prepared action is closed.');
       await audit(tx, c, how === 'cancelled' ? 'copilot.cancelled' : 'copilot.edited', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: previewOf(p).title });
       const tool = ACTION_TOOLS.find((t) => t.name === p.tool);
-      return { ...proposalView({ ...p, status: how }), href: how === 'edited' && tool ? tool.edit(p.payload as Record<string, unknown>) : null };
+      return { ...proposalView({ ...p, status: how }), href: how === 'edited' && tool ? editHref(tool.form, id) : null };
     });
   }
 
-  private async close(tx: Tx, c: CompanyContext, p: { id: string; tool: string; preview: Prisma.JsonValue; userId: string }, status: 'failed' | 'expired', action: string, extra: Record<string, unknown>) {
+  private async close(tx: Tx, c: CompanyContext, p: { id: string; tool: string; preview: Prisma.JsonValue; userId: string }, status: 'failed' | 'expired' | 'cancelled', action: string, extra: Record<string, unknown>) {
     await tx.copilotProposal.update({ where: { id: p.id }, data: { status, decidedAt: new Date(), ...(typeof extra.reason === 'string' ? { reason: extra.reason } : {}) } });
     await audit(tx, c, action, 'copilot_proposal', p.id, { person: p.userId, tool: p.tool, title: previewOf(p).title, ...extra });
   }
@@ -343,7 +357,10 @@ export class CopilotService {
    * PLT-48: every action the copilot prepared that was decided (confirmed, failed, cancelled, sent to the app, expired),
    * newest first, from the audit rows (never the chats). For System Admins and auditors (audit.view).
    */
-  async actions(ctx: CompanyContext) {
+  async actions(ctx: CompanyContext, user: ScopeUser) {
+    // Review 2: the log spans everyone's actions, so it is for whole-company audit readers; an entity-scoped reader uses
+    // the audit log (its own entities).
+    if (!tenantWide(await payViewer(this.prisma, this.tenantPrisma, user), 'audit.view')) throw new ForbiddenException('The agent actions log is for people who read the whole company’s audit log. Use the audit log for your legal entities.');
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const rows = await tx.auditLog.findMany({ where: { organizationId: c.organizationId, action: { in: Object.keys(LOG) } }, orderBy: { createdAt: 'desc' }, take: 500 });
       const meta = rows.map((r) => ({ r, m: JSON.parse(r.metadataJson ?? '{}') as { person?: string; tool?: string; title?: string; ref?: string; reason?: string } }));
@@ -368,8 +385,13 @@ export class CopilotService {
   /** The person deletes one of their own conversations (section 5), at any time. */
   async remove(me: Me, id: string) {
     return inCompany(this.tenantPrisma, me, async (tx, c) => {
-      const n = await tx.copilotConversation.deleteMany({ where: { id, organizationId: c.organizationId, userId: me.userId } });
-      if (!n.count) throw new NotFoundException('No such conversation.');
+      const own = await tx.copilotConversation.findFirst({ where: { id, organizationId: c.organizationId, userId: me.userId }, select: { id: true } });
+      if (!own) throw new NotFoundException('No such conversation.');
+      // Review 6: its open cards are cancelled (audited) and its cards go with it; one being confirmed now stays.
+      const open = await tx.copilotProposal.findMany({ where: { organizationId: c.organizationId, conversationId: id, status: 'proposed' } });
+      for (const p of open) await this.close(tx, c, p, 'cancelled', 'copilot.cancelled', {});
+      await tx.copilotProposal.deleteMany({ where: { organizationId: c.organizationId, conversationId: id, status: { not: 'running' } } });
+      await tx.copilotConversation.deleteMany({ where: { id, organizationId: c.organizationId, userId: me.userId } });
       await audit(tx, c, 'copilot.deleted', 'copilot_conversation', id, {});
       return { deleted: true };
     });
@@ -381,6 +403,14 @@ export class CopilotService {
    */
   async sweep(now = new Date()) {
     const late = await this.tenantPrisma.forTenant(PLATFORM, (tx) => tx.copilotProposal.findMany({ where: { status: 'proposed', expiresAt: { lte: now } }, take: 1000 }));
+    // Review 3: a confirm that never finished (the server stopped mid-way): failed an hour after its card expired.
+    const stuck = await this.tenantPrisma.forTenant(PLATFORM, (tx) => tx.copilotProposal.findMany({ where: { status: 'running', expiresAt: { lte: new Date(now.getTime() - 3_600_000) } }, take: 1000 }));
+    for (const p of stuck)
+      await this.tenantPrisma.forTenant({ organizationId: p.organizationId, isSuperAdmin: true }, async (tx) => {
+        const reason = 'The result is not known. Check the app before you ask again.';
+        const n = await tx.copilotProposal.updateMany({ where: { id: p.id, status: 'running' }, data: { status: 'failed', decidedAt: now, reason } });
+        if (n.count) await audit(tx, { organizationId: p.organizationId, isSuperAdmin: true, userId: null }, 'copilot.failed', 'copilot_proposal', p.id, { person: p.userId, tool: p.tool, title: previewOf(p).title, reason });
+      });
     for (const p of late)
       await this.tenantPrisma.forTenant({ organizationId: p.organizationId, isSuperAdmin: true }, async (tx) => {
         const n = await tx.copilotProposal.updateMany({ where: { id: p.id, status: 'proposed' }, data: { status: 'expired', decidedAt: now } });
@@ -393,9 +423,9 @@ export class CopilotService {
           SELECT CASE WHEN (s.value #>> '{}') ~ '^[0-9]{1,3}$' THEN (s.value #>> '{}')::int END FROM settings s
           WHERE s.organization_id = c.organization_id AND s.key = 'copilot.keep_days' AND s.scope_type = 'tenant' LIMIT 1), 30))`;
       // A proposal's chat is gone: the proposal goes too (its audit rows stay, without the chat).
-      const proposals = await tx.$executeRaw`DELETE FROM copilot_proposals p WHERE p.status <> 'running' AND p.conversation_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM copilot_conversations c WHERE c.id = p.conversation_id)`;
+      const proposals = await tx.$executeRaw`DELETE FROM copilot_proposals p WHERE p.conversation_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM copilot_conversations c WHERE c.id = p.conversation_id)`;
       const usage = await tx.copilotUsage.deleteMany({ where: { day: { lt: new Date(now.getTime() - 2 * 86_400_000) } } });
-      return { chats, proposals, usage: usage.count, expired: late.length };
+      return { chats, proposals, usage: usage.count, expired: late.length, stuck: stuck.length };
     });
   }
 }
@@ -433,17 +463,19 @@ const canonical = (v: unknown): unknown => (Array.isArray(v) ? v.map(canonical) 
 const payloadHash = (payload: unknown) => createHash('sha256').update(JSON.stringify(canonical(payload))).digest('hex').slice(0, 16);
 
 /** Signed with a key derived from the API's secret: who, the company, the tool, the exact payload and the expiry. */
-export function sign(p: { id: string; organizationId: string; userId: string; tool: string; payload: unknown; expiresAt: Date }) {
-  return keyedHash('copilot-proposal', JSON.stringify(canonical({ id: p.id, org: p.organizationId, user: p.userId, tool: p.tool, payload: p.payload, expiresAt: p.expiresAt.toISOString() })));
+export function sign(p: { id: string; organizationId: string; userId: string; tool: string; payload: unknown; preview: unknown; expiresAt: Date }) {
+  // Review 5: the card the person saw is signed too (a hash of it), so neither what runs nor what was shown can change.
+  return keyedHash('copilot-proposal', JSON.stringify(canonical({ id: p.id, org: p.organizationId, user: p.userId, tool: p.tool, payload: p.payload, preview: payloadHash(p.preview), expiresAt: p.expiresAt.toISOString() })));
 }
 
-function verify(p: { id: string; organizationId: string; userId: string; tool: string; payload: Prisma.JsonValue; expiresAt: Date; signature: string }) {
-  const want = Buffer.from(sign({ ...p, payload: p.payload }));
+function verify(p: { id: string; organizationId: string; userId: string; tool: string; payload: Prisma.JsonValue; preview: Prisma.JsonValue; expiresAt: Date; signature: string }) {
+  const want = Buffer.from(sign(p));
   const got = Buffer.from(p.signature);
   return want.length === got.length && timingSafeEqual(want, got);
 }
 
 const previewOf = (p: { preview: Prisma.JsonValue }) => p.preview as unknown as Preview;
+const editHref = (form: string, id: string) => `${form}${form.includes('?') ? '&' : '?'}copilot=${id}`;
 
 type ProposalRow = Prisma.CopilotProposalGetPayload<object>;
 
