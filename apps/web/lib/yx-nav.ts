@@ -703,6 +703,8 @@ export function buildNav(n: NavInput): NavArea[] {
         // Platform tools group 1 (Settings 1.7 Customisation): the company's own request types, System admins.
         ...when(settingsAdmin && !support, L('request-types', 'Request types', '/yx/settings/request-types')),
         ...when(settingsAdmin && !support, L('custom-objects', 'Custom objects', '/yx/settings/objects')),
+        // Item 103 part 6 (PLT-25): packages of object definitions, promoted by a second System Admin.
+        ...when(settingsAdmin && !support, L('object-packages', 'Packages & promotion', '/yx/settings/objects/packages')),
         // S-4 (answer 1323): the People & Access settings pages; HR's settings key changes them.
         ...when(settingsView, ...PEOPLE_SETTINGS_PAGES.map(([id, label, slug]) => L(`people-settings-${id}`, label, `${SETTINGS_HOME}/people/${slug}`))),
         // S-6 (answer 1330): the approval policy editor, beside 2.4 Approvals.

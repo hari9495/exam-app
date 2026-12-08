@@ -16855,6 +16855,13 @@ model CustomObject {
   selfService      Boolean  @default(false) @map("self_service")
   /// Answer 3137: "Send changes to your webhook" for this object (a System Admin switches it).
   sendWebhooks     Boolean  @default(true) @map("send_webhooks")
+  /// Part 5: fields removed from a published version ({key, type, label, at}); values kept 30 days, then stripped.
+  archivedFields   Json     @default("[]") @map("archived_fields")
+  /// Part 5: a publish waiting for a second person ({by, at, version, reasons}).
+  pendingPublish   Json?    @map("pending_publish")
+  /// Part 5: records are deleted this many months after `retentionFrom` (a date field, or "person_left"); 0 keeps them.
+  retentionMonths  Int      @default(0) @map("retention_months") @db.SmallInt
+  retentionFrom    String?  @map("retention_from") @db.VarChar(40)
   status           String   @default("draft") @db.VarChar(10)
   publishedVersion Int?     @map("published_version")
   draft            Json     @default("{\"sections\":[],\"rules\":[]}")
@@ -16869,6 +16876,52 @@ model CustomObject {
   @@map("custom_objects")
 }
 
+/// Part 5: a publish applied to existing records, or values copied between two fields, in batches of 500.
+model CustomObjectJob {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  objectId       String    @map("object_id") @db.Uuid
+  kind           String    @db.VarChar(10)
+  targetVersion  Int       @map("target_version")
+  fromField      String?   @map("from_field") @db.VarChar(40)
+  toField        String?   @map("to_field") @db.VarChar(40)
+  cursor         String?   @db.Uuid
+  status         String    @default("queued") @db.VarChar(10)
+  total          Int       @default(0)
+  done           Int       @default(0)
+  skipped        Int       @default(0)
+  error          String?   @db.VarChar(300)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  @@map("custom_object_jobs")
+}
+
+/// Part 6 (PLT-25): a bundle of object definitions added to the company; promoted by a second System Admin.
+model CustomObjectPackage {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String    @db.VarChar(80)
+  packageVersion String    @map("package_version") @db.VarChar(30)
+  bundle         Json
+  checksum       String    @db.Char(64)
+  objects        Int       @db.SmallInt
+  changes        Int       @default(0) @db.SmallInt
+  status         String    @default("uploaded") @db.VarChar(10)
+  uploadedBy     String?   @map("uploaded_by") @db.Uuid
+  uploadedAt     DateTime  @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+  requestedBy    String?   @map("requested_by") @db.Uuid
+  requestedAt    DateTime? @map("requested_at") @db.Timestamptz(3)
+  decidedBy      String?   @map("decided_by") @db.Uuid
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  result         Json?
+
+  @@unique([organizationId, id], map: "custom_object_packages_org_id_key")
+  @@index([organizationId, uploadedAt(sort: Desc)], map: "custom_object_packages_org_idx")
+  @@map("custom_object_packages")
+}
+
 model CustomObjectVersion {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid
@@ -16876,6 +16929,8 @@ model CustomObjectVersion {
   version        Int
   definition     Json
   publishedBy    String?  @map("published_by") @db.Uuid
+  /// Review 13: who asked for a version that needed a second person (never the publisher).
+  requestedBy    String?  @map("requested_by") @db.Uuid
   publishedAt    DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
 
   @@unique([objectId, version], map: "custom_object_versions_object_version_key")

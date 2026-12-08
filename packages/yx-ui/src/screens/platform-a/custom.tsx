@@ -25,6 +25,7 @@ import { TODAY } from '../_kit/data';
 import { DiffTable, ListPage, Tile, Workspace, settingsPanel, toneFor } from './platform-kit';
 import { at } from './platform-data';
 import { LiveRequestTypeBuilder, LiveRequestTypesScreen, type LiveRequestType, type LiveRequestTypes, type RequestTypeRow } from './request-types-live';
+import { LivePackagesBody, type LivePackages } from './packages-live';
 import { LiveLayoutBuilderBody, LiveObjectBuilderBody, LiveObjectRecordsBody, type LiveLayoutBuilder, type LiveObjectBuilder, type LiveObjectRecords } from './custom-objects-live';
 
 const custPanel = () => settingsPanel('1.7 Customisation');
@@ -553,7 +554,17 @@ export interface PackageRow {
   approver?: string;
 }
 
-export function PackagesScreen({ rows, openId, promoteId, state = 'ready' }: { rows: PackageRow[]; openId?: string; promoteId?: string; state?: 'ready' | 'loading' | 'error' }) {
+export function PackagesScreen({ rows, openId, promoteId, state = 'ready', live }: { rows: PackageRow[]; openId?: string; promoteId?: string; state?: 'ready' | 'loading' | 'error'; /** Item 103 part 6: packages from the API. */ live?: LivePackages }) {
+  if (live)
+    return (
+      <DesktopFrame area="settings" panelTitle="Settings" panel={custPanel()}>
+        <LivePackagesBody live={live} />
+      </DesktopFrame>
+    );
+  return <PackagesDesign rows={rows} openId={openId} promoteId={promoteId} state={state} />;
+}
+
+function PackagesDesign({ rows, openId, promoteId, state = 'ready' }: { rows: PackageRow[]; openId?: string; promoteId?: string; state?: 'ready' | 'loading' | 'error' }) {
   const [open, setOpen] = useState<string | null>(openId ?? null);
   const [promote, setPromote] = useState<string | null>(promoteId ?? null);
   const current = rows.find((r) => r.id === open);

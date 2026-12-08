@@ -180,6 +180,9 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
       'rule-groups': () => userGroups.sweep(),
       // Custom objects part 2 review: files no record holds, a day after upload.
       'custom-object-files': () => customObjects.purgeOrphanFiles(),
+      // Custom objects part 5: retention, removed fields' values after 30 days, deleted records after 30 days; and the jobs.
+      'custom-object-records': () => customObjects.sweepRecords(),
+      'custom-object-jobs': () => customObjects.runJobs(),
     };
     this.worker = logBullErrors(new Worker(SCHEDULED_SWEEPS_QUEUE_NAME, (job) => this.dispatch(job), bullOpts(this.connection)), SCHEDULED_SWEEPS_QUEUE_NAME);
     this.worker.on('failed', (job, err) => this.logger.error(`Sweep "${job?.name}" failed: ${msg(err)}`));

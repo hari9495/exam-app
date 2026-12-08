@@ -12,7 +12,6 @@
     "platform-a: ChatAppView",
     "platform-a: CustomObjectPhone",
     "platform-a: DsarScreen",
-    "platform-a: PackagesScreen",
     "platform-a: PartnersScreen",
     "platform-b: AgentActionsLogScreen",
     "platform-b: AgentPlanDesk",
