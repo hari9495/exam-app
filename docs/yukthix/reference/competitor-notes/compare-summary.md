@@ -1349,3 +1349,10 @@ Design note: `proctoring-design.md` (docs/yukthix-portals-design). 10 answers we
 ## Design-live batch 1 (8 Dec 2026)
 - 3204: retire three phone screens as duplicates of live designed phone screens: MobileDocumentsScreen (live: PPL-30 MyDocumentsPhone on /yx/me/documents), MobileTimesheetApprovalsScreen (live: PRJ-02 TimesheetApprovalsPhone on /yx/projects/approvals), MobileCustomRequestScreen (live: PLT-05 RequestSheetPhone on /yx/me/requests/new/[id]). Founder: "yes".
 - 3205: remove the top-bar "+ New" quick create (reverses 2886 / T2-F item 81). It repeats Home quick actions and Ctrl K, offers only employee request types (nothing for admins), and was not in the original design. Keep the PLT-05 request-type picker where Home or other live pages use it. Founder: "yes" (8 Dec 2026).
+
+## Founder answers (8 Dec 2026, evening)
+- 3206: put the new logo (brand direction A, docs/yukthix/brand/logo) on the website and the app now, before the trademark filing. Founder: "now do it".
+- 3207 (answers 2132): help-centre writers reach the Ask YukthiX review tab without the feature-requests key. Founder: "give them access".
+- 3208: privacy requests from people with no sign-in (former employees, pre-boarding hires) confirm identity with a one-time code to the phone or email on record; DSAR part 3. Founder: "yes".
+- 3209: the HR product keeps the name YukthiX HR (not YukthiX People). Founder: "hr".
+- 3210: YukthiX Assess is for both companies and colleges. Founder: "both".
