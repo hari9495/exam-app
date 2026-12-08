@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { PRODUCTS, SIGN_IN_URL, TRIAL_URL } from '../lib/content';
-import { Mark } from './Mark';
+import { Logo } from './Logo';
 
 const NAV = [
   { href: '/pricing/', label: 'Pricing' },
@@ -15,8 +15,7 @@ const NAV = [
 export function Wordmark() {
   return (
     <Link href="/" className="wordmark" aria-label="YukthiX home">
-      <Mark />
-      YukthiX
+      <Logo />
     </Link>
   );
 }

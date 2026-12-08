@@ -4,7 +4,7 @@
 /* ================================================================== */
 .yx-logo {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   font-family: var(--yx-font-sans);
   font-weight: var(--yx-weight-semibold);
   font-size: var(--yx-text-2xl);
@@ -14,7 +14,9 @@
 }
 .yx-logo[data-size="sm"] { font-size: var(--yx-text-lg); line-height: var(--yx-leading-lg); }
 .yx-logo[data-size="lg"] { font-size: var(--yx-text-3xl); line-height: var(--yx-leading-3xl); }
-.yx-logo__x { color: var(--yx-color-action-primary); }
+/* The SVG is one font-size tall (the viewBox keeps descender room), so the size tokens above still set the logo size. */
+.yx-logo svg { display: block; height: 1em; width: auto; overflow: visible; }
+.yx-logo__x { stroke: var(--yx-color-action-primary); fill: var(--yx-color-action-primary); }
 
 .yx-monogram {
   display: inline-flex;
@@ -33,6 +35,7 @@
 }
 .yx-monogram[data-size="sm"] { width: var(--yx-space-6); height: var(--yx-space-6); border-radius: var(--yx-radius-badge); font-size: var(--yx-text-md); }
 .yx-monogram[data-size="lg"] { width: var(--yx-space-10); height: var(--yx-space-10); border-radius: var(--yx-radius-card); font-size: var(--yx-text-2xl); }
+.yx-monogram svg { display: block; width: 100%; height: 100%; }
 
 .yx-powered-by {
   display: inline-flex;

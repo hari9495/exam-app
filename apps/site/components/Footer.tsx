@@ -1,14 +1,14 @@
 import Link from 'next/link';
 import { legalUrl, PRODUCTS, SIGN_IN_URL } from '../lib/content';
 import { SWITCH_PAGES } from '../lib/switch';
-import { Mark } from './Mark';
+import { Logo } from './Logo';
 
 export function Footer() {
   return (
     <footer className="footer">
       <div className="inner">
         <div>
-          <p className="brand"><Mark size={26} />YukthiX</p>
+          <p className="brand" role="img" aria-label="YukthiX"><Logo height={24} /></p>
           <p className="about">HR, hiring and assessment products on one employee record. Built in India.</p>
         </div>
         <div className="cols">
