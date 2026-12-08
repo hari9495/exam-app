@@ -150,8 +150,8 @@ describe('Copilot part 1: core, read tools, ceiling, credits, limits', () => {
 
   it('off by default (3091); only someone who manages access switches it on; no model call while off', async () => {
     script(answer('should not be asked'));
-    expect((await api('emp', 'get', '/copilot').expect(200)).body).toMatchObject({ on: false, reason: expect.stringMatching(/not switched the copilot on/), conversation: null });
-    expect((await ask('emp', 'How much leave do I have?').expect(409)).body.message).toMatch(/not switched the copilot on/);
+    expect((await api('emp', 'get', '/copilot').expect(200)).body).toMatchObject({ on: false, reason: expect.stringMatching(/has not switched on Ask YukthiX/), conversation: null });
+    expect((await ask('emp', 'How much leave do I have?').expect(409)).body.message).toMatch(/has not switched on Ask YukthiX/);
     expect(fake.prompts).toHaveLength(0);
     // HR's settings key alone cannot switch it on (the access guard); a System Admin can.
     await setting('copilot.enabled', 'on', 'hr').expect(403);

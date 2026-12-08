@@ -20,7 +20,22 @@ export const COPILOT_STATE: CopilotState = {
   conversation: COPILOT_CHAT,
 };
 
-export const COPILOT_OFF: CopilotState = { ...COPILOT_STATE, on: false, reason: 'Your company has not switched the copilot on. A System Admin can, in Settings › AI.', provider: null, conversation: null };
+export const COPILOT_OFF: CopilotState = { ...COPILOT_STATE, on: false, reason: 'Your company has not switched on Ask YukthiX for your own leave, attendance and requests. A System Admin can, in Settings › AI.', provider: null, conversation: null };
+
+// Founder 8 Dec 2026 (one bot): a how-to question answered from YukthiX help, citing its article; thumbs go to help's review.
+const help = (outcome: string, sources: { title: string; href: string | null }[]) => ({ conversationId: 'hc1', answerId: `ha-${outcome}`, outcome, sources });
+export const COPILOT_HOWTO_CHAT: CopilotConversationView = {
+  id: 'cc3',
+  turns: 2,
+  messages: [
+    { id: 'u3', role: 'user', text: 'How do I fix a missed punch?', outcome: null, dataUsed: [] },
+    { id: 'a3', role: 'assistant', text: 'Open Attendance, tap the day with the red marker and choose Fix punch. Your manager approves it, and the effect on pay shows before you send.', outcome: 'answered', dataUsed: ['YukthiX help'], help: help('answered', [{ title: 'Fix a missed punch', href: '/yx/desk/help?article=KB-104' }]) },
+    { id: 'u4', role: 'user', text: 'Can YukthiX book meeting rooms?', outcome: null, dataUsed: [] },
+    { id: 'a4', role: 'assistant', text: 'YukthiX does not book meeting rooms yet. You can send this as a feature request.', outcome: 'answered', dataUsed: ['YukthiX help'], help: help('feature_request', []) },
+  ],
+};
+/** The company's AI is off: only how-to questions, from YukthiX help. */
+export const COPILOT_HELP_ONLY: CopilotState = { ...COPILOT_STATE, mode: 'help', reason: 'Your company has not switched on its AI, so Ask YukthiX answers only how-to questions.', provider: null, conversation: COPILOT_HOWTO_CHAT };
 
 // Copilot part 2: an answer with a prepared action (PLT-47 web "Check and confirm").
 export const COPILOT_PROPOSAL: CopilotProposalView = {

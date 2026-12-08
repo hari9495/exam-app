@@ -13,6 +13,7 @@ import { MODERATE_UPLOAD_THROTTLE, STRICT_AI_GENERATE_THROTTLE } from '../rate-l
 import type { ScopeUser } from '../access/scope';
 import { companyContext } from '../org-structure/org-structure.service';
 import { CopilotService, type Me } from './copilot.service';
+import { ASSISTANT_NAME } from './copilot-core';
 
 /** PLT-48 item 9: a page of the agent actions log, optionally between two moments (the page sends the person's day). */
 export class AgentActionsQueryDto {
@@ -55,7 +56,7 @@ export class CopilotAskDto {
 function me(req: Request, ctx: TenantContext): Me {
   const u = req.user as { userId: string; organizationId?: string | null; impersonatorUserId?: string | null; actingSuperAdmin?: boolean | null; supportSessionId?: string | null };
   CopilotService.assertOwn(u);
-  if (!u.organizationId || !ctx.organizationId || !ctx.userId) throw new ForbiddenException('The copilot is for people in a customer company.');
+  if (!u.organizationId || !ctx.organizationId || !ctx.userId) throw new ForbiddenException(`${ASSISTANT_NAME} is for people in a customer company.`);
   return { ...ctx, organizationId: ctx.organizationId, userId: ctx.userId, isSuperAdmin: false };
 }
 

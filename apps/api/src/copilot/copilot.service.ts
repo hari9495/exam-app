@@ -15,18 +15,19 @@ import { ApprovalsEngine } from '../workflow/approvals-engine.service';
 import { PoliciesService } from '../policies/policies.service';
 import { ExpenseClaimsService } from '../expenses/claims.service';
 import { RequesterService } from '../service-desk/requester.service';
+import { AssistantService } from '../help/assistant/assistant.service';
 import { keyedHash } from '../common/keyed-hash';
 import { tenantWide, type ScopeUser } from '../access/scope';
 import { ACTION_TOOLS, type ActionTool, type ActServices, type Actor, type Preview } from './copilot-actions';
-import { LIMITS, argsHash, buildPrompt, checkArgs, parseStep, resultText, stepTool } from './copilot-core';
-import { READ_TOOLS, type ReadTool, type ToolServices } from './copilot-tools';
+import { ASSISTANT_NAME, HOW_TO, LIMITS, argsHash, buildPrompt, checkArgs, parseStep, resultText, stepTool } from './copilot-core';
+import { READ_TOOLS, type HelpReply, type ReadTool, type ToolServices } from './copilot-tools';
 import { PROVIDERS_DEFAULT, PROVIDERS_KEY, parseProviders, providerHost } from './copilot-settings';
 
 /** The signed-in person (their own session: refused while acting for someone else or in a support session). */
 export type Me = CompanyContext & { userId: string };
 
 type Outcome = 'answered' | 'limit' | 'refused' | 'error';
-type ToolCall = { name: string; argsHash: string; rows: number; refused?: string };
+type ToolCall = { name: string; argsHash: string; rows: number; refused?: string; help?: HelpReply };
 type Proposed = { tool: ActionTool['name']; payload: Record<string, unknown>; preview: Preview };
 
 /** Why the copilot is not available to this company, in words; null when it is. */
@@ -62,14 +63,15 @@ export class CopilotService {
     policies: PoliciesService,
     claims: ExpenseClaimsService,
     requesters: RequesterService,
+    private readonly help: AssistantService,
   ) {
-    this.services = { leave, attendance, engine, policies };
+    this.services = { leave, attendance, engine, policies, help };
     this.acts = { leave, attendance, claims, requesters, engine };
   }
 
   /** Section 8: never while acting for someone else, never in a support session. */
   static assertOwn(user: { impersonatorUserId?: string | null; actingSuperAdmin?: boolean | null; supportSessionId?: string | null }) {
-    if (user.impersonatorUserId || user.actingSuperAdmin || user.supportSessionId) throw new ForbiddenException('The copilot answers only in your own session, never while acting for someone else.');
+    if (user.impersonatorUserId || user.actingSuperAdmin || user.supportSessionId) throw new ForbiddenException(`${ASSISTANT_NAME} answers only in your own session, never while acting for someone else.`);
   }
 
   private async approved(): Promise<Map<string, string>> {
@@ -80,12 +82,12 @@ export class CopilotService {
 
   /** On for the company, and its AI provider on YukthiX's approved list (in India when the company asks for India only). */
   private async availability(tx: Tx, c: CompanyContext): Promise<Availability> {
-    if ((await companySetting(tx, c, 'copilot.enabled')) !== 'on') return { on: false, reason: 'Your company has not switched the copilot on. A System Admin can, in Settings › AI.' };
+    if ((await companySetting(tx, c, 'copilot.enabled')) !== 'on') return { on: false, reason: `Your company has not switched on ${ASSISTANT_NAME} for your own leave, attendance and requests. A System Admin can, in Settings › AI.` };
     const org = await tx.organization.findUnique({ where: { id: c.organizationId }, select: { aiProvider: true, aiBaseUrl: true } });
     const host = org ? providerHost(org) : null;
     const region = host ? (await this.approved()).get(host) : undefined;
-    if (!host || !region) return { on: false, reason: "Your company's AI provider is not on YukthiX's list of approved providers (no training on your data), so the copilot is off." };
-    if ((await companySetting(tx, c, 'copilot.india_only')) === 'on' && region !== 'IN') return { on: false, reason: 'Your company allows only AI providers that process in India, and its provider does not. The copilot is off until one does.' };
+    if (!host || !region) return { on: false, reason: `Your company's AI provider is not on YukthiX's list of approved providers (no training on your data), so ${ASSISTANT_NAME} answers only how-to questions.` };
+    if ((await companySetting(tx, c, 'copilot.india_only')) === 'on' && region !== 'IN') return { on: false, reason: `Your company allows only AI providers that process in India, and its provider does not. ${ASSISTANT_NAME} answers only how-to questions until one does.` };
     return { on: true, provider: { host, region } };
   }
 
@@ -97,7 +99,8 @@ export class CopilotService {
   private async tools(tx: Tx, c: CompanyContext): Promise<{ read: ReadTool[]; act: ActionTool[] }> {
     const off = await modulesOff(tx, c.organizationId);
     const on = (t: { path: string }) => !off.includes(moduleOfPath(t.path) ?? '');
-    return { read: READ_TOOLS.filter(on), act: ACTION_TOOLS.filter(on) };
+    // How-to answers need the help assistant switched on (YukthiX's own model and key).
+    return { read: READ_TOOLS.filter((t) => on(t) && (t.name !== HOW_TO || this.help.on)), act: ACTION_TOOLS.filter(on) };
   }
 
   async state(me: Me) {
@@ -106,14 +109,17 @@ export class CopilotService {
       const limits = await this.limits(tx, c);
       const used = await this.used(tx, me.userId);
       const last = await tx.copilotConversation.findFirst({ where: { organizationId: c.organizationId, userId: me.userId }, orderBy: { lastAt: 'desc' }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
+      // Founder 8 Dec 2026, one bot: with the company's AI off it still answers how-to questions (YukthiX help only).
+      const on = a.on || this.help.on;
       return {
-        on: a.on,
+        on,
+        mode: a.on ? ('full' as const) : ('help' as const),
         reason: a.on ? null : a.reason,
         provider: a.on ? a.provider : null,
         keepDays: Number(await companySetting(tx, c, 'copilot.keep_days')),
         limits,
         remaining: { hour: Math.max(0, limits.hour - used.hour), day: Math.max(0, limits.day - used.day) },
-        conversation: a.on && last ? view(last, await this.proposalsOf(tx, c, last.id)) : null,
+        conversation: on && last ? view(last, await this.proposalsOf(tx, c, last.id)) : null,
       };
     });
   }
@@ -134,7 +140,7 @@ export class CopilotService {
     const { day, hour } = istHour();
     const prep = await inCompany(this.tenantPrisma, me, async (tx, c) => {
       const a = await this.availability(tx, c);
-      if (!a.on) throw new ConflictException(a.reason);
+      if (!a.on && !this.help.on) throw new ConflictException(a.reason);
       const limits = await this.limits(tx, c);
       const conversation = conversationId ? await tx.copilotConversation.findFirst({ where: { id: conversationId, organizationId: c.organizationId, userId: me.userId } }) : null;
       if (conversationId && !conversation) throw new NotFoundException('No such conversation.');
@@ -154,18 +160,18 @@ export class CopilotService {
         throw new HttpException(used.day >= limits.day ? `You have asked ${limits.day} questions today, the most in one day. Ask again tomorrow.` : `You have asked ${limits.hour} questions this hour. Ask again in a while.`, HttpStatus.TOO_MANY_REQUESTS);
       }
       const earlier = conversation ? await tx.copilotMessage.findMany({ where: { organizationId: c.organizationId, conversationId: conversation.id }, orderBy: { createdAt: 'desc' }, take: LIMITS.history, select: { role: true, text: true } }) : [];
-      return { conversation, tools: await this.tools(tx, c), history: earlier.reverse().map((m) => ({ role: m.role as 'user' | 'assistant', text: m.text })) };
+      return { full: a.on, conversation, tools: await this.tools(tx, c), history: earlier.reverse().map((m) => ({ role: m.role as 'user' | 'assistant', text: m.text })) };
     });
 
     const key = `${me.organizationId}:${me.userId}`;
     if ((running.get(key) ?? 0) >= LIMITS.atOnce) {
       await this.giveBack(me, day, hour);
-      throw new HttpException(`The copilot answers ${LIMITS.atOnce} of your questions at a time. Wait for an answer, then ask again.`, HttpStatus.TOO_MANY_REQUESTS);
+      throw new HttpException(`${ASSISTANT_NAME} answers ${LIMITS.atOnce} of your questions at a time. Wait for an answer, then ask again.`, HttpStatus.TOO_MANY_REQUESTS);
     }
     running.set(key, (running.get(key) ?? 0) + 1);
     let turn: Awaited<ReturnType<CopilotService['turn']>>;
     try {
-      turn = await this.turn({ ctx: me, user }, question, prep.tools, prep.history, prep.conversation?.id ?? null, started);
+      turn = prep.full ? await this.turn({ ctx: me, user }, question, prep.tools, prep.history, prep.conversation?.id ?? null, started) : await this.howTo(me, question);
     } catch (e) {
       // Credits used up (402) on the first call: nothing was spent; the turn is given back and the panel says so.
       await this.giveBack(me, day, hour);
@@ -175,7 +181,8 @@ export class CopilotService {
       if (n > 0) running.set(key, n);
       else running.delete(key);
     }
-    if (turn.outcome === 'error' && !turn.credits) await this.giveBack(me, day, hour);
+    // No model credit spent (a failed call, or YukthiX help refusing): the turn is given back.
+    if ((turn.outcome === 'error' || turn.outcome === 'limit') && !turn.credits) await this.giveBack(me, day, hour);
 
     return inCompany(this.tenantPrisma, me, async (tx, c) => {
       // Review 5: deleted or filled (another tab) while this turn ran: the answer goes into a new conversation.
@@ -256,6 +263,11 @@ export class CopilotService {
           lookups.push({ source: `tool ${tool.name} returned`, text: resultText({ prepared: p.preview.title, details: p.preview.changes, status: 'NOT done: it waits for the person to check it and press Confirm' }) });
         } else {
           const r = await tool.run(this.services, ctx, args, today);
+          // A how-to answer is the reply as YukthiX help gave it (grounded, with its articles); no second model call.
+          if (r.help) {
+            calls.push({ name: tool.name, argsHash: argsHash(args), rows: r.rows, help: r.help });
+            return done(r.help.text, r.help.outcome === 'error' ? 'error' : 'answered');
+          }
           calls.push({ name: tool.name, argsHash: argsHash(args), rows: r.rows });
           lookups.push({ source: `tool ${tool.name} returned`, text: resultText(r.data) });
         }
@@ -266,6 +278,21 @@ export class CopilotService {
       }
     }
     return done(`I stopped after ${LIMITS.toolCalls} look-ups. Ask a narrower question.`, 'limit');
+  }
+
+  /** With the company's AI off: every question goes to YukthiX help as it is (no company model, no credits, no tools). */
+  private async howTo(me: Me, question: string) {
+    const calls: ToolCall[] = [];
+    const tool = READ_TOOLS.find((t) => t.name === HOW_TO)!;
+    try {
+      const r = await tool.run(this.services, me, { question }, todayIst());
+      calls.push({ name: HOW_TO, argsHash: argsHash({ question }), rows: r.rows, help: r.help });
+      return { text: r.help!.text, outcome: (r.help!.outcome === 'error' ? 'error' : 'answered') as Outcome, calls, credits: 0, proposals: [] as Proposed[] };
+    } catch (e) {
+      // Its own refusal (the day's help questions used up) in its words.
+      if (e instanceof HttpException) return { text: e.message, outcome: 'limit' as Outcome, calls, credits: 0, proposals: [] as Proposed[] };
+      throw e;
+    }
   }
 
   private async giveBack(me: Me, day: string, hour: number) {
@@ -285,12 +312,12 @@ export class CopilotService {
       const tool = ACTION_TOOLS.find((t) => t.name === p.tool);
       if (!tool || !verify(p)) {
         if (p.status === 'proposed') await this.close(tx, c, p, 'failed', 'copilot.failed', { reason: 'The prepared action was changed after it was prepared.' });
-        return { error: new ConflictException('This prepared action was changed after it was prepared, so it was not run. Ask the copilot again.') };
+        return { error: new ConflictException(`This prepared action was changed after it was prepared, so it was not run. Ask ${ASSISTANT_NAME} again.`) };
       }
       if (p.status !== 'proposed') return { error: new ConflictException(DONE_WORDS[p.status] ?? 'This prepared action is closed.') };
       if (p.expiresAt <= now) {
         await this.close(tx, c, p, 'expired', 'copilot.expired', {});
-        return { error: new GoneException(`This prepared action expired after ${LIMITS.proposalMinutes} minutes. Ask the copilot again, or do it in the app.`) };
+        return { error: new GoneException(`This prepared action expired after ${LIMITS.proposalMinutes} minutes. Ask ${ASSISTANT_NAME} again, or do it in the app.`) };
       }
       const a = await this.availability(tx, c);
       if (!a.on) return { error: new ConflictException(a.reason) };
@@ -378,7 +405,7 @@ export class CopilotService {
           id: r.id,
           at: r.createdAt,
           person: (m.person && names.get(m.person)) ?? r.actorName ?? 'Someone',
-          feature: 'Employee copilot v1',
+          feature: ASSISTANT_NAME,
           channel: 'Web',
           action: [ACTION_TOOLS.find((t) => t.name === m.tool)?.label ?? 'Action', m.ref ?? m.title].filter(Boolean).join(': ') + (m.reason ? ` (${m.reason})` : ''),
           confirmation: LOG[r.action].confirmation,
@@ -459,10 +486,10 @@ const LOG: Record<string, { confirmation: 'Confirmed' | 'Cancelled' | 'Sent to a
 const DONE_WORDS: Record<string, string> = {
   running: 'This prepared action is already being confirmed.',
   confirmed: 'This prepared action was already confirmed.',
-  failed: 'This prepared action could not be done; ask the copilot again.',
+  failed: `This prepared action could not be done; ask ${ASSISTANT_NAME} again.`,
   cancelled: 'This prepared action was cancelled.',
   edited: 'This prepared action was opened in the app instead.',
-  expired: `This prepared action expired. Ask the copilot again, or do it in the app.`,
+  expired: `This prepared action expired. Ask ${ASSISTANT_NAME} again, or do it in the app.`,
 };
 
 /** Keys in a fixed order, so the same payload always hashes the same. */
@@ -508,6 +535,12 @@ function view(c: Prisma.CopilotConversationGetPayload<{ include: { messages: tru
       dataUsed: [...new Set((m.tools as unknown as ToolCall[]).filter((t) => !t.refused && READ_NAMES.has(t.name)).map((t) => LABEL.get(t.name)!))],
       // PLT-47: what the copilot prepared in this answer, each with its own Confirm.
       proposals: proposals.filter((p) => p.messageId === m.id).map(proposalView),
+      // A how-to answer from YukthiX help: its articles, and its own ids for thumbs and "Send feature request".
+      help: helpView((m.tools as unknown as ToolCall[] | null)?.find((t) => t.help)?.help),
     })),
   };
+}
+
+function helpView(h: HelpReply | undefined) {
+  return h ? { conversationId: h.conversationId, answerId: h.answerId, outcome: h.outcome, sources: h.sources } : null;
 }

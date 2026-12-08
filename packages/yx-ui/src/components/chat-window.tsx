@@ -8,10 +8,10 @@ import { Menu, MenuContent, MenuTrigger } from './menu';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 import { AssistantPanel, type AssistantMessage } from './notify';
 
-/* ---------- Chat launcher and chat window (the floating copilot, founder 8 Dec 2026) ---------- */
+/* ---------- Chat launcher and chat window (Ask YukthiX, founder 8 Dec 2026) ---------- */
 
 export interface ChatLauncherProps {
-  /** "Ask the copilot". */
+  /** "Open Ask YukthiX". */
   label: string;
   /** The window is open (the launcher says so to screen readers). */
   open?: boolean;
@@ -33,10 +33,12 @@ export interface ChatWindowProps {
   onMinimise: () => void;
   /** The close button: the window hides and the next open starts a new conversation. */
   onClose: () => void;
-  /** "Copilot". */
+  /** ASSISTANT_NAME. */
   title: string;
   messages: AssistantMessage[];
   onSend: (text: string) => void;
+  /** Thumbs on answers that take them (each message's `noFeedback` leaves them out). */
+  onFeedback?: (id: string, value: 'up' | 'down') => void;
   generating?: boolean;
   placeholder?: string;
   /** One line under the input ("Nothing is submitted until you confirm · 8 of 30 left this hour"). */
@@ -56,7 +58,7 @@ export interface ChatWindowProps {
  * with the AI mark, a menu, minimise and close; the conversation scrolling inside; the input; a one-line note. Focus
  * stays inside while it is open; the page behind stays visible.
  */
-export function ChatWindow({ open, onMinimise, onClose, title, messages, onSend, generating, placeholder, note, about, menu, alert, empty }: ChatWindowProps) {
+export function ChatWindow({ open, onMinimise, onClose, title, messages, onSend, onFeedback, generating, placeholder, note, about, menu, alert, empty }: ChatWindowProps) {
   return (
     <RD.Root open={open} onOpenChange={(o) => !o && onMinimise()}>
       <RD.Portal>
@@ -89,7 +91,7 @@ export function ChatWindow({ open, onMinimise, onClose, title, messages, onSend,
             </span>
           </header>
           {alert && <div className="yx-chat-window__alert">{alert}</div>}
-          <AssistantPanel title={title} framed empty={empty} messages={messages} onSend={onSend} generating={generating} placeholder={placeholder} />
+          <AssistantPanel title={title} framed empty={empty} messages={messages} onSend={onSend} onFeedback={onFeedback} generating={generating} placeholder={placeholder} />
           <p className="yx-chat-window__note">
             <span>{note}</span>
             <Popover>

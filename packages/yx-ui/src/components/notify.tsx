@@ -857,6 +857,12 @@ export function MilestoneMoment({ title, description, action }: MilestoneMomentP
 
 /* ======================= AI assistant panel (§45) ======================= */
 
+/**
+ * The assistant's name wherever people see it: the chat window, its launcher, the Help tab, Settings and the agent
+ * actions log (founder 8 Dec 2026: one bot, "Ask YukthiX"; the name may still change, so it lives only here).
+ */
+export const ASSISTANT_NAME = 'Ask YukthiX';
+
 export interface AssistantMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -866,6 +872,8 @@ export interface AssistantMessage {
   /** Shown when the answer is uncertain: what is unclear and how to check. */
   uncertain?: ReactNode;
   feedback?: 'up' | 'down';
+  /** No thumbs on this answer (only answers whose rating is kept offer them). */
+  noFeedback?: boolean;
 }
 
 export interface AssistantActionPreview {
@@ -889,7 +897,7 @@ export interface AssistantPanelProps {
   defaultDraft?: string;
   /** The input's hint (default: "Ask about leave, pay or policies"). */
   placeholder?: string;
-  /** Which assistant answers (default "Ask YukthiX"; the company copilot says "Copilot"). */
+  /** Which assistant answers (default ASSISTANT_NAME). */
   title?: string;
   /** Inside a frame with its own title and note (the chat window): no second header, no Enter hint. */
   framed?: boolean;
@@ -897,7 +905,7 @@ export interface AssistantPanelProps {
   empty?: { title: string; description?: string };
 }
 
-export function AssistantPanel({ messages, onSend, generating, onStop, onFeedback, preview, onClose, defaultDraft = '', placeholder = 'Ask about leave, pay or policies', title = 'Ask YukthiX', framed, empty }: AssistantPanelProps) {
+export function AssistantPanel({ messages, onSend, generating, onStop, onFeedback, preview, onClose, defaultDraft = '', placeholder = 'Ask about leave, pay or policies', title = ASSISTANT_NAME, framed, empty }: AssistantPanelProps) {
   const [draft, setDraft] = useState(defaultDraft);
   // The newest question and its answer stay in view from the question's top: a long answer (a card to confirm) is
   // read from its start, never shown only by its last lines.
@@ -958,7 +966,7 @@ export function AssistantPanel({ messages, onSend, generating, onStop, onFeedbac
                 </ul>
               </div>
             )}
-            {m.role === 'assistant' && onFeedback && (
+            {m.role === 'assistant' && onFeedback && !m.noFeedback && (
               <div className="yx-assistant__feedback">
                 <IconButton icon={ThumbsUp} label="Helpful" size="sm" aria-pressed={m.feedback === 'up'} onClick={() => onFeedback(m.id, 'up')} />
                 <IconButton icon={ThumbsDown} label="Not helpful" size="sm" aria-pressed={m.feedback === 'down'} onClick={() => onFeedback(m.id, 'down')} />

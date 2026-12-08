@@ -19,6 +19,7 @@
     "platform-b: CancellationFlow",
     "platform-b: CopilotActionChat",
     "platform-b: CopilotActionPhone",
+    "platform-b: CopilotActionWeb",
     "platform-b: EntityDataRegionScreen",
     "platform-b: EorConnectorSetup",
     "platform-b: PayoutReadinessScreen",

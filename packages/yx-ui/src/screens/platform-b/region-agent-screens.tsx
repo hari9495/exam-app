@@ -16,6 +16,7 @@ import { DatePicker } from '../../components/date';
 import { ConfirmDialog } from '../../components/overlay';
 import { Stepper } from '../../components/stepper';
 import { formatDate } from '../../lib/format';
+import { ASSISTANT_NAME } from '../../components/notify';
 import type { FilterValue } from '../../lib/table';
 import { DesktopFrame, PhoneFrame } from '../_kit/frames';
 import { SettingsFrame } from './platform-b-kit';
@@ -358,18 +359,15 @@ function ActionCard({ a, channel, live, compact }: { a: CopilotAction; channel: 
 }
 
 // PLT-47 web
-export function CopilotActionWeb({ action, live }: { action?: CopilotAction; /** The live page: the person's own copilot chat with its cards (the same Copilot as the Help drawer's tab). */ live?: ReactNode }) {
+// Founder 8 Dec 2026 (one bot): the live chat is the floating Ask YukthiX window; this full page stays a design only.
+export function CopilotActionWeb({ action }: { action?: CopilotAction }) {
   return (
     <DesktopFrame area="home" panelTitle="Home" panel={[{ items: [{ label: 'Home', active: true }, { label: 'Approvals' }, { label: 'Notifications' }] }]}>
-      <PageHeader title={live ? 'Copilot' : 'Ask YukthiX'} />
-      <div className={live ? 'yxp-chat yxp-chat--live' : 'yxp-chat'}>
+      <PageHeader title={ASSISTANT_NAME} />
+      <div className="yxp-chat">
         <div className="yxp-chat__body">
-          {live ?? (
-            <>
-              <p className="yxp-chat__msg">Apply 2 days casual leave on 8 and 9 Oct</p>
-              {action && <ActionCard a={action} channel="web" />}
-            </>
-          )}
+          <p className="yxp-chat__msg">Apply 2 days casual leave on 8 and 9 Oct</p>
+          {action && <ActionCard a={action} channel="web" />}
         </div>
       </div>
     </DesktopFrame>
@@ -379,7 +377,7 @@ export function CopilotActionWeb({ action, live }: { action?: CopilotAction; /**
 // PLT-47 phone
 export function CopilotActionPhone({ action }: { action: CopilotAction }) {
   return (
-    <PhoneFrame tab="home" title="Ask YukthiX">
+    <PhoneFrame tab="home" title={ASSISTANT_NAME}>
       <p className="yxp-chat__msg">Apply 2 days casual leave on 8 and 9 Oct</p>
       <ActionCard a={action} channel="web" />
     </PhoneFrame>

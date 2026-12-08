@@ -12,10 +12,8 @@ import { WhatsNewPanel, type LiveWhatsNew } from '../platform-b/growth-screens';
 // Answers 941 and 945: the one Help drawer is the live desk drawer; irreversible actions are the kit's
 // IrreversibleSheet; bulk approve is the Approvals inbox; empty states are the kit's EmptyState.
 import { HelpDrawer, PageHelp } from '../desk/help';
-import { AskYukthix, type AskState } from '../desk/ask-yukthix';
-import { ASK_BUYING, ASK_CHAT, ASK_STATE, ASK_UNSURE } from '../desk/ask-yukthix-data';
-import { Copilot, type CopilotState } from '../desk/copilot';
-import { COPILOT_ACTION_CHAT, COPILOT_CHAT, COPILOT_OFF, COPILOT_STATE } from '../desk/copilot-data';
+import { AskYukthixOpen, Copilot, type CopilotState } from '../desk/copilot';
+import { COPILOT_ACTION_CHAT, COPILOT_CHAT, COPILOT_HELP_ONLY, COPILOT_HOWTO_CHAT, COPILOT_OFF, COPILOT_STATE } from '../desk/copilot-data';
 import { MY_BANNERS, MY_ROWS, RAISE_DESKS } from '../desk/data';
 import { IrreversibleSheet } from '../../components/irreversible';
 import { ApprovalsInboxScreen } from '../platform-a/inbox';
@@ -177,35 +175,19 @@ export const HelpDrawerNewsEmpty: S = {
   name: "6.2 Help drawer · what's new, nothing yet (the tab is hidden)",
   render: () => <Desk title="Home">{drawer({ whatsNew: undefined })}</Desk>,
 };
-// Ask YukthiX (answers 2101 to 2108): the help assistant in the Help drawer.
-const ask = (state: AskState | null) => (
-  <AskYukthix
-    state={state}
-    contactHref="#contact-yukthix"
-    onAsk={async () => ({ on: true, remaining: 46, conversation: ASK_CHAT })}
-    onFeedback={async () => undefined}
-    onRaiseTicket={async () => ({ ticket: 'YXS-118' })}
-    onFeatureRequest={async () => ({ number: 42 })}
-    onSalesRequest={async () => ({ dueAt: '2026-11-17T10:30:00Z' })}
-  />
+// Ask YukthiX (founder 8 Dec 2026: one bot for how-to questions and the person's own records and actions). On desk
+// widths the tab opens the floating chat; under 768px the tab holds the chat itself.
+const ask = (state: CopilotState | null) => (
+  <Copilot state={state} onAsk={async () => ({ remaining: { hour: 28, day: 148 }, conversation: COPILOT_CHAT })} onDelete={async () => undefined} onFeedback={async () => undefined} onFeatureRequest={async () => ({ number: 42 })} />
 );
-export const HelpDrawerAsk: S = { name: '6.2 Help drawer · Ask YukthiX · an answer with its article', render: () => <Desk title="Leave">{drawer({ defaultTab: 'assistant', assistant: ask(ASK_STATE) })}</Desk> };
-export const HelpDrawerAskEmpty: S = { name: '6.2 Help drawer · Ask YukthiX · a new chat', render: () => <Desk title="Home">{drawer({ defaultTab: 'assistant', assistant: ask({ ...ASK_STATE, remaining: 50, conversation: null }) })}</Desk> };
-export const HelpDrawerAskUnsure: S = { name: '6.2 Help drawer · Ask YukthiX · unsure twice: a person is offered', render: () => <Desk title="Leave">{drawer({ defaultTab: 'assistant', assistant: ask({ ...ASK_STATE, conversation: ASK_UNSURE }) })}</Desk> };
-export const HelpDrawerAskNoKey: S = { name: '6.2 Help drawer · Ask YukthiX · an employee (no Contact YukthiX key)', render: () => <Desk title="Leave">{drawer({ defaultTab: 'assistant', assistant: ask({ ...ASK_STATE, canRaiseTicket: false, conversation: ASK_UNSURE }) })}</Desk> };
-export const HelpDrawerAskHandedOver: S = { name: '6.2 Help drawer · Ask YukthiX · ticket raised, feature request sent', render: () => <Desk title="Leave">{drawer({ defaultTab: 'assistant', assistant: ask({ ...ASK_STATE, conversation: { ...ASK_UNSURE, ticketRef: 'YXS-118', featureRequestSent: true } }) })}</Desk> };
-// Answer 2112: a buying question offers a sales request to whoever manages the plan.
-export const HelpDrawerAskBuying: S = { name: '6.2 Help drawer · Ask YukthiX · buying: send a sales request', render: () => <Desk title="Home">{drawer({ defaultTab: 'assistant', assistant: ask({ ...ASK_STATE, canAskSales: true, conversation: ASK_BUYING }) })}</Desk> };
-export const HelpDrawerAskBuyingNoKey: S = { name: '6.2 Help drawer · Ask YukthiX · buying, without the plan key', render: () => <Desk title="Home">{drawer({ defaultTab: 'assistant', assistant: ask({ ...ASK_STATE, canAskSales: false, conversation: ASK_BUYING }) })}</Desk> };
-export const HelpDrawerAskBuyingSent: S = { name: '6.2 Help drawer · Ask YukthiX · buying, sales request sent', render: () => <Desk title="Home">{drawer({ defaultTab: 'assistant', assistant: ask({ ...ASK_STATE, canAskSales: true, conversation: { ...ASK_BUYING, salesRequestSent: true } }) })}</Desk> };
-export const HelpDrawerAskOff: S = { name: '6.2 Help drawer · Ask YukthiX · not switched on yet', render: () => <Desk title="Home">{drawer({ defaultTab: 'assistant', assistant: ask({ ...ASK_STATE, on: false, conversation: null }) })}</Desk> };
-export const HelpDrawerAskLoading: S = { name: '6.2 Help drawer · Ask YukthiX · loading', render: () => <Desk title="Home">{drawer({ defaultTab: 'assistant', assistant: ask(null) })}</Desk> };
-// Copilot part 1: the company copilot beside Ask YukthiX (the person's own leave, attendance, requests, policies).
-const copilot = (state: CopilotState | null) => <Copilot state={state} onAsk={async () => ({ remaining: { hour: 28, day: 148 }, conversation: COPILOT_CHAT })} onDelete={async () => undefined} />;
-export const HelpDrawerCopilot: S = { name: '6.2 Help drawer · Copilot · an answer with the data it used', render: () => <Desk title="Leave">{drawer({ defaultTab: 'copilot', assistant: ask(ASK_STATE), copilot: copilot(COPILOT_STATE) })}</Desk> };
-export const HelpDrawerCopilotEmpty: S = { name: '6.2 Help drawer · Copilot · a new chat', render: () => <Desk title="Home">{drawer({ defaultTab: 'copilot', assistant: ask(ASK_STATE), copilot: copilot({ ...COPILOT_STATE, conversation: null }) })}</Desk> };
-export const HelpDrawerCopilotAction: S = { name: '6.2 Help drawer · Copilot · a prepared action to check and confirm', render: () => <Desk title="Leave">{drawer({ defaultTab: 'copilot', assistant: ask(ASK_STATE), copilot: copilot({ ...COPILOT_STATE, conversation: COPILOT_ACTION_CHAT }) })}</Desk> };
-export const HelpDrawerCopilotOff: S = { name: '6.2 Help drawer · Copilot · off for the company', render: () => <Desk title="Home">{drawer({ defaultTab: 'copilot', assistant: ask(ASK_STATE), copilot: copilot(COPILOT_OFF) })}</Desk> };
+export const HelpDrawerAsk: S = { name: '6.2 Help drawer · Ask YukthiX · desk: opens the chat window', render: () => <Desk title="Leave">{drawer({ defaultTab: 'assistant', assistant: <AskYukthixOpen onOpen={() => {}} /> })}</Desk> };
+export const HelpDrawerAskHowTo: S = { name: '6.2 Help drawer · Ask YukthiX · phone: a how-to answer with its article', ...phone, render: () => <Desk title="Attendance">{drawer({ defaultTab: 'assistant', assistant: ask({ ...COPILOT_STATE, conversation: COPILOT_HOWTO_CHAT }) })}</Desk> };
+export const HelpDrawerCopilot: S = { name: '6.2 Help drawer · Ask YukthiX · phone: an answer with the data it used', ...phone, render: () => <Desk title="Leave">{drawer({ defaultTab: 'assistant', assistant: ask(COPILOT_STATE) })}</Desk> };
+export const HelpDrawerCopilotEmpty: S = { name: '6.2 Help drawer · Ask YukthiX · phone: a new chat', ...phone, render: () => <Desk title="Home">{drawer({ defaultTab: 'assistant', assistant: ask({ ...COPILOT_STATE, conversation: null }) })}</Desk> };
+export const HelpDrawerCopilotAction: S = { name: '6.2 Help drawer · Ask YukthiX · phone: a prepared action to check and confirm', ...phone, render: () => <Desk title="Leave">{drawer({ defaultTab: 'assistant', assistant: ask({ ...COPILOT_STATE, conversation: COPILOT_ACTION_CHAT }) })}</Desk> };
+export const HelpDrawerAskHelpOnly: S = { name: '6.2 Help drawer · Ask YukthiX · phone: company AI off, how-to only', ...phone, render: () => <Desk title="Home">{drawer({ defaultTab: 'assistant', assistant: ask(COPILOT_HELP_ONLY) })}</Desk> };
+export const HelpDrawerCopilotOff: S = { name: '6.2 Help drawer · Ask YukthiX · off (no help answers, company AI off)', ...phone, render: () => <Desk title="Home">{drawer({ defaultTab: 'assistant', assistant: ask(COPILOT_OFF) })}</Desk> };
+export const HelpDrawerAskLoading: S = { name: '6.2 Help drawer · Ask YukthiX · loading', ...phone, render: () => <Desk title="Home">{drawer({ defaultTab: 'assistant', assistant: ask(null) })}</Desk> };
 
 export const HelpDrawerTours: S = {
   name: '6.2 Help drawer · tours (resume, replay)',

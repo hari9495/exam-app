@@ -10,7 +10,7 @@ import { Drawer } from '../../components/drawer';
 import { InlineAlert } from '../../components/feedback';
 import { FormField } from '../../components/field';
 import { NumberField, TextField } from '../../components/inputs';
-import { useToast } from '../../components/notify';
+import { ASSISTANT_NAME, useToast } from '../../components/notify';
 import { Segment } from '../../components/segment';
 import { MultiSelect, Select } from '../../components/select';
 import type { SettingDef, SettingsPageDef } from './settings-types';
@@ -128,7 +128,7 @@ export interface CopilotSettings {
 const COPILOT_GUARDED = ['copilot.enabled', 'copilot.india_only'];
 
 export function aiPage(design: SettingsPageDef, s: IntegrationsState, copilot?: CopilotSettings): SettingsPageDef {
-  const drawn = design.sections.find((x) => x.title === 'Copilot')?.settings ?? [];
+  const drawn = design.sections.find((x) => x.title === ASSISTANT_NAME)?.settings ?? [];
   const copilotFields: SettingDef[] = copilot
     ? drawn.map((d): SettingDef => {
         if (d.key === 'copilot.provider') return { ...d, value: copilot.provider, scope: 'Company' };
@@ -151,7 +151,7 @@ export function aiPage(design: SettingsPageDef, s: IntegrationsState, copilot?: 
         link('ai.embeddings', 'Embeddings provider', s.embeddingConfigured ? 'Replace embeddings provider' : 'Set up embeddings'),
       ],
     },
-    { title: 'Copilot', settings: copilotFields },
+    { title: ASSISTANT_NAME, settings: copilotFields },
   ]);
 }
 

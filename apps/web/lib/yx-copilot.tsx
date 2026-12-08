@@ -3,50 +3,60 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Copilot, type CopilotProposalView, type CopilotState } from '@yukthix/ui/desk';
+import { AskYukthixOpen, Copilot, type CopilotProposalView, type CopilotState } from '@yukthix/ui/desk';
 import { apiFetch } from './api-client';
 import { useAuth } from './auth-context';
 
-/** The copilot's state and calls, shared by the Help drawer's tab and the Copilot page (PLT-47 web). */
+/**
+ * Ask YukthiX (founder 8 Dec 2026: one bot): its state and calls, shared by the floating window and the Help drawer's
+ * tab. How-to answers come from YukthiX help, so their thumbs and feature requests go to help's own endpoints (its staff
+ * review, answer 2132; the feature request hand-off, answer 2105). Never asked while acting for someone (the API answers
+ * 403 then anyway, and to YukthiX staff).
+ */
 function useCopilotQuery(enabled: boolean) {
-  const { accessToken } = useAuth();
+  const { accessToken, actingSuperAdmin, impersonating } = useAuth();
   const queryClient = useQueryClient();
   const router = useRouter();
-  const q = useQuery<CopilotState>({ queryKey: ['copilot'], queryFn: () => apiFetch('/copilot', {}, accessToken ?? undefined), enabled: Boolean(accessToken) && enabled, retry: false });
-  const call = <T,>(path: string, method: 'POST' | 'DELETE', body?: unknown) => apiFetch(`/copilot${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, accessToken ?? undefined) as Promise<T>;
-  const copilot = (state: CopilotState | null, loadError?: string | null) => (
+  const own = !actingSuperAdmin && !impersonating;
+  const q = useQuery<CopilotState>({ queryKey: ['copilot'], queryFn: () => apiFetch('/copilot', {}, accessToken ?? undefined), enabled: Boolean(accessToken) && own && enabled, retry: false });
+  const call = <T,>(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown) => apiFetch(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, accessToken ?? undefined) as Promise<T>;
+  const copilot = (state: CopilotState, window?: { open: boolean; onOpenChange: (open: boolean) => void }) => (
     <Copilot
       state={state}
-      loadError={loadError}
-      onAsk={(question, conversationId) => call('/ask', 'POST', { question, ...(conversationId ? { conversationId } : {}) })}
+      window={window}
+      onAsk={(question, conversationId) => call('/copilot/ask', 'POST', { question, ...(conversationId ? { conversationId } : {}) })}
       // Part 2: the person's own Confirm, Cancel or Edit of a prepared action (the API runs it as them, once).
-      onProposal={(id, how) => call<CopilotProposalView>(`/proposals/${encodeURIComponent(id)}/${how}`, 'POST')}
+      onProposal={(id, how) => call<CopilotProposalView>(`/copilot/proposals/${encodeURIComponent(id)}/${how}`, 'POST')}
       onOpen={(href) => router.push(href)}
+      onFeedback={(id, value) => call(`/help/assistant/answers/${encodeURIComponent(id)}/feedback`, 'PUT', { value })}
+      onFeatureRequest={(id, title) => call(`/help/assistant/conversations/${encodeURIComponent(id)}/feature-request`, 'POST', { title })}
       onDelete={async (id) => {
-        await call(`/conversations/${encodeURIComponent(id)}`, 'DELETE');
+        await call(`/copilot/conversations/${encodeURIComponent(id)}`, 'DELETE');
         await queryClient.invalidateQueries({ queryKey: ['copilot'] });
       }}
     />
   );
-  return { q, copilot };
+  return { on: Boolean(q.data?.on), q, copilot };
 }
 
 /**
- * Copilot part 1 for the Help drawer's Copilot tab, beside Ask YukthiX. Left out (null) while the company has it off or
- * its AI provider is not approved (Settings › AI says why), for people outside a customer company and while acting for
- * someone else (the API answers 403).
+ * The floating Ask YukthiX window and its launcher, on every app page at desk widths (the kit hides both under 768px,
+ * where the Help drawer's tab holds the chat). Left out while it is off for the person, for staff and while acting.
  */
-export function useCopilot(open: boolean) {
-  const { q, copilot } = useCopilotQuery(open);
-  if (!q.data?.on) return null;
-  return copilot(q.data);
+export function useAskYukthixWindow(phone: boolean | null) {
+  const [open, setOpen] = useState(false);
+  const { on, q, copilot } = useCopilotQuery(phone === false);
+  return { on, open: () => setOpen(true), window: on && phone === false ? copilot(q.data!, { open, onOpenChange: setOpen }) : null };
 }
 
-/** PLT-47 web: the Copilot page shows the chat even when off (it says why) and a load error in words. */
-export function useCopilotPage() {
-  const { q, copilot } = useCopilotQuery(true);
-  const err = q.error as { status?: number; message?: string } | null;
-  return copilot(q.data ?? null, err ? (err.status === 403 ? 'The copilot is for people in a customer company, in their own session.' : 'Try again in a moment.') : null);
+/**
+ * The Help drawer's Ask YukthiX tab: on desk widths a button that opens the window (one chat, not two); under 768px the
+ * chat itself. Null (no tab) while it is off for the person, for staff and while acting.
+ */
+export function useAskYukthixTab(open: boolean, phone: boolean | null, openWindow: () => void) {
+  const { on, q, copilot } = useCopilotQuery(open);
+  if (!on || phone === null) return null;
+  return phone ? copilot(q.data!) : <AskYukthixOpen onOpen={openWindow} />;
 }
 
 /**

@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ToastProvider } from '../../components/notify';
-import { Copilot, type CopilotProps } from './copilot';
+import { AskYukthixOpen, Copilot, type CopilotProps } from './copilot';
 import { AgentActionsLogScreen, CopilotActionWeb, CopilotActionCard } from '../platform-b/region-agent-screens';
-import { COPILOT_ACTION_CHAT, COPILOT_CARDS, COPILOT_CHAT, COPILOT_OFF, COPILOT_PROPOSAL, COPILOT_STATE, chatWith } from './copilot-data';
+import { COPILOT_ACTION_CHAT, COPILOT_CARDS, COPILOT_CHAT, COPILOT_HELP_ONLY, COPILOT_HOWTO_CHAT, COPILOT_OFF, COPILOT_PROPOSAL, COPILOT_STATE, chatWith } from './copilot-data';
 import { useState } from 'react';
 
 const renderIt = (props: Partial<Parameters<typeof Copilot>[0]> = {}) =>
@@ -17,15 +17,15 @@ const renderIt = (props: Partial<Parameters<typeof Copilot>[0]> = {}) =>
 describe('Copilot (part 1)', () => {
   it('shows the answer with what it looked at, the limits and that nothing is submitted without Confirm', () => {
     renderIt();
-    expect(screen.getByRole('heading', { name: 'Copilot' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Ask YukthiX' })).toBeTruthy();
     expect(screen.getByText(/Data used: Your leave balance · Your leave requests/)).toBeTruthy();
     expect(screen.getByText(/nothing is submitted until you press Confirm\. 29 of 30 questions left this hour, 149 of 150 today/)).toBeTruthy();
   });
 
   it('off: says why, and offers no input', () => {
     renderIt({ state: COPILOT_OFF });
-    expect(screen.getByText('The copilot is off')).toBeTruthy();
-    expect(screen.getByText(/has not switched the copilot on/)).toBeTruthy();
+    expect(screen.getByText('Ask YukthiX is off')).toBeTruthy();
+    expect(screen.getByText(/has not switched on Ask YukthiX/)).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
@@ -108,21 +108,9 @@ describe('Copilot (part 1)', () => {
 });
 
 describe('Copilot part 2: the full page (PLT-47 web) and the card', () => {
-  it('the page shows the live copilot in the designed chat frame; without it, the design sample', () => {
-    const { unmount } = render(<CopilotActionWeb live={<p>live chat here</p>} />);
-    expect(screen.getByRole('heading', { name: 'Copilot' })).toBeInTheDocument();
-    expect(screen.getByText('live chat here')).toBeInTheDocument();
-    expect(screen.queryByText('Apply 2 days casual leave on 8 and 9 Oct')).toBeNull();
-    unmount();
+  it('the full-page design is titled Ask YukthiX (the live chat is the floating window)', () => {
     render(<CopilotActionWeb />);
     expect(screen.getByRole('heading', { name: 'Ask YukthiX' })).toBeInTheDocument();
-  });
-
-  it('walk: the live page bounds the chat so its log scrolls, not the page; the design sample does not', () => {
-    const { container, unmount } = render(<CopilotActionWeb live={<p>live chat here</p>} />);
-    expect(container.querySelector('.yxp-chat--live')).not.toBeNull();
-    unmount();
-    expect(render(<CopilotActionWeb />).container.querySelector('.yxp-chat--live')).toBeNull();
   });
 
   it('item 9: the log shows pages when the server has more than one; one page shows no pager', async () => {
@@ -173,18 +161,18 @@ describe('the floating chat (founder 8 Dec 2026)', () => {
     const user = userEvent.setup();
     render(<Chat state={{ ...COPILOT_STATE, conversation: chatWith(COPILOT_CARDS.leave.ask, COPILOT_CARDS.leave.card) }} />);
     expect(screen.queryByRole('dialog')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Ask the copilot' }));
-    const win = screen.getByRole('dialog', { name: 'Copilot' });
+    await user.click(screen.getByRole('button', { name: 'Open Ask YukthiX' }));
+    const win = screen.getByRole('dialog', { name: 'Ask YukthiX' });
     expect(win).toBeInTheDocument();
     expect(screen.getByText('Apply casual leave for Divya Raghunathan')).toBeInTheDocument();
     expect(screen.getByText(/Nothing is submitted until you confirm · 29 of 30 left this hour/)).toBeInTheDocument();
     expect(within(win).getByRole('textbox')).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Ask the copilot' }));
+    await user.click(screen.getByRole('button', { name: 'Open Ask YukthiX' }));
     expect(screen.getByText('Apply casual leave for Divya Raghunathan')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Close Copilot' }));
-    await user.click(screen.getByRole('button', { name: 'Ask the copilot' }));
+    await user.click(screen.getByRole('button', { name: 'Close Ask YukthiX' }));
+    await user.click(screen.getByRole('button', { name: 'Open Ask YukthiX' }));
     expect(screen.queryByText('Apply casual leave for Divya Raghunathan')).toBeNull();
   });
 
@@ -202,7 +190,7 @@ describe('the floating chat (founder 8 Dec 2026)', () => {
 
   it('negative: off for the company, nothing shows (no launcher); questions used up says so', async () => {
     const { unmount } = render(<Chat state={COPILOT_OFF} />);
-    expect(screen.queryByRole('button', { name: 'Ask the copilot' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open Ask YukthiX' })).toBeNull();
     unmount();
     render(<Chat start state={{ ...COPILOT_STATE, remaining: { hour: 0, day: 40 } }} />);
     expect(screen.getByText('No questions left this hour')).toBeInTheDocument();
@@ -217,5 +205,52 @@ describe('the floating chat (founder 8 Dec 2026)', () => {
     const ask = await screen.findByRole('dialog', { name: 'Delete this conversation?' });
     await user.click(within(ask).getByRole('button', { name: 'Delete conversation' }));
     await waitFor(() => expect(onDelete).toHaveBeenCalled());
+  });
+});
+
+describe('one bot: how-to answers from YukthiX help (founder 8 Dec 2026)', () => {
+  it('a how-to answer cites its article and takes thumbs for the help review; an answer from records takes none', async () => {
+    const onFeedback = vi.fn().mockResolvedValue({});
+    renderIt({ state: { ...COPILOT_STATE, conversation: COPILOT_HOWTO_CHAT }, onFeedback });
+    expect(screen.getByRole('link', { name: /Fix a missed punch/ })).toHaveAttribute('href', '/yx/desk/help?article=KB-104');
+    expect(screen.queryByText(/Data used: YukthiX help/)).toBeNull();
+    await userEvent.setup().click(screen.getAllByRole('button', { name: 'Helpful' })[0]!);
+    expect(onFeedback).toHaveBeenCalledWith('ha-answered', 'up');
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Helpful' })[0]).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('negative: answers from the person’s records show no thumbs', () => {
+    renderIt({ onFeedback: vi.fn() });
+    expect(screen.queryByRole('button', { name: 'Helpful' })).toBeNull();
+  });
+
+  it('something YukthiX does not do: Send feature request uses the question as its title, once', async () => {
+    const onFeatureRequest = vi.fn().mockResolvedValue({ number: 42 });
+    renderIt({ state: { ...COPILOT_STATE, conversation: COPILOT_HOWTO_CHAT }, onFeatureRequest });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Send feature request' }));
+    expect(onFeatureRequest).toHaveBeenCalledWith('hc1', 'Can YukthiX book meeting rooms?');
+    await waitFor(() => expect(screen.getByText(/Feature request 42 sent/)).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Send feature request' })).toBeNull();
+  });
+
+  it('negative: a refused feature request shows its words and keeps the button', async () => {
+    const onFeatureRequest = vi.fn().mockRejectedValue(new Error('You can send one feature request per conversation.'));
+    renderIt({ state: { ...COPILOT_STATE, conversation: COPILOT_HOWTO_CHAT }, onFeatureRequest });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Send feature request' }));
+    await waitFor(() => expect(screen.getByText(/one feature request per conversation/)).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Send feature request' })).toBeInTheDocument();
+  });
+
+  it('company AI off: still answers how-to questions and says it uses no company records', () => {
+    renderIt({ state: COPILOT_HELP_ONLY });
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
+    expect(screen.getByText(/never from your company's records/)).toBeInTheDocument();
+  });
+
+  it('the Help drawer tab on desk widths: one button opens the window', async () => {
+    const onOpen = vi.fn();
+    render(<AskYukthixOpen onOpen={onOpen} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open Ask YukthiX' }));
+    expect(onOpen).toHaveBeenCalled();
   });
 });
