@@ -34,7 +34,7 @@ import { StartAttemptDto } from './dto/start-attempt.dto';
 import { getProctoringEventSeverity, isStrikeWorthy } from './proctoring-severity';
 import { resolveProctoringConfig, isSignalEnabled, isProctoringBypassActive, ExamProctoringConfig } from './proctoring-config';
 import { sebStartToken } from '../candidate-auth/invitation-token';
-import { aiReviewerOf, consentRows, consentText, proctoringConsentHeld, recordProctoringConsent, type ConsentRow } from './proctoring-consent';
+import { aiReviewerOf, consentHash, consentRows, consentText, proctoringConsentHeld, proctoringNotice, recordProctoringConsent, type ConsentRow } from './proctoring-consent';
 import { invitationExam } from './invitation-exam';
 import { ReportProctoringEventDto } from './dto/report-proctoring-event.dto';
 import { shuffle } from './shuffle';
@@ -140,6 +140,8 @@ interface AttemptPreviewResponse {
     evidenceRetentionDays: number;
     /** Answer 3193: what the candidate agrees to, row by row; the same text is stored with the agreement. */
     consentRows: ConsentRow[];
+    /** sha256 of the rows' text; Start refuses (CONSENT_CHANGED) when it no longer matches. */
+    consentHash: string;
   };
   schedulingWindowState: 'not_open' | 'open' | 'closed' | null;
   sections: AttemptSectionSummary[];
@@ -452,7 +454,7 @@ export class AttemptService {
             availabilityWindowEnd: exam.availabilityWindowEnd,
             proctoring: resolveProctoringConfig(exam),
             evidenceRetentionDays: await evidenceRetentionDays(tx, organizationId),
-            consentRows: await this.consentRowsFor(tx, organizationId, exam),
+            ...(await this.consentFor(tx, organizationId, exam)),
           },
           schedulingWindowState: this.getSchedulingWindowState(exam),
           sections: sections.map((section) => ({
@@ -672,7 +674,13 @@ export class AttemptService {
       }
     }
 
-    return this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: false }, async (tx) => {
+    // Answer 3193: the agreement is kept with the exact rows the candidate was shown. The notice is found or made in its
+    // own short transactions first, so many candidates starting at once share one notice instead of clashing in Start's.
+    const tenant = { organizationId, isSuperAdmin: false };
+    const consented = dto.consent === true ? await this.tenantPrisma.forTenant(tenant, async (tx) => consentText(await this.consentRowsFor(tx, organizationId, exam))) : null;
+    const notice = consented === null ? null : await proctoringNotice((fn) => this.tenantPrisma.forTenant(tenant, fn), organizationId, consented);
+
+    return this.tenantPrisma.forTenant(tenant, async (tx) => {
       const existing = await tx.attempt.findUnique({ where: { invitationId: invitation.id } });
       if (existing) {
         return { id: existing.id, status: existing.status };
@@ -680,11 +688,14 @@ export class AttemptService {
 
       await this.enforceIpRestriction(exam, organizationId, invitation.id, clientIp, 'start');
 
-      if (dto.consent !== true) {
+      if (consented === null || notice === null) {
         throw new BadRequestException('You must consent to exam monitoring before starting.');
       }
-      // Answer 3193: the agreement is kept with the exact rows the candidate was shown (the notice version).
-      const proctoringConsentId = await recordProctoringConsent(tx, organizationId, invitation.candidateId, consentText(await this.consentRowsFor(tx, organizationId, exam)));
+      // The text changed since the page was shown (say the company changed its AI provider): show the new text first.
+      if (dto.consentHash !== undefined && dto.consentHash !== consentHash(consented)) {
+        throw new ConflictException({ code: 'CONSENT_CHANGED', message: 'What this test records has changed. Read it again and agree to start.' });
+      }
+      const proctoringConsentId = await recordProctoringConsent(tx, organizationId, invitation.candidateId, notice);
       // AS-3 (answer 2013): this invitation uses an earlier result; taking the test again means withdrawing that first.
       if (invitation.status === 'reused') {
         throw new BadRequestException('You chose to use your earlier result. To take the test again, withdraw that choice first.');
@@ -2174,11 +2185,19 @@ export class AttemptService {
     return { organizationId: exam.organizationId, exam, invitation };
   }
 
+  /** The rows and their fingerprint, sent back with consent at Start. */
+  private async consentFor(tx: Prisma.TransactionClient, organizationId: string, exam: Parameters<typeof resolveProctoringConfig>[0]) {
+    const consentRows = await this.consentRowsFor(tx, organizationId, exam);
+    return { consentRows, consentHash: consentHash(consentText(consentRows)) };
+  }
+
   /** Answer 3193: the consent rows for this test, naming the company's AI provider and whether faces are matched. */
   private async consentRowsFor(tx: Prisma.TransactionClient, organizationId: string, exam: Parameters<typeof resolveProctoringConfig>[0]): Promise<ConsentRow[]> {
     // organizations has no row security (the AI key resolver reads it the same way).
     const org = await tx.organization.findUnique({ where: { id: organizationId }, select: { aiProvider: true, aiBaseUrl: true } });
-    return consentRows(resolveProctoringConfig(exam), aiReviewerOf(org), this.faceEmbedder.isAvailable());
+    // Nothing goes to an AI model when the company has none set up (the analysis skips it the same way).
+    const aiReady = await this.aiApiKeyResolver.resolve(organizationId).then(() => true, () => false);
+    return consentRows(resolveProctoringConfig(exam), aiReady ? aiReviewerOf(org) : null, this.faceEmbedder.isAvailable());
   }
 
   private async getOrganizationBranding(

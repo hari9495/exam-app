@@ -32684,5 +32684,41 @@
                     "status": "Not run",
                     "runs": [],
                     "ideas": []
+          },
+          {
+                    "id": "MT-PP-REVIEW-CONSENT",
+                    "area": "Proctoring privacy security review fixes, 8 Dec 2026",
+                    "screen": "Candidate welcome page (monitoring agreement) and Start",
+                    "url": "http://localhost:3000/welcome",
+                    "account": "A candidate with an invitation link to a monitored test (webcam on, webcam AI and screen capture off); company admin admin@demo-org.test for the AI settings.",
+                    "steps": [
+                              "Open the test link and read the monitoring rows.",
+                              "In a second window, as the admin, change the company's AI provider; as the candidate press Start.",
+                              "Read the rows again and press Start."
+                    ],
+                    "expected": "Step 1: an 'AI review' row says your activity during the test (browser and code editor activity, no pictures) is checked by an AI model and names the provider and country. Step 2: Start is refused with 'What this test records has changed. Read it again and agree to start.' and the rows refresh. Step 3: the test starts.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: proctoring-privacy.e2e-spec.ts (review block), proctoring-consent and proctoring-notice unit specs.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-PP-REVIEW-WALKIN",
+                    "area": "Proctoring privacy security review fixes, 8 Dec 2026",
+                    "screen": "Walk-in registration page",
+                    "url": "http://localhost:3000/walk-in/demo-org",
+                    "account": "No sign-in (public walk-in page); an email inbox you can read in the dev mailbox.",
+                    "steps": [
+                              "Register for a walk-in test with a new email.",
+                              "Register again with the same email.",
+                              "Open the link from the first email, then the link from the second."
+                    ],
+                    "expected": "Steps 1 and 2 show the same confirmation (the link is only in the email). Step 3: the first link says the invitation link is invalid; the second signs in.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: walk-in.service.spec.ts, proctoring-privacy.e2e-spec.ts (walk-in block).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
           }
 ]

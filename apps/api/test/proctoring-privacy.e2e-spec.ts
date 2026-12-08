@@ -137,6 +137,59 @@ describe('Proctoring privacy (answers 3189-3203)', () => {
     });
   });
 
+  // Security review (8 Dec 2026), one round of fixes.
+  describe('review: the consent notice under load, and the text agreed to is the text stored', () => {
+    /** A published monitored exam in company B (no notice there yet), and `n` invited candidates signed in. */
+    const signedInB = async (n: number, screen: boolean) => {
+      ids.qB ??= (await asApproved(await api('adminB', 'post', '/questions').send({ type: 'single_mcq', text: `B ${run}?`, difficulty: 'easy', marks: 10, options: [{ text: 'Yes', isCorrect: true }, { text: 'No', isCorrect: false }] }).expect(201))).body.id;
+      const exam = (await api('adminB', 'post', '/exams').send({ title: `PB ${run} ${randomUUID().slice(0, 4)}` }).expect(201)).body.id as string;
+      const section = (await api('adminB', 'post', `/exams/${exam}/sections`).send({ title: 'Java' }).expect(201)).body.id;
+      await request(http).put(`/api/v1/exams/${exam}/sections/${section}/questions`).set('Authorization', `Bearer ${token.adminB}`).send({ questionIds: [ids.qB] }).expect(200);
+      if (screen) await inOrg(org.B.id, (tx) => tx.exam.update({ where: { id: exam }, data: { enableAntiCheating: true, screenCaptureEnabled: true } }));
+      await api('adminB', 'post', `/exams/${exam}/publish`).expect(201);
+      const candidateIds: string[] = [];
+      for (let i = 0; i < n; i++) candidateIds.push((await api('adminB', 'post', '/candidates').send({ email: `b-${randomUUID().slice(0, 8)}@pp.test`, name: 'Ravi' }).expect(201)).body.id);
+      const created = (await api('adminB', 'post', `/exams/${exam}/invitations`).send({ candidateIds }).expect(201)).body.created as { token: string }[];
+      return Promise.all(created.map(async (c) => (await redeem(c.token).expect(200)).body.accessToken as string));
+    };
+    const notices = () => inOrg(org.B.id, (tx) => tx.consentNotice.findMany({ where: { purpose: 'proctoring' }, orderBy: { version: 'asc' } }));
+
+    it('20 candidates starting at once all start and share one notice; another text is one more notice, not one per start', async () => {
+      const cts = await signedInB(20, false);
+      const res = await Promise.all(cts.map((ct) => cand(ct, 'post', '/attempt/start').send({ consent: true })));
+      expect(res.map((r) => r.status)).toEqual(cts.map(() => 201));
+      const first = await notices();
+      expect(first).toHaveLength(1);
+      const used = await inOrg(org.B.id, (tx) => tx.candidateConsent.findMany({ where: { purpose: 'proctoring' }, select: { noticeId: true } }));
+      expect(used).toHaveLength(20);
+      expect(new Set(used.map((u) => u.noticeId))).toEqual(new Set([first[0]!.id]));
+      // Two exams with screen capture (another text), started twice: one more notice, version 2.
+      for (const ct of [...(await signedInB(1, true)), ...(await signedInB(1, true))]) await cand(ct, 'post', '/attempt/start').send({ consent: true }).expect(201);
+      expect((await notices()).map((n) => n.version)).toEqual([1, 2]);
+    });
+
+    it('negative: Start is refused with CONSENT_CHANGED when the AI provider changes between the page and Start', async () => {
+      const [ct] = await signedInB(1, true);
+      const shown = (await cand(ct!, 'get', '/attempt/current').expect(200)).body.exam as { consentHash: string; consentRows: { what: string; how: string }[] };
+      expect(shown.consentHash).toBe(sha(shown.consentRows.map((r) => `${r.what}: ${r.how}`).join('\n')));
+      const original = await prisma.organization.findUniqueOrThrow({ where: { id: org.B.id }, select: { aiProvider: true, aiBaseUrl: true } });
+      await prisma.organization.update({ where: { id: org.B.id }, data: { aiProvider: 'openai-compatible', aiBaseUrl: 'https://llm.example.org/v1' } });
+      const attempts = () => inOrg(org.B.id, (tx) => tx.attempt.count());
+      const before = await attempts();
+      try {
+        const refused = await cand(ct!, 'post', '/attempt/start').send({ consent: true, consentHash: shown.consentHash }).expect(409);
+        expect(refused.body.code).toBe('CONSENT_CHANGED');
+        expect(await attempts()).toBe(before);
+        // The page fetches the new text; agreeing to it starts.
+        const again = (await cand(ct!, 'get', '/attempt/current').expect(200)).body.exam as { consentHash: string };
+        expect(again.consentHash).not.toBe(shown.consentHash);
+        await cand(ct!, 'post', '/attempt/start').send({ consent: true, consentHash: again.consentHash }).expect(201);
+      } finally {
+        await prisma.organization.update({ where: { id: org.B.id }, data: { aiProvider: original.aiProvider, aiBaseUrl: original.aiBaseUrl } });
+      }
+    });
+  });
+
   describe('3195: opening evidence is audited', () => {
     it('the candidate report and the proctoring log each write an audit row for the viewer', async () => {
       const s = await started();
@@ -200,6 +253,53 @@ describe('Proctoring privacy (answers 3189-3203)', () => {
       expect(await deletable()).toBe(1);
       await sweep.eraseRequested();
       expect((await cand(s.ct, 'get', '/attempt/privacy').expect(200)).body).toMatchObject({ recordings: { frames: 0 }, held: false, request: { status: 'done' } });
+    });
+  });
+
+  describe('review: legal hold also keeps accommodation files', () => {
+    it("a held candidate's accommodation file survives the nightly run; one not held is removed", async () => {
+      const held = await invite();
+      const free = await invite();
+      const decidedAt = new Date('2020-01-06T10:00:00Z');
+      const file = (i: { invitationId: string }) =>
+        inOrg(org.A.id, (tx) => tx.accommodationRequest.create({ data: { invitationId: i.invitationId, kinds: ['time'], approvedKinds: ['time'], status: 'approved', decidedBy: users.adminA, decidedAt, evidencePath: `local-blob:accommodation/${i.invitationId}.pdf`, evidenceName: 'note.pdf', evidenceType: 'application/pdf' } }));
+      const [h, f] = [await file(held), await file(free)];
+      await api('adminA', 'put', `/hiring/candidates/${held.candidateId}/legal-hold`).send({ on: true, reason: 'Dispute raised by the candidate on 3 Nov 2026.' }).expect(200);
+      await adminApp.get(ProctoringRetentionService).pruneAccommodation();
+      const path = (id: string) => inOrg(org.A.id, async (tx) => (await tx.accommodationRequest.findUniqueOrThrow({ where: { id } })).evidencePath);
+      expect(await path(h.id)).toBe(`local-blob:accommodation/${held.invitationId}.pdf`);
+      expect(await path(f.id)).toBeNull();
+    });
+  });
+
+  describe('review: walk-in registration never returns the link', () => {
+    it('a new and an already-invited email get the same answer; the new link goes by email and the old one stops working', async () => {
+      const exam = (await api('adminA', 'post', '/exams').send({ title: `WI ${run}` }).expect(201)).body.id as string;
+      const section = (await api('adminA', 'post', `/exams/${exam}/sections`).send({ title: 'Java' }).expect(201)).body.id;
+      await request(http).put(`/api/v1/exams/${exam}/sections/${section}/questions`).set('Authorization', `Bearer ${token.adminA}`).send({ questionIds: [ids.q] }).expect(200);
+      await api('adminA', 'post', `/exams/${exam}/publish`).expect(201);
+      await inOrg(org.A.id, (tx) => tx.exam.update({ where: { id: exam }, data: { walkInEnabled: true } }));
+      const email = adminApp.get(EmailService) as unknown as { send: jest.Mock };
+      const register = (address: string) => request(http).post(`/api/v1/public/walk-in/${org.A.slug}/register`).send({ examId: exam, name: 'Meera Iyer', email: address });
+      const linkTo = async (address: string) => {
+        for (let i = 0; i < 50 && !email.send.mock.calls.some((c) => c[0].to === address); i++) await new Promise((r) => setTimeout(r, 100));
+        const html = email.send.mock.calls.filter((c) => c[0].to === address).at(-1)![0].html as string;
+        return /token=([0-9a-f]{64})/.exec(html)![1]!;
+      };
+      const address = `w-${randomUUID().slice(0, 8)}@pp.test`;
+      const first = await register(address);
+      const firstLink = await linkTo(address);
+      email.send.mockClear();
+      const again = await register(address);
+      const other = await register(`w-${randomUUID().slice(0, 8)}@pp.test`);
+      expect([first.status, again.status, other.status]).toEqual([201, 201, 201]);
+      expect(first.body).toEqual({ token: null });
+      expect(again.body).toEqual(first.body);
+      expect(other.body).toEqual(first.body);
+      const secondLink = await linkTo(address);
+      expect(secondLink).not.toBe(firstLink);
+      await redeem(firstLink).expect(404);
+      await redeem(secondLink).expect(200);
     });
   });
 

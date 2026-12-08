@@ -1,4 +1,6 @@
-import type { Prisma } from '@prisma/client';
+import { createHash } from 'crypto';
+import { ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type { ExamProctoringConfig } from './proctoring-config';
 
 // Answer 3193 (8 Dec 2026): what the candidate agrees to before a monitored test, said exactly as it happens, and the
@@ -35,14 +37,20 @@ export function aiReviewerOf(org: { aiProvider: string | null; aiBaseUrl: string
 /** Pictures or screenshots go to the AI model on this test. */
 export const aiReviewOn = (c: ExamProctoringConfig) => c.webcamAiAnalysisEnabled || c.screenCaptureEnabled;
 
-export function consentRows(c: ExamProctoringConfig, ai: AiReviewer, faceMatching: boolean): ConsentRow[] {
+/**
+ * `ai` is null when the company has no AI set up (nothing is sent). Security review (8 Dec 2026): on a monitored test the
+ * activity timeline (the browser and code editor activity, no pictures) also goes to the AI model, so the row is shown
+ * whenever the test is monitored and AI is set up, saying exactly what is sent.
+ */
+export function consentRows(c: ExamProctoringConfig, ai: AiReviewer | null, faceMatching: boolean): ConsentRow[] {
   const sent = [c.webcamAiAnalysisEnabled ? 'webcam pictures' : null, c.screenCaptureEnabled ? 'screenshots' : null].filter(Boolean).join(' and ');
-  const where = ai.country ? `${ai.name} (${ai.country})` : `${ai.name} (country not stated by your company)`;
+  const where = ai?.country ? `${ai.name} (${ai.country})` : `${ai?.name} (country not stated by your company)`;
+  const what = sent ? `Your ${sent} and your activity during the test (the browser and code editor activity below) are` : 'Your activity during the test (the browser and code editor activity below, no pictures) is';
   return [
     { what: 'Camera', how: c.webcamEnabled ? 'Snapshots and checks that your face is in view' : 'Not used for this test', on: c.webcamEnabled },
     { what: 'Screen', how: c.screenCaptureEnabled ? 'Screenshots of your whole screen about every minute, and when a rule is broken' : 'Not recorded', on: c.screenCaptureEnabled },
-    ...(aiReviewOn(c)
-      ? [{ what: 'AI review', how: `Your ${sent} are checked by an AI model from ${where}. A person reviews every flag before anything is decided.`, on: true }]
+    ...(ai && (c.enableAntiCheating || aiReviewOn(c))
+      ? [{ what: 'AI review', how: `${what} checked by an AI model from ${where}. A person reviews every flag before anything is decided.`, on: true }]
       : []),
     { what: 'Browser activity', how: 'Tab switches, leaving full screen, copy and paste, right-click, developer tools', on: true },
     { what: 'Code editor activity', how: 'Paste sizes and typing amounts in code answers', on: true },
@@ -61,13 +69,40 @@ export function consentRows(c: ExamProctoringConfig, ai: AiReviewer, faceMatchin
 /** The notice text stored with the agreement: every row as the candidate read it. */
 export const consentText = (rows: readonly ConsentRow[]) => rows.map((r) => `${r.what}: ${r.how}`).join('\n');
 
+/** The notice text's fingerprint: the preview sends it, Start sends it back, so the text agreed to is the text stored. */
+export const consentHash = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+
+type Notice = { id: string; version: number };
+
 /**
- * Records the agreement: the latest 'proctoring' notice when its text is the same, else a new version of it; then the
- * candidate's consent row. Returns the consent id (kept on the attempt).
+ * The company's 'proctoring' notice with exactly this text, created when no notice has it. Runs in its own short
+ * transactions before Start's (many candidates start at once). Makers take the company's notice lock and look again
+ * before adding the next version, so one text is one notice; a version clash (should the lock be bypassed) retries.
  */
-export async function recordProctoringConsent(tx: Prisma.TransactionClient, organizationId: string, candidateId: string, text: string): Promise<string> {
-  const latest = await tx.consentNotice.findFirst({ where: { organizationId, purpose: 'proctoring' }, orderBy: { version: 'desc' } });
-  const notice = latest && latest.text === text ? latest : await tx.consentNotice.create({ data: { organizationId, purpose: 'proctoring', version: (latest?.version ?? 0) + 1, text } });
+export async function proctoringNotice(run: <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) => Promise<T>, organizationId: string, text: string): Promise<Notice> {
+  const where = { organizationId, purpose: 'proctoring', text };
+  const select = { id: true, version: true };
+  for (let i = 0; i < 5; i++) {
+    const found = await run((tx) => tx.consentNotice.findFirst({ where, orderBy: { version: 'desc' }, select }));
+    if (found) return found;
+    try {
+      return await run(async (tx) => {
+        // One maker at a time per company: another start may have made this text's notice since the read above.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`consent-notice:${organizationId}`}, 0))`;
+        const made = await tx.consentNotice.findFirst({ where, orderBy: { version: 'desc' }, select });
+        if (made) return made;
+        const latest = await tx.consentNotice.findFirst({ where: { organizationId, purpose: 'proctoring' }, orderBy: { version: 'desc' }, select: { version: true } });
+        return tx.consentNotice.create({ data: { organizationId, purpose: 'proctoring', version: (latest?.version ?? 0) + 1, text }, select });
+      });
+    } catch (e) {
+      if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
+    }
+  }
+  throw new ConflictException('Many tests are starting at once. Press Start again.');
+}
+
+/** The candidate's agreement to that notice. Returns the consent id (kept on the attempt). */
+export async function recordProctoringConsent(tx: Prisma.TransactionClient, organizationId: string, candidateId: string, notice: Notice): Promise<string> {
   const row = await tx.candidateConsent.create({ data: { organizationId, candidateId, noticeId: notice.id, purpose: 'proctoring', version: notice.version, source: 'assessment' } });
   return row.id;
 }

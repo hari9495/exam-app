@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { BadRequestException, ForbiddenException, HttpException, HttpStatus, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { AttemptService } from './attempt.service';
 import {
   TenantPrismaService,
@@ -16,6 +16,7 @@ import { AttemptSettlementService } from '../grading/attempt-settlement.service'
 import { MonitoringGateway } from '../monitoring/monitoring.gateway';
 import { LeaderboardService } from '../leaderboard/leaderboard.service';
 import { getProctoringEventSeverity } from './proctoring-severity';
+import { consentHash } from './proctoring-consent';
 import { PistonClient } from '../code-execution/piston-client';
 import { PistonRuntimesService } from '../code-execution/piston-runtimes.service';
 import { RunLimiter } from '../code-execution/run-limiter';
@@ -32,6 +33,8 @@ const withNotice = <T,>(tx: T): T => {
   const t = tx as Record<string, unknown>;
   if (!('consentNotice' in t)) t.consentNotice = { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'notice-1', version: 1 }) };
   if (!('candidateConsent' in t)) t.candidateConsent = { create: jest.fn().mockResolvedValue({ id: 'consent-1' }), findFirst: jest.fn().mockResolvedValue({ id: 'consent-1' }) };
+  // The consent notice is made under the company's notice lock (an advisory lock).
+  if (!('$executeRaw' in t)) t.$executeRaw = jest.fn().mockResolvedValue(1);
   if (!('organization' in t)) t.organization = { findUnique: jest.fn().mockResolvedValue(null) };
   return tx;
 };
@@ -253,6 +256,7 @@ describe('AttemptService', () => {
           // AS-2 (answer 2008): no company value, so the default retention.
           evidenceRetentionDays: 30,
           consentRows: expect.any(Array),
+          consentHash: expect.stringMatching(/^[0-9a-f]{64}$/),
         },
         schedulingWindowState: null,
         sections: [
@@ -1115,11 +1119,11 @@ describe('AttemptService', () => {
     // test's tx.attempt.findUnique mock (null == "no existing attempt", or an existing row for the
     // resume path) governs both calls consistently, exactly like production reading the same row
     // twice outside vs. inside the write transaction.
+    // Start reads the invitation, then runs several short scoped transactions (quota check, the consent notice, Start).
     function mockBootstrapThenScoped(scopedTx: unknown, invitation: unknown = invitationRecord) {
       tenantPrisma.forTenant
         .mockImplementationOnce(() => Promise.resolve(invitation))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(scopedTx)))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(scopedTx)));
+        .mockImplementation((_ctx, fn) => fn(withNotice(scopedTx)));
     }
 
     it('creates a new attempt snapshotting the question order and section structure when none exists', async () => {
@@ -1343,8 +1347,7 @@ describe('AttemptService', () => {
       };
       tenantPrisma.forTenant
         .mockImplementationOnce(() => Promise.resolve({ ...invitationRecord, exam: randomizedExam }))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(tx)))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(tx)));
+        .mockImplementation((_ctx, fn) => fn(withNotice(tx)));
 
       await service.start(session, { consent: true });
 
@@ -1422,13 +1425,13 @@ describe('AttemptService', () => {
       await service.start(session, { consent: true });
 
       const text = tx.consentNotice.create.mock.calls[0][0].data.text as string;
-      expect(tx.consentNotice.create).toHaveBeenCalledWith({ data: expect.objectContaining({ organizationId: 'org-1', purpose: 'proctoring', version: 1 }) });
+      expect(tx.consentNotice.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ organizationId: 'org-1', purpose: 'proctoring', version: 1 }) }));
       expect(text).toContain('Browser activity: Tab switches');
       expect(tx.candidateConsent.create).toHaveBeenCalledWith({ data: { organizationId: 'org-1', candidateId: 'cand-1', noticeId: 'notice-1', purpose: 'proctoring', version: 1, source: 'assessment' } });
       expect(tx.attempt.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ proctoringConsentId: 'consent-9' }) }));
     });
 
-    it('reuses the latest proctoring notice when its text is unchanged (no new version)', async () => {
+    it('reuses the proctoring notice that has the same text (no new version)', async () => {
       const tx = {
         attempt: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'in_progress' }) },
         examSection: { findMany: jest.fn().mockResolvedValue([]) },
@@ -1449,6 +1452,26 @@ describe('AttemptService', () => {
 
       expect(tx.consentNotice.create).not.toHaveBeenCalled();
       expect(tx.candidateConsent.create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ noticeId: 'notice-1', version: 1 }) });
+    });
+
+    // Security review (8 Dec 2026): the text agreed to is the text stored; a change since the page was shown refuses Start.
+    it('refuses Start with CONSENT_CHANGED when the rows changed after the page was shown, and starts when they match', async () => {
+      const tx = {
+        attempt: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'in_progress' }) },
+        examSection: { findMany: jest.fn().mockResolvedValue([]) },
+        candidateConsent: { create: jest.fn().mockResolvedValue({ id: 'consent-9' }) },
+        organization: { findUnique: jest.fn().mockResolvedValue({ aiProvider: 'anthropic', aiBaseUrl: null }) },
+      };
+      mockBootstrapThenScoped(tx);
+      const err = await service.start(session, { consent: true, consentHash: 'a'.repeat(64) }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ConflictException);
+      expect((err as ConflictException).getResponse()).toEqual(expect.objectContaining({ code: 'CONSENT_CHANGED' }));
+      expect(tx.attempt.create).not.toHaveBeenCalled();
+      expect(tx.candidateConsent.create).not.toHaveBeenCalled();
+
+      mockBootstrapThenScoped(tx);
+      const text = (tx as unknown as { consentNotice: { create: jest.Mock } }).consentNotice.create.mock.calls[0][0].data.text as string;
+      await expect(service.start(session, { consent: true, consentHash: consentHash(text) })).resolves.toEqual({ id: 'attempt-1', status: 'in_progress' });
     });
 
     it('records no consent row when the candidate did not agree', async () => {
@@ -1541,7 +1564,7 @@ describe('AttemptService', () => {
       };
       tenantPrisma.forTenant
         .mockImplementationOnce(() => Promise.resolve({ ...invitationRecord, exam: nonProctoredExam }))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(tx)));
+        .mockImplementation((_ctx, fn) => fn(withNotice(tx)));
 
       const result = await service.start(session, { consent: true });
 
@@ -1575,8 +1598,7 @@ describe('AttemptService', () => {
     function mockRestrictedInvitation(tx: unknown, allowedIpRange: string | null) {
       tenantPrisma.forTenant
         .mockImplementationOnce(() => Promise.resolve({ ...invitationRecord, exam: { ...exam, allowedIpRange } }))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(tx)))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(tx)));
+        .mockImplementation((_ctx, fn) => fn(withNotice(tx)));
     }
 
     it('blocks redeem from a disallowed IP with the observed IP in the message, and audit-logs it', async () => {
@@ -1673,8 +1695,7 @@ describe('AttemptService', () => {
     function mockInvitationWithExam(scopedTx: unknown, scheduledExam: Record<string, unknown>) {
       tenantPrisma.forTenant
         .mockImplementationOnce(() => Promise.resolve({ ...invitationRecord, exam: scheduledExam }))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(scopedTx)))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(scopedTx)));
+        .mockImplementation((_ctx, fn) => fn(withNotice(scopedTx)));
     }
 
     function mockInvitationWithExamAndLogo(scopedTx: unknown, scheduledExam: Record<string, unknown>) {
@@ -1701,6 +1722,7 @@ describe('AttemptService', () => {
           proctoring: { enableAntiCheating: true, webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
           evidenceRetentionDays: 30,
           consentRows: expect.any(Array),
+          consentHash: expect.stringMatching(/^[0-9a-f]{64}$/),
         },
         schedulingWindowState: 'not_open',
         sections: [],
@@ -4388,8 +4410,7 @@ describe('AttemptService', () => {
       const tx = { attempt: { findUnique: jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'in_progress' }) } };
       tenantPrisma.forTenant
         .mockImplementationOnce(() => Promise.resolve(lockdownInvitation))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(tx)))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(tx)));
+        .mockImplementation((_ctx, fn) => fn(withNotice(tx)));
 
       const result = await service.start({ invitationId: 'inv-1' }, { consent: true }, '', {
         configKeyHash: requestConfigKeyHash(requestUrl, configKey),
@@ -4411,8 +4432,7 @@ describe('AttemptService', () => {
 
     it('does not demand SEB when the exam has lockdown off', async () => {
       const tx = { attempt: { findUnique: jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'in_progress' }) } };
-      mockBootstrapThenScoped(tx);
-      tenantPrisma.forTenant.mockImplementationOnce((_ctx, fn) => fn(withNotice(tx)));
+      tenantPrisma.forTenant.mockImplementationOnce(() => Promise.resolve(invitationRecord)).mockImplementation((_ctx, fn) => fn(withNotice(tx)));
 
       const result = await service.start({ invitationId: 'inv-1' }, { consent: true }, '', {
         configKeyHash: undefined,

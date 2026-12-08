@@ -55,6 +55,7 @@ export default function CandidateWelcomePage() {
   }
 
   const proctoring = current.exam.proctoring;
+  const consentHash = current.exam.consentHash;
   // UX-only detection -- SEB's user agent contains "SEB/x.y". The server independently
   // verifies the SEB ConfigKey hash on /attempt/start, so spoofing this string only gets a
   // candidate as far as a rejected start.
@@ -178,7 +179,7 @@ export default function CandidateWelcomePage() {
     setScreenShareUnsupported(false);
 
     try {
-      await startAttempt.mutateAsync();
+      await startAttempt.mutateAsync(consentHash);
       // Only now does an attempt exist to hang the enrolment row off. Best-effort on purpose:
       // if this POST fails the candidate is already in the exam and stays in it, unenrolled --
       // a candidate must never be stuck. (Under require_enrolment they never reached this

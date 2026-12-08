@@ -129,7 +129,8 @@ describe('Assessments AS-3 part 2: campus kit', () => {
   describe('public registration', () => {
     it('an eligible student gets a link and a registration tied to the invitation', async () => {
       const res = (await register(student('s1', { rollNumber: '21CS140' })).expect(201)).body;
-      expect(typeof res.token).toBe('string');
+      // Security review (8 Dec 2026): the link goes only by email, never in this public answer.
+      expect(res).toEqual({ token: null });
       const r = await reg(`s1-${run}@college.test`);
       expect([r.eligible, r.institutionId, r.invitationId != null]).toEqual([true, ids.cit, true]);
     });

@@ -1,4 +1,4 @@
-import { IsBoolean, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, Matches } from 'class-validator';
 
 export class StartAttemptDto {
   @IsOptional()
@@ -8,4 +8,9 @@ export class StartAttemptDto {
   @IsOptional()
   @IsBoolean()
   consent?: boolean;
+
+  /** The consentHash the page was shown with; Start refuses with CONSENT_CHANGED when the text has changed since. */
+  @IsOptional()
+  @Matches(/^[0-9a-f]{64}$/)
+  consentHash?: string;
 }

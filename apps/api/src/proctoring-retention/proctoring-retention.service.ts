@@ -107,7 +107,7 @@ export class ProctoringRetentionService {
     try {
       const [days, rows] = await this.tenantPrisma.forTenant(superAdmin, async (tx) => [
         await retentionByCompany(tx),
-        await tx.accommodationRequest.findMany({ where: { evidencePath: { not: null }, status: { not: 'pending' }, decidedAt: { lt: retentionCutoff(now, RETENTION_MIN_DAYS) } }, select: { id: true, evidencePath: true, decidedAt: true, organizationId: true }, take: 500 }),
+        await tx.accommodationRequest.findMany({ where: { evidencePath: { not: null }, status: { not: 'pending' }, decidedAt: { lt: retentionCutoff(now, RETENTION_MIN_DAYS) }, invitation: { candidate: { legalHoldAt: null } } }, select: { id: true, evidencePath: true, decidedAt: true, organizationId: true }, take: 500 }),
       ] as const);
       const due = rows.filter((r) => r.decidedAt && pastRetention(r.decidedAt, r.organizationId, days, now));
       if (!due.length) return 0;

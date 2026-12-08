@@ -15,6 +15,7 @@ describe('WalkInService', () => {
   let audit: { record: jest.Mock };
   let integrationEvents: { emit: jest.Mock };
   let emailService: { send: jest.Mock };
+  let linkSent: () => Promise<string>;
   let blobStorage: { signIfOurs: jest.Mock };
   let pipelineService: { upsertDriveEntry: jest.Mock };
 
@@ -24,6 +25,11 @@ describe('WalkInService', () => {
     audit = { record: jest.fn() };
     integrationEvents = { emit: jest.fn() };
     emailService = { send: jest.fn().mockResolvedValue({ success: true }) };
+    // Security review (8 Dec 2026): the link is never in the answer, only in the email (sent after the answer).
+    linkSent = async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      return /token=([0-9a-f]{64})/.exec(emailService.send.mock.calls.at(-1)![0].html as string)![1]!;
+    };
     // Passes the value through unchanged by default, matching signIfOurs' real behavior for a
     // null logoPath or an unconfigured storage account.
     blobStorage = { signIfOurs: jest.fn((value) => Promise.resolve(value)) };
@@ -149,8 +155,8 @@ describe('WalkInService', () => {
         // not enter the recruiter-facing email lifecycle (no "In queue" badge).
         expect.objectContaining({ data: expect.objectContaining({ examId: 'exam-1', candidateId: 'cand-1', source: 'walk_in', emailStatus: 'none' }) }),
       );
-      expect(result).toEqual({ token: expect.stringMatching(/^[0-9a-f]{64}$/) });
-      expect(tx.invitation.create.mock.calls[0][0].data.token).toBe(createHash('sha256').update(result.token as string).digest('hex'));
+      expect(result).toEqual({ token: null });
+      expect(tx.invitation.create.mock.calls[0][0].data.token).toBe(createHash('sha256').update(await linkSent()).digest('hex'));
       expect(integrationEvents.emit).toHaveBeenCalledWith(
         'org-1',
         'invitation.created',
@@ -173,7 +179,7 @@ describe('WalkInService', () => {
           to: 'alice@test.com',
           organizationId: 'org-1',
           subject: 'Your Backend Round assessment - link and instructions',
-          html: expect.stringContaining(`token=${result.token}`),
+          html: expect.stringMatching(/token=[0-9a-f]{64}/),
         }),
       );
       // Same branded layout as recruiter invitations, not the old bare link-only note.
@@ -222,8 +228,8 @@ describe('WalkInService', () => {
         create: { organizationId: 'org-1', email: 'alice@test.com', name: 'Alice', phone: undefined },
         update: { deletedAt: null, deletedByUserId: null },
       });
-      expect(result).toEqual({ token: expect.stringMatching(/^[0-9a-f]{64}$/) });
-      expect(tx.invitation.create.mock.calls[0][0].data.token).toBe(createHash('sha256').update(result.token as string).digest('hex'));
+      expect(result).toEqual({ token: null });
+      expect(tx.invitation.create.mock.calls[0][0].data.token).toBe(createHash('sha256').update(await linkSent()).digest('hex'));
     });
 
     it('signs a private-container logo URL before embedding it in the walk-in email, with a long TTL that outlasts the send-to-open delay', async () => {
@@ -281,6 +287,7 @@ describe('WalkInService', () => {
         invitation: {
           findFirst: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token' }),
           create: jest.fn(),
+          update: jest.fn(),
         },
       };
       tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
@@ -295,9 +302,12 @@ describe('WalkInService', () => {
         expect.objectContaining({ update: { deletedAt: null, deletedByUserId: null } }),
       );
       expect(result).toEqual({ token: null });
-      // Answer 3201: the raw token of an existing invitation is not kept, so nothing is returned or re-sent.
-      await new Promise((resolve) => setImmediate(resolve));
-      expect(emailService.send).not.toHaveBeenCalled();
+      // Security review: the same answer as a new registration; a new link replaces the old one and goes only to the
+      // email on file (the old link stops working).
+      const raw = await linkSent();
+      expect(tx.invitation.update).toHaveBeenCalledWith({ where: { id: 'inv-1' }, data: { token: createHash('sha256').update(raw).digest('hex') } });
+      expect(emailService.send).toHaveBeenCalledTimes(1);
+      expect(emailService.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'alice@test.com' }));
       // Not a new candidate -- only invitation.created should fire, no candidate.applied.
       expect(integrationEvents.emit).toHaveBeenCalledTimes(1);
       expect(integrationEvents.emit).toHaveBeenCalledWith('org-1', 'invitation.created', expect.anything());
@@ -462,7 +472,9 @@ describe('WalkInService', () => {
 
       const result = await service.register('demo-org', dto);
 
-      expect(tx.invitation.update).not.toHaveBeenCalled();
+      // Only the new link is written; the drive stamp stays.
+      expect(tx.invitation.update).toHaveBeenCalledTimes(1);
+      expect(tx.invitation.update).toHaveBeenCalledWith({ where: { id: 'inv-1' }, data: { token: expect.stringMatching(/^[0-9a-f]{64}$/) } });
       expect(result).toEqual({ token: null });
     });
 
@@ -485,6 +497,7 @@ describe('WalkInService', () => {
         invitation: {
           findFirst: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token' }),
           create: jest.fn(),
+          update: jest.fn(),
         },
       };
       tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
@@ -516,6 +529,7 @@ describe('WalkInService', () => {
         invitation: {
           findFirst: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token' }),
           create: jest.fn(),
+          update: jest.fn(),
         },
       };
       tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
@@ -560,7 +574,7 @@ describe('WalkInService', () => {
         expect.objectContaining({ data: expect.objectContaining({ candidateId: 'cand-1', source: 'walk_in' }) }),
       );
       expect(tx.candidate.update).not.toHaveBeenCalled();
-      expect(result).toEqual({ token: expect.stringMatching(/^[0-9a-f]{64}$/) });
+      expect(result).toEqual({ token: null });
     });
 
     describe('register — consent', () => {
@@ -598,6 +612,7 @@ describe('WalkInService', () => {
           invitation: {
             findFirst: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token' }),
             create: jest.fn(),
+            update: jest.fn(),
           },
         };
         tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
@@ -640,8 +655,8 @@ describe('WalkInService', () => {
 
         const result = await service.register('demo-org', dto);
 
-        expect(result).toEqual({ token: expect.stringMatching(/^[0-9a-f]{64}$/) });
-      expect(tx.invitation.create.mock.calls[0][0].data.token).toBe(createHash('sha256').update(result.token as string).digest('hex'));
+        expect(result).toEqual({ token: null });
+      expect(tx.invitation.create.mock.calls[0][0].data.token).toBe(createHash('sha256').update(await linkSent()).digest('hex'));
         expect(tx.candidate.upsert.mock.calls[0][0].create.consentedAt).toBeUndefined();
         expect(tx.candidate.upsert.mock.calls[0][0].update.consentedAt).toBeUndefined();
       });
@@ -663,8 +678,8 @@ describe('WalkInService', () => {
 
         const result = await service.register('demo-org', dto);
 
-        expect(result).toEqual({ token: expect.stringMatching(/^[0-9a-f]{64}$/) });
-      expect(tx.invitation.create.mock.calls[0][0].data.token).toBe(createHash('sha256').update(result.token as string).digest('hex'));
+        expect(result).toEqual({ token: null });
+      expect(tx.invitation.create.mock.calls[0][0].data.token).toBe(createHash('sha256').update(await linkSent()).digest('hex'));
         expect(tx.candidate.upsert.mock.calls[0][0].create.consentedAt).toBeUndefined();
         expect(tx.candidate.upsert.mock.calls[0][0].update.consentedAt).toBeUndefined();
       });
@@ -717,6 +732,7 @@ describe('WalkInService', () => {
           invitation: {
             findFirst: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token' }),
             create: jest.fn(),
+            update: jest.fn(),
           },
         };
         tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));

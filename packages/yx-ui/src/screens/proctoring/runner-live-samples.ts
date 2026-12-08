@@ -50,7 +50,7 @@ export const LIVE_CONSENT: LiveConsent = {
   rows: [
     { what: 'Camera', how: 'Snapshots and checks that your face is in view', on: true },
     { what: 'Screen', how: 'Screenshots of your whole screen about every minute, and when a rule is broken', on: true },
-    { what: 'AI review', how: 'Your webcam pictures and screenshots are checked by an AI model from Anthropic (United States). A person reviews every flag before anything is decided.', on: true },
+    { what: 'AI review', how: 'Your webcam pictures and screenshots and your activity during the test (the browser and code editor activity below) are checked by an AI model from Anthropic (United States). A person reviews every flag before anything is decided.', on: true },
     { what: 'Browser activity', how: 'Tab switches, leaving full screen, copy and paste, right-click, developer tools', on: true },
     { what: 'Code editor activity', how: 'Paste sizes and typing amounts in code answers', on: true },
     { what: 'Photo check', how: 'A photo at the start; a person compares it with you if your identity needs checking', on: true },

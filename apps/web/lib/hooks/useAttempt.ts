@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { candidateApiFetch } from '../candidate-api-client';
+import { CandidateApiError, candidateApiFetch } from '../candidate-api-client';
 import { useCandidateAuth } from '../candidate-auth-context';
 import { useToast } from '../../components/ui';
 import { isRetryableError, withRetry } from '../retry';
@@ -39,8 +39,13 @@ export function useStartAttempt() {
   const { accessToken } = useCandidateAuth();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => candidateApiFetch('/attempt/start', { method: 'POST', body: JSON.stringify({ consent: true }) }, accessToken ?? undefined),
+    // The consent text's fingerprint from the page goes back with the agreement; a 409 (CONSENT_CHANGED) means the text
+    // changed since, so the page fetches it again and the candidate reads the new rows before agreeing.
+    mutationFn: (consentHash?: string) => candidateApiFetch('/attempt/start', { method: 'POST', body: JSON.stringify({ consent: true, ...(consentHash ? { consentHash } : {}) }) }, accessToken ?? undefined),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['attempt', 'current'] }),
+    onError: (e) => {
+      if (e instanceof CandidateApiError && e.status === 409) void queryClient.invalidateQueries({ queryKey: ['attempt', 'current'] });
+    },
   });
 }
 

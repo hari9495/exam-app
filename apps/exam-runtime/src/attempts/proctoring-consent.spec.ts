@@ -20,23 +20,31 @@ const row = (c: ExamProctoringConfig, what: string, face = false) => consentRows
 describe('proctoring consent rows (answer 3193)', () => {
   it('adds the AI review row when webcam AI is on, naming the provider, its country and the human review', () => {
     expect(row({ ...base, webcamAiAnalysisEnabled: true }, 'AI review')?.how).toBe(
-      'Your webcam pictures are checked by an AI model from Anthropic (United States). A person reviews every flag before anything is decided.',
+      'Your webcam pictures and your activity during the test (the browser and code editor activity below) are checked by an AI model from Anthropic (United States). A person reviews every flag before anything is decided.',
     );
   });
 
   it('adds the AI review row when screen capture is on, and says screenshots are taken about every minute', () => {
     const c = { ...base, screenCaptureEnabled: true };
-    expect(row(c, 'AI review')?.how).toContain('Your screenshots are checked by an AI model');
+    expect(row(c, 'AI review')?.how).toContain('Your screenshots and your activity during the test (the browser and code editor activity below) are checked by an AI model');
     expect(row(c, 'Screen')?.how).toBe('Screenshots of your whole screen about every minute, and when a rule is broken');
   });
 
   it('names both when both are on', () => {
-    expect(row({ ...base, webcamAiAnalysisEnabled: true, screenCaptureEnabled: true }, 'AI review')?.how).toContain('Your webcam pictures and screenshots are checked');
+    expect(row({ ...base, webcamAiAnalysisEnabled: true, screenCaptureEnabled: true }, 'AI review')?.how).toContain('Your webcam pictures and screenshots and your activity during the test');
   });
 
-  it('has no AI review row when neither webcam AI nor screen capture is on', () => {
-    expect(row(base, 'AI review')).toBeUndefined();
+  // Security review (8 Dec 2026): the activity timeline goes to the AI model on every monitored test.
+  it('says only the activity timeline (no pictures) goes to the AI model when webcam AI and screen capture are off', () => {
+    expect(row(base, 'AI review')?.how).toBe(
+      'Your activity during the test (the browser and code editor activity below, no pictures) is checked by an AI model from Anthropic (United States). A person reviews every flag before anything is decided.',
+    );
     expect(row(base, 'Screen')?.how).toBe('Not recorded');
+  });
+
+  it('has no AI review row when the company has no AI set up, or the test is not monitored', () => {
+    expect(consentRows({ ...base, webcamAiAnalysisEnabled: true }, null, false).find((r) => r.what === 'AI review')).toBeUndefined();
+    expect(row({ ...base, enableAntiCheating: false }, 'AI review')).toBeUndefined();
   });
 
   it("names a company's own OpenAI-compatible service by its host and says the country is not stated", () => {
