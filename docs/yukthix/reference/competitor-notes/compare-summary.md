@@ -1345,3 +1345,6 @@ Design note: `proctoring-design.md` (docs/yukthix-portals-design). 10 answers we
   2. **HR questions about company numbers** (joiners this month, headcount, leave taken), only from reports the person can already open; same row limits and redaction as the report builder; never pay figures.
   3. **Approve or reject from the chat** for managers, as a card the manager checks and confirms, calling the same approvals engine; built last because it is the riskiest. Never pay, payroll or offer approvals from chat.
   The rules in the action agent (cards only, own-session, no pay figures, audit of every confirm) carry over to all three.
+
+## Design-live batch 1 (8 Dec 2026)
+- 3204: retire three phone screens as duplicates of live designed phone screens: MobileDocumentsScreen (live: PPL-30 MyDocumentsPhone on /yx/me/documents), MobileTimesheetApprovalsScreen (live: PRJ-02 TimesheetApprovalsPhone on /yx/projects/approvals), MobileCustomRequestScreen (live: PLT-05 RequestSheetPhone on /yx/me/requests/new/[id]). Founder: "yes".
