@@ -330,7 +330,7 @@ export class InvitationsService {
   async list(
     context: TenantContext,
     examId: string,
-  ): Promise<(Omit<Invitation, 'token' | 'organizationId'> & { candidate: Candidate; attempt: { id: string; status: string } | null })[]> {
+  ): Promise<(Omit<Invitation, 'token' | 'organizationId' | 'linkSentAt'> & { candidate: Candidate; attempt: { id: string; status: string } | null })[]> {
     return this.tenantPrisma.forTenant(context, async (tx) => {
       const exam = await tx.exam.findFirst({ where: { id: examId, organizationId: context.organizationId as string } });
       if (!exam) {
@@ -390,6 +390,7 @@ export class InvitationsService {
           expiresAt: resolveInvitationExpiry(existing.exam),
           emailStatus: 'pending',
           resendCount: { increment: 1 },
+          linkSentAt: new Date(),
         },
       });
       return { invitation: { ...updated, token: raw }, exam: existing.exam, candidate: existing.candidate };

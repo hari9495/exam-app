@@ -56,6 +56,10 @@ export interface WalkInExamOption {
   walkInListed: boolean;
 }
 
+
+/** The walk-in form sends a new link to an already-invited email at most this often (security review, 8 Dec 2026). */
+const REISSUE_GAP_MS = 15 * 60 * 1000;
+
 @Injectable()
 export class WalkInService {
   private readonly logger = new Logger(WalkInService.name);
@@ -240,8 +244,9 @@ export class WalkInService {
       });
       if (liveInvitation) {
         // Security review (8 Dec 2026): registering again with an invited email gets a new link, emailed only to the
-        // address on file (as a resend); the old link stops working. The page's answer is the same either way.
-        const raw = await this.reissueLink(tx, liveInvitation.id);
+        // address on file (as a resend); the old link stops working. At most once in 15 minutes, so a stranger
+        // re-posting the form cannot keep killing a real candidate's link. The page's answer is the same either way.
+        const raw = await this.reissueLink(tx, liveInvitation);
         // Decision: a live invitation created before the drive started gets stamped too, so it
         // shows up under the drive's numbers -- it's still the same walk-in kiosk registration,
         // just re-hitting an unexpired token. An invitation already stamped (from an earlier
@@ -312,20 +317,30 @@ export class WalkInService {
     // The candidate registers from whatever device is at the walk-in kiosk (often a phone via
     // QR scan), which can't run the exam UI -- always emailing the link, instead of returning
     // it for an immediate same-device redirect, lets them open it later on a proper device.
-    this.dispatchWalkInEmail(org.id, exam, raw, candidate).catch((error) =>
-      this.logger.error(`Failed to dispatch walk-in email for invitation ${invitation.id}`, error as Error),
-    );
+    if (raw) {
+      this.dispatchWalkInEmail(org.id, exam, raw, candidate).catch((error) =>
+        this.logger.error(`Failed to dispatch walk-in email for invitation ${invitation.id}`, error as Error),
+      );
+    }
 
     // Security review (8 Dec 2026): this endpoint is public, so the link is never in the answer (it goes by email
     // only), and a new and an already-invited email get the same answer.
     return { token: null };
   }
 
-  /** A new link for an existing invitation (the old one stops working); the raw token goes only to the email on file. */
-  private async reissueLink(tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0], invitationId: string): Promise<string> {
+  /**
+   * A new link for an existing invitation (the old one stops working); the raw token goes only to the email on file.
+   * Null (nothing changes, nothing is sent) when a link went out less than REISSUE_GAP_MS ago; the conditional update
+   * keeps two registrations at the same moment to one new link.
+   */
+  private async reissueLink(tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0], invitation: { id: string }, now = new Date()): Promise<string | null> {
     const raw = generateToken();
-    await tx.invitation.update({ where: { id: invitationId }, data: { token: hashInvitationToken(raw) } });
-    return raw;
+    const due = new Date(now.getTime() - REISSUE_GAP_MS);
+    const res = await tx.invitation.updateMany({
+      where: { id: invitation.id, OR: [{ linkSentAt: null }, { linkSentAt: { lte: due } }] },
+      data: { token: hashInvitationToken(raw), linkSentAt: now },
+    });
+    return res.count ? raw : null;
   }
 
   private async linkRegistrant(tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0], registrantId: string | null, invitationId: string) {

@@ -171,8 +171,9 @@ export default function WalkInPage() {
           >
             <MailCheck size={28} className="text-status-success" />
             <p className="text-sm text-muted">
-              Check your email — we&apos;ve sent your exam link to <strong>{email}</strong>. Open it on the device
-              you&apos;ll use to take the exam.
+              {/* One wording in every case, so the page never shows whether this email was already registered. */}
+              Your exam link is on its way to <strong>{email}</strong>. Not there in 15 minutes? Check spam, or ask the
+              desk to resend it. Open it on the device you&apos;ll use to take the exam.
             </p>
           </motion.div>
         ) : (

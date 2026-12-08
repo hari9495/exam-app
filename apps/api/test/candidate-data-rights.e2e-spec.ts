@@ -6,6 +6,7 @@ import { bootAdminApp, bootRuntimeApp } from './dual-app';
 import { PrismaService, TenantPrismaService } from '@exam-platform/shared';
 import { EmailService } from '../src/email/email.service';
 import { asApproved } from './fixtures/approved-question';
+import { consentBody } from './fixtures/consent';
 
 describe('Candidate data subject rights (GDPR export + erasure)', () => {
   let adminApp: INestApplication;
@@ -122,7 +123,7 @@ describe('Candidate data subject rights (GDPR export + erasure)', () => {
       await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: inviteResponse.body.created[0].token }).expect(200)
     ).body.accessToken;
 
-    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${candidateAccessToken}`).send({ consent: true }).expect(201);
+    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${candidateAccessToken}`).send({ ...(await consentBody(runtimeHttp, candidateAccessToken)) }).expect(201);
     const correctOptionId = questionOptions.find((option) => option.text === '4')!.id;
     await request(runtimeHttp)
       .post('/api/v1/attempt/answer')

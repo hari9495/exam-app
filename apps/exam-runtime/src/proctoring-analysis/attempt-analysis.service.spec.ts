@@ -19,7 +19,8 @@ describe('AttemptAnalysisService', () => {
     proctoringConsentId: 'consent-1',
     invitation: { exam: { organizationId: 'org-1' } },
   };
-  const agreed = { findFirst: jest.fn().mockResolvedValue({ id: 'consent-1' }) };
+  const agreed = { findFirst: jest.fn().mockResolvedValue({ id: 'consent-1', noticeId: 'notice-1' }) };
+  const named = { findFirst: jest.fn().mockResolvedValue({ text: 'Camera: x\nAI review: checked by an AI model' }) };
 
   beforeEach(async () => {
     tenantPrisma = { forTenant: jest.fn() };
@@ -49,7 +50,7 @@ describe('AttemptAnalysisService', () => {
   });
 
   it('skips the LLM call and records skipped_clean when there are no proctoring events', async () => {
-    const readTx = { proctoringEvent: { findMany: jest.fn().mockResolvedValue([]) }, candidateConsent: agreed };
+    const readTx = { proctoringEvent: { findMany: jest.fn().mockResolvedValue([]) }, candidateConsent: agreed, consentNotice: named };
     const persistTx = { proctoringAnalysis: { upsert: jest.fn() } };
     tenantPrisma.forTenant
       .mockResolvedValueOnce(attemptWithExam)
@@ -88,9 +89,27 @@ describe('AttemptAnalysisService', () => {
     expect(persistTx.aiCreditUsage.create).not.toHaveBeenCalled();
   });
 
+  // Security review (8 Dec 2026): the test ran with no AI set up (no AI row agreed to); a key added later and a
+  // reanalyse still send nothing.
+  it('does not send the timeline when the agreement did not name the AI review', async () => {
+    const events = [{ eventType: 'tab_switch', severity: 'medium', occurredAt: new Date('2026-07-09T10:02:00Z') }];
+    const readTx = { proctoringEvent: { findMany: jest.fn().mockResolvedValue(events) }, candidateConsent: agreed, consentNotice: { findFirst: jest.fn().mockResolvedValue({ text: 'Camera: x\nBrowser activity: y' }) } };
+    const persistTx = { proctoringAnalysis: { upsert: jest.fn() }, aiCreditUsage: { create: jest.fn() } };
+    tenantPrisma.forTenant
+      .mockResolvedValueOnce(attemptWithExam)
+      .mockImplementationOnce((_ctx: unknown, fn: (tx: unknown) => unknown) => fn({ proctoringAnalysis: { upsert: jest.fn() } }))
+      .mockImplementationOnce((_ctx, fn) => fn(readTx))
+      .mockImplementationOnce((_ctx, fn) => fn(persistTx));
+
+    await service.analyze('attempt-1');
+
+    expect(proctoringRiskClient.assessRisk).not.toHaveBeenCalled();
+    expect(persistTx.proctoringAnalysis.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ status: 'skipped_no_consent' }) }));
+  });
+
   it('calls the LLM with elapsed-second timestamps and persists a completed analysis', async () => {
     const events = [{ eventType: 'tab_switch', severity: 'medium', occurredAt: new Date('2026-07-09T10:02:00Z') }];
-    const readTx = { proctoringEvent: { findMany: jest.fn().mockResolvedValue(events) }, candidateConsent: agreed };
+    const readTx = { proctoringEvent: { findMany: jest.fn().mockResolvedValue(events) }, candidateConsent: agreed, consentNotice: named };
     const persistTx = { proctoringAnalysis: { upsert: jest.fn() }, aiCreditUsage: { create: jest.fn() } };
     tenantPrisma.forTenant
       .mockResolvedValueOnce(attemptWithExam)
@@ -117,7 +136,7 @@ describe('AttemptAnalysisService', () => {
 
   it('never calls the provider and never writes an aiCreditUsage row when the org is over its AI credit quota', async () => {
     const events = [{ eventType: 'tab_switch', severity: 'medium', occurredAt: new Date('2026-07-09T10:02:00Z') }];
-    const readTx = { proctoringEvent: { findMany: jest.fn().mockResolvedValue(events) }, candidateConsent: agreed };
+    const readTx = { proctoringEvent: { findMany: jest.fn().mockResolvedValue(events) }, candidateConsent: agreed, consentNotice: named };
     const persistTx = { proctoringAnalysis: { upsert: jest.fn() }, aiCreditUsage: { create: jest.fn() } };
     tenantPrisma.forTenant
       .mockResolvedValueOnce(attemptWithExam)
@@ -141,7 +160,7 @@ describe('AttemptAnalysisService', () => {
   it('records skipped_no_ai_key -- not failed -- when the org has no AI key, and never calls the LLM', async () => {
     // Audit finding F2: 104 attempts at one org persisted as bare `failed` for a missing key.
     const events = [{ eventType: 'tab_switch', severity: 'medium', occurredAt: new Date('2026-07-09T10:02:00Z') }];
-    const readTx = { proctoringEvent: { findMany: jest.fn().mockResolvedValue(events) }, candidateConsent: agreed };
+    const readTx = { proctoringEvent: { findMany: jest.fn().mockResolvedValue(events) }, candidateConsent: agreed, consentNotice: named };
     const persistTx = { proctoringAnalysis: { upsert: jest.fn() } };
     tenantPrisma.forTenant
       .mockResolvedValueOnce(attemptWithExam)
@@ -162,7 +181,7 @@ describe('AttemptAnalysisService', () => {
 
   it('persists a failed analysis when the LLM client throws, and does not re-throw', async () => {
     const events = [{ eventType: 'tab_switch', severity: 'medium', occurredAt: new Date('2026-07-09T10:02:00Z') }];
-    const readTx = { proctoringEvent: { findMany: jest.fn().mockResolvedValue(events) }, candidateConsent: agreed };
+    const readTx = { proctoringEvent: { findMany: jest.fn().mockResolvedValue(events) }, candidateConsent: agreed, consentNotice: named };
     const persistTx = { proctoringAnalysis: { upsert: jest.fn() } };
     tenantPrisma.forTenant
       .mockResolvedValueOnce(attemptWithExam)

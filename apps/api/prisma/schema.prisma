@@ -1051,6 +1051,8 @@ model Invitation {
   reusedAt               DateTime?               @map("reused_at") @db.Timestamptz(3)
   /// AS-3 (PRC-07): a missed invitation is re-invited once, with a reason (10+ characters, a database check).
   reinvitedAt            DateTime?               @map("reinvited_at") @db.Timestamptz(3)
+  /// When the link was last sent (invite, resend, walk-in re-registration); the walk-in form re-sends at most every 15 minutes.
+  linkSentAt             DateTime?               @default(now()) @map("link_sent_at") @db.Timestamptz(3)
   reinviteReason         String?                 @map("reinvite_reason") @db.VarChar(500)
   exam                   Exam                    @relation(fields: [examId], references: [id], onDelete: Cascade)
   candidate              Candidate               @relation(fields: [candidateId], references: [id], onDelete: Cascade)

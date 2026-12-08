@@ -575,7 +575,7 @@ describe('InvitationsService', () => {
     expect(result).toEqual({ ...updated, token: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(resendTx.invitation.update).toHaveBeenCalledWith({
       where: { id: 'inv-1' },
-      data: { token: hashInvitationToken(result.token), expiresAt: expect.any(Date), emailStatus: 'pending', resendCount: { increment: 1 } },
+      data: { token: hashInvitationToken(result.token), expiresAt: expect.any(Date), emailStatus: 'pending', resendCount: { increment: 1 }, linkSentAt: expect.any(Date) },
     });
     expect(result.token).not.toBe('new-token');
 
@@ -606,7 +606,7 @@ describe('InvitationsService', () => {
 
     expect(tx.invitation.update).toHaveBeenCalledWith({
       where: { id: 'inv-1' },
-      data: { token: expect.any(String), expiresAt: new Date('2026-08-01T00:00:00.000Z'), emailStatus: 'pending', resendCount: { increment: 1 } },
+      data: { token: expect.any(String), expiresAt: new Date('2026-08-01T00:00:00.000Z'), emailStatus: 'pending', resendCount: { increment: 1 }, linkSentAt: expect.any(Date) },
     });
   });
 

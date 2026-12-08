@@ -692,7 +692,9 @@ export class AttemptService {
         throw new BadRequestException('You must consent to exam monitoring before starting.');
       }
       // The text changed since the page was shown (say the company changed its AI provider): show the new text first.
-      if (dto.consentHash !== undefined && dto.consentHash !== consentHash(consented)) {
+      // A monitored test also needs the fingerprint: without it nothing proves which text the candidate saw.
+      const proctored = resolveProctoringConfig(exam).enableAntiCheating;
+      if ((dto.consentHash === undefined && proctored) || (dto.consentHash !== undefined && dto.consentHash !== consentHash(consented))) {
         throw new ConflictException({ code: 'CONSENT_CHANGED', message: 'What this test records has changed. Read it again and agree to start.' });
       }
       const proctoringConsentId = await recordProctoringConsent(tx, organizationId, invitation.candidateId, notice);
@@ -2195,7 +2197,8 @@ export class AttemptService {
   private async consentRowsFor(tx: Prisma.TransactionClient, organizationId: string, exam: Parameters<typeof resolveProctoringConfig>[0]): Promise<ConsentRow[]> {
     // organizations has no row security (the AI key resolver reads it the same way).
     const org = await tx.organization.findUnique({ where: { id: organizationId }, select: { aiProvider: true, aiBaseUrl: true } });
-    // Nothing goes to an AI model when the company has none set up (the analysis skips it the same way).
+    // Nothing goes to an AI model when the company has none set up. Any lookup error fails closed: no AI row, so the
+    // agreement does not name AI review and proctoringConsentHeld keeps everything from AI later too.
     const aiReady = await this.aiApiKeyResolver.resolve(organizationId).then(() => true, () => false);
     return consentRows(resolveProctoringConfig(exam), aiReady ? aiReviewerOf(org) : null, this.faceEmbedder.isAvailable());
   }

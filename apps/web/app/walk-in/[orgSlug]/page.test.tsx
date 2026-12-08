@@ -80,6 +80,26 @@ describe('WalkInPage', () => {
     );
   });
 
+  // Security review (8 Dec 2026): one wording whether or not the email was already registered (or a new link was sent).
+  it('says the link is on its way, the same for every registration', async () => {
+    const mutate = jest.fn((_body: unknown, opts: { onSuccess: (res: { token: null }) => void }) => opts.onSuccess({ token: null }));
+    (useWalkInRegister as jest.Mock).mockReturnValue({ mutate, isPending: false });
+    (useWalkInExams as jest.Mock).mockReturnValue({
+      data: examsData([{ id: 'exam-1', title: 'Backend Round', durationMinutes: 60, walkInListed: true }]),
+      isLoading: false,
+      isError: false,
+    });
+    render(<WalkInPage />);
+    await userEvent.type(screen.getByLabelText('First Name'), 'Priya');
+    await userEvent.type(screen.getByLabelText('Last Name'), 'Sharma');
+    await userEvent.type(screen.getByLabelText('Email'), 'priya@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Email me my exam link' }));
+    expect(await screen.findByText(/Your exam link is on its way to/)).toHaveTextContent(
+      'Your exam link is on its way to priya@example.com. Not there in 15 minutes? Check spam, or ask the desk to resend it.',
+    );
+    expect(screen.queryByText(/we.ve sent your exam link/i)).not.toBeInTheDocument();
+  });
+
   it('blocks submission and shows an inline error for a malformed email', async () => {
     const mutate = jest.fn();
     (useWalkInRegister as jest.Mock).mockReturnValue({ mutate, isPending: false });

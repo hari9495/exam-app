@@ -32711,12 +32711,13 @@
                     "account": "No sign-in (public walk-in page); an email inbox you can read in the dev mailbox.",
                     "steps": [
                               "Register for a walk-in test with a new email.",
-                              "Register again with the same email.",
-                              "Open the link from the first email, then the link from the second."
+                              "Straight away, register again with the same email (twice).",
+                              "Open the link from the first email.",
+                              "As admin, open the test's Invitations list and use Send reminder on that invitation; open the new link, then the first link again."
                     ],
-                    "expected": "Steps 1 and 2 show the same confirmation (the link is only in the email). Step 3: the first link says the invitation link is invalid; the second signs in.",
+                    "expected": "Every registration shows the same confirmation: \"Your exam link is on its way to <email>. Not there in 15 minutes? Check spam, or ask the desk to resend it.\" Step 2 sends no new email and the first link still signs in (step 3); a re-registration only replaces the link once 15 minutes have passed since the last one went out. Step 4: the reminder brings a new link that signs in, and the first link now says the invitation link is invalid.",
                     "stories": [],
-                    "note": "Positive and negative. Automated: walk-in.service.spec.ts, proctoring-privacy.e2e-spec.ts (walk-in block).",
+                    "note": "Positive and negative. Automated: walk-in.service.spec.ts, proctoring-privacy.e2e-spec.ts (walk-in block, 15-minute rule with the sent time moved back), page.test.tsx (one wording).",
                     "status": "Not run",
                     "runs": [],
                     "ideas": []

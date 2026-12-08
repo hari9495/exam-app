@@ -287,6 +287,7 @@ describe('WalkInService', () => {
         invitation: {
           findFirst: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token' }),
           create: jest.fn(),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
           update: jest.fn(),
         },
       };
@@ -305,7 +306,10 @@ describe('WalkInService', () => {
       // Security review: the same answer as a new registration; a new link replaces the old one and goes only to the
       // email on file (the old link stops working).
       const raw = await linkSent();
-      expect(tx.invitation.update).toHaveBeenCalledWith({ where: { id: 'inv-1' }, data: { token: createHash('sha256').update(raw).digest('hex') } });
+      expect(tx.invitation.updateMany).toHaveBeenCalledWith({
+        where: { id: 'inv-1', OR: [{ linkSentAt: null }, { linkSentAt: { lte: expect.any(Date) } }] },
+        data: { token: createHash('sha256').update(raw).digest('hex'), linkSentAt: expect.any(Date) },
+      });
       expect(emailService.send).toHaveBeenCalledTimes(1);
       expect(emailService.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'alice@test.com' }));
       // Not a new candidate -- only invitation.created should fire, no candidate.applied.
@@ -430,6 +434,7 @@ describe('WalkInService', () => {
         invitation: {
           findFirst: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token', driveSessionId: null }),
           create: jest.fn(),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
           update: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token', driveSessionId: 'drive-1' }),
         },
       };
@@ -443,6 +448,33 @@ describe('WalkInService', () => {
       });
       expect(tx.invitation.create).not.toHaveBeenCalled();
       expect(result).toEqual({ token: null });
+    });
+
+    // Security review (8 Dec 2026): a link sent less than 15 minutes ago is not replaced (a stranger re-posting the
+    // form cannot keep killing the real candidate's link); the answer is the same and no email goes out.
+    it('does not replace a link sent in the last 15 minutes, and sends nothing', async () => {
+      prisma.organization.findUnique.mockResolvedValue({ id: 'org-1', slug: 'demo-org' });
+      const tx = {
+        exam: { findFirst: jest.fn().mockResolvedValue({ id: 'exam-1', status: 'published', walkInEnabled: true, schedulingEnabled: false, availabilityWindowEnd: null }) },
+        candidate: {
+          findFirst: jest.fn().mockResolvedValue({ id: 'cand-1', email: 'alice@test.com', name: 'Alice Anderson' }),
+          update: jest.fn(),
+          upsert: jest.fn().mockResolvedValue({ id: 'cand-1', email: 'alice@test.com', name: 'Alice Anderson' }),
+        },
+        invitation: {
+          findFirst: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token' }),
+          create: jest.fn(),
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+          update: jest.fn(),
+        },
+      };
+      tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
+
+      expect(await service.register('demo-org', dto)).toEqual({ token: null });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(emailService.send).not.toHaveBeenCalled();
+      const due = tx.invitation.updateMany.mock.calls[0][0].where.OR[1].linkSentAt.lte as Date;
+      expect(Date.now() - due.getTime()).toBeGreaterThanOrEqual(15 * 60 * 1000 - 1000);
     });
 
     it('does not re-stamp a reused invitation that already carries a driveSessionId', async () => {
@@ -465,6 +497,7 @@ describe('WalkInService', () => {
         invitation: {
           findFirst: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token', driveSessionId: 'drive-1' }),
           create: jest.fn(),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
           update: jest.fn(),
         },
       };
@@ -473,8 +506,8 @@ describe('WalkInService', () => {
       const result = await service.register('demo-org', dto);
 
       // Only the new link is written; the drive stamp stays.
-      expect(tx.invitation.update).toHaveBeenCalledTimes(1);
-      expect(tx.invitation.update).toHaveBeenCalledWith({ where: { id: 'inv-1' }, data: { token: expect.stringMatching(/^[0-9a-f]{64}$/) } });
+      expect(tx.invitation.update).not.toHaveBeenCalled();
+      expect(tx.invitation.updateMany).toHaveBeenCalledTimes(1);
       expect(result).toEqual({ token: null });
     });
 
@@ -497,6 +530,7 @@ describe('WalkInService', () => {
         invitation: {
           findFirst: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token' }),
           create: jest.fn(),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
           update: jest.fn(),
         },
       };
@@ -529,6 +563,7 @@ describe('WalkInService', () => {
         invitation: {
           findFirst: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token' }),
           create: jest.fn(),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
           update: jest.fn(),
         },
       };
@@ -612,6 +647,7 @@ describe('WalkInService', () => {
           invitation: {
             findFirst: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token' }),
             create: jest.fn(),
+            updateMany: jest.fn().mockResolvedValue({ count: 1 }),
             update: jest.fn(),
           },
         };
@@ -732,6 +768,7 @@ describe('WalkInService', () => {
           invitation: {
             findFirst: jest.fn().mockResolvedValue({ id: 'inv-1', examId: 'exam-1', candidateId: 'cand-1', status: 'invited', token: 'existing-token' }),
             create: jest.fn(),
+            updateMany: jest.fn().mockResolvedValue({ count: 1 }),
             update: jest.fn(),
           },
         };

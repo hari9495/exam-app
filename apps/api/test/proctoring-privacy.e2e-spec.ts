@@ -8,6 +8,9 @@ import { EmailService } from '../src/email/email.service';
 import { notOnHold } from '../src/assessments/asmt-rules';
 import { asApproved } from './fixtures/approved-question';
 import { ProctoringRetentionService } from '../src/proctoring-retention/proctoring-retention.service';
+import { AiApiKeyResolverService } from '@exam-platform/shared';
+import { AttemptAnalysisService } from '../../exam-runtime/src/proctoring-analysis/attempt-analysis.service';
+import { consentBody } from './fixtures/consent';
 
 // Founder answers 3189-3203 (8 Dec 2026, "fix the bugs first"): proctoring privacy fixes, end to end against the real
 // database (forced RLS, the app role):
@@ -56,7 +59,7 @@ describe('Proctoring privacy (answers 3189-3203)', () => {
     const i = await invite(screen, monitored);
     const ct = (await redeem(i.link).expect(200)).body.accessToken as string;
     const current = (await cand(ct, 'get', '/attempt/current').expect(200)).body;
-    const attemptId = (await cand(ct, 'post', '/attempt/start').send({ consent: true }).expect(201)).body.id as string;
+    const attemptId = (await cand(ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, ct)) }).expect(201)).body.id as string;
     return { ...i, ct, attemptId, current };
   };
 
@@ -156,7 +159,7 @@ describe('Proctoring privacy (answers 3189-3203)', () => {
 
     it('20 candidates starting at once all start and share one notice; another text is one more notice, not one per start', async () => {
       const cts = await signedInB(20, false);
-      const res = await Promise.all(cts.map((ct) => cand(ct, 'post', '/attempt/start').send({ consent: true })));
+      const res = await Promise.all(cts.map(async (ct) => cand(ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, ct)) })));
       expect(res.map((r) => r.status)).toEqual(cts.map(() => 201));
       const first = await notices();
       expect(first).toHaveLength(1);
@@ -164,7 +167,7 @@ describe('Proctoring privacy (answers 3189-3203)', () => {
       expect(used).toHaveLength(20);
       expect(new Set(used.map((u) => u.noticeId))).toEqual(new Set([first[0]!.id]));
       // Two exams with screen capture (another text), started twice: one more notice, version 2.
-      for (const ct of [...(await signedInB(1, true)), ...(await signedInB(1, true))]) await cand(ct, 'post', '/attempt/start').send({ consent: true }).expect(201);
+      for (const ct of [...(await signedInB(1, true)), ...(await signedInB(1, true))]) await cand(ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, ct)) }).expect(201);
       expect((await notices()).map((n) => n.version)).toEqual([1, 2]);
     });
 
@@ -173,7 +176,7 @@ describe('Proctoring privacy (answers 3189-3203)', () => {
       const shown = (await cand(ct!, 'get', '/attempt/current').expect(200)).body.exam as { consentHash: string; consentRows: { what: string; how: string }[] };
       expect(shown.consentHash).toBe(sha(shown.consentRows.map((r) => `${r.what}: ${r.how}`).join('\n')));
       const original = await prisma.organization.findUniqueOrThrow({ where: { id: org.B.id }, select: { aiProvider: true, aiBaseUrl: true } });
-      await prisma.organization.update({ where: { id: org.B.id }, data: { aiProvider: 'openai-compatible', aiBaseUrl: 'https://llm.example.org/v1' } });
+      await prisma.organization.update({ where: { id: org.B.id }, data: { aiProvider: 'openai-compatible', aiBaseUrl: 'https://llm.example.org/v1', aiApiKeyEncrypted: null } });
       const attempts = () => inOrg(org.B.id, (tx) => tx.attempt.count());
       const before = await attempts();
       try {
@@ -187,6 +190,34 @@ describe('Proctoring privacy (answers 3189-3203)', () => {
       } finally {
         await prisma.organization.update({ where: { id: org.B.id }, data: { aiProvider: original.aiProvider, aiBaseUrl: original.aiBaseUrl } });
       }
+    });
+  });
+
+  describe('review: strict fingerprint, and AI only when the agreement named it', () => {
+    it('negative: a monitored Start without the fingerprint is refused with CONSENT_CHANGED; an unmonitored one starts', async () => {
+      const m = await invite(true);
+      const mct = (await redeem(m.link).expect(200)).body.accessToken as string;
+      expect((await cand(mct, 'post', '/attempt/start').send({ consent: true }).expect(409)).body.code).toBe('CONSENT_CHANGED');
+      expect(await inOrg(org.A.id, (tx) => tx.attempt.count({ where: { invitationId: m.invitationId } }))).toBe(0);
+      const u = await invite(false, false);
+      const uct = (await redeem(u.link).expect(200)).body.accessToken as string;
+      await cand(uct, 'post', '/attempt/start').send({ consent: true }).expect(201);
+    });
+
+    it('a test started while AI was not set up never goes to AI, even after a key is added and it is reanalysed', async () => {
+      // AI is not set up (the key lookup fails), so the page has no AI review row.
+      const noKey = jest.spyOn(runtimeApp.get(AiApiKeyResolverService), 'resolve').mockRejectedValue(new Error('no AI key'));
+      let s: Awaited<ReturnType<typeof started>>;
+      try {
+        s = await started();
+      } finally {
+        noKey.mockRestore();
+      }
+      expect((s.current.exam.consentRows as { what: string }[]).map((r) => r.what)).not.toContain('AI review');
+      await inOrg(org.A.id, (tx) => tx.proctoringEvent.create({ data: { attemptId: s.attemptId, eventType: 'tab_switch', severity: 'medium' } }));
+      await runtimeApp.get(AttemptAnalysisService).analyze(s.attemptId);
+      const row = await inOrg(org.A.id, (tx) => tx.proctoringAnalysis.findUniqueOrThrow({ where: { attemptId: s.attemptId } }));
+      expect(row.status).toBe('skipped_no_consent');
     });
   });
 
@@ -273,7 +304,7 @@ describe('Proctoring privacy (answers 3189-3203)', () => {
   });
 
   describe('review: walk-in registration never returns the link', () => {
-    it('a new and an already-invited email get the same answer; the new link goes by email and the old one stops working', async () => {
+    it('a new and an already-invited email get the same answer; a new link goes out at most once in 15 minutes, and then the old one stops working', async () => {
       const exam = (await api('adminA', 'post', '/exams').send({ title: `WI ${run}` }).expect(201)).body.id as string;
       const section = (await api('adminA', 'post', `/exams/${exam}/sections`).send({ title: 'Java' }).expect(201)).body.id;
       await request(http).put(`/api/v1/exams/${exam}/sections/${section}/questions`).set('Authorization', `Bearer ${token.adminA}`).send({ questionIds: [ids.q] }).expect(200);
@@ -290,14 +321,23 @@ describe('Proctoring privacy (answers 3189-3203)', () => {
       const first = await register(address);
       const firstLink = await linkTo(address);
       email.send.mockClear();
+      // Two quick re-registrations (a stranger re-posting the form): the same answer, no email, the link still works.
       const again = await register(address);
+      const third = await register(address);
       const other = await register(`w-${randomUUID().slice(0, 8)}@pp.test`);
-      expect([first.status, again.status, other.status]).toEqual([201, 201, 201]);
+      expect([first.status, again.status, third.status, other.status]).toEqual([201, 201, 201, 201]);
       expect(first.body).toEqual({ token: null });
-      expect(again.body).toEqual(first.body);
-      expect(other.body).toEqual(first.body);
+      for (const r of [again, third, other]) expect(r.body).toEqual(first.body);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(email.send.mock.calls.filter((c) => c[0].to === address)).toHaveLength(0);
+      await redeem(firstLink).expect(200);
+      // 15 minutes later (the last link's time moved back): registering again sends a new link; the old one ends.
+      const back = new Date(Date.now() - 16 * 60 * 1000);
+      await inOrg(org.A.id, (tx) => tx.invitation.updateMany({ where: { examId: exam, candidate: { email: address } }, data: { linkSentAt: back } }));
+      expect((await register(address)).body).toEqual(first.body);
       const secondLink = await linkTo(address);
       expect(secondLink).not.toBe(firstLink);
+      expect(email.send.mock.calls.filter((c) => c[0].to === address)).toHaveLength(1);
       await redeem(firstLink).expect(404);
       await redeem(secondLink).expect(200);
     });

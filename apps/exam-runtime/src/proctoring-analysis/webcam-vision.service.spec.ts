@@ -25,10 +25,11 @@ describe('WebcamVisionService', () => {
     faceEnrolmentPolicy: 'retry_then_allow',
   };
 
-  function tenantWith(exam: Record<string, unknown>, snapshots: unknown[], sinks: { create: jest.Mock; usage: jest.Mock }, consent: { id: string } | null = { id: 'c1' }, proctoringConsentId: string | null = 'c1') {
+  function tenantWith(exam: Record<string, unknown>, snapshots: unknown[], sinks: { create: jest.Mock; usage: jest.Mock }, consent: { id: string; noticeId?: string } | null = { id: 'c1', noticeId: 'n1' }, proctoringConsentId: string | null = 'c1') {
     const tx = {
       attempt: { findUnique: jest.fn().mockResolvedValue({ id: 'a1', startedAt: new Date(), proctoringBypassedAt: null, proctoringBypassRevokedAt: null, proctoringConsentId, invitation: { exam } }) },
       candidateConsent: { findFirst: jest.fn().mockResolvedValue(consent) },
+      consentNotice: { findFirst: jest.fn().mockResolvedValue({ text: 'Camera: x\nAI review: checked by an AI model' }) },
       proctoringEvent: { findMany: jest.fn().mockResolvedValue(snapshots), create: sinks.create },
       aiCreditUsage: { create: sinks.usage },
     };
