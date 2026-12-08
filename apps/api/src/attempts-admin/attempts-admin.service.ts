@@ -23,6 +23,8 @@ export class AttemptsAdminService {
       if (!attempt) {
         throw new NotFoundException(`Attempt ${attemptId} not found`);
       }
+      // Answer 3195: the log hands out signed webcam pictures and screenshots; each opening is audited.
+      await AuditService.recordIn(tx, context, { actorUserId: context.userId ?? null, action: 'asmt.evidence.viewed', entityType: 'attempt', entityId: attemptId, metadata: { view: 'proctoring_log', examId: attempt.examId } });
       return tx.proctoringEvent.findMany({ where: { attemptId }, orderBy: { occurredAt: 'asc' } });
     });
 

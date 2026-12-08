@@ -74,6 +74,8 @@ const HIRING_SUPPORT_EXCLUDED = ['offers', 'pipeline_feedback', 'referrals', 're
 // Later features that also carry the RESTRICTIVE support_session_excluded policy (added 9 Nov 2026 from the catalogue,
 // pg_policy, when this list had fallen behind): helpdesk cases, BFSI and pay extras, expenses cards, performance disputes.
 const LATER_SUPPORT_EXCLUDED = [
+  // Founder answers 3189-3203 (8 Dec 2026): attempts, proctoring events and face enrolments (pictures, face data).
+  'attempts', 'proctoring_events', 'face_enrolments',
   // Founder answer 8 Dec 2026 (3164-3188 recheck): the desk, staffing-client and contractor portal sessions too.
   'sd_portal_sessions', 'staffing_portal_sessions', 'contractor_portal_sessions',
   // Settings S-9 (answer 1332): a whole-company export never runs inside a support session.

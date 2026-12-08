@@ -6,6 +6,7 @@ import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
 import { AppModule as RuntimeAppModule } from '../../exam-runtime/src/app.module';
 import { PrismaService, TenantPrismaService } from '@exam-platform/shared';
+import { hashInvitationToken } from '../src/invitations/invitations.service';
 
 describe('Candidate-auth refresh/logout accept the httpOnly cookie with no request body', () => {
   let app: INestApplication;
@@ -53,17 +54,18 @@ describe('Candidate-auth refresh/logout accept the httpOnly cookie with no reque
       tx.candidate.create({ data: { organizationId: orgId, name: 'Cookie Candidate', email: 'cookie-candidate@test.com' } }),
     );
 
-    const invitation = await tenantPrisma.forTenant({ organizationId: orgId, isSuperAdmin: false }, (tx) =>
+    // Answer 3201: the database keeps the link token's SHA-256; the link carries the raw value.
+    invitationToken = randomUUID();
+    await tenantPrisma.forTenant({ organizationId: orgId, isSuperAdmin: false }, (tx) =>
       tx.invitation.create({
         data: {
           examId,
           candidateId: candidate.id,
-          token: randomUUID(),
+          token: hashInvitationToken(invitationToken),
           expiresAt: new Date(Date.now() + 86_400_000),
         },
       }),
     );
-    invitationToken = invitation.token;
   });
 
   afterAll(async () => {

@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { Test } from '@nestjs/testing';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { WalkInService } from './walk-in.service';
@@ -148,7 +149,8 @@ describe('WalkInService', () => {
         // not enter the recruiter-facing email lifecycle (no "In queue" badge).
         expect.objectContaining({ data: expect.objectContaining({ examId: 'exam-1', candidateId: 'cand-1', source: 'walk_in', emailStatus: 'none' }) }),
       );
-      expect(result).toEqual({ token: 'raw-token' });
+      expect(result).toEqual({ token: expect.stringMatching(/^[0-9a-f]{64}$/) });
+      expect(tx.invitation.create.mock.calls[0][0].data.token).toBe(createHash('sha256').update(result.token as string).digest('hex'));
       expect(integrationEvents.emit).toHaveBeenCalledWith(
         'org-1',
         'invitation.created',
@@ -171,7 +173,7 @@ describe('WalkInService', () => {
           to: 'alice@test.com',
           organizationId: 'org-1',
           subject: 'Your Backend Round assessment - link and instructions',
-          html: expect.stringContaining('token=raw-token'),
+          html: expect.stringContaining(`token=${result.token}`),
         }),
       );
       // Same branded layout as recruiter invitations, not the old bare link-only note.
@@ -220,7 +222,8 @@ describe('WalkInService', () => {
         create: { organizationId: 'org-1', email: 'alice@test.com', name: 'Alice', phone: undefined },
         update: { deletedAt: null, deletedByUserId: null },
       });
-      expect(result).toEqual({ token: 'raw-token' });
+      expect(result).toEqual({ token: expect.stringMatching(/^[0-9a-f]{64}$/) });
+      expect(tx.invitation.create.mock.calls[0][0].data.token).toBe(createHash('sha256').update(result.token as string).digest('hex'));
     });
 
     it('signs a private-container logo URL before embedding it in the walk-in email, with a long TTL that outlasts the send-to-open delay', async () => {
@@ -291,7 +294,10 @@ describe('WalkInService', () => {
       expect(tx.candidate.upsert).toHaveBeenCalledWith(
         expect.objectContaining({ update: { deletedAt: null, deletedByUserId: null } }),
       );
-      expect(result).toEqual({ token: 'existing-token' });
+      expect(result).toEqual({ token: null });
+      // Answer 3201: the raw token of an existing invitation is not kept, so nothing is returned or re-sent.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(emailService.send).not.toHaveBeenCalled();
       // Not a new candidate -- only invitation.created should fire, no candidate.applied.
       expect(integrationEvents.emit).toHaveBeenCalledTimes(1);
       expect(integrationEvents.emit).toHaveBeenCalledWith('org-1', 'invitation.created', expect.anything());
@@ -426,7 +432,7 @@ describe('WalkInService', () => {
         data: { driveSessionId: 'drive-1' },
       });
       expect(tx.invitation.create).not.toHaveBeenCalled();
-      expect(result).toEqual({ token: 'existing-token' });
+      expect(result).toEqual({ token: null });
     });
 
     it('does not re-stamp a reused invitation that already carries a driveSessionId', async () => {
@@ -457,7 +463,7 @@ describe('WalkInService', () => {
       const result = await service.register('demo-org', dto);
 
       expect(tx.invitation.update).not.toHaveBeenCalled();
-      expect(result).toEqual({ token: 'existing-token' });
+      expect(result).toEqual({ token: null });
     });
 
     it('expands a stored one-word name with the fuller one the candidate just typed', async () => {
@@ -554,7 +560,7 @@ describe('WalkInService', () => {
         expect.objectContaining({ data: expect.objectContaining({ candidateId: 'cand-1', source: 'walk_in' }) }),
       );
       expect(tx.candidate.update).not.toHaveBeenCalled();
-      expect(result).toEqual({ token: 'fresh-token' });
+      expect(result).toEqual({ token: expect.stringMatching(/^[0-9a-f]{64}$/) });
     });
 
     describe('register — consent', () => {
@@ -634,7 +640,8 @@ describe('WalkInService', () => {
 
         const result = await service.register('demo-org', dto);
 
-        expect(result).toEqual({ token: 'raw-token' });
+        expect(result).toEqual({ token: expect.stringMatching(/^[0-9a-f]{64}$/) });
+      expect(tx.invitation.create.mock.calls[0][0].data.token).toBe(createHash('sha256').update(result.token as string).digest('hex'));
         expect(tx.candidate.upsert.mock.calls[0][0].create.consentedAt).toBeUndefined();
         expect(tx.candidate.upsert.mock.calls[0][0].update.consentedAt).toBeUndefined();
       });
@@ -656,7 +663,8 @@ describe('WalkInService', () => {
 
         const result = await service.register('demo-org', dto);
 
-        expect(result).toEqual({ token: 'raw-token' });
+        expect(result).toEqual({ token: expect.stringMatching(/^[0-9a-f]{64}$/) });
+      expect(tx.invitation.create.mock.calls[0][0].data.token).toBe(createHash('sha256').update(result.token as string).digest('hex'));
         expect(tx.candidate.upsert.mock.calls[0][0].create.consentedAt).toBeUndefined();
         expect(tx.candidate.upsert.mock.calls[0][0].update.consentedAt).toBeUndefined();
       });

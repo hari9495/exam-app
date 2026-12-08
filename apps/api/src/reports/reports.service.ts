@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { TenantPrismaService, TenantContext, BlobStorageService, selectCountedAnswers } from '@exam-platform/shared';
+import { TenantPrismaService, TenantContext, BlobStorageService, AuditService, selectCountedAnswers } from '@exam-platform/shared';
 import { ExamsService, ExamResultRow, SETTLED_ATTEMPT_STATUSES, MANUALLY_GRADED_QUESTION_TYPES, parseStoredAnswerFiles } from '../exams/exams.service';
 import { signProctoringEvidence } from '../common/sign-proctoring-evidence';
 import { computeTabActivity, TAB_ACTIVITY_EVENT_TYPES, TabActivityEvent, TabActivityEventTypeSummary, QuestionTabActivityEntry } from './tab-activity';
@@ -411,6 +411,8 @@ export class ReportsService {
       if (!attempt) {
         return { ...base, sections: [], webcamTimeline: [], tabActivitySummary: [], faceEnrolment: null, faceMismatches: [] };
       }
+      // Answer 3195: this view hands out signed webcam pictures, screenshots and the face photo; each opening is audited.
+      await AuditService.recordIn(tx, context, { actorUserId: context.userId ?? null, action: 'asmt.evidence.viewed', entityType: 'attempt', entityId: row.attemptId as string, metadata: { view: 'candidate_report', examId, candidateId } });
 
       const webcamEvents = await tx.proctoringEvent.findMany({
         where: { attemptId: row.attemptId as string, eventType: { startsWith: 'webcam_' } },

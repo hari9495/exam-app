@@ -40,9 +40,12 @@ export class ProctoringRetentionService {
         const work = await this.tenantPrisma.forTenant(ctx, async (tx) => {
           const attempts = await tx.attempt.findMany({ where: { invitation: { candidateId: r.candidateId } }, select: { id: true } });
           const ids = attempts.map((a) => a.id);
-          const held = ids.length
+          // Answer 3197: a candidate under legal hold keeps everything until the hold is lifted.
+          const held =
+            (await tx.candidate.count({ where: { id: r.candidateId, legalHoldAt: { not: null } } })) ||
+            (ids.length
             ? await tx.integrityIncident.count({ where: { attemptId: { in: ids }, OR: [{ status: { not: 'decided' } }, { appeal: { is: { status: 'open' } } }, { appeal: { is: null }, appealClosesAt: { gt: now } }] } })
-            : 0;
+            : 0);
           if (held) return null;
           const events = await tx.proctoringEvent.findMany({ where: { attemptId: { in: ids }, OR: [{ metadataJson: { contains: '"snapshot"' } }, { metadataJson: { contains: '"screenshot"' } }] }, select: { id: true, metadataJson: true } });
           const urls: string[] = [];

@@ -32627,5 +32627,62 @@
                     "status": "Not run",
                     "runs": [],
                     "ideas": []
+          },
+          {
+                    "id": "MT-PP-CONSENT",
+                    "area": "Proctoring privacy fixes (answers 3189-3203), 8 Dec 2026",
+                    "screen": "Candidate › Before you start › What we record and why",
+                    "url": "http://localhost:3000/start?token=<link from the invitation email>",
+                    "account": "A candidate invited to two tests: one with screen capture on, one with camera only. Company AI provider left at the default.",
+                    "steps": [
+                              "Open the screen-capture test's link; go past the practice step to the consent screen.",
+                              "Read the Screen and AI review rows; agree and start.",
+                              "Open the camera-only test's link and reach the consent screen.",
+                              "On a fresh invitation, decline instead of agreeing."
+                    ],
+                    "expected": "Step 2: Screen says 'Screenshots of your whole screen about every minute, and when a rule is broken'; an AI review row says the screenshots are checked by an AI model from Anthropic (United States) and a person reviews every flag; the test starts. Step 3: no AI review row (camera only, no webcam AI). Photo check, when on, says a person compares the photo. Step 4: the test does not start and the decline options show.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: proctoring-privacy.e2e-spec.ts (3193), proctoring-consent.spec.ts, welcome page.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-PP-EVIDENCE",
+                    "area": "Proctoring privacy fixes (answers 3189-3203), 8 Dec 2026",
+                    "screen": "Assessments › Results › candidate report, and the proctoring log; Settings › Audit log",
+                    "url": "http://localhost:3000/exams",
+                    "account": "Company admin admin@demo-org.test; a submitted attempt with webcam snapshots. A second company's admin for the negative step.",
+                    "steps": [
+                              "Open a submitted candidate's report (the webcam timeline with pictures).",
+                              "Open the same attempt's proctoring log.",
+                              "Open the audit log and filter on 'asmt.evidence.viewed'.",
+                              "As the other company's admin, open the same attempt's log address."
+                    ],
+                    "expected": "Steps 1-3: two audit rows, 'candidate_report' and 'proctoring_log', each with your name and the attempt. Step 4: Not found, and no new audit row.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: proctoring-privacy.e2e-spec.ts (3195), reports and attempts-admin unit specs.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-PP-HOLD-LINK",
+                    "area": "Proctoring privacy fixes (answers 3189-3203), 8 Dec 2026",
+                    "screen": "Hire › Candidate › Legal hold; candidate privacy page; invitation resend",
+                    "url": "http://localhost:3000/yx/hiring",
+                    "account": "Company admin admin@demo-org.test (candidate data rights); a candidate who took a test and asks to erase their recordings.",
+                    "steps": [
+                              "Put the candidate under legal hold with a reason.",
+                              "As the candidate, open My privacy and ask to erase recordings; run the nightly erase sweep.",
+                              "Lift the hold; run the sweep again.",
+                              "Resend the candidate's invitation for another test; open the old link, then the new one."
+                    ],
+                    "expected": "Step 2: the privacy page says the data is held; after the sweep the recordings are still there and the request still waits. Step 3: the recordings are erased and the request shows done. Step 4: the old link says the invitation link is invalid; the new link signs in.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: proctoring-privacy.e2e-spec.ts (3197, 3201), candidate-auth and invitations unit specs.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
           }
 ]

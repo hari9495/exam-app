@@ -81,18 +81,13 @@ export default function CandidateWelcomePage() {
   }
 
   if (step === 'consent') {
-    const camera = proctoring?.webcamEnabled !== false;
     const consent: LiveConsent = {
       candidateName: current.candidateName,
       companyName: current.organizationName ?? '',
       testName: current.exam.title,
-      rows: [
-        { what: 'Camera', how: camera ? 'Snapshots and checks that your face is in view' : 'Not used for this test', on: camera },
-        { what: 'Screen', how: proctoring?.screenCaptureEnabled ? 'Screenshots of your whole screen when a rule is broken' : 'Not recorded', on: Boolean(proctoring?.screenCaptureEnabled) },
-        { what: 'Browser activity', how: 'Tab switches, leaving full screen, copy and paste, right-click, developer tools', on: true },
-        { what: 'Code editor activity', how: 'Paste sizes and typing amounts in code answers', on: true },
-        { what: 'Photo check', how: faceVerificationRequired ? 'A photo at the start, to check it is still you during the test' : 'Not used for this test', on: faceVerificationRequired },
-      ],
+      // Answer 3193: the server builds the rows (AI review, provider and country, screenshot timing) and stores the
+      // same text with the agreement, so what is shown is what is recorded.
+      rows: current.exam.consentRows,
       retentionDays: current.exam.evidenceRetentionDays ?? 30,
       faceChecks: faceVerificationRequired,
       faceRequired: policy === 'require_enrolment',

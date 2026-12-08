@@ -2,7 +2,7 @@ import { Test } from '@nestjs/testing';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { BlobServiceClient, ContainerClient, StorageSharedKeyCredential } from '@azure/storage-blob';
 import { ReportsService } from './reports.service';
-import { TenantPrismaService, BlobStorageService } from '@exam-platform/shared';
+import { TenantPrismaService, BlobStorageService, AuditService } from '@exam-platform/shared';
 import { ExamsService, ExamResultRow } from '../exams/exams.service';
 
 // Only BlobServiceClient.fromConnectionString is faked below (real-BlobStorageService nested
@@ -268,6 +268,38 @@ describe('ReportsService', () => {
   });
 
   describe('getCandidateDetail', () => {
+    let recordIn: jest.SpyInstance;
+    beforeEach(() => {
+      recordIn = jest.spyOn(AuditService, 'recordIn').mockResolvedValue(undefined);
+    });
+    afterEach(() => recordIn.mockRestore());
+
+    // Answer 3195: the report hands out signed webcam pictures, screenshots and the face photo; each opening is audited.
+    it('writes an evidence-viewed audit row when the report of an attempt is opened', async () => {
+      examsService.getResults.mockResolvedValue([row({ candidateId: 'cand-1', candidateName: 'Alice', attemptId: 'a1', status: 'submitted' })]);
+      const tx = {
+        result: { findUnique: jest.fn().mockResolvedValue(null) },
+        attempt: { findFirst: jest.fn().mockResolvedValue({ sectionSnapshotJson: '[]', answers: [], faceEnrolment: null }) },
+        question: { findMany: jest.fn().mockResolvedValue([]) },
+        proctoringEvent: { findMany: jest.fn().mockResolvedValue([]) },
+      };
+      tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
+
+      await service.getCandidateDetail({ ...context, userId: 'user-9' }, 'exam-1', 'cand-1', 'a1');
+
+      expect(recordIn).toHaveBeenCalledWith(tx, expect.objectContaining({ userId: 'user-9' }), {
+        actorUserId: 'user-9', action: 'asmt.evidence.viewed', entityType: 'attempt', entityId: 'a1', metadata: { view: 'candidate_report', examId: 'exam-1', candidateId: 'cand-1' },
+      });
+    });
+
+    it('writes no evidence audit when the candidate has no attempt (nothing is shown)', async () => {
+      examsService.getResults.mockResolvedValue([row({ candidateId: 'cand-1', candidateName: 'Alice', attemptId: null, status: 'not_started' })]);
+
+      await service.getCandidateDetail(context, 'exam-1', 'cand-1');
+
+      expect(recordIn).not.toHaveBeenCalled();
+    });
+
     // Finalizing grading moves the attempt out of pending_manual_grade, so the grading queue stops
     // listing it. Without the code on the report, a finalized submission became unreadable --
     // exactly when someone wants to re-check a mark.

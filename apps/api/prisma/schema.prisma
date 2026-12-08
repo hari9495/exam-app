@@ -1140,6 +1140,8 @@ model Attempt {
   pausedReason                  String?              @map("paused_reason") @db.VarChar(50)
   pausedDurationMs              Int                  @default(0) @map("paused_duration_ms")
   consentAt                     DateTime?            @map("consent_at") @db.Timestamptz(3)
+  /// Answer 3193: the candidate_consents row (purpose 'proctoring') of this attempt's agreement; the AI reviews need it.
+  proctoringConsentId           String?              @map("proctoring_consent_id") @db.Uuid
   screenShareStartedAt          DateTime?            @map("screen_share_started_at") @db.Timestamptz(3)
   proctoringBypassedAt          DateTime?            @map("proctoring_bypassed_at") @db.Timestamptz(3)
   proctoringBypassedBy          String?              @map("proctoring_bypassed_by") @db.Uuid

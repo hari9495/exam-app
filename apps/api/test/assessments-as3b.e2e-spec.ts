@@ -6,6 +6,7 @@ import { bootAdminApp, bootRuntimeApp } from './dual-app';
 import { PrismaService, TenantPrismaService } from '@exam-platform/shared';
 import { EmailService } from '../src/email/email.service';
 import { asApproved } from './fixtures/approved-question';
+import { hashInvitationToken } from '../src/invitations/invitations.service';
 
 // Assessments AS-3 part 2 (answers 2014, 2211; PRC-29, PRC-07), end to end against the real database (forced RLS, the
 // app role): institutions, a drive's campus form and eligibility, public registration with duplicates and the cap,
@@ -182,7 +183,10 @@ describe('Assessments AS-3 part 2: campus kit', () => {
 
     it('negative: a registration that took the test cannot be merged away', async () => {
       const first = await inOrg(org.A.id, (tx) => tx.asmtRegistrant.findUniqueOrThrow({ where: { id: ids.first }, include: { invitation: true } }));
-      const ct = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: first.invitation!.token }).expect(200)).body.accessToken;
+      // Answer 3201: the database keeps only the link token's hash, so the test gives the invitation a link it knows.
+      const link = randomUUID();
+      await inOrg(org.A.id, (tx) => tx.invitation.update({ where: { id: first.invitation!.id }, data: { token: hashInvitationToken(link) } }));
+      const ct = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: link }).expect(200)).body.accessToken;
       await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${ct}`).send({ consent: true }).expect(201);
       await request(runtimeHttp).post('/api/v1/attempt/submit').set('Authorization', `Bearer ${ct}`).expect(201);
       const s5 = (await reg(`s5-${run}@college.test`)).id;

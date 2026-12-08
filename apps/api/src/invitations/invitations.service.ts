@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { Candidate, Invitation } from '@prisma/client';
 import { TenantPrismaService } from '@exam-platform/shared';
 import { TenantContext } from '@exam-platform/shared';
@@ -28,6 +28,12 @@ export const EMAIL_LOGO_SAS_TTL_MS = 90 * 24 * 60 * 60_000;
 export function generateToken(): string {
   return randomBytes(32).toString('hex');
 }
+
+/**
+ * Answer 3201: an invitation link token is stored only as its SHA-256 (hex); the candidate's sign-in hashes what the link
+ * carries (exam-runtime invitation-token.ts, same hash). The raw value exists only in the email and the response that made it.
+ */
+export const hashInvitationToken = (raw: string) => createHash('sha256').update(raw).digest('hex');
 
 function addDays(date: Date, days: number): Date {
   const result = new Date(date);
@@ -184,17 +190,19 @@ export class InvitationsService {
           skipped.push({ candidateId: candidate.id, reason: 'Candidate already has a live invitation for this exam' });
           continue;
         }
-        const invitation = await tx.invitation.create({
+        const raw = generateToken();
+        const stored = await tx.invitation.create({
           data: {
             examId,
             candidateId: candidate.id,
-            token: generateToken(),
+            token: hashInvitationToken(raw),
             expiresAt: resolveInvitationExpiry(exam),
             ...(advancedFromExamId ? { advancedFromExamId } : {}),
             ...(driveSessionId ? { driveSessionId } : {}),
           },
         });
-        createdWithCandidate.push({ invitation, candidate });
+        // The raw token goes in the email and this response once; the database keeps its hash.
+        createdWithCandidate.push({ invitation: { ...stored, token: raw }, candidate });
       }
 
       // Stamp any job linked to this exam with a pipeline entry for every invited candidate,
@@ -373,16 +381,18 @@ export class InvitationsService {
       if (existing.status !== 'invited') {
         throw new BadRequestException(`Invitation ${invitationId} cannot be resent from status "${existing.status}"`);
       }
+      // A resend is a new link (the old one stops working); the database keeps only its hash.
+      const raw = generateToken();
       const updated = await tx.invitation.update({
         where: { id: invitationId },
         data: {
-          token: generateToken(),
+          token: hashInvitationToken(raw),
           expiresAt: resolveInvitationExpiry(existing.exam),
           emailStatus: 'pending',
           resendCount: { increment: 1 },
         },
       });
-      return { invitation: updated, exam: existing.exam, candidate: existing.candidate };
+      return { invitation: { ...updated, token: raw }, exam: existing.exam, candidate: existing.candidate };
     });
 
     this.dispatchInvitationEmail(context, exam, invitation, candidate).catch((error) =>

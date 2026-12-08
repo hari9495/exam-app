@@ -20,13 +20,19 @@ import { PistonClient } from '../code-execution/piston-client';
 import { PistonRuntimesService } from '../code-execution/piston-runtimes.service';
 import { RunLimiter } from '../code-execution/run-limiter';
 import { FaceEmbedderService } from '../face/face-embedder.service';
+import { sebStartToken } from '../candidate-auth/invitation-token';
 import { FaceVerificationService } from '../face/face-verification.service';
 import { QuotaService } from '../billing/quota.service';
 import { ApiInternalClient } from '../api-internal-client/api-internal.client';
 
 // AS-6 (answer 2237): every stubbed transaction has no applicant privacy notice unless a test gives one.
+// Answer 3193: the start records the proctoring agreement (a notice version + a consent row) and the AI reviews check it.
 const withNotice = <T,>(tx: T): T => {
-  if (tx && typeof tx === 'object' && !('consentNotice' in tx)) (tx as Record<string, unknown>).consentNotice = { findFirst: jest.fn().mockResolvedValue(null) };
+  if (!tx || typeof tx !== 'object') return tx;
+  const t = tx as Record<string, unknown>;
+  if (!('consentNotice' in t)) t.consentNotice = { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'notice-1', version: 1 }) };
+  if (!('candidateConsent' in t)) t.candidateConsent = { create: jest.fn().mockResolvedValue({ id: 'consent-1' }), findFirst: jest.fn().mockResolvedValue({ id: 'consent-1' }) };
+  if (!('organization' in t)) t.organization = { findUnique: jest.fn().mockResolvedValue(null) };
   return tx;
 };
 
@@ -173,7 +179,7 @@ describe('AttemptService', () => {
     tx.attemptSurvey = { findUnique: jest.fn().mockResolvedValue(null), ...(tx.attemptSurvey ?? {}) };
     tx.answer = { findUnique: jest.fn().mockResolvedValue(null), ...(tx.answer ?? {}) };
     // AS-6 (answer 2237): the company's applicant privacy notice; none by default.
-    tx.consentNotice = { findFirst: jest.fn().mockResolvedValue(null), ...(tx.consentNotice ?? {}) };
+    tx.consentNotice = { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'notice-1', version: 1 }), ...(tx.consentNotice ?? {}) };
   }
 
   function mockBootstrapThenScoped(scopedTx: unknown) {
@@ -246,6 +252,7 @@ describe('AttemptService', () => {
           proctoring: { enableAntiCheating: true, webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
           // AS-2 (answer 2008): no company value, so the default retention.
           evidenceRetentionDays: 30,
+          consentRows: expect.any(Array),
         },
         schedulingWindowState: null,
         sections: [
@@ -1137,6 +1144,7 @@ describe('AttemptService', () => {
           optionOrderJson: null,
           deviceFingerprint: undefined,
           consentAt: expect.any(Date),
+          proctoringConsentId: 'consent-1',
         },
       });
     });
@@ -1162,6 +1170,7 @@ describe('AttemptService', () => {
           optionOrderJson: null,
           deviceFingerprint: 'fp-abc123',
           consentAt: expect.any(Date),
+          proctoringConsentId: 'consent-1',
         },
       });
     });
@@ -1397,6 +1406,60 @@ describe('AttemptService', () => {
       expect(tx.attempt.create).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ consentAt: expect.any(Date) }) }),
       );
+    });
+
+    // Answer 3193: the agreement is a candidate_consents row (purpose 'proctoring') with the notice version shown.
+    it('records the agreement as a proctoring consent row with a new notice version holding the rows shown', async () => {
+      const tx = {
+        attempt: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'in_progress' }) },
+        examSection: { findMany: jest.fn().mockResolvedValue([]) },
+        consentNotice: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'notice-1', version: 1 }) },
+        candidateConsent: { create: jest.fn().mockResolvedValue({ id: 'consent-9' }) },
+        organization: { findUnique: jest.fn().mockResolvedValue({ aiProvider: 'anthropic', aiBaseUrl: null }) },
+      };
+      mockBootstrapThenScoped(tx);
+
+      await service.start(session, { consent: true });
+
+      const text = tx.consentNotice.create.mock.calls[0][0].data.text as string;
+      expect(tx.consentNotice.create).toHaveBeenCalledWith({ data: expect.objectContaining({ organizationId: 'org-1', purpose: 'proctoring', version: 1 }) });
+      expect(text).toContain('Browser activity: Tab switches');
+      expect(tx.candidateConsent.create).toHaveBeenCalledWith({ data: { organizationId: 'org-1', candidateId: 'cand-1', noticeId: 'notice-1', purpose: 'proctoring', version: 1, source: 'assessment' } });
+      expect(tx.attempt.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ proctoringConsentId: 'consent-9' }) }));
+    });
+
+    it('reuses the latest proctoring notice when its text is unchanged (no new version)', async () => {
+      const tx = {
+        attempt: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'in_progress' }) },
+        examSection: { findMany: jest.fn().mockResolvedValue([]) },
+        consentNotice: { findFirst: jest.fn(), create: jest.fn() },
+        candidateConsent: { create: jest.fn().mockResolvedValue({ id: 'consent-9' }) },
+      };
+      mockBootstrapThenScoped(tx);
+      // First start: capture the text the page would show, then answer the notice lookup with it.
+      tx.consentNotice.findFirst.mockResolvedValue(null);
+      tx.consentNotice.create.mockResolvedValue({ id: 'notice-1', version: 1 });
+      await service.start(session, { consent: true });
+      const shown = tx.consentNotice.create.mock.calls[0][0].data.text as string;
+
+      tx.consentNotice.create.mockClear();
+      tx.consentNotice.findFirst.mockResolvedValue({ id: 'notice-1', version: 1, text: shown });
+      mockBootstrapThenScoped(tx);
+      await service.start(session, { consent: true });
+
+      expect(tx.consentNotice.create).not.toHaveBeenCalled();
+      expect(tx.candidateConsent.create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ noticeId: 'notice-1', version: 1 }) });
+    });
+
+    it('records no consent row when the candidate did not agree', async () => {
+      const tx = {
+        attempt: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() },
+        candidateConsent: { create: jest.fn() },
+      };
+      mockBootstrapThenScoped(tx);
+
+      await expect(service.start(session, { consent: false })).rejects.toThrow(BadRequestException);
+      expect(tx.candidateConsent.create).not.toHaveBeenCalled();
     });
 
     it('returns the existing attempt regardless of consent when one already exists', async () => {
@@ -1637,6 +1700,7 @@ describe('AttemptService', () => {
           availabilityWindowEnd: notYetOpenExam.availabilityWindowEnd,
           proctoring: { enableAntiCheating: true, webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
           evidenceRetentionDays: 30,
+          consentRows: expect.any(Array),
         },
         schedulingWindowState: 'not_open',
         sections: [],
@@ -4285,7 +4349,13 @@ describe('AttemptService', () => {
   });
   describe('SEB lockdown', () => {
     const lockdownExam = { ...exam, lockdownRequired: true, screenCaptureEnabled: true };
-    const lockdownInvitation = { ...invitationRecord, token: 'tok-1', exam: lockdownExam };
+    // Answer 3201: the stored token is a hash; the SEB start link carries its own signed token (id + resend count).
+    const lockdownInvitation = { ...invitationRecord, token: 'stored-hash', resendCount: 0, exam: lockdownExam };
+    let sebUrl: string;
+    beforeAll(() => {
+      process.env.CANDIDATE_JWT_ACCESS_SECRET = process.env.CANDIDATE_JWT_ACCESS_SECRET ?? 'test-candidate-access-secret';
+      sebUrl = `http://localhost:3000/start?token=${sebStartToken({ id: 'inv-1', resendCount: 0 })}`;
+    });
 
     it('rejects start when the exam requires SEB and the ConfigKey header is absent', async () => {
       tenantPrisma.forTenant.mockImplementationOnce(() => Promise.resolve(lockdownInvitation));
@@ -4311,7 +4381,7 @@ describe('AttemptService', () => {
 
     it('allows start when the ConfigKey hash matches the config generated for this candidate', async () => {
       const requestUrl = 'https://runtime.test/api/v1/attempt/start';
-      const { configKey } = buildSebConfig({ startUrl: 'http://localhost:3000/start?token=tok-1' });
+      const { configKey } = buildSebConfig({ startUrl: sebUrl });
       // Resuming an already-existing attempt (findUnique resolves it), so the quota-gate
       // existence-check forTenant call and the create-tx forTenant call both read it and both
       // short-circuit -- route both to the same tx, as production reads the same row twice.
@@ -4327,6 +4397,16 @@ describe('AttemptService', () => {
       });
 
       expect(result).toEqual({ id: 'attempt-1', status: 'in_progress' });
+    });
+
+    it('rejects the config of an earlier link once the invitation was resent', async () => {
+      const requestUrl = 'https://runtime.test/api/v1/attempt/start';
+      const { configKey } = buildSebConfig({ startUrl: sebUrl });
+      tenantPrisma.forTenant.mockImplementationOnce(() => Promise.resolve({ ...lockdownInvitation, resendCount: 1 }));
+
+      await expect(
+        service.start({ invitationId: 'inv-1' }, { consent: true }, '', { configKeyHash: requestConfigKeyHash(requestUrl, configKey), requestUrl }),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('does not demand SEB when the exam has lockdown off', async () => {
@@ -4346,7 +4426,8 @@ describe('AttemptService', () => {
       tenantPrisma.forTenant.mockImplementationOnce(() => Promise.resolve(lockdownInvitation));
       const { plistXml } = await service.getSebConfig({ invitationId: 'inv-1' });
       expect(plistXml).toContain('<key>startURL</key>');
-      expect(plistXml).toContain('token=tok-1');
+      expect(plistXml).toContain(`token=${sebStartToken({ id: 'inv-1', resendCount: 0 })}`);
+      expect(plistXml).not.toContain('stored-hash');
       expect(plistXml).toContain('<string>anydesk</string>');
 
       tenantPrisma.forTenant.mockImplementationOnce(() => Promise.resolve(invitationRecord));
@@ -4360,7 +4441,7 @@ describe('AttemptService', () => {
     const invitationWithCapture = { ...invitationRecord, exam: examWithCapture };
     const attemptFixture = () => ({
       id: 'attempt-1', status: 'in_progress', screenCaptureCount: 0,
-      proctoringBypassedAt: null, proctoringBypassRevokedAt: null,
+      proctoringBypassedAt: null, proctoringBypassRevokedAt: null, proctoringConsentId: 'consent-1',
     });
 
     function scopedTxFor(attempt: unknown) {
@@ -4390,6 +4471,28 @@ describe('AttemptService', () => {
       expect(result).toEqual({ status: 'skipped' });
       expect(aiApiKeyResolver.resolve).not.toHaveBeenCalled();
       expect(tx.proctoringEvent.create).not.toHaveBeenCalled();
+    });
+
+    // Answer 3193: no screenshot goes to the AI model without the candidate's recorded agreement.
+    it('skips without calling the AI when the attempt has no recorded proctoring consent', async () => {
+      const tx = scopedTxFor({ ...attemptFixture(), proctoringConsentId: null });
+      mockBootstrapThenAllScoped(tx);
+
+      const result = await service.analyzeScreenCapture(session, { screenshot: SHOT });
+
+      expect(result).toEqual({ status: 'skipped' });
+      expect(aiApiKeyResolver.resolve).not.toHaveBeenCalled();
+    });
+
+    it('skips without calling the AI when the proctoring consent was withdrawn', async () => {
+      const tx = { ...scopedTxFor(attemptFixture()), candidateConsent: { findFirst: jest.fn().mockResolvedValue(null) } };
+      mockBootstrapThenAllScoped(tx);
+
+      const result = await service.analyzeScreenCapture(session, { screenshot: SHOT });
+
+      expect(result).toEqual({ status: 'skipped' });
+      expect(tx.candidateConsent.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'consent-1', purpose: 'proctoring', withdrawnAt: null } }));
+      expect(aiApiKeyResolver.resolve).not.toHaveBeenCalled();
     });
 
     it('skips when the org has no AI configured (resolver throws), without recording an event or credit', async () => {
