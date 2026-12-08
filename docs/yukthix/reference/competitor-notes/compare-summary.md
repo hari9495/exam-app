@@ -1356,3 +1356,5 @@ Design note: `proctoring-design.md` (docs/yukthix-portals-design). 10 answers we
 - 3208: privacy requests from people with no sign-in (former employees, pre-boarding hires) confirm identity with a one-time code to the phone or email on record; DSAR part 3. Founder: "yes".
 - 3209: the HR product keeps the name YukthiX HR (not YukthiX People). Founder: "hr".
 - 3210: YukthiX Assess is for both companies and colleges. Founder: "both".
+- 3211: everything still branded Prudent Hire / Prudent Consulting in the app (root title, candidate header fallback, old sign-in and get-started, error and not-found pages, StaffSidebar mark, job-feed publisher) becomes YukthiX. Founder: "yes make YukthiX".
+- 3212: on dark backgrounds the logo is the all-white version (letters, X and dot white): kit Logo tone="inverse". Founder: "in the black background make it white letters".

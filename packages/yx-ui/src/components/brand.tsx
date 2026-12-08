@@ -13,6 +13,8 @@ export type BrandSize = 'sm' | 'md' | 'lg';
 export interface LogoProps {
   /** sm 16 px (footers, "Powered by"), md 22 px (headers), lg 28 px (sign-in). */
   size?: BrandSize;
+  /** inverse: the all-white logo for dark backgrounds (the brand's white version: letters, X and dot all white). */
+  tone?: 'default' | 'inverse';
   className?: string;
 }
 
@@ -27,9 +29,9 @@ const LETTERS = [
 const MARK = 'M33 14 L15 34 M15 14 L24 24';
 
 /** YukthiX wordmark. One accessible name: "YukthiX". */
-export function Logo({ size = 'md', className }: LogoProps) {
+export function Logo({ size = 'md', tone = 'default', className }: LogoProps) {
   return (
-    <span className={cx('yx-logo', className)} data-size={size} role="img" aria-label="YukthiX">
+    <span className={cx('yx-logo', className)} data-size={size} data-tone={tone} role="img" aria-label="YukthiX">
       <svg viewBox="0 -90.74 357.77 115.74" aria-hidden="true" focusable="false">
         {LETTERS.map((d) => (
           <path key={d.slice(0, 12)} d={d} fill="currentColor" />

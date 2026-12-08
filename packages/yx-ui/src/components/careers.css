@@ -17,6 +17,8 @@
 /* The SVG is one font-size tall (the viewBox keeps descender room), so the size tokens above still set the logo size. */
 .yx-logo svg { display: block; height: 1em; width: auto; overflow: visible; }
 .yx-logo__x { stroke: var(--yx-color-action-primary); fill: var(--yx-color-action-primary); }
+.yx-logo[data-tone="inverse"] { color: var(--yx-color-text-inverse); }
+.yx-logo[data-tone="inverse"] .yx-logo__x { stroke: currentColor; fill: currentColor; }
 
 .yx-monogram {
   display: inline-flex;
