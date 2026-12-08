@@ -133,6 +133,27 @@
     "next": "Each goes live with its feature; the guard list may only shrink"
   },
   {
+    "id": "W-019a",
+    "area": "UI · designed screens not live",
+    "item": "Phone Rewards (MobileRewardsScreen) is designed but has no backend: no points or rewards tables or API. It goes with the growth RewardsScreen",
+    "status": "Backlog",
+    "next": "Build the rewards backend (points, catalogue, redemptions) with the growth Rewards screen, then make both live"
+  },
+  {
+    "id": "W-019b",
+    "area": "UI · designed screens not live",
+    "item": "AI interview review (AiInterviewReviewScreen, HIR-08) is designed but has no backend: recorded answers, AI scores, integrity flags, identity checkpoints and the human-alternative route",
+    "status": "Backlog",
+    "next": "Build the AI interview backend, then make HIR-08 live"
+  },
+  {
+    "id": "W-019c",
+    "area": "UI · designed screens not live",
+    "item": "Group health (GroupHealthScreen, PAY-43) is designed but has no backend: eligibility, broker, disclosures, quotes and endorsements",
+    "status": "Blocked",
+    "next": "Blocked on a licensed insurance broker partner; then build the backend and make PAY-43 live"
+  },
+  {
     "id": "W-020",
     "area": "Assessments · candidate screens",
     "item": "The 14 candidate test pages (apps/web/app/(candidate): welcome, consent, readiness, exam, submitted, result, my tests and others) still use the old exam app look; none use the yx-ui kit. The designed CandidateAppScreen is not live. The test engine (apps/exam-runtime) stays. Then remove the 7 unlinked old /v2 admin pages (decision 2398)",
