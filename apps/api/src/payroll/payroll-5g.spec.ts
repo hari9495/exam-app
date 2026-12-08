@@ -45,6 +45,14 @@ describe('batch 5g: exit pay and off-cycle payslips', () => {
     expect(gratuityDue(rs, { lastWage: '900000', joined: '1990-01-01', lastDay: '2026-09-30' }).amount.toFixed(0)).toBe('2000000');
   });
 
+  it('YX-LC-28: a fixed-term employee gets gratuity after 1 year, not 5; under a year, or permanent under 5, none', () => {
+    const rs = inForce(RULES, 'IN.SS-CODE', ['IN'], '2026-10-31')!;
+    expect(gratuityDue(rs, { lastWage: '26000', joined: '2025-09-01', lastDay: '2026-09-30', fixedTerm: true })).toMatchObject({ eligible: true, years: 1 });
+    expect(gratuityDue(rs, { lastWage: '26000', joined: '2025-09-01', lastDay: '2026-09-30', fixedTerm: true }).amount.toFixed(2)).toBe('15000.00');
+    expect(gratuityDue(rs, { lastWage: '26000', joined: '2026-01-01', lastDay: '2026-09-30', fixedTerm: true })).toMatchObject({ eligible: false });
+    expect(gratuityDue(rs, { lastWage: '26000', joined: '2025-09-01', lastDay: '2026-09-30' })).toMatchObject({ eligible: false });
+  });
+
   it('retrenchment rules: the IN.IR pack is well formed and its golden case passes', () => {
     for (const rs of pack('in-exit.json')) expect([...checkShape(rs), ...rs.golden.flatMap((g) => runGolden(rs, g))]).toEqual([]);
   });

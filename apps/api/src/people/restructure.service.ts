@@ -13,17 +13,17 @@ import { seatChoices } from '../positions/seat-rules';
 import { withPayScope } from '../payroll/pay-access';
 import { holdersOf } from '../time/time-core';
 
-// People › Restructure (PPL-09) and the continuity checklist (PPL-10). A plan moves people inside a legal entity
+// People › Restructure (PPL-09, YX-ORG-22) and the continuity checklist (PPL-10). A plan moves people inside a legal entity
 // (department, location, manager, cost centre) or from one legal entity to another (merge, close, demerge) on one
 // effective date. It is checked person by person (a dry run through the real engine), sent once, and approved once by
 // someone other than the sender (YX-SEC-11). On approval every person moves on their own: all or nothing per person,
 // so one person's problem never stops the others, and each failure keeps its reason.
 //
-// A move between legal entities is the job-change engine's own steps: the old employment ends the day before (a
+// A move between legal entities (YX-ORG-11) is the job-change engine's own steps: the old employment ends the day before (a
 // system exit change, history kept), and a new employment on the same employee record starts on the effective date
 // (a join through the hire path, rehire link to the old one). Service continuity, the employee code, probation, pay
 // and leave follow the plan's options; what is left to do (PF, ESI, tax, loans) becomes the person's continuity
-// checklist, which payroll checks show until it is done. A move never lands in a locked payroll month.
+// checklist (YX-EMP-08), which payroll checks show until it is done. A move never lands in a locked payroll month.
 
 export type Kind = 'merge' | 'close' | 'demerge' | 'within';
 export interface MoveOptions {

@@ -1744,62 +1744,9 @@ export function RequestSheetBody(props: RequestSheetProps) {
   );
 }
 
-/** T2-F 81 (answer 2886): "+ New" in the top bar: the drawn type picker with only the types this person may raise;
- * picking one opens that type's live form (its own page). The inline forms wait for the approvals pass. */
-export interface LiveRequestSheet {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  types: { id: RequestTypeId; href: string }[];
-  onPick: (href: string) => void;
-  /** Platform tools group 1 part 2: the company's own published request types this person may raise. */
-  custom?: { id: string; name: string; description: string | null; href: string }[];
-}
-
-function LiveRequestPicker({ live }: { live: LiveRequestSheet }) {
-  const [query, setQuery] = useState('');
-  const q = query.trim().toLowerCase();
-  const mine = REQUEST_TYPES.filter((t) => live.types.some((x) => x.id === t.id));
-  const matches = mine.filter(typeMatches(q));
-  const tc = useYxT('customRequest');
-  const custom = (live.custom ?? []).filter((t) => !q || `${t.name} ${t.description ?? ''}`.toLowerCase().includes(q));
-  const pickCustom = (href: string) => {
-    live.onOpenChange(false);
-    live.onPick(href);
-  };
-  const pick = (id: RequestTypeId) => {
-    live.onOpenChange(false);
-    live.onPick(live.types.find((x) => x.id === id)!.href);
-  };
-  return (
-    <Drawer open={live.open} onOpenChange={live.onOpenChange} title="What do you want to request?" size="lg" description="Pick a type. Its form opens.">
-      <div className="yx-plt-stack">
-        {mine.length + (live.custom?.length ?? 0) > 0 && <TextField value={query} onChange={setQuery} aria-label="Search request types" placeholder="Search: leave, ticket, letter…" />}
-        {custom.length > 0 && (
-          <section className="yx-plt-stack" data-gap="sm" aria-label={tc('pickerGroup')}>
-            <h3 className="yx-plt-h">{tc('pickerGroup')}</h3>
-            <div className="yx-plt-types" role="group" aria-label={tc('pickerGroup')}>
-              {custom.map((t) => (
-                <TypeButton key={t.id} icon={FileText} label={t.name} desc={t.description} onClick={() => pickCustom(t.href)} />
-              ))}
-            </div>
-          </section>
-        )}
-        {mine.length === 0 && !live.custom?.length ? (
-          <EmptyState compact title="Nothing to request here yet." description="Your company has not set up requests you can raise. Ask HR from Help." />
-        ) : matches.length === 0 && custom.length === 0 ? (
-          <EmptyState compact title="No request type matches." description="Try another word, or ask HR from Help." />
-        ) : (
-          <TypeGroups types={matches} onPick={pick} />
-        )}
-      </div>
-    </Drawer>
-  );
-}
-
 // PLT-05 · Request sheet (desk: drawer over Home). Send lives in the drawer footer, always visible.
-export function RequestSheetScreen(props: RequestSheetProps & { live?: LiveRequestSheet; /** A company request type's form (group 1 part 2). */ request?: LiveCustomRequest }) {
+export function RequestSheetScreen(props: RequestSheetProps & { /** A company request type's form (group 1 part 2). */ request?: LiveCustomRequest }) {
   if (props.request) return <LiveCustomRequestSheet live={props.request} />;
-  if (props.live) return <LiveRequestPicker live={props.live} />;
   return <DesignRequestSheet {...props} />;
 }
 

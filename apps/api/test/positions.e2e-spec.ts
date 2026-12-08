@@ -200,7 +200,7 @@ describe('Enterprise E1 positions', () => {
     await api('hrA', 'post', `/org/positions/changes/${w.batchId}/withdraw`).expect(409);
   });
 
-  it('with positions on, a hire names an active seat with room (positive and negative)', async () => {
+  it('YX-EMP-09: with positions on, a hire names an active seat with room (positive and negative)', async () => {
     expect((await hire('adminA', 'Noseat', 'cashier').expect(400)).body.message).toMatch(/choose the seat/);
     expect((await hire('adminA', 'Full', 'lead', ids.leadSeat, ids.lead1).expect(400)).body.message).toMatch(/full/);
     expect((await hire('adminA', 'Early', 'cashier', ids.seniorSeat, ids.lead1).expect(400)).body.message).toMatch(/No such seat/);

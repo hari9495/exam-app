@@ -12,7 +12,7 @@ import { ProfileService } from './profile.service';
 import { ANSWERED_KINDS, ASKABLE_KINDS, answerOpen, dueOn, extendedTo, itemsFor, refFor } from './data-request-rules';
 import { type DsarSubject, dsarFound, dsarPack } from './data-request-modules';
 
-// DSAR part 1 (PLT-27; dsar-design.md, answers 3164-3173). A person asks about their own data in Me › Privacy (signed
+// DSAR part 1 (PLT-27, YX-SEC-36; dsar-design.md, answers 3164-3173). A person asks about their own data in Me › Privacy (signed
 // in, so identity is verified at once), or the privacy officer logs it for them; a logged request waits until the person
 // confirms it signed in, or the officer records the documents they checked. The clock starts then. Handlers hold
 // privacy.request.handle over the person (company or legal entity); a refusal needs a second person with

@@ -287,7 +287,7 @@ describe('People: the remaining designed pages (PPL-34, PPL-45, PPL-46, PPL-38, 
       await api('arjunU', 'post', `/documents/people/${personId}/disability_certificate`).attach('file', PNG, 'udid.png').expect(201);
     });
 
-    it('the person declares with consent; a "Yes" needs its details and their own certificate', async () => {
+    it('YX-EMP-14: the person declares with consent; a "Yes" needs its details and their own certificate', async () => {
       const yes = { consent: true, answer: 'yes', category: 'Low vision', percent: 60, certificateDocumentId: await certificate('arjun'), adjustments: 'Screen reader' };
       expect((await api('arjunU', 'get', '/people/me/disability').expect(200)).body).toMatchObject({ company: 'Org A', declaration: null });
       await api('arjunU', 'put', '/people/me/disability').send({ ...yes, consent: false }).expect(400);
@@ -306,7 +306,7 @@ describe('People: the remaining designed pages (PPL-34, PPL-45, PPL-46, PPL-38, 
       expect(a.metadataJson).not.toContain('Low vision');
     });
 
-    it('only the HR diversity role in scope sees the list, each look recorded; never HR without it, a manager or the person', async () => {
+    it('YX-EMP-14: only the HR diversity role in scope sees the list, each look recorded; never HR without it, a manager or the person', async () => {
       await api('hrA', 'get', '/people/disability-declarations').expect(403);
       await api('arjunU', 'get', '/people/disability-declarations').expect(403);
       expect((await api('hrTn', 'get', '/people/disability-declarations').expect(200)).body.rows).toEqual([]); // Arjun is outside the plant
@@ -505,7 +505,7 @@ describe('People: the remaining designed pages (PPL-34, PPL-45, PPL-46, PPL-38, 
   describe('trading pre-clearance (PPL-44)', () => {
     const ask = { security: 'Deccan Agro Industries Ltd', side: 'sell', quantity: 350, value: 1225000, noUpsi: true };
 
-    it('only designated persons ask; the request is validated', async () => {
+    it('YX-EMP-18: only designated persons ask; the request is validated', async () => {
       await api('hrA', 'get', '/people/me/pre-clearance').expect(404); // no employee record
       await api('arjunU', 'post', '/people/me/pre-clearance').send({ ...ask, noUpsi: false }).expect(400);
       await api('arjunU', 'post', '/people/me/pre-clearance').send({ ...ask, side: 'short' }).expect(400);
@@ -518,7 +518,7 @@ describe('People: the remaining designed pages (PPL-34, PPL-45, PPL-46, PPL-38, 
       expect(mine.requests[0]).toMatchObject({ referenceNo: r.referenceNo, status: 'Pending', value: '1225000' });
     });
 
-    it('the officer in scope decides (a reason to reject); approval is valid for the trading days', async () => {
+    it('YX-EMP-18: the officer in scope decides (a reason to reject); approval is valid for the trading days', async () => {
       await api('hrA', 'get', '/people/pre-clearance').expect(403);
       expect((await api('hrTn', 'get', '/people/pre-clearance').expect(200)).body.rows).toEqual([]);
       await api('hrTn', 'post', `/people/pre-clearance/${ids.pc1}/decision`).send({ decision: 'approve' }).expect(404);

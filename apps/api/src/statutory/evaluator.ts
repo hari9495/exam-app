@@ -283,7 +283,7 @@ export function serviceYears(from: string, to: string): { completed: number; cou
 
 /**
  * Gratuity due on exit (batch 5g): daysPerYear / monthDays of the last monthly wage per counted year, up to the cap; only
- * after minYears of service (fixedTermMinYears for a fixed-term employee), and with no minimum on death or disablement.
+ * after minYears of service (fixedTermMinYears for a fixed-term employee, YX-LC-28), and with no minimum on death or disablement.
  */
 export function gratuityDue(rs: RuleSet, i: { lastWage: Prisma.Decimal.Value; joined: string; lastDay: string; fixedTerm?: boolean; death?: boolean }) {
   const v = need(rs, 'gratuity');

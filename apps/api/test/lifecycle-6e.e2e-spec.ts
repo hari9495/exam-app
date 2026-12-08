@@ -141,7 +141,7 @@ describe('Lifecycle batch 6e', () => {
     await app.close();
   });
 
-  it('rehire (Priya): the same record and code, no probation after a short break, one option overridden with a reason', async () => {
+  it('YX-ORG-19: rehire (Priya): the same record and code, no probation after a short break, one option overridden with a reason', async () => {
     emp.priya = await hire('Priya', 'SF-010');
     const old = await inA((tx) => tx.employment.findFirstOrThrow({ where: { employeeId: emp.priya } }));
     // PPL-28: an appointment letter is "one per person" for each employment. Instant and not e-signed here, to keep it short.
@@ -180,7 +180,7 @@ describe('Lifecycle batch 6e', () => {
     expect(((await inA((tx) => tx.preboarding.findFirstOrThrow({ where: { id: j.id } }))).rehireOptions as Record<string, { value: string; reason: string }>).gratuity).toMatchObject({ value: 'add_prior', reason: 'Gratuity was not paid out' });
   });
 
-  it('campus batch: a new batch day moves every member and their checklists; letters of intent; the buddy is never the manager', async () => {
+  it('YX-LC-24 / YX-LC-33: campus batch: a new batch day moves every member and their checklists; letters of intent; the buddy is never the manager', async () => {
     const add = async (n: string) => (await api('hr', 'post', '/lifecycle/joiners').send({ givenName: n, familyName: run, email: `${n.toLowerCase()}-${run}@mail.test`, joiningOn: addDays(today, 40), ...place(), managerEmployeeId: emp.mgr }).expect(201)).body as { id: string; journeyId: string };
     const a = await add('Asha');
     const b = await add('Bhanu');
@@ -455,7 +455,7 @@ describe('Lifecycle batch 6e', () => {
     expect(r.approvedLwd!.toISOString().slice(0, 10)).toMatch(new RegExp(`^${yearsAgo(0, 60).slice(0, 7)}`));
   });
 
-  it('retrenchment at a 350-worker establishment waits for the government permission; VRS', async () => {
+  it('YX-LC-32: retrenchment at a 350-worker establishment waits for the government permission; VRS', async () => {
     // 349 more workers on the plant's rolls (only the count matters here).
     await inA((tx) => tx.$executeRaw`
       WITH p AS (INSERT INTO persons (organization_id, given_name, family_name) SELECT ${org.A.id}::uuid, 'Worker', 'W' || g FROM generate_series(1, 349) g RETURNING id),

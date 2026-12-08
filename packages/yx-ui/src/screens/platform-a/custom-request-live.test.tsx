@@ -25,17 +25,6 @@ const fill = async (u: ReturnType<typeof userEvent.setup>, scope: HTMLElement) =
   await u.type(within(scope).getByRole('textbox', { name: /Quantity/ }), '2');
 };
 
-describe('PLT-05 picker with company requests', () => {
-  it('lists them under Company requests; picking one opens its form', async () => {
-    const u = userEvent.setup({ pointerEventsCheck: 0 });
-    const onPick = vi.fn();
-    render(<RequestSheetScreen live={{ open: true, onOpenChange: vi.fn(), types: [], onPick, custom: [{ id: 't1', name: 'Uniform request', description: 'Uniforms', href: '/yx/me/requests/new/t1' }] }} />);
-    const group = screen.getByRole('group', { name: 'Company requests' });
-    await u.click(within(group).getByRole('button', { name: /Uniform request/ }));
-    expect(onPick).toHaveBeenCalledWith('/yx/me/requests/new/t1');
-  });
-});
-
 describe('PLT-05 request sheet: a company request type (live)', () => {
   it('desk: fills the form, uploads a file and sends with the version shown', async () => {
     const u = userEvent.setup({ pointerEventsCheck: 0 });

@@ -1014,7 +1014,7 @@ export class ProfileService {
   }
 
   /**
-   * What the viewer gets on each company field: the baseline from its data class (edit, view, or masked for
+   * YX-EMP-03: what the viewer gets on each company field (P02 applies by data class, as on built-in fields): the baseline from its data class (edit, view, or masked for
    * Confidential), then the company's field access cap (item 106, answer 3061) through the one gate.
    */
   private async customLevels(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string, access: { self: boolean; read: Set<CustomFieldDataClass>; edit: Set<CustomFieldDataClass> }) {

@@ -236,7 +236,7 @@ export class EmployeeHistoryService implements OnModuleInit {
     }
   }
 
-  /** Runs `fn` in a transaction that is always rolled back, returning its result (P06 §4.3 impact preview). */
+  /** Runs `fn` in a transaction that is always rolled back, returning its result (P06 §4.3 impact preview; YX-EMP-05: every job change is typed, previewed, approved and lettered). */
   async preview<T>(ctx: TenantContext, fn: (tx: Tx, c: CompanyContext) => Promise<T>): Promise<T> {
     try {
       await this.run(ctx, async (tx, c) => {
@@ -758,6 +758,7 @@ export class EmployeeHistoryService implements OnModuleInit {
   }
 
   /** YX-HIS-12: limit from the company setting, default the start of the entity's financial year. */
+  // YX-ORG-10: future changes wait for their day; past ones follow the HIS-12 tiers; a locked month gets arrears, never reopens.
   async retroLimit(tx: Tx, c: CompanyContext, legalEntityId: string, today: string): Promise<string> {
     const entity = await tx.legalEntity.findFirstOrThrow({ where: { id: legalEntityId, organizationId: c.organizationId }, select: { fyStartMonth: true } });
     const rows = await tx.setting.findMany({ where: { organizationId: c.organizationId, key: 'employee_change.retro_limit' } });
@@ -1637,7 +1638,7 @@ export class EmployeeHistoryService implements OnModuleInit {
   }
 
   /** The hire inside the caller's transaction (lifecycle 6b: a joiner joins in the same transaction as their record). */
-  /** A new hire; with `rehireOf`, a new employment on that employee's existing record (lifecycle 6e, YX-LC-11 / 18). */
+  /** A new hire; with `rehireOf`, a new employment on that employee's existing record (lifecycle 6e, YX-LC-11 / 18, YX-ORG-19). */
   async createEmployeeIn(tx: Tx, c: CompanyContext, v: Viewer, dto: EmployeeCreateDto, rehireOf: string | null = null, opts: { transfer?: boolean } = {}) {
     const payload = toPayload({ assignment: dto.assignment, status: dto.status });
     this.checkPayload('join', payload, v);

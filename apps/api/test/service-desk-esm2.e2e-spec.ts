@@ -219,7 +219,7 @@ describe('Service Desk 3b-2 batch 2', () => {
   // ------------------------------------------------------------------------------------------ SD-2.06 approval cards
 
   describe('approve from a card', () => {
-    it('cards go only to linked people; the link is single use, never decided by opening it, and shows the summary', async () => {
+    it('YX-NTF-16: cards go only to linked people; the link is single use, never decided by opening it, and shows the summary', async () => {
       await api('mgr', 'post', '/workflow/channel-links').send({ provider: 'teams', externalRef: `aad-mgr-${run}` }).expect(201);
       // Someone else cannot take that account.
       await api('other', 'post', '/workflow/channel-links').send({ provider: 'teams', externalRef: `aad-mgr-${run}` }).expect(409);
@@ -254,7 +254,7 @@ describe('Service Desk 3b-2 batch 2', () => {
       expect((await request(app.getHttpServer()).get(`/api/v1/workflow/act/${link}`).expect(410)).body.code).toBe('LINK_EXPIRED');
     });
 
-    it('a sensitive request never shows its words in a card and is decided only after signing in', async () => {
+    it('YX-NTF-16: a sensitive request never shows its words in a card and is decided only after signing in', async () => {
       const item = (await api('adminA', 'post', '/desk/catalog/admin/items').send({ deskId: ids.hr, name: 'Salary advance', categoryId: ids.catPay, draft: { approval: [{ name: 'Manager', approvers: [{ kind: 'manager' }], mode: 'any' }], fulfilment: [] } }).expect(201)).body;
       await api('adminA', 'post', `/desk/catalog/admin/items/${item.id}/publish`).send({ version: item.version }).expect(200);
       const before = cards.sent.length;

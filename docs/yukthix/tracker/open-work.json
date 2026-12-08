@@ -94,8 +94,8 @@
     "id": "W-014",
     "area": "Rules not linked",
     "item": "Rules whose step is done but that no code or test cites (Rules sheet status 'Verify'): confirm each is built and add the rule ID to its test, or build it",
-    "status": "Open",
-    "next": "Triage in the Rules sheet"
+    "status": "Done",
+    "next": "Done 8 Dec 2026: 24 linked as Built + tested; the other 47 are W-021"
   },
   {
     "id": "W-015",
@@ -128,9 +128,30 @@
   {
     "id": "W-019",
     "area": "UI · designed screens not live",
-    "item": "86 designed screens are not live (design-live guard, 8 Dec 2026): portals 39, AI agent / Ask YukthiX actions 18, proctoring analytics 12, platform 5 (billing, chat app, partners, custom objects on phone), growth 4, phone settings 4, time 2, hiring 1, pay 1. Most are features not built yet",
+    "item": "80 designed screens are not live (design-live guard, 8 Dec 2026, after W-019 batch 1): portals 39, AI agent / Ask YukthiX actions and other platform-b screens 17, proctoring analytics 12, platform 5 (billing, chat app, partners, custom objects on phone), growth 4, phone Rewards 1 (W-019a), hiring 1 (AI interview, W-019b), pay 1 (group health, W-019c). Most are features not built yet",
     "status": "Open",
     "next": "Each goes live with its feature; the guard list may only shrink"
+  },
+  {
+    "id": "W-019a",
+    "area": "UI · designed screens not live",
+    "item": "Phone Rewards (MobileRewardsScreen) is designed but has no backend: no points or rewards tables or API. It goes with the growth RewardsScreen",
+    "status": "Backlog",
+    "next": "Build the rewards backend (points, catalogue, redemptions) with the growth Rewards screen, then make both live"
+  },
+  {
+    "id": "W-019b",
+    "area": "UI · designed screens not live",
+    "item": "AI interview review (AiInterviewReviewScreen, HIR-08) is designed but has no backend: recorded answers, AI scores, integrity flags, identity checkpoints and the human-alternative route",
+    "status": "Backlog",
+    "next": "Build the AI interview backend, then make HIR-08 live"
+  },
+  {
+    "id": "W-019c",
+    "area": "UI · designed screens not live",
+    "item": "Group health (GroupHealthScreen, PAY-43) is designed but has no backend: eligibility, broker, disclosures, quotes and endorsements",
+    "status": "Blocked",
+    "next": "Blocked on a licensed insurance broker partner; then build the backend and make PAY-43 live"
   },
   {
     "id": "W-020",
@@ -138,5 +159,12 @@
     "item": "The 14 candidate test pages (apps/web/app/(candidate): welcome, consent, readiness, exam, submitted, result, my tests and others) still use the old exam app look; none use the yx-ui kit. The designed CandidateAppScreen is not live. The test engine (apps/exam-runtime) stays. Then remove the 7 unlinked old /v2 admin pages (decision 2398)",
     "status": "Queued",
     "next": "After the current batches: wire the designed candidate screens to the live engine, P+N end-to-end tests on desk and phone, then delete /v2"
+  },
+  {
+    "id": "W-021",
+    "area": "Rules · built in part or not built",
+    "item": "Rules not built (W-014 result): of the 71 rules that read Verify, 24 are now linked as Built + tested; 20 are built in part and 27 not built. Each is on the Rules sheet with status Built in part / Not built and its size and gap (rule-gaps.json). Note: the SEC and SECOPS legal and security ones (SEC-28, 31, 32, 35, SECOPS-05/06/07/09) are pre-launch items",
+    "status": "Open",
+    "next": "Plan them into the roadmap; a rule leaves this list once its code and a test cite its ID"
   }
 ]

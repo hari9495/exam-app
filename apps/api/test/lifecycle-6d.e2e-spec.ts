@@ -144,7 +144,7 @@ describe('Lifecycle batch 6d', () => {
     await app.close();
   });
 
-  it('the last working day: the morning event; T+0 ends the employment once, signs out, closes the login, ends delegations, issues the letters', async () => {
+  it('YX-LC-05: the last working day: the morning event; T+0 ends the employment once, signs out, closes the login, ends delegations, issues the letters', async () => {
     await inA((tx) => tx.wfDelegation.create({ data: { organizationId: org.A.id, userId: users.ravi, delegateUserId: users.mgr, startsOn: new Date(`${today}T00:00:00Z`), endsOn: new Date(`${addDays(today, 30)}T00:00:00Z`) } }));
     const k = (await api('hr', 'post', '/lifecycle/exits').send({ employeeId: emp.ravi, exitType: 'end_of_contract', lwd: today, reasonText: 'Fixed-term contract ends' }).expect(201)).body;
     ids.raviCase = k.id;

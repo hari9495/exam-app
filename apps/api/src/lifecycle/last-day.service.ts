@@ -13,7 +13,7 @@ import { holdersOf } from '../time/time-core';
 import { lwdStage } from './exit-rules';
 import { freezeSettlementIn, settlementOf } from './settlement';
 
-// Lifecycle batch 6d (design §10.7, §11): the last working day and after.
+// Lifecycle batch 6d (design §10.7, §11): the last working day and after (YX-LC-05).
 //   at the LWD   (morning, IST) employment.lwd_approaching; open approvals and checklist tasks the leaver holds move to
 //                their manager (or HR) while the person is still active;
 //   T+0          (once the LWD is over in India) the P06 exit change ends the employment (exited_on), then sessions and

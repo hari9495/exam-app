@@ -44,7 +44,6 @@ import {
   Menu as MenuIcon,
   MoreHorizontal,
   PanelLeftClose,
-  Plus,
   Search,
   Settings,
   SlidersHorizontal,
@@ -531,8 +530,6 @@ export interface TopBarProps {
    * one that keeps the choices in this browser: a company can never turn it off (answer 2330).
    */
   accessibility?: ReactNode;
-  /** T2-F 81 (answer 2886): "+ New" opens the request type picker (PLT-05). Left out when there is nothing to raise. */
-  onNew?: () => void;
 }
 
 export function TopBar({
@@ -547,7 +544,6 @@ export function TopBar({
   helpUnread,
   profile,
   accessibility,
-  onNew,
 }: TopBarProps) {
   // T2-G 2915: the top bar in the reader's language (desk and phone share it).
   const tw = useYxT('shell');
@@ -568,11 +564,6 @@ export function TopBar({
         </button>
       )}
       <div className="yx-topbar__end">
-        {onNew && (
-          <Button size="sm" variant="primary" icon={Plus} onClick={onNew} aria-haspopup="dialog" aria-label={tw('new')} className="yx-topbar__new">
-            {tw('new')}
-          </Button>
-        )}
         {entity && <div className="yx-topbar__entity">{entity}</div>}
         {/* Ask AI sits in the bar with the other tools, never floating over the page (R8). */}
         {onAsk && <IconButton icon={MessageCircleQuestionMark} label={tw('ask')} variant="secondary" className="yx-ask-fab" onClick={onAsk} />}

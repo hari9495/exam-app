@@ -180,7 +180,7 @@ screens are in `screens/hiring/projects.tsx` and `projects-billing.tsx`. One sto
 | Empty · Empty · all caught up | live | P-2 live state |
 | Loading · Loading | live | P-2 live state |
 | Error · Error | live | P-2 live state |
-| Phone · phone | phone view, mobile app not built | `TimesheetApprovalsPhone` (also `settings: MobileTimesheetApprovalsScreen` on `notLive`) |
+| Phone · phone | phone view, mobile app not built | `TimesheetApprovalsPhone` (the older `MobileTimesheetApprovalsScreen` design was retired as a duplicate, answer 3204) |
 | LiveByProject · Live · my lines by project and week | live | P-2 live state (a person over their allocation, one booked outside one) |
 | LiveBulk · Live · bulk approve within allocation | live | P-2 live state |
 | LiveEmpty · Live · all caught up | live | P-2 live state |
