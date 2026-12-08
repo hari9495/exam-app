@@ -63,7 +63,7 @@ export const PLATFORM_SETTING_DEFS: Record<string, Def> = {
   },
   // Answer 3104: the AI providers the copilot may use (each with a no-training agreement) and where each processes.
   [PROVIDERS_KEY]: {
-    label: 'Copilot: approved AI providers (no training on the data), each host=region',
+    label: 'Ask YukthiX: approved AI providers (no training on the data), each host=region',
     default: PROVIDERS_DEFAULT,
     allowed: 'a comma list of host=REGION (a two-letter country code), e.g. api.anthropic.com=US',
     check: (raw) => {

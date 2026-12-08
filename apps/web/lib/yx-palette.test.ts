@@ -16,6 +16,8 @@ describe('buildPalette', () => {
     const p = buildPalette(input({ recent: [{ label: 'My leave', type: 'page', href: '/yx/time/leave' }, { label: 'Arjun Mehta', type: 'person', href: '/yx/people/directory?q=Arjun' }], waiting: 2 }));
     expect(headings(p)).toEqual(['Recent', 'Actions']);
     expect(labels(p, 'Actions')).toEqual(['Apply leave', 'Regularise a day', 'Request work from home', 'Approve requests', 'New expense claim', 'Add an expense', 'Raise a ticket']);
+    // Founder 8 Dec 2026: no /yx/copilot page; Ask YukthiX is the floating window.
+    expect(p.targets.get('act:copilot')).toBeUndefined();
     const recent = p.groups[0].items;
     expect(recent.map((i) => [i.label, i.secondary])).toEqual([['My leave', 'Time › My time'], ['Arjun Mehta', 'Person']]);
     expect(recent.every((i) => i.icon)).toBe(true);

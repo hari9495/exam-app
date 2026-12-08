@@ -179,6 +179,35 @@ describe('Leave request (TIM-19 live)', () => {
   });
 });
 
+describe('Copilot Edit (part 2)', () => {
+  it('Apply leave opens filled in from the card; the person sends it; an unknown type starts empty', async () => {
+    const live = home({ startApplying: true, startDraft: { leaveTypeId: 'el', from: '2026-10-20', to: '2026-10-21', reason: 'Cousin wedding' } });
+    const { unmount } = render(<LeaveHomeScreen live={live} />);
+    const sheet = screen.getByRole('dialog', { name: 'Apply leave' });
+    await waitFor(() => expect(live.onPreview).toHaveBeenCalledWith({ leaveTypeId: 'el', from: '2026-10-20', to: '2026-10-21', fromHalf: 'full', toHalf: 'full' }));
+    expect(within(sheet).getByRole('textbox', { name: /Reason/ })).toHaveValue('Cousin wedding');
+    expect(live.onApply).not.toHaveBeenCalled();
+    await within(sheet).findByText('1 other is off then');
+    await ue.click(within(sheet).getByRole('button', { name: 'Send request' }));
+    await waitFor(() => expect(live.onApply).toHaveBeenCalledWith(expect.objectContaining({ leaveTypeId: 'el', from: '2026-10-20', to: '2026-10-21', reason: 'Cousin wedding' })));
+    unmount();
+    const other = home({ startApplying: true, startDraft: { leaveTypeId: 'gone', from: '2026-10-20', to: '2026-10-21' } });
+    render(<LeaveHomeScreen live={other} />);
+    await ue.click(within(screen.getByRole('dialog', { name: 'Apply leave' })).getByRole('button', { name: 'Send request' }));
+    expect(screen.getAllByText('Choose the first day.').length).toBeGreaterThan(0);
+  });
+
+  it('withdraw: the request opens with Withdraw asked; the person confirms; an unknown id opens nothing', async () => {
+    const live = home({ startOpen: 'r1' });
+    const { unmount } = render(<LeaveHomeScreen live={live} />);
+    await ue.click(await screen.findByRole('button', { name: 'Withdraw request' }));
+    await waitFor(() => expect(vi.mocked(live.onWithdraw).mock.calls[0]?.[0]).toBe('r1'));
+    unmount();
+    render(<LeaveHomeScreen live={home({ startOpen: 'nope' })} />);
+    expect(screen.queryByRole('button', { name: 'Withdraw request' })).toBeNull();
+  });
+});
+
 describe('Optional holidays (TIM-23 live)', () => {
   it('at the limit the others lock with the reason; Save sends the choice', async () => {
     const live = home();

@@ -24,6 +24,7 @@ export * from './components/timesheet';
 export * from './components/shell';
 export * from './components/overlay';
 export * from './components/notify';
+export * from './components/chat-window';
 export * from './components/charts';
 export * from './components/dashboard';
 export * from './components/calendar';

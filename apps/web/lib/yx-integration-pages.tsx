@@ -22,7 +22,7 @@ import {
   type ProviderSpec,
   type ProviderState,
 } from '@yukthix/ui/hiring';
-import { useToast } from '@yukthix/ui';
+import { ASSISTANT_NAME, useToast } from '@yukthix/ui';
 import { DevelopersScreen, IntegrationsScreen, type LiveConnectKind, type LiveDevelopers } from '@yukthix/ui/frame';
 import { useRouter } from 'next/navigation';
 import { apiFetch } from './api-client';
@@ -249,7 +249,7 @@ export function IntegrationSettingsPage({ id }: { id: string }) {
           onSave: async (values) => {
             for (const c of copilotChanges(values)) await call('PUT', '/org/settings', { key: c.key, scopeType: 'tenant', value: c.value });
             await queryClient.invalidateQueries({ queryKey: ['copilot'] });
-            toast({ tone: 'success', title: 'Copilot settings saved' });
+            toast({ tone: 'success', title: `${ASSISTANT_NAME} settings saved` });
           },
           onOpenScreen: onOpen,
           listEditors: id === '7.1' && !acting ? { 'integrations.connections': (i) => setOpen({ kind: 'app', app: i === 'new' ? null : apps.data?.[i] ?? null }) } : undefined,

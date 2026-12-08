@@ -15902,6 +15902,30 @@ model CopilotUsage {
   @@map("copilot_usage")
 }
 
+/// Copilot part 2: an action the copilot prepared for the person to confirm (signed, single use, 15 minutes).
+model CopilotProposal {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  conversationId String?   @map("conversation_id") @db.Uuid
+  messageId      String?   @map("message_id") @db.Uuid
+  tool           String    @db.VarChar(40)
+  payload        Json
+  preview        Json
+  signature      String    @db.VarChar(64)
+  status         String    @default("proposed") @db.VarChar(10)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  resultId       String?   @map("result_id") @db.Uuid
+  resultRef      String?   @map("result_ref") @db.VarChar(60)
+  reason         String?   @db.VarChar(500)
+
+  @@unique([organizationId, id], map: "copilot_proposals_org_id_key")
+  @@index([organizationId, userId, createdAt(sort: Desc)], map: "copilot_proposals_user_idx")
+  @@map("copilot_proposals")
+}
+
 /// Answer 2105: a feature request sent from Ask YukthiX, for the staff Feature requests list.
 model FeatureRequest {
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

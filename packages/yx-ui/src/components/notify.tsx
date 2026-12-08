@@ -857,6 +857,12 @@ export function MilestoneMoment({ title, description, action }: MilestoneMomentP
 
 /* ======================= AI assistant panel (§45) ======================= */
 
+/**
+ * The assistant's name wherever people see it: the chat window, its launcher, the Help tab, Settings and the agent
+ * actions log (founder 8 Dec 2026: one bot, "Ask YukthiX"; the name may still change, so it lives only here).
+ */
+export const ASSISTANT_NAME = 'Ask YukthiX';
+
 export interface AssistantMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -866,6 +872,8 @@ export interface AssistantMessage {
   /** Shown when the answer is uncertain: what is unclear and how to check. */
   uncertain?: ReactNode;
   feedback?: 'up' | 'down';
+  /** No thumbs on this answer (only answers whose rating is kept offer them). */
+  noFeedback?: boolean;
 }
 
 export interface AssistantActionPreview {
@@ -889,17 +897,24 @@ export interface AssistantPanelProps {
   defaultDraft?: string;
   /** The input's hint (default: "Ask about leave, pay or policies"). */
   placeholder?: string;
-  /** Which assistant answers (default "Ask YukthiX"; the company copilot says "Copilot"). */
+  /** Which assistant answers (default ASSISTANT_NAME). */
   title?: string;
+  /** Inside a frame with its own title and note (the chat window): no second header, no Enter hint. */
+  framed?: boolean;
+  /** Shown in the conversation before the first question (what the assistant can help with). */
+  empty?: { title: string; description?: string };
 }
 
-export function AssistantPanel({ messages, onSend, generating, onStop, onFeedback, preview, onClose, defaultDraft = '', placeholder = 'Ask about leave, pay or policies', title = 'Ask YukthiX' }: AssistantPanelProps) {
+export function AssistantPanel({ messages, onSend, generating, onStop, onFeedback, preview, onClose, defaultDraft = '', placeholder = 'Ask about leave, pay or policies', title = ASSISTANT_NAME, framed, empty }: AssistantPanelProps) {
   const [draft, setDraft] = useState(defaultDraft);
-  // The newest message stays in view.
+  // The newest question and its answer stay in view from the question's top: a long answer (a card to confirm) is
+  // read from its start, never shown only by its last lines.
   const logRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = logRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const asked = [...el.querySelectorAll<HTMLElement>('.yx-assistant__msg[data-role="user"]')].at(-1);
+    el.scrollTop = asked ? el.scrollTop + asked.getBoundingClientRect().top - el.getBoundingClientRect().top - parseFloat(getComputedStyle(el).paddingTop || '0') : el.scrollHeight;
   }, [messages.length, generating]);
   const send = () => {
     const text = draft.trim();
@@ -916,13 +931,16 @@ export function AssistantPanel({ messages, onSend, generating, onStop, onFeedbac
 
   return (
     <aside className="yx-assistant" aria-label={title}>
-      <header className="yx-assistant__head">
-        <h2 className="yx-assistant__title">{title}</h2>
-        <AiBadge />
-        {onClose && <IconButton icon={X} label="Close assistant" onClick={onClose} />}
-      </header>
+      {!framed && (
+        <header className="yx-assistant__head">
+          <h2 className="yx-assistant__title">{title}</h2>
+          <AiBadge />
+          {onClose && <IconButton icon={X} label="Close assistant" onClick={onClose} />}
+        </header>
+      )}
 
       <div ref={logRef} className="yx-assistant__log" role="log" aria-live="polite">
+        {messages.length === 0 && empty && <EmptyState compact title={empty.title} description={empty.description} />}
         <ol className="yx-assistant__list">
         {messages.map((m) => (
           <li key={m.id} className="yx-assistant__msg" data-role={m.role}>
@@ -948,7 +966,7 @@ export function AssistantPanel({ messages, onSend, generating, onStop, onFeedbac
                 </ul>
               </div>
             )}
-            {m.role === 'assistant' && onFeedback && (
+            {m.role === 'assistant' && onFeedback && !m.noFeedback && (
               <div className="yx-assistant__feedback">
                 <IconButton icon={ThumbsUp} label="Helpful" size="sm" aria-pressed={m.feedback === 'up'} onClick={() => onFeedback(m.id, 'up')} />
                 <IconButton icon={ThumbsDown} label="Not helpful" size="sm" aria-pressed={m.feedback === 'down'} onClick={() => onFeedback(m.id, 'down')} />
@@ -1010,7 +1028,7 @@ export function AssistantPanel({ messages, onSend, generating, onStop, onFeedbac
           send();
         }}
       >
-        <FormField label="Ask a question" hideLabel helper="Enter to send, Shift+Enter for a new line">
+        <FormField label="Ask a question" hideLabel helper={framed ? undefined : 'Enter to send, Shift+Enter for a new line'}>
           <TextArea rows={2} value={draft} onChange={setDraft} onKeyDown={onKeyDown} placeholder={placeholder} />
         </FormField>
         <Button type="submit" variant={preview ? 'secondary' : 'primary'} disabled={generating}>

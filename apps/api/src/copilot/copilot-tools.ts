@@ -1,9 +1,11 @@
+import { ConflictException } from '@nestjs/common';
 import type { TenantContext } from '@exam-platform/shared';
 import type { LeaveService } from '../time/leave.service';
 import type { AttendanceService } from '../time/attendance.service';
 import type { ApprovalsEngine } from '../workflow/approvals-engine.service';
 import type { PoliciesService } from '../policies/policies.service';
-import { NOT_SHARED, type ArgSpec } from './copilot-core';
+import type { AssistantService } from '../help/assistant/assistant.service';
+import { HOW_TO, NOT_SHARED, type ArgSpec } from './copilot-core';
 
 // Copilot part 1 read tools (copilot-design.md sections 3.1 and 4.1): thin wrappers over the SAME service methods the
 // controllers call (GET /time/me/leave, /time/me/leave/history, /time/me/attendance, /workflow/approvals/mine,
@@ -15,6 +17,19 @@ export interface ToolServices {
   attendance: AttendanceService;
   engine: ApprovalsEngine;
   policies: PoliciesService;
+  help: AssistantService;
+}
+
+/**
+ * A how-to answer from the help assistant (answers 2101 to 2108): its own grounded reply, kept in its own tables so the
+ * staff review (2132), thumbs and the feature-request hand-off (2105) work as before.
+ */
+export interface HelpReply {
+  conversationId: string;
+  answerId: string;
+  outcome: string;
+  text: string;
+  sources: { title: string; href: string | null }[];
 }
 
 export interface ReadTool {
@@ -25,7 +40,7 @@ export interface ReadTool {
   /** The API path the same read lives on: a module switched off removes the tool (moduleOfPath). */
   path: string;
   args: Record<string, ArgSpec>;
-  run: (s: ToolServices, ctx: TenantContext & { organizationId: string; userId: string }, args: Record<string, string>, today: string) => Promise<{ rows: number; data: unknown }>;
+  run: (s: ToolServices, ctx: TenantContext & { organizationId: string; userId: string }, args: Record<string, string>, today: string) => Promise<{ rows: number; data: unknown; help?: HelpReply }>;
 }
 
 /** Request types about pay (loans and advances, one-time pay, equity, special postings, payroll runs, offers): never their titles. */
@@ -48,6 +63,21 @@ const textOf = (html: Html) =>
     .trim();
 
 export const READ_TOOLS: readonly ReadTool[] = [
+  {
+    name: HOW_TO,
+    label: 'YukthiX help',
+    description: 'How to use YukthiX: answers the question from YukthiX help articles (never company records). Its answer is the reply.',
+    path: '/help/assistant',
+    args: { question: { type: 'text', max: 1000, required: true } },
+    run: async (s, ctx, a) => {
+      // The help assistant's own path: its daily limit, its grounding and its records; the person's own session and areas.
+      const r = await s.help.ask({ organizationId: ctx.organizationId, userId: ctx.userId, role: ctx.role ?? '', permissionProfileId: ctx.permissionProfileId ?? null }, a.question);
+      if (!r.on) throw new ConflictException('YukthiX help answers are not switched on yet. Your System Admin can raise a ticket with YukthiX support.');
+      const m = r.conversation.messages.find((x) => x.id === r.answerId)!;
+      const help: HelpReply = { conversationId: r.conversation.id, answerId: r.answerId, outcome: r.outcome, text: m.text, sources: m.sources };
+      return { rows: m.sources.length, data: { answer: m.text, sources: m.sources.map((x) => x.title) }, help };
+    },
+  },
   {
     name: 'leave.balance',
     label: 'Your leave balance',

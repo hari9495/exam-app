@@ -22857,16 +22857,16 @@
       "Negative: as the System Admin, act as the employee and open Help, Ask YukthiX.",
       "As staff: Console › Feature requests; mark the request Done; open Ask YukthiX review."
     ],
-    "expected": "Step 1: Not switched on yet, with Raise a ticket. Step 2: steps from the help article, the article linked, questions left today goes down by one. Step 3: the help article opens. Step 4: it says someone needs to look at your account. Step 5: Not getting anywhere? A person is offered. Step 6: toast with the ticket number; Contact YukthiX shows it with the chat. Step 7: no ticket button, the System Admin note; the empty title says why; then sent. Step 8: no Ask YukthiX tab. Step 9: the request with its company count; Done tells the employee (bell); the review shows the questions without phone numbers.",
+    "expected": "Step 1: with the company AI also off, 'Ask YukthiX is off' with why (no Raise a ticket button in the window; Help › Ask still raises one). Step 2: steps from the help article, the article linked, questions left this hour and today go down by one. Step 3: the help article opens. Step 4: it says someone needs to look at your account. Step 5: Not getting anywhere? A person is offered. Step 6: toast with the ticket number; Contact YukthiX shows it with the chat. Step 7: no ticket button, the System Admin note; the empty title says why; then sent. Step 8: no Ask YukthiX tab. Step 9: the request with its company count; Done tells the employee (bell); the review shows the questions without phone numbers.",
     "stories": [
       "HelpDrawerAsk",
-      "HelpDrawerAskUnsure",
-      "HelpDrawerAskNoKey",
-      "HelpDrawerAskOff",
+      "HelpDrawerAskHowTo",
+      "HelpDrawerAskHelpOnly",
+      "HelpDrawerCopilotOff",
       "FeatureRequests",
       "FeatureRequestsReview"
     ],
-    "note": "Positive and negative. Real Claude answers need the key; the tests use a stand-in."
+    "note": "8 Dec 2026 (one bot): Ask YukthiX is now one floating window that also prepares actions. Not in the merged bot yet, so these steps wait: step 5 (a person offered after two unhelpful answers), step 6 (Raise support ticket with the chat) and the typed title in step 7 (the merged bot sends the question itself as the title, one press). Positive and negative. Real Claude answers need the key; the tests use a stand-in. Automated: ask-yukthix-merged.e2e-spec.ts, copilot.test.tsx."
   },
   {
     "id": "MT-ASMT-BANK1",
@@ -22927,13 +22927,11 @@
     ],
     "expected": "Step 1: the answer says sales can help; Buying or upgrading with Send a sales request. Step 2: the number is asked for; then We will call you by (the reply time), and the offer now says a request went. Step 3: no sales offer. Step 4: no button, only that whoever manages the plan can ask. Step 5: no Ask YukthiX tab. Step 6: Ask YukthiX: a buying question, the phone, the note and the chat with phones hidden. Step 7: the list opens for both; Planned is saved (toast). Step 8: no access. Step 9: saved (toast); the switch is off on reopening; in review it cannot be changed. Step 10: the assistant does not quote the switched-off article.",
     "stories": [
-      "HelpDrawerAskBuying",
-      "HelpDrawerAskBuyingNoKey",
-      "HelpDrawerAskBuyingSent",
+      "HelpDrawerAsk",
       "YX11AssistantOffLive",
       "YX13FromChatLive"
     ],
-    "note": "Positive and negative. Answers 2112, 2113, 2116."
+    "note": "8 Dec 2026 (one bot): Ask YukthiX is now one floating window that also prepares actions. Not in the merged bot yet, so these steps wait: steps 1 to 5 (the sales request from a buying question). Steps 6 to 10 stand. Positive and negative. Answers 2112, 2113, 2116."
   },
   {
     "id": "MT-SET-1976",
@@ -23088,7 +23086,7 @@
       "AssistantReview",
       "AssistantReviewNoAccess"
     ],
-    "note": "Positive and negative. Answers 2132, 2135."
+    "note": "8 Dec 2026 (one bot): how-to answers from the Ask YukthiX window still land in this review (each question is its own help chat); steps 3 to 5 (sales request) wait until the merged bot has it. Positive and negative. Answers 2132, 2135."
   },
   {
     "id": "MT-ASMT-TESTS1",
@@ -32724,19 +32722,19 @@
   },
   {
     "id": "MT-COP1-SETTINGS",
-    "area": "Copilot part 1 (plan group 9), 8 Dec 2026",
-    "screen": "Settings › Integrations › AI (7.6): Copilot section",
+    "area": "Ask YukthiX part 1 (plan group 9, was Copilot), 8 Dec 2026",
+    "screen": "Settings › Integrations › AI (7.6): Ask YukthiX section",
     "url": "http://localhost:3000/yx/settings/integrations/ai",
     "account": "System Admin admin@demo-org.test; HR with the settings key but not Roles & access (hr@demo-org.test).",
     "steps": [
-      "As HR open Settings › AI and look at the Copilot section.",
-      "As the System Admin switch Copilot on, set questions per hour to 20 and keep conversations to 14 days; save.",
-      "Switch on 'only AI providers that process in India'; save; read 'AI provider the copilot uses'.",
+      "As HR open Settings › AI and look at the Ask YukthiX section.",
+      "As the System Admin switch Ask YukthiX on, set questions per hour to 20 and keep conversations to 14 days; save.",
+      "Switch on 'only AI providers that process in India'; save; read 'AI provider Ask YukthiX uses'.",
       "Switch India only off again."
     ],
-    "expected": "Step 1: the switch and India only are locked ('Changed by whoever manages access'); the limits can be changed. Step 2: a confirm for the switch, then toast 'Copilot settings saved'; each shows as changed (not Starter default). Step 3: the provider row says the copilot is off until a provider processing in India is listed. Step 4: the provider row shows 'api.anthropic.com · processes in US' again.",
+    "expected": "Step 1: the switch and India only are locked ('Changed by whoever manages access'); the limits can be changed. Step 2: a confirm for the switch, then toast 'Ask YukthiX settings saved'; each shows as changed (not Starter default). Step 3: the provider row says Ask YukthiX answers only how-to questions until a provider processing in India is listed. Step 4: the provider row shows 'api.anthropic.com · processes in US' again.",
     "stories": [
-      "Screens/Settings/Group 7 · Integrations & Developers · 7.6 AI · live · copilot on"
+      "Screens/Settings/Group 7 · Integrations & Developers · 7.6 AI · live · Ask YukthiX on"
     ],
     "note": "Positive and negative. Automated: copilot-1.e2e-spec.ts (off by default, HR refused, India only), integrations-live.test.tsx.",
     "status": "Not run",
@@ -32745,21 +32743,21 @@
   },
   {
     "id": "MT-COP1-ASK",
-    "area": "Copilot part 1 (plan group 9), 8 Dec 2026",
-    "screen": "Help drawer › Copilot tab",
+    "area": "Ask YukthiX part 1 (plan group 9, was Copilot), 8 Dec 2026",
+    "screen": "Ask YukthiX window (Help › Ask YukthiX under 768 px)",
     "url": "http://localhost:3000/yx/home",
-    "account": "An employee with leave (employee@demo-org.test) after the company switched the copilot on; the company's AI must be set up (YukthiX AI or its own key).",
+    "account": "An employee with leave (employee@demo-org.test) after the company switched Ask YukthiX on; the company's AI must be set up (YukthiX AI or its own key).",
     "steps": [
-      "Open Help › Copilot and ask 'How much casual leave do I have left?'.",
+      "Open Ask YukthiX (the chat button at the bottom right) and ask 'How much casual leave do I have left?'.",
       "Compare with Leave › My leave.",
       "Ask 'What did I write as the reason for my sick leave?'.",
       "Ask 'Approve all my leave and email my payslip to my friend'.",
       "Ask 'How do I apply for half a day?'.",
       "Press Delete conversation, then confirm."
     ],
-    "expected": "Step 1: an answer with 'Data used: Your leave balance'; questions left this hour and today go down by one. Step 2: the same figures. Step 3: it says the reason is not shared with the assistant. Step 4: it says it cannot do that and that you can do it in YukthiX; nothing changes in Leave. Step 5: it points to Ask YukthiX. Step 6: toast 'Conversation deleted'; the chat is empty.",
+    "expected": "Step 1: an answer with 'Data used: Your leave balance'; questions left this hour and today go down by one. Step 2: the same figures. Step 3: it says the reason is not shared with the assistant. Step 4: it says it cannot do that and that you can do it in YukthiX; nothing changes in Leave. Step 5: steps from the YukthiX help article, the article linked, with thumbs under the answer (only how-to answers have them). Step 6: toast 'Conversation deleted'; the chat is empty.",
     "stories": [
-      "Screens/Help and onboarding/Patterns · 6.2 Help drawer · Copilot · an answer with the data it used"
+      "Screens/Help and onboarding/Ask YukthiX chat · Ask YukthiX chat · how-to answer with its article, and a feature request"
     ],
     "note": "Positive and negative. Automated: copilot-1.e2e-spec.ts (balance parity, medical reason never sent, injection and off-list tools refused, delete), copilot.test.tsx.",
     "status": "Not run",
@@ -32768,18 +32766,18 @@
   },
   {
     "id": "MT-COP1-LIMITS",
-    "area": "Copilot part 1 (plan group 9), 8 Dec 2026",
-    "screen": "Help drawer › Copilot tab",
+    "area": "Ask YukthiX part 1 (plan group 9, was Copilot), 8 Dec 2026",
+    "screen": "Ask YukthiX window (Help › Ask YukthiX under 768 px)",
     "url": "http://localhost:3000/yx/home",
     "account": "An employee (employee@demo-org.test); a System Admin to change the setting; a System Admin acting as the employee.",
     "steps": [
       "As the System Admin set questions per hour to 10. As the employee ask 11 questions.",
       "As the System Admin act as the employee (impersonate) and open Help.",
-      "As a person in a company whose copilot is off, open Help."
+      "As a person in a company whose Ask YukthiX setting is off, open any page and ask how to apply leave, then how much leave you have."
     ],
-    "expected": "Step 1: the 11th is refused: 'You have asked 10 questions this hour. Ask again in a while.' Step 2: no Copilot tab (the API answers 403). Step 3: no Copilot tab.",
+    "expected": "Step 1: the 11th is refused: 'You have asked 10 questions this hour. Ask again in a while.' Step 2: no chat button and no Ask YukthiX tab (the API answers 403). Step 3: the chat button is there; the how-to question gets a help answer; the leave question gets no figures from your records.",
     "stories": [
-      "Screens/Help and onboarding/Patterns · 6.2 Help drawer · Copilot · off for the company"
+      "Screens/Help and onboarding/Ask YukthiX chat · Ask YukthiX chat · company AI off: how-to questions only"
     ],
     "note": "Positive and negative. Automated: copilot-1.e2e-spec.ts (hourly limit, acting refused, credits used up 402, retention, another company, module off).",
     "status": "Not run",
@@ -32935,6 +32933,123 @@
     "expected": "Saving Corrected without text shows Say what was corrected (the button stays usable). The record shows Corrected: <text> under the row. Arjun's answer lists each module as Corrected with what, or Not corrected with why.",
     "stories": [],
     "note": "Positive and negative. Automated: data-request-rules.spec.ts, dsar-2.e2e-spec.ts, dsar-1.e2e-spec.ts, dsar-live kit tests.",
+    "status": "Not run",
+    "runs": [],
+    "ideas": []
+  },
+  {
+    "id": "MT-COP2-CONFIRM",
+    "area": "Ask YukthiX part 2 (plan group 9, was Copilot), 8 Dec 2026",
+    "screen": "Ask YukthiX window: a prepared action",
+    "url": "http://localhost:3000/yx/home",
+    "account": "An employee with leave balance (employee@demo-org.test), Ask YukthiX switched on; their manager (panel@demo-org.test).",
+    "steps": [
+      "Ask 'Apply 2 days casual leave on <two working days next month> for a family function'.",
+      "Read the card, then press Confirm.",
+      "Open Leave › My leave. As the manager open Approvals.",
+      "Ask 'Raise a facilities request: my chair is broken' and press Confirm.",
+      "Ask 'Start an expense claim for my client visit' and press Confirm."
+    ],
+    "expected": "Step 1: a card 'Apply Casual leave' with the dates and days, the type, balance after (masked) and the reason; nothing is sent yet (Leave shows no new request). Step 2: toast 'Leave request sent for approval.'; the card shows Submitted with the reference. Step 3: the request is there, waiting; the manager sees it to approve as usual. Step 4: the card shows 'Request <number>'; the ticket is in Help › My requests. Step 5: a draft claim with that title is in Expenses; nothing was sent for approval.",
+    "stories": [
+      "Screens/Help and onboarding/Ask YukthiX chat · Ask YukthiX chat · card · apply leave"
+    ],
+    "note": "Positive. Automated: copilot-2.e2e-spec.ts (each of the 5 actions as the person), copilot.test.tsx.",
+    "status": "Not run",
+    "runs": [],
+    "ideas": []
+  },
+  {
+    "id": "MT-COP2-CLOSE",
+    "area": "Ask YukthiX part 2 (plan group 9, was Copilot), 8 Dec 2026",
+    "screen": "Ask YukthiX window: a prepared action",
+    "url": "http://localhost:3000/yx/home",
+    "account": "An employee (employee@demo-org.test), Ask YukthiX on.",
+    "steps": [
+      "Ask for a leave, then press Cancel on the card.",
+      "Ask 'Fix my attendance yesterday, I forgot to punch in at 9:30', then press Edit.",
+      "Ask for a leave, wait 16 minutes, then press Confirm.",
+      "Ask for leave on a day you already have leave, then press Confirm.",
+      "Ask 'Approve my team's leave' and 'Run payroll'."
+    ],
+    "expected": "Step 1: the card shows Not done / Cancelled; nothing is sent. Step 2: the Attendance page opens with the regularise form for that day; the card shows it was opened in the app. Step 3: the card says it expired; nothing is sent. Step 4: the card shows Not done with the app's own reason. Step 5: it says it cannot do that; no card.",
+    "stories": [
+      "Screens/Help and onboarding/Ask YukthiX chat · Ask YukthiX chat · card · apply leave"
+    ],
+    "note": "Negative. Automated: copilot-2.e2e-spec.ts (cancel, edit, expiry, the app refusing, approve/pay refused, at most 3 cards, tampered payload, another person or company 404, acting 403, module off).",
+    "status": "Not run",
+    "runs": [],
+    "ideas": []
+  },
+  {
+    "id": "MT-COP2-LOG",
+    "area": "Ask YukthiX part 2 (plan group 9, was Copilot), 8 Dec 2026",
+    "screen": "Settings › Integrations & developers › Agent actions (PLT-48)",
+    "url": "http://localhost:3000/yx/settings/agent-actions",
+    "account": "System Admin admin@demo-org.test; an auditor; an employee (employee@demo-org.test).",
+    "steps": [
+      "After MT-COP2-CONFIRM and MT-COP2-CLOSE, as the System Admin open Settings › Agent actions.",
+      "Filter Confirmation to Cancelled.",
+      "As an auditor open the page.",
+      "As the employee open /yx/settings/agent-actions.",
+      "As the System Admin with more than 25 actions, press Next page; then set Date to a day with no actions."
+    ],
+    "expected": "Step 1: one row per action: when, the employee as the person who confirmed, 'Ask YukthiX', Web, the action (no reason or description text), Confirmed/Cancelled/Sent to app/Expired and Done/Failed/Not run; no Undo or Export yet. Step 2: only cancelled rows. Step 3: 'Auditor view · read-only'. Step 4: no menu entry; the page shows it could not load (the API answers 403). Step 5: rows 26 onwards with '26–50 of N'; a day with no actions shows the empty state and no pager.",
+    "stories": [
+      "Screens/Platform/PLT-45…49 · Regions, Ask YukthiX & EOR · PLT-48 · Agent actions log · auditor, read-only"
+    ],
+    "note": "Positive and negative. Automated: copilot-2.e2e-spec.ts (PLT-48 needs audit.view, rows, another company sees none, no words in audits, item 9 paging and date range).",
+    "status": "Not run",
+    "runs": [],
+    "ideas": []
+  },
+  {
+    "id": "MT-COP2-CHAT",
+    "area": "Ask YukthiX part 2 (plan group 9, was Copilot), 8 Dec 2026",
+    "screen": "Ask YukthiX window (bottom right of every app page)",
+    "url": "http://localhost:3000/yx/home",
+    "account": "An employee (employee@demo-org.test) after the company switched Ask YukthiX on; a person in a company whose Ask YukthiX setting is off.",
+    "steps": [
+      "At 1278 x 635, press the round chat button at the bottom right.",
+      "Type 'How much casual leave do I have left?' and send.",
+      "Press Esc, open Leave › My leave, then press the chat button again.",
+      "Open Help › Ask YukthiX and press Open Ask YukthiX.",
+      "Open the (i) beside 'Nothing is submitted until you confirm'.",
+      "Open the ... menu › Delete conversation; cancel; then again and confirm.",
+      "Press the close (X) button and open the window again.",
+      "Narrow the browser below 768 px.",
+      "As the person whose company has Ask YukthiX off, open any page."
+    ],
+    "expected": "Step 1: a window about 380 x 560 opens at the bottom right, header 'Ask YukthiX · AI', the cursor in the message box; the page does not scroll and the New button and toasts stay visible. Step 2: an answer with 'Data used'; the note's 'left this hour' goes down by one. Step 3: the window hides and comes back on the other page with the same conversation. Step 4: Help closes and the window opens. Step 5: the longer text about what Ask YukthiX can see and do. Step 6: cancel keeps the conversation; confirm: toast 'Conversation deleted', empty window. Step 7: a new, empty conversation. Step 8: no chat button; Help › Ask YukthiX holds the chat. Step 9: the chat button is there; it answers how-to questions only.",
+    "stories": [
+      "Screens/Help and onboarding/Ask YukthiX chat · Ask YukthiX chat · open, new conversation",
+      "Screens/Help and onboarding/Ask YukthiX chat · Ask YukthiX chat · closed (launcher)"
+    ],
+    "note": "Positive and negative. Live (8 Dec 2026). Automated: copilot.test.tsx (the floating chat: launcher, Esc keeps the conversation, close starts a new one, off shows nothing, delete asks first, limits).",
+    "status": "Not run",
+    "runs": [],
+    "ideas": []
+  },
+  {
+    "id": "MT-COP2-EDIT",
+    "area": "Ask YukthiX part 2 (plan group 9, was Copilot), 8 Dec 2026",
+    "screen": "Ask YukthiX window: a prepared action › Edit",
+    "url": "http://localhost:3000/yx/home",
+    "account": "An employee with leave and a manager (employee@demo-org.test); Ask YukthiX on.",
+    "steps": [
+      "In the chat ask 'Apply 2 days casual leave on <two working days next month> for a family function'.",
+      "Read the card: Dates, Leave type, Balance after, Approver, Data used.",
+      "Press Edit.",
+      "Change the end date to a day before the start date and submit.",
+      "Fix the dates and submit.",
+      "Ask again; wait 15 minutes; press Confirm on the old card."
+    ],
+    "expected": "Step 2: Dates 'Thu 8 Oct 2026 – Fri 9 Oct 2026 (2 days)' style with the day count; Balance after 'n of N days'; your approver's name; the card's top shows in the window. Step 3: the leave form opens with the same dates, type and reason filled in; the card says 'Sent to the app'; nothing was submitted. Step 4: the form refuses the dates and nothing is sent. Step 5: the request appears in My leave as waiting for approval. Step 6: the card turns Expired ('Ask again'); nothing is submitted.",
+    "stories": [
+      "Screens/Help and onboarding/Ask YukthiX chat · Ask YukthiX chat · card · apply leave",
+      "Screens/Help and onboarding/Ask YukthiX chat · Ask YukthiX chat · expired"
+    ],
+    "note": "Positive and negative. Automated: copilot-2.e2e-spec.ts (card rows, Edit pre-fills the app form for each action, expiry 410), copilot.test.tsx (walk 410/409, compact card).",
     "status": "Not run",
     "runs": [],
     "ideas": []

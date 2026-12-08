@@ -54,6 +54,13 @@
 .yxp-plan__bar { display: block; height: 100%; background: var(--yx-color-action-primary); transition: width var(--yx-duration-menu) var(--yx-ease-out); }
 .yxp-plan__summary { margin: 0; padding: var(--yx-space-3); border-radius: var(--yx-radius-control); background: var(--yx-color-success-bg); color: var(--yx-color-success-text); }
 .yxp-plan__foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--yx-space-2); }
+/* the card inside the floating chat window (about 350px): tighter, and long values wrap under their label's line */
+.yxp-plan[data-size="chat"] { gap: var(--yx-space-2); padding: var(--yx-space-3); max-width: none; font-size: var(--yx-text-sm); }
+.yxp-plan[data-size="chat"] .yxp-plan__title { font-size: var(--yx-text-body); line-height: var(--yx-leading-body); }
+.yxp-plan[data-size="chat"] .yxp-row--between { flex-wrap: nowrap; align-items: flex-start; }
+.yxp-plan[data-size="chat"] .yxp-row--between > dt { flex: none; }
+.yxp-plan[data-size="chat"] .yxp-row--between > dd { margin: 0; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.yxp-plan[data-size="chat"] p { margin: 0; }
 .yxp-plan[data-compact] { padding: var(--yx-space-3); }
 @media (max-width: 767px) { .yxp-plan__foot > * { flex: 1 1 auto; } }
 @media (prefers-reduced-motion: reduce) { .yxp-plan__bar { transition: none; } }
@@ -85,6 +92,7 @@
 .yxp-chat__body { display: flex; flex-direction: column; gap: var(--yx-space-3); padding: var(--yx-space-3); }
 /* margin 0: the <p>'s browser margin added 14px on top of the chat's own gap */
 .yxp-chat__msg { margin: 0; align-self: flex-end; max-width: 85%; padding: var(--yx-space-2) var(--yx-space-3); border-radius: var(--yx-radius-card); background: var(--yx-color-bg-selected); }
+/* the live page (PLT-47): the chat fills the screen below the title and its own log scrolls, never the page */
 
 /* studio: gallery, feed, votes */
 .yxp-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

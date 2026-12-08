@@ -14,7 +14,7 @@ import {
 import { d } from './platform-b-data';
 import { entityHeadcount } from '../_kit/data';
 
-const meta: Meta = { title: 'Screens/Platform/PLT-45…49 · Regions, copilot & EOR', parameters: { layout: 'fullscreen' } };
+const meta: Meta = { title: 'Screens/Platform/PLT-45…49 · Regions, Ask YukthiX & EOR', parameters: { layout: 'fullscreen' } };
 export default meta;
 type S = StoryObj;
 const phone = { globals: { viewport: { value: 'mobile2', isRotated: false } } };
@@ -49,23 +49,23 @@ const LEAVE_ACTION: CopilotAction = {
   ],
   dataUsed: ['Your leave balance', 'Holiday calendar, Chennai office', 'Leave policy v6'],
 };
-export const Plt47Web: S = { name: 'PLT-47 · Copilot action card · web', render: () => <CopilotActionWeb action={LEAVE_ACTION} /> };
-export const Plt47Confirmed: S = { name: 'PLT-47 · Copilot action card · confirmed', render: () => <CopilotActionWeb action={{ ...LEAVE_ACTION, confirmed: true }} /> };
-export const Plt47Phone: S = { ...phone, name: 'PLT-47 · Copilot action card · phone', render: () => <CopilotActionPhone action={LEAVE_ACTION} /> };
-export const Plt47Chat: S = { name: 'PLT-47 · Copilot action card · Teams chat', render: () => <CopilotActionChat channel="chat" ask="Apply 2 days casual leave on 8 and 9 Oct" action={LEAVE_ACTION} /> };
-export const Plt47WhatsApp: S = { name: 'PLT-47 · Copilot action card · WhatsApp, balance masked', render: () => <CopilotActionChat channel="whatsapp" ask="Leave 8 and 9 Oct please" action={LEAVE_ACTION} /> };
+export const Plt47Web: S = { name: 'PLT-47 · Ask YukthiX action card · web', render: () => <CopilotActionWeb action={LEAVE_ACTION} /> };
+export const Plt47Confirmed: S = { name: 'PLT-47 · Ask YukthiX action card · confirmed', render: () => <CopilotActionWeb action={{ ...LEAVE_ACTION, confirmed: true }} /> };
+export const Plt47Phone: S = { ...phone, name: 'PLT-47 · Ask YukthiX action card · phone', render: () => <CopilotActionPhone action={LEAVE_ACTION} /> };
+export const Plt47Chat: S = { name: 'PLT-47 · Ask YukthiX action card · Teams chat', render: () => <CopilotActionChat channel="chat" ask="Apply 2 days casual leave on 8 and 9 Oct" action={LEAVE_ACTION} /> };
+export const Plt47WhatsApp: S = { name: 'PLT-47 · Ask YukthiX action card · WhatsApp, balance masked', render: () => <CopilotActionChat channel="whatsapp" ask="Leave 8 and 9 Oct please" action={LEAVE_ACTION} /> };
 export const Plt47Manager: S = {
-  name: 'PLT-47 · Copilot · manager asks to approve (sent to app)',
+  name: 'PLT-47 · Ask YukthiX · manager asks to approve (sent to app)',
   render: () => <CopilotActionChat channel="chat" ask="Approve Priya's leave" action={{ ...LEAVE_ACTION, notAllowed: 'Assistants can’t approve or reject requests. Open the approvals inbox to decide on Priya Natarajan’s leave.' }} />,
 };
-export const Plt47NoCredits: S = { name: 'PLT-47 · Copilot · no AI credits left', render: () => <CopilotActionChat channel="chat" ask="Apply 2 days casual leave on 8 and 9 Oct" action={{ ...LEAVE_ACTION, noCredits: true }} /> };
+export const Plt47NoCredits: S = { name: 'PLT-47 · Ask YukthiX · no AI credits left', render: () => <CopilotActionChat channel="chat" ask="Apply 2 days casual leave on 8 and 9 Oct" action={{ ...LEAVE_ACTION, noCredits: true }} /> };
 
 /* ---- PLT-48 ---- */
 const ACTIONS: AgentAction[] = [
-  { id: 'a1', at: d(9, 29, 9, 12), person: 'Divya Raghunathan', feature: 'Employee copilot v3.2', channel: 'Teams', action: 'Prepared leave request LR-2317, 2 days casual', confirmation: 'Confirmed', result: 'Done', undoable: true },
-  { id: 'a2', at: d(9, 29, 8, 50), person: 'Karthik Subramanian', feature: 'Manager copilot v2.0', channel: 'Web', action: 'Asked to approve LR-2301; sent to approvals inbox', confirmation: 'Sent to app', result: 'Not run', undoable: false },
+  { id: 'a1', at: d(9, 29, 9, 12), person: 'Divya Raghunathan', feature: 'Ask YukthiX', channel: 'Teams', action: 'Prepared leave request LR-2317, 2 days casual', confirmation: 'Confirmed', result: 'Done', undoable: true },
+  { id: 'a2', at: d(9, 29, 8, 50), person: 'Karthik Subramanian', feature: 'Ask YukthiX', channel: 'Web', action: 'Asked to approve LR-2301; sent to approvals inbox', confirmation: 'Sent to app', result: 'Not run', undoable: false },
   { id: 'a3', at: d(9, 28, 17, 30), person: 'Lakshmi Venkatesan', feature: 'Do mode v1.0', channel: 'Web', action: 'Plan: 12 transfer requests to Chakan from 1 Nov 2026', confirmation: 'Plan approved', result: 'Done', undoable: true },
-  { id: 'a4', at: d(9, 28, 12, 4), person: 'Murugan Selvam', feature: 'Employee copilot v3.2', channel: 'WhatsApp', action: 'Prepared expense claim EX-0912, ₹1,240', confirmation: 'Cancelled', result: 'Not run', undoable: false },
+  { id: 'a4', at: d(9, 28, 12, 4), person: 'Murugan Selvam', feature: 'Ask YukthiX', channel: 'WhatsApp', action: 'Prepared expense claim EX-0912, ₹1,240', confirmation: 'Cancelled', result: 'Not run', undoable: false },
   { id: 'a5', at: d(9, 27, 15, 20), person: 'Suresh Pillai', feature: 'Do mode v1.0', channel: 'Web', action: 'Plan step “Update cost centre” failed validation and stopped', confirmation: 'Plan approved', result: 'Failed', undoable: false },
 ];
 export const Plt48: S = { name: 'PLT-48 · Agent actions log · System Admin (undo)', render: () => <AgentActionsLogScreen rows={ACTIONS} /> };

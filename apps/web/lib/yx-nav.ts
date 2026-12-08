@@ -728,6 +728,8 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(has('audit.view') && !support, L('audit-log', 'Audit log', AUDIT_LOG)),
         // DSAR part 1 (PLT-27): data requests, for privacy.request.handle (the Privacy Officer template).
         ...when(has('privacy.request.handle') && !support, L('data-requests', 'Data requests', DATA_REQUESTS)),
+        // Copilot part 2 (PLT-48): every action the copilot prepared and what the person did with it.
+        ...when(has('audit.view') && !support, L('agent-actions', 'Agent actions', '/yx/settings/agent-actions')),
         // Batch B item 3 (admin B2): deleted records across YukthiX, restorable until the company's keep days pass.
         ...when((settingsAdmin || has('org:manage_settings')) && !support, L('recycle-bin', 'Recycle bin', '/yx/settings/recycle-bin')),
         ...when(has('lifecycle.journey.template.manage'), L('checklists', 'Onboarding checklists', '/yx/settings/checklists')),
