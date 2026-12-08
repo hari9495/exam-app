@@ -953,7 +953,7 @@ export class AttemptService {
     // Phase 1 (short tx): validate the attempt is live and the question + policy accept this upload.
     // All checks are in-memory (no blob), so the policy/type/size validation lives here where the
     // question type is known.
-    const { attemptId, replaceExisting } = await this.tenantPrisma.forTenant(context, async (tx) => {
+    const { attemptId, replaceExisting, questionVersion } = await this.tenantPrisma.forTenant(context, async (tx) => {
       const attempt = await tx.attempt.findUnique({ where: { invitationId: invitation.id } });
       if (!attempt) throw new NotFoundException('No attempt has been started');
       const settled = await this.attemptSettlement.settleIfExpired(tx, exam, attempt);
@@ -974,7 +974,7 @@ export class AttemptService {
       if (!policy.replaceExisting && parseAnswerFiles(existing?.answerFilesJson).length >= policy.maxCount) {
         throw new BadRequestException(`You can upload at most ${policy.maxCount} files for this question`);
       }
-      return { attemptId: settled.id, replaceExisting: policy.replaceExisting };
+      return { attemptId: settled.id, replaceExisting: policy.replaceExisting, questionVersion: question.version };
     });
 
     // Phase 2 (no tx): the slow upload.
@@ -992,8 +992,9 @@ export class AttemptService {
       const answerFilesJson = JSON.stringify(list);
       await tx.answer.upsert({
         where: { attemptId_questionId: { attemptId, questionId: dto.questionId } },
-        create: { attemptId, questionId: dto.questionId, selectedOptionIdsJson: '[]', answerFilesJson },
-        update: { answerFilesJson, answeredAt: new Date() },
+        // Answer 2122: the question version this file answers, as the other answer saves record it.
+        create: { attemptId, questionId: dto.questionId, selectedOptionIdsJson: '[]', answerFilesJson, questionVersion },
+        update: { answerFilesJson, answeredAt: new Date(), questionVersion },
       });
       return { files: list, replacedPaths };
     });

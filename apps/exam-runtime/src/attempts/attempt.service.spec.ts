@@ -2155,6 +2155,38 @@ describe('AttemptService', () => {
     });
   });
 
+  describe('uploadAnswerFile (answer 2122)', () => {
+    const fileAttempt = { id: 'attempt-1', status: 'in_progress', startedAt: new Date(), questionOrderJson: JSON.stringify(['file-q']) };
+    const fileQuestion = { id: 'file-q', type: 'file_upload', version: 4, options: [] };
+    const dto = { questionId: 'file-q', fileName: 'notes.txt', dataUri: `data:text/plain;base64,${Buffer.from('my answer').toString('base64')}` };
+
+    it('records the question version the uploaded file answers', async () => {
+      const tx = {
+        attempt: { findUnique: jest.fn().mockResolvedValue(fileAttempt) },
+        question: { findFirstOrThrow: jest.fn().mockResolvedValue(fileQuestion) },
+        answer: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
+      };
+      settlement.settleIfExpired.mockResolvedValue(fileAttempt);
+      mockBootstrapThenTwoScopedCalls(tx);
+      await service.uploadAnswerFile(session, dto);
+      expect(tx.answer.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ questionVersion: 4 }), update: expect.objectContaining({ questionVersion: 4 }) }));
+    });
+
+    it('negative: after submit nothing is uploaded or written, so the saved version stays', async () => {
+      const done = { ...fileAttempt, status: 'submitted' };
+      const tx = {
+        attempt: { findUnique: jest.fn().mockResolvedValue(done) },
+        question: { findFirstOrThrow: jest.fn().mockResolvedValue(fileQuestion) },
+        answer: { findUnique: jest.fn(), upsert: jest.fn() },
+      };
+      settlement.settleIfExpired.mockResolvedValue(done);
+      mockBootstrapThenTwoScopedCalls(tx);
+      await expect(service.uploadAnswerFile(session, dto)).rejects.toThrow(/attempt status is "submitted"/);
+      expect(blobStorage.upload).not.toHaveBeenCalled();
+      expect(tx.answer.upsert).not.toHaveBeenCalled();
+    });
+  });
+
   describe('submit', () => {
     it('finalizes an in-progress attempt as submitted', async () => {
       const attempt = { id: 'attempt-1', status: 'in_progress', startedAt: new Date(), questionOrderJson: '[]' };
