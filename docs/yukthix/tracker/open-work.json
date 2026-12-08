@@ -166,5 +166,12 @@
     "item": "Rules not built (W-014 result): of the 71 rules that read Verify, 24 are now linked as Built + tested; 20 are built in part and 27 not built. Each is on the Rules sheet with status Built in part / Not built and its size and gap (rule-gaps.json). Note: the SEC and SECOPS legal and security ones (SEC-28, 31, 32, 35, SECOPS-05/06/07/09) are pre-launch items",
     "status": "Open",
     "next": "Plan them into the roadmap; a rule leaves this list once its code and a test cite its ID"
+  },
+  {
+    "id": "W-022",
+    "area": "Assessments · old vs new check",
+    "item": "Check every action of the older exam product (assessments-design-map.md section 1, last compared 16 Nov 2026) in the new YukthiX Assessments pages, one by one as the real roles: question bank, test builder, invitations, drives and walk-in, live monitoring, marking, results, reports and compare, item analysis, integrity, certificates, results release. List anything lost. The candidate leaderboard is not wanted (founder 8 Dec 2026) and its leftover endpoint is being removed in W-020",
+    "status": "Queued",
+    "next": "Builder 1 after W-020; then update the counts in assessments-design-map.md"
   }
 ]
