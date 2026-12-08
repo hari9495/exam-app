@@ -32,6 +32,8 @@ import { PreclearanceService } from './preclearance.service';
 import { PersonPanelsController } from './person-panels.controller';
 import { PayAccessController } from './pay-access.controller';
 import { PayAccessService } from './pay-access.service';
+import { DataRequestsController } from './data-requests.controller';
+import { DataRequestsService } from './data-requests.service';
 import { WorkflowModule } from '../workflow/workflow.module';
 import { OrgStructureModule } from '../org-structure/org-structure.module';
 
@@ -40,8 +42,8 @@ import { OrgStructureModule } from '../org-structure/org-structure.module';
 // P02 §4.4–4.5). Exports PeopleService for the daily probation sweep.
 @Module({
   imports: [EmployeeHistoryModule, FieldAccessModule, CryptoModule, EmailModule, DocumentsModule, CustomFieldsModule, NotificationsModule, WorkflowModule, OrgStructureModule],
-  providers: [AttritionService, PeopleService, BulkChangesService, ProfileService, WorkforceService, WorkforceJobs, EmployeeImportService, EmployeeImportDraftsService, RestructureService, IdentityChecksService, WorkAuthService, DisabilityService, SamePersonService, ErasureService, BfsiService, PreclearanceService, PayAccessService, { provide: REDIS_CONNECTION, useFactory: createRedisConnection }],
-  controllers: [AttritionController, PeopleController, WorkforceController, EmployeeImportController, RestructureController, PersonPanelsController, BfsiController, PayAccessController],
+  providers: [AttritionService, PeopleService, BulkChangesService, ProfileService, WorkforceService, WorkforceJobs, EmployeeImportService, EmployeeImportDraftsService, RestructureService, IdentityChecksService, WorkAuthService, DisabilityService, SamePersonService, ErasureService, BfsiService, PreclearanceService, PayAccessService, DataRequestsService, { provide: REDIS_CONNECTION, useFactory: createRedisConnection }],
+  controllers: [AttritionController, PeopleController, WorkforceController, EmployeeImportController, RestructureController, PersonPanelsController, BfsiController, PayAccessController, DataRequestsController],
   exports: [PeopleService, ProfileService, EmployeeImportDraftsService, ErasureService],
 })
 export class PeopleModule {}

@@ -3,7 +3,7 @@
 import { Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { formatDate, useToast } from '@yukthix/ui';
-import { MobilePrivacyScreen, MyDataScreen, WhoAccessedPhone, type PrivacyNominee } from '@yukthix/ui/frame';
+import { MobilePrivacyScreen, MyDataScreen, WhoAccessedPhone, type LiveMyDataRequests, type PrivacyNominee } from '@yukthix/ui/frame';
 import type { AccessLog } from '@yukthix/ui/access';
 import { usePeople, usePeopleWrite } from '../../../../../lib/yx-people';
 import { usePayDownload } from '../../../../../lib/yx-pay';
@@ -21,6 +21,8 @@ function Privacy() {
   const me = usePeople<{ employeeId: string }>('/me');
   const nominee = usePeople<{ nominee: PrivacyNominee | null }>('/me/privacy-nominee');
   const write = usePeopleWrite();
+  // DSAR part 1: my own data requests (answer 3164: off until the System Admin switches them on).
+  const requests = usePeople<Pick<LiveMyDataRequests, 'enabled' | 'officerContact' | 'requests'>>('/me/data-requests');
   const download = usePayDownload();
   const id = me.data?.employeeId;
   const state = log.isError ? ((log.error as { status?: number } | null)?.status === 404 ? 'no-record' : 'error') : log.data ? 'ready' : 'loading';
@@ -53,6 +55,22 @@ function Privacy() {
               onCorrect: async (value) => {
                 await write('POST', `/employees/${encodeURIComponent(id)}/profile-requests`, { kind: 'correction', value });
                 toast({ tone: 'success', title: 'Correction sent to HR', description: 'You see the answer in Change requests.' });
+              },
+            }
+          : {}),
+        ...(requests.data
+          ? {
+              requests: {
+                ...requests.data,
+                onAsk: async (input) => {
+                  const made = await write<{ ref: string }>('POST', '/me/data-requests', input);
+                  toast({ tone: 'success', title: `Request ${made.ref} sent`, description: 'You see its progress here, and get a message when the answer is ready.' });
+                },
+                onConfirm: async (rid) => {
+                  await write('POST', `/me/data-requests/${encodeURIComponent(rid)}/confirm`);
+                  toast({ tone: 'success', title: 'Thanks, your request has started' });
+                },
+                onAnswer: (rid, format) => download(`/people/me/data-requests/${encodeURIComponent(rid)}/answer?format=${format}`, `my-data-request.${format}`),
               },
             }
           : {}),

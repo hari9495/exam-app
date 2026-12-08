@@ -32721,5 +32721,82 @@
                     "status": "Not run",
                     "runs": [],
                     "ideas": []
+          },
+          {
+                    "id": "MT-DSAR-SETTINGS",
+                    "area": "DSAR part 1 (data requests), 8 Dec 2026",
+                    "screen": "Settings › Directory & privacy › Data requests",
+                    "url": "http://localhost:3000/yx/settings/people/directory-and-privacy",
+                    "account": "admin-tester@demo-org.test (System Admin).",
+                    "steps": [
+                              "Open the page and find the Data requests section.",
+                              "Check it is switched off; then switch it on, set due days to 15, type the officer contact and save.",
+                              "Use Open data requests."
+                    ],
+                    "expected": "Off by default. The five settings save with a toast and show the new values after reload. Open data requests goes to Settings › Data requests. An HR user without the settings key sees them read-only.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: data-request-rules.spec.ts, dsar-1.e2e-spec.ts, rls-isolation.e2e-spec.ts, dsar-live and selfservice kit tests.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-DSAR-ASK",
+                    "area": "DSAR part 1 (data requests), 8 Dec 2026",
+                    "screen": "Me › Privacy › My requests",
+                    "url": "http://localhost:3000/yx/me/privacy",
+                    "account": "arjun@demo-org.test (employee).",
+                    "steps": [
+                              "With data requests off, open My requests.",
+                              "Switch them on (MT-DSAR-SETTINGS), then use Make a data request without choosing anything.",
+                              "Choose A copy of my data, type a note and send.",
+                              "Try to make the same kind of request again."
+                    ],
+                    "expected": "Off: an info message with the officer contact and no request button. Sending without a choice shows the field message (the button stays usable). A sent request shows a toast with its DSR reference and a due date 15 days on. The repeat is refused while the first is open.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: data-request-rules.spec.ts, dsar-1.e2e-spec.ts, rls-isolation.e2e-spec.ts, dsar-live and selfservice kit tests.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-DSAR-OFFICER",
+                    "area": "DSAR part 1 (data requests), 8 Dec 2026",
+                    "screen": "Settings › Data requests (list and record)",
+                    "url": "http://localhost:3000/yx/settings/data-requests",
+                    "account": "admin-tester@demo-org.test, then a user given the Privacy Officer template; arjun@ to download.",
+                    "steps": [
+                              "Open Settings › Data requests and open Arjun's request.",
+                              "Assign to me, mark the People item done, Mark answer ready.",
+                              "As Arjun, open My requests and Download answer (PDF).",
+                              "As the officer, Close request.",
+                              "As arjun@ (no key), open /yx/settings/data-requests directly."
+                    ],
+                    "expected": "Each step shows a toast and appears in Activity. Arjun gets a bell message with no data in it; the answer downloads and is his own data. Close ends the request as Done. Without the key the page shows the no-access state and the menu has no Data requests entry.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: data-request-rules.spec.ts, dsar-1.e2e-spec.ts, rls-isolation.e2e-spec.ts, dsar-live and selfservice kit tests.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-DSAR-LOGGED",
+                    "area": "DSAR part 1 (data requests), 8 Dec 2026",
+                    "screen": "Settings › Data requests › Log a request",
+                    "url": "http://localhost:3000/yx/settings/data-requests",
+                    "account": "admin-tester@demo-org.test; then the person whose request it is.",
+                    "steps": [
+                              "Log a request for a person, kind Erasure.",
+                              "Open it: the due date says it starts at identity.",
+                              "Either use Documents checked, or sign in as the person and use It is mine, start it.",
+                              "Extend once with a reason; try to extend again.",
+                              "Try Refuse as the assignee; then as a second user with the Privacy Approver template."
+                    ],
+                    "expected": "A logged request waits for identity (no due date). After identity the due date is set from that day (erasure does not wait for retention). One extension only. The assignee cannot refuse; the approver can, with a reason, and the request closes as Refused.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: data-request-rules.spec.ts, dsar-1.e2e-spec.ts, rls-isolation.e2e-spec.ts, dsar-live and selfservice kit tests.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
           }
 ]

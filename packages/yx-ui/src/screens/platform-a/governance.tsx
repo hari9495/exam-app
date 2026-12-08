@@ -1,6 +1,7 @@
 // DSAR, AI governance, chat apps, partners, policies page, rule builder (PLT-27…32).
 import { LiveRuleBuilderScreen, type LiveRuleBuilder } from './rule-builder-live';
 import { LivePoliciesPage, type LivePolicyPoints } from './policy-points-live';
+import { LiveDsarScreen, type LiveDsar } from './dsar-live';
 import { useState, type ReactNode } from 'react';
 import { CheckCircle2, Handshake, Scale, ShieldCheck } from 'lucide-react';
 import { PageHeader, ObjectHeader, Card, Tabs, TabsContent, TabsList, TabsTrigger, DescriptionList } from '../../components/shell';
@@ -52,9 +53,10 @@ const dsarColumns: TableColumn<DsarRow>[] = [
   { key: 'status', header: 'Status', type: 'status', value: (r) => r.status, statusTone: (v) => (v === 'Closed' ? 'success' : v === 'Response ready' ? 'info' : 'warning') },
 ];
 
-export function DsarScreen({ view, rows, state = 'ready' }: { view: 'list' | 'record'; rows: DsarRow[]; state?: 'ready' | 'loading' | 'error' }) {
+export function DsarScreen({ view, rows, state = 'ready', live }: { view: 'list' | 'record'; rows: DsarRow[]; state?: 'ready' | 'loading' | 'error'; /** DSAR part 1: the company's data requests (the app supplies the frame). */ live?: LiveDsar }) {
   const r = rows.find((x) => x.type === 'Erasure') ?? rows[0];
   const [confirm, setConfirm] = useState(false);
+  if (live) return <LiveDsarScreen view={view} live={live} />;
   return (
     <DesktopFrame area="settings" panelTitle="Settings" panel={settingsPanel('2.4 Privacy programme')}>
       {view === 'list' ? (

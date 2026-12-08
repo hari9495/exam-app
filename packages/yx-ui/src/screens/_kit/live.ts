@@ -54,7 +54,7 @@ export { ResignationPhone, ResignationSheet, type LiveResignation } from '../peo
 export { ExitInterview, ExitInterviewPhone, type LiveExitInterview } from '../people/exits';
 export { DeathInServiceFlow, type LiveDeath } from '../people/exits';
 export { ProfileChangePhone, ProfileChangeRequest, type LiveProfileChange } from '../people/selfservice';
-export { MyDataScreen, WhoAccessedPhone, type LiveWhoAccessed, type CorrectionInput, type LiveMyData, type NomineeInput, type PrivacyNominee } from '../people/selfservice';
+export { MyDataScreen, WhoAccessedPhone, type LiveWhoAccessed, type CorrectionInput, type LiveMyData, type LiveMyDataRequests, type NomineeInput, type PrivacyNominee } from '../people/selfservice';
 export { ClearancePhone, ClearanceSignoffs, type LiveClearance } from '../people/exits';
 export { AbscondingTimeline, type LiveAbsconding } from '../people/exits';
 // PPL-22 F&F calculator with the live settlements (Payroll › Full and final).
@@ -193,6 +193,9 @@ export { RequestSheetPhone } from '../platform-a/inbox';
 export { LiveCustomRequestRecordView, type CustomRequestForm, type CustomRequestRecord, type LiveCustomRequest, type LiveCustomRequestRecord } from '../platform-a/custom-request-live';
 // 3044 (PLT-31): the Time & Leave policies page, live.
 export { PoliciesPageScreen } from '../platform-a/governance';
+// DSAR part 1 (PLT-27): the data request list and record, live.
+export { DsarScreen } from '../platform-a/governance';
+export type { LiveDsar, LiveDsarRecord, LiveDsarRow, LiveDsarInput } from '../platform-a/dsar-live';
 export { policyPoints, type LivePolicyPoints, type PolicyPointRow, type PolicyPointsInput } from '../platform-a/policy-points-live';
 export { JobsErrorsScreen } from '../platform-b/growth-screens';
 export type { LiveErrorRow, LiveJobsErrors } from '../platform-b/jobs-live';

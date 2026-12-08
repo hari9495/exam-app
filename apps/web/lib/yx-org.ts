@@ -275,6 +275,9 @@ export const YX_KEYS = [
   'analytics.reports.share',
   // Report builder part 4: calculated metrics.
   'analytics.metrics.manage',
+  // DSAR part 1 (answer 3168): data requests.
+  'privacy.request.handle',
+  'privacy.request.approve',
   'org.position.manage',
   'payroll.ledger.manage',
 ] as const;

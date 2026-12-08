@@ -85,6 +85,9 @@ export const HISTORY_KEYS = [
   'pipeline:manage',
   // PPL-02: future dates on the org chart (scheduled, unannounced changes).
   'org.structure.view',
+  // DSAR part 1 (answer 3168): data requests in scope, and the second person for refusals.
+  'privacy.request.handle',
+  'privacy.request.approve',
 ] as const;
 export type Key = (typeof HISTORY_KEYS)[number];
 export type { Viewer } from '../access/scope';
