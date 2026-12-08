@@ -4,7 +4,9 @@ import { verhoeffValid } from '../service-desk/pii';
 import { NOT_SHARED, LIMITS, buildPrompt, ceiling, checkArgs, parseStep, plainText, resultText, stepTool } from './copilot-core';
 import { ANTHROPIC_HOST, parseProviders, providerHost } from './copilot-settings';
 import { PAY_REQUEST, READ_TOOLS } from './copilot-tools';
-import { CopilotService } from './copilot.service';
+import { CopilotService, sign } from './copilot.service';
+import { ACTION_TOOLS, checked } from './copilot-actions';
+import { ClaimDto } from '../expenses/claims-dto';
 
 /** A Verhoeff-valid Aadhaar-shaped number (as pii.spec). */
 const aadhaar = (body = '23456789012') => body + [...'0123456789'].find((d) => verhoeffValid(body + d))!;
@@ -106,5 +108,41 @@ describe('copilot part 1: the pure parts', () => {
     expect(() => CopilotService.assertOwn({ actingSuperAdmin: true })).toThrow(ForbiddenException);
     expect(() => CopilotService.assertOwn({ supportSessionId: 's' })).toThrow(ForbiddenException);
     expect(() => CopilotService.assertOwn({})).not.toThrow();
+  });
+});
+
+describe('copilot part 2: the action tools', () => {
+  const none = {} as never;
+  it('the 5 actions only, on the app paths; never an approve, pay, file or pay change; no id arguments', () => {
+    expect(ACTION_TOOLS.map((t) => t.name)).toEqual(['leave.apply', 'leave.withdraw', 'attendance.regularise', 'request.raise', 'expense.draft_claim']);
+    expect(ACTION_TOOLS.map((t) => moduleOfPath(t.path))).toEqual(['time', 'time', 'time', 'helpdesk', null]);
+    for (const t of ACTION_TOOLS) {
+      expect(t.name).not.toMatch(/approve|pay|file|salary|compensation|delete/);
+      for (const k of Object.keys(t.args)) expect(k).not.toMatch(/id$/i);
+    }
+  });
+
+  it('time arguments are HH:MM; a kind outside the list is refused', () => {
+    const spec = ACTION_TOOLS.find((t) => t.name === 'attendance.regularise')!.args;
+    expect(checkArgs(spec, { on: '2026-03-02', kind: 'missed_in', in: '09:30', reason: 'Forgot to punch in' })).toMatchObject({ args: { in: '09:30' } });
+    expect(checkArgs(spec, { on: '2026-03-02', kind: 'missed_in', in: '9.30', reason: 'Forgot to punch in' })).toMatchObject({ error: expect.stringMatching(/HH:MM/) });
+    expect(checkArgs(spec, { on: '2026-03-02', kind: 'missed_in', in: '24:00', reason: 'x' })).toMatchObject({ error: expect.stringMatching(/HH:MM/) });
+    expect(checkArgs(spec, { on: '2026-03-02', kind: 'approve', reason: 'x' })).toMatchObject({ error: expect.stringMatching(/one of/) });
+  });
+
+  it('prepare and submit use the app DTO: a bad payload is refused before any service runs', async () => {
+    const claim = ACTION_TOOLS.find((t) => t.name === 'expense.draft_claim')!;
+    await expect(claim.prepare(none, none, { title: 'Client visit' }, '2026-03-02')).resolves.toMatchObject({ payload: { title: 'Client visit' } });
+    await expect(claim.submit(none, none, { title: 'x', employeeId: 'someone' })).rejects.toThrow();
+    await expect(checked(ClaimDto, { title: '' })).rejects.toThrow();
+    await expect(ACTION_TOOLS.find((t) => t.name === 'leave.withdraw')!.submit(none, none, { requestId: '../all' })).rejects.toThrow(/not valid/);
+  });
+
+  it('the signature covers who, the company, the tool, the payload and the expiry', () => {
+    process.env.JWT_ACCESS_SECRET ??= 'unit-test-only';
+    const p = { id: 'a', organizationId: 'o', userId: 'u', tool: 'leave.apply', payload: { from: '2026-03-02', to: '2026-03-03' }, expiresAt: new Date('2026-03-02T10:00:00Z') };
+    const s = sign(p);
+    expect(sign({ ...p, payload: { to: '2026-03-03', from: '2026-03-02' } })).toBe(s);
+    for (const other of [{ userId: 'v' }, { organizationId: 'p' }, { tool: 'leave.withdraw' }, { payload: { from: '2026-03-02', to: '2026-03-09' } }, { expiresAt: new Date('2026-03-02T11:00:00Z') }]) expect(sign({ ...p, ...other })).not.toBe(s);
   });
 });

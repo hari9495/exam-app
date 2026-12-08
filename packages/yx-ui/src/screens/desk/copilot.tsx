@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../../components/button';
 import { InlineAlert, Skeleton } from '../../components/feedback';
 import { AssistantPanel, useToast, type AssistantMessage } from '../../components/notify';
 import { ConfirmDialog } from '../../components/overlay';
+import { CopilotActionCard } from '../platform-b/region-agent-screens';
 
 /** One message of a copilot chat, as `GET copilot` gives it. */
 export interface CopilotMessageView {
@@ -12,6 +13,25 @@ export interface CopilotMessageView {
   outcome: string | null;
   /** "Data used" (PLT-47): the look-ups the answer is based on, in words. */
   dataUsed: string[];
+  /** Copilot part 2: what the answer prepared for the person to check and confirm. */
+  proposals?: CopilotProposalView[];
+}
+
+/** A prepared action (PLT-47 "Check and confirm"), as the API gives it. */
+export interface CopilotProposalView {
+  id: string;
+  tool: string;
+  title: string;
+  changes: { field: string; value: string; masked?: boolean }[];
+  dataUsed: string[];
+  status: 'proposed' | 'running' | 'confirmed' | 'failed' | 'cancelled' | 'edited' | 'expired';
+  expiresAt: string;
+  ref: string | null;
+  reason: string | null;
+  /** After Confirm: the app's own words. */
+  message?: string | null;
+  /** After Edit: the app's own form to open. */
+  href?: string | null;
 }
 
 export interface CopilotConversationView {
@@ -38,6 +58,10 @@ export interface CopilotProps {
   loadError?: string | null;
   onAsk: (question: string, conversationId?: string) => Promise<{ remaining: { hour: number; day: number }; conversation: CopilotConversationView }>;
   onDelete: (conversationId: string) => Promise<unknown>;
+  /** Confirm, Cancel or Edit a prepared action (the person's own click). */
+  onProposal?: (id: string, how: 'confirm' | 'cancel' | 'edit') => Promise<CopilotProposalView>;
+  /** Edit: open the app's own form. */
+  onOpen?: (href: string) => void;
 }
 
 const UNSURE: Record<string, string> = {
@@ -45,17 +69,18 @@ const UNSURE: Record<string, string> = {
   error: 'The answer did not come through.',
 };
 
-function toPanel(messages: CopilotMessageView[]): AssistantMessage[] {
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+
+function toPanel(messages: CopilotMessageView[], card: (p: CopilotProposalView) => ReactNode): AssistantMessage[] {
   return messages.map((m) => ({
     id: m.id,
     role: m.role,
-    text: m.dataUsed.length ? (
+    text: (
       <>
         {m.text}
-        <span className="yx-ops-muted"> Data used: {m.dataUsed.join(' · ')}</span>
+        {m.dataUsed.length > 0 && <span className="yx-ops-muted"> Data used: {m.dataUsed.join(' · ')}</span>}
+        {m.proposals?.map(card)}
       </>
-    ) : (
-      m.text
     ),
     uncertain: m.outcome && UNSURE[m.outcome] ? UNSURE[m.outcome] : undefined,
   }));
@@ -76,6 +101,7 @@ export function Copilot(props: CopilotProps) {
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [noCredits, setNoCredits] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
     setConversation(props.state?.conversation ?? null);
     setRemaining(props.state?.remaining ?? { hour: 0, day: 0 });
@@ -103,6 +129,30 @@ export function Copilot(props: CopilotProps) {
     }
   };
 
+  // A card's Confirm, Cancel or Edit: the card shows what happened (the app's own words); Edit opens the app's form.
+  const decide = async (p: CopilotProposalView, how: 'confirm' | 'cancel' | 'edit') => {
+    if (!props.onProposal || busy) return;
+    setBusy(p.id);
+    setError(null);
+    try {
+      const next = await props.onProposal(p.id, how);
+      setConversation((c) => (c ? { ...c, messages: c.messages.map((m) => ({ ...m, proposals: m.proposals?.map((x) => (x.id === p.id ? next : x)) })) } : c));
+      if (how === 'confirm' && next.status === 'confirmed') toast({ tone: 'success', title: next.message ?? 'Submitted' });
+      if (how === 'edit' && next.href) props.onOpen?.(next.href);
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const card = (p: CopilotProposalView) => (
+    <CopilotActionCard
+      key={p.id}
+      action={{ title: p.title, changes: p.changes, dataUsed: p.dataUsed }}
+      live={{ status: p.status, message: p.message, reason: p.reason, expiresText: `Confirm by ${timeOf(p.expiresAt)}`, busy: busy === p.id, onConfirm: () => void decide(p, 'confirm'), onCancel: () => void decide(p, 'cancel'), onEdit: () => void decide(p, 'edit') }}
+    />
+  );
+
   return (
     <div className="yx-ops-stack">
       {error && <InlineAlert tone="danger" title="That did not work">{error}</InlineAlert>}
@@ -111,9 +161,9 @@ export function Copilot(props: CopilotProps) {
           Your company has used this month's AI allowance. You can still do this in the app; nothing you asked for is lost.
         </InlineAlert>
       )}
-      <AssistantPanel title="Copilot" placeholder="Ask about your leave, attendance, requests or policies" messages={toPanel(messages)} onSend={(t) => void send(t)} generating={Boolean(pending)} />
+      <AssistantPanel title="Copilot" placeholder="Ask about your leave, attendance, requests or policies" messages={toPanel(messages, card)} onSend={(t) => void send(t)} generating={Boolean(pending)} />
       <p className="yx-ops-muted">
-        Answers come from your own records, through your company's AI, and never change anything. {remaining.hour} of {s.limits.hour} questions left this hour, {remaining.day} of {s.limits.day} today. Conversations are deleted {s.keepDays} days after the last message. For how to use YukthiX, use Ask YukthiX.
+        Answers come from your own records, through your company's AI. It can prepare leave, attendance fixes, requests and draft claims, but nothing is submitted until you press Confirm. {remaining.hour} of {s.limits.hour} questions left this hour, {remaining.day} of {s.limits.day} today. Conversations are deleted {s.keepDays} days after the last message. For how to use YukthiX, use Ask YukthiX.
       </p>
       {conversation && (
         <div className="yx-ops-row">

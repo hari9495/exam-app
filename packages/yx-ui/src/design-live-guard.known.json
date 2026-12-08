@@ -13,7 +13,6 @@
     "platform-a: CustomObjectPhone",
     "platform-a: DsarScreen",
     "platform-a: PartnersScreen",
-    "platform-b: AgentActionsLogScreen",
     "platform-b: AgentPlanDesk",
     "platform-b: AgentPlanPhone",
     "platform-b: CancellationConfirm",

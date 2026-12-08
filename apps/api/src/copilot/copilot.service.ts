@@ -1,4 +1,5 @@
-import { ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, GoneException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { AiInvocationService } from '../ai/ai-invocation.service';
@@ -11,6 +12,11 @@ import { LeaveService } from '../time/leave.service';
 import { AttendanceService } from '../time/attendance.service';
 import { ApprovalsEngine } from '../workflow/approvals-engine.service';
 import { PoliciesService } from '../policies/policies.service';
+import { ExpenseClaimsService } from '../expenses/claims.service';
+import { RequesterService } from '../service-desk/requester.service';
+import { keyedHash } from '../common/keyed-hash';
+import type { ScopeUser } from '../access/scope';
+import { ACTION_TOOLS, type ActionTool, type ActServices, type Actor, type Preview } from './copilot-actions';
 import { LIMITS, argsHash, buildPrompt, checkArgs, parseStep, resultText, stepTool } from './copilot-core';
 import { READ_TOOLS, type ReadTool, type ToolServices } from './copilot-tools';
 import { PROVIDERS_DEFAULT, PROVIDERS_KEY, parseProviders, providerHost } from './copilot-settings';
@@ -20,6 +26,7 @@ export type Me = CompanyContext & { userId: string };
 
 type Outcome = 'answered' | 'limit' | 'refused' | 'error';
 type ToolCall = { name: string; argsHash: string; rows: number; refused?: string };
+type Proposed = { tool: ActionTool['name']; payload: Record<string, unknown>; preview: Preview };
 
 /** Why the copilot is not available to this company, in words; null when it is. */
 type Availability = { on: true; provider: { host: string; region: string } } | { on: false; reason: string };
@@ -34,11 +41,15 @@ const running = new Map<string, number>();
  * (the same service methods as the app, with the person's own context) and answers in plain text. It never acts. Every
  * model call goes through the company's AI and credits (ai.run, source 'copilot'); turns are limited per hour and per
  * day; audit rows carry who, the tools and the credits, never the words.
+ *
+ * Part 2 (PLT-47 web, PLT-48): the action tools prepare signed, single-use proposals that expire in 15 minutes; only the
+ * person's own Confirm runs them, through the app's own service methods, as the person.
  */
 @Injectable()
 export class CopilotService {
   private readonly logger = new Logger(CopilotService.name);
   private readonly services: ToolServices;
+  private readonly acts: ActServices;
 
   constructor(
     private readonly tenantPrisma: TenantPrismaService,
@@ -47,8 +58,11 @@ export class CopilotService {
     attendance: AttendanceService,
     engine: ApprovalsEngine,
     policies: PoliciesService,
+    claims: ExpenseClaimsService,
+    requesters: RequesterService,
   ) {
     this.services = { leave, attendance, engine, policies };
+    this.acts = { leave, attendance, claims, requesters };
   }
 
   /** Section 8: never while acting for someone else, never in a support session. */
@@ -78,9 +92,10 @@ export class CopilotService {
   }
 
   /** The read tools this person has now: a module switched off removes its tools. */
-  private async tools(tx: Tx, c: CompanyContext): Promise<ReadTool[]> {
+  private async tools(tx: Tx, c: CompanyContext): Promise<{ read: ReadTool[]; act: ActionTool[] }> {
     const off = await modulesOff(tx, c.organizationId);
-    return READ_TOOLS.filter((t) => !off.includes(moduleOfPath(t.path) ?? ''));
+    const on = (t: { path: string }) => !off.includes(moduleOfPath(t.path) ?? '');
+    return { read: READ_TOOLS.filter(on), act: ACTION_TOOLS.filter(on) };
   }
 
   async state(me: Me) {
@@ -96,9 +111,13 @@ export class CopilotService {
         keepDays: Number(await companySetting(tx, c, 'copilot.keep_days')),
         limits,
         remaining: { hour: Math.max(0, limits.hour - used.hour), day: Math.max(0, limits.day - used.day) },
-        conversation: a.on && last ? view(last) : null,
+        conversation: a.on && last ? view(last, await this.proposalsOf(tx, c, last.id)) : null,
       };
     });
+  }
+
+  private proposalsOf(tx: Tx, c: CompanyContext, conversationId: string) {
+    return tx.copilotProposal.findMany({ where: { organizationId: c.organizationId, conversationId }, orderBy: { createdAt: 'asc' } });
   }
 
   private async used(tx: Tx, userId: string) {
@@ -108,7 +127,7 @@ export class CopilotService {
   }
 
   /** One question: counted against the hour and the day, answered through the read tools, both kept in the chat. */
-  async ask(me: Me, question: string, conversationId?: string) {
+  async ask(me: Me, user: ScopeUser, question: string, conversationId?: string) {
     const started = Date.now();
     const { day, hour } = istHour();
     const prep = await inCompany(this.tenantPrisma, me, async (tx, c) => {
@@ -142,9 +161,9 @@ export class CopilotService {
       throw new HttpException(`The copilot answers ${LIMITS.atOnce} of your questions at a time. Wait for an answer, then ask again.`, HttpStatus.TOO_MANY_REQUESTS);
     }
     running.set(key, (running.get(key) ?? 0) + 1);
-    let turn: { text: string; outcome: Outcome; calls: ToolCall[]; credits: number };
+    let turn: Awaited<ReturnType<CopilotService['turn']>>;
     try {
-      turn = await this.turn(me, question, prep.tools, prep.history, prep.conversation?.id ?? null, started);
+      turn = await this.turn({ ctx: me, user }, question, prep.tools, prep.history, prep.conversation?.id ?? null, started);
     } catch (e) {
       // Credits used up (402) on the first call: nothing was spent; the turn is given back and the panel says so.
       await this.giveBack(me, day, hour);
@@ -163,32 +182,45 @@ export class CopilotService {
       const conversation = bumped.count ? { id: prep.conversation!.id } : await tx.copilotConversation.create({ data: { organizationId: c.organizationId, userId: me.userId, channel: 'web', turns: 1 } });
       await tx.copilotMessage.create({ data: { organizationId: c.organizationId, userId: me.userId, conversationId: conversation.id, role: 'user', text: question } });
       const saved = await tx.copilotMessage.create({ data: { organizationId: c.organizationId, userId: me.userId, conversationId: conversation.id, role: 'assistant', text: turn.text, outcome: turn.outcome, credits: turn.credits, tools: turn.calls as unknown as Prisma.InputJsonValue } });
+      // Section 3.2: each prepared action is stored signed, for the person alone, for 15 minutes; the model gets no id.
+      for (const p of turn.proposals) {
+        const id = randomUUID();
+        const expiresAt = new Date(Date.now() + LIMITS.proposalMinutes * 60_000);
+        const payload = p.payload as Prisma.InputJsonValue;
+        await tx.copilotProposal.create({ data: { id, organizationId: c.organizationId, userId: me.userId, conversationId: conversation.id, messageId: saved.id, tool: p.tool, payload, preview: p.preview as unknown as Prisma.InputJsonValue, signature: sign({ id, organizationId: c.organizationId, userId: me.userId, tool: p.tool, payload: p.payload, expiresAt }), expiresAt } });
+        await audit(tx, c, 'copilot.proposed', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: p.preview.title, payloadHash: payloadHash(p.payload), fields: Object.keys(p.payload) });
+      }
       const done = await tx.copilotConversation.findUniqueOrThrow({ where: { id: conversation.id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
       // Section 7: who, the channel, the credits and the tools by name and count; never the question or the answer.
       const byName: Record<string, number> = {};
       for (const t of turn.calls.filter((x) => !x.refused)) byName[t.name] = (byName[t.name] ?? 0) + 1;
-      await audit(tx, c, 'copilot.turn', 'copilot_conversation', conversation.id, { channel: 'web', outcome: turn.outcome, credits: turn.credits, tools: byName, refused: turn.calls.filter((x) => x.refused).map((x) => x.name) });
-      for (const t of turn.calls.filter((x) => !x.refused)) await audit(tx, c, 'copilot.read', 'copilot_conversation', conversation.id, { tool: t.name, rows: t.rows });
+      await audit(tx, c, 'copilot.turn', 'copilot_conversation', conversation.id, { channel: 'web', outcome: turn.outcome, credits: turn.credits, tools: byName, refused: turn.calls.filter((x) => x.refused).map((x) => x.name), proposed: turn.proposals.length });
+      for (const t of turn.calls.filter((x) => !x.refused && READ_NAMES.has(x.name))) await audit(tx, c, 'copilot.read', 'copilot_conversation', conversation.id, { tool: t.name, rows: t.rows });
       const used = await this.used(tx, me.userId);
       const limits = await this.limits(tx, c);
-      return { answerId: saved.id, outcome: turn.outcome, remaining: { hour: Math.max(0, limits.hour - used.hour), day: Math.max(0, limits.day - used.day) }, conversation: view(done) };
+      return { answerId: saved.id, outcome: turn.outcome, remaining: { hour: Math.max(0, limits.hour - used.hour), day: Math.max(0, limits.day - used.day) }, conversation: view(done, await this.proposalsOf(tx, c, conversation.id)) };
     });
   }
 
-  /** The step loop (section 6): at most 6 look-ups, then an answer; 60 seconds; every reply checked before use. */
-  private async turn(me: Me, question: string, tools: ReadTool[], history: { role: 'user' | 'assistant'; text: string }[], conversationId: string | null, started: number) {
-    const ctx: TenantContext & { organizationId: string; userId: string } = me;
+  /**
+   * The step loop (section 6): at most 6 look-ups or prepared actions, then an answer; 60 seconds; every reply checked
+   * before use. An action tool only prepares (at most 3 in a turn); the model is told it waits for the person's Confirm.
+   */
+  private async turn(a: Actor, question: string, tools: { read: ReadTool[]; act: ActionTool[] }, history: { role: 'user' | 'assistant'; text: string }[], conversationId: string | null, started: number) {
+    const ctx = a.ctx;
     const today = todayIst();
-    const names = tools.map((t) => t.name);
+    const all = [...tools.read, ...tools.act];
+    const names = all.map((t) => t.name);
     const lookups: { source: string; text: string }[] = [];
     const calls: ToolCall[] = [];
+    const proposals: Proposed[] = [];
     let credits = 0;
-    const done = (text: string, outcome: Outcome) => ({ text, outcome, calls, credits });
+    const done = (text: string, outcome: Outcome) => ({ text, outcome, calls, credits, proposals });
     for (let step = 0; step <= LIMITS.toolCalls; step++) {
       if (Date.now() - started > LIMITS.seconds * 1000) return done('That took too long to look up. Ask a narrower question.', 'limit');
       let raw: unknown;
       try {
-        raw = await this.ai.run(me, { source: 'copilot', sourceId: conversationId }, (p) => p.generateStructured({ modelTier: 'standard', maxTokens: 4000, prompt: buildPrompt({ today, tools, history, lookups, question }), tool: stepTool(names) }));
+        raw = await this.ai.run(ctx, { source: 'copilot', sourceId: conversationId }, (p) => p.generateStructured({ modelTier: 'standard', maxTokens: 4000, prompt: buildPrompt({ today, tools: all, history, lookups, question }), tool: stepTool(names) }));
         credits++;
       } catch (e) {
         if (e instanceof HttpException && e.getStatus() === NO_CREDITS && credits === 0) throw e;
@@ -201,24 +233,34 @@ export class CopilotService {
       if (s.kind === 'answer') return done(s.text, 'answered');
       if (s.kind === 'invalid') return done('The answer did not come through. Try asking again.', 'error');
       if (step === LIMITS.toolCalls) break;
-      const tool = tools.find((t) => t.name === s.name);
+      const tool = all.find((t) => t.name === s.name);
       const checked = tool ? checkArgs(tool.args, s.args) : { error: 'not a tool you may use' };
-      if (!tool || 'error' in checked) {
+      const tooMany = tool && 'prepare' in tool && proposals.length >= LIMITS.proposals;
+      if (!tool || 'error' in checked || tooMany) {
         // Section 6: a tool outside the person's allow-list, or arguments that do not match: refused and counted.
         // Review 2: the audit keeps a name the model chose only when it is a real tool; anything else is 'unknown'.
         const name = KNOWN.has(s.name) ? s.name : 'unknown';
-        calls.push({ name, argsHash: '', rows: 0, refused: 'error' in checked ? checked.error : 'refused' });
-        lookups.push({ source: `refusal for ${name}`, text: `Refused: ${'error' in checked ? checked.error : 'refused'}. Only the listed tools, with their listed arguments.` });
+        const why = 'error' in checked ? checked.error : tooMany ? `at most ${LIMITS.proposals} prepared actions in one answer` : 'refused';
+        calls.push({ name, argsHash: '', rows: 0, refused: why });
+        lookups.push({ source: `refusal for ${name}`, text: `Refused: ${why}. Only the listed tools, with their listed arguments.` });
         continue;
       }
+      const args = (checked as { args: Record<string, string> }).args;
       try {
-        const r = await tool.run(this.services, ctx, checked.args, today);
-        calls.push({ name: tool.name, argsHash: argsHash(checked.args), rows: r.rows });
-        lookups.push({ source: `tool ${tool.name} returned`, text: resultText(r.data) });
+        if ('prepare' in tool) {
+          const p = await tool.prepare(this.acts, a, args, today);
+          proposals.push({ tool: tool.name, payload: p.payload, preview: p.preview });
+          calls.push({ name: tool.name, argsHash: argsHash(args), rows: 1 });
+          lookups.push({ source: `tool ${tool.name} returned`, text: resultText({ prepared: p.preview.title, details: p.preview.changes, status: 'NOT done: it waits for the person to check it and press Confirm' }) });
+        } else {
+          const r = await tool.run(this.services, ctx, args, today);
+          calls.push({ name: tool.name, argsHash: argsHash(args), rows: r.rows });
+          lookups.push({ source: `tool ${tool.name} returned`, text: resultText(r.data) });
+        }
       } catch (e) {
-        // The service's own refusal (no employee record, not found) in its words; the model says it could not look it up.
-        calls.push({ name: tool.name, argsHash: argsHash(checked.args), rows: 0 });
-        lookups.push({ source: `tool ${tool.name} returned`, text: resultText({ error: e instanceof HttpException ? e.message : 'could not look this up' }) });
+        // The service's own refusal (not found, a block on the leave) in its words; the model explains it.
+        calls.push({ name: tool.name, argsHash: argsHash(args), rows: 0 });
+        lookups.push({ source: `tool ${tool.name} returned`, text: resultText({ error: e instanceof HttpException ? e.message : 'could not do this' }) });
       }
     }
     return done(`I stopped after ${LIMITS.toolCalls} look-ups. Ask a narrower question.`, 'limit');
@@ -226,6 +268,101 @@ export class CopilotService {
 
   private async giveBack(me: Me, day: string, hour: number) {
     await inCompany(this.tenantPrisma, me, (tx) => tx.$executeRaw`UPDATE copilot_usage SET turns = turns - 1 WHERE user_id = ${me.userId}::uuid AND day = ${day}::date AND hour = ${hour}::smallint AND turns > 0`);
+  }
+
+  /**
+   * Confirm (section 3.2), from the person's own session only: their proposal, unchanged since it was signed, still open
+   * and not expired, taken once (a double click runs it once). Then the app's own path runs again as the person (the
+   * DTO, the service's checks, balances and limits, all now); the copilot and the action's module must still be on.
+   */
+  async confirm(me: Me, user: ScopeUser, id: string) {
+    const now = new Date();
+    const got = await inCompany(this.tenantPrisma, me, async (tx, c) => {
+      const p = await tx.copilotProposal.findFirst({ where: { id, organizationId: c.organizationId, userId: me.userId } });
+      if (!p) return { error: new NotFoundException('No such proposal.') };
+      const tool = ACTION_TOOLS.find((t) => t.name === p.tool);
+      if (!tool || !verify(p)) {
+        if (p.status === 'proposed') await this.close(tx, c, p, 'failed', 'copilot.failed', { reason: 'The prepared action was changed after it was prepared.' });
+        return { error: new ConflictException('This prepared action was changed after it was prepared, so it was not run. Ask the copilot again.') };
+      }
+      if (p.status !== 'proposed') return { error: new ConflictException(DONE_WORDS[p.status] ?? 'This prepared action is closed.') };
+      if (p.expiresAt <= now) {
+        await this.close(tx, c, p, 'expired', 'copilot.expired', {});
+        return { error: new GoneException(`This prepared action expired after ${LIMITS.proposalMinutes} minutes. Ask the copilot again, or do it in the app.`) };
+      }
+      const a = await this.availability(tx, c);
+      if (!a.on) return { error: new ConflictException(a.reason) };
+      if ((await modulesOff(tx, c.organizationId)).includes(moduleOfPath(tool.path) ?? '')) return { error: new ConflictException('Your company has switched this part of YukthiX off.') };
+      // Taken once: only the request that moves it from proposed to running goes on.
+      const n = await tx.copilotProposal.updateMany({ where: { id, organizationId: c.organizationId, userId: me.userId, status: 'proposed', expiresAt: { gt: now } }, data: { status: 'running' } });
+      if (!n.count) return { error: new ConflictException('This prepared action is already being confirmed.') };
+      return { p, tool };
+    });
+    if ('error' in got) throw got.error;
+    const { p, tool } = got;
+    const payload = p.payload as Record<string, unknown>;
+    try {
+      const r = await tool.submit(this.acts, { ctx: me, user }, payload);
+      return inCompany(this.tenantPrisma, me, async (tx, c) => {
+        const row = await tx.copilotProposal.update({ where: { id }, data: { status: 'confirmed', decidedAt: new Date(), resultId: r.id, resultRef: r.ref.slice(0, 60) } });
+        await audit(tx, c, 'copilot.confirmed', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: previewOf(p).title, ref: r.ref, resultId: r.id, payloadHash: payloadHash(payload) });
+        return { ...proposalView(row), message: r.message };
+      });
+    } catch (e) {
+      // The app's own refusal, in its words (a balance used up meanwhile, a day already fixed): shown on the card, audited.
+      const reason = e instanceof HttpException ? e.message : 'It could not be done. Try it in the app.';
+      if (!(e instanceof HttpException)) this.logger.warn(`copilot confirm failed: ${e instanceof Error ? e.name : 'unknown error'}`);
+      return inCompany(this.tenantPrisma, me, async (tx, c) => {
+        const row = await tx.copilotProposal.update({ where: { id }, data: { status: 'failed', decidedAt: new Date(), reason: reason.slice(0, 500) } });
+        await audit(tx, c, 'copilot.failed', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: previewOf(p).title, reason: reason.slice(0, 300) });
+        return { ...proposalView(row), message: null };
+      });
+    }
+  }
+
+  /** Cancel, or Edit (closes it and opens the app's own form): only an open proposal of the person's own. */
+  async decide(me: Me, id: string, how: 'cancelled' | 'edited') {
+    return inCompany(this.tenantPrisma, me, async (tx, c) => {
+      const p = await tx.copilotProposal.findFirst({ where: { id, organizationId: c.organizationId, userId: me.userId } });
+      if (!p) throw new NotFoundException('No such proposal.');
+      // An expired one stays expired (the sweep audits it); it is not turned into a cancel.
+      const n = await tx.copilotProposal.updateMany({ where: { id, status: 'proposed', expiresAt: { gt: new Date() } }, data: { status: how, decidedAt: new Date() } });
+      if (!n.count) throw new ConflictException(DONE_WORDS[p.status === 'proposed' ? 'expired' : p.status] ?? 'This prepared action is closed.');
+      await audit(tx, c, how === 'cancelled' ? 'copilot.cancelled' : 'copilot.edited', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: previewOf(p).title });
+      const tool = ACTION_TOOLS.find((t) => t.name === p.tool);
+      return { ...proposalView({ ...p, status: how }), href: how === 'edited' && tool ? tool.edit(p.payload as Record<string, unknown>) : null };
+    });
+  }
+
+  private async close(tx: Tx, c: CompanyContext, p: { id: string; tool: string; preview: Prisma.JsonValue; userId: string }, status: 'failed' | 'expired', action: string, extra: Record<string, unknown>) {
+    await tx.copilotProposal.update({ where: { id: p.id }, data: { status, decidedAt: new Date(), ...(typeof extra.reason === 'string' ? { reason: extra.reason } : {}) } });
+    await audit(tx, c, action, 'copilot_proposal', p.id, { person: p.userId, tool: p.tool, title: previewOf(p).title, ...extra });
+  }
+
+  /**
+   * PLT-48: every action the copilot prepared that was decided (confirmed, failed, cancelled, sent to the app, expired),
+   * newest first, from the audit rows (never the chats). For System Admins and auditors (audit.view).
+   */
+  async actions(ctx: CompanyContext) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const rows = await tx.auditLog.findMany({ where: { organizationId: c.organizationId, action: { in: Object.keys(LOG) } }, orderBy: { createdAt: 'desc' }, take: 500 });
+      const meta = rows.map((r) => ({ r, m: JSON.parse(r.metadataJson ?? '{}') as { person?: string; tool?: string; title?: string; ref?: string; reason?: string } }));
+      const ids = [...new Set(meta.map((x) => x.m.person).filter((x): x is string => typeof x === 'string'))];
+      const names = new Map((await tx.user.findMany({ where: { organizationId: c.organizationId, id: { in: ids } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+      return {
+        rows: meta.map(({ r, m }) => ({
+          id: r.id,
+          at: r.createdAt,
+          person: (m.person && names.get(m.person)) ?? r.actorName ?? 'Someone',
+          feature: 'Employee copilot v1',
+          channel: 'Web',
+          action: [ACTION_TOOLS.find((t) => t.name === m.tool)?.label ?? 'Action', m.ref ?? m.title].filter(Boolean).join(': ') + (m.reason ? ` (${m.reason})` : ''),
+          confirmation: LOG[r.action].confirmation,
+          result: LOG[r.action].result,
+          undoable: false,
+        })),
+      };
+    });
   }
 
   /** The person deletes one of their own conversations (section 5), at any time. */
@@ -238,16 +375,27 @@ export class CopilotService {
     });
   }
 
-  /** Nightly: conversations whose last message is older than the company's copilot.keep_days go; usage after 2 days. */
+  /**
+   * Nightly: conversations whose last message is older than the company's copilot.keep_days go; usage after 2 days;
+   * prepared actions nobody confirmed in time are marked expired (audited) and go with their conversation.
+   */
   async sweep(now = new Date()) {
+    const late = await this.tenantPrisma.forTenant(PLATFORM, (tx) => tx.copilotProposal.findMany({ where: { status: 'proposed', expiresAt: { lte: now } }, take: 1000 }));
+    for (const p of late)
+      await this.tenantPrisma.forTenant({ organizationId: p.organizationId, isSuperAdmin: true }, async (tx) => {
+        const n = await tx.copilotProposal.updateMany({ where: { id: p.id, status: 'proposed' }, data: { status: 'expired', decidedAt: now } });
+        if (n.count) await audit(tx, { organizationId: p.organizationId, isSuperAdmin: true, userId: null }, 'copilot.expired', 'copilot_proposal', p.id, { person: p.userId, tool: p.tool, title: previewOf(p).title });
+      });
     return this.tenantPrisma.forTenant(PLATFORM, async (tx) => {
       const chats = await tx.$executeRaw`
         DELETE FROM copilot_conversations c
         WHERE c.last_at < ${now}::timestamptz - make_interval(days => COALESCE((
           SELECT CASE WHEN (s.value #>> '{}') ~ '^[0-9]{1,3}$' THEN (s.value #>> '{}')::int END FROM settings s
           WHERE s.organization_id = c.organization_id AND s.key = 'copilot.keep_days' AND s.scope_type = 'tenant' LIMIT 1), 30))`;
+      // A proposal's chat is gone: the proposal goes too (its audit rows stay, without the chat).
+      const proposals = await tx.$executeRaw`DELETE FROM copilot_proposals p WHERE p.status <> 'running' AND p.conversation_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM copilot_conversations c WHERE c.id = p.conversation_id)`;
       const usage = await tx.copilotUsage.deleteMany({ where: { day: { lt: new Date(now.getTime() - 2 * 86_400_000) } } });
-      return { chats, usage: usage.count };
+      return { chats, proposals, usage: usage.count, expired: late.length };
     });
   }
 }
@@ -258,10 +406,55 @@ function istHour(now = new Date()) {
   return { day: ist.toISOString().slice(0, 10), hour: ist.getUTCHours() };
 }
 
-const LABEL = new Map(READ_TOOLS.map((t) => [t.name, t.label]));
-const KNOWN = new Set(READ_TOOLS.map((t) => t.name));
+const LABEL = new Map<string, string>([...READ_TOOLS.map((t) => [t.name, t.label] as const), ...ACTION_TOOLS.map((t) => [t.name, t.label] as const)]);
+const KNOWN = new Set<string>(LABEL.keys());
+const READ_NAMES = new Set<string>(READ_TOOLS.map((t) => t.name));
 
-function view(c: Prisma.CopilotConversationGetPayload<{ include: { messages: true } }>) {
+/** PLT-48 columns for each decision. */
+const LOG: Record<string, { confirmation: 'Confirmed' | 'Cancelled' | 'Sent to app' | 'Expired'; result: 'Done' | 'Failed' | 'Not run' }> = {
+  'copilot.confirmed': { confirmation: 'Confirmed', result: 'Done' },
+  'copilot.failed': { confirmation: 'Confirmed', result: 'Failed' },
+  'copilot.cancelled': { confirmation: 'Cancelled', result: 'Not run' },
+  'copilot.edited': { confirmation: 'Sent to app', result: 'Not run' },
+  'copilot.expired': { confirmation: 'Expired', result: 'Not run' },
+};
+
+const DONE_WORDS: Record<string, string> = {
+  running: 'This prepared action is already being confirmed.',
+  confirmed: 'This prepared action was already confirmed.',
+  failed: 'This prepared action could not be done; ask the copilot again.',
+  cancelled: 'This prepared action was cancelled.',
+  edited: 'This prepared action was opened in the app instead.',
+  expired: `This prepared action expired. Ask the copilot again, or do it in the app.`,
+};
+
+/** Keys in a fixed order, so the same payload always hashes the same. */
+const canonical = (v: unknown): unknown => (Array.isArray(v) ? v.map(canonical) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, canonical((v as Record<string, unknown>)[k])])) : v);
+const payloadHash = (payload: unknown) => createHash('sha256').update(JSON.stringify(canonical(payload))).digest('hex').slice(0, 16);
+
+/** Signed with a key derived from the API's secret: who, the company, the tool, the exact payload and the expiry. */
+export function sign(p: { id: string; organizationId: string; userId: string; tool: string; payload: unknown; expiresAt: Date }) {
+  return keyedHash('copilot-proposal', JSON.stringify(canonical({ id: p.id, org: p.organizationId, user: p.userId, tool: p.tool, payload: p.payload, expiresAt: p.expiresAt.toISOString() })));
+}
+
+function verify(p: { id: string; organizationId: string; userId: string; tool: string; payload: Prisma.JsonValue; expiresAt: Date; signature: string }) {
+  const want = Buffer.from(sign({ ...p, payload: p.payload }));
+  const got = Buffer.from(p.signature);
+  return want.length === got.length && timingSafeEqual(want, got);
+}
+
+const previewOf = (p: { preview: Prisma.JsonValue }) => p.preview as unknown as Preview;
+
+type ProposalRow = Prisma.CopilotProposalGetPayload<object>;
+
+function proposalView(p: ProposalRow) {
+  const shown = previewOf(p);
+  // Expired is shown as soon as the time passes, before the nightly sweep marks it.
+  const status = p.status === 'proposed' && p.expiresAt <= new Date() ? 'expired' : p.status;
+  return { id: p.id, tool: p.tool, title: shown.title, changes: shown.changes, dataUsed: shown.dataUsed, status, expiresAt: p.expiresAt, ref: p.resultRef, reason: p.reason };
+}
+
+function view(c: Prisma.CopilotConversationGetPayload<{ include: { messages: true } }>, proposals: ProposalRow[]) {
   return {
     id: c.id,
     turns: c.turns,
@@ -271,7 +464,9 @@ function view(c: Prisma.CopilotConversationGetPayload<{ include: { messages: tru
       text: m.text,
       outcome: m.outcome,
       // "Data used" (PLT-47): the tools the answer looked at, in words.
-      dataUsed: [...new Set((m.tools as unknown as ToolCall[]).filter((t) => !t.refused && LABEL.has(t.name)).map((t) => LABEL.get(t.name)!))],
+      dataUsed: [...new Set((m.tools as unknown as ToolCall[]).filter((t) => !t.refused && READ_NAMES.has(t.name)).map((t) => LABEL.get(t.name)!))],
+      // PLT-47: what the copilot prepared in this answer, each with its own Confirm.
+      proposals: proposals.filter((p) => p.messageId === m.id).map(proposalView),
     })),
   };
 }

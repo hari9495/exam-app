@@ -8,7 +8,10 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { OwnSessionGuard } from '../auth/own-session.guard';
 import { CurrentTenant } from '../auth/current-tenant.decorator';
 import { PermissionsGuard } from '../rbac/permissions.guard';
-import { STRICT_AI_GENERATE_THROTTLE } from '../rate-limit-tiers';
+import { RequirePermissions } from '../rbac/permissions.decorator';
+import { MODERATE_UPLOAD_THROTTLE, STRICT_AI_GENERATE_THROTTLE } from '../rate-limit-tiers';
+import type { ScopeUser } from '../access/scope';
+import { companyContext } from '../org-structure/org-structure.service';
 import { CopilotService, type Me } from './copilot.service';
 
 export class CopilotAskDto {
@@ -49,7 +52,35 @@ export class CopilotController {
   @HttpCode(200)
   @Throttle(STRICT_AI_GENERATE_THROTTLE)
   ask(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: CopilotAskDto) {
-    return this.copilot.ask(me(req, ctx), dto.question, dto.conversationId);
+    return this.copilot.ask(me(req, ctx), req.user as ScopeUser, dto.question, dto.conversationId);
+  }
+
+  /** PLT-47: the person's own Confirm runs the prepared action through the app, as them, once (section 3.2). */
+  @Post('proposals/:id/confirm')
+  @HttpCode(200)
+  @Throttle(MODERATE_UPLOAD_THROTTLE)
+  confirm(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.copilot.confirm(me(req, ctx), req.user as ScopeUser, id);
+  }
+
+  @Post('proposals/:id/cancel')
+  @HttpCode(200)
+  cancel(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.copilot.decide(me(req, ctx), id, 'cancelled');
+  }
+
+  /** Edit: the proposal closes and the app's own form opens (the answer says where). */
+  @Post('proposals/:id/edit')
+  @HttpCode(200)
+  edit(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.copilot.decide(me(req, ctx), id, 'edited');
+  }
+
+  /** PLT-48: the agent actions log, for System Admins and auditors (from the audit rows; never anyone's chat). */
+  @Get('actions')
+  @RequirePermissions('audit.view')
+  actions(@CurrentTenant() ctx: TenantContext) {
+    return this.copilot.actions(companyContext(ctx));
   }
 
   @Delete('conversations/:id')

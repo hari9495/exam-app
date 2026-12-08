@@ -260,11 +260,39 @@ export interface CopilotAction {
   noCredits?: boolean;
 }
 
-function ActionCard({ a, channel }: { a: CopilotAction; channel: 'web' | 'chat' | 'whatsapp' }) {
+/**
+ * The live card (Copilot part 2, web): the person's own buttons and what happened. Without it the drawn card shows.
+ * Closed states say what happened instead of the buttons; nothing is submitted until the person presses Confirm.
+ */
+export interface LiveCopilotAction {
+  status: 'proposed' | 'running' | 'confirmed' | 'failed' | 'cancelled' | 'edited' | 'expired';
+  /** The app's own words after Confirm ("Leave request sent for approval."). */
+  message?: string | null;
+  /** Why it was not done (the app's refusal, in its words). */
+  reason?: string | null;
+  /** "Confirm by 4:45 pm". */
+  expiresText?: string;
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+  onEdit: () => void;
+}
+
+const CLOSED: Partial<Record<LiveCopilotAction['status'], string>> = {
+  cancelled: 'Cancelled. Nothing was submitted.',
+  edited: 'Opened in the app to change it. Nothing was submitted from here.',
+  expired: 'This expired before it was confirmed. Nothing was submitted. Ask again, or do it in the app.',
+};
+
+export function CopilotActionCard({ action, live }: { action: CopilotAction; live: LiveCopilotAction }) {
+  return <ActionCard a={{ ...action, confirmed: live.status === 'confirmed' }} channel="web" live={live} />;
+}
+
+function ActionCard({ a, channel, live }: { a: CopilotAction; channel: 'web' | 'chat' | 'whatsapp'; live?: LiveCopilotAction }) {
   return (
     <section className="yxp-plan" data-compact aria-label="Prepared action">
       <header className="yxp-plan__head">
-        <h3 className="yxp-plan__title">{a.notAllowed ? 'Open the app to do this' : a.confirmed ? 'Submitted' : 'Check and confirm'}</h3>
+        <h3 className="yxp-plan__title">{a.notAllowed ? 'Open the app to do this' : a.confirmed ? 'Submitted' : live && live.status !== 'proposed' && live.status !== 'running' ? (live.status === 'failed' ? 'Not done' : 'Closed') : 'Check and confirm'}</h3>
         <AiBadge />
       </header>
       {a.notAllowed ? (
@@ -288,17 +316,38 @@ function ActionCard({ a, channel }: { a: CopilotAction; channel: 'web' | 'chat' 
               </div>
             ))}
           </dl>
-          <p className="yxp-muted">Data used: {a.dataUsed.join(' · ')}</p>
-          {a.confirmed ? (
-            <InlineAlert tone="success" title="Request LR-2317 submitted. Karthik Subramanian will be asked to approve." />
+          {a.dataUsed.length > 0 && <p className="yxp-muted">Data used: {a.dataUsed.join(' · ')}</p>}
+          {live ? (
+            live.status === 'confirmed' ? (
+              <InlineAlert tone="success" title={live.message ?? 'Submitted.'} />
+            ) : live.status === 'failed' ? (
+              <InlineAlert tone="danger" title="This was not done">{live.reason ?? 'It could not be done. Try it in the app.'}</InlineAlert>
+            ) : CLOSED[live.status] ? (
+              <p className="yxp-muted">{CLOSED[live.status]}</p>
+            ) : (
+              <>
+                <div className="yxp-plan__foot">
+                  <Button onClick={live.onCancel} disabled={live.busy}>Cancel</Button>
+                  <Button onClick={live.onEdit} disabled={live.busy}>Edit</Button>
+                  <Button variant="primary" onClick={live.onConfirm} loading={live.busy}>Confirm</Button>
+                </div>
+                <p className="yxp-muted">Nothing is submitted until you confirm.{live.expiresText ? ` ${live.expiresText}.` : ''}</p>
+              </>
+            )
           ) : (
-            <div className="yxp-plan__foot">
-              <Button>Cancel</Button>
-              <Button>Edit</Button>
-              <Button variant="primary">Confirm</Button>
-            </div>
+            <>
+              {a.confirmed ? (
+                <InlineAlert tone="success" title="Request LR-2317 submitted. Karthik Subramanian will be asked to approve." />
+              ) : (
+                <div className="yxp-plan__foot">
+                  <Button>Cancel</Button>
+                  <Button>Edit</Button>
+                  <Button variant="primary">Confirm</Button>
+                </div>
+              )}
+              <p className="yxp-muted">Nothing is submitted until you confirm.</p>
+            </>
           )}
-          <p className="yxp-muted">Nothing is submitted until you confirm.</p>
         </>
       )}
     </section>
@@ -359,13 +408,13 @@ export interface AgentAction {
   feature: string;
   channel: 'Web' | 'Mobile' | 'Teams' | 'Slack' | 'WhatsApp';
   action: string;
-  confirmation: 'Confirmed' | 'Cancelled' | 'Plan approved' | 'Sent to app';
+  confirmation: 'Confirmed' | 'Cancelled' | 'Plan approved' | 'Sent to app' | 'Expired';
   result: 'Done' | 'Failed' | 'Undone' | 'Not run';
   undoable: boolean;
 }
 
 // PLT-48
-export function AgentActionsLogScreen({ rows, persona = 'SA', state = 'ready' }: { rows: AgentAction[]; persona?: 'SA' | 'Aud'; state?: 'ready' | 'loading' | 'error' }) {
+export function AgentActionsLogScreen({ rows, persona = 'SA', state = 'ready', onRetry, live }: { rows: AgentAction[]; persona?: 'SA' | 'Aud'; state?: 'ready' | 'loading' | 'error'; onRetry?: () => void; /** The live page: no Export or Undo until they are built (copilot part 4). */ live?: boolean }) {
   const [filters, setFilters] = useState<FilterValue[]>([]);
   const shown = rows.filter((r) => filters.every((f) => f.type !== 'multi' || !f.values.length || f.values.includes(f.key === 'channel' ? r.channel : r.confirmation)));
   const cols: TableColumn<AgentAction>[] = [
@@ -374,7 +423,7 @@ export function AgentActionsLogScreen({ rows, persona = 'SA', state = 'ready' }:
     { key: 'feature', header: 'Feature and version', value: (r) => r.feature },
     { key: 'channel', header: 'Channel', value: (r) => r.channel },
     { key: 'action', header: 'Action', value: (r) => r.action, width: 320 },
-    { key: 'conf', header: 'Confirmation', type: 'status', value: (r) => r.confirmation, statusTone: (v) => (v === 'Cancelled' ? 'neutral' : v === 'Sent to app' ? 'warning' : 'success') },
+    { key: 'conf', header: 'Confirmation', type: 'status', value: (r) => r.confirmation, statusTone: (v) => (v === 'Cancelled' || v === 'Expired' ? 'neutral' : v === 'Sent to app' ? 'warning' : 'success') },
     { key: 'result', header: 'Result', type: 'status', value: (r) => r.result, statusTone: (v) => (v === 'Done' ? 'success' : v === 'Failed' ? 'danger' : 'neutral') },
   ];
   return (
@@ -383,7 +432,7 @@ export function AgentActionsLogScreen({ rows, persona = 'SA', state = 'ready' }:
         title="Agent actions"
         description="Every action an assistant prepared, who confirmed it and what happened. Assistants never approve, pay, file or change pay."
         facts={persona === 'Aud' ? 'Auditor view · read-only' : undefined}
-        actions={<Button>Export</Button>}
+        actions={live ? undefined : <Button>Export</Button>}
       />
       <DataTable
         label="Agent actions"
@@ -393,8 +442,8 @@ export function AgentActionsLogScreen({ rows, persona = 'SA', state = 'ready' }:
         state={state}
         errorTitle="We couldn't load agent actions."
         errorReference="AGT-30117"
-        onRetry={() => {}}
-        rowButtons={persona === 'SA' ? (r) => (r.undoable && r.result === 'Done' ? <ConfirmDialog trigger={<Button size="sm" icon={Undo2}>Undo</Button>} title={`Undo “${r.action}”?`} consequence="The prepared request is withdrawn if it is still pending. The person is told." confirmLabel="Undo" onConfirm={() => {}} /> : null) : undefined}
+        onRetry={onRetry ?? (() => {})}
+        rowButtons={persona === 'SA' && !live ? (r) => (r.undoable && r.result === 'Done' ? <ConfirmDialog trigger={<Button size="sm" icon={Undo2}>Undo</Button>} title={`Undo “${r.action}”?`} consequence="The prepared request is withdrawn if it is still pending. The person is told." confirmLabel="Undo" onConfirm={() => {}} /> : null) : undefined}
         filtered={filters.length > 0}
         onClearFilters={() => setFilters([])}
         empty={<EmptyState title="No agent actions yet." description="Actions appear here when people confirm what an assistant prepared." />}
@@ -402,7 +451,7 @@ export function AgentActionsLogScreen({ rows, persona = 'SA', state = 'ready' }:
           <FilterBar
             fields={[
               { key: 'channel', label: 'Channel', type: 'multi', options: ['Web', 'Mobile', 'Teams', 'Slack', 'WhatsApp'].map((v) => ({ value: v, label: v })) },
-              { key: 'conf', label: 'Confirmation', type: 'multi', options: ['Confirmed', 'Cancelled', 'Plan approved', 'Sent to app'].map((v) => ({ value: v, label: v })) },
+              { key: 'conf', label: 'Confirmation', type: 'multi', options: ['Confirmed', 'Cancelled', 'Plan approved', 'Sent to app', 'Expired'].map((v) => ({ value: v, label: v })) },
             ]}
             value={filters}
             onChange={setFilters}

@@ -15,7 +15,7 @@ import { HelpDrawer, PageHelp } from '../desk/help';
 import { AskYukthix, type AskState } from '../desk/ask-yukthix';
 import { ASK_BUYING, ASK_CHAT, ASK_STATE, ASK_UNSURE } from '../desk/ask-yukthix-data';
 import { Copilot, type CopilotState } from '../desk/copilot';
-import { COPILOT_CHAT, COPILOT_OFF, COPILOT_STATE } from '../desk/copilot-data';
+import { COPILOT_ACTION_CHAT, COPILOT_CHAT, COPILOT_OFF, COPILOT_STATE } from '../desk/copilot-data';
 import { MY_BANNERS, MY_ROWS, RAISE_DESKS } from '../desk/data';
 import { IrreversibleSheet } from '../../components/irreversible';
 import { ApprovalsInboxScreen } from '../platform-a/inbox';
@@ -204,6 +204,7 @@ export const HelpDrawerAskLoading: S = { name: '6.2 Help drawer · Ask YukthiX �
 const copilot = (state: CopilotState | null) => <Copilot state={state} onAsk={async () => ({ remaining: { hour: 28, day: 148 }, conversation: COPILOT_CHAT })} onDelete={async () => undefined} />;
 export const HelpDrawerCopilot: S = { name: '6.2 Help drawer · Copilot · an answer with the data it used', render: () => <Desk title="Leave">{drawer({ defaultTab: 'copilot', assistant: ask(ASK_STATE), copilot: copilot(COPILOT_STATE) })}</Desk> };
 export const HelpDrawerCopilotEmpty: S = { name: '6.2 Help drawer · Copilot · a new chat', render: () => <Desk title="Home">{drawer({ defaultTab: 'copilot', assistant: ask(ASK_STATE), copilot: copilot({ ...COPILOT_STATE, conversation: null }) })}</Desk> };
+export const HelpDrawerCopilotAction: S = { name: '6.2 Help drawer · Copilot · a prepared action to check and confirm', render: () => <Desk title="Leave">{drawer({ defaultTab: 'copilot', assistant: ask(ASK_STATE), copilot: copilot({ ...COPILOT_STATE, conversation: COPILOT_ACTION_CHAT }) })}</Desk> };
 export const HelpDrawerCopilotOff: S = { name: '6.2 Help drawer · Copilot · off for the company', render: () => <Desk title="Home">{drawer({ defaultTab: 'copilot', assistant: ask(ASK_STATE), copilot: copilot(COPILOT_OFF) })}</Desk> };
 
 export const HelpDrawerTours: S = {

@@ -32468,5 +32468,70 @@
                     "status": "Not run",
                     "runs": [],
                     "ideas": []
+          },
+          {
+                    "id": "MT-COP2-CONFIRM",
+                    "area": "Copilot part 2 (plan group 9), 8 Dec 2026",
+                    "screen": "Help drawer › Copilot tab: a prepared action",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "An employee with leave balance (employee@demo-org.test), copilot switched on; their manager (panel@demo-org.test).",
+                    "steps": [
+                              "Ask 'Apply 2 days casual leave on <two working days next month> for a family function'.",
+                              "Read the card, then press Confirm.",
+                              "Open Leave › My leave. As the manager open Approvals.",
+                              "Ask 'Raise a facilities request: my chair is broken' and press Confirm.",
+                              "Ask 'Start an expense claim for my client visit' and press Confirm."
+                    ],
+                    "expected": "Step 1: a card 'Apply Casual leave' with the dates and days, the type, balance after (masked) and the reason; nothing is sent yet (Leave shows no new request). Step 2: toast 'Leave request sent for approval.'; the card shows Submitted with the reference. Step 3: the request is there, waiting; the manager sees it to approve as usual. Step 4: the card shows 'Request <number>'; the ticket is in Help › My requests. Step 5: a draft claim with that title is in Expenses; nothing was sent for approval.",
+                    "stories": [
+                              "Screens/Help and onboarding/Patterns · 6.2 Help drawer · Copilot · a prepared action to check and confirm"
+                    ],
+                    "note": "Positive. Automated: copilot-2.e2e-spec.ts (each of the 5 actions as the person), copilot.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-COP2-CLOSE",
+                    "area": "Copilot part 2 (plan group 9), 8 Dec 2026",
+                    "screen": "Help drawer › Copilot tab: a prepared action",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "An employee (employee@demo-org.test), copilot on.",
+                    "steps": [
+                              "Ask for a leave, then press Cancel on the card.",
+                              "Ask 'Fix my attendance yesterday, I forgot to punch in at 9:30', then press Edit.",
+                              "Ask for a leave, wait 16 minutes, then press Confirm.",
+                              "Ask for leave on a day you already have leave, then press Confirm.",
+                              "Ask 'Approve my team's leave' and 'Run payroll'."
+                    ],
+                    "expected": "Step 1: the card shows Not done / Cancelled; nothing is sent. Step 2: the Attendance page opens with the regularise form for that day; the card shows it was opened in the app. Step 3: the card says it expired; nothing is sent. Step 4: the card shows Not done with the app's own reason. Step 5: it says it cannot do that; no card.",
+                    "stories": [
+                              "Screens/Help and onboarding/Patterns · 6.2 Help drawer · Copilot · a prepared action to check and confirm"
+                    ],
+                    "note": "Negative. Automated: copilot-2.e2e-spec.ts (cancel, edit, expiry, the app refusing, approve/pay refused, at most 3 cards, tampered payload, another person or company 404, acting 403, module off).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-COP2-LOG",
+                    "area": "Copilot part 2 (plan group 9), 8 Dec 2026",
+                    "screen": "Settings › Integrations & developers › Agent actions (PLT-48)",
+                    "url": "http://localhost:3000/yx/settings/agent-actions",
+                    "account": "System Admin admin@demo-org.test; an auditor; an employee (employee@demo-org.test).",
+                    "steps": [
+                              "After MT-COP2-CONFIRM and MT-COP2-CLOSE, as the System Admin open Settings › Agent actions.",
+                              "Filter Confirmation to Cancelled.",
+                              "As an auditor open the page.",
+                              "As the employee open /yx/settings/agent-actions."
+                    ],
+                    "expected": "Step 1: one row per action: when, the employee as the person who confirmed, 'Employee copilot v1', Web, the action (no reason or description text), Confirmed/Cancelled/Sent to app/Expired and Done/Failed/Not run; no Undo or Export yet. Step 2: only cancelled rows. Step 3: 'Auditor view · read-only'. Step 4: no menu entry; the page shows it could not load (the API answers 403).",
+                    "stories": [
+                              "Screens/Platform/PLT-45…49 · Regions, copilot & EOR · PLT-48 · Agent actions log · auditor, read-only"
+                    ],
+                    "note": "Positive and negative. Automated: copilot-2.e2e-spec.ts (PLT-48 needs audit.view, rows, another company sees none, no words in audits).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
           }
 ]

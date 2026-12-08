@@ -99,6 +99,8 @@ export const NOT_STORED_FILES: Readonly<Record<string, string>> = {
   'organizations.hris_target_url': 'web address',
   'organizations.webhook_url': 'web address',
   'overpayment_recoveries.origin_ref': 'record id',
+  'copilot_proposals.result_ref': 'reference text',
+  'copilot_proposals.signature': 'keyed hash',
   'pay_documents.signature': 'signature text',
   'perquisites.source_ref': 'record id',
   'payslip_lines.source_ref': 'record id',

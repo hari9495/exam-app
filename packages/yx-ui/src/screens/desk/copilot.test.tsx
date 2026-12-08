@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ToastProvider } from '../../components/notify';
 import { Copilot } from './copilot';
-import { COPILOT_CHAT, COPILOT_OFF, COPILOT_STATE } from './copilot-data';
+import { COPILOT_ACTION_CHAT, COPILOT_CHAT, COPILOT_OFF, COPILOT_PROPOSAL, COPILOT_STATE } from './copilot-data';
 
 const renderIt = (props: Partial<Parameters<typeof Copilot>[0]> = {}) =>
   render(
@@ -13,11 +13,11 @@ const renderIt = (props: Partial<Parameters<typeof Copilot>[0]> = {}) =>
   );
 
 describe('Copilot (part 1)', () => {
-  it('shows the answer with what it looked at, the limits and that it never changes anything', () => {
+  it('shows the answer with what it looked at, the limits and that nothing is submitted without Confirm', () => {
     renderIt();
     expect(screen.getByRole('heading', { name: 'Copilot' })).toBeTruthy();
     expect(screen.getByText(/Data used: Your leave balance · Your leave requests/)).toBeTruthy();
-    expect(screen.getByText(/never change anything\. 29 of 30 questions left this hour, 149 of 150 today/)).toBeTruthy();
+    expect(screen.getByText(/nothing is submitted until you press Confirm\. 29 of 30 questions left this hour, 149 of 150 today/)).toBeTruthy();
   });
 
   it('off: says why, and offers no input', () => {
@@ -52,5 +52,39 @@ describe('Copilot (part 1)', () => {
     await user.click(screen.getAllByRole('button', { name: 'Delete conversation' }).at(-1)!);
     await waitFor(() => expect(onDelete).toHaveBeenCalledWith('cc1'));
     await waitFor(() => expect(screen.queryByText(/Data used/)).toBeNull());
+  });
+
+  it("part 2: a prepared action is a card; Confirm runs it once and shows the app's words; nothing runs without the click", async () => {
+    const onProposal = vi.fn().mockResolvedValue({ ...COPILOT_PROPOSAL, status: 'confirmed', ref: 'Leave 2026-10-08 to 2026-10-09', message: 'Leave request sent for approval.' });
+    renderIt({ state: { ...COPILOT_STATE, conversation: COPILOT_ACTION_CHAT }, onProposal });
+    expect(screen.getByRole('heading', { name: 'Check and confirm' })).toBeTruthy();
+    expect(screen.getByText('2026-10-08 to 2026-10-09 (2 days)')).toBeTruthy();
+    expect(screen.getByText(/Nothing is submitted until you confirm\. Confirm by/)).toBeTruthy();
+    expect(onProposal).not.toHaveBeenCalled();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Submitted' })).toBeTruthy());
+    expect(onProposal).toHaveBeenCalledTimes(1);
+    expect(onProposal).toHaveBeenCalledWith('p1', 'confirm');
+    expect(screen.getAllByText('Leave request sent for approval.').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+  });
+
+  it("part 2: a refusal at Confirm shows the app's reason; Edit opens the app form; an expired card has no buttons", async () => {
+    const onOpen = vi.fn();
+    const onProposal = vi.fn().mockResolvedValueOnce({ ...COPILOT_PROPOSAL, status: 'failed', reason: 'Not enough casual leave left.' });
+    renderIt({ state: { ...COPILOT_STATE, conversation: COPILOT_ACTION_CHAT }, onProposal, onOpen });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(screen.getByText('Not enough casual leave left.')).toBeTruthy());
+    expect(screen.getByRole('heading', { name: 'Not done' })).toBeTruthy();
+    // Edit on another card opens the app's own form.
+    const two = { ...COPILOT_ACTION_CHAT, messages: [COPILOT_ACTION_CHAT.messages[0], { ...COPILOT_ACTION_CHAT.messages[1], proposals: [{ ...COPILOT_PROPOSAL, id: 'p2' }, { ...COPILOT_PROPOSAL, id: 'p3', status: 'expired' as const }] }] };
+    onProposal.mockResolvedValueOnce({ ...COPILOT_PROPOSAL, id: 'p2', status: 'edited', href: '/yx/time/leave?apply=1' });
+    renderIt({ state: { ...COPILOT_STATE, conversation: two }, onProposal, onOpen });
+    expect(screen.getByText(/This expired before it was confirmed/)).toBeTruthy();
+    await user.click(screen.getAllByRole('button', { name: 'Edit' }).at(-1)!);
+    await waitFor(() => expect(onOpen).toHaveBeenCalledWith('/yx/time/leave?apply=1'));
+    expect(onProposal).toHaveBeenLastCalledWith('p2', 'edit');
   });
 });
