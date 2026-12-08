@@ -20,7 +20,8 @@ export default function YxAgentActionsPage() {
     <AgentActionsLogScreen
       live
       persona={perms.has('org.settings.manage') ? 'SA' : 'Aud'}
-      state={q.isError ? 'error' : q.data ? 'ready' : 'loading'}
+      // The API refuses (403) anyone without the whole company's audit log: say so, not "did not load".
+      state={(q.error as { status?: number } | null)?.status === 403 ? 'no-access' : q.isError ? 'error' : q.data ? 'ready' : 'loading'}
       onRetry={() => void q.refetch()}
       rows={(q.data?.rows ?? []).map((r) => ({ ...r, at: new Date(r.at) }))}
     />

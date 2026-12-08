@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ToastProvider } from '../../components/notify';
 import { Copilot } from './copilot';
-import { CopilotActionWeb, CopilotActionCard } from '../platform-b/region-agent-screens';
+import { AgentActionsLogScreen, CopilotActionWeb, CopilotActionCard } from '../platform-b/region-agent-screens';
 import { COPILOT_ACTION_CHAT, COPILOT_CHAT, COPILOT_OFF, COPILOT_PROPOSAL, COPILOT_STATE } from './copilot-data';
 
 const renderIt = (props: Partial<Parameters<typeof Copilot>[0]> = {}) =>
@@ -88,6 +88,22 @@ describe('Copilot (part 1)', () => {
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith('/yx/time/leave?apply=1'));
     expect(onProposal).toHaveBeenLastCalledWith('p2', 'edit');
   });
+
+  it('walk: Confirm refused as expired (410) turns the card to expired; another refusal (409) keeps its buttons', async () => {
+    const gone = Object.assign(new Error('This prepared action expired after 15 minutes.'), { status: 410 });
+    const onProposal = vi.fn().mockRejectedValueOnce(gone);
+    const { unmount } = renderIt({ state: { ...COPILOT_STATE, conversation: COPILOT_ACTION_CHAT }, onProposal });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(screen.getByText(/This expired before it was confirmed/)).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+    unmount();
+    onProposal.mockRejectedValueOnce(Object.assign(new Error('This prepared action is already being confirmed.'), { status: 409 }));
+    renderIt({ state: { ...COPILOT_STATE, conversation: COPILOT_ACTION_CHAT }, onProposal });
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(screen.getByText(/already being confirmed/)).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeTruthy();
+  });
 });
 
 describe('Copilot part 2: the full page (PLT-47 web) and the card', () => {
@@ -99,6 +115,24 @@ describe('Copilot part 2: the full page (PLT-47 web) and the card', () => {
     unmount();
     render(<CopilotActionWeb />);
     expect(screen.getByRole('heading', { name: 'Ask YukthiX' })).toBeInTheDocument();
+  });
+
+  it('walk: the live page bounds the chat so its log scrolls, not the page; the design sample does not', () => {
+    const { container, unmount } = render(<CopilotActionWeb live={<p>live chat here</p>} />);
+    expect(container.querySelector('.yxp-chat--live')).not.toBeNull();
+    unmount();
+    expect(render(<CopilotActionWeb />).container.querySelector('.yxp-chat--live')).toBeNull();
+  });
+
+  it('walk: the agent actions log says who can give access when refused (403), not "could not load"', () => {
+    const { unmount } = render(<AgentActionsLogScreen live persona="Aud" rows={[]} state="no-access" />);
+    expect(screen.getByText(/whole company's audit log/)).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load agent actions.")).toBeNull();
+    expect(screen.queryByText(/Auditor view/)).toBeNull();
+    unmount();
+    render(<AgentActionsLogScreen live rows={[]} state="error" />);
+    expect(screen.getByText("We couldn't load agent actions.")).toBeInTheDocument();
+    expect(screen.queryByText(/whole company's audit log/)).toBeNull();
   });
 
   it('review 8: two lines with the same field name both show (no duplicate keys)', () => {

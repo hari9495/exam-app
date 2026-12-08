@@ -4,7 +4,7 @@ import { ArrowRight, Globe2, Lock, MessageSquare, Undo2 } from 'lucide-react';
 import { Button, Link } from '../../components/button';
 import { Icon } from '../../components/foundations';
 import { AiBadge, Badge, type BadgeTone } from '../../components/display';
-import { EmptyState, InlineAlert } from '../../components/feedback';
+import { EmptyState, InlineAlert, NoAccessState } from '../../components/feedback';
 import { DataTable, type TableColumn } from '../../components/table';
 import { FilterBar } from '../../components/filters';
 import { Card, DescriptionList, ObjectHeader, PageHeader } from '../../components/shell';
@@ -359,7 +359,7 @@ export function CopilotActionWeb({ action, live }: { action?: CopilotAction; /**
   return (
     <DesktopFrame area="home" panelTitle="Home" panel={[{ items: [{ label: 'Home', active: true }, { label: 'Approvals' }, { label: 'Notifications' }] }]}>
       <PageHeader title={live ? 'Copilot' : 'Ask YukthiX'} />
-      <div className="yxp-chat">
+      <div className={live ? 'yxp-chat yxp-chat--live' : 'yxp-chat'}>
         <div className="yxp-chat__body">
           {live ?? (
             <>
@@ -418,7 +418,7 @@ export interface AgentAction {
 }
 
 // PLT-48
-export function AgentActionsLogScreen({ rows, persona = 'SA', state = 'ready', onRetry, live }: { rows: AgentAction[]; persona?: 'SA' | 'Aud'; state?: 'ready' | 'loading' | 'error'; onRetry?: () => void; /** The live page: no Export or Undo until they are built (copilot part 4). */ live?: boolean }) {
+export function AgentActionsLogScreen({ rows, persona = 'SA', state = 'ready', onRetry, live }: { rows: AgentAction[]; persona?: 'SA' | 'Aud'; state?: 'ready' | 'loading' | 'error' | 'no-access'; onRetry?: () => void; /** The live page: no Export or Undo until they are built (copilot part 4). */ live?: boolean }) {
   const [filters, setFilters] = useState<FilterValue[]>([]);
   const shown = rows.filter((r) => filters.every((f) => f.type !== 'multi' || !f.values.length || f.values.includes(f.key === 'channel' ? r.channel : r.confirmation)));
   const cols: TableColumn<AgentAction>[] = [
@@ -435,33 +435,37 @@ export function AgentActionsLogScreen({ rows, persona = 'SA', state = 'ready', o
       <PageHeader
         title="Agent actions"
         description="Every action an assistant prepared, who confirmed it and what happened. Assistants never approve, pay, file or change pay."
-        facts={persona === 'Aud' ? 'Auditor view · read-only' : undefined}
+        facts={persona === 'Aud' && state !== 'no-access' ? 'Auditor view · read-only' : undefined}
         actions={live ? undefined : <Button>Export</Button>}
       />
-      <DataTable
-        label="Agent actions"
-        columns={cols}
-        rows={state === 'ready' ? shown : []}
-        getRowId={(r) => r.id}
-        state={state}
-        errorTitle="We couldn't load agent actions."
-        errorReference="AGT-30117"
-        onRetry={onRetry ?? (() => {})}
-        rowButtons={persona === 'SA' && !live ? (r) => (r.undoable && r.result === 'Done' ? <ConfirmDialog trigger={<Button size="sm" icon={Undo2}>Undo</Button>} title={`Undo “${r.action}”?`} consequence="The prepared request is withdrawn if it is still pending. The person is told." confirmLabel="Undo" onConfirm={() => {}} /> : null) : undefined}
-        filtered={filters.length > 0}
-        onClearFilters={() => setFilters([])}
-        empty={<EmptyState title="No agent actions yet." description="Actions appear here when people confirm what an assistant prepared." />}
-        toolbar={
-          <FilterBar
-            fields={[
-              { key: 'channel', label: 'Channel', type: 'multi', options: ['Web', 'Mobile', 'Teams', 'Slack', 'WhatsApp'].map((v) => ({ value: v, label: v })) },
-              { key: 'conf', label: 'Confirmation', type: 'multi', options: ['Confirmed', 'Cancelled', 'Plan approved', 'Sent to app', 'Expired'].map((v) => ({ value: v, label: v })) },
-            ]}
-            value={filters}
-            onChange={setFilters}
-          />
-        }
-      />
+      {state === 'no-access' ? (
+        <NoAccessState what="the agent actions log" grantedBy="your System Admin" note="It is for people who read the whole company's audit log." />
+      ) : (
+        <DataTable
+          label="Agent actions"
+          columns={cols}
+          rows={state === 'ready' ? shown : []}
+          getRowId={(r) => r.id}
+          state={state}
+          errorTitle="We couldn't load agent actions."
+          errorReference="AGT-30117"
+          onRetry={onRetry ?? (() => {})}
+          rowButtons={persona === 'SA' && !live ? (r) => (r.undoable && r.result === 'Done' ? <ConfirmDialog trigger={<Button size="sm" icon={Undo2}>Undo</Button>} title={`Undo “${r.action}”?`} consequence="The prepared request is withdrawn if it is still pending. The person is told." confirmLabel="Undo" onConfirm={() => {}} /> : null) : undefined}
+          filtered={filters.length > 0}
+          onClearFilters={() => setFilters([])}
+          empty={<EmptyState title="No agent actions yet." description="Actions appear here when people confirm what an assistant prepared." />}
+          toolbar={
+            <FilterBar
+              fields={[
+                { key: 'channel', label: 'Channel', type: 'multi', options: ['Web', 'Mobile', 'Teams', 'Slack', 'WhatsApp'].map((v) => ({ value: v, label: v })) },
+                { key: 'conf', label: 'Confirmation', type: 'multi', options: ['Confirmed', 'Cancelled', 'Plan approved', 'Sent to app', 'Expired'].map((v) => ({ value: v, label: v })) },
+              ]}
+              value={filters}
+              onChange={setFilters}
+            />
+          }
+        />
+      )}
     </SettingsFrame>
   );
 }

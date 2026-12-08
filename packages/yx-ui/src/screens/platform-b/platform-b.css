@@ -85,6 +85,12 @@
 .yxp-chat__body { display: flex; flex-direction: column; gap: var(--yx-space-3); padding: var(--yx-space-3); }
 /* margin 0: the <p>'s browser margin added 14px on top of the chat's own gap */
 .yxp-chat__msg { margin: 0; align-self: flex-end; max-width: 85%; padding: var(--yx-space-2) var(--yx-space-3); border-radius: var(--yx-radius-card); background: var(--yx-color-bg-selected); }
+/* the live page (PLT-47): the chat fills the screen below the title and its own log scrolls, never the page */
+.yxp-chat--live { height: max(calc(var(--yx-space-16) * 5), calc(100dvh - var(--yx-space-16) * 2.5)); overflow: hidden; }
+.yxp-chat--live > .yxp-chat__body { height: 100%; box-sizing: border-box; padding: 0 0 var(--yx-space-3); }
+.yxp-chat--live > .yxp-chat__body > * { flex: 1; min-height: 0; }
+.yxp-chat--live .yx-assistant { flex: 1; height: auto; width: 100%; min-height: 0; border-left: 0; border-radius: var(--yx-radius-card); }
+.yxp-chat--live .yx-assistant ~ * { margin-inline: var(--yx-space-3); }
 
 /* studio: gallery, feed, votes */
 .yxp-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

@@ -141,6 +141,8 @@ export function Copilot(props: CopilotProps) {
       if (how === 'edit' && next.href) props.onOpen?.(next.href);
     } catch (e) {
       setError(messageOf(e));
+      // 410: the server closed it as expired; the card says so instead of still offering Confirm.
+      if (statusOf(e) === 410) setConversation((c) => (c ? { ...c, messages: c.messages.map((m) => ({ ...m, proposals: m.proposals?.map((x) => (x.id === p.id ? { ...x, status: 'expired' as const } : x)) })) } : c));
     } finally {
       setBusy(null);
     }
