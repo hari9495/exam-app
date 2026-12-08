@@ -1,6 +1,6 @@
 import { answerOpen, dueOn, extendedTo, itemsFor, refFor } from './data-request-rules';
 
-describe('data request rules (DSAR part 1)', () => {
+describe('data request rules (DSAR parts 1 and 2)', () => {
   it('numbers requests per year: DSR-26-0031', () => {
     expect(refFor('2026-11-03', 31)).toBe('DSR-26-0031');
     expect(refFor('2027-01-01', 1)).toBe('DSR-27-0001');
@@ -21,10 +21,18 @@ describe('data request rules (DSAR part 1)', () => {
     expect(extendedTo('2026-11-03', '2027-02-01', 30)).toBeNull();
   });
 
-  it('one checklist row for the record, with the action of the kind', () => {
-    expect(itemsFor('access')).toEqual([{ module: 'people', action: 'include' }]);
-    expect(itemsFor('erasure')).toEqual([{ module: 'people', action: 'erase' }]);
-    expect(itemsFor('correction')).toEqual([{ module: 'people', action: 'correct' }]);
+  it('one checklist row per module holding data, in module order, with the action of the kind', () => {
+    expect(itemsFor('access', { leave: 3, people: 1, payroll: 0, assistant: null })).toEqual([
+      { module: 'people', action: 'include', records: 1 },
+      { module: 'leave', action: 'include', records: 3 },
+      { module: 'assistant', action: 'include', records: null },
+    ]);
+    expect(itemsFor('correction', { people: 2 })).toEqual([{ module: 'people', action: 'correct', records: 2 }]);
+  });
+
+  it('negative: an empty module gets no row; nothing found still leaves the People (or Hire) row', () => {
+    expect(itemsFor('erasure', { people: 0, leave: 0 })).toEqual([{ module: 'people', action: 'erase', records: null }]);
+    expect(itemsFor('access', { hiring: 0 })).toEqual([{ module: 'hiring', action: 'include', records: null }]);
   });
 
   it('an answer downloads for 30 days after it is ready, not before and not after', () => {

@@ -1,5 +1,6 @@
-// PLT-27 Data requests, live (DSAR part 1; dsar-design.md, answers 3164-3173): the drawn list and record with the
-// company's requests. The handler logs a request for someone in scope, records identity, works the checklist, extends
+// PLT-27 Data requests, live (DSAR parts 1-2; dsar-design.md, answers 3164-3173): the drawn list and record with the
+// company's requests. Part 2: a row per module holding the person's data, requests about former employees, pre-boarding
+// hires and candidates, and what was corrected per module. The handler logs a request for someone in scope, records identity, works the checklist, extends
 // once, marks the answer ready and closes; a second person with the approve key refuses. The page shows the toasts.
 import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
@@ -32,6 +33,8 @@ export interface LiveDsarRow {
   status: string;
   outcome: string | null;
   assignee: string | null;
+  /** employee, former_employee, offer (a pre-boarding hire) or candidate. */
+  principalKind: string;
 }
 export interface LiveDsarRecord extends LiveDsarRow {
   version: number;
@@ -40,11 +43,17 @@ export interface LiveDsarRecord extends LiveDsarRow {
   extendedTo: string | null;
   refusalReason: string | null;
   canRefuse: boolean;
-  items: { id: string; module: string; action: string; state: string; keptReason: string | null }[];
+  /** records: how many were found when logged (null: collected by hand); corrected: what was corrected (correction). */
+  items: { id: string; module: string; action: string; state: string; keptReason: string | null; records: number | null; corrected: string | null }[];
+  /** A former employee or pre-boarding hire has no sign-in: the officer downloads the answer to hand it over. */
+  canDownloadAnswer: boolean;
   activity: { id: string; action: string; actor: string; at: string }[];
 }
 export interface LiveDsarInput {
-  employeeId: string;
+  /** Exactly one: an employee or former employee, a pre-boarding hire, a candidate. */
+  employeeId?: string;
+  preboardingId?: string;
+  candidateId?: string;
   kind: string;
   note?: string;
 }
@@ -58,19 +67,20 @@ export interface LiveDsar {
   onOpen: (id: string) => void;
   /** Answer 3166: log a letter, email or call for someone in scope; the people found by name. */
   onLog?: (input: LiveDsarInput) => Promise<void>;
-  people?: { id: string; name: string }[];
+  people?: { id: string; name: string; kind: string }[];
   onSearchPeople?: (q: string) => void;
   /** The record (view 'record'). */
   record?: LiveDsarRecord | null;
   onBack?: () => void;
   onTake?: () => Promise<void>;
   onIdentity?: () => Promise<void>;
-  onItem?: (itemId: string, state: 'done' | 'blocked', keptReason?: string) => Promise<void>;
+  onItem?: (itemId: string, state: 'done' | 'blocked', keptReason?: string, corrected?: string) => Promise<void>;
+  /** The officer's download of the answer (a former employee's or pre-boarding hire's). */
+  onDownloadAnswer?: (format: 'pdf' | 'json') => Promise<void>;
   onExtend?: (reason: string) => Promise<void>;
   onReady?: () => Promise<void>;
   onClose?: () => Promise<void>;
   onRefuse?: (reason: string) => Promise<void>;
-  /** Me › Privacy "Download my data": the access answer is today's file (part 2 adds the other modules). */
   onSettings?: () => void;
 }
 
@@ -78,7 +88,25 @@ export const DSAR_KIND: Record<string, string> = { access: 'Access', correction:
 const CHANNEL: Record<string, string> = { me_privacy: 'Me › My data', logged_by_officer: 'Logged by the officer', alumni: 'Alumni sign-in', preboarding: 'Pre-boarding portal', candidate_portal: 'Candidate privacy centre' };
 const STATUS: Record<string, string> = { verifying_identity: 'Verifying identity', collecting: 'Collecting data', response_ready: 'Response ready', closed: 'Closed' };
 const OUTCOME: Record<string, string> = { done: 'Done', partly_done: 'Partly done', refused: 'Refused' };
-const MODULE: Record<string, string> = { people: 'People: profile, documents, letters, change requests and who viewed your data' };
+export const DSAR_MODULE: Record<string, string> = {
+  people: 'People: profile, jobs, documents and letters',
+  preboarding: 'Pre-boarding: joining tasks and status',
+  hiring: 'Hire: applications, interviews and offers',
+  leave: 'Leave requests',
+  attendance: 'Attendance',
+  timesheets: 'Timesheets',
+  payroll: 'Payroll: published payslips',
+  expenses: 'Expense claims',
+  performance: 'Performance: released reviews',
+  learning: 'Learning: courses and completions',
+  assets: 'Assets issued',
+  helpdesk: 'Help desk tickets',
+  assistant: 'Ask YukthiX history',
+};
+const MODULE = DSAR_MODULE;
+/** Data principal kinds (the person the request is about). */
+export const PRINCIPAL: Record<string, string> = { employee: 'Employee', former_employee: 'Former employee', offer: 'Pre-boarding hire', candidate: 'Candidate' };
+const found = (i: { records: number | null }) => (i.records === null ? 'Collected by hand' : `${i.records} ${i.records === 1 ? 'record' : 'records'} found`);
 const IDENTITY: Record<string, string> = { signed_in: 'Confirmed by the person, signed in', code_to_registered_contact: 'Code to the contact on record', documents_checked: 'Documents checked by the officer' };
 export const EXTENSION_OPTIONS = [
   { value: 'large_volume', label: 'A large volume of records' },
@@ -119,7 +147,9 @@ function LogDialog({ live, onOpenChange }: { live: LiveDsar; onOpenChange: (o: b
   const [note, setNote] = useState('');
   const { run, busy, error } = useRun();
   const early = useTooEarly([...(!person ? [{ fieldId: 'dl-person', message: 'Choose whose request it is.' }] : []), ...(!kind ? [{ fieldId: 'dl-kind', message: 'Choose what they ask for.' }] : [])]);
-  const send = () => !early.stop() && void run('log', async () => (await live.onLog?.({ employeeId: person!, kind: kind!, ...(note.trim() ? { note: note.trim() } : {}) }), onOpenChange(false)));
+  const who = live.people?.find((p) => p.id === person);
+  const key = who?.kind === 'offer' ? 'preboardingId' : who?.kind === 'candidate' ? 'candidateId' : 'employeeId';
+  const send = () => !early.stop() && void run('log', async () => (await live.onLog?.({ [key]: person!, kind: kind!, ...(note.trim() ? { note: note.trim() } : {}) }), onOpenChange(false)));
   return (
     <Dialog
       open
@@ -136,9 +166,9 @@ function LogDialog({ live, onOpenChange }: { live: LiveDsar; onOpenChange: (o: b
       }
     >
       <div className="yx-plt-stack">
-        <p>For a letter, an email to you or a call. The person confirms it is theirs, signed in, before the clock starts.</p>
+        <p>For a letter, an email to you or a call. An employee confirms it is theirs, signed in; for anyone else you check their documents. The clock starts then.</p>
         <FormField id="dl-person" label="Whose data" required error={early.errorOf('dl-person')}>
-          <PersonPicker aria-label="Whose data" people={live.people ?? []} value={person} onChange={setPerson} onSearchChange={live.onSearchPeople} />
+          <PersonPicker aria-label="Whose data" people={(live.people ?? []).map((p) => ({ id: p.id, name: p.name, role: PRINCIPAL[p.kind] ?? p.kind }))} value={person} onChange={setPerson} onSearchChange={live.onSearchPeople} />
         </FormField>
         <FormField id="dl-kind" label="They ask for" required error={early.errorOf('dl-kind')}>
           <Select aria-label="They ask for" options={['access', 'correction', 'erasure', 'consent_withdrawal', 'grievance'].map((k) => ({ value: k, label: DSAR_KIND[k]! }))} value={kind} onChange={setKind} />
@@ -152,12 +182,16 @@ function LogDialog({ live, onOpenChange }: { live: LiveDsar; onOpenChange: (o: b
   );
 }
 
-function ItemDialog({ title, onSave, onOpenChange }: { title: string; onSave: (state: 'done' | 'blocked', reason?: string) => Promise<void>; onOpenChange: (o: boolean) => void }) {
+function ItemDialog({ title, correct, onSave, onOpenChange }: { title: string; correct: boolean; onSave: (state: 'done' | 'blocked', reason?: string, corrected?: string) => Promise<void>; onOpenChange: (o: boolean) => void }) {
   const [state, setState] = useState<'done' | 'blocked'>('done');
   const [reason, setReason] = useState('');
+  const [corrected, setCorrected] = useState('');
   const { run, busy, error } = useRun();
-  const early = useTooEarly(state === 'blocked' && reason.trim().length < 3 ? [{ fieldId: 'di-reason', message: 'Say why it is kept or cannot be done.' }] : []);
-  const save = () => !early.stop() && void run('item', async () => (await onSave(state, state === 'blocked' ? reason.trim() : undefined), onOpenChange(false)));
+  const early = useTooEarly([
+    ...(state === 'blocked' && reason.trim().length < 3 ? [{ fieldId: 'di-reason', message: 'Say why it is kept or cannot be done.' }] : []),
+    ...(correct && state === 'done' && corrected.trim().length < 3 ? [{ fieldId: 'di-corrected', message: 'Say what was corrected.' }] : []),
+  ]);
+  const save = () => !early.stop() && void run('item', async () => (await onSave(state, state === 'blocked' ? reason.trim() : undefined, correct && state === 'done' ? corrected.trim() : undefined), onOpenChange(false)));
   return (
     <Dialog
       open
@@ -174,9 +208,14 @@ function ItemDialog({ title, onSave, onOpenChange }: { title: string; onSave: (s
       }
     >
       <div className="yx-plt-stack">
-        <Segment label="Result" options={[{ value: 'done', label: 'Done' }, { value: 'blocked', label: 'Kept or blocked' }]} value={state} onChange={setState} />
+        <Segment label="Result" options={[{ value: 'done', label: correct ? 'Corrected' : 'Done' }, { value: 'blocked', label: correct ? 'Not corrected' : 'Kept or blocked' }]} value={state} onChange={setState} />
+        {correct && state === 'done' && (
+          <FormField id="di-corrected" label="What was corrected" required helper="The person reads this in their answer. For example: date of birth changed from 3 Nov 1990 to 3 Nov 1991." error={early.errorOf('di-corrected')}>
+            <TextArea rows={3} value={corrected} onChange={setCorrected} maxLength={1000} />
+          </FormField>
+        )}
         {state === 'blocked' && (
-          <FormField id="di-reason" label="Why" required helper="For example: kept by law, payroll and tax records for 8 years." error={early.errorOf('di-reason')}>
+          <FormField id="di-reason" label="Why" required helper={correct ? 'For example: the record is correct as it stands.' : 'For example: kept by law, payroll and tax records for 8 years.'} error={early.errorOf('di-reason')}>
             <TextField value={reason} onChange={setReason} maxLength={200} />
           </FormField>
         )}
@@ -222,7 +261,7 @@ function LiveList({ live }: { live: LiveDsar }) {
   const cols: TableColumn<LiveDsarRow>[] = [
     { key: 'ref', header: 'Reference', type: 'id', value: (r) => r.ref },
     { key: 'type', header: 'Request', value: (r) => DSAR_KIND[r.kind] ?? r.kind },
-    { key: 'principal', header: 'Data principal', type: 'person', value: (r) => r.principal, person: (r) => ({ name: r.principal, secondary: 'Employee' }) },
+    { key: 'principal', header: 'Data principal', type: 'person', value: (r) => r.principal, person: (r) => ({ name: r.principal, secondary: PRINCIPAL[r.principalKind] ?? 'Employee' }) },
     { key: 'channel', header: 'Channel', value: (r) => CHANNEL[r.channel] ?? r.channel },
     { key: 'received', header: 'Received', type: 'date', value: (r) => new Date(r.receivedAt) },
     { key: 'due', header: 'SLA', value: (r) => r.dueOn ?? '', render: (r) => <Sla r={r} today={live.today} /> },
@@ -275,12 +314,12 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
       <ObjectHeader
         name={`${r.ref} · ${DSAR_KIND[r.kind] ?? r.kind} request`}
         icon={ShieldCheck}
-        secondary={`${r.principal} · Employee · via ${CHANNEL[r.channel] ?? r.channel}`}
+        secondary={`${r.principal} · ${PRINCIPAL[r.principalKind] ?? 'Employee'} · via ${CHANNEL[r.channel] ?? r.channel}`}
         status={<Sla r={r} today={live.today} />}
         facts={[
           { label: 'Received', value: formatDate(new Date(r.receivedAt)) },
           { label: 'Due', value: r.dueOn ? `${formatDate(date(r.dueOn))}${r.extendedTo ? ' (extended once)' : ''}` : 'When identity is verified' },
-          { label: 'Identity', value: r.identity ? `${IDENTITY[r.identity.method] ?? r.identity.method}${r.identity.by ? ` · ${r.identity.by}` : ''}` : 'Waiting for the person to confirm' },
+          { label: 'Identity', value: r.identity ? `${IDENTITY[r.identity.method] ?? r.identity.method}${r.identity.by ? ` · ${r.identity.by}` : ''}` : r.principalKind === 'employee' ? 'Waiting for the person to confirm' : 'Check their documents' },
           { label: 'Assigned to', value: r.assignee ?? 'Not assigned' },
         ]}
         actions={
@@ -291,6 +330,7 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
             {working && !r.extendedTo && live.onExtend && <Button onClick={() => setOpen('extend')}>Extend once</Button>}
             {r.canRefuse && live.onRefuse && <Button variant="danger" onClick={() => setOpen('refuse')}>Refuse</Button>}
             {working && live.onReady && <Button variant="primary" loading={busy === 'ready'} onClick={() => void run('ready', live.onReady!)}>Mark answer ready</Button>}
+            {r.canDownloadAnswer && live.onDownloadAnswer && <Button loading={busy === 'download'} onClick={() => void run('download', () => live.onDownloadAnswer!('pdf'))}>Download answer</Button>}
             {r.status === 'response_ready' && live.onClose && <Button variant="primary" loading={busy === 'close'} onClick={() => void run('close', live.onClose!)}>Close request</Button>}
           </>
         }
@@ -314,9 +354,9 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
           title="Data pull by module"
           defaultShowDone
           onStart={working && live.onItem ? (id) => setOpen({ item: id }) : undefined}
-          sections={[{ id: 'pull', title: 'Modules', tasks: r.items.map((i) => ({ id: i.id, title: MODULE[i.module] ?? i.module, status: i.state === 'done' ? 'done' : i.state === 'blocked' ? 'blocked' : 'todo', ...(i.keptReason ? { blockedReason: i.keptReason } : {}) })) }]}
+          sections={[{ id: 'pull', title: 'Modules', tasks: r.items.map((i) => ({ id: i.id, title: MODULE[i.module] ?? i.module, description: i.corrected ? `Corrected: ${i.corrected}` : found(i), status: i.state === 'done' ? 'done' : i.state === 'blocked' ? 'blocked' : 'todo', ...(i.keptReason ? { blockedReason: i.keptReason } : {}) })) }]}
         />
-        {r.items.some((i) => i.action === 'erase' || i.state === 'blocked') && (
+        {r.items.some((i) => i.action === 'erase') && (
           <Card title="Erasure log">
             <DataTable
               label="Erasure log"
@@ -331,7 +371,7 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
           </Card>
         )}
       </Workspace>
-      {item && live.onItem && <ItemDialog title={MODULE[item.module] ?? item.module} onSave={(s, why) => live.onItem!(item.id, s, why)} onOpenChange={(o) => !o && setOpen(null)} />}
+      {item && live.onItem && <ItemDialog title={MODULE[item.module] ?? item.module} correct={item.action === 'correct'} onSave={(s, why, fixed) => live.onItem!(item.id, s, why, fixed)} onOpenChange={(o) => !o && setOpen(null)} />}
       {open === 'extend' && live.onExtend && <ChoiceDialog title="Extend the due date once" intro="Once only, by the same number of days and never past the legal limit. The person is told the new date." label="Reason" options={EXTENSION_OPTIONS} confirm="Extend" onSave={live.onExtend} onOpenChange={(o) => !o && setOpen(null)} />}
       {open === 'refuse' && live.onRefuse && <ChoiceDialog title={`Refuse ${r.ref}?`} intro="The request closes and the person is told the reason. You can't undo this." label="Reason" options={REFUSAL_OPTIONS.filter((o) => o.value !== 'identity_not_verified' || r.status === 'verifying_identity')} confirm="Refuse request" destructive onSave={live.onRefuse} onOpenChange={(o) => !o && setOpen(null)} />}
     </>

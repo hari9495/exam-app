@@ -31,10 +31,25 @@ export function extendedTo(verifiedOn: string, due: string, days: number): strin
   return to > due ? to : null;
 }
 
-/** Part 1: one checklist row for the person's record; the other modules come with their readers (part 2). */
-export function itemsFor(kind: string): { module: string; action: 'include' | 'correct' | 'erase' }[] {
-  return [{ module: 'people', action: kind === 'correction' ? 'correct' : kind === 'erasure' ? 'erase' : 'include' }];
+/**
+ * DSAR part 2: the modules that can hold a person's data, in the order the checklist shows them. A pre-boarding hire
+ * has the pre-boarding and People rows only; a candidate has Hire only (carried out by Hire's own data-rights actions).
+ */
+export const DSAR_MODULES = ['people', 'preboarding', 'hiring', 'leave', 'attendance', 'timesheets', 'payroll', 'expenses', 'performance', 'learning', 'assets', 'helpdesk', 'assistant'] as const;
+export type DsarModule = (typeof DSAR_MODULES)[number];
+
+/**
+ * One checklist row per module that holds the person's data (records found), plus the modules the tracker cannot read
+ * (null: collected by hand). A module with nothing in it gets no row; People (or Hire for a candidate) always has one.
+ */
+export function itemsFor(kind: string, found: Partial<Record<DsarModule, number | null>>): { module: DsarModule; action: 'include' | 'correct' | 'erase'; records: number | null }[] {
+  const action = kind === 'correction' ? 'correct' : kind === 'erasure' ? 'erase' : 'include';
+  const rows = DSAR_MODULES.filter((m) => m in found && found[m] !== 0).map((m) => ({ module: m, action, records: found[m] ?? null }) as const);
+  return rows.length ? [...rows] : [{ module: 'hiring' in found ? 'hiring' : 'people', action, records: null }];
 }
+
+/** The person downloads an answer to these kinds: their data (access) or what was corrected (correction). */
+export const ANSWERED_KINDS = ['access', 'correction'] as const;
 
 /** The answer can be downloaded only in its 30 days (answer 3167). */
 export function answerOpen(readyAt: Date | null, now: Date): boolean {

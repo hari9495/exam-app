@@ -105,29 +105,8 @@ export class PrivacyService {
     return deskSystem(this.tenantPrisma, { organizationId: s.organizationId, isSuperAdmin: false }, (sys) => this.exportOf(sys, s.organizationId, s.personId));
   }
 
-  /** Read as the desk (their sensitive tickets too): only what was said to or by them, never internal notes. */
-  private async exportOf(tx: Tx, org: string, personId: string) {
-    const person = await tx.person.findFirstOrThrow({ where: { organizationId: org, id: personId }, select: { givenName: true, familyName: true, primaryEmail: true, primaryPhone: true } });
-    const tickets = await tx.sdTicket.findMany({ where: { organizationId: org, OR: [{ requesterPersonId: personId }, { requestedForPersonId: personId }] }, orderBy: { createdAt: 'asc' } });
-    const messages = await tx.sdTicketMessage.findMany({ where: { organizationId: org, ticketId: { in: tickets.map((t) => t.id) }, kind: { in: ['reply', 'system'] } }, orderBy: { createdAt: 'asc' } });
-    const files = await tx.sdAttachment.findMany({ where: { organizationId: org, ticketId: { in: tickets.map((t) => t.id) }, OR: [{ side: 'requester' }, { messageId: { in: messages.map((m) => m.id) } }] }, select: { ticketId: true, fileName: true, sizeBytes: true, createdAt: true } });
-    const ratings = await tx.sdRating.findMany({ where: { organizationId: org, personId }, select: { ticketId: true, score: true, comment: true, createdAt: true } });
-    const nps = await tx.sdSurveyResponse.findMany({ where: { organizationId: org, personId }, select: { score: true, comment: true, createdAt: true } });
-    return {
-      person: { name: [person.givenName, person.familyName].filter(Boolean).join(' '), email: person.primaryEmail, phone: person.primaryPhone },
-      tickets: tickets.map((t) => ({
-        number: t.number,
-        subject: t.subject,
-        state: t.systemState,
-        raisedAt: t.createdAt,
-        solvedAt: t.resolvedAt,
-        messages: messages.filter((m) => m.ticketId === t.id).map((m) => ({ from: m.side === 'agent' ? 'Support' : m.authorPersonId === personId ? 'You' : 'Someone else', at: m.createdAt, text: m.bodyText })),
-        files: files.filter((f) => f.ticketId === t.id).map((f) => ({ name: f.fileName, bytes: f.sizeBytes, at: f.createdAt })),
-        rating: ratings.find((x) => x.ticketId === t.id) ?? null,
-      })),
-      surveys: nps,
-      madeAt: new Date(),
-    };
+  private exportOf(tx: Tx, org: string, personId: string) {
+    return deskExportOf(tx, org, personId);
   }
 
   // ------------------------------------------------------------------------------------------ the admin's side
@@ -311,4 +290,29 @@ export class PrivacyService {
     }
     return n;
   }
+}
+
+/** Read as the desk (their sensitive tickets too; call inside deskSystem; also the DSAR help desk module): only what was said to or by them, never internal notes. */
+export async function deskExportOf(tx: Tx, org: string, personId: string) {
+  const person = await tx.person.findFirstOrThrow({ where: { organizationId: org, id: personId }, select: { givenName: true, familyName: true, primaryEmail: true, primaryPhone: true } });
+  const tickets = await tx.sdTicket.findMany({ where: { organizationId: org, OR: [{ requesterPersonId: personId }, { requestedForPersonId: personId }] }, orderBy: { createdAt: 'asc' } });
+  const messages = await tx.sdTicketMessage.findMany({ where: { organizationId: org, ticketId: { in: tickets.map((t) => t.id) }, kind: { in: ['reply', 'system'] } }, orderBy: { createdAt: 'asc' } });
+  const files = await tx.sdAttachment.findMany({ where: { organizationId: org, ticketId: { in: tickets.map((t) => t.id) }, OR: [{ side: 'requester' }, { messageId: { in: messages.map((m) => m.id) } }] }, select: { ticketId: true, fileName: true, sizeBytes: true, createdAt: true } });
+  const ratings = await tx.sdRating.findMany({ where: { organizationId: org, personId }, select: { ticketId: true, score: true, comment: true, createdAt: true } });
+  const nps = await tx.sdSurveyResponse.findMany({ where: { organizationId: org, personId }, select: { score: true, comment: true, createdAt: true } });
+  return {
+    person: { name: [person.givenName, person.familyName].filter(Boolean).join(' '), email: person.primaryEmail, phone: person.primaryPhone },
+    tickets: tickets.map((t) => ({
+      number: t.number,
+      subject: t.subject,
+      state: t.systemState,
+      raisedAt: t.createdAt,
+      solvedAt: t.resolvedAt,
+      messages: messages.filter((m) => m.ticketId === t.id).map((m) => ({ from: m.side === 'agent' ? 'Support' : m.authorPersonId === personId ? 'You' : 'Someone else', at: m.createdAt, text: m.bodyText })),
+      files: files.filter((f) => f.ticketId === t.id).map((f) => ({ name: f.fileName, bytes: f.sizeBytes, at: f.createdAt })),
+      rating: ratings.find((x) => x.ticketId === t.id) ?? null,
+    })),
+    surveys: nps,
+    madeAt: new Date(),
+  };
 }

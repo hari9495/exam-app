@@ -32862,5 +32862,81 @@
     "status": "Not run",
     "runs": [],
     "ideas": []
+  },
+  {
+    "id": "MT-DSAR2-MODULES",
+    "area": "DSAR part 2 (data requests), 8 Dec 2026",
+    "screen": "Me › Privacy › My requests; Settings › Data requests (record)",
+    "url": "http://localhost:3000/yx/settings/data-requests",
+    "account": "arjun@demo-org.test (employee), then admin-tester@demo-org.test (System Admin).",
+    "steps": [
+      "As Arjun, make an access request (A copy of my data).",
+      "As the officer, open it and read the Data pull by module list.",
+      "Mark every module done except one; mark that one Kept or blocked with a reason. Mark answer ready.",
+      "As Arjun, Download answer (JSON and PDF)."
+    ],
+    "expected": "One row per module that holds Arjun's data (People, Leave, Attendance, Payroll and so on), each with how many records were found; Ask YukthiX history shows Collected by hand for the officer. Modules with nothing on file have no row. The answer holds each module marked done and lists the kept one under Not included with its reason.",
+    "stories": [],
+    "note": "Positive and negative. Automated: data-request-rules.spec.ts, dsar-2.e2e-spec.ts, dsar-1.e2e-spec.ts, dsar-live kit tests.",
+    "status": "Not run",
+    "runs": [],
+    "ideas": []
+  },
+  {
+    "id": "MT-DSAR2-FORMER",
+    "area": "DSAR part 2 (data requests), 8 Dec 2026",
+    "screen": "Settings › Data requests › Log a request",
+    "url": "http://localhost:3000/yx/settings/data-requests",
+    "account": "admin-tester@demo-org.test; a plant officer with the Privacy Officer template over one legal entity.",
+    "steps": [
+      "Log a request, search for someone who has left (for example Kavya), kind Access.",
+      "Open it: identity says Check their documents. Use Documents checked.",
+      "Work the modules, Mark answer ready, then Download answer.",
+      "As the plant officer of another legal entity, search for the same person and open the request by its URL."
+    ],
+    "expected": "The person shows as Former employee in the picker, the list and the record. No message is sent (no sign-in). Download answer appears only once the answer is ready, gives the file, and shows in Activity. The plant officer of another entity neither finds the person nor opens the request (not found).",
+    "stories": [],
+    "note": "Positive and negative. Automated: data-request-rules.spec.ts, dsar-2.e2e-spec.ts, dsar-1.e2e-spec.ts, dsar-live kit tests.",
+    "status": "Not run",
+    "runs": [],
+    "ideas": []
+  },
+  {
+    "id": "MT-DSAR2-OTHERS",
+    "area": "DSAR part 2 (data requests), 8 Dec 2026",
+    "screen": "Settings › Data requests › Log a request",
+    "url": "http://localhost:3000/yx/settings/data-requests",
+    "account": "admin-tester@demo-org.test (company-wide); a plant officer (one legal entity).",
+    "steps": [
+      "Log a request for a pre-boarding hire who has not joined yet.",
+      "Log a request for a candidate in Hire.",
+      "As the plant officer, search for that candidate.",
+      "Finish the candidate request and look for Download answer."
+    ],
+    "expected": "The pre-boarding hire shows as Pre-boarding hire with People and Pre-boarding rows. The candidate shows as Candidate with one Hire row. The plant officer does not find candidates (company-wide holders only). A candidate's answer has no Download answer here: it is exported from Hire (Data rights).",
+    "stories": [],
+    "note": "Positive and negative. Automated: data-request-rules.spec.ts, dsar-2.e2e-spec.ts, dsar-1.e2e-spec.ts, dsar-live kit tests.",
+    "status": "Not run",
+    "runs": [],
+    "ideas": []
+  },
+  {
+    "id": "MT-DSAR2-CORRECT",
+    "area": "DSAR part 2 (data requests), 8 Dec 2026",
+    "screen": "Settings › Data requests (record); Me › Privacy › My requests",
+    "url": "http://localhost:3000/yx/settings/data-requests",
+    "account": "arjun@demo-org.test, then admin-tester@demo-org.test.",
+    "steps": [
+      "As Arjun, make a correction request with a note.",
+      "As the officer, open a module row and Save as Corrected without saying what.",
+      "Type what was corrected and save; mark another row Not corrected with a reason. Mark answer ready.",
+      "As Arjun, Download answer."
+    ],
+    "expected": "Saving Corrected without text shows Say what was corrected (the button stays usable). The record shows Corrected: <text> under the row. Arjun's answer lists each module as Corrected with what, or Not corrected with why.",
+    "stories": [],
+    "note": "Positive and negative. Automated: data-request-rules.spec.ts, dsar-2.e2e-spec.ts, dsar-1.e2e-spec.ts, dsar-live kit tests.",
+    "status": "Not run",
+    "runs": [],
+    "ideas": []
   }
 ]

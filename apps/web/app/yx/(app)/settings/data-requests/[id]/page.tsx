@@ -5,11 +5,11 @@ import { useToast } from '@yukthix/ui';
 import { DsarScreen, type LiveDsarRecord } from '@yukthix/ui/frame';
 import { useAuth } from '../../../../../../lib/auth-context';
 import { decodeJwtPayload } from '../../../../../../lib/jwt';
-import { payState } from '../../../../../../lib/yx-pay';
+import { payState, usePayDownload } from '../../../../../../lib/yx-pay';
 import { usePrivacy, usePrivacyWrite } from '../../../../../../lib/yx-privacy';
 import { todayIst } from '../../../../../../lib/yx-org';
 
-// DSAR part 1 (PLT-27): one data request, its checklist and activity; every step is recorded in the audit log.
+// DSAR parts 1-2 (PLT-27): one data request, its checklist by module and activity; every step is recorded in the audit log.
 export default function YxDataRequestPage() {
   const router = useRouter();
   const { toast } = useToast();
@@ -17,6 +17,7 @@ export default function YxDataRequestPage() {
   const id = String(useParams()?.id ?? '');
   const rec = usePrivacy<LiveDsarRecord>(`/data-requests/${encodeURIComponent(id)}`);
   const write = usePrivacyWrite();
+  const download = usePayDownload();
   const r = rec.data;
   const step = (path: string, body: object, title: string) => async () => {
     await write(`/data-requests/${encodeURIComponent(id)}${path}`, { version: r!.version, ...body });
@@ -38,7 +39,11 @@ export default function YxDataRequestPage() {
         onBack: () => router.push('/yx/settings/data-requests'),
         onTake: step('/assign', { userId: me }, 'Assigned to you'),
         onIdentity: step('/identity', {}, 'Identity verified; the clock has started'),
-        onItem: (itemId, state, keptReason) => step(`/items/${encodeURIComponent(itemId)}`, { state, ...(keptReason ? { keptReason } : {}) }, state === 'done' ? 'Marked done' : 'Marked blocked')(),
+        onItem: (itemId, state, keptReason, corrected) => step(`/items/${encodeURIComponent(itemId)}`, { state, ...(keptReason ? { keptReason } : {}), ...(corrected ? { corrected } : {}) }, state === 'done' ? 'Marked done' : 'Marked blocked')(),
+        onDownloadAnswer: async (format) => {
+          await download(`/privacy/data-requests/${encodeURIComponent(id)}/answer?format=${format}`, `${r!.ref}.${format}`);
+          toast({ tone: 'success', title: 'Answer downloaded', description: 'Hand it to the person; the download is in the activity.' });
+        },
         onExtend: (reason) => step('/extend', { reason }, 'Due date extended')(),
         onReady: step('/ready', {}, 'Answer ready; the person has been told'),
         onClose: step('/close', {}, 'Request closed'),

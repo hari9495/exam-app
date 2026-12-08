@@ -20,7 +20,10 @@ export class AskDataRequestDto {
   @IsOptional() @IsString() @Length(0, 2000) note?: string;
 }
 export class LogDataRequestDto extends AskDataRequestDto {
-  @IsUUID() employeeId!: string;
+  // Exactly one of the three (the service checks): an employee or former employee, a pre-boarding hire, a candidate.
+  @IsOptional() @IsUUID() employeeId?: string;
+  @IsOptional() @IsUUID() preboardingId?: string;
+  @IsOptional() @IsUUID() candidateId?: string;
 }
 export class VersionDto {
   @IsInt() @Min(0) version!: number;
@@ -31,6 +34,8 @@ export class AssignDataRequestDto extends VersionDto {
 export class ItemDataRequestDto extends VersionDto {
   @IsIn(['done', 'blocked']) state!: 'done' | 'blocked';
   @IsOptional() @IsString() @Length(0, 200) keptReason?: string;
+  /** A correction row: what was corrected (required to mark it done). */
+  @IsOptional() @IsString() @Length(0, 1000) corrected?: string;
 }
 export class ExtendDataRequestDto extends VersionDto {
   @IsIn(EXTENSION_REASONS as unknown as string[]) reason!: string;
@@ -101,6 +106,16 @@ export class DataRequestsController {
   @RequireAnyPermission('privacy.request.handle')
   async log(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: LogDataRequestDto) {
     return this.requests.log(ctx, await this.viewer(req), dto);
+  }
+
+  /** A former employee's or pre-boarding hire's answer: they have no sign-in, so the officer hands it over. */
+  @Get('privacy/data-requests/:id/answer')
+  @RequireAnyPermission('privacy.request.handle')
+  async officerAnswer(@Req() req: Request, @Res({ passthrough: true }) res: Response, @CurrentTenant() ctx: TenantContext, @Param('id', id) requestId: string, @Query() q: MyDataDto) {
+    const data = await this.requests.officerAnswer(ctx, await this.viewer(req), requestId);
+    const pdf = q.format === 'pdf';
+    res.set({ 'Content-Type': pdf ? 'application/pdf' : 'application/json', 'Content-Disposition': `attachment; filename="${data.request}.${pdf ? 'pdf' : 'json'}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" });
+    return new StreamableFile(pdf ? await myDataPdf(data) : Buffer.from(JSON.stringify(data, null, 2)));
   }
 
   @Get('privacy/data-requests/:id')
