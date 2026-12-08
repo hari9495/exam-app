@@ -4,7 +4,7 @@ import { Request, Response } from 'express';
 import { memoryStorage } from 'multer';
 import { Throttle } from '@nestjs/throttler';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { TenantContext } from '@exam-platform/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentTenant } from '../auth/current-tenant.decorator';
@@ -15,6 +15,7 @@ import type { ScopeUser } from '../access/scope';
 import { MODERATE_UPLOAD_THROTTLE, OBJECT_EXPORT_THROTTLE, OBJECT_WRITE_THROTTLE } from '../rate-limit-tiers';
 import { SkipGlobalThrottle } from '../fail-open-throttler.guard';
 import { ObjectWriteThrottlerGuard } from './object-write-throttler.guard';
+import { ObjectSessionGuard } from './object-session.guard';
 import { CustomObjectsService } from './custom-objects.service';
 import { LAYOUT_DEVICES, SCOPE_MODELS, type LayoutDevice, type ScopeModel } from './object-rules';
 
@@ -52,6 +53,13 @@ export class ObjectSettingsDto {
 
   @IsOptional() @IsBoolean()
   selfService?: boolean;
+
+  /** Part 5: records go this many months after `retentionFrom` (0, the default, keeps them). */
+  @IsOptional() @IsInt() @Min(0) @Max(120)
+  retentionMonths?: number;
+
+  @IsOptional() @IsString() @Matches(/^(person_left|[a-z][a-z0-9_]{1,39})$/, { message: 'Count from a date field or from when the person leaves.' })
+  retentionFrom?: string | null;
 }
 export class CreateObjectDto extends ObjectSettingsDto {
   @IsString() @Matches(KEY, { message: 'The API name is lower case letters, digits and _ (2 to 40), starting with a letter.' })
@@ -142,6 +150,16 @@ export class ViewDto {
   @ValidateNested() @Type(() => ViewQueryDto)
   query!: ViewQueryDto;
 }
+export class CopyValuesDto {
+  @IsString() @Matches(KEY)
+  from!: string;
+
+  @IsString() @Matches(KEY)
+  to!: string;
+
+  @IsBoolean()
+  dryRun!: boolean;
+}
 export class WebhookSwitchDto {
   @IsBoolean()
   on!: boolean;
@@ -187,6 +205,7 @@ export class CustomObjectsAdminController {
   }
 
   @Get('available')
+  @UseGuards(ObjectSessionGuard)
   available(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
     return this.objects.available(ctx, req.user as ScopeUser);
   }
@@ -225,6 +244,7 @@ export class CustomObjectsAdminController {
 
   /** A file for a file field (anyone who may add or change this object's records; the service decides). */
   @Post(':key/files')
+  @UseGuards(ObjectSessionGuard)
   @Throttle(MODERATE_UPLOAD_THROTTLE)
   @UseInterceptors(UPLOAD)
   upload(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @UploadedFile() file: Express.Multer.File | undefined) {
@@ -258,7 +278,7 @@ export class CustomObjectsAdminController {
   @RequirePermissions('org.settings.manage')
   publish(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string) {
     ownSession(req);
-    return this.objects.publish(ctx, key.slice(0, 40));
+    return this.objects.publish(ctx, key.slice(0, 40), req.user as ScopeUser);
   }
 
   @Post(':key/retire')
@@ -267,6 +287,24 @@ export class CustomObjectsAdminController {
   retire(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string) {
     ownSession(req);
     return this.objects.retire(ctx, key.slice(0, 40));
+  }
+
+  /** Part 5: one field's values copied into another (a dry run first lists what would not convert). */
+  @Post(':key/copy-values')
+  @HttpCode(200)
+  @Throttle(OBJECT_EXPORT_THROTTLE) // review 10: a dry run reads every record
+  @RequirePermissions('org.settings.manage')
+  copyValues(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Body() dto: CopyValuesDto) {
+    ownSession(req);
+    return this.objects.copyValues(ctx, key.slice(0, 40), dto);
+  }
+
+  @Post(':key/jobs/:id/retry')
+  @HttpCode(200)
+  @RequirePermissions('org.settings.manage')
+  retryJob(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Param('id', ParseUUIDPipe) id: string) {
+    ownSession(req);
+    return this.objects.retryJob(ctx, key.slice(0, 40), id);
   }
 
   @Put(':key/members')
@@ -279,7 +317,7 @@ export class CustomObjectsAdminController {
 
 /** Item 103: records. Who reaches which record is the object's scope predicate (the service), not a route key. */
 @Controller('objects/:key/records')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, ObjectSessionGuard)
 export class CustomRecordsController {
   constructor(private readonly objects: CustomObjectsService) {}
 
@@ -319,6 +357,12 @@ export class CustomRecordsController {
   @Get('pick')
   pick(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Query() q: PickQueryDto) {
     return this.objects.pickOptions(ctx, req.user as ScopeUser, key.slice(0, 40), q.field, q.q ?? '', q.page ?? 1);
+  }
+
+  /** Part 5: deleted records the viewer may bring back (30 days). */
+  @Get('deleted')
+  deleted(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string) {
+    return this.objects.deletedList(ctx, req.user as ScopeUser, key.slice(0, 40));
   }
 
   @Get(':id/files/:fieldKey')
@@ -367,5 +411,15 @@ export class CustomRecordsController {
   remove(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Param('id', ParseUUIDPipe) id: string) {
     ownSession(req);
     return this.objects.removeRecord(ctx, req.user as ScopeUser, key.slice(0, 40), id);
+  }
+
+  @Post(':id/restore')
+  @HttpCode(200)
+  @Throttle(OBJECT_WRITE_THROTTLE)
+  @SkipGlobalThrottle()
+  @UseGuards(ObjectWriteThrottlerGuard)
+  restore(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('key') key: string, @Param('id', ParseUUIDPipe) id: string) {
+    ownSession(req);
+    return this.objects.restore(ctx, req.user as ScopeUser, key.slice(0, 40), id);
   }
 }

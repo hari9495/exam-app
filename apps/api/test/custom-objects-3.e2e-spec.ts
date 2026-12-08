@@ -8,7 +8,7 @@ import request from 'supertest';
 import * as argon2 from 'argon2';
 import cookieParser from 'cookie-parser';
 import { randomUUID } from 'crypto';
-import { PrismaService, TenantPrismaService } from '@exam-platform/shared';
+import { PrismaService, TenantPrismaService, invalidateTenantSecurityPolicy } from '@exam-platform/shared';
 import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
 import { newKey } from '../src/integrations/developers.service';
@@ -409,6 +409,29 @@ describe('Item 103: custom objects, part 3', () => {
     const audits = await inA((tx) => tx.auditLog.findMany({ where: { action: 'custom_object.webhook_switched' }, orderBy: { createdAt: 'asc' } }));
     expect(audits.map((a) => JSON.parse(a.metadataJson ?? '{}').on)).toEqual([false, true]);
     expect(audits.every((a) => a.actorUserId === users.admin)).toBe(true);
+  });
+  it('security review: two-step for everyone reaches record routes (they declare no keys; ObjectSessionGuard)', async () => {
+    const setDue = (due: Date) => inA((tx) => tx.user.update({ where: { id: users.clerk! }, data: { mfaEnrolmentDueAt: due } }));
+    const setScope = async (mfaScope: 'all' | 'sensitive_roles') => {
+      await inA((tx) => tx.tenantSecurityPolicy.upsert({ where: { organizationId: org.A.id }, create: { organizationId: org.A.id, mfaScope }, update: { mfaScope } }));
+      invalidateTenantSecurityPolicy(org.A.id);
+    };
+    await setDue(new Date(Date.now() - 60_000));
+    await setScope('all');
+    try {
+      const t = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org.A.slug, email: `clerk-${run}@co3.test`, password: PASSWORD }).expect(200)).body.accessToken;
+      const as = (method: 'get' | 'post', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${t}`);
+      for (const path of [`/objects/van/records/${ids.van1}`, '/objects/van/records', '/objects/van/records/views', '/objects/available']) {
+        expect((await as('get', path).expect(403)).body.code).toBe('MFA_REQUIRED');
+      }
+      expect((await as('post', '/objects/van/files').expect(403)).body.code).toBe('MFA_REQUIRED');
+      // Control: the same password-only session reads the record once the company asks two-step of sensitive roles only.
+      await setScope('sensitive_roles');
+      await as('get', `/objects/van/records/${ids.van1}`).expect(200);
+    } finally {
+      await setScope('sensitive_roles');
+      await setDue(new Date(Date.now() + 86_400_000));
+    }
   });
 });
 

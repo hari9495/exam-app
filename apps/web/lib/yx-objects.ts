@@ -48,19 +48,31 @@ export interface ApiObject {
   publishedVersion: number | null;
   version: number;
   draft: { sections?: { fields?: (ObjectFieldDraft & { options?: { value: string; label: string }[] })[] }[] };
+  /** Part 5: a new scope model, person or title field waiting for Publish (shown in the draft). */
+  pendingSettings?: Pick<ObjectDraft, 'scopeModel' | 'personField' | 'titleField'> | null;
+  archivedFields?: ObjectDraft['archivedFields'];
+  pendingPublish?: ObjectDraft['pendingPublish'];
+  retentionMonths?: number;
+  retentionFrom?: string | null;
+  jobs?: ObjectDraft['jobs'];
 }
 export const toDraft = (o: ApiObject): ObjectDraft => ({
   key: o.key,
   label: o.label,
   pluralLabel: o.pluralLabel,
-  scopeModel: o.scopeModel,
-  personField: o.personField,
-  titleField: o.titleField,
+  scopeModel: o.pendingSettings?.scopeModel ?? o.scopeModel,
+  personField: o.pendingSettings ? o.pendingSettings.personField : o.personField,
+  titleField: o.pendingSettings ? o.pendingSettings.titleField : o.titleField,
   selfService: o.selfService,
   sendWebhooks: o.sendWebhooks,
   status: o.status,
   publishedVersion: o.publishedVersion,
   version: o.version,
+  archivedFields: o.archivedFields,
+  pendingPublish: o.pendingPublish,
+  retentionMonths: o.retentionMonths,
+  retentionFrom: o.retentionFrom,
+  jobs: o.jobs,
   fields: (o.draft.sections ?? []).flatMap((s) => s.fields ?? []).map((f) => ({ ...f, dataClass: f.dataClass ?? 'internal' })),
 });
 export const toDefinition = (d: ObjectDraft) => ({

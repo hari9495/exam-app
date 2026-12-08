@@ -32253,26 +32253,6 @@
                     "note": "Builder 1, branch feat/yukthix-report-builder-4 (7 Dec 2026). Tables metric_definitions and metric_versions (forced RLS, on the rls-isolation list); versions frozen by a trigger; a DB check needs a different approver for Confidential versions. Possible founder question: a long-range period followed by a slightly shorter one (last 12 months then last 11 months) is refused by the differencing guard; kept strict for now. Checks: API tsc (6144 MB) exit 0, kit and web tsc exit 0; API unit 37/37 (metrics, notification types); kit vitest proctoring 220/220 and guards (design-live updated: the catalogue is now live; kit-guard platform-a 10 > 9 is from custom objects part 2, not this branch); web jest 272 suites 1969/1969; e2e metrics 8/8, reports 12/12, library-g4 7/7, rls-isolation 39/39; prisma validate OK. Found by e2e: the metric viewer did not load the manage key, so admins could not add metrics (fixed). Desk walk at 1278 x 635 (headless): 17 pass, 0 fail, after fixes from the walk: the list shows two-line rows 5 a page, the builder opens full width in two columns, the status badge sits in the card head, field messages clear when the field is edited, and a saved draft opens at once."
           },
           {
-                    "id": "MT-ANL05-REPORT-SOURCES-5",
-                    "area": "Report builder part 5 (report-builder-design.md §8): more sources - expense claims, learning, performance reviews, payslips (Confidential), helpdesk tickets (figures only) and each published custom object",
-                    "screen": "Analytics › Report builder",
-                    "url": "http://localhost:3000/yx/analytics/builder",
-                    "account": "A System admin; a payroll person with Payroll reports; a performance analyst for one department; a desk lead on one desk with Desk reports; an HR person holding one custom object's view key and the report builder key; an employee with no analytics key.",
-                    "steps": [
-                              "As the admin open the Report builder and look at the sources. Build Expense claims by department for last quarter (claims, approved amount, claims per person); then Learning (enrolments, completions, completion rate); then Performance reviews (reviews released, average score) and save it.",
-                              "As the payroll person build Payslips by department (gross pay, employer cost, average gross) and save it; build a rows report on Payslips.",
-                              "As the department performance analyst run Performance reviews by department, then as rows.",
-                              "As the desk lead build Helpdesk tickets (tickets raised, share solved, first response hours) with no grouping, then by department.",
-                              "As the admin publish a custom object (say Assets, with a Kind choice, a Cost number and a Personal Allowance number) and add records. As the HR person with that object's view key open the Report builder: build Assets added and Cost (total) grouped by Kind.",
-                              "Negative: the admin looking for Payslips; the analyst asking for rows of Expense claims without the claim key; rows of Helpdesk tickets; a department with fewer than 5 people; the employee opening the builder; a restricted object as a source; grouping or totalling a Personal or Confidential object field; a field that field access hides from the HR person; one released review or one off-cycle payslip in a month; desk figures in a session without two-step when the company asks it of everyone."
-                    ],
-                    "expected": "Step 1: each source offers only its own figures; drafts and other periods are not counted; claims in other currencies count but add no rupee amount; a report with Average review score is saved Confidential. Step 2: only approved payslips count (a revised one does not); every Payslips report is Confidential, even rows with no Confidential column. Step 3: only that department's reviews, in figures and rows. Step 4: only tickets on the lead's desks (a customer's ticket counts in the total, never as a group). Step 5: no Payslips source for the admin (pay keys are given on purpose); 'You can see figures only' for rows without the record key and always for Helpdesk tickets; small groups and the next smallest show no number; no builder for the employee. Custom object: the object is a source of its own with Report builder and Report library in the menu; only Public and Internal fields are offered; records outside the person's scope are not counted. Negative: restricted objects are never offered; Personal or Confidential fields are refused; a field hidden by field access is refused with the reason; a figure from fewer than 5 people (one review, one payslip) shows no number, even company-wide; without two-step, a seat opens no desk.",
-                    "stories": [
-                              "Screens/Analytics/ANL-05 · Report builder · Live · figures by department (report builder part 2)"
-                    ],
-                    "note": "Builder 1, branch feat/yukthix-report-builder-5 (7 Dec 2026). Payslips open the database pay guard only for the entities the payroll reports key reaches. Helpdesk tickets follow the desk's own report scope (desk.desk.create: every desk; else seats other than collaborator). Security review fixes (8 Dec 2026): figures from events need 5 distinct people behind them (minPeopleFromEvents), the company-wide month exception included; desk seats honour the two-step policy. Custom objects (option a): one source per published, non-restricted object, looked up per company at run time; obj.<key>.view opens the report screens; every record through the object's scope predicate and field access. Checks: API tsc (6144 MB) and kit tsc exit 0; unit metrics and custom objects 62/62; e2e report-sources 8/8, report-objects 4/4, metrics 9/9, reports 12/12, scheduled-reports-work-email 1/1, rls-isolation 39/39, custom-objects 21/21, service-desk-hlp05 7/7; web jest 272 suites 1969/1969. Desk walk at 1278 x 635 (headless): 15 pass, 0 fail - new sources offered, Payslips hidden from the System Admin without payroll.reports.view (and its run refused 403), a custom object offered and run (fewer than 5: no number), Personal field refused, employee refused and no menu entry; every page fits with no scroll."
-          },
-          {
                     "id": "MT-103-ROLE-LAYOUTS",
                     "area": "Custom objects part 3 (item 103), 7 Dec 2026",
                     "screen": "Settings › Objects › page layout (PLT-23): Layout for, Rules, Preview as role",
@@ -32381,6 +32361,249 @@
                     "expected": "Step 1: the switch is on by default. Step 2: toast 'Changes are no longer sent to your webhook'; no delivery for the new record. Step 3: toast 'Changes are sent to your webhook'; a delivery names the record and the changed field keys, never their values. Step 4: no switch is shown (the API also refuses with 403). Step 5: two 'webhook switched' entries by the System Admin.",
                     "stories": [],
                     "note": "Positive and negative. Automated: custom-objects-3.e2e-spec.ts (answer 3137 test), custom-objects-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-ANL05-REPORT-SOURCES-5",
+                    "area": "Report builder part 5 (report-builder-design.md §8): more sources - expense claims, learning, performance reviews, payslips (Confidential), helpdesk tickets (figures only) and each published custom object",
+                    "screen": "Analytics › Report builder",
+                    "url": "http://localhost:3000/yx/analytics/builder",
+                    "account": "A System admin; a payroll person with Payroll reports; a performance analyst for one department; a desk lead on one desk with Desk reports; an HR person holding one custom object's view key and the report builder key; an employee with no analytics key.",
+                    "steps": [
+                              "As the admin open the Report builder and look at the sources. Build Expense claims by department for last quarter (claims, approved amount, claims per person); then Learning (enrolments, completions, completion rate); then Performance reviews (reviews released, average score) and save it.",
+                              "As the payroll person build Payslips by department (gross pay, employer cost, average gross) and save it; build a rows report on Payslips.",
+                              "As the department performance analyst run Performance reviews by department, then as rows.",
+                              "As the desk lead build Helpdesk tickets (tickets raised, share solved, first response hours) with no grouping, then by department.",
+                              "As the admin publish a custom object (say Assets, with a Kind choice, a Cost number and a Personal Allowance number) and add records. As the HR person with that object's view key open the Report builder: build Assets added and Cost (total) grouped by Kind.",
+                              "Negative: the admin looking for Payslips; the analyst asking for rows of Expense claims without the claim key; rows of Helpdesk tickets; a department with fewer than 5 people; the employee opening the builder; a restricted object as a source; grouping or totalling a Personal or Confidential object field; a field that field access hides from the HR person; one released review or one off-cycle payslip in a month; desk figures in a session without two-step when the company asks it of everyone."
+                    ],
+                    "expected": "Step 1: each source offers only its own figures; drafts and other periods are not counted; claims in other currencies count but add no rupee amount; a report with Average review score is saved Confidential. Step 2: only approved payslips count (a revised one does not); every Payslips report is Confidential, even rows with no Confidential column. Step 3: only that department's reviews, in figures and rows. Step 4: only tickets on the lead's desks (a customer's ticket counts in the total, never as a group). Step 5: no Payslips source for the admin (pay keys are given on purpose); 'You can see figures only' for rows without the record key and always for Helpdesk tickets; small groups and the next smallest show no number; no builder for the employee. Custom object: the object is a source of its own with Report builder and Report library in the menu; only Public and Internal fields are offered; records outside the person's scope are not counted. Negative: restricted objects are never offered; Personal or Confidential fields are refused; a field hidden by field access is refused with the reason; a figure from fewer than 5 people (one review, one payslip) shows no number, even company-wide; without two-step, a seat opens no desk.",
+                    "stories": [
+                              "Screens/Analytics/ANL-05 · Report builder · Live · figures by department (report builder part 2)"
+                    ],
+                    "note": "Builder 1, branch feat/yukthix-report-builder-5 (7 Dec 2026). Payslips open the database pay guard only for the entities the payroll reports key reaches. Helpdesk tickets follow the desk's own report scope (desk.desk.create: every desk; else seats other than collaborator). Security review fixes (8 Dec 2026): figures from events need 5 distinct people behind them (minPeopleFromEvents), the company-wide month exception included; desk seats honour the two-step policy. Custom objects (option a): one source per published, non-restricted object, looked up per company at run time; obj.<key>.view opens the report screens; every record through the object's scope predicate and field access. Checks: API tsc (6144 MB) and kit tsc exit 0; unit metrics and custom objects 62/62; e2e report-sources 8/8, report-objects 4/4, metrics 9/9, reports 12/12, scheduled-reports-work-email 1/1, rls-isolation 39/39, custom-objects 21/21, service-desk-hlp05 7/7; web jest 272 suites 1969/1969. Desk walk at 1278 x 635 (headless): 15 pass, 0 fail - new sources offered, Payslips hidden from the System Admin without payroll.reports.view (and its run refused 403), a custom object offered and run (fewer than 5: no number), Personal field refused, employee refused and no menu entry; every page fits with no scroll."
+          },
+          {
+                    "id": "MT-103-REMOVE-FIELD",
+                    "area": "Custom objects part 5 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Objects builder: Fields tab, field drawer, Removed fields card",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test and a second System Admin; a staff user with obj.<key>.delete; one with view only.",
+                    "steps": [
+                              "Open a published object with records; open a field and press Remove field; publish.",
+                              "Open a record of that object; edit another field and save.",
+                              "Back in the builder, under Removed fields press Bring back; publish.",
+                              "Remove the field again, publish, then add a new field with the same key but another type; publish."
+                    ],
+                    "expected": "Step 1: published; the field is gone from the list and the record. Step 2: saves; nothing about the removed field. Step 3: the field shows again with the values it had. Step 4: refused: '... was removed with its ... values; bring it back as ..., or give the new field another key.'",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5.e2e-spec.ts, custom-objects-live.test.tsx (part 5).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-RETYPE",
+                    "area": "Custom objects part 5 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Objects builder: field drawer (type), Record changes tab",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test and a second System Admin; a staff user with obj.<key>.delete; one with view only.",
+                    "steps": [
+                              "Change a short text field to long text; publish; open Record changes.",
+                              "Change a date field to number; publish."
+                    ],
+                    "expected": "Step 1: published; a 'Version N applied to the records' row fills to Done with a progress bar. Step 2: refused with the way to do it (add a new field, copy the values, remove the old one).",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5.e2e-spec.ts, custom-objects-live.test.tsx (part 5).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-SECOND-PERSON",
+                    "area": "Custom objects part 5 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Objects builder: publish alert",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test and a second System Admin; a staff user with obj.<key>.delete; one with view only.",
+                    "steps": [
+                              "As System Admin 1 change a Special field to Confidential (or the scope model on Scope model tab); publish.",
+                              "Press Publish again as System Admin 1.",
+                              "Sign in as System Admin 2, open the object and press 'Publish as second person'.",
+                              "Check the audit log."
+                    ],
+                    "expected": "Step 1: toast 'Sent: another System Admin publishes this version'; a warning lists the reason. Step 2: Publish is disabled (waiting). Step 3: published; the warning goes. Step 4: the publish names both people.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5.e2e-spec.ts, custom-objects-live.test.tsx (part 5).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-COPY-VALUES",
+                    "area": "Custom objects part 5 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Objects builder: Record changes tab, Copy values dialog",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test and a second System Admin; a staff user with obj.<key>.delete; one with view only.",
+                    "steps": [
+                              "Add a number field; publish; open Record changes and press Copy values between fields.",
+                              "Choose a text field From and the number field Into; press Check.",
+                              "Press Copy N values; watch the job.",
+                              "Try copying a Confidential field into an Internal field."
+                    ],
+                    "expected": "Step 2: counts of to copy / do not fit / already filled / empty, with examples. Step 3: toast; the job finishes Done; only empty targets are filled. Step 4: refused: copy into a field of the same class or higher.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5.e2e-spec.ts, custom-objects-live.test.tsx (part 5).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-RESTORE",
+                    "area": "Custom objects part 5 (item 103), 8 Dec 2026",
+                    "screen": "People › More › <object>: Deleted drawer",
+                    "url": "http://localhost:3000/yx/objects/asset",
+                    "account": "System Admin admin@demo-org.test and a second System Admin; a staff user with obj.<key>.delete; one with view only.",
+                    "steps": [
+                              "As the user with the delete key delete a record; press Deleted in the list toolbar.",
+                              "Press Restore.",
+                              "Sign in as the view-only user and open the list."
+                    ],
+                    "expected": "Step 1: the record shows with its deleted date and its last day (30 days on). Step 2: toast 'Restored: it is back in the list'; it is in the list again. Step 3: no Deleted button.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5.e2e-spec.ts, custom-objects-live.test.tsx (part 5).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-RETENTION",
+                    "area": "Custom objects part 5 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Objects builder: Scope model tab, Keep records card",
+                    "url": "http://localhost:3000/yx/settings/objects",
+                    "account": "System Admin admin@demo-org.test and a second System Admin; a staff user with obj.<key>.delete; one with view only.",
+                    "steps": [
+                              "Choose Delete records 'After \"<date field>\"' with 6 months; save the draft.",
+                              "Choose 'After the person leaves' with 12 months; save.",
+                              "Set a company legal hold (Settings › Audit) and wait for the nightly run (or ask the developer to run it)."
+                    ],
+                    "expected": "Steps 1-2: saved; audit 'retention set'. Step 3: nothing is deleted while the hold is active; after it is released, records past the time are deleted (restorable 30 days), then purged.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5.e2e-spec.ts, custom-objects-live.test.tsx (part 5).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-PKG-EXPORT",
+                    "area": "Custom objects part 6 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Packages & promotion: Export objects dialog",
+                    "url": "http://localhost:3000/yx/settings/objects/packages",
+                    "account": "System Admin admin@demo-org.test, a second System Admin, and a System Admin of a second (sandbox) company; a staff user with Settings access who is not a System Admin.",
+                    "steps": [
+                              "In the sandbox company open Settings › Packages & promotion and press Export objects.",
+                              "Leave the name empty, or type the version <1>.",
+                              "Fill name Fleet, version 2026.12.1, tick two objects; press Export; open the saved file in a text editor."
+                    ],
+                    "expected": "Step 2: Export stays disabled. Step 3: toast 'Package file saved'; the file lists the objects' fields and settings, and no record values, ids or company id.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-6.e2e-spec.ts, object-packages.spec.ts, packages-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-PKG-ADD",
+                    "area": "Custom objects part 6 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Packages & promotion: Add package, version drawer",
+                    "url": "http://localhost:3000/yx/settings/objects/packages",
+                    "account": "System Admin admin@demo-org.test, a second System Admin, and a System Admin of a second (sandbox) company; a staff user with Settings access who is not a System Admin.",
+                    "steps": [
+                              "In the production company press Add package and choose the exported file.",
+                              "Choose a text file that is not JSON, then one that is JSON but not a package.",
+                              "Open the new package row.",
+                              "Sign in as the non-admin settings user and try Add package."
+                    ],
+                    "expected": "Step 1: toast 'Package added: check its diff'; the drawer opens. Step 2: a plain refusal in the dialog each time. Step 3: each object marked New / Changed / No change, a Field · Before · After table, and notes for what publishing will need. Step 4: refused (403).",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-6.e2e-spec.ts, object-packages.spec.ts, packages-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-PKG-PROMOTE",
+                    "area": "Custom objects part 6 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Packages & promotion: Request promotion, Promote",
+                    "url": "http://localhost:3000/yx/settings/objects/packages",
+                    "account": "System Admin admin@demo-org.test, a second System Admin, and a System Admin of a second (sandbox) company; a staff user with Settings access who is not a System Admin.",
+                    "steps": [
+                              "As System Admin 1 press Request promotion on the Draft row and confirm.",
+                              "Open it: check the Promote button.",
+                              "Sign in as System Admin 2, open the package and press Promote.",
+                              "Open Custom objects: check the promoted objects, then publish each.",
+                              "Check the audit log."
+                    ],
+                    "expected": "Step 1: toast 'Sent for approval'; status Awaiting approval. Step 2: Promote is disabled with 'You can't approve your own promotion'. Step 3: toast; status Promoted; the drawer lists new / changed / left. Step 4: new objects are drafts and changed ones have a new draft; published versions unchanged until Publish; a loosened class asks for a second System Admin on publish. Step 5: added, requested and promoted entries naming both people.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-6.e2e-spec.ts, object-packages.spec.ts, packages-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-PKG-REJECT",
+                    "area": "Custom objects part 6 (item 103), 8 Dec 2026",
+                    "screen": "Settings › Packages & promotion: Withdraw, Reject",
+                    "url": "http://localhost:3000/yx/settings/objects/packages",
+                    "account": "System Admin admin@demo-org.test, a second System Admin, and a System Admin of a second (sandbox) company; a staff user with Settings access who is not a System Admin.",
+                    "steps": [
+                              "Request promotion of a package, then press Withdraw as the same System Admin.",
+                              "Add another package; as System Admin 2 press Reject on the Draft.",
+                              "Sign in to the sandbox company and open Packages & promotion."
+                    ],
+                    "expected": "Steps 1-2: status Rejected; it can no longer be asked for or promoted. Step 3: the production company's packages are not listed.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-6.e2e-spec.ts, object-packages.spec.ts, packages-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-PKG-REVIEW",
+                    "area": "Custom objects part 6 review (item 103), 8 Dec 2026",
+                    "screen": "Settings › Packages & promotion: version drawer, Promote; Export objects",
+                    "url": "http://localhost:3000/yx/settings/objects/packages",
+                    "account": "System Admin admin@demo-org.test, a second System Admin, and a System Admin of a second (sandbox) company; a staff user with Settings access who is not a System Admin.",
+                    "steps": [
+                              "In the sandbox company turn on 'People add their own records' for an object and change its plural name and description; export it and add the file in production; open the row.",
+                              "In production edit that object's draft (add a field) without publishing; as System Admin 2 press Promote on the requested package.",
+                              "Publish or undo the draft, then press Promote again.",
+                              "In the sandbox add a form rule comparing a person or location field with a chosen person or location; press Export.",
+                              "Add a package file over 1 MB."
+                    ],
+                    "expected": "Step 1: the diff shows rows 'Object · plural name', 'Object · description' and 'Setting · people add their own records' Off → On; the list shows the change count. Step 2: the drawer says the object has draft changes not yet published; Promote is refused (409) and the draft is kept. Step 3: promoted. Step 4: export refused naming the rule (a value from the company the package came from). Step 5: 'A package is at most 1 MB.'",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-6.e2e-spec.ts (B, C, D, E, G), object-packages.spec.ts, packages-live.test.tsx. A package a newer check refuses shows 'This package can't be promoted' (C): only reachable after a release tightens checks, so automated only.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-PLACE",
+                    "area": "Custom objects part 5 review (item 103), 8 Dec 2026",
+                    "screen": "Custom objects › a record with a person field and a location field",
+                    "url": "http://localhost:3000/yx/objects",
+                    "account": "HR admin hr@demo-org.test (object edit rights); a person who has left (exited) and a current person in another legal entity.",
+                    "steps": [
+                              "Open a record whose person has left; change only a number or the location field; save.",
+                              "Change the person to the current person in the other legal entity; save.",
+                              "Change a field's rule so records re-run (or edit through the public API) for the leaver's record."
+                    ],
+                    "expected": "Step 1: saved; the record stays in its legal entity (not refused, not moved). Step 2: the record moves to the new person's legal entity. Step 3: the leaver's record keeps its place; the job ends Done, not Failed.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5b.e2e-spec.ts (review A: UI edit, API edit, job).",
                     "status": "Not run",
                     "runs": [],
                     "ideas": []
