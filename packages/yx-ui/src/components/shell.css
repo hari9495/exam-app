@@ -262,6 +262,7 @@
 .yx-crumbs__item { display: inline-flex; align-items: center; gap: var(--yx-space-1); min-width: 0; }
 .yx-crumbs__link { color: var(--yx-color-text-secondary); text-decoration: none; min-height: var(--yx-target-min); display: inline-flex; align-items: center; }
 .yx-crumbs__link:hover { color: var(--yx-color-link); text-decoration: underline; text-underline-offset: var(--yx-space-half); }
+.yx-crumbs__text { color: var(--yx-color-text-secondary); min-height: var(--yx-target-min); display: inline-flex; align-items: center; }
 .yx-crumbs__sep { color: var(--yx-color-text-muted); }
 .yx-crumbs__current { color: var(--yx-color-text); font-weight: var(--yx-weight-medium); }
 /* Phone: a short crumb ("Me") is still a 44 px target (T2-H walk, 2 Dec 2026). */

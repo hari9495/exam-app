@@ -35,12 +35,15 @@ const LOCATIONS = [
   { value: 'hsr', label: 'Hosur plant' },
 ];
 
+// Opened from a link with no history: Home instead of a button that does nothing (W-007).
+const goBack = () => (window.history.length > 1 ? window.history.back() : window.location.assign('/yx/home'));
+
 /** APX-D §6.3: a restricted record (case, POSH, ethics, accident, dispute) seen by a non-member is identical to a missing record:
  * "Not found", no owner named, no Request access. */
 export function RestrictedNotFound({ area = 'helpdesk' }: { area?: 'helpdesk' | 'compliance' }) {
   return (
     <OpsDesk area={area} active={area === 'helpdesk' ? 'Help centre' : 'Statutory hub'} member={false}>
-      <EmptyState title="Not found" description="This page doesn't exist, or the link is out of date. Check the address, or go back to where you came from." action={<Button>Go back</Button>} />
+      <EmptyState title="Not found" description="This page doesn't exist, or the link is out of date. Check the address, or go back to where you came from." action={<Button onClick={goBack}>Go back</Button>} />
     </OpsDesk>
   );
 }

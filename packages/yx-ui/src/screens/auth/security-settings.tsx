@@ -140,7 +140,7 @@ export function SecuritySettingsScreen(props: SecuritySettingsScreenProps) {
   return (
     <div className="yx-auth__page">
       <PageHeader
-        breadcrumbs={<Breadcrumbs items={[{ label: 'Security' }, { label: 'Security settings' }]} />}
+        breadcrumbs={<Breadcrumbs items={[{ label: 'Security', href: '/yx/settings/people-and-access' }, { label: 'Security settings' }]} />}
         title="Security"
         description="Sign-in, second steps, single sign-on, sessions, network allow-lists and passwords."
         facts={props.updatedAt ? <span>Last changed {when(props.updatedAt)}</span> : undefined}

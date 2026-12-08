@@ -193,6 +193,15 @@ describe('Breadcrumbs', () => {
     const menu = await screen.findByRole('menu');
     expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Engineering', 'QA team', 'Divya Raghunathan']);
   });
+
+  it('a crumb with no page or action is plain text, not a link that does nothing (W-007)', () => {
+    render(<Breadcrumbs items={[{ label: 'Console' }, { label: 'People', href: '/p' }, { label: 'Cases', onClick: () => undefined }, { label: 'Here' }]} />);
+    expect(screen.queryByRole('link', { name: 'Console' })).toBeNull();
+    expect(screen.getByText('Console').tagName).toBe('SPAN');
+    expect(screen.getByRole('link', { name: 'People' })).toHaveAttribute('href', '/p');
+    expect(screen.getByText('Cases').tagName).toBe('A');
+    expect(document.querySelectorAll('a:not([href])')).toHaveLength(1);
+  });
 });
 
 const UNITS: OrgUnit[] = [
