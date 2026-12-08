@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ToastProvider } from '../../components/notify';
-import { Copilot } from './copilot';
+import { Copilot, type CopilotProps } from './copilot';
 import { AgentActionsLogScreen, CopilotActionWeb, CopilotActionCard } from '../platform-b/region-agent-screens';
-import { COPILOT_ACTION_CHAT, COPILOT_CHAT, COPILOT_OFF, COPILOT_PROPOSAL, COPILOT_STATE } from './copilot-data';
+import { COPILOT_ACTION_CHAT, COPILOT_CARDS, COPILOT_CHAT, COPILOT_OFF, COPILOT_PROPOSAL, COPILOT_STATE, chatWith } from './copilot-data';
+import { useState } from 'react';
 
 const renderIt = (props: Partial<Parameters<typeof Copilot>[0]> = {}) =>
   render(
@@ -124,6 +125,19 @@ describe('Copilot part 2: the full page (PLT-47 web) and the card', () => {
     expect(render(<CopilotActionWeb />).container.querySelector('.yxp-chat--live')).toBeNull();
   });
 
+  it('item 9: the log shows pages when the server has more than one; one page shows no pager', async () => {
+    const at = new Date(2026, 9, 8, 9, 30);
+    const row = { id: 'r1', at, person: 'Arjun Kulkarni', feature: 'Employee copilot v1', channel: 'Web' as const, action: 'Apply leave', confirmation: 'Confirmed' as const, result: 'Done' as const, undoable: false };
+    const onPage = vi.fn();
+    const { unmount } = render(<AgentActionsLogScreen live rows={[row]} paging={{ page: 1, pageSize: 25, total: 60, onPage }} />);
+    expect(screen.getByRole('navigation', { name: 'Pages' })).toHaveTextContent('1–25 of 60');
+    await userEvent.setup().click(screen.getByRole('button', { name: /next/i }));
+    expect(onPage).toHaveBeenCalledWith(2);
+    unmount();
+    render(<AgentActionsLogScreen live rows={[row]} paging={{ page: 1, pageSize: 25, total: 1, onPage }} />);
+    expect(screen.queryByRole('navigation', { name: 'Pages' })).toBeNull();
+  });
+
   it('walk: the agent actions log says who can give access when refused (403), not "could not load"', () => {
     const { unmount } = render(<AgentActionsLogScreen live persona="Aud" rows={[]} state="no-access" />);
     expect(screen.getByText(/whole company's audit log/)).toBeInTheDocument();
@@ -142,5 +156,66 @@ describe('Copilot part 2: the full page (PLT-47 web) and the card', () => {
     expect(screen.getByText('Second')).toBeInTheDocument();
     expect(err.mock.calls.some((c) => String(c[0]).includes('same key'))).toBe(false);
     err.mockRestore();
+  });
+});
+
+describe('the floating chat (founder 8 Dec 2026)', () => {
+  function Chat({ state, start = false, onProposal = vi.fn(), onDelete = vi.fn().mockResolvedValue({}) }: { state: typeof COPILOT_STATE; start?: boolean; onProposal?: CopilotProps['onProposal']; onDelete?: CopilotProps['onDelete'] }) {
+    const [open, setOpen] = useState(start);
+    return (
+      <ToastProvider>
+        <Copilot state={state} onAsk={vi.fn()} onDelete={onDelete} onProposal={onProposal} window={{ open, onOpenChange: setOpen }} />
+      </ToastProvider>
+    );
+  }
+
+  it('the launcher opens the window; Esc minimises and keeps the conversation; close starts a new one', async () => {
+    const user = userEvent.setup();
+    render(<Chat state={{ ...COPILOT_STATE, conversation: chatWith(COPILOT_CARDS.leave.ask, COPILOT_CARDS.leave.card) }} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Ask the copilot' }));
+    const win = screen.getByRole('dialog', { name: 'Copilot' });
+    expect(win).toBeInTheDocument();
+    expect(screen.getByText('Apply casual leave for Divya Raghunathan')).toBeInTheDocument();
+    expect(screen.getByText(/Nothing is submitted until you confirm · 29 of 30 left this hour/)).toBeInTheDocument();
+    expect(within(win).getByRole('textbox')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Ask the copilot' }));
+    expect(screen.getByText('Apply casual leave for Divya Raghunathan')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close Copilot' }));
+    await user.click(screen.getByRole('button', { name: 'Ask the copilot' }));
+    expect(screen.queryByText('Apply casual leave for Divya Raghunathan')).toBeNull();
+  });
+
+  it('cards in the window are the compact card with the designed rows and the three buttons', async () => {
+    const onProposal = vi.fn().mockResolvedValue({ ...COPILOT_CARDS.leave.card, status: 'confirmed', message: 'Leave request sent for approval.' });
+    render(<Chat start state={{ ...COPILOT_STATE, conversation: chatWith(COPILOT_CARDS.leave.ask, COPILOT_CARDS.leave.card) }} onProposal={onProposal} />);
+    const card = screen.getByRole('region', { name: 'Prepared action' });
+    expect(card).toHaveAttribute('data-size', 'chat');
+    for (const f of ['Dates', 'Leave type', 'Balance after', 'Approver']) expect(screen.getByText(f)).toBeInTheDocument();
+    expect(screen.getByText(/Data used: Your leave balance · Holiday calendar, Chennai office/)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(onProposal).toHaveBeenCalledWith('k1', 'confirm');
+    await waitFor(() => expect(screen.getAllByText('Leave request sent for approval.').length).toBeGreaterThan(0));
+  });
+
+  it('negative: off for the company, nothing shows (no launcher); questions used up says so', async () => {
+    const { unmount } = render(<Chat state={COPILOT_OFF} />);
+    expect(screen.queryByRole('button', { name: 'Ask the copilot' })).toBeNull();
+    unmount();
+    render(<Chat start state={{ ...COPILOT_STATE, remaining: { hour: 0, day: 40 } }} />);
+    expect(screen.getByText('No questions left this hour')).toBeInTheDocument();
+  });
+
+  it('Delete conversation in the header menu asks first, then deletes', async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn().mockResolvedValue({});
+    render(<Chat start state={{ ...COPILOT_STATE, conversation: COPILOT_CHAT }} onDelete={onDelete} />);
+    await user.click(screen.getByRole('button', { name: 'Conversation options' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete conversation' }));
+    const ask = await screen.findByRole('dialog', { name: 'Delete this conversation?' });
+    await user.click(within(ask).getByRole('button', { name: 'Delete conversation' }));
+    await waitFor(() => expect(onDelete).toHaveBeenCalled());
   });
 });

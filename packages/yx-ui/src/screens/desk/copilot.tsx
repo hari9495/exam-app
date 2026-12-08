@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../../components/button';
 import { InlineAlert, Skeleton } from '../../components/feedback';
 import { AssistantPanel, useToast, type AssistantMessage } from '../../components/notify';
+import { ChatLauncher, ChatWindow } from '../../components/chat-window';
+import { MenuItem } from '../../components/menu';
 import { ConfirmDialog } from '../../components/overlay';
 import { CopilotActionCard } from '../platform-b/region-agent-screens';
 
@@ -62,6 +64,11 @@ export interface CopilotProps {
   onProposal?: (id: string, how: 'confirm' | 'cancel' | 'edit') => Promise<CopilotProposalView>;
   /** Edit: open the app's own form. */
   onOpen?: (href: string) => void;
+  /**
+   * The floating chat (founder 8 Dec 2026): a launcher at the bottom right and the chat window it opens. Without it the
+   * copilot shows in place (the Help drawer's tab). The caller keeps `open` so the window survives page changes.
+   */
+  window?: { open: boolean; onOpenChange: (open: boolean) => void };
 }
 
 const UNSURE: Record<string, string> = {
@@ -102,11 +109,14 @@ export function Copilot(props: CopilotProps) {
   const [error, setError] = useState<string | null>(null);
   const [noCredits, setNoCredits] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   useEffect(() => {
     setConversation(props.state?.conversation ?? null);
     setRemaining(props.state?.remaining ?? { hour: 0, day: 0 });
   }, [props.state]);
 
+  // The floating chat shows only when the copilot is on for the person (the caller leaves it out otherwise).
+  if (props.window && (props.loadError || !props.state?.on)) return null;
   if (props.loadError) return <InlineAlert tone="danger" title="The copilot did not load">{props.loadError}</InlineAlert>;
   if (!props.state) return <Skeleton height={240} />;
   const s = props.state;
@@ -151,9 +161,69 @@ export function Copilot(props: CopilotProps) {
     <CopilotActionCard
       key={p.id}
       action={{ title: p.title, changes: p.changes, dataUsed: p.dataUsed }}
+      compact={Boolean(props.window)}
       live={{ status: p.status, message: p.message, reason: p.reason, expiresText: `Confirm by ${timeOf(p.expiresAt)}`, busy: busy === p.id, onConfirm: () => void decide(p, 'confirm'), onCancel: () => void decide(p, 'cancel'), onEdit: () => void decide(p, 'edit') }}
     />
   );
+  const about = `Answers come from your own records, through your company's AI. It can prepare leave, attendance fixes, requests and draft claims, but nothing is submitted until you press Confirm. ${remaining.hour} of ${s.limits.hour} questions left this hour, ${remaining.day} of ${s.limits.day} today. Conversations are deleted ${s.keepDays} days after the last message. For how to use YukthiX, use Ask YukthiX.`;
+  const removeChat = async () => {
+    await props.onDelete(conversation!.id);
+    setConversation(null);
+    toast({ tone: 'success', title: 'Conversation deleted' });
+  };
+
+  if (props.window) {
+    const w = props.window;
+    const used = remaining.hour <= 0 || remaining.day <= 0;
+    return (
+      <>
+        <ChatLauncher label="Ask the copilot" open={w.open} onOpen={() => w.onOpenChange(true)} />
+        <ChatWindow
+          open={w.open}
+          onMinimise={() => w.onOpenChange(false)}
+          onClose={() => {
+            w.onOpenChange(false);
+            setConversation(null);
+          }}
+          title="Copilot"
+          placeholder="Ask about your leave, attendance, requests or policies"
+          messages={toPanel(messages, card)}
+          onSend={(t) => void send(t)}
+          generating={Boolean(pending)}
+          note={`Nothing is submitted until you confirm · ${remaining.hour} of ${s.limits.hour} left this hour`}
+          about={about}
+          menu={
+            <>
+              <MenuItem onSelect={() => setConversation(null)}>New conversation</MenuItem>
+              <MenuItem destructive disabled={!conversation} onSelect={() => setDeleting(true)}>
+                Delete conversation
+              </MenuItem>
+            </>
+          }
+          alert={
+            error ? (
+              <InlineAlert tone="danger" title="That did not work">{error}</InlineAlert>
+            ) : noCredits ? (
+              <InlineAlert tone="warning" title="No AI allowance left this month">You can still do this in the app; nothing you asked for is lost.</InlineAlert>
+            ) : used ? (
+              <InlineAlert tone="info" title={remaining.day <= 0 ? 'No questions left today' : 'No questions left this hour'}>
+                You have asked {remaining.day <= 0 ? `${s.limits.day} questions today` : `${s.limits.hour} questions this hour`}. You can still do it in the app.
+              </InlineAlert>
+            ) : undefined
+          }
+        />
+        <ConfirmDialog
+          open={deleting}
+          onOpenChange={setDeleting}
+          title="Delete this conversation?"
+          consequence="The questions and answers are deleted now and cannot be brought back. The record that you asked stays, without the words."
+          confirmLabel="Delete conversation"
+          destructive
+          onConfirm={removeChat}
+        />
+      </>
+    );
+  }
 
   return (
     <div className="yx-ops-stack">

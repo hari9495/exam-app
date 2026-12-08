@@ -891,15 +891,20 @@ export interface AssistantPanelProps {
   placeholder?: string;
   /** Which assistant answers (default "Ask YukthiX"; the company copilot says "Copilot"). */
   title?: string;
+  /** On a full page whose own title names the assistant: no second header inside the panel. */
+  hideHead?: boolean;
 }
 
-export function AssistantPanel({ messages, onSend, generating, onStop, onFeedback, preview, onClose, defaultDraft = '', placeholder = 'Ask about leave, pay or policies', title = 'Ask YukthiX' }: AssistantPanelProps) {
+export function AssistantPanel({ messages, onSend, generating, onStop, onFeedback, preview, onClose, defaultDraft = '', placeholder = 'Ask about leave, pay or policies', title = 'Ask YukthiX', hideHead }: AssistantPanelProps) {
   const [draft, setDraft] = useState(defaultDraft);
-  // The newest message stays in view.
+  // The newest question and its answer stay in view from the question's top: a long answer (a card to confirm) is
+  // read from its start, never shown only by its last lines.
   const logRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = logRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const asked = [...el.querySelectorAll<HTMLElement>('.yx-assistant__msg[data-role="user"]')].at(-1);
+    el.scrollTop = asked ? el.scrollTop + asked.getBoundingClientRect().top - el.getBoundingClientRect().top - parseFloat(getComputedStyle(el).paddingTop || '0') : el.scrollHeight;
   }, [messages.length, generating]);
   const send = () => {
     const text = draft.trim();
@@ -916,11 +921,13 @@ export function AssistantPanel({ messages, onSend, generating, onStop, onFeedbac
 
   return (
     <aside className="yx-assistant" aria-label={title}>
-      <header className="yx-assistant__head">
-        <h2 className="yx-assistant__title">{title}</h2>
-        <AiBadge />
-        {onClose && <IconButton icon={X} label="Close assistant" onClick={onClose} />}
-      </header>
+      {!hideHead && (
+        <header className="yx-assistant__head">
+          <h2 className="yx-assistant__title">{title}</h2>
+          <AiBadge />
+          {onClose && <IconButton icon={X} label="Close assistant" onClick={onClose} />}
+        </header>
+      )}
 
       <div ref={logRef} className="yx-assistant__log" role="log" aria-live="polite">
         <ol className="yx-assistant__list">

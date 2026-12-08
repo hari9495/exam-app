@@ -4,7 +4,7 @@ import { ArrowRight, Globe2, Lock, MessageSquare, Undo2 } from 'lucide-react';
 import { Button, Link } from '../../components/button';
 import { Icon } from '../../components/foundations';
 import { AiBadge, Badge, type BadgeTone } from '../../components/display';
-import { EmptyState, InlineAlert, NoAccessState } from '../../components/feedback';
+import { EmptyState, InlineAlert, NoAccessState, Pagination } from '../../components/feedback';
 import { DataTable, type TableColumn } from '../../components/table';
 import { FilterBar } from '../../components/filters';
 import { Card, DescriptionList, ObjectHeader, PageHeader } from '../../components/shell';
@@ -284,13 +284,15 @@ const CLOSED: Partial<Record<LiveCopilotAction['status'], string>> = {
   expired: 'This expired before it was confirmed. Nothing was submitted. Ask again, or do it in the app.',
 };
 
-export function CopilotActionCard({ action, live }: { action: CopilotAction; live: LiveCopilotAction }) {
-  return <ActionCard a={{ ...action, confirmed: live.status === 'confirmed' }} channel="web" live={live} />;
+/** `compact`: the card inside the floating chat window (about 350px wide): tighter, smaller buttons, same rows. */
+export function CopilotActionCard({ action, live, compact }: { action: CopilotAction; live: LiveCopilotAction; compact?: boolean }) {
+  return <ActionCard a={{ ...action, confirmed: live.status === 'confirmed' }} channel="web" live={live} compact={compact} />;
 }
 
-function ActionCard({ a, channel, live }: { a: CopilotAction; channel: 'web' | 'chat' | 'whatsapp'; live?: LiveCopilotAction }) {
+function ActionCard({ a, channel, live, compact }: { a: CopilotAction; channel: 'web' | 'chat' | 'whatsapp'; live?: LiveCopilotAction; compact?: boolean }) {
+  const size = compact ? 'sm' : undefined;
   return (
-    <section className="yxp-plan" data-compact aria-label="Prepared action">
+    <section className="yxp-plan" data-compact data-size={compact ? 'chat' : undefined} aria-label="Prepared action">
       <header className="yxp-plan__head">
         <h3 className="yxp-plan__title">{a.notAllowed ? 'Open the app to do this' : a.confirmed ? 'Submitted' : live && live.status !== 'proposed' && live.status !== 'running' ? (live.status === 'failed' ? 'Not done' : 'Closed') : 'Check and confirm'}</h3>
         <AiBadge />
@@ -327,9 +329,9 @@ function ActionCard({ a, channel, live }: { a: CopilotAction; channel: 'web' | '
             ) : (
               <>
                 <div className="yxp-plan__foot">
-                  <Button onClick={live.onCancel} disabled={live.busy}>Cancel</Button>
-                  <Button onClick={live.onEdit} disabled={live.busy}>Edit</Button>
-                  <Button variant="primary" onClick={live.onConfirm} loading={live.busy}>Confirm</Button>
+                  <Button size={size} onClick={live.onCancel} disabled={live.busy}>Cancel</Button>
+                  <Button size={size} onClick={live.onEdit} disabled={live.busy}>Edit</Button>
+                  <Button size={size} variant="primary" onClick={live.onConfirm} loading={live.busy}>Confirm</Button>
                 </div>
                 <p className="yxp-muted">Nothing is submitted until you confirm.{live.expiresText ? ` ${live.expiresText}.` : ''}</p>
               </>
@@ -418,9 +420,37 @@ export interface AgentAction {
 }
 
 // PLT-48
-export function AgentActionsLogScreen({ rows, persona = 'SA', state = 'ready', onRetry, live }: { rows: AgentAction[]; persona?: 'SA' | 'Aud'; state?: 'ready' | 'loading' | 'error' | 'no-access'; onRetry?: () => void; /** The live page: no Export or Undo until they are built (copilot part 4). */ live?: boolean }) {
+export function AgentActionsLogScreen({
+  rows,
+  persona = 'SA',
+  state = 'ready',
+  onRetry,
+  live,
+  paging,
+  onDates,
+}: {
+  rows: AgentAction[];
+  persona?: 'SA' | 'Aud';
+  state?: 'ready' | 'loading' | 'error' | 'no-access';
+  onRetry?: () => void;
+  /** The live page: no Export or Undo until they are built (copilot part 4). */
+  live?: boolean;
+  /** Item 9: the server's pages (the rows are one page). */
+  paging?: { page: number; pageSize: number; total: number; onPage: (page: number) => void };
+  /** Item 9: the Date filter, asked of the server (yyyy-mm-dd, the person's own days). Without it the rows are filtered here. */
+  onDates?: (range: { from: string | null; to: string | null }) => void;
+}) {
   const [filters, setFilters] = useState<FilterValue[]>([]);
-  const shown = rows.filter((r) => filters.every((f) => f.type !== 'multi' || !f.values.length || f.values.includes(f.key === 'channel' ? r.channel : r.confirmation)));
+  const dateOf = (list: FilterValue[]) => list.find((f): f is Extract<FilterValue, { type: 'date' }> => f.type === 'date');
+  const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  // shortcut: Channel and Confirmation filter the page on screen; send them to the server if the log grows past a few pages.
+  const shown = rows.filter((r) => filters.every((f) => (f.type === 'multi' ? !f.values.length || f.values.includes(f.key === 'channel' ? r.channel : r.confirmation) : f.type !== 'date' || Boolean(onDates) || ((!f.from || day(r.at) >= f.from) && (!f.to || day(r.at) <= f.to)))));
+  const setAll = (next: FilterValue[]) => {
+    const was = dateOf(filters);
+    const now = dateOf(next);
+    setFilters(next);
+    if (onDates && `${was?.from}|${was?.to}` !== `${now?.from}|${now?.to}`) onDates({ from: now?.from ?? null, to: now?.to ?? null });
+  };
   const cols: TableColumn<AgentAction>[] = [
     { key: 'at', header: 'When', type: 'date', value: (r) => r.at, render: (r) => `${formatDate(r.at)}, ${r.at.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` },
     { key: 'person', header: 'Person (confirmed by)', type: 'person', value: (r) => r.person, person: (r) => ({ name: r.person }) },
@@ -452,20 +482,22 @@ export function AgentActionsLogScreen({ rows, persona = 'SA', state = 'ready', o
           onRetry={onRetry ?? (() => {})}
           rowButtons={persona === 'SA' && !live ? (r) => (r.undoable && r.result === 'Done' ? <ConfirmDialog trigger={<Button size="sm" icon={Undo2}>Undo</Button>} title={`Undo “${r.action}”?`} consequence="The prepared request is withdrawn if it is still pending. The person is told." confirmLabel="Undo" onConfirm={() => {}} /> : null) : undefined}
           filtered={filters.length > 0}
-          onClearFilters={() => setFilters([])}
+          onClearFilters={() => setAll([])}
           empty={<EmptyState title="No agent actions yet." description="Actions appear here when people confirm what an assistant prepared." />}
           toolbar={
             <FilterBar
               fields={[
                 { key: 'channel', label: 'Channel', type: 'multi', options: ['Web', 'Mobile', 'Teams', 'Slack', 'WhatsApp'].map((v) => ({ value: v, label: v })) },
                 { key: 'conf', label: 'Confirmation', type: 'multi', options: ['Confirmed', 'Cancelled', 'Plan approved', 'Sent to app', 'Expired'].map((v) => ({ value: v, label: v })) },
+                { key: 'at', label: 'Date', type: 'date' },
               ]}
               value={filters}
-              onChange={setFilters}
+              onChange={setAll}
             />
           }
         />
       )}
+      {state === 'ready' && paging && paging.total > paging.pageSize && <Pagination page={paging.page} pageSize={paging.pageSize} total={paging.total} pageSizes={[paging.pageSize]} onPageChange={paging.onPage} />}
     </SettingsFrame>
   );
 }
