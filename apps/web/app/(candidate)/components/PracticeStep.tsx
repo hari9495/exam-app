@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Editor from '@monaco-editor/react';
-import { CandidateButton } from './CandidateButton';
+import { Button } from '@yukthix/ui';
 
 const PRACTICE_MCQ_OPTIONS = ['10', '12', '14'] as const;
 const PRACTICE_CODE_STARTER = 'function sum(a, b) {\n  // try it out — this isn\'t graded\n  return a + b;\n}\n';
@@ -68,10 +68,10 @@ export function PracticeStep({ onDone }: { onDone: () => void }) {
       </div>
 
       <div className="flex justify-between">
-        <CandidateButton variant="secondary" onClick={onDone}>
-          Skip practice
-        </CandidateButton>
-        <CandidateButton onClick={onDone}>Continue</CandidateButton>
+        <Button onClick={onDone}>Skip practice</Button>
+        <Button variant="primary" onClick={onDone}>
+          Continue
+        </Button>
       </div>
     </div>
   );
