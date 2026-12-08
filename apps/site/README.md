@@ -37,6 +37,8 @@ Demo requests are stored by the API and emailed to `LEADS_NOTIFICATION_EMAIL`.
 
 - Competitor prices in `lib/compare.ts` (greytHR, HROne), checked 4 Dec 2026 on their own pricing pages. Recheck each figure and update `CHECKED_ON` before launch and after any change on their side; comparison claims must be true and dated. `npm test` fails if YukthiX stops being cheaper in any row shown.
 
+**Launch blocker (founder, 8 Dec 2026: "we will do it later"). The site must not go public until every item below is done.**
+
 These lines are on the site and were checked against the code on 8 Dec 2026. Please confirm the service promises yourself:
 
 - Assess: "Coding questions in 8 languages" and "Two reviewers before a result is cancelled" match the built code; slot booking is not claimed.
