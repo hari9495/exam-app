@@ -7,7 +7,7 @@ import { isRetryableError, withRetry } from '../retry';
 import { reportClientError } from '../client-error-reporter';
 import { enqueue, loadQueue, saveQueue, settle, type AnswerQueue } from '../answer-queue';
 import type { CandidateBrand, LiveMyTest, LiveReuseOffer } from '@yukthix/ui/assessments';
-import { AttemptCurrent, ProctoringEventType, CandidateLeaderboardResponse, AnswerTelemetry, AnswerFile } from '../types';
+import { AttemptCurrent, ProctoringEventType, AnswerTelemetry, AnswerFile } from '../types';
 
 const ANSWER_DEBOUNCE_MS = 800;
 
@@ -469,20 +469,6 @@ export function useFaceEnrolment() {
     // backoff would hold a candidate on the welcome screen for seconds over a recording that is
     // explicitly best-effort. One attempt, then let them in.
     retry: false,
-  });
-}
-
-export function useLeaderboard(enabled: boolean) {
-  const { accessToken } = useCandidateAuth();
-  return useQuery<CandidateLeaderboardResponse>({
-    queryKey: ['attempt', 'leaderboard'],
-    queryFn: () => candidateApiFetch('/attempt/leaderboard', {}, accessToken ?? undefined),
-    enabled: Boolean(accessToken) && enabled,
-    // 30s, matched to the /attempt/current poll. At 5s this was ~70% of all
-    // steady-state server load for a large cohort (12 req/min/candidate =
-    // ~200 req/s at 1000), and second-by-second rankings mid-exam aren't
-    // worth that cost. See ADO #6827.
-    refetchInterval: 30_000,
   });
 }
 

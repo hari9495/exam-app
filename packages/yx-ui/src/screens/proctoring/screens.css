@@ -143,3 +143,5 @@
 
 /* AS-6 (answer 2237): the company privacy notice keeps its own line breaks. */
 .yx-prc-notice-text { white-space: pre-wrap; }
+/* W-020: a company notice keeps its own line breaks. */
+.yx-prc-prewrap { white-space: pre-line; }

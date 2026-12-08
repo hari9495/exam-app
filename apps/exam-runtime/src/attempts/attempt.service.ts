@@ -26,7 +26,6 @@ import { QuotaService } from '../billing/quota.service';
 import { ApiInternalClient } from '../api-internal-client/api-internal.client';
 import { AttemptSettlementService, PauseReason, SettlementExam } from '../grading/attempt-settlement.service';
 import { MonitoringGateway } from '../monitoring/monitoring.gateway';
-import { LeaderboardService, AUTO_GRADABLE_QUESTION_TYPES, CandidateLeaderboardResponse } from '../leaderboard/leaderboard.service';
 import { CandidateSession } from '../candidate-auth/current-candidate.decorator';
 import { AnswerDto, SurveyDto } from './dto/answer.dto';
 import { runnerSetting } from './runner-settings';
@@ -410,7 +409,6 @@ export class AttemptService {
     private readonly pistonClient: PistonClient,
     private readonly pistonRuntimes: PistonRuntimesService,
     private readonly runLimiter: RunLimiter,
-    private readonly leaderboardService: LeaderboardService,
     private readonly audit: AuditService,
     private readonly blobStorage: BlobStorageService,
     private readonly aiApiKeyResolver: AiApiKeyResolverService,
@@ -789,7 +787,7 @@ export class AttemptService {
   ): Promise<{ questionId: string; selectedOptionIds: string[]; answerText: string | null; isMarkedForReview: boolean; stale?: boolean }> {
     const { organizationId, exam, invitation } = await this.resolveContext(session.invitationId);
 
-    const { response, isAutoGradable } = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: false }, async (tx) => {
+    const response = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: false }, async (tx) => {
       const attempt = await tx.attempt.findUnique({ where: { invitationId: invitation.id } });
       if (!attempt) {
         throw new NotFoundException('No attempt has been started');
@@ -810,10 +808,7 @@ export class AttemptService {
       const savedAt = dto.clientSavedAt ? new Date(Math.min(new Date(dto.clientSavedAt).getTime(), Date.now())) : new Date();
       const existing = await tx.answer.findUnique({ where: { attemptId_questionId: { attemptId: settled.id, questionId: dto.questionId } } });
       if (dto.clientSavedAt && existing?.clientSavedAt && existing.clientSavedAt > savedAt) {
-        return {
-          response: { questionId: dto.questionId, selectedOptionIds: JSON.parse(existing.selectedOptionIdsJson) as string[], answerText: existing.answerText, isMarkedForReview: existing.isMarkedForReview, stale: true },
-          isAutoGradable: false,
-        };
+        return { questionId: dto.questionId, selectedOptionIds: JSON.parse(existing.selectedOptionIdsJson) as string[], answerText: existing.answerText, isMarkedForReview: existing.isMarkedForReview, stale: true };
       }
       const stamp = { questionVersion: question.version, clientSavedAt: savedAt };
 
@@ -843,10 +838,7 @@ export class AttemptService {
             ...telemetryPatch,
           },
         });
-        return {
-          response: { questionId: dto.questionId, selectedOptionIds: [], answerText: dto.answerText ?? null, isMarkedForReview },
-          isAutoGradable: false,
-        };
+        return { questionId: dto.questionId, selectedOptionIds: [], answerText: dto.answerText ?? null, isMarkedForReview };
       }
 
       if (question.type === 'essay') {
@@ -869,10 +861,7 @@ export class AttemptService {
             ...stamp,
           },
         });
-        return {
-          response: { questionId: dto.questionId, selectedOptionIds: [], answerText: dto.answerText ?? null, isMarkedForReview },
-          isAutoGradable: false,
-        };
+        return { questionId: dto.questionId, selectedOptionIds: [], answerText: dto.answerText ?? null, isMarkedForReview };
       }
 
       if (answerFilePolicyFor(question.type)) {
@@ -884,10 +873,7 @@ export class AttemptService {
           create: { attemptId: settled.id, questionId: dto.questionId, selectedOptionIdsJson: JSON.stringify([]), isMarkedForReview, ...stamp },
           update: { isMarkedForReview, answeredAt: new Date(), ...stamp },
         });
-        return {
-          response: { questionId: dto.questionId, selectedOptionIds: [], answerText: null, isMarkedForReview },
-          isAutoGradable: false,
-        };
+        return { questionId: dto.questionId, selectedOptionIds: [], answerText: null, isMarkedForReview };
       }
 
       // An empty selection means "no answer yet, possibly just toggling markedForReview" — skip option validation.
@@ -912,21 +898,8 @@ export class AttemptService {
         },
       });
 
-      return {
-        response: { questionId: dto.questionId, selectedOptionIds: dto.selectedOptionIds, answerText: null, isMarkedForReview },
-        isAutoGradable: AUTO_GRADABLE_QUESTION_TYPES.includes(question.type),
-      };
+      return { questionId: dto.questionId, selectedOptionIds: dto.selectedOptionIds, answerText: null, isMarkedForReview };
     });
-
-    // computeRecruiterView opens its own tenantPrisma.forTenant(...) transaction — this must only
-    // fire after the outer transaction above has fully resolved (committed), not from inside its
-    // callback, or it risks a nested transaction reading stale/uncommitted data. Fire-and-forget so
-    // it never delays the response to the candidate.
-    if (isAutoGradable) {
-      void this.broadcastLeaderboard(organizationId, exam.id).catch((error) =>
-        this.logger.error('Failed to broadcast leaderboard update', error as Error),
-      );
-    }
 
     return response;
   }
@@ -1843,35 +1816,6 @@ export class AttemptService {
     return { status };
   }
 
-  async getLeaderboard(session: CandidateSession): Promise<CandidateLeaderboardResponse> {
-    const { organizationId, exam, invitation } = await this.resolveContext(session.invitationId);
-    const attempt = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: false }, (tx) =>
-      tx.attempt.findUnique({ where: { invitationId: invitation.id }, include: { result: true } }),
-    );
-    // Live, in-exam ranking stays always-on (accepted trade-off from the original Live
-    // Leaderboard design). Once the attempt is no longer live, this is post-submission
-    // result data -- only show it if the exam's feedback level already permits the
-    // candidate to see their own score, mirroring buildFeedback()'s enforcement.
-    const isLive = !attempt || attempt.status === 'in_progress' || attempt.status === 'paused' || attempt.status === 'blocked';
-    const canSeeOwnScore = exam.feedbackVisibility === 'score' || exam.feedbackVisibility === 'breakdown';
-    // A withheld result (manual-release mode, not yet released) must not leak via the leaderboard
-    // either -- same release gate as buildFeedback().
-    const released =
-      attempt?.result?.releaseOverride === 'released'
-        ? true
-        : attempt?.result?.releaseOverride === 'held'
-          ? false
-          : exam.resultsReleaseMode !== 'manual';
-    if (!isLive && (!canSeeOwnScore || !released)) {
-      return { you: null, top: [] };
-    }
-    if (!isLive && attempt) {
-      const integrity = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: false }, (tx) => integrityState(tx, attempt.id));
-      if (integrity.held || integrity.invalidated) return { you: null, top: [] };
-    }
-    return this.leaderboardService.computeCandidateView({ organizationId, isSuperAdmin: false }, exam.id, invitation.id);
-  }
-
   async webcamResume(session: CandidateSession): Promise<{ status: string }> {
     const { organizationId, invitation } = await this.resolveContext(session.invitationId);
 
@@ -2431,10 +2375,6 @@ export class AttemptService {
     return { status: 'settled', visibility, passFail, percentage, sections, certificateAvailable };
   }
 
-  private async broadcastLeaderboard(organizationId: string, examId: string): Promise<void> {
-    const rows = await this.leaderboardService.computeRecruiterView({ organizationId, isSuperAdmin: false }, examId);
-    this.monitoringGateway.emitLeaderboardUpdate(examId, rows);
-  }
 }
 
 /** Answer 2270: the candidate's face checks per face-check pause. */

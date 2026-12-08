@@ -163,7 +163,7 @@ describe('useExamMonitoring', () => {
     act(() => result.current.refresh());
 
     // Re-joining a room the socket is already in is a no-op server-side, and the gateway
-    // answers join-exam with a fresh roster/alerts/leaderboard to this client -- so this is
+    // answers join-exam with a fresh roster/alerts to this client -- so this is
     // the whole refresh, with no reconnect and no blanked view.
     const joinsAfterRefresh = socket.emit.mock.calls.filter((call) => call[0] === 'join-exam').length;
     expect(joinsAfterRefresh).toBe(joinsAfterConnect + 1);
@@ -384,19 +384,15 @@ describe('useExamMonitoring', () => {
     expect(result.current.alerts[0].attemptId).toBe('a1');
   });
 
-  it('updates leaderboard state on leaderboard:snapshot and leaderboard:update', async () => {
+  it('keeps no leaderboard (founder): the hook has no leaderboard and ignores leaderboard events', async () => {
     const socket = createMockSocket();
     (io as jest.Mock).mockReturnValue(socket);
 
     const { result } = renderHook(() => useExamMonitoring('exam-1'));
     await waitFor(() => expect(io).toHaveBeenCalled());
     act(() => socket.trigger('connect'));
-
     act(() => socket.trigger('leaderboard:snapshot', [{ rank: 1, candidateId: 'c1', candidateName: 'Alice', correctCount: 2 }]));
-    expect(result.current.leaderboard).toEqual([{ rank: 1, candidateId: 'c1', candidateName: 'Alice', correctCount: 2 }]);
-
-    act(() => socket.trigger('leaderboard:update', [{ rank: 1, candidateId: 'c2', candidateName: 'Bob', correctCount: 3 }]));
-    expect(result.current.leaderboard).toEqual([{ rank: 1, candidateId: 'c2', candidateName: 'Bob', correctCount: 3 }]);
+    expect(result.current).not.toHaveProperty('leaderboard');
   });
 
   it('surfaces a join-exam error via joinError', async () => {

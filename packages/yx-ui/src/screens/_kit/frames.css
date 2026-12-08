@@ -47,7 +47,12 @@ body:has(.yx-phone) .yx-sheet { max-width: calc(var(--yx-space-16) * 6 + var(--y
 @media (max-width: 767px) {
   .yx-portal__head, .yx-portal__body { padding: var(--yx-space-4); }
   .yx-portal__nav { order: 3; flex-basis: 100%; } /* menu on its own row under the tenant name */
+  /* W-020: at 375px the tenant, portal name, user and Accessibility stay on one row; the portal name gives way (ellipsis). */
+  .yx-portal__head { column-gap: var(--yx-space-3); }
+  .yx-portal__name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .yx-portal__user { max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+.yx-portal__nav:empty { display: none; }
 
 /* Kiosk */
 .yx-kiosk { min-height: 100vh; display: flex; flex-direction: column; background: var(--yx-color-bg-page); color: var(--yx-color-text); font-size: var(--yx-text-lg); }

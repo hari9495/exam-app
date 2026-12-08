@@ -7,7 +7,7 @@ import { AuthFrame } from '@yukthix/ui/auth';
 import { apiFetch } from '../../lib/api-client';
 import { useAuth } from '../../lib/auth-context';
 
-// The YukthiX 404 under /yx (the root global-not-found is Prudent Hire's): the public YukthiX frame, a way home, and for
+// The YukthiX 404 under /yx (the root global-not-found is the plain one outside /yx): the public YukthiX frame, a way home, and for
 // a signed-in person the reference support can look up (answer 947; it records only the address they opened).
 export default function YxNotFound() {
   const { accessToken } = useAuth();

@@ -339,7 +339,7 @@ export class PublicApplicationsService {
         ].join('\n'),
       )
       .join('\n');
-    return `<?xml version="1.0" encoding="utf-8"?>\n<source>\n  <publisher>Prudent Hire</publisher>\n${entries}\n</source>\n`;
+    return `<?xml version="1.0" encoding="utf-8"?>\n<source>\n  <publisher>YukthiX</publisher>\n${entries}\n</source>\n`;
   }
 
   private readonly JOB_FEED_SELECT = {

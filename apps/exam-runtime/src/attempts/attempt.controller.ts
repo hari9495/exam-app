@@ -270,11 +270,6 @@ export class AttemptController {
     return this.attemptService.analyzeScreenCapture(candidate, dto);
   }
 
-  @Get('leaderboard')
-  getLeaderboard(@CurrentCandidate() candidate: CandidateSession) {
-    return this.attemptService.getLeaderboard(candidate);
-  }
-
   @Get('code-languages')
   getCodeLanguages() {
     return this.attemptService.getCodeLanguages();

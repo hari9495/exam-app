@@ -24,7 +24,6 @@ jest.mock('../../../lib/hooks/useAttempt', () => ({
   useRunCode: jest.fn(),
   useWebcamResume: jest.fn(),
   useAckFaceWarning: jest.fn(),
-  useLeaderboard: jest.fn(),
   useCodeLanguages: jest.fn(),
   useReportProctoringEvent: jest.fn(() => jest.fn()),
   useScreenShareState: jest.fn(),
@@ -224,7 +223,6 @@ describe('CandidateExamPage', () => {
     (useWebcamResume as jest.Mock).mockReturnValue({ mutate: jest.fn(), isPending: false, isError: false });
     (useAckFaceWarning as jest.Mock).mockReturnValue({ mutate: jest.fn(), isPending: false });
     (useCodeLanguages as jest.Mock).mockReturnValue({ data: [], isLoading: true });
-    jest.spyOn(useAttemptModule, 'useLeaderboard').mockReturnValue({ data: { you: { rank: 3, correctCount: 2 }, top: [] }, isLoading: false } as any);
     (useScreenShareState as jest.Mock).mockReturnValue({ mutate: jest.fn(), isPending: false });
     (useScreenCapture as jest.Mock).mockReturnValue({ active: false, error: null, requestShare: jest.fn(), capture: jest.fn(() => null) });
   });
@@ -955,9 +953,8 @@ describe('CandidateExamPage', () => {
     expect(screen.getByText(/^Section 1 of 2: Section One$/)).toBeInTheDocument();
   });
 
-  // The candidate-facing leaderboard was removed at the client's request, so there is no
-  // longer a rank widget on the exam page. The recruiter's own Leaderboard tab is separate
-  // and unaffected.
+  // The candidate-facing leaderboard was removed at the client's request, and the founder wants none at all: the
+  // engine no longer serves one either (its negative test is in the exam-runtime runner e2e).
   it('does not show a leaderboard rank to the candidate', () => {
     render(<CandidateExamPage />);
 
@@ -1026,13 +1023,8 @@ describe('CandidateExamPage', () => {
     expect(screen.getByRole('img', { name: 'Bar chart, August highest' })).toBeInTheDocument();
   });
 
-  // Was 'stops leaderboard polling while paused' -- obsolete now that the candidate-facing
-  // leaderboard is gone: nothing polls it from this page at all.
-  it('never polls the leaderboard from the candidate exam page', () => {
-    const leaderboardSpy = jest.spyOn(useAttemptModule, 'useLeaderboard');
-    render(<CandidateExamPage />);
-
-    expect(leaderboardSpy).not.toHaveBeenCalled();
+  it('the candidate client has no leaderboard call at all', () => {
+    expect((useAttemptModule as Record<string, unknown>).useLeaderboard).toBeUndefined();
   });
 
   it('auto-selects the language and shows the editor immediately for a fixed single-language question', () => {

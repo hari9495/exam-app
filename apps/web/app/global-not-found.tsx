@@ -2,7 +2,7 @@ import Link from 'next/link';
 import './globals.css';
 import { ErrorScreen } from '../components/ErrorScreen';
 
-export const metadata = { title: 'Page not found | Prudent Hire' };
+export const metadata = { title: 'Page not found | YukthiX' };
 
 /**
  * The 404 for URLs that match no route at all — the only kind of 404 this app actually produces,
@@ -22,7 +22,7 @@ export default function GlobalNotFound() {
               href="/"
               className="rounded-lg bg-ink px-4 py-2 font-body text-sm font-semibold text-paper transition-opacity hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ink/30"
             >
-              Back to Prudent Hire
+              Back to YukthiX
             </Link>
           }
         />

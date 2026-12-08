@@ -38,13 +38,13 @@ describe('useDocumentBranding', () => {
     seedNextIconLink();
     renderHook(() => useDocumentBranding(null, null));
 
-    expect(document.title).toBe('Prudent Hire');
+    expect(document.title).toBe('YukthiX');
     expect(iconLink()!.getAttribute('href')).toBe('/icon.png');
   });
 
   it('treats an empty name as unbranded rather than blanking the tab', () => {
     renderHook(() => useDocumentBranding('', null));
-    expect(document.title).toBe('Prudent Hire');
+    expect(document.title).toBe('YukthiX');
   });
 
   it('does not append another icon link when one already exists', () => {
@@ -104,7 +104,7 @@ describe('useDocumentBranding', () => {
     const { rerender } = renderHook(() => useDocumentBranding('Acme Corp', 'https://blob.example/acme.png'));
     expect(document.title).toBe('Acme Corp');
 
-    document.title = 'Prudent Hire'; // what the router does on navigate
+    document.title = 'YukthiX'; // what the router does on navigate
     mockPathname = '/exams';
     rerender();
 
@@ -120,7 +120,7 @@ describe('useDocumentBranding', () => {
 
     rerender({ n: null, l: null });
 
-    expect(document.title).toBe('Prudent Hire');
+    expect(document.title).toBe('YukthiX');
     expect(iconLink()!.getAttribute('href')).toBe('/icon.png');
   });
 });

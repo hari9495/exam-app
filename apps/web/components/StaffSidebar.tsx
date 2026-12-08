@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { SkipToContent } from './SkipToContent';
 import clsx from 'clsx';
 import { Menu, X, type LucideIcon } from 'lucide-react';
-import { PrudentMark } from './PrudentMark';
+import { Logo } from '@yukthix/ui';
 
 export interface StaffNavItem {
   href: string;
@@ -134,7 +134,7 @@ export function StaffSidebar({ navItems, pathname, orgName, orgLogoUrl, orgIniti
           })}
         </ul>
         <div className="flex h-16 shrink-0 items-center justify-end px-4">
-          <PrudentMark className="h-8 aspect-100/148 text-white/20" />
+          <Logo size="sm" tone="inverse" />
         </div>
       </nav>
     </>

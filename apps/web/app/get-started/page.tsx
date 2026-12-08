@@ -52,7 +52,7 @@ export default function GetStartedPage() {
       <AuthPageLayout
         title="Get Started"
         panelHeading="Automate Early Screens."
-        panelCopy="Focus human judgment on what matters. Prudent Hire runs the first round end to end, so your panel only meets the candidates worth meeting."
+        panelCopy="Focus human judgment on what matters. YukthiX runs the first round end to end, so your panel only meets the candidates worth meeting."
         panelHighlights={HIGHLIGHTS}
       >
         {submitted ? (

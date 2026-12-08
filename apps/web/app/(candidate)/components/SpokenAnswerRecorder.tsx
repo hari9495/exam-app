@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Square, Trash2 } from 'lucide-react';
-import { CandidateButton } from './CandidateButton';
+import { Button } from '@yukthix/ui';
 import type { AnswerFile } from '../../../lib/types';
 
 // Fixed global policy — mirrors ANSWER_AUDIO_* in the exam-runtime attempt.service.ts. The server
@@ -177,14 +177,9 @@ export function SpokenAnswerRecorder({ existing, disabled, uploading, onUpload, 
         <div className="flex flex-col gap-2 rounded-md border border-candidate-border bg-candidate-bg p-3">
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs font-medium text-candidate-text-secondary">Your recording</span>
-            <button
-              type="button"
-              onClick={() => onRemove(existing.id)}
-              disabled={busy || recording}
-              className="inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium text-candidate-text-secondary hover:bg-candidate-border/40 disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Remove
-            </button>
+            <Button size="sm" icon={Trash2} onClick={() => onRemove(existing.id)} disabled={busy || recording}>
+              Remove
+            </Button>
           </div>
           {existing.url ? (
             <audio controls preload="metadata" src={existing.url} className="w-full" />
@@ -199,19 +194,13 @@ export function SpokenAnswerRecorder({ existing, disabled, uploading, onUpload, 
 
       <div className="flex flex-wrap items-center gap-3">
         {recording ? (
-          <CandidateButton variant="secondary" onClick={stopRecording}>
-            <span className="inline-flex items-center gap-1.5">
-              <Square className="h-3.5 w-3.5" aria-hidden="true" />
-              Stop
-            </span>
-          </CandidateButton>
+          <Button icon={Square} onClick={stopRecording}>
+            Stop
+          </Button>
         ) : (
-          <CandidateButton onClick={startRecording} disabled={busy}>
-            <span className="inline-flex items-center gap-1.5">
-              <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-              {existing ? 'Re-record' : 'Record'}
-            </span>
-          </CandidateButton>
+          <Button variant="primary" icon={Mic} onClick={startRecording} disabled={busy}>
+            {existing ? 'Re-record' : 'Record'}
+          </Button>
         )}
         {recording ? (
           <span className="inline-flex items-center gap-1.5 text-sm tabular-nums text-candidate-text-secondary">

@@ -42,7 +42,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
               Something went wrong
             </div>
             <h1 style={{ fontSize: '28px', fontWeight: 700, letterSpacing: '-0.02em', color: '#1b2530', margin: 0 }}>
-              Prudent Hire didn&rsquo;t load.
+              YukthiX didn&rsquo;t load.
             </h1>
             <p style={{ marginTop: '0.75rem', fontSize: '14px', lineHeight: 1.6, color: '#5c6875' }}>
               The problem has been logged. Reloading usually clears it.

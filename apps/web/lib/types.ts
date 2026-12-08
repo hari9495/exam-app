@@ -1810,38 +1810,6 @@ export interface ProctoringFlag {
   occurredAt: string;
 }
 
-export interface RecruiterLeaderboardRow {
-  rank: number;
-  candidateId: string;
-  candidateName: string;
-  correctCount: number;
-  totalAutoGradableQuestions: number;
-  status: string;
-  timeTakenSeconds: number;
-  /** Null once the attempt has finished -- there is no "time left" for it anymore. */
-  remainingSeconds: number | null;
-  /** Null until a Result exists (still in progress, or awaiting manual grading of a
-   *  code question). */
-  score: number | null;
-  maxScore: number | null;
-  percentage: number | null;
-  passFail: 'pass' | 'fail' | null;
-  /** "Scored better than N% of participants", 0-100. */
-  percentile: number;
-}
-
-export interface CandidateLeaderboardRow {
-  rank: number;
-  correctCount: number;
-  label: string;
-  isYou: boolean;
-}
-
-export interface CandidateLeaderboardResponse {
-  you: { rank: number; correctCount: number } | null;
-  top: CandidateLeaderboardRow[];
-}
-
 export interface PendingGradingCodeQuestion {
   questionId: string;
   /** 'code' | 'essay' | 'file_upload' — code renders monospace, essay as prose, file_upload as links. */

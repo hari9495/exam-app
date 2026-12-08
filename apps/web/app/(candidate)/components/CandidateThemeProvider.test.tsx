@@ -1,45 +1,25 @@
 import { render, screen } from '@testing-library/react';
-import { usePathname } from 'next/navigation';
 import { useAttemptQuery } from '../../../lib/hooks/useAttempt';
 import { CandidateThemeProvider } from './CandidateThemeProvider';
 
-jest.mock('next/navigation', () => ({ usePathname: jest.fn() }));
 jest.mock('../../../lib/hooks/useAttempt', () => ({ useAttemptQuery: jest.fn() }));
 
+// W-020: the designed screens carry the company in their own header; this sets only the colour and the tab title.
 describe('CandidateThemeProvider', () => {
-  beforeEach(() => {
-    (usePathname as jest.Mock).mockReturnValue('/welcome');
+  it('sets the company colour and the tab title, and adds no header bar of its own', () => {
+    (useAttemptQuery as jest.Mock).mockReturnValue({ data: { organizationName: 'Acme Corp', organizationLogoUrl: 'https://cdn.example.com/logo.png', organizationPrimaryColor: '#0a7f3f' } });
+    const { container } = render(<CandidateThemeProvider>content</CandidateThemeProvider>);
+    expect(screen.getByText('content')).toBeInTheDocument();
+    expect(screen.queryByText('Acme Corp')).not.toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect((container.firstChild as HTMLElement).style.getPropertyValue('--color-candidate-primary')).toBe('#0a7f3f');
+    expect(document.title).toBe('Acme Corp');
   });
 
-  it('shows the org name and logo in the header bar when branding is available', () => {
-    (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { organizationName: 'Acme Corp', organizationLogoUrl: 'https://cdn.example.com/logo.png' },
-    });
-
-    render(<CandidateThemeProvider>content</CandidateThemeProvider>);
-
-    expect(screen.getByText('Acme Corp')).toBeInTheDocument();
-    expect(screen.getByAltText('Acme Corp logo')).toHaveAttribute('src', 'https://cdn.example.com/logo.png');
-  });
-
-  it('falls back to the default Prudent Hire name and logo when no org branding is set', () => {
+  it('negative: with no company branding, no colour is set and the tab says YukthiX (answer 3211)', () => {
     (useAttemptQuery as jest.Mock).mockReturnValue({ data: undefined });
-
-    render(<CandidateThemeProvider>content</CandidateThemeProvider>);
-
-    expect(screen.getByText('Prudent Hire')).toBeInTheDocument();
-    expect(screen.getByAltText('Prudent Hire')).toHaveAttribute('src', '/logo.png');
-  });
-
-  it('uses the same header treatment on the exam page as every other candidate page', () => {
-    (usePathname as jest.Mock).mockReturnValue('/exam');
-    (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { organizationName: 'Acme Corp', organizationLogoUrl: 'https://cdn.example.com/logo.png' },
-    });
-
-    render(<CandidateThemeProvider>content</CandidateThemeProvider>);
-
-    expect(screen.getByText('Acme Corp')).toBeInTheDocument();
-    expect(screen.getByAltText('Acme Corp logo')).toHaveClass('h-8', 'w-8');
+    const { container } = render(<CandidateThemeProvider>content</CandidateThemeProvider>);
+    expect((container.firstChild as HTMLElement).getAttribute('style')).toBeNull();
+    expect(document.title).toBe('YukthiX');
   });
 });
