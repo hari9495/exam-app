@@ -16692,6 +16692,27 @@ model MetricVersion {
   @@map("metric_versions")
 }
 
+/// Report builder part 6: month-end facts for headcount-type figures, one row per employment and day (scope applies at
+/// read). Kept in step by the report_snapshots_stale triggers on employments and employee_assignments; rebuilt nightly.
+model ReportSnapshot {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  source           String   @db.VarChar(20)
+  day              DateTime @db.Date
+  employmentId     String   @map("employment_id") @db.Uuid
+  employeeId       String   @map("employee_id") @db.Uuid
+  legalEntityId    String?  @map("legal_entity_id") @db.Uuid
+  departmentId     String?  @map("department_id") @db.Uuid
+  locationId       String?  @map("location_id") @db.Uuid
+  gradeId          String?  @map("grade_id") @db.Uuid
+  employmentTypeId String?  @map("employment_type_id") @db.Uuid
+  takenAt          DateTime @default(now()) @map("taken_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, id], map: "report_snapshots_org_id_key")
+  @@unique([organizationId, source, day, employmentId], map: "report_snapshots_day_key")
+  @@map("report_snapshots")
+}
+
 /// Report builder part 3: the people a figure result counted (a sketch of keyed hashes), per viewer, for differencing.
 model AnalyticsShownSet {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

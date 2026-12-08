@@ -131,6 +131,8 @@ export interface LiveReportBuilder {
     state: "idle" | "loading" | "ready" | "error" | "refused";
     data: ReportResult | null;
     message?: string;
+    /** Part 6: a large run is running in the background (the planner queued it); shown while loading. */
+    queued?: boolean;
   };
   /** The saved report open in the builder (null: a new one). */
   saved: SavedReportInfo | null;
@@ -563,6 +565,13 @@ export function LiveReportBuilderScreen({ live }: { live: LiveReportBuilder }) {
           description="Try again."
           onRetry={live.onRun}
         />
+      ) : r.state === "loading" && r.queued ? (
+        <div className="yx-prc-stack">
+          <InlineAlert tone="info" title="This report is large, so it runs in the background">
+            It shows here when it is ready, usually within a few minutes. Keep this page open.
+          </InlineAlert>
+          <Skeleton height={200} />
+        </div>
       ) : !d ? (
         <Skeleton height={260} />
       ) : (

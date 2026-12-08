@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -55,6 +56,10 @@ import { calcLookup, keysOf } from "./calc-metrics.store";
 import { objectMetrics } from "./object-sources";
 import { CustomObjectsService } from "../custom-objects/custom-objects.service";
 import { toCsv, toXlsx } from "../expenses/reports.service";
+import { randomUUID } from "crypto";
+import { Queue } from "bullmq";
+import { QUEUED_STATEMENT_MS, QUEUED_TX_MS, SCREEN_STATEMENT_MS, SCREEN_TX_MS, TOO_LARGE, QueueRun, limitStatements, plannerDb, refusedSize, runSize, tooSlow } from "./reports-db";
+import { KEEP_RUN_S, REPORT_RUNS_QUEUE, type ReportRunJob, type ReportRunOutcome } from "./report-runs.queue";
 import {
   LIMITS,
   REPORT_SCOPE_KEYS,
@@ -150,6 +155,7 @@ export class ReportsService {
     private readonly crypto: OrgSecretsCryptoService,
     private readonly shown: ShownSetsService,
     private readonly objects: CustomObjectsService,
+    @Inject(REPORT_RUNS_QUEUE) private readonly runs: Queue,
   ) {}
 
   private async viewer(user: ScopeUser): Promise<Viewer> {
@@ -468,8 +474,11 @@ export class ReportsService {
     rowLimit: number = LIMITS.detailRows,
     /** Part 4: the calculated metrics the plan may use (current, or a saved report's pinned versions). */
     calc: MetricDef[] = [],
+    /** Part 6: already in the background (a queued run, an export, a schedule): never queued again, 60 s statements. */
+    queued = false,
   ) {
     await this.metrics.capRuns(tx, c);
+    await limitStatements(tx, queued ? QUEUED_STATEMENT_MS : SCREEN_STATEMENT_MS);
     const s = sourceOf(plan.source, calc)!;
     if (!has(v, s.scopeKey))
       throw new ForbiddenException(
@@ -499,6 +508,16 @@ export class ReportsService {
     // (1) Scope first: the source's rows in the viewer's scope for its key, on each row's own day.
     const m0 = metricOf(s.measures[0]!) ?? calc.find((x) => x.key === s.measures[0])!;
     const objectKey = s.key.startsWith("object:") ? s.key.slice("object:".length) : null;
+    // Part 6: the planner's estimate before the run: above 2 million rows queued, above 20 million refused.
+    // shortcut: custom object sources are not estimated (one indexed table, capped by their own row limit); add them to
+    // the planner if object records grow past a few hundred thousand per company.
+    if (!objectKey) {
+      const planner = plannerDb(tx);
+      await this.metrics.sourceRows(tx, c, v, m0, allDays, own, null, planner);
+      const size = runSize(planner.estimate(), queued);
+      if (size === "refuse") throw new BadRequestException(refusedSize(planner.estimate()));
+      if (size === "queue") throw new QueueRun(planner.estimate());
+    }
     const { heads: allHeads, events } = objectKey
       ? await this.objectRows(tx, c, v, objectKey, allDays, plan)
       : await this.metrics.sourceRows(tx, c, v, m0, allDays, own, null);
@@ -918,7 +937,9 @@ export class ReportsService {
   ): Promise<T> {
     try {
       return await fn();
-    } catch (e) {
+    } catch (err) {
+      // Part 6: a run stopped by its statement timeout says the report is too large (and is audited as refused).
+      const e = tooSlow(err) ? new BadRequestException(TOO_LARGE) : err;
       if (e instanceof BadRequestException)
         await inCompany(this.tenantPrisma, ctx, (tx, c) =>
           audit(
@@ -935,19 +956,54 @@ export class ReportsService {
   }
 
   /** An unsaved plan, from the builder (the build key). */
-  async run(ctx: TenantContext, user: ScopeUser, input: unknown) {
+  async run(ctx: TenantContext, user: ScopeUser, input: unknown, queued = false) {
     const v = await this.viewer(user);
     if (!has(v, BUILD_KEY))
       throw new ForbiddenException(
         "Building reports needs the report builder key.",
       );
-    return this.refusedToo(ctx, null, () =>
-      inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-        const custom = await this.customDefs(tx, c.organizationId);
-        const calc = (await this.lookup(tx, c.organizationId)).published;
-        return this.execute(tx, c, v, this.parse(input, custom, calc), custom, null, LIMITS.detailRows, calc);
-      }),
+    return this.queuedIfLarge(ctx, user, { kind: "plan", plan: input }, () =>
+      this.refusedToo(ctx, null, () =>
+        inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+          const custom = await this.customDefs(tx, c.organizationId);
+          const calc = (await this.lookup(tx, c.organizationId)).published;
+          return this.execute(tx, c, v, this.parse(input, custom, calc), custom, null, LIMITS.detailRows, calc, queued);
+        }, { timeout: queued ? QUEUED_TX_MS : SCREEN_TX_MS }),
+      ),
     );
+  }
+
+  /** Part 6: a run the planner says is large is queued; the person gets its id and asks for the result. */
+  private async queuedIfLarge<T>(
+    ctx: TenantContext,
+    user: ScopeUser,
+    job: { kind: "plan"; plan: unknown } | { kind: "saved"; id: string },
+    fn: () => Promise<T>,
+  ): Promise<T | { queued: true; runId: string }> {
+    try {
+      return await fn();
+    } catch (e) {
+      if (!(e instanceof QueueRun)) throw e;
+      const runId = randomUUID();
+      const data: ReportRunJob = { ctx, user: { userId: user.userId, role: user.role, organizationId: user.organizationId, permissionProfileId: user.permissionProfileId, actingSuperAdmin: user.actingSuperAdmin, impersonatorUserId: user.impersonatorUserId, session: user.session ? { assuranceLevel: user.session.assuranceLevel ?? null } : null }, ...job };
+      await this.runs.add("run", data, { jobId: runId, removeOnComplete: { age: KEEP_RUN_S }, removeOnFail: { age: KEEP_RUN_S } });
+      return { queued: true as const, runId };
+    }
+  }
+
+  /** Part 6: a queued run's state, for the person who asked only (anyone else: not found). */
+  async queuedResult(ctx: TenantContext, user: ScopeUser, runId: string) {
+    const job = await this.runs.getJob(runId);
+    const d = job?.data as ReportRunJob | undefined;
+    if (!job || !d || d.ctx.organizationId !== ctx.organizationId || !user.userId || d.user.userId !== user.userId)
+      throw new NotFoundException("No such report run.");
+    const state = await job.getState();
+    if (state === "completed") {
+      const out = job.returnvalue as ReportRunOutcome;
+      return out.kind === "ready" ? { state: "ready" as const, result: out.result } : { state: "refused" as const, message: out.message };
+    }
+    if (state === "failed") return { state: "refused" as const, message: "This report could not be run. Try again." };
+    return { state: "running" as const };
   }
 
   /** May this person open the saved report: theirs, or shared with a role they hold, and they hold its source's key. */
@@ -1078,18 +1134,20 @@ export class ReportsService {
     });
   }
 
-  async runSaved(ctx: TenantContext, user: ScopeUser, id: string) {
+  async runSaved(ctx: TenantContext, user: ScopeUser, id: string, queued = false) {
     const v = await this.viewer(user);
-    return this.refusedToo(ctx, id, () =>
-      inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-        const { d, plan, calc } = await this.opened(tx, c, v, user, id);
-        const custom = await this.customDefs(tx, c.organizationId);
-        // Re-checked at every run: a field removed or a limit changed since it was saved refuses with the reason.
-        return this.execute(tx, c, v, this.parse(plan, custom, calc), custom, {
-          id: d.id,
-          version: d.currentVersion,
-        }, LIMITS.detailRows, calc);
-      }),
+    return this.queuedIfLarge(ctx, user, { kind: "saved", id }, () =>
+      this.refusedToo(ctx, id, () =>
+        inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+          const { d, plan, calc } = await this.opened(tx, c, v, user, id);
+          const custom = await this.customDefs(tx, c.organizationId);
+          // Re-checked at every run: a field removed or a limit changed since it was saved refuses with the reason.
+          return this.execute(tx, c, v, this.parse(plan, custom, calc), custom, {
+            id: d.id,
+            version: d.currentVersion,
+          }, LIMITS.detailRows, calc, queued);
+        }, { timeout: queued ? QUEUED_TX_MS : SCREEN_TX_MS }),
+      ),
     );
   }
 
@@ -1311,7 +1369,9 @@ export class ReportsService {
     const def = (k: string) => metricOf(k) ?? calc.find((x) => x.key === k);
     if (sensitivity === "Confidential" && !parsed.measures.every((k) => keysOf(def(k)!).every((key) => has(v, key))))
       throw new ForbiddenException("This report is Confidential: exporting it needs the key of each of its figures.");
-    const r = await this.execute(tx, c, v, parsed, custom, { id: d.id, version: d.currentVersion }, EXPORT_ROWS, calc);
+    // Part 6: exports and scheduled copies are not queued (shortcut: a queued export is not built yet); they get the
+    // background limits (60 s statements) and are refused above 20 million rows.
+    const r = await this.execute(tx, c, v, parsed, custom, { id: d.id, version: d.currentVersion }, EXPORT_ROWS, calc, true);
     let columns: { key: string; label: string }[];
     let rows: Record<string, string | number | null>[];
     if (r.kind === "detail") {
@@ -1355,7 +1415,7 @@ export class ReportsService {
         return format === "csv"
           ? { name: `${base}.csv`, type: "text/csv; charset=utf-8", body: Buffer.from(toCsv(t), "utf8") }
           : { name: `${base}.xlsx`, type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body: await toXlsx({ kind: "Report", columns: t.columns, rows: t.rows } as unknown as Parameters<typeof toXlsx>[0]) };
-      }),
+      }, { timeout: QUEUED_TX_MS }),
     );
   }
 
@@ -1386,8 +1446,9 @@ export class ReportsService {
         const t = await this.table(tx, c, v, user, id);
         await audit(tx, c, "analytics.report.sent", "report", id, { report: id, version: d.currentVersion, rows: t.rows.length });
         return { gets: "attachment" as const, name: d.name, csv: toCsv(t), why: "Their own copy" };
-      });
+      }, { timeout: QUEUED_TX_MS });
     } catch (e) {
+      if (tooSlow(e)) return { gets: "link", name: "", why: TOO_LARGE };
       if (e instanceof NotFoundException) return { gets: "nothing", why: "Does not open this report (not shared with them, or no key for its source)" };
       if (e instanceof BadRequestException || e instanceof ForbiddenException) return { gets: "link", name: "", why: String(e.message) };
       throw e;

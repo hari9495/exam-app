@@ -13,6 +13,8 @@ import { DIM_WORDS, METRIC_KEYS, thinEvents, PLACE_DIMS, STANDARD_METRICS, ageBa
 import { ShownSetsService } from './shown-sets.service';
 import { calcDefs, keysOf } from './calc-metrics.store';
 import { monthSets, spanOf, type PeopleSet } from './shown-sets';
+import { SCREEN_STATEMENT_MS, SCREEN_TX_MS, TOO_LARGE, limitStatements, liveDb, plannerDb, refusedSize, runSize, tooSlow, type ReportsDb } from './reports-db';
+import { ensureSnapshots, pastDays } from './snapshots';
 
 // Report builder part 1 (report-builder-design.md §2, §5, §7; answers 3074-3079): the metric explorer's API. The order is
 // fixed and is the security: (1) the source rows IN THE VIEWER'S SCOPE for the metric's key (inScopeSql, dated: a row
@@ -23,6 +25,15 @@ import { monthSets, spanOf, type PeopleSet } from './shown-sets';
 // Never while acting for someone or in a support session. Every run is audited and capped per person (answer 3077).
 
 const ZERO = '00000000-0000-0000-0000-000000000000';
+
+/** Part 6: a run stopped by its statement timeout (or its transaction expiring) says the report is too large. */
+export async function onTime<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    throw tooSlow(e) ? new BadRequestException(TOO_LARGE) : e;
+  }
+}
 
 /** Reads desk tickets past their per-ticket visibility for a figure, as the desk's own reports do, then puts it back. */
 async function deskRead<T>(tx: Tx, fn: () => Promise<T>): Promise<T> {
@@ -92,7 +103,7 @@ export class MetricsService {
 
   /** (1) The month-end heads and the events of the metric's source, in the viewer's scope for its key. */
   /** Shared with the report builder (part 2): the same scoped rows. */
-  async sourceRows(tx: Tx, c: CompanyContext, v: Viewer, m: MetricDef, days: string[], own: string | null, baseKeys: readonly string[] | null): Promise<{ heads: HeadRow[]; events: EventRow[]; baseOk: boolean }> {
+  async sourceRows(tx: Tx, c: CompanyContext, v: Viewer, m: MetricDef, days: string[], own: string | null, baseKeys: readonly string[] | null, db: ReportsDb = liveDb(tx)): Promise<{ heads: HeadRow[]; events: EventRow[]; baseOk: boolean }> {
     const org = c.organizationId;
     const first = `${days[0]!.slice(0, 7)}-01`;
     const last = days[days.length - 1]!;
@@ -102,47 +113,59 @@ export class MetricsService {
     const place = (a: string) => Prisma.raw(`${a}.legal_entity_id::text AS entity, ${a}.department_id::text AS department, ${a}.location_id::text AS location, ${a}.grade_id::text AS grade, ${a}.employment_type_id::text AS employment_type`);
     const at = (emp: Prisma.Sql, day: Prisma.Sql) => Prisma.sql`LEFT JOIN LATERAL (SELECT * FROM employee_assignments x WHERE x.organization_id = ${org}::uuid AND x.employee_id = ${emp} AND x.superseded_at IS NULL
         AND x.valid_from <= ${day} AND (x.valid_to IS NULL OR x.valid_to >= ${day}) ORDER BY x.valid_from DESC LIMIT 1) a ON TRUE`;
-    const heads = await tx.$queryRaw<Raw[]>`
+    // Part 6: past month-ends come from the month-end snapshot (built when missing; scope and base keys still applied
+    // here, at read); this month is read live. The planner estimates the live query for every day (the worst case).
+    const past = db.planning ? [] : pastDays(days);
+    const live = days.filter((d) => !past.includes(d));
+    await ensureSnapshots(tx, org, past);
+    const snapped = past.length
+      ? await db.rows<Raw>(Prisma.sql`
+      SELECT s.employee_id::text AS emp, s.day, ${place('s')}, ${base(Prisma.sql`s.employee_id`, Prisma.sql`s.day`)} AS base_ok
+      FROM report_snapshots s
+      WHERE s.organization_id = ${org}::uuid AND s.source = 'heads' AND s.day = ANY(${past}::date[])
+        AND ${scope(Prisma.sql`s.employee_id`, Prisma.sql`s.day`)}`)
+      : [];
+    const heads = !live.length ? snapped : [...snapped, ...(await db.rows<Raw>(Prisma.sql`
       SELECT DISTINCT ON (m.day, em.id) em.employee_id::text AS emp, m.day, ${place('a')}, ${base(Prisma.sql`em.employee_id`, Prisma.sql`m.day`)} AS base_ok
-      FROM unnest(${days}::date[]) AS m(day)
+      FROM unnest(${live}::date[]) AS m(day)
       JOIN employments em ON em.organization_id = ${org}::uuid AND em.joined_on <= m.day AND (em.exited_on IS NULL OR em.exited_on > m.day)
       JOIN employee_assignments a ON a.organization_id = em.organization_id AND a.employment_id = em.id AND a.superseded_at IS NULL
         AND a.valid_from <= m.day AND (a.valid_to IS NULL OR a.valid_to >= m.day)
       WHERE ${scope(Prisma.sql`em.employee_id`, Prisma.sql`m.day`)}
-      ORDER BY m.day, em.id, a.valid_from DESC`;
+      ORDER BY m.day, em.id, a.valid_from DESC`))];
     let events: Raw[] = [];
     if (m.source === 'workforce')
-      events = await tx.$queryRaw<Raw[]>`
+      events = await db.rows<Raw>(Prisma.sql`
         SELECT em.employee_id::text AS emp, em.exited_on AS day, ${place('a')}, ec.initiated_by AS kind, 1::float AS weight, ${base(Prisma.sql`em.employee_id`, Prisma.sql`em.exited_on`)} AS base_ok
         FROM employments em
         LEFT JOIN LATERAL (SELECT * FROM employee_assignments x WHERE x.organization_id = em.organization_id AND x.employment_id = em.id AND x.superseded_at IS NULL
           AND x.valid_from <= em.exited_on ORDER BY x.valid_from DESC LIMIT 1) a ON TRUE
         LEFT JOIN LATERAL (SELECT ec.initiated_by FROM exit_cases ec WHERE ec.organization_id = em.organization_id AND ec.employment_id = em.id AND ec.status NOT IN ('withdrawn', 'rejected') ORDER BY ec.created_at DESC LIMIT 1) ec ON TRUE
         WHERE em.organization_id = ${org}::uuid AND em.exited_on BETWEEN ${first}::date AND ${last}::date
-          AND ${scope(Prisma.sql`em.employee_id`, Prisma.sql`em.exited_on`)}`;
+          AND ${scope(Prisma.sql`em.employee_id`, Prisma.sql`em.exited_on`)}`);
     else if (m.source === 'leave')
-      events = await tx.$queryRaw<Raw[]>`
+      events = await db.rows<Raw>(Prisma.sql`
         SELECT d.employee_id::text AS emp, d.leave_on AS day, ${place('a')}, 'leave' AS kind, d.portion::float AS weight, ${base(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)} AS base_ok
         FROM leave_request_days d
         JOIN leave_requests r ON r.organization_id = d.organization_id AND r.id = d.request_id AND r.status = 'approved'
         ${at(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)}
         WHERE d.organization_id = ${org}::uuid AND d.active AND d.counted_as IN ('leave', 'sandwich') AND d.leave_on BETWEEN ${first}::date AND ${last}::date
-          AND ${scope(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)}`;
+          AND ${scope(Prisma.sql`d.employee_id`, Prisma.sql`d.leave_on`)}`);
     else if (m.source === 'expense') {
       // Part 5: one row per claim submitted in the period; the weight is the approved amount of claims in rupees.
       const day = Prisma.sql`(c.submitted_at AT TIME ZONE 'Asia/Kolkata')::date`;
-      events = await tx.$queryRaw<Raw[]>`
+      events = await db.rows<Raw>(Prisma.sql`
         SELECT c.employee_id::text AS emp, ${day} AS day, ${place('a')}, c.status AS kind,
           (CASE WHEN c.currency = 'INR' THEN COALESCE(c.approved_total, 0) ELSE 0 END)::float AS weight, ${base(Prisma.sql`c.employee_id`, day)} AS base_ok
         FROM expense_claims c
         ${at(Prisma.sql`c.employee_id`, day)}
         WHERE c.organization_id = ${org}::uuid AND c.submitted_at IS NOT NULL AND c.status <> 'draft' AND ${day} BETWEEN ${first}::date AND ${last}::date
-          AND ${scope(Prisma.sql`c.employee_id`, day)}`;
+          AND ${scope(Prisma.sql`c.employee_id`, day)}`);
     } else if (m.source === 'learning') {
       // A row when a course is assigned in the period (marked when that enrolment is completed), and one when a course
       // is completed in the period.
       const done = Prisma.sql`(e.completed_at AT TIME ZONE 'Asia/Kolkata')::date`;
-      events = await tx.$queryRaw<Raw[]>`
+      events = await db.rows<Raw>(Prisma.sql`
         SELECT e.employee_id::text AS emp, e.assigned_on AS day, ${place('a')}, CASE WHEN e.status = 'completed' THEN 'assigned_completed' ELSE 'assigned' END AS kind, 1::float AS weight,
           ${base(Prisma.sql`e.employee_id`, Prisma.sql`e.assigned_on`)} AS base_ok
         FROM learning_enrolments e
@@ -154,28 +177,28 @@ export class MetricsService {
         FROM learning_enrolments e
         ${at(Prisma.sql`e.employee_id`, done)}
         WHERE e.organization_id = ${org}::uuid AND e.status = 'completed' AND e.completed_at IS NOT NULL AND ${done} BETWEEN ${first}::date AND ${last}::date
-          AND ${scope(Prisma.sql`e.employee_id`, done)}`;
+          AND ${scope(Prisma.sql`e.employee_id`, done)}`);
     } else if (m.source === 'performance') {
       // One row per review released in the period; the weight is its calibrated (else final) score.
       const day = Prisma.sql`(r.released_at AT TIME ZONE 'Asia/Kolkata')::date`;
-      events = await tx.$queryRaw<Raw[]>`
+      events = await db.rows<Raw>(Prisma.sql`
         SELECT r.employee_id::text AS emp, ${day} AS day, ${place('a')}, CASE WHEN COALESCE(r.calibrated_score, r.final_score) IS NULL THEN 'unscored' ELSE 'scored' END AS kind,
           COALESCE(r.calibrated_score, r.final_score, 0)::float AS weight, ${base(Prisma.sql`r.employee_id`, day)} AS base_ok
         FROM reviews r
         ${at(Prisma.sql`r.employee_id`, day)}
         WHERE r.organization_id = ${org}::uuid AND r.released_at IS NOT NULL AND ${day} BETWEEN ${first}::date AND ${last}::date
-          AND ${scope(Prisma.sql`r.employee_id`, day)}`;
+          AND ${scope(Prisma.sql`r.employee_id`, day)}`);
     } else if (m.source === 'pay') {
       // Approved payslips (a revised one is no longer approved) whose pay period starts in the period: three rows each,
       // gross, net and employer cost. Off-cycle payslips count too.
       // The database pay guard opens only the legal entities the payroll reports key reaches (pay-access.ts).
-      events = await withPayScope(tx, await entitiesFor(tx, c, v, 'payroll.reports.view'), () => tx.$queryRaw<Raw[]>`
+      events = await withPayScope(tx, await entitiesFor(tx, c, v, 'payroll.reports.view'), () => db.rows<Raw>(Prisma.sql`
         SELECT p.employee_id::text AS emp, p.period_start AS day, ${place('a')}, f.kind, f.amount::float AS weight, ${base(Prisma.sql`p.employee_id`, Prisma.sql`p.period_start`)} AS base_ok
         FROM payslips p
         CROSS JOIN LATERAL (VALUES ('gross', p.gross), ('net', p.net), ('cost', p.employer_cost)) AS f(kind, amount)
         ${at(Prisma.sql`p.employee_id`, Prisma.sql`p.period_start`)}
         WHERE p.organization_id = ${org}::uuid AND p.status = 'approved' AND p.period_start BETWEEN ${first}::date AND ${last}::date
-          AND ${scope(Prisma.sql`p.employee_id`, Prisma.sql`p.period_start`)}`);
+          AND ${scope(Prisma.sql`p.employee_id`, Prisma.sql`p.period_start`)}`));
     } else if (m.source === 'desk') {
       // Desk (report-builder-design.md §2.1: a source with no person of its own states its own scope): tickets on the
       // desks the viewer reports on, as the desk's own reports decide (service-desk/reports.service.ts deskScope):
@@ -193,7 +216,7 @@ export class MetricsService {
       ).map((d) => d.id);
       const day = Prisma.sql`(t.created_at AT TIME ZONE 'Asia/Kolkata')::date`;
       const who = Prisma.sql`COALESCE((SELECT e.id FROM employees e WHERE e.organization_id = t.organization_id AND e.person_id = t.requester_person_id ORDER BY e.created_at DESC LIMIT 1), t.requester_person_id, t.id)`;
-      events = await deskRead(tx, () => tx.$queryRaw<Raw[]>`
+      events = await deskRead(tx, () => db.rows<Raw>(Prisma.sql`
         WITH k AS (
           SELECT ${who} AS emp, ${day} AS day, t.created_at, t.first_response_at, t.resolved_at FROM sd_tickets t
           WHERE t.organization_id = ${org}::uuid AND t.desk_id = ANY(${desks}::uuid[]) AND t.merged_into_id IS NULL AND ${day} BETWEEN ${first}::date AND ${last}::date
@@ -203,14 +226,14 @@ export class MetricsService {
         CROSS JOIN LATERAL (VALUES ('created', 1::numeric), ('solved', CASE WHEN k.resolved_at IS NOT NULL THEN 1::numeric END),
           ('responded', (extract(epoch FROM k.first_response_at - k.created_at) / 3600)::numeric)) AS f(kind, w)
         ${at(Prisma.sql`k.emp`, Prisma.sql`k.day`)}
-        WHERE f.w IS NOT NULL`);
+        WHERE f.w IS NOT NULL`));
     } else
-      events = await tx.$queryRaw<Raw[]>`
+      events = await db.rows<Raw>(Prisma.sql`
         SELECT d.employee_id::text AS emp, d.work_on AS day, ${place('a')}, CASE WHEN d.status = 'absent' THEN 'absent' ELSE 'late' END AS kind, 1::float AS weight, ${base(Prisma.sql`d.employee_id`, Prisma.sql`d.work_on`)} AS base_ok
         FROM attendance_days d
         ${at(Prisma.sql`d.employee_id`, Prisma.sql`d.work_on`)}
         WHERE d.organization_id = ${org}::uuid AND d.work_on BETWEEN ${first}::date AND ${last}::date AND (d.status = 'absent' OR COALESCE(d.late_minutes, 0) > 0)
-          AND ${scope(Prisma.sql`d.employee_id`, Prisma.sql`d.work_on`)}`;
+          AND ${scope(Prisma.sql`d.employee_id`, Prisma.sql`d.work_on`)}`);
     const dims = (r: Raw) => ({ entity: r.entity, department: r.department, location: r.location, grade: r.grade, employment_type: r.employment_type });
     const ymd = (d: Date) => d.toISOString().slice(0, 10);
     return {
@@ -276,12 +299,16 @@ export class MetricsService {
 
   async series(ctx: TenantContext, user: ScopeUser, q: SeriesQuery) {
     const v = await this.viewer(user);
-    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      // Part 4: a calculated metric runs exactly like a standard one (its current published version).
-      const m = metricOf(q.metric) ?? (await calcDefs(tx, c.organizationId)).find((x) => x.key === q.metric);
-      if (!m) throw new NotFoundException('No such metric.');
-      return this.seriesOf(tx, c, v, m, q, true);
-    });
+    // Part 6: every statement stops after 15 s on screen; too slow reads as too large.
+    return onTime(() =>
+      inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+        await limitStatements(tx, SCREEN_STATEMENT_MS);
+        // Part 4: a calculated metric runs exactly like a standard one (its current published version).
+        const m = metricOf(q.metric) ?? (await calcDefs(tx, c.organizationId)).find((x) => x.key === q.metric);
+        if (!m) throw new NotFoundException('No such metric.');
+        return this.seriesOf(tx, c, v, m, q, true);
+      }, { timeout: SCREEN_TX_MS }),
+    );
   }
 
   /** Part 4: the preview of an unsaved calculated metric: its total for one month, through every step above. */
@@ -312,6 +339,11 @@ export class MetricsService {
     const gSplit = governedFieldOf(by) ? await this.governed(tx, org, by) : null;
     const gFilter = filter && governedFieldOf(filter) ? await this.governed(tx, org, filter) : null;
     const baseKeys = [...new Set([...(gSplit?.field.baseKeys ?? []), ...(gFilter?.field.baseKeys ?? [])])];
+    // Part 6: the planner's estimate first; a figure over the hard limit is refused with the reason (the explorer runs
+    // one metric on screen, so it is never queued).
+    const planner = plannerDb(tx);
+    await this.sourceRows(tx, c, v, m, days, own, baseKeys.length ? baseKeys : null, planner);
+    if (runSize(planner.estimate(), true) === 'refuse') throw new BadRequestException(refusedSize(planner.estimate()));
     // (1) Scope first.
     const { heads, events, baseOk } = await this.sourceRows(tx, c, v, m, days, own, baseKeys.length ? baseKeys : null);
     const ids = [...new Set([...heads.map((h) => h.emp), ...events.map((e) => e.emp)])];

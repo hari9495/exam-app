@@ -118,4 +118,6 @@ export const SWEEP_SCHEDULE: SweepDefinition[] = [
   // Custom objects part 5: retention, removed fields and the purge nightly (04:55 IST); open jobs every 5 minutes.
   { id: 'custom-object-records', cron: '25 23 * * *' },
   { id: 'custom-object-jobs', cron: '*/5 * * * *' },
+  // Report builder part 6: month-end headcount snapshots rebuilt nightly (02:00 IST), after the day's job changes.
+  { id: 'report-snapshots', cron: '30 20 * * *' },
 ];
