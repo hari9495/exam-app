@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, GoneException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, GoneException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
@@ -190,7 +190,7 @@ export class CopilotService {
         const expiresAt = new Date(Date.now() + LIMITS.proposalMinutes * 60_000);
         const payload = p.payload as Prisma.InputJsonValue;
         await tx.copilotProposal.create({ data: { id, organizationId: c.organizationId, userId: me.userId, conversationId: conversation.id, messageId: saved.id, tool: p.tool, payload, preview: p.preview as unknown as Prisma.InputJsonValue, signature: sign({ id, organizationId: c.organizationId, userId: me.userId, tool: p.tool, payload: p.payload, preview: p.preview, expiresAt }), expiresAt } });
-        await audit(tx, c, 'copilot.proposed', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: p.preview.title, payloadHash: payloadHash(p.payload), fields: Object.keys(p.payload) });
+        await audit(tx, c, 'copilot.proposed', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: p.preview.auditTitle ?? p.preview.title, payloadHash: payloadHash(p.payload), fields: Object.keys(p.payload) });
       }
       const done = await tx.copilotConversation.findUniqueOrThrow({ where: { id: conversation.id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
       // Section 7: who, the channel, the credits and the tools by name and count; never the question or the answer.
@@ -307,7 +307,7 @@ export class CopilotService {
       const r = await tool.submit(this.acts, { ctx: me, user }, payload);
       return inCompany(this.tenantPrisma, me, async (tx, c) => {
         const row = await tx.copilotProposal.update({ where: { id }, data: { status: 'confirmed', decidedAt: new Date(), resultId: r.id, resultRef: r.ref.slice(0, 60) } });
-        await audit(tx, c, 'copilot.confirmed', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: previewOf(p).title, ref: r.ref, resultId: r.id, payloadHash: payloadHash(payload) });
+        await audit(tx, c, 'copilot.confirmed', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: auditTitle(p), ref: r.ref, resultId: r.id, payloadHash: payloadHash(payload) });
         return { ...proposalView(row), message: r.message };
       });
     } catch (e) {
@@ -316,7 +316,7 @@ export class CopilotService {
       if (!(e instanceof HttpException)) this.logger.warn(`copilot confirm failed: ${e instanceof Error ? e.name : 'unknown error'}`);
       return inCompany(this.tenantPrisma, me, async (tx, c) => {
         const row = await tx.copilotProposal.update({ where: { id }, data: { status: 'failed', decidedAt: new Date(), reason: reason.slice(0, 500) } });
-        await audit(tx, c, 'copilot.failed', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: previewOf(p).title, reason: reason.slice(0, 300) });
+        await audit(tx, c, 'copilot.failed', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: auditTitle(p), reason: reason.slice(0, 300) });
         return { ...proposalView(row), message: null };
       });
     }
@@ -342,7 +342,7 @@ export class CopilotService {
       // An expired one stays expired (the sweep audits it); it is not turned into a cancel.
       const n = await tx.copilotProposal.updateMany({ where: { id, status: 'proposed', expiresAt: { gt: new Date() } }, data: { status: how, decidedAt: new Date() } });
       if (!n.count) throw new ConflictException(DONE_WORDS[p.status === 'proposed' ? 'expired' : p.status] ?? 'This prepared action is closed.');
-      await audit(tx, c, how === 'cancelled' ? 'copilot.cancelled' : 'copilot.edited', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: previewOf(p).title });
+      await audit(tx, c, how === 'cancelled' ? 'copilot.cancelled' : 'copilot.edited', 'copilot_proposal', id, { person: me.userId, tool: p.tool, title: auditTitle(p) });
       const tool = ACTION_TOOLS.find((t) => t.name === p.tool);
       return { ...proposalView({ ...p, status: how }), href: how === 'edited' && tool ? editHref(tool.form, id) : null };
     });
@@ -350,23 +350,30 @@ export class CopilotService {
 
   private async close(tx: Tx, c: CompanyContext, p: { id: string; tool: string; preview: Prisma.JsonValue; userId: string }, status: 'failed' | 'expired' | 'cancelled', action: string, extra: Record<string, unknown>) {
     await tx.copilotProposal.update({ where: { id: p.id }, data: { status, decidedAt: new Date(), ...(typeof extra.reason === 'string' ? { reason: extra.reason } : {}) } });
-    await audit(tx, c, action, 'copilot_proposal', p.id, { person: p.userId, tool: p.tool, title: previewOf(p).title, ...extra });
+    await audit(tx, c, action, 'copilot_proposal', p.id, { person: p.userId, tool: p.tool, title: auditTitle(p), ...extra });
   }
 
   /**
    * PLT-48: every action the copilot prepared that was decided (confirmed, failed, cancelled, sent to the app, expired),
    * newest first, from the audit rows (never the chats). For System Admins and auditors (audit.view).
    */
-  async actions(ctx: CompanyContext, user: ScopeUser) {
+  async actions(ctx: CompanyContext, user: ScopeUser, q: { page?: number; pageSize?: number; from?: string; to?: string } = {}) {
     // Review 2: the log spans everyone's actions, so it is for whole-company audit readers; an entity-scoped reader uses
     // the audit log (its own entities).
     if (!tenantWide(await payViewer(this.prisma, this.tenantPrisma, user), 'audit.view')) throw new ForbiddenException('The agent actions log is for people who read the whole company’s audit log. Use the audit log for your legal entities.');
+    if (q.from && q.to && new Date(q.from) > new Date(q.to)) throw new BadRequestException('The start of the date range is after its end.');
+    const page = q.page ?? 1;
+    const pageSize = q.pageSize ?? 25;
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      const rows = await tx.auditLog.findMany({ where: { organizationId: c.organizationId, action: { in: Object.keys(LOG) } }, orderBy: { createdAt: 'desc' }, take: 500 });
+      const where: Prisma.AuditLogWhereInput = { organizationId: c.organizationId, action: { in: Object.keys(LOG) }, ...(q.from || q.to ? { createdAt: { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lte: new Date(q.to) } : {}) } } : {}) };
+      const [total, rows] = await Promise.all([tx.auditLog.count({ where }), tx.auditLog.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize })]);
       const meta = rows.map((r) => ({ r, m: JSON.parse(r.metadataJson ?? '{}') as { person?: string; tool?: string; title?: string; ref?: string; reason?: string } }));
       const ids = [...new Set(meta.map((x) => x.m.person).filter((x): x is string => typeof x === 'string'))];
       const names = new Map((await tx.user.findMany({ where: { organizationId: c.organizationId, id: { in: ids } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
       return {
+        total,
+        page,
+        pageSize,
         rows: meta.map(({ r, m }) => ({
           id: r.id,
           at: r.createdAt,
@@ -409,12 +416,12 @@ export class CopilotService {
       await this.tenantPrisma.forTenant({ organizationId: p.organizationId, isSuperAdmin: true }, async (tx) => {
         const reason = 'The result is not known. Check the app before you ask again.';
         const n = await tx.copilotProposal.updateMany({ where: { id: p.id, status: 'running' }, data: { status: 'failed', decidedAt: now, reason } });
-        if (n.count) await audit(tx, { organizationId: p.organizationId, isSuperAdmin: true, userId: null }, 'copilot.failed', 'copilot_proposal', p.id, { person: p.userId, tool: p.tool, title: previewOf(p).title, reason });
+        if (n.count) await audit(tx, { organizationId: p.organizationId, isSuperAdmin: true, userId: null }, 'copilot.failed', 'copilot_proposal', p.id, { person: p.userId, tool: p.tool, title: auditTitle(p), reason });
       });
     for (const p of late)
       await this.tenantPrisma.forTenant({ organizationId: p.organizationId, isSuperAdmin: true }, async (tx) => {
         const n = await tx.copilotProposal.updateMany({ where: { id: p.id, status: 'proposed' }, data: { status: 'expired', decidedAt: now } });
-        if (n.count) await audit(tx, { organizationId: p.organizationId, isSuperAdmin: true, userId: null }, 'copilot.expired', 'copilot_proposal', p.id, { person: p.userId, tool: p.tool, title: previewOf(p).title });
+        if (n.count) await audit(tx, { organizationId: p.organizationId, isSuperAdmin: true, userId: null }, 'copilot.expired', 'copilot_proposal', p.id, { person: p.userId, tool: p.tool, title: auditTitle(p) });
       });
     return this.tenantPrisma.forTenant(PLATFORM, async (tx) => {
       const chats = await tx.$executeRaw`
@@ -475,6 +482,8 @@ function verify(p: { id: string; organizationId: string; userId: string; tool: s
 }
 
 const previewOf = (p: { preview: Prisma.JsonValue }) => p.preview as unknown as Preview;
+/** Audits keep no names or typed words: the card's title without the person's name. */
+const auditTitle = (p: { preview: Prisma.JsonValue }) => previewOf(p).auditTitle ?? previewOf(p).title;
 const editHref = (form: string, id: string) => `${form}${form.includes('?') ? '&' : '?'}copilot=${id}`;
 
 type ProposalRow = Prisma.CopilotProposalGetPayload<object>;

@@ -46,11 +46,13 @@ describe('Copilot part 2: confirmed actions and the agent actions log', () => {
   const ZONE = 'Asia/Kolkata';
   const today = DateTime.now().setZone(ZONE).toISODate()!;
   const d = (n: number) => addDays(today, n);
+  /** "Thu 8 Oct 2026", as the drawn card writes a day. */
+  const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace(',', '');
   const Y = Number(today.slice(0, 4));
   const ask = (who: Who, question: string) => api(who, 'post', '/copilot/ask').send({ question });
   const setting = (key: string, value: string) => api('admin', 'put', '/org/settings').send({ key, scopeType: 'tenant', value });
   const copilotAudits = async () => (await inA((tx) => tx.auditLog.findMany({ where: { organizationId: org.A.id, action: { startsWith: 'copilot.' } }, orderBy: { createdAt: 'asc' } }))).map((a) => ({ action: a.action, entityId: a.entityId, metadata: JSON.parse(a.metadataJson ?? '{}') as Record<string, unknown> }));
-  type Card = { id: string; tool: string; title: string; changes: { field: string; value: string }[]; status: string; ref: string | null; reason: string | null };
+  type Card = { id: string; tool: string; title: string; changes: { field: string; value: string }[]; status: string; ref: string | null; reason: string | null; dataUsed: string[] };
   /** Ask with a scripted model; the cards the answer prepared. */
   const prepare = async (who: Who, ...replies: unknown[]) => {
     script(...replies);
@@ -153,8 +155,10 @@ describe('Copilot part 2: confirmed actions and the agent actions log', () => {
 
   it('leave.apply: a card only (nothing sent) until the person confirms; then the request is theirs, pending, once', async () => {
     const [card] = await prepare('emp', tool('leave.apply', { type: 'Casual leave', from: d(20), to: d(21), reason: `Wedding ${run}` }), answer('I prepared it; press Confirm.'));
-    expect(card).toMatchObject({ tool: 'leave.apply', title: 'Apply Casual leave', status: 'proposed' });
-    expect(card.changes).toEqual(expect.arrayContaining([{ field: 'Dates', value: `${d(20)} to ${d(21)} (2 days)` }, { field: 'Leave type', value: 'Casual leave' }]));
+    // As drawn (PLT-47 web): the person's name, weekday dates with the count, the approver, the holiday calendar.
+    expect(card).toMatchObject({ tool: 'leave.apply', title: `Apply casual leave for emp ${run}`, status: 'proposed' });
+    expect(card.changes).toEqual(expect.arrayContaining([{ field: 'Dates', value: `${day(d(20))} – ${day(d(21))} (2 days)` }, { field: 'Leave type', value: 'Casual leave' }, { field: 'Approver', value: `mgr ${run}` }]));
+    expect(card.dataUsed).toEqual(expect.arrayContaining(['Your leave balance', expect.stringMatching(/^Holiday calendar/)]));
     // The model is told it is not done yet.
     expect(fake.prompts[1]).toContain('NOT done');
     expect(await inA((tx) => tx.leaveRequest.count({ where: { organizationId: org.A.id, fromOn: new Date(`${d(20)}T00:00:00Z`) } }))).toBe(0);
@@ -173,11 +177,12 @@ describe('Copilot part 2: confirmed actions and the agent actions log', () => {
   it('leave.withdraw, attendance.regularise, request.raise and expense.draft_claim each run as the person', async () => {
     const [w] = await prepare('emp', tool('leave.withdraw', { from: d(14) }), answer('ok'));
     expect(w).toMatchObject({ title: 'Withdraw a leave request', status: 'proposed' });
+    expect(w.changes).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'Dates', value: expect.stringContaining(day(d(14))) })]));
     expect((await api('emp', 'post', `/copilot/proposals/${w.id}/confirm`).expect(200)).body).toMatchObject({ status: 'confirmed' });
     expect((await leaveOf(ids.waiting))!.status).toBe('withdrawn');
 
     const [fix] = await prepare('emp', tool('attendance.regularise', { on: d(-1), kind: 'full_day', reason: `At a client site ${run}` }), answer('ok'));
-    expect(fix).toMatchObject({ title: `Fix attendance on ${d(-1)}`, status: 'proposed' });
+    expect(fix).toMatchObject({ title: `Fix attendance on ${day(d(-1))}`, status: 'proposed' });
     const fixed = (await api('emp', 'post', `/copilot/proposals/${fix.id}/confirm`).expect(200)).body;
     expect(fixed).toMatchObject({ status: 'confirmed', ref: `Attendance fix ${d(-1)}` });
 
@@ -340,6 +345,26 @@ describe('Copilot part 2: confirmed actions and the agent actions log', () => {
     await api('admin', 'get', '/copilot/actions').expect(200);
   });
 
+  it('item 9: the log pages (total, page, size) and keeps a date range; a bad page, size or range is refused', async () => {
+    await prepare('emp', tool('expense.draft_claim', { title: `Paged ${run}` }), answer('ok'));
+    const all = (await api('admin', 'get', '/copilot/actions?pageSize=100').expect(200)).body;
+    expect(all.total).toBeGreaterThanOrEqual(1);
+    const first = (await api('admin', 'get', '/copilot/actions?page=1&pageSize=10').expect(200)).body;
+    expect(first).toMatchObject({ page: 1, pageSize: 10, total: all.total });
+    expect(first.rows.length).toBe(Math.min(10, all.total));
+    const past = all.total + 10;
+    expect((await api('admin', 'get', `/copilot/actions?page=${Math.ceil(past / 10)}&pageSize=10`).expect(200)).body.rows).toEqual([]);
+    // A range in the past has none of this run's rows; one around now has them.
+    expect((await api('admin', 'get', '/copilot/actions?from=2000-01-01T00:00:00Z&to=2000-01-02T00:00:00Z').expect(200)).body).toMatchObject({ total: 0, rows: [] });
+    const now = Date.now();
+    const around = (await api('admin', 'get', `/copilot/actions?from=${new Date(now - 3_600_000).toISOString()}&to=${new Date(now + 60_000).toISOString()}&pageSize=100`).expect(200)).body;
+    expect(around.total).toBeGreaterThanOrEqual(1);
+    await api('admin', 'get', '/copilot/actions?page=0').expect(400);
+    await api('admin', 'get', '/copilot/actions?pageSize=500').expect(400);
+    await api('admin', 'get', '/copilot/actions?from=yesterday').expect(400);
+    expect((await api('admin', 'get', `/copilot/actions?from=${new Date(now).toISOString()}&to=${new Date(now - 86_400_000).toISOString()}`).expect(400)).body.message).toMatch(/after its end/);
+  });
+
   it('review 3: a confirm stuck running is failed by the sweep (result unknown, audited) and then deleted with its chat', async () => {
     const [card] = await prepare('emp', tool('expense.draft_claim', { title: 'Stuck' }), answer('ok'));
     const at = new Date(Date.now() - 2 * 3_600_000);
@@ -364,7 +389,8 @@ describe('Copilot part 2: confirmed actions and the agent actions log', () => {
 
   it('review 4: the leave card names who it goes to; copilot.confirmed links to the module record', async () => {
     const [card] = await prepare('emp', tool('leave.apply', { type: 'CL', from: d(80), to: d(80) }), answer('ok'));
-    expect(card.changes).toEqual(expect.arrayContaining([{ field: 'Goes to', value: `mgr ${run}` }]));
+    expect(card.changes).toEqual(expect.arrayContaining([{ field: 'Approver', value: `mgr ${run}` }]));
+    expect(card.changes.map((c: { field: string }) => c.field).slice(0, 2)).toEqual(['Dates', 'Leave type']);
     await api('emp', 'post', `/copilot/proposals/${card.id}/confirm`).expect(200);
     const resultId = (await proposal(card.id)).resultId!;
     const confirmed = (await copilotAudits()).find((a) => a.action === 'copilot.confirmed' && a.entityId === card.id)!;

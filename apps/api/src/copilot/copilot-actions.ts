@@ -36,6 +36,8 @@ export interface Actor {
 
 export interface Preview {
   title: string;
+  /** The title the audit log keeps when the card's title names the person (the audit already has their id). */
+  auditTitle?: string;
   changes: { field: string; value: string; masked?: boolean }[];
   dataUsed: string[];
 }
@@ -77,6 +79,9 @@ const plain = <T extends object>(o: T) => JSON.parse(JSON.stringify(o)) as Recor
 const KINDS = ['missed_in', 'missed_out', 'wrong_time', 'full_day'] as const;
 const KIND_WORDS: Record<string, string> = { missed_in: 'Missed punch in', missed_out: 'Missed punch out', wrong_time: 'Wrong time', full_day: 'Present all day' };
 
+/** "Thu 8 Oct 2026", as the drawn card writes a day. */
+const longDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace(',', '');
+
 export const ACTION_TOOLS: readonly ActionTool[] = [
   {
     name: 'leave.apply',
@@ -97,16 +102,18 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
       return {
         payload: plain(dto),
         preview: {
-          title: `Apply ${t.name}`,
+          // As drawn (PLT-47 web): the person's name, the dates with the day count, balance "x of y", the approver.
+          title: `Apply ${t.name.toLowerCase()} for ${me.employee.name}`,
+          auditTitle: `Apply ${t.name.toLowerCase()}`,
           changes: [
-            { field: 'Dates', value: `${args.from === args.to ? args.from : `${args.from} to ${args.to}`} (${plan.total} ${plan.total === 1 ? 'day' : 'days'})` },
+            { field: 'Dates', value: `${args.from === args.to ? longDay(args.from) : `${longDay(args.from)} – ${longDay(args.to)}`} (${plan.total} ${plan.total === 1 ? 'day' : 'days'})` },
             { field: 'Leave type', value: t.name },
-            ...(plan.balanceAfter !== null ? [{ field: 'Balance after', value: `${plan.balanceAfter} days`, masked: true }] : []),
+            ...(plan.balanceAfter !== null ? [{ field: 'Balance after', value: `${plan.balanceAfter}${plan.balance?.entitlement ? ` of ${plan.balance.entitlement}` : ''} days`, masked: true }] : []),
+            { field: 'Approver', value: approver ?? 'Your approvers' },
             ...(args.reason ? [{ field: 'Reason', value: args.reason }] : []),
-            { field: 'Goes to', value: approver ?? 'Your approvers' },
             ...plan.warnings.map((w) => ({ field: 'Note', value: w })),
           ],
-          dataUsed: ['Your leave balance', 'Leave policy'],
+          dataUsed: ['Your leave balance', me.holidays.calendar ? `Holiday calendar, ${me.holidays.calendar.name}` : 'Holiday calendar', 'Leave policy'],
         },
       };
     },
@@ -133,7 +140,7 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
           title: 'Withdraw a leave request',
           changes: [
             { field: 'Leave type', value: r.type?.name ?? 'Leave' },
-            { field: 'Dates', value: `${r.from === r.to ? r.from : `${r.from} to ${r.to}`} (${r.days} ${r.days === 1 ? 'day' : 'days'})` },
+            { field: 'Dates', value: `${r.from === r.to ? longDay(r.from) : `${longDay(r.from)} – ${longDay(r.to)}`} (${r.days} ${r.days === 1 ? 'day' : 'days'})` },
             { field: 'Now', value: r.status === 'sent_back' ? 'Sent back for changes' : 'Waiting for approval' },
           ],
           dataUsed: ['Your leave requests'],
@@ -162,7 +169,7 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
       return {
         payload: plain(dto),
         preview: {
-          title: `Fix attendance on ${args.on}`,
+          title: `Fix attendance on ${longDay(args.on)}`,
           changes: [
             { field: 'What went wrong', value: KIND_WORDS[dto.kind] },
             ...(dto.inMinute !== undefined ? [{ field: 'In', value: hhmm(dto.inMinute)! }] : []),

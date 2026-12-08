@@ -1,8 +1,8 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
-import { Transform } from 'class-transformer';
-import { IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsInt, IsISO8601, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
 import type { TenantContext } from '@exam-platform/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { OwnSessionGuard } from '../auth/own-session.guard';
@@ -13,6 +13,31 @@ import { MODERATE_UPLOAD_THROTTLE, STRICT_AI_GENERATE_THROTTLE } from '../rate-l
 import type { ScopeUser } from '../access/scope';
 import { companyContext } from '../org-structure/org-structure.service';
 import { CopilotService, type Me } from './copilot.service';
+
+/** PLT-48 item 9: a page of the agent actions log, optionally between two moments (the page sends the person's day). */
+export class AgentActionsQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  page?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(10)
+  @Max(100)
+  pageSize?: number;
+
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  from?: string;
+
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  to?: string;
+}
 
 export class CopilotAskDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -85,8 +110,8 @@ export class CopilotController {
   /** PLT-48: the agent actions log, for System Admins and auditors (from the audit rows; never anyone's chat). */
   @Get('actions')
   @RequirePermissions('audit.view')
-  actions(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
-    return this.copilot.actions(companyContext(ctx), req.user as ScopeUser);
+  actions(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query() q: AgentActionsQueryDto) {
+    return this.copilot.actions(companyContext(ctx), req.user as ScopeUser, q);
   }
 
   @Delete('conversations/:id')
