@@ -1,0 +1,2599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YukthiX — The complete HR solution for modern companies</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-page: #ffffff;
+      --bg-tray: #e9e8eb;
+      --bg-module: #f8f7fa;
+      --bg-compliance: #f8f7fc;
+      --bg-candidate: #f8f8f8;
+      --ink-primary: #111111;
+      --ink-body: #777777;
+      --ink-muted: #aaaaaa;
+      --ink-on-blue: #dddddd;
+      --brand-wordmark: #4256e8;
+      --brand-blue: #4355e8;
+      --brand-footer: #4356e8;
+      --chip-bg: #f0edff;
+      --chip-ink: #4958bf;
+      --tag-active-bg: #edf9f4;
+      --tag-active-ink: #3c9a62;
+      --tag-replied-bg: #f0edff;
+      --tag-replied-ink: #5b54aa;
+      --tag-bug-bg: #fde8e8;
+      --tag-bug-ink: #c96a6a;
+      --work-mode: #5a68c2;
+      --border-card: #eeeeee;
+      --border-row: #f1f1f1;
+      --border-ticket: #f0f0f0;
+      --border-input: #e5e5e5;
+      --border-stack: #e7e7e7;
+      --border-arrow: #e0e0e0;
+      --border-rule: #e2e2e2;
+      --border-footer: #596be6;
+      --bar-fill: #5b68f0;
+      --bar-last: #e6e8fc;
+      --chart-grid: #f7f7f7;
+      --chart-axis: #999999;
+      --side-pad: 40px;
+      --col-width: 1120px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-page);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--bg-page);
+      color: var(--ink-primary);
+      overflow-x: hidden;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      background: none;
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+    }
+
+    /* Layout Helpers */
+    .container {
+      width: 100%;
+      max-width: calc(var(--col-width) + var(--side-pad) * 2);
+      margin: 0 auto;
+      padding-left: var(--side-pad);
+      padding-right: var(--side-pad);
+    }
+
+    .section-header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--chip-bg);
+      color: var(--chip-ink);
+      font-size: 13px;
+      line-height: 16px;
+      font-weight: 400;
+      padding: 9px 16px;
+      border-radius: 30px;
+    }
+
+    .section-title {
+      margin-top: 65px;
+      font-size: 56px;
+      line-height: 62px;
+      font-weight: 700;
+      letter-spacing: -1.7px;
+      color: var(--ink-primary);
+    }
+
+    .section-lead {
+      margin-top: 30px;
+      max-width: 650px;
+      font-size: 18px;
+      line-height: 27px;
+      font-weight: 400;
+      color: var(--ink-body);
+    }
+
+    /* Dark Pill Buttons */
+    .pill-dark {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--ink-primary);
+      color: #ffffff;
+      font-size: 16px;
+      line-height: 20px;
+      font-weight: 400;
+      padding: 19px 30px;
+      min-height: 58px;
+      border-radius: 40px;
+      transition: transform 160ms ease, background-color 160ms ease;
+    }
+
+    .pill-dark:hover {
+      transform: translateY(-2px);
+      background: #222222;
+    }
+
+    .pill-dark:active {
+      transform: translateY(0);
+      transition-duration: 120ms;
+    }
+
+    .pill-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffffff;
+      color: var(--ink-primary);
+      font-size: 16px;
+      line-height: 20px;
+      font-weight: 500;
+      padding: 19px 28px;
+      min-height: 58px;
+      border-radius: 40px;
+      border: 1px solid #d9dff8;
+      transition: transform 160ms ease, border-color 160ms ease;
+    }
+
+    .pill-secondary:hover {
+      transform: translateY(-2px);
+      border-color: var(--brand-wordmark);
+    }
+
+    .pill-secondary:active {
+      transform: translateY(0);
+      transition-duration: 120ms;
+    }
+
+    /* HERO */
+    .hero {
+      position: relative;
+      min-height: 1100px;
+      background: linear-gradient(180deg, #eef1ff 0%, #e8edff 50%, #dfe6ff 100%);
+      padding-top: 35px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Navigation */
+    .nav {
+      width: 100%;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 0 var(--side-pad);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .nav-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .nav-wordmark {
+      font-size: 26px;
+      line-height: 32px;
+      font-weight: 700;
+      color: var(--brand-wordmark);
+      letter-spacing: -0.5px;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 35px;
+      list-style: none;
+    }
+
+    .nav-link {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 16px;
+      line-height: 20px;
+      font-weight: 400;
+      color: var(--ink-body);
+      padding-bottom: 3px;
+      transition: color 180ms ease;
+    }
+
+    .nav-link::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      width: 100%;
+      height: 1.5px;
+      background: var(--ink-primary);
+      transform: scaleX(0);
+      transform-origin: left center;
+      transition: transform 180ms ease;
+    }
+
+    .nav-link:hover {
+      color: var(--ink-primary);
+    }
+
+    .nav-link:hover::after {
+      transform: scaleX(1);
+    }
+
+    .nav-chevron {
+      width: 14px;
+      height: 14px;
+      transition: transform 200ms ease;
+    }
+
+    .nav-link[aria-expanded="true"] .nav-chevron,
+    .nav-link:hover .nav-chevron {
+      transform: rotate(180deg);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 35px;
+    }
+
+    /* Hero Content */
+    .hero-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 0 var(--side-pad);
+      margin-top: 225px;
+    }
+
+    .hero-headline {
+      max-width: 750px;
+      font-size: 72px;
+      line-height: 79px;
+      font-weight: 700;
+      letter-spacing: -3px;
+      color: var(--ink-primary);
+    }
+
+    .hero-line-mask {
+      display: block;
+      overflow: hidden;
+      padding-bottom: 4px;
+    }
+
+    .hero-line {
+      display: block;
+    }
+
+    .hero-cta-row {
+      margin-top: 35px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    /* Dashboard Tray */
+    .tray-wrap {
+      width: 100%;
+      max-width: 1440px;
+      margin: 65px auto 0;
+      padding: 0 var(--side-pad);
+    }
+
+    .dashboard-tray {
+      width: 100%;
+      height: 570px;
+      background: var(--bg-tray);
+      border-radius: 22px 22px 0 0;
+      padding: 40px 40px 0;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+
+    .dashboard-mockup {
+      width: 100%;
+      max-width: 1030px;
+      min-height: 540px;
+      background: #ffffff;
+      border: 1px solid var(--border-card);
+      border-radius: 20px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.03);
+      overflow: hidden;
+      text-align: left;
+    }
+
+    .dash-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 22px 30px;
+      border-bottom: 1px solid var(--border-card);
+      gap: 20px;
+    }
+
+    .dash-logo {
+      font-size: 18px;
+      line-height: 22px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .dash-nav {
+      display: flex;
+      align-items: center;
+      gap: 25px;
+    }
+
+    .dash-nav-link {
+      font-size: 14px;
+      line-height: 18px;
+      color: var(--ink-body);
+    }
+
+    .dash-nav-link.active {
+      color: var(--ink-primary);
+      font-weight: 500;
+    }
+
+    .dash-ask-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: var(--brand-blue);
+      color: #ffffff;
+      font-size: 13px;
+      line-height: 16px;
+      font-weight: 500;
+      padding: 8px 14px;
+      border-radius: 30px;
+    }
+
+    .orb-sm {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #e0e3ff 0%, #8a93ff 40%, #5b64f0 100%);
+      flex-shrink: 0;
+    }
+
+    .dash-body {
+      padding: 35px 30px 30px;
+    }
+
+    .dash-greeting {
+      font-size: 25px;
+      line-height: 31px;
+      font-weight: 700;
+      letter-spacing: -0.7px;
+      color: var(--ink-primary);
+    }
+
+    .dash-sub {
+      margin-top: 10px;
+      font-size: 19px;
+      line-height: 24px;
+      color: var(--ink-body);
+    }
+
+    .kpi-grid {
+      margin-top: 35px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 20px;
+    }
+
+    .kpi-card {
+      background: #ffffff;
+      border: 1px solid var(--border-row);
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 10px 15px rgba(0, 0, 0, 0.015);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--ink-muted);
+    }
+
+    .kpi-value {
+      margin-top: 12px;
+      font-size: 25px;
+      line-height: 31px;
+      font-weight: 700;
+      letter-spacing: -0.6px;
+      color: var(--ink-primary);
+    }
+
+    .kpi-caption {
+      margin-top: 6px;
+      font-size: 14px;
+      line-height: 18px;
+      color: var(--ink-body);
+    }
+
+    .kpi-rule {
+      margin: 16px 0 12px;
+      height: 1px;
+      background: var(--border-row);
+      border: none;
+    }
+
+    .kpi-footer {
+      font-size: 14px;
+      line-height: 18px;
+      color: var(--ink-muted);
+    }
+
+    /* ASSISTANT SECTION */
+    .assistant-section {
+      padding-top: 132px;
+    }
+
+    .conversation-panel {
+      width: 100%;
+      max-width: 685px;
+      height: 610px;
+      margin: 55px auto 0;
+      background: #ffffff;
+      border: 1px solid var(--border-row);
+      border-radius: 22px;
+      padding: 36px 32px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 35px;
+      position: relative;
+    }
+
+    .conv-row {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+    }
+
+    .conv-row.align-right {
+      justify-content: flex-end;
+    }
+
+    .conv-orb {
+      width: 27px;
+      height: 27px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #e0e3ff 0%, #838cff 38%, #5b64f0 100%);
+      position: relative;
+      flex-shrink: 0;
+      box-shadow: inset -3px -3px 6px rgba(45, 52, 160, 0.25);
+    }
+
+    .conv-orb::after {
+      content: "";
+      position: absolute;
+      top: 4px;
+      left: 5px;
+      width: 10px;
+      height: 6px;
+      border-radius: 50%;
+      background: rgba(224, 227, 255, 0.75);
+      transform: rotate(-28deg);
+    }
+
+    .conv-user-avatar {
+      width: 27px;
+      height: 27px;
+      border-radius: 50%;
+      background: #dfd5c8;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .conv-chip {
+      display: inline-flex;
+      align-items: center;
+      background: #ffffff;
+      border: 1px solid var(--border-input);
+      border-radius: 30px;
+      padding: 11px 18px;
+      font-size: 15px;
+      line-height: 20px;
+      color: var(--ink-primary);
+    }
+
+    .conv-bubble {
+      max-width: 460px;
+      background: #f8f7fa;
+      border: 1px solid var(--border-row);
+      border-radius: 22px;
+      padding: 22px 25px;
+      font-size: 16px;
+      line-height: 26px;
+      color: var(--ink-body);
+    }
+
+    .conv-arrows {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      justify-content: flex-end;
+    }
+
+    .arrow-circle {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid var(--border-arrow);
+      background: #ffffff;
+      color: var(--ink-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 150ms ease, border-color 150ms ease;
+    }
+
+    .arrow-circle.prev:hover {
+      transform: translateX(-3px);
+      border-color: var(--ink-primary);
+    }
+
+    .arrow-circle.next:hover {
+      transform: translateX(3px);
+      border-color: var(--ink-primary);
+    }
+
+    .conv-continued {
+      margin-left: 42px;
+      max-width: 460px;
+      background: #f8f7fa;
+      border: 1px solid var(--border-row);
+      border-radius: 22px;
+      padding: 22px 25px;
+      font-size: 16px;
+      line-height: 26px;
+      color: var(--ink-body);
+    }
+
+    /* MODULES SECTION */
+    .modules-section {
+      padding-top: 270px;
+    }
+
+    .modules-grid {
+      margin-top: 65px;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 27px;
+    }
+
+    .module-card {
+      background: var(--bg-module);
+      border-radius: 22px;
+      padding: 35px;
+      min-height: 275px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .module-scene {
+      width: 115px;
+      height: 110px;
+      object-fit: contain;
+      border-radius: 12px;
+      transition: transform 220ms ease;
+    }
+
+    .module-card:hover .module-scene {
+      transform: translateY(-4px);
+    }
+
+    .module-text {
+      margin-top: 28px;
+    }
+
+    .module-title {
+      font-size: 24px;
+      line-height: 30px;
+      font-weight: 700;
+      letter-spacing: -0.7px;
+      color: var(--ink-primary);
+    }
+
+    .module-copy {
+      margin-top: 8px;
+      font-size: 16px;
+      line-height: 26px;
+      color: var(--ink-body);
+    }
+
+    /* COMPLIANCE SECTION */
+    .compliance-section {
+      padding-top: 178px;
+    }
+
+    .compliance-grid {
+      margin-top: 65px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 28px;
+    }
+
+    .compliance-card {
+      background: var(--bg-compliance);
+      border-radius: 20px;
+      padding: 40px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .compliance-img {
+      width: 130px;
+      height: 130px;
+      object-fit: contain;
+      border-radius: 14px;
+    }
+
+    .compliance-title {
+      margin-top: 30px;
+      font-size: 28px;
+      line-height: 34px;
+      font-weight: 700;
+      letter-spacing: -0.6px;
+      color: var(--ink-primary);
+    }
+
+    .compliance-copy {
+      margin-top: 20px;
+      font-size: 18px;
+      line-height: 29px;
+      color: var(--ink-body);
+    }
+
+    .trust-strip {
+      margin-top: 55px;
+    }
+
+    .trust-rule {
+      width: 100%;
+      height: 1px;
+      background: var(--border-rule);
+      transform-origin: left center;
+    }
+
+    .trust-items {
+      margin-top: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 35px;
+      flex-wrap: wrap;
+    }
+
+    .trust-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 18px;
+      line-height: 27px;
+      color: var(--ink-body);
+    }
+
+    /* CAREERS SECTION */
+    .careers-section {
+      padding-top: 180px;
+    }
+
+    .careers-panel {
+      margin-top: 65px;
+      background: var(--bg-compliance);
+      border-radius: 20px;
+      padding: 45px 50px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .careers-mark {
+      width: 210px;
+      height: 210px;
+    }
+
+    .careers-panel-title {
+      margin-top: 45px;
+      font-size: 56px;
+      line-height: 62px;
+      font-weight: 700;
+      letter-spacing: -1.7px;
+      color: var(--ink-primary);
+    }
+
+    .careers-panel-lead {
+      margin-top: 24px;
+      max-width: 650px;
+      font-size: 18px;
+      line-height: 27px;
+      color: var(--ink-body);
+    }
+
+    .careers-panel-cta {
+      margin-top: 45px;
+    }
+
+    .jobs-row {
+      margin: 50px auto 0;
+      max-width: 816px;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 24px;
+    }
+
+    .job-card {
+      background: #ffffff;
+      border: 1px solid var(--border-card);
+      border-radius: 15px;
+      padding: 28px 30px;
+      min-height: 220px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.03);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .job-meta-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      line-height: 16px;
+      color: var(--ink-body);
+    }
+
+    .job-meta-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .job-meta-item.mode {
+      color: var(--work-mode);
+    }
+
+    .job-title {
+      margin-top: 30px;
+      font-size: 18px;
+      line-height: 23px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .job-desc {
+      margin-top: 10px;
+      font-size: 15px;
+      line-height: 23px;
+      color: var(--ink-body);
+    }
+
+    .job-meta-bottom {
+      margin-top: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      line-height: 16px;
+      color: var(--ink-muted);
+    }
+
+    .tag-active {
+      background: var(--tag-active-bg);
+      color: var(--tag-active-ink);
+      font-size: 12px;
+      line-height: 16px;
+      padding: 4px 12px;
+      border-radius: 30px;
+    }
+
+    /* ASSESSMENTS SECTION */
+    .assessments-section {
+      padding-top: 180px;
+    }
+
+    .question-box {
+      width: 100%;
+      max-width: 300px;
+      margin: 75px auto 0;
+      text-align: center;
+    }
+
+    .question-chip-row {
+      background: var(--bg-module);
+      border-radius: 30px;
+      padding: 12px 25px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      line-height: 16px;
+      color: var(--ink-body);
+    }
+
+    .question-prompt {
+      margin-top: 25px;
+      font-size: 18px;
+      line-height: 23px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .question-input {
+      margin-top: 30px;
+      width: 100%;
+      height: 45px;
+      border: 1px solid var(--border-input);
+      border-radius: 30px;
+      padding: 0 20px;
+      font-family: inherit;
+      font-size: 14px;
+      color: var(--ink-primary);
+      background: #ffffff;
+      outline: none;
+      transition: border-color 160ms ease;
+    }
+
+    .question-input::placeholder {
+      color: var(--ink-muted);
+    }
+
+    .question-input:focus {
+      border-color: var(--brand-wordmark);
+    }
+
+    .candidates-row {
+      margin-top: 35px;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 25px;
+    }
+
+    .candidate-card {
+      background: var(--bg-candidate);
+      border-radius: 18px;
+      padding: 25px;
+      min-height: 245px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.03);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .cand-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      line-height: 16px;
+      color: var(--ink-body);
+    }
+
+    .cand-name-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 500;
+      color: var(--ink-primary);
+    }
+
+    .cand-avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #dfe6ff;
+      color: var(--brand-wordmark);
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .cand-answer {
+      margin-top: 30px;
+      font-size: 18px;
+      line-height: 27px;
+      color: var(--ink-body);
+    }
+
+    .cand-bottom {
+      margin-top: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .cand-stats {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .cand-stat-label {
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--ink-muted);
+    }
+
+    .cand-stat-val {
+      margin-top: 2px;
+      font-size: 15px;
+      line-height: 20px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .cand-divider {
+      width: 1px;
+      height: 28px;
+      background: var(--border-input);
+    }
+
+    .expand-chip {
+      font-size: 13px;
+      line-height: 16px;
+      color: var(--ink-primary);
+      background: #ffffff;
+      border: 1px solid var(--border-input);
+      border-radius: 30px;
+      padding: 7px 14px;
+    }
+
+    /* HELP DESK SECTION */
+    .helpdesk-section {
+      padding-top: 180px;
+    }
+
+    .ticket-stack {
+      position: relative;
+      width: 100%;
+      max-width: 592px;
+      margin: 65px auto 0;
+      padding: 18px 0;
+    }
+
+    .ticket-sheet {
+      position: absolute;
+      left: 24px;
+      right: 24px;
+      height: 44px;
+      background: var(--bg-module);
+      border: 1px solid var(--border-stack);
+      border-radius: 18px;
+      z-index: 1;
+    }
+
+    .ticket-sheet.top {
+      top: 0;
+    }
+
+    .ticket-sheet.bottom {
+      bottom: 0;
+    }
+
+    .ticket-card {
+      position: relative;
+      z-index: 2;
+      background: #ffffff;
+      border: 1px solid var(--border-stack);
+      border-radius: 18px;
+      padding: 28px 35px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.07);
+    }
+
+    .ticket-title {
+      font-size: 20px;
+      line-height: 26px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .ticket-excerpt {
+      margin-top: 10px;
+      font-size: 16px;
+      line-height: 24px;
+      color: var(--ink-body);
+    }
+
+    .ticket-rows {
+      margin-top: 20px;
+    }
+
+    .ticket-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 0;
+      border-top: 1px solid var(--border-ticket);
+      font-size: 17px;
+      line-height: 22px;
+    }
+
+    .ticket-label {
+      color: var(--ink-body);
+    }
+
+    .ticket-val {
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .ticket-tags {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .tag-bug {
+      background: var(--tag-bug-bg);
+      color: var(--tag-bug-ink);
+      font-size: 12px;
+      line-height: 16px;
+      padding: 4px 12px;
+      border-radius: 30px;
+    }
+
+    .tag-payroll {
+      background: var(--tag-replied-bg);
+      color: var(--tag-replied-ink);
+      font-size: 12px;
+      line-height: 16px;
+      padding: 4px 12px;
+      border-radius: 30px;
+    }
+
+    /* Feature 3-column rows */
+    .feature-row {
+      margin-top: 55px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 30px;
+    }
+
+    .feature-col {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .feature-icon {
+      width: 24px;
+      height: 24px;
+      color: var(--ink-primary);
+    }
+
+    .feature-title {
+      margin-top: 20px;
+      font-size: 18px;
+      line-height: 23px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .feature-copy {
+      margin-top: 10px;
+      font-size: 18px;
+      line-height: 27px;
+      color: var(--ink-body);
+    }
+
+    /* REPORTS SECTION */
+    .reports-section {
+      padding-top: 135px;
+    }
+
+    .reports-grid {
+      margin-top: 65px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 25px;
+    }
+
+    .report-card {
+      border: 1px solid var(--border-card);
+      border-radius: 18px;
+      overflow: hidden;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .report-top {
+      height: 155px;
+      background: var(--bg-module);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--brand-wordmark);
+    }
+
+    .report-body {
+      padding: 22px;
+    }
+
+    .report-title {
+      font-size: 18px;
+      line-height: 23px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .report-copy {
+      margin-top: 8px;
+      font-size: 15px;
+      line-height: 23px;
+      color: var(--ink-body);
+    }
+
+    /* Chart Card */
+    .chart-card {
+      margin-top: 28px;
+      min-height: 340px;
+      background: #ffffff;
+      border: 1px solid var(--border-card);
+      border-radius: 16px;
+      padding: 30px 35px;
+      box-shadow: 0 15px 20px rgba(0, 0, 0, 0.04);
+    }
+
+    .chart-title {
+      font-size: 16px;
+      line-height: 20px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .chart-sub {
+      margin-top: 4px;
+      font-size: 13px;
+      line-height: 16px;
+      color: var(--ink-body);
+    }
+
+    .chart-area {
+      margin-top: 30px;
+      position: relative;
+      height: 200px;
+      display: flex;
+      align-items: flex-end;
+      padding-left: 34px;
+      padding-bottom: 26px;
+    }
+
+    .chart-gridlines {
+      position: absolute;
+      inset: 0 0 26px 34px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    .chart-gridline {
+      position: relative;
+      width: 100%;
+      height: 1px;
+      background: var(--chart-grid);
+    }
+
+    .chart-ylabel {
+      position: absolute;
+      left: -34px;
+      top: -7px;
+      width: 24px;
+      text-align: right;
+      font-size: 13px;
+      line-height: 16px;
+      color: var(--chart-axis);
+    }
+
+    .chart-bars {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 16px;
+      align-items: flex-end;
+      padding: 0 12px;
+    }
+
+    .chart-bar-col {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      position: relative;
+    }
+
+    .chart-bar {
+      width: 100%;
+      max-width: 26px;
+      background: var(--bar-fill);
+      border-radius: 6px 6px 0 0;
+      transform-origin: bottom center;
+    }
+
+    .chart-bar.last {
+      background: var(--bar-last);
+    }
+
+    .chart-xlabel {
+      position: absolute;
+      bottom: -24px;
+      font-size: 13px;
+      line-height: 16px;
+      color: var(--chart-axis);
+    }
+
+    /* CLOSING PANEL */
+    .closing-wrap {
+      margin-top: 110px;
+      padding: 0 var(--side-pad);
+    }
+
+    .closing-panel {
+      width: 100%;
+      max-width: 1360px;
+      margin: 0 auto;
+      background: linear-gradient(180deg, #5368eb 0%, #4255e6 100%);
+      border-radius: 20px;
+      padding: 110px 70px 70px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      color: #ffffff;
+    }
+
+    .closing-title {
+      font-size: 56px;
+      line-height: 62px;
+      font-weight: 700;
+      letter-spacing: -1.7px;
+      color: #ffffff;
+    }
+
+    .closing-quote {
+      margin-top: 55px;
+      max-width: 850px;
+      font-size: 29px;
+      line-height: 42px;
+      font-weight: 500;
+      letter-spacing: -0.6px;
+      color: #ffffff;
+    }
+
+    .closing-attr {
+      margin-top: 35px;
+      font-size: 18px;
+      line-height: 23px;
+      color: var(--ink-on-blue);
+    }
+
+    .store-buttons {
+      margin-top: 70px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .store-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      background: #000000;
+      color: #ffffff;
+      padding: 15px 20px;
+      border-radius: 8px;
+      text-align: left;
+      transition: transform 160ms ease;
+    }
+
+    .store-btn:hover {
+      transform: translateY(-2px);
+    }
+
+    .store-small {
+      display: block;
+      font-size: 10px;
+      line-height: 12px;
+      color: #dddddd;
+    }
+
+    .store-name {
+      display: block;
+      font-size: 21px;
+      line-height: 26px;
+      font-weight: 500;
+      color: #ffffff;
+    }
+
+    .app-tile {
+      margin-top: 45px;
+      width: 55px;
+      height: 40px;
+      background: #5065f0;
+      border-radius: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    }
+
+    /* FOOTER */
+    .footer {
+      margin-top: 40px;
+      background: var(--brand-footer);
+      color: #ffffff;
+      padding: 100px var(--side-pad) 40px;
+    }
+
+    .footer-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+    }
+
+    .footer-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 45px;
+    }
+
+    .footer-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .footer-brand .app-tile {
+      margin-top: 0;
+    }
+
+    .footer-brand-name {
+      font-size: 24px;
+      line-height: 30px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .footer-col-title {
+      font-size: 16px;
+      line-height: 20px;
+      font-weight: 700;
+      color: #ffffff;
+      margin-bottom: 20px;
+    }
+
+    .footer-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .footer-link {
+      font-size: 16px;
+      line-height: 20px;
+      color: var(--ink-on-blue);
+      transition: color 150ms ease;
+    }
+
+    .footer-link:hover {
+      color: #ffffff;
+    }
+
+    .footer-rule {
+      margin-top: 80px;
+      height: 1px;
+      background: var(--border-footer);
+      border: none;
+    }
+
+    .footer-giant {
+      margin-top: 65px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 40px;
+      overflow: hidden;
+    }
+
+    .footer-giant-mark {
+      width: 240px;
+      height: 240px;
+      flex-shrink: 0;
+    }
+
+    .footer-giant-wordmark {
+      font-size: clamp(80px, 17vw, 250px);
+      line-height: 1;
+      font-weight: 700;
+      letter-spacing: -10px;
+      color: #ffffff;
+      white-space: nowrap;
+    }
+
+    /* MOTION STATES (applied only when JS is active and reduced motion is off) */
+    .js-motion .hero-line {
+      transform: translateY(34px);
+      opacity: 0;
+      transition: transform 700ms cubic-bezier(0.22, 1, 0.36, 1), opacity 700ms ease;
+    }
+    .js-motion .hero-line.in {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    .js-motion .hero-cta-row {
+      transform: translateY(8px);
+      opacity: 0;
+      transition: transform 400ms cubic-bezier(0.22, 1, 0.36, 1), opacity 400ms ease;
+    }
+    .js-motion .hero-cta-row.in {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    .js-motion .dashboard-mockup {
+      transform: translateY(40px);
+      opacity: 0;
+      transition: transform 900ms cubic-bezier(0.22, 1, 0.36, 1), opacity 900ms ease;
+    }
+    .js-motion .dashboard-mockup.in {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    .js-motion .conv-step {
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 400ms ease, transform 400ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .js-motion .conv-step.in {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .js-motion .module-card {
+      opacity: 0;
+      transform: translateY(16px);
+      transition: opacity 500ms ease, transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .js-motion .module-card.in {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .js-motion .compliance-img {
+      transform: scale(0.96);
+      opacity: 0;
+      transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1), opacity 600ms ease;
+    }
+    .js-motion .compliance-img.in {
+      transform: scale(1);
+      opacity: 1;
+    }
+
+    .js-motion .trust-rule {
+      transform: scaleX(0);
+      transition: transform 800ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .js-motion .trust-rule.in {
+      transform: scaleX(1);
+    }
+
+    .js-motion .ticket-card {
+      transform: translateY(24px);
+      transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .js-motion .ticket-card.in {
+      transform: translateY(0);
+    }
+
+    .js-motion .chart-bar {
+      transform: scaleY(0);
+      transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .js-motion .chart-bar.in {
+      transform: scaleY(1);
+    }
+
+    .js-motion .footer-giant-wordmark {
+      letter-spacing: -4px;
+      transition: letter-spacing 900ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .js-motion .footer-giant-wordmark.in {
+      letter-spacing: -10px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 150ms !important;
+      }
+    }
+
+    /* RESPONSIVE */
+    @media (max-width: 1100px) {
+      .dashboard-tray {
+        padding: 30px 24px 0;
+      }
+      .dash-nav {
+        gap: 16px;
+      }
+    }
+
+    @media (max-width: 800px) {
+      :root {
+        --side-pad: 20px;
+      }
+
+      .nav-links {
+        display: none;
+      }
+
+      .nav-actions {
+        gap: 18px;
+      }
+
+      .nav-actions .pill-dark {
+        font-size: 13px;
+        padding: 15px 22px;
+        min-height: 46px;
+      }
+
+      .hero {
+        min-height: 850px;
+      }
+
+      .hero-inner {
+        margin-top: 120px;
+      }
+
+      .hero-headline {
+        font-size: 43px;
+        line-height: 48px;
+        letter-spacing: -1.8px;
+      }
+
+      .section-title,
+      .careers-panel-title,
+      .closing-title {
+        font-size: 36px;
+        line-height: 42px;
+        letter-spacing: -1px;
+      }
+
+      .dashboard-tray {
+        height: 480px;
+        padding: 20px 16px 0;
+      }
+
+      .dash-nav {
+        display: none;
+      }
+
+      .kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px;
+      }
+
+      .modules-grid,
+      .compliance-grid,
+      .jobs-row,
+      .candidates-row,
+      .reports-grid,
+      .feature-row {
+        grid-template-columns: 1fr;
+      }
+
+      .careers-mark {
+        width: 140px;
+        height: 140px;
+      }
+
+      .careers-panel {
+        padding: 35px 24px;
+      }
+
+      .closing-panel {
+        padding: 70px 24px 50px;
+      }
+
+      .closing-quote {
+        font-size: 22px;
+        line-height: 32px;
+      }
+
+      .footer-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 32px;
+      }
+
+      .footer-giant {
+        gap: 16px;
+      }
+
+      .footer-giant-mark {
+        width: 72px;
+        height: 72px;
+      }
+
+      .footer-giant-wordmark {
+        font-size: 22vw;
+        letter-spacing: -3px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HERO -->
+  <header class="hero">
+    <nav class="nav" aria-label="Main navigation">
+      <a href="#" class="nav-brand">
+        <svg width="30" height="30" viewBox="0 0 60 60" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="yx-grad-nav" x1="0" y1="0" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#5468ed"/>
+              <stop offset="100%" stop-color="#a2afff"/>
+            </linearGradient>
+          </defs>
+          <rect width="60" height="60" rx="18" fill="url(#yx-grad-nav)"/>
+          <circle cx="24" cy="21" r="5" fill="#ffffff"/>
+          <path d="M18 35C22 43 36 45 44 33" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
+        </svg>
+        <span class="nav-wordmark">YukthiX</span>
+      </a>
+
+      <ul class="nav-links">
+        <li>
+          <a href="#modules" class="nav-link" aria-expanded="false">
+            Product
+            <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </a>
+        </li>
+        <li><a href="#compliance" class="nav-link">About</a></li>
+        <li><a href="#reports" class="nav-link">Pricing</a></li>
+        <li><a href="#helpdesk" class="nav-link">Blog</a></li>
+        <li><a href="#careers" class="nav-link">Careers</a></li>
+      </ul>
+
+      <div class="nav-actions">
+        <a href="#closing" class="nav-link">Log in</a>
+        <a href="#closing" class="pill-dark">Book a demo</a>
+      </div>
+    </nav>
+
+    <div class="hero-inner">
+      <h1 class="hero-headline">
+        <span class="hero-line-mask"><span class="hero-line">The complete HR solution</span></span>
+        <span class="hero-line-mask"><span class="hero-line">for modern companies</span></span>
+      </h1>
+      <div class="hero-cta-row">
+        <a href="#closing" class="pill-dark">Book a demo</a>
+        <a href="#closing" class="pill-secondary">Start free trial</a>
+      </div>
+    </div>
+
+    <div class="tray-wrap">
+      <div class="dashboard-tray">
+        <div class="dashboard-mockup" role="region" aria-label="YukthiX dashboard preview">
+          <div class="dash-topbar">
+            <span class="dash-logo">YukthiX</span>
+            <div class="dash-nav">
+              <span class="dash-nav-link active">Dashboard</span>
+              <span class="dash-nav-link">Employees</span>
+              <span class="dash-nav-link">Payroll</span>
+              <span class="dash-nav-link">Time Off</span>
+              <span class="dash-nav-link">Help Desk</span>
+              <span class="dash-ask-pill">
+                <span class="orb-sm" aria-hidden="true"></span>
+                Ask YukthiX
+              </span>
+            </div>
+          </div>
+
+          <div class="dash-body">
+            <div class="dash-greeting">Good morning, Ganesh!</div>
+            <div class="dash-sub">Here's what's happening with your team today.</div>
+
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-label">Total Employees</div>
+                <div class="kpi-value">2,500</div>
+                <div class="kpi-caption">People across your organization</div>
+                <hr class="kpi-rule">
+                <div class="kpi-footer">+12 new this month</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Pending Approvals</div>
+                <div class="kpi-value">8</div>
+                <div class="kpi-caption">Leave and time-off requests</div>
+                <hr class="kpi-rule">
+                <div class="kpi-footer">3 urgent, need review</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Open Positions</div>
+                <div class="kpi-value">5</div>
+                <div class="kpi-caption">Active job openings</div>
+                <hr class="kpi-rule">
+                <div class="kpi-footer">Engineering (2), Sales (1)</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Payroll Status</div>
+                <div class="kpi-value">On Track</div>
+                <div class="kpi-caption">Next run: 1st of next month</div>
+                <hr class="kpi-rule">
+                <div class="kpi-footer">All deductions configured</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ASSISTANT SECTION -->
+    <section class="assistant-section container" id="assistant">
+      <div class="section-header">
+        <span class="eyebrow">YukthiX Assistant</span>
+        <h2 class="section-title">Your AI HR partner,<br>always ready to help</h2>
+        <p class="section-lead">YukthiX Assistant provides instant answers to HR questions and automates common tasks</p>
+      </div>
+
+      <div class="conversation-panel" id="conversationPanel">
+        <div class="conv-row conv-step">
+          <div class="conv-orb" aria-hidden="true"></div>
+          <div class="conv-chip">How can I apply for leave in YukthiX?</div>
+        </div>
+
+        <div class="conv-row align-right conv-step">
+          <div class="conv-bubble">
+            You can apply for leave in YukthiX by navigating to the Time Off section, selecting the type of leave you need, choosing the dates, and submitting your request. Your manager will be notified for approval.
+          </div>
+        </div>
+
+        <div class="conv-row conv-step">
+          <div class="conv-user-avatar" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#444444" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M5 20c1.5-4 12.5-4 14 0"/>
+            </svg>
+          </div>
+          <div class="conv-chip">Prepare to apply for leave from 12 Jan 2026 to 15 Jan 2026</div>
+        </div>
+
+        <div class="conv-arrows conv-step">
+          <button type="button" class="arrow-circle prev" aria-label="Previous response">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="19" y1="12" x2="5" y2="12"/>
+              <polyline points="12 19 5 12 12 5"/>
+            </svg>
+          </button>
+          <button type="button" class="arrow-circle next" aria-label="Next response">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="5" y1="12" x2="19" y2="12"/>
+              <polyline points="12 5 19 12 12 19"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="conv-continued conv-step" aria-hidden="true">
+          I've drafted a Casual Leave request for 12 Jan 2026 – 15 Jan 2026 (4 days). Please review the details and confirm before I submit it to your manager.
+        </div>
+      </div>
+    </section>
+
+    <!-- MODULES SECTION -->
+    <section class="modules-section container" id="modules">
+      <div class="section-header">
+        <span class="eyebrow">Modules</span>
+        <h2 class="section-title">Everything you need to<br>manage your people</h2>
+        <p class="section-lead">From employee records to payroll, all in one place</p>
+      </div>
+
+      <div class="modules-grid">
+        <article class="module-card">
+          <img class="module-scene" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/3.jpg" alt="illustration: cutout flat blue yellow grey scene of two people talking with a heart and question bubble" data-img="3">
+          <div class="module-text">
+            <h3 class="module-title">Employee Self Service</h3>
+            <p class="module-copy">Empower employees with self-service tools for a better work experience</p>
+          </div>
+        </article>
+
+        <article class="module-card">
+          <img class="module-scene" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/4.jpg" alt="illustration: cutout flat blue yellow grey ID badge with a profile silhouette" data-img="3">
+          <div class="module-text">
+            <h3 class="module-title">Employee Records</h3>
+            <p class="module-copy">Maintain accurate and up-to-date employee information with ease</p>
+          </div>
+        </article>
+
+        <article class="module-card">
+          <img class="module-scene" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/5.jpg" alt="illustration: cutout flat blue yellow grey calendar page with a yellow check badge" data-img="3">
+          <div class="module-text">
+            <h3 class="module-title">Leave Management</h3>
+            <p class="module-copy">Streamline leave requests, approvals, and tracking in one place</p>
+          </div>
+        </article>
+
+        <article class="module-card">
+          <img class="module-scene" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/6.jpg" alt="illustration: cutout flat blue yellow grey monitor with a yellow alert triangle" data-img="3">
+          <div class="module-text">
+            <h3 class="module-title">Policy Management</h3>
+            <p class="module-copy">Create, communicate, and enforce HR policies effectively</p>
+          </div>
+        </article>
+
+        <article class="module-card">
+          <img class="module-scene" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/7.jpg" alt="illustration: cutout flat blue yellow grey yellow star over a document sheet" data-img="3">
+          <div class="module-text">
+            <h3 class="module-title">Performance Management</h3>
+            <p class="module-copy">Set goals, track progress, and drive employee success</p>
+          </div>
+        </article>
+
+        <article class="module-card">
+          <img class="module-scene" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/8.jpg" alt="illustration: cutout flat blue yellow grey ID card with a yellow check seal" data-img="3">
+          <div class="module-text">
+            <h3 class="module-title">Background Verification</h3>
+            <p class="module-copy">Verify candidate credentials and ensure you hire with confidence</p>
+          </div>
+        </article>
+
+        <article class="module-card">
+          <img class="module-scene" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/9.jpg" alt="illustration: cutout flat blue yellow grey person beside a briefcase and a document" data-img="3">
+          <div class="module-text">
+            <h3 class="module-title">Employee Onboarding</h3>
+            <p class="module-copy">Create seamless onboarding experiences for new hires</p>
+          </div>
+        </article>
+
+        <article class="module-card">
+          <img class="module-scene" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/10.jpg" alt="illustration: cutout flat blue yellow grey ID card with a yellow check circle" data-img="3">
+          <div class="module-text">
+            <h3 class="module-title">Employee Offboarding</h3>
+            <p class="module-copy">Manage employee exits smoothly with structured offboarding</p>
+          </div>
+        </article>
+
+        <article class="module-card">
+          <img class="module-scene" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/11.jpg" alt="illustration: cutout flat blue yellow grey person with a briefcase and a rising arrow" data-img="3">
+          <div class="module-text">
+            <h3 class="module-title">Career Management</h3>
+            <p class="module-copy">Support career growth with performance tracking and planning</p>
+          </div>
+        </article>
+
+        <article class="module-card">
+          <img class="module-scene" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/12.jpg" alt="illustration: cutout flat blue yellow grey three people with a coin and a rising arrow" data-img="3">
+          <div class="module-text">
+            <h3 class="module-title">Payroll Management</h3>
+            <p class="module-copy">Handle salaries, deductions, and compliance effortlessly</p>
+          </div>
+        </article>
+
+        <article class="module-card">
+          <img class="module-scene" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/13.jpg" alt="illustration: cutout flat blue yellow grey briefcase with a person and a rising arrow" data-img="3">
+          <div class="module-text">
+            <h3 class="module-title">Recruitment Management</h3>
+            <p class="module-copy">Attract, hire, and manage top talent with ease</p>
+          </div>
+        </article>
+
+        <article class="module-card">
+          <img class="module-scene" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/14.jpg" alt="illustration: cutout flat blue yellow grey person with a checklist and a folded map" data-img="3">
+          <div class="module-text">
+            <h3 class="module-title">HR Management</h3>
+            <p class="module-copy">Simplify HR processes and focus on what matters most</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- COMPLIANCE SECTION -->
+    <section class="compliance-section container" id="compliance">
+      <div class="section-header">
+        <span class="eyebrow">Compliance</span>
+        <h2 class="section-title">Stay compliant with<br>Indian labor laws</h2>
+        <p class="section-lead">We handle the complex regulatory requirements so you don't have to</p>
+      </div>
+
+      <div class="compliance-grid">
+        <article class="compliance-card">
+          <img class="compliance-img" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/0.jpg" alt="illustration: cutout flat blue shield with a yellow check for PF compliance" data-img="4">
+          <h3 class="compliance-title">PF Compliance</h3>
+          <p class="compliance-copy">Automated Provident Fund calculations and compliance</p>
+        </article>
+
+        <article class="compliance-card">
+          <img class="compliance-img" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/1.jpg" alt="illustration: cutout flat stacked document with a yellow check seal for PT compliance" data-img="4">
+          <h3 class="compliance-title">PT Compliance</h3>
+          <p class="compliance-copy">Professional Tax management for all states automatically handled</p>
+        </article>
+
+        <article class="compliance-card">
+          <img class="compliance-img" src="https://images.tryjuice.ai/assets/gen_RY-qUUBtDqsejo61xLv2RoGJ/2.jpg" alt="illustration: cutout flat circular blue badge with a white figure and yellow star for ESI compliance" data-img="4">
+          <h3 class="compliance-title">ESI Compliance</h3>
+          <p class="compliance-copy">Employee State Insurance contributions calculated and processed</p>
+        </article>
+      </div>
+
+      <div class="trust-strip">
+        <div class="trust-rule"></div>
+        <div class="trust-items">
+          <div class="trust-item">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/>
+              <polyline points="9 12 11 14 15 10"/>
+            </svg>
+            <span>Secure &amp; Compliant</span>
+          </div>
+          <div class="trust-item">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/>
+              <polyline points="12 7 12 12 15 14"/>
+            </svg>
+            <span>24/7 Support</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CAREERS SECTION -->
+    <section class="careers-section container" id="careers">
+      <div class="section-header">
+        <span class="eyebrow">Careers</span>
+        <h2 class="section-title">Build your dream team</h2>
+        <p class="section-lead">Create a stunning careers page that attracts top talent</p>
+      </div>
+
+      <div class="careers-panel">
+        <svg class="careers-mark" viewBox="0 0 210 210" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="yx-grad-careers" x1="0" y1="0" x2="210" y2="210" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#5468ed"/>
+              <stop offset="100%" stop-color="#a2afff"/>
+            </linearGradient>
+          </defs>
+          <rect width="210" height="210" rx="60" fill="url(#yx-grad-careers)"/>
+          <circle cx="84" cy="74" r="17" fill="#ffffff"/>
+          <path d="M62 122C78 150 126 156 154 114" stroke="#ffffff" stroke-width="19" stroke-linecap="round"/>
+        </svg>
+
+        <h3 class="careers-panel-title">We're building the future of work</h3>
+        <p class="careers-panel-lead">Join us on our mission to transform workplace experiences for companies and employees worldwide.</p>
+        <div class="careers-panel-cta">
+          <a href="#closing" class="pill-dark">View Open Positions</a>
+        </div>
+      </div>
+
+      <div class="jobs-row">
+        <article class="job-card">
+          <div>
+            <div class="job-meta-top">
+              <span class="job-meta-item">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 21s-6-5.5-6-10a6 6 0 1 1 12 0c0 4.5-6 10-6 10z"/>
+                  <circle cx="12" cy="11" r="2"/>
+                </svg>
+                Bengaluru, India
+              </span>
+              <span class="job-meta-item mode">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="4" y="4" width="16" height="16" rx="2"/>
+                  <line x1="9" y1="20" x2="9" y2="4"/>
+                </svg>
+                Hybrid
+              </span>
+            </div>
+            <h4 class="job-title">Senior Product Designer</h4>
+            <p class="job-desc">We are looking for a Senior Product Designer to help us shape the future of our HR platform.</p>
+          </div>
+          <div class="job-meta-bottom">
+            <span>Posted 5 days ago</span>
+            <span class="tag-active">Active</span>
+          </div>
+        </article>
+
+        <article class="job-card">
+          <div>
+            <div class="job-meta-top">
+              <span class="job-meta-item">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 21s-6-5.5-6-10a6 6 0 1 1 12 0c0 4.5-6 10-6 10z"/>
+                  <circle cx="12" cy="11" r="2"/>
+                </svg>
+                Pune, India
+              </span>
+              <span class="job-meta-item mode">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="12" rx="2"/>
+                  <line x1="2" y1="20" x2="22" y2="20"/>
+                </svg>
+                Remote
+              </span>
+            </div>
+            <h4 class="job-title">Frontend Engineer</h4>
+            <p class="job-desc">Join our engineering team to build delightful user experiences for our HR platform.</p>
+          </div>
+          <div class="job-meta-bottom">
+            <span>Posted 2 days ago</span>
+            <span class="tag-active">Active</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ASSESSMENTS SECTION -->
+    <section class="assessments-section container" id="assessments">
+      <div class="section-header">
+        <span class="eyebrow">Assessments</span>
+        <h2 class="section-title">Hire with confidence</h2>
+        <p class="section-lead">Our intelligent assessment tools help you identify the right candidates faster</p>
+      </div>
+
+      <div class="question-box">
+        <div class="question-chip-row">
+          <span>•••</span>
+          <span>Question 3 of 10</span>
+        </div>
+        <div class="question-prompt">What is the capital of India?</div>
+        <input type="text" class="question-input" placeholder="Type your answer..." aria-label="Assessment answer">
+      </div>
+
+      <div class="candidates-row">
+        <article class="candidate-card">
+          <div>
+            <div class="cand-top">
+              <span class="cand-name-wrap">
+                <span class="cand-avatar">PS</span>
+                Priya Sharma
+              </span>
+              <span>•••</span>
+            </div>
+            <p class="cand-answer">The capital of India is New Delhi. It serves as the seat of all three branches of the Government of India.</p>
+          </div>
+          <div class="cand-bottom">
+            <div class="cand-stats">
+              <div>
+                <div class="cand-stat-label">Time Taken</div>
+                <div class="cand-stat-val">2m 34s</div>
+              </div>
+              <div class="cand-divider"></div>
+              <div>
+                <div class="cand-stat-label">Correct Answers</div>
+                <div class="cand-stat-val">8 of 10</div>
+              </div>
+            </div>
+            <span class="expand-chip">Expand</span>
+          </div>
+        </article>
+
+        <article class="candidate-card">
+          <div>
+            <div class="cand-top">
+              <span class="cand-name-wrap">
+                <span class="cand-avatar">RK</span>
+                Rahul Kumar
+              </span>
+              <span>•••</span>
+            </div>
+            <p class="cand-answer">New Delhi is the capital city of India and the largest city in the National Capital Region.</p>
+          </div>
+          <div class="cand-bottom">
+            <div class="cand-stats">
+              <div>
+                <div class="cand-stat-label">Time Taken</div>
+                <div class="cand-stat-val">3m 12s</div>
+              </div>
+              <div class="cand-divider"></div>
+              <div>
+                <div class="cand-stat-label">Correct Answers</div>
+                <div class="cand-stat-val">7 of 10</div>
+              </div>
+            </div>
+            <span class="expand-chip">Expand</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- HELP DESK SECTION -->
+    <section class="helpdesk-section container" id="helpdesk">
+      <div class="section-header">
+        <span class="eyebrow">Help Desk</span>
+        <h2 class="section-title">Empower your employees</h2>
+        <p class="section-lead">Give your team self-service tools to find answers and resolve issues independently</p>
+      </div>
+
+      <div class="ticket-stack">
+        <div class="ticket-sheet top" aria-hidden="true"></div>
+        <div class="ticket-card">
+          <h3 class="ticket-title">Bug in Payroll Calculation</h3>
+          <p class="ticket-excerpt">I noticed a discrepancy in my recent payroll. My PF deduction appears to be...</p>
+          <div class="ticket-rows">
+            <div class="ticket-row">
+              <span class="ticket-label">Status</span>
+              <span class="ticket-val">Open</span>
+            </div>
+            <div class="ticket-row">
+              <span class="ticket-label">Assigned</span>
+              <span class="ticket-val">Unassigned</span>
+            </div>
+            <div class="ticket-row">
+              <span class="ticket-label">Created</span>
+              <span class="ticket-val">Today at 10:45 AM</span>
+            </div>
+            <div class="ticket-row">
+              <span class="ticket-label">Tags</span>
+              <div class="ticket-tags">
+                <span class="tag-bug">Bug</span>
+                <span class="tag-payroll">Payroll</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="ticket-sheet bottom" aria-hidden="true"></div>
+      </div>
+
+      <div class="feature-row">
+        <div class="feature-col">
+          <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <line x1="20" y1="20" x2="16.5" y2="16.5"/>
+          </svg>
+          <h4 class="feature-title">Self-Service Portal</h4>
+          <p class="feature-copy">Employees can find answers to common questions without waiting for HR response</p>
+        </div>
+
+        <div class="feature-col">
+          <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="3" width="16" height="18" rx="2"/>
+            <line x1="8" y1="8" x2="16" y2="8"/>
+            <line x1="8" y1="12" x2="16" y2="12"/>
+            <line x1="8" y1="16" x2="12" y2="16"/>
+          </svg>
+          <h4 class="feature-title">Knowledge Base</h4>
+          <p class="feature-copy">Organized documentation of policies, procedures, and FAQs</p>
+        </div>
+
+        <div class="feature-col">
+          <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <polyline points="12 7 12 12 15 14"/>
+          </svg>
+          <h4 class="feature-title">Ticket Tracking</h4>
+          <p class="feature-copy">Track questions and get updates on pending queries</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- REPORTS SECTION -->
+    <section class="reports-section container" id="reports">
+      <div class="section-header">
+        <span class="eyebrow">Reports &amp; Analytics</span>
+        <h2 class="section-title">Make data-driven decisions</h2>
+        <p class="section-lead">Gain insights into your workforce with comprehensive reporting and analytics</p>
+      </div>
+
+      <div class="reports-grid">
+        <article class="report-card">
+          <div class="report-top">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="3" width="16" height="18" rx="2"/>
+              <line x1="8" y1="9" x2="16" y2="9"/>
+              <line x1="8" y1="13" x2="16" y2="13"/>
+              <line x1="8" y1="17" x2="12" y2="17"/>
+            </svg>
+          </div>
+          <div class="report-body">
+            <h3 class="report-title">Custom Reports</h3>
+            <p class="report-copy">Create tailored reports with the exact data points you need</p>
+          </div>
+        </article>
+
+        <article class="report-card">
+          <div class="report-top">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12"/>
+              <polyline points="8 7 12 3 16 7"/>
+              <path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>
+            </svg>
+          </div>
+          <div class="report-body">
+            <h3 class="report-title">Export &amp; Share</h3>
+            <p class="report-copy">Export reports in multiple formats and share with stakeholders</p>
+          </div>
+        </article>
+
+        <article class="report-card">
+          <div class="report-top">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="3 17 9 11 13 15 21 7"/>
+              <polyline points="15 7 21 7 21 13"/>
+            </svg>
+          </div>
+          <div class="report-body">
+            <h3 class="report-title">Trend Analysis</h3>
+            <p class="report-copy">Track metrics over time to identify patterns and trends</p>
+          </div>
+        </article>
+
+        <article class="report-card">
+          <div class="report-top">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="6" y1="20" x2="6" y2="10"/>
+              <line x1="12" y1="20" x2="12" y2="4"/>
+              <line x1="18" y1="20" x2="18" y2="14"/>
+            </svg>
+          </div>
+          <div class="report-body">
+            <h3 class="report-title">Team Comparison</h3>
+            <p class="report-copy">Compare metrics across departments and teams</p>
+          </div>
+        </article>
+      </div>
+
+      <div class="chart-card" id="chartCard">
+        <div class="chart-title">Employee Growth</div>
+        <div class="chart-sub">Monthly new hires over the past year</div>
+
+        <div class="chart-area" role="img" aria-label="Bar chart showing monthly new hires over the past year from January to December">
+          <div class="chart-gridlines" aria-hidden="true">
+            <div class="chart-gridline"><span class="chart-ylabel">12</span></div>
+            <div class="chart-gridline"><span class="chart-ylabel">10</span></div>
+            <div class="chart-gridline"><span class="chart-ylabel">8</span></div>
+            <div class="chart-gridline"><span class="chart-ylabel">6</span></div>
+            <div class="chart-gridline"><span class="chart-ylabel">4</span></div>
+            <div class="chart-gridline"><span class="chart-ylabel">2</span></div>
+            <div class="chart-gridline"><span class="chart-ylabel">0</span></div>
+          </div>
+
+          <div class="chart-bars">
+            <div class="chart-bar-col"><div class="chart-bar" style="height: 45%"></div><span class="chart-xlabel">Jan</span></div>
+            <div class="chart-bar-col"><div class="chart-bar" style="height: 62%"></div></div>
+            <div class="chart-bar-col"><div class="chart-bar" style="height: 55%"></div><span class="chart-xlabel">Mar</span></div>
+            <div class="chart-bar-col"><div class="chart-bar" style="height: 74%"></div></div>
+            <div class="chart-bar-col"><div class="chart-bar" style="height: 68%"></div><span class="chart-xlabel">May</span></div>
+            <div class="chart-bar-col"><div class="chart-bar" style="height: 85%"></div></div>
+            <div class="chart-bar-col"><div class="chart-bar" style="height: 78%"></div><span class="chart-xlabel">Jul</span></div>
+            <div class="chart-bar-col"><div class="chart-bar" style="height: 92%"></div></div>
+            <div class="chart-bar-col"><div class="chart-bar" style="height: 82%"></div><span class="chart-xlabel">Sep</span></div>
+            <div class="chart-bar-col"><div class="chart-bar" style="height: 70%"></div></div>
+            <div class="chart-bar-col"><div class="chart-bar" style="height: 18%"></div><span class="chart-xlabel">Nov</span></div>
+            <div class="chart-bar-col"><div class="chart-bar last" style="height: 58%"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="feature-row">
+        <div class="feature-col">
+          <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1"/>
+            <rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/>
+            <rect x="14" y="14" width="7" height="7" rx="1"/>
+          </svg>
+          <h4 class="feature-title">Real-time Dashboards</h4>
+          <p class="feature-copy">Monitor key HR metrics and workforce data as it happens</p>
+        </div>
+
+        <div class="feature-col">
+          <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="3" width="16" height="18" rx="2"/>
+            <line x1="8" y1="9" x2="16" y2="9"/>
+            <line x1="8" y1="13" x2="16" y2="13"/>
+          </svg>
+          <h4 class="feature-title">Custom Reports</h4>
+          <p class="feature-copy">Create tailored reports for different stakeholders and use cases</p>
+        </div>
+
+        <div class="feature-col">
+          <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12"/>
+            <polyline points="8 11 12 15 16 11"/>
+            <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+          </svg>
+          <h4 class="feature-title">Data Export</h4>
+          <p class="feature-copy">Export data in multiple formats for further analysis</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- CLOSING PANEL -->
+    <section class="closing-wrap" id="closing">
+      <div class="closing-panel">
+        <h2 class="closing-title">Join hundreds of companies<br>simplifying their HR</h2>
+        <blockquote class="closing-quote">
+          “YukthiX has transformed how we manage our team. What used to take days of manual work now happens in minutes. The best HR investment we've made.”
+        </blockquote>
+        <div class="closing-attr">HR Manager, Tech Solutions Pvt Ltd</div>
+
+        <div class="store-buttons">
+          <a href="#" class="store-btn">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M16.5 12.6c0-2 1.6-3 1.7-3.1-.9-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7-.6 0-1.6-.7-2.6-.7-1.3 0-2.6.8-3.3 2-1.4 2.4-.4 6 1 8 .7 1 1.5 2 2.5 2 1 0 1.4-.6 2.6-.6 1.2 0 1.5.6 2.6.6 1.1 0 1.8-1 2.4-2 .8-1.1 1.1-2.2 1.1-2.3-.1 0-2.1-.8-2.1-3zM14.5 6.3c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 1.9-.5 2.5-1.2z"/>
+            </svg>
+            <div>
+              <span class="store-small">Download on the</span>
+              <span class="store-name">App Store</span>
+            </div>
+          </a>
+
+          <a href="#" class="store-btn">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M4.5 3.6c-.3.3-.5.8-.5 1.4v14c0 .6.2 1.1.5 1.4l.1.1 7.9-7.9v-.2L4.6 3.5l-.1.1zm10.5 10.6l-2.6-2.6v-.2l2.6-2.6.1.1 3.1 1.8c.9.5.9 1.3 0 1.8l-3.1 1.8-.1-.1zm-10.4 6.2l8-4.5-2.6-2.6-5.4 7.1zm5.4-9.7l2.6-2.6-8-4.5 5.4 7.1z"/>
+            </svg>
+            <div>
+              <span class="store-small">GET IT ON</span>
+              <span class="store-name">Google Play</span>
+            </div>
+          </a>
+        </div>
+
+        <div class="app-tile" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 60 60" fill="none">
+            <circle cx="24" cy="20" r="6" fill="#a5b0ff"/>
+            <path d="M16 35C21 44 37 46 46 33" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+          </svg>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-grid">
+        <div>
+          <a href="#" class="footer-brand">
+            <div class="app-tile" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 60 60" fill="none">
+                <circle cx="24" cy="20" r="6" fill="#a5b0ff"/>
+                <path d="M16 35C21 44 37 46 46 33" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <span class="footer-brand-name">YukthiX</span>
+          </a>
+        </div>
+
+        <div>
+          <div class="footer-col-title">Product</div>
+          <ul class="footer-list">
+            <li><a href="#modules" class="footer-link">Features</a></li>
+            <li><a href="#reports" class="footer-link">Pricing</a></li>
+            <li><a href="#compliance" class="footer-link">Integrations</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <div class="footer-col-title">Company</div>
+          <ul class="footer-list">
+            <li><a href="#compliance" class="footer-link">About</a></li>
+            <li><a href="#careers" class="footer-link">Careers</a></li>
+            <li><a href="#helpdesk" class="footer-link">Blog</a></li>
+            <li><a href="#closing" class="footer-link">Contact</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <div class="footer-col-title">Resources</div>
+          <ul class="footer-list">
+            <li><a href="#helpdesk" class="footer-link">Help Center</a></li>
+            <li><a href="#compliance" class="footer-link">Privacy Policy</a></li>
+            <li><a href="#compliance" class="footer-link">Terms of Service</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <hr class="footer-rule">
+
+      <div class="footer-giant">
+        <svg class="footer-giant-mark" viewBox="0 0 290 290" fill="none" aria-hidden="true">
+          <rect width="290" height="290" rx="84" fill="#ffffff" fill-opacity="0.14"/>
+          <circle cx="116" cy="102" r="24" fill="#ffffff"/>
+          <path d="M86 168C108 208 174 216 212 158" stroke="#ffffff" stroke-width="26" stroke-linecap="round"/>
+        </svg>
+        <div class="footer-giant-wordmark">YukthiX</div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      try {
+        var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduced) return;
+
+        document.documentElement.classList.add('js-motion');
+
+        // 1. On-load hero sequence
+        var heroLines = document.querySelectorAll('.hero-line');
+        var heroCta = document.querySelector('.hero-cta-row');
+        var dash = document.querySelector('.dashboard-mockup');
+
+        requestAnimationFrame(function () {
+          if (heroLines[0]) heroLines[0].classList.add('in');
+          if (heroLines[1]) {
+            setTimeout(function () { heroLines[1].classList.add('in'); }, 120);
+          }
+          if (heroCta) {
+            setTimeout(function () { heroCta.classList.add('in'); }, 320);
+          }
+          if (dash) {
+            setTimeout(function () { dash.classList.add('in'); }, 350);
+          }
+        });
+
+        if (!('IntersectionObserver' in window)) {
+          document.querySelectorAll('.conv-step, .module-card, .compliance-img, .trust-rule, .ticket-card, .chart-bar, .footer-giant-wordmark')
+            .forEach(function (el) { el.classList.add('in'); });
+          return;
+        }
+
+        // 2. Signature: Assistant conversation plays once
+        var convPanel = document.getElementById('conversationPanel');
+        if (convPanel) {
+          var convObs = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+              if (!entry.isIntersecting) return;
+              var steps = convPanel.querySelectorAll('.conv-step');
+              var delays = [0, 600, 750, 900, 1050];
+              steps.forEach(function (step, idx) {
+                setTimeout(function () { step.classList.add('in'); }, delays[idx] || idx * 150);
+              });
+              convObs.unobserve(convPanel);
+            });
+          }, { threshold: 0.25 });
+          convObs.observe(convPanel);
+        }
+
+        // 3. Modules: reading pairs, 60ms between cards
+        var moduleCards = document.querySelectorAll('.module-card');
+        var modObs = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (!entry.isIntersecting) return;
+            var card = entry.target;
+            var idx = Array.prototype.indexOf.call(moduleCards, card);
+            var pairOffset = (idx % 2) * 60;
+            setTimeout(function () { card.classList.add('in'); }, pairOffset);
+            modObs.unobserve(card);
+          });
+        }, { threshold: 0.15 });
+        moduleCards.forEach(function (c) { modObs.observe(c); });
+
+        // 4. Compliance: illustrations 90ms apart + trust rule
+        var compSection = document.getElementById('compliance');
+        if (compSection) {
+          var compObs = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+              if (!entry.isIntersecting) return;
+              var imgs = compSection.querySelectorAll('.compliance-img');
+              imgs.forEach(function (img, i) {
+                setTimeout(function () { img.classList.add('in'); }, i * 90);
+              });
+              var rule = compSection.querySelector('.trust-rule');
+              if (rule) setTimeout(function () { rule.classList.add('in'); }, 250);
+              compObs.unobserve(compSection);
+            });
+          }, { threshold: 0.2 });
+          compObs.observe(compSection);
+        }
+
+        // 5. Help desk: ticket card rises over grey sheets
+        var ticketCard = document.querySelector('.ticket-card');
+        if (ticketCard) {
+          var tickObs = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+              if (!entry.isIntersecting) return;
+              ticketCard.classList.add('in');
+              tickObs.unobserve(ticketCard);
+            });
+          }, { threshold: 0.25 });
+          tickObs.observe(ticketCard);
+        }
+
+        // 6. Reports: 12 bars grow up, 40ms stagger
+        var chartCard = document.getElementById('chartCard');
+        if (chartCard) {
+          var chartObs = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+              if (!entry.isIntersecting) return;
+              var bars = chartCard.querySelectorAll('.chart-bar');
+              bars.forEach(function (bar, i) {
+                setTimeout(function () { bar.classList.add('in'); }, i * 40);
+              });
+              chartObs.unobserve(chartCard);
+            });
+          }, { threshold: 0.25 });
+          chartObs.observe(chartCard);
+        }
+
+        // 7. Footer: giant wordmark tightens tracking
+        var giantWord = document.querySelector('.footer-giant-wordmark');
+        if (giantWord) {
+          var footObs = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+              if (!entry.isIntersecting) return;
+              giantWord.classList.add('in');
+              footObs.unobserve(giantWord);
+            });
+          }, { threshold: 0.2 });
+          footObs.observe(giantWord);
+        }
+      } catch (e) {
+        document.documentElement.classList.remove('js-motion');
+      }
+    })();
+  </script>
+</body>
+</html>
