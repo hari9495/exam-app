@@ -11,7 +11,7 @@ import { Badge, DayDate, type BadgeTone } from '../../components/display';
 import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState, Pagination, Skeleton } from '../../components/feedback';
 import { BottomSheet, ConfirmDialog, Dialog } from '../../components/overlay';
-import { Breadcrumbs, Card, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Breadcrumbs, Card, FillBody, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
 import { FilterBar } from '../../components/filters';
 import { RadioGroup, Switch } from '../../components/choice';
@@ -2808,6 +2808,8 @@ function LiveAttendanceCalendar({ live }: { live: LiveMyAttendance }) {
   };
   return (
     <TimePage active="My attendance">
+      {/* Rule 1278 x 635: header, month and fix alert stay put, the month body scrolls inside the page. */}
+      <FillPage>
       <PageHeader
         title="My attendance"
         description={d ? `${MODE_TEXT[d.mode] ?? d.mode} · ${d.shift.off ? 'Weekly off today' : `${shiftLabel(d.shift.name)} ${fmt12(hm(d.shift.start))} – ${fmt12(hm(d.shift.end))}`}` : undefined}
@@ -2846,6 +2848,7 @@ function LiveAttendanceCalendar({ live }: { live: LiveMyAttendance }) {
         </div>
       )}
       {ready && <FixAlert days={toFix} onFix={(on) => reqs.open('regularise', on)} />}
+      <FillBody label="My attendance">
       <LiveStates state={live.state} onRetry={live.onRetry} what="your attendance">
         {d && (
           <Tabs value={tab} onValueChange={(v) => setTab(v as 'days' | 'requests')}>
@@ -2908,6 +2911,8 @@ function LiveAttendanceCalendar({ live }: { live: LiveMyAttendance }) {
           </Tabs>
         )}
       </LiveStates>
+      </FillBody>
+      </FillPage>
       <Drawer open={!!open && !!d} onOpenChange={(o) => !o && setOpenOn(null)} title={open ? <DayDate date={open.date} /> : ''} subtitle="Your day card" size="lg">
         {open && d && openOn && (
           <DayPanel
@@ -3416,6 +3421,8 @@ function LiveMusterScreen({ live }: { live: LiveMusterData }) {
   ) : null;
   return (
     <TimePage active="Muster" user={HR_ADMIN}>
+      {/* Rule 1278 x 635: header, month and stage alert stay put, the muster scrolls inside the page. */}
+      <FillPage>
       <PageHeader
         title={`Muster · ${monthLong(live.month)}`}
         // The viewer's own row is on the muster on purpose (YX-AT-14: "(you)"); the count says so instead of adding it to the team.
@@ -3455,6 +3462,7 @@ function LiveMusterScreen({ live }: { live: LiveMusterData }) {
             : 'Corrections become late requests with effect in the next payroll.'}
         </InlineAlert>
       )}
+      <FillBody label="Muster">
       <LiveStates state={live.state} onRetry={live.onRetry} what="the muster">
         {d && rows.length === 0 ? (
           <EmptyState title="No one on the muster" description="People you manage, or look after in HR, appear here." />
@@ -3486,6 +3494,8 @@ function LiveMusterScreen({ live }: { live: LiveMusterData }) {
           </>
         ) : null}
       </LiveStates>
+      </FillBody>
+      </FillPage>
       <BottomSheet open={!!sheetRow} onOpenChange={(o) => !o && setMonthOf(null)} title={sheetRow ? `${sheetRow.name} · ${label}` : ''}>
         {sheetRow && <AttendanceMonth month={monthDays[0].date} days={sheetRow.days} compact onDayClick={(x) => { setMonthOf(null); setCell([sheetRow.id, x.date.getDate() - 1]); }} />}
       </BottomSheet>
@@ -3775,6 +3785,8 @@ function LiveExceptionsScreen({ live }: { live: LiveExceptions }) {
   const one = resolve?.length === 1 ? resolve[0] : null;
   return (
     <TimePage active="Exceptions">
+      {/* Rule 1278 x 635: a list page; only the table rows scroll, the filters and paging stay put. */}
+      <FillPage>
       <PageHeader
         title="Attendance exceptions"
         description={`${monthLong(live.month)} · ${d ? (d.scope === 'team' ? 'your team' : d.scope === 'company' ? 'everyone' : 'the people you look after') : ''} · fix these before payroll can be approved`}
@@ -3834,6 +3846,7 @@ function LiveExceptionsScreen({ live }: { live: LiveExceptions }) {
           {(d?.total ?? 0) > pageSize && <Pagination page={page} pageSize={pageSize} total={d!.total} onPageChange={(x) => { setSelected([]); setPage(x); }} onPageSizeChange={(x) => { setPageSize(x); setPage(1); }} />}
         </>
       )}
+      </FillPage>
       <ResolveDialog
         key={resolve?.map((r) => r.id).join()}
         rows={resolve ? resolve.map(asException) : null}

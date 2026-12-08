@@ -42,7 +42,22 @@
   /* A table (the list's own card) or tabs: the bar stays, the rows or the open panel scroll. */
   .yx-fill > :is(.yx-table, .yx-tabs.yx-fill__body) { display: flex; flex-direction: column; overflow: hidden; }
   .yx-fill > .yx-table > .yx-table__scroll, .yx-fill > .yx-tabs.yx-fill__body > [role="tabpanel"]:not([hidden]) { flex: 0 1 auto; min-height: 0; overflow: auto; }
+  /* FillColumns: the panes share the height left and each scrolls on its own. */
+  .yx-fill > .yx-fill__cols { overflow: hidden; grid-template-rows: minmax(0, 1fr); }
+  .yx-fill__pane { min-height: 0; overflow: auto; }
 }
+/* FillPage keeps the screen's own stack (.yx-screen): the same gap, and the header's margin left to the gap. */
+.yx-fill { display: flex; flex-direction: column; gap: var(--yx-space-6); min-width: 0; }
+.yx-fill > :is(.yx-page-header, .yx-object-header) { margin-bottom: 0; }
+@media (max-width: 767px) { .yx-fill { gap: var(--yx-space-4); } }
+/* FillBody: the designed stack (the screen's own gap), a hair of room so focus rings are not clipped, edges kept. */
+.yx-fill__scroll { display: flex; flex-direction: column; gap: var(--yx-space-6); min-width: 0; padding: var(--yx-space-half); margin: calc(var(--yx-space-half) * -1); }
+.yx-fill__scroll:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: calc(var(--yx-focus-width) * -1); }
+@media (max-width: 767px) { .yx-fill__scroll { gap: var(--yx-space-4); } }
+.yx-fill__cols { display: grid; gap: var(--yx-space-4); grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.yx-fill__pane { display: flex; flex-direction: column; gap: var(--yx-space-4); min-width: 0; }
+.yx-fill__pane:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: var(--yx-focus-width); }
+@media (max-width: 1023px) { .yx-fill__pane { grid-column: span 12 !important; } }
 
 .yx-shell__skip {
   position: absolute; left: var(--yx-space-2); top: var(--yx-space-2); z-index: var(--yx-z-toast);

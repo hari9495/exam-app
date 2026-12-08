@@ -8,7 +8,7 @@ import { Badge, DayDate, PersonLabel, Tag } from '../../components/display';
 import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, InlineAlert, Meter, NoAccessState } from '../../components/feedback';
 import { BottomSheet, ConfirmDialog, Dialog } from '../../components/overlay';
-import { Card, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, FillBody, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { NumberField, TextArea } from '../../components/inputs';
@@ -2848,69 +2848,74 @@ function LiveLeaveHomeScreen({ live, phone }: { live: LiveLeaveHome; phone?: boo
     );
   return (
     <TimePage active="My leave">
-      <PageHeader
-        title={t('title')}
-        description={d ? `${t('year', { from: fd(d.year.start), to: fd(d.year.end) })}${d.holidays.calendar ? ` · ${d.holidays.calendar.name}` : ''}` : undefined}
-        actions={live.state === 'ready' ? (
-          <div className="yx-tim-row">
-            {live.onOpenCard && <Button onClick={live.onOpenCard}>{t('card')}</Button>}
-            {co?.enabled && <Button onClick={() => setSheet('comp-off')}>{t('claimCompOff')}</Button>}
-            {en && (en.open || en.waiting) && <Button onClick={() => setSheet('encash')}>{t('encash')}</Button>}
-            <Button variant="primary" icon={CalendarPlus} onClick={() => setApply(true)}>{t('apply')}</Button>
-          </div>
-        ) : undefined}
-      />
-      <LiveStates state={live.state} onRetry={live.onRetry} what={t('what')}>
-        {d && (
-          <>
-            {ab && (
-              <Card title={t('until', { what: ABSENCE_TITLE[ab.kind], date: fd(ab.to) })} actions={<Button size="sm" onClick={() => setSheet('absence')}>{t('openStatus')}</Button>}>
-                <div className="yx-tim-row"><span className="yx-tim-muted">{t('backOn', { date: fd(isoAdd(ab.to, 1)) })}</span><DueBadge date={isoDate(isoAdd(ab.to, 1))} today={today} /></div>
-              </Card>
-            )}
-            {(waitingClaims.length > 0 || en?.waiting) && (
-              <Card title={t('waiting', { n: waitingClaims.length + (en?.waiting ? 1 : 0) })}>
-                <ul className="yx-tim-list">
-                  {waitingClaims.map((x) => (
-                    <li key={x.id}>
-                      <span className="yx-tim-list__main" style={MAIN}><strong>Comp-off · {x.days === 0.5 ? 'half day' : daysWord(x.days)} · worked {fd(x.on)}</strong><span className="yx-tim-muted">{x.useBy ? `Use by ${fd(x.useBy)}` : 'No expiry'}</span></span>
-                      <Button size="sm" onClick={() => setWithdraw({ kind: 'claim', id: x.id, text: `Comp-off for ${fd(x.on)}` })}>{t('withdraw')}</Button>
-                    </li>
-                  ))}
-                  {en?.waiting && (
-                    <li>
-                      <span className="yx-tim-list__main" style={MAIN}><strong>Encash · {daysWord(en.waiting.days)} {en.types.find((t) => t.leaveTypeId === en.waiting!.leaveTypeId)?.name ?? ''}</strong><span className="yx-tim-muted">Sent {formatDate(new Date(en.waiting.createdAt))} · its days are held until it is decided</span></span>
-                      <Button size="sm" onClick={() => setWithdraw({ kind: 'encash', id: en.waiting!.id, text: 'This encashment request' })}>{t('withdraw')}</Button>
-                    </li>
-                  )}
-                </ul>
-              </Card>
-            )}
-            <BalanceCards
-              live={{
-                balances: d.balances,
-                onViewPending: (typeId) => {
-                  const r = d.requests.find((x) => x.status === 'pending' && x.type?.id === typeId);
-                  if (r) setOpen({ r });
-                },
-              }}
-            />
-            {live.insights?.data?.compare && <MeVsTeamStrip kind="leave" data={live.insights.data.compare.leaveDays} />}
-            <div className="yx-tim-grid">
-              <div data-span="7">
-                {requestsCard}
-              </div>
-              <div data-span="5" className="yx-tim-stack">
-                {live.peers?.data && <PeersAwayCard data={live.peers.data} />}
-                {holidaysCard}
-              </div>
+      {/* Rule 1278 x 635: designed taller than the laptop, so the header stays and the rest scrolls inside. */}
+      <FillPage>
+        <PageHeader
+          title={t('title')}
+          description={d ? `${t('year', { from: fd(d.year.start), to: fd(d.year.end) })}${d.holidays.calendar ? ` · ${d.holidays.calendar.name}` : ''}` : undefined}
+          actions={live.state === 'ready' ? (
+            <div className="yx-tim-row">
+              {live.onOpenCard && <Button onClick={live.onOpenCard}>{t('card')}</Button>}
+              {co?.enabled && <Button onClick={() => setSheet('comp-off')}>{t('claimCompOff')}</Button>}
+              {en && (en.open || en.waiting) && <Button onClick={() => setSheet('encash')}>{t('encash')}</Button>}
+              <Button variant="primary" icon={CalendarPlus} onClick={() => setApply(true)}>{t('apply')}</Button>
             </div>
-            {live.insights?.data && <LeaveUsageChart data={live.insights.data} />}
-            {sheets}
+          ) : undefined}
+        />
+        <FillBody label={t('title')}>
+          <LiveStates state={live.state} onRetry={live.onRetry} what={t('what')}>
+            {d && (
+              <>
+                {ab && (
+                  <Card title={t('until', { what: ABSENCE_TITLE[ab.kind], date: fd(ab.to) })} actions={<Button size="sm" onClick={() => setSheet('absence')}>{t('openStatus')}</Button>}>
+                    <div className="yx-tim-row"><span className="yx-tim-muted">{t('backOn', { date: fd(isoAdd(ab.to, 1)) })}</span><DueBadge date={isoDate(isoAdd(ab.to, 1))} today={today} /></div>
+                  </Card>
+                )}
+                {(waitingClaims.length > 0 || en?.waiting) && (
+                  <Card title={t('waiting', { n: waitingClaims.length + (en?.waiting ? 1 : 0) })}>
+                    <ul className="yx-tim-list">
+                      {waitingClaims.map((x) => (
+                        <li key={x.id}>
+                          <span className="yx-tim-list__main" style={MAIN}><strong>Comp-off · {x.days === 0.5 ? 'half day' : daysWord(x.days)} · worked {fd(x.on)}</strong><span className="yx-tim-muted">{x.useBy ? `Use by ${fd(x.useBy)}` : 'No expiry'}</span></span>
+                          <Button size="sm" onClick={() => setWithdraw({ kind: 'claim', id: x.id, text: `Comp-off for ${fd(x.on)}` })}>{t('withdraw')}</Button>
+                        </li>
+                      ))}
+                      {en?.waiting && (
+                        <li>
+                          <span className="yx-tim-list__main" style={MAIN}><strong>Encash · {daysWord(en.waiting.days)} {en.types.find((t) => t.leaveTypeId === en.waiting!.leaveTypeId)?.name ?? ''}</strong><span className="yx-tim-muted">Sent {formatDate(new Date(en.waiting.createdAt))} · its days are held until it is decided</span></span>
+                          <Button size="sm" onClick={() => setWithdraw({ kind: 'encash', id: en.waiting!.id, text: 'This encashment request' })}>{t('withdraw')}</Button>
+                        </li>
+                      )}
+                    </ul>
+                  </Card>
+                )}
+                <BalanceCards
+                  live={{
+                    balances: d.balances,
+                    onViewPending: (typeId) => {
+                      const r = d.requests.find((x) => x.status === 'pending' && x.type?.id === typeId);
+                      if (r) setOpen({ r });
+                    },
+                  }}
+                />
+                {live.insights?.data?.compare && <MeVsTeamStrip kind="leave" data={live.insights.data.compare.leaveDays} />}
+                <div className="yx-tim-grid">
+                  <div data-span="7">
+                    {requestsCard}
+                  </div>
+                  <div data-span="5" className="yx-tim-stack">
+                    {live.peers?.data && <PeersAwayCard data={live.peers.data} />}
+                    {holidaysCard}
+                  </div>
+                </div>
+                {live.insights?.data && <LeaveUsageChart data={live.insights.data} />}
+                {sheets}
 
-          </>
-        )}
-      </LiveStates>
+              </>
+            )}
+          </LiveStates>
+        </FillBody>
+      </FillPage>
     </TimePage>
   );
 }

@@ -1332,6 +1332,44 @@ export function FillPage({ children }: { children: ReactNode }) {
   return <div className="yx-fill">{children}</div>;
 }
 
+/**
+ * In a FillPage, everything under the header when the designed screen is taller than the laptop: it scrolls inside,
+ * in the designed order, and the header with its actions stays put. It can take focus so the keyboard can scroll it.
+ */
+export function FillBody({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section className="yx-fill__body yx-fill__scroll" aria-label={label} tabIndex={0}>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * In a FillPage, the body of a dashboard taller than the screen: side-by-side panes (FillPane) that each scroll on
+ * their own, so the header and the strip above stay put and nothing is dropped. Below 1024 x 480 the panes stack and
+ * the page scrolls as usual.
+ */
+export function FillColumns({ children }: { children: ReactNode }) {
+  return <div className="yx-fill__body yx-fill__cols">{children}</div>;
+}
+
+export interface FillPaneProps {
+  /** Names the pane for screen readers; it can take focus so the keyboard can scroll it (WCAG 2.1.1). */
+  label: string;
+  /** Columns of 12 (default 12). */
+  span?: number;
+  children: ReactNode;
+}
+
+/** One scrolling column of FillColumns. */
+export function FillPane({ label, span = 12, children }: FillPaneProps) {
+  return (
+    <section className="yx-fill__pane" aria-label={label} tabIndex={0} style={{ gridColumn: `span ${span}` }}>
+      {children}
+    </section>
+  );
+}
+
 export interface ListRowProps {
   title: ReactNode;
   /** One muted line under the title. */
