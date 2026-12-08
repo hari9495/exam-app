@@ -16,7 +16,7 @@ import { Checkbox, RadioGroup } from '../../components/choice';
 import { Select } from '../../components/select';
 import { Segment } from '../../components/segment';
 import { FileUpload, type UploadItem } from '../../components/upload';
-import { Card, PageHeader } from '../../components/shell';
+import { Card, FillBody, FillPage, PageHeader } from '../../components/shell';
 import { BottomSheet } from '../../components/overlay';
 import { useNarrow } from '../../components/stepper';
 import { formatDate } from '../../lib/format';
@@ -200,6 +200,8 @@ export function LiveHelpCentre({ live }: { live: LiveHelp }) {
   return (
     <ReadingAidsFrame value={aids}>
       <OpsDesk area="helpdesk" active="Help centre" member={false}>
+        {/* Rule 1278 x 635: the header stays put, the cards scroll inside the page. */}
+        <FillPage>
         <PageHeader
           title={t('title')}
           description={t('description')}
@@ -209,6 +211,7 @@ export function LiveHelpCentre({ live }: { live: LiveHelp }) {
             </Button>
           }
         />
+        <FillBody label={t('title')}>
         <Workspace
           main={
             <>
@@ -230,6 +233,8 @@ export function LiveHelpCentre({ live }: { live: LiveHelp }) {
             </>
           }
         />
+        </FillBody>
+        </FillPage>
         {form}
         {reader}
       </OpsDesk>

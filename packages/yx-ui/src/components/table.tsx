@@ -484,6 +484,9 @@ export function DataTable<R>(props: DataTableProps<R>) {
   }, [density]);
   // Measured width of the scroll box (see the fit effect below); narrow tables become cards.
   const [boxW, setBoxW] = useState(0);
+  // A scroll box that really scrolls (inside a FillPage, a set height, or a wide table) is a tab stop with a name, so
+  // keyboard and screen-reader users can scroll it too (WCAG 2.1.1, axe scrollable-region-focusable).
+  const [scrolls, setScrolls] = useState(false);
   const cards = boxW > 0 && boxW < CARDS_BELOW;
   const doVirtual = Boolean(virtual && height && !paged && items.length > 60 && !cards);
   const overscan = 8;
@@ -846,8 +849,12 @@ export function DataTable<R>(props: DataTableProps<R>) {
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => setBoxW(el.clientWidth));
+    const ro = new ResizeObserver(() => {
+      setBoxW(el.clientWidth);
+      setScrolls(el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
+    });
     ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
     return () => ro.disconnect();
   }, []);
   // At tablet widths the row buttons give way first: their column is capped at a third of the table and the buttons
@@ -977,6 +984,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
       <div
         ref={scrollRef}
         className="yx-table__scroll"
+        {...(scrolls ? { tabIndex: 0, role: 'region', 'aria-label': label } : {})}
         style={height ? { maxHeight: height } : undefined}
         onScroll={doVirtual ? (e) => setScrollTop((e.target as HTMLElement).scrollTop) : undefined}
       >

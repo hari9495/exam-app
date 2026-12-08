@@ -4,7 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import {
   ListRow,
+  FillBody,
+  FillColumns,
   FillPage,
+  FillPane,
   AppShell,
   ScopePicker,
   useKeySequences,
@@ -412,5 +415,35 @@ describe('FillPage', () => {
     const fill = screen.getByRole('heading', { name: 'Builder' }).parentElement!;
     expect(fill.className).toBe('yx-fill');
     expect(screen.getByText('Canvas').parentElement).toBe(fill);
+  });
+
+  it('FillBody: the rest of a tall screen scrolls in a named region the keyboard can focus', () => {
+    render(
+      <FillPage>
+        <h1>Home</h1>
+        <FillBody label="Home">Widgets</FillBody>
+      </FillPage>,
+    );
+    const body = screen.getByRole('region', { name: 'Home' });
+    expect(body).toHaveAttribute('tabindex', '0');
+    expect(body).toHaveClass('yx-fill__body');
+    expect(body.parentElement).toHaveClass('yx-fill');
+  });
+
+  it('FillColumns: each pane is a named region the keyboard can focus to scroll it', () => {
+    const { container } = render(
+      <FillPage>
+        <h1>My leave</h1>
+        <FillColumns>
+          <FillPane label="Requests" span={7}>List</FillPane>
+          <FillPane label="Holidays" span={5}>Days</FillPane>
+        </FillColumns>
+      </FillPage>,
+    );
+    const panes = within(container).getAllByRole('region').filter((r) => r.classList.contains('yx-fill__pane'));
+    expect(panes.map((p) => p.getAttribute('aria-label'))).toEqual(['Requests', 'Holidays']);
+    for (const p of panes) expect(p).toHaveAttribute('tabindex', '0');
+    expect(panes[0]).toHaveStyle({ gridColumn: 'span 7' });
+    expect(panes[0].parentElement).toHaveClass('yx-fill__body', 'yx-fill__cols');
   });
 });

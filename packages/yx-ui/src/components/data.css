@@ -215,6 +215,7 @@
 .yx-table__bulk { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--yx-space-2); min-height: var(--yx-control-sm); }
 .yx-table__bulk-count { font-weight: var(--yx-weight-semibold); margin-right: var(--yx-space-2); }
 .yx-table__scroll { overflow: auto; position: relative; scrollbar-width: thin; }
+.yx-table__scroll:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: calc(var(--yx-focus-width) * -1); }
 .yx-table table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
 .yx-table th {
   position: sticky;

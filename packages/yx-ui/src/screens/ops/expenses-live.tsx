@@ -17,7 +17,7 @@ import { Checkbox, RadioGroup } from '../../components/choice';
 import { Select } from '../../components/select';
 import { DatePicker } from '../../components/date';
 import { DataTable } from '../../components/table';
-import { Card, DescriptionList, ObjectHeader, PageHeader } from '../../components/shell';
+import { Card, DescriptionList, FillBody, FillPage, ObjectHeader, PageHeader } from '../../components/shell';
 import { BottomSheet, ConfirmDialog } from '../../components/overlay';
 import { ApprovalTimeline } from '../../components/timeline';
 import { NeedsActionList, type ActionItem } from '../../components/dashboard';
@@ -299,8 +299,10 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
     const t = h.team;
     return (
       <OpsDesk area="expenses" active="Expenses home">
+        <FillPage>
         <PageHeader title="Expenses" description="Claims and trips waiting for you, and your team's spend." />
         {switcher}
+        <FillBody label="Expenses">
         <NeedsActionList title="Waiting for you" today={day(live.today)} viewAllHref={EXP_LINKS.approvals} total={items.length} loading={live.state === 'loading'} items={items} onReview={open} />
         {t && (
           <CardGrid min="sm">
@@ -308,6 +310,8 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
             <StatCard label="Over-limit lines" value={t.overLimit} {...(t.overLimitPrevious !== null ? { previous: t.overLimitPrevious, previousLabel: monthName(prevMonthOf(t.month)) } : {})} drill={{ label: 'View over-limit lines', href: EXP_LINKS.teamOver, onClick: (e) => (e.preventDefault(), live.onGo(EXP_LINKS.teamOver)) }} />
           </CardGrid>
         )}
+        </FillBody>
+        </FillPage>
         {dialog}
       </OpsDesk>
     );
@@ -320,8 +324,10 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
     const go = (href: string) => ({ href, onClick: (e: { preventDefault: () => void }) => (e.preventDefault(), live.onGo(href)) });
     return (
       <OpsDesk area="expenses" active="Expenses home" counts={{ 'To pay': unpaid.length }}>
+        <FillPage>
         <PageHeader title="Expenses" description="What to pay, flagged claims and advances past their settlement window." actions={f.toPay ? <Button variant="primary" onClick={() => live.onGo(EXP_LINKS.toPay)}>Open to-pay queue</Button> : undefined} />
         {switcher}
+        <FillBody label="Expenses">
         <CardGrid min="sm">
           {f.toPay && <StatCard label="To pay" value={amount(sumMoney(unpaid.map((c) => c.netPayable)))} money drill={{ label: `View ${unpaid.length} claims`, ...go(EXP_LINKS.toPay) }} />}
           {f.toPay && <StatCard label="Payment failed" value={unpaid.filter((c) => c.paymentStatus === 'payment_failed').length} drill={{ label: 'Re-route failed payments', ...go(EXP_LINKS.toPay) }} />}
@@ -355,6 +361,8 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
             </Card>
           </div>
         )}
+        </FillBody>
+        </FillPage>
         {dialog}
       </OpsDesk>
     );
@@ -363,6 +371,8 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
   const adv = live.openAdvance;
   return (
     <OpsDesk area="expenses" active="Expenses home">
+      {/* Rule 1278 x 635: header and switcher stay put, the body scrolls inside the page. */}
+      <FillPage>
       <PageHeader
         title="Expenses"
         description="Your claims, trips and advances."
@@ -376,6 +386,7 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
         }
       />
       {switcher}
+      <FillBody label="Expenses">
       <Workspace
         main={
           live.saved ? (
@@ -399,6 +410,8 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
           </>
         }
       />
+      </FillBody>
+      </FillPage>
       {dialog}
     </OpsDesk>
   );

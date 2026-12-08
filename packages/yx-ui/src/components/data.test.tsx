@@ -62,6 +62,28 @@ describe('DataTable', () => {
     }
   });
 
+  // Page fit (8 Dec 2026): in a FillPage only the rows scroll; a box that scrolls is a named tab stop, one that fits is not.
+  it('makes the scroll box a named tab stop only while it scrolls', () => {
+    const tall = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900);
+    const box = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    vi.stubGlobal('ResizeObserver', class { constructor(private cb: (e: unknown[]) => void) {} observe() { this.cb([]); } unobserve() {} disconnect() {} });
+    try {
+      const { unmount } = render(<DataTable label="People" columns={COLS} rows={ROWS} getRowId={(r) => r.id} />);
+      const region = screen.getByRole('region', { name: 'People' });
+      expect(region).toHaveClass('yx-table__scroll');
+      expect(region).toHaveAttribute('tabindex', '0');
+      unmount();
+      tall.mockReturnValue(300);
+      render(<DataTable label="People" columns={COLS} rows={ROWS} getRowId={(r) => r.id} />);
+      expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
+      expect(document.querySelector('.yx-table__scroll')).not.toHaveAttribute('tabindex');
+    } finally {
+      tall.mockRestore();
+      box.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   // Affordance guard (PR #146): a sort button is named by its header, so a column without header text gets none.
   it('never draws an unnamed sort button; every column menu has a name', () => {
     render(<DataTable label="Words" columns={[...COLS, { key: 'act', header: ' ', value: () => '' }]} rows={ROWS} getRowId={(r) => r.id} />);
