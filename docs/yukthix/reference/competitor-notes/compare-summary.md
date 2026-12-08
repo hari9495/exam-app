@@ -1331,3 +1331,11 @@ Design note: `proctoring-design.md` (docs/yukthix-portals-design). 10 answers we
 - 3203 (reworded): invitation tokens are stored as SHA-256 now, as a security fix; resend issues a new token; the walk-in reply returns the token once; the Safe Exam Browser start URL and check stop reading the database token; old tokens hashed by a migration.
 - Fix first (before DSAR part 1), found in the recheck: (1) consent screen does not name webcam AI (on by default) or the per-minute screen AI, and the Screen row understates it; (2) consent stored as one yes/no without the notice version; (3) evidence views not audited on two paths (reports candidate detail, attempts-admin events); (4) support sessions can read `proctoring_events` and `face_enrolments`; (5) a candidate legal hold does not stop evidence deletion; (6) invitation tokens in plain text (also in `/start?token=` URLs); (7) the face photo's consent says "to check it is still you" while automatic matching cannot run: say a person compares it until the model lands.
 - For the lawyer: no age check before webcam or screen monitoring at walk-in and campus drives (DPDP s.9(3)); which privacy rules apply now to webcam and face data (IT Act SPDI Rules until the DPDP Rules fully commence); Aadhaar copies (3196).
+
+## Copilot chat and name (8 Dec 2026; founder "ok for agent screen" and chose "One bot: Ask YukthiX")
+
+- The floating chat window (launcher bottom right, 386 x 562 window, hidden under 768px) is approved as shown in the 11 kit screenshots. The full /yx/copilot page goes away.
+- No "Copilot" name: Microsoft uses it. There is ONE assistant, called **Ask YukthiX**, in the floating window. It answers how-to questions (grounded in help articles, with the feature-request hand-off and the staff answer review kept) and prepares actions (cards, confirm before anything is done). The separate Help-tab assistant is merged into it.
+- Help drawer: on desk widths the Ask YukthiX tab opens the window; on phones the merged chat stays in the drawer.
+- Same rules as before, whichever is stricter: not shown to staff or while acting as someone, own session only, the company's AI settings and limits apply.
+- Internal code names (routes, tables, API paths) keep "copilot"; only visible text changes.
