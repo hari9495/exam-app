@@ -1348,3 +1348,4 @@ Design note: `proctoring-design.md` (docs/yukthix-portals-design). 10 answers we
 
 ## Design-live batch 1 (8 Dec 2026)
 - 3204: retire three phone screens as duplicates of live designed phone screens: MobileDocumentsScreen (live: PPL-30 MyDocumentsPhone on /yx/me/documents), MobileTimesheetApprovalsScreen (live: PRJ-02 TimesheetApprovalsPhone on /yx/projects/approvals), MobileCustomRequestScreen (live: PLT-05 RequestSheetPhone on /yx/me/requests/new/[id]). Founder: "yes".
+- 3205: remove the top-bar "+ New" quick create (reverses 2886 / T2-F item 81). It repeats Home quick actions and Ctrl K, offers only employee request types (nothing for admins), and was not in the original design. Keep the PLT-05 request-type picker where Home or other live pages use it. Founder: "yes" (8 Dec 2026).
