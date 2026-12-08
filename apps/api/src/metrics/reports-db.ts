@@ -46,8 +46,15 @@ export function plannerDb(tx: Tx): ReportsDb & { estimate: () => number } {
 }
 
 export type RunSize = 'now' | 'queue' | 'refuse';
+/**
+ * Where a run happens: on screen (queued when large), in the report-runs worker (one at a time per process, so it may
+ * hold up to REFUSE_ROWS), or inline in a request that cannot be queued (exports, scheduled copies, the explorer and
+ * the calculated-metric preview): those are refused above QUEUE_ROWS, so no API request ever holds more.
+ */
+export type RunMode = 'screen' | 'worker' | 'inline';
 /** What the planner's estimate means for a run: run it now, queue it, or refuse it. */
-export const runSize = (rows: number, queued: boolean): RunSize => (rows > REFUSE_ROWS ? 'refuse' : rows > QUEUE_ROWS && !queued ? 'queue' : 'now');
+export const runSize = (rows: number, mode: RunMode): RunSize =>
+  rows > REFUSE_ROWS || (mode === 'inline' && rows > QUEUE_ROWS) ? 'refuse' : rows > QUEUE_ROWS && mode === 'screen' ? 'queue' : 'now';
 export const refusedSize = (rows: number) => `This report is too large (about ${Math.round(rows / 1_000).toLocaleString('en-IN')} thousand rows): narrow the period or the filters.`;
 
 /** Every statement of this run stops after `ms` (SET LOCAL: this transaction only). */

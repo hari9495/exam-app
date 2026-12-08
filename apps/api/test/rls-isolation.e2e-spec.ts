@@ -74,6 +74,8 @@ const HIRING_SUPPORT_EXCLUDED = ['offers', 'pipeline_feedback', 'referrals', 're
 // Later features that also carry the RESTRICTIVE support_session_excluded policy (added 9 Nov 2026 from the catalogue,
 // pg_policy, when this list had fallen behind): helpdesk cases, BFSI and pay extras, expenses cards, performance disputes.
 const LATER_SUPPORT_EXCLUDED = [
+  // Founder answer 8 Dec 2026 (3164-3188 recheck): the desk, staffing-client and contractor portal sessions too.
+  'sd_portal_sessions', 'staffing_portal_sessions', 'contractor_portal_sessions',
   // Settings S-9 (answer 1332): a whole-company export never runs inside a support session.
   'company_exports',
   // T2-E 52: Web Push subscriptions (a person's devices) are never read or changed inside a support session.
@@ -903,14 +905,14 @@ describe('PostgreSQL row-level security (app role)', () => {
   // Batch T2-E item 52 (answer 2875): Web Push subscriptions, one per signed-in device.
   const T2E_TABLES = ['push_subscriptions'];
   // Portals recheck (founder answers 3164-3188, 8 Dec 2026): the desk, staffing-client and contractor portal sessions
-  // had forced RLS but were not on this list. Tenant isolation only (no support-session exclusion policy today).
+  // had forced RLS but were not on this list; they also carry the support-session exclusion (migration 0023).
   const PORTAL_SESSION_TABLES = ['contractor_portal_sessions', 'sd_portal_sessions', 'staffing_portal_sessions'];
   it('the desk, staffing-client and contractor portal session tables are forced-RLS tenant tables', async () => {
     const rows = await prisma.$queryRaw<{ table: string; forced: boolean; policies: bigint }[]>`
       SELECT c.relname AS table, (c.relrowsecurity AND c.relforcerowsecurity) AS forced, (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
       WHERE c.relname = ANY(${PORTAL_SESSION_TABLES}) ORDER BY c.relname`;
-    expect(rows).toEqual(PORTAL_SESSION_TABLES.map((table) => ({ table, forced: true, policies: BigInt(1) })));
+    expect(rows).toEqual(PORTAL_SESSION_TABLES.map((table) => ({ table, forced: true, policies: BigInt(2) })));
   });
 
   it("(b) org A cannot see or plant org B's desk, staffing-client or contractor portal sessions", async () => {
@@ -928,6 +930,22 @@ describe('PostgreSQL row-level security (app role)', () => {
       expect(seen!.n).toBe(0);
       const [none] = await prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM ${t}`);
       expect(none!.n).toBe(0);
+    }
+  });
+
+  it('inside a support session company A can plant none of its own desk, staffing-client or contractor portal sessions', async () => {
+    const support = { organizationId: orgA, isSuperAdmin: false, supportSessionId: randomUUID() };
+    const owner = { contractor_portal_sessions: ['contact_id', 'agency_id'], sd_portal_sessions: ['portal_id', 'person_id'], staffing_portal_sessions: ['contact_id', 'client_id'] } as const;
+    for (const t of PORTAL_SESSION_TABLES) {
+      const [a, b] = owner[t as keyof typeof owner];
+      const plant = (ctx: typeof support | ReturnType<typeof asA>) =>
+        tenantPrisma.forTenant(ctx, (tx) => tx.$executeRawUnsafe(`INSERT INTO ${t} (organization_id, ${a}, ${b}, token_hash, expires_at) VALUES ($1::uuid, gen_random_uuid(), gen_random_uuid(), 'x', now())`, orgA));
+      // Outside a support session the row passes the policies and only its missing owners stop it (a foreign key).
+      await expect(plant(asA())).rejects.toThrow(/foreign key/i);
+      // Inside one, the RESTRICTIVE policy refuses it first; and nothing is readable.
+      await expect(plant(support)).rejects.toThrow(RLS_VIOLATION);
+      const [seen] = await tenantPrisma.forTenant(support, (tx) => tx.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM ${t}`));
+      expect(seen!.n).toBe(0);
     }
   });
 

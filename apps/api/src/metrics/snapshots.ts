@@ -1,10 +1,11 @@
-import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
+import { AsyncLocalStorage } from 'async_hooks';
 import { Prisma } from '@prisma/client';
 import { Job, Queue, Worker } from 'bullmq';
 import Redis from 'ioredis';
 import { TenantPrismaService } from '@exam-platform/shared';
 import { REDIS_CONNECTION, bullOpts, logBullErrors } from '../jobs/redis-connection';
-import { QUEUED_TX_MS } from './reports-db';
+import { QUEUED_STATEMENT_MS, QUEUED_TX_MS } from './reports-db';
 import type { Tx } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
 import { monthEnds } from './metric-rules';
@@ -13,7 +14,7 @@ import { monthEnds } from './metric-rules';
 // per person's employment and day (never pre-aggregated across people: an aggregate could not be cut by scope). The
 // scope, the base keys and field access are applied when they are read, exactly as on the live rows.
 // Kept in step by the database: a change to an employment or an assignment deletes the snapshot days on or after the
-// date it touches (triggers report_snapshots_stale_*); a missing past day is built when a run needs it ("on demand"); and
+// date it touches (triggers report_snapshots_stale_*); a missing past day is built before a run that needs it ("on demand", withSnapshots); and
 // every night each company's days are built again. A build and those triggers share one lock per company.
 
 /** Builds the month-end rows of `days` for the company, from the same rows the live query reads. */
@@ -30,32 +31,86 @@ const build = (org: string, days: readonly string[]) => Prisma.sql`
 /** The company's snapshot lock: a build holds it alone; the stale-snapshot triggers hold it shared while they delete. */
 const lockSql = (org: string) => Prisma.sql`SELECT pg_advisory_xact_lock(hashtext('snap:' || ${org}::text))`;
 
+/** How long a build waits for the company's snapshot lock before giving up (HR writes are never queued behind it). */
+export const SNAP_LOCK_TIMEOUT = '5s';
+export const SNAP_BUSY = 'Reports are being brought up to date. Try again in a minute.';
+/** Postgres 55P03: the lock was not granted within lock_timeout. */
+const lockBusy = (e: unknown) => /55P03|lock timeout/i.test(String((e as Error)?.message ?? e));
+
+/** Thrown by a run that reads past month-ends not yet built: the caller builds them OUTSIDE the run, then runs again. */
+export class SnapshotsMissing extends Error {
+  constructor(readonly org: string, readonly days: readonly string[], readonly statementTimeout: string) {
+    super('snapshots missing');
+  }
+}
+
+const missingOf = async (t: Tx, org: string, days: readonly string[]) => {
+  const have = await t.$queryRaw<{ day: string }[]>`SELECT DISTINCT day::text AS day FROM report_snapshots
+    WHERE organization_id = ${org}::uuid AND source = 'heads' AND day = ANY(${days as string[]}::date[])`;
+  return days.filter((d) => !have.some((h) => h.day === d));
+};
+
+/** The days withSnapshots has just built for the run it is running again. */
+const justBuilt = new AsyncLocalStorage<ReadonlySet<string>>();
+
 /**
- * The past month-ends a run reads from snapshots: the missing ones are built now, in their own short transaction under
- * the company's snapshot lock (so an HR change cannot commit between the build's read and its write and leave a stale
- * day behind), with the run's own statement limit. The run then reads them (read committed: it sees the new rows).
+ * Inside a run: the past month-ends it reads must be built. A missing one is never built here (that would hold a second
+ * connection while the run's transaction is open): SnapshotsMissing is thrown and withSnapshots builds them first.
+ * Returns the days to read live instead: just built but holding no row (nobody on that day, or an HR change cleared it
+ * again since), so a run never reads an empty day as zero.
  */
-export async function ensureSnapshots(tenantPrisma: TenantPrismaService, tx: Tx, org: string, days: readonly string[]): Promise<void> {
-  if (!days.length) return;
-  const missingOf = async (t: Tx) => {
-    const have = await t.$queryRaw<{ day: string }[]>`SELECT DISTINCT day::text AS day FROM report_snapshots
-      WHERE organization_id = ${org}::uuid AND source = 'heads' AND day = ANY(${days as string[]}::date[])`;
-    return days.filter((d) => !have.some((h) => h.day === d));
-  };
-  // shortcut: a company with nobody on a month-end has no row to mark it built, so that day is built again each time
-  // (cheap: it finds nobody); add a per-day marker if that ever shows up in the timings.
-  if (!(await missingOf(tx)).length) return;
+export async function ensureSnapshots(tx: Tx, org: string, days: readonly string[]): Promise<string[]> {
+  if (!days.length) return [];
+  // shortcut: a day with nobody on it has no row to mark it built, so it is built (finding nobody) and read live on
+  // each run; add a per-day marker if that ever shows up in the timings.
+  const missing = await missingOf(tx, org, days);
+  if (!missing.length) return [];
+  const built = justBuilt.getStore();
+  if (built && missing.every((d) => built.has(d))) return missing;
   const [{ limit }] = await tx.$queryRaw<{ limit: string }[]>`SELECT current_setting('statement_timeout') AS limit`;
-  await tenantPrisma.forTenant(
-    { organizationId: org, isSuperAdmin: false },
-    async (b) => {
-      await b.$queryRaw`SELECT set_config('statement_timeout', ${limit}, true)`;
-      await b.$executeRaw(lockSql(org));
-      const missing = await missingOf(b);
-      if (missing.length) await b.$executeRaw(build(org, missing));
-    },
-    { timeout: QUEUED_TX_MS },
-  );
+  throw new SnapshotsMissing(org, missing, limit);
+}
+
+/**
+ * Builds the missing days in their own short transaction under the company's snapshot lock (so an HR change cannot
+ * commit between the build's read and its write and leave a stale day behind), with the run's statement limit. The
+ * lock is waited for at most SNAP_LOCK_TIMEOUT: busy (a nightly rebuild, a long HR import) reads as "try again".
+ */
+export async function buildSnapshots(tenantPrisma: TenantPrismaService, org: string, days: readonly string[], statementTimeout: string): Promise<void> {
+  try {
+    await tenantPrisma.forTenant(
+      { organizationId: org, isSuperAdmin: false },
+      async (b) => {
+        await b.$queryRaw`SELECT set_config('statement_timeout', ${statementTimeout}, true), set_config('lock_timeout', ${SNAP_LOCK_TIMEOUT}, true)`;
+        await b.$executeRaw(lockSql(org));
+        const missing = await missingOf(b, org, days);
+        if (missing.length) await b.$executeRaw(build(org, missing));
+      },
+      { timeout: QUEUED_TX_MS },
+    );
+  } catch (e) {
+    if (lockBusy(e)) throw new ServiceUnavailableException(SNAP_BUSY);
+    throw e;
+  }
+}
+
+/** Runs `fn` (a whole run, its transaction included); when it needs days built, builds them with no run open and runs it again once. */
+export async function withSnapshots<T>(tenantPrisma: TenantPrismaService, fn: () => Promise<T>): Promise<T> {
+  let days: ReadonlySet<string>;
+  try {
+    return await fn();
+  } catch (e) {
+    if (!(e instanceof SnapshotsMissing)) throw e;
+    await buildSnapshots(tenantPrisma, e.org, e.days, e.statementTimeout);
+    days = new Set(e.days);
+  }
+  try {
+    return await justBuilt.run(days, fn);
+  } catch (e) {
+    // Other days went missing in between (never expected): said plainly, never a loop.
+    if (e instanceof SnapshotsMissing) throw new ServiceUnavailableException(SNAP_BUSY);
+    throw e;
+  }
 }
 
 /** The month-end days before today (India) among `days`: the ones snapshots hold. */
@@ -105,27 +160,43 @@ export class ReportSnapshotsService implements OnModuleDestroy {
     return { companies: orgs.length };
   }
 
-  /** One company's snapshot days, built again from scratch under its snapshot lock. Returns the rows built. */
+  /**
+   * One company's snapshot days, built again from scratch: one month-end per transaction (each holds the company lock
+   * briefly, so HR writes wait at most one day's build). A lock busy for SNAP_LOCK_TIMEOUT skips the company tonight
+   * (its days stay as they were; a stale one was already deleted by the triggers and is built on demand). Returns the
+   * rows built.
+   */
   async rebuild(org: string, today = todayIst()): Promise<number> {
     const [y, m] = today.split('-').map(Number) as [number, number];
     const from = new Date(Date.UTC(y, m - 13, 1)).toISOString().slice(0, 7);
     const recent = pastDays(monthEnds(from, today.slice(0, 7)), today);
-    try {
-      return await this.tenantPrisma.forTenant(
-        { organizationId: org, isSuperAdmin: false },
-        async (tx) => {
-          await tx.$executeRaw(lockSql(org));
-          const had = await tx.$queryRaw<{ day: string }[]>`SELECT DISTINCT day::text AS day FROM report_snapshots WHERE organization_id = ${org}::uuid AND source = 'heads'`;
-          const days = [...new Set([...had.map((d) => d.day), ...recent])].sort();
-          await tx.$executeRaw`DELETE FROM report_snapshots WHERE organization_id = ${org}::uuid AND source = 'heads'`;
-          return tx.$executeRaw(build(org, days));
-        },
-        { timeout: 600_000 },
-      );
-    } catch (e) {
-      this.logger.error(`Report snapshots for ${org}: ${(e as Error).message}`);
-      throw e;
+    const had = await this.tenantPrisma.forTenant({ organizationId: org, isSuperAdmin: false }, (tx) =>
+      tx.$queryRaw<{ day: string }[]>`SELECT DISTINCT day::text AS day FROM report_snapshots WHERE organization_id = ${org}::uuid AND source = 'heads'`,
+    );
+    const days = [...new Set([...had.map((d) => d.day), ...recent])].sort();
+    let rows = 0;
+    for (const day of days) {
+      try {
+        rows += await this.tenantPrisma.forTenant(
+          { organizationId: org, isSuperAdmin: false },
+          async (tx) => {
+            await tx.$queryRaw`SELECT set_config('lock_timeout', ${SNAP_LOCK_TIMEOUT}, true), set_config('statement_timeout', ${String(QUEUED_STATEMENT_MS)}, true)`;
+            await tx.$executeRaw(lockSql(org));
+            await tx.$executeRaw`DELETE FROM report_snapshots WHERE organization_id = ${org}::uuid AND source = 'heads' AND day = ${day}::date`;
+            return tx.$executeRaw(build(org, [day]));
+          },
+          { timeout: QUEUED_TX_MS },
+        );
+      } catch (e) {
+        if (lockBusy(e)) {
+          this.logger.warn(`Report snapshots for ${org}: the company is busy, skipped tonight (${day} onwards).`);
+          return rows;
+        }
+        this.logger.error(`Report snapshots for ${org}: ${(e as Error).message}`);
+        throw e;
+      }
     }
+    return rows;
   }
 
   async onModuleDestroy(): Promise<void> {

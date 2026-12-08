@@ -10,12 +10,16 @@ jest.mock('bullmq', () => ({ Worker: jest.fn(() => ({ on: jest.fn(), close: jest
 // Report builder part 6: the planner limits, the timeout's message and the queued run's outcome.
 describe('report run size', () => {
   it('runs small runs now, queues large ones on screen, refuses huge ones everywhere', () => {
-    expect(runSize(QUEUE_ROWS, false)).toBe('now');
-    expect(runSize(QUEUE_ROWS + 1, false)).toBe('queue');
-    expect(runSize(QUEUE_ROWS + 1, true)).toBe('now');
-    expect(runSize(REFUSE_ROWS, true)).toBe('now');
-    expect(runSize(REFUSE_ROWS + 1, false)).toBe('refuse');
-    expect(runSize(REFUSE_ROWS + 1, true)).toBe('refuse');
+    expect(runSize(QUEUE_ROWS, 'screen')).toBe('now');
+    expect(runSize(QUEUE_ROWS + 1, 'screen')).toBe('queue');
+    expect(runSize(QUEUE_ROWS + 1, 'worker')).toBe('now');
+    expect(runSize(REFUSE_ROWS, 'worker')).toBe('now');
+    expect(runSize(REFUSE_ROWS + 1, 'screen')).toBe('refuse');
+    expect(runSize(REFUSE_ROWS + 1, 'worker')).toBe('refuse');
+    // Verify SHOULD 2: a run held in the request (export, scheduled copy, explorer, preview) never holds more than
+    // QUEUE_ROWS: refused above it.
+    expect(runSize(QUEUE_ROWS, 'inline')).toBe('now');
+    expect(runSize(QUEUE_ROWS + 1, 'inline')).toBe('refuse');
     expect(refusedSize(2_440_000)).toBe('This report is too large (about 2,440 thousand rows): narrow the period or the filters.');
     // Measured (about 4.5 KB a row held in memory): a queued run holds at most about 1.8 GB.
     expect(REFUSE_ROWS * 4_500).toBeLessThanOrEqual(1_800_000_000);
@@ -60,11 +64,20 @@ describe('queued report runs', () => {
   const crypto = { encrypt: (t: string) => `sealed:${t}` };
   // live: the sessions the database holds as live.
   const make = (reports: object, live = [SID]) => {
-    const counts = new Map<string, number>();
+    // A sorted set per key (member -> lease end), with the lease script's own rules (report-runs.queue.ts TAKE).
+    const counts = new Map<string, Map<string, number>>();
+    const set = (k: string) => counts.get(k) ?? counts.set(k, new Map()).get(k)!;
     const redis = {
-      incr: jest.fn(async (k: string) => (counts.set(k, (counts.get(k) ?? 0) + 1), counts.get(k)!)),
-      decr: jest.fn(async (k: string) => (counts.set(k, (counts.get(k) ?? 0) - 1), counts.get(k)!)),
-      expire: jest.fn(async () => 1),
+      eval: jest.fn(async (_script: string, _n: number, k: string, now: string, ends: string, member: string, limit: string) => {
+        const z = set(k);
+        for (const [m, e] of z) if (e <= Number(now)) z.delete(m);
+        if (!z.has(member) && z.size >= Number(limit)) return 0;
+        z.set(member, Number(ends));
+        return 1;
+      }),
+      zadd: jest.fn(async (k: string, _xx: string, ends: number, member: string) => (set(k).has(member) ? (set(k).set(member, ends), 0) : 0)),
+      pexpire: jest.fn(async () => 1),
+      zrem: jest.fn(async (k: string, member: string) => Number(set(k).delete(member))),
     };
     const tenantPrisma = { forTenant: jest.fn(async (_c: unknown, fn: (tx: unknown) => unknown) => fn({ $queryRaw: jest.fn(async (_s: unknown, sid: string) => (live.includes(sid) ? [{ id: sid }] : [])) })) };
     return Object.assign(new ReportRunsWorkerService(redis as never, reports as never, tenantPrisma as never, crypto as never), { redis, counts });
@@ -100,23 +113,42 @@ describe('queued report runs', () => {
     await expect(w.run({ ctx, user, kind: 'plan', plan: {} } as never)).rejects.toThrow('db down');
   });
 
-  it('holds a third run of one company (counted in Redis, across processes) until one of its two finishes', async () => {
+  it('holds a third run of one company (leases in Redis, across processes) until one of its two finishes', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const w = make({ run: jest.fn(() => gate.then(() => ({}))), runSaved: jest.fn() });
-    const job = () => ({ data: { ctx, user, kind: 'plan', plan: {} }, moveToDelayed: jest.fn().mockResolvedValue(undefined) });
+    let n = 0;
+    const job = (organizationId = 'org-a') => ({ id: `job-${++n}`, data: { ctx: { ...ctx, organizationId }, user, kind: 'plan', plan: {} }, moveToDelayed: jest.fn().mockResolvedValue(undefined) });
     const a = w.handle(job() as never, 't');
     const b = w.handle(job() as never, 't');
+    await new Promise((r) => setImmediate(r));
     const third = job();
     await expect(w.handle(third as never, 't')).rejects.toBeInstanceOf(Error);
     expect(third.moveToDelayed).toHaveBeenCalled();
-    const other = { data: { ctx: { ...ctx, organizationId: 'org-b' }, user, kind: 'plan', plan: {} }, moveToDelayed: jest.fn() };
+    // The waiting run took no lease (nothing to give back).
+    expect(w.counts.get('bull:report-runs:org:org-a')!.size).toBe(2);
+    const other = job('org-b');
     const c = w.handle(other as never, 't');
     expect(other.moveToDelayed).not.toHaveBeenCalled();
-    expect(w.redis.expire).toHaveBeenCalledWith('bull:report-runs:org:org-a', 300);
     release();
     await Promise.all([a, b, c]);
-    // Every count given back: nothing left held when the runs finish.
-    expect([...w.counts.values()]).toEqual([0, 0]);
+    // Every lease given back: nothing left held when the runs finish.
+    expect([...w.counts.values()].every((z) => z.size === 0)).toBe(true);
+  });
+
+  it('verify MUST 1: a lease left by a run whose process died ends on its own; the next run goes through', async () => {
+    const w = make({ run: jest.fn(async () => ({})), runSaved: jest.fn() });
+    const past = Date.now() - 1000;
+    // Two crashed runs: their finally never ran, their leases ended a second ago.
+    w.counts.set('bull:report-runs:org:org-a', new Map([['dead-1', past], ['dead-2', past]]));
+    const next = { id: 'job-next', data: { ctx, user, kind: 'plan', plan: {} }, moveToDelayed: jest.fn() };
+    await expect(w.handle(next as never, 't')).resolves.toEqual({ kind: 'ready', sealed: 'sealed:{}' });
+    expect(next.moveToDelayed).not.toHaveBeenCalled();
+    expect(w.counts.get('bull:report-runs:org:org-a')!.size).toBe(0);
+    // Live leases still hold the place (negative).
+    w.counts.set('bull:report-runs:org:org-a', new Map([['live-1', Date.now() + 60_000], ['live-2', Date.now() + 60_000]]));
+    const held = { id: 'job-held', data: { ctx, user, kind: 'plan', plan: {} }, moveToDelayed: jest.fn().mockResolvedValue(undefined) };
+    await expect(w.handle(held as never, 't')).rejects.toBeInstanceOf(Error);
+    expect(held.moveToDelayed).toHaveBeenCalled();
   });
 });
