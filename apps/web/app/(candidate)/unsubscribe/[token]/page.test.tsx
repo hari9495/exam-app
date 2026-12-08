@@ -91,4 +91,31 @@ describe('UnsubscribePage', () => {
     await screen.findByText('Acme Corp');
     expect(screen.queryByRole('button', { name: /WhatsApp/ })).not.toBeInTheDocument();
   });
+  it('W-020 negative: saving fails: the page says so, stays as it was, and the button works again', async () => {
+    global.fetch = jest.fn(async (_url, options) =>
+      options?.method === 'POST' ? new Response('{}', { status: 500 }) : new Response(JSON.stringify({ optedOut: false, orgName: 'Acme Corp' }), { status: 200 }),
+    ) as unknown as typeof fetch;
+    render(<UnsubscribePage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Unsubscribe' }));
+    expect(await screen.findByText("We couldn't save your answer. Check your connection and try again.")).toBeInTheDocument();
+    expect(screen.getByText('You are subscribed to emails from this organization.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unsubscribe' })).not.toHaveAttribute('aria-busy');
+  });
+
+  it('W-020 negative: a double click while saving sends one request, and the button shows it is busy', async () => {
+    let release: (r: Response) => void = () => {};
+    const posts: string[] = [];
+    global.fetch = jest.fn((url, options) => {
+      if (options?.method === 'POST') return (posts.push(String(url)), new Promise<Response>((r) => (release = r)));
+      return Promise.resolve(new Response(JSON.stringify({ optedOut: false, orgName: 'Acme Corp' }), { status: 200 }));
+    }) as unknown as typeof fetch;
+    render(<UnsubscribePage />);
+    const button = await screen.findByRole('button', { name: 'Unsubscribe' });
+    await userEvent.click(button);
+    await userEvent.click(button);
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(posts).toHaveLength(1);
+    release(new Response(JSON.stringify({ optedOut: true }), { status: 200 }));
+    expect(await screen.findByRole('button', { name: 'Re-subscribe' })).toBeInTheDocument();
+  });
 });

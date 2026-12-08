@@ -1,16 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { EMAIL_LINK_SAVE_FAILED, EmailConsentScreen, type LiveEmailConsent } from '@yukthix/ui/assessments';
 import { API_BASE } from '../../../../../lib/api-client';
-import { CandidateButton } from '../../../components/CandidateButton';
-import { TerminalCard } from '../../../components/TerminalCard';
 
 // HIR-20 sourced profiles and HIR-05 guardian consent: the link in the one consent email. No account; the token is the
-// key (the API gives each token its own small rate limit). Same look as the unsubscribe page.
+// key (the API gives each token its own small rate limit). W-020 (answer 3213): the kit's EmailConsentScreen.
 interface Page {
   orgName: string;
   name?: string;
+  /** Sourced: the company's published talent-pool notice. */
   notice?: string;
   candidateName?: string;
   guardianName?: string;
@@ -21,9 +21,11 @@ export default function ConsentPage() {
   const valid = kind === 'sourced' || kind === 'guardian';
   const url = `${API_BASE}/public/consent/${kind}/${token}`;
   const [page, setPage] = useState<Page | null>(null);
-  const [failed, setFailed] = useState(!valid);
+  const [invalid, setInvalid] = useState(!valid);
   const [answer, setAnswer] = useState<boolean | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const sending = useRef(false);
 
   useEffect(() => {
     if (!valid) return;
@@ -34,49 +36,38 @@ export default function ConsentPage() {
         return res.json();
       })
       .then((data: Page) => !cancelled && setPage(data))
-      .catch(() => !cancelled && setFailed(true));
+      .catch(() => !cancelled && setInvalid(true));
     return () => {
       cancelled = true;
     };
   }, [url, valid]);
 
   async function send(agree: boolean) {
-    setSaving(true);
+    if (sending.current) return; // one answer at a time: a second click while saving sends nothing
+    sending.current = true;
+    setSaving(agree);
+    setError(null);
     try {
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agree }) });
+      // A link already answered or expired is final; anything else can be tried again.
+      if ([404, 409, 410].includes(res.status)) return setInvalid(true);
       if (!res.ok) throw new Error('not ok');
       setAnswer(agree);
     } catch {
-      setFailed(true);
+      setError(EMAIL_LINK_SAVE_FAILED);
     } finally {
-      setSaving(false);
+      sending.current = false;
+      setSaving(null);
     }
   }
 
-  if (failed) return <TerminalCard tone="error" title="This link is not valid" body="It may have been used already, or it has expired." />;
-  if (answer !== null)
-    return kind === 'sourced' ? (
-      <TerminalCard tone={answer ? 'success' : 'neutral'} title={page?.orgName ?? ''} body={answer ? 'Thank you. Your details are kept for suitable jobs; you can withdraw at any time from any email we send.' : 'Your details have been deleted. You will not hear from us again.'} />
-    ) : (
-      <TerminalCard tone={answer ? 'success' : 'neutral'} title={page?.orgName ?? ''} body={answer ? 'Thank you. Your consent is recorded and the application can go ahead.' : 'Your answer is recorded. The application will not go further without your consent.'} />
-    );
-  if (!page) return <TerminalCard tone="loading" title="Loading" body="This only takes a moment." />;
-
-  const body =
-    kind === 'sourced'
-      ? `${page.orgName} would like to keep your details to tell you about suitable jobs. Nothing more happens unless you agree.`
-      : `${page.candidateName} has applied for a job at ${page.orgName}. As they are under 18, the application goes further only with the consent of a parent or lawful guardian.`;
-  return (
-    <TerminalCard tone="neutral" title={page.orgName} body={body}>
-      {kind === 'sourced' && page.notice ? <p className="mb-4 whitespace-pre-line text-left text-sm text-candidate-text-secondary">{page.notice}</p> : null}
-      <div className="flex justify-center gap-2">
-        <CandidateButton disabled={saving} onClick={() => void send(true)}>
-          {kind === 'sourced' ? 'Keep my details' : 'I consent'}
-        </CandidateButton>
-        <CandidateButton variant="secondary" disabled={saving} onClick={() => void send(false)}>
-          {kind === 'sourced' ? 'Delete my details' : 'I do not consent'}
-        </CandidateButton>
-      </div>
-    </TerminalCard>
-  );
+  const k = kind as 'guardian' | 'sourced';
+  const live: LiveEmailConsent = invalid
+    ? { state: 'invalid' }
+    : !page
+      ? { state: 'loading' }
+      : answer !== null
+        ? { state: 'answered', kind: k, orgName: page.orgName, agree: answer }
+        : { state: 'ask', kind: k, orgName: page.orgName, candidateName: page.candidateName, notice: page.notice, saving, error, onAnswer: (a) => void send(a) };
+  return <EmailConsentScreen live={live} />;
 }

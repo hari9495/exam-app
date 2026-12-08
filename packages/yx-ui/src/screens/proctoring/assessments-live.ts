@@ -67,6 +67,8 @@ export { CodeRunOutput, type CodeRun } from './proctoring-kit';
 
 // Decision 2398 (step 4): the invitation link (/start) and "session ended" pages.
 export { CandidateLinkScreen, type LiveCandidateLink } from './candidate-link';
+// W-020 (answer 3213): the pages opened from an email link (consent, survey, unsubscribe).
+export { EMAIL_LINK_SAVE_FAILED, EmailConsentScreen, SurveyLinkScreen, UnsubscribeScreen, type LiveEmailConsent, type LiveSurveyLink, type LiveUnsubscribe, type SurveyQuestion } from './email-links';
 
 // Answer 2437: the Results tab of a test page.
 export { INTEGRITY_WORDS, RESULT_STATUS, TestResultsPanel, TestResultsScreen, type CompareResult, type LiveResultsPage, type LiveTestResults, type TestResultRow, type TestResultsSummary } from './tests-results';
