@@ -10,8 +10,8 @@ import { SITE_URL } from '../lib/content';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: 'YukthiX: HR, payroll, hiring and assessment, everything included', template: '%s · YukthiX' },
-  description: 'YukthiX is the all-in-one HR, payroll, hiring and assessment platform where every feature is included at ₹96 ($1) a person a month. Built in India for companies everywhere.',
+  title: { default: 'YukthiX: HR, payroll, hiring and tests for Indian companies', template: '%s · YukthiX' },
+  description: 'YukthiX HR, YukthiX Hire and YukthiX Assess on one employee record. ₹96 ($1) a month for each employee, with every feature included. Built in India.',
   openGraph: { siteName: 'YukthiX', type: 'website', locale: 'en_IN', images: [{ url: '/og.png', width: 1200, height: 630, alt: 'YukthiX. Everything. Included.' }] },
   twitter: { card: 'summary_large_image' },
 };

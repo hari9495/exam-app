@@ -1,18 +1,35 @@
 import Link from 'next/link';
-import { ArrowRight, Check, Database, ShieldCheck, UserRound } from 'lucide-react';
+import { ArrowRight, UserRound } from 'lucide-react';
 import type { Metadata } from 'next';
 import { PRODUCTS, SITE_URL, TRIAL_URL, VALUES } from '../lib/content';
 import { formatMoney, productMonthly } from '../lib/price';
-import { greytHrLikeForLike, greytHrRecruit } from '../lib/compare';
-import { TickList } from '../components/Tick';
+import { CHECKED_ON, greytHrLikeForLike, greytHrRecruit } from '../lib/compare';
+import { SWITCH_PAGES } from '../lib/switch';
 import { Cta } from '../components/Cta';
 import { Privacy } from '../components/Privacy';
+import { SwitchSteps } from '../components/SwitchSteps';
+import { Faq } from '../components/Faq';
 
 export const metadata: Metadata = { alternates: { canonical: '/' } };
 
 // The price sheet is a worked example with the real price list, not a mock-up.
 const EXAMPLE = { employees: 48, recruiters: 2 };
 
+const AUDIENCE = [
+  { title: 'Founders', body: 'One public price, and no bill for seats you do not have.' },
+  { title: 'HR and payroll teams', body: 'Checks before every payroll run, and leave, attendance and pay policies you set yourself.' },
+  { title: 'Staffing firms', body: 'Client requirements, submissions and a client portal for feedback in YukthiX Hire.' },
+];
+
+// Each answer matches the pricing page and built code (truth audit, 8 Dec 2026).
+const FAQ = [
+  { q: 'Is there a trial?', a: 'Yes. YukthiX HR has a 30-day trial you can start on your own, with no card. For YukthiX Hire and YukthiX Assess, book a 30-minute call and we will set them up with you.' },
+  { q: 'Is there a minimum?', a: 'Each product has a small monthly minimum: ₹499 for YukthiX HR (up to 5 employees), and ₹999 each for YukthiX Hire and YukthiX Assess. There is no 50-person minimum.' },
+  { q: 'What costs extra?', a: 'A short list: AI use beyond fair use (or bring your own AI key), custom connections and customisation work, and Priority Support. No feature of a product is on it.' },
+  { q: 'Can we leave and take our data?', a: 'Yes. A System Admin can export your company’s records at any time, and there is no exit fee.' },
+  { q: 'Can the price change?', a: 'We tell you 90 days before any price rise. A published price is never edited, and price cuts apply straight away.' },
+  { q: 'Where does YukthiX work?', a: 'YukthiX is built for Indian companies, with Indian payroll rules. Outside India the price is $1 a person a month; talk to us to start.' },
+];
 
 // Structured data so search engines show the company, its products and the published price.
 const JSON_LD = {
@@ -32,12 +49,12 @@ const JSON_LD = {
     ...PRODUCTS.map((p) => ({
       '@type': 'SoftwareApplication',
       name: p.name,
-      description: p.descriptor,
+      description: p.cardLine,
       applicationCategory: 'BusinessApplication',
-      operatingSystem: 'Web, Android, iOS',
+      operatingSystem: 'Web',
       url: `${SITE_URL}/${p.slug}/`,
       publisher: { '@id': `${SITE_URL}/#org` },
-      offers: { '@type': 'Offer', price: '96', priceCurrency: 'INR', description: `Per ${p.unit} per month, every feature included` },
+      offers: { '@type': 'Offer', price: '96', priceCurrency: 'INR', description: `₹96 for each ${p.unit}, every feature included` },
     })),
   ],
 };
@@ -51,13 +68,14 @@ export default function Home() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, '\\u003c') }} />
       <section className="hero home">
         <div className="wrap">
-          <h1>Everything. Included.</h1>
-          <p className="lede">HR, payroll, hiring and assessment on one platform. ₹96 a person a month for the people you have, with every feature switched on. No 50-person minimum, no add-on modules.</p>
+          <span className="eyebrow">Everything. Included.</span>
+          <h1>HR, payroll and hiring for Indian companies, on one employee record</h1>
+          <p className="lede">₹96 a month for each employee, with every feature included. You pay for the people you have: there is no 50-person minimum, and no feature is sold separately.</p>
           <div className="btn-row">
-            <Link className="btn btn-primary" href="/contact/">Book a demo</Link>
-            <a className="btn btn-secondary" href={TRIAL_URL}>Start a 30-day trial</a>
+            <a className="btn btn-primary" href={TRIAL_URL}>Start a 30-day trial</a>
+            <Link className="btn btn-secondary" href="/contact/">Book a demo</Link>
           </div>
-          <p className="hero-note">No card needed. You start paying from the day you go live. Outside India, $1 a person a month.</p>
+          <p className="hero-note">30-day trial of YukthiX HR, no card needed. Minimum ₹499 a month. Outside India, $1 a person.</p>
         </div>
         <div className="tray-wrap">
           <div className="tray">
@@ -76,26 +94,64 @@ export default function Home() {
       <section className="section" id="products">
         <div className="wrap">
           <div className="head reveal">
-            <span className="eyebrow">Products</span>
             <h2>Three products on one employee record</h2>
-            <p>Use one or all three. They share the same employee records, the same rules and the same sign-in, so nothing is typed twice.</p>
+            <p>Use one or all three, with one sign-in. More products will join on the same record.</p>
           </div>
           <div className="cards three">
             {PRODUCTS.map((p) => (
               <article className="card reveal" key={p.slug}>
                 <img className="art" src={p.art} alt="" width={115} height={110} loading="lazy" />
                 <h3>{p.name}</h3>
-                <p>{p.descriptor}</p>
-                <TickList items={p.groups.map((g) => g.items[0])} />
+                <p>{p.cardLine}</p>
                 <div className="more">
-                  <Link href={`/${p.slug}/`} className="btn btn-secondary" aria-label={`Explore ${p.name}`}>
-                    Explore <ArrowRight size={16} aria-hidden />
+                  <Link href={`/${p.slug}/`} className="btn btn-secondary">
+                    See {p.name} <ArrowRight size={16} aria-hidden />
                   </Link>
                 </div>
               </article>
             ))}
           </div>
-          <p className="muted" style={{ marginTop: 28, textAlign: 'center' }}>YukthiX Analytics comes with every product: headcount, attrition, hiring and payroll reports, and dashboards you build yourself.</p>
+          <p className="muted" style={{ marginTop: 28, textAlign: 'center' }}>YukthiX Analytics comes with every product: headcount, attrition, hiring and payroll reports, and a report builder with scheduled reports.</p>
+        </div>
+      </section>
+
+      <section className="section" id="audience">
+        <div className="wrap">
+          <div className="head reveal"><h2>Who it is for</h2></div>
+          <div className="audience-grid">
+            {AUDIENCE.map((a) => (
+              <div className="audience-col reveal" key={a.title}>
+                <h3>{a.title}</h3>
+                <p>{a.body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="section" id="payroll">
+        <div className="wrap">
+          <div className="head reveal">
+            <h2>Indian payroll, in every run</h2>
+            <p>PF, ESI, professional tax and TDS are worked out in every payroll run. Bonus and full and final settlement are built in.</p>
+          </div>
+          <div className="cards three">
+            <article className="card reveal">
+              <img className="art" src="/art/pf.jpg" alt="" width={115} height={110} loading="lazy" />
+              <h3>PF and ESI</h3>
+              <p>Contributions worked out in every run, with the PF ECR file and the ESI contribution file from the same run.</p>
+            </article>
+            <article className="card reveal">
+              <img className="art" src="/art/pt.jpg" alt="" width={115} height={110} loading="lazy" />
+              <h3>Professional tax and TDS</h3>
+              <p>Professional tax slabs for 11 states, income tax under both regimes, and Form 16 Part B at year end.</p>
+            </article>
+            <article className="card reveal">
+              <img className="art" src="/art/checklist.jpg" alt="" width={115} height={110} loading="lazy" />
+              <h3>Checks before every run</h3>
+              <p>Missing bank details, unusual changes and unresolved attendance are flagged, and a run that pays its approver needs someone else to approve it.</p>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -103,10 +159,10 @@ export default function Home() {
         <div className="wrap">
           <div className="head reveal">
             <span className="eyebrow">Ask YukthiX</span>
-            <h2>An assistant that does the work, and waits for you</h2>
-            <p>Ask how something works, or ask it to get something ready: leave, an attendance fix, a help desk request or an expense claim. It prepares it from your own records, and nothing happens until you press Confirm.</p>
+            <h2>Answers from your own records</h2>
+            <p>Ask how a policy works, or ask about your leave balance, attendance and requests. Ask YukthiX answers from your company’s own records and policies, and says which policy it used.</p>
           </div>
-          <div className="convo reveal" role="img" aria-label="Example chat: an employee asks Ask YukthiX to apply casual leave, and it prepares a leave request card with Confirm and Change buttons.">
+          <div className="convo reveal" role="img" aria-label="Example chat: an employee asks Ask YukthiX about leave, and it answers from the company's leave policy.">
             <div className="row">
               <span className="person" aria-hidden><UserRound size={16} /></span>
               <span className="chip">How many casual leave days do I have left?</span>
@@ -116,35 +172,22 @@ export default function Home() {
             </div>
             <div className="row">
               <span className="person" aria-hidden><UserRound size={16} /></span>
-              <span className="chip">Apply casual leave from 12 to 15 January</span>
+              <span className="chip">Can I take half a day?</span>
             </div>
-            <div className="row">
-              <span className="orb" aria-hidden />
-              <span className="muted" style={{ fontSize: '0.9375rem' }}>I have prepared it. Check it and press Confirm.</span>
-            </div>
-            <div className="action-card">
-              <strong>Apply casual leave</strong>
-              <dl>
-                <dt>Dates</dt><dd>12 to 15 Jan 2027, 4 days</dd>
-                <dt>Approver</dt><dd>Your manager</dd>
-                <dt>Balance after</dt><dd>1 day</dd>
-              </dl>
-              <div className="btn-row" aria-hidden>
-                <span className="btn btn-primary">Confirm</span>
-                <span className="btn btn-secondary">Change</span>
-              </div>
+            <div className="row right">
+              <div className="bubble">Yes. Your casual leave policy allows half days, so you can pick a half day when you apply.</div>
             </div>
           </div>
-          <p className="convo-note reveal">It never approves, pays or changes settings, and it never shows pay figures. Your company decides whether it is switched on.</p>
+          <p className="convo-note reveal">It cannot approve, pay or change anything, and it never shows pay figures. It stays off until your company turns it on.</p>
         </div>
       </section>
 
       <section className="section" id="price">
         <div className="wrap split" style={{ alignItems: 'center' }}>
           <div className="reveal">
-            <span className="eyebrow">One public price</span>
-            <h2>₹96 a person. Nothing else to buy.</h2>
-            <p className="lede" style={{ marginTop: 24 }}>The same price list for every company, with every feature switched on. Here is a 48-person company that also hires.</p>
+            <span className="eyebrow">Pricing</span>
+            <h2>₹96 a person. One public price list.</h2>
+            <p className="lede" style={{ marginTop: 24 }}>The same price list for every company, with every feature included. Here is a 48-person company that also hires.</p>
             <div className="btn-row" style={{ marginTop: 32 }}>
               <Link className="btn btn-secondary" href="/pricing/">See the price list <ArrowRight size={16} aria-hidden /></Link>
             </div>
@@ -160,79 +203,58 @@ export default function Home() {
               </thead>
               <tbody>
                 <tr><td>YukthiX HR</td><td className="num">{EXAMPLE.employees} employees</td><td className="amt num">{formatMoney(hr, 'INR')}</td></tr>
-                <tr><td>YukthiX Hire</td><td className="num">{EXAMPLE.recruiters} recruiters</td><td className="amt num">{formatMoney(hire, 'INR')}</td></tr>
+                <tr><td>YukthiX Hire</td><td className="num">{EXAMPLE.recruiters} recruiter seats</td><td className="amt num">{formatMoney(hire, 'INR')}<span className="sub">monthly minimum</span></td></tr>
                 <tr><td>YukthiX Analytics</td><td>—</td><td className="amt">Included</td></tr>
               </tbody>
               <tfoot>
                 <tr><td colSpan={2}>Total, before GST</td><td className="amt num">{formatMoney(hr + hire, 'INR')}</td></tr>
                 <tr className="elsewhere">
-                  <td colSpan={2}><Link href="/pricing/#compare">greytHR for the same, at list prices</Link></td>
+                  <td colSpan={2}><Link href="/pricing/#compare">greytHR list prices for the same, checked {CHECKED_ON}</Link></td>
                   <td className="amt num">{formatMoney(elsewhere, 'INR')}</td>
                 </tr>
               </tfoot>
             </table>
-            <div className="sheet-foot">
-              <Check size={14} className="check draw" aria-hidden style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />
-              Payroll, PF, ESI, TDS, attendance, leave, performance and more.
-            </div>
           </figure>
         </div>
       </section>
 
-      <section className="section" id="compliance">
+      <section className="section" id="switch">
         <div className="wrap">
           <div className="head reveal">
-            <span className="eyebrow">Built for India</span>
-            <h2>Indian payroll first</h2>
-            <p>PF, ESI, professional tax, TDS, bonus and full and final settlement are part of every payroll run, not an extra module.</p>
+            <h2>Switching in four steps</h2>
+            <p>Bring your employees, payroll history and leave balances with you.</p>
           </div>
-          <div className="cards three">
-            <article className="card center reveal">
-              <img className="art" src="/art/pf.jpg" alt="" width={130} height={130} loading="lazy" />
-              <h3>PF and ESI</h3>
-              <p>Contributions worked out in every run, with the challan and return files from the same run.</p>
-            </article>
-            <article className="card center reveal">
-              <img className="art" src="/art/pt.jpg" alt="" width={130} height={130} loading="lazy" />
-              <h3>Professional tax and TDS</h3>
-              <p>State professional tax slabs and income tax with both regimes, and Form 16 at year end.</p>
-            </article>
-            <article className="card center reveal">
-              <img className="art" src="/art/esi.jpg" alt="" width={130} height={130} loading="lazy" />
-              <h3>Checks before every run</h3>
-              <p>Missing bank details, unusual changes and open attendance are flagged before you approve.</p>
-            </article>
-          </div>
-          <div className="trust reveal">
-            <span><ShieldCheck size={22} aria-hidden /> A payroll log that cannot be rewritten</span>
-            <span><Database size={22} aria-hidden /> Each company’s data kept separate</span>
-          </div>
+          <SwitchSteps />
+          <p className="link-row reveal">
+            Guides:
+            {SWITCH_PAGES.map((s) => <Link key={s.slug} href={`/switch/${s.slug}/`}>from {s.vendor}</Link>)}
+          </p>
         </div>
       </section>
 
-      <Privacy>
-        <p className="convo-note reveal"><Link href="/security/">How we protect pay, bank and test data</Link></p>
+      <Privacy limit={3}>
+        <p className="convo-note reveal"><Link href="/security/">All privacy and security controls</Link></p>
       </Privacy>
 
       <section className="section" id="values">
         <div className="wrap">
-          <div className="head reveal">
-            <span className="eyebrow">How we work</span>
-            <h2>Six promises</h2>
-            <p>They decide how YukthiX is built and sold.</p>
-          </div>
-          <dl className="deflist">
+          <div className="head reveal"><h2>What we promise</h2></div>
+          <ul className="promise-list">
             {VALUES.map((v) => (
-              <div key={v.title} className="reveal">
-                <dt>{v.title}</dt>
-                <dd>{v.body}</dd>
-              </div>
+              <li className="promise-item reveal" key={v.title}><strong>{v.title}</strong><span>{v.body}</span></li>
             ))}
-          </dl>
+          </ul>
         </div>
       </section>
 
-      <Cta title="Now launching for Indian companies" />
+      <section className="section" id="faq">
+        <div className="wrap">
+          <div className="head reveal"><h2>Questions</h2></div>
+          <Faq items={FAQ} />
+        </div>
+      </section>
+
+      <Cta />
     </>
   );
 }

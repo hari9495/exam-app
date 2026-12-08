@@ -1,0 +1,1854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YukthiX — HR, payroll and hiring for Indian companies</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-page: #ffffff;
+      --bg-tray: #e9e8eb;
+      --bg-module: #f8f7fa;
+      --bg-compliance: #f8f7fc;
+      --ink-primary: #111111;
+      --ink-body: #5f6368;
+      --ink-muted: #8a8f98;
+      --ink-on-blue: #e4e9ff;
+      --brand-wordmark: #3b5fe3;
+      --brand-blue: #3b5fe3;
+      --brand-blue-dark: #2f4fc7;
+      --chip-bg: #eef2ff;
+      --chip-ink: #3b5fe3;
+      --border-card: #eeeeee;
+      --border-row: #f1f1f1;
+      --border-input: #e5e5e5;
+      --border-rule: #e2e2e2;
+      --side-pad: 40px;
+      --col-width: 1120px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-page);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--bg-page);
+      color: var(--ink-primary);
+      overflow-x: hidden;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      background: none;
+    }
+
+    /* Layout Helpers */
+    .container {
+      width: 100%;
+      max-width: calc(var(--col-width) + var(--side-pad) * 2);
+      margin: 0 auto;
+      padding-left: var(--side-pad);
+      padding-right: var(--side-pad);
+    }
+
+    .section {
+      padding-top: 120px;
+    }
+
+    .section-header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--chip-bg);
+      color: var(--chip-ink);
+      font-size: 13px;
+      line-height: 16px;
+      font-weight: 500;
+      padding: 8px 16px;
+      border-radius: 30px;
+    }
+
+    .section-title {
+      margin-top: 28px;
+      max-width: 780px;
+      font-size: 48px;
+      line-height: 54px;
+      font-weight: 700;
+      letter-spacing: -1.4px;
+      color: var(--ink-primary);
+    }
+
+    .section-lead {
+      margin-top: 20px;
+      max-width: 660px;
+      font-size: 18px;
+      line-height: 28px;
+      font-weight: 400;
+      color: var(--ink-body);
+    }
+
+    /* Pill Buttons */
+    .pill-dark {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--ink-primary);
+      color: #ffffff;
+      font-size: 15px;
+      line-height: 20px;
+      font-weight: 500;
+      padding: 15px 26px;
+      min-height: 50px;
+      border-radius: 40px;
+      transition: transform 160ms ease, background-color 160ms ease;
+    }
+
+    .pill-dark:hover {
+      transform: translateY(-2px);
+      background: #242424;
+    }
+
+    .pill-dark:active {
+      transform: translateY(0);
+    }
+
+    .pill-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffffff;
+      color: var(--ink-primary);
+      font-size: 15px;
+      line-height: 20px;
+      font-weight: 500;
+      padding: 15px 26px;
+      min-height: 50px;
+      border-radius: 40px;
+      border: 1px solid #d7dff8;
+      transition: transform 160ms ease, border-color 160ms ease;
+    }
+
+    .pill-secondary:hover {
+      transform: translateY(-2px);
+      border-color: var(--brand-blue);
+    }
+
+    .pill-secondary:active {
+      transform: translateY(0);
+    }
+
+    .pill-on-blue-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffffff;
+      color: var(--ink-primary);
+      font-size: 15px;
+      line-height: 20px;
+      font-weight: 600;
+      padding: 15px 26px;
+      min-height: 50px;
+      border-radius: 40px;
+      transition: transform 160ms ease, background-color 160ms ease;
+    }
+
+    .pill-on-blue-primary:hover {
+      transform: translateY(-2px);
+      background: #f4f6ff;
+    }
+
+    .pill-on-blue-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      color: #ffffff;
+      font-size: 15px;
+      line-height: 20px;
+      font-weight: 500;
+      padding: 15px 26px;
+      min-height: 50px;
+      border-radius: 40px;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      transition: transform 160ms ease, border-color 160ms ease, background-color 160ms ease;
+    }
+
+    .pill-on-blue-secondary:hover {
+      transform: translateY(-2px);
+      border-color: #ffffff;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .text-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--brand-blue);
+      font-size: 16px;
+      line-height: 22px;
+      font-weight: 500;
+      transition: opacity 150ms ease;
+    }
+
+    .text-link:hover {
+      text-decoration: underline;
+    }
+
+    /* HERO */
+    .hero {
+      position: relative;
+      background: linear-gradient(180deg, #eef2ff 0%, #e7edff 55%, #dfe7ff 100%);
+      padding-top: 24px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Navigation */
+    .nav {
+      position: relative;
+      width: 100%;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 0 var(--side-pad);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+
+    .nav-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .nav-wordmark {
+      font-size: 24px;
+      line-height: 30px;
+      font-weight: 700;
+      color: var(--brand-wordmark);
+      letter-spacing: -0.5px;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      list-style: none;
+    }
+
+    .nav-item {
+      position: relative;
+    }
+
+    .nav-link {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 15px;
+      line-height: 20px;
+      font-weight: 500;
+      color: var(--ink-body);
+      padding: 6px 0;
+      transition: color 160ms ease;
+    }
+
+    .nav-link:hover,
+    .nav-link[aria-expanded="true"] {
+      color: var(--ink-primary);
+    }
+
+    .nav-chevron {
+      width: 14px;
+      height: 14px;
+      transition: transform 200ms ease;
+    }
+
+    .nav-link[aria-expanded="true"] .nav-chevron {
+      transform: rotate(180deg);
+    }
+
+    /* Products Dropdown */
+    .products-menu {
+      position: absolute;
+      top: calc(100% + 10px);
+      left: 0;
+      width: 340px;
+      background: #ffffff;
+      border: 1px solid var(--border-card);
+      border-radius: 18px;
+      padding: 12px;
+      box-shadow: 0 18px 40px rgba(17, 17, 17, 0.08);
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+      z-index: 40;
+    }
+
+    .products-menu.open {
+      display: flex;
+    }
+
+    .products-menu-item {
+      display: block;
+      padding: 12px 14px;
+      border-radius: 12px;
+      transition: background-color 140ms ease;
+    }
+
+    .products-menu-item:hover {
+      background: var(--bg-module);
+    }
+
+    .products-menu-name {
+      display: block;
+      font-size: 15px;
+      line-height: 20px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .products-menu-desc {
+      display: block;
+      margin-top: 3px;
+      font-size: 13px;
+      line-height: 18px;
+      color: var(--ink-body);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      flex-shrink: 0;
+    }
+
+    .nav-actions .pill-dark {
+      padding: 12px 20px;
+      min-height: 44px;
+      font-size: 14px;
+    }
+
+    .menu-toggle {
+      display: none;
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-primary);
+      background: rgba(255, 255, 255, 0.7);
+      border: 1px solid #d7dff8;
+    }
+
+    .mobile-drawer {
+      display: none;
+      width: 100%;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border-card);
+      padding: 16px 20px 20px;
+      margin-top: 14px;
+    }
+
+    .mobile-drawer.open {
+      display: block;
+    }
+
+    .mobile-group-label {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-muted);
+      margin-bottom: 8px;
+    }
+
+    .mobile-products {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-row);
+    }
+
+    .mobile-product-link strong {
+      display: block;
+      font-size: 15px;
+      color: var(--ink-primary);
+    }
+
+    .mobile-product-link span {
+      display: block;
+      font-size: 13px;
+      line-height: 18px;
+      color: var(--ink-body);
+    }
+
+    .mobile-links {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 14px 0;
+      border-bottom: 1px solid var(--border-row);
+      list-style: none;
+    }
+
+    .mobile-links a {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--ink-primary);
+    }
+
+    .mobile-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding-top: 14px;
+    }
+
+    /* Hero Content */
+    .hero-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 0 var(--side-pad);
+      margin-top: 84px;
+    }
+
+    .hero-kicker {
+      font-size: 15px;
+      line-height: 20px;
+      font-weight: 600;
+      color: var(--brand-blue);
+      letter-spacing: -0.1px;
+    }
+
+    .hero-headline {
+      margin-top: 16px;
+      max-width: 860px;
+      font-size: 60px;
+      line-height: 66px;
+      font-weight: 700;
+      letter-spacing: -2px;
+      color: var(--ink-primary);
+    }
+
+    .hero-copy {
+      margin-top: 22px;
+      max-width: 660px;
+      font-size: 19px;
+      line-height: 29px;
+      color: var(--ink-body);
+    }
+
+    .hero-cta-row {
+      margin-top: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .hero-smallprint {
+      margin-top: 18px;
+      max-width: 620px;
+      font-size: 14px;
+      line-height: 21px;
+      color: var(--ink-body);
+    }
+
+    /* Product Screenshot Placeholder Frame */
+    .tray-wrap {
+      width: 100%;
+      max-width: 1240px;
+      margin: 48px auto 0;
+      padding: 0 var(--side-pad);
+    }
+
+    .dashboard-tray {
+      width: 100%;
+      background: var(--bg-tray);
+      border-radius: 22px 22px 0 0;
+      padding: 32px 32px 0;
+      display: flex;
+      justify-content: center;
+    }
+
+    .screenshot-frame {
+      width: 100%;
+      min-height: 400px;
+      background: #ffffff;
+      border: 1px solid var(--border-card);
+      border-bottom: none;
+      border-radius: 18px 18px 0 0;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.03);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .frame-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border-card);
+      background: #fcfcfd;
+    }
+
+    .frame-dots {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .frame-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #e1e3e8;
+    }
+
+    .frame-label {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+
+    .frame-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 48px 24px;
+      background: repeating-linear-gradient(
+        -45deg,
+        #ffffff,
+        #ffffff 16px,
+        #fafafe 16px,
+        #fafafe 32px
+      );
+      text-align: center;
+      gap: 10px;
+    }
+
+    .frame-placeholder-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .frame-placeholder-sub {
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    /* THREE PRODUCTS */
+    .cards-3 {
+      margin-top: 48px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 24px;
+    }
+
+    .product-card {
+      background: var(--bg-module);
+      border: 1px solid var(--border-row);
+      border-radius: 20px;
+      padding: 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: var(--chip-bg);
+      color: var(--brand-blue);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .card-title {
+      font-size: 22px;
+      line-height: 28px;
+      font-weight: 700;
+      letter-spacing: -0.4px;
+      color: var(--ink-primary);
+    }
+
+    .card-copy {
+      font-size: 16px;
+      line-height: 25px;
+      color: var(--ink-body);
+    }
+
+    .analytics-note {
+      margin-top: 28px;
+      padding: 20px 24px;
+      background: #f5f7ff;
+      border: 1px solid #dfe6ff;
+      border-radius: 16px;
+      text-align: center;
+      font-size: 16px;
+      line-height: 25px;
+      color: var(--ink-primary);
+    }
+
+    /* WHO IT IS FOR */
+    .audience-grid {
+      margin-top: 48px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 32px;
+    }
+
+    .audience-col {
+      padding-top: 20px;
+      border-top: 2px solid var(--border-rule);
+    }
+
+    .audience-title {
+      font-size: 20px;
+      line-height: 26px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .audience-copy {
+      margin-top: 10px;
+      font-size: 16px;
+      line-height: 25px;
+      color: var(--ink-body);
+    }
+
+    /* INDIAN PAYROLL */
+    .compliance-card {
+      background: var(--bg-compliance);
+      border: 1px solid var(--border-row);
+      border-radius: 20px;
+      padding: 32px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 16px;
+    }
+
+    .compliance-title {
+      font-size: 21px;
+      line-height: 27px;
+      font-weight: 700;
+      letter-spacing: -0.4px;
+      color: var(--ink-primary);
+    }
+
+    /* ASK YUKTHIX */
+    .conversation-panel {
+      width: 100%;
+      max-width: 685px;
+      margin: 44px auto 0;
+      background: #ffffff;
+      border: 1px solid var(--border-card);
+      border-radius: 22px;
+      padding: 32px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.03);
+    }
+
+    .conv-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .conv-row.align-right {
+      justify-content: flex-end;
+    }
+
+    .conv-orb {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #dbe3ff 0%, #738eff 42%, #3b5fe3 100%);
+      flex-shrink: 0;
+      margin-top: 6px;
+    }
+
+    .conv-user-avatar {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #e9ecf5;
+      color: var(--ink-primary);
+      flex-shrink: 0;
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .conv-chip {
+      display: inline-flex;
+      align-items: center;
+      background: #ffffff;
+      border: 1px solid var(--border-input);
+      border-radius: 22px;
+      padding: 10px 16px;
+      font-size: 15px;
+      line-height: 21px;
+      color: var(--ink-primary);
+    }
+
+    .conv-bubble {
+      max-width: 460px;
+      background: var(--bg-module);
+      border: 1px solid var(--border-row);
+      border-radius: 18px;
+      padding: 14px 18px;
+      font-size: 15px;
+      line-height: 23px;
+      color: var(--ink-primary);
+    }
+
+    .prepared-card {
+      margin-left: 38px;
+      max-width: 480px;
+      background: #f5f7ff;
+      border: 1px solid #d5dfff;
+      border-radius: 18px;
+      padding: 20px;
+    }
+
+    .prepared-title {
+      font-size: 15px;
+      line-height: 22px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .prepared-actions {
+      margin-top: 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn-confirm {
+      background: var(--brand-blue);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 500;
+      padding: 9px 18px;
+      border-radius: 30px;
+      transition: background-color 150ms ease;
+    }
+
+    .btn-confirm:hover {
+      background: var(--brand-blue-dark);
+    }
+
+    .btn-change {
+      background: #ffffff;
+      color: var(--ink-primary);
+      border: 1px solid var(--border-input);
+      font-size: 14px;
+      font-weight: 500;
+      padding: 9px 18px;
+      border-radius: 30px;
+      transition: border-color 150ms ease;
+    }
+
+    .btn-change:hover {
+      border-color: var(--ink-primary);
+    }
+
+    .prepared-status {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--brand-blue);
+      font-weight: 500;
+      display: none;
+    }
+
+    .prepared-status.visible {
+      display: block;
+    }
+
+    .assistant-note {
+      margin: 22px auto 0;
+      max-width: 640px;
+      text-align: center;
+      font-size: 15px;
+      line-height: 23px;
+      color: var(--ink-body);
+    }
+
+    /* PRICING TABLE */
+    .price-card {
+      max-width: 760px;
+      margin: 44px auto 0;
+      background: #ffffff;
+      border: 1px solid var(--border-card);
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.03);
+    }
+
+    .price-card-head {
+      padding: 20px 28px;
+      background: var(--bg-module);
+      border-bottom: 1px solid var(--border-card);
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .price-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .price-table td {
+      padding: 18px 28px;
+      border-bottom: 1px solid var(--border-row);
+      font-size: 16px;
+      line-height: 22px;
+      color: var(--ink-primary);
+    }
+
+    .price-table td.muted {
+      color: var(--ink-body);
+    }
+
+    .price-table td.amount {
+      text-align: right;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .price-table tr.total-row td {
+      border-bottom: none;
+      background: #f5f7ff;
+      font-weight: 700;
+    }
+
+    .price-link-wrap {
+      margin-top: 24px;
+      text-align: center;
+    }
+
+    /* SWITCHING IN FIVE STEPS */
+    .steps-list {
+      max-width: 760px;
+      margin: 44px auto 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .step-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 18px;
+      padding: 20px 24px;
+      background: var(--bg-module);
+      border-radius: 16px;
+    }
+
+    .step-num {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--brand-blue);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .step-text {
+      font-size: 16px;
+      line-height: 25px;
+      color: var(--ink-primary);
+    }
+
+    .switch-links {
+      margin-top: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px 24px;
+      flex-wrap: wrap;
+      font-size: 15px;
+      color: var(--ink-body);
+    }
+
+    .switch-links a {
+      color: var(--brand-blue);
+      font-weight: 500;
+    }
+
+    .switch-links a:hover {
+      text-decoration: underline;
+    }
+
+    /* PRIVACY */
+    .privacy-card {
+      background: var(--bg-module);
+      border: 1px solid var(--border-row);
+      border-radius: 20px;
+      padding: 28px;
+    }
+
+    .privacy-text {
+      font-size: 18px;
+      line-height: 26px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .privacy-link-wrap {
+      margin-top: 28px;
+      text-align: center;
+    }
+
+    /* WHAT WE PROMISE (compact list of six, not boxes) */
+    .promise-list {
+      max-width: 760px;
+      margin: 40px auto 0;
+      list-style: none;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0 48px;
+    }
+
+    .promise-item {
+      padding: 16px 0;
+      border-bottom: 1px solid var(--border-rule);
+      font-size: 17px;
+      line-height: 24px;
+      font-weight: 500;
+      color: var(--ink-primary);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .promise-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--brand-blue);
+      flex-shrink: 0;
+    }
+
+    /* FAQ */
+    .faq-list {
+      max-width: 760px;
+      margin: 40px auto 0;
+      border-top: 1px solid var(--border-rule);
+    }
+
+    .faq-item {
+      border-bottom: 1px solid var(--border-rule);
+    }
+
+    .faq-summary {
+      list-style: none;
+      padding: 20px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 18px;
+      line-height: 25px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      cursor: pointer;
+    }
+
+    .faq-summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .faq-plus {
+      width: 20px;
+      height: 20px;
+      flex-shrink: 0;
+      color: var(--ink-body);
+      transition: transform 200ms ease;
+    }
+
+    .faq-item[open] .faq-plus {
+      transform: rotate(45deg);
+    }
+
+    .faq-answer {
+      padding-bottom: 20px;
+      font-size: 16px;
+      line-height: 25px;
+      color: var(--ink-body);
+    }
+
+    /* CLOSING PANEL */
+    .closing-wrap {
+      margin-top: 120px;
+      padding: 0 var(--side-pad);
+    }
+
+    .closing-panel {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      background: linear-gradient(180deg, #4b6df0 0%, #3b5fe3 100%);
+      border-radius: 24px;
+      padding: 72px 48px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      color: #ffffff;
+    }
+
+    .closing-title {
+      max-width: 680px;
+      font-size: 46px;
+      line-height: 52px;
+      font-weight: 700;
+      letter-spacing: -1.4px;
+      color: #ffffff;
+    }
+
+    .closing-copy {
+      margin-top: 18px;
+      max-width: 600px;
+      font-size: 18px;
+      line-height: 28px;
+      color: var(--ink-on-blue);
+    }
+
+    .closing-cta-row {
+      margin-top: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    /* FOOTER (distinct from blue closing panel, smaller wordmark) */
+    .footer {
+      margin-top: 72px;
+      background: var(--bg-page);
+      border-top: 1px solid var(--border-rule);
+      padding: 48px var(--side-pad) 40px;
+    }
+
+    .footer-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 40px;
+      flex-wrap: wrap;
+    }
+
+    .footer-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .footer-wordmark {
+      font-size: 18px;
+      line-height: 22px;
+      font-weight: 700;
+      color: var(--brand-wordmark);
+      letter-spacing: -0.3px;
+    }
+
+    .footer-links-wrap {
+      display: flex;
+      gap: 48px;
+      flex-wrap: wrap;
+    }
+
+    .footer-col-title {
+      font-size: 13px;
+      line-height: 18px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      margin-bottom: 12px;
+    }
+
+    .footer-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .footer-link {
+      font-size: 14px;
+      line-height: 18px;
+      color: var(--ink-body);
+      transition: color 150ms ease;
+    }
+
+    .footer-link:hover {
+      color: var(--ink-primary);
+    }
+
+    /* RESPONSIVE */
+    @media (max-width: 960px) {
+      .nav-links,
+      .nav-actions {
+        display: none;
+      }
+
+      .menu-toggle {
+        display: inline-flex;
+      }
+
+      .cards-3,
+      .audience-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 720px) {
+      :root {
+        --side-pad: 16px;
+      }
+
+      .section {
+        padding-top: 72px;
+      }
+
+      .hero {
+        padding-top: 16px;
+      }
+
+      .hero-inner {
+        margin-top: 44px;
+      }
+
+      .hero-headline {
+        font-size: 34px;
+        line-height: 40px;
+        letter-spacing: -1.1px;
+      }
+
+      .hero-copy {
+        font-size: 16px;
+        line-height: 25px;
+      }
+
+      .hero-cta-row,
+      .closing-cta-row {
+        width: 100%;
+        flex-direction: column;
+      }
+
+      .hero-cta-row a,
+      .closing-cta-row a {
+        width: 100%;
+      }
+
+      .section-title,
+      .closing-title {
+        font-size: 30px;
+        line-height: 36px;
+        letter-spacing: -0.9px;
+      }
+
+      .section-lead,
+      .closing-copy {
+        font-size: 16px;
+        line-height: 24px;
+      }
+
+      .tray-wrap {
+        margin-top: 32px;
+      }
+
+      .dashboard-tray {
+        padding: 16px 12px 0;
+        border-radius: 16px 16px 0 0;
+      }
+
+      .screenshot-frame {
+        min-height: 220px;
+      }
+
+      .product-card,
+      .compliance-card,
+      .privacy-card {
+        padding: 22px;
+      }
+
+      .conversation-panel {
+        padding: 20px 16px;
+      }
+
+      .prepared-card {
+        margin-left: 0;
+      }
+
+      .price-card-head {
+        padding: 16px;
+      }
+
+      .price-table td {
+        padding: 14px 16px;
+        font-size: 14px;
+      }
+
+      .step-item {
+        padding: 16px;
+        gap: 12px;
+      }
+
+      .promise-list {
+        grid-template-columns: 1fr;
+      }
+
+      .faq-summary {
+        font-size: 16px;
+        line-height: 22px;
+        padding: 16px 0;
+      }
+
+      .closing-wrap {
+        margin-top: 72px;
+      }
+
+      .closing-panel {
+        padding: 44px 20px;
+        border-radius: 20px;
+      }
+
+      .footer {
+        margin-top: 48px;
+        padding: 36px var(--side-pad) 32px;
+      }
+
+      .footer-inner {
+        flex-direction: column;
+        gap: 28px;
+      }
+
+      .footer-links-wrap {
+        gap: 28px 36px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HERO -->
+  <header class="hero">
+    <nav class="nav" aria-label="Main navigation">
+      <a href="#" class="nav-brand">
+        <svg width="28" height="28" viewBox="0 0 60 60" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="yx-grad-nav" x1="0" y1="0" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#3b5fe3"/>
+              <stop offset="100%" stop-color="#8da4ff"/>
+            </linearGradient>
+          </defs>
+          <rect width="60" height="60" rx="18" fill="url(#yx-grad-nav)"/>
+          <circle cx="24" cy="21" r="5" fill="#ffffff"/>
+          <path d="M18 35C22 43 36 45 44 33" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
+        </svg>
+        <span class="nav-wordmark">YukthiX</span>
+      </a>
+
+      <ul class="nav-links">
+        <li class="nav-item">
+          <button type="button" class="nav-link" id="productsBtn" aria-expanded="false" aria-controls="productsMenu">
+            Products
+            <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </button>
+          <div class="products-menu" id="productsMenu" role="menu">
+            <a href="#products" class="products-menu-item" role="menuitem">
+              <span class="products-menu-name">YukthiX HR</span>
+              <span class="products-menu-desc">Employee records, leave, attendance and Indian payroll.</span>
+            </a>
+            <a href="#products" class="products-menu-item" role="menuitem">
+              <span class="products-menu-name">YukthiX Hire</span>
+              <span class="products-menu-desc">Hiring for in-house teams and staffing firms.</span>
+            </a>
+            <a href="#products" class="products-menu-item" role="menuitem">
+              <span class="products-menu-name">YukthiX Assess</span>
+              <span class="products-menu-desc">Tests from your own question bank, with human review.</span>
+            </a>
+          </div>
+        </li>
+        <li><a href="#pricing" class="nav-link">Pricing</a></li>
+        <li><a href="#switch" class="nav-link">Switch to YukthiX</a></li>
+        <li><a href="#security" class="nav-link">Security</a></li>
+        <li><a href="#promises" class="nav-link">About</a></li>
+      </ul>
+
+      <div class="nav-actions">
+        <a href="#closing" class="nav-link">Sign in</a>
+        <a href="#closing" class="pill-dark">Start a 30-day trial</a>
+      </div>
+
+      <button type="button" class="menu-toggle" id="mobileMenuBtn" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="4" y1="7" x2="20" y2="7"/>
+          <line x1="4" y1="12" x2="20" y2="12"/>
+          <line x1="4" y1="17" x2="20" y2="17"/>
+        </svg>
+      </button>
+    </nav>
+
+    <div class="mobile-drawer" id="mobileDrawer">
+      <div class="mobile-group-label">Products</div>
+      <div class="mobile-products">
+        <a href="#products" class="mobile-product-link">
+          <strong>YukthiX HR</strong>
+          <span>Employee records, leave, attendance and Indian payroll.</span>
+        </a>
+        <a href="#products" class="mobile-product-link">
+          <strong>YukthiX Hire</strong>
+          <span>Hiring for in-house teams and staffing firms.</span>
+        </a>
+        <a href="#products" class="mobile-product-link">
+          <strong>YukthiX Assess</strong>
+          <span>Tests from your own question bank, with human review.</span>
+        </a>
+      </div>
+      <ul class="mobile-links">
+        <li><a href="#pricing">Pricing</a></li>
+        <li><a href="#switch">Switch to YukthiX</a></li>
+        <li><a href="#security">Security</a></li>
+        <li><a href="#promises">About</a></li>
+        <li><a href="#closing">Sign in</a></li>
+      </ul>
+      <div class="mobile-actions">
+        <a href="#closing" class="pill-dark" style="width: 100%;">Start a 30-day trial</a>
+      </div>
+    </div>
+
+    <div class="hero-inner">
+      <div class="hero-kicker">Everything. Included.</div>
+      <h1 class="hero-headline">HR, payroll and hiring for Indian companies, on one employee record</h1>
+      <p class="hero-copy">₹96 a month for each employee, with every feature included. You pay for the people you have: there is no 50-person minimum, and no feature is sold separately.</p>
+      <div class="hero-cta-row">
+        <a href="#closing" class="pill-dark">Start a 30-day trial</a>
+        <a href="#closing" class="pill-secondary">Book a demo</a>
+      </div>
+      <p class="hero-smallprint">30-day trial, no card needed. You start paying from the day you go live. Minimum ₹499 a month. Outside India, $1.</p>
+    </div>
+
+    <div class="tray-wrap">
+      <div class="dashboard-tray">
+        <div class="screenshot-frame" role="region" aria-label="Product screenshot placeholder">
+          <div class="frame-bar">
+            <div class="frame-dots" aria-hidden="true">
+              <span class="frame-dot"></span>
+              <span class="frame-dot"></span>
+              <span class="frame-dot"></span>
+            </div>
+            <span class="frame-label">YukthiX</span>
+          </div>
+          <div class="frame-body">
+            <div class="frame-placeholder-title">Product screenshot</div>
+            <div class="frame-placeholder-sub">YukthiX HR, YukthiX Hire and YukthiX Assess on one employee record</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- THREE PRODUCTS -->
+    <section class="section container" id="products">
+      <div class="section-header">
+        <span class="eyebrow">Products</span>
+        <h2 class="section-title">Three products on one employee record</h2>
+      </div>
+
+      <div class="cards-3">
+        <article class="product-card">
+          <div class="card-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+              <circle cx="9" cy="7" r="4"/>
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+            </svg>
+          </div>
+          <h3 class="card-title">YukthiX HR</h3>
+          <p class="card-copy">Employee records, leave, attendance and Indian payroll, from the offer letter to the final settlement.</p>
+        </article>
+
+        <article class="product-card">
+          <div class="card-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="7" width="20" height="14" rx="2"/>
+              <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/>
+            </svg>
+          </div>
+          <h3 class="card-title">YukthiX Hire</h3>
+          <p class="card-copy">Requisitions, pipelines, interviews and offers for in-house teams. Client requirements, submissions and portals for staffing firms.</p>
+        </article>
+
+        <article class="product-card">
+          <div class="card-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 11l3 3L22 4"/>
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+            </svg>
+          </div>
+          <h3 class="card-title">YukthiX Assess</h3>
+          <p class="card-copy">Tests from your own question bank, with the level of proctoring each role needs. A person reviews every flag.</p>
+        </article>
+      </div>
+
+      <p class="analytics-note">YukthiX Analytics comes with every product: headcount, attrition, hiring and payroll reports, and dashboards you build yourself.</p>
+    </section>
+
+    <!-- WHO IT IS FOR -->
+    <section class="section container" id="audience">
+      <div class="section-header">
+        <h2 class="section-title">Who it is for</h2>
+      </div>
+
+      <div class="audience-grid">
+        <div class="audience-col">
+          <h3 class="audience-title">Founders</h3>
+          <p class="audience-copy">One public price, and no bill for seats you do not have.</p>
+        </div>
+        <div class="audience-col">
+          <h3 class="audience-title">HR and payroll teams</h3>
+          <p class="audience-copy">Checks before every payroll run, and policies you set yourself.</p>
+        </div>
+        <div class="audience-col">
+          <h3 class="audience-title">Staffing firms</h3>
+          <p class="audience-copy">Client requirements, submissions and portals in YukthiX Hire.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- INDIAN PAYROLL -->
+    <section class="section container" id="payroll">
+      <div class="section-header">
+        <span class="eyebrow">Indian payroll</span>
+        <h2 class="section-title">Indian payroll, in every run</h2>
+        <p class="section-lead">PF, ESI, professional tax, TDS, bonus and full and final settlement are part of every payroll run.</p>
+      </div>
+
+      <div class="cards-3">
+        <article class="compliance-card">
+          <div class="card-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/>
+              <polyline points="9 12 11 14 15 10"/>
+            </svg>
+          </div>
+          <h3 class="compliance-title">PF and ESI</h3>
+        </article>
+
+        <article class="compliance-card">
+          <div class="card-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="3" width="16" height="18" rx="2"/>
+              <line x1="8" y1="8" x2="16" y2="8"/>
+              <line x1="8" y1="12" x2="16" y2="12"/>
+              <line x1="8" y1="16" x2="12" y2="16"/>
+            </svg>
+          </div>
+          <h3 class="compliance-title">Professional tax and TDS</h3>
+        </article>
+
+        <article class="compliance-card">
+          <div class="card-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <polyline points="9 12 11 14 15 10"/>
+            </svg>
+          </div>
+          <h3 class="compliance-title">Checks before every run</h3>
+        </article>
+      </div>
+    </section>
+
+    <!-- ASK YUKTHIX -->
+    <section class="section container" id="ask-yukthix">
+      <div class="section-header">
+        <span class="eyebrow">Ask YukthiX</span>
+        <h2 class="section-title">Ask YukthiX gets the request ready. You press Confirm.</h2>
+        <p class="section-lead">Ask how a policy works, or ask it to prepare leave, an attendance fix, a help desk request or an expense claim. It uses your own records. Nothing is sent until you press Confirm.</p>
+      </div>
+
+      <div class="conversation-panel">
+        <div class="conv-row">
+          <div class="conv-user-avatar" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M5 20c1.5-4 12.5-4 14 0"/>
+            </svg>
+          </div>
+          <div class="conv-chip">How many casual leave days do I have left?</div>
+        </div>
+
+        <div class="conv-row align-right">
+          <div class="conv-bubble">You have 5 casual leave days left this year.</div>
+          <div class="conv-orb" aria-hidden="true"></div>
+        </div>
+
+        <div class="conv-row">
+          <div class="conv-user-avatar" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M5 20c1.5-4 12.5-4 14 0"/>
+            </svg>
+          </div>
+          <div class="conv-chip">Apply casual leave from 12 to 15 January</div>
+        </div>
+
+        <div class="prepared-card">
+          <div class="prepared-title">Apply casual leave, 12 to 15 Jan, 4 days, approver: your manager</div>
+          <div class="prepared-actions">
+            <button type="button" class="btn-confirm" id="confirmLeaveBtn">Confirm</button>
+            <button type="button" class="btn-change" id="changeLeaveBtn">Change</button>
+          </div>
+          <div class="prepared-status" id="leaveStatus" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <p class="assistant-note">It never approves, pays or changes settings. Your company decides whether it is switched on.</p>
+    </section>
+
+    <!-- PRICING -->
+    <section class="section container" id="pricing">
+      <div class="section-header">
+        <span class="eyebrow">Pricing</span>
+        <h2 class="section-title">₹96 a person. One public price list.</h2>
+      </div>
+
+      <div class="price-card">
+        <div class="price-card-head">Example for a 48-person company</div>
+        <table class="price-table">
+          <tbody>
+            <tr>
+              <td>YukthiX HR</td>
+              <td class="muted">48 employees</td>
+              <td class="amount">₹4,608</td>
+            </tr>
+            <tr>
+              <td>YukthiX Hire</td>
+              <td class="muted">2 recruiter seats</td>
+              <td class="amount">₹999 (monthly minimum)</td>
+            </tr>
+            <tr>
+              <td>YukthiX Analytics</td>
+              <td class="muted">Included</td>
+              <td class="amount">Included</td>
+            </tr>
+            <tr class="total-row">
+              <td colspan="2">Total before GST</td>
+              <td class="amount">₹5,607</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="price-link-wrap">
+        <a href="#closing" class="text-link">See the price list →</a>
+      </div>
+    </section>
+
+    <!-- SWITCHING IN FIVE STEPS -->
+    <section class="section container" id="switch">
+      <div class="section-header">
+        <span class="eyebrow">Switch to YukthiX</span>
+        <h2 class="section-title">Switching in five steps</h2>
+      </div>
+
+      <ol class="steps-list">
+        <li class="step-item">
+          <span class="step-num">1</span>
+          <span class="step-text">Export from your current HR software as CSV or Excel.</span>
+        </li>
+        <li class="step-item">
+          <span class="step-num">2</span>
+          <span class="step-text">Upload employees and match your columns; every row is checked before anything is saved.</span>
+        </li>
+        <li class="step-item">
+          <span class="step-num">3</span>
+          <span class="step-text">Add payroll history and previous-employer Form 12B.</span>
+        </li>
+        <li class="step-item">
+          <span class="step-num">4</span>
+          <span class="step-text">Set opening leave balances.</span>
+        </li>
+        <li class="step-item">
+          <span class="step-num">5</span>
+          <span class="step-text">Upload candidates into YukthiX Hire.</span>
+        </li>
+      </ol>
+
+      <div class="switch-links">
+        <span>Guides:</span>
+        <a href="#closing">from greytHR</a>
+        <a href="#closing">Keka</a>
+        <a href="#closing">Zoho People</a>
+        <a href="#closing">Freshteam</a>
+      </div>
+    </section>
+
+    <!-- PRIVACY -->
+    <section class="section container" id="security">
+      <div class="section-header">
+        <span class="eyebrow">Security</span>
+        <h2 class="section-title">Privacy</h2>
+      </div>
+
+      <div class="cards-3">
+        <article class="privacy-card">
+          <p class="privacy-text">Every company's data kept apart.</p>
+        </article>
+        <article class="privacy-card">
+          <p class="privacy-text">Support only when you say so.</p>
+        </article>
+        <article class="privacy-card">
+          <p class="privacy-text">Kept only as long as you decide.</p>
+        </article>
+      </div>
+
+      <div class="privacy-link-wrap">
+        <a href="#closing" class="text-link">All privacy controls →</a>
+      </div>
+    </section>
+
+    <!-- WHAT WE PROMISE -->
+    <section class="section container" id="promises">
+      <div class="section-header">
+        <h2 class="section-title">What we promise</h2>
+      </div>
+
+      <ul class="promise-list">
+        <li class="promise-item"><span class="promise-dot" aria-hidden="true"></span>Everything included</li>
+        <li class="promise-item"><span class="promise-dot" aria-hidden="true"></span>Your rules, not ours</li>
+        <li class="promise-item"><span class="promise-dot" aria-hidden="true"></span>Fair by design</li>
+        <li class="promise-item"><span class="promise-dot" aria-hidden="true"></span>Correct on payroll day</li>
+        <li class="promise-item"><span class="promise-dot" aria-hidden="true"></span>Leave when you like</li>
+        <li class="promise-item"><span class="promise-dot" aria-hidden="true"></span>Plain words</li>
+      </ul>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section container" id="faq">
+      <div class="section-header">
+        <h2 class="section-title">FAQ</h2>
+      </div>
+
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary class="faq-summary">
+            Is there a trial?
+            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </summary>
+          <p class="faq-answer">30-day trial, no card needed. You start paying from the day you go live.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary class="faq-summary">
+            Is there a minimum?
+            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </summary>
+          <p class="faq-answer">Minimum ₹499 a month. There is no 50-person minimum; you pay for the people you have.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary class="faq-summary">
+            What costs extra?
+            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </summary>
+          <p class="faq-answer">No feature is sold separately. ₹96 a month for each employee includes every feature, and YukthiX Analytics comes with every product.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary class="faq-summary">
+            Can I leave and take my data?
+            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </summary>
+          <p class="faq-answer">Yes. Leave when you like, and your data is kept only as long as you decide.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary class="faq-summary">
+            What if a payment is late?
+            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </summary>
+          <p class="faq-answer">We handle it fairly and in plain words, so your team is not cut off without warning.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary class="faq-summary">
+            Can the price change?
+            <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </summary>
+          <p class="faq-answer">One public price list, shared in plain words.</p>
+        </details>
+      </div>
+    </section>
+
+    <!-- CLOSING PANEL -->
+    <section class="closing-wrap" id="closing">
+      <div class="closing-panel">
+        <h2 class="closing-title">Try it with your own company for 30 days</h2>
+        <p class="closing-copy">No card. Or book a 30-minute call and we will set up your leave policy or a salary structure while you watch.</p>
+        <div class="closing-cta-row">
+          <a href="#closing" class="pill-on-blue-primary">Start a 30-day trial</a>
+          <a href="#closing" class="pill-on-blue-secondary">Book a demo</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <a href="#" class="footer-brand">
+        <svg width="22" height="22" viewBox="0 0 60 60" fill="none" aria-hidden="true">
+          <rect width="60" height="60" rx="18" fill="#3b5fe3"/>
+          <circle cx="24" cy="21" r="5" fill="#ffffff"/>
+          <path d="M18 35C22 43 36 45 44 33" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
+        </svg>
+        <span class="footer-wordmark">YukthiX</span>
+      </a>
+
+      <div class="footer-links-wrap">
+        <div>
+          <div class="footer-col-title">Products</div>
+          <ul class="footer-list">
+            <li><a href="#products" class="footer-link">YukthiX HR</a></li>
+            <li><a href="#products" class="footer-link">YukthiX Hire</a></li>
+            <li><a href="#products" class="footer-link">YukthiX Assess</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <div class="footer-col-title">Company</div>
+          <ul class="footer-list">
+            <li><a href="#pricing" class="footer-link">Pricing</a></li>
+            <li><a href="#switch" class="footer-link">Switch to YukthiX</a></li>
+            <li><a href="#security" class="footer-link">Security</a></li>
+            <li><a href="#promises" class="footer-link">About</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      // Desktop Products dropdown
+      var productsBtn = document.getElementById('productsBtn');
+      var productsMenu = document.getElementById('productsMenu');
+
+      if (productsBtn && productsMenu) {
+        productsBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var isOpen = productsMenu.classList.toggle('open');
+          productsBtn.setAttribute('aria-expanded', String(isOpen));
+        });
+
+        document.addEventListener('click', function (e) {
+          if (!productsMenu.contains(e.target) && e.target !== productsBtn) {
+            productsMenu.classList.remove('open');
+            productsBtn.setAttribute('aria-expanded', 'false');
+          }
+        });
+      }
+
+      // Mobile menu toggle
+      var mobileBtn = document.getElementById('mobileMenuBtn');
+      var mobileDrawer = document.getElementById('mobileDrawer');
+
+      if (mobileBtn && mobileDrawer) {
+        mobileBtn.addEventListener('click', function () {
+          var isOpen = mobileDrawer.classList.toggle('open');
+          mobileBtn.setAttribute('aria-expanded', String(isOpen));
+        });
+
+        mobileDrawer.querySelectorAll('a').forEach(function (link) {
+          link.addEventListener('click', function () {
+            mobileDrawer.classList.remove('open');
+            mobileBtn.setAttribute('aria-expanded', 'false');
+          });
+        });
+      }
+
+      // Ask YukthiX Confirm / Change preview
+      var confirmBtn = document.getElementById('confirmLeaveBtn');
+      var changeBtn = document.getElementById('changeLeaveBtn');
+      var statusEl = document.getElementById('leaveStatus');
+
+      if (confirmBtn && changeBtn && statusEl) {
+        confirmBtn.addEventListener('click', function () {
+          statusEl.textContent = 'Sent to your manager for approval.';
+          statusEl.classList.add('visible');
+        });
+        changeBtn.addEventListener('click', function () {
+          statusEl.textContent = 'Ready to edit before sending.';
+          statusEl.classList.add('visible');
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

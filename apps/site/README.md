@@ -37,14 +37,14 @@ Demo requests are stored by the API and emailed to `LEADS_NOTIFICATION_EMAIL`.
 
 - Competitor prices in `lib/compare.ts` (greytHR, HROne), checked 4 Dec 2026 on their own pricing pages. Recheck each figure and update `CHECKED_ON` before launch and after any change on their side; comparison claims must be true and dated. `npm test` fails if YukthiX stops being cheaper in any row shown.
 
-These lines are on the site. Each is designed, and most are built, but please confirm each one before the site goes public:
+These lines are on the site and were checked against the code on 8 Dec 2026. Please confirm the service promises yourself:
 
-- Assess: "Two reviewers before a result is cancelled", "Scheduled windows or slot booking", "Coding questions in 8 languages".
-- HR: "Check-in on phone, kiosk or biometric device".
-- Privacy cards: "Every look at evidence is logged" and "AI only with agreement" are true only once the proctoring privacy fixes (fix/yukthix-proctoring-privacy) are merged and deployed. The support-session, data-separation, consent-wording and retention lines match the built code.
-- Home: professional tax is described as state slabs; confirm every state the site implies is in the PT table before launch.
-- Contact: "reply within one working day" and "we will set it up while you watch" are service promises.
-- Pricing: support hours, "billing starts from the day you go live", and the e-NACH / bank-transfer wording.
+- Assess: "Coding questions in 8 languages" and "Two reviewers before a result is cancelled" match the built code; slot booking is not claimed.
+- Privacy cards: "Every look at evidence is logged" and "AI only with agreement" are true since the proctoring privacy merge (732f145fa); they must be deployed before launch.
+- Contact: "reply within one working day" and "we will set it up with you on the call" are service promises.
+- Left off the site until you give them: company legal name and city, founder name, year, a support and a security email, a phone number, a card fee, fair-use limits for AI, and payroll-day support hours.
+- Ask YukthiX: the site says it answers from your own records only. Update the home section when Copilot part 2 (prepare and confirm actions) merges.
+- Legal pages (privacy notice, terms, grievance officer, accessibility) are stubs; a grievance officer must be named before launch.
 
 ## Not in v1
 

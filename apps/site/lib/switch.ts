@@ -3,6 +3,14 @@
 import { CHECKED_ON, FRESHTEAM_NEWS, GREYTHR, greytHrLikeForLike, KEKA_URL, ZOHO, zohoRows } from './compare.ts';
 import { productMonthly } from './price.ts';
 
+// What every move brings across, from the app's own import tools (shown on the switch pages and the home page).
+export const SWITCH_STEPS = [
+  'Export your employees from your current HR software as CSV or Excel.',
+  'Upload the file and match your columns. Every row is checked before anything is saved. Up to 500 people per file, and you can save and finish later.',
+  'Add payroll history: year-to-date balances, past payslip lines and previous-employer Form 12B. There is a check before your first payroll run.',
+  'Set opening leave balances in the balance grid. Each entry is recorded with a reason.',
+];
+
 export type PriceRow = { n: number; yukthix: number; them: number };
 export type SwitchPage = {
   slug: string;
@@ -20,11 +28,11 @@ export const SWITCH_PAGES: SwitchPage[] = [
   {
     slug: 'greythr',
     vendor: 'greytHR',
-    title: 'Moving from greytHR to YukthiX',
+    title: 'Switch from greytHR to YukthiX',
     intro: 'Bring your employees, salary history and leave across, and pay for the people you have, with performance, expenses and timesheets included.',
     facts: [
       { title: 'No 50-employee base', body: `greytHR Essential and Growth each start with a base price that covers 50 employees, even if you have fewer. YukthiX is ₹96 for each employee, with a ₹499 monthly minimum.` },
-      { title: 'Nothing sold as an add-on', body: 'On greytHR’s pricing page, performance, expenses, timesheets, GPS live tracking, SSO and API are add-ons. In YukthiX they are part of the ₹96. Recruiting is YukthiX Hire, ₹96 a recruiter seat.' },
+      { title: 'Nothing sold as an add-on', body: 'On greytHR’s pricing page, performance, expenses, timesheets and SSO are add-ons. In YukthiX HR they are part of the ₹96. Recruiting is YukthiX Hire, ₹96 a recruiter seat.' },
       { title: 'A 30-day trial', body: 'greytHR’s trial is 7 days. Ours is 30 days, with no card.' },
     ],
     prices: {
@@ -38,24 +46,23 @@ export const SWITCH_PAGES: SwitchPage[] = [
   {
     slug: 'keka',
     vendor: 'Keka',
-    title: 'Moving from Keka to YukthiX',
+    title: 'Switch from Keka to YukthiX',
     intro: 'One published price for every feature, so you know your bill before you talk to anyone.',
     facts: [
       { title: 'A price you can see', body: 'Keka’s pricing page lists its levels without prices; you ask for a quote. YukthiX is ₹96 for each employee a month, on this site, for every company.' },
       { title: 'Performance at the same price', body: 'On Keka’s pricing page, performance reviews are in its Growth level. In YukthiX, performance reviews and goals come with the ₹96.' },
-      { title: 'No add-ons', body: 'Keka lists multiple legal entities, API and webhooks, and helpdesk as add-ons, and sells hiring as a separate product. In YukthiX, legal entities, the API, webhooks and the employee help desk are included, and YukthiX Hire is ₹96 a recruiter seat.' },
+      { title: 'No add-ons', body: 'Keka lists multiple legal entities and helpdesk as add-ons, and sells hiring as a separate product. In YukthiX HR, legal entities and the employee help desk are included, and YukthiX Hire is ₹96 a recruiter seat.' },
     ],
     sources: [{ label: 'Keka pricing', url: KEKA_URL }],
   },
   {
     slug: 'zoho-people',
     vendor: 'Zoho People',
-    title: 'Moving from Zoho People to YukthiX',
+    title: 'Switch from Zoho People to YukthiX',
     intro: 'HR and payroll as one product with one bill, instead of Zoho People plus Zoho Payroll.',
     facts: [
       { title: 'Payroll in the same product', body: 'Zoho People and Zoho Payroll are separate products with separate prices. In YukthiX, payroll, PF, ESI, professional tax and TDS are part of YukthiX HR.' },
-      { title: 'Billed monthly if you like', body: 'Zoho’s listed prices are billed yearly. Ours are the same monthly or yearly.' },
-      { title: 'Hiring on the same record', body: 'With Zoho, recruiting is a third product, Zoho Recruit. YukthiX Hire uses the same employee record, so an accepted offer becomes an employee without retyping.' },
+      { title: 'Hiring on the same record', body: 'With Zoho, recruiting is a third product, Zoho Recruit. YukthiX Hire uses the same employee record, so an accepted offer appears in YukthiX HR, ready to onboard, without retyping.' },
     ],
     prices: {
       caption: 'HR and payroll, per month before GST',
@@ -71,11 +78,11 @@ export const SWITCH_PAGES: SwitchPage[] = [
   {
     slug: 'freshteam',
     vendor: 'Freshteam',
-    title: 'Moving from Freshteam to YukthiX',
-    intro: 'Hiring, onboarding, employee records and time off in one place, with payroll if you want it.',
+    title: 'Switch from Freshteam to YukthiX',
+    intro: 'Hiring, onboarding, employee records and leave in one place, with payroll included.',
     facts: [
       { title: 'Freshteam is closing', body: 'Freshworks stopped Freshteam renewals from 7 March 2026. Customers keep access until their term ends, at the latest in April 2027, as People Matters reported.' },
-      { title: 'Everything Freshteam did, in two products', body: 'YukthiX Hire covers applicant tracking and interviews. YukthiX HR covers onboarding, employee records and time off, and adds payroll and statutory work for India.' },
+      { title: 'Freshteam’s work, in two products', body: 'YukthiX Hire covers applicant tracking and interviews. YukthiX HR covers onboarding, employee records and leave, and adds payroll and statutory work for India.' },
       { title: 'Priced per person', body: '₹96 for each employee and ₹96 for each recruiter seat, every feature included.' },
     ],
     sources: [{ label: 'People Matters: Freshworks to end Freshteam', url: FRESHTEAM_NEWS }],

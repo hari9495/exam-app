@@ -5,7 +5,7 @@ import { formatMoney, monthlyTotal, productMonthly, PRODUCTS, type Currency, typ
 
 export function PriceCalculator() {
   const [currency, setCurrency] = useState<Currency>('INR');
-  const [units, setUnits] = useState<Record<ProductKey, string>>({ hr: '50', hire: '2', assess: '0' });
+  const [units, setUnits] = useState<Record<ProductKey, string>>({ hr: '48', hire: '2', assess: '0' });
   const n = (k: ProductKey) => Number(units[k] || 0);
   const counts = { hr: n('hr'), hire: n('hire'), assess: n('assess') };
   const total = monthlyTotal(counts, currency);
@@ -59,7 +59,7 @@ export function PriceCalculator() {
         </table>
         <div className="sheet-foot">
           {currency === 'INR'
-            ? 'GST is added on top. Paying yearly by bank transfer, or monthly by e-NACH, keeps it at this price with no card fee.'
+            ? 'GST is added on top.'
             : 'Any tax that applies where you are is added on top.'}
         </div>
       </div>

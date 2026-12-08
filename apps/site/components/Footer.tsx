@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { legalUrl, SIGN_IN_URL } from '../lib/content';
+import { legalUrl, PRODUCTS, SIGN_IN_URL } from '../lib/content';
 import { SWITCH_PAGES } from '../lib/switch';
 import { Mark } from './Mark';
 
@@ -7,17 +7,15 @@ export function Footer() {
   return (
     <footer className="footer">
       <div className="inner">
+        <div>
+          <p className="brand"><Mark size={26} />YukthiX</p>
+          <p className="about">HR, hiring and assessment products on one employee record. Built in India.</p>
+        </div>
         <div className="cols">
-          <div>
-            <p className="brand"><Mark size={34} light />YukthiX</p>
-            <p className="about">HR, hiring and assessment products on one platform. Built in India for companies everywhere.</p>
-          </div>
           <div>
             <h2>Products</h2>
             <ul>
-              <li><Link href="/hr/">YukthiX HR</Link></li>
-              <li><Link href="/hire/">YukthiX Hire</Link></li>
-              <li><Link href="/assess/">YukthiX Assess</Link></li>
+              {PRODUCTS.map((p) => <li key={p.slug}><Link href={`/${p.slug}/`}>{p.name}</Link></li>)}
               <li><Link href="/pricing/">Pricing</Link></li>
             </ul>
           </div>
@@ -48,15 +46,10 @@ export function Footer() {
             </ul>
           </div>
         </div>
-        <hr className="rule" />
-        <div className="giant" aria-hidden>
-          <Mark size={200} light />
-          <span>YukthiX</span>
-        </div>
-        <div className="base">
-          <span>© {new Date().getFullYear()} YukthiX</span>
-          <span>Everything. Included.</span>
-        </div>
+      </div>
+      <div className="inner base">
+        <span>© {new Date().getFullYear()} YukthiX</span>
+        <span>Everything. Included.</span>
       </div>
     </footer>
   );
