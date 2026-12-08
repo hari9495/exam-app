@@ -147,6 +147,11 @@ describe('retiring /v2: old bookmarks reach the new pages', () => {
     for (const r of redirects) expect(sources).not.toContain(r.destination.split('?')[0]);
   });
 
+  it('W-020: the deleted platform console pages are not redirected anywhere, so the staff console address never leaks', () => {
+    for (const gone of ['/organizations', '/plans', '/platform-admins', '/all-users', '/v2/organizations', '/v2/plans', '/v2/platform-admins', '/v2/all-users'])
+      expect(redirects.some((r) => r.source === gone || r.destination === gone)).toBe(false);
+  });
+
   it('gap pages stay (2438): their addresses are not redirected away yet', () => {
     for (const gap of ['/v2/surveys']) // field permissions moved to Roles & access (2426)
       expect(redirects.some((r) => r.source === gap)).toBe(false);

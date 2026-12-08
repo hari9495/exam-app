@@ -178,11 +178,7 @@ const nextConfig = {
       { source: '/audit-log', destination: '/v2/audit-log', permanent: false },
       { source: '/system-logs', destination: '/v2/system-logs', permanent: false },
       { source: '/data-rights', destination: '/v2/data-rights', permanent: false },
-      // v2 cutover — platform (super-admin) console.
-      { source: '/organizations', destination: '/v2/organizations', permanent: false },
-      { source: '/plans', destination: '/v2/plans', permanent: false },
-      { source: '/platform-admins', destination: '/v2/platform-admins', permanent: false },
-      { source: '/all-users', destination: '/v2/all-users', permanent: false },
+      // W-020: the platform console's /v2 pages are deleted; platform staff use the staff console, which nothing links to.
       // v2 cutover — panel/interviewer console (/v2/panel/* is a real path, so /reports redirects
       // here without the old loop). Each report depth is listed explicitly (:param = one segment).
       { source: '/interviews', destination: '/yx/hiring/interviews', permanent: false },
