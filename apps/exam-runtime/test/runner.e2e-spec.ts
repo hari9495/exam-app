@@ -108,6 +108,22 @@ describe('Designed runner (AS-4a)', () => {
     await as(token, 'post', '/attempt/answer').send({ questionId, selectedOptionIds: [options[0]], clientSavedAt: 'yesterday' }).expect(400);
   });
 
+  it('answer 2122: the version stays as saved after submit, even when the question gets a new version', async () => {
+    const { token, attemptId } = await startCandidate('kept');
+    const version = (await org((tx) => tx.question.findUniqueOrThrow({ where: { id: questionId }, select: { version: true } }))).version;
+    await as(token, 'post', '/attempt/answer').send({ questionId, selectedOptionIds: [options[0]] }).expect(201);
+    await as(token, 'post', '/attempt/submit').expect(201);
+    await org((tx) => tx.question.update({ where: { id: questionId }, data: { version: version + 1 } }));
+    try {
+      // Negative: no save after submit, so nothing can restamp it.
+      await as(token, 'post', '/attempt/answer').send({ questionId, selectedOptionIds: [options[1]] }).expect(400);
+      const a = await org((tx) => tx.answer.findFirstOrThrow({ where: { attemptId, questionId } }));
+      expect([a.questionVersion, JSON.parse(a.selectedOptionIdsJson)]).toEqual([version, [options[0]]]);
+    } finally {
+      await org((tx) => tx.question.update({ where: { id: questionId }, data: { version } }));
+    }
+  });
+
   // AS-4a part 2 (answer 2161): the writer's alt text (2126) reaches the runner, matched to options by their written order
   // even though the options are shown shuffled; a blank alt is sent as none.
   it('sends the question and option alt text the writer gave', async () => {
