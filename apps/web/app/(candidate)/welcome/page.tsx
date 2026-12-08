@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { PracticeStep } from '../components/PracticeStep';
 import { FaceEnrolmentStep, EnrolmentPolicy, FaceEnrolmentPayload } from '../components/FaceEnrolmentStep';
 import { useAskForHelp, useAttemptQuery, useCandidateHelp, useFaceEnrolment, useReuseOffer, useStartAttempt } from '../../../lib/hooks/useAttempt';
-import { ConsentScreen, ReadyToStartScreen, approvedForYou, type LiveConsent, type LiveReadyToStart, type ManualIdentityCheck } from '@yukthix/ui/assessments';
+import { CandidateFrame, ConsentScreen, ReadyToStartScreen, approvedForYou, type LiveConsent, type LiveReadyToStart, type ManualIdentityCheck } from '@yukthix/ui/assessments';
 import { isAttemptStarted } from '../../../lib/types';
 import { useToast } from '../../../components/ui';
 import { useCandidateAuth } from '../../../lib/candidate-auth-context';
@@ -51,7 +51,11 @@ export default function CandidateWelcomePage() {
   }, [current, isError, router, accessToken, authLoading, reuse]);
 
   if (isLoading || isError || !current || isAttemptStarted(current)) {
-    return <p className="p-8 text-sm text-candidate-text-tertiary">Loading…</p>;
+    return (
+      <CandidateFrame company={current?.organizationName ?? ''} user={current?.candidateName ?? ''}>
+        <p className="yx-prc-muted">Loading…</p>
+      </CandidateFrame>
+    );
   }
 
   const proctoring = current.exam.proctoring;
@@ -75,9 +79,10 @@ export default function CandidateWelcomePage() {
 
   if (step === 'practice') {
     return (
-      <div className="mx-auto flex flex-1 max-w-xl flex-col justify-center gap-6 p-8">
+      // The practice step has no screen design of its own (W-020): it sits in the candidate frame like every step.
+      <CandidateFrame company={current.organizationName ?? ''} user={current.candidateName}>
         <PracticeStep onDone={() => setStep('consent')} />
-      </div>
+      </CandidateFrame>
     );
   }
 

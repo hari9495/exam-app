@@ -57,7 +57,7 @@ export type { LiveAppealRow, LiveAppeals, LiveIncident, LiveIncidentRow, LiveInc
 export type { SystemCheck } from './proctoring-kit';
 
 // AS-6 (answer 2237): the legal links on live candidate pages.
-export { CandidateLegalContext, type CandidateLegal } from './proctoring-shared';
+export { CandidateFrame, CandidateLegalContext, type CandidateLegal } from './proctoring-shared';
 
 // AS-6 (PRC-19, answers 2019, 2165): marking and fairness.
 export { EvaluatorConsoleScreen, FairnessScreen } from './integrity';

@@ -511,6 +511,8 @@ export default function CandidateExamPage() {
   const live: LiveRunner = {
     testName: attemptState.exam.title,
     candidateName: attemptState.candidateName,
+    // W-020: the company in the runner's own header, as the design draws it (its logo when it has one).
+    logo: attemptState.organizationLogoUrl ? <img src={attemptState.organizationLogoUrl} alt={`${attemptState.organizationName ?? 'Company'} logo`} /> : attemptState.organizationName ? <strong>{attemptState.organizationName}</strong> : undefined,
     proctored,
     proctoringNote: proctored ? [proctoringConfig?.webcamEnabled ? 'Camera on' : null, captureEnabled && screenCapture.active ? 'Screen shared' : null].filter(Boolean).join(' · ') || undefined : undefined,
     seconds: remainingSeconds,
