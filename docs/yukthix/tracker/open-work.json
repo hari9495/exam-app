@@ -59,22 +59,22 @@
     "id": "W-009",
     "area": "Step 3 · Platform console",
     "item": "Companies & lifecycle, plans & prices, shared channel accounts (move the shared Zoho SMS account here), support sessions, audit",
-    "status": "Not started",
-    "next": "After step 2"
+    "status": "Open",
+    "next": "Pages are live (count on 8 Dec 2026): staff console 31. Re-check against the Roadmap sheet and close what is done"
   },
   {
     "id": "W-010",
     "area": "Step 3b · Service Desk (M14)",
     "item": "Full ITSM + ESM in four phases (core → ESM → ITIL → operations); one open decision: live chat transport",
-    "status": "Not started",
-    "next": "Write the detailed M14 design before the build"
+    "status": "Open",
+    "next": "Pages are live (count on 8 Dec 2026): desk 39 (service desk). Re-check against the Roadmap sheet and close what is done"
   },
   {
     "id": "W-011",
     "area": "Steps 4–6+",
     "item": "Time & leave (4), payroll & statutory (5), then lifecycle, expenses, performance, learning, engage, benefits, projects, contract labour, ATS, mobile",
-    "status": "Not started",
-    "next": "See Roadmap sheet"
+    "status": "Open",
+    "next": "Pages are live (count on 8 Dec 2026): time 44, payroll 45, hiring 51, people 56, performance 32, learning 21, engage 17, expenses 11, projects 9, contract labour 9. Re-check against the Roadmap sheet"
   },
   {
     "id": "W-012",
@@ -116,7 +116,7 @@
     "area": "Assessments AS-1",
     "item": "Question bank: in the menu and the old /questions publish now refuses (needs review). Still open: answers do not record the question version (2122); Answer.questionVersion exists but nothing writes it",
     "status": "Open",
-    "next": "Builder: write questionVersion when an answer is saved, with a test"
+    "next": "Fixed on fix/yukthix-answer-question-version (6a6deff97); merge pending. Answers from before AS-4a stay null and show as Not recorded"
   },
   {
     "id": "W-018",
@@ -131,5 +131,12 @@
     "item": "86 designed screens are not live (design-live guard, 8 Dec 2026): portals 39, AI agent / Ask YukthiX actions 18, proctoring analytics 12, platform 5 (billing, chat app, partners, custom objects on phone), growth 4, phone settings 4, time 2, hiring 1, pay 1. Most are features not built yet",
     "status": "Open",
     "next": "Each goes live with its feature; the guard list may only shrink"
+  },
+  {
+    "id": "W-020",
+    "area": "Assessments · candidate screens",
+    "item": "The 14 candidate test pages (apps/web/app/(candidate): welcome, consent, readiness, exam, submitted, result, my tests and others) still use the old exam app look; none use the yx-ui kit. The designed CandidateAppScreen is not live. The test engine (apps/exam-runtime) stays. Then remove the 7 unlinked old /v2 admin pages (decision 2398)",
+    "status": "Queued",
+    "next": "After the current batches: wire the designed candidate screens to the live engine, P+N end-to-end tests on desk and phone, then delete /v2"
   }
 ]
