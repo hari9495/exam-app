@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 import Link from 'next/link';
-import { PrudentMark } from './PrudentMark';
+import { Logo } from '@yukthix/ui';
 import './invigilator.css';
 
 interface AuthPageLayoutProps {
@@ -15,7 +15,7 @@ interface AuthPageLayoutProps {
   /** Org name, shown next to the org logo once branding is detected. */
   logoLabel?: string | null;
   /** Org primary, so the submit action matches the org's colour like the login page does.
-   *  Defaults (via the CSS var fallback) to Prudent's Science Blue. */
+   *  Defaults (via the CSS var fallback) to the platform blue. */
   primaryColor?: string | null;
   onPrimaryColor?: string | null;
   panelHeading: string;
@@ -25,7 +25,7 @@ interface AuthPageLayoutProps {
 
 /**
  * The signed-out page shell, in the Invigilator design: a greyscale slate form side with colour
- * rationed to the primary action, and Prudent's navy marketing panel on the right. Shared by
+ * rationed to the primary action, and the YukthiX navy marketing panel on the right. Shared by
  * forgot-password, reset-password, get-started and the walk-in registration page so every front
  * door of the product matches the login page. The login page keeps its own inline copy because it
  * carries SSO detection the others don't.
@@ -55,8 +55,7 @@ export function AuthPageLayout({
     >
       <header className="inv-header flex items-center px-6 py-4 md:px-16">
         <Link href="/" className="flex items-center gap-2.5" style={{ color: 'var(--ink)' }}>
-          <PrudentMark className="h-7 aspect-100/148" />
-          <span className="inv-wordmark text-lg">Prudent Hire</span>
+          <Logo size="sm" />
         </Link>
       </header>
 
@@ -77,13 +76,14 @@ export function AuthPageLayout({
             </div>
 
             <p className="inv-eyebrow mt-6 text-center" style={{ letterSpacing: '0.06em' }}>
-              &copy; 2026 Prudent Consulting
+              &copy; YukthiX Consulting Services Private Limited
             </p>
           </div>
         </div>
 
         <aside className="inv-aside hidden flex-col justify-center gap-7 px-16 py-12 md:flex">
-          <PrudentMark className="inv-watermark-mark" />
+          {/* Answer 3212: the all-white logo on the dark panel. */}
+          <Logo tone="inverse" />
           <div>
             <div className="inv-eyebrow mb-3">Assessment platform</div>
             <h2 className="inv-headline max-w-md">{panelHeading}</h2>

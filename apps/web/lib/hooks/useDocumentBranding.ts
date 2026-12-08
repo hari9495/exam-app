@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 
 // Product defaults, matching the static metadata in app/layout.tsx. An
 // organisation with no branding configured must land exactly back on these.
-const DEFAULT_TITLE = 'Prudent Hire';
+const DEFAULT_TITLE = 'YukthiX';
 const DEFAULT_ICON = '/icon.png';
 
 // Applies an organisation's name and logo to the browser tab.
@@ -19,7 +19,7 @@ const DEFAULT_ICON = '/icon.png';
 //
 // `pathname` is a dependency for a non-obvious reason: on client-side
 // navigation the App Router re-applies the static metadata from layout.tsx,
-// which resets document.title back to "Prudent Hire". Without re-asserting on
+// which resets document.title back to "YukthiX". Without re-asserting on
 // route change the branding would apply on first paint and then silently
 // disappear the first time the user clicked a link.
 export function useDocumentBranding(name: string | null | undefined, logoUrl: string | null | undefined): void {

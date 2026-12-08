@@ -35,11 +35,11 @@ export function CandidateThemeProvider({ children }: { children: React.ReactNode
       <div className="flex shrink-0 items-center gap-2.5 border-b border-candidate-border bg-white px-5 py-3.5">
         <img
           src={data?.organizationLogoUrl || '/logo.png'}
-          alt={data?.organizationName ? `${data.organizationName} logo` : 'Prudent Hire'}
+          alt={data?.organizationName ? `${data.organizationName} logo` : 'YukthiX'}
           className="h-8 w-8 shrink-0 rounded-sm object-contain"
         />
         <span className="text-[15px] font-bold tracking-tight text-candidate-text">
-          {data?.organizationName || 'Prudent Hire'}
+          {data?.organizationName || 'YukthiX'}
         </span>
       </div>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
