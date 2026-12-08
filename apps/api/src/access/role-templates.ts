@@ -340,6 +340,23 @@ const TEMPLATES: readonly RoleTemplate[] = [
     permissions: ['desk.ticket.view', 'desk.settings.manage', 'desk.member.manage', 'desk.sla.manage', 'desk.mailbox.manage', 'desk.portal.manage', 'desk.kb.view_internal', 'desk.report.view', 'desk.catalog.manage', 'desk.rule.manage', 'desk.lifecycle.manage', 'desk.channel.manage'],
   },
   {
+    // Answer 3168: the company names its privacy officer by giving this template (only the System Admin has the keys otherwise).
+    key: 'privacy_officer',
+    name: 'Privacy Officer',
+    typicalScope: 'tenant',
+    summary: 'Logs and works the data requests (DSAR) of the people in scope: checks identity, sets due dates and extensions, collects each module and answers.',
+    cannot: 'Refuse a request alone (a second person approves), or see a request while acting for someone else.',
+    permissions: ['privacy.request.handle'],
+  },
+  {
+    key: 'privacy_approver',
+    name: 'Privacy Approver',
+    typicalScope: 'tenant',
+    summary: 'The second person for data requests: approves refusing a request, never one they handle themselves.',
+    cannot: 'Work a request.',
+    permissions: ['privacy.request.approve'],
+  },
+  {
     key: 'desk_agent',
     name: 'Desk Agent',
     typicalScope: 'tenant',

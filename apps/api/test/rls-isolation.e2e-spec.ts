@@ -78,6 +78,8 @@ const LATER_SUPPORT_EXCLUDED = [
   'attempts', 'proctoring_events', 'face_enrolments',
   // Founder answer 8 Dec 2026 (3164-3188 recheck): the desk, staffing-client and contractor portal sessions too.
   'sd_portal_sessions', 'staffing_portal_sessions', 'contractor_portal_sessions',
+  // DSAR part 1 (answers 3164-3173): data requests and their checklists; YukthiX staff never read them.
+  'data_requests', 'data_request_items',
   // Settings S-9 (answer 1332): a whole-company export never runs inside a support session.
   'company_exports',
   // T2-E 52: Web Push subscriptions (a person's devices) are never read or changed inside a support session.

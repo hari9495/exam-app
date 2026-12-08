@@ -5,6 +5,12 @@ import type { RegistryDef } from './time-settings-live';
 export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   // Report builder part 1 (answer 3074): Settings 2.2, metrics hide groups smaller than this (never below 5).
   "analytics.min_group": { "label": "Reports: hide groups smaller than (people)", "values": ["5", "6", "7", "8", "9", "10"], "default": "5", "scopes": ["tenant"] },
+  // DSAR part 1 (answers 3164-3173): Settings 2.2 Data requests.
+  "privacy.dsar.enabled": { "label": "Data requests: track requests about personal data", "values": ["off", "on"], "default": "off", "guard": "access.role.manage", "scopes": ["tenant"] },
+  "privacy.dsar.due_days": { "label": "Data requests: days to answer access, correction, erasure and consent requests", "values": ["7", "15", "30"], "default": "30", "scopes": ["tenant"] },
+  "privacy.dsar.grievance_days": { "label": "Data requests: days to answer a grievance", "values": ["7", "15", "30", "60", "90"], "default": "30", "scopes": ["tenant"] },
+  "privacy.dsar.officer_contact": { "label": "Data requests: the privacy officer contact people write to", "values": [], "text": { "maxLength": 300 }, "default": "", "scopes": ["tenant"] },
+  "privacy.dsar.processing_summary": { "label": "Data requests: how we use your data (sent with every access answer)", "values": [], "text": { "maxLength": 2000 }, "default": "", "scopes": ["tenant"] },
   // T2-F 79 (answer 2884): Settings 2.2 Home page, who may personalise their own home.
   "home.personalise_roles": { "label": "Roles that may personalise their own home", "values": ["employee", "manager", "hr", "finance", "recruiter"], "default": "", "multi": true, "labels": { "employee": "Employee", "manager": "Manager", "hr": "HR", "finance": "Finance", "recruiter": "Recruiter" }, "scopes": ["tenant"] },
   // IT assets part 1 (answer 2712): Settings 2.8.

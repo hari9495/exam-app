@@ -1,0 +1,348 @@
+// PLT-27 Data requests, live (DSAR part 1; dsar-design.md, answers 3164-3173): the drawn list and record with the
+// company's requests. The handler logs a request for someone in scope, records identity, works the checklist, extends
+// once, marks the answer ready and closes; a second person with the approve key refuses. The page shows the toasts.
+import { useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
+import { ObjectHeader, Card } from '../../components/shell';
+import { Button } from '../../components/button';
+import { Badge } from '../../components/display';
+import { EmptyState, ErrorState, InlineAlert, NoAccessState } from '../../components/feedback';
+import { Dialog } from '../../components/overlay';
+import { FormField } from '../../components/field';
+import { useTooEarly } from '../../components/field';
+import { TextArea, TextField } from '../../components/inputs';
+import { PersonPicker, Select } from '../../components/select';
+import { Segment } from '../../components/segment';
+import { DataTable, type TableColumn } from '../../components/table';
+import { Timeline } from '../../components/timeline';
+import { SetupChecklist } from '../../components/stepper';
+import { formatDate } from '../../lib/format';
+import { useRun } from '../org/org-kit';
+import { ListPage, Workspace, slaText } from './platform-kit';
+
+export interface LiveDsarRow {
+  id: string;
+  ref: string;
+  kind: string;
+  principal: string;
+  channel: string;
+  receivedAt: string;
+  /** None until identity is verified (the clock starts then). */
+  dueOn: string | null;
+  status: string;
+  outcome: string | null;
+  assignee: string | null;
+}
+export interface LiveDsarRecord extends LiveDsarRow {
+  version: number;
+  note: string | null;
+  identity: { method: string; by: string | null; at: string } | null;
+  extendedTo: string | null;
+  refusalReason: string | null;
+  canRefuse: boolean;
+  items: { id: string; module: string; action: string; state: string; keptReason: string | null }[];
+  activity: { id: string; action: string; actor: string; at: string }[];
+}
+export interface LiveDsarInput {
+  employeeId: string;
+  kind: string;
+  note?: string;
+}
+export interface LiveDsar {
+  state: 'ready' | 'loading' | 'error' | 'no-access';
+  onRetry: () => void;
+  /** Answer 3164: off until the System Admin switches it on (Settings › Directory & privacy). */
+  enabled: boolean;
+  today: string;
+  rows: LiveDsarRow[];
+  onOpen: (id: string) => void;
+  /** Answer 3166: log a letter, email or call for someone in scope; the people found by name. */
+  onLog?: (input: LiveDsarInput) => Promise<void>;
+  people?: { id: string; name: string }[];
+  onSearchPeople?: (q: string) => void;
+  /** The record (view 'record'). */
+  record?: LiveDsarRecord | null;
+  onBack?: () => void;
+  onTake?: () => Promise<void>;
+  onIdentity?: () => Promise<void>;
+  onItem?: (itemId: string, state: 'done' | 'blocked', keptReason?: string) => Promise<void>;
+  onExtend?: (reason: string) => Promise<void>;
+  onReady?: () => Promise<void>;
+  onClose?: () => Promise<void>;
+  onRefuse?: (reason: string) => Promise<void>;
+  /** Me › Privacy "Download my data": the access answer is today's file (part 2 adds the other modules). */
+  onSettings?: () => void;
+}
+
+export const DSAR_KIND: Record<string, string> = { access: 'Access', correction: 'Correction', erasure: 'Erasure', consent_withdrawal: 'Consent withdrawal', nomination: 'Nomination', grievance: 'Grievance' };
+const CHANNEL: Record<string, string> = { me_privacy: 'Me › My data', logged_by_officer: 'Logged by the officer', alumni: 'Alumni sign-in', preboarding: 'Pre-boarding portal', candidate_portal: 'Candidate privacy centre' };
+const STATUS: Record<string, string> = { verifying_identity: 'Verifying identity', collecting: 'Collecting data', response_ready: 'Response ready', closed: 'Closed' };
+const OUTCOME: Record<string, string> = { done: 'Done', partly_done: 'Partly done', refused: 'Refused' };
+const MODULE: Record<string, string> = { people: 'People: profile, documents, letters, change requests and who viewed your data' };
+const IDENTITY: Record<string, string> = { signed_in: 'Confirmed by the person, signed in', code_to_registered_contact: 'Code to the contact on record', documents_checked: 'Documents checked by the officer' };
+export const EXTENSION_OPTIONS = [
+  { value: 'large_volume', label: 'A large volume of records' },
+  { value: 'records_abroad', label: 'Records stored abroad' },
+  { value: 'legal_hold_decision', label: 'Waiting for a legal hold decision' },
+];
+export const REFUSAL_OPTIONS = [
+  { value: 'identity_not_verified', label: 'Identity not verified' },
+  { value: 'legal_hold', label: 'Under a legal hold' },
+  { value: 'kept_by_law', label: 'Kept by law' },
+  { value: 'someone_elses_data', label: "The data is someone else's" },
+  { value: 'repeat_request', label: 'The same request answered in the last 30 days' },
+  { value: 'not_a_principal', label: 'Not a person whose data this company holds' },
+];
+const ACTIVITY: Record<string, string> = {
+  'privacy.request.logged': 'logged the request',
+  'privacy.request.identity_verified': 'verified identity',
+  'privacy.request.assigned': 'assigned the request',
+  'privacy.request.item_done': 'finished a module',
+  'privacy.request.extended': 'extended the due date',
+  'privacy.request.response_ready': 'marked the answer ready',
+  'privacy.request.downloaded': 'downloaded the answer',
+  'privacy.request.refused': 'refused the request',
+  'privacy.request.closed': 'closed the request',
+};
+
+const date = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00`);
+function Sla({ r, today }: { r: LiveDsarRow; today: string }) {
+  if (r.status === 'closed') return <Badge tone={r.outcome === 'refused' ? 'neutral' : 'success'}>{OUTCOME[r.outcome ?? ''] ?? 'Closed'}</Badge>;
+  if (!r.dueOn) return <Badge tone="neutral">Starts at identity</Badge>;
+  const s = slaText(date(r.dueOn), date(today));
+  return <Badge tone={s.tone}>{s.text}</Badge>;
+}
+
+function LogDialog({ live, onOpenChange }: { live: LiveDsar; onOpenChange: (o: boolean) => void }) {
+  const [person, setPerson] = useState<string | null>(null);
+  const [kind, setKind] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const { run, busy, error } = useRun();
+  const early = useTooEarly([...(!person ? [{ fieldId: 'dl-person', message: 'Choose whose request it is.' }] : []), ...(!kind ? [{ fieldId: 'dl-kind', message: 'Choose what they ask for.' }] : [])]);
+  const send = () => !early.stop() && void run('log', async () => (await live.onLog?.({ employeeId: person!, kind: kind!, ...(note.trim() ? { note: note.trim() } : {}) }), onOpenChange(false)));
+  return (
+    <Dialog
+      open
+      onOpenChange={onOpenChange}
+      title="Log a request"
+      size="md"
+      footer={
+        <>
+          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button variant="primary" loading={busy === 'log'} onClick={send}>
+            Log request
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-plt-stack">
+        <p>For a letter, an email to you or a call. The person confirms it is theirs, signed in, before the clock starts.</p>
+        <FormField id="dl-person" label="Whose data" required error={early.errorOf('dl-person')}>
+          <PersonPicker aria-label="Whose data" people={live.people ?? []} value={person} onChange={setPerson} onSearchChange={live.onSearchPeople} />
+        </FormField>
+        <FormField id="dl-kind" label="They ask for" required error={early.errorOf('dl-kind')}>
+          <Select aria-label="They ask for" options={['access', 'correction', 'erasure', 'consent_withdrawal', 'grievance'].map((k) => ({ value: k, label: DSAR_KIND[k]! }))} value={kind} onChange={setKind} />
+        </FormField>
+        <FormField id="dl-note" label="What they wrote" helper="Kept sealed; only people who handle requests read it.">
+          <TextArea rows={3} value={note} onChange={setNote} maxLength={2000} />
+        </FormField>
+        {error && <InlineAlert tone="danger" title="Not logged">{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
+function ItemDialog({ title, onSave, onOpenChange }: { title: string; onSave: (state: 'done' | 'blocked', reason?: string) => Promise<void>; onOpenChange: (o: boolean) => void }) {
+  const [state, setState] = useState<'done' | 'blocked'>('done');
+  const [reason, setReason] = useState('');
+  const { run, busy, error } = useRun();
+  const early = useTooEarly(state === 'blocked' && reason.trim().length < 3 ? [{ fieldId: 'di-reason', message: 'Say why it is kept or cannot be done.' }] : []);
+  const save = () => !early.stop() && void run('item', async () => (await onSave(state, state === 'blocked' ? reason.trim() : undefined), onOpenChange(false)));
+  return (
+    <Dialog
+      open
+      onOpenChange={onOpenChange}
+      title={title}
+      size="md"
+      footer={
+        <>
+          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button variant="primary" loading={busy === 'item'} onClick={save}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-plt-stack">
+        <Segment label="Result" options={[{ value: 'done', label: 'Done' }, { value: 'blocked', label: 'Kept or blocked' }]} value={state} onChange={setState} />
+        {state === 'blocked' && (
+          <FormField id="di-reason" label="Why" required helper="For example: kept by law, payroll and tax records for 8 years." error={early.errorOf('di-reason')}>
+            <TextField value={reason} onChange={setReason} maxLength={200} />
+          </FormField>
+        )}
+        {error && <InlineAlert tone="danger" title="Not saved">{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
+function ChoiceDialog({ title, intro, label, options, confirm, onSave, onOpenChange, destructive }: { title: string; intro: string; label: string; options: { value: string; label: string }[]; confirm: string; onSave: (v: string) => Promise<void>; onOpenChange: (o: boolean) => void; destructive?: boolean }) {
+  const [value, setValue] = useState<string | null>(null);
+  const { run, busy, error } = useRun();
+  const early = useTooEarly(!value ? [{ fieldId: 'dc-choice', message: 'Choose the reason.' }] : []);
+  const save = () => !early.stop() && void run('choice', async () => (await onSave(value!), onOpenChange(false)));
+  return (
+    <Dialog
+      open
+      onOpenChange={onOpenChange}
+      title={title}
+      size="md"
+      footer={
+        <>
+          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button variant={destructive ? 'danger' : 'primary'} loading={busy === 'choice'} onClick={save}>
+            {confirm}
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-plt-stack">
+        <p>{intro}</p>
+        <FormField id="dc-choice" label={label} required error={early.errorOf('dc-choice')}>
+          <Select aria-label={label} options={options} value={value} onChange={setValue} />
+        </FormField>
+        {error && <InlineAlert tone="danger" title="Not saved">{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
+function LiveList({ live }: { live: LiveDsar }) {
+  const [logging, setLogging] = useState(false);
+  const cols: TableColumn<LiveDsarRow>[] = [
+    { key: 'ref', header: 'Reference', type: 'id', value: (r) => r.ref },
+    { key: 'type', header: 'Request', value: (r) => DSAR_KIND[r.kind] ?? r.kind },
+    { key: 'principal', header: 'Data principal', type: 'person', value: (r) => r.principal, person: (r) => ({ name: r.principal, secondary: 'Employee' }) },
+    { key: 'channel', header: 'Channel', value: (r) => CHANNEL[r.channel] ?? r.channel },
+    { key: 'received', header: 'Received', type: 'date', value: (r) => new Date(r.receivedAt) },
+    { key: 'due', header: 'SLA', value: (r) => r.dueOn ?? '', render: (r) => <Sla r={r} today={live.today} /> },
+    { key: 'assignee', header: 'Assigned to', value: (r) => r.assignee ?? 'Not assigned' },
+    { key: 'status', header: 'Status', type: 'status', value: (r) => STATUS[r.status] ?? r.status, statusTone: (v) => (v === 'Closed' ? 'success' : v === 'Response ready' ? 'info' : 'warning') },
+  ];
+  const open = live.rows.filter((r) => r.status !== 'closed');
+  const overdue = open.filter((r) => r.dueOn && r.dueOn < live.today);
+  return (
+    <>
+      <ListPage
+        title="Data requests"
+        description="Requests from people about their own personal data. The clock starts when identity is verified; the days come from your company settings."
+        facts={`${open.length} open · ${overdue.length} overdue`}
+        actions={live.onLog && live.enabled ? <Button variant="primary" onClick={() => setLogging(true)}>Log a request</Button> : undefined}
+        above={
+          !live.enabled ? (
+            <InlineAlert tone="info" title="Data requests are switched off" actions={live.onSettings && <Button size="sm" onClick={live.onSettings}>Open settings</Button>}>
+              The System Admin switches them on in Settings › Directory & privacy. "Download my data" in Me › Privacy works either way.
+            </InlineAlert>
+          ) : undefined
+        }
+        label="Data requests"
+        columns={cols}
+        rows={live.rows}
+        getRowId={(x) => x.id}
+        onRowClick={(r) => live.onOpen(r.id)}
+        filters={[
+          { key: 'type', label: 'Request', type: 'multi', options: Object.values(DSAR_KIND).map((v) => ({ value: v, label: v })) },
+          { key: 'status', label: 'Status', type: 'multi', options: Object.values(STATUS).map((v) => ({ value: v, label: v })) },
+          { key: 'received', label: 'Received', type: 'date' },
+        ]}
+        searchPlaceholder="Search reference or name"
+        state={live.state === 'no-access' ? 'ready' : live.state}
+        empty={<EmptyState title="No data requests yet." description="Requests from Me › Privacy and the ones you log arrive here." />}
+      />
+      {logging && <LogDialog live={live} onOpenChange={setLogging} />}
+    </>
+  );
+}
+
+function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
+  const [open, setOpen] = useState<null | { item: string } | 'extend' | 'refuse'>(null);
+  const { run, busy, error } = useRun();
+  const act = (key: string, fn?: () => Promise<void>) => fn && <Button key={key} loading={busy === key} onClick={() => void run(key, fn)}>{LABEL[key]}</Button>;
+  const working = r.status === 'collecting';
+  const item = open && typeof open === 'object' ? r.items.find((i) => i.id === open.item) : null;
+  return (
+    <>
+      <ObjectHeader
+        name={`${r.ref} · ${DSAR_KIND[r.kind] ?? r.kind} request`}
+        icon={ShieldCheck}
+        secondary={`${r.principal} · Employee · via ${CHANNEL[r.channel] ?? r.channel}`}
+        status={<Sla r={r} today={live.today} />}
+        facts={[
+          { label: 'Received', value: formatDate(new Date(r.receivedAt)) },
+          { label: 'Due', value: r.dueOn ? `${formatDate(date(r.dueOn))}${r.extendedTo ? ' (extended once)' : ''}` : 'When identity is verified' },
+          { label: 'Identity', value: r.identity ? `${IDENTITY[r.identity.method] ?? r.identity.method}${r.identity.by ? ` · ${r.identity.by}` : ''}` : 'Waiting for the person to confirm' },
+          { label: 'Assigned to', value: r.assignee ?? 'Not assigned' },
+        ]}
+        actions={
+          <>
+            {live.onBack && <Button onClick={live.onBack}>All requests</Button>}
+            {r.status !== 'closed' && !r.assignee && act('take', live.onTake)}
+            {r.status === 'verifying_identity' && act('identity', live.onIdentity)}
+            {working && !r.extendedTo && live.onExtend && <Button onClick={() => setOpen('extend')}>Extend once</Button>}
+            {r.canRefuse && live.onRefuse && <Button variant="danger" onClick={() => setOpen('refuse')}>Refuse</Button>}
+            {working && live.onReady && <Button variant="primary" loading={busy === 'ready'} onClick={() => void run('ready', live.onReady!)}>Mark answer ready</Button>}
+            {r.status === 'response_ready' && live.onClose && <Button variant="primary" loading={busy === 'close'} onClick={() => void run('close', live.onClose!)}>Close request</Button>}
+          </>
+        }
+      />
+      {error && <InlineAlert tone="danger" title="That didn't work">{error}</InlineAlert>}
+      <Workspace
+        aside={
+          <>
+            <h2 className="yx-plt-h">Activity</h2>
+            <Timeline today={date(live.today)} items={r.activity.map((a) => ({ id: a.id, actor: { name: a.actor }, action: ACTIVITY[a.action] ?? a.action, at: new Date(a.at) }))} />
+          </>
+        }
+      >
+        {r.note && (
+          <Card title="What they asked">
+            <p>{r.note}</p>
+          </Card>
+        )}
+        {r.status === 'closed' && r.outcome === 'refused' && <InlineAlert tone="warning" title="Refused">{REFUSAL_OPTIONS.find((o) => o.value === r.refusalReason)?.label ?? r.refusalReason}</InlineAlert>}
+        <SetupChecklist
+          title="Data pull by module"
+          defaultShowDone
+          onStart={working && live.onItem ? (id) => setOpen({ item: id }) : undefined}
+          sections={[{ id: 'pull', title: 'Modules', tasks: r.items.map((i) => ({ id: i.id, title: MODULE[i.module] ?? i.module, status: i.state === 'done' ? 'done' : i.state === 'blocked' ? 'blocked' : 'todo', ...(i.keptReason ? { blockedReason: i.keptReason } : {}) })) }]}
+        />
+        {r.items.some((i) => i.action === 'erase' || i.state === 'blocked') && (
+          <Card title="Erasure log">
+            <DataTable
+              label="Erasure log"
+              columns={[
+                { key: 'data', header: 'Data', value: (x: LiveDsarRecord['items'][number]) => MODULE[x.module] ?? x.module },
+                { key: 'action', header: 'Action', type: 'status', value: (x) => (x.state === 'blocked' ? 'Kept' : x.state === 'done' ? 'Done' : 'To do'), statusTone: (v) => (v === 'Kept' ? 'warning' : v === 'Done' ? 'success' : 'neutral') },
+                { key: 'why', header: 'Why', value: (x) => x.keptReason ?? '—', width: 360 },
+              ]}
+              rows={r.items}
+              getRowId={(x) => x.id}
+            />
+          </Card>
+        )}
+      </Workspace>
+      {item && live.onItem && <ItemDialog title={MODULE[item.module] ?? item.module} onSave={(s, why) => live.onItem!(item.id, s, why)} onOpenChange={(o) => !o && setOpen(null)} />}
+      {open === 'extend' && live.onExtend && <ChoiceDialog title="Extend the due date once" intro="Once only, by the same number of days and never past the legal limit. The person is told the new date." label="Reason" options={EXTENSION_OPTIONS} confirm="Extend" onSave={live.onExtend} onOpenChange={(o) => !o && setOpen(null)} />}
+      {open === 'refuse' && live.onRefuse && <ChoiceDialog title={`Refuse ${r.ref}?`} intro="The request closes and the person is told the reason. You can't undo this." label="Reason" options={REFUSAL_OPTIONS.filter((o) => o.value !== 'identity_not_verified' || r.status === 'verifying_identity')} confirm="Refuse request" destructive onSave={live.onRefuse} onOpenChange={(o) => !o && setOpen(null)} />}
+    </>
+  );
+}
+const LABEL: Record<string, string> = { take: 'Assign to me', identity: 'Documents checked' };
+
+export function LiveDsarScreen({ view, live }: { view: 'list' | 'record'; live: LiveDsar }) {
+  if (live.state === 'no-access') return <NoAccessState grantedBy="the System Admin (Privacy Officer template)" what="data requests" />;
+  if (view === 'list') return <LiveList live={live} />;
+  if (live.state === 'error') return <ErrorState title="We couldn't load this request" description="Check your connection and try again." onRetry={live.onRetry} />;
+  if (live.state === 'loading' || !live.record) return <EmptyState title="Loading the request" />;
+  return <LiveRecord live={live} r={live.record} />;
+}

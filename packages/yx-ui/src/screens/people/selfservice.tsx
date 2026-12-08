@@ -341,6 +341,108 @@ export interface LiveMyData {
   nominee?: PrivacyNominee | null;
   onNominate?: (input: NomineeInput) => Promise<void>;
   onRemoveNominee?: () => Promise<void>;
+  /** DSAR part 1 (answers 3164-3167): my data requests, when the company takes them. */
+  requests?: LiveMyDataRequests;
+}
+
+/** DSAR part 1: the person's own data requests; the page shows the toasts. */
+export interface LiveMyDataRequests {
+  enabled: boolean;
+  officerContact: string | null;
+  requests: { id: string; ref: string; kind: string; status: string; outcome: string | null; receivedAt: string; dueOn: string | null; canConfirm: boolean; canDownload: boolean }[];
+  onAsk: (input: { kind: string; note?: string }) => Promise<void>;
+  onConfirm: (id: string) => Promise<void>;
+  onAnswer: (id: string, format: 'pdf' | 'json') => Promise<unknown>;
+}
+const ASK_KINDS = [
+  { value: 'access', label: 'A copy of my data' },
+  { value: 'correction', label: 'Correct or complete my data' },
+  { value: 'erasure', label: 'Erase my data' },
+  { value: 'consent_withdrawal', label: 'Withdraw a consent' },
+  { value: 'grievance', label: 'A complaint about how my data was handled' },
+];
+const REQ_STATUS: Record<string, string> = { verifying_identity: 'Confirm it is yours', collecting: 'Being collected', response_ready: 'Answer ready', closed: 'Closed' };
+
+function AskDialog({ onOpenChange, onAsk }: { onOpenChange: (o: boolean) => void; onAsk: LiveMyDataRequests['onAsk'] }) {
+  const [kind, setKind] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const { run, busy, error } = useRun();
+  const early = useTooEarly(!kind ? [{ fieldId: 'dr-kind', message: 'Choose what you are asking for.' }] : []);
+  const send = () => !early.stop() && void run('ask', async () => (await onAsk({ kind: kind!, ...(note.trim() ? { note: note.trim() } : {}) }), onOpenChange(false)));
+  return (
+    <Dialog
+      open
+      onOpenChange={onOpenChange}
+      title="Make a data request"
+      size="md"
+      footer={
+        <>
+          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button variant="primary" loading={busy === 'ask'} onClick={send}>
+            Send request
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-ppl__stack">
+        <Text as="p">The privacy officer answers within the time your company sets. You are signed in, so the clock starts now.</Text>
+        <FormField id="dr-kind" label="I am asking for" required error={early.errorOf('dr-kind')}>
+          <Select aria-label="I am asking for" options={ASK_KINDS} value={kind} onChange={setKind} />
+        </FormField>
+        <FormField id="dr-note" label="Details" helper="Optional. Only the people who handle data requests read it.">
+          <TextArea rows={3} value={note} onChange={setNote} maxLength={2000} />
+        </FormField>
+        {error && <InlineAlert tone="danger" title="Not sent">{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
+function MyRequests({ live }: { live: LiveMyDataRequests }) {
+  const [asking, setAsking] = useState(false);
+  const { run, busy, error } = useRun();
+  const cols: TableColumn<LiveMyDataRequests['requests'][number]>[] = [
+    { key: 'ref', header: 'Reference', type: 'id', value: (r) => r.ref },
+    { key: 'kind', header: 'Request', value: (r) => ASK_KINDS.find((k) => k.value === r.kind)?.label ?? r.kind },
+    { key: 'received', header: 'Asked on', type: 'date', value: (r) => new Date(r.receivedAt) },
+    { key: 'due', header: 'Answer due', value: (r) => (r.dueOn ? formatDate(new Date(`${r.dueOn}T00:00:00`)) : '—') },
+    { key: 'status', header: 'Status', type: 'status', value: (r) => (r.outcome === 'refused' ? 'Refused' : (REQ_STATUS[r.status] ?? r.status)), statusTone: (v) => (v === 'Answer ready' ? 'success' : v === 'Refused' ? 'neutral' : v === 'Closed' ? 'success' : 'warning') },
+    {
+      key: 'act',
+      header: 'Action',
+      value: () => '',
+      width: 200,
+      render: (r) =>
+        r.canConfirm ? (
+          <Button size="sm" loading={busy === r.id} onClick={() => void run(r.id, () => live.onConfirm(r.id))}>
+            It is mine, start it
+          </Button>
+        ) : r.canDownload ? (
+          <Button size="sm" icon={Download} loading={busy === r.id} onClick={() => void run(r.id, () => live.onAnswer(r.id, 'pdf'))}>
+            Download answer
+          </Button>
+        ) : null,
+    },
+  ];
+  return (
+    <div className="yx-ppl__stack">
+      {live.enabled ? (
+        <div className="yx-ppl__row">
+          <Text as="p">Ask for a copy of your data, a correction, erasure, to withdraw a consent, or complain about how it was handled. Answers are downloaded here, signed in.</Text>
+          <Button variant="primary" onClick={() => setAsking(true)}>
+            Make a data request
+          </Button>
+        </div>
+      ) : (
+        <InlineAlert tone="info" title="Your company does not take data requests here yet">
+          {live.officerContact ? `Write to the privacy officer: ${live.officerContact}.` : 'Ask HR for the privacy officer.'} You can still download your data on My data.
+        </InlineAlert>
+      )}
+      {error && <InlineAlert tone="danger" title="That didn't work">{error}</InlineAlert>}
+      <DataTable label="My data requests" columns={cols} rows={live.requests} getRowId={(r) => r.id} cardSummary empty={<EmptyState title="No data requests" description="Requests you make, or that the privacy officer logs for you, appear here." />} />
+      {asking && <AskDialog onOpenChange={setAsking} onAsk={live.onAsk} />}
+    </div>
+  );
 }
 
 /* PPL-33 · Request a correction and Nominate someone (the design's two buttons under "What we hold"). */
@@ -482,8 +584,8 @@ function keepText(cls: (typeof HELD)[number]['cls'], r: NonNullable<AccessLog['r
   return after(cls === 'Internal' ? r.internal : cls === 'Personal' ? r.personal : r.special);
 }
 
-function LiveMyDataScreen({ live, tab }: { live: LiveMyData; tab: 'data' | 'access' }) {
-  const [t, setT] = useState(tab);
+function LiveMyDataScreen({ live, tab }: { live: LiveMyData; tab: 'data' | 'requests' | 'access' }) {
+  const [t, setT] = useState<'data' | 'requests' | 'access'>(tab);
   const { busy, error, run } = useRun();
   const [asking, setAsking] = useState<'correct' | 'nominate' | null>(null);
   const log = live.log;
@@ -503,9 +605,14 @@ function LiveMyDataScreen({ live, tab }: { live: LiveMyData; tab: 'data' | 'acce
       ) : live.state === 'loading' || !log ? (
         <ListSkeleton label="Loading your privacy page" />
       ) : (
-        <Tabs value={t} onValueChange={(v) => setT(v as 'data' | 'access')}>
+        <Tabs value={t} onValueChange={(v) => setT(v as 'data' | 'requests' | 'access')}>
           <TabsList aria-label="Privacy">
             <TabsTrigger value="data">My data</TabsTrigger>
+            {live.requests && (
+              <TabsTrigger value="requests" count={live.requests.requests.filter((r) => r.status !== 'closed').length || undefined}>
+                My requests
+              </TabsTrigger>
+            )}
             <TabsTrigger value="access" count={log.enabled ? log.entries.length : undefined}>
               Who accessed my data
             </TabsTrigger>
@@ -548,6 +655,11 @@ function LiveMyDataScreen({ live, tab }: { live: LiveMyData; tab: 'data' | 'acce
             {asking === 'correct' && <CorrectionDialog open onOpenChange={(o) => !o && setAsking(null)} onCorrect={live.onCorrect} />}
             {asking === 'nominate' && <NomineeDialog open onOpenChange={(o) => !o && setAsking(null)} current={live.nominee} onNominate={live.onNominate} />}
           </TabsContent>
+          {live.requests && (
+            <TabsContent value="requests">
+              <MyRequests live={live.requests} />
+            </TabsContent>
+          )}
           <TabsContent value="access">
             {!log.enabled ? (
               <InlineAlert tone="info" title="Your company has turned this view off">Every view of your Confidential and Special data is still recorded. If the view is turned back on, you'll see the full history.</InlineAlert>
@@ -565,8 +677,8 @@ function LiveMyDataScreen({ live, tab }: { live: LiveMyData; tab: 'data' | 'acce
 }
 
 // PPL-33
-export function MyDataScreen(props: { tab?: 'data' | 'access'; viewOff?: boolean; live?: LiveMyData; dialog?: 'correct' | 'nominate' }) {
-  return props.live ? <LiveMyDataScreen live={props.live} tab={props.tab ?? 'data'} /> : <SampleMyDataScreen {...props} />;
+export function MyDataScreen(props: { tab?: 'data' | 'requests' | 'access'; viewOff?: boolean; live?: LiveMyData; dialog?: 'correct' | 'nominate' }) {
+  return props.live ? <LiveMyDataScreen live={props.live} tab={props.tab ?? 'data'} /> : <SampleMyDataScreen {...props} tab={props.tab === 'requests' ? 'data' : props.tab} />;
 }
 
 function SampleMyDataScreen({ tab = 'data', viewOff = false, dialog }: { tab?: 'data' | 'access'; viewOff?: boolean; dialog?: 'correct' | 'nominate' }) {

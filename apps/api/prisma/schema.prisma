@@ -17123,3 +17123,53 @@ model CustomObjectLayout {
 
   @@map("custom_object_layouts")
 }
+
+/// DSAR part 1 (PLT-27): a person's request about their own personal data. The request text is sealed; the timeline is the audit log.
+model DataRequest {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  number          Int
+  ref             String    @db.VarChar(20)
+  kind            String    @db.VarChar(20)
+  principalKind   String    @default("employee") @map("principal_kind") @db.VarChar(20)
+  employeeId      String    @map("employee_id") @db.Uuid
+  legalEntityId   String?   @map("legal_entity_id") @db.Uuid
+  channel         String    @db.VarChar(20)
+  loggedBy        String    @map("logged_by") @db.Uuid
+  receivedAt      DateTime  @default(now()) @map("received_at") @db.Timestamptz(3)
+  identityMethod  String?   @map("identity_method") @db.VarChar(30)
+  identityBy      String?   @map("identity_by") @db.Uuid
+  identityAt      DateTime? @map("identity_at") @db.Timestamptz(3)
+  dueOn           DateTime? @map("due_on") @db.Date
+  extendedTo      DateTime? @map("extended_to") @db.Date
+  extensionReason String?   @map("extension_reason") @db.VarChar(30)
+  status          String    @db.VarChar(20)
+  outcome         String?   @db.VarChar(20)
+  refusalReason   String?   @map("refusal_reason") @db.VarChar(30)
+  assigneeUserId  String?   @map("assignee_user_id") @db.Uuid
+  noteSealed      String?   @map("note_sealed")
+  responseReadyAt DateTime? @map("response_ready_at") @db.Timestamptz(3)
+  closedAt        DateTime? @map("closed_at") @db.Timestamptz(3)
+  version         Int       @default(0)
+
+  @@unique([organizationId, id], map: "data_requests_org_id_key")
+  @@unique([organizationId, number], map: "data_requests_number_key")
+  @@index([organizationId, employeeId], map: "data_requests_employee_idx")
+  @@map("data_requests")
+}
+
+/// DSAR part 1: one module a data request touches (the "Data pull by module" checklist and the erasure log).
+model DataRequestItem {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  requestId      String    @map("request_id") @db.Uuid
+  module         String    @db.VarChar(30)
+  action         String    @db.VarChar(10)
+  state          String    @default("todo") @db.VarChar(10)
+  keptReason     String?   @map("kept_reason") @db.VarChar(200)
+  doneBy         String?   @map("done_by") @db.Uuid
+  doneAt         DateTime? @map("done_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, requestId, module], map: "data_request_items_module_key")
+  @@map("data_request_items")
+}

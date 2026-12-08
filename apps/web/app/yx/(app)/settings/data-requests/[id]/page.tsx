@@ -1,0 +1,49 @@
+'use client';
+
+import { useParams, useRouter } from 'next/navigation';
+import { useToast } from '@yukthix/ui';
+import { DsarScreen, type LiveDsarRecord } from '@yukthix/ui/frame';
+import { useAuth } from '../../../../../../lib/auth-context';
+import { decodeJwtPayload } from '../../../../../../lib/jwt';
+import { payState } from '../../../../../../lib/yx-pay';
+import { usePrivacy, usePrivacyWrite } from '../../../../../../lib/yx-privacy';
+import { todayIst } from '../../../../../../lib/yx-org';
+
+// DSAR part 1 (PLT-27): one data request, its checklist and activity; every step is recorded in the audit log.
+export default function YxDataRequestPage() {
+  const router = useRouter();
+  const { toast } = useToast();
+  const { accessToken } = useAuth();
+  const id = String(useParams()?.id ?? '');
+  const rec = usePrivacy<LiveDsarRecord>(`/data-requests/${encodeURIComponent(id)}`);
+  const write = usePrivacyWrite();
+  const r = rec.data;
+  const step = (path: string, body: object, title: string) => async () => {
+    await write(`/data-requests/${encodeURIComponent(id)}${path}`, { version: r!.version, ...body });
+    toast({ tone: 'success', title });
+  };
+  const me = accessToken ? String(decodeJwtPayload(accessToken)?.sub ?? '') : '';
+  return (
+    <DsarScreen
+      view="record"
+      rows={[]}
+      live={{
+        state: payState(rec),
+        onRetry: () => void rec.refetch(),
+        enabled: true,
+        today: todayIst(),
+        rows: [],
+        onOpen: () => undefined,
+        record: r ?? null,
+        onBack: () => router.push('/yx/settings/data-requests'),
+        onTake: step('/assign', { userId: me }, 'Assigned to you'),
+        onIdentity: step('/identity', {}, 'Identity verified; the clock has started'),
+        onItem: (itemId, state, keptReason) => step(`/items/${encodeURIComponent(itemId)}`, { state, ...(keptReason ? { keptReason } : {}) }, state === 'done' ? 'Marked done' : 'Marked blocked')(),
+        onExtend: (reason) => step('/extend', { reason }, 'Due date extended')(),
+        onReady: step('/ready', {}, 'Answer ready; the person has been told'),
+        onClose: step('/close', {}, 'Request closed'),
+        onRefuse: (reason) => step('/refuse', { reason }, 'Request refused')(),
+      }}
+    />
+  );
+}

@@ -15,6 +15,7 @@ export const SCREEN_PAGES: Record<string, string> = {
   'PLT-16': '/yx/settings/audit-log',
   'PLT-17': '/yx/settings/support-access',
   'PLT-19': '/yx/settings/account/plan-and-add-ons',
+  'PLT-27': '/yx/settings/data-requests',
   'PLT-29': '/yx/settings/integrations/calendar-and-chat',
   // Platform tools group 3 (Settings 1.8 Policies, rules & automations).
   'PLT-24': '/yx/settings/request-types',

@@ -437,7 +437,7 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
   },
   // Settings S-7 (answers 1321, 1561, 1564): the settings that were on Company rules and Access and privacy.
   '2.2': {
-    links: [],
+    links: ['privacy.dsar.requests'],
     settings: [
       { section: 'Manager access', key: 'access.manager.view_scope', synonyms: ['manager sees'] },
       { section: 'Team pay access', key: 'pay_access.days', synonyms: ['team pay'] },
@@ -449,6 +449,12 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Privacy', key: 'privacy.retention.personal_years' },
       { section: 'Privacy', key: 'privacy.retention.special_years' },
       { section: 'Privacy', key: 'privacy.erasure.enabled', synonyms: ['erasure', 'delete special data'] },
+      // DSAR part 1 (answers 3164-3173): off until the System Admin switches it on; the clock starts at identity.
+      { section: 'Data requests', key: 'privacy.dsar.enabled', synonyms: ['DSAR', 'data subject request', 'right to access'] },
+      { section: 'Data requests', key: 'privacy.dsar.due_days', synonyms: ['DSAR due', 'response time'] },
+      { section: 'Data requests', key: 'privacy.dsar.grievance_days', synonyms: ['grievance', 'complaint'] },
+      { section: 'Data requests', key: 'privacy.dsar.officer_contact', synonyms: ['privacy officer', 'grievance officer', 'DPO'] },
+      { section: 'Data requests', key: 'privacy.dsar.processing_summary', synonyms: ['how we use your data', 'processing'] },
       { section: 'Home page', key: 'home.personalise_roles', synonyms: ['edit home', 'customise home', 'widgets'] },
       { section: 'Home page', key: 'home.pay_on_employee_home', synonyms: ['net pay on home'] },
     ],

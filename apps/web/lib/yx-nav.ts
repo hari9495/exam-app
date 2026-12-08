@@ -153,6 +153,9 @@ export const GROUPS_PAGE = `${SETTINGS_HOME}/groups`;
 /** Answer 1563: the company audit log. */
 export const AUDIT_LOG = `${SETTINGS_HOME}/audit-log`;
 
+/** DSAR part 1 (PLT-27): the privacy officer's data requests. */
+export const DATA_REQUESTS = `${SETTINGS_HOME}/data-requests`;
+
 export const SETTINGS_PAGE_EDITORS: Record<string, string[]> = {
   '1.1': [...morePage('1.1'), '/yx/settings/countries', '/yx/settings/translations', '/yx/settings/emails'],
   '1.2': ['/yx/settings/legal-entities'],
@@ -162,7 +165,7 @@ export const SETTINGS_PAGE_EDITORS: Record<string, string[]> = {
   '1.6': ['/yx/settings/setup-hub', ...morePage('1.6'), `${SETTINGS_HOME}/modules`],
   '1.8': [...morePage('1.8'), '/yx/settings/automations', '/yx/settings/workflows'],
   '2.1': ['/yx/settings/access', ...peoplePage('2.1')],
-  '2.2': peoplePage('2.2'),
+  '2.2': [...peoplePage('2.2'), DATA_REQUESTS],
   '2.3': ['/yx/settings/security', ...peoplePage('2.3'), '/yx/settings/identity-providers', '/yx/settings/support-access'],
   '2.4': [...peoplePage('2.4'), '/yx/settings/approval-policies', '/yx/settings/approval-limits'],
   '2.5': [...peoplePage('2.5'), '/yx/settings/checklists'],
@@ -723,6 +726,8 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(settingsAdmin && !support, L('validation-rules', 'Validation rules', '/yx/settings/validation-rules')),
         // Answer 1563: the company audit log.
         ...when(has('audit.view') && !support, L('audit-log', 'Audit log', AUDIT_LOG)),
+        // DSAR part 1 (PLT-27): data requests, for privacy.request.handle (the Privacy Officer template).
+        ...when(has('privacy.request.handle') && !support, L('data-requests', 'Data requests', DATA_REQUESTS)),
         // Batch B item 3 (admin B2): deleted records across YukthiX, restorable until the company's keep days pass.
         ...when((settingsAdmin || has('org:manage_settings')) && !support, L('recycle-bin', 'Recycle bin', '/yx/settings/recycle-bin')),
         ...when(has('lifecycle.journey.template.manage'), L('checklists', 'Onboarding checklists', '/yx/settings/checklists')),

@@ -435,6 +435,15 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Founder 30 Oct 2026 (item 12): the nightly job deletes Special data past privacy.retention.special_years. Off until HR
   // has read the dry run (Settings › Access and privacy); pay records keep their own period.
   'privacy.erasure.enabled': { label: 'Delete Special data when its period ends', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
+  // DSAR part 1 (answers 3164, 3165, 3166, 3170): the data request tracker is off until the System Admin switches it on
+  // (Me › Privacy "Download my data" works either way). Days to answer count from when identity is verified; the
+  // grievance limit stays within the DPDP Rules' outer limit (lawyer to confirm). The officer's contact is published on
+  // the careers site and portals for anyone with no signed-in channel; the processing summary goes into the access answer.
+  'privacy.dsar.enabled': { label: 'Data requests: track requests about personal data', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off', guard: 'access.role.manage' },
+  'privacy.dsar.due_days': { label: 'Data requests: days to answer access, correction, erasure and consent requests', scopes: ['tenant'], dated: false, values: ['7', '15', '30'], default: '30' },
+  'privacy.dsar.grievance_days': { label: 'Data requests: days to answer a grievance', scopes: ['tenant'], dated: false, values: ['7', '15', '30', '60', '90'], default: '30' },
+  'privacy.dsar.officer_contact': { label: 'Data requests: the privacy officer contact people write to', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 300 }, default: '' },
+  'privacy.dsar.processing_summary': { label: 'Data requests: how we use your data (sent with every access answer)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 2000 }, default: '' },
   // PLT-02 / settings 2.2 Home page (19 Oct 2026): employees see their own latest net pay on Home, hidden until they ask.
   // HIR-24 (founder decision 7, 9 Nov 2026): where no law requires it (India), showing a new job's pay range on the careers
   // page and job boards is the company's choice (starter off: today's behaviour, founder question 221); asking applicants about their current or past pay
