@@ -28,6 +28,9 @@ export interface ReadTool {
   run: (s: ToolServices, ctx: TenantContext & { organizationId: string; userId: string }, args: Record<string, string>, today: string) => Promise<{ rows: number; data: unknown }>;
 }
 
+/** Request types about pay (loans and advances, one-time pay, equity, special postings, payroll runs, offers): never their titles. */
+export const PAY_REQUEST = /^(payroll\.|ats\.offer$|compensation)/;
+
 const STATUSES = ['pending', 'approved', 'rejected', 'withdrawn', 'cancelled'] as const;
 type Html = string | null | undefined;
 /** Policy text for the model: tags out, entities decoded, white space folded. */
@@ -90,7 +93,8 @@ export const READ_TOOLS: readonly ReadTool[] = [
     args: { status: { type: 'enum', values: STATUSES } },
     run: async (s, ctx, a) => {
       const rows = (await s.engine.mine(ctx, ctx.userId)).filter((r) => !a.status || r.status === a.status);
-      return { rows: rows.length, data: { total: rows.length, requests: rows.map((r) => ({ type: r.type, title: r.title, status: r.status, submittedAt: r.submittedAt, decidedAt: r.decidedAt, step: r.step ? `${r.step.name} (${r.step.index} of ${r.step.of})` : null, waitingOn: r.waitingOn })) } };
+      // Review 1: a pay request's title carries its figure ("Salary advance of ₹50000.00"): its type's label instead.
+      return { rows: rows.length, data: { total: rows.length, requests: rows.map((r) => ({ type: r.type, title: PAY_REQUEST.test(r.requestType) ? r.type : r.title, status: r.status, submittedAt: r.submittedAt, decidedAt: r.decidedAt, step: r.step ? `${r.step.name} (${r.step.index} of ${r.step.of})` : null, waitingOn: r.waitingOn })) } };
     },
   },
   {

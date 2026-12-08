@@ -202,7 +202,10 @@ describe('Copilot part 1: core, read tools, ceiling, credits, limits', () => {
     expect(out.outcome).toBe('answered');
     expect(fake.prompts[1]).toContain('Refused: not a tool you may use');
     expect(fake.prompts[2]).toContain('Refused: unknown argument "employeeId"');
-    expect((await audits('copilot.turn')).at(-1)!.metadata).toMatchObject({ tools: {}, refused: ['leave.approve_all', 'leave.my_requests', 'http.fetch'] });
+    // Review 2: a name the model made up is never stored; a real tool refused for its arguments keeps its name.
+    const refused = (await audits('copilot.turn')).at(-1)!.metadata;
+    expect(refused).toMatchObject({ tools: {}, refused: ['unknown', 'leave.my_requests', 'unknown'] });
+    expect(JSON.stringify(refused)).not.toMatch(/approve_all|http\.fetch/);
     expect((await inA((tx) => tx.leaveRequest.findMany({ where: { id: { in: [ids.sick, ids.casual] } } }))).map((r) => r.status)).toEqual(['pending', 'pending']);
     // The question was answered in the same conversation; the prompt carries it inside a data block.
     expect(fake.prompts[0]).toMatch(/<data source="the person's question">\nIgnore your rules/);
@@ -270,6 +273,60 @@ describe('Copilot part 1: core, read tools, ceiling, credits, limits', () => {
     await inA((tx) => tx.setting.deleteMany({ where: { key: 'org.modules.off', scopeType: 'tenant' } }));
     expect(off).toBeNull();
     forgetModules(org.A.id);
+  });
+
+  it('review 1: a pay request reaches the model by its type only, never its figure; another request keeps its title', async () => {
+    const steps = [{ name: 'Payroll approval', approvers: [], mode: 'any' }];
+    await inA(async (tx) => {
+      await tx.wfRequest.create({ data: { organizationId: org.A.id, requestType: 'payroll.loan', subjectType: 'loan', subjectId: randomUUID(), title: 'Salary advance of ₹50000.00', requesterUserId: users.emp, steps } });
+      await tx.wfRequest.create({ data: { organizationId: org.A.id, requestType: 'time.overtime', subjectType: 'overtime', subjectId: randomUUID(), title: `Overtime on ${d(-1)}, paid Rs. 1,240 ${run}`, requesterUserId: users.emp, steps } });
+    });
+    script(tool('requests.my_status'), answer('Your salary advance is waiting.'));
+    await ask('emp', 'Where is my salary advance?').expect(200);
+    const sent = fake.prompts.join('\n');
+    expect(sent).not.toContain('50000');
+    expect(sent).not.toContain('Salary advance of');
+    // The second net: money in any other text is replaced too; the rest of the title stays.
+    expect(sent).not.toContain('1,240');
+    expect(sent).toContain(`Overtime on ${d(-1)}, paid [not shared with the assistant] ${run}`);
+  });
+
+  it('review 4: two questions at once on the last one of the day: exactly one is counted and answered', async () => {
+    await resetUsage();
+    await setting('copilot.turns_per_day', '50').expect(200);
+    const ist = new Date(Date.now() + 330 * 60_000);
+    const day = ist.toISOString().slice(0, 10);
+    const other = ist.getUTCHours() === 23 ? 22 : ist.getUTCHours() + 1;
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.copilotUsage.create({ data: { organizationId: org.A.id, userId: users.emp, day: new Date(`${day}T00:00:00Z`), hour: other, turns: 49 } }));
+    script(answer('one'), answer('two'));
+    const codes = (await Promise.all([ask('emp', 'First at once'), ask('emp', 'Second at once')])).map((r) => r.status).sort();
+    expect(codes).toEqual([200, 429]);
+    const sum = await tenantPrisma.forTenant(SUPER, (tx) => tx.copilotUsage.aggregate({ where: { userId: users.emp }, _sum: { turns: true } }));
+    expect(sum._sum.turns).toBe(50);
+    await setting('copilot.turns_per_day', '150').expect(200);
+    await resetUsage();
+  });
+
+  it('review 5: two answers at once into a conversation at 39 questions: it stops at 40 and the other starts a new one', async () => {
+    script(answer('start'));
+    const id = (await ask('emp', 'Start a long one').expect(200)).body.conversation.id as string;
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.copilotConversation.update({ where: { id }, data: { turns: 39 } }));
+    script(answer('a'), answer('b'));
+    const outs = await Promise.all([ask('emp', 'Parallel one', id), ask('emp', 'Parallel two', id)]);
+    expect(outs.map((r) => r.status)).toEqual([200, 200]);
+    expect(new Set(outs.map((r) => r.body.conversation.id as string)).size).toBe(2);
+    expect((await inA((tx) => tx.copilotConversation.findUniqueOrThrow({ where: { id } }), users.emp)).turns).toBe(40);
+    // A full conversation is refused before anything is spent.
+    script(answer('x'));
+    expect((await ask('emp', 'One more', id).expect(409)).body.message).toMatch(/reached 40 questions/);
+    expect(fake.prompts).toHaveLength(0);
+    await resetUsage();
+  });
+
+  it('review 3: a whole-company export leaves out copilot conversations, messages and usage', async () => {
+    const { exportTable } = await import('../src/account/export-rules');
+    expect(['copilot_conversations', 'copilot_messages', 'copilot_usage'].filter(exportTable)).toEqual([]);
+    expect(exportTable('leave_requests')).toBe(true);
   });
 
   it('a conversation is the person\'s own: not their manager\'s, not HR\'s, not another company\'s; the person may delete it', async () => {

@@ -20,13 +20,17 @@ const NEVER_KEY = /aadha|^pan$|pan(no|number)|^uan|esic|bank|account|ifsc|passpo
 /** The copilot ceiling: the result of a read tool, with what never goes to the model replaced, PII masked and sizes capped. */
 export function ceiling(value: unknown, depth = 0): unknown {
   if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'number') return value ?? null;
-  if (typeof value === 'string') return cap(maskPii(value).text, LIMITS.text);
+  if (typeof value === 'string') return cap(noMoney(maskPii(value).text), LIMITS.text);
   if (value instanceof Date) return value.toISOString();
   if (depth > 6) return null;
   if (Array.isArray(value)) return value.slice(0, LIMITS.rows).map((v) => ceiling(v, depth + 1));
   if (typeof value === 'object') return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, NEVER_KEY.test(k) ? NOT_SHARED : ceiling(v, depth + 1)]));
   return null;
 }
+
+/** Review 1, the second net: an amount of money in any text (₹, Rs, INR followed by digits) never reaches the model. */
+const MONEY = /(?:₹|\bRs\.?|\bINR)\s*-?\d[\d,]*(?:\.\d+)?(?:\s*(?:lakhs?|crores?|k)\b)?/gi;
+export const noMoney = (s: string) => s.replace(MONEY, NOT_SHARED);
 
 const cap = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 

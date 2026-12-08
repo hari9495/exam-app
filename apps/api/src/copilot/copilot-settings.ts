@@ -28,9 +28,20 @@ export function parseProviders(raw: string): { value: Map<string, string> } | { 
   return out.size ? { value: out } : { error: 'Approved AI providers: list at least one, e.g. api.anthropic.com=US.' };
 }
 
+/** Where Anthropic calls go: the SDK follows ANTHROPIC_BASE_URL when the server sets it (review 6), else api.anthropic.com. */
+export function anthropicHost(env: NodeJS.ProcessEnv = process.env): string | null {
+  const base = env.ANTHROPIC_BASE_URL?.trim();
+  if (!base) return ANTHROPIC_HOST;
+  try {
+    return new URL(base).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 /** The host a company's AI calls go to: its own OpenAI-compatible address, else Anthropic (its own key or YukthiX's). */
-export function providerHost(org: { aiProvider: string | null; aiBaseUrl: string | null }): string | null {
-  if (org.aiProvider !== 'openai-compatible') return ANTHROPIC_HOST;
+export function providerHost(org: { aiProvider: string | null; aiBaseUrl: string | null }, env: NodeJS.ProcessEnv = process.env): string | null {
+  if (org.aiProvider !== 'openai-compatible') return anthropicHost(env);
   try {
     return org.aiBaseUrl ? new URL(org.aiBaseUrl).hostname.toLowerCase() : null;
   } catch {

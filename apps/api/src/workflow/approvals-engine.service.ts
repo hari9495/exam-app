@@ -1168,6 +1168,7 @@ export class ApprovalsEngine {
         return {
           requestId: r.id,
           type: this.typeOf(r.requestType)?.label ?? r.requestType,
+          requestType: r.requestType,
           title: r.title,
           status: r.status,
           submittedAt: r.submittedAt,

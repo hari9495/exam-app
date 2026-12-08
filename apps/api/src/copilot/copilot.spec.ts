@@ -3,7 +3,7 @@ import { moduleOfPath } from '../org-structure/modules';
 import { verhoeffValid } from '../service-desk/pii';
 import { NOT_SHARED, LIMITS, buildPrompt, ceiling, checkArgs, parseStep, plainText, resultText, stepTool } from './copilot-core';
 import { ANTHROPIC_HOST, parseProviders, providerHost } from './copilot-settings';
-import { READ_TOOLS } from './copilot-tools';
+import { PAY_REQUEST, READ_TOOLS } from './copilot-tools';
 import { CopilotService } from './copilot.service';
 
 /** A Verhoeff-valid Aadhaar-shaped number (as pii.spec). */
@@ -60,9 +60,26 @@ describe('copilot part 1: the pure parts', () => {
     expect(parseProviders('api.anthropic.com')).toMatchObject({ error: expect.stringMatching(/host=REGION/) });
     expect(parseProviders('https://x.com=US')).toMatchObject({ error: expect.any(String) });
     expect(parseProviders('')).toMatchObject({ error: expect.any(String) });
-    expect(providerHost({ aiProvider: 'anthropic', aiBaseUrl: null })).toBe(ANTHROPIC_HOST);
-    expect(providerHost({ aiProvider: 'openai-compatible', aiBaseUrl: 'https://LLM.example.in/v1' })).toBe('llm.example.in');
-    expect(providerHost({ aiProvider: 'openai-compatible', aiBaseUrl: 'not a url' })).toBeNull();
+    expect(providerHost({ aiProvider: 'anthropic', aiBaseUrl: null }, {})).toBe(ANTHROPIC_HOST);
+    expect(providerHost({ aiProvider: 'openai-compatible', aiBaseUrl: 'https://LLM.example.in/v1' }, {})).toBe('llm.example.in');
+    expect(providerHost({ aiProvider: 'openai-compatible', aiBaseUrl: 'not a url' }, {})).toBeNull();
+  });
+
+  it('review 6: Anthropic calls follow ANTHROPIC_BASE_URL, so the approved-list check reads that host; a bad address is no host', () => {
+    expect(providerHost({ aiProvider: 'anthropic', aiBaseUrl: null }, { ANTHROPIC_BASE_URL: 'https://Proxy.example.in/anthropic' })).toBe('proxy.example.in');
+    expect(providerHost({ aiProvider: null, aiBaseUrl: null }, { ANTHROPIC_BASE_URL: '  ' })).toBe(ANTHROPIC_HOST);
+    expect(providerHost({ aiProvider: 'anthropic', aiBaseUrl: null }, { ANTHROPIC_BASE_URL: 'not a url' })).toBeNull();
+    // A company's own OpenAI-compatible address is its own, whatever the server's Anthropic address.
+    expect(providerHost({ aiProvider: 'openai-compatible', aiBaseUrl: 'https://llm.example.in/v1' }, { ANTHROPIC_BASE_URL: 'https://proxy.example.in' })).toBe('llm.example.in');
+  });
+
+  it('review 1: money in any text never reaches the model; pay request types are known; dates and counts stay', () => {
+    for (const t of ['Salary advance of ₹50000.00', 'paid Rs. 1,240 last week', 'INR 5 lakh bonus', 'Rs50000', '₹ 1,20,000']) expect((ceiling({ title: t }) as { title: string }).title).toContain(NOT_SHARED);
+    expect((ceiling({ title: 'Salary advance of ₹50000.00' }) as { title: string }).title).not.toMatch(/50000/);
+    expect((ceiling({ title: 'Leave 8-9 Oct 2026, 2 days, request LR-2317' }) as { title: string }).title).toBe('Leave 8-9 Oct 2026, 2 days, request LR-2317');
+    expect((ceiling({ note: 'Rsvp by Friday' }) as { note: string }).note).toBe('Rsvp by Friday');
+    for (const k of ['payroll.loan', 'payroll.one_time', 'payroll.equity_grant', 'payroll.equity_exercise', 'payroll.special_posting', 'payroll.run', 'ats.offer']) expect(PAY_REQUEST.test(k)).toBe(true);
+    for (const k of ['leave.request', 'attendance.regularise', 'expense.claim', 'ats.headcount_plan']) expect(PAY_REQUEST.test(k)).toBe(false);
   });
 
   it('the read tools: the version 1 list only, on the same paths as the app; leave and attendance belong to Time & Leave', () => {

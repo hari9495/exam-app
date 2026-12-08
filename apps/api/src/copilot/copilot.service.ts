@@ -118,7 +118,9 @@ export class CopilotService {
       const conversation = conversationId ? await tx.copilotConversation.findFirst({ where: { id: conversationId, organizationId: c.organizationId, userId: me.userId } }) : null;
       if (conversationId && !conversation) throw new NotFoundException('No such conversation.');
       if (conversation && conversation.turns >= LIMITS.turnsPerConversation) throw new ConflictException(`This conversation has reached ${LIMITS.turnsPerConversation} questions. Start a new one.`);
-      // Atomic: the hour's row goes up only while the hour and the day are under their limits (two tabs cannot both pass).
+      // Atomic: the hour's row goes up only while the hour and the day are under their limits. The person's lock first, so
+      // two turns at once cannot both read the day's sum under the limit (review 4).
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`copilot:${me.userId}`}))`;
       const counted = await tx.$queryRaw<{ turns: number }[]>`
         INSERT INTO copilot_usage AS u (organization_id, user_id, day, hour, turns)
         SELECT ${c.organizationId}::uuid, ${me.userId}::uuid, ${day}::date, ${hour}::smallint, 1
@@ -155,10 +157,13 @@ export class CopilotService {
     if (turn.outcome === 'error' && !turn.credits) await this.giveBack(me, day, hour);
 
     return inCompany(this.tenantPrisma, me, async (tx, c) => {
-      const conversation = prep.conversation ?? (await tx.copilotConversation.create({ data: { organizationId: c.organizationId, userId: me.userId, channel: 'web' } }));
+      // Review 5: deleted or filled (another tab) while this turn ran: the answer goes into a new conversation.
+      // The count goes up in one statement, only below the cap, so two turns at 39 cannot both land in it.
+      const bumped = prep.conversation ? await tx.copilotConversation.updateMany({ where: { id: prep.conversation.id, organizationId: c.organizationId, userId: me.userId, turns: { lt: LIMITS.turnsPerConversation } }, data: { lastAt: new Date(), turns: { increment: 1 } } }) : { count: 0 };
+      const conversation = bumped.count ? { id: prep.conversation!.id } : await tx.copilotConversation.create({ data: { organizationId: c.organizationId, userId: me.userId, channel: 'web', turns: 1 } });
       await tx.copilotMessage.create({ data: { organizationId: c.organizationId, userId: me.userId, conversationId: conversation.id, role: 'user', text: question } });
       const saved = await tx.copilotMessage.create({ data: { organizationId: c.organizationId, userId: me.userId, conversationId: conversation.id, role: 'assistant', text: turn.text, outcome: turn.outcome, credits: turn.credits, tools: turn.calls as unknown as Prisma.InputJsonValue } });
-      const done = await tx.copilotConversation.update({ where: { id: conversation.id }, data: { lastAt: new Date(), turns: { increment: 1 } }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
+      const done = await tx.copilotConversation.findUniqueOrThrow({ where: { id: conversation.id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
       // Section 7: who, the channel, the credits and the tools by name and count; never the question or the answer.
       const byName: Record<string, number> = {};
       for (const t of turn.calls.filter((x) => !x.refused)) byName[t.name] = (byName[t.name] ?? 0) + 1;
@@ -200,8 +205,10 @@ export class CopilotService {
       const checked = tool ? checkArgs(tool.args, s.args) : { error: 'not a tool you may use' };
       if (!tool || 'error' in checked) {
         // Section 6: a tool outside the person's allow-list, or arguments that do not match: refused and counted.
-        calls.push({ name: String(s.name).slice(0, 60), argsHash: '', rows: 0, refused: 'error' in checked ? checked.error : 'refused' });
-        lookups.push({ source: `refusal for ${String(s.name).slice(0, 60)}`, text: `Refused: ${'error' in checked ? checked.error : 'refused'}. Only the listed tools, with their listed arguments.` });
+        // Review 2: the audit keeps a name the model chose only when it is a real tool; anything else is 'unknown'.
+        const name = KNOWN.has(s.name) ? s.name : 'unknown';
+        calls.push({ name, argsHash: '', rows: 0, refused: 'error' in checked ? checked.error : 'refused' });
+        lookups.push({ source: `refusal for ${name}`, text: `Refused: ${'error' in checked ? checked.error : 'refused'}. Only the listed tools, with their listed arguments.` });
         continue;
       }
       try {
@@ -252,6 +259,7 @@ function istHour(now = new Date()) {
 }
 
 const LABEL = new Map(READ_TOOLS.map((t) => [t.name, t.label]));
+const KNOWN = new Set(READ_TOOLS.map((t) => t.name));
 
 function view(c: Prisma.CopilotConversationGetPayload<{ include: { messages: true } }>) {
   return {
