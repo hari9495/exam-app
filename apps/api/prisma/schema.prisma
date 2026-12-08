@@ -1051,6 +1051,8 @@ model Invitation {
   reusedAt               DateTime?               @map("reused_at") @db.Timestamptz(3)
   /// AS-3 (PRC-07): a missed invitation is re-invited once, with a reason (10+ characters, a database check).
   reinvitedAt            DateTime?               @map("reinvited_at") @db.Timestamptz(3)
+  /// When the link was last sent (invite, resend, walk-in re-registration); the walk-in form re-sends at most every 15 minutes.
+  linkSentAt             DateTime?               @default(now()) @map("link_sent_at") @db.Timestamptz(3)
   reinviteReason         String?                 @map("reinvite_reason") @db.VarChar(500)
   exam                   Exam                    @relation(fields: [examId], references: [id], onDelete: Cascade)
   candidate              Candidate               @relation(fields: [candidateId], references: [id], onDelete: Cascade)
@@ -1140,6 +1142,8 @@ model Attempt {
   pausedReason                  String?              @map("paused_reason") @db.VarChar(50)
   pausedDurationMs              Int                  @default(0) @map("paused_duration_ms")
   consentAt                     DateTime?            @map("consent_at") @db.Timestamptz(3)
+  /// Answer 3193: the candidate_consents row (purpose 'proctoring') of this attempt's agreement; the AI reviews need it.
+  proctoringConsentId           String?              @map("proctoring_consent_id") @db.Uuid
   screenShareStartedAt          DateTime?            @map("screen_share_started_at") @db.Timestamptz(3)
   proctoringBypassedAt          DateTime?            @map("proctoring_bypassed_at") @db.Timestamptz(3)
   proctoringBypassedBy          String?              @map("proctoring_bypassed_by") @db.Uuid

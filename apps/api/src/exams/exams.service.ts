@@ -1332,6 +1332,10 @@ export class ExamsService {
         include: { invitation: { include: { candidate: true } }, answers: { include: { question: true } }, proctoringAnalysis: true },
       });
 
+      // Security review (8 Dec 2026, as answer 3195): this queue hands out signed pictures and screenshots, so each
+      // opening is audited once (which exam, never the evidence itself).
+      await AuditService.recordIn(tx, context, { actorUserId: context.userId ?? null, action: 'asmt.evidence.viewed', entityType: 'exam', entityId: examId, metadata: { view: 'pending_grading' } });
+
       const tabActivityRows = await tx.proctoringEvent.findMany({
         where: { attemptId: { in: attempts.map((attempt) => attempt.id) }, eventType: { in: [...TAB_ACTIVITY_EVENT_TYPES] } },
         orderBy: { occurredAt: 'asc' },

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { TenantPrismaService, AiApiKeyResolverService, AiNotConfiguredError, BlobStorageService } from '@exam-platform/shared';
 import { QuotaService } from '../billing/quota.service';
 import { resolveProctoringConfig } from '../attempts/proctoring-config';
+import { proctoringConsentHeld } from '../attempts/proctoring-consent';
 import { GAZE_AI_FLAG } from '../attempts/invitation-exam';
 import { getProctoringEventSeverity } from '../attempts/proctoring-severity';
 import { WebcamVisionClient } from './webcam-vision.client';
@@ -34,6 +35,8 @@ export class WebcamVisionService {
       if (!config.webcamAiAnalysisEnabled) return; // opt-in per exam; also off when webcam is off
 
       const context = { organizationId, isSuperAdmin: false };
+      // Answer 3193: no webcam picture goes to the AI model without the candidate's recorded agreement.
+      if (!(await this.tenantPrisma.forTenant(context, (tx) => proctoringConsentHeld(tx, attempt)))) return;
       const snapshots = await this.tenantPrisma.forTenant(context, (tx) =>
         tx.proctoringEvent.findMany({ where: { attemptId, eventType: 'webcam_snapshot' }, orderBy: { occurredAt: 'asc' } }),
       );

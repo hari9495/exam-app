@@ -93,11 +93,14 @@ export function testFingerprint(exam: {
  * Answer 2008 (legal hold), AS-5: evidence of an attempt is kept while its integrity incident is open, while a verdict
  * other than "cleared" may still be appealed, and while an appeal is open. A Prisma filter on rows that belong to an
  * attempt, used inside AND, written as what may go: no incident, or one decided whose appeal is decided or whose window
- * has closed. (AS-2's stand-in, a result held by hand, is not a legal hold: a bulk release lifted it.)
+ * has closed, and never while the candidate is under legal hold. (AS-2's stand-in, a result held by hand, is not a
+ * legal hold: a bulk release lifted it.)
  */
 export function notOnHold(now: Date) {
   return {
     attempt: {
+      // Answer 3197: nothing of a candidate under legal hold (candidates.legal_hold_at) is deleted.
+      invitation: { candidate: { legalHoldAt: null } },
       OR: [
         { integrityIncident: { is: null } },
         {

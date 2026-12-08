@@ -67,7 +67,7 @@ export class PrivacyService {
         recordings: { frames, deleteOn: frames && last ? new Date(last.getTime() + days * DAY).toISOString() : null },
         face: { kept: faces.length > 0, deleteOn: faces.length && faceAt ? new Date(faceAt.getTime() + days * DAY).toISOString() : null },
         accommodation: { files: acc.length, pending: acc.some((a) => a.status === 'pending'), deleteOn: acc.length && decided ? new Date(decided.getTime() + days * DAY).toISOString() : null },
-        held: await onHold(tx, ids),
+        held: await onHold(tx, who.candidateId, ids),
         request: r ? { status: r.status as 'waiting' | 'done', requestedAt: r.requestedAt.toISOString(), doneAt: r.doneAt?.toISOString() ?? null, dueOn: new Date(r.requestedAt.getTime() + ERASE_WITHIN_DAYS * DAY).toISOString() } : null,
       };
     });
@@ -144,8 +144,12 @@ async function retentionDays(tx: Prisma.TransactionClient, organizationId: strin
   return Number.isInteger(n) ? Math.min(365, Math.max(30, n)) : 30;
 }
 
-/** Legal hold: an undecided incident, an open appeal, or a decided one whose appeal window is still open. */
-export async function onHold(tx: Prisma.TransactionClient, attemptIds: string[], now = new Date()): Promise<boolean> {
+/**
+ * Legal hold: the candidate is under a legal hold (candidates.legal_hold_at, answer 3197), or an undecided incident, an
+ * open appeal, or a decided one whose appeal window is still open.
+ */
+export async function onHold(tx: Prisma.TransactionClient, candidateId: string, attemptIds: string[], now = new Date()): Promise<boolean> {
+  if ((await tx.candidate.count({ where: { id: candidateId, legalHoldAt: { not: null } } })) > 0) return true;
   if (!attemptIds.length) return false;
   const n = await tx.integrityIncident.count({
     where: {

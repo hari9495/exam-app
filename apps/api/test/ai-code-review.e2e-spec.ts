@@ -10,6 +10,7 @@ import { EmailService } from '../src/email/email.service';
 import { PistonClient } from '../../exam-runtime/src/code-execution/piston-client';
 import { CodeReviewClient } from '../../exam-runtime/src/code-review/code-review.client';
 import { asApproved } from './fixtures/approved-question';
+import { consentBody } from './fixtures/consent';
 
 describe('AI Code Review flow', () => {
   let adminApp: INestApplication;
@@ -138,7 +139,7 @@ describe('AI Code Review flow', () => {
     const token = inviteResponse.body.created[0].token;
 
     const accessToken = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token }).expect(200)).body.accessToken;
-    const startResponse = await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${accessToken}`).send({ consent: true }).expect(201);
+    const startResponse = await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${accessToken}`).send({ ...(await consentBody(runtimeHttp, accessToken)) }).expect(201);
     const attemptId = startResponse.body.id;
 
     await request(runtimeHttp)

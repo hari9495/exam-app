@@ -1488,6 +1488,10 @@ export interface AttemptPreview {
     proctoring: ExamProctoringConfig;
     /** AS-2 (answer 2008): how long the company keeps recordings, clips and face data (30 to 365 days). */
     evidenceRetentionDays?: number;
+    /** Answer 3193: what the candidate agrees to, row by row (built by the server and stored with the agreement). */
+    consentRows: { what: string; how: string; on: boolean }[];
+    /** sha256 of the rows' text, sent back with the agreement (Start refuses with 409 when it changed). */
+    consentHash?: string;
   };
   schedulingWindowState: 'not_open' | 'open' | 'closed' | null;
   sections: AttemptSectionSummary[];

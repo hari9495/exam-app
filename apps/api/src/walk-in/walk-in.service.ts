@@ -4,7 +4,7 @@ import { PrismaService, TenantPrismaService, AuditService, BlobStorageService } 
 import { IntegrationEventsService } from '../integrations/integration-events.service';
 import { EmailService } from '../email/email.service';
 import { PipelineService } from '../pipeline/pipeline.service';
-import { buildAssessmentEmailHtml, generateToken, resolveInvitationExpiry, EMAIL_LOGO_SAS_TTL_MS } from '../invitations/invitations.service';
+import { buildAssessmentEmailHtml, generateToken, hashInvitationToken, resolveInvitationExpiry, EMAIL_LOGO_SAS_TTL_MS } from '../invitations/invitations.service';
 import { RegisterWalkInDto } from './dto/register-walk-in.dto';
 import { resolveConsentStamp } from '../common/consent-check';
 import { ineligibleReason, missingFields, readCampus, type CampusSettings } from '../assessments/campus/campus-rules';
@@ -55,6 +55,10 @@ export interface WalkInExamOption {
   durationMinutes: number;
   walkInListed: boolean;
 }
+
+
+/** The walk-in form sends a new link to an already-invited email at most this often (security review, 8 Dec 2026). */
+const REISSUE_GAP_MS = 15 * 60 * 1000;
 
 @Injectable()
 export class WalkInService {
@@ -239,6 +243,10 @@ export class WalkInService {
         where: { examId: exam.id, candidateId: candidate.id, status: 'invited', expiresAt: { gt: new Date() } },
       });
       if (liveInvitation) {
+        // Security review (8 Dec 2026): registering again with an invited email gets a new link, emailed only to the
+        // address on file (as a resend); the old link stops working. At most once in 15 minutes, so a stranger
+        // re-posting the form cannot keep killing a real candidate's link. The page's answer is the same either way.
+        const raw = await this.reissueLink(tx, liveInvitation);
         // Decision: a live invitation created before the drive started gets stamped too, so it
         // shows up under the drive's numbers -- it's still the same walk-in kiosk registration,
         // just re-hitting an unexpired token. An invitation already stamped (from an earlier
@@ -249,16 +257,18 @@ export class WalkInService {
             data: { driveSessionId: liveSession.id },
           });
           await this.linkRegistrant(tx, registrantId, updated.id);
-          return { invitation: updated, exam, candidate, isNewCandidate };
+          return { invitation: updated, raw, exam, candidate, isNewCandidate };
         }
         await this.linkRegistrant(tx, registrantId, liveInvitation.id);
-        return { invitation: liveInvitation, exam, candidate, isNewCandidate };
+        return { invitation: liveInvitation, raw, exam, candidate, isNewCandidate };
       }
+      // Answer 3201: the raw token is only emailed; the database keeps its hash.
+      const raw = generateToken();
       const created = await tx.invitation.create({
         data: {
           examId: exam.id,
           candidateId: candidate.id,
-          token: generateToken(),
+          token: hashInvitationToken(raw),
           expiresAt: resolveInvitationExpiry(exam),
           source: 'walk_in',
           // The walk-in link email below is a courtesy side channel (the candidate is
@@ -270,13 +280,13 @@ export class WalkInService {
         },
       });
       await this.linkRegistrant(tx, registrantId, created.id);
-      return { invitation: created, exam, candidate, isNewCandidate };
+      return { invitation: created, raw, exam, candidate, isNewCandidate };
     });
     if ('ineligible' in outcome && outcome.ineligible) {
       // Registered, not invited: the student hears why only when the drive says so.
       return { token: null, eligible: false, reason: outcome.ineligible.tell ? outcome.ineligible.reason : null };
     }
-    const { invitation, exam, candidate, isNewCandidate } = outcome;
+    const { invitation, raw, exam, candidate, isNewCandidate } = outcome;
 
     await this.audit.record(context, {
       actorUserId: null,
@@ -307,11 +317,30 @@ export class WalkInService {
     // The candidate registers from whatever device is at the walk-in kiosk (often a phone via
     // QR scan), which can't run the exam UI -- always emailing the link, instead of returning
     // it for an immediate same-device redirect, lets them open it later on a proper device.
-    this.dispatchWalkInEmail(org.id, exam, invitation, candidate).catch((error) =>
-      this.logger.error(`Failed to dispatch walk-in email for invitation ${invitation.id}`, error as Error),
-    );
+    if (raw) {
+      this.dispatchWalkInEmail(org.id, exam, raw, candidate).catch((error) =>
+        this.logger.error(`Failed to dispatch walk-in email for invitation ${invitation.id}`, error as Error),
+      );
+    }
 
-    return { token: invitation.token };
+    // Security review (8 Dec 2026): this endpoint is public, so the link is never in the answer (it goes by email
+    // only), and a new and an already-invited email get the same answer.
+    return { token: null };
+  }
+
+  /**
+   * A new link for an existing invitation (the old one stops working); the raw token goes only to the email on file.
+   * Null (nothing changes, nothing is sent) when a link went out less than REISSUE_GAP_MS ago; the conditional update
+   * keeps two registrations at the same moment to one new link.
+   */
+  private async reissueLink(tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0], invitation: { id: string }, now = new Date()): Promise<string | null> {
+    const raw = generateToken();
+    const due = new Date(now.getTime() - REISSUE_GAP_MS);
+    const res = await tx.invitation.updateMany({
+      where: { id: invitation.id, OR: [{ linkSentAt: null }, { linkSentAt: { lte: due } }] },
+      data: { token: hashInvitationToken(raw), linkSentAt: now },
+    });
+    return res.count ? raw : null;
   }
 
   private async linkRegistrant(tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0], registrantId: string | null, invitationId: string) {
@@ -321,10 +350,10 @@ export class WalkInService {
   private async dispatchWalkInEmail(
     organizationId: string,
     exam: { title: string; durationMinutes: number; schedulingEnabled: boolean; availabilityWindowStart: Date | null },
-    invitation: Invitation,
+    rawToken: string,
     candidate: Candidate,
   ): Promise<void> {
-    const link = `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/start?token=${invitation.token}`;
+    const link = `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/start?token=${rawToken}`;
     const organization = await this.prisma.organization.findUnique({
       where: { id: organizationId },
       select: { logoPath: true, name: true },

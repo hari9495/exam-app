@@ -6,6 +6,7 @@ import { bootAdminApp, bootRuntimeApp } from './dual-app';
 import { PrismaService, TenantPrismaService } from '@exam-platform/shared';
 import { EmailService } from '../src/email/email.service';
 import { asApproved } from './fixtures/approved-question';
+import { consentBody } from './fixtures/consent';
 
 // Assessments AS-3 (answers 2001, 2013), end to end against the real database (forced RLS, the app role):
 //   PRC-32 an earlier result on the same test may be used instead of a new one, within the company's months; the
@@ -80,7 +81,7 @@ describe('Assessments AS-3: hiring delivery', () => {
     const first = await invite('adminA', ids.examA!, ids.c1!);
     ids.inv1 = first.id;
     const ct1 = await signIn(first.token);
-    await cand(ct1, 'post', '/attempt/start').send({ consent: true }).expect(201);
+    await cand(ct1, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, ct1)) }).expect(201);
     await cand(ct1, 'post', '/attempt/submit').expect(201);
     ids.att1 = (await inOrg(org.A.id, (tx) => tx.attempt.findFirstOrThrow({ where: { invitationId: first.id } }))).id;
   }, 300_000);
@@ -121,7 +122,7 @@ describe('Assessments AS-3: hiring delivery', () => {
       expect((await cand(ids.ct2, 'post', '/attempt/reuse').send({ attemptId: ids.att1, agree: true }).expect(201)).body.reused).toBeTruthy();
       const inv = await inOrg(org.A.id, (tx) => tx.invitation.findUniqueOrThrow({ where: { id: second.id } }));
       expect([inv.status, inv.reusedAttemptId]).toEqual(['reused', ids.att1]);
-      await cand(ids.ct2, 'post', '/attempt/start').send({ consent: true }).expect(400);
+      await cand(ids.ct2, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, ids.ct2)) }).expect(400);
       expect(await inOrg(org.A.id, (tx) => tx.auditLog.count({ where: { action: 'invitation.result_reused', entityId: second.id } }))).toBe(1);
     });
 

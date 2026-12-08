@@ -33,6 +33,8 @@ import { runnerSetting } from './runner-settings';
 import { StartAttemptDto } from './dto/start-attempt.dto';
 import { getProctoringEventSeverity, isStrikeWorthy } from './proctoring-severity';
 import { resolveProctoringConfig, isSignalEnabled, isProctoringBypassActive, ExamProctoringConfig } from './proctoring-config';
+import { sebStartToken } from '../candidate-auth/invitation-token';
+import { aiReviewerOf, consentHash, consentRows, consentText, proctoringConsentHeld, proctoringNotice, recordProctoringConsent, type ConsentRow } from './proctoring-consent';
 import { invitationExam } from './invitation-exam';
 import { ReportProctoringEventDto } from './dto/report-proctoring-event.dto';
 import { shuffle } from './shuffle';
@@ -136,6 +138,10 @@ interface AttemptPreviewResponse {
     proctoring: ExamProctoringConfig;
     /** AS-2 (answer 2008): how long the company keeps recordings, clips and face data, told before consent. */
     evidenceRetentionDays: number;
+    /** Answer 3193: what the candidate agrees to, row by row; the same text is stored with the agreement. */
+    consentRows: ConsentRow[];
+    /** sha256 of the rows' text; Start refuses (CONSENT_CHANGED) when it no longer matches. */
+    consentHash: string;
   };
   schedulingWindowState: 'not_open' | 'open' | 'closed' | null;
   sections: AttemptSectionSummary[];
@@ -448,6 +454,7 @@ export class AttemptService {
             availabilityWindowEnd: exam.availabilityWindowEnd,
             proctoring: resolveProctoringConfig(exam),
             evidenceRetentionDays: await evidenceRetentionDays(tx, organizationId),
+            ...(await this.consentFor(tx, organizationId, exam)),
           },
           schedulingWindowState: this.getSchedulingWindowState(exam),
           sections: sections.map((section) => ({
@@ -650,7 +657,7 @@ export class AttemptService {
     // Lockdown gate, before any attempt row exists: the request must carry the ConfigKey hash
     // only SEB running OUR generated config can produce (see packages/shared/src/seb). Checked
     // outside the transaction -- pure hashing, no I/O.
-    this.enforceSebLockdown(exam, invitation.token, seb);
+    this.enforceSebLockdown(exam, invitation, seb);
 
     // Hard quota: block STARTING a new proctored attempt when the org has exhausted its monthly
     // proctoring minutes. Never checked mid-exam -- a candidate already testing is never interrupted.
@@ -667,7 +674,13 @@ export class AttemptService {
       }
     }
 
-    return this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: false }, async (tx) => {
+    // Answer 3193: the agreement is kept with the exact rows the candidate was shown. The notice is found or made in its
+    // own short transactions first, so many candidates starting at once share one notice instead of clashing in Start's.
+    const tenant = { organizationId, isSuperAdmin: false };
+    const consented = dto.consent === true ? await this.tenantPrisma.forTenant(tenant, async (tx) => consentText(await this.consentRowsFor(tx, organizationId, exam))) : null;
+    const notice = consented === null ? null : await proctoringNotice((fn) => this.tenantPrisma.forTenant(tenant, fn), organizationId, consented);
+
+    return this.tenantPrisma.forTenant(tenant, async (tx) => {
       const existing = await tx.attempt.findUnique({ where: { invitationId: invitation.id } });
       if (existing) {
         return { id: existing.id, status: existing.status };
@@ -675,9 +688,16 @@ export class AttemptService {
 
       await this.enforceIpRestriction(exam, organizationId, invitation.id, clientIp, 'start');
 
-      if (dto.consent !== true) {
+      if (consented === null || notice === null) {
         throw new BadRequestException('You must consent to exam monitoring before starting.');
       }
+      // The text changed since the page was shown (say the company changed its AI provider): show the new text first.
+      // A monitored test also needs the fingerprint: without it nothing proves which text the candidate saw.
+      const proctored = resolveProctoringConfig(exam).enableAntiCheating;
+      if ((dto.consentHash === undefined && proctored) || (dto.consentHash !== undefined && dto.consentHash !== consentHash(consented))) {
+        throw new ConflictException({ code: 'CONSENT_CHANGED', message: 'What this test records has changed. Read it again and agree to start.' });
+      }
+      const proctoringConsentId = await recordProctoringConsent(tx, organizationId, invitation.candidateId, notice);
       // AS-3 (answer 2013): this invitation uses an earlier result; taking the test again means withdrawing that first.
       if (invitation.status === 'reused') {
         throw new BadRequestException('You chose to use your earlier result. To take the test again, withdraw that choice first.');
@@ -751,6 +771,7 @@ export class AttemptService {
           optionOrderJson,
           deviceFingerprint: dto.deviceFingerprint,
           consentAt: new Date(),
+          proctoringConsentId,
         },
       });
       this.monitoringGateway.emitAttemptStatus(exam.id, {
@@ -1456,23 +1477,24 @@ export class AttemptService {
     if (!exam.enableAntiCheating || !exam.lockdownRequired) {
       throw new BadRequestException('This exam does not require Safe Exam Browser');
     }
-    return { plistXml: buildSebConfig({ startUrl: this.sebStartUrl(invitation.token) }).plistXml };
+    return { plistXml: buildSebConfig({ startUrl: this.sebStartUrl(invitation) }).plistXml };
   }
 
-  private sebStartUrl(invitationToken: string): string {
-    return `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/start?token=${invitationToken}`;
+  /** Answer 3201: the stored link token is a hash, so the SEB start link carries its own signed token. */
+  private sebStartUrl(invitation: { id: string; resendCount: number }): string {
+    return `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/start?token=${sebStartToken(invitation)}`;
   }
 
   private enforceSebLockdown(
     exam: { enableAntiCheating: boolean; lockdownRequired: boolean },
-    invitationToken: string,
+    invitation: { id: string; resendCount: number },
     seb?: SebRequestContext,
   ): void {
     if (!exam.enableAntiCheating || !exam.lockdownRequired) {
       return;
     }
     const expected = seb
-      ? requestConfigKeyHash(seb.requestUrl, buildSebConfig({ startUrl: this.sebStartUrl(invitationToken) }).configKey)
+      ? requestConfigKeyHash(seb.requestUrl, buildSebConfig({ startUrl: this.sebStartUrl(invitation) }).configKey)
       : undefined;
     if (!seb?.configKeyHash || seb.configKeyHash.toLowerCase() !== expected) {
       // Not secret material: the hash derives from a config the candidate already holds.
@@ -1508,6 +1530,8 @@ export class AttemptService {
       if (!proctoring.screenCaptureEnabled || attempt.status !== 'in_progress') {
         return null;
       }
+      // Answer 3193: no screenshot goes to the AI model without the candidate's recorded agreement.
+      if (!(await proctoringConsentHeld(tx, attempt))) return null;
       return attempt;
     });
     if (!phase1) {
@@ -2161,6 +2185,22 @@ export class AttemptService {
     }
     const exam = invitationExam(invitation.exam, invitation);
     return { organizationId: exam.organizationId, exam, invitation };
+  }
+
+  /** The rows and their fingerprint, sent back with consent at Start. */
+  private async consentFor(tx: Prisma.TransactionClient, organizationId: string, exam: Parameters<typeof resolveProctoringConfig>[0]) {
+    const consentRows = await this.consentRowsFor(tx, organizationId, exam);
+    return { consentRows, consentHash: consentHash(consentText(consentRows)) };
+  }
+
+  /** Answer 3193: the consent rows for this test, naming the company's AI provider and whether faces are matched. */
+  private async consentRowsFor(tx: Prisma.TransactionClient, organizationId: string, exam: Parameters<typeof resolveProctoringConfig>[0]): Promise<ConsentRow[]> {
+    // organizations has no row security (the AI key resolver reads it the same way).
+    const org = await tx.organization.findUnique({ where: { id: organizationId }, select: { aiProvider: true, aiBaseUrl: true } });
+    // Nothing goes to an AI model when the company has none set up. Any lookup error fails closed: no AI row, so the
+    // agreement does not name AI review and proctoringConsentHeld keeps everything from AI later too.
+    const aiReady = await this.aiApiKeyResolver.resolve(organizationId).then(() => true, () => false);
+    return consentRows(resolveProctoringConfig(exam), aiReady ? aiReviewerOf(org) : null, this.faceEmbedder.isAvailable());
   }
 
   private async getOrganizationBranding(

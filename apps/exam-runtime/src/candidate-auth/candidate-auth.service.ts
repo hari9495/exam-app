@@ -6,6 +6,7 @@ import { PrismaService, hashRefreshToken, isLegacyArgon2Hash, refreshTokenMatche
 import { TenantPrismaService } from '@exam-platform/shared';
 import { AuditService, isIpAllowed, isOrganizationActive } from '@exam-platform/shared';
 import { MonitoringGateway } from '../monitoring/monitoring.gateway';
+import { hashInvitationToken, sebStartTokenValid, sebTokenInvitationId } from './invitation-token';
 
 type PrismaClientOrTransaction = PrismaService | Prisma.TransactionClient;
 
@@ -26,7 +27,12 @@ export class CandidateAuthService {
 
   async redeem(token: string, clientIp: string): Promise<CandidateTokenPair> {
     // The link's token is the only thing known before sign-in: a system lookup across companies (AS-0, forced RLS).
-    const invitation = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) => tx.invitation.findUnique({ where: { token } }));
+    // Answer 3201: only the token's hash is stored; a Safe Exam Browser start link carries its own signed token.
+    const sebInvitationId = sebTokenInvitationId(token);
+    const found = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) =>
+      sebInvitationId ? tx.invitation.findUnique({ where: { id: sebInvitationId } }) : tx.invitation.findUnique({ where: { token: hashInvitationToken(token) } }),
+    );
+    const invitation = found && (!sebInvitationId || sebStartTokenValid(token, found)) ? found : null;
     if (!invitation) {
       throw new NotFoundException('This invitation link is invalid');
     }

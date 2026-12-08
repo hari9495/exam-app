@@ -6,6 +6,7 @@ import { bootAdminApp, bootRuntimeApp } from './dual-app';
 import { PrismaService, TenantPrismaService } from '@exam-platform/shared';
 import { EmailService } from '../src/email/email.service';
 import { asApproved } from './fixtures/approved-question';
+import { consentBody } from './fixtures/consent';
 
 // Assessments AS-4b (answer 2011), end to end against the real database (forced RLS, the app role):
 //   PRC-23 a candidate asks for help before the test, with evidence checked by its first bytes; one open request;
@@ -149,7 +150,7 @@ describe('Assessments AS-4b: accommodations and connectivity credit', () => {
     it('negative: once the test has started, asking is refused and extra time can no longer be approved (the rest can)', async () => {
       const c = await candidate();
       await cand(c.ct, 'post', '/attempt/accommodation').send({ kinds: ['time', 'font'], extraTimePercent: 25 }).expect(201);
-      await cand(c.ct, 'post', '/attempt/start').send({ consent: true }).expect(201);
+      await cand(c.ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, c.ct)) }).expect(201);
       await cand(c.ct, 'post', '/attempt/accommodation').send({ kinds: ['reader'] }).expect(409);
       const id = (await inOrg(org.A.id, (tx) => tx.accommodationRequest.findFirstOrThrow({ where: { invitationId: c.invitation } }))).id;
       await api('writer', 'post', `/asmt/accommodations/${id}/decide`).send({ approvedKinds: ['time', 'font'], extraTimePercent: 25 }).expect(409);
@@ -174,7 +175,7 @@ describe('Assessments AS-4b: accommodations and connectivity credit', () => {
 
     it('20 minutes offline: 10 given back (the default cap), the rest waits for a person', async () => {
       const c = await candidate();
-      await cand(c.ct, 'post', '/attempt/start').send({ consent: true }).expect(201);
+      await cand(c.ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, c.ct)) }).expect(201);
       const a = await inOrg(org.A.id, (tx) => tx.attempt.findFirstOrThrow({ where: { invitationId: c.invitation } }));
       Object.assign(ids, { att: a.id, attCt: c.ct, paused0: String(a.pausedDurationMs) });
       await offlineFor(a.id, 20 * MIN);
@@ -217,7 +218,7 @@ describe('Assessments AS-4b: accommodations and connectivity credit', () => {
 
     it('negative: within the cap nothing waits for a person', async () => {
       const c = await candidate();
-      await cand(c.ct, 'post', '/attempt/start').send({ consent: true }).expect(201);
+      await cand(c.ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, c.ct)) }).expect(201);
       const a = await inOrg(org.A.id, (tx) => tx.attempt.findFirstOrThrow({ where: { invitationId: c.invitation } }));
       await offlineFor(a.id, 3 * MIN);
       await cand(c.ct, 'get', '/attempt/current').expect(200);

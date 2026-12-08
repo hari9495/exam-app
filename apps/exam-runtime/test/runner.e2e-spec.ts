@@ -11,6 +11,7 @@ import { RUNNER_SETTINGS } from '../src/attempts/runner-settings';
 import { IntegrityNarrativeClient } from '../src/integrity/integrity-narrative.client';
 import { ProctoringRiskClient } from '../src/proctoring-analysis/proctoring-risk.client';
 import { asApproved } from '../../api/test/fixtures/approved-question';
+import { consentBody } from '../../api/test/fixtures/consent';
 
 // Assessments AS-4a (PRC-26, PRC-27), against the real database on a throwaway company: the version each answer saw
 // (answer 2122), answers kept on the device (an older copy never wins), time given back for a lost connection (capped by
@@ -79,7 +80,7 @@ describe('Designed runner (AS-4a)', () => {
     const c = (await request(adminHttp).post('/api/v1/candidates').set('Authorization', `Bearer ${recruiter}`).send({ email: `${name}-${run}@runner.test`, name }).expect(201)).body;
     const inv = (await request(adminHttp).post(`/api/v1/exams/${examId}/invitations`).set('Authorization', `Bearer ${recruiter}`).send({ candidateIds: [c.id] }).expect(201)).body;
     const token = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: inv.created[0].token }).expect(200)).body.accessToken as string;
-    const attemptId = (await as(token, 'post', '/attempt/start').send({ consent: true }).expect(201)).body.id as string;
+    const attemptId = (await as(token, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, token)) }).expect(201)).body.id as string;
     return { token, attemptId };
   }
 

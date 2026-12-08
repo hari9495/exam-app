@@ -633,7 +633,9 @@ function SampleConsent({ minor = false, noFace = false, keystroke = true, declin
   const ok = rec && (noFace || bio) && (!minor || guardian);
   const rows: [string, string, boolean][] = [
     ['Camera', noFace ? 'Recorded for the reviewer. No face analysis runs.' : 'Recorded at low quality; face checks every few minutes', true],
-    ['Screen', 'Your whole screen, at a low frame rate', true],
+    ['Screen', 'Screenshots of your whole screen about every minute, and when a rule is broken', true],
+    // Answer 3193: whenever pictures or screenshots go to an AI model, say so, name it and where it runs.
+    ['AI review', 'Your webcam pictures and screenshots and your activity during the test (the browser and code editor activity below) are checked by an AI model from Anthropic (United States). A person reviews every flag before anything is decided.', true],
     ['Microphone', 'Recorded; only moments with a second voice are reviewed. No speech-to-text of your room.', true],
     ['Phone camera', 'Not used for this test', false],
     ['ID document', 'Photo checked against your face; we keep the type, the last 4 characters and the result', true],

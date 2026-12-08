@@ -25,9 +25,11 @@ describe('WebcamVisionService', () => {
     faceEnrolmentPolicy: 'retry_then_allow',
   };
 
-  function tenantWith(exam: Record<string, unknown>, snapshots: unknown[], sinks: { create: jest.Mock; usage: jest.Mock }) {
+  function tenantWith(exam: Record<string, unknown>, snapshots: unknown[], sinks: { create: jest.Mock; usage: jest.Mock }, consent: { id: string; noticeId?: string } | null = { id: 'c1', noticeId: 'n1' }, proctoringConsentId: string | null = 'c1') {
     const tx = {
-      attempt: { findUnique: jest.fn().mockResolvedValue({ id: 'a1', startedAt: new Date(), proctoringBypassedAt: null, proctoringBypassRevokedAt: null, invitation: { exam } }) },
+      attempt: { findUnique: jest.fn().mockResolvedValue({ id: 'a1', startedAt: new Date(), proctoringBypassedAt: null, proctoringBypassRevokedAt: null, proctoringConsentId, invitation: { exam } }) },
+      candidateConsent: { findFirst: jest.fn().mockResolvedValue(consent) },
+      consentNotice: { findFirst: jest.fn().mockResolvedValue({ text: 'Camera: x\nAI review: checked by an AI model' }) },
       proctoringEvent: { findMany: jest.fn().mockResolvedValue(snapshots), create: sinks.create },
       aiCreditUsage: { create: sinks.usage },
     };
@@ -70,6 +72,25 @@ describe('WebcamVisionService', () => {
     await service.analyze('a1');
     expect(sinks.usage).toHaveBeenCalled();
     expect(sinks.create).not.toHaveBeenCalled();
+  });
+
+  // Answer 3193: no picture goes to the AI model without the candidate's recorded agreement.
+  it('sends nothing to the AI model when the attempt has no recorded proctoring consent', async () => {
+    const sinks = { create: jest.fn(), usage: jest.fn() };
+    tenantWith(examBase, snaps, sinks, null, null);
+
+    await service.analyze('a1');
+    expect(client.analyze).not.toHaveBeenCalled();
+    expect(sinks.usage).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing to the AI model when the consent was withdrawn (no live row)', async () => {
+    const sinks = { create: jest.fn(), usage: jest.fn() };
+    const tx = tenantWith(examBase, snaps, sinks, null, 'c1');
+
+    await service.analyze('a1');
+    expect(tx.candidateConsent.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'c1', purpose: 'proctoring', withdrawnAt: null } }));
+    expect(client.analyze).not.toHaveBeenCalled();
   });
 
   it('does nothing when the exam has not opted into webcam AI analysis', async () => {

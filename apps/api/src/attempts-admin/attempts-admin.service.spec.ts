@@ -62,11 +62,33 @@ describe('AttemptsAdminService', () => {
   });
 
   describe('listProctoringEvents', () => {
-    it('throws NotFoundException when the attempt is not in the caller organization', async () => {
+    let recordIn: jest.SpyInstance;
+    beforeEach(() => {
+      recordIn = jest.spyOn(AuditService, 'recordIn').mockResolvedValue(undefined);
+    });
+    afterEach(() => recordIn.mockRestore());
+
+    it('throws NotFoundException when the attempt is not in the caller organization, and audits nothing', async () => {
       const tx = { attempt: { findFirst: jest.fn().mockResolvedValue(null) } };
       tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
 
       await expect(service.listProctoringEvents(context, 'attempt-1')).rejects.toThrow(NotFoundException);
+      expect(recordIn).not.toHaveBeenCalled();
+    });
+
+    // Answer 3195: the log hands out signed webcam pictures and screenshots; each opening is audited.
+    it('writes an evidence-viewed audit row in the same transaction when the log is opened', async () => {
+      const tx = {
+        attempt: { findFirst: jest.fn().mockResolvedValue({ id: 'attempt-1', examId: 'exam-1' }) },
+        proctoringEvent: { findMany: jest.fn().mockResolvedValue([]) },
+      };
+      tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
+
+      await service.listProctoringEvents({ ...context, userId: 'user-9' }, 'attempt-1');
+
+      expect(recordIn).toHaveBeenCalledWith(tx, expect.anything(), {
+        actorUserId: 'user-9', action: 'asmt.evidence.viewed', entityType: 'attempt', entityId: 'attempt-1', metadata: { view: 'proctoring_log', examId: 'exam-1' },
+      });
     });
 
     it('returns the ordered proctoring events for an owned attempt, unchanged when there is no metadata', async () => {

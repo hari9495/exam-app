@@ -11,6 +11,7 @@ import { markSteppedUp } from './fixtures/step-up';
 import { openIncidentIfFlagged } from '../../exam-runtime/src/integrity/integrity-analysis.service';
 import { FaceVerificationService } from '../../exam-runtime/src/face/face-verification.service';
 import { ProctoringRetentionService } from '../src/proctoring-retention/proctoring-retention.service';
+import { consentBody } from './fixtures/consent';
 
 // Assessments AS-5 part 1 (answers 2006, 2008, 2012), end to end against the real database (forced RLS, the app role):
 //   the analysis opens an incident for a flagged attempt and the candidate's result is held;
@@ -50,7 +51,7 @@ describe('Assessments AS-5: integrity review and appeals', () => {
     const c = (await api('adminA', 'post', '/candidates').send({ email: `r-${randomUUID().slice(0, 8)}@as5.test`, name: 'Ravi' }).expect(201)).body.id;
     const inv = (await api('adminA', 'post', `/exams/${exam}/invitations`).send({ candidateIds: [c] }).expect(201)).body.created[0];
     const ct = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: inv.token }).expect(200)).body.accessToken as string;
-    const attemptId = (await cand(ct, 'post', '/attempt/start').send({ consent: true }).expect(201)).body.id as string;
+    const attemptId = (await cand(ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, ct)) }).expect(201)).body.id as string;
     return { attemptId, ct };
   };
 
@@ -63,7 +64,7 @@ describe('Assessments AS-5: integrity review and appeals', () => {
     const c = (await api('adminA', 'post', '/candidates').send({ email: `c-${randomUUID().slice(0, 8)}@as5.test`, name: 'Asha' }).expect(201)).body.id;
     const inv = (await api('adminA', 'post', `/exams/${exam}/invitations`).send({ candidateIds: [c] }).expect(201)).body.created[0];
     const ct = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: inv.token }).expect(200)).body.accessToken as string;
-    const attemptId = (await cand(ct, 'post', '/attempt/start').send({ consent: true }).expect(201)).body.id as string;
+    const attemptId = (await cand(ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, ct)) }).expect(201)).body.id as string;
     await cand(ct, 'post', '/attempt/submit').send({}).expect(201);
     return { attemptId, ct };
   };
@@ -396,7 +397,7 @@ describe('Assessments AS-5: integrity review and appeals', () => {
       const c = (await api('adminA', 'post', '/candidates').send({ email: `rep-${randomUUID().slice(0, 8)}@as5.test`, name }).expect(201)).body.id;
       const inv = (await api('adminA', 'post', `/exams/${exam}/invitations`).send({ candidateIds: [c] }).expect(201)).body.created[0];
       const ct = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: inv.token }).expect(200)).body.accessToken as string;
-      const attemptId = (await cand(ct, 'post', '/attempt/start').send({ consent: true }).expect(201)).body.id as string;
+      const attemptId = (await cand(ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, ct)) }).expect(201)).body.id as string;
       await cand(ct, 'post', '/attempt/submit').send({}).expect(201);
       return attemptId;
     };
