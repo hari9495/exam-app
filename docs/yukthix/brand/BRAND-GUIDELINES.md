@@ -87,7 +87,7 @@
 | Analytics | **YukthiX Analytics** | Included with every product; named only when sold as a capability |
 | Whole platform | **YukthiX** (or "the YukthiX platform") | Never "YukthiX HR Suite" in public copy; that is the internal project name |
 
-**New products (founder, 8 Dec 2026, Q5a):** every new product follows the same rule: YukthiX plus one plain word, preferably a verb for what it does for you (Hire, Assess). Planned: **YukthiX Write** (writing assistant) and **YukthiX Speak** (voice typing; or YukthiX Voice), both to be reserved after a trademark check. No invented sub-brand names. YukthiX HR stays as it is: buyers search for "HR software". Each product gets an icon from the logo family rule (3.1a).
+**New products (founder, 8 Dec 2026, Q5a):** every new product follows the same rule: YukthiX plus one plain word, preferably a verb for what it does for you (Hire, Assess). Planned: **YukthiX Write** (writing assistant) and **YukthiX Speak** (voice typing; or YukthiX Voice), both to be reserved after a trademark check. No invented sub-brand names. YukthiX HR stays as it is: buyers search for "HR software". Each product gets an icon from the logo family rule (decision Q7a).
 
 Rules: the product name is always the two words together ("YukthiX Hire", never "Hire" alone in public copy). Descriptors stay in English in every language. Other named things:
 - Partner programme: **YukthiX Partners**; badge: **YukthiX Verified Partner**.
