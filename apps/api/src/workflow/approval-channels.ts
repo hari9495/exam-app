@@ -5,7 +5,7 @@ import { hkdfSync } from 'crypto';
 import { TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { Tx } from '../org-structure/org-structure.service';
 
-// SD-2.06 (US-G-043, US-E-282): approve from a Teams or Slack card or a phone push. Each card carries a link with a
+// SD-2.06 (US-G-043, US-E-282, YX-NTF-16): approve from a Teams or Slack card or a phone push. Each card carries a link with a
 // signed, single-use, short-lived action token bound to one approval task and one person. Opening the link (GET) never
 // decides anything (chat apps open links to preview them); the person presses Approve or Not approve on our page, and
 // the decision runs through the same P03 engine as the Approvals inbox, logged with the channel. Sensitive requests

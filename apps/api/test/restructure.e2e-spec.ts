@@ -244,7 +244,7 @@ describe('People: restructure and continuity (PPL-09, PPL-10)', () => {
     expect(out.checks.find((c: { id: string }) => c.id === 'approvals').title).toMatch(/^\d+ approvals? and \d+ cases? will move with them$/);
   });
 
-  it('merge: approved once by someone else; each person moves on their own and a failure keeps its reason', async () => {
+  it('YX-ORG-22: merge: approved once by someone else; each person moves on their own and a failure keeps its reason', async () => {
     const { id } = (await api('hrA', 'post', '/people/restructures').send(merge({ draftId: ids.draft, letterType: 'transfer' })).expect(201)).body;
     // A sent plan deletes its draft.
     await api('hrA', 'get', `/people/restructures/drafts/${ids.draft}`).expect(404);

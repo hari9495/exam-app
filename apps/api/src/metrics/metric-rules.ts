@@ -10,6 +10,7 @@ export { monthEnds };
 
 /** Answer 3074: never below 5; a company may raise it (Settings › Directory & privacy). */
 export const MIN_GROUP_FLOOR = 5;
+// YX-SEC-14: groups under the company minimum (never below 5) are hidden in analytics and exports.
 export const minGroupOf = (setting: string | null | undefined) => Math.max(MIN_GROUP_FLOOR, Number(setting) || MIN_GROUP_FLOOR);
 
 /** Answer check 3103 review: a company-wide unfiltered result shows every month (it is the company's own figure, at any

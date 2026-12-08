@@ -229,7 +229,7 @@ describe('Hiring HIR-05 candidate record', () => {
       expect((await api('peopleRecruiter', 'get', `/hiring/candidates/${ids.fatima}`).expect(200)).body.exEmployee).toEqual({ level: 'flag', exitDate: null, exitType: null, rehireEligible: null, rehireReason: null, exitCaseId: null, version: null });
     });
 
-    it('HR with the exit keys: exit date, type and rehire eligibility, and may clear the flag on the exit record', async () => {
+    it('YX-LC-10: HR with the exit keys: exit date, type and rehire eligibility, and may clear the flag on the exit record', async () => {
       const ex = (await api('hrExit', 'get', `/hiring/candidates/${ids.fatima}`).expect(200)).body.exEmployee;
       expect(ex).toMatchObject({ level: 'rehire', exitType: 'Absconding', rehireEligible: false, exitCaseId: ids.exit, version: expect.any(Number) });
       expect(ex.exitDate.slice(0, 10)).toBe(addDays(today, -10));

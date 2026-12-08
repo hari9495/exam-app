@@ -445,7 +445,7 @@ describe('Payroll batch 5g (off-cycle, arrears, F&F)', () => {
     await api('payAdmin', 'post', `/payroll/arrears-worksheets/${a.id}/cancel`).send({ reason: 'Out of date: drafted again later' }).expect(200);
   });
 
-  it('E3: a back-dated raise drafts arrears by itself (once, by who asked, switched-on components only); a re-draft keeps confirmed bases', async () => {
+  it('YX-ORG-10: E3: a back-dated raise drafts arrears by itself (once, by who asked, switched-on components only); a re-draft keeps confirmed bases', async () => {
     await inA((tx) => tx.setting.updateMany({ where: { organizationId: org.A.id, key: 'payroll.arrears.auto_draft' }, data: { value: 'on' } }));
     await scoped((tx) => tx.payComponent.updateMany({ where: { organizationId: org.A.id, code: 'hra' }, data: { arrearsOnSalaryChange: false } }));
     const em = await scoped((tx) => tx.employment.findFirstOrThrow({ where: { employeeId: ids.emp3 } }));

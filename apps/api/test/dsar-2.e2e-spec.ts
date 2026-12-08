@@ -133,7 +133,7 @@ describe('Data requests (DSAR part 2)', () => {
     await api('adminA', 'put', '/org/settings').send({ key: 'privacy.dsar.enabled', scopeType: 'tenant', value: 'on' }).expect(200);
   });
 
-  it('access, signed in: a row per module holding data with its count; the answer holds each module marked done', async () => {
+  it('YX-SEC-36: access, signed in: a row per module holding data with its count; the answer holds each module marked done', async () => {
     const asked = (await api('emp', 'post', '/people/me/data-requests').send({ kind: 'access' }).expect(201)).body;
     const r = await rec(asked.id);
     expect(r.principalKind).toBe('employee');
@@ -207,7 +207,7 @@ describe('Data requests (DSAR part 2)', () => {
     expect((await api('officer', 'get', `/privacy/data-requests/${logged.id}/answer`).expect(409)).body.message).toMatch(/Hire/);
   });
 
-  it('correction: each row records what was corrected, sealed; the person reads the corrections in their answer', async () => {
+  it('YX-SEC-36: correction: each row records what was corrected, sealed; the person reads the corrections in their answer', async () => {
     const asked = (await api('emp', 'post', '/people/me/data-requests').send({ kind: 'correction', note: 'My leave on 9 Jun 2025 was half a day.' }).expect(201)).body;
     let r = await rec(asked.id);
     expect(r.items.every((i: { action: string }) => i.action === 'correct')).toBe(true);

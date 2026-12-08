@@ -531,7 +531,7 @@ export class ExitExtrasService {
     return { ok: true };
   }
 
-  // ------------------------------------------------------------------------------------------ IR permissions, closure, VRS schemes (LIFE-5.07)
+  // ------------------------------------------------------------------------------------------ IR permissions, closure, VRS schemes (LIFE-5.07, YX-LC-32)
 
   async permissions(ctx: TenantContext, user: ScopeUser) {
     const v = await this.viewer(user);

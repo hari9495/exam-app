@@ -10,7 +10,7 @@ const heads = (dept: string, n: number, prefix: string): HeadRow[] => days.flatM
 const exit = (dept: string, kind: string | null, day = '2025-05-20'): EventRow => ({ emp: `x-${dept}-${kind}-${day}`, day, weight: 1, kind, dims: { department: dept } });
 
 describe('metric layer rules', () => {
-  it('the minimum is never below 5; a company may raise it', () => {
+  it('YX-SEC-14: the minimum is never below 5; a company may raise it', () => {
     expect(minGroupOf(undefined)).toBe(5);
     expect(minGroupOf('3')).toBe(5);
     expect(minGroupOf('8')).toBe(8);
@@ -39,7 +39,7 @@ describe('metric layer rules', () => {
     expect(total.size < 50).toBe(true);
   });
 
-  it('negative: a group under the minimum is hidden, and secondary suppression hides the next smallest', () => {
+  it('YX-SEC-14: negative: a group under the minimum is hidden, and secondary suppression hides the next smallest', () => {
     const H = [...heads('big', 40, 'a'), ...heads('mid', 9, 'b'), ...heads('tiny', 3, 'c')];
     const g = splitCells(metricOf('workforce.headcount')!, 'department', days, H, [], 5);
     expect(g.find((x) => x.id === 'tiny')!.hidden).toBe(true);

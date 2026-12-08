@@ -988,6 +988,7 @@ export class PerformanceReviewsService {
       for (const r of rows) {
         await tx.review.update({ where: { id: r.id }, data: { managerEmployeeId: r.new, remindedOn: null, version: { increment: 1 } } });
         await tx.reviewStageLog.create({ data: { organizationId: org, reviewId: r.id, stage: 'manager', fromOwner: r.old, toOwner: r.new, event: 'reassigned', reason: 'The manager changed.' } });
+        // YX-SEC-24: the new manager takes the open review for the cycle; the old manager's draft stays hidden.
         await tx.perfOwnerTransfer.create({ data: { organizationId: org, employeeId: r.employee_id, oldManagerEmployeeId: r.old, newManagerEmployeeId: r.new, effectiveOn: asDate(today), artefactType: 'review', artefactId: r.id } });
         const parented = await tx.$queryRaw<{ id: string }[]>`
           SELECT g.id::text FROM goals g JOIN goals p ON p.organization_id = g.organization_id AND p.id = g.parent_goal_id

@@ -4,7 +4,7 @@ import type { CompanyContext, Tx } from '../org-structure/org-structure.service'
 import { settingFor } from '../people/probation';
 import type { ChangePayload, ChangeType } from '../employee-history/history-rules';
 
-// Enterprise E1 (answers 2341, 2641): with positions on, a hire, promotion or transfer names a seat with room; a seat is
+// Enterprise E1 (answers 2341, 2641; YX-EMP-09): with positions on, a hire, promotion or transfer names a seat with room; a seat is
 // only ever given while positions are on, in the person's legal entity, active on the date.
 export const SEAT_REQUIRED: readonly ChangeType[] = ['join', 'promotion', 'transfer'];
 

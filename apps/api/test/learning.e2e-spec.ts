@@ -430,7 +430,7 @@ describe('Learning: courses, rules, completion, certificates, reminders, complia
     expect(await audits('learning.report.exported')).toHaveLength(1);
   });
 
-  it('the manager sees their team; the Learning tab is for the person, their manager or training reports in scope', async () => {
+  it('YX-SEC-26: the manager sees their team; the Learning tab is for the person, their manager or training reports in scope', async () => {
     const team = (await api('mgrU', 'get', '/learning/team').expect(200)).body;
     expect(team.people.map((p: { name: string; cells: string[] }) => [p.name, p.cells])).toEqual([
       ['Arjun', ['Completed']],

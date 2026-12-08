@@ -262,7 +262,7 @@ describe('Employee history (P06; P01 §4.4; P02 YX-SEC-06/09/11; R1)', () => {
   describe('changes: requested, approved by someone else, scheduled (P06 §4.3–4.4; YX-SEC-11; YX-HIS-04)', () => {
     const in30 = addDays(today, 30);
 
-    it('a future promotion waits for approval; nobody approves their own change; approval needs step-up', async () => {
+    it('YX-EMP-05: a future promotion waits for approval; nobody approves their own change; approval needs step-up', async () => {
       const raised = await api('hrA', 'post', '/people/changes').send({ employeeId: ids.arjun, changeType: 'promotion', effectiveDate: in30, payload: { assignment: { designationId: ids.lead, gradeId: ids.g3 } }, reason: 'Promotion' }).expect(201);
       expect(raised.body).toMatchObject({ status: 'pending', changeType: 'promotion', retro: false, touchesPay: false });
       ids.promotion = raised.body.id;
@@ -286,7 +286,7 @@ describe('Employee history (P06; P01 §4.4; P02 YX-SEC-06/09/11; R1)', () => {
       await api('approverA', 'post', `/people/changes/${ids.promotion}/approve`).send({}).expect(409);
     });
 
-    it('as on a future date shows the scheduled values; today the old ones (P06 §4.7)', async () => {
+    it('YX-ORG-10: as on a future date shows the scheduled values; today the old ones (P06 §4.7)', async () => {
       const at = async (date: string) => (await api('hrA', 'get', `/people/employees/${ids.arjun}/as-of?date=${date}`).expect(200)).body.assignment;
       expect((await at(addDays(in30, -1))).designation.name).toBe('Quality Analyst');
       expect(await at(addDays(in30, -1))).toMatchObject({ validFrom: joinArjun, validTo: addDays(in30, -1) });

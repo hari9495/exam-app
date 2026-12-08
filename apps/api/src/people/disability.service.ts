@@ -6,7 +6,7 @@ import { displayName, EmployeeHistoryService, Viewer } from '../employee-history
 import { sealValue } from './profile.service';
 import type { DisabilityDto } from './person-panels.dto';
 
-// PPL-38 Disability declaration (Special class, P02 §4.4; RPwD Act 2016). Voluntary: the person declares with consent
+// PPL-38 (YX-EMP-14) Disability declaration (Special class, P02 §4.4; RPwD Act 2016). Voluntary: the person declares with consent
 // and may withdraw at any time, which clears what they declared (the audit trail keeps only that it happened). The HR
 // diversity role (employee.disability.view, in scope) sees the list, each look recorded for "Who accessed my data";
 // managers and everyone else never do. Category, percentage and adjustments are sealed to the person. Special data

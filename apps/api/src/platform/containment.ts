@@ -6,7 +6,7 @@ import { TenantPrismaService } from '@exam-platform/shared';
 
 type Tx = Prisma.TransactionClient;
 
-// Answer 1050: while YukthiX has a company contained, its exports, bank-detail changes and payouts are held at the
+// Answer 1050 (YX-SECOPS-12): while YukthiX has a company contained, its exports, bank-detail changes and payouts are held at the
 // server. The holds are refused here (423, code COMPANY_CONTAINED) whatever screen or script asks.
 
 export type Hold = 'export' | 'bank' | 'payout';

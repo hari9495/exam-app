@@ -128,7 +128,7 @@ describe('Console C-4: feature switches and containing a company', () => {
       await api('staff1', 'post', `/platform/companies/${org.A.id}/contain`).send({ reason: 'short' }).expect(400);
     });
 
-    it('contains: everyone signed out, connected apps revoked, the breach clock from the platform settings, audited', async () => {
+    it('YX-SECOPS-12: contains: everyone signed out, connected apps revoked, the breach clock from the platform settings, audited', async () => {
       const before = Date.now();
       const view = (await api('staff1', 'post', `/platform/companies/${org.A.id}/contain`).send({ reason: 'Admin signed in from three countries; bulk export started' }).expect(201)).body;
       expect(view.containment).toMatchObject({ open: true, appsRevoked: 1 });
@@ -143,7 +143,7 @@ describe('Console C-4: feature switches and containing a company', () => {
       expect(await audit(org.A.id, 'platform.company.contained')).toHaveLength(1);
     });
 
-    it('signed in again, the company sees the banner; exports, bank changes and payouts are refused by the API', async () => {
+    it('YX-SECOPS-12: signed in again, the company sees the banner; exports, bank changes and payouts are refused by the API', async () => {
       await login('adminA', 'A');
       await login('userA', 'A');
       await up('adminA');
