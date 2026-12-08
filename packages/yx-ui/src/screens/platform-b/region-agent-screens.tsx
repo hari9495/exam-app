@@ -333,7 +333,8 @@ function ActionCard({ a, channel, live, compact }: { a: CopilotAction; channel: 
                   <Button size={size} onClick={live.onEdit} disabled={live.busy}>Edit</Button>
                   <Button size={size} variant="primary" onClick={live.onConfirm} loading={live.busy}>Confirm</Button>
                 </div>
-                <p className="yxp-muted">Nothing is submitted until you confirm.{live.expiresText ? ` ${live.expiresText}.` : ''}</p>
+                {/* The chat window's own note already says nothing is submitted until you confirm. */}
+                {compact ? live.expiresText && <p className="yxp-muted">{live.expiresText}.</p> : <p className="yxp-muted">Nothing is submitted until you confirm.{live.expiresText ? ` ${live.expiresText}.` : ''}</p>}
               </>
             )
           ) : (

@@ -891,11 +891,13 @@ export interface AssistantPanelProps {
   placeholder?: string;
   /** Which assistant answers (default "Ask YukthiX"; the company copilot says "Copilot"). */
   title?: string;
-  /** On a full page whose own title names the assistant: no second header inside the panel. */
-  hideHead?: boolean;
+  /** Inside a frame with its own title and note (the chat window): no second header, no Enter hint. */
+  framed?: boolean;
+  /** Shown in the conversation before the first question (what the assistant can help with). */
+  empty?: { title: string; description?: string };
 }
 
-export function AssistantPanel({ messages, onSend, generating, onStop, onFeedback, preview, onClose, defaultDraft = '', placeholder = 'Ask about leave, pay or policies', title = 'Ask YukthiX', hideHead }: AssistantPanelProps) {
+export function AssistantPanel({ messages, onSend, generating, onStop, onFeedback, preview, onClose, defaultDraft = '', placeholder = 'Ask about leave, pay or policies', title = 'Ask YukthiX', framed, empty }: AssistantPanelProps) {
   const [draft, setDraft] = useState(defaultDraft);
   // The newest question and its answer stay in view from the question's top: a long answer (a card to confirm) is
   // read from its start, never shown only by its last lines.
@@ -921,7 +923,7 @@ export function AssistantPanel({ messages, onSend, generating, onStop, onFeedbac
 
   return (
     <aside className="yx-assistant" aria-label={title}>
-      {!hideHead && (
+      {!framed && (
         <header className="yx-assistant__head">
           <h2 className="yx-assistant__title">{title}</h2>
           <AiBadge />
@@ -930,6 +932,7 @@ export function AssistantPanel({ messages, onSend, generating, onStop, onFeedbac
       )}
 
       <div ref={logRef} className="yx-assistant__log" role="log" aria-live="polite">
+        {messages.length === 0 && empty && <EmptyState compact title={empty.title} description={empty.description} />}
         <ol className="yx-assistant__list">
         {messages.map((m) => (
           <li key={m.id} className="yx-assistant__msg" data-role={m.role}>
@@ -1017,7 +1020,7 @@ export function AssistantPanel({ messages, onSend, generating, onStop, onFeedbac
           send();
         }}
       >
-        <FormField label="Ask a question" hideLabel helper="Enter to send, Shift+Enter for a new line">
+        <FormField label="Ask a question" hideLabel helper={framed ? undefined : 'Enter to send, Shift+Enter for a new line'}>
           <TextArea rows={2} value={draft} onChange={setDraft} onKeyDown={onKeyDown} placeholder={placeholder} />
         </FormField>
         <Button type="submit" variant={preview ? 'secondary' : 'primary'} disabled={generating}>

@@ -342,7 +342,9 @@ a.yx-notif__text:focus-visible { outline: var(--yx-focus-width) solid var(--yx-c
 .yx-chat-window__alert { padding: var(--yx-space-2) var(--yx-space-3) 0; }
 .yx-chat-window .yx-assistant { flex: 1; min-height: 0; width: 100%; height: auto; border-left: 0; }
 .yx-chat-window .yx-assistant__log { padding: var(--yx-space-3); gap: var(--yx-space-3); }
-.yx-chat-window__note { display: flex; align-items: center; gap: var(--yx-space-1); margin: 0; padding: 0 var(--yx-space-2) var(--yx-space-2) var(--yx-space-4); font-size: var(--yx-text-sm); color: var(--yx-color-text-secondary); }
-.yx-chat-window__note > span { flex: 1; min-width: 0; }
+/* Cards in the window are one width (the conversation's), whatever their rows. */
+.yx-chat-window .yx-assistant__msg[data-role="assistant"] { align-items: stretch; }
+.yx-chat-window__note { display: flex; align-items: center; gap: var(--yx-space-1); margin: 0; padding: 0 var(--yx-space-1) var(--yx-space-2) var(--yx-space-3); font-size: var(--yx-text-xs); line-height: var(--yx-leading-xs); color: var(--yx-color-text-secondary); }
+.yx-chat-window__note > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .yx-chat-window__about { max-width: calc(var(--yx-space-16) * 5); font-size: var(--yx-text-sm); }
 @media (max-width: 767px) { .yx-chat-launcher, .yx-chat-window { display: none; } }

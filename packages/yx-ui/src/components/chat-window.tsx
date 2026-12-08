@@ -47,6 +47,8 @@ export interface ChatWindowProps {
   menu?: ReactNode;
   /** An alert above the conversation (a refusal, no credits left). */
   alert?: ReactNode;
+  /** Shown before the first question. */
+  empty?: { title: string; description?: string };
 }
 
 /**
@@ -54,7 +56,7 @@ export interface ChatWindowProps {
  * with the AI mark, a menu, minimise and close; the conversation scrolling inside; the input; a one-line note. Focus
  * stays inside while it is open; the page behind stays visible.
  */
-export function ChatWindow({ open, onMinimise, onClose, title, messages, onSend, generating, placeholder, note, about, menu, alert }: ChatWindowProps) {
+export function ChatWindow({ open, onMinimise, onClose, title, messages, onSend, generating, placeholder, note, about, menu, alert, empty }: ChatWindowProps) {
   return (
     <RD.Root open={open} onOpenChange={(o) => !o && onMinimise()}>
       <RD.Portal>
@@ -87,7 +89,7 @@ export function ChatWindow({ open, onMinimise, onClose, title, messages, onSend,
             </span>
           </header>
           {alert && <div className="yx-chat-window__alert">{alert}</div>}
-          <AssistantPanel title={title} hideHead messages={messages} onSend={onSend} generating={generating} placeholder={placeholder} />
+          <AssistantPanel title={title} framed empty={empty} messages={messages} onSend={onSend} generating={generating} placeholder={placeholder} />
           <p className="yx-chat-window__note">
             <span>{note}</span>
             <Popover>

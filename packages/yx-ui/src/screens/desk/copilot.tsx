@@ -190,6 +190,7 @@ export function Copilot(props: CopilotProps) {
           messages={toPanel(messages, card)}
           onSend={(t) => void send(t)}
           generating={Boolean(pending)}
+          empty={{ title: 'Ask about your leave, attendance, requests or policies', description: 'I can prepare a leave request, an attendance fix, a request or a draft claim for you to check.' }}
           note={`Nothing is submitted until you confirm · ${remaining.hour} of ${s.limits.hour} left this hour`}
           about={about}
           menu={
