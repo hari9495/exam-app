@@ -14,7 +14,6 @@ import {
 } from '@exam-platform/shared';
 import { AttemptSettlementService } from '../grading/attempt-settlement.service';
 import { MonitoringGateway } from '../monitoring/monitoring.gateway';
-import { LeaderboardService } from '../leaderboard/leaderboard.service';
 import { getProctoringEventSeverity } from './proctoring-severity';
 import { consentHash } from './proctoring-consent';
 
@@ -83,11 +82,10 @@ describe('AttemptService', () => {
     registerBrowserActivityViolation: jest.Mock;
     resumeFromPause: jest.Mock;
   };
-  let monitoringGateway: { emitAttemptStatus: jest.Mock; emitProctoringFlag: jest.Mock; emitLeaderboardUpdate: jest.Mock };
+  let monitoringGateway: { emitAttemptStatus: jest.Mock; emitProctoringFlag: jest.Mock };
   let pistonClient: { execute: jest.Mock };
   let pistonRuntimes: { getAvailableLanguages: jest.Mock; resolveLanguage: jest.Mock };
   let runLimiter: { checkAndIncrement: jest.Mock };
-  let leaderboardService: { computeRecruiterView: jest.Mock; computeCandidateView: jest.Mock };
   let audit: { record: jest.Mock };
   let blobStorage: { upload: jest.Mock; uploadDataUri: jest.Mock; signIfOurs: jest.Mock };
   let aiApiKeyResolver: { resolve: jest.Mock };
@@ -128,11 +126,10 @@ describe('AttemptService', () => {
       registerBrowserActivityViolation: jest.fn(),
       resumeFromPause: jest.fn(),
     };
-    monitoringGateway = { emitAttemptStatus: jest.fn(), emitProctoringFlag: jest.fn(), emitLeaderboardUpdate: jest.fn() };
+    monitoringGateway = { emitAttemptStatus: jest.fn(), emitProctoringFlag: jest.fn() };
     pistonClient = { execute: jest.fn() };
     pistonRuntimes = { getAvailableLanguages: jest.fn(), resolveLanguage: jest.fn() };
     runLimiter = { checkAndIncrement: jest.fn() };
-    leaderboardService = { computeRecruiterView: jest.fn(), computeCandidateView: jest.fn() };
     audit = { record: jest.fn().mockResolvedValue(undefined) };
     blobStorage = {
       // Same `https://blob.test/${path}` shape as uploadDataUri below -- webcamSnapshot's
@@ -164,7 +161,6 @@ describe('AttemptService', () => {
         { provide: PistonClient, useValue: pistonClient },
         { provide: PistonRuntimesService, useValue: pistonRuntimes },
         { provide: RunLimiter, useValue: runLimiter },
-        { provide: LeaderboardService, useValue: leaderboardService },
         { provide: AuditService, useValue: audit },
         { provide: BlobStorageService, useValue: blobStorage },
         { provide: AiApiKeyResolverService, useValue: aiApiKeyResolver },
@@ -2119,7 +2115,7 @@ describe('AttemptService', () => {
       );
     });
 
-    it('recomputes and broadcasts the leaderboard after an auto-gradable answer is saved', async () => {
+    it('saves an answer without ranking anyone (no leaderboard, founder)', async () => {
       const tx = {
         attempt: { findUnique: jest.fn().mockResolvedValue(attempt) },
         question: { findFirstOrThrow: jest.fn().mockResolvedValue(question) },
@@ -2127,31 +2123,9 @@ describe('AttemptService', () => {
       };
       settlement.settleIfExpired.mockResolvedValue(attempt);
       mockBootstrapThenScoped(tx);
-      leaderboardService.computeRecruiterView.mockResolvedValue([{ rank: 1, candidateId: 'cand-1', candidateName: 'Alice', correctCount: 1 }]);
 
-      await service.answer(session, { questionId: 'q1', selectedOptionIds: ['opt-a'] });
-
-      expect(leaderboardService.computeRecruiterView).toHaveBeenCalledWith({ organizationId: 'org-1', isSuperAdmin: false }, 'exam-1');
-      expect(monitoringGateway.emitLeaderboardUpdate).toHaveBeenCalledWith('exam-1', [
-        { rank: 1, candidateId: 'cand-1', candidateName: 'Alice', correctCount: 1 },
-      ]);
-    });
-
-    it('does not recompute the leaderboard when the answered question is a code question', async () => {
-      const codeAttempt = { ...attempt, questionOrderJson: JSON.stringify(['code-question-1']) };
-      const codeQuestion = { id: 'code-question-1', type: 'code', options: [] };
-      const tx = {
-        attempt: { findUnique: jest.fn().mockResolvedValue(codeAttempt) },
-        question: { findFirstOrThrow: jest.fn().mockResolvedValue(codeQuestion) },
-        answer: { upsert: jest.fn().mockResolvedValue({}) },
-      };
-      settlement.settleIfExpired.mockResolvedValue(codeAttempt);
-      mockBootstrapThenScoped(tx);
-
-      await service.answer(session, { questionId: 'code-question-1', selectedOptionIds: [], answerText: 'print("hi")' });
-
-      expect(leaderboardService.computeRecruiterView).not.toHaveBeenCalled();
-      expect(monitoringGateway.emitLeaderboardUpdate).not.toHaveBeenCalled();
+      await expect(service.answer(session, { questionId: 'q1', selectedOptionIds: ['opt-a'] })).resolves.toEqual({ questionId: 'q1', selectedOptionIds: ['opt-a'], answerText: null, isMarkedForReview: false });
+      expect((service as unknown as Record<string, unknown>).getLeaderboard).toBeUndefined();
     });
   });
 
@@ -3792,82 +3766,6 @@ describe('AttemptService', () => {
     });
   });
 
-  describe('getLeaderboard', () => {
-    it('delegates to LeaderboardService.computeCandidateView while the attempt is in_progress, regardless of feedbackVisibility', async () => {
-      const tx = { attempt: { findUnique: jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'in_progress' }) } };
-      tenantPrisma.forTenant
-        .mockImplementationOnce(() => Promise.resolve({ ...invitationRecord, exam: { ...exam, feedbackVisibility: 'none' } }))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(tx)));
-      leaderboardService.computeCandidateView.mockResolvedValue({
-        you: { rank: 5, correctCount: 3 },
-        top: [{ rank: 1, correctCount: 4, label: 'Candidate 1', isYou: false }],
-      });
-
-      const result = await service.getLeaderboard(session);
-
-      expect(leaderboardService.computeCandidateView).toHaveBeenCalledWith(
-        { organizationId: 'org-1', isSuperAdmin: false },
-        'exam-1',
-        'inv-1',
-      );
-      expect(result).toEqual({
-        you: { rank: 5, correctCount: 3 },
-        top: [{ rank: 1, correctCount: 4, label: 'Candidate 1', isYou: false }],
-      });
-    });
-
-    it('delegates to LeaderboardService.computeCandidateView when no attempt exists yet (pre-start)', async () => {
-      const tx = { attempt: { findUnique: jest.fn().mockResolvedValue(null) } };
-      tenantPrisma.forTenant
-        .mockImplementationOnce(() => Promise.resolve({ ...invitationRecord, exam: { ...exam, feedbackVisibility: 'none' } }))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(tx)));
-      leaderboardService.computeCandidateView.mockResolvedValue({ you: null, top: [] });
-
-      await service.getLeaderboard(session);
-
-      expect(leaderboardService.computeCandidateView).toHaveBeenCalled();
-    });
-
-    it('blocks leaderboard data once submitted when feedbackVisibility is none', async () => {
-      const tx = { attempt: { findUnique: jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'submitted' }) } };
-      tenantPrisma.forTenant
-        .mockImplementationOnce(() => Promise.resolve({ ...invitationRecord, exam: { ...exam, feedbackVisibility: 'none' } }))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(tx)));
-
-      const result = await service.getLeaderboard(session);
-
-      expect(result).toEqual({ you: null, top: [] });
-      expect(leaderboardService.computeCandidateView).not.toHaveBeenCalled();
-    });
-
-    it('blocks leaderboard data once pending_manual_grade when feedbackVisibility is pass_fail', async () => {
-      const tx = { attempt: { findUnique: jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'pending_manual_grade' }) } };
-      tenantPrisma.forTenant
-        .mockImplementationOnce(() => Promise.resolve({ ...invitationRecord, exam: { ...exam, feedbackVisibility: 'pass_fail' } }))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(tx)));
-
-      const result = await service.getLeaderboard(session);
-
-      expect(result).toEqual({ you: null, top: [] });
-      expect(leaderboardService.computeCandidateView).not.toHaveBeenCalled();
-    });
-
-    it('still returns leaderboard data after submission when feedbackVisibility is score', async () => {
-      const tx = { attempt: { findUnique: jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'auto_submitted' }) } };
-      tenantPrisma.forTenant
-        .mockImplementationOnce(() => Promise.resolve({ ...invitationRecord, exam: { ...exam, feedbackVisibility: 'score' } }))
-        .mockImplementationOnce((_ctx, fn) => fn(withNotice(tx)));
-      leaderboardService.computeCandidateView.mockResolvedValue({
-        you: { rank: 2, correctCount: 8 },
-        top: [],
-      });
-
-      const result = await service.getLeaderboard(session);
-
-      expect(leaderboardService.computeCandidateView).toHaveBeenCalled();
-      expect(result).toEqual({ you: { rank: 2, correctCount: 8 }, top: [] });
-    });
-  });
 
   describe('webcamResume', () => {
     it('throws BadRequestException when the attempt is not paused', async () => {

@@ -109,7 +109,6 @@ describe('live console page', () => {
       ],
       rosterUpdatedAt: 1,
       alerts: [{ attemptId: 'att-1', candidateId: 'c1', eventType: 'webcam_multiple_faces', severity: 'high', occurredAt: '2026-11-17T08:23:15.000Z' }],
-      leaderboard: [],
       connectionStatus: 'connected',
       joinError: null,
       refresh,
@@ -136,7 +135,7 @@ describe('live console page', () => {
   });
 
   it('negative: a join error shows it, with a retry', async () => {
-    (useExamMonitoring as jest.Mock).mockReturnValue({ roster: [], rosterUpdatedAt: null, alerts: [], leaderboard: [], connectionStatus: 'disconnected', joinError: 'You need the proctor key and your second factor.', refresh });
+    (useExamMonitoring as jest.Mock).mockReturnValue({ roster: [], rosterUpdatedAt: null, alerts: [], connectionStatus: 'disconnected', joinError: 'You need the proctor key and your second factor.', refresh });
     wrap(<YxLiveConsolePage />);
     expect(await screen.findByText('You need the proctor key and your second factor.')).toBeInTheDocument();
   });

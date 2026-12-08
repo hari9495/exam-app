@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { useAuth } from '../auth-context';
-import { RosterRow, ProctoringFlag, ConnectionStatus, RecruiterLeaderboardRow } from '../types';
+import { RosterRow, ProctoringFlag, ConnectionStatus } from '../types';
 import { retainAlerts } from '../attention-alert';
 
 const EXAM_RUNTIME_API_BASE = process.env.NEXT_PUBLIC_EXAM_RUNTIME_API_BASE ?? 'http://localhost:3002/api/v1';
@@ -14,10 +14,9 @@ interface UseExamMonitoringResult {
   /** When the last roster:snapshot landed, so the UI can advance the clock between ticks. */
   rosterUpdatedAt: number | null;
   alerts: ProctoringFlag[];
-  leaderboard: RecruiterLeaderboardRow[];
   connectionStatus: ConnectionStatus;
   joinError: string | null;
-  /** Re-request the roster, alert history and leaderboard now instead of waiting for the tick. */
+  /** Re-request the roster and alert history now instead of waiting for the tick. */
   refresh: () => void;
 }
 
@@ -28,13 +27,12 @@ export function useExamMonitoring(examId: string): UseExamMonitoringResult {
   const [roster, setRoster] = useState<RosterRow[]>([]);
   const [rosterUpdatedAt, setRosterUpdatedAt] = useState<number | null>(null);
   const [alerts, setAlerts] = useState<ProctoringFlag[]>([]);
-  const [leaderboard, setLeaderboard] = useState<RecruiterLeaderboardRow[]>([]);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
   const [joinError, setJoinError] = useState<string | null>(null);
   const socketRef = useRef<Socket | null>(null);
 
   // Re-emitting join-exam is the whole implementation: the gateway answers it with a fresh
-  // roster:snapshot, proctoring:recent and leaderboard:snapshot to THIS client, and re-joining
+  // roster:snapshot and proctoring:recent to THIS client, and re-joining
   // a room it is already in is a no-op. No extra server message type to keep in sync.
   const refresh = useCallback(() => {
     if (socketRef.current?.connected) {
@@ -50,7 +48,6 @@ export function useExamMonitoring(examId: string): UseExamMonitoringResult {
     setRoster([]);
     setRosterUpdatedAt(null);
     setAlerts([]);
-    setLeaderboard([]);
     setJoinError(null);
     setConnectionStatus('connecting');
 
@@ -60,7 +57,7 @@ export function useExamMonitoring(examId: string): UseExamMonitoringResult {
       // 15 minutes, per ACCESS_TOKEN_TTL_SECONDS) doesn't tear down this effect and wipe
       // the in-memory alert feed. (A socket-level reconnect does re-emit join-exam and
       // therefore does replay proctoring:recent — but tearing the effect down blanks the
-      // roster, alerts and leaderboard until the new join round-trips, four times an hour,
+      // roster and alerts until the new join round-trips, four times an hour,
       // for nothing.)
       auth: (cb: (data: { token: string | null }) => void) => cb({ token: tokenRef.current }),
       transports: ['websocket'],
@@ -130,14 +127,6 @@ export function useExamMonitoring(examId: string): UseExamMonitoringResult {
       setAlerts((current) => retainAlerts([payload, ...current], Date.now()));
     });
 
-    socket.on('leaderboard:snapshot', (rows: RecruiterLeaderboardRow[]) => {
-      setLeaderboard(rows);
-    });
-
-    socket.on('leaderboard:update', (rows: RecruiterLeaderboardRow[]) => {
-      setLeaderboard(rows);
-    });
-
     return () => {
       socketRef.current = null;
       socket.disconnect();
@@ -149,5 +138,5 @@ export function useExamMonitoring(examId: string): UseExamMonitoringResult {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(accessToken), examId]);
 
-  return { roster, rosterUpdatedAt, alerts, leaderboard, connectionStatus, joinError, refresh };
+  return { roster, rosterUpdatedAt, alerts, connectionStatus, joinError, refresh };
 }

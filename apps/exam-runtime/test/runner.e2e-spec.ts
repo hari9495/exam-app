@@ -91,6 +91,14 @@ describe('Designed runner (AS-4a)', () => {
     }
   });
 
+  it('negative: there is no leaderboard (founder): a candidate asking for the old path gets 404, before and after answering', async () => {
+    const { token } = await startCandidate('rank');
+    await as(token, 'get', '/attempt/leaderboard').expect(404);
+    await as(token, 'post', '/attempt/answer').send({ questionId, selectedOptionIds: [options[1]] }).expect(201);
+    const res = await as(token, 'get', '/attempt/leaderboard').expect(404);
+    expect(JSON.stringify(res.body)).not.toMatch(/rank|top/);
+  });
+
   it('answer 2122 and answers kept on the device: the version answered is stored; an older device copy never wins', async () => {
     const { token, attemptId } = await startCandidate('ver');
     const version = (await org((tx) => tx.question.findUniqueOrThrow({ where: { id: questionId }, select: { version: true } }))).version;
