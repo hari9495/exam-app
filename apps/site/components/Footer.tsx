@@ -1,15 +1,16 @@
 import Link from 'next/link';
 import { legalUrl, SIGN_IN_URL } from '../lib/content';
 import { SWITCH_PAGES } from '../lib/switch';
+import { Mark } from './Mark';
 
 export function Footer() {
   return (
     <footer className="footer">
-      <div className="wrap">
+      <div className="inner">
         <div className="cols">
           <div>
-            <p className="wordmark" style={{ fontSize: '1.25rem' }}>Yukthi<span>X</span></p>
-            <p className="muted" style={{ marginTop: 8, maxWidth: '22em' }}>HR, hiring and assessment on one platform. Built in India for companies everywhere.</p>
+            <p className="brand"><Mark size={34} light />YukthiX</p>
+            <p className="about">HR, hiring and assessment products on one platform. Built in India for companies everywhere.</p>
           </div>
           <div>
             <h2>Products</h2>
@@ -32,8 +33,8 @@ export function Footer() {
             <h2>Company</h2>
             <ul>
               <li><Link href="/about/">About</Link></li>
-              <li><Link href="/security/">Security</Link></li>
-              <li><Link href="/contact/">Contact</Link></li>
+              <li><Link href="/security/">Security and privacy</Link></li>
+              <li><Link href="/contact/">Book a demo</Link></li>
               <li><a href={SIGN_IN_URL}>Sign in</a></li>
             </ul>
           </div>
@@ -46,6 +47,11 @@ export function Footer() {
               <li><a href={legalUrl('accessibility')}>Accessibility</a></li>
             </ul>
           </div>
+        </div>
+        <hr className="rule" />
+        <div className="giant" aria-hidden>
+          <Mark size={200} light />
+          <span>YukthiX</span>
         </div>
         <div className="base">
           <span>© {new Date().getFullYear()} YukthiX</span>

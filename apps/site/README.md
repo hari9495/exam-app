@@ -28,7 +28,9 @@ Demo requests are stored by the API and emailed to `LEADS_NOTIFICATION_EMAIL`.
 
 - Copy: `lib/content.ts`, written to BRAND-GUIDELINES §2 (plain words, sentence case, never "users", "tiers" or "free").
 - Prices: `lib/price.ts` (₹96 / $1 per unit; minimums ₹499 / ₹999 / ₹999, spec D18 and YX-BILL-14).
-- Look: `app/globals.css`, tokens from BRAND-GUIDELINES §3.2 and the DESIGN-SYSTEM §0 banned list.
+- Look: `app/globals.css`. The marketing pages follow the Juice launch design (`docs/yukthix/marketing/launch/juice.html`, generation ids in that folder's README) with the brand font IBM Plex Sans and brand azure `#3b5fe3`; BRAND-GUIDELINES §3.11 allows this look on marketing pages only, never in the app.
+- Illustrations: `public/art/*.jpg`, made by Juice (8 Dec 2026). New ones come from Juice with `reference_ids` set to the launch page, not drawn by hand.
+- Privacy cards: `components/Privacy.tsx` with the text in `PRIVACY` (`lib/content.ts`), shown on the home and security pages.
 - Screens: `public/screens/*.webp`, captured from the yx-ui Storybook design screens (Kaveri Foods demo company, made-up names) at 1440×900, 2× scale, resized to 1600 px wide. Stories: plt-02 HR home, pay-03 variance, hir-04 recruiter pipeline, prc-17 integrity review. Recapture them when those screens change, and swap in live-app shots once the live screens match the design.
 
 ## To confirm before launch
@@ -39,14 +41,14 @@ These lines are on the site. Each is designed, and most are built, but please co
 
 - Assess: "Two reviewers before a result is cancelled", "Scheduled windows or slot booking", "Coding questions in 8 languages".
 - HR: "Check-in on phone, kiosk or biometric device".
-- Security: "you can see who looked" was left out until the access log is live; the support-session and data-separation lines match the built code.
+- Privacy cards: "Every look at evidence is logged" and "AI only with agreement" are true only once the proctoring privacy fixes (fix/yukthix-proctoring-privacy) are merged and deployed. The support-session, data-separation, consent-wording and retention lines match the built code.
+- Home: professional tax is described as state slabs; confirm every state the site implies is in the PT table before launch.
 - Contact: "reply within one working day" and "we will set it up while you watch" are service promises.
 - Pricing: support hours, "billing starts from the day you go live", and the e-NACH / bank-transfer wording.
 
 ## Not in v1
 
-- Logo: a text wordmark stands in until the commissioned logo arrives.
-- Product screenshots: to add from the demo company, taken with headless Playwright.
-- Comparison pages (Keka, greytHR, Zoho People), blog, help centre, Hindi / Tamil / Telugu pages.
+- Logo: `components/Mark.tsx` (a simple smile mark) stands in until the commissioned logo arrives (LOGO-DESIGN-BRIEF.md).
+- Blog, help centre, Hindi / Tamil / Telugu pages.
 - Bundle pricing ("YukthiX One"): parked by the founder until the build is finished.
 - Analytics and cookie banner: none yet; the site sets no cookies.

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { SIGN_IN_URL } from '../lib/content';
+import { Mark } from './Mark';
 
 const NAV = [
   { href: '/hr/', label: 'HR' },
@@ -14,10 +15,10 @@ const NAV = [
 ];
 
 export function Wordmark() {
-  // shortcut: text wordmark until the commissioned logo (LOGO-DESIGN-BRIEF.md) is delivered.
   return (
     <Link href="/" className="wordmark" aria-label="YukthiX home">
-      Yukthi<span>X</span>
+      <Mark />
+      YukthiX
     </Link>
   );
 }
@@ -35,7 +36,7 @@ export function Header() {
         <Wordmark />
         <nav className="nav" aria-label="Main">{links}</nav>
         <div className="header-actions">
-          <a className="btn btn-secondary" href={SIGN_IN_URL}>Sign in</a>
+          <a className="link" href={SIGN_IN_URL}>Sign in</a>
           <Link className="btn btn-primary" href="/contact/">Book a demo</Link>
         </div>
         {/* key on path closes the menu after a link is followed */}
@@ -43,7 +44,7 @@ export function Header() {
           <summary>Menu</summary>
           <nav className="menu-panel" aria-label="Main">
             {links}
-            <a className="btn btn-secondary" href={SIGN_IN_URL}>Sign in</a>
+            <a href={SIGN_IN_URL}>Sign in</a>
             <Link className="btn btn-primary" href="/contact/">Book a demo</Link>
           </nav>
         </details>

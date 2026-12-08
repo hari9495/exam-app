@@ -13,7 +13,7 @@ const TRIAL_PRODUCT = { hr: 'hrms', hire: 'hire', assess: 'assess' } as const;
 export const trialUrl = (slug: keyof typeof TRIAL_PRODUCT) => `${TRIAL_URL}?product=${TRIAL_PRODUCT[slug]}`;
 export const legalUrl = (doc: 'privacy' | 'terms' | 'accessibility' | 'grievance' | 'open-source') => `${APP_URL}/yx/legal/${doc}`;
 
-export type FeatureGroup = { title: string; items: string[] };
+export type FeatureGroup = { title: string; items: string[]; art?: string };
 export type Product = {
   slug: 'hr' | 'hire' | 'assess';
   name: string;
@@ -23,6 +23,8 @@ export type Product = {
   unit: string;
   groups: FeatureGroup[];
   proof: { title: string; body: string }[];
+  // Illustration from the Juice launch design (public/art).
+  art: string;
   // A design screen with demo data from the Kaveri Foods sample company.
   screen: { src: string; alt: string; caption: string };
 };
@@ -30,16 +32,17 @@ export type Product = {
 export const PRODUCTS: Product[] = [
   {
     slug: 'hr',
+    art: '/art/payroll.jpg',
     name: 'YukthiX HR',
     descriptor: 'People, leave, attendance, payroll and statutory, all included',
     headline: 'Run people and payroll in one place, with every feature switched on.',
     intro: 'From the offer letter to the final settlement. Indian payroll and statutory work is built in, and every policy is yours to set.',
     unit: 'employee',
     groups: [
-      { title: 'People', items: ['Employee records with full history', 'Departments, locations and legal entities', 'Onboarding, confirmation, transfers and exits', 'Letters and documents in your own brand'] },
-      { title: 'Time and leave', items: ['Check-in on phone, kiosk or biometric device', 'Shifts, rosters and weekly offs', 'Leave types with your own rules', 'Regularisation and overtime'] },
-      { title: 'Payroll', items: ['CTC-based salary structures', 'PF, ESI, professional tax and TDS', 'Arrears, bonus and full and final settlement', 'Form 16 and bank transfer files'] },
-      { title: 'Everything around it', items: ['Expenses and advances', 'Performance reviews and goals', 'Learning and compliance training', 'Projects and timesheets', 'Contract labour', 'Employee help desk and surveys'] },
+      { art: '/art/id-badge.jpg', title: 'People', items: ['Employee records with full history', 'Departments, locations and legal entities', 'Onboarding, confirmation, transfers and exits', 'Letters and documents in your own brand'] },
+      { art: '/art/calendar.jpg', title: 'Time and leave', items: ['Check-in on phone, kiosk or biometric device', 'Shifts, rosters and weekly offs', 'Leave types with your own rules', 'Regularisation and overtime'] },
+      { art: '/art/payroll.jpg', title: 'Payroll', items: ['CTC-based salary structures', 'PF, ESI, professional tax and TDS', 'Arrears, bonus and full and final settlement', 'Form 16 and bank transfer files'] },
+      { art: '/art/checklist.jpg', title: 'Everything around it', items: ['Expenses and advances', 'Performance reviews and goals', 'Learning and compliance training', 'Projects and timesheets', 'Contract labour', 'Employee help desk and surveys'] },
     ],
     proof: [
       { title: 'Checks before every payroll run', body: 'Missing bank details, unusual changes and unresolved attendance are flagged before you approve, not after salaries go out.' },
@@ -50,16 +53,17 @@ export const PRODUCTS: Product[] = [
   },
   {
     slug: 'hire',
+    art: '/art/hiring.jpg',
     name: 'YukthiX Hire',
     descriptor: 'Recruiting, staffing desk, client and vendor portals',
     headline: 'Hire from the first requisition to the joining day.',
     intro: 'Requisitions, pipelines, interviews and offers for in-house teams. Requirements, submissions and client portals for staffing firms.',
     unit: 'recruiter seat',
     groups: [
-      { title: 'Recruiting', items: ['Requisitions with approvals', 'Pipelines you set up per role', 'Careers page with your brand', 'Job boards and employee referrals'] },
-      { title: 'Interviews and offers', items: ['Interview scheduling with calendar sync', 'Scorecards for every panel', 'Offers with approvals', 'Offer to employee record in YukthiX HR'] },
-      { title: 'Reaching candidates', items: ['Email, SMS and WhatsApp', 'Walk-in and campus drives', 'Talent pool and search', 'Candidate portal with clear status'] },
-      { title: 'Staffing firms', items: ['Client requirements and submissions', 'Vendor and agency portals', 'Client portal for feedback'] },
+      { art: '/art/hiring.jpg', title: 'Recruiting', items: ['Requisitions with approvals', 'Pipelines you set up per role', 'Careers page with your brand', 'Job boards and employee referrals'] },
+      { art: '/art/onboarding.jpg', title: 'Interviews and offers', items: ['Interview scheduling with calendar sync', 'Scorecards for every panel', 'Offers with approvals', 'Offer to employee record in YukthiX HR'] },
+      { art: '/art/conversation.jpg', title: 'Reaching candidates', items: ['Email, SMS and WhatsApp', 'Walk-in and campus drives', 'Talent pool and search', 'Candidate portal with clear status'] },
+      { art: '/art/career.jpg', title: 'Staffing firms', items: ['Client requirements and submissions', 'Vendor and agency portals', 'Client portal for feedback'] },
     ],
     proof: [
       { title: 'Candidates always know where they stand', body: 'Every application has a status the candidate can see, and every rejection is a person’s decision.' },
@@ -70,15 +74,16 @@ export const PRODUCTS: Product[] = [
   },
   {
     slug: 'assess',
+    art: '/art/monitor-alert.jpg',
     name: 'YukthiX Assess',
     descriptor: 'Tests, proctoring, interviews and evaluation',
     headline: 'Tests that are fair to candidates and clear for reviewers.',
     intro: 'Build tests from your own question bank, run them with the level of proctoring each role needs, and review results with the evidence beside them.',
     unit: 'test attempt',
     groups: [
-      { title: 'Building tests', items: ['Question bank with versions', 'AI drafts that a person reviews before use', 'Coding questions in 8 languages, run in a sandbox', 'Sections, timers and retake rules'] },
-      { title: 'Running tests', items: ['Scheduled windows or slot booking', 'Webcam proctoring with live or recorded review', 'ID and face check before the test', 'Walk-in and campus drives'] },
-      { title: 'Results', items: ['Flags for review, never automatic failure', 'Two reviewers before a result is cancelled', 'You decide what candidates see', 'Results sent to YukthiX Hire'] },
+      { art: '/art/review-star.jpg', title: 'Building tests', items: ['Question bank with versions', 'AI drafts that a person reviews before use', 'Coding questions in 8 languages, run in a sandbox', 'Sections, timers and retake rules'] },
+      { art: '/art/monitor-alert.jpg', title: 'Running tests', items: ['Scheduled windows or slot booking', 'Webcam proctoring with live or recorded review', 'ID and face check before the test', 'Walk-in and campus drives'] },
+      { art: '/art/id-verified.jpg', title: 'Results', items: ['Flags for review, never automatic failure', 'Two reviewers before a result is cancelled', 'You decide what candidates see', 'Results sent to YukthiX Hire'] },
     ],
     proof: [
       { title: 'A person decides every flag', body: 'Proctoring raises a flag with the evidence. A person reviews it, and the candidate can appeal.' },
@@ -106,3 +111,13 @@ export const PAID_EXTRAS = [
   'Custom connections and customisation work',
   'Priority Support',
 ];
+
+// Privacy points for the home and security pages. Each matches built code; see README "To confirm before launch".
+export const PRIVACY = [
+  { icon: 'database', title: 'Every company’s data kept apart', body: 'The database itself checks which company each record belongs to, on every read and write.' },
+  { icon: 'support', title: 'Support only when you say so', body: 'Our support staff can view your workspace read-only, for one session, only after your admin approves.' },
+  { icon: 'consent', title: 'Consent you can prove', body: 'Each consent is saved with the exact wording the person agreed to, and its version.' },
+  { icon: 'retention', title: 'Kept only as long as you decide', body: 'Your company sets how long data is kept. It is removed on schedule, except records under legal hold.' },
+  { icon: 'ai', title: 'AI only with agreement', body: 'Candidates are told which AI provider and country before a test. No webcam or screen images go to AI without their consent.' },
+  { icon: 'log', title: 'Every look at evidence is logged', body: 'Each view of webcam pictures or screenshots is recorded with who looked and when.' },
+] as const;
