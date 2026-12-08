@@ -117,7 +117,7 @@ export class MetricsService {
     // here, at read); this month is read live. The planner estimates the live query for every day (the worst case).
     const past = db.planning ? [] : pastDays(days);
     const live = days.filter((d) => !past.includes(d));
-    await ensureSnapshots(tx, org, past);
+    await ensureSnapshots(this.tenantPrisma, tx, org, past);
     const snapped = past.length
       ? await db.rows<Raw>(Prisma.sql`
       SELECT s.employee_id::text AS emp, s.day, ${place('s')}, ${base(Prisma.sql`s.employee_id`, Prisma.sql`s.day`)} AS base_ok
@@ -293,22 +293,31 @@ export class MetricsService {
 
   /** Answer 3077: at most RUNS_PER_HOUR runs per person per hour (explorer and built reports together, audited runs counted). */
   async capRuns(tx: Tx, c: CompanyContext) {
-    const n = await tx.auditLog.count({ where: { organizationId: c.organizationId, actorUserId: c.userId ?? undefined, action: { in: ['analytics.metric.run', 'analytics.report.run', 'analytics.report.refused'] }, createdAt: { gte: new Date(Date.now() - 3_600_000) } } });
+    const n = await tx.auditLog.count({ where: { organizationId: c.organizationId, actorUserId: c.userId ?? undefined, action: { in: ['analytics.metric.run', 'analytics.metric.refused', 'analytics.report.run', 'analytics.report.refused', 'analytics.report.queued'] }, createdAt: { gte: new Date(Date.now() - 3_600_000) } } });
     if (n >= RUNS_PER_HOUR) throw new HttpException({ statusCode: HttpStatus.TOO_MANY_REQUESTS, message: `You have run ${RUNS_PER_HOUR} reports in the last hour. Try again later.`, retryAfterSeconds: 3600 }, HttpStatus.TOO_MANY_REQUESTS);
   }
 
   async series(ctx: TenantContext, user: ScopeUser, q: SeriesQuery) {
     const v = await this.viewer(user);
     // Part 6: every statement stops after 15 s on screen; too slow reads as too large.
-    return onTime(() =>
-      inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-        await limitStatements(tx, SCREEN_STATEMENT_MS);
-        // Part 4: a calculated metric runs exactly like a standard one (its current published version).
-        const m = metricOf(q.metric) ?? (await calcDefs(tx, c.organizationId)).find((x) => x.key === q.metric);
-        if (!m) throw new NotFoundException('No such metric.');
-        return this.seriesOf(tx, c, v, m, q, true);
-      }, { timeout: SCREEN_TX_MS }),
-    );
+    try {
+      return await onTime(() =>
+        inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+          await limitStatements(tx, SCREEN_STATEMENT_MS);
+          // Part 4: a calculated metric runs exactly like a standard one (its current published version).
+          const m = metricOf(q.metric) ?? (await calcDefs(tx, c.organizationId)).find((x) => x.key === q.metric);
+          if (!m) throw new NotFoundException('No such metric.');
+          return this.seriesOf(tx, c, v, m, q, true);
+        }, { timeout: SCREEN_TX_MS }),
+      );
+    } catch (e) {
+      // Part 6 review: a refused run (too large, too slow) is audited outside the rolled-back run and counts toward the cap.
+      if (e instanceof BadRequestException)
+        await inCompany(this.tenantPrisma, ctx, (tx, c) =>
+          audit(tx, c, 'analytics.metric.refused', 'organization', c.organizationId, { metric: q.metric, from: q.from ?? null, to: q.to ?? null, reason: String(e.message).slice(0, 300) }),
+        );
+      throw e;
+    }
   }
 
   /** Part 4: the preview of an unsaved calculated metric: its total for one month, through every step above. */

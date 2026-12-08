@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
@@ -59,7 +61,7 @@ import { toCsv, toXlsx } from "../expenses/reports.service";
 import { randomUUID } from "crypto";
 import { Queue } from "bullmq";
 import { QUEUED_STATEMENT_MS, QUEUED_TX_MS, SCREEN_STATEMENT_MS, SCREEN_TX_MS, TOO_LARGE, QueueRun, limitStatements, plannerDb, refusedSize, runSize, tooSlow } from "./reports-db";
-import { KEEP_RUN_S, REPORT_RUNS_QUEUE, type ReportRunJob, type ReportRunOutcome } from "./report-runs.queue";
+import { KEEP_RUN_S, REPORT_RUNS_QUEUE, RUNS_PER_PERSON, type ReportRunJob, type ReportRunOutcome, type RunUser } from "./report-runs.queue";
 import {
   LIMITS,
   REPORT_SCOPE_KEYS,
@@ -209,7 +211,7 @@ export class ReportsService {
    * (custom-objects.service.ts reportRows). The people counted for the minimum are the records' people (else the
    * records): each one once on every month-end, so a group is its number of people or records, never a headcount.
    */
-  private async objectRows(tx: Tx, c: CompanyContext, v: Viewer, key: string, days: string[], plan: ReportPlan) {
+  private async objectRows(tx: Tx, c: CompanyContext, v: Viewer, key: string, days: string[], plan: ReportPlan, queued: boolean) {
     const used = [...new Set([...plan.groupBy, ...filterFields(plan.filters), ...(plan.sort ? [plan.sort.field] : [])])]
       // Part 5 verify: object fields are keyed by object and field (objf:<object>.<field>), so choices never collide.
       .filter((k) => k.startsWith(`objf:${key}.`))
@@ -219,6 +221,12 @@ export class ReportsService {
     const events: EventRow[] = await this.objects.reportRows(tx, c, v, key, `${days[0]!.slice(0, 7)}-01`, days[days.length - 1]!, used, sums);
     const first = new Map<string, EventRow>();
     for (const e of events) if (!first.has(e.emp)) first.set(e.emp, e);
+    // Part 6 review: the records are capped per object, but each person or record is repeated on every month-end;
+    // sized exactly (before the repeats are built) with the planner's limits.
+    const rows = events.length + first.size * days.length;
+    const size = runSize(rows, queued);
+    if (size === "refuse") throw new BadRequestException(refusedSize(rows));
+    if (size === "queue") throw new QueueRun(rows);
     const heads: HeadRow[] = days.flatMap((day) => [...first.values()].map((e) => ({ emp: e.emp, day, dims: e.dims })));
     return { heads, events };
   }
@@ -508,9 +516,8 @@ export class ReportsService {
     // (1) Scope first: the source's rows in the viewer's scope for its key, on each row's own day.
     const m0 = metricOf(s.measures[0]!) ?? calc.find((x) => x.key === s.measures[0])!;
     const objectKey = s.key.startsWith("object:") ? s.key.slice("object:".length) : null;
-    // Part 6: the planner's estimate before the run: above 2 million rows queued, above 20 million refused.
-    // shortcut: custom object sources are not estimated (one indexed table, capped by their own row limit); add them to
-    // the planner if object records grow past a few hundred thousand per company.
+    // Part 6: the planner's estimate before the run (QUEUE_ROWS queued, REFUSE_ROWS refused); a custom object source is
+    // sized from its records instead (objectRows).
     if (!objectKey) {
       const planner = plannerDb(tx);
       await this.metrics.sourceRows(tx, c, v, m0, allDays, own, null, planner);
@@ -519,7 +526,7 @@ export class ReportsService {
       if (size === "queue") throw new QueueRun(planner.estimate());
     }
     const { heads: allHeads, events } = objectKey
-      ? await this.objectRows(tx, c, v, objectKey, allDays, plan)
+      ? await this.objectRows(tx, c, v, objectKey, allDays, plan, queued)
       : await this.metrics.sourceRows(tx, c, v, m0, allDays, own, null);
     const heads = allHeads;
     const rows: (HeadRow | EventRow)[] =
@@ -973,10 +980,14 @@ export class ReportsService {
     );
   }
 
-  /** Part 6: a run the planner says is large is queued; the person gets its id and asks for the result. */
+  /**
+   * Part 6: a run the planner says is large is queued; the person gets its id and asks for the result. The queueing is
+   * audited outside the rolled-back run (and counts toward the hourly cap); a person has at most RUNS_PER_PERSON
+   * waiting or running.
+   */
   private async queuedIfLarge<T>(
     ctx: TenantContext,
-    user: ScopeUser,
+    user: RunUser,
     job: { kind: "plan"; plan: unknown } | { kind: "saved"; id: string },
     fn: () => Promise<T>,
   ): Promise<T | { queued: true; runId: string }> {
@@ -984,23 +995,38 @@ export class ReportsService {
       return await fn();
     } catch (e) {
       if (!(e instanceof QueueRun)) throw e;
+      const mine = (await this.runs.getJobs(["waiting", "active", "delayed", "prioritized"])).filter(
+        (j) => (j?.data as ReportRunJob | undefined)?.ctx.organizationId === ctx.organizationId && (j?.data as ReportRunJob).user.userId === user.userId,
+      );
+      if (mine.length >= RUNS_PER_PERSON)
+        throw new HttpException({ statusCode: HttpStatus.TOO_MANY_REQUESTS, message: `You already have ${RUNS_PER_PERSON} large reports running. Wait for one to finish.` }, HttpStatus.TOO_MANY_REQUESTS);
       const runId = randomUUID();
-      const data: ReportRunJob = { ctx, user: { userId: user.userId, role: user.role, organizationId: user.organizationId, permissionProfileId: user.permissionProfileId, actingSuperAdmin: user.actingSuperAdmin, impersonatorUserId: user.impersonatorUserId, session: user.session ? { assuranceLevel: user.session.assuranceLevel ?? null } : null }, ...job };
+      const data: ReportRunJob = { ctx, user: { userId: user.userId, role: user.role, organizationId: user.organizationId, permissionProfileId: user.permissionProfileId, actingSuperAdmin: user.actingSuperAdmin, impersonatorUserId: user.impersonatorUserId, session: user.session ? { assuranceLevel: user.session.assuranceLevel ?? null } : null, sessionId: user.sessionId }, ...job };
+      await inCompany(this.tenantPrisma, ctx, (tx, c) =>
+        audit(tx, c, "analytics.report.queued", job.kind === "saved" ? "report" : "organization", job.kind === "saved" ? job.id : c.organizationId, { report: job.kind === "saved" ? job.id : null, run: runId, rows: e.rows }),
+      );
       await this.runs.add("run", data, { jobId: runId, removeOnComplete: { age: KEEP_RUN_S }, removeOnFail: { age: KEEP_RUN_S } });
       return { queued: true as const, runId };
     }
   }
 
-  /** Part 6: a queued run's state, for the person who asked only (anyone else: not found). */
-  async queuedResult(ctx: TenantContext, user: ScopeUser, runId: string) {
+  /**
+   * Part 6: a queued run's state, for the person who asked, from the same session, only (anyone else: not found). A
+   * result older than KEEP_RUN_S is gone (removed on this fetch if BullMQ has not removed it yet).
+   */
+  async queuedResult(ctx: TenantContext, user: RunUser, runId: string) {
     const job = await this.runs.getJob(runId);
     const d = job?.data as ReportRunJob | undefined;
-    if (!job || !d || d.ctx.organizationId !== ctx.organizationId || !user.userId || d.user.userId !== user.userId)
+    if (!job || !d || d.ctx.organizationId !== ctx.organizationId || !user.userId || d.user.userId !== user.userId || !d.user.sessionId || d.user.sessionId !== user.sessionId)
       throw new NotFoundException("No such report run.");
+    if (job.finishedOn && Date.now() - job.finishedOn > KEEP_RUN_S * 1000) {
+      await job.remove().catch(() => undefined);
+      throw new NotFoundException("No such report run.");
+    }
     const state = await job.getState();
     if (state === "completed") {
       const out = job.returnvalue as ReportRunOutcome;
-      return out.kind === "ready" ? { state: "ready" as const, result: out.result } : { state: "refused" as const, message: out.message };
+      return out.kind === "ready" ? { state: "ready" as const, result: JSON.parse(this.crypto.decrypt(out.sealed)) as unknown } : { state: "refused" as const, message: out.message };
     }
     if (state === "failed") return { state: "refused" as const, message: "This report could not be run. Try again." };
     return { state: "running" as const };

@@ -9,6 +9,10 @@ import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
 import { markSteppedUp } from './fixtures/step-up';
 import * as reportsDb from '../src/metrics/reports-db';
+import { Queue } from 'bullmq';
+import { KEEP_RUN_S, REPORT_RUNS_QUEUE } from '../src/metrics/report-runs.queue';
+import { SIGNED_OUT } from '../src/metrics/report-runs.worker.service';
+import { ReportSnapshotsService } from '../src/metrics/snapshots';
 
 // Report builder part 6 (report-builder-design.md §7): performance. Against the real database (forced RLS, the app
 // role): (1) every source's date index exists; (2) past month-ends are read from report_snapshots, give the same
@@ -31,6 +35,18 @@ describe('Report builder part 6: performance', () => {
   const org = { A: { id: '', slug: '' }, B: { id: '', slug: '' } };
   type Who = 'admin' | 'hirer' | 'adminB';
   const token: Record<string, string> = {};
+  let runs: Queue;
+  const login = async (who: Who) =>
+    (token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org[who === 'adminB' ? 'B' : 'A'].slug, email: `${who}-${run}@rb6.test`, password: PASSWORD }).expect(200)).body.accessToken);
+  const audits = (action: string) => tenantPrisma.forTenant(asA(), (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, actorUserId: users.admin!, action } }));
+  const waitFor = async (runId: string, who: Who = 'admin') => {
+    let out: { state: string; result?: { groups: Group[] }; message?: string } = { state: 'running' };
+    for (let i = 0; i < 120 && out.state === 'running'; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      out = (await api(who, 'get', `/analytics/reports/runs/${runId}`).expect(200)).body;
+    }
+    return out;
+  };
   const users: Partial<Record<Who, string>> = {};
   const ids: Record<string, string> = {};
   const people: Record<'ops' | 'sales', string[]> = { ops: [], sales: [] };
@@ -65,6 +81,7 @@ describe('Report builder part 6: performance', () => {
     await app.init();
     prisma = moduleRef.get(PrismaService);
     tenantPrisma = moduleRef.get(TenantPrismaService);
+    runs = app.get<Queue>(REPORT_RUNS_QUEUE, { strict: false });
     planId = (await prisma.plan.create({ data: { name: `rb6-plan-${run}`, candidateLimit: 1, aiCreditLimit: 1, proctoringMinutesLimit: 1 } })).id;
     for (const k of ['A', 'B'] as const) {
       const o = await prisma.organization.create({ data: { name: `RB6 ${k} ${run}`, slug: `rb6-${k.toLowerCase()}-${run}`, planId } });
@@ -174,30 +191,92 @@ describe('Report builder part 6: performance', () => {
     expect(await snapDays('B')).toEqual([]);
   });
 
-  it('a run the planner says is large is queued; only the person who asked gets its result', async () => {
+  it('a run the planner says is large is queued; only the person who asked, from the same session, gets its result', async () => {
     const now = await runPlan();
+    const queuedBefore = await audits('analytics.report.queued');
     jest.spyOn(reportsDb, 'runSize').mockReturnValueOnce('queue');
     const q = await runPlan();
     expect(q.status).toBe(200);
     expect(q.body).toEqual({ queued: true, runId: expect.any(String) });
-    let out: { state: string; result?: { groups: Group[] }; message?: string } = { state: 'running' };
-    for (let i = 0; i < 120 && out.state === 'running'; i++) {
-      await new Promise((r) => setTimeout(r, 500));
-      out = (await api('admin', 'get', `/analytics/reports/runs/${q.body.runId}`).expect(200)).body;
-    }
+    // Queueing is audited (outside the rolled-back run) and counts toward the hourly cap.
+    expect(await audits('analytics.report.queued')).toBe(queuedBefore + 1);
+    const out = await waitFor(q.body.runId);
     expect(out.state).toBe('ready');
     expect(heads(out.result!)).toEqual(heads(now.body));
-    // Anyone else (another person of the company, another company): no such run.
+    // Kept in Redis sealed: the stored outcome holds no figure or name in plain text.
+    const job = await runs.getJob(q.body.runId);
+    expect(job!.returnvalue).toEqual({ kind: 'ready', sealed: expect.any(String) });
+    expect(JSON.stringify(job!.returnvalue)).not.toMatch(/Operations|groups/);
+    // Anyone else (another person of the company, another company, the same person signed in again): no such run.
     await api('hirer', 'get', `/analytics/reports/runs/${q.body.runId}`).expect((r) => expect([403, 404]).toContain(r.status));
     await api('adminB', 'get', `/analytics/reports/runs/${q.body.runId}`).expect(404);
     await api('admin', 'get', `/analytics/reports/runs/${randomUUID()}`).expect(404);
+    const first = token.admin!;
+    await login('admin');
+    await api('admin', 'get', `/analytics/reports/runs/${q.body.runId}`).expect(404);
+    token.admin = first;
+    // Past its keep time the result is gone, even if BullMQ has not removed it yet.
+    await (await runs.client).hset(runs.toKey(q.body.runId), { finishedOn: String(Date.now() - KEEP_RUN_S * 1000 - 1000) });
+    await api('admin', 'get', `/analytics/reports/runs/${q.body.runId}`).expect(404);
+    expect(await runs.getJob(q.body.runId)).toBeUndefined();
+    await login('admin');
+  });
+
+  it('a person has at most 2 large runs waiting or running; a third is refused', async () => {
+    await runs.pause();
+    const ids: string[] = [];
+    try {
+      for (let i = 0; i < 2; i++) {
+        jest.spyOn(reportsDb, 'runSize').mockReturnValueOnce('queue');
+        const q = await runPlan();
+        expect(q.body).toEqual({ queued: true, runId: expect.any(String) });
+        ids.push(q.body.runId);
+      }
+      jest.spyOn(reportsDb, 'runSize').mockReturnValueOnce('queue');
+      const third = await runPlan();
+      expect(third.status).toBe(429);
+      expect(third.body.message).toMatch(/already have 2 large reports running/);
+      // Another person of the company is not held by this person's runs.
+      jest.spyOn(reportsDb, 'runSize').mockReturnValueOnce('queue');
+      await forget('hirer');
+      const other = await api('hirer', 'post', '/analytics/reports/run').send({ plan });
+      expect([200, 403]).toContain(other.status);
+      if (other.body?.runId) ids.push(other.body.runId);
+    } finally {
+      for (const id of ids) await (await runs.getJob(id))?.remove();
+      await runs.resume();
+    }
+  });
+
+  it('a run queued before the person was demoted (sessions revoked) never runs with the old rights', async () => {
+    await runs.pause();
+    let runId = '';
+    try {
+      jest.spyOn(reportsDb, 'runSize').mockReturnValueOnce('queue');
+      runId = (await runPlan()).body.runId;
+      expect(runId).toEqual(expect.any(String));
+      // What a change of rights does (access.service: privileges_changed): the person's sessions end.
+      await tenantPrisma.forTenant(asA(), (tx) => tx.session.updateMany({ where: { userId: users.admin!, revokedAt: null }, data: { revokedAt: new Date(), revokedReason: 'privileges_changed' } }));
+    } finally {
+      await runs.resume();
+    }
+    let job = await runs.getJob(runId);
+    for (let i = 0; i < 120 && !(await job!.isCompleted()); i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      job = await runs.getJob(runId);
+    }
+    expect(job!.returnvalue).toEqual({ kind: 'refused', message: SIGNED_OUT });
+    // The old token is refused outright; signed in again (a new session) the run is not theirs to fetch.
+    await api('admin', 'get', `/analytics/reports/runs/${runId}`).expect(401);
+    await login('admin');
+    await api('admin', 'get', `/analytics/reports/runs/${runId}`).expect(404);
   });
 
   it('a run the planner says is huge is refused with the reason, and audited', async () => {
     jest.spyOn(reportsDb, 'runSize').mockReturnValueOnce('refuse');
     const r = await runPlan();
     expect(r.status).toBe(400);
-    expect(r.body.message).toMatch(/^This report is too large \(about \d+ million rows\): narrow the period or the filters\.$/);
+    expect(r.body.message).toMatch(/^This report is too large \(about [\d,]+ thousand rows\): narrow the period or the filters\.$/);
     const refused = await tenantPrisma.forTenant(asA(), (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, actorUserId: users.admin!, action: 'analytics.report.refused' } }));
     expect(refused).toBeGreaterThan(0);
   });
@@ -208,11 +287,113 @@ describe('Report builder part 6: performance', () => {
     const r = await runPlan();
     expect(r.status).toBe(400);
     expect(r.body.message).toBe(reportsDb.TOO_LARGE);
+    const refusedBefore = await audits('analytics.metric.refused');
     jest.spyOn(reportsDb, 'limitStatements').mockImplementationOnce(tiny);
     const s = await api('admin', 'get', `/metrics/series?metric=workforce.headcount&from=${P.from}&to=${P.to}&by=department`);
     expect(s.status).toBe(400);
     expect(s.body.message).toBe(reportsDb.TOO_LARGE);
+    // The explorer's refusal is audited outside the rolled-back run (and counts toward the hourly cap); a run that
+    // works adds none.
+    expect(await audits('analytics.metric.refused')).toBe(refusedBefore + 1);
+    await forget('admin');
+    await api('admin', 'get', `/metrics/series?metric=workforce.headcount&from=${P.from}&to=${P.to}&by=department`).expect(200);
+    expect(await audits('analytics.metric.refused')).toBe(refusedBefore + 1);
     // Without the spy the same run works.
     expect((await runPlan()).status).toBe(200);
+  });
+
+  it('the stale-snapshot triggers run once per statement; a bulk change deletes from its earliest date', async () => {
+    const trig = await prisma.$queryRaw<{ table: string; name: string; row: boolean }[]>`
+      SELECT c.relname AS table, t.tgname AS name, (t.tgtype & 1) = 1 AS row FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+      WHERE t.tgname LIKE 'report_snapshots_stale%' ORDER BY 1, 2`;
+    expect(trig.map((t) => `${t.table}.${t.name}:${t.row ? 'row' : 'statement'}`)).toEqual(
+      ['employee_assignments', 'employments'].flatMap((t) => ['del', 'ins', 'upd'].map((e) => `${t}.report_snapshots_stale_${e}:statement`)),
+    );
+    await runPlan();
+    expect(await snapDays('A')).toEqual(['2026-01-31:13', '2026-02-28:12', '2026-03-31:12']);
+    // One statement over every Sales person: exits on 20 Mar 2026: only March is stale.
+    const sales = await tenantPrisma.forTenant(asA(), (tx) => tx.employment.findMany({ where: { organizationId: org.A.id, employeeId: { in: people.sales } }, select: { id: true } }));
+    const n = await tenantPrisma.forTenant(asA(), (tx) => tx.employment.updateMany({ where: { id: { in: sales.map((x) => x.id) } }, data: { exitedOn: new Date('2026-03-20T00:00:00Z') } }));
+    expect(n.count).toBe(6);
+    expect(await snapDays('A')).toEqual(['2026-01-31:13', '2026-02-28:12']);
+    // The same bulk statement again (no date changes): nothing is deleted.
+    await runPlan();
+    await tenantPrisma.forTenant(asA(), (tx) => tx.employment.updateMany({ where: { id: { in: sales.map((x) => x.id) } }, data: { exitedOn: new Date('2026-03-20T00:00:00Z') } }));
+    expect(await snapDays('A')).toEqual(['2026-01-31:13', '2026-02-28:12', '2026-03-31:6']);
+    // A bulk change to assignments (one statement) deletes from the earliest start it touches.
+    // (Assignments are append-only for the app: superseding is its one update, and it is final, so from here on the
+    // Sales people have no current assignment and count nowhere.)
+    const sup = { organizationId: org.A.id, employeeId: { in: people.sales } };
+    const live = await tenantPrisma.forTenant(asA(), (tx) => tx.employeeAssignment.findMany({ where: { ...sup, supersededAt: null }, select: { id: true, changeId: true } }));
+    await tenantPrisma.forTenant(asA(), (tx) => tx.employeeAssignment.updateMany({ where: { id: { in: live.map((x) => x.id) } }, data: { supersededAt: new Date(), supersededByChangeId: live[0]!.changeId } }));
+    expect(await snapDays('A')).toEqual([]);
+    // Company B's snapshot days are never touched by company A's change.
+    expect(await snapDays('B')).toEqual([]);
+  });
+
+  it('a system job writing outside the company context still clears stale days; no writer gains the super admin setting', async () => {
+    await runPlan();
+    expect((await snapDays('A')).length).toBe(3);
+    const em = await tenantPrisma.forTenant(asA(), (tx) => tx.employment.findFirstOrThrow({ where: { organizationId: org.A.id, employeeId: people.ops[1]! } }));
+    // A system job (no company context): the trigger still deletes, and the job's own setting is put back.
+    const sys = await tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, async (tx) => {
+      await tx.employment.update({ where: { id: em.id }, data: { exitedOn: new Date('2026-02-15T00:00:00Z') } });
+      return (await tx.$queryRaw<{ v: string }[]>`SELECT current_setting('app.is_super_admin', true) AS v`)[0]!.v;
+    });
+    expect(sys).toBe('on');
+    // (Operations' 7 only: the Sales assignments were superseded above.)
+    expect(await snapDays('A')).toEqual(['2026-01-31:7']);
+    // A company writer: after the trigger its own setting is back (never left on).
+    const mine = await tenantPrisma.forTenant(asA(), async (tx) => {
+      await tx.employment.update({ where: { id: em.id }, data: { exitedOn: new Date('2026-01-15T00:00:00Z') } });
+      return (await tx.$queryRaw<{ v: string | null }[]>`SELECT current_setting('app.is_super_admin', true) AS v`)[0]!.v;
+    });
+    expect(mine).not.toBe('on');
+    expect(await snapDays('A')).toEqual([]);
+  });
+
+  it('a build holds the company snapshot lock: an HR change waits for it; another company does not', async () => {
+    let released = 0;
+    const build = tenantPrisma.forTenant(asA(), async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('snap:' || ${org.A.id}::text))`;
+      await new Promise((r) => setTimeout(r, 1500));
+      released = Date.now();
+    }, { timeout: 20_000 });
+    await new Promise((r) => setTimeout(r, 300));
+    const em = await tenantPrisma.forTenant(asA(), (tx) => tx.employment.findFirstOrThrow({ where: { organizationId: org.A.id, employeeId: people.ops[2]! } }));
+    const changeB = Date.now();
+    // Company B writes freely while A's build holds A's lock.
+    await tenantPrisma.forTenant({ organizationId: org.B.id, isSuperAdmin: false }, (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('snap:' || ${org.B.id}::text))`);
+    expect(released).toBe(0);
+    expect(Date.now() - changeB).toBeLessThan(1000);
+    await tenantPrisma.forTenant(asA(), (tx) => tx.employment.update({ where: { id: em.id }, data: { exitedOn: new Date('2026-01-20T00:00:00Z') } }), { timeout: 20_000 });
+    // A's change finished only after the build released the lock.
+    expect(released).toBeGreaterThan(0);
+    await build;
+  });
+
+  it('nightly picks companies that run reports, queues one rebuild each on its own queue; a rebuild builds the days', async () => {
+    const snaps = app.get(ReportSnapshotsService);
+    const idle = await prisma.organization.create({ data: { name: `RB6 C ${run}`, slug: `rb6-c-${run}`, planId } });
+    try {
+      const picked = await snaps.companies();
+      // A ran reports (analytics audit rows); a company with no reports, no analytics and no snapshots is skipped.
+      expect(picked).toContain(org.A.id);
+      expect(picked).not.toContain(idle.id);
+    } finally {
+      await prisma.organization.delete({ where: { id: idle.id } });
+    }
+    const add = jest.spyOn((snaps as unknown as { queue: Queue }).queue, 'addBulk').mockResolvedValue([]);
+    const r = await snaps.nightly('2026-04-15');
+    expect(r.companies).toBeGreaterThan(0);
+    const jobs = add.mock.calls[0]![0];
+    expect(jobs.find((j) => j.data.org === org.A.id)).toMatchObject({ name: 'rebuild', opts: { jobId: `snap-${org.A.id}-2026-04-15` } });
+    // A rebuild (what the queue's worker runs): the last 12 month-ends before 15 Apr 2026, from scratch.
+    const rows = await snaps.rebuild(org.A.id, '2026-04-15');
+    expect(rows).toBeGreaterThan(0);
+    const days = (await snapDays('A')).map((d) => d.slice(0, 10));
+    // Everyone joined in June 2025: the first month-end with anyone on it.
+    expect(days[0]).toBe('2025-06-30');
+    expect(days[days.length - 1]).toBe('2026-03-31');
   });
 });

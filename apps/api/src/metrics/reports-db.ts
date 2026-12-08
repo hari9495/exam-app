@@ -12,9 +12,14 @@ export const QUEUED_STATEMENT_MS = 60_000;
 /** The run's transaction outlives its statements by a margin (Prisma's own default is 5 s). */
 export const SCREEN_TX_MS = 30_000;
 export const QUEUED_TX_MS = 120_000;
-/** The planner's estimate (EXPLAIN, no ANALYZE): above 2 million rows a run is queued, above 20 million refused. */
-export const QUEUE_ROWS = 2_000_000;
-export const REFUSE_ROWS = 20_000_000;
+/**
+ * The planner's estimate (EXPLAIN, no ANALYZE): above 200 thousand rows a run is queued, above 400 thousand refused.
+ * Every row is held in the API's memory while the figures are worked out: measured at about 4.5 KB a row (a person,
+ * a day, five place ids, the split values), so 200 thousand is about 0.9 GB and 400 thousand about 1.8 GB, the most one
+ * process holds for one queued run (the worker runs one at a time).
+ */
+export const QUEUE_ROWS = 200_000;
+export const REFUSE_ROWS = 400_000;
 export const TOO_LARGE = 'This report is too large: narrow the period or the filters.';
 
 export interface ReportsDb {
@@ -43,13 +48,13 @@ export function plannerDb(tx: Tx): ReportsDb & { estimate: () => number } {
 export type RunSize = 'now' | 'queue' | 'refuse';
 /** What the planner's estimate means for a run: run it now, queue it, or refuse it. */
 export const runSize = (rows: number, queued: boolean): RunSize => (rows > REFUSE_ROWS ? 'refuse' : rows > QUEUE_ROWS && !queued ? 'queue' : 'now');
-export const refusedSize = (rows: number) => `This report is too large (about ${Math.round(rows / 1_000_000)} million rows): narrow the period or the filters.`;
+export const refusedSize = (rows: number) => `This report is too large (about ${Math.round(rows / 1_000).toLocaleString('en-IN')} thousand rows): narrow the period or the filters.`;
 
 /** Every statement of this run stops after `ms` (SET LOCAL: this transaction only). */
 export const limitStatements = (tx: Tx, ms: number) => tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${Math.trunc(ms)}`);
 
-/** A statement stopped by the timeout (57014), or the run's transaction expired: the report was too large. */
-export const tooSlow = (e: unknown) => /57014|statement timeout|Transaction already closed|expired/i.test(String((e as Error)?.message ?? e));
+/** A statement stopped by the timeout (57014), or the run's transaction closed by its timeout: the report was too large. */
+export const tooSlow = (e: unknown) => /57014|statement timeout|Transaction already closed/i.test(String((e as Error)?.message ?? e));
 
 /** Thrown by a run on screen that the planner says to queue; the caller queues it. */
 export class QueueRun extends Error {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -44,6 +44,11 @@ export function ReportBuilderPage({ id }: { id?: string }) {
   const { toast } = useToast();
   const months = useMemo(() => reportMonths(todayIst()), []);
   const auth = accessToken ?? undefined;
+  // Part 6 review: a queued run is asked for over minutes, so each ask reads the token current at that moment.
+  const authNow = useRef(auth);
+  useEffect(() => {
+    authNow.current = auth;
+  }, [auth]);
   const cat = useQuery<ReportCatalogue>({
     queryKey: ["reports", "builder"],
     queryFn: () => apiFetch("/analytics/reports/builder", {}, auth),
@@ -75,20 +80,20 @@ export function ReportBuilderPage({ id }: { id?: string }) {
   const result = useQuery<ReportResult>({
     queryKey: ["reports", "run", id ?? "new", runKey],
     // A saved report the person may only run (shared with them) runs by its id; the builder sends the plan.
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       setQueued(false);
       const first: ReportResult | { queued: true; runId: string } =
         id &&
         saved.data &&
         !saved.data.mine &&
         JSON.stringify(saved.data.plan) === runKey
-          ? await apiFetch(`/analytics/reports/${id}/run`, { method: "POST" }, auth)
+          ? await apiFetch(`/analytics/reports/${id}/run`, { method: "POST", signal }, auth)
           : await apiFetch(
               "/analytics/reports/run",
-              { method: "POST", body: JSON.stringify({ plan: asked }) },
+              { method: "POST", body: JSON.stringify({ plan: asked }), signal },
               auth,
             );
-      return "queued" in first ? waitForRun(first.runId, auth, setQueued) : first;
+      return "queued" in first ? waitForRun(first.runId, () => authNow.current, setQueued, signal) : first;
     },
     enabled: Boolean(accessToken && asked),
     retry: false,
@@ -182,14 +187,26 @@ export function ReportBuilderPage({ id }: { id?: string }) {
   );
 }
 
-/** Part 6: ask for a queued run every 3 s until it is ready or refused (capped at 15 minutes, its keep time). */
-export async function waitForRun(runId: string, auth: string | undefined, onQueued: (q: boolean) => void): Promise<ReportResult> {
+/**
+ * Part 6: ask for a queued run every 3 s until it is ready or refused (capped at 15 minutes, its keep time). Stops when
+ * the query is cancelled (the page left, a new run asked); each ask sends the token current at that moment.
+ */
+export async function waitForRun(
+  runId: string,
+  token: () => string | undefined,
+  onQueued: (q: boolean) => void,
+  signal?: AbortSignal,
+): Promise<ReportResult> {
   onQueued(true);
   try {
     for (let i = 0; i < 300; i++) {
-      await new Promise((r) => setTimeout(r, 3000));
+      await new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) return reject(signal.reason);
+        const t = setTimeout(resolve, 3000);
+        signal?.addEventListener("abort", () => (clearTimeout(t), reject(signal.reason)), { once: true });
+      });
       const r: { state: "running" } | { state: "ready"; result: ReportResult } | { state: "refused"; message: string } =
-        await apiFetch(`/analytics/reports/runs/${runId}`, {}, auth);
+        await apiFetch(`/analytics/reports/runs/${runId}`, { signal }, token());
       if (r.state === "ready") return r.result;
       if (r.state === "refused") throw Object.assign(new Error(r.message), { status: 400 });
     }

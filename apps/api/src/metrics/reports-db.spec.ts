@@ -2,7 +2,8 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { plannerDb, refusedSize, runSize, tooSlow, QUEUE_ROWS, REFUSE_ROWS } from './reports-db';
 import { pastDays } from './snapshots';
-import { ReportRunsWorkerService } from './report-runs.worker.service';
+import { ReportRunsWorkerService, SIGNED_OUT } from './report-runs.worker.service';
+import { Worker } from 'bullmq';
 
 jest.mock('bullmq', () => ({ Worker: jest.fn(() => ({ on: jest.fn(), close: jest.fn() })), DelayedError: class extends Error {} }));
 
@@ -15,13 +16,17 @@ describe('report run size', () => {
     expect(runSize(REFUSE_ROWS, true)).toBe('now');
     expect(runSize(REFUSE_ROWS + 1, false)).toBe('refuse');
     expect(runSize(REFUSE_ROWS + 1, true)).toBe('refuse');
-    expect(refusedSize(24_400_000)).toBe('This report is too large (about 24 million rows): narrow the period or the filters.');
+    expect(refusedSize(2_440_000)).toBe('This report is too large (about 2,440 thousand rows): narrow the period or the filters.');
+    // Measured (about 4.5 KB a row held in memory): a queued run holds at most about 1.8 GB.
+    expect(REFUSE_ROWS * 4_500).toBeLessThanOrEqual(1_800_000_000);
   });
 
   it('knows a statement timeout or an expired run from other errors', () => {
     expect(tooSlow(new Error('ERROR: canceling statement due to statement timeout (57014)'))).toBe(true);
     expect(tooSlow(new Error('Transaction already closed: the timeout for this transaction was 30000 ms'))).toBe(true);
     expect(tooSlow(new Error('relation "x" does not exist'))).toBe(false);
+    // Any other error mentioning "expired" (a token, a link) is not a slow report.
+    expect(tooSlow(new Error('The session has expired'))).toBe(false);
     expect(tooSlow(undefined)).toBe(false);
   });
 
@@ -49,14 +54,39 @@ describe('report run size', () => {
 
 describe('queued report runs', () => {
   const ctx = { organizationId: 'org-a', isSuperAdmin: false, userId: 'u1' };
-  const user = { userId: 'u1', role: 'hr' };
-  const make = (reports: object) => new ReportRunsWorkerService({} as never, reports as never);
+  const SID = '11111111-1111-4111-8111-111111111111';
+  const UID = '22222222-2222-4222-8222-222222222222';
+  const user = { userId: UID, role: 'hr', sessionId: SID };
+  const crypto = { encrypt: (t: string) => `sealed:${t}` };
+  // live: the sessions the database holds as live.
+  const make = (reports: object, live = [SID]) => {
+    const counts = new Map<string, number>();
+    const redis = {
+      incr: jest.fn(async (k: string) => (counts.set(k, (counts.get(k) ?? 0) + 1), counts.get(k)!)),
+      decr: jest.fn(async (k: string) => (counts.set(k, (counts.get(k) ?? 0) - 1), counts.get(k)!)),
+      expire: jest.fn(async () => 1),
+    };
+    const tenantPrisma = { forTenant: jest.fn(async (_c: unknown, fn: (tx: unknown) => unknown) => fn({ $queryRaw: jest.fn(async (_s: unknown, sid: string) => (live.includes(sid) ? [{ id: sid }] : [])) })) };
+    return Object.assign(new ReportRunsWorkerService(redis as never, reports as never, tenantPrisma as never, crypto as never), { redis, counts });
+  };
 
-  it('runs the plan again with the person’s own rights, in queued mode', async () => {
+  it('one run at a time per process, and a run whose process died is never run again', () => {
+    make({});
+    expect(jest.mocked(Worker).mock.calls.at(-1)![2]).toMatchObject({ concurrency: 1, maxStalledCount: 0 });
+  });
+
+  it('runs the plan again with the person’s own rights, in queued mode, and seals the result', async () => {
     const run = jest.fn().mockResolvedValue({ kind: 'grouped' });
     const w = make({ run, runSaved: jest.fn() });
-    await expect(w.run({ ctx, user, kind: 'plan', plan: { x: 1 } } as never)).resolves.toEqual({ kind: 'ready', result: { kind: 'grouped' } });
+    await expect(w.run({ ctx, user, kind: 'plan', plan: { x: 1 } } as never)).resolves.toEqual({ kind: 'ready', sealed: 'sealed:{"kind":"grouped"}' });
     expect(run).toHaveBeenCalledWith(ctx, user, { x: 1 }, true);
+  });
+
+  it('refuses a run whose session was revoked (signed out, rights changed) or never had one', async () => {
+    const run = jest.fn();
+    await expect(make({ run, runSaved: jest.fn() }, []).run({ ctx, user, kind: 'plan', plan: {} } as never)).resolves.toEqual({ kind: 'refused', message: SIGNED_OUT });
+    await expect(make({ run, runSaved: jest.fn() }).run({ ctx, user: { ...user, sessionId: undefined }, kind: 'plan', plan: {} } as never)).resolves.toEqual({ kind: 'refused', message: SIGNED_OUT });
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('a refusal (too large, no longer shared) is the outcome, with its reason', async () => {
@@ -70,7 +100,7 @@ describe('queued report runs', () => {
     await expect(w.run({ ctx, user, kind: 'plan', plan: {} } as never)).rejects.toThrow('db down');
   });
 
-  it('holds a third run of one company until one of its two finishes', async () => {
+  it('holds a third run of one company (counted in Redis, across processes) until one of its two finishes', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const w = make({ run: jest.fn(() => gate.then(() => ({}))), runSaved: jest.fn() });
@@ -83,7 +113,10 @@ describe('queued report runs', () => {
     const other = { data: { ctx: { ...ctx, organizationId: 'org-b' }, user, kind: 'plan', plan: {} }, moveToDelayed: jest.fn() };
     const c = w.handle(other as never, 't');
     expect(other.moveToDelayed).not.toHaveBeenCalled();
+    expect(w.redis.expire).toHaveBeenCalledWith('bull:report-runs:org:org-a', 300);
     release();
     await Promise.all([a, b, c]);
+    // Every count given back: nothing left held when the runs finish.
+    expect([...w.counts.values()]).toEqual([0, 0]);
   });
 });
