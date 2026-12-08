@@ -1,6 +1,6 @@
 import { RuleError } from '../rules-engine/conditions';
 import { parseObjectDefinition } from './object-rules';
-import { PACKAGE_FORMAT, diffBundle, parseBundle, type TargetObject } from './object-packages';
+import { PACKAGE_FORMAT, companyValues, diffBundle, parseBundle, type TargetObject } from './object-packages';
 
 // Item 103 part 6 (PLT-25): the bundle is untrusted input; the diff says what promotion and publish would do.
 const f = (key: string, o: Record<string, unknown> = {}) => ({ key, type: 'text', label: key, dataClass: 'internal', ...o });
@@ -35,7 +35,7 @@ describe('parseBundle', () => {
 });
 
 describe('diffBundle', () => {
-  const target = (fields: unknown[], o: Partial<TargetObject> = {}): TargetObject => ({ status: 'active', label: 'Van', published: parseObjectDefinition(def(fields)), archived: [], settings: { scopeModel: 'entity', personField: null, titleField: null }, ...o });
+  const target = (fields: unknown[], o: Partial<TargetObject> = {}): TargetObject => ({ status: 'active', label: 'Van', published: parseObjectDefinition(def(fields)), archived: [], settings: { scopeModel: 'entity', personField: null, titleField: null }, pluralLabel: 'van labels', description: null, selfService: false, draftEdited: false, ...o });
 
   it('new, same, changed field by field, removed fields, retired, and links to objects the company lacks', () => {
     const { bundle: b, defs } = parseBundle(bundle([
@@ -48,14 +48,14 @@ describe('diffBundle', () => {
     const t = new Map<string, TargetObject>([
       ['van', target([f('plate'), f('colour'), f('gone')], { label: 'van label' })],
       ['old', target([f('a')], { status: 'retired', label: 'old label' })],
-      ['cab', target([f('plate')], { label: 'Cab' })],
+      ['cab', target([f('plate')], { label: 'Cab', pluralLabel: 'cab labels' })],
     ]);
     const d = diffBundle(b, defs, t, new Set(['van', 'cab']));
     const by = (k: string) => d.find((x) => x.key === k)!;
     expect(by('bike')).toMatchObject({ change: 'new', rows: [{ field: 'Object · bike label', before: null, after: 'New · 1 fields · entity' }], refused: [] });
     expect(by('cab')).toMatchObject({ change: 'changed', rows: [{ field: 'Object · name', before: 'Cab', after: 'cab label' }] });
     expect(by('old')).toMatchObject({ change: 'retired', refused: ['"old label" is retired here: it is left as it is'] });
-    expect(diffBundle(b, defs, new Map([['cab', target([f('plate')], { label: 'cab label' })]]), new Set()).find((x) => x.key === 'cab')).toMatchObject({ change: 'same', rows: [] });
+    expect(diffBundle(b, defs, new Map([['cab', target([f('plate')], { label: 'cab label', pluralLabel: 'cab labels' })]]), new Set()).find((x) => x.key === 'cab')).toMatchObject({ change: 'same', rows: [] });
     expect(by('van').change).toBe('changed');
     expect(by('van').rows).toEqual([
       { field: 'Field · colour', before: 'colour · text · internal', after: 'colour · text · confidential' },
@@ -70,11 +70,44 @@ describe('diffBundle', () => {
     const { bundle: b, defs } = parseBundle(bundle([obj('van', [f('plate', { type: 'number' }), f('note')], { scopeModel: 'owner' }), obj('cab', [f('pan')])]));
     const t = new Map<string, TargetObject>([
       ['van', target([f('plate'), f('note')], { label: 'van label' })],
-      ['cab', target([f('pan', { dataClass: 'confidential' })], { label: 'cab label' })],
+      ['cab', target([f('pan', { dataClass: 'confidential' })], { label: 'cab label', pluralLabel: 'cab labels' })],
     ]);
     const d = diffBundle(b, defs, t, new Set());
     expect(d[0]!.refused).toEqual([expect.stringMatching(/"plate" cannot change from text to number in place/)]);
     expect(d[0]!.rows).toContainEqual({ field: 'Setting · who sees the records', before: 'entity', after: 'owner' });
     expect(d[1]!.secondPerson).toEqual(['"pan" goes from confidential to internal']);
+  });
+});
+
+describe('part 6 review', () => {
+  const target = (fields: unknown[], o: Partial<TargetObject> = {}): TargetObject => ({ status: 'active', label: 'van label', published: parseObjectDefinition(def(fields)), archived: [], settings: { scopeModel: 'entity', personField: null, titleField: null }, pluralLabel: 'van labels', description: null, selfService: false, draftEdited: false, ...o });
+  const run = (o: Record<string, unknown>, t: Partial<TargetObject> = {}) => {
+    const { bundle: b, defs } = parseBundle(bundle([obj('van', [f('plate')], o)]));
+    return diffBundle(b, defs, new Map([['van', target([f('plate')], t)]]), new Set(['van']))[0]!;
+  };
+
+  it('B: self-service, plural name and description changes are rows of their own; the same values are no change', () => {
+    expect(run({}).change).toBe('same');
+    const d = run({ selfService: true, pluralLabel: 'Vans', description: 'Company vans' });
+    expect(d.rows).toEqual(expect.arrayContaining([
+      { field: 'Setting · people add their own records', before: 'Off', after: 'On' },
+      { field: 'Object · plural name', before: 'van labels', after: 'Vans' },
+      { field: 'Object · description', before: null, after: 'Company vans' },
+    ]));
+  });
+
+  it('E: an object with unpublished draft edits is refused; none, not', () => {
+    expect(run({}, { draftEdited: true }).refused).toEqual([expect.stringMatching(/draft changes not yet published/)]);
+    expect(run({}).refused).toEqual([]);
+  });
+
+  it('G: a form rule on a person, location, record or requester value is a value of another company; on a text field it is not', () => {
+    const rule = (field: string) => [{ id: 'r1', when: { id: 'g', join: 'and', items: [{ id: 'g2', join: 'or', items: [{ id: 'c', field, operator: 'is', value: '7d1f0c2e-0000-4000-8000-000000000001' }] }] }, then: [{ action: 'require', field: 'plate' }] }];
+    const fields = [f('plate'), f('who', { type: 'person' }), f('site', { type: 'location' })];
+    expect(companyValues(parseObjectDefinition({ ...def(fields), rules: rule('who') }))).toEqual(['who']);
+    expect(companyValues(parseObjectDefinition({ ...def(fields), rules: rule('site') }))).toEqual(['site']);
+    expect(companyValues(parseObjectDefinition({ ...def(fields), rules: rule('plate') }))).toEqual([]);
+    const { bundle: b, defs } = parseBundle(bundle([obj('van', fields, { definition: { ...def(fields), rules: rule('who') } })]));
+    expect(diffBundle(b, defs, new Map(), new Set())[0]!.refused).toEqual([expect.stringMatching(/compares "who" with a value from the company the package came from/)]);
   });
 });

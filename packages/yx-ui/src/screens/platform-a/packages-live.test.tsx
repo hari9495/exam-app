@@ -54,6 +54,14 @@ describe('PLT-25 packages (live)', () => {
     expect(within(mine).getByRole('button', { name: 'Withdraw' })).toBeInTheDocument();
   });
 
+  it('review C: a package a newer check refuses says so; a valid one has no such alert', async () => {
+    const { unmount } = wrap(<PackagesScreen rows={[]} live={live({ open: { ...OPEN, diff: [], invalid: 'This package is no longer valid here.' } })} />);
+    expect(within(await screen.findByRole('dialog')).getByText('This package is no longer valid here.')).toBeInTheDocument();
+    unmount();
+    wrap(<PackagesScreen rows={[]} live={live({ open: { ...OPEN, invalid: null } })} />);
+    expect(within(await screen.findByRole('dialog')).queryByText("This package can't be promoted")).not.toBeInTheDocument();
+  });
+
   it('request promotion from a draft row; a refusal stays in the dialog', async () => {
     const onRequest = vi.fn().mockRejectedValueOnce(new Error('Nothing in this package changes your objects.')).mockResolvedValueOnce({});
     wrap(<PackagesScreen rows={[]} live={live({ onRequest })} />);

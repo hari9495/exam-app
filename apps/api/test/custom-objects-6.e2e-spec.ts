@@ -10,11 +10,13 @@ import { randomUUID } from 'crypto';
 import { PrismaService, TenantPrismaService } from '@exam-platform/shared';
 import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
+import { ObjectPackagesService } from '../src/custom-objects/object-packages.service';
 
 describe('Item 103: custom objects, part 6 (packages)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let tenantPrisma: TenantPrismaService;
+  let packages: ObjectPackagesService;
   let planId = '';
   const SUPER = { organizationId: null, isSuperAdmin: true };
   const PASSWORD = 'Corr3ct-Horse-Battery';
@@ -45,6 +47,7 @@ describe('Item 103: custom objects, part 6 (packages)', () => {
     await app.init();
     prisma = moduleRef.get(PrismaService);
     tenantPrisma = moduleRef.get(TenantPrismaService);
+    packages = moduleRef.get(ObjectPackagesService);
     planId = (await prisma.plan.create({ data: { name: `co6-plan-${run}`, candidateLimit: 1, aiCreditLimit: 1, proctoringMinutesLimit: 1 } })).id;
     for (const k of ['A', 'S'] as const) {
       const o = await prisma.organization.create({ data: { name: `CO6 ${k} ${run}`, slug: `co6-${k.toLowerCase()}-${run}`, planId } });
@@ -156,5 +159,42 @@ describe('Item 103: custom objects, part 6 (packages)', () => {
     expect((await api('sandbox', 'get', '/object-packages').expect(200)).body).toEqual([]);
     // The database refuses a promotion by the one who asked, whatever the code does.
     await expect(tenantPrisma.forTenant(asOrg('A'), (tx) => tx.customObjectPackage.update({ where: { id }, data: { status: 'promoted', decidedBy: users.admin } }))).rejects.toThrow(/custom_object_packages_maker_checker/);
+  });
+  it('review B, C, D, E, G: settings rows in the diff; a package no longer valid is a 400, never a 500; size cap; draft edits kept; sandbox ids never exported', async () => {
+    const objects = bundle.objects as Record<string, unknown>[];
+    const van = objects.find((o) => o.key === 'van')!;
+    // B: self-service and the plural name are rows of the diff.
+    const b = { ...bundle, version: '2026.12.3', objects: [{ ...van, selfService: true, pluralLabel: 'Fleet vans' }] };
+    const { id } = (await api('admin', 'post', '/object-packages').send({ bundle: b }).expect(201)).body;
+    const p = (await api('admin', 'get', `/object-packages/${id}`).expect(200)).body;
+    expect(p.invalid).toBeNull();
+    expect(p.diff[0].rows).toEqual(expect.arrayContaining([{ field: 'Setting · people add their own records', before: 'Off', after: 'On' }, { field: 'Object · plural name', before: 'vans', after: 'Fleet vans' }]));
+    expect((await api('admin', 'get', '/object-packages').expect(200)).body.find((r: { id: string }) => r.id === id)).toMatchObject({ changes: 1 });
+    // E: the van has a draft edit not yet published: promotion is refused and the diff says why.
+    const cur = (await api('admin', 'get', '/objects/van').expect(200)).body;
+    await api('admin', 'put', '/objects/van/draft').send({ label: cur.label, pluralLabel: cur.pluralLabel, scopeModel: cur.scopeModel, personField: cur.personField, titleField: cur.titleField, definition: { ...cur.draft, sections: [{ ...cur.draft.sections[0], fields: [...cur.draft.sections[0].fields, f('colour')] }] }, version: cur.version }).expect(200);
+    expect((await api('admin', 'get', `/object-packages/${id}`).expect(200)).body.diff[0].refused).toEqual(expect.arrayContaining([expect.stringMatching(/draft changes not yet published/)]));
+    await api('admin', 'post', `/object-packages/${id}/request`).expect(200);
+    expect((await api('admin2', 'post', `/object-packages/${id}/promote`).expect(409)).body.message).toMatch(/draft changes not yet published/);
+    expect((await api('admin', 'get', '/objects/van').expect(200)).body.draft.sections[0].fields.map((x: { key: string }) => x.key)).toContain('colour'); // kept
+    // C: a stored package a newer check refuses: the list and the package still open; asking and promoting are a 400.
+    const bad = (await api('admin', 'post', '/object-packages').send({ bundle: { ...bundle, version: '2026.12.4' } }).expect(201)).body.id;
+    await tenantPrisma.forTenant(asOrg('A'), (tx) => tx.customObjectPackage.update({ where: { id: bad }, data: { bundle: { ...bundle, objects: [{ ...van, definition: section([f('aadhaar_number', { label: 'Aadhaar number' })]) }] } as never } }));
+    expect((await api('admin', 'get', '/object-packages').expect(200)).body.map((r: { id: string }) => r.id)).toContain(bad);
+    expect((await api('admin', 'get', `/object-packages/${bad}`).expect(200)).body).toMatchObject({ diff: [], invalid: expect.stringMatching(/no longer valid/) });
+    await api('admin', 'post', `/object-packages/${bad}/request`).expect(400);
+    await tenantPrisma.forTenant(asOrg('A'), (tx) => tx.customObjectPackage.update({ where: { id: bad }, data: { status: 'requested', requestedBy: users.admin } }));
+    expect((await api('admin2', 'post', `/object-packages/${bad}/promote`).expect(400)).body.message).toMatch(/no longer valid/);
+    // D: a package over 1 MB is refused before it is read.
+    const me = { userId: users.admin!, role: 'org_admin' } as never;
+    await expect(packages.add({ organizationId: org.A.id, isSuperAdmin: false, userId: users.admin! }, me, { ...bundle, padding: 'x'.repeat(1_000_001) })).rejects.toThrow(/at most 1 MB/);
+    // G: a form rule holding a record id of the sandbox is never exported; without it, the object exports.
+    await define('sandbox', 'trip', { titleField: 'note' }, [f('note'), f('who', { type: 'person' })]);
+    const trip = (await api('sandbox', 'get', '/objects/trip').expect(200)).body;
+    const rules = [{ id: 'r1', when: { id: 'g', join: 'and', items: [{ id: 'c', field: 'who', operator: 'is', value: randomUUID() }] }, then: [{ action: 'require', field: 'note' }] }];
+    await api('sandbox', 'put', '/objects/trip/draft').send({ label: trip.label, pluralLabel: trip.pluralLabel, scopeModel: trip.scopeModel, titleField: trip.titleField, definition: { ...trip.draft, rules }, version: trip.version }).expect(200);
+    await api('sandbox', 'post', '/objects/trip/publish').expect(200);
+    expect((await api('sandbox', 'post', '/object-packages/export').send({ keys: ['trip'], name: 'Trips', version: '1' }).expect(400)).body.message).toMatch(/form rule compares "who" with a value from this company/);
+    await api('sandbox', 'post', '/object-packages/export').send({ keys: ['driver'], name: 'Drivers', version: '1' }).expect(200);
   });
 });

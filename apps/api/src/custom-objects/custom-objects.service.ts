@@ -955,10 +955,7 @@ export class CustomObjectsService {
       await this.layoutChecks(tx, o, def, await this.roleIdsOf(tx, c, user.userId), values, changed, levelOf, me.who.systemAdmin && !me.who.acting);
       await this.checkPicks(tx, org, def, values);
       await this.checkLinks(tx, c, user, def, values, current, id);
-      const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
-      // The record keeps its place unless its person or a location field says where it is (never the editor's own place).
-      const placed = Boolean(personId) || def.fields.some((f) => f.type === 'location' && typeof values[f.key] === 'string');
-      const place = placed ? await this.place(tx, c, def, values, personId, me.who.own) : { legalEntityId: row.legal_entity_id, locationId: row.location_id, departmentId: row.department_id };
+      const { personId, place } = await this.placeFor(tx, c, o, def, values, row, me.who.own);
       // A record never moves out of the writer's reach by an edit.
       const [ok] = await tx.$queryRaw<{ ok: boolean }[]>`SELECT ${mayCreateSql(c, me.v, me.who, { ...me.scope }, { personId, ...place })} OR ${me.who.systemAdmin && !me.who.acting} AS ok`;
       const moved = personId !== row.person_id || place.legalEntityId !== row.legal_entity_id || place.locationId !== row.location_id || place.departmentId !== row.department_id;
@@ -1051,10 +1048,21 @@ export class CustomObjectsService {
    */
   private async rebuild(tx: Tx, c: CompanyContext, o: Obj, def: ObjectDefinition, row: RecordRow, values: Answers, version: number) {
     for (const f of def.fields) if ((f.type === 'text' || f.type === 'textarea') && typeof values[f.key] === 'number') values[f.key] = String(values[f.key]);
-    const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
-    const placed = personId !== row.person_id || def.fields.some((f) => f.type === 'location' && typeof values[f.key] === 'string' && values[f.key] !== row.location_id);
-    const place = placed ? await this.place(tx, c, def, values, personId, null) : { legalEntityId: row.legal_entity_id, locationId: row.location_id, departmentId: row.department_id };
+    const { place } = await this.placeFor(tx, c, o, def, values, row, null);
     return this.write(o, def, row.id, values, place, version, row);
+  }
+
+  /**
+   * Where a record written again goes (review A, item 11; edits and jobs alike). With a person field it moves only when
+   * the person changed; without one, only when its location value changed. Otherwise it keeps its stored place (a
+   * leaver's records stay where they were).
+   */
+  private async placeFor(tx: Tx, c: CompanyContext, o: Obj, def: ObjectDefinition, values: Answers, row: RecordRow, own: string | null) {
+    const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
+    const loc = def.fields.find((f) => f.type === 'location' && typeof values[f.key] === 'string');
+    const moved = o.personField ? personId !== row.person_id : Boolean(loc) && values[loc!.key] !== row.location_id;
+    const place = moved ? await this.place(tx, c, def, values, personId, own) : { legalEntityId: row.legal_entity_id, locationId: row.location_id, departmentId: row.department_id };
+    return { personId, place };
   }
 
   /**
@@ -1176,14 +1184,12 @@ export class CustomObjectsService {
         const values = this.rawValues(o, row);
         await rewriteRecord(tx, c, o.id, row.id, await this.rebuild(tx, c, o, def, row, values, j.targetVersion), false);
         if (!row.deleted_at) {
-          // Review 9: a value another record already holds is left out of the unique index (checked first: a failed
-          // insert would abort the batch); the record counts as skipped and is named in the job.
-          const clash = await this.uniqueClashes(tx, c.organizationId, o, def, row.id, values);
-          if (clash.length) {
+          // Review 9 / F: a value another record holds (even one saved a moment ago) is left out of the unique index; the
+          // record counts as skipped and is named in the job.
+          if ((await this.uniquesKeepingOthers(tx, c.organizationId, o, def, row.id, values)).length) {
             skipped++;
             clashed.push(row.id);
           }
-          await this.uniques(tx, c.organizationId, o, def, row.id, Object.fromEntries(Object.entries(values).filter(([k]) => !clash.includes(k))) as Answers);
         }
         done++;
       }
@@ -1225,13 +1231,19 @@ export class CustomObjectsService {
     return finish(note, true);
   }
 
-  /** Review 9: the unique fields whose value another record of the object already holds. */
-  private async uniqueClashes(tx: Tx, org: string, o: Obj, def: ObjectDefinition, recordId: string, values: Answers): Promise<string[]> {
+  /**
+   * A job's unique rows for one record (review 9 / F): a value another record holds is skipped, never an error (ON
+   * CONFLICT DO NOTHING waits for a writer saving the same value at that moment and never aborts the batch). Returns
+   * the fields left out.
+   */
+  private async uniquesKeepingOthers(tx: Tx, org: string, o: Obj, def: ObjectDefinition, recordId: string, values: Answers): Promise<string[]> {
+    await tx.customRecordUnique.deleteMany({ where: { organizationId: org, recordId } });
     const out: string[] = [];
     for (const f of def.fields.filter((x) => x.unique)) {
       const v = values[f.key];
       if (v === undefined || v === null || v === '') continue;
-      if (await tx.customRecordUnique.count({ where: { organizationId: org, objectId: o.id, fieldKey: f.key, valueNorm: uniqueNorm(v), recordId: { not: recordId } } })) out.push(f.key);
+      const n = await tx.$executeRaw`INSERT INTO custom_record_uniques (organization_id, object_id, field_key, value_norm, record_id) VALUES (${org}::uuid, ${o.id}::uuid, ${f.key}, ${uniqueNorm(v)}, ${recordId}::uuid) ON CONFLICT DO NOTHING`;
+      if (!n) out.push(f.key);
     }
     return out;
   }
@@ -1801,9 +1813,7 @@ export class CustomObjectsService {
       await this.layoutChecks(tx, o, def, [], values, changed, levelOf, false);
       await this.checkPicks(tx, org, def, values);
       await this.apiCheckLinks(tx, c, k, def, values, current);
-      const personId = o.personField && typeof values[o.personField] === 'string' ? (values[o.personField] as string) : null;
-      const placed = Boolean(personId) || def.fields.some((f) => f.type === 'location' && typeof values[f.key] === 'string');
-      const place = placed ? await this.place(tx, c, def, values, personId, null) : { legalEntityId: row.legal_entity_id, locationId: row.location_id, departmentId: row.department_id };
+      const { place } = await this.placeFor(tx, c, o, def, values, row, null);
       if (!(await updateRecord(tx, c, o.id, id, input.version, Prisma.sql`TRUE`, this.write(o, def, id, values, place, o.publishedVersion!, row), null))) throw new ConflictException('Someone else changed this record. Read it again and retry.');
       await this.uniques(tx, org, o, def, id, values);
       await writeLinks(tx, c, id, this.linksOf(def, values), archivedOf(o).map((a) => a.key));

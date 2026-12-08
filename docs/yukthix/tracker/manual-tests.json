@@ -32366,5 +32366,43 @@
                     "status": "Not run",
                     "runs": [],
                     "ideas": []
+          },
+          {
+                    "id": "MT-103-PKG-REVIEW",
+                    "area": "Custom objects part 6 review (item 103), 8 Dec 2026",
+                    "screen": "Settings › Packages & promotion: version drawer, Promote; Export objects",
+                    "url": "http://localhost:3000/yx/settings/objects/packages",
+                    "account": "System Admin admin@demo-org.test, a second System Admin, and a System Admin of a second (sandbox) company; a staff user with Settings access who is not a System Admin.",
+                    "steps": [
+                              "In the sandbox company turn on 'People add their own records' for an object and change its plural name and description; export it and add the file in production; open the row.",
+                              "In production edit that object's draft (add a field) without publishing; as System Admin 2 press Promote on the requested package.",
+                              "Publish or undo the draft, then press Promote again.",
+                              "In the sandbox add a form rule comparing a person or location field with a chosen person or location; press Export.",
+                              "Add a package file over 1 MB."
+                    ],
+                    "expected": "Step 1: the diff shows rows 'Object · plural name', 'Object · description' and 'Setting · people add their own records' Off → On; the list shows the change count. Step 2: the drawer says the object has draft changes not yet published; Promote is refused (409) and the draft is kept. Step 3: promoted. Step 4: export refused naming the rule (a value from the company the package came from). Step 5: 'A package is at most 1 MB.'",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-6.e2e-spec.ts (B, C, D, E, G), object-packages.spec.ts, packages-live.test.tsx. A package a newer check refuses shows 'This package can't be promoted' (C): only reachable after a release tightens checks, so automated only.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-103-PLACE",
+                    "area": "Custom objects part 5 review (item 103), 8 Dec 2026",
+                    "screen": "Custom objects › a record with a person field and a location field",
+                    "url": "http://localhost:3000/yx/objects",
+                    "account": "HR admin hr@demo-org.test (object edit rights); a person who has left (exited) and a current person in another legal entity.",
+                    "steps": [
+                              "Open a record whose person has left; change only a number or the location field; save.",
+                              "Change the person to the current person in the other legal entity; save.",
+                              "Change a field's rule so records re-run (or edit through the public API) for the leaver's record."
+                    ],
+                    "expected": "Step 1: saved; the record stays in its legal entity (not refused, not moved). Step 2: the record moves to the new person's legal entity. Step 3: the leaver's record keeps its place; the job ends Done, not Failed.",
+                    "stories": [],
+                    "note": "Positive and negative. Automated: custom-objects-5b.e2e-spec.ts (review A: UI edit, API edit, job).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
           }
 ]

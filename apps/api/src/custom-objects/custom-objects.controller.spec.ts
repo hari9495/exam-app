@@ -1,3 +1,4 @@
+import { ObjectPackagesController } from './object-packages.controller';
 import { CustomObjectsAdminController, CustomRecordsController } from './custom-objects.controller';
 import { OBJECT_EXPORT_THROTTLE } from '../rate-limit-tiers';
 
@@ -17,5 +18,14 @@ describe('CustomObjectsAdminController', () => {
     const proto = CustomObjectsAdminController.prototype;
     expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto.copyValues)).toBe(OBJECT_EXPORT_THROTTLE.default.limit);
     expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto.publish)).toBeUndefined();
+  });
+});
+
+// Part 6 review H: the package export reads every exported object's definition: the export limit.
+describe('ObjectPackagesController', () => {
+  it('export has the export rate limit; the list keeps the default', () => {
+    const proto = ObjectPackagesController.prototype;
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto.exportBundle)).toBe(OBJECT_EXPORT_THROTTLE.default.limit);
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto.list)).toBeUndefined();
   });
 });

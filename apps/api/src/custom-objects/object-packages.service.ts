@@ -6,7 +6,7 @@ import type { ScopeUser } from '../access/scope';
 import { RuleError } from '../rules-engine/conditions';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
 import { OBJECT_KEY, OBJECT_LIMITS, parseObjectDefinition, type ArchivedField } from './object-rules';
-import { PACKAGE_FORMAT, PACKAGE_FORMAT_VERSION, diffBundle, parseBundle, type Bundle, type TargetObject } from './object-packages';
+import { PACKAGE_FORMAT, PACKAGE_FORMAT_VERSION, companyValues, diffBundle, parseBundle, type Bundle, type ObjectDiff, type TargetObject } from './object-packages';
 
 // Item 103 part 6 (PLT-25): packages of object definitions, added, diffed, asked for and promoted by a second System
 // Admin. Never records. Promotion writes drafts only; each object is then published as any other (part 5 rules).
@@ -14,6 +14,12 @@ import { PACKAGE_FORMAT, PACKAGE_FORMAT_VERSION, diffBundle, parseBundle, type B
 type Pkg = Prisma.CustomObjectPackageGetPayload<object>;
 const STATUS = { uploaded: 'Draft', requested: 'Awaiting approval', promoted: 'Promoted', declined: 'Rejected' } as const;
 const plain = (e: unknown) => (e instanceof RuleError ? new BadRequestException(e.message) : e);
+/** Review D: an uploaded package is at most this big (as JSON). */
+export const PACKAGE_MAX_BYTES = 1_000_000;
+const INVALID = 'This package is no longer valid here (a newer check refuses it). Reject it and export it again.';
+/** Everything but the bundle (a list never loads it: review D). */
+const LISTED = { id: true, organizationId: true, name: true, packageVersion: true, checksum: true, objects: true, changes: true, status: true, uploadedBy: true, uploadedAt: true, requestedBy: true, requestedAt: true, decidedBy: true, decidedAt: true } as const;
+type Listed = Prisma.CustomObjectPackageGetPayload<{ select: typeof LISTED }>;
 
 @Injectable()
 export class ObjectPackagesService {
@@ -36,6 +42,9 @@ export class ObjectPackagesService {
         const v = o.publishedVersion ? await tx.customObjectVersion.findFirst({ where: { organizationId: c.organizationId, objectId: o.id, version: o.publishedVersion } }) : null;
         const { settings: _s, ...draft } = o.draft as Record<string, unknown>;
         const definition = (v?.definition ?? draft) as Record<string, unknown>;
+        // Review G: a form rule holding this company's record ids means nothing elsewhere.
+        const values = companyValues(parseObjectDefinition({ sections: definition.sections ?? [], rules: definition.rules ?? [] }));
+        if (values.length) throw new BadRequestException(`"${o.label}": a form rule compares ${values.map((v) => `"${v}"`).join(', ')} with a value from this company. Remove that rule before exporting.`);
         objects.push({ key: o.key, label: o.label, pluralLabel: o.pluralLabel, description: o.description, scopeModel: o.scopeModel, personField: o.personField, titleField: o.titleField, selfService: o.selfService, definition: { sections: definition.sections ?? [], rules: definition.rules ?? [] } });
       }
       const raw = { format: PACKAGE_FORMAT, formatVersion: PACKAGE_FORMAT_VERSION, name: input.name, version: input.version, exportedAt: new Date().toISOString(), objects };
@@ -53,9 +62,10 @@ export class ObjectPackagesService {
 
   list(ctx: TenantContext) {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      const rows = await tx.customObjectPackage.findMany({ where: { organizationId: c.organizationId }, orderBy: { uploadedAt: 'desc' }, take: 50 });
+      // Review D: no bundle loaded and no diff worked out here (the count is the one stored when it was added).
+      const rows = await tx.customObjectPackage.findMany({ where: { organizationId: c.organizationId }, orderBy: { uploadedAt: 'desc' }, take: 50, select: LISTED });
       const names = await this.names(tx, rows.flatMap((r) => [r.uploadedBy, r.decidedBy]));
-      return Promise.all(rows.map(async (r) => ({ ...this.view(r, names), changes: (await this.diff(tx, c, r)).filter((d) => d.change !== 'same').length })));
+      return rows.map((r) => ({ ...this.view(r, names), changes: r.changes }));
     });
   }
 
@@ -63,14 +73,22 @@ export class ObjectPackagesService {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const r = await this.row(tx, c, id);
       const names = await this.names(tx, [r.uploadedBy, r.requestedBy, r.decidedBy]);
-      const diff = await this.diff(tx, c, r);
-      return { ...this.view(r, names), changes: diff.filter((d) => d.change !== 'same').length, diff, result: r.result };
+      // Review C: a stored package a newer check refuses is shown as no longer valid, never an error page.
+      let diff: ObjectDiff[];
+      try {
+        diff = await this.diff(tx, c, r);
+      } catch (e) {
+        if (!(e instanceof RuleError)) throw e;
+        return { ...this.view(r, names), changes: r.changes, diff: [], invalid: INVALID, result: r.result };
+      }
+      return { ...this.view(r, names), changes: diff.filter((d) => d.change !== 'same').length, diff, invalid: null, result: r.result };
     });
   }
 
   /** Adds an uploaded bundle (checked as every draft is); nothing changes until a second System Admin promotes it. */
-  add(ctx: TenantContext, user: ScopeUser, raw: unknown) {
+  async add(ctx: TenantContext, user: ScopeUser, raw: unknown) {
     this.admin(user);
+    if (Buffer.byteLength(JSON.stringify(raw ?? null), 'utf8') > PACKAGE_MAX_BYTES) throw new BadRequestException(`A package is at most ${PACKAGE_MAX_BYTES / 1_000_000} MB.`);
     let parsed: ReturnType<typeof parseBundle>;
     try {
       parsed = parseBundle(raw);
@@ -80,7 +98,8 @@ export class ObjectPackagesService {
     const { bundle } = parsed;
     const checksum = createHash('sha256').update(JSON.stringify(bundle)).digest('hex');
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      const r = await tx.customObjectPackage.create({ data: { organizationId: c.organizationId, name: bundle.name, packageVersion: bundle.version, bundle: bundle as unknown as Prisma.InputJsonValue, checksum, objects: bundle.objects.length, uploadedBy: c.userId ?? null } });
+      const changes = (await this.diffOf(tx, c, parsed)).filter((d) => d.change !== 'same').length;
+      const r = await tx.customObjectPackage.create({ data: { organizationId: c.organizationId, name: bundle.name, packageVersion: bundle.version, bundle: bundle as unknown as Prisma.InputJsonValue, checksum, objects: bundle.objects.length, changes, uploadedBy: c.userId ?? null } });
       await audit(tx, c, 'custom_object.package_added', 'custom_object_package', r.id, { name: bundle.name, version: bundle.version, checksum, objects: bundle.objects.map((o) => o.key) });
       return { id: r.id };
     });
@@ -92,7 +111,7 @@ export class ObjectPackagesService {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const r = await this.row(tx, c, id);
       if (r.status !== 'uploaded') throw new ConflictException('This package is not a draft.');
-      const diff = await this.diff(tx, c, r);
+      const diff = await this.diff(tx, c, r).catch((e: unknown) => Promise.reject(e instanceof RuleError ? new BadRequestException(INVALID) : e));
       if (!diff.some((d) => d.change === 'new' || d.change === 'changed')) throw new ConflictException('Nothing in this package changes your objects.');
       const n = await tx.customObjectPackage.updateMany({ where: { id: r.id, status: 'uploaded' }, data: { status: 'requested', requestedBy: c.userId ?? null, requestedAt: new Date() } });
       if (!n.count) throw new ConflictException('Someone else changed this package. Reload and try again.');
@@ -125,8 +144,18 @@ export class ObjectPackagesService {
       const r = await this.row(tx, c, id);
       if (r.status !== 'requested') throw new ConflictException('Ask for promotion first.');
       if (!c.userId || c.userId === r.requestedBy || c.userId === r.uploadedBy) throw new ForbiddenException("You can't approve your own promotion: another System Admin promotes it.");
-      const { bundle } = parseBundle(r.bundle);
-      const diff = await this.diff(tx, c, r);
+      // Review C: a package a newer check refuses is a 400, never a 500.
+      let bundle: Bundle;
+      let diff: ObjectDiff[];
+      try {
+        bundle = parseBundle(r.bundle).bundle;
+        diff = await this.diff(tx, c, r);
+      } catch (e) {
+        throw e instanceof RuleError ? new BadRequestException(INVALID) : e;
+      }
+      // Review E: unpublished draft edits are never overwritten.
+      const edited = diff.filter((d) => d.refused.some((x) => x.includes('draft changes not yet published')));
+      if (edited.length) throw new ConflictException(`${edited.map((d) => `"${d.label}"`).join(', ')} ${edited.length === 1 ? 'has' : 'have'} draft changes not yet published: publish or undo them, then promote.`);
       const created: string[] = [];
       const updated: string[] = [];
       const skipped: { key: string; reason: string }[] = [];
@@ -168,13 +197,18 @@ export class ObjectPackagesService {
 
   /** The package against the company's objects as they are now (worked out again on every read). */
   private async diff(tx: Tx, c: CompanyContext, r: Pkg) {
-    const { bundle, defs } = parseBundle(r.bundle);
+    return this.diffOf(tx, c, parseBundle(r.bundle));
+  }
+
+  private async diffOf(tx: Tx, c: CompanyContext, { bundle, defs }: ReturnType<typeof parseBundle>) {
     const objects = await tx.customObject.findMany({ where: { organizationId: c.organizationId } });
     const versions = await tx.customObjectVersion.findMany({ where: { organizationId: c.organizationId, OR: objects.filter((o) => o.publishedVersion).map((o) => ({ objectId: o.id, version: o.publishedVersion! })) } });
     const target = new Map<string, TargetObject>();
     for (const o of objects) {
       const v = versions.find((x) => x.objectId === o.id);
-      target.set(o.key, { status: o.status, label: o.label, published: v ? parseObjectDefinition(v.definition) : null, archived: (Array.isArray(o.archivedFields) ? o.archivedFields : []) as unknown as ArchivedField[], settings: { scopeModel: o.scopeModel, personField: o.personField, titleField: o.titleField } });
+      const { settings: pending, ...draft } = o.draft as Record<string, unknown>;
+      const draftEdited = Boolean(v) && (pending !== undefined || JSON.stringify(draft) !== JSON.stringify(v!.definition));
+      target.set(o.key, { status: o.status, label: o.label, pluralLabel: o.pluralLabel, description: o.description, selfService: o.selfService, draftEdited, published: v ? parseObjectDefinition(v.definition) : null, archived: (Array.isArray(o.archivedFields) ? o.archivedFields : []) as unknown as ArchivedField[], settings: { scopeModel: o.scopeModel, personField: o.personField, titleField: o.titleField } });
     }
     return diffBundle(bundle, defs, target, new Set(objects.filter((o) => o.status === 'active' && OBJECT_KEY.test(o.key)).map((o) => o.key)));
   }
@@ -185,7 +219,7 @@ export class ObjectPackagesService {
     return new Map(users.map((u) => [u.id, u.name ?? 'A user']));
   }
 
-  private view(r: Pkg, names: Map<string, string>) {
+  private view(r: Pkg | Listed, names: Map<string, string>) {
     return {
       id: r.id,
       name: r.name,

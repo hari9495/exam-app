@@ -11,6 +11,7 @@ import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
 import { CustomObjectsService } from '../src/custom-objects/custom-objects.service';
 import { markSteppedUp } from './fixtures/step-up';
+import { newKey } from '../src/integrations/developers.service';
 
 describe('Item 103: custom objects, part 5 security review', () => {
   let app: INestApplication;
@@ -94,15 +95,16 @@ describe('Item 103: custom objects, part 5 security review', () => {
       const b = { organizationId: org.A.id };
       ids.kf = (await tx.legalEntity.create({ data: { ...b, name: 'Kaveri Foods', shortName: 'KFPL', isDefault: true } })).id;
       ids.le2 = (await tx.legalEntity.create({ data: { ...b, name: 'Kaveri Exports', shortName: 'KEPL' } })).id;
-      for (const k of ['here', 'other']) {
+      for (const [k, le] of [['here', ids.kf], ['other', ids.kf], ['leaver', ids.kf], ['mover', ids.le2]] as const) {
         const person = await tx.person.create({ data: { ...b, givenName: k } });
         ids[k] = (await tx.employee.create({ data: { ...b, personId: person.id, givenName: k } })).id;
-        await tx.employment.create({ data: { ...b, employeeId: ids[k]!, legalEntityId: ids.kf, employeeCode: `${k}-${run}`, codeScopeKey: ids.kf, joinedOn: new Date('2000-01-03T00:00:00Z') } });
+        ids[`job_${k}`] = (await tx.employment.create({ data: { ...b, employeeId: ids[k]!, legalEntityId: le!, employeeCode: `${k}-${run}`, codeScopeKey: le!, joinedOn: new Date('2000-01-03T00:00:00Z') } })).id;
       }
+      ids.blr = (await tx.location.create({ data: { ...b, legalEntityId: ids.kf, name: 'Bengaluru', code: 'BLR', address: {}, country: 'IN', state: 'IN-KA', timezone: 'Asia/Kolkata' } })).id;
     });
     // The HR Admin holds org.settings.manage but is not a System Admin.
     await role('HR admin', ['org.settings.manage'], 'hr');
-    await role('Specials', ['obj.ld.special', 'obj.box.special', 'access.role.manage'], 'admin');
+    await role('Specials', ['obj.ld.special', 'obj.box.special', 'access.role.manage', 'obj.pl.view', 'obj.pl.edit'], 'admin');
     await role('Specials 2', ['obj.ld.special', 'obj.box.special'], 'admin2');
     ids.clerkRole = await role('Clerk', ['obj.dl.view', 'obj.dl.delete', 'obj.cp.view'], 'clerk');
   }, 400_000);
@@ -272,5 +274,57 @@ describe('Item 103: custom objects, part 5 security review', () => {
     expect((await raw(r2)).schemaVersion).toBe(v);
     expect((await raw(r1)).legalEntityId).toBe(ids.le2); // the same person: the stored place stays
     expect((await raw(r2)).legalEntityId).toBe(ids.kf);
+  });
+
+  it('I (item 1): an org_admin acting through impersonation is refused (service and API); in their own session they may ask', async () => {
+    await make('imp', [f('tag'), f('note', { dataClass: 'special' })], { titleField: 'tag' });
+    await draft('imp', [f('tag'), f('note', { dataClass: 'confidential' })]);
+    const ctx = { organizationId: org.A.id, isSuperAdmin: false, userId: users.admin2! };
+    await expect(objects.publish(ctx, 'imp', { userId: users.admin2!, role: 'org_admin', impersonatorUserId: users.admin! } as never)).rejects.toThrow(/Only a System Admin, in their own session/);
+    await markSteppedUp(tenantPrisma, token.admin!);
+    const acting = (await api('admin', 'post', `/auth/impersonate/${users.hr}`).expect(200)).body.accessToken as string;
+    await request(server()).post('/api/v1/objects/imp/publish').set('Authorization', `Bearer ${acting}`).expect(403);
+    expect((await api('admin', 'get', '/objects/imp').expect(200)).body.pendingPublish).toBeNull();
+    expect((await objects.publish(ctx, 'imp', { userId: users.admin2!, role: 'org_admin' } as never)).pending).toBeTruthy();
+  });
+
+  it('I (item 7): an API edit while the loosening job has not reached the record keeps the protected value', async () => {
+    await draft('box', [f('tag'), f('note', { dataClass: 'special' })]);
+    await publish('admin', 'box').expect(200); // tightened back (free)
+    await objects.runJobs(org.A.id);
+    const r = await add('box', { tag: 'b2', note: 'sealed by api' });
+    await draft('box', [f('tag'), f('note', { dataClass: 'confidential' })]);
+    await publish('admin', 'box').expect(200);
+    await publish('admin2', 'box').expect(200); // the loosening job is queued, not run
+    const n = newKey();
+    await inA((tx) => tx.apiKey.create({ data: { organizationId: org.A.id, name: `Box tool ${run}`, prefix: n.prefix, keyHash: n.keyHash, scopes: ['obj.box.view', 'obj.box.edit'], expiresAt: new Date(Date.now() + 30 * 86_400_000) } }));
+    await request(server()).patch(`/api/v1/public/objects/box/records/${r}`).set('Authorization', `Bearer ${n.key}`).send({ values: { tag: 'b2 api' }, version: (await raw(r)).version }).expect(200);
+    await objects.runJobs(org.A.id);
+    const row = await raw(r);
+    expect(row.data).toMatchObject({ tag: 'b2 api' });
+    expect(row.protected).toMatchObject({ note: 'sealed by api' });
+  });
+
+  it('A (item 11): a leaver with a location field keeps the stored place through a UI edit, an API edit and a job; a new person moves it', async () => {
+    await make('pl', [f('tag'), f('who', { type: 'person' }), f('site', { type: 'location' }), f('n', { type: 'number' })], { titleField: 'tag', personField: 'who' });
+    const r = await add('pl', { tag: 'p1', who: ids.leaver, n: 1 });
+    expect((await raw(r)).legalEntityId).toBe(ids.kf);
+    await inA((tx) => tx.employment.update({ where: { id: ids.job_leaver }, data: { exitedOn: new Date('2001-01-31T00:00:00Z') } }));
+    // UI edit: the site changes, the person does not.
+    await api('admin', 'put', `/objects/pl/records/${r}`).send({ values: { site: ids.blr }, version: (await raw(r)).version }).expect(200);
+    expect(await raw(r)).toMatchObject({ legalEntityId: ids.kf, locationId: null });
+    // API edit.
+    const n = newKey();
+    await inA((tx) => tx.apiKey.create({ data: { organizationId: org.A.id, name: `Place tool ${run}`, prefix: n.prefix, keyHash: n.keyHash, scopes: ['obj.pl.view', 'obj.pl.edit'], expiresAt: new Date(Date.now() + 30 * 86_400_000) } }));
+    await request(server()).patch(`/api/v1/public/objects/pl/records/${r}`).set('Authorization', `Bearer ${n.key}`).send({ values: { tag: 'p1 api' }, version: (await raw(r)).version }).expect(200);
+    expect((await raw(r)).legalEntityId).toBe(ids.kf);
+    // A job writing every record again.
+    await draft('pl', [f('tag'), f('who', { type: 'person' }), f('site', { type: 'location' }), f('n')]);
+    await publish('admin', 'pl').expect(200);
+    await objects.runJobs(org.A.id);
+    expect((await raw(r)).legalEntityId).toBe(ids.kf);
+    // Negative: another person moves it to where that person works.
+    await api('admin', 'put', `/objects/pl/records/${r}`).send({ values: { who: ids.mover }, version: (await raw(r)).version }).expect(200);
+    expect((await raw(r)).legalEntityId).toBe(ids.le2);
   });
 });

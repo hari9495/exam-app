@@ -10,7 +10,7 @@ import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequirePermissions } from '../rbac/permissions.decorator';
 import { ownSession } from '../org-structure/org-structure.controller';
 import type { ScopeUser } from '../access/scope';
-import { MODERATE_UPLOAD_THROTTLE } from '../rate-limit-tiers';
+import { MODERATE_UPLOAD_THROTTLE, OBJECT_EXPORT_THROTTLE } from '../rate-limit-tiers';
 import { ObjectPackagesService } from './object-packages.service';
 
 const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
@@ -45,6 +45,7 @@ export class ObjectPackagesController {
 
   @Post('export')
   @HttpCode(200)
+  @Throttle(OBJECT_EXPORT_THROTTLE) // review H: reads every exported object's definition
   @RequirePermissions('org.settings.manage')
   exportBundle(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: ExportPackageDto) {
     ownSession(req);

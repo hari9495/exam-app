@@ -91,6 +91,12 @@ export interface TargetObject {
   published: ObjectDefinition | null;
   archived: ArchivedField[];
   settings: { scopeModel: string; personField: string | null; titleField: string | null };
+  /** Review B: shown in the diff (promotion writes them at once). */
+  pluralLabel: string;
+  description: string | null;
+  selfService: boolean;
+  /** Review E: the draft holds edits not yet published (promotion would overwrite them: refused). */
+  draftEdited: boolean;
 }
 export interface DiffRow { field: string; before: string | null; after: string | null }
 export interface ObjectDiff {
@@ -104,6 +110,27 @@ export interface ObjectDiff {
   refused: string[];
 }
 
+/**
+ * Review G: form-rule conditions on a person, location, cost-centre or linked-record field (or the requester's place)
+ * compare with record ids of the company the package came from: they mean nothing in another company.
+ */
+export function companyValues(def: ObjectDefinition): string[] {
+  const byKey = new Map(def.fields.map((f) => [f.key, f]));
+  const out: string[] = [];
+  const walk = (g: { items?: unknown[] } | undefined) => {
+    for (const it of g?.items ?? []) {
+      const x = it as { field?: string; value?: unknown; items?: unknown[] };
+      if (Array.isArray(x.items)) walk(x);
+      else if (x.field && x.value !== null && x.value !== undefined && x.value !== '') {
+        const f = byKey.get(x.field);
+        if (x.field.startsWith('requester.') || (f && ['person', 'location', 'cost_centre', 'record'].includes(f.type))) out.push(f?.label ?? x.field);
+      }
+    }
+  };
+  for (const r of def.form.rules ?? []) walk(r.when as never);
+  return [...new Set(out)];
+}
+
 const describe = (f: ObjectDefinition['fields'][number]) => [f.type, f.dataClass, f.statutory && 'statutory', f.unique && 'unique', f.indexed && 'indexed', f.relation && `links to ${f.relation.to}`].filter(Boolean).join(' · ');
 
 /** The package against the company's objects, object by object and field by field. */
@@ -113,10 +140,17 @@ export function diffBundle(bundle: Bundle, defs: Map<string, ObjectDefinition>, 
     const def = defs.get(o.key)!;
     const t = target.get(o.key);
     const refused = def.fields.filter((f) => f.relation && !inPackage.has(f.relation.to) && !published.has(f.relation.to)).map((f) => `"${f.label}" links to "${f.relation!.to}", which this company does not have`);
+    const values = companyValues(def);
+    if (values.length) refused.push(`A form rule compares ${values.map((v) => `"${v}"`).join(', ')} with a value from the company the package came from: set it again here`);
     if (!t) return { key: o.key, label: o.label, change: 'new', rows: [{ field: `Object · ${o.label}`, before: null, after: `New · ${def.fields.length} fields · ${o.scopeModel.replace('_', ' ')}` }], secondPerson: [], refused };
     if (t.status === 'retired') return { key: o.key, label: o.label, change: 'retired', rows: [], secondPerson: [], refused: [`"${t.label}" is retired here: it is left as it is`] };
     const before = new Map((t.published?.fields ?? []).map((f) => [f.key, f]));
     const rows: DiffRow[] = t.label !== o.label ? [{ field: 'Object · name', before: t.label, after: o.label }] : [];
+    if (t.pluralLabel !== o.pluralLabel) rows.push({ field: 'Object · plural name', before: t.pluralLabel, after: o.pluralLabel });
+    if ((t.description ?? null) !== (o.description ?? null)) rows.push({ field: 'Object · description', before: t.description, after: o.description });
+    // Review B: self-service is written at promotion, not at publish: always its own row.
+    if (t.selfService !== o.selfService) rows.push({ field: 'Setting · people add their own records', before: t.selfService ? 'On' : 'Off', after: o.selfService ? 'On' : 'Off' });
+    if (t.draftEdited) refused.push(`"${t.label}" has draft changes not yet published: publish or undo them before promoting`);
     for (const f of def.fields) {
       const b = before.get(f.key);
       if (!b) rows.push({ field: `Field · ${f.label}`, before: null, after: describe(f) });

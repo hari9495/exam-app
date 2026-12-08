@@ -16814,6 +16814,7 @@ model CustomObjectPackage {
   bundle         Json
   checksum       String    @db.Char(64)
   objects        Int       @db.SmallInt
+  changes        Int       @default(0) @db.SmallInt
   status         String    @default("uploaded") @db.VarChar(10)
   uploadedBy     String?   @map("uploaded_by") @db.Uuid
   uploadedAt     DateTime  @default(now()) @map("uploaded_at") @db.Timestamptz(3)

@@ -30,6 +30,8 @@ export interface LivePackage extends PackageRow {
   uploadedBy: string | null;
   requestedBy: string | null;
   diff: PackageObjectDiff[];
+  /** Part 6 review C: a stored package a newer check refuses (its diff cannot be worked out). */
+  invalid?: string | null;
   result?: { created: string[]; updated: string[]; skipped: { key: string; reason: string }[] } | null;
 }
 export interface LivePackages {
@@ -143,9 +145,10 @@ export function LivePackagesBody({ live }: { live: LivePackages }) {
         >
           <div className="yx-plt-stack">
             {failed && <InlineAlert tone="danger" title="That did not go through">{failed}</InlineAlert>}
+            {p.invalid && <InlineAlert tone="danger" title="This package can't be promoted">{p.invalid}</InlineAlert>}
             {p.status === 'Awaiting approval' && mine && <InlineAlert tone="info" title="You can't approve your own promotion: another System Admin promotes it." />}
             {refused.length > 0 && (
-              <InlineAlert tone="warning" title="Publishing will be refused for these until they are fixed">
+              <InlineAlert tone="warning" title="Fix these before promoting or publishing">
                 {refused.join('. ')}.
               </InlineAlert>
             )}
