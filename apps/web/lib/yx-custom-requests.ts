@@ -4,21 +4,6 @@ import { useAuth } from './auth-context';
 
 // Platform tools group 1 part 2: raising and reading the company's own request types (/custom-requests; every call is
 // checked again on the server: who may raise a type for whom, and who reads which answers).
-export interface CustomRequestTypeOption {
-  id: string;
-  name: string;
-  description: string | null;
-  version: number;
-  mobile: boolean;
-  forSelf: boolean;
-  forOthers: boolean;
-}
-
-export function useCustomRequestTypes(enabled = true) {
-  const { accessToken } = useAuth();
-  return useQuery<{ types: CustomRequestTypeOption[] }>({ queryKey: ['custom-requests', 'types'], queryFn: () => apiFetch('/custom-requests/types', {}, accessToken ?? undefined), enabled: Boolean(accessToken && enabled), retry: false, staleTime: 60_000 });
-}
-
 export function useCustomRequest<T>(path: string | null) {
   const { accessToken } = useAuth();
   return useQuery<T>({ queryKey: ['custom-requests', path], queryFn: () => apiFetch(`/custom-requests${path}`, {}, accessToken ?? undefined), enabled: Boolean(accessToken && path), retry: false });

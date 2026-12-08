@@ -1,0 +1,237 @@
+{
+  "YX-EMP-06": {
+    "status": "Built in part",
+    "size": "M",
+    "gap": "LongAbsence exists (leave-v2) w/ planned return; not a P06 status change, no return-to-work tasks from it"
+  },
+  "YX-EMP-07": {
+    "status": "Not built",
+    "size": "L (with ORG-21)",
+    "gap": "no host fields on assignment (host location, recharge flag, host-driven calendar / PT / geofence)"
+  },
+  "YX-EMP-10": {
+    "status": "Not built",
+    "size": "L",
+    "gap": "no workforce scenarios"
+  },
+  "YX-EMP-11": {
+    "status": "Not built",
+    "size": "L (M06)",
+    "gap": "pointer to PERF-14/15; no IDP/career path model"
+  },
+  "YX-EMP-12": {
+    "status": "Not built",
+    "size": "M (M06)",
+    "gap": "pointer to PERF-17 + EMP-10; no individual risk signal"
+  },
+  "YX-EMP-13": {
+    "status": "Not built",
+    "size": "M",
+    "gap": "no health check-up"
+  },
+  "YX-EMP-15": {
+    "status": "Built in part",
+    "size": "S",
+    "gap": "union register + check-off auth built; lay-off/strike days not on employee timeline"
+  },
+  "YX-EMP-16": {
+    "status": "Built in part",
+    "size": "M",
+    "gap": "doc re-verification per company rule built (PPL-42); BGV connector re-run with fresh consent not"
+  },
+  "YX-EMP-17": {
+    "status": "Built in part",
+    "size": "M",
+    "gap": "BFSI pack: designated persons declare holdings/related/COI + CoC attest yearly (bfsi.service); fit-and-proper / KMP declarations not built"
+  },
+  "YX-HIS-14": {
+    "status": "Not built",
+    "size": "M",
+    "gap": "gender/marital not dated change facts; absence not a P06 status"
+  },
+  "YX-HIS-15": {
+    "status": "Built in part",
+    "size": "M",
+    "gap": "contract set/extend/convert exists (exit-extras.contract) as direct update; retirement extension + re-employment change types missing"
+  },
+  "YX-LC-06": {
+    "status": "Built in part",
+    "size": "S",
+    "gap": "fnf.service lines (encash, gratuity, notice, bonus, recoveries, loans, clawback, TDS); training-bond recovery + negative-leave line missing"
+  },
+  "YX-LC-07": {
+    "status": "Built in part",
+    "size": "S (same as LC-06)",
+    "gap": "advances/loans/assets/clawback pulled; training bond + negative leave not"
+  },
+  "YX-LC-15": {
+    "status": "Not built",
+    "size": "M",
+    "gap": "backfillRequested stored on exit_case_hr; no replacement requisition / plan-line release"
+  },
+  "YX-LC-21": {
+    "status": "Built in part",
+    "size": "S",
+    "gap": "per-type notice policy + extends_last_day built (leave-rules lastDayAfterLeave, noticeDaysFor); allowed adjustment reducing shortfall line not"
+  },
+  "YX-LC-25": {
+    "status": "Built in part",
+    "size": "S",
+    "gap": "rehire/absconding/retirement/contract-end/leave-in-notice are settings; death support, sabbatical, open-case hold not settings"
+  },
+  "YX-LC-30": {
+    "status": "Built in part",
+    "size": "M",
+    "gap": "conversion same person built (contract-conversion, CL-7); timeline display, kiosk carry-over, probation/seniority setting missing"
+  },
+  "YX-NTF-03": {
+    "status": "Built in part",
+    "size": "M",
+    "gap": "scheduled reports re-check each recipient at send (reports part 3); general notify() does not re-check P02"
+  },
+  "YX-NTF-05": {
+    "status": "Not built",
+    "size": "S",
+    "gap": "no mandatory notification types; prefs = user opt-out then defaults"
+  },
+  "YX-NTF-06": {
+    "status": "Built in part",
+    "size": "S",
+    "gap": "quiet hours for push only, India time (push-rules); not per recipient tz, not SMS/WhatsApp; urgent bypass n/a"
+  },
+  "YX-NTF-08": {
+    "status": "Built in part",
+    "size": "M",
+    "gap": "Hindi email for self-service kinds by reader language, else English (notification-hindi); not all kinds / locale formats"
+  },
+  "YX-NTF-09": {
+    "status": "Not built",
+    "size": "M",
+    "gap": "no in-app grouping by group key"
+  },
+  "YX-NTF-17": {
+    "status": "Built in part",
+    "size": "L",
+    "gap": "message catalogue exists (yx-ui i18n) but no CI guard on hard-coded strings; far from every string"
+  },
+  "YX-ORG-13": {
+    "status": "Built in part",
+    "size": "M",
+    "gap": "scope chips on some aggregate screens; no single enforcement/guard"
+  },
+  "YX-ORG-21": {
+    "status": "Not built",
+    "size": "L",
+    "gap": "no host fields on assignment (same gap as EMP-07)"
+  },
+  "YX-SEC-10": {
+    "status": "Built in part",
+    "size": "M",
+    "gap": "speakup/IC: members-only in the app (hlp06 136, 325), RLS blocks support sessions; no per-member RLS policy"
+  },
+  "YX-SEC-19": {
+    "status": "Not built",
+    "size": "L (with SEC-37)",
+    "gap": "infra: single region; region not fixed per tenant"
+  },
+  "YX-SEC-22": {
+    "status": "Built in part",
+    "size": "M",
+    "gap": "keys: scopes, expiry, revoke, audit (developers-keys); no allowed field-class list / redaction per key"
+  },
+  "YX-SEC-25": {
+    "status": "Not built",
+    "size": "S",
+    "gap": "no returned-payment cooling exception (penny drop)"
+  },
+  "YX-SEC-28": {
+    "status": "Not built",
+    "size": "L",
+    "gap": "no legal_documents / legal_acceptances; re-acceptance on material change"
+  },
+  "YX-SEC-29": {
+    "status": "Built in part",
+    "size": "S",
+    "gap": "privacy_officer role template (answer 3168); no public contact on notices / publish block"
+  },
+  "YX-SEC-31": {
+    "status": "Not built",
+    "size": "L",
+    "gap": "no DPIA register / RoPA / retention schedule page"
+  },
+  "YX-SEC-32": {
+    "status": "Not built",
+    "size": "M",
+    "gap": "company breach record with DPDP/GDPR clocks not built (platform incidents + containment breach clock exist)"
+  },
+  "YX-SEC-33": {
+    "status": "Not built",
+    "size": "M",
+    "gap": "no external-logins catalogue / per-template AAL"
+  },
+  "YX-SEC-34": {
+    "status": "Not built",
+    "size": "L",
+    "gap": "DPDP milestones as dated rule data not built; consent-manager adapter not built"
+  },
+  "YX-SEC-35": {
+    "status": "Not built",
+    "size": "L",
+    "gap": "itemised per-purpose notices, 1-year log floor, 48-hour pre-erasure intimation not built"
+  },
+  "YX-SEC-37": {
+    "status": "Not built",
+    "size": "L",
+    "gap": "infra: per-entity data region"
+  },
+  "YX-SECOPS-01": {
+    "status": "Not built",
+    "size": "L",
+    "gap": "TLS at deploy; app secrets via master-key HKDF; no per-tenant KMS data keys / rotation"
+  },
+  "YX-SECOPS-02": {
+    "status": "Not built",
+    "size": "M after 01",
+    "gap": "crypto-shredding needs SECOPS-01"
+  },
+  "YX-SECOPS-03": {
+    "status": "Built in part",
+    "size": "S (ops)",
+    "gap": "gitleaks gate in CI (.github/workflows/ci.yml); secrets manager + rotation are go-live infra"
+  },
+  "YX-SECOPS-04": {
+    "status": "Built in part",
+    "size": "M",
+    "gap": "CI: npm audit gate + gitleaks; no SAST, container/IaC scan, SBOM, DAST"
+  },
+  "YX-SECOPS-05": {
+    "status": "Not built",
+    "size": "S",
+    "gap": "process (vuln SLAs); no vulnerabilities table"
+  },
+  "YX-SECOPS-06": {
+    "status": "Not built",
+    "size": "process",
+    "gap": "process (pen test)"
+  },
+  "YX-SECOPS-07": {
+    "status": "Not built",
+    "size": "M",
+    "gap": "process + log retention ≥1y"
+  },
+  "YX-SECOPS-09": {
+    "status": "Not built",
+    "size": "S",
+    "gap": "process (sub-processor reviews, 30-day notice)"
+  },
+  "YX-SECOPS-10": {
+    "status": "Not built",
+    "size": "process",
+    "gap": "process (certification roadmap / evidence tooling)"
+  },
+  "YX-SECOPS-11": {
+    "status": "Not built",
+    "size": "L",
+    "gap": "BYOK"
+  }
+}
