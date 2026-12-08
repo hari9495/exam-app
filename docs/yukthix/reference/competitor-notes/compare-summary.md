@@ -1277,3 +1277,35 @@ From an independent gap check against Stripe, Razorpay, Zoho, Atlassian, Chargeb
 - 3162: a "Billing" role for every company type: billing view (optionally manage), no recruiter seat, no employee record needed; billing contacts can be any email, confirmed by a link; a bounced invoice email alerts the System Admin.
 - 3163: help, Ask YukthiX sources and the integrations list are filtered by held products; each custom object and report records its product and follows the held-products check; emails use the company's brand with the product name in the subject.
 - For the CA: LUT export invoices (3144), proforma before payment (3146), invoice record retention (3146).
+
+## DSAR and portals answers (8 Dec 2026; founder "ok for 3164-3188" after a recheck against the code)
+
+Design notes: `dsar-design.md` (3164-3173) and `portals-design.md` (3174-3188). Before sign-off every answer was rechecked against test/yukthix-main; 9 were reworded (marked "reworded"). The design notes are updated to match.
+
+- 3164: the DSAR tracker is off by default (`privacy.dsar.enabled`), switched on by the System Admin; Me › Privacy "Download my data" keeps working unchanged.
+- 3165: 30 days for rights requests and 30 for grievances, company settings; the grievance setting is capped at the DPDP Rules' outer limit (lawyer confirms the limits and commencement).
+- 3166: no public anonymous request form in version 1; requests come from signed-in channels, or are logged by the privacy officer and verified by a code to the contact on record. Anyone with no channel (a former employee past `alumni.access_years`, a candidate with no link) writes to the privacy officer's contact, which the company publishes on its careers site and portals.
+- 3167: responses only through the signed-in download, never in an email body or attachment, kept 30 days.
+- 3168: a second person approves erasure, nominee and deceased-person requests and refusals; new keys `privacy.request.handle` and `privacy.request.approve` (added to `access/role-templates.ts`).
+- 3169 (reworded): erasure keeps one statutory keep list shared with company deletion (1975), and never erases the record of a person still working here. An erasure request uses the `ErasureService` per-person path without the `special_years` waiting period: only what the law or a legal hold requires is kept. The company's retention periods apply to the automatic sweep, not to a request (DPDP Act s.8(7), s.12(3)).
+- 3170: the access pack's "how we use your data" summary is a company text the privacy officer keeps in Settings, not generated.
+- 3171: notes others wrote about the person (e.g. private performance notes) stay out of the access pack until the lawyer decides (3109).
+- 3172: an employee's Service Desk erasure goes through the HR erasure flow of the tracker, settling the desk's DECISION NEEDED (their name stays while HR keeps the record).
+- 3173 (reworded): candidate requests use the existing actions (`POST hiring/data-requests/lookup`, `GET candidates/:id/export`, `POST hiring/candidates/:id/consents/withdraw`, `POST candidates/:id/erase` (refused under a legal hold), `PUT hiring/candidates/:id/legal-hold`) and are only logged and answered in the tracker.
+- 3174: the compliance calendar (PTR-02), client switcher (PTR-09) and directory moderation (YX-08) are parked with the partner screens.
+- 3175: the cost-per-company screen comes after billing part 3, as a console finance screen.
+- 3176 (reworded): one shared `portal_sessions` table for trainer, IC member, chair and referee; the 7 existing portal session tables (alumni, pre-boarding, pay, consultant, desk, staffing client, contractor) stay; vendors use the contractor portal sign-in (3180).
+- 3177: an external trainer signs in by a code to the email on their trainer record and sees feedback only as counts and averages; only trainers with an email on record can be invited.
+- 3178 (reworded): the POSH IC external member and an outside audit chair get portal access, never staff accounts, with two factors: an email code plus a mobile code by SMS. This needs a working SMS route (the company's or YukthiX's shared account with a DLT-approved template); without one the IC and chair portals cannot be switched on, and Speak-up setup says why.
+- 3179: retire `AnonymousCaseScreen` (and its stories, test and known-list entry); the live check page keeps `CheckReportScreen`.
+- 3180 (reworded): the vendor portal uses the agency's contacts and the existing contractor-portal code sign-in (`contractor_contacts`, `contractor_portal_sessions`), extended to hiring jobs and submissions. The old plain-text agency token link works until the agency has a contact who has signed in; then the token is cleared.
+- 3181: reference checks and the referee questionnaire come with the next hiring work; the link is single-use for 7 days.
+- 3182: identity verification is parked until a face-match vendor is chosen.
+- 3183 (reworded): the automation notice is a `consent_notices` purpose (`automation`) with its version and text; the candidate's agreement is a `candidate_consents` row (notice, version, source, hashed IP), not `resolveConsentStamp`.
+- 3184: the candidate request screen uses the existing alternative-process route (`public/applications/:statusToken/alternative-process`); deletion requests go to the DSAR tracker (3173).
+- 3185: of YukthiX's public sites, the status page and developer docs come first (docs cover the 3 read scopes and the per-object `obj.<name>.*` scopes); roadmap, calculators and academy later.
+- 3186 (reworded): an outside uptime service probes the public health page and alerts on-call staff, who open the incident in the console with their security key; no automatic incident creation in version 1.
+- 3187 (reworded): AI governance comes with the copilot parts. First step: add `copilot` to the console feature list (`platform/features.ts`) so the existing kill switch covers it; the approved-provider list (3104) is the provider registry; a model registry, evals and a promotion gate are new work.
+- 3188 (reworded): the phone first run comes with T2-H (2741): mobile OTP, language, notifications, install. Device binding waits for the native-app decision (2741).
+- Found in the recheck: `sd_portal_sessions`, `staffing_portal_sessions` and `contractor_portal_sessions` have forced RLS but are missing from the rls-isolation e2e list; to be added.
+- For the lawyer: DPDP grievance time limit and commencement date (3165); erasure without waiting period (3169); notes by others in the access pack (3171).
