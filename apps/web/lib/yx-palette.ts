@@ -105,6 +105,8 @@ export function buildPalette(p: PaletteInput): { groups: PaletteGroup[]; targets
     ...(expenses ? [item({ id: 'act:expense', label: 'New expense claim', secondary: 'Opens the request sheet', icon: Receipt, shortcut: 'N E', keywords: ['expense', 'claim', 'receipt', 'bill'] }, { href: `${expenses.href}?new=1` })] : []),
     ...(expenses ? [item({ id: 'act:save-expense', label: 'Add an expense', secondary: 'Save it now, claim it later', icon: Receipt, keywords: ['expense', 'receipt', 'save', 'bill', 'spend'] }, { href: `${expenses.href}?save=1` })] : []),
     ...(desk ? [item({ id: 'act:ticket', label: 'Raise a ticket', secondary: 'Ask HR, IT or finance', icon: Ticket, keywords: ['ticket', 'helpdesk', 'help desk', 'issue', 'query'] }, { href: `${desk.href}?new=1` })] : []),
+    // PLT-47 web: the copilot's own page (the designed Home panel stays as drawn; the Help drawer has its tab too).
+    ...(p.self ? [item({ id: 'act:copilot', label: 'Ask the copilot', secondary: 'Prepares leave, fixes, requests and claims for you to confirm', icon: MessageSquare, keywords: ['copilot', 'assistant', 'ai', 'prepare'] }, { href: '/yx/copilot' })] : []),
   ];
   if (leave) shortcuts['N L'] = `${leave.href}?apply=1`;
   if (expenses) shortcuts['N E'] = `${expenses.href}?new=1`;

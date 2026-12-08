@@ -56,7 +56,7 @@ import { AttendanceLegend, AttendanceMonth, ClockCard, DayCardBody, DueBadge, Ge
 import { DAY_CODE_LABEL, daysUntil, fmt12, fmtDuration, lateMinutes, monthSummary, relativeDue, toHHMM, toMin, type AttendanceDay, type ClockState, type DayCode, type Punch } from './time-logic';
 import { VISITS } from '../ops/visitors-data';
 import { useRun } from '../org/org-kit';
-import { AttendanceRequestSheet, LateMarksDrawer, OnDutySentBackSheet, OtPreApproveSheet, SAMPLE_TEAM_LATE, TeamLateMarks, type OtPreApproveSample } from './requests';
+import { AttendanceRequestSheet, LateMarksDrawer, OnDutySentBackSheet, OtPreApproveSheet, SAMPLE_TEAM_LATE, TeamLateMarks, type FixDraft, type OtPreApproveSample } from './requests';
 import { MODE_TEXT } from './live/kit';
 import type { DayCard, DayRow, ExceptionsList, LateCorrectionInput, TodayBoard, FixInput, FixRow, LoadState, Muster, MyAttendance, MyNightWork, NightCodeSent, PersonAttendance, Pin, PunchKind, PunchResult, PunchRow, ResolveInput, WfhInput, OnDutyInput, PermissionInput, OtPlanInput, OtPlanRow, LateMarks, TeamCompare } from './live/types';
 import './time.css';
@@ -2314,6 +2314,8 @@ export interface LiveMyAttendance {
   leaveTypes?: { code: string; name: string }[];
   /** Open the request sheet at once (Home's "Request work from home" links here). */
   defaultRequest?: 'wfh' | 'regularise';
+  /** Copilot part 2 Edit: the fix sheet opens on that day filled in with the card's values; the person sends it. */
+  defaultDraft?: FixDraft | null;
   /** Night work (founder decisions 9 Oct 2026): shown when loaded. */
   night?: MyNightWork | null;
   onNightOptIn?: (optIn: boolean) => Promise<unknown>;
@@ -2689,12 +2691,20 @@ function useLiveRequests(live: LiveMyAttendance) {
   const [sentBack, setSentBack] = useState<FixRow | null>(null);
   const open = (type: ReqType, on: string | null = null, resend?: FixRow) => setReq({ type, on, n: (req?.n ?? 0) + 1, resend });
   const d = live.data;
+  // A copilot card sent to the app (Edit): once, when its values arrive.
+  const [drafted, setDrafted] = useState<FixDraft | null>(null);
+  useEffect(() => {
+    if (live.defaultDraft && live.defaultDraft !== drafted) {
+      setDrafted(live.defaultDraft);
+      setReq((r) => ({ type: 'regularise', on: live.defaultDraft!.on, n: (r?.n ?? 0) + 1 }));
+    }
+  }, [live.defaultDraft, drafted]);
   // "New request": only the choices this person may use (regularising needs punch mode).
   const canRegularise = d?.mode === 'punch';
   const first: ReqType | null = canRegularise ? 'regularise' : live.onWfh ? 'wfh' : live.onOnDuty ? 'on_duty' : live.onPermission ? 'permission' : live.onOtPlan ? 'ot' : null;
   const node = (
     <>
-      {req && d && <AttendanceRequestSheet key={req.n} live={{ data: d, type: req.type, on: req.on, resend: req.resend, canRegularise, onFix: live.onFix, onWfh: live.onWfh, onOnDuty: live.onOnDuty, onPermission: live.onPermission, onOtPlan: live.onOtPlan, onLateCorrection: live.onLateCorrection, leaveTypes: live.leaveTypes, onClose: () => setReq(null) }} />}
+      {req && d && <AttendanceRequestSheet key={req.n} live={{ data: d, type: req.type, on: req.on, resend: req.resend, draft: drafted && req.on === drafted.on ? drafted : undefined, canRegularise, onFix: live.onFix, onWfh: live.onWfh, onOnDuty: live.onOnDuty, onPermission: live.onPermission, onOtPlan: live.onOtPlan, onLateCorrection: live.onLateCorrection, leaveTypes: live.leaveTypes, onClose: () => setReq(null) }} />}
       <ConfirmDialog
         open={!!plan}
         onOpenChange={(o) => !o && setPlan(null)}

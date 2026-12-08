@@ -106,7 +106,7 @@ export { ChangesScreen, ChangeRecordScreen, type ChangeRow, type ChangeInput, ty
 export { AskYukthix, type AskYukthixProps, type AskState, type AskConversationView, type AskMessageView } from './ask-yukthix';
 export { Copilot, type CopilotProps, type CopilotState, type CopilotConversationView, type CopilotMessageView, type CopilotProposalView } from './copilot';
 // Copilot part 2 (PLT-48): the agent actions log, live.
-export { AgentActionsLogScreen, CopilotActionCard, type AgentAction, type LiveCopilotAction } from '../platform-b/region-agent-screens';
+export { AgentActionsLogScreen, CopilotActionCard, CopilotActionWeb, type AgentAction, type LiveCopilotAction } from '../platform-b/region-agent-screens';
 export { ProblemsScreen, ProblemRecordScreen, ItsmReportCard, type ProblemRow, type ProblemSuggestion, type LiveProblems, type LiveProblemRecord, type ItsmReportView } from '../ops/hlp-22-itsm';
 export { ItBudgetsScreen, type ItBudgetsScreenProps } from './it-budgets';
 export { CostsPanel } from './ticket';

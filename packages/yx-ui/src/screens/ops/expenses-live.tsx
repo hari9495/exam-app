@@ -88,6 +88,8 @@ export interface LiveHome {
   cardLines?: number | null;
   /** Opens the new-claim dialog at once (the "New expense claim" action, Ctrl K, N E). */
   startNew?: boolean;
+  /** Copilot part 2 Edit: the new-claim dialog opens with the card's title; the person starts the claim. */
+  startTitle?: string | null;
   /** Keka ideas (2026-11): expenses saved first, claimed later (absent on an older API: the card is hidden). */
   saved?: LiveSavedExpenses;
   /** Batch E A7 (2553): my claims filtered and paged (absent: the home's own list, no filters). */
@@ -150,8 +152,8 @@ export function CardLinesCard({ count, onOpen }: { count: number; onOpen?: () =>
   );
 }
 
-export function NewClaimDialog({ open, onClose, onStart }: { open: boolean; onClose: () => void; onStart: (title: string) => Promise<unknown> }) {
-  const [title, setTitle] = useState('');
+export function NewClaimDialog({ open, onClose, onStart, initialTitle = '' }: { open: boolean; onClose: () => void; onStart: (title: string) => Promise<unknown>; initialTitle?: string }) {
+  const [title, setTitle] = useState(initialTitle);
   const early = useTooEarly(title.trim().length < 2 ? [{ fieldId: 'nc-title', message: 'Say what the claim is for, in at least 2 characters.' }] : []);
   return (
     <ConfirmDialog
@@ -239,11 +241,11 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
   const [view, setView] = useState<View>('emp');
   const [naming, setNaming] = useState<{ then?: AddKind } | null>(live.startNew ? {} : null);
   useEffect(() => {
-    if (live.startNew) setNaming({});
-  }, [live.startNew]);
+    if (live.startNew || live.startTitle) setNaming({});
+  }, [live.startNew, live.startTitle]);
   const shown = views.some((v) => v.value === view) ? view : 'emp';
   const switcher = views.length > 1 ? <Segment label="Show" value={shown} onChange={setView} options={views} /> : null;
-  const dialog = <NewClaimDialog open={naming !== null} onClose={() => setNaming(null)} onStart={async (t) => {
+  const dialog = <NewClaimDialog key={live.startTitle ?? ''} initialTitle={live.startTitle ?? ''} open={naming !== null} onClose={() => setNaming(null)} onStart={async (t) => {
     await live.onNew(t, naming?.then);
     setNaming(null);
   }} />;

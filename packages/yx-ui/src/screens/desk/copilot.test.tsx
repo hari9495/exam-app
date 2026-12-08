@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ToastProvider } from '../../components/notify';
 import { Copilot } from './copilot';
+import { CopilotActionWeb, CopilotActionCard } from '../platform-b/region-agent-screens';
 import { COPILOT_ACTION_CHAT, COPILOT_CHAT, COPILOT_OFF, COPILOT_PROPOSAL, COPILOT_STATE } from './copilot-data';
 
 const renderIt = (props: Partial<Parameters<typeof Copilot>[0]> = {}) =>
@@ -86,5 +87,26 @@ describe('Copilot (part 1)', () => {
     await user.click(screen.getAllByRole('button', { name: 'Edit' }).at(-1)!);
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith('/yx/time/leave?apply=1'));
     expect(onProposal).toHaveBeenLastCalledWith('p2', 'edit');
+  });
+});
+
+describe('Copilot part 2: the full page (PLT-47 web) and the card', () => {
+  it('the page shows the live copilot in the designed chat frame; without it, the design sample', () => {
+    const { unmount } = render(<CopilotActionWeb live={<p>live chat here</p>} />);
+    expect(screen.getByRole('heading', { name: 'Copilot' })).toBeInTheDocument();
+    expect(screen.getByText('live chat here')).toBeInTheDocument();
+    expect(screen.queryByText('Apply 2 days casual leave on 8 and 9 Oct')).toBeNull();
+    unmount();
+    render(<CopilotActionWeb />);
+    expect(screen.getByRole('heading', { name: 'Ask YukthiX' })).toBeInTheDocument();
+  });
+
+  it('review 8: two lines with the same field name both show (no duplicate keys)', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    render(<CopilotActionCard action={{ title: 'Apply Casual leave', changes: [{ field: 'Note', value: 'First' }, { field: 'Note', value: 'Second' }], dataUsed: [] }} live={{ status: 'proposed', onConfirm: vi.fn(), onCancel: vi.fn(), onEdit: vi.fn() }} />);
+    expect(screen.getByText('First')).toBeInTheDocument();
+    expect(screen.getByText('Second')).toBeInTheDocument();
+    expect(err.mock.calls.some((c) => String(c[0]).includes('same key'))).toBe(false);
+    err.mockRestore();
   });
 });

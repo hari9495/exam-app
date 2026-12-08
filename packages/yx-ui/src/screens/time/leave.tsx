@@ -2514,6 +2514,10 @@ export interface LiveLeaveHome {
   onFindPeople: (q: string) => Promise<LivePersonOption[]>;
   /** Opens Apply leave at once (a link from Home, Ctrl K › N L). */
   startApplying?: boolean;
+  /** Copilot part 2 Edit: Apply leave opens filled in with the card's values; the person sends it themselves. */
+  startDraft?: { leaveTypeId: string; from: string; to: string; reason?: string } | null;
+  /** Copilot part 2 Edit (withdraw): opens this request of mine with Withdraw. */
+  startOpen?: string | null;
   /** TIM-22: comp-off claims (shown when the company has a comp-off type). */
   compOff?: LiveCompOff;
   /** TIM-24: encashment (the button shows while the window is open or a request waits). */
@@ -2716,6 +2720,15 @@ function LiveLeaveHomeScreen({ live, phone }: { live: LiveLeaveHome; phone?: boo
     if (live.startApplying) setApply(true);
   }, [live.startApplying]);
   const [open, setOpen] = useState<{ r: LiveRequest; action?: 'withdraw' | 'cancel' } | null>(null);
+  // Copilot Edit (withdraw): the request opens with Withdraw asked; the person confirms it themselves.
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  useEffect(() => {
+    const r = live.startOpen && live.startOpen !== openedFor ? d?.requests.find((x) => x.id === live.startOpen) : undefined;
+    if (r) {
+      setOpenedFor(r.id);
+      setOpen({ r, action: 'withdraw' });
+    }
+  }, [live.startOpen, d, openedFor]);
   const [history, setHistory] = useState(false);
   // Sent back for changes: Apply leave starts from that request and sends it again.
   const [resend, setResend] = useState<LiveRequest | null>(null);
@@ -3021,12 +3034,14 @@ function LiveApplyLeavePanel({ data, live, forSomeone, resend, startOn, onClose 
   const [loadError, setLoadError] = useState<string | null>(null);
   const types = forSomeone ? (target?.balances ?? []) : data!.balances;
   const today = forSomeone ? target?.today : data!.today;
-  const [typeId, setTypeId] = useState<string | null>(resend?.type?.id ?? types[0]?.leaveTypeId ?? null);
-  const [from, setFrom] = useState<Date | null>(resend ? isoDate(resend.from) : startOn ? isoDate(startOn) : null);
-  const [to, setTo] = useState<Date | null>(resend && resend.to !== resend.from ? isoDate(resend.to) : null);
+  // A copilot card sent to the app (Edit) starts the form from its values (my own leave only).
+  const draft = !resend && !forSomeone && live?.startDraft && types.some((x) => x.leaveTypeId === live.startDraft!.leaveTypeId) ? live.startDraft : null;
+  const [typeId, setTypeId] = useState<string | null>(resend?.type?.id ?? draft?.leaveTypeId ?? types[0]?.leaveTypeId ?? null);
+  const [from, setFrom] = useState<Date | null>(resend ? isoDate(resend.from) : draft ? isoDate(draft.from) : startOn ? isoDate(startOn) : null);
+  const [to, setTo] = useState<Date | null>(resend && resend.to !== resend.from ? isoDate(resend.to) : draft && draft.to !== draft.from ? isoDate(draft.to) : null);
   const [fromHalf, setFromHalf] = useState<'full' | 'second'>(resend?.fromHalf ?? 'full');
   const [toHalf, setToHalf] = useState<'full' | 'first'>(resend?.toHalf ?? 'full');
-  const [reason, setReason] = useState(resend?.reason ?? '');
+  const [reason, setReason] = useState(resend?.reason ?? draft?.reason ?? '');
   // Maternity (YX-LV-10): the expected date and the case decide the weeks and the eligibility window.
   const [expectedOn, setExpectedOn] = useState<Date | null>(null);
   const [mCase, setMCase] = useState<MaternityCase>('birth');

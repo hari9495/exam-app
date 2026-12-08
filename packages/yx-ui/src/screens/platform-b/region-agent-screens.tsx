@@ -1,5 +1,5 @@
 // P21 / P02 region screens (PLT-45, PLT-46), P10 agent screens (PLT-47, PLT-48) and EOR connector set-up (PLT-49).
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ArrowRight, Globe2, Lock, MessageSquare, Undo2 } from 'lucide-react';
 import { Button, Link } from '../../components/button';
 import { Icon } from '../../components/foundations';
@@ -309,8 +309,8 @@ function ActionCard({ a, channel, live }: { a: CopilotAction; channel: 'web' | '
         <>
           <p className="yxp-plan__action">{a.title}</p>
           <dl className="yxp-stack yxp-stack--tight">
-            {a.changes.map((c) => (
-              <div key={c.field} className="yxp-row yxp-row--between">
+            {a.changes.map((c, i) => (
+              <div key={`${i}-${c.field}`} className="yxp-row yxp-row--between">
                 <dt className="yxp-muted">{c.field}</dt>
                 <dd>{c.masked && channel === 'whatsapp' ? '•••• (open the app to see)' : c.value}</dd>
               </div>
@@ -355,14 +355,18 @@ function ActionCard({ a, channel, live }: { a: CopilotAction; channel: 'web' | '
 }
 
 // PLT-47 web
-export function CopilotActionWeb({ action }: { action: CopilotAction }) {
+export function CopilotActionWeb({ action, live }: { action?: CopilotAction; /** The live page: the person's own copilot chat with its cards (the same Copilot as the Help drawer's tab). */ live?: ReactNode }) {
   return (
     <DesktopFrame area="home" panelTitle="Home" panel={[{ items: [{ label: 'Home', active: true }, { label: 'Approvals' }, { label: 'Notifications' }] }]}>
-      <PageHeader title="Ask YukthiX" />
+      <PageHeader title={live ? 'Copilot' : 'Ask YukthiX'} />
       <div className="yxp-chat">
         <div className="yxp-chat__body">
-          <p className="yxp-chat__msg">Apply 2 days casual leave on 8 and 9 Oct</p>
-          <ActionCard a={action} channel="web" />
+          {live ?? (
+            <>
+              <p className="yxp-chat__msg">Apply 2 days casual leave on 8 and 9 Oct</p>
+              {action && <ActionCard a={action} channel="web" />}
+            </>
+          )}
         </div>
       </div>
     </DesktopFrame>

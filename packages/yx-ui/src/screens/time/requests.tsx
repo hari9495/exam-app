@@ -687,6 +687,8 @@ export interface LiveAttendanceRequest {
   onOtPlan?: (input: OtPlanInput) => Promise<unknown>;
   /** On duty sent back for changes: the sheet starts from it and sends it again. */
   resend?: FixRow;
+  /** Copilot part 2 Edit: a fix starts from the card's values (the person sends it themselves). */
+  draft?: FixDraft;
   /** TIM-07 OnDuty; without it the sheet has no On duty choice. */
   onOnDuty?: (input: OnDutyInput) => Promise<unknown>;
   /** Batch A item 7 (B4): hourly permission; without it the sheet has no Permission choice. */
@@ -707,6 +709,16 @@ const isoDay = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.sli
 const isoOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const minuteOf = (hhmm: string | null) => (hhmm ? Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)) : null);
 const LIVE_FIX: Record<string, LiveFixKind> = { in: 'missed_in', out: 'missed_out', wrong: 'wrong_time', full: 'full_day' };
+const DRAFT_FIX: Record<LiveFixKind, string> = { missed_in: 'in', missed_out: 'out', wrong_time: 'wrong', full_day: 'full' };
+
+/** A fix prepared elsewhere (a copilot card sent to the app), to start the sheet from. */
+export interface FixDraft {
+  on: string;
+  kind: LiveFixKind;
+  inMinute?: number;
+  outMinute?: number;
+  reason: string;
+}
 const NOW_KEY = { present: 'nPresent', half_day: 'nHalf', absent: 'nAbsent', leave: 'nLeave', holiday: 'nHoliday', weekly_off: 'nWo', missing_in: 'nMi', missing_out: 'nMo', no_timesheet: 'nNoTs', not_started: 'nNotStarted', strike: 'nStrike', lockout: 'nLockout', layoff: 'nLayoff' } as const;
 const TYPE_KEY = { regularise: 'kRegularise', wfh: 'kWfh', on_duty: 'kOnDuty', ot: 'kOt', permission: 'kPermission' } as const;
 const FIX_KEY = { in: 'fIn', out: 'fOut', wrong: 'fWrong', full: 'fFull' } as const;
@@ -740,11 +752,11 @@ function LiveAttendanceRequestDrawer({ live }: { live: LiveAttendanceRequest }) 
   const recOut = zoneHm(day?.lastOut, d.zone);
   // The fixes that fit the day: a recorded check-in can't be "missed".
   const options = day?.status === 'missing_out' ? FIX_OPTIONS.filter((o) => o.value === 'out' || o.value === 'wrong') : day?.status === 'missing_in' ? FIX_OPTIONS.filter((o) => o.value === 'in' || o.value === 'wrong') : day?.status === 'present' ? FIX_OPTIONS.filter((o) => o.value === 'wrong') : FIX_OPTIONS;
-  const [picked, setFix] = useState<string>(day?.status === 'missing_out' ? 'out' : day?.status === 'missing_in' ? 'in' : day?.status === 'absent' ? 'full' : 'wrong');
+  const [picked, setFix] = useState<string>(live.draft ? DRAFT_FIX[live.draft.kind] : day?.status === 'missing_out' ? 'out' : day?.status === 'missing_in' ? 'in' : day?.status === 'absent' ? 'full' : 'wrong');
   const fix = options.some((o) => o.value === picked) ? picked : options[0].value;
-  const [inT, setIn] = useState<string | null>(null);
-  const [outT, setOut] = useState<string | null>(null);
-  const [reason, setReason] = useState(live.resend?.reason ?? '');
+  const [inT, setIn] = useState<string | null>(live.draft?.inMinute != null ? hhmmOf(live.draft.inMinute) : null);
+  const [outT, setOut] = useState<string | null>(live.draft?.outMinute != null ? hhmmOf(live.draft.outMinute) : null);
+  const [reason, setReason] = useState(live.resend?.reason ?? live.draft?.reason ?? '');
   const setType = (t: T) => { setTypeRaw(t); setDate(today); };
   const { busy, error, run } = useRun();
   const { toast } = useToast();

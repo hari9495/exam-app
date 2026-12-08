@@ -81,6 +81,19 @@ describe('EXP-01 home', () => {
     await ue.click(screen.getByRole('button', { name: 'Start claim' }));
     await waitFor(() => expect(p.onNew).toHaveBeenCalledWith('Pune plant visit', undefined));
   });
+  it('copilot Edit: the dialog opens with the card title; the person starts the claim; emptied, it says why', async () => {
+    const p = home({ startTitle: 'Client visit' });
+    show(<ExpensesHomeScreen live={p} />);
+    const title = await screen.findByRole('textbox', { name: /What is it for/ });
+    expect(title).toHaveValue('Client visit');
+    expect(p.onNew).not.toHaveBeenCalled();
+    await ue.clear(title);
+    await ue.click(screen.getByRole('button', { name: 'Start claim' }));
+    expect(await screen.findByText('Say what the claim is for, in at least 2 characters.')).toBeInTheDocument();
+    await ue.type(title, 'Client visit');
+    await ue.click(screen.getByRole('button', { name: 'Start claim' }));
+    await waitFor(() => expect(p.onNew).toHaveBeenCalledWith('Client visit', undefined));
+  });
   it('first use: no claims yet, and "Snap a receipt" starts a claim that opens on a receipt', async () => {
     const p = home({ home: { ...HOME, claims: [], team: null, waitingForMe: 0, toReview: null } });
     show(<ExpensesHomeScreen live={p} />);
