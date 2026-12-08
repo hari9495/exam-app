@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>YukthiX logo, round 1: three directions</title>
+<style>
+  @font-face { font-family: Plex; font-weight: 600; src: url('../../../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2'); }
+  @font-face { font-family: Plex; font-weight: 400; src: url('../../../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2'); }
+  :root { --azure: #3B5FE3; --ink: #0B1220; --line: #E3E7EF; --muted: #5B6475; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Plex, system-ui, sans-serif; color: var(--ink); background: #F6F7FA; }
+  header { padding: 40px 56px 8px; }
+  header h1 { margin: 0 0 6px; font-size: 28px; font-weight: 600; }
+  header p { margin: 0; color: var(--muted); font-size: 15px; max-width: 70ch; line-height: 1.5; }
+  .concept { margin: 28px 56px; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 32px; }
+  .concept h2 { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
+  .story { margin: 0 0 24px; color: var(--muted); font-size: 15px; max-width: 72ch; line-height: 1.5; }
+  .row { display: flex; gap: 24px; align-items: stretch; flex-wrap: wrap; }
+  .cell { border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+  .cell small { color: var(--muted); font-size: 12px; }
+  .sizes { display: flex; align-items: flex-end; gap: 22px; }
+  .wm { display: inline-flex; align-items: baseline; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
+  .wm svg { display: inline-block; margin-left: 0.02em; }
+  .on-azure { background: var(--azure); }
+  .on-ink { background: var(--ink); }
+  .phone { width: 220px; border: 8px solid #1d2433; border-radius: 26px; overflow: hidden; background: #fff; }
+  .phone .bar { height: 160px; background: #F3F5FA; }
+  .phone .foot { padding: 12px; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>YukthiX logo, round 1: three directions</h1>
+  <p>Drawn to LOGO-DESIGN-BRIEF.md: a word logo with a custom-drawn X, and an X icon taken from it, shown at 200, 48, 32 and 16 px, in Azure, reversed and one colour. "Yukthi" is set in IBM Plex Sans SemiBold; the X is drawn by hand in each direction. Pick one; the next round refines it.</p>
+</header>
+<main id="out"></main>
+<script>
+const AZ = '#3B5FE3', INK = '#0B1220', W = '#ffffff';
+// Each glyph draws the X inside a 48x48 box, in colour fg, with bg used for knock-outs.
+const glyphs = {
+  woven: (fg, bg, w) => `
+    <path d="M33 15 L15 33" stroke="${fg}" stroke-width="${w}" stroke-linecap="round"/>
+    <path d="M15 15 L33 33" stroke="${bg}" stroke-width="${w * 1.85}" stroke-linecap="butt"/>
+    <path d="M15 15 L33 33" stroke="${fg}" stroke-width="${w}" stroke-linecap="round"/>`,
+  record: (fg, bg, w) => { const d = w * 1.5; return `
+    <path d="M14 14 L34 34 M34 14 L14 34" stroke="${fg}" stroke-width="${w}" stroke-linecap="round"/>
+    <rect x="${24 - d / 2}" y="${24 - d / 2}" width="${d}" height="${d}" rx="${d / 6}" transform="rotate(45 24 24)" fill="${bg}"/>
+    <circle cx="24" cy="24" r="${w * 0.38}" fill="${fg}"/>`; },
+  tocome: (fg, bg, w) => `
+    <path d="M33 14 L15 34 M15 14 L24 24" stroke="${fg}" stroke-width="${w}" stroke-linecap="round"/>
+    <circle cx="${33.2 - (7 - w) * 0.3}" cy="${33.6 - (7 - w) * 0.3}" r="${w * 0.56}" fill="${fg}"/>`,
+};
+const EXT = { woven: [15, 33], record: [14, 34], tocome: [14, 34] };
+const icon = (g, size, tile, fg) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="${tile}"/><g fill="none">${glyphs[g](fg, tile, 7)}</g></svg>`;
+// Word-logo X: stroke matched to Plex SemiBold stems (about 0.2 of cap height), box trimmed to the ink so it stands at cap height.
+const word = (g, px, text, x, bg) => {
+  const cap = Math.round(px * 0.7), w = 4.8, [lo, hi] = EXT[g], v = hi - lo + w;
+  return `<span class="wm" style="font-size:${px}px;color:${text}">Yukthi<svg width="${Math.round(cap * 1.02)}" height="${cap}" viewBox="${lo - w / 2} ${lo - w / 2} ${v} ${v}"><g fill="none">${glyphs[g](x, bg, w)}</g></svg></span>`;
+};
+const concepts = [
+  ['woven', 'A. Woven X', 'Two strokes, one passing over the other. Products woven together on one record. The gap at the crossing keeps it from reading as "close" or "wrong".'],
+  ['record', 'B. One record', 'Four arms meet at one point in the middle: every product meets at the shared employee record. Strongest story; the centre detail softens at 16 px.'],
+  ['tocome', 'C. The arm still to come', 'Three arms drawn and the fourth only a dot: the X in the name is "every product still to come". Most distinctive; the top half also reads as the Y of YukthiX.'],
+];
+document.getElementById('out').innerHTML = concepts.map(([g, name, story]) => `
+<section class="concept">
+  <h2>${name}</h2>
+  <p class="story">${story}</p>
+  <div class="row">
+    <div class="cell"><div class="sizes">${icon(g, 200, AZ, W)}${icon(g, 48, AZ, W)}${icon(g, 32, AZ, W)}${icon(g, 16, AZ, W)}</div><small>Icon at 200, 48, 32 and 16 px</small></div>
+    <div class="cell" style="flex:1;min-width:420px">
+      <div>${word(g, 64, INK, AZ, W)}</div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap">
+        <div class="cell on-azure">${word(g, 30, W, W, AZ)}</div>
+        <div class="cell on-ink">${word(g, 30, W, W, INK)}</div>
+        <div class="cell">${word(g, 30, INK, INK, W)}</div>
+        <div class="cell">${icon(g, 48, INK, W)}</div>
+      </div>
+      <small>Word logo on white; reversed on Azure and Ink; one colour (Ink)</small>
+    </div>
+    <div class="cell"><div class="phone"><div class="bar"></div><div class="foot">Powered by ${word(g, 13, INK, AZ, W)}</div></div><small>Phone footer</small></div>
+  </div>
+</section>`).join('');
+</script>
+</body>
+</html>
