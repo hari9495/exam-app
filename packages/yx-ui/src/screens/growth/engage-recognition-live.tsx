@@ -14,7 +14,7 @@ import { RadioGroup } from '../../components/choice';
 import { MultiSelect, Select } from '../../components/select';
 import { useToast } from '../../components/notify';
 import { errorText } from '../org/org-kit';
-import { GrowthFrame, PostCard, type FeedPost } from './growth-kit';
+import { CommentsDrawer, GrowthFrame, PostCard, type FeedComment, type FeedPost } from './growth-kit';
 import { moderate } from './growth-logic';
 
 export interface KudosOptions {
@@ -156,6 +156,10 @@ export interface LiveRecognitionWall {
   onValue: (v: string | null) => void;
   onGive: () => void;
   onLike?: (id: string) => Promise<unknown>;
+  /** The kudos' comments: the same thread as in the feed (a kudos is a post). */
+  loadComments?: (id: string) => Promise<FeedComment[]>;
+  onComment?: (id: string, text: string) => Promise<{ held: boolean }>;
+  onReportComment?: (id: string) => Promise<unknown>;
 }
 
 export const kudosPost = (k: WallKudos): FeedPost => ({
@@ -174,6 +178,14 @@ export const kudosPost = (k: WallKudos): FeedPost => ({
 });
 
 export function LiveRecognitionWallScreen({ live }: { live: LiveRecognitionWall }) {
+  const { toast } = useToast();
+  const [thread, setThread] = useState<{ id: string; title: string } | null>(null);
+  const [comments, setComments] = useState<FeedComment[] | null>(null);
+  const openThread = (id: string, title: string) => {
+    setThread({ id, title });
+    setComments(null);
+    void live.loadComments?.(id).then(setComments, (e: unknown) => (toast({ tone: 'error', title: errorText(e) }), setComments([])));
+  };
   const wall =
     live.state === 'error' ? (
       <ErrorState title="We couldn't load the wall." description="Try again in a moment." onRetry={live.onRetry} />
@@ -184,8 +196,14 @@ export function LiveRecognitionWallScreen({ live }: { live: LiveRecognitionWall 
     ) : (
       <div className="yx-growth-stack">
         {live.kudos.map((k) => (
-          // Likes here; comments and reports are in the feed, where the same kudos shows.
-          <PostCard key={k.id} post={kudosPost(k)} now={live.now} social={Boolean(live.onLike)} onLike={live.onLike ? () => live.onLike!(k.id) : undefined} />
+          <PostCard
+            key={k.id}
+            post={kudosPost(k)}
+            now={live.now}
+            social={Boolean(live.onLike)}
+            onLike={live.onLike ? () => live.onLike!(k.id) : undefined}
+            onComment={live.loadComments ? () => openThread(k.id, `Kudos from ${k.from}`) : undefined}
+          />
         ))}
       </div>
     );
@@ -208,6 +226,20 @@ export function LiveRecognitionWallScreen({ live }: { live: LiveRecognitionWall 
           <Text tone="secondary">Your company thanks with badges only, so there are no points or leaderboard. The wall shows everyone’s kudos.</Text>
         </Card>
       </div>
+      {thread && (
+        <CommentsDrawer
+          open
+          onClose={() => setThread(null)}
+          title={thread.title}
+          comments={comments}
+          onAdd={async (text) => {
+            const out = await live.onComment!(thread.id, text);
+            toast({ tone: out.held ? 'warning' : 'success', title: out.held ? 'Your comment is held for review: it has a word on the blocked list.' : 'Comment added.' });
+            setComments(await live.loadComments!(thread.id));
+          }}
+          onReport={(id) => live.onReportComment!(id)}
+        />
+      )}
     </GrowthFrame>
   );
 }

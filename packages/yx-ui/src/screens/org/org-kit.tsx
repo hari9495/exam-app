@@ -61,10 +61,10 @@ export function ownershipLabel(r: { ownerLegalEntityId?: string | null; appliesT
   return 'Shared';
 }
 
-export function OrgPage({ group = 'Organisation', crumb, title, description, actions, state, onRetry, what, children }: { group?: string; crumb: string; title: string; description: string; actions?: ReactNode; state: LoadState; onRetry?: () => void; what: string; children: ReactNode }) {
+export function OrgPage({ group = 'Organisation', groupHref = group === 'Organisation' ? '/yx/settings/organisation' : undefined, crumb, title, description, actions, state, onRetry, what, children }: { group?: string; /** The group's own page; without one the crumb is plain text. */ groupHref?: string; crumb: string; title: string; description: string; actions?: ReactNode; state: LoadState; onRetry?: () => void; what: string; children: ReactNode }) {
   return (
     <div className="yx-auth__page">
-      <PageHeader breadcrumbs={<Breadcrumbs items={[{ label: group }, { label: crumb }]} />} title={title} description={description} actions={state === 'ready' ? actions : undefined} />
+      <PageHeader breadcrumbs={<Breadcrumbs items={[{ label: group, href: groupHref }, { label: crumb }]} />} title={title} description={description} actions={state === 'ready' ? actions : undefined} />
       {state === 'loading' && (
         <div className="yx-auth__stack" aria-busy="true">
           <Skeleton height={48} />

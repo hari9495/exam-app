@@ -255,7 +255,7 @@ export function IdentityProvidersScreen(props: IdentityProvidersScreenProps) {
   return (
     <div className="yx-auth__page">
       <PageHeader
-        breadcrumbs={<Breadcrumbs items={[{ label: 'Security' }, { label: 'Single sign-on providers' }]} />}
+        breadcrumbs={<Breadcrumbs items={[{ label: 'Security', href: '/yx/settings/people-and-access' }, { label: 'Single sign-on providers' }]} />}
         title="Single sign-on providers"
         description="Let people sign in with their work account from Google, Microsoft Entra ID, or any OpenID Connect or SAML provider."
       />

@@ -57,6 +57,22 @@ describe('ENG-09 Recognition wall (live)', () => {
     expect(onValue).toHaveBeenCalledWith('Own it');
   });
 
+  it('Comment opens the kudos thread (W-007); an empty comment is refused, a sent one is said', async () => {
+    const loadComments = vi.fn().mockResolvedValue([]);
+    const onComment = vi.fn().mockResolvedValue({ held: false });
+    show(<RecognitionWallScreen live={liveWall({ loadComments, onComment, onReportComment: vi.fn() })} />);
+    await ue.click(within(screen.getByRole('article', { name: /Kudos by Rekha/ })).getByRole('button', { name: /Comment · 1/ }));
+    const d = await screen.findByRole('dialog');
+    expect(loadComments).toHaveBeenCalledWith('k1');
+    await ue.click(within(d).getByRole('button', { name: 'Comment' }));
+    expect(await within(d).findByText('Write the comment first.')).toBeInTheDocument();
+    expect(onComment).not.toHaveBeenCalled();
+    await ue.type(within(d).getByRole('textbox', { name: /Your comment/ }), 'Well deserved');
+    await ue.click(within(d).getByRole('button', { name: 'Comment' }));
+    expect(onComment).toHaveBeenCalledWith('k1', 'Well deserved');
+    expect((await screen.findAllByText('Comment added.')).length).toBeGreaterThan(0);
+  });
+
   it('no kudos for a value: says so and offers Give kudos', async () => {
     const onGive = vi.fn();
     show(<RecognitionWallScreen live={liveWall({ kudos: [], value: 'Win together', onGive })} />);

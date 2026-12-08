@@ -974,9 +974,14 @@ export function Breadcrumbs({ items, max = 4 }: { items: Crumb[]; max?: number }
   const current = items[items.length - 1];
   const link = (c: Crumb) => (
     <li key={`${c.label}-${c.href}`} className="yx-crumbs__item">
-      <a className="yx-crumbs__link" href={c.href} onClick={c.onClick && ((e) => (e.preventDefault(), c.onClick!()))}>
-        {c.label}
-      </a>
+      {c.href || c.onClick ? (
+        <a className="yx-crumbs__link" href={c.href} onClick={c.onClick && ((e) => (e.preventDefault(), c.onClick!()))}>
+          {c.label}
+        </a>
+      ) : (
+        // No page to go to: plain text, never a link that does nothing (W-007).
+        <span className="yx-crumbs__text">{c.label}</span>
+      )}
       <Icon icon={ChevronRight} className="yx-crumbs__sep" />
     </li>
   );

@@ -202,7 +202,7 @@ export function EmailEditor({ row, overview, onBack, onSave, onReset, onPreview,
   return (
     <div className="yx-auth__page" ref={top}>
       <PageHeader
-        breadcrumbs={<Breadcrumbs items={[{ label: 'Settings' }, { label: 'Notifications' }, { label: 'Emails' }, { label: row.name }]} />}
+        breadcrumbs={<Breadcrumbs items={[{ label: 'Settings', href: '/yx/settings' }, { label: 'Notifications' }, { label: 'Emails', href: '/yx/settings/emails' }, { label: row.name }]} />}
         title={row.name}
         description={`Sent when: ${row.sentWhen}`}
         status={<Badge tone={row.custom ? 'info' : 'neutral'}>{row.custom ? 'Your wording' : 'YukthiX wording'}</Badge>}
@@ -315,7 +315,7 @@ export function EmailSettingsScreen(props: EmailSettingsScreenProps) {
   return (
     <div className="yx-auth__page">
       <PageHeader
-        breadcrumbs={<Breadcrumbs items={[{ label: 'Settings' }, { label: 'Notifications' }, { label: 'Emails' }]} />}
+        breadcrumbs={<Breadcrumbs items={[{ label: 'Settings', href: '/yx/settings' }, { label: 'Notifications' }, { label: 'Emails' }]} />}
         title="Emails"
         description="How the emails YukthiX sends your people look and read."
       />

@@ -260,7 +260,7 @@ export function BulkChangesScreen(props: BulkChangesScreenProps) {
   return (
     <div className="yx-auth__page">
       <PageHeader
-        breadcrumbs={<Breadcrumbs items={[{ label: 'People' }, { label: 'Bulk changes' }]} />}
+        breadcrumbs={<Breadcrumbs items={[{ label: 'People', href: '/yx/people/directory' }, { label: 'Bulk changes' }]} />}
         title="Bulk changes"
         description="Change many people at once, from a file or by moving a manager's team. Every row is checked first; the batch is approved as a whole."
         actions={

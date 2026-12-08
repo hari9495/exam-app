@@ -27,7 +27,7 @@ export function MyLanguageScreen({ state, onRetry, data, onSave }: MyLanguageScr
   const t = useYxT('myLanguage');
   const value = picked ?? data?.language ?? 'en';
   return (
-    <OrgPage group={t('group')} crumb={t('title')} title={t('title')} description={t('description')} state={state} onRetry={onRetry} what="your language">
+    <OrgPage group={t('group')} groupHref="/yx/me" crumb={t('title')} title={t('title')} description={t('description')} state={state} onRetry={onRetry} what="your language">
       {data && (
         <Card title={t('card')}>
           <div className="yx-glb__stack">
