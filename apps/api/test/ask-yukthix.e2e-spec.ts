@@ -83,7 +83,8 @@ describe('Ask YukthiX (2101-2108)', () => {
     await markSteppedUp(tenantPrisma, token.staff!);
     // Approved YukthiX help (the platform company's public "YukthiX help" space): one article for the assistant, one not.
     await system(platform, async (tx) => {
-      const space = await tx.sdKbSpace.findFirstOrThrow({ where: { organizationId: platform, slug: 'yukthix-help' } });
+      // A fresh e2e DB has no space yet (the console makes it on first use), so make it here, once.
+      const space = await tx.sdKbSpace.upsert({ where: { organizationId_slug: { organizationId: platform, slug: 'yukthix-help' } }, create: { organizationId: platform, slug: 'yukthix-help', name: 'YukthiX help', audience: 'public', languages: ['en'] }, update: {} });
       const top = (await tx.sdKbArticle.aggregate({ where: { organizationId: platform }, _max: { number: true } }))._max.number ?? 0;
       const make = async (n: number, title: string, body: string, assistantUse: boolean) =>
         (await tx.sdKbArticle.create({ data: { organizationId: platform, spaceId: space.id, number: top + n, slug: `ask-${n}-${run}`, audience: 'public', state: 'published', title, bodyText: body, assistantUse, publishedVersion: 1, publishedAt: new Date() } })).id;
