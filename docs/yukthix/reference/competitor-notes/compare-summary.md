@@ -1339,3 +1339,9 @@ Design note: `proctoring-design.md` (docs/yukthix-portals-design). 10 answers we
 - Help drawer: on desk widths the Ask YukthiX tab opens the window; on phones the merged chat stays in the drawer.
 - Same rules as before, whichever is stricter: not shown to staff or while acting as someone, own session only, the company's AI settings and limits apply.
 - Internal code names (routes, tables, API paths) keep "copilot"; only visible text changes.
+- Name check (8 Dec 2026): founder first asked for "Ask Agent X"; after the check showed other AI-agent trademark filings and an AgentX product, founder kept **Ask YukthiX**. The visible name is one constant, so the lawyer can still change it.
+- Founder "add all the 3" (8 Dec 2026), for the later Ask YukthiX parts (after the chat window is live):
+  1. **Manager questions about their team** (who is on leave tomorrow, pending approvals, team attendance), only within the manager's existing permissions and reporting line.
+  2. **HR questions about company numbers** (joiners this month, headcount, leave taken), only from reports the person can already open; same row limits and redaction as the report builder; never pay figures.
+  3. **Approve or reject from the chat** for managers, as a card the manager checks and confirms, calling the same approvals engine; built last because it is the riskiest. Never pay, payroll or offer approvals from chat.
+  The rules in the action agent (cards only, own-session, no pay figures, audit of every confirm) carry over to all three.
