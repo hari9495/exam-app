@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>YukthiX logo, round 3: a family for many products</title>
+<style>
+  @font-face { font-family: Plex; font-weight: 600; src: url('../../../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2'); }
+  @font-face { font-family: Plex; font-weight: 400; src: url('../../../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2'); }
+  body { margin: 0; font-family: Plex, system-ui, sans-serif; color: #0B1220; background: #F6F7FA; }
+  .page { padding: 44px 56px; }
+  h1 { margin: 0 0 8px; font: 600 30px Plex; }
+  h2 { margin: 0 0 4px; font: 600 22px Plex; }
+  p { margin: 0; color: #5B6475; font-size: 15px; line-height: 1.55; max-width: 80ch; }
+  .card { background: #fff; border: 1px solid #E3E7EF; border-radius: 16px; padding: 28px; margin-top: 24px; }
+  .top { display: flex; gap: 40px; align-items: center; margin: 22px 0 22px; flex-wrap: wrap; }
+  .wm { display: inline-flex; align-items: baseline; font: 600 64px Plex; letter-spacing: -0.02em; line-height: 1; }
+  .fam { display: flex; gap: 22px; flex-wrap: wrap; }
+  .fam figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 92px; }
+  .fam figcaption { font-size: 12px; color: #5B6475; text-align: center; line-height: 1.35; }
+  .small { display: flex; gap: 10px; align-items: center; margin-top: 18px; color: #5B6475; font-size: 12px; }
+  .pros { margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 32px; font-size: 14px; color: #5B6475; }
+  .pros b { color: #0B1220; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>YukthiX logo, round 3: a family for many products</h1>
+  <p>YukthiX is the company; HR, Hire and Assess are the first products, and more are coming (for example a writing assistant and voice typing). So each direction below is a <b>system</b>: one company mark, and a rule that gives every new product its own icon that still looks like YukthiX. "Writing" and "Voice" are placeholder names to show the rule, not product names.</p>
+  <div id="out"></div>
+</div>
+<script>
+const W = '#fff';
+// Product colours: cool hues only (red, orange and yellow mean status in the product).
+const P = [
+  ['YukthiX', '#3B5FE3', 'Company'], ['HR', '#3B5FE3', 'HR'], ['Hire', '#0E9F8E', 'Hire'], ['Assess', '#7B5CE6', 'Assess'],
+  ['Writing', '#1C8DD9', 'Writing (example)'], ['Voice', '#3A3F9E', 'Voice (example)'], ['Next', '#0B1220', 'The next one'],
+];
+// Simple product glyphs on a 48 grid (no people, clocks or briefcases, per the brief).
+const G = {
+  HR: 'M16 17 H32 M16 24 H32 M16 31 H26',          // a record: lines of one file
+  Hire: 'M14 24 H32 M25 17 L32 24 L25 31',          // forward: someone joining
+  Assess: 'M15 25 L21 31 L33 17',                    // a check
+  Writing: 'M24 14 V34 M19 14 H29 M19 34 H29',       // the text cursor
+  Voice: 'M16 20 V28 M24 15 V33 M32 20 V28',         // a sound wave
+  Next: 'M24 16 V32 M16 24 H32',                     // one more
+};
+const tile = (bg, inner, s = 48) => `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="${bg}"/>${inner}</svg>`;
+const st = (d, w = 5, c = W) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const dot = (x, y, r, c = W) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`;
+
+const D = {
+  // A. The dot is the constant: every product is its own simple sign plus the YukthiX dot.
+  dot: {
+    name: 'A. The YukthiX dot',
+    story: 'Round 2\'s mark, grown into a family. The dot (the "arm still to come") becomes the company\'s signature: every product is one simple sign plus the same dot in the corner. A new product only needs a new sign.',
+    pros: ['<b>Strength:</b> keeps the mark you liked; unlimited products', '<b>Watch:</b> the dot must stay the same size and place on every icon', '<b>Feels like:</b> calm, clear, Atlassian-style family', '<b>16 px:</b> very good'],
+    master: (c) => st('M33 14 L15 34 M15 14 L24 24', 7, c) + dot(32.7, 33.7, 4.1, c),
+    product: (k, c) => `<g transform="translate(-2.5 -2.5) scale(0.92)">${st(G[k], 5, c)}</g>` + dot(35, 35, 3.6, c),
+  },
+  // B. Constellation: every mark is a pattern of dots on the same 3 x 3 grid.
+  grid: {
+    name: 'B. Constellation',
+    story: 'Nine points, like a small grid of possibilities. The company mark lights the X (four corners and the centre); each product lights its own pattern on the same grid. It reads as "many products, one system", and feels at home next to AI and writing tools.',
+    pros: ['<b>Strength:</b> most systematic; hundreds of patterns', '<b>Watch:</b> patterns must not look like dice or a phone keypad', '<b>Feels like:</b> modern, technical, playful', '<b>16 px:</b> good (dots stay round)'],
+    pts: { YukthiX: [0, 2, 4, 6, 8], HR: [0, 3, 6, 2, 5, 8, 4], Hire: [0, 4, 6, 5], Assess: [3, 7, 2], Writing: [0, 1, 2, 4, 6, 7, 8], Voice: [1, 3, 4, 5, 7], Next: [4] },
+    draw(k, c) { const xy = [14, 24, 34]; return [...Array(9).keys()].map((i) => (this.pts[k].includes(i) ? dot(xy[i % 3], xy[Math.floor(i / 3)], 4.6, c) : dot(xy[i % 3], xy[Math.floor(i / 3)], 1.8, 'rgba(255,255,255,0.35)'))).join(''); },
+    master(c) { return this.draw('YukthiX', c); },
+    product(k, c) { return this.draw(k, c); },
+  },
+  // C. Brackets: two brackets back to back make the X; open, they hold each product.
+  brackets: {
+    name: 'C. Open brackets',
+    story: 'Two brackets back to back, ⟩⟨, make the X. For a product they open, ‹ ›, and hold its sign: YukthiX making room for each tool. Brackets say "language and logic", which suits writing and voice products as well as HR.',
+    pros: ['<b>Strength:</b> clever, ties the company to the products', '<b>Watch:</b> may look "for developers" to some HR buyers', '<b>Feels like:</b> smart, precise, a bit witty', '<b>16 px:</b> good for the X; product signs get small'],
+    master: (c) => st('M14 14 L22.5 24 L14 34 M34 14 L25.5 24 L34 34', 6.5, c),
+    product: (k, c) => st('M15.5 15 L9 24 L15.5 33 M32.5 15 L39 24 L32.5 33', 4.5, c) + `<g transform="translate(13.2 13.2) scale(0.45)">${st(G[k], 6, c)}</g>`,
+  },
+  // D. Overlap: two strokes cross and the crossing is a third, deeper tone: products meeting on one record.
+  overlap: {
+    name: 'D. Where they cross',
+    story: 'Two broad strokes cross, and where they overlap the colour deepens: two products meeting on one shared record. Each product keeps the same X in its own colour, so the family is held together by shape and told apart by colour.',
+    pros: ['<b>Strength:</b> simplest family rule; colourful home screen', '<b>Watch:</b> in one colour the overlap disappears (still a clean X)', '<b>Feels like:</b> bold, friendly, consumer-app', '<b>16 px:</b> very good'],
+    master: (c, bg) => `<g opacity="0.62">${st('M15 15 L33 33', 9.5, c)}</g><g opacity="0.62">${st('M33 15 L15 33', 9.5, c)}</g>`,
+    product: (k, c, bg) => D.overlap.master(c, bg),
+  },
+};
+
+const word = (inner) => `<span class="wm">Yukthi<svg width="46" height="46" viewBox="9 9 30 30" style="margin-left:2px">${inner}</svg></span>`;
+document.getElementById('out').innerHTML = Object.values(D).map((d) => {
+  const master = (bg, s) => tile(bg, d.master(W, bg), s);
+  const markOnWhite = d === D.overlap ? st('M15 15 L33 33 M33 15 L15 33', 7, '#3B5FE3') : (d === D.grid ? d.master.call(d, '#3B5FE3').replace(/rgba\(255,255,255,0.35\)/g, '#C9D2EA') : d.master('#3B5FE3'));
+  return `<section class="card">
+    <h2>${d.name}</h2><p>${d.story}</p>
+    <div class="top">${master('#3B5FE3', 140)}${word(markOnWhite)}</div>
+    <div class="fam">${P.map(([k, bg, label]) => `<figure>${k === 'YukthiX' ? master(bg, 72) : tile(bg, d.product.call(d, k, W, bg), 72)}<figcaption>${label}</figcaption></figure>`).join('')}</div>
+    <div class="small">At 16 px: ${P.map(([k, bg]) => k === 'YukthiX' ? master(bg, 16) : tile(bg, d.product.call(d, k, W, bg), 16)).join('')}</div>
+    <div class="pros">${d.pros.map((x) => `<div>${x}</div>`).join('')}</div>
+  </section>`;
+}).join('');
+</script>
+</body>
+</html>
