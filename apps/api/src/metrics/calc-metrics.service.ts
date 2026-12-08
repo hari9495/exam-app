@@ -8,7 +8,8 @@ import { companyKeyHolders } from '../access/key-holders';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CALC_LIMITS, CALC_UNITS, FormulaError, calcKeyOf, calcMetric, inheritedSensitivity, parseFormula, sourceOfInputs } from './calc-metrics';
 import { STANDARD_METRICS, metricOf, type Unit } from './metric-rules';
-import { MetricsService } from './metrics.service';
+import { MetricsService, onTime } from './metrics.service';
+import { SCREEN_STATEMENT_MS, SCREEN_TX_MS, limitStatements } from './reports-db';
 import { names } from './calc-metrics.store';
 
 // Report builder part 4 (ANL-07; report-builder-design.md §2.2): the metric catalogue and calculated metrics. Anyone who
@@ -167,10 +168,14 @@ export class CalcMetricsService {
       const [y, m] = todayIst().split('-').map(Number) as [number, number];
       return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
     })();
-    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      const m = calcMetric({ key: 'custom.preview', name: 'Preview', description: '', formula: d.formula, unit: d.unit, version: 0, sensitivity: d.sensitivity, owner: '' });
-      return { ...(await this.metrics.previewOf(tx, c, v, m, month)), sensitivity: d.sensitivity, inherited: inheritedSensitivity(d.inputs), inputs: d.inputs };
-    });
+    // Part 6 review: the same 15 s statement limit as any figure on screen; too slow reads as too large.
+    return onTime(() =>
+      inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+        await limitStatements(tx, SCREEN_STATEMENT_MS);
+        const m = calcMetric({ key: 'custom.preview', name: 'Preview', description: '', formula: d.formula, unit: d.unit, version: 0, sensitivity: d.sensitivity, owner: '' });
+        return { ...(await this.metrics.previewOf(tx, c, v, m, month)), sensitivity: d.sensitivity, inherited: inheritedSensitivity(d.inputs), inputs: d.inputs };
+      }, { timeout: SCREEN_TX_MS }),
+    );
   }
 
   async create(ctx: TenantContext, user: ScopeUser, body: DraftInput) {

@@ -48,6 +48,7 @@ import { SettingChangeNoticesService } from '../org-structure/setting-change-not
 
 import { ProjectsService } from '../projects/projects.service';
 import { CustomObjectsService } from '../custom-objects/custom-objects.service';
+import { ReportSnapshotsService } from '../metrics/snapshots';
 import { ProjectCostService } from '../projects/project-cost.service';
 
 function msg(e: unknown): string {
@@ -111,6 +112,7 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
     userGroups: UserGroupsService,
     customObjects: CustomObjectsService,
     copilot: CopilotService,
+    reportSnapshots: ReportSnapshotsService,
   ) {
     // Keys MUST match SWEEP_SCHEDULE ids.
     this.handlers = {
@@ -187,6 +189,8 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
       'custom-object-jobs': () => customObjects.runJobs(),
       // Copilot part 1 (answer 3094): conversations past the company's copilot.keep_days go.
       'copilot-retention': () => copilot.sweep(),
+      // Report builder part 6.
+      'report-snapshots': () => reportSnapshots.nightly(),
     };
     this.worker = logBullErrors(new Worker(SCHEDULED_SWEEPS_QUEUE_NAME, (job) => this.dispatch(job), bullOpts(this.connection)), SCHEDULED_SWEEPS_QUEUE_NAME);
     this.worker.on('failed', (job, err) => this.logger.error(`Sweep "${job?.name}" failed: ${msg(err)}`));

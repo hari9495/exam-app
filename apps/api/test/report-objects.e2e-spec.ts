@@ -9,6 +9,7 @@ import { PrismaService, TenantPrismaService } from '@exam-platform/shared';
 import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
 import { markSteppedUp } from './fixtures/step-up';
+import * as reportsDb from '../src/metrics/reports-db';
 
 // Report builder part 5: each published custom object that is not restricted is a report source. Its view key opens the
 // report screens; every record goes through the object's scope; only Public and Internal fields are figures or
@@ -151,6 +152,21 @@ describe('Report builder part 5: custom object sources', () => {
     expect(JSON.stringify(maa)).not.toContain('2000');
     // The System Admin reads every object company-wide.
     expect((await runPlan('admin', {})).total.values).toEqual({ 'object.asset.records': 9, 'object.asset.sum.cost': 7600 });
+  });
+
+  it('part 6 review: an object source is sized from its records before its month-ends are built; a huge one is refused', async () => {
+    const size = jest.spyOn(reportsDb, 'runSize');
+    try {
+      await runPlan('hrAll', { measures: ['object.asset.records'] });
+      // 9 records in scope, each once on May's one month-end: at least 9 + 9 rows, sized on screen (not queued).
+      expect(size).toHaveBeenCalledTimes(1);
+      expect(size.mock.calls[0]![0]).toBeGreaterThanOrEqual(18);
+      expect(size.mock.calls[0]![1]).toBe(false);
+      size.mockReturnValueOnce('refuse');
+      expect((await runPlan('hrAll', { measures: ['object.asset.records'] }, 400)).message).toMatch(/^This report is too large \(about [\d,]+ thousand rows\)/);
+    } finally {
+      size.mockRestore();
+    }
   });
 
   it('negative: Personal or Confidential fields, a restricted object, another company, rows', async () => {

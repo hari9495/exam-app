@@ -88,6 +88,16 @@ export class ReportsController {
     return this.reports.run(ctx, req.user as ScopeUser, body.plan);
   }
 
+  /** Part 6: a queued run's state and, once ready, its result (only for the person who started it). */
+  @Get("runs/:runId")
+  queuedResult(
+    @Req() req: Request,
+    @CurrentTenant() ctx: TenantContext,
+    @Param("runId", ParseUUIDPipe) runId: string,
+  ) {
+    return this.reports.queuedResult(ctx, req.user as ScopeUser, runId);
+  }
+
   @Get()
   list(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
     return this.reports.list(ctx, req.user as ScopeUser);

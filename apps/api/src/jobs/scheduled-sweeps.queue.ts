@@ -120,4 +120,6 @@ export const SWEEP_SCHEDULE: SweepDefinition[] = [
   { id: 'custom-object-jobs', cron: '*/5 * * * *' },
   // Copilot part 1 (answer 3094): conversations past the company's copilot.keep_days are deleted (04:50 IST).
   { id: 'copilot-retention', cron: '20 23 * * *' },
+  // Report builder part 6: month-end headcount snapshots rebuilt nightly (02:00 IST), after the day's job changes.
+  { id: 'report-snapshots', cron: '30 20 * * *' },
 ];

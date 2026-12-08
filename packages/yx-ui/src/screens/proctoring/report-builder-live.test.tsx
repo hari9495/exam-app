@@ -148,6 +148,13 @@ describe("Report builder (live, ANL-05)", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/can't group by Gender/)).toBeInTheDocument();
     r2.unmount();
+    // Part 6: a queued run says it runs in the background; an ordinary run that is loading does not.
+    const rq = render(<ReportBuilderScreen live={reportBuilderLive({ result: { state: "loading", data: null, queued: true } })} />);
+    expect(screen.getByText("This report is large, so it runs in the background")).toBeInTheDocument();
+    rq.unmount();
+    const rl = render(<ReportBuilderScreen live={reportBuilderLive({ result: { state: "loading", data: null } })} />);
+    expect(screen.queryByText("This report is large, so it runs in the background")).toBeNull();
+    rl.unmount();
     const r3 = render(
       <ReportBuilderScreen
         live={reportBuilderLive({

@@ -118,7 +118,7 @@ const LATER_SUPPORT_EXCLUDED = [
   'it_suppliers', 'asset_contracts', 'asset_contract_assets', 'asset_licences', 'asset_licence_seats', 'asset_bookings',
   // Expenses cards; performance market rates, coach and disputes.
   'expense_cards', 'expense_card_lines', 'expense_card_mappings', 'expense_card_statements',
-  'comp_market_rates', 'comp_market_surveys', 'perf_coach_dismissals', 'perf_coach_prefs', 'perf_dispute_exports', 'perf_dispute_files', 'timesheet_files', 'lookup_tables', 'lookup_rows', 'request_types', 'request_type_versions', 'custom_requests', 'custom_request_effects', 'workflows', 'workflow_versions', 'workflow_runs', 'workflow_run_steps', 'workflow_waits', 'workflow_moves', 'report_definitions', 'report_versions', 'analytics_shown_sets', 'metric_definitions', 'metric_versions', 'perf_disputes', 'perf_home_snapshots',
+  'comp_market_rates', 'comp_market_surveys', 'perf_coach_dismissals', 'perf_coach_prefs', 'perf_dispute_exports', 'perf_dispute_files', 'timesheet_files', 'lookup_tables', 'lookup_rows', 'request_types', 'request_type_versions', 'custom_requests', 'custom_request_effects', 'workflows', 'workflow_versions', 'workflow_runs', 'workflow_run_steps', 'workflow_waits', 'workflow_moves', 'report_definitions', 'report_versions', 'analytics_shown_sets', 'metric_definitions', 'metric_versions', 'report_snapshots', 'perf_disputes', 'perf_home_snapshots',
   // Batch C item 6: late-mark penalty waivers (they change pay); answer 2527: a manager's requests for them.
   'late_mark_waivers', 'late_mark_waiver_requests',
   // Batch F item 32: private notes about a colleague (author only, also a RESTRICTIVE author_only policy).
@@ -902,6 +902,35 @@ describe('PostgreSQL row-level security (app role)', () => {
 
   // Batch T2-E item 52 (answer 2875): Web Push subscriptions, one per signed-in device.
   const T2E_TABLES = ['push_subscriptions'];
+  // Portals recheck (founder answers 3164-3188, 8 Dec 2026): the desk, staffing-client and contractor portal sessions
+  // had forced RLS but were not on this list. Tenant isolation only (no support-session exclusion policy today).
+  const PORTAL_SESSION_TABLES = ['contractor_portal_sessions', 'sd_portal_sessions', 'staffing_portal_sessions'];
+  it('the desk, staffing-client and contractor portal session tables are forced-RLS tenant tables', async () => {
+    const rows = await prisma.$queryRaw<{ table: string; forced: boolean; policies: bigint }[]>`
+      SELECT c.relname AS table, (c.relrowsecurity AND c.relforcerowsecurity) AS forced, (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+      WHERE c.relname = ANY(${PORTAL_SESSION_TABLES}) ORDER BY c.relname`;
+    expect(rows).toEqual(PORTAL_SESSION_TABLES.map((table) => ({ table, forced: true, policies: BigInt(1) })));
+  });
+
+  it("(b) org A cannot see or plant org B's desk, staffing-client or contractor portal sessions", async () => {
+    const owner = { contractor_portal_sessions: ['contact_id', 'agency_id'], sd_portal_sessions: ['portal_id', 'person_id'], staffing_portal_sessions: ['contact_id', 'client_id'] } as const;
+    for (const t of PORTAL_SESSION_TABLES) {
+      const [a, b] = owner[t as keyof typeof owner];
+      // Planting a row for company B from company A's context is refused by the policy (before any foreign key).
+      await expect(
+        tenantPrisma.forTenant(asA(), (tx) =>
+          tx.$executeRawUnsafe(`INSERT INTO ${t} (organization_id, ${a}, ${b}, token_hash, expires_at) VALUES ($1::uuid, gen_random_uuid(), gen_random_uuid(), 'x', now())`, orgB),
+        ),
+      ).rejects.toThrow(RLS_VIOLATION);
+      // Nothing of company B is visible from company A, nor anything at all without a company.
+      const [seen] = await tenantPrisma.forTenant(asA(), (tx) => tx.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM ${t} WHERE organization_id = $1::uuid`, orgB));
+      expect(seen!.n).toBe(0);
+      const [none] = await prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM ${t}`);
+      expect(none!.n).toBe(0);
+    }
+  });
+
   it('the T2-E push subscriptions table is a forced-RLS tenant table with the support-session exclusion', async () => {
     const rows = await prisma.$queryRaw<{ table: string; forced: boolean; policies: bigint }[]>`
       SELECT c.relname AS table, (c.relrowsecurity AND c.relforcerowsecurity) AS forced, (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
