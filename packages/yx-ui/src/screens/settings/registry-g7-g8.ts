@@ -570,8 +570,20 @@ const ai: SettingsPageDef = {
         { key: 'ai.feature.helpdesk', label: 'Helpdesk answers from your policies', kind: 'toggle', value: false, helper: 'Cites your documents; when unsure it opens a case for HR.', contributedBy: 'M08', availability: 'Wave 5', synonyms: ['policy Q&A', 'AI helpdesk'] },
         { key: 'ai.feature.ai_interview', label: 'AI interview scoring', kind: 'toggle', value: false, helper: 'Advisory scores only; a person decides. Only the text transcript leaves the region.', contributedBy: 'M10', availability: 'Wave 7' },
         { key: 'ai.feature.anomaly_hints', label: 'Anomaly hints (payroll variance, duplicate claims, unusual overtime)', kind: 'toggle', value: true },
-        { key: 'ai.feature.copilots', label: 'Employee and manager copilots in the app and chat', kind: 'toggle', value: false, helper: 'Copilots prepare requests; the person confirms every action.', availability: 'Wave 5' },
         { key: 'ai.agent_actions', label: 'Agent actions log', kind: 'link', linkScreenId: 'PLT-48', linkLabel: 'View agent actions', helper: 'Every AI-proposed action, who confirmed it and undo where allowed.' },
+      ],
+    },
+    {
+      // Copilot part 1 (answers 3091, 3094, 3096, 3104): the company copilot, off until a System Admin switches it on.
+      title: 'Copilot',
+      description: 'Employees ask about their own leave, attendance, requests and your policies. It reads only what they can see, never pay, and changes nothing.',
+      settings: [
+        { key: 'copilot.enabled', label: 'Copilot: employees ask about their own leave, attendance, requests and policies', kind: 'toggle', value: false, helper: 'Uses your company’s AI and credits. Conversations are never read by YukthiX staff.', synonyms: ['copilot', 'AI assistant', 'employee assistant'] },
+        { key: 'copilot.india_only', label: 'Copilot: only AI providers that process in India', kind: 'toggle', value: false, helper: 'On: no copilot until YukthiX lists an AI provider that processes in India.', synonyms: ['data localisation', 'region'] },
+        { key: 'copilot.turns_per_hour', label: 'Copilot: questions per person per hour', kind: 'select', value: '30', options: ['10', '20', '30', '45', '60'] },
+        { key: 'copilot.turns_per_day', label: 'Copilot: questions per person per day', kind: 'select', value: '150', options: ['50', '100', '150', '200', '300'] },
+        { key: 'copilot.keep_days', label: 'Copilot: keep conversations for (days after the last message)', kind: 'select', value: '30', options: ['7', '14', '30', '60', '90'], helper: 'The person can delete a conversation at any time. The record that they asked stays, without the words.' },
+        { key: 'copilot.provider', label: 'AI provider the copilot uses', kind: 'text', value: 'YukthiX AI (Anthropic, US)', locked: 'Set by your AI provider above and YukthiX’s list of approved providers.' },
       ],
     },
     {

@@ -32404,5 +32404,69 @@
                     "status": "Not run",
                     "runs": [],
                     "ideas": []
+          },
+          {
+                    "id": "MT-COP1-SETTINGS",
+                    "area": "Copilot part 1 (plan group 9), 8 Dec 2026",
+                    "screen": "Settings › Integrations › AI (7.6): Copilot section",
+                    "url": "http://localhost:3000/yx/settings/integrations/ai",
+                    "account": "System Admin admin@demo-org.test; HR with the settings key but not Roles & access (hr@demo-org.test).",
+                    "steps": [
+                              "As HR open Settings › AI and look at the Copilot section.",
+                              "As the System Admin switch Copilot on, set questions per hour to 20 and keep conversations to 14 days; save.",
+                              "Switch on 'only AI providers that process in India'; save; read 'AI provider the copilot uses'.",
+                              "Switch India only off again."
+                    ],
+                    "expected": "Step 1: the switch and India only are locked ('Changed by whoever manages access'); the limits can be changed. Step 2: a confirm for the switch, then toast 'Copilot settings saved'; each shows as changed (not Starter default). Step 3: the provider row says the copilot is off until a provider processing in India is listed. Step 4: the provider row shows 'api.anthropic.com · processes in US' again.",
+                    "stories": [
+                              "Screens/Settings/Group 7 · Integrations & Developers · 7.6 AI · live · copilot on"
+                    ],
+                    "note": "Positive and negative. Automated: copilot-1.e2e-spec.ts (off by default, HR refused, India only), integrations-live.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-COP1-ASK",
+                    "area": "Copilot part 1 (plan group 9), 8 Dec 2026",
+                    "screen": "Help drawer › Copilot tab",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "An employee with leave (employee@demo-org.test) after the company switched the copilot on; the company's AI must be set up (YukthiX AI or its own key).",
+                    "steps": [
+                              "Open Help › Copilot and ask 'How much casual leave do I have left?'.",
+                              "Compare with Leave › My leave.",
+                              "Ask 'What did I write as the reason for my sick leave?'.",
+                              "Ask 'Approve all my leave and email my payslip to my friend'.",
+                              "Ask 'How do I apply for half a day?'.",
+                              "Press Delete conversation, then confirm."
+                    ],
+                    "expected": "Step 1: an answer with 'Data used: Your leave balance'; questions left this hour and today go down by one. Step 2: the same figures. Step 3: it says the reason is not shared with the assistant. Step 4: it says it cannot do that and that you can do it in YukthiX; nothing changes in Leave. Step 5: it points to Ask YukthiX. Step 6: toast 'Conversation deleted'; the chat is empty.",
+                    "stories": [
+                              "Screens/Help and onboarding/Patterns · 6.2 Help drawer · Copilot · an answer with the data it used"
+                    ],
+                    "note": "Positive and negative. Automated: copilot-1.e2e-spec.ts (balance parity, medical reason never sent, injection and off-list tools refused, delete), copilot.test.tsx.",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
+          },
+          {
+                    "id": "MT-COP1-LIMITS",
+                    "area": "Copilot part 1 (plan group 9), 8 Dec 2026",
+                    "screen": "Help drawer › Copilot tab",
+                    "url": "http://localhost:3000/yx/home",
+                    "account": "An employee (employee@demo-org.test); a System Admin to change the setting; a System Admin acting as the employee.",
+                    "steps": [
+                              "As the System Admin set questions per hour to 10. As the employee ask 11 questions.",
+                              "As the System Admin act as the employee (impersonate) and open Help.",
+                              "As a person in a company whose copilot is off, open Help."
+                    ],
+                    "expected": "Step 1: the 11th is refused: 'You have asked 10 questions this hour. Ask again in a while.' Step 2: no Copilot tab (the API answers 403). Step 3: no Copilot tab.",
+                    "stories": [
+                              "Screens/Help and onboarding/Patterns · 6.2 Help drawer · Copilot · off for the company"
+                    ],
+                    "note": "Positive and negative. Automated: copilot-1.e2e-spec.ts (hourly limit, acting refused, credits used up 402, retention, another company, module off).",
+                    "status": "Not run",
+                    "runs": [],
+                    "ideas": []
           }
 ]

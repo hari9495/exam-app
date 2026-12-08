@@ -65,6 +65,6 @@ import { OrgSettingsService } from '../org-structure/org-settings.service';
   // PeriodsService.feedRows / feed: the stable read of the frozen payroll feed for payroll (step 5).
   // LeaveV2Service.creditCompOff: the one comp-off ledger, for overtime settled as comp-off (TIM-09).
   // KioskService: the visitor kiosk (Visitors slice 2) uses the same device token sign-in.
-  exports: [LeaveService, PeriodsService, LeaveV2Service, KioskService],
+  exports: [LeaveService, PeriodsService, LeaveV2Service, KioskService, AttendanceService],
 })
 export class TimeModule {}

@@ -118,4 +118,6 @@ export const SWEEP_SCHEDULE: SweepDefinition[] = [
   // Custom objects part 5: retention, removed fields and the purge nightly (04:55 IST); open jobs every 5 minutes.
   { id: 'custom-object-records', cron: '25 23 * * *' },
   { id: 'custom-object-jobs', cron: '*/5 * * * *' },
+  // Copilot part 1 (answer 3094): conversations past the company's copilot.keep_days are deleted (04:50 IST).
+  { id: 'copilot-retention', cron: '20 23 * * *' },
 ];

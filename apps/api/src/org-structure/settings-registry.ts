@@ -164,6 +164,13 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'approval.escalate_hours': { label: 'Approvals: escalate to the approver\u2019s manager after (hours)', scopes: ['tenant'], dated: false, values: ['24', '48', '72', '96', '120'], default: '48' },
   // Workflow runner part 5 (PLT-62): admins may ask the company's AI to draft a workflow (a person still publishes it).
   'workflow.ai_build': { label: 'Workflows: draft workflows with the company\u2019s AI', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
+  // Copilot part 1 (answers 3091, 3094, 3096, 3104): off until a System Admin switches it on; the turns per person;
+  // how long conversations stay; and "India only" (no copilot until an India-hosted provider is on YukthiX's list).
+  'copilot.enabled': { label: 'Copilot: employees ask about their own leave, attendance, requests and policies', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', guard: 'access.role.manage' },
+  'copilot.turns_per_hour': { label: 'Copilot: questions per person per hour', scopes: ['tenant'], dated: false, values: ['10', '20', '30', '45', '60'], default: '30' },
+  'copilot.turns_per_day': { label: 'Copilot: questions per person per day', scopes: ['tenant'], dated: false, values: ['50', '100', '150', '200', '300'], default: '150' },
+  'copilot.keep_days': { label: 'Copilot: keep conversations for (days after the last message)', scopes: ['tenant'], dated: false, values: ['7', '14', '30', '60', '90'], default: '30' },
+  'copilot.india_only': { label: 'Copilot: only AI providers that process in India', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', guard: 'access.role.manage' },
   // Report builder part 1 (answer 3074): metrics show no number for a group of fewer people than this; never below 5.
   'analytics.min_group': { label: 'Reports: hide groups smaller than (people)', scopes: ['tenant'], dated: false, values: ['5', '6', '7', '8', '9', '10'], default: '5' },
   'policy.ai_writer': { label: 'Policies: write policy drafts with the company’s AI', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },

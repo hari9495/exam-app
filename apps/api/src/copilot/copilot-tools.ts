@@ -1,0 +1,114 @@
+import type { TenantContext } from '@exam-platform/shared';
+import type { LeaveService } from '../time/leave.service';
+import type { AttendanceService } from '../time/attendance.service';
+import type { ApprovalsEngine } from '../workflow/approvals-engine.service';
+import type { PoliciesService } from '../policies/policies.service';
+import { NOT_SHARED, type ArgSpec } from './copilot-core';
+
+// Copilot part 1 read tools (copilot-design.md sections 3.1 and 4.1): thin wrappers over the SAME service methods the
+// controllers call (GET /time/me/leave, /time/me/leave/history, /time/me/attendance, /workflow/approvals/mine,
+// /desk/my/policies), with the person's own TenantContext from their session: the services' own scope and checks apply
+// unchanged, and no tool writes SQL. Each picks the fields the answer needs; the ceiling (copilot-core) runs after.
+
+export interface ToolServices {
+  leave: LeaveService;
+  attendance: AttendanceService;
+  engine: ApprovalsEngine;
+  policies: PoliciesService;
+}
+
+export interface ReadTool {
+  name: string;
+  /** Shown to the person as "Data used". */
+  label: string;
+  description: string;
+  /** The API path the same read lives on: a module switched off removes the tool (moduleOfPath). */
+  path: string;
+  args: Record<string, ArgSpec>;
+  run: (s: ToolServices, ctx: TenantContext & { organizationId: string; userId: string }, args: Record<string, string>, today: string) => Promise<{ rows: number; data: unknown }>;
+}
+
+const STATUSES = ['pending', 'approved', 'rejected', 'withdrawn', 'cancelled'] as const;
+type Html = string | null | undefined;
+/** Policy text for the model: tags out, entities decoded, white space folded. */
+const textOf = (html: Html) =>
+  (html ?? '')
+    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+export const READ_TOOLS: readonly ReadTool[] = [
+  {
+    name: 'leave.balance',
+    label: 'Your leave balance',
+    description: "The person's leave balances this leave year: available, pending and taken days per leave type.",
+    path: '/time/me/leave',
+    args: {},
+    run: async (s, ctx) => {
+      const me = await s.leave.me(ctx);
+      return { rows: me.balances.length, data: { leaveYear: me.year, balances: me.balances.map((b) => ({ type: b.name, counted: b.hasBalance, available: b.available, pending: b.pending, takenThisYear: b.takenThisYear })) } };
+    },
+  },
+  {
+    name: 'leave.my_requests',
+    label: 'Your leave requests',
+    description: "The person's own leave requests, newest first, optionally between two dates or with one status.",
+    path: '/time/me/leave/history',
+    args: { from: { type: 'date' }, to: { type: 'date' }, status: { type: 'enum', values: STATUSES } },
+    run: async (s, ctx, a) => {
+      const h = await s.leave.history(ctx, { page: 1, pageSize: 20, ...(a.from ? { from: a.from } : {}), ...(a.to ? { to: a.to } : {}), ...(a.status ? { statuses: [a.status] } : {}) });
+      // Special data (section 5): the reason for a medical leave type is never sent.
+      return { rows: h.rows.length, data: { total: h.total, requests: h.rows.map((r) => ({ type: r.type?.name ?? null, from: r.from, to: r.to, days: r.days, status: r.status, reason: r.type?.medical ? NOT_SHARED : r.reason })) } };
+    },
+  },
+  {
+    name: 'attendance.my_days',
+    label: 'Your attendance',
+    description: "The person's attendance in one month (default this month): days by status, and late or missing punches.",
+    path: '/time/me/attendance',
+    args: { month: { type: 'month' } },
+    run: async (s, ctx, a, today) => {
+      const m = await s.attendance.me(ctx, a.month ?? today.slice(0, 7));
+      const byStatus: Record<string, number> = {};
+      for (const d of m.days) byStatus[d.status] = (byStatus[d.status] ?? 0) + 1;
+      const days = [...m.days].reverse().map((d) => ({ on: d.on, status: d.status, firstIn: d.firstIn, lastOut: d.lastOut, workedMinutes: d.workedMinutes, lateMinutes: d.lateMinutes, regularised: d.regularised }));
+      return { rows: m.days.length, data: { month: a.month ?? today.slice(0, 7), shiftToday: m.shift ? { name: m.shift.name, off: m.shift.off } : null, daysByStatus: byStatus, latestDays: days, regularisations: { usedThisMonth: m.regularise.used, limit: m.regularise.limit }, requests: m.requests.map((r) => ({ on: r.on, kind: r.kind, status: r.status })) } };
+    },
+  },
+  {
+    name: 'requests.my_status',
+    label: 'Your requests',
+    description: "The person's own requests that need approval (leave, regularisation, claims, company requests): status and who it waits on.",
+    path: '/workflow/approvals/mine',
+    args: { status: { type: 'enum', values: STATUSES } },
+    run: async (s, ctx, a) => {
+      const rows = (await s.engine.mine(ctx, ctx.userId)).filter((r) => !a.status || r.status === a.status);
+      return { rows: rows.length, data: { total: rows.length, requests: rows.map((r) => ({ type: r.type, title: r.title, status: r.status, submittedAt: r.submittedAt, decidedAt: r.decidedAt, step: r.step ? `${r.step.name} (${r.step.index} of ${r.step.of})` : null, waitingOn: r.waitingOn })) } };
+    },
+  },
+  {
+    name: 'policies.search',
+    label: 'Company policies',
+    description: 'The company policies the person may read: finds policies by words and returns the text of the best matches, with code and version.',
+    path: '/desk/my/policies',
+    args: { query: { type: 'text', max: 100, required: true } },
+    run: async (s, ctx, a) => {
+      const all = (await s.policies.myList(ctx)).policies;
+      const words = a.query.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+      const score = (p: (typeof all)[number]) => words.filter((w) => `${p.title} ${p.category ?? ''} ${p.code}`.toLowerCase().includes(w)).length;
+      const ranked = all.map((p) => ({ p, n: score(p) })).filter((x) => x.n > 0).sort((x, y) => y.n - x.n);
+      const top = await Promise.all(ranked.slice(0, 2).map(async ({ p }) => {
+        const one = await s.policies.myPolicy(ctx, p.id);
+        return { code: one.code, title: one.title, version: one.version, effectiveOn: one.effectiveOn, text: textOf(one.bodyHtml) };
+      }));
+      return { rows: top.length, data: { matches: top, otherPolicies: all.filter((p) => !ranked.slice(0, 2).some((x) => x.p.id === p.id)).map((p) => ({ code: p.code, title: p.title, version: p.version })) } };
+    },
+  },
+];

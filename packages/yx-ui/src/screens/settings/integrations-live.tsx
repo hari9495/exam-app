@@ -115,7 +115,29 @@ export function integrationsPage(design: SettingsPageDef, d: { apps: ConnectedAp
 }
 
 /** 7.6: the company's own AI key (and embeddings), stored encrypted, never shown again. */
-export function aiPage(design: SettingsPageDef, s: IntegrationsState): SettingsPageDef {
+/**
+ * Copilot part 1 on 7.6: the company's copilot settings (GET /org/settings values, else the starter default) and which
+ * provider answers, or why the copilot is off. The switch and "India only" need whoever manages access (canGuard).
+ */
+export interface CopilotSettings {
+  values: Record<string, string>;
+  /** "api.anthropic.com · processes in US", or why it is off. */
+  provider: string;
+  canGuard: boolean;
+}
+const COPILOT_GUARDED = ['copilot.enabled', 'copilot.india_only'];
+
+export function aiPage(design: SettingsPageDef, s: IntegrationsState, copilot?: CopilotSettings): SettingsPageDef {
+  const drawn = design.sections.find((x) => x.title === 'Copilot')?.settings ?? [];
+  const copilotFields: SettingDef[] = copilot
+    ? drawn.map((d): SettingDef => {
+        if (d.key === 'copilot.provider') return { ...d, value: copilot.provider, scope: 'Company' };
+        const raw = copilot.values[d.key];
+        const starter = raw === undefined;
+        const value = d.kind === 'toggle' ? (starter ? d.value : raw === 'on') : (raw ?? d.value);
+        return { ...d, value, starter, scope: 'Company', ...(COPILOT_GUARDED.includes(d.key) ? { sensitive: true, ...(copilot.canGuard ? {} : { locked: 'Changed by whoever manages access (Roles & access).' }) } : {}) };
+      })
+    : [];
   const own = s.aiKeyConfigured ? (s.aiProvider === 'openai-compatible' ? `Your own key: OpenAI-compatible at ${s.aiBaseUrl ?? '—'} (${s.aiModelFast ?? '—'}, ${s.aiModelStandard ?? '—'})` : 'Your own key: Anthropic') : 'YukthiX AI (counts against your AI credits)';
   return page(design, [
     {
@@ -129,7 +151,15 @@ export function aiPage(design: SettingsPageDef, s: IntegrationsState): SettingsP
         link('ai.embeddings', 'Embeddings provider', s.embeddingConfigured ? 'Replace embeddings provider' : 'Set up embeddings'),
       ],
     },
+    { title: 'Copilot', settings: copilotFields },
   ]);
+}
+
+/** The copilot settings a save changed, as the registry values PUT /org/settings takes ('on'/'off' for a switch). */
+export function copilotChanges(values: Record<string, unknown>): { key: string; value: string }[] {
+  return Object.entries(values)
+    .filter(([k]) => k.startsWith('copilot.') && k !== 'copilot.provider')
+    .map(([key, v]) => ({ key, value: typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v ?? '') }));
 }
 
 /** 7.7: the API key (shown once), the webhook (masked address, signing secret shown once), deliveries and API use. */

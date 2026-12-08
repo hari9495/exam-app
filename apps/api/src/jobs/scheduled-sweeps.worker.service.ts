@@ -36,6 +36,7 @@ import { InternalApplicationsService } from '../internal-applications/internal-a
 import { ScheduledExportService } from '../account/scheduled-export.service';
 import { NotFoundRetentionService } from '../help/not-found-retention.service';
 import { AssistantService } from '../help/assistant/assistant.service';
+import { CopilotService } from '../copilot/copilot.service';
 import { IncidentsService } from '../platform/incidents.service';
 import { CsFollowupService } from '../platform/cs-followup.service';
 import { StaffRolesService } from '../platform/staff-roles.service';
@@ -109,6 +110,7 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
     scheduledExports: ScheduledExportService,
     userGroups: UserGroupsService,
     customObjects: CustomObjectsService,
+    copilot: CopilotService,
   ) {
     // Keys MUST match SWEEP_SCHEDULE ids.
     this.handlers = {
@@ -183,6 +185,8 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
       // Custom objects part 5: retention, removed fields' values after 30 days, deleted records after 30 days; and the jobs.
       'custom-object-records': () => customObjects.sweepRecords(),
       'custom-object-jobs': () => customObjects.runJobs(),
+      // Copilot part 1 (answer 3094): conversations past the company's copilot.keep_days go.
+      'copilot-retention': () => copilot.sweep(),
     };
     this.worker = logBullErrors(new Worker(SCHEDULED_SWEEPS_QUEUE_NAME, (job) => this.dispatch(job), bullOpts(this.connection)), SCHEDULED_SWEEPS_QUEUE_NAME);
     this.worker.on('failed', (job, err) => this.logger.error(`Sweep "${job?.name}" failed: ${msg(err)}`));

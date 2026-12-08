@@ -89,6 +89,7 @@ import { GlobalModule } from './global/global.module';
 import { AccessModule } from './access/access.module';
 import { HelpModule } from './help/help.module';
 import { AssistantModule } from './help/assistant/assistant.module';
+import { CopilotModule } from './copilot/copilot.module';
 import { PeopleModule } from './people/people.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { PositionsModule } from './positions/positions.module';
@@ -221,6 +222,7 @@ import { SentryShutdownFlush } from './sentry-shutdown.provider';
     AccessModule,
     HelpModule,
     AssistantModule,
+    CopilotModule,
     FieldPermissionsModule,
     RecycleBinModule,
     RemindersModule,
