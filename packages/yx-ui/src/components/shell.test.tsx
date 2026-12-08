@@ -376,15 +376,15 @@ describe('CommandPalette (founder review 30 Sep 2026)', () => {
   });
 });
 
-describe('TopBar + New (T2-F 81)', () => {
-  it('shows New only with a handler, and it opens the picker', () => {
-    const onNew = vi.fn();
-    const { unmount } = render(<TopBar onNew={onNew} />);
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    expect(onNew).toHaveBeenCalledTimes(1);
-    unmount();
-    render(<TopBar />);
-    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+describe('TopBar has no + New (answer 3205)', () => {
+  it('never shows a New button, even with every other tool in the bar', () => {
+    render(<TopBar onSearch={vi.fn()} onAsk={vi.fn()} onHelp={vi.fn()} entity={<span>Kaveri Foods</span>} />);
+    expect(screen.queryByRole('button', { name: /^new/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Help' })).toBeInTheDocument();
+  });
+  it('negative: an old onNew prop passed by mistake still shows nothing', () => {
+    render(<TopBar {...({ onNew: vi.fn() } as object)} />);
+    expect(screen.queryByRole('button', { name: /^new/i })).toBeNull();
   });
 });
 

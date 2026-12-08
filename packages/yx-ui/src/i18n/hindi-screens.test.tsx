@@ -215,12 +215,11 @@ describe('My requests status words', () => {
 // T2-G 2915: the phone shell's tabs and the top bar.
 describe('Phone shell', () => {
   it('a Hindi reader: the bottom tabs and the top bar in Hindi', () => {
-    hi(<><MobileTabBar activeId="home" badges={{ requests: 2 }} /><TopBar onSearch={vi.fn()} onHelp={vi.fn()} onNew={vi.fn()} /></>);
+    hi(<><MobileTabBar activeId="home" badges={{ requests: 2 }} /><TopBar onSearch={vi.fn()} onHelp={vi.fn()} /></>);
     const tabs = screen.getByRole('navigation', { name: 'मुख्य' });
     for (const w of ['होम', 'समय', 'अनुरोध', 'वेतन', 'मैं']) expect(within(tabs).getByText(w)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'लोग, अनुरोध, काम खोजें' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'सहायता' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'नया' })).toBeInTheDocument();
   });
   it('negative: English without the provider; a tab the kit does not know keeps its label', () => {
     render(<><MobileTabBar items={[{ id: 'home', label: 'Home', icon: () => null }, { id: 'jobs', label: 'Jobs', icon: () => null }] as never} activeId="home" /><TopBar onSearch={vi.fn()} /></>);

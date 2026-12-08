@@ -29838,7 +29838,7 @@
   },
   {
     "id": "MT-T2F-81",
-    "area": "Platform (T2-F item 81, answer 2886): \"+ New\" quick create in the top bar",
+    "area": "RETIRED (answer 3205, do not run): Platform (T2-F item 81, answer 2886): \"+ New\" quick create in the top bar",
     "screen": "Every YukthiX page: top bar › New (PLT-05 request type picker)",
     "url": "http://localhost:3000/yx/home",
     "account": "An employee (demo org); a manager who may raise requisitions (panel@, Divya); HR Admin without an employee record; a YukthiX support session.",
@@ -29855,7 +29855,8 @@
       "Screens/Platform/PLT-05 · Request sheet (\"+ New\" · an employee, a manager, nothing to raise; helpdesk ticket; job request)",
       "Shell/… · Top bar · with + New"
     ],
-    "note": "Positive and negative (kit inbox 'PLT-05 + New' 2 and shell 24: only allowed types, grouped, pick closes and opens, search, nothing to raise, New only with a handler; web palette 'newRequestTypes' 2: employee list and hrefs, none without a record, job only with ats.requisition.raise; requisitions ?new=1 opens the sheet only with the key (2); layout + New opens the picker and the pick navigates (1)). No API change: each form keeps its own checks."
+    "note": "Retired: the founder removed the top-bar \"+ New\" button (answer 3205, reverses 2886). The kit guard test \"TopBar has no + New (answer 3205)\" checks it stays gone. Positive and negative (kit inbox 'PLT-05 + New' 2 and shell 24: only allowed types, grouped, pick closes and opens, search, nothing to raise, New only with a handler; web palette 'newRequestTypes' 2: employee list and hrefs, none without a record, job only with ats.requisition.raise; requisitions ?new=1 opens the sheet only with the key (2); layout + New opens the picker and the pick navigates (1)). No API change: each form keeps its own checks.",
+    "status": "Retired (3205)"
   },
   {
     "id": "MT-T2G-STATE-PAGES",
