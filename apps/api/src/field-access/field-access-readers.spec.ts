@@ -257,7 +257,14 @@ const NOT_A_VIEW: Record<string, string> = {
   'service-desk/me.service.ts#duplicates': DESK,
   'service-desk/me.service.ts#linkDuplicate': DESK,
   'service-desk/portal.service.ts#me': "the requester's own portal",
-  'service-desk/privacy.service.ts#exportOf': "a requester's own data export (DPDP)",
+  'service-desk/privacy.service.ts#deskExportOf': "a requester's own data export (DPDP); also the help desk part of a data request answer",
+  // Data requests (DPDP, DSAR parts 1-2): the person's own answer, under the privacy.dsar keys.
+  'people/data-requests.service.ts#principal': JOINER + '; finds the legal entity and status only',
+  'people/data-requests.service.ts#subject': JOINER + '; finds the person id only',
+  'people/data-requests.service.ts#names': JOINER + '; names only, for the request list',
+  'people/data-requests.service.ts#people': JOINER + '; names only, to pick whom a request is about',
+  // desk() is the last declaration before the module readers (READERS has a type, so it is not read as one here).
+  'people/data-request-modules.ts#desk': "the data principal's answer to their own data request (DPDP): downloaded by the person, or by the privacy officer to hand over when they cannot sign in",
   'service-desk/privacy.service.ts#list': DESK,
   'service-desk/reports.service.ts#monthlyCustomerReports': DESK,
   'service-desk/surveys.service.ts#askRatings': DESK,
