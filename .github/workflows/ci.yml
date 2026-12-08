@@ -1,10 +1,13 @@
 name: CI
 
-# Once per change: pull requests, and main after a merge. A branch push alone ran every job a second time.
+# Once per change: pull requests, main after a merge, and the test branch after each merge (8 Dec 2026: the
+# full suite moved off the laptop, which could run only one heavy job at a time). Other branch pushes ran
+# every job a second time, so they still don't trigger it; workflow_dispatch runs it by hand for any branch.
 on:
   push:
-    branches: [main]
+    branches: [main, test/yukthix-main]
   pull_request:
+  workflow_dispatch:
 
 # A newer push to a pull request cancels its older run; main runs are never cancelled.
 concurrency:
