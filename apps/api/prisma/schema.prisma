@@ -17132,7 +17132,10 @@ model DataRequest {
   ref             String    @db.VarChar(20)
   kind            String    @db.VarChar(20)
   principalKind   String    @default("employee") @map("principal_kind") @db.VarChar(20)
-  employeeId      String    @map("employee_id") @db.Uuid
+  employeeId      String?   @map("employee_id") @db.Uuid
+  /// DSAR part 2: a pre-boarding hire or a candidate is the subject instead of an employee (one of the three).
+  preboardingId   String?   @map("preboarding_id") @db.Uuid
+  candidateId     String?   @map("candidate_id") @db.Uuid
   legalEntityId   String?   @map("legal_entity_id") @db.Uuid
   channel         String    @db.VarChar(20)
   loggedBy        String    @map("logged_by") @db.Uuid
@@ -17155,6 +17158,8 @@ model DataRequest {
   @@unique([organizationId, id], map: "data_requests_org_id_key")
   @@unique([organizationId, number], map: "data_requests_number_key")
   @@index([organizationId, employeeId], map: "data_requests_employee_idx")
+  @@index([organizationId, preboardingId], map: "data_requests_preboarding_idx")
+  @@index([organizationId, candidateId], map: "data_requests_candidate_idx")
   @@map("data_requests")
 }
 
@@ -17169,6 +17174,9 @@ model DataRequestItem {
   keptReason     String?   @map("kept_reason") @db.VarChar(200)
   doneBy         String?   @map("done_by") @db.Uuid
   doneAt         DateTime? @map("done_at") @db.Timestamptz(3)
+  /// DSAR part 2: records found when logged (null: collected by hand); what a correction row changed (sealed).
+  records        Int?
+  correctedSealed String?  @map("corrected_sealed")
 
   @@unique([organizationId, requestId, module], map: "data_request_items_module_key")
   @@map("data_request_items")

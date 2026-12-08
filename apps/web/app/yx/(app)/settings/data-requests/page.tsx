@@ -15,7 +15,7 @@ export default function YxDataRequestsPage() {
   const perms = useYxPermissions();
   const list = usePrivacy<{ enabled: boolean; today: string; rows: LiveDsarRow[] }>('/data-requests');
   const [q, setQ] = useState('');
-  const people = usePrivacy<{ id: string; name: string }[]>(q.trim().length >= 2 ? `/data-requests/people?q=${encodeURIComponent(q.trim())}` : null);
+  const people = usePrivacy<{ id: string; name: string; kind: string }[]>(q.trim().length >= 2 ? `/data-requests/people?q=${encodeURIComponent(q.trim())}` : null);
   const write = usePrivacyWrite();
   return (
     <DsarScreen
