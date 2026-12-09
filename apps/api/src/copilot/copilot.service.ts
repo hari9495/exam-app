@@ -15,6 +15,7 @@ import { ApprovalsEngine } from '../workflow/approvals-engine.service';
 import { PoliciesService } from '../policies/policies.service';
 import { ExpenseClaimsService } from '../expenses/claims.service';
 import { RequesterService } from '../service-desk/requester.service';
+import { MessagingService, type ChatAsk } from '../service-desk/messaging.service';
 import { AssistantService } from '../help/assistant/assistant.service';
 import { keyedHash } from '../common/keyed-hash';
 import { tenantWide, type ScopeUser } from '../access/scope';
@@ -50,7 +51,7 @@ const running = new Map<string, number>();
  * person's own Confirm runs them, through the app's own service methods, as the person.
  */
 @Injectable()
-export class CopilotService {
+export class CopilotService implements ChatAsk {
   private readonly logger = new Logger(CopilotService.name);
   private readonly services: ToolServices;
   private readonly acts: ActServices;
@@ -66,9 +67,18 @@ export class CopilotService {
     claims: ExpenseClaimsService,
     requesters: RequesterService,
     private readonly help: AssistantService,
+    messaging: MessagingService,
   ) {
     this.services = { leave, attendance, engine, policies, help };
     this.acts = { leave, attendance, claims, requesters, engine };
+    // Answer 3220: chat messages from a linked person come here first.
+    messaging.chatAsk = this;
+  }
+
+  /** Answer 3220: Ask YukthiX answers in chat for this company now (on, with a working key); otherwise the desk does. */
+  async chatOn(link: { organizationId: string; userId: string }): Promise<boolean> {
+    const me: Me = { organizationId: link.organizationId, userId: link.userId, isSuperAdmin: false };
+    return inCompany(this.tenantPrisma, me, async (tx, c) => (await this.availability(tx, c)).on).catch(() => false);
   }
 
   /** Section 8: never while acting for someone else, never in a support session. */
@@ -224,9 +234,10 @@ export class CopilotService {
    * neutral line with a link to check and confirm it in the app (their own session). The person's last chat conversation
    * on this app goes on for a day. `link` is the person's verified chat identity (channel_links or a joined phone).
    */
-  async askInChat(link: { organizationId: string; userId: string }, channel: ChatChannel, question: string): Promise<{ channel: ChatChannel; payload: unknown }> {
+  async askInChat(link: { organizationId: string; userId: string }, channel: ChatChannel, question: string): Promise<{ channel: ChatChannel; payload: unknown; text: string; helped: boolean }> {
     const me: Me = { organizationId: link.organizationId, userId: link.userId, isSuperAdmin: false };
-    const reply = (text: string, cards: { line: string }[] = []) => ({ channel, payload: CHAT_REPLY[channel]({ text, cards, url: askUrl() }) });
+    // `text`: the same reply as plain words (the desk's message line); `helped` false offers the help desk (3220).
+    const reply = (text: string, cards: { line: string }[] = [], helped = false) => ({ channel, payload: CHAT_REPLY[channel]({ text, cards, url: askUrl() }), text: (CHAT_REPLY.whatsapp({ text, cards, url: askUrl() }) as { text: string }).text, helped });
     const found = await inCompany(this.tenantPrisma, me, async (tx, c) => {
       const u = await tx.user.findFirst({ where: { id: link.userId, organizationId: c.organizationId, status: 'active' }, select: { id: true, role: true, permissionProfileId: true } });
       const last = u ? await tx.copilotConversation.findFirst({ where: { organizationId: c.organizationId, userId: u.id, channel, lastAt: { gt: new Date(Date.now() - 86_400_000) }, turns: { lt: LIMITS.turnsPerConversation } }, orderBy: { lastAt: 'desc' }, select: { id: true } }) : null;
@@ -237,10 +248,10 @@ export class CopilotService {
     try {
       const out = await this.ask(me, found.user, question, found.conversationId, channel);
       const answer = out.conversation.messages.at(-1)!;
-      if (!answer.proposals.length) return reply(answer.text);
+      if (!answer.proposals.length) return reply(answer.text, [], out.outcome === 'answered');
       const rows = await inCompany(this.tenantPrisma, me, (tx, c) => tx.copilotProposal.findMany({ where: { organizationId: c.organizationId, userId: me.userId, id: { in: answer.proposals.map((p) => p.id) } }, orderBy: { createdAt: 'asc' } }));
       // Answer 3105: the neutral line only; a card without one (never in chat) says no more than that something waits.
-      return reply(CARD_INTRO, rows.map((p) => ({ line: previewOf(p).chatLine ?? 'Something to check and confirm' })));
+      return reply(CARD_INTRO, rows.map((p) => ({ line: previewOf(p).chatLine ?? 'Something to check and confirm' })), true);
     } catch (e) {
       // The app's own refusal in its words (off for the company, the hour's questions used up); never anything else.
       if (e instanceof HttpException) return reply(e.message);
