@@ -85,11 +85,11 @@ describe('copilot part 1: the pure parts', () => {
     for (const k of ['leave.request', 'attendance.regularise', 'expense.claim', 'ats.headcount_plan']) expect(PAY_REQUEST.test(k)).toBe(false);
   });
 
-  it('the read tools: the version 1 list only, on the same paths as the app; leave and attendance belong to Time & Leave', () => {
-    expect(READ_TOOLS.map((t) => t.name)).toEqual(['help.how_to', 'leave.balance', 'leave.my_requests', 'attendance.my_days', 'requests.my_status', 'policies.search']);
+  it('the read tools: the version 1 list (part 4: the team read for managers), on the same paths as the app; leave and attendance belong to Time & Leave', () => {
+    expect(READ_TOOLS.map((t) => t.name)).toEqual(['help.how_to', 'team.leave_calendar', 'leave.balance', 'leave.my_requests', 'attendance.my_days', 'requests.my_status', 'policies.search']);
     // How-to answers are never switched off with a module (YukthiX help, not company data).
     expect(moduleOfPath(READ_TOOLS.find((t) => t.name === 'help.how_to')!.path)).toBeNull();
-    expect(READ_TOOLS.filter((t) => moduleOfPath(t.path) === 'time').map((t) => t.name)).toEqual(['leave.balance', 'leave.my_requests', 'attendance.my_days']);
+    expect(READ_TOOLS.filter((t) => moduleOfPath(t.path) === 'time').map((t) => t.name)).toEqual(['team.leave_calendar', 'leave.balance', 'leave.my_requests', 'attendance.my_days']);
     // Policies stay on when the Helpdesk is off (a legal duty).
     expect(moduleOfPath(READ_TOOLS.find((t) => t.name === 'policies.search')!.path)).toBeNull();
     for (const t of READ_TOOLS) for (const k of Object.keys(t.args)) expect(k).not.toMatch(/id$/i);
@@ -210,5 +210,35 @@ describe('copilot part 3: phone and chat (PLT-47 phone and chat; answers 3098, 3
   it('the agent actions log names each channel; the web sends only web or phone (a chat app never comes through the app)', () => {
     expect(CHANNEL_WORDS).toEqual({ web: 'Web', phone: 'Mobile', teams: 'Teams', slack: 'Slack', whatsapp: 'WhatsApp' });
     expect(APP_CHANNELS).toEqual(['web', 'phone']);
+  });
+});
+
+describe('copilot part 4: plans', () => {
+  it('reads a plan of steps, and anything malformed as invalid', () => {
+    expect(parseStep({ kind: 'plan', steps: [{ tool: 'leave.apply', args: { from: '2026-12-20' } }, { tool: 'request.raise' }] })).toEqual({ kind: 'plan', steps: [{ name: 'leave.apply', args: { from: '2026-12-20' } }, { name: 'request.raise', args: undefined }] });
+    expect(parseStep({ kind: 'plan', steps: [] })).toEqual({ kind: 'invalid' });
+    expect(parseStep({ kind: 'plan', steps: [{ args: {} }] })).toEqual({ kind: 'invalid' });
+    expect(parseStep({ kind: 'plan', steps: 'leave.apply' })).toEqual({ kind: 'invalid' });
+  });
+  it('offers kind "plan" with only action tools when plans are on, and never otherwise', () => {
+    const on = stepTool(['leave.balance', 'leave.apply'], ['leave.apply']).schema as { properties: Record<string, { enum?: string[]; items?: { properties: { tool: { enum: string[] } } } }> };
+    expect(on.properties.kind.enum).toEqual(['tool', 'answer', 'plan']);
+    expect(on.properties.steps.items!.properties.tool.enum).toEqual(['leave.apply']);
+    const off = stepTool(['leave.balance']).schema as { properties: Record<string, { enum?: string[] }> };
+    expect(off.properties.kind.enum).toEqual(['tool', 'answer']);
+    expect(off.properties.steps).toBeUndefined();
+    expect(LIMITS.planSteps).toBe(8);
+  });
+  it('Undo exists only where the module can withdraw (leave and attendance fixes); a plan step signs its place', () => {
+    expect(ACTION_TOOLS.filter((t) => t.undo).map((t) => t.name)).toEqual(['leave.apply', 'attendance.regularise']);
+    process.env.JWT_ACCESS_SECRET ??= 'unit-test-only';
+    const base = { id: 'p', organizationId: 'o', userId: 'u', tool: 'leave.apply', payload: { a: 1 }, preview: { t: 1 }, expiresAt: new Date('2026-12-09T10:00:00Z') };
+    expect(sign({ ...base, planId: null, planStep: null })).toBe(sign(base));
+    expect(sign({ ...base, planId: 'x', planStep: 1 })).not.toBe(sign({ ...base, planId: 'x', planStep: 2 }));
+  });
+  it('the team read is listed, and says it never gives a reason', () => {
+    const t = READ_TOOLS.find((x) => x.name === 'team.leave_calendar')!;
+    expect(t.description).toContain('Never the reason');
+    expect(Object.keys(t.args)).toEqual(['from', 'to']);
   });
 });

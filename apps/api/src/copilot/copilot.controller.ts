@@ -108,6 +108,31 @@ export class CopilotController {
     return this.copilot.decide(me(req, ctx), id, 'edited');
   }
 
+  /**
+   * Part 4 (PLT-64): the person's own approval of a whole plan. Its steps run in order as them, each once; a step its
+   * module cannot undo opens its own screen instead; the first failure stops the rest.
+   */
+  @Post('plans/:id/approve')
+  @HttpCode(200)
+  @Throttle(MODERATE_UPLOAD_THROTTLE)
+  approvePlan(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.copilot.approvePlan(me(req, ctx), req.user as ScopeUser, id);
+  }
+
+  @Post('plans/:id/cancel')
+  @HttpCode(200)
+  cancelPlan(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.copilot.cancelPlan(me(req, ctx), id);
+  }
+
+  /** Undo: only what this plan did, while each module still allows its withdraw. */
+  @Post('plans/:id/undo')
+  @HttpCode(200)
+  @Throttle(MODERATE_UPLOAD_THROTTLE)
+  undoPlan(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.copilot.undoPlan(me(req, ctx), req.user as ScopeUser, id);
+  }
+
   /** Edit's form: the values of the person's own card sent to the app (only after Edit). */
   @Get('proposals/:id/draft')
   draft(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {

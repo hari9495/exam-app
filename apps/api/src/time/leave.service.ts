@@ -1293,8 +1293,11 @@ export class LeaveService implements OnModuleInit {
     });
   }
 
-  /** Team leave calendar (TIM-20, YX-AT-14): opens on the viewer's widest scope (team; HR: everyone in leave.view scope). */
-  async teamCalendar(ctx: TenantContext, user: ScopeUser, from: string, to: string, entityId?: string | null) {
+  /**
+   * Team leave calendar (TIM-20, YX-AT-14): opens on the viewer's widest scope (team; HR: everyone in leave.view scope).
+   * `teamOnly` (Ask YukthiX, answer 3099): only the people the viewer manages (their implicit manager view), never a grant.
+   */
+  async teamCalendar(ctx: TenantContext, user: ScopeUser, from: string, to: string, entityId?: string | null, teamOnly = false) {
     if (to < from || daysBetween(from, to) > 62) throw new BadRequestException('Choose up to 62 days.');
     const v = await this.viewer(user);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
@@ -1305,7 +1308,8 @@ export class LeaveService implements OnModuleInit {
         FROM employees e
         JOIN employee_assignments a ON a.organization_id = e.organization_id AND a.employee_id = e.id AND a.superseded_at IS NULL AND ${today}::date <@ daterange(a.valid_from, a.valid_to, '[]')
         JOIN employments m ON m.organization_id = e.organization_id AND m.id = a.employment_id AND m.exited_on IS NULL
-        WHERE e.organization_id = ${c.organizationId}::uuid AND ${await visibleSql(tx, c, v, own, 'leave.view', Prisma.sql`e.id`, today)}
+        WHERE e.organization_id = ${c.organizationId}::uuid
+          AND ${teamOnly ? Prisma.sql`e.id <> ${own ?? '00000000-0000-0000-0000-000000000000'}::uuid AND ${await implicitSql(tx, c, own, Prisma.sql`e.id`, Prisma.sql`${today}::date`)}` : await visibleSql(tx, c, v, own, 'leave.view', Prisma.sql`e.id`, today)}
           AND ${inEntitySql(c, entityId, Prisma.sql`e.id`, Prisma.sql`${from}::date`, Prisma.sql`${to}::date`)}
         ORDER BY 2 LIMIT 300`;
       const ids = people.map((p) => p.id);

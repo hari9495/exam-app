@@ -7,7 +7,7 @@ import { maskPii } from '../service-desk/pii';
 // model answers with, and the answer as plain text.
 
 /** Section 6: per turn. */
-export const LIMITS = { toolCalls: 6, rows: 20, text: 2000, result: 8000, answer: 4000, seconds: 60, turnsPerConversation: 40, history: 6, atOnce: 2, proposals: 3, proposalMinutes: 15 } as const;
+export const LIMITS = { toolCalls: 6, rows: 20, text: 2000, result: 8000, answer: 4000, seconds: 60, turnsPerConversation: 40, history: 6, atOnce: 2, proposals: 3, proposalMinutes: 15, planSteps: 8 } as const;
 
 export const NOT_SHARED = '[not shared with the assistant]';
 
@@ -74,20 +74,27 @@ export function checkArgs(spec: Record<string, ArgSpec>, raw: unknown): { args: 
 
 export const argsHash = (args: Record<string, string>) => createHash('sha256').update(JSON.stringify(Object.entries(args).sort())).digest('hex').slice(0, 16);
 
-export type Step = { kind: 'answer'; text: string } | { kind: 'tool'; name: string; args: unknown } | { kind: 'invalid' };
+export type Step = { kind: 'answer'; text: string } | { kind: 'tool'; name: string; args: unknown } | { kind: 'plan'; steps: { name: string; args: unknown }[] } | { kind: 'invalid' };
 
-/** The one tool the model answers with each step: look something up, or answer. */
-export function stepTool(names: readonly string[]): StructuredCompletionTool {
+/**
+ * The one tool the model answers with each step: look something up, answer, or (part 4, PLT-63) prepare a plan of
+ * several actions the person approves together. `actions`: the action tools a plan may use; none, no plans offered.
+ */
+export function stepTool(names: readonly string[], actions: readonly string[] = []): StructuredCompletionTool {
+  const tool = { type: 'string', enum: names.length ? [...names] : ['none'], description: 'The tool to call when kind is "tool".' };
   return {
     name: 'copilot_step',
-    description: 'Either look something up with one of the listed tools (kind "tool"), or answer the person (kind "answer").',
+    description: `Either look something up with one of the listed tools (kind "tool"), or answer the person (kind "answer")${actions.length ? `, or prepare a plan of 2 to ${LIMITS.planSteps} actions in order (kind "plan")` : ''}.`,
     schema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['tool', 'answer'] },
-        tool: { type: 'string', enum: names.length ? [...names] : ['none'], description: 'The tool to call when kind is "tool".' },
+        kind: { type: 'string', enum: actions.length ? ['tool', 'answer', 'plan'] : ['tool', 'answer'] },
+        tool,
         args: { type: 'object', description: 'The tool arguments when kind is "tool".' },
         answer: { type: 'string', description: 'The answer, in plain text, when kind is "answer".' },
+        ...(actions.length
+          ? { steps: { type: 'array', description: 'The steps of the plan, in order, when kind is "plan".', items: { type: 'object', properties: { tool: { type: 'string', enum: [...actions] }, args: { type: 'object' } }, required: ['tool'] } } }
+          : {}),
       },
       required: ['kind'],
     },
@@ -103,6 +110,9 @@ export function parseStep(raw: unknown): Step {
     return text ? { kind: 'answer', text } : { kind: 'invalid' };
   }
   if (r.kind === 'tool' && typeof r.tool === 'string') return { kind: 'tool', name: r.tool, args: r.args };
+  // The length is checked by the caller (more than 8 steps is refused there, in words the model gets back).
+  if (r.kind === 'plan' && Array.isArray(r.steps) && r.steps.length && r.steps.every((x) => x && typeof x === 'object' && typeof (x as Record<string, unknown>).tool === 'string'))
+    return { kind: 'plan', steps: (r.steps as Record<string, unknown>[]).map((x) => ({ name: x.tool as string, args: x.args })) };
   return { kind: 'invalid' };
 }
 
@@ -137,10 +147,14 @@ const RULES = `You are ${ASSISTANT_NAME}, the YukthiX assistant for one person a
 6. Reply in plain text, without links, markdown or HTML, in at most 150 words. Quote a policy by its code and version.
 Reply with the copilot_step tool: kind "tool" with tool and args to look something up (at most ${LIMITS.toolCalls} look-ups or prepared actions), or kind "answer" with the answer.`;
 
-export function buildPrompt(input: { today: string; tools: PromptTool[]; history: { role: 'user' | 'assistant'; text: string }[]; lookups: { source: string; text: string }[]; question: string }): string {
+/** Part 4: said only where plans are offered (never in a chat app). */
+const PLAN_RULE = `When the person asks for several actions together, prepare them as one plan with kind "plan": 2 to ${LIMITS.planSteps} action tools in the order they should run. The person approves the plan; nothing runs before that.`;
+
+export function buildPrompt(input: { today: string; tools: PromptTool[]; history: { role: 'user' | 'assistant'; text: string }[]; lookups: { source: string; text: string }[]; question: string; plans?: boolean }): string {
   const tools = input.tools.map((t) => `- ${t.name}: ${t.description} Arguments: ${Object.keys(t.args).length ? Object.entries(t.args).map(([k, a]) => `${k} (${a.type === 'enum' ? a.values.join('|') : a.type}${a.required ? ', needed' : ', optional'})`).join(', ') : 'none'}.`);
   return [
     RULES,
+    input.plans ? PLAN_RULE : '',
     `Tools:\n${tools.join('\n') || `- none: say there is nothing ${ASSISTANT_NAME} can look up for this person.`}`,
     `Today in India: ${input.today}.`,
     input.history.length ? dataBlock('earlier messages', input.history.map((m) => `${m.role === 'user' ? 'Person' : ASSISTANT_NAME}: ${m.text}`).join('\n')) : '',

@@ -15910,7 +15910,7 @@ model CopilotProposal {
   conversationId String?   @map("conversation_id") @db.Uuid
   messageId      String?   @map("message_id") @db.Uuid
   tool           String    @db.VarChar(40)
-  /// Part 3: where it was prepared (web, mobile, teams, slack, whatsapp); a chat app only prepares chat-safe actions.
+  /// Part 3: where it was prepared (web, phone, teams, slack, whatsapp); a chat app only prepares chat-safe actions.
   channel        String    @default("web") @db.VarChar(10)
   payload        Json
   preview        Json
@@ -15922,6 +15922,9 @@ model CopilotProposal {
   resultId       String?   @map("result_id") @db.Uuid
   resultRef      String?   @map("result_ref") @db.VarChar(60)
   reason         String?   @db.VarChar(500)
+  /// Part 4 (PLT-63 / PLT-64): the plan this step belongs to and its place in it (1 to 8); both or neither.
+  planId         String?   @map("plan_id") @db.Uuid
+  planStep       Int?      @map("plan_step") @db.SmallInt
 
   @@unique([organizationId, id], map: "copilot_proposals_org_id_key")
   @@index([organizationId, userId, createdAt(sort: Desc)], map: "copilot_proposals_user_idx")
