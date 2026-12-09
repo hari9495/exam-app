@@ -213,6 +213,20 @@ describe('Data requests (DSAR part 3)', () => {
     await api('approver', 'post', `/privacy/data-requests/${l.id}/refuse`).send({ reason: 'legal_hold', version: (await rec(l.id)).version }).expect(200);
   });
 
+  it('a company-wide audit hold (no named person) refuses every erasure with its reference; once released the erasure runs', async () => {
+    const wide = await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLegalHold.create({ data: { organizationId: org.A.id, caseRef: `WIDE-${run}`, fromAt: day('2020-01-01'), toAt: day('2030-01-01'), reason: 'Regulator inquiry', setBy: users.adminA } }));
+    const l = await log({ kind: 'erasure', employeeId: ids.quiet! });
+    await verify(l.id);
+    await assign(l.id);
+    expect((await rec(l.id, 'approver')).erasure).toEqual({ hold: `WIDE-${run}`, canRun: false });
+    expect((await erase(l.id, 409)).body.message).toMatch(new RegExp(`WIDE-${run}`));
+    expect((await rec(l.id)).items.every((i) => i.state === 'todo')).toBe(true);
+    // A released company-wide hold blocks nothing.
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLegalHold.update({ where: { id: wide.id }, data: { releasedAt: new Date(), releasedBy: users.adminA } }));
+    expect((await rec(l.id, 'approver')).erasure).toEqual({ hold: null, canRun: true });
+    await erase(l.id, 200);
+  });
+
   it('answer 3172: someone still working here keeps everything but their help desk words; their name stays', async () => {
     const desk = (await api('adminA', 'post', '/desk/desks').send({ name: 'DSAR help', key: 'DH', kind: 'it' }).expect(201)).body;
     await tenantPrisma.forTenant(SUPER, async (tx) => {

@@ -114,7 +114,8 @@ describe('Global core G1 (country packs, languages, translations, pay steps, Add
       expect((await api('emp', 'get', '/global/me/language').expect(200)).body).toEqual({ language: 'en', chosen: false, companyLanguage: 'en', choices: ['en', 'hi', 'ta', 'te'] });
       expect((await api('emp', 'put', '/global/me/language').send({ language: 'ta' }).expect(200)).body).toMatchObject({ language: 'ta', chosen: true });
       await api('emp', 'put', '/global/me/language').send({ language: 'fr' }).expect(400);
-      // Someone with no employee record has nothing to choose here.
+      // Someone with no employee record reads the company language with nothing to choose (the phone first-run asks everyone), and cannot choose.
+      expect((await api('adminA', 'get', '/global/me/language').expect(200)).body).toEqual({ language: 'en', chosen: false, companyLanguage: 'en', choices: ['en'] });
       await api('adminA', 'put', '/global/me/language').send({ language: 'hi' }).expect(400);
       expect((await auditActions('employee.language.changed')).map((a) => a.metadata.to)).toEqual(['ta']);
       // The company's choice for an entity reaches people who did not choose.

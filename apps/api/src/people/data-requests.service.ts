@@ -564,10 +564,12 @@ export class DataRequestsService {
   /** A legal hold on the person stops an erasure: an audit legal hold, a performance dispute on hold, a Hire hold. */
   private async holdOn(tx: Tx, c: CompanyContext, r: Req, personId: string | null): Promise<string | null> {
     const org = c.organizationId;
+    // A company-wide audit hold (no named person) may cover anyone's records, so it blocks every erasure.
+    const wide = await tx.auditLegalHold.findFirst({ where: { organizationId: org, employeeId: null, releasedAt: null }, select: { caseRef: true } });
+    if (wide) return wide.caseRef;
     if (r.candidateId) return (await tx.candidate.findFirst({ where: { organizationId: org, id: r.candidateId }, select: { legalHoldAt: true } }))?.legalHoldAt ? 'Hire legal hold' : null;
     const employees = personId ? (await tx.employee.findMany({ where: { organizationId: org, personId }, select: { id: true } })).map((e) => e.id) : [];
     if (!employees.length) return null;
-    // A company-wide audit hold (no employee) holds the audit log, which an erasure keeps anyway.
     const held = await tx.auditLegalHold.findFirst({ where: { organizationId: org, employeeId: { in: employees }, releasedAt: null }, select: { caseRef: true } });
     if (held) return held.caseRef;
     return (await tx.perfDispute.findFirst({ where: { organizationId: org, employeeId: { in: employees }, legalHold: true }, select: { ref: true } }))?.ref ?? null;

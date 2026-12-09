@@ -114,7 +114,13 @@ export class GlobalService {
 
   myLanguage(ctx: TenantContext) {
     return this.run(ctx, async (tx, c) => {
-      const id = await this.myEmployee(tx, c);
+      const me = c.userId ? await tx.employee.findFirst({ where: { organizationId: c.organizationId, userId: c.userId }, select: { id: true } }) : null;
+      // Someone with no employee record (an approver, an admin) reads the company language with nothing to choose; the phone first-run asks everyone.
+      if (!me) {
+        const base = await companyLanguage(tx, c);
+        return { language: base, chosen: false, companyLanguage: base, choices: [base] };
+      }
+      const id = me.id;
       const own = await tx.setting.findFirst({ where: { organizationId: c.organizationId, key: 'people.language', scopeType: 'employee', scopeId: id } });
       return { language: await employeeLanguage(tx, c, id), chosen: Boolean(own), companyLanguage: await companyLanguage(tx, c), choices: LANGUAGES };
     });

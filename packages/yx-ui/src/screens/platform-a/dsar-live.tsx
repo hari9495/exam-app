@@ -7,7 +7,7 @@
 // with no sign-in confirms with a one-time code to the contact on record (answer 3208).
 import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
-import { ObjectHeader, Card } from '../../components/shell';
+import { ObjectHeader, Card, FillBody, FillPage } from '../../components/shell';
 import { Button } from '../../components/button';
 import { Badge } from '../../components/display';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState } from '../../components/feedback';
@@ -376,6 +376,8 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
   const erasing = r.items.filter((i) => i.state === 'todo' && i.step === 'erase').length;
   return (
     <>
+      {/* Rule 1278 x 635: the header and its actions stay put; the modules, the erasure log and the activity scroll inside. */}
+      <FillPage>
       <ObjectHeader
         name={`${r.ref} · ${DSAR_KIND[r.kind] ?? r.kind} request`}
         icon={ShieldCheck}
@@ -403,6 +405,7 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
         }
       />
       {error && <InlineAlert tone="danger" title="That didn't work">{error}</InlineAlert>}
+      <FillBody label="Request details">
       <Workspace
         aside={
           <>
@@ -448,6 +451,8 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
           </Card>
         )}
       </Workspace>
+      </FillBody>
+      </FillPage>
       {item && live.onItem && <ItemDialog title={MODULE[item.module] ?? item.module} correct={item.action === 'correct'} onSave={(s, why, fixed) => live.onItem!(item.id, s, why, fixed)} onOpenChange={(o) => !o && setOpen(null)} />}
       {open === 'extend' && live.onExtend && <ChoiceDialog title="Extend the due date once" intro="Once only, by the same number of days and never past the legal limit. The person is told the new date." label="Reason" options={EXTENSION_OPTIONS} confirm="Extend" onSave={live.onExtend} onOpenChange={(o) => !o && setOpen(null)} />}
       {open === 'code' && canCode && <CodeDialog to={r.identityCode!} onSend={live.onSendCode!} onCheck={live.onCheckCode!} onOpenChange={(o) => !o && setOpen(null)} />}
