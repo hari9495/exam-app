@@ -5,7 +5,7 @@ import { getCountries } from 'libphonenumber-js';
 import { AlertTriangle, Download, FileText, History, IdCard, Landmark, Mail, MessageSquare, Phone, Plus, ShieldCheck, Upload } from 'lucide-react';
 import { PhoneFrame } from '../_kit/frames';
 import { Button, IconButton } from '../../components/button';
-import { Breadcrumbs, Card, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Breadcrumbs, Card, FillBody, FillPage, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { Badge, type BadgeTone } from '../../components/display';
 import { EmptyState, ErrorState, InlineAlert, Meter, NoAccessState, Skeleton } from '../../components/feedback';
 import { MenuItem } from '../../components/menu';
@@ -524,6 +524,8 @@ export function PersonWorkspace({ persona, relation, today, defaultTab = 'overvi
 
   return (
     <PeopleFrame active="Directory" persona={persona}>
+      {/* Fits 1278 x 635 (no page scroll): the header and notices stay put; the record and its side rail scroll inside. */}
+      <FillPage>
       {header}
       {asOf && (
         <InlineAlert tone="info" title={`You're viewing this profile as on ${formatDate(asOf)}`} actions={<Button size="sm" onClick={() => setAsOf(null)}>Back to today</Button>}>
@@ -535,6 +537,7 @@ export function PersonWorkspace({ persona, relation, today, defaultTab = 'overvi
           You viewed {revealed.join(', ')}. This view is recorded and {first} can see it in "Who accessed my data".
         </InlineAlert>
       )}
+      <FillBody label={`${name}'s record`}>
       <SplitLayout aside={rail}>
         <Tabs value={tab} onValueChange={(v) => setTab(v as RecordTab)}>
           <TabsList aria-label="Record sections">
@@ -619,6 +622,8 @@ export function PersonWorkspace({ persona, relation, today, defaultTab = 'overvi
           )}
         </Tabs>
       </SplitLayout>
+      </FillBody>
+      </FillPage>
       {live?.children}
     </PeopleFrame>
   );
@@ -685,7 +690,7 @@ function OverviewTab({ persona, relation, name, today, about, personal, identity
         </Card>
       )}
       {family && familyVis !== 'hidden' ? (
-        <div id="rec-family">
+        <div id="rec-family" className="yx-ppl__stack">
           <FamilyCards family={family} today={today} />
         </div>
       ) : family ? (
