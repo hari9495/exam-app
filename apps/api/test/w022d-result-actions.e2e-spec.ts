@@ -147,6 +147,36 @@ describe('W-022d one candidate: release, hold and the certificate', () => {
     expect((await A.post(`/exams/${exam}/results/release`).expect(201)).body).toEqual({ released: 0, held: 2 });
   });
 
+  // A hold must hold (coordinator, 9 Dec 2026): one result is not released while its integrity outcome is not final.
+  it('one result under integrity review cannot be released (409) but can be held; once decided it can; company B 404', async () => {
+    const exam = await publishedTest({ passCriteriaPercent: 50, resultsReleaseMode: 'manual' });
+    const a = await take(exam, true);
+    const su = { organizationId: null, isSuperAdmin: true };
+    const inc = await tenantPrisma.forTenant(su, (tx) => tx.integrityIncident.create({ data: { attemptId: a.attempt, level: 'review' }, select: { id: true } }));
+    expect((await report(a)).integrityReviewId).toBe(inc.id);
+    await markSteppedUp(tenantPrisma, org.A.token);
+    const refused = await A.post(`/attempts/${a.attempt}/results/release`).expect(409);
+    expect(refused.body.message).toBe('This result is under integrity review; settle the review first.');
+    expect(await report(a)).toMatchObject({ released: false, releaseOverride: null });
+    await A.post(`/attempts/${a.attempt}/results/hold`).expect(201);
+    expect(await report(a)).toMatchObject({ releaseOverride: 'held' });
+    await markSteppedUp(tenantPrisma, org.B.token);
+    await as('B').post(`/attempts/${a.attempt}/results/release`).expect(404);
+    // A warning whose appeal window is still open keeps it under review; once the window has closed it may be released.
+    const reviewer = await tenantPrisma.forTenant(su, (tx) => tx.user.findFirstOrThrow({ where: { organizationId: org.A.id }, select: { id: true } }));
+    await tenantPrisma.forTenant(su, (tx) =>
+      tx.integrityIncident.update({
+        where: { id: inc.id },
+        data: { status: 'decided', verdict: 'warning', reason: 'Looked away often; a warning only.', decidedBy: reviewer.id, decidedAt: new Date(), appealClosesAt: new Date(Date.now() + 86_400_000) },
+      }),
+    );
+    await A.post(`/attempts/${a.attempt}/results/release`).expect(409);
+    await tenantPrisma.forTenant(su, (tx) => tx.integrityIncident.update({ where: { id: inc.id }, data: { appealClosesAt: new Date(Date.now() - 1000) } }));
+    expect((await report(a)).integrityReviewId).toBeNull();
+    await A.post(`/attempts/${a.attempt}/results/release`).expect(201);
+    expect(await report(a)).toMatchObject({ released: true, releaseOverride: 'released' });
+  });
+
   it('a 0 % attempt reports its sections at 0 marks out of the maximum (the chart draws 0, not "No data")', async () => {
     const zero = await attempt({ passCriteriaPercent: 50 }, false);
     const r = await report(zero);

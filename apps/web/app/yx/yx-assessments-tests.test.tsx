@@ -172,6 +172,31 @@ it('the score report holds this result on the attempt route and opens the certif
   open.mockRestore();
 });
 
+// A hold must hold (coordinator, 9 Dec 2026): under integrity review the report links the review instead of Release.
+it('under integrity review the score report links the incident and offers no Release; Hold stays', async () => {
+  route();
+  const base = api.getMockImplementation()!;
+  api.mockImplementation(async (path: string, init?: RequestInit) =>
+    path === '/exams/e1/candidates/c1/report' ? { ...REPORT, released: false, integrityReviewId: 'inc1' } : base(path, init),
+  );
+  wrap(<YxScoreReportPage />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Open the review' }));
+  expect(push).toHaveBeenCalledWith('/yx/hiring/assessments/integrity/inc1');
+  expect(screen.queryByRole('button', { name: 'Release result' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Hold result' })).toBeInTheDocument();
+});
+
+it('negative: with no review open, the unreleased result offers Release and no review link', async () => {
+  route();
+  const base = api.getMockImplementation()!;
+  api.mockImplementation(async (path: string, init?: RequestInit) =>
+    path === '/exams/e1/candidates/c1/report' ? { ...REPORT, released: false, integrityReviewId: null } : base(path, init),
+  );
+  wrap(<YxScoreReportPage />);
+  expect(await screen.findByRole('button', { name: 'Release result' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Open the review' })).toBeNull();
+});
+
 it('negative: a results reader gets no actions; certificates off shows no download', async () => {
   (useYxPermissions as jest.Mock).mockReturnValue(new Set(['results:view']));
   const { unmount } = wrap(<YxScoreReportPage />);

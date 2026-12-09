@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { TenantPrismaService, TenantContext, AuditService, BlobStorageService } from '@exam-platform/shared';
 import { EmailService } from '../email/email.service';
 import { buildCandidateEmailHtml } from '../candidate-emails/candidate-email-render';
@@ -78,9 +78,13 @@ export class ResultReleaseService {
     await this.tenantPrisma.forTenant(context, async (tx) => {
       const result = await tx.result.findFirst({
         where: { attemptId, attempt: { invitation: { exam: { organizationId: orgId } } } },
-        select: { id: true },
+        select: { id: true, attempt: { select: { integrityIncident: { select: { status: true, appealClosesAt: true, appeal: { select: { status: true } } } } } } },
       });
       if (!result) throw new NotFoundException(`No settled result for attempt ${attemptId}`);
+      // A hold must hold (coordinator, 9 Dec 2026): no release while the integrity outcome is not final; a hold stays allowed.
+      if (state === 'released' && integrityPending(result.attempt.integrityIncident, new Date())) {
+        throw new ConflictException('This result is under integrity review; settle the review first.');
+      }
       await tx.result.update({
         where: { id: result.id },
         data: { releaseOverride: state, ...(state === 'released' ? { releasedAt: new Date() } : {}) },

@@ -4,6 +4,7 @@ import { ExamsService, ExamResultRow, SETTLED_ATTEMPT_STATUSES, MANUALLY_GRADED_
 import { signProctoringEvidence } from '../common/sign-proctoring-evidence';
 import { computeTabActivity, TAB_ACTIVITY_EVENT_TYPES, TabActivityEvent, TabActivityEventTypeSummary, QuestionTabActivityEntry } from './tab-activity';
 import { ResultsScope } from '../rbac/results-scope';
+import { integrityPending } from '../assessments/asmt-rules';
 
 const SCORE_DISTRIBUTION_BUCKETS = [
   { rangeLabel: '0-20', min: 0, max: 20 },
@@ -161,6 +162,8 @@ export interface CandidateDetail {
   submittedAt: Date | null;
   proctoringAnalysis: { status: string; riskLevel: string | null; summary: string | null } | null;
   integrityAnalysis: IntegritySummary;
+  /** The integrity incident whose outcome is not yet final (open, second review, appeal open or window open); release waits for it. */
+  integrityReviewId: string | null;
   sections: CandidateDetailSection[];
   webcamTimeline: WebcamTimelineEntry[];
   tabActivitySummary: TabActivityEventTypeSummary[];
@@ -397,6 +400,7 @@ export class ReportsService {
       submittedAt: row.submittedAt,
       proctoringAnalysis: row.proctoringAnalysis,
       integrityAnalysis: this.toIntegritySummary(row),
+      integrityReviewId: null as string | null,
     };
 
     if (!row.attemptId) {
@@ -406,7 +410,7 @@ export class ReportsService {
     return this.tenantPrisma.forTenant(context, async (tx) => {
       const attempt = await tx.attempt.findFirst({
         where: { id: row.attemptId as string },
-        select: { sectionSnapshotJson: true, answers: true, faceEnrolment: true },
+        select: { sectionSnapshotJson: true, answers: true, faceEnrolment: true, integrityIncident: { select: { id: true, status: true, appealClosesAt: true, appeal: { select: { status: true } } } } },
       });
       if (!attempt) {
         return { ...base, sections: [], webcamTimeline: [], tabActivitySummary: [], faceEnrolment: null, faceMismatches: [] };
@@ -606,7 +610,8 @@ export class ReportsService {
         }),
       );
 
-      return { ...base, sections, webcamTimeline, tabActivitySummary: tabActivity.summary, faceEnrolment, faceMismatches };
+      const integrityReviewId = attempt.integrityIncident && integrityPending(attempt.integrityIncident, new Date()) ? attempt.integrityIncident.id : null;
+      return { ...base, integrityReviewId, sections, webcamTimeline, tabActivitySummary: tabActivity.summary, faceEnrolment, faceMismatches };
     });
   }
 
