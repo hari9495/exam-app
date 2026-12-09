@@ -20,7 +20,7 @@ import { downloadText } from '../workforce/workforce-kit';
 import { DataTable, type TableColumn } from '../../components/table';
 import { MenuItem } from '../../components/menu';
 import { ApprovalTimeline, Timeline, type ApprovalStep, type TimelineItem } from '../../components/timeline';
-import { Card, DescriptionList, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, DescriptionList, FillBody, FillPage, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { FileUpload } from '../../components/upload';
 import { Text } from '../../components/foundations';
 import { formatDate, formatINR } from '../../lib/format';
@@ -2761,6 +2761,8 @@ export function ReferralsScreen({ jobs, referrals, today, referOpen = false, dup
   const state = live?.state ?? 'ready';
   return (
     <HireFrame active="Candidates & talent CRM">
+      {/* Rule 1278 x 635: header and totals stay put; the referral list scrolls inside the page. */}
+      <FillPage>
       <PageHeader
         title="Referrals"
         description={bonus > 0 ? `Refer people you know. The bonus is paid through payroll once they complete ${days} days.` : 'Refer people you know for our open jobs.'}
@@ -2781,11 +2783,14 @@ export function ReferralsScreen({ jobs, referrals, today, referOpen = false, dup
               { label: 'Bonus paid', value: formatINR(referrals.filter((r) => r.paid).reduce((s, r) => s + r.bonus, 0)) },
             ]}
           />
-          <Card title="My referrals">
-            <ReferralRows rows={referrals} today={today} days={days} />
-          </Card>
+          <FillBody label="My referrals">
+            <Card title="My referrals">
+              <ReferralRows rows={referrals} today={today} days={days} />
+            </Card>
+          </FillBody>
         </>
       )}
+      </FillPage>
       <Drawer
         open={open}
         onOpenChange={setOpen}

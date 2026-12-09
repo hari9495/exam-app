@@ -5,7 +5,7 @@ import { Mail, MoreHorizontal, Pause, Play, RefreshCw, Upload } from 'lucide-rea
 import { PhoneFrame } from '../_kit/frames';
 import { PlainTable } from '../../components/plain-table';
 import { Button, IconButton } from '../../components/button';
-import { Card, ObjectHeader, PageHeader } from '../../components/shell';
+import { Card, FillBody, FillPage, ObjectHeader, PageHeader } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
 import { Badge, type BadgeTone } from '../../components/display';
 import { EmptyState, ErrorState, NoAccessState, InlineAlert } from '../../components/feedback';
@@ -2189,7 +2189,8 @@ function LiveAbscondingTimeline({ today, live }: { today: Date; live: LiveAbscon
           <EmptyState title="No absconding timelines" description="Start one when someone stops coming to work without telling anyone." action={<Button variant="primary" onClick={live.onStart}>Start a timeline</Button>} />
         </>
       ) : (
-        <>
+        // Rule 1278 x 635: the person's header stays put; the steps scroll inside the page.
+        <FillPage>
           {live.rows.length > 1 && (
             <div className="yx-ppl__row">
               <span className="yx-ppl__head-select">
@@ -2224,6 +2225,7 @@ function LiveAbscondingTimeline({ today, live }: { today: Date; live: LiveAbscon
               </>
             }
           />
+          <FillBody label="Absconding steps">
           {r.status === 'abandoned' && (
             <InlineAlert tone="warning" title="Deemed abandonment" actions={r.exitCaseId ? <Button size="sm" onClick={() => live.onOpenExit(r.exitCaseId!)}>Open exit case</Button> : undefined}>
               An exit case of type absconding opened with the last day present as the last working day.
@@ -2231,7 +2233,8 @@ function LiveAbscondingTimeline({ today, live }: { today: Date; live: LiveAbscon
           )}
           {r.status === 'stopped' && r.stoppedReason && <InlineAlert tone="info" title="Stopped">{r.stoppedReason}</InlineAlert>}
           <StatusChecklist label="Absconding steps" rows={rows} today={today} />
-        </>
+          </FillBody>
+        </FillPage>
       )}
       {live.children}
     </PeopleFrame>

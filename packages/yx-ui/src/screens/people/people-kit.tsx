@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronDown, Eye, EyeOff, Lock } from 'lucide-react';
 import { DesktopFrame, PhoneFrame, type PanelSection } from '../_kit/frames';
-import { PageHeader } from '../../components/shell';
+import { FillBody, FillPage, PageHeader } from '../../components/shell';
 import { PlainTable } from '../../components/plain-table';
 import { useTerm } from '../../lib/terms';
 import { Badge, PersonLabel, type BadgeTone } from '../../components/display';
@@ -92,8 +92,11 @@ export function MePageFrame({ phone, active, title, status, description, actions
     );
   return (
     <MeFrame active={active}>
-      <PageHeader title={title} status={status} description={description} actions={actions} />
-      {children}
+      {/* Rule 1278 x 635: the header stays put, the page's own content scrolls inside it. */}
+      <FillPage>
+        <PageHeader title={title} status={status} description={description} actions={actions} />
+        <FillBody label={title}>{children}</FillBody>
+      </FillPage>
     </MeFrame>
   );
 }
