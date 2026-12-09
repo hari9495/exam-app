@@ -94,6 +94,7 @@ export default function CandidateWelcomePage() {
       // Answer 3193: the server builds the rows (AI review, provider and country, screenshot timing) and stores the
       // same text with the agreement, so what is shown is what is recorded.
       rows: current.exam.consentRows,
+      agreement: current.exam.consentAgreement,
       retentionDays: current.exam.evidenceRetentionDays ?? 30,
       faceChecks: faceVerificationRequired,
       faceRequired: policy === 'require_enrolment',

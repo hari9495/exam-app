@@ -2,7 +2,7 @@ import { forwardRef, useId, type ReactNode } from 'react';
 import * as RC from '@radix-ui/react-checkbox';
 import * as RR from '@radix-ui/react-radio-group';
 import * as RS from '@radix-ui/react-switch';
-import { Check, ChevronRight, Minus } from 'lucide-react';
+import { AlertCircle, Check, ChevronRight, Minus } from 'lucide-react';
 import { cx } from '../lib/cx';
 import { Icon, Spinner, type IconComponent } from './foundations';
 import { Badge } from './display';
@@ -14,6 +14,8 @@ export interface CheckboxProps {
   /** Visible label. Omit only inside tables, and then pass aria-label. */
   label?: ReactNode;
   description?: ReactNode;
+  /** A field error under the label (e.g. a required box left unticked when the person pressed continue). */
+  error?: ReactNode;
   disabled?: boolean;
   required?: boolean;
   name?: string;
@@ -24,7 +26,7 @@ export interface CheckboxProps {
 }
 
 export const Checkbox = forwardRef<HTMLButtonElement, CheckboxProps>(function Checkbox(
-  { checked, defaultChecked, onChange, label, description, className, id, ...rest },
+  { checked, defaultChecked, onChange, label, description, error, className, id, ...rest },
   ref,
 ) {
   const autoId = useId();
@@ -37,7 +39,8 @@ export const Checkbox = forwardRef<HTMLButtonElement, CheckboxProps>(function Ch
       checked={checked}
       defaultChecked={defaultChecked}
       onCheckedChange={(c) => onChange?.(c === true)}
-      aria-describedby={description ? `${cid}-desc` : undefined}
+      aria-describedby={cx(description ? `${cid}-desc` : undefined, error ? `${cid}-error` : undefined) || undefined}
+      aria-invalid={error ? true : undefined}
       {...rest}
     >
       <RC.Indicator className="yx-checkbox__mark">
@@ -52,6 +55,12 @@ export const Checkbox = forwardRef<HTMLButtonElement, CheckboxProps>(function Ch
       <div className="yx-choice__text">
         <label htmlFor={cid}>{label}</label>
         {description && <p id={`${cid}-desc`} className="yx-choice__desc">{description}</p>}
+        {error && (
+          <p id={`${cid}-error`} className="yx-field__error">
+            <Icon icon={AlertCircle} />
+            <span>{error}</span>
+          </p>
+        )}
       </div>
     </div>
   );

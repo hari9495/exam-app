@@ -69,8 +69,17 @@ export function consentRows(c: ExamProctoringConfig, ai: AiReviewer | null, face
   ];
 }
 
-/** The notice text stored with the agreement: every row as the candidate read it. */
-export const consentText = (rows: readonly ConsentRow[]) => rows.map((r) => `${r.what}: ${r.how}`).join('\n');
+/** The consent box's sentence, built from what this test turns on (answers 3189-3203): it never names what is off. */
+export function consentAgreement(rows: readonly ConsentRow[]): string {
+  const on = (what: string) => rows.some((r) => r.what === what && r.on);
+  const parts = [on('Camera') ? 'camera' : null, on('Screen') ? 'screen' : null, 'activity'].filter((x): x is string => x !== null);
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+  const ai = rows.some((r) => r.what === AI_REVIEW_ROW) ? ', and to the AI review described above' : '';
+  return `I agree to ${list} recording for this test${ai}`;
+}
+
+/** The notice text stored with the agreement: every row and the consent box's sentence, as the candidate read them. */
+export const consentText = (rows: readonly ConsentRow[]) => [...rows.map((r) => `${r.what}: ${r.how}`), `Agreement: ${consentAgreement(rows)}`].join('\n');
 
 /** The notice text's fingerprint: the preview sends it, Start sends it back, so the text agreed to is the text stored. */
 export const consentHash = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');

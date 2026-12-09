@@ -1490,6 +1490,8 @@ export interface AttemptPreview {
     evidenceRetentionDays?: number;
     /** Answer 3193: what the candidate agrees to, row by row (built by the server and stored with the agreement). */
     consentRows: { what: string; how: string; on: boolean }[];
+    /** The consent box's sentence (part of the hashed text): names only what this test turns on. */
+    consentAgreement: string;
     /** sha256 of the rows' text, sent back with the agreement (Start refuses with 409 when it changed). */
     consentHash?: string;
   };

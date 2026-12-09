@@ -33,7 +33,7 @@ import { StartAttemptDto } from './dto/start-attempt.dto';
 import { getProctoringEventSeverity, isStrikeWorthy } from './proctoring-severity';
 import { resolveProctoringConfig, isSignalEnabled, isProctoringBypassActive, ExamProctoringConfig } from './proctoring-config';
 import { sebStartToken } from '../candidate-auth/invitation-token';
-import { aiReviewerOf, consentHash, consentRows, consentText, proctoringConsentHeld, proctoringNotice, recordProctoringConsent, type ConsentRow } from './proctoring-consent';
+import { aiReviewerOf, consentAgreement, consentHash, consentRows, consentText, proctoringConsentHeld, proctoringNotice, recordProctoringConsent, type ConsentRow } from './proctoring-consent';
 import { invitationExam } from './invitation-exam';
 import { ReportProctoringEventDto } from './dto/report-proctoring-event.dto';
 import { shuffle } from './shuffle';
@@ -139,6 +139,8 @@ interface AttemptPreviewResponse {
     evidenceRetentionDays: number;
     /** Answer 3193: what the candidate agrees to, row by row; the same text is stored with the agreement. */
     consentRows: ConsentRow[];
+    /** The consent box's sentence (part of the hashed text), naming only what this test turns on. */
+    consentAgreement: string;
     /** sha256 of the rows' text; Start refuses (CONSENT_CHANGED) when it no longer matches. */
     consentHash: string;
   };
@@ -2135,7 +2137,7 @@ export class AttemptService {
   /** The rows and their fingerprint, sent back with consent at Start. */
   private async consentFor(tx: Prisma.TransactionClient, organizationId: string, exam: Parameters<typeof resolveProctoringConfig>[0]) {
     const consentRows = await this.consentRowsFor(tx, organizationId, exam);
-    return { consentRows, consentHash: consentHash(consentText(consentRows)) };
+    return { consentRows, consentAgreement: consentAgreement(consentRows), consentHash: consentHash(consentText(consentRows)) };
   }
 
   /** Answer 3193: the consent rows for this test, naming the company's AI provider and whether faces are matched. */

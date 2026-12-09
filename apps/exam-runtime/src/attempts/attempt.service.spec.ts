@@ -272,6 +272,7 @@ describe('AttemptService', () => {
           // AS-2 (answer 2008): no company value, so the default retention.
           evidenceRetentionDays: 30,
           consentRows: expect.any(Array),
+          consentAgreement: expect.stringMatching(/^I agree to /),
           consentHash: expect.stringMatching(/^[0-9a-f]{64}$/),
         },
         schedulingWindowState: null,
@@ -1751,6 +1752,7 @@ describe('AttemptService', () => {
           proctoring: { enableAntiCheating: true, webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
           evidenceRetentionDays: 30,
           consentRows: expect.any(Array),
+          consentAgreement: expect.stringMatching(/^I agree to /),
           consentHash: expect.stringMatching(/^[0-9a-f]{64}$/),
         },
         schedulingWindowState: 'not_open',
