@@ -12,6 +12,7 @@ import { LeaveService } from '../src/time/leave.service';
 import { LeaveV2Service } from '../src/time/leave-v2.service';
 import { addDays } from '../src/time/time-maths';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
+import { dropLeaveTypeVersions } from './fixtures/leave-versions-cleanup';
 
 // Leave v2 end to end against the real database (forced RLS, the app role) and Redis: company block dates, short
 // notice, probation, the notice period and the Factories Act rule in Apply leave; comp-off claims and expiry on the
@@ -138,6 +139,7 @@ describe('Leave v2', () => {
   }, 300_000);
 
   afterAll(async () => {
+    await dropLeaveTypeVersions([org.A.id, org.B.id]);
     await tenantPrisma
       .forTenant(SUPER, async (tx) => {
         const all = Object.values(users);

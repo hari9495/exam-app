@@ -12,6 +12,7 @@ import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { LeaveService } from '../src/time/leave.service';
 import { addDays } from '../src/time/time-maths';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
+import { dropLeaveTypeVersions } from './fixtures/leave-versions-cleanup';
 
 // Time leave rules and on duty (Nov 2026), end to end against the real database (forced RLS, the app role): TIM-27 type
 // rules (monthly limit, cash-in terms, statutory lock), TIM-29 year end once per policy with pay-outs and the leave-year
@@ -122,6 +123,7 @@ describe('Time leave rules and on duty', () => {
   }, 300_000);
 
   afterAll(async () => {
+    await dropLeaveTypeVersions([org.A.id, org.B.id]);
     await tenantPrisma
       .forTenant(SUPER, async (tx) => {
         const all = Object.values(users);
