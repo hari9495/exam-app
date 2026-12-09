@@ -28,10 +28,13 @@ export default function YxDataRequestsPage() {
         today: list.data?.today ?? '',
         rows: list.data?.rows ?? [],
         onOpen: (id) => router.push(`/yx/settings/data-requests/${encodeURIComponent(id)}`),
-        onLog: async (input) => {
-          const made = await write<{ id: string; ref: string }>('/data-requests', input);
-          toast({ tone: 'success', title: `${made.ref} logged`, description: 'The person confirms it is theirs, signed in, before the clock starts.' });
-        },
+        // The second person who only decides (approve key) opens requests but logs none.
+        ...(perms.has('privacy.request.handle') && {
+          onLog: async (input) => {
+            const made = await write<{ id: string; ref: string }>('/data-requests', input);
+            toast({ tone: 'success', title: `${made.ref} logged`, description: 'The person confirms it is theirs, signed in, before the clock starts.' });
+          },
+        }),
         people: people.data ?? [],
         onSearchPeople: setQ,
         ...(perms.has('org.settings.manage') ? { onSettings: () => router.push('/yx/settings/people/directory-and-privacy') } : {}),

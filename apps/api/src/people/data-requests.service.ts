@@ -7,9 +7,12 @@ import { isoDate, todayIst } from '../org-structure/org-validation';
 import { has, tenantWide } from '../access/scope';
 import { companyKeyHolders } from '../access/key-holders';
 import { NotificationsService } from '../notifications/notifications.service';
+import { OtpService, maskMobile } from '../auth/otp.service';
+import { PrivacyService } from '../service-desk/privacy.service';
+import { ErasureService } from './erasure.service';
 import { settingFor } from './probation';
 import { ProfileService } from './profile.service';
-import { ANSWERED_KINDS, ASKABLE_KINDS, answerOpen, dueOn, extendedTo, itemsFor, refFor } from './data-request-rules';
+import { ANSWERED_KINDS, ASKABLE_KINDS, WHILE_EMPLOYED, answerOpen, dueOn, erasureStep, extendedTo, itemsFor, keptByLaw, refFor } from './data-request-rules';
 import { type DsarSubject, dsarFound, dsarPack } from './data-request-modules';
 
 // DSAR part 1 (PLT-27, YX-SEC-36; dsar-design.md, answers 3164-3173). A person asks about their own data in Me › Privacy (signed
@@ -23,6 +26,12 @@ import { type DsarSubject, dsarFound, dsarPack } from './data-request-modules';
 // employee, a pre-boarding hire or a candidate, logged by the officer, identity by the documents checked; a correction
 // row records what was corrected. Scope is the request's legal entity (the person's, when logged): this key is held
 // company-wide or per legal entity only (record-visibility). A candidate has no entity: company-wide holders only.
+// Part 3: Run erasure, by a second person holding privacy.request.approve who is not the handler (answer 3168): People
+// (Special data, ErasureService's per-person path) and the help desk (their words and files, answer 3172) are erased; the
+// modules the law keeps are kept with the statutory list's reason and until when (shared with company deletion, answer
+// 3169); someone still working here keeps everything but their help desk words. A legal hold on the person stops it.
+// The answer is the erasure log. Answer 3208: someone with no sign-in confirms with a one-time code sent to the email
+// or phone already on record, never one given in the request; they read it back to the officer.
 
 const HANDLE = 'privacy.request.handle';
 const APPROVE = 'privacy.request.approve';
@@ -47,6 +56,9 @@ export class DataRequestsService {
     private readonly profiles: ProfileService,
     private readonly crypto: OrgSecretsCryptoService,
     private readonly notifications: NotificationsService,
+    private readonly erasure: ErasureService,
+    private readonly desk: PrivacyService,
+    private readonly otp: OtpService,
   ) {}
 
   private own(v: Viewer) {
@@ -239,6 +251,8 @@ export class DataRequestsService {
   private async answerOf(tx: Tx, c: CompanyContext, r: Req, self: boolean): Promise<Record<string, unknown> & { request: string }> {
     const items = await tx.dataRequestItem.findMany({ where: { organizationId: c.organizationId, requestId: r.id }, orderBy: { module: 'asc' } });
     const head = { request: r.ref, company: (await tx.organization.findUnique({ where: { id: c.organizationId }, select: { name: true } }))?.name ?? null, exportedOn: todayIst() };
+    if (r.kind === 'erasure')
+      return { ...head, erasure: items.map((i) => ({ module: i.module, result: i.state === 'done' ? 'Erased' : i.state === 'blocked' ? 'Kept' : 'Not done', what: i.erasedNote, why: i.keptReason })) };
     if (r.kind === 'correction')
       return { ...head, corrections: items.map((i) => ({ module: i.module, result: i.state === 'done' ? 'Corrected' : 'Not corrected', what: i.correctedSealed ? this.crypto.decrypt(i.correctedSealed) : null, why: i.keptReason })) };
     const done = items.filter((i) => i.state === 'done').map((i) => i.module);
@@ -252,6 +266,13 @@ export class DataRequestsService {
   private handler(v: Viewer) {
     this.own(v);
     if (!has(v, HANDLE)) throw new ForbiddenException('Data requests need the privacy request key.');
+  }
+
+  /** Who may open the list and a record: a handler, or the second person (approve) who decides refusals and erasures. */
+  private reader(v: Viewer) {
+    this.own(v);
+    if (!has(v, HANDLE) && !has(v, APPROVE)) throw new ForbiddenException('Data requests need the privacy request key.');
+    return has(v, HANDLE) ? HANDLE : APPROVE;
   }
 
   /** A request this handler reaches (same 404 as an unknown one), never their own. */
@@ -301,11 +322,11 @@ export class DataRequestsService {
 
   /** The list: every request about someone this handler reaches today (their legal entity, or the whole company). */
   async list(ctx: TenantContext, v: Viewer) {
-    this.handler(v);
+    this.reader(v);
     return this.history.run(ctx, async (tx, c) => {
       const all = await tx.dataRequest.findMany({ where: { organizationId: c.organizationId }, orderBy: { number: 'desc' }, take: 500 });
       const own = await this.history.ownEmployeeId(tx, c, v);
-      const rows = all.filter((r) => this.inScope(v, HANDLE, r.legalEntityId) && !(own && r.employeeId === own));
+      const rows = all.filter((r) => (this.inScope(v, HANDLE, r.legalEntityId) || this.inScope(v, APPROVE, r.legalEntityId)) && !(own && r.employeeId === own));
       const n = await this.names(tx, c.organizationId, rows, rows.map((r) => r.assigneeUserId));
       return { enabled: await this.enabled(tx, c), today: todayIst(), rows: rows.map((r) => this.row(r, n)) };
     });
@@ -343,10 +364,11 @@ export class DataRequestsService {
 
   /** The record: the request, its checklist, and its activity from the audit log. */
   async record(ctx: TenantContext, v: Viewer, id: string) {
-    this.handler(v);
+    const key = this.reader(v);
     return this.history.run(ctx, async (tx, c) => {
-      const r = await this.load(tx, c, v, id);
+      const r = await this.load(tx, c, v, id, key);
       const items = await tx.dataRequestItem.findMany({ where: { organizationId: c.organizationId, requestId: r.id }, orderBy: { module: 'asc' } });
+      const plan = r.kind === 'erasure' && r.status === 'collecting' ? await this.erasurePlan(tx, c, r, items) : null;
       const log = await tx.auditLog.findMany({ where: { organizationId: c.organizationId, entityType: ENTITY, entityId: r.id }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, action: true, actorUserId: true, actorName: true, createdAt: true } });
       const n = await this.names(tx, c.organizationId, [r], [r.assigneeUserId, r.identityBy, r.loggedBy]);
       const today = todayIst();
@@ -361,7 +383,14 @@ export class DataRequestsService {
         extensionReason: r.extensionReason,
         refusalReason: r.refusalReason,
         canRefuse: has(v, APPROVE) && r.assigneeUserId !== c.userId && r.status !== 'closed',
-        items: items.map((i: Item) => ({ id: i.id, module: i.module, action: i.action, state: i.state, keptReason: i.keptReason, records: i.records, corrected: i.correctedSealed ? this.crypto.decrypt(i.correctedSealed) : null, doneAt: i.doneAt?.toISOString() ?? null })),
+        canWork: has(v, HANDLE),
+        items: items.map((i: Item) => ({ id: i.id, module: i.module, action: i.action, state: i.state, keptReason: i.keptReason, records: i.records, corrected: i.correctedSealed ? this.crypto.decrypt(i.correctedSealed) : null, erased: i.erasedNote, doneAt: i.doneAt?.toISOString() ?? null, ...(plan?.rows.get(i.id) ?? {}) })),
+        // Part 3: what Run erasure would do, and whether this person may run it (the second person, never the handler).
+        erasure: plan && {
+          hold: plan.hold,
+          canRun: has(v, APPROVE) && Boolean(r.assigneeUserId) && r.assigneeUserId !== c.userId && !plan.hold && [...plan.rows.values()].some((x) => x.step !== 'by_hand' && x.todo),
+        },
+        identityCode: r.status === 'verifying_identity' && OFFICER_ANSWERS.includes(r.principalKind) ? await this.codeTargets(tx, c, r) : null,
         // No sign-in to download with: the officer downloads the answer to hand it over (access and correction only).
         canDownloadAnswer: OFFICER_ANSWERS.includes(r.principalKind) && (ANSWERED_KINDS as readonly string[]).includes(r.kind) && r.outcome !== 'refused' && answerOpen(r.responseReadyAt, new Date()),
         activity: log.map((a) => ({ id: a.id, action: a.action, actor: a.actorName ?? 'YukthiX', at: a.createdAt.toISOString() })),
@@ -447,8 +476,9 @@ export class DataRequestsService {
       if (r.status !== 'collecting') throw new ConflictException(r.status === 'verifying_identity' ? 'Verify identity first: nothing is collected before.' : 'The answer is already ready.');
       const reason = body.keptReason?.trim();
       if (body.state === 'blocked' && !reason) throw new BadRequestException('Say why this is kept or cannot be done.');
-      const row = await tx.dataRequestItem.findFirst({ where: { organizationId: c.organizationId, requestId: r.id, id: itemId }, select: { action: true } });
+      const row = await tx.dataRequestItem.findFirst({ where: { organizationId: c.organizationId, requestId: r.id, id: itemId }, select: { action: true, module: true } });
       if (!row) throw new NotFoundException('No such item.');
+      if (row.action === 'erase' && erasureStep(r.principalKind, row.module).step !== 'by_hand') throw new ConflictException('Run erasure does this one: a second person runs it.');
       // A correction row records what was corrected (the person reads it in the answer).
       const corrected = body.corrected?.trim();
       if (row.action === 'correct' && body.state === 'done' && !corrected) throw new BadRequestException('Say what was corrected.');
@@ -528,4 +558,161 @@ export class DataRequestsService {
     await this.tell(done.c, done.user, done.r, 'was refused, with the reason.');
     return { id };
   }
+
+  // ------------------------------------------------------------------------------------------------ part 3: erasure
+
+  /** A legal hold on the person stops an erasure: an audit legal hold, a performance dispute on hold, a Hire hold. */
+  private async holdOn(tx: Tx, c: CompanyContext, r: Req, personId: string | null): Promise<string | null> {
+    const org = c.organizationId;
+    if (r.candidateId) return (await tx.candidate.findFirst({ where: { organizationId: org, id: r.candidateId }, select: { legalHoldAt: true } }))?.legalHoldAt ? 'Hire legal hold' : null;
+    const employees = personId ? (await tx.employee.findMany({ where: { organizationId: org, personId }, select: { id: true } })).map((e) => e.id) : [];
+    if (!employees.length) return null;
+    // A company-wide audit hold (no employee) holds the audit log, which an erasure keeps anyway.
+    const held = await tx.auditLegalHold.findFirst({ where: { organizationId: org, employeeId: { in: employees }, releasedAt: null }, select: { caseRef: true } });
+    if (held) return held.caseRef;
+    return (await tx.perfDispute.findFirst({ where: { organizationId: org, employeeId: { in: employees }, legalHold: true }, select: { ref: true } }))?.ref ?? null;
+  }
+
+  /** What Run erasure does with each open row: erase (and what), keep (and why, until when), or leave to the handler. */
+  private async erasurePlan(tx: Tx, c: CompanyContext, r: Req, items: Item[]) {
+    const s = await this.subject(tx, c, r);
+    const hold = await this.holdOn(tx, c, r, s.personId);
+    const why = new Map((await tx.$queryRaw<{ table_name: string; why: string }[]>`SELECT table_name, why FROM company_statutory_tables()`).map((x) => [x.table_name, x.why]));
+    const last = r.employeeId ? (await tx.employment.aggregate({ where: { organizationId: c.organizationId, employeeId: r.employeeId }, _max: { exitedOn: true } }))._max.exitedOn : null;
+    const entity = { legalEntityId: r.legalEntityId ?? '' };
+    const deskHold = (await tx.sdPrivacySettings.findUnique({ where: { organizationId: c.organizationId }, select: { legalHold: true } }))?.legalHold ?? false;
+    const special = s.personId && r.principalKind !== 'employee' ? await this.erasure.pending(tx, c, s.personId) : null;
+    const rows = new Map<string, { step: 'erase' | 'keep' | 'by_hand'; todo: boolean; plan: string | null }>();
+    for (const i of items.filter((x) => x.action === 'erase')) {
+      const { step, law } = erasureStep(r.principalKind, i.module);
+      let plan: string | null = null;
+      let to = step;
+      if (step === 'keep' && !law) plan = WHILE_EMPLOYED;
+      else if (law) {
+        const years = Number(await settingFor(tx, c, law.years, entity));
+        const until = last ? isoDate(new Date(Date.UTC(last.getUTCFullYear() + years, last.getUTCMonth(), last.getUTCDate()))) : null;
+        plan = keptByLaw(why.get(law.table) ?? 'Statutory records.', until);
+      } else if (i.module === 'helpdesk' && deskHold) {
+        to = 'keep';
+        plan = 'Kept: the help desk has a legal hold on.';
+      } else if (i.module === 'helpdesk') plan = 'Their words and files in help desk tickets.';
+      else if (i.module === 'people') plan = `${special ? specialText(special) : 'No Special data on file'}; name and job record kept for pay and tax records.`;
+      rows.set(i.id, { step: to, todo: i.state === 'todo', plan });
+    }
+    return { hold, rows, personId: s.personId };
+  }
+
+  /**
+   * Answer 3168: the second person (approve key, never the handler) runs the erasure. Rows the law keeps are kept with
+   * the reason; People and the help desk are erased; the rest stay with the handler. A legal hold refuses it all.
+   */
+  async erase(ctx: TenantContext, v: Viewer, id: string, version: number) {
+    this.own(v);
+    if (!has(v, APPROVE)) throw new ForbiddenException('Running an erasure needs a second person with the approve key.');
+    const run = await this.history.run(ctx, async (tx, c) => {
+      const r = await this.load(tx, c, v, id, APPROVE);
+      if (r.version !== version) throw new ConflictException('Someone changed this request. Reload and try again.');
+      if (r.kind !== 'erasure') throw new ConflictException('Only an erasure request is erased.');
+      if (r.status !== 'collecting') throw new ConflictException(r.status === 'verifying_identity' ? 'Verify identity first: nothing is erased before.' : 'The answer is already ready.');
+      if (!r.assigneeUserId) throw new ConflictException('Assign the request to its handler first: a second person runs the erasure.');
+      if (r.assigneeUserId === c.userId) throw new ForbiddenException('You handle this request: someone else runs the erasure.');
+      const items = await tx.dataRequestItem.findMany({ where: { organizationId: c.organizationId, requestId: r.id } });
+      const plan = await this.erasurePlan(tx, c, r, items);
+      if (plan.hold) throw new ConflictException(`A legal hold is on (${plan.hold}): nothing can be erased. Refuse with the reason "legal hold", or wait until it is released.`);
+      const open = items.filter((i) => plan.rows.get(i.id)?.todo && plan.rows.get(i.id)!.step !== 'by_hand');
+      if (!open.length) throw new ConflictException('Erasure has already run. Mark the remaining modules by hand.');
+      for (const i of open.filter((x) => plan.rows.get(x.id)!.step === 'keep'))
+        await tx.dataRequestItem.updateMany({ where: { organizationId: c.organizationId, id: i.id, state: 'todo' }, data: { state: 'blocked', keptReason: plan.rows.get(i.id)!.plan, doneBy: c.userId, doneAt: new Date() } });
+      await this.move(tx, c.organizationId, r, {});
+      return { r, by: c.userId!, personId: plan.personId, erase: open.filter((x) => plan.rows.get(x.id)!.step === 'erase').map((x) => ({ id: x.id, module: x.module })), kept: open.filter((x) => plan.rows.get(x.id)!.step === 'keep').length };
+    });
+    // Each eraser runs in its own transaction (files leave storage first); a row stays to do if its eraser fails, so a re-run finishes it.
+    const notes = new Map<string, string | null>();
+    for (const i of run.erase) {
+      if (!run.personId) notes.set(i.id, 'Nothing on file to erase.');
+      else if (i.module === 'people') {
+        const n = await this.erasure.eraseNow(ctx, run.personId, run.r.id);
+        notes.set(i.id, `${n ? `${specialText(n)} erased` : 'No Special data was left to erase'}; name and job record kept for pay and tax records.`);
+      } else {
+        const n = await this.desk.eraseForDataRequest(ctx, run.personId, run.by);
+        notes.set(i.id, n ? `${n.messages} ${n.messages === 1 ? 'message' : 'messages'} and ${n.files} ${n.files === 1 ? 'file' : 'files'} erased.` : null);
+      }
+    }
+    return this.history.run(ctx, async (tx, c) => {
+      let erased = 0;
+      for (const [itemId, note] of notes) {
+        const data = note === null ? { state: 'blocked', keptReason: 'Kept: the help desk has a legal hold on.' } : { state: 'done', erasedNote: note.slice(0, 300) };
+        erased += note === null ? 0 : 1;
+        await tx.dataRequestItem.updateMany({ where: { organizationId: c.organizationId, id: itemId, state: 'todo' }, data: { ...data, doneBy: c.userId, doneAt: new Date() } });
+      }
+      // Counts only: never what was erased.
+      const kept = run.kept + notes.size - erased;
+      await audit(tx, c, 'privacy.request.erased', ENTITY, run.r.id, { ref: run.r.ref, erased, kept });
+      return { id, erased, kept };
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------------ answer 3208
+
+  /** The person's own contact on record: a former employee's personal email and phone, an offer's own. Never the request's. */
+  private async contactOf(tx: Tx, c: CompanyContext, r: Req): Promise<{ email: string | null; phone: string | null }> {
+    const org = c.organizationId;
+    const s = await this.subject(tx, c, r);
+    const person = s.personId ? await tx.person.findFirst({ where: { organizationId: org, id: s.personId }, select: { primaryEmail: true, primaryPhone: true } }) : null;
+    const own = r.employeeId ? await tx.employeePersonalDetails.findFirst({ where: { organizationId: org, employeeId: r.employeeId }, select: { personalEmail: true, personalPhone: true } }) : null;
+    return { email: own?.personalEmail ?? person?.primaryEmail ?? null, phone: own?.personalPhone ?? person?.primaryPhone ?? null };
+  }
+
+  /** Where a code can go, masked; a phone only when the company can send texts. */
+  private async codeTargets(tx: Tx, c: CompanyContext, r: Req) {
+    const to = await this.contactOf(tx, c, r);
+    const phone = to.phone && (await this.otp.channelAvailable('sms', c.organizationId)) ? maskMobile(to.phone) : null;
+    return { email: to.email ? maskEmail(to.email) : null, phone };
+  }
+
+  private codeKey = (org: string, id: string) => `dsar:code:${org}:${id}`;
+
+  /** Answer 3208: a one-time code to the email or phone on record (rate-limited); the person reads it back to the officer. */
+  async sendCode(ctx: TenantContext, v: Viewer, id: string, body: { to: 'email' | 'phone'; version: number }, ip: string | null) {
+    this.handler(v);
+    const sent = await this.history.run(ctx, async (tx, c) => {
+      const r = await this.load(tx, c, v, id);
+      if (r.version !== body.version) throw new ConflictException('Someone changed this request. Reload and try again.');
+      if (r.status !== 'verifying_identity') throw new ConflictException('Identity is already verified.');
+      if (!OFFICER_ANSWERS.includes(r.principalKind)) throw new ConflictException(r.principalKind === 'employee' ? 'An employee confirms the request signed in, in Me › Privacy.' : "A candidate is checked from Hire's data rights.");
+      const to = await this.contactOf(tx, c, r);
+      const address = body.to === 'email' ? to.email : to.phone;
+      if (!address) throw new ConflictException(body.to === 'email' ? 'There is no email on record for this person.' : 'There is no phone on record for this person.');
+      if (body.to === 'phone' && !(await this.otp.channelAvailable('sms', c.organizationId))) throw new ConflictException('Text messages are not set up for this company. Send the code by email.');
+      await this.otp.reserveSend(this.codeKey(c.organizationId, r.id), ip);
+      const code = await this.otp.issue(this.codeKey(c.organizationId, r.id), { to: body.to });
+      await audit(tx, c, 'privacy.request.identity_code_sent', ENTITY, r.id, { ref: r.ref, channel: body.to });
+      return { org: c.organizationId, address, code, masked: body.to === 'email' ? maskEmail(address) : maskMobile(address) };
+    });
+    this.otp.deliver(body.to === 'email' ? 'email' : 'sms', sent.address, sent.code, 'data_request', sent.org, { userId: '' });
+    return { sentTo: sent.masked };
+  }
+
+  /** The code the person read back: right, unused and in time, identity is verified and the clock starts. */
+  async checkCode(ctx: TenantContext, v: Viewer, id: string, body: { code: string; version: number }) {
+    this.handler(v);
+    return this.history.run(ctx, async (tx, c) => {
+      const r = await this.load(tx, c, v, id);
+      if (r.version !== body.version) throw new ConflictException('Someone changed this request. Reload and try again.');
+      if (r.status !== 'verifying_identity') throw new ConflictException('Identity is already verified.');
+      if (!(await this.otp.check(this.codeKey(c.organizationId, r.id), body.code))) throw new BadRequestException('That code is not right, has expired or was used. Send a new one.');
+      const due = await this.due(tx, c, todayIst(), r.kind);
+      await this.move(tx, c.organizationId, r, { status: 'collecting', identityMethod: 'code_to_registered_contact', identityBy: c.userId, identityAt: new Date(), dueOn: new Date(`${due}T00:00:00Z`) });
+      await audit(tx, c, 'privacy.request.identity_verified', ENTITY, r.id, { ref: r.ref, method: 'code_to_registered_contact' });
+      return { id, dueOn: due };
+    });
+  }
 }
+
+/** "Aadhaar number, 2 documents and 1 background check note": counts only, never a value. */
+function specialText(n: { aadhaar: number; documents: number; backgroundChecks: number; disability: number }) {
+  const parts = [n.aadhaar && 'Aadhaar number', n.documents && `${n.documents} Special ${n.documents === 1 ? 'document' : 'documents'}`, n.backgroundChecks && `${n.backgroundChecks} background check ${n.backgroundChecks === 1 ? 'note' : 'notes'}`, n.disability && 'disability details'].filter(Boolean) as string[];
+  return parts.length ? parts.join(', ') : 'Nothing';
+}
+
+const maskEmail = (e: string) => e.replace(/^(.)[^@]*/, '$1•••');

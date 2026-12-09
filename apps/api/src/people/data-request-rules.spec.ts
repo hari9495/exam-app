@@ -1,4 +1,4 @@
-import { answerOpen, dueOn, extendedTo, itemsFor, refFor } from './data-request-rules';
+import { ANSWERED_KINDS, answerOpen, dueOn, erasureStep, extendedTo, itemsFor, keptByLaw, refFor } from './data-request-rules';
 
 describe('data request rules (DSAR parts 1 and 2)', () => {
   it('numbers requests per year: DSR-26-0031', () => {
@@ -40,5 +40,26 @@ describe('data request rules (DSAR parts 1 and 2)', () => {
     expect(answerOpen(ready, new Date('2026-12-03T09:59:00Z'))).toBe(true);
     expect(answerOpen(ready, new Date('2026-12-03T10:01:00Z'))).toBe(false);
     expect(answerOpen(null, new Date('2026-11-04T00:00:00Z'))).toBe(false);
+  });
+
+  it('part 3: a former employee: People and the help desk are erased, statutory modules kept, the rest by hand', () => {
+    expect(erasureStep('former_employee', 'people')).toEqual({ step: 'erase' });
+    expect(erasureStep('offer', 'helpdesk')).toEqual({ step: 'erase' });
+    expect(erasureStep('former_employee', 'payroll')).toEqual({ step: 'keep', law: { table: 'payslips', years: 'payroll.document_retention_years' } });
+    expect(erasureStep('former_employee', 'leave').law?.table).toBe('statutory_registers');
+    expect(erasureStep('former_employee', 'learning')).toEqual({ step: 'by_hand' });
+    expect(erasureStep('candidate', 'hiring')).toEqual({ step: 'by_hand' });
+  });
+
+  it('part 3 negative: someone still working here keeps everything but their help desk words (answers 3169, 3172)', () => {
+    expect(erasureStep('employee', 'people')).toEqual({ step: 'keep' });
+    expect(erasureStep('employee', 'learning')).toEqual({ step: 'keep' });
+    expect(erasureStep('employee', 'helpdesk')).toEqual({ step: 'erase' });
+  });
+
+  it('part 3: the kept reason names until when, fits the column, and the erasure log is an answer', () => {
+    expect(keptByLaw('Payslips: wage records.', '2032-03-31')).toBe('Kept by law until 2032-03-31: Payslips: wage records.');
+    expect(keptByLaw('x'.repeat(300), null)).toHaveLength(200);
+    expect(ANSWERED_KINDS).toContain('erasure');
   });
 });

@@ -1,17 +1,20 @@
-// PLT-27 Data requests, live (DSAR parts 1-2; dsar-design.md, answers 3164-3173): the drawn list and record with the
+// PLT-27 Data requests, live (DSAR parts 1-3; dsar-design.md, answers 3164-3173, 3208): the drawn list and record with the
 // company's requests. Part 2: a row per module holding the person's data, requests about former employees, pre-boarding
 // hires and candidates, and what was corrected per module. The handler logs a request for someone in scope, records identity, works the checklist, extends
 // once, marks the answer ready and closes; a second person with the approve key refuses. The page shows the toasts.
+// Part 3: the drawn "Run erasure" (type the reference to confirm) for the second person, never the handler; a legal hold
+// on the person says so instead; the erasure log reads what was erased and what is kept, why and until when. Someone
+// with no sign-in confirms with a one-time code to the contact on record (answer 3208).
 import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { ObjectHeader, Card } from '../../components/shell';
 import { Button } from '../../components/button';
 import { Badge } from '../../components/display';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState } from '../../components/feedback';
-import { Dialog } from '../../components/overlay';
+import { Dialog, TypeToConfirmDialog } from '../../components/overlay';
 import { FormField } from '../../components/field';
 import { useTooEarly } from '../../components/field';
-import { TextArea, TextField } from '../../components/inputs';
+import { CodeField, TextArea, TextField } from '../../components/inputs';
 import { PersonPicker, Select } from '../../components/select';
 import { Segment } from '../../components/segment';
 import { DataTable, type TableColumn } from '../../components/table';
@@ -43,8 +46,15 @@ export interface LiveDsarRecord extends LiveDsarRow {
   extendedTo: string | null;
   refusalReason: string | null;
   canRefuse: boolean;
+  /** False for the second person who only decides (approve key without the handle key): no handler steps. */
+  canWork?: boolean;
   /** records: how many were found when logged (null: collected by hand); corrected: what was corrected (correction). */
-  items: { id: string; module: string; action: string; state: string; keptReason: string | null; records: number | null; corrected: string | null }[];
+  /** Part 3 (erasure): step is what Run erasure does with the row; plan says what it would erase or why it is kept; erased says what it did. */
+  items: { id: string; module: string; action: string; state: string; keptReason: string | null; records: number | null; corrected: string | null; erased?: string | null; step?: 'erase' | 'keep' | 'by_hand'; plan?: string | null }[];
+  /** Part 3: a legal hold on the person (case reference), and whether this viewer is the second person who runs it. */
+  erasure?: { hold: string | null; canRun: boolean } | null;
+  /** Answer 3208: where a one-time code can go (masked), for someone with no sign-in still to verify. */
+  identityCode?: { email: string | null; phone: string | null } | null;
   /** A former employee or pre-boarding hire has no sign-in: the officer downloads the answer to hand it over. */
   canDownloadAnswer: boolean;
   activity: { id: string; action: string; actor: string; at: string }[];
@@ -81,6 +91,11 @@ export interface LiveDsar {
   onReady?: () => Promise<void>;
   onClose?: () => Promise<void>;
   onRefuse?: (reason: string) => Promise<void>;
+  /** Part 3: the second person runs the erasure. */
+  onErase?: () => Promise<void>;
+  /** Answer 3208: send a code to the contact on record (returns where it went, masked), then check the code read back. */
+  onSendCode?: (to: 'email' | 'phone') => Promise<string>;
+  onCheckCode?: (code: string) => Promise<void>;
   onSettings?: () => void;
 }
 
@@ -131,6 +146,8 @@ const ACTIVITY: Record<string, string> = {
   'privacy.request.downloaded': 'downloaded the answer',
   'privacy.request.refused': 'refused the request',
   'privacy.request.closed': 'closed the request',
+  'privacy.request.erased': 'ran the erasure',
+  'privacy.request.identity_code_sent': 'sent a one-time code',
 };
 
 const date = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00`);
@@ -256,6 +273,49 @@ function ChoiceDialog({ title, intro, label, options, confirm, onSave, onOpenCha
   );
 }
 
+function CodeDialog({ to, onSend, onCheck, onOpenChange }: { to: { email: string | null; phone: string | null }; onSend: (c: 'email' | 'phone') => Promise<string>; onCheck: (code: string) => Promise<void>; onOpenChange: (o: boolean) => void }) {
+  const choices = [...(to.email ? [{ value: 'email' as const, label: `Email ${to.email}` }] : []), ...(to.phone ? [{ value: 'phone' as const, label: `Text ${to.phone}` }] : [])];
+  const [channel, setChannel] = useState<'email' | 'phone'>(choices[0]?.value ?? 'email');
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const { run, busy, error } = useRun();
+  const early = useTooEarly(!/^\d{6}$/.test(code) ? [{ fieldId: 'dk-code', message: 'Enter the 6-digit code they read to you.' }] : []);
+  const send = () => void run('send', async () => (setSentTo(await onSend(channel)), setCode('')));
+  const check = () => !early.stop() && void run('check', async () => (await onCheck(code), onOpenChange(false)));
+  return (
+    <Dialog
+      open
+      onOpenChange={onOpenChange}
+      title="Confirm with a one-time code"
+      size="md"
+      footer={
+        <>
+          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          {sentTo && (
+            <Button loading={busy === 'send'} onClick={send}>
+              Send a new code
+            </Button>
+          )}
+          <Button variant="primary" loading={busy === (sentTo ? 'check' : 'send')} onClick={sentTo ? check : send}>
+            {sentTo ? 'Confirm identity' : 'Send code'}
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-plt-stack">
+        <p>The code goes only to the contact already on their record, never to one given in the request. They read it back to you. It works once, for 5 minutes.</p>
+        {choices.length > 1 ? <Segment label="Send to" options={choices} value={channel} onChange={setChannel} /> : <p>Send to: {choices[0]?.label}</p>}
+        {sentTo && (
+          <FormField id="dk-code" label="Code they read to you" required helper={`Sent to ${sentTo}. If it does not arrive, send a new one after a minute.`} error={early.errorOf('dk-code')}>
+            <CodeField value={code} onChange={setCode} />
+          </FormField>
+        )}
+        {error && <InlineAlert tone="danger" title={sentTo ? 'Not confirmed' : 'Not sent'}>{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
 function LiveList({ live }: { live: LiveDsar }) {
   const [logging, setLogging] = useState(false);
   const cols: TableColumn<LiveDsarRow>[] = [
@@ -304,11 +364,16 @@ function LiveList({ live }: { live: LiveDsar }) {
 }
 
 function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
-  const [open, setOpen] = useState<null | { item: string } | 'extend' | 'refuse'>(null);
+  const [open, setOpen] = useState<null | { item: string } | 'extend' | 'refuse' | 'erase' | 'code'>(null);
+  const [runNote, setRunNote] = useState(false);
   const { run, busy, error } = useRun();
   const act = (key: string, fn?: () => Promise<void>) => fn && <Button key={key} loading={busy === key} onClick={() => void run(key, fn)}>{LABEL[key]}</Button>;
   const working = r.status === 'collecting';
   const item = open && typeof open === 'object' ? r.items.find((i) => i.id === open.item) : null;
+  const canCode = Boolean(r.identityCode && (r.identityCode.email || r.identityCode.phone) && live.onSendCode && live.onCheckCode);
+  // A Run erasure row is not marked by hand: Start opens Run erasure for the second person, else says who runs it.
+  const start = (id: string) => (r.items.find((i) => i.id === id)?.step ?? 'by_hand') === 'by_hand' ? setOpen({ item: id }) : r.erasure?.canRun && live.onErase ? setOpen('erase') : setRunNote(true);
+  const erasing = r.items.filter((i) => i.state === 'todo' && i.step === 'erase').length;
   return (
     <>
       <ObjectHeader
@@ -319,17 +384,19 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
         facts={[
           { label: 'Received', value: formatDate(new Date(r.receivedAt)) },
           { label: 'Due', value: r.dueOn ? `${formatDate(date(r.dueOn))}${r.extendedTo ? ' (extended once)' : ''}` : 'When identity is verified' },
-          { label: 'Identity', value: r.identity ? `${IDENTITY[r.identity.method] ?? r.identity.method}${r.identity.by ? ` · ${r.identity.by}` : ''}` : r.principalKind === 'employee' ? 'Waiting for the person to confirm' : 'Check their documents' },
+          { label: 'Identity', value: r.identity ? `${IDENTITY[r.identity.method] ?? r.identity.method}${r.identity.by ? ` · ${r.identity.by}` : ''}` : r.principalKind === 'employee' ? 'Waiting for the person to confirm' : canCode ? 'Send a code to their contact, or check documents' : 'Check their documents' },
           { label: 'Assigned to', value: r.assignee ?? 'Not assigned' },
         ]}
         actions={
           <>
             {live.onBack && <Button onClick={live.onBack}>All requests</Button>}
             {r.status !== 'closed' && !r.assignee && act('take', live.onTake)}
+            {canCode && <Button onClick={() => setOpen('code')}>Send a code</Button>}
             {r.status === 'verifying_identity' && act('identity', live.onIdentity)}
             {working && !r.extendedTo && live.onExtend && <Button onClick={() => setOpen('extend')}>Extend once</Button>}
             {r.canRefuse && live.onRefuse && <Button variant="danger" onClick={() => setOpen('refuse')}>Refuse</Button>}
-            {working && live.onReady && <Button variant="primary" loading={busy === 'ready'} onClick={() => void run('ready', live.onReady!)}>Mark answer ready</Button>}
+            {r.erasure?.canRun && live.onErase && <Button variant="primary" onClick={() => setOpen('erase')}>Run erasure</Button>}
+            {working && live.onReady && <Button variant={r.erasure?.canRun ? 'secondary' : 'primary'} loading={busy === 'ready'} onClick={() => void run('ready', live.onReady!)}>Mark answer ready</Button>}
             {r.canDownloadAnswer && live.onDownloadAnswer && <Button loading={busy === 'download'} onClick={() => void run('download', () => live.onDownloadAnswer!('pdf'))}>Download answer</Button>}
             {r.status === 'response_ready' && live.onClose && <Button variant="primary" loading={busy === 'close'} onClick={() => void run('close', live.onClose!)}>Close request</Button>}
           </>
@@ -350,11 +417,21 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
           </Card>
         )}
         {r.status === 'closed' && r.outcome === 'refused' && <InlineAlert tone="warning" title="Refused">{REFUSAL_OPTIONS.find((o) => o.value === r.refusalReason)?.label ?? r.refusalReason}</InlineAlert>}
+        {r.erasure?.hold && (
+          <InlineAlert tone="warning" title="A legal hold is on">
+            {`Case ${r.erasure.hold}: nothing can be erased. Refuse with the reason "Under a legal hold", or wait until the hold is released.`}
+          </InlineAlert>
+        )}
+        {runNote && (
+          <InlineAlert tone="info" title="Run erasure does this one" actions={<Button size="sm" onClick={() => setRunNote(false)}>Hide</Button>}>
+            A second person with the approve key runs the erasure; it never is the person who handles the request.
+          </InlineAlert>
+        )}
         <SetupChecklist
           title="Data pull by module"
           defaultShowDone
-          onStart={working && live.onItem ? (id) => setOpen({ item: id }) : undefined}
-          sections={[{ id: 'pull', title: 'Modules', tasks: r.items.map((i) => ({ id: i.id, title: MODULE[i.module] ?? i.module, description: i.corrected ? `Corrected: ${i.corrected}` : found(i), status: i.state === 'done' ? 'done' : i.state === 'blocked' ? 'blocked' : 'todo', ...(i.keptReason ? { blockedReason: i.keptReason } : {}) })) }]}
+          onStart={working && live.onItem ? start : undefined}
+          sections={[{ id: 'pull', title: 'Modules', tasks: r.items.map((i) => ({ id: i.id, title: MODULE[i.module] ?? i.module, description: i.corrected ? `Corrected: ${i.corrected}` : (i.erased ?? (i.state === 'todo' && i.step === 'erase' ? `Run erasure: ${i.plan}` : found(i))), status: i.state === 'done' ? 'done' : i.state === 'blocked' ? 'blocked' : 'todo', ...(i.keptReason ? { blockedReason: i.keptReason } : {}) })) }]}
         />
         {r.items.some((i) => i.action === 'erase') && (
           <Card title="Erasure log">
@@ -362,8 +439,8 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
               label="Erasure log"
               columns={[
                 { key: 'data', header: 'Data', value: (x: LiveDsarRecord['items'][number]) => MODULE[x.module] ?? x.module },
-                { key: 'action', header: 'Action', type: 'status', value: (x) => (x.state === 'blocked' ? 'Kept' : x.state === 'done' ? 'Done' : 'To do'), statusTone: (v) => (v === 'Kept' ? 'warning' : v === 'Done' ? 'success' : 'neutral') },
-                { key: 'why', header: 'Why', value: (x) => x.keptReason ?? '—', width: 360 },
+                { key: 'action', header: 'Action', type: 'status', value: (x) => (x.state === 'blocked' ? 'Kept' : x.state === 'done' ? 'Deleted' : x.step === 'keep' ? 'To keep' : 'To do'), statusTone: (v) => (v === 'Kept' || v === 'To keep' ? 'warning' : v === 'Deleted' ? 'success' : 'neutral') },
+                { key: 'why', header: 'Why', value: (x) => x.keptReason ?? x.erased ?? x.plan ?? '—', width: 360 },
               ]}
               rows={r.items}
               getRowId={(x) => x.id}
@@ -373,6 +450,18 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
       </Workspace>
       {item && live.onItem && <ItemDialog title={MODULE[item.module] ?? item.module} correct={item.action === 'correct'} onSave={(s, why, fixed) => live.onItem!(item.id, s, why, fixed)} onOpenChange={(o) => !o && setOpen(null)} />}
       {open === 'extend' && live.onExtend && <ChoiceDialog title="Extend the due date once" intro="Once only, by the same number of days and never past the legal limit. The person is told the new date." label="Reason" options={EXTENSION_OPTIONS} confirm="Extend" onSave={live.onExtend} onOpenChange={(o) => !o && setOpen(null)} />}
+      {open === 'code' && canCode && <CodeDialog to={r.identityCode!} onSend={live.onSendCode!} onCheck={live.onCheckCode!} onOpenChange={(o) => !o && setOpen(null)} />}
+      {open === 'erase' && live.onErase && (
+        <TypeToConfirmDialog
+          open
+          onOpenChange={(o) => !o && setOpen(null)}
+          objectName={r.ref}
+          title={`Erase data for ${r.principal}?`}
+          consequence={`Erases ${erasing} data ${erasing === 1 ? 'group' : 'groups'}. Records kept by law stay and are listed in the answer. You can't undo this.`}
+          confirmLabel="Erase data"
+          onConfirm={async () => (await live.onErase!(), setOpen(null))}
+        />
+      )}
       {open === 'refuse' && live.onRefuse && <ChoiceDialog title={`Refuse ${r.ref}?`} intro="The request closes and the person is told the reason. You can't undo this." label="Reason" options={REFUSAL_OPTIONS.filter((o) => o.value !== 'identity_not_verified' || r.status === 'verifying_identity')} confirm="Refuse request" destructive onSave={live.onRefuse} onOpenChange={(o) => !o && setOpen(null)} />}
     </>
   );

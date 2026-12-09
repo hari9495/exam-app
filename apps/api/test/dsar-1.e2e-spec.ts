@@ -146,7 +146,8 @@ describe('Data requests (DSAR part 1)', () => {
 
   it('negative: without the key, another company and a support session see nothing; the audit holds no request text', async () => {
     await api('emp', 'get', '/privacy/data-requests').expect(403);
-    await api('approver', 'get', '/privacy/data-requests').expect(403);
+    // DSAR part 3: the second person (approve key) opens the list and the record to decide; working a request stays the handler's.
+    await api('approver', 'get', '/privacy/data-requests').expect(200);
     expect((await api('adminB', 'get', '/privacy/data-requests').expect(200)).body.rows).toEqual([]);
     await api('adminB', 'get', `/privacy/data-requests/${accessId}`).expect(404);
     expect(await tenantPrisma.forTenant({ organizationId: org.B.id, isSuperAdmin: false }, (tx) => tx.dataRequest.count({ where: { id: accessId } }))).toBe(0);

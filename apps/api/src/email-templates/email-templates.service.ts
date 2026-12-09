@@ -79,7 +79,8 @@ function sampleEmail(type: EmailType, base: { to: string; company: string; first
     case 'sign_in_code':
     case 'verification_code':
     case 'mobile_code':
-      return codeEmail({ ...base, code: '532112', minutes: 5, purpose: type === 'sign_in_code' ? 'sign_in' : type === 'verification_code' ? 'mfa' : 'mobile' });
+    case 'data_request_code':
+      return codeEmail({ ...base, code: '532112', minutes: 5, purpose: type === 'sign_in_code' ? 'sign_in' : type === 'verification_code' ? 'mfa' : type === 'mobile_code' ? 'mobile' : 'data_request' });
     case 'invite':
       return inviteEmail({ ...base, link: SAMPLE_LINK, hours: 72 });
     case 'password_reset':
