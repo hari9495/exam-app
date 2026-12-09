@@ -5,6 +5,10 @@
 // Part 3: the drawn "Run erasure" (type the reference to confirm) for the second person, never the handler; a legal hold
 // on the person says so instead; the erasure log reads what was erased and what is kept, why and until when. Someone
 // with no sign-in confirms with a one-time code to the contact on record (answer 3208).
+// Part 4: a nominee (matching the nominee on record) or a representative asks for someone who died or cannot act: the
+// handler checks the proof, a nominee reads back a code, and a second person with the approve key confirms. A grievance
+// is answered in words (the person reads it with the Data Protection Board line). A candidate's request links to their
+// Hire record, where the data rights actions carry it out (answer 3173).
 import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { ObjectHeader, Card, FillBody, FillPage } from '../../components/shell';
@@ -38,6 +42,20 @@ export interface LiveDsarRow {
   assignee: string | null;
   /** employee, former_employee, offer (a pre-boarding hire) or candidate. */
   principalKind: string;
+  /** Part 4: a nominee or a representative asks for the person. */
+  askedBy?: 'nominee' | 'representative' | null;
+}
+/** Part 4: who asks for the person, and where the two checks (and a nominee's code) stand. */
+export interface LiveDsarOnBehalf {
+  askedBy: 'nominee' | 'representative';
+  name: string;
+  relation: string;
+  contact: string | null;
+  proof: { by: string | null; at: string } | null;
+  /** Nominee only: whether they read back the code sent to the nominee's contact on record. */
+  nomineeCode: boolean | null;
+  secondBy: string | null;
+  canSecondCheck: boolean;
 }
 export interface LiveDsarRecord extends LiveDsarRow {
   version: number;
@@ -57,6 +75,11 @@ export interface LiveDsarRecord extends LiveDsarRow {
   identityCode?: { email: string | null; phone: string | null } | null;
   /** A former employee or pre-boarding hire has no sign-in: the officer downloads the answer to hand it over. */
   canDownloadAnswer: boolean;
+  onBehalf?: LiveDsarOnBehalf | null;
+  /** Part 4: a grievance's answer once it is ready. */
+  reply?: { text: string; board: string } | null;
+  /** A candidate's request: their Hire record carries out the data rights (answer 3173). */
+  candidateId?: string | null;
   activity: { id: string; action: string; actor: string; at: string }[];
 }
 export interface LiveDsarInput {
@@ -66,6 +89,12 @@ export interface LiveDsarInput {
   candidateId?: string;
   kind: string;
   note?: string;
+  /** Part 4: someone asking for the person; a nominee must match the nominee on record. */
+  askedBy?: 'nominee' | 'representative';
+  askerName?: string;
+  askerRelation?: string;
+  askerEmail?: string;
+  askerPhone?: string;
 }
 export interface LiveDsar {
   state: 'ready' | 'loading' | 'error' | 'no-access';
@@ -88,7 +117,12 @@ export interface LiveDsar {
   /** The officer's download of the answer (a former employee's or pre-boarding hire's). */
   onDownloadAnswer?: (format: 'pdf' | 'json') => Promise<void>;
   onExtend?: (reason: string) => Promise<void>;
-  onReady?: () => Promise<void>;
+  /** A grievance's answer is required (the person reads it with the Data Protection Board line). */
+  onReady?: (reply?: string) => Promise<void>;
+  /** Part 4 (answer 3168): the second person accepts a nominee's or representative's request. */
+  onSecondCheck?: () => Promise<void>;
+  /** Answer 3173: the candidate's Hire record. */
+  hireHref?: (candidateId: string) => string;
   onClose?: () => Promise<void>;
   onRefuse?: (reason: string) => Promise<void>;
   /** Part 3: the second person runs the erasure. */
@@ -148,7 +182,12 @@ const ACTIVITY: Record<string, string> = {
   'privacy.request.closed': 'closed the request',
   'privacy.request.erased': 'ran the erasure',
   'privacy.request.identity_code_sent': 'sent a one-time code',
+  'privacy.request.proof_checked': 'checked the proof documents',
+  'privacy.request.nominee_code_checked': "checked the nominee's code",
+  'privacy.request.answer_downloaded': 'downloaded the answer to hand over',
 };
+const ASKED_BY: Record<string, string> = { nominee: 'their nominee', representative: 'a representative' };
+const kindOf = (r: { kind: string; askedBy?: string | null }) => `${DSAR_KIND[r.kind] ?? r.kind}${r.askedBy ? ` · by ${ASKED_BY[r.askedBy]}` : ''}`;
 
 const date = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00`);
 function Sla({ r, today }: { r: LiveDsarRow; today: string }) {
@@ -162,11 +201,22 @@ function LogDialog({ live, onOpenChange }: { live: LiveDsar; onOpenChange: (o: b
   const [person, setPerson] = useState<string | null>(null);
   const [kind, setKind] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const [by, setBy] = useState<'self' | 'nominee' | 'representative'>('self');
+  const [asker, setAsker] = useState({ name: '', relation: '', email: '', phone: '' });
   const { run, busy, error } = useRun();
-  const early = useTooEarly([...(!person ? [{ fieldId: 'dl-person', message: 'Choose whose request it is.' }] : []), ...(!kind ? [{ fieldId: 'dl-kind', message: 'Choose what they ask for.' }] : [])]);
   const who = live.people?.find((p) => p.id === person);
+  const onBehalf = by !== 'self';
+  const early = useTooEarly([
+    ...(!person ? [{ fieldId: 'dl-person', message: 'Choose whose request it is.' }] : []),
+    ...(!kind ? [{ fieldId: 'dl-kind', message: 'Choose what they ask for.' }] : []),
+    ...(onBehalf && asker.name.trim().length < 2 ? [{ fieldId: 'dl-asker', message: 'Enter the name of the person asking.' }] : []),
+    ...(onBehalf && asker.relation.trim().length < 2 ? [{ fieldId: 'dl-relation', message: 'Enter how they are related.' }] : []),
+    ...(by === 'nominee' && !asker.email.trim() && !asker.phone.trim() ? [{ fieldId: 'dl-email', message: 'Enter the email or phone they gave, to match the nominee on record.' }] : []),
+  ]);
   const key = who?.kind === 'offer' ? 'preboardingId' : who?.kind === 'candidate' ? 'candidateId' : 'employeeId';
-  const send = () => !early.stop() && void run('log', async () => (await live.onLog?.({ [key]: person!, kind: kind!, ...(note.trim() ? { note: note.trim() } : {}) }), onOpenChange(false)));
+  const extra = onBehalf ? { askedBy: by, askerName: asker.name.trim(), askerRelation: asker.relation.trim(), ...(asker.email.trim() ? { askerEmail: asker.email.trim() } : {}), ...(asker.phone.trim() ? { askerPhone: asker.phone.trim() } : {}) } : {};
+  const send = () => !early.stop() && void run('log', async () => (await live.onLog?.({ [key]: person!, kind: kind!, ...(note.trim() ? { note: note.trim() } : {}), ...extra }), onOpenChange(false)));
+  const set = (k: keyof typeof asker) => (v: string) => setAsker((a) => ({ ...a, [k]: v }));
   return (
     <Dialog
       open
@@ -187,9 +237,42 @@ function LogDialog({ live, onOpenChange }: { live: LiveDsar; onOpenChange: (o: b
         <FormField id="dl-person" label="Whose data" required error={early.errorOf('dl-person')}>
           <PersonPicker aria-label="Whose data" people={(live.people ?? []).map((p) => ({ id: p.id, name: p.name, role: PRINCIPAL[p.kind] ?? p.kind }))} value={person} onChange={setPerson} onSearchChange={live.onSearchPeople} />
         </FormField>
+        <Segment
+          label="Who asks"
+          options={[
+            { value: 'self', label: 'The person' },
+            { value: 'nominee', label: 'Their nominee' },
+            { value: 'representative', label: 'A representative' },
+          ]}
+          value={by}
+          onChange={(v) => (setBy(v), v !== 'self' && kind && !['access', 'erasure'].includes(kind) && setKind(null))}
+        />
+        {onBehalf && (
+          <InlineAlert tone="info" title={by === 'nominee' ? 'For someone who died or cannot act' : 'For someone who died or cannot act, with no nominee'}>
+            {by === 'nominee'
+              ? 'The name, relation and email or phone must match the nominee on record. The nominee reads back a code sent to their own contact on record, you check the proof (a death or medical certificate), and a second person confirms.'
+              : 'You check their proof (a death or medical certificate and that they may act), and a second person with the approve key confirms.'}
+          </InlineAlert>
+        )}
         <FormField id="dl-kind" label="They ask for" required error={early.errorOf('dl-kind')}>
-          <Select aria-label="They ask for" options={['access', 'correction', 'erasure', 'consent_withdrawal', 'grievance'].map((k) => ({ value: k, label: DSAR_KIND[k]! }))} value={kind} onChange={setKind} />
+          <Select aria-label="They ask for" options={(onBehalf ? ['access', 'erasure'] : ['access', 'correction', 'erasure', 'consent_withdrawal', 'grievance']).map((k) => ({ value: k, label: DSAR_KIND[k]! }))} value={kind} onChange={setKind} />
         </FormField>
+        {onBehalf && (
+          <div className="yx-plt-grid" data-cols="2">
+            <FormField id="dl-asker" label="Name of the person asking" required error={early.errorOf('dl-asker')}>
+              <TextField value={asker.name} onChange={set('name')} maxLength={100} />
+            </FormField>
+            <FormField id="dl-relation" label="Relation" required error={early.errorOf('dl-relation')}>
+              <TextField value={asker.relation} onChange={set('relation')} maxLength={40} />
+            </FormField>
+            <FormField id="dl-email" label="Their email" error={early.errorOf('dl-email')}>
+              <TextField value={asker.email} onChange={set('email')} maxLength={200} />
+            </FormField>
+            <FormField id="dl-phone" label="Their phone">
+              <TextField value={asker.phone} onChange={set('phone')} maxLength={20} />
+            </FormField>
+          </div>
+        )}
         <FormField id="dl-note" label="What they wrote" helper="Kept sealed; only people who handle requests read it.">
           <TextArea rows={3} value={note} onChange={setNote} maxLength={2000} />
         </FormField>
@@ -316,11 +399,43 @@ function CodeDialog({ to, onSend, onCheck, onOpenChange }: { to: { email: string
   );
 }
 
+/** Part 4: a grievance is answered in words; the person reads it with the line naming the Data Protection Board. */
+function ReplyDialog({ refNo, onSave, onOpenChange }: { refNo: string; onSave: (reply: string) => Promise<void>; onOpenChange: (o: boolean) => void }) {
+  const [text, setText] = useState('');
+  const { run, busy, error } = useRun();
+  const early = useTooEarly(text.trim().length < 10 ? [{ fieldId: 'dr-reply', message: 'Write the answer (at least 10 characters).' }] : []);
+  const save = () => !early.stop() && void run('reply', async () => (await onSave(text.trim()), onOpenChange(false)));
+  return (
+    <Dialog
+      open
+      onOpenChange={onOpenChange}
+      title={`Answer the complaint ${refNo}`}
+      size="md"
+      footer={
+        <>
+          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button variant="primary" loading={busy === 'reply'} onClick={save}>
+            Send answer
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-plt-stack">
+        <p>What you found and what you did. The person reads it signed in, with a line telling them they may complain to the Data Protection Board of India.</p>
+        <FormField id="dr-reply" label="Answer" required error={early.errorOf('dr-reply')}>
+          <TextArea rows={5} value={text} onChange={setText} maxLength={4000} />
+        </FormField>
+        {error && <InlineAlert tone="danger" title="Not sent">{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
 function LiveList({ live }: { live: LiveDsar }) {
   const [logging, setLogging] = useState(false);
   const cols: TableColumn<LiveDsarRow>[] = [
     { key: 'ref', header: 'Reference', type: 'id', value: (r) => r.ref },
-    { key: 'type', header: 'Request', value: (r) => DSAR_KIND[r.kind] ?? r.kind },
+    { key: 'type', header: 'Request', value: (r) => kindOf(r) },
     { key: 'principal', header: 'Data principal', type: 'person', value: (r) => r.principal, person: (r) => ({ name: r.principal, secondary: PRINCIPAL[r.principalKind] ?? 'Employee' }) },
     { key: 'channel', header: 'Channel', value: (r) => CHANNEL[r.channel] ?? r.channel },
     { key: 'received', header: 'Received', type: 'date', value: (r) => new Date(r.receivedAt) },
@@ -364,7 +479,8 @@ function LiveList({ live }: { live: LiveDsar }) {
 }
 
 function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
-  const [open, setOpen] = useState<null | { item: string } | 'extend' | 'refuse' | 'erase' | 'code'>(null);
+  const [open, setOpen] = useState<null | { item: string } | 'extend' | 'refuse' | 'erase' | 'code' | 'reply'>(null);
+  const ob = r.onBehalf;
   const [runNote, setRunNote] = useState(false);
   const { run, busy, error } = useRun();
   const act = (key: string, fn?: () => Promise<void>) => fn && <Button key={key} loading={busy === key} onClick={() => void run(key, fn)}>{LABEL[key]}</Button>;
@@ -379,14 +495,14 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
       {/* Rule 1278 x 635: the header and its actions stay put; the modules, the erasure log and the activity scroll inside. */}
       <FillPage>
       <ObjectHeader
-        name={`${r.ref} · ${DSAR_KIND[r.kind] ?? r.kind} request`}
+        name={`${r.ref} · ${kindOf(r)}`}
         icon={ShieldCheck}
         secondary={`${r.principal} · ${PRINCIPAL[r.principalKind] ?? 'Employee'} · via ${CHANNEL[r.channel] ?? r.channel}`}
         status={<Sla r={r} today={live.today} />}
         facts={[
           { label: 'Received', value: formatDate(new Date(r.receivedAt)) },
           { label: 'Due', value: r.dueOn ? `${formatDate(date(r.dueOn))}${r.extendedTo ? ' (extended once)' : ''}` : 'When identity is verified' },
-          { label: 'Identity', value: r.identity ? `${IDENTITY[r.identity.method] ?? r.identity.method}${r.identity.by ? ` · ${r.identity.by}` : ''}` : r.principalKind === 'employee' ? 'Waiting for the person to confirm' : canCode ? 'Send a code to their contact, or check documents' : 'Check their documents' },
+          { label: 'Identity', value: r.identity ? `${IDENTITY[r.identity.method] ?? r.identity.method}${r.identity.by ? ` · ${r.identity.by}` : ''}${ob?.secondBy ? ` and ${ob.secondBy}` : ''}` : ob ? 'Two people check the proof' : r.principalKind === 'employee' ? 'Waiting for the person to confirm' : r.principalKind === 'candidate' ? 'Waiting for the code they were sent' : canCode ? 'Send a code to their contact, or check documents' : 'Check their documents' },
           { label: 'Assigned to', value: r.assignee ?? 'Not assigned' },
         ]}
         actions={
@@ -394,11 +510,21 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
             {live.onBack && <Button onClick={live.onBack}>All requests</Button>}
             {r.status !== 'closed' && !r.assignee && act('take', live.onTake)}
             {canCode && <Button onClick={() => setOpen('code')}>Send a code</Button>}
-            {r.status === 'verifying_identity' && act('identity', live.onIdentity)}
+            {r.status === 'verifying_identity' && !(ob?.proof) && !(r.principalKind === 'candidate' && r.channel === 'candidate_portal') && act('identity', live.onIdentity)}
+            {ob?.canSecondCheck && live.onSecondCheck && (
+              <Button variant="primary" loading={busy === 'second'} onClick={() => void run('second', live.onSecondCheck!)}>
+                Confirm as second person
+              </Button>
+            )}
+            {r.candidateId && live.hireHref && (
+              <Button asChild>
+                <a href={live.hireHref(r.candidateId)}>Open in Hire</a>
+              </Button>
+            )}
             {working && !r.extendedTo && live.onExtend && <Button onClick={() => setOpen('extend')}>Extend once</Button>}
             {r.canRefuse && live.onRefuse && <Button variant="danger" onClick={() => setOpen('refuse')}>Refuse</Button>}
             {r.erasure?.canRun && live.onErase && <Button variant="primary" onClick={() => setOpen('erase')}>Run erasure</Button>}
-            {working && live.onReady && <Button variant={r.erasure?.canRun ? 'secondary' : 'primary'} loading={busy === 'ready'} onClick={() => void run('ready', live.onReady!)}>Mark answer ready</Button>}
+            {working && live.onReady && <Button variant={r.erasure?.canRun ? 'secondary' : 'primary'} loading={busy === 'ready'} onClick={() => (r.kind === 'grievance' ? setOpen('reply') : void run('ready', () => live.onReady!()))}>{r.kind === 'grievance' ? 'Write the answer' : 'Mark answer ready'}</Button>}
             {r.canDownloadAnswer && live.onDownloadAnswer && <Button loading={busy === 'download'} onClick={() => void run('download', () => live.onDownloadAnswer!('pdf'))}>Download answer</Button>}
             {r.status === 'response_ready' && live.onClose && <Button variant="primary" loading={busy === 'close'} onClick={() => void run('close', live.onClose!)}>Close request</Button>}
           </>
@@ -418,6 +544,41 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
           <Card title="What they asked">
             <p>{r.note}</p>
           </Card>
+        )}
+        {ob && (
+          <Card title={`Asked by ${ASKED_BY[ob.askedBy]}`}>
+            <p>
+              {ob.name} · {ob.relation}
+              {ob.contact ? ` · ${ob.contact}` : ''}
+            </p>
+            <SetupChecklist
+              title="Checks before anything is collected"
+              defaultShowDone
+              sections={[
+                {
+                  id: 'checks',
+                  title: 'Checks',
+                  tasks: [
+                    ...(ob.askedBy === 'nominee' ? [{ id: 'match', title: 'Matches the nominee on record', description: 'Name, relation and email or phone.', status: 'done' as const }] : []),
+                    ...(ob.nomineeCode !== null ? [{ id: 'code', title: "Code read back to the nominee's contact on record", description: ob.nomineeCode ? 'Read back.' : 'Use Send a code.', status: ob.nomineeCode ? ('done' as const) : ('todo' as const) }] : []),
+                    { id: 'proof', title: 'Proof documents checked', description: ob.proof ? `${ob.proof.by ?? 'Someone'} · ${formatDate(new Date(ob.proof.at))}` : 'A death or medical certificate, and that they may act.', status: ob.proof ? 'done' : 'todo' },
+                    { id: 'second', title: 'Confirmed by a second person', description: ob.secondBy ?? 'Someone with the approve key who did not check the documents.', status: ob.secondBy ? 'done' : 'todo' },
+                  ],
+                },
+              ]}
+            />
+          </Card>
+        )}
+        {r.reply && (
+          <Card title="The answer to the complaint">
+            <p>{r.reply.text}</p>
+            <p className="yx-plt-muted">{r.reply.board}</p>
+          </Card>
+        )}
+        {r.principalKind === 'candidate' && r.status !== 'closed' && (
+          <InlineAlert tone="info" title="Carried out in Hire">
+            A candidate's copy, consent withdrawal, anonymisation and legal hold are the data rights actions on their Hire record. Mark each module here when done.
+          </InlineAlert>
         )}
         {r.status === 'closed' && r.outcome === 'refused' && <InlineAlert tone="warning" title="Refused">{REFUSAL_OPTIONS.find((o) => o.value === r.refusalReason)?.label ?? r.refusalReason}</InlineAlert>}
         {r.erasure?.hold && (
@@ -454,6 +615,7 @@ function LiveRecord({ live, r }: { live: LiveDsar; r: LiveDsarRecord }) {
       </FillBody>
       </FillPage>
       {item && live.onItem && <ItemDialog title={MODULE[item.module] ?? item.module} correct={item.action === 'correct'} onSave={(s, why, fixed) => live.onItem!(item.id, s, why, fixed)} onOpenChange={(o) => !o && setOpen(null)} />}
+      {open === 'reply' && live.onReady && <ReplyDialog refNo={r.ref} onSave={live.onReady} onOpenChange={(o) => !o && setOpen(null)} />}
       {open === 'extend' && live.onExtend && <ChoiceDialog title="Extend the due date once" intro="Once only, by the same number of days and never past the legal limit. The person is told the new date." label="Reason" options={EXTENSION_OPTIONS} confirm="Extend" onSave={live.onExtend} onOpenChange={(o) => !o && setOpen(null)} />}
       {open === 'code' && canCode && <CodeDialog to={r.identityCode!} onSend={live.onSendCode!} onCheck={live.onCheckCode!} onOpenChange={(o) => !o && setOpen(null)} />}
       {open === 'erase' && live.onErase && (

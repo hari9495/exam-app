@@ -7,7 +7,8 @@ import { Text } from '../../components/foundations';
 import './platform.css';
 
 export interface HomeReminder {
-  kind: 'sent_back' | 'review' | 'tax_declarations' | 'tax_proofs' | 'tax_regime' | 'survey';
+  /** data_requests: DSAR part 4 (section 3.3), overdue data requests for their handlers. */
+  kind: 'sent_back' | 'review' | 'tax_declarations' | 'tax_proofs' | 'tax_regime' | 'survey' | 'data_requests';
   id: string;
   title: string;
   body: string;
@@ -15,7 +16,7 @@ export interface HomeReminder {
   closesOn: string | null;
 }
 
-const ACTION: Record<HomeReminder['kind'], string> = { sent_back: 'Open my requests', review: 'Open the review', tax_declarations: 'Declare now', tax_proofs: 'Upload proofs', tax_regime: 'Choose the regime', survey: 'Take the survey' };
+const ACTION: Record<HomeReminder['kind'], string> = { sent_back: 'Open my requests', review: 'Open the review', tax_declarations: 'Declare now', tax_proofs: 'Upload proofs', tax_regime: 'Choose the regime', survey: 'Take the survey', data_requests: 'Open data requests' };
 
 export function HomeReminderCards({ cards, onDismiss }: { cards: HomeReminder[]; onDismiss?: (id: string) => void }) {
   if (!cards.length) return null;

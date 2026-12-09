@@ -207,3 +207,43 @@ describe('Candidate pages outside the app (decision 10)', () => {
     expect(onBook).toHaveBeenCalledWith(INTERVIEW_SELF_BOOK.selfBook.available[2]);
   });
 });
+
+describe('Candidate page · your data (DSAR part 4)', () => {
+  const base = { onSaveDetails: vi.fn(async () => undefined), onUploadResume: vi.fn(async () => undefined), onQuickApply: vi.fn(async () => undefined), interviewHref: (t: string) => t, offerHref: (t: string) => t };
+  const dr = () => ({
+    enabled: true,
+    officerContact: null,
+    requests: [] as { id: string; ref: string; kind: string; status: string; outcome: string | null; receivedAt: string; dueOn: string | null; canConfirm: boolean; reply: null }[],
+    onAsk: vi.fn(async () => ({ id: 'd1', sentTo: 'a•••@mail.test' })),
+    onSendCode: vi.fn(async () => ({ sentTo: 'a•••@mail.test' })),
+    onConfirm: vi.fn(async () => undefined),
+  });
+
+  it('asks (a choice first), then the emailed code (6 digits first) confirms it', async () => {
+    const d = dr();
+    wrap(<CandidatePortalScreen brand={CAND_BRAND} state="ready" portal={CAND_PORTAL} live={{ ...base, dataRequests: d }} />);
+    await ue.click(screen.getByRole('button', { name: 'Make a data request' }));
+    let dialog = await screen.findByRole('dialog');
+    await ue.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(d.onAsk).not.toHaveBeenCalled();
+    expect(within(dialog).getByText('Choose what you are asking for.')).toBeInTheDocument();
+    await ue.click(within(dialog).getByRole('combobox', { name: 'I am asking for' }));
+    await ue.click(await screen.findByRole('option', { name: 'A copy of my data' }));
+    await ue.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(d.onAsk).toHaveBeenCalledWith({ kind: 'access' });
+    dialog = await screen.findByRole('dialog', { name: 'Confirm it is you' });
+    expect(within(dialog).getByText(/a•••@mail.test/)).toBeInTheDocument();
+    await ue.click(within(dialog).getByRole('button', { name: 'Confirm request' }));
+    expect(d.onConfirm).not.toHaveBeenCalled();
+    expect(within(dialog).getByText('Enter the 6-digit code from your email.')).toBeInTheDocument();
+  });
+
+  it('switched off: where to write instead, no request button; no card without the live part', () => {
+    const { unmount } = wrap(<CandidatePortalScreen brand={CAND_BRAND} state="ready" portal={CAND_PORTAL} live={{ ...base, dataRequests: { ...dr(), enabled: false, officerContact: 'privacy@kaveri.test' } }} />);
+    expect(screen.getByText(/privacy@kaveri.test/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Make a data request' })).not.toBeInTheDocument();
+    unmount();
+    wrap(<CandidatePortalScreen brand={CAND_BRAND} state="ready" portal={CAND_PORTAL} live={base} />);
+    expect(screen.queryByText('Your data')).not.toBeInTheDocument();
+  });
+});
