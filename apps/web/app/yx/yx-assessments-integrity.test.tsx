@@ -51,6 +51,7 @@ beforeEach(() => {
     if (path === '/asmt/integrity-reports/exam-1')
       return { test: { id: 'exam-1', title: 'Campus aptitude 2026' }, attempts: 3, minSame: 5, clusters: [{ id: 'CL-01', who: ['Rahul Deshpande', 'Harish Gowda'], same: 5, timing: 'Started within 4 min', incident: 'Not raised' }], sizes: [], pairs: [], agreement: { weeks: [], target: 0.7, markers: [], doubleMarked: 0 } };
     if (path === '/asmt/live/exam-1/frames') return [{ attemptId: 'att-1', url: 'https://blob.test/att-1.jpg', at: '2026-11-17T08:20:00.000Z' }];
+    if (path.startsWith('/rbac/me/permissions')) return [];
     if (path === '/attempts/att-1/messages') return [{ id: 'm1', fromCandidate: true, body: 'Sorry, fixed now.', sentAt: '2026-11-17T08:24:00.000Z', readAt: null }];
     return {};
   });
