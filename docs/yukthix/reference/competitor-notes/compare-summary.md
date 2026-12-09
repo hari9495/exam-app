@@ -1359,3 +1359,4 @@ Design note: `proctoring-design.md` (docs/yukthix-portals-design). 10 answers we
 - 3211: everything still branded Prudent Hire / Prudent Consulting in the app (root title, candidate header fallback, old sign-in and get-started, error and not-found pages, StaffSidebar mark, job-feed publisher) becomes YukthiX. Founder: "yes make YukthiX".
 - 3212: on dark backgrounds the logo is the all-white version (letters, X and dot white): kit Logo tone="inverse". Founder: "in the black background make it white letters".
 - 3213: approve the three W-020 email-link page drafts (consent guardian/sourced, survey, unsubscribe; story 'W-020 · Email-link pages'): wire them live and drop the DRAFT label. Founder: "yes looks right".
+- 3214: Home keeps the designed layout: the whole page moves together; each column shows its top few items with a "See all" link, no separately scrolling columns (fits the no-page-scroll rule). Founder: "i am also 2" (9 Dec 2026).
