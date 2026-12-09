@@ -38,8 +38,12 @@ Other builders are working in parallel on other families. **Only create or edit 
     - `npx vitest run src/components/<your-family>.test.tsx`
     - `node scripts/check-tokens.mjs` — fix every line that names your files.
     Do NOT start Storybook (the lead has it running on port 6006; it hot-reloads your stories).
-13. Keep it lean: no speculative props, no abstractions with one use. But every behaviour listed in your assignment must work.
-14. **Time box: aim to finish within ~40 minutes.** If something is blocked, finish everything else and state what's missing.
+13. **Cite the design decision (founder answer 3216).** A commit that adds a component export, a drawn prop or a `.yx-` class
+    in `src/components` names its approval in the message: `answer NNNN` (a recorded founder answer) or an existing design ID
+    (`§N` in DESIGN-SYSTEM.md, or a screen ID like PLT-01). Adding the section to DESIGN-SYSTEM.md in the same commit does not
+    count. Refactors that draw nothing new use the trailer `kit-ok: <reason>`. Check with `node scripts/kit-design-guard.mjs`.
+14. Keep it lean: no speculative props, no abstractions with one use. But every behaviour listed in your assignment must work.
+15. **Time box: aim to finish within ~40 minutes.** If something is blocked, finish everything else and state what's missing.
 
 ## Report (your final message)
 - Files created.
