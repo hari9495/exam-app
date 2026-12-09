@@ -58,6 +58,7 @@ export function testRows(page: ExamListPage | undefined): import('@yukthix/ui/as
 /** GET /exams/:examId/candidates/:candidateId/report, as the score report needs it. */
 export interface CandidateDetailResponse {
   candidateName: string;
+  attemptId: string | null;
   status: string;
   score: number | null;
   maxScore: number | null;

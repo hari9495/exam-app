@@ -85,6 +85,15 @@ describe('BarChart', () => {
     expect(screen.getByText('Loading Headcount')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'View as table' })).toBeNull();
   });
+
+  // Answer 3218 (W-022d): a 0 % score is a score, so a chart with a fixed top draws it; without one all-zero stays empty.
+  it('with a fixed max, all-zero values are drawn at 0; without it they are "No data"', () => {
+    const { rerender } = render(<BarChart title="Sections" orientation="horizontal" categories={['Java']} series={[{ name: 'Score %', values: [0] }]} max={100} />);
+    expect(screen.queryByText('No data for this period.')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Java: 0' })).toBeInTheDocument();
+    rerender(<BarChart title="Sections" orientation="horizontal" categories={['Java']} series={[{ name: 'Score %', values: [0] }]} />);
+    expect(screen.getByText('No data for this period.')).toBeInTheDocument();
+  });
 });
 
 describe('other charts', () => {
