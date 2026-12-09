@@ -2,10 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { PracticeStep } from '../components/PracticeStep';
 import { FaceEnrolmentStep, EnrolmentPolicy, FaceEnrolmentPayload } from '../components/FaceEnrolmentStep';
 import { useAskForHelp, useAttemptQuery, useCandidateHelp, useFaceEnrolment, useReuseOffer, useStartAttempt } from '../../../lib/hooks/useAttempt';
-import { CandidateFrame, ConsentScreen, ReadyToStartScreen, approvedForYou, type LiveConsent, type LiveReadyToStart, type ManualIdentityCheck } from '@yukthix/ui/assessments';
+import { CandidateFrame, ConsentScreen, PracticeScreen, ReadyToStartScreen, approvedForYou, type LiveConsent, type LiveReadyToStart, type ManualIdentityCheck } from '@yukthix/ui/assessments';
 import { isAttemptStarted } from '../../../lib/types';
 import { useToast } from '../../../components/ui';
 import { useCandidateAuth } from '../../../lib/candidate-auth-context';
@@ -24,9 +23,9 @@ export default function CandidateWelcomePage() {
   const askForHelp = useAskForHelp();
   const { toast } = useToast();
   const [cameraStatus, setCameraStatus] = useState<'idle' | 'checking' | 'granted' | 'denied'>('idle');
-  // AS-4a part 2 (answer 2201): practice, then the designed consent (PRC-24), then the designed selfie (PRC-25) when a
-  // photo check applies, then the start card.
-  const [step, setStep] = useState<'practice' | 'consent' | 'identity' | 'start'>('practice');
+  // AS-4a part 2 (answer 2201): the designed consent (PRC-24), then the designed selfie (PRC-25) when a photo check
+  // applies, then the start card. Answer 3215: practice is optional, from the start card, and comes back to it.
+  const [step, setStep] = useState<'practice' | 'consent' | 'identity' | 'start'>('consent');
   const [declined, setDeclined] = useState(false);
   const [multiMonitorBlocked, setMultiMonitorBlocked] = useState(false);
   const [screenShareUnsupported, setScreenShareUnsupported] = useState(false);
@@ -77,14 +76,8 @@ export default function CandidateWelcomePage() {
     onAsk: () => askForHelp.mutateAsync({ kinds: ['identity'], extraTimePercent: null, note: null, evidence: null }),
   };
 
-  if (step === 'practice') {
-    return (
-      // The practice step has no screen design of its own (W-020): it sits in the candidate frame like every step.
-      <CandidateFrame company={current.organizationName ?? ''} user={current.candidateName}>
-        <PracticeStep onDone={() => setStep('consent')} />
-      </CandidateFrame>
-    );
-  }
+  // Answer 3215: nothing on the practice screen reaches the server (no attempt, no answers, no timer).
+  if (step === 'practice') return <PracticeScreen live={{ companyName: current.organizationName ?? '', candidateName: current.candidateName, onDone: () => setStep('start') }} />;
 
   if (step === 'consent') {
     const consent: LiveConsent = {
@@ -243,6 +236,7 @@ export default function CandidateWelcomePage() {
     onPhoto: faceVerificationRequired && faceStatus === 'pending' && !manualCheckApproved ? () => setStep('consent') : undefined,
     onAccommodation: () => router.push('/accommodation'),
     onReadiness: () => router.push('/readiness'),
+    onPractice: () => setStep('practice'),
     onMyTests: () => router.push('/my-tests'),
     // faceEnrolment.isPending matters because the enrolment POST runs AFTER start resolves: without it the button
     // re-enables mid-flight and a second click would try to start the attempt all over again.

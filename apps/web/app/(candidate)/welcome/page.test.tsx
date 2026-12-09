@@ -28,24 +28,13 @@ jest.mock('../../../components/ui', () => {
   const actual = jest.requireActual('../../../components/ui');
   return { ...actual, useToast: () => ({ toast: mockToast }) };
 });
-jest.mock('@monaco-editor/react', () => ({
-  __esModule: true,
-  default: ({ defaultValue }: { defaultValue?: string }) => (
-    <textarea aria-label="code-editor" defaultValue={defaultValue} />
-  ),
-  loader: { config: jest.fn() },
-}));
 
 function mockCameraGranted() {
   const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop: jest.fn() }] });
   Object.defineProperty(global.navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true });
 }
 
-async function skipPracticeOnly() {
-  await userEvent.click(screen.getByRole('button', { name: /skip practice/i }));
-}
-
-// Answer 2201: consent is the designed step (PRC-24) after practice. Ticks what it asks for and agrees.
+// Answer 2201: consent is the designed step (PRC-24), the first on /welcome (practice is optional, answer 3215). Ticks what it asks for and agrees.
 async function agreeConsent({ face = false }: { face?: boolean } = {}) {
   await userEvent.click(screen.getByRole('checkbox', { name: /camera, screen and activity recording/i }));
   if (face) await userEvent.click(screen.getByRole('checkbox', { name: /face checks/i }));
@@ -53,11 +42,6 @@ async function agreeConsent({ face = false }: { face?: boolean } = {}) {
   await userEvent.click(screen.getByRole('button', { name: 'Agree and continue' }));
 }
 
-/** Practice skipped and consent given: the start card. */
-async function skipPractice() {
-  await skipPracticeOnly();
-  await agreeConsent();
-}
 
 describe('CandidateWelcomePage', () => {
   const push = jest.fn();
@@ -86,7 +70,7 @@ describe('CandidateWelcomePage', () => {
     push.mockClear();
     window.history.replaceState(null, '', '/welcome?retake=1');
     const r2 = render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     expect(push).not.toHaveBeenCalledWith('/reuse');
     r2.unmount();
     (useReuseOffer as jest.Mock).mockReturnValue({ data: { offer: null, reused: { takenAt: '2026-06-12T00:00:00Z' } } });
@@ -102,7 +86,6 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPracticeOnly();
 
     expect(screen.getByRole('heading', { name: 'What we record and why' })).toBeInTheDocument();
     expect(screen.getByText('Tab switches, leaving full screen, copy and paste, right-click, developer tools')).toBeInTheDocument();
@@ -122,7 +105,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.getByText(/Hi Ada Lovelace/)).toBeInTheDocument();
   });
@@ -137,7 +120,7 @@ describe('CandidateWelcomePage', () => {
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
@@ -158,7 +141,7 @@ describe('CandidateWelcomePage', () => {
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
@@ -227,7 +210,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.getByText(/opens on/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start test' })).not.toBeInTheDocument();
@@ -249,7 +232,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.getByText(/window has closed/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start test' })).not.toBeInTheDocument();
@@ -272,7 +255,7 @@ describe('CandidateWelcomePage', () => {
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
 
     expect(await screen.findByRole('button', { name: 'Start test' })).toBeInTheDocument();
@@ -291,7 +274,7 @@ describe('CandidateWelcomePage', () => {
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
 
     expect(await screen.findByRole('button', { name: 'Start test' })).toBeInTheDocument();
@@ -307,7 +290,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.queryByRole('button', { name: /start test/i })).not.toBeInTheDocument();
     const enableButton = screen.getByRole('button', { name: /turn on camera/i });
@@ -327,7 +310,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: /turn on camera/i }));
 
     expect(await screen.findByText('Camera blocked')).toBeInTheDocument();
@@ -344,7 +327,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
 
     expect(await screen.findByRole('img', { name: 'Your camera: Camera on' })).toBeInTheDocument();
@@ -359,7 +342,6 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPracticeOnly();
     await userEvent.click(screen.getByRole('checkbox', { name: /i have closed all other applications/i }));
 
     // No disabled confirm button: pressing it says what is missing, on the box, and moves focus there.
@@ -379,7 +361,6 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPracticeOnly();
     expect(screen.getByRole('checkbox', { name: 'I agree to screen and activity recording for this test' })).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: /camera/i })).not.toBeInTheDocument();
   });
@@ -392,7 +373,6 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPracticeOnly();
     await userEvent.click(screen.getByRole('button', { name: 'Say no and see my options' }));
 
     expect(screen.getByText(/cannot be taken without the recording/)).toBeInTheDocument();
@@ -414,7 +394,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(await screen.findByText('Safe Exam Browser required')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /download the configuration/i })).toBeInTheDocument();
@@ -430,7 +410,6 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPracticeOnly();
     // Only the recording consent -- not the apps-closed attestation.
     await userEvent.click(screen.getByRole('checkbox', { name: /camera, screen and activity recording/i }));
 
@@ -448,7 +427,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
 
     expect(await screen.findByRole('button', { name: 'Start test' })).toBeEnabled();
@@ -465,7 +444,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.getByText('Aptitude')).toBeInTheDocument();
     expect(screen.getByText('5 questions')).toBeInTheDocument();
@@ -485,7 +464,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.getAllByText('1 question')).toHaveLength(2);
   });
@@ -505,7 +484,7 @@ describe('CandidateWelcomePage', () => {
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
@@ -524,7 +503,7 @@ describe('CandidateWelcomePage', () => {
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
     expect(mutateAsync).not.toHaveBeenCalled();
@@ -545,7 +524,7 @@ describe('CandidateWelcomePage', () => {
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
@@ -569,7 +548,7 @@ describe('CandidateWelcomePage', () => {
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
@@ -595,7 +574,7 @@ describe('CandidateWelcomePage', () => {
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
@@ -626,7 +605,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
@@ -651,7 +630,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
     await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
@@ -678,7 +657,6 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     const { rerender } = render(<CandidateWelcomePage />);
-    await skipPracticeOnly();
 
     expect(screen.getByText('Screenshots of your whole screen about every minute, and when a rule is broken')).toBeInTheDocument();
     expect(screen.getByText(/checked by an AI model from Anthropic \(United States\)\. A person reviews every flag/)).toBeInTheDocument();
@@ -715,7 +693,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.queryByRole('button', { name: /turn on camera/i })).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
@@ -750,7 +728,6 @@ describe('CandidateWelcomePage', () => {
     // The photo is optional under this policy: consent to the recording, but not to face checks.
     async function declineThePhoto() {
       render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       await agreeConsent({ face: false });
     }
 
@@ -820,7 +797,6 @@ describe('CandidateWelcomePage', () => {
       (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
       render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       // Without the face checks the test cannot start: Agree waits for them.
       await userEvent.click(screen.getByRole('checkbox', { name: /camera, screen and activity recording/i }));
       await userEvent.click(screen.getByRole('checkbox', { name: /i have closed all other applications/i }));
@@ -840,14 +816,12 @@ describe('CandidateWelcomePage', () => {
       const ask = jest.fn().mockResolvedValue({});
       (useAskForHelp as jest.Mock).mockReturnValue({ mutateAsync: ask });
       const { unmount } = render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       await userEvent.click(screen.getByRole('button', { name: 'Say no and see my options' }));
       await userEvent.click(screen.getByRole('button', { name: 'Ask for a manual identity check' }));
       expect(ask).toHaveBeenCalledWith({ kinds: ['identity'], extraTimePercent: null, note: null, evidence: null });
       unmount();
       (useCandidateHelp as jest.Mock).mockReturnValue({ data: { request: { kinds: ['identity'], status: 'pending', approvedKinds: [] }, approved: [], extraTimePercent: 0 } });
       render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       await userEvent.click(screen.getByRole('button', { name: 'Say no and see my options' }));
       expect(screen.getByText('You asked for a manual identity check')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Ask for a manual identity check' })).not.toBeInTheDocument();
@@ -857,7 +831,6 @@ describe('CandidateWelcomePage', () => {
       mockFaceExam('require_enrolment');
       (useCandidateHelp as jest.Mock).mockReturnValue({ data: { request: null, approved: ['identity', 'reader'], extraTimePercent: 0 } });
       render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       // No face checks to agree to: the approved manual check replaces the photo.
       expect(screen.getByText('A manual identity check was approved for you')).toBeInTheDocument();
       expect(screen.queryByRole('checkbox', { name: /face checks/i })).not.toBeInTheDocument();
@@ -872,7 +845,6 @@ describe('CandidateWelcomePage', () => {
       (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
       Object.defineProperty(global.navigator, 'mediaDevices', { value: { getUserMedia: jest.fn(() => new Promise(() => undefined)) }, configurable: true });
       render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       await agreeConsent({ face: true });
 
       expect(screen.getByRole('heading', { name: 'Check your identity' })).toBeInTheDocument();
@@ -913,7 +885,6 @@ describe('CandidateWelcomePage', () => {
       (useFaceEnrolment as jest.Mock).mockReturnValue({ mutateAsync: enrol, isPending: false });
 
       render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       expect(screen.queryByRole('checkbox', { name: /face checks/i })).not.toBeInTheDocument();
       await agreeConsent();
       expect(screen.queryByRole('heading', { name: 'Check your identity' })).not.toBeInTheDocument();
@@ -921,6 +892,61 @@ describe('CandidateWelcomePage', () => {
 
       await waitFor(() => expect(push).toHaveBeenCalledWith('/exam'));
       expect(enrol).not.toHaveBeenCalled();
+    });
+  });
+  // Answer 3215: practice is optional, from the start card; nothing on it reaches the server, and both ways out come back.
+  describe('practice', () => {
+    const data = { candidateName: 'Ada', organizationName: 'Kaveri Foods', exam: { title: 'Java', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: false, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] };
+    let start: jest.Mock;
+    let enrol: jest.Mock;
+    const realFetch = global.fetch;
+    beforeEach(() => {
+      start = jest.fn();
+      enrol = jest.fn();
+      global.fetch = jest.fn() as unknown as typeof fetch;
+      (useAttemptQuery as jest.Mock).mockReturnValue({ data, isLoading: false });
+      (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: start, mutate: start, isPending: false });
+      (useFaceEnrolment as jest.Mock).mockReturnValue({ mutateAsync: enrol, isPending: false });
+    });
+    afterEach(() => {
+      global.fetch = realFetch;
+    });
+    const noServerCalls = () => {
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+      expect(enrol).not.toHaveBeenCalled();
+      expect(push).not.toHaveBeenCalled();
+    };
+
+    it('opens from the start card, answers, marks and moves, then Continue comes back ready to start, with no attempt or answer sent', async () => {
+      render(<CandidateWelcomePage />);
+      // Not forced: consent is first, practice is not on the way.
+      expect(screen.queryByRole('button', { name: /skip practice/i })).not.toBeInTheDocument();
+      await agreeConsent();
+      await userEvent.click(await screen.findByRole('button', { name: 'Try the practice test' }));
+      expect(screen.getByRole('heading', { name: 'Practice before your test' })).toBeInTheDocument();
+      expect(screen.queryByText(/DRAFT/)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('radio', { name: 'True' }));
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Mark for review' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+      const q2 = screen.getByRole('article', { name: 'Question 2' });
+      expect(q2).toHaveClass('yx-question');
+      await userEvent.type(screen.getByRole('textbox', { name: /code/i }), 'x');
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Mark for review' }));
+      expect(screen.getByRole('checkbox', { name: 'Mark for review' })).toBeChecked();
+      await userEvent.click(screen.getByRole('button', { name: 'Continue to the test' }));
+      expect(await screen.findByRole('button', { name: 'Start test' })).toBeInTheDocument();
+      noServerCalls();
+    });
+
+    it('Skip practice comes back to the same place, ready to start, with nothing sent', async () => {
+      render(<CandidateWelcomePage />);
+      await agreeConsent();
+      await userEvent.click(await screen.findByRole('button', { name: 'Try the practice test' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Skip practice' }));
+      expect(await screen.findByRole('button', { name: 'Start test' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Practice before your test' })).not.toBeInTheDocument();
+      noServerCalls();
     });
   });
 });

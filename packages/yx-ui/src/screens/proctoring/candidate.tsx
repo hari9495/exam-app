@@ -180,6 +180,8 @@ export interface LiveReadyToStart {
   onPhoto?: () => void;
   onAccommodation: () => void;
   onReadiness: () => void;
+  /** Answer 3215: two practice questions on this computer, nothing sent; back here when done. */
+  onPractice?: () => void;
   onMyTests: () => void;
   starting: boolean;
   onStart: () => void;
@@ -203,6 +205,7 @@ const READY_SAMPLE: LiveReadyToStart = {
   seb: null,
   onAccommodation: () => undefined,
   onReadiness: () => undefined,
+  onPractice: () => undefined,
   onMyTests: () => undefined,
   starting: false,
   onStart: () => undefined,
@@ -343,6 +346,13 @@ function LiveReadyToStartScreen({ live }: { live: LiveReadyToStart }) {
               )}
             </>
           )}
+          {/* Answer 3215: beside Start, so it adds no height to the page. */}
+          {live.onPractice && (
+            <div className="yx-prc-stack">
+              <p className="yx-prc-small yx-prc-muted">Two practice questions to try the screen. Nothing is scored or saved.</p>
+              <Button onClick={live.onPractice}>Try the practice test</Button>
+            </div>
+          )}
         </aside>
       </div>
     </CandidateFrame>
@@ -416,6 +426,78 @@ function SampleReadiness({ state = 'issues' }: { state?: ReadinessState }) {
           )}
         </>
       )}
+    </CandidateFrame>
+  );
+}
+
+/* ------------------------------------------------------------------ PRC-22 · Practice (answer 3215) */
+
+/** Answer 3215: two questions to try the screen. Nothing leaves this page: no attempt, no answers saved, no timer. */
+export interface LivePractice {
+  companyName: string;
+  candidateName: string;
+  /** Skip practice and Continue to the test both come back here: ready to start. */
+  onDone: () => void;
+}
+
+const PRACTICE_STARTER = `function sum(a, b) {
+  // try it out: this isn't scored
+  return a + b;
+}`;
+
+/** PRC-22 practice, built from the runner's own question card and code answer so it looks like the test. */
+export function PracticeScreen({ live, start = 0 }: { live: LivePractice; start?: 0 | 1 }) {
+  const [q, setQ] = useState<0 | 1>(start);
+  const [answer, setAnswer] = useState<string[]>([]);
+  const [marked, setMarked] = useState<[boolean, boolean]>([false, false]);
+  const [code, setCode] = useState(PRACTICE_STARTER);
+  const mark = (i: 0 | 1) => (m: boolean) => setMarked((x) => (i === 0 ? [m, x[1]] : [x[0], m]));
+  return (
+    <CandidateFrame company={live.companyName} user={live.candidateName}>
+      <div className="yx-prc-facets">
+        <aside className="yx-prc-stack">
+          <Heading level={1}>Practice before your test</Heading>
+          <p className="yx-prc-p">Two questions to try the screen: choose an answer, mark a question for review, move between questions, and type code.</p>
+          <p className="yx-prc-muted">Nothing here is scored or saved, and the timer has not started.</p>
+          <Button onClick={live.onDone}>Skip practice</Button>
+        </aside>
+        {q === 0 ? (
+          <QuestionCard
+            number={1}
+            total={2}
+            marks="practice"
+            question="7 + 5 = 12. True or false?"
+            kind="single"
+            options={['True', 'False'].map((o) => ({ id: o, label: o }))}
+            value={answer}
+            onChange={setAnswer}
+            markedForReview={marked[0]}
+            onMarkedForReviewChange={mark(0)}
+            onNext={() => setQ(1)}
+          />
+        ) : (
+          // The same white card as question 1, with the code editor in place of the options.
+          <article className="yx-question" aria-label="Question 2">
+            <fieldset className="yx-question__set">
+              <legend className="yx-question__legend">
+                <span className="yx-question__meta">Question 2 of 2 · practice · Code</span>
+                <span className="yx-question__text">Write a one-line fix for this function (optional). The real test has a Run button to try your code.</span>
+              </legend>
+              {/* Six lines, so the whole question fits the laptop screen without a page scroll. */}
+              <CodeAnswer language="JavaScript" value={code} onChange={setCode} rows={6} />
+            </fieldset>
+            <div className="yx-question__foot">
+              <Checkbox label="Mark for review" checked={marked[1]} onChange={mark(1)} />
+              <div className="yx-question__nav">
+                <Button onClick={() => setQ(0)}>Previous</Button>
+                <Button variant="primary" onClick={live.onDone}>
+                  Continue to the test
+                </Button>
+              </div>
+            </div>
+          </article>
+        )}
+      </div>
     </CandidateFrame>
   );
 }

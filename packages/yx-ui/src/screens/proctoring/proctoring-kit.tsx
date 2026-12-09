@@ -506,7 +506,7 @@ export interface CodeTestResult {
   detail?: string;
 }
 /** Plain monospace editor with line numbers and a test-results panel. Hidden tests never show input or output. */
-export function CodeAnswer({ language, value, onChange, results, running, onRun, runs }: { language: string; value: string; onChange: (v: string) => void; results?: CodeTestResult[]; running?: boolean; onRun?: () => void; runs?: number }) {
+export function CodeAnswer({ language, value, onChange, results, running, onRun, runs, rows = 10 }: { language: string; value: string; onChange: (v: string) => void; results?: CodeTestResult[]; running?: boolean; onRun?: () => void; runs?: number; rows?: number }) {
   const lines = value.split('\n').length;
   return (
     <div className="yx-code">
@@ -522,7 +522,7 @@ export function CodeAnswer({ language, value, onChange, results, running, onRun,
         <pre className="yx-code__gutter" aria-hidden="true">
           {Array.from({ length: lines }, (_, i) => i + 1).join('\n')}
         </pre>
-        <textarea className="yx-code__area" value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} aria-label={`Code editor, ${language}`} rows={Math.max(10, lines)} />
+        <textarea className="yx-code__area" value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} aria-label={`Code editor, ${language}`} rows={Math.max(rows, lines)} />
       </div>
       {results && (
         <div className="yx-code__results" aria-live="polite">
