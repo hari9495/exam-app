@@ -1,6 +1,7 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
+import { useEffect } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { HelpDrawer, ToursPanel, WhatsNewDrawer, WhatsNewSheet, type KbSuggestion, type MyTicketRow, type PublicBanner, type RaiseDesk } from '@yukthix/ui/desk';
 import { apiFetch } from '../../../lib/api-client';
 import { useAuth } from '../../../lib/auth-context';
@@ -31,6 +32,15 @@ export function DeskHelp({ open, onOpenChange }: { open: boolean; onOpenChange: 
   // chat under 768px. Left out for staff and while acting.
   const ask = useAskYukthixWindow(phone);
   const assistant = useAskYukthixTab(open, phone, () => (onOpenChange(false), ask.open()));
+  // Part 3: a chat app's card links here with ?ask=1 (it decides nothing): Ask YukthiX opens on its prepared card.
+  const fromChat = useSearchParams()?.get('ask') === '1';
+  const openAsk = ask.open;
+  useEffect(() => {
+    if (!fromChat || phone === null) return;
+    // The phone's chat is the drawer's tab; at desk widths the window, once the API says it is on.
+    if (phone) onOpenChange(true);
+    else if (ask.on) openAsk();
+  }, [fromChat, phone, ask.on]); // eslint-disable-line react-hooks/exhaustive-deps -- once per arrival from a chat link
   const write = useDeskWrite();
   const { accessToken } = useAuth();
   // The API takes letters, digits, - . / _ and spaces, up to 100.
@@ -40,7 +50,7 @@ export function DeskHelp({ open, onOpenChange }: { open: boolean; onOpenChange: 
       {ask.window}
       {open && (
         <HelpDrawer
-          key={`${desks.data ? 'ready' : 'loading'}-${page.data ? 'page' : 'no-page'}`}
+          key={`${desks.data ? 'ready' : 'loading'}-${page.data ? 'page' : 'no-page'}${fromChat && assistant ? '-ask' : ''}`}
           open
           onOpenChange={onOpenChange}
           desks={desks.data ?? []}
@@ -52,6 +62,7 @@ export function DeskHelp({ open, onOpenChange }: { open: boolean; onOpenChange: 
           onSuggest={(q) => apiFetch(`/desk/my/kb/suggest?q=${encodeURIComponent(q)}&from=drawer`, {}, accessToken ?? undefined) as Promise<KbSuggestion[]>}
           articleHref={(a) => a.href ?? `/yx/desk/help?article=${a.number}`}
           pageHelp={pageHelp}
+          defaultTab={fromChat && assistant ? 'assistant' : undefined}
           assistant={assistant ?? undefined}
           whatsNew={news?.entries.length ? phone ? <WhatsNewSheet live={news} /> : <WhatsNewDrawer live={news} /> : undefined}
           tours={tours ? <ToursPanel live={{ ...tours, onStart: (id, step) => (onOpenChange(false), tours.onStart(id, step)) }} /> : undefined}

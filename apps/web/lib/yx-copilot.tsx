@@ -13,7 +13,7 @@ import { useAuth } from './auth-context';
  * review, answer 2132; the feature request hand-off, answer 2105). Never asked while acting for someone (the API answers
  * 403 then anyway, and to YukthiX staff).
  */
-function useCopilotQuery(enabled: boolean) {
+function useCopilotQuery(enabled: boolean, channel: 'web' | 'phone') {
   const { accessToken, actingSuperAdmin, impersonating } = useAuth();
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -24,7 +24,8 @@ function useCopilotQuery(enabled: boolean) {
     <Copilot
       state={state}
       window={window}
-      onAsk={(question, conversationId) => call('/copilot/ask', 'POST', { question, ...(conversationId ? { conversationId } : {}) })}
+      // Part 3: the phone's chat (the Help drawer under 768px) is the Mobile channel in the agent actions log.
+      onAsk={(question, conversationId) => call('/copilot/ask', 'POST', { question, channel, ...(conversationId ? { conversationId } : {}) })}
       // Part 2: the person's own Confirm, Cancel or Edit of a prepared action (the API runs it as them, once).
       onProposal={(id, how) => call<CopilotProposalView>(`/copilot/proposals/${encodeURIComponent(id)}/${how}`, 'POST')}
       onOpen={(href) => router.push(href)}
@@ -45,7 +46,7 @@ function useCopilotQuery(enabled: boolean) {
  */
 export function useAskYukthixWindow(phone: boolean | null) {
   const [open, setOpen] = useState(false);
-  const { on, q, copilot } = useCopilotQuery(phone === false);
+  const { on, q, copilot } = useCopilotQuery(phone === false, 'web');
   return { on, open: () => setOpen(true), window: on && phone === false ? copilot(q.data!, { open, onOpenChange: setOpen }) : null };
 }
 
@@ -54,7 +55,7 @@ export function useAskYukthixWindow(phone: boolean | null) {
  * chat itself. Null (no tab) while it is off for the person, for staff and while acting.
  */
 export function useAskYukthixTab(open: boolean, phone: boolean | null, openWindow: () => void) {
-  const { on, q, copilot } = useCopilotQuery(open);
+  const { on, q, copilot } = useCopilotQuery(open, phone ? 'phone' : 'web');
   if (!on || phone === null) return null;
   return phone ? copilot(q.data!) : <AskYukthixOpen onOpen={openWindow} />;
 }
