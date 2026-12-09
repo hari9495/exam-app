@@ -472,7 +472,7 @@ function PortalBody({ portal, live }: { portal: CandidatePortalView; live?: Live
   };
 
   return (
-    <>
+    <div className="yx-ps-portal">
       <section className="yx-ps-hero">
         <h1>Your applications</h1>
         <p>
@@ -593,7 +593,7 @@ function PortalBody({ portal, live }: { portal: CandidatePortalView; live?: Live
           </Card>
         </div>
       </div>
-    </>
+    </div>
   );
 }
 

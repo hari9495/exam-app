@@ -665,7 +665,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
           const isEditing = editing?.id === id && editing.key === c.key;
           const primary = c.key === firstKey;
           return (
-            <td key={c.key} data-col={c.key} data-label={c.header} data-type={c.type} data-align={alignOf(c)} data-frozen={primary || undefined} style={stickyStyle(c)}>
+            <td key={c.key} data-col={c.key} data-label={c.header} data-type={c.type} data-align={alignOf(c)} data-frozen={primary || undefined} data-no-text={cellText(c, row) === '' || undefined} style={stickyStyle(c)}>
               {cards && primary && selectable && !blocked && <span className="yx-table__card-select" data-no-row-click>{select}</span>}
               {isEditing ? (
                 <EditCell
