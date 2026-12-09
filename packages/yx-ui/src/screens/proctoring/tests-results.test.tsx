@@ -59,6 +59,19 @@ describe('Results tab on a test page (answer 2437)', () => {
     expect((await screen.findAllByText('Released 2 results')).length).toBeGreaterThan(0);
   });
 
+  // A hold must hold (coordinator, 9 Dec 2026): held results are passed by, and the done message says how many.
+  it('says how many held results were not released; with only held ones waiting, nothing is released', async () => {
+    const onRelease = vi.fn().mockResolvedValueOnce({ released: 2, held: 3 }).mockResolvedValueOnce({ released: 0, held: 1 });
+    wrap(<TestBuilderScreen live={liveBuilder({ test: published, tab: 'results', results: liveResults({ onRelease }) })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Release results' }));
+    expect(await screen.findByText(/except results on hold or still under integrity review/)).toBeTruthy();
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Release' }));
+    expect((await screen.findAllByText('Released 2 results. 3 held results were not released')).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Release results' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Release' }));
+    expect((await screen.findAllByText('Nothing released. 1 held result was not released')).length).toBeGreaterThan(0);
+  });
+
   it('no Release button for people who cannot release, or when results go out on their own', () => {
     const { unmount } = wrap(<TestBuilderScreen live={liveBuilder({ test: published, tab: 'results', results: liveResults({ onRelease: undefined }) })} />);
     expect(screen.queryByRole('button', { name: 'Release results' })).toBeNull();

@@ -31,7 +31,7 @@ export function useTestResults(examId: string | null, enabled: boolean, canRelea
       const { blob, filename } = await apiFetchBlob(`/exams/${on}/results/export?${q}`, {}, accessToken ?? undefined);
       saveBlob(blob, filename ?? `test-results.${format}`);
     },
-    onRelease: canRelease ? (notify) => write<{ released: number }>('POST', `/exams/${on}/results/release`, { notify }) : undefined,
+    onRelease: canRelease ? (notify) => write<{ released: number; held: number }>('POST', `/exams/${on}/results/release`, { notify }) : undefined,
     onCompare: async (ids): Promise<CompareResult[]> => {
       const list = (await apiFetch(`/exams/${on}/candidates/compare?invitationIds=${ids.join(',')}`, {}, accessToken ?? undefined)) as Compared[];
       return list.map((c) => ({

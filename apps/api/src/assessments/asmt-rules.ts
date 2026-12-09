@@ -130,6 +130,18 @@ export function notOnHold(now: Date) {
   };
 }
 
+/**
+ * Coordinator, 9 Dec 2026 (a hold must hold): an attempt's integrity outcome is not final while its incident is open or in
+ * second review, while an appeal is open, or while a verdict's appeal window has not closed (the same rule as notOnHold,
+ * read on one row). A whole-test release passes such a result by.
+ */
+export function integrityPending(incident: { status: string; appealClosesAt: Date | null; appeal: { status: string } | null } | null, now: Date): boolean {
+  if (!incident) return false;
+  if (incident.status !== 'decided') return true;
+  if (incident.appeal) return incident.appeal.status === 'open';
+  return incident.appealClosesAt !== null && incident.appealClosesAt > now;
+}
+
 /** Each company's retention in days (companies that never set it keep the default, 30). */
 export async function retentionByCompany(tx: Tx): Promise<Map<string, number>> {
   const rows = await tx.setting.findMany({ where: { key: RETENTION_KEY, scopeType: 'tenant' }, select: { organizationId: true, value: true } });

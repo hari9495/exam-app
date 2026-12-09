@@ -69,8 +69,8 @@ describe('W-022d one candidate: release, hold and the certificate', () => {
     }
   });
 
-  /** A published one-question test with these settings; one candidate answers (right or not) and submits. */
-  const attempt = async (settings: object, answerRight: boolean) => {
+  /** A published one-question test with these settings. */
+  const publishedTest = async (settings: object) => {
     const title = `W022d ${++n}`;
     const id = (await A.post('/exams', { title }).expect(201)).body.id as string;
     const section = (await A.post(`/exams/${id}/sections`, { title: 'Only' }).expect(201)).body.id as string;
@@ -78,6 +78,10 @@ describe('W-022d one candidate: release, hold and the certificate', () => {
     await A.put(`/exams/${id}/sections/${section}/questions`, { questionIds: [q] }).expect(200);
     await A.patch(`/exams/${id}`, { title, ...settings }).expect(200);
     await A.post(`/exams/${id}/publish`).expect(201);
+    return id;
+  };
+  /** One candidate takes the test, answers (right or not) and submits. */
+  const take = async (id: string, answerRight: boolean) => {
     const cand = (await A.post('/candidates', { email: `c${++n}@w022d-${run}.test`, name: `Candidate ${n}` }).expect(201)).body.id as string;
     const token = (await A.post(`/exams/${id}/invitations`, { candidateIds: [cand] }).expect(201)).body.created[0].token as string;
     const ct = (await request(runtime).post('/api/v1/candidate-auth/redeem').send({ token }).expect(200)).body.accessToken as string;
@@ -91,6 +95,7 @@ describe('W-022d one candidate: release, hold and the certificate', () => {
     await request(runtime).post('/api/v1/attempt/submit').set('Authorization', `Bearer ${ct}`).expect(201);
     return { exam: id, cand, attempt: started };
   };
+  const attempt = async (settings: object, answerRight: boolean) => take(await publishedTest(settings), answerRight);
   const report = async (a: { exam: string; cand: string }) => (await A.get(`/exams/${a.exam}/candidates/${a.cand}/report`).expect(200)).body;
 
   it('holds one released result and releases it again (the second factor asked for first); another company can do neither', async () => {
@@ -121,6 +126,25 @@ describe('W-022d one candidate: release, hold and the certificate', () => {
     await A.get(`/attempts/${fail.attempt}/certificate`).expect(403);
     const off = await attempt({ passCriteriaPercent: 50, certificatesEnabled: false }, true);
     await A.get(`/attempts/${off.attempt}/certificate`).expect(400);
+  });
+
+  // A hold must hold (coordinator, 9 Dec 2026).
+  it('a whole-test release passes by results held by hand or under integrity review and says how many; another company gets 404', async () => {
+    const exam = await publishedTest({ passCriteriaPercent: 50, resultsReleaseMode: 'manual' });
+    const byHand = await take(exam, true);
+    const review = await take(exam, true);
+    const free = await take(exam, true);
+    await A.post(`/attempts/${byHand.attempt}/results/hold`).expect(201);
+    await tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) => tx.integrityIncident.create({ data: { attemptId: review.attempt, level: 'review' } }));
+    await markSteppedUp(tenantPrisma, org.B.token);
+    await as('B').post(`/exams/${exam}/results/release`).expect(404);
+    await markSteppedUp(tenantPrisma, org.A.token);
+    expect((await A.post(`/exams/${exam}/results/release`).expect(201)).body).toEqual({ released: 1, held: 2 });
+    expect(await report(free)).toMatchObject({ released: true, releaseOverride: 'released' });
+    expect(await report(byHand)).toMatchObject({ released: false, releaseOverride: 'held' });
+    expect(await report(review)).toMatchObject({ released: false, releaseOverride: null });
+    // Released again with nothing new: the two held stay held, and nothing more is released.
+    expect((await A.post(`/exams/${exam}/results/release`).expect(201)).body).toEqual({ released: 0, held: 2 });
   });
 
   it('a 0 % attempt reports its sections at 0 marks out of the maximum (the chart draws 0, not "No data")', async () => {
