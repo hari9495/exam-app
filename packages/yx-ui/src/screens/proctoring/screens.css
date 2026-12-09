@@ -149,6 +149,8 @@
 /* W-020 follow-up (W-022 item 1: Ready to start too): the consent fits a laptop (1278 x 635) with no page scroll. The heading and Agree / Say no stay in
    view; the notice (what runs, how long it is kept) scrolls on its own, and the choices column only if it must.
    Below 1101 px wide or 560 px tall the columns stack and the page scrolls as usual (phones). */
+/* Leftover (a): the practice hint sits beside its button, so the camera-on aside fits a laptop; it wraps when narrow. */
+.yx-prc-ready__practice > p { flex: 1 1 10rem; margin: 0; }
 :is(.yx-prc-consent, .yx-prc-ready) { display: flex; flex-direction: column; gap: var(--yx-space-6); min-width: 0; }
 @media (min-width: 1101px) and (min-height: 560px) {
   .yx-portal:has(:is(.yx-prc-consent, .yx-prc-ready)) { height: 100vh; min-height: 0; }
@@ -157,5 +159,8 @@
   :is(.yx-prc-consent, .yx-prc-ready) > * { flex-shrink: 0; }
   :is(.yx-prc-consent, .yx-prc-ready) > .yx-prc-split { flex: 0 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
   .yx-prc-consent__text, :is(.yx-prc-consent, .yx-prc-ready) > .yx-prc-split > :is(aside, section) { min-height: 0; overflow: auto; }
+  /* Leftover (a): with the camera on, the aside holds the frame, Start and the practice test without scrolling. */
+  .yx-prc-ready > .yx-prc-split > aside > * { flex-shrink: 0; }
+  .yx-prc-ready .yx-cam[data-size="md"] { max-width: calc(var(--yx-space-16) * 4); }
   :is(.yx-prc-consent__text, .yx-prc-ready > .yx-prc-split > section):focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: var(--yx-focus-width); }
 }

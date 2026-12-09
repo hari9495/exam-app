@@ -193,3 +193,20 @@ export async function openOnPhone(page: Page, url: string): Promise<void> {
     await page.goto(url);
   }
 }
+
+/**
+ * Sets (or with null clears) a company-wide setting directly, for a spec that needs a company's choice; returns what
+ * was there so the spec puts it back. Stands in for HR changing it in Settings.
+ */
+export async function setCompanySetting(orgSlug: string, key: string, value: string | null): Promise<string | null> {
+  const rows = await db().$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.is_super_admin', 'on', true)`;
+    const org = (await tx.$queryRaw<{ id: string }[]>`SELECT id::text FROM organizations WHERE slug = ${orgSlug}`)[0]!.id;
+    const before = await tx.$queryRaw<{ value: unknown }[]>`SELECT value FROM settings WHERE organization_id = ${org}::uuid AND key = ${key} AND scope_type = 'tenant'`;
+    await tx.$executeRaw`DELETE FROM settings WHERE organization_id = ${org}::uuid AND key = ${key} AND scope_type = 'tenant'`;
+    if (value !== null) await tx.$executeRaw`INSERT INTO settings (organization_id, scope_type, scope_id, key, value) VALUES (${org}::uuid, 'tenant', ${org}::uuid, ${key}, to_jsonb(${value}::text))`;
+    return before;
+  });
+  const v = rows[0]?.value;
+  return v === undefined ? null : String(v);
+}

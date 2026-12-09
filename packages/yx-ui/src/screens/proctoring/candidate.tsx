@@ -350,7 +350,7 @@ function LiveReadyToStartScreen({ live }: { live: LiveReadyToStart }) {
           )}
           {/* Answer 3215: beside Start, so it adds no height to the page. */}
           {live.onPractice && (
-            <div className="yx-prc-stack">
+            <div className="yx-prc-row yx-prc-ready__practice" data-between>
               <p className="yx-prc-small yx-prc-muted">Two practice questions to try the screen. Nothing is scored or saved.</p>
               <Button onClick={live.onPractice}>Try the practice test</Button>
             </div>

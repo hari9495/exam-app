@@ -392,3 +392,15 @@ describe('W-022a drive plan: tests and sessions of a drive', () => {
     expect(screen.getByText('No sessions yet.')).toBeInTheDocument();
   });
 });
+
+describe('leftover (c): which tab a drive opens on', () => {
+  it('a drive with tests but no registrants opens on Tests and sessions', () => {
+    wrap(<CampusKitScreen live={liveCampus({ plan: livePlan(), registrants: [] })} />);
+    expect(screen.getByRole('tab', { name: /Tests and sessions/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('negative: a drive with registrants keeps opening on Registrants', () => {
+    wrap(<CampusKitScreen live={liveCampus({ plan: livePlan() })} />);
+    expect(screen.getByRole('tab', { name: /Registrants/ })).toHaveAttribute('aria-selected', 'true');
+  });
+});

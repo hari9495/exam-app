@@ -62,6 +62,8 @@ export function LiveConsoleLiveScreen({ live }: { live: LiveConsole }) {
   const [message, setMessage] = useState('');
   const [touched, setTouched] = useState(false);
   const [draft, setDraft] = useState('');
+  // Leftover (b): Send stays active; pressing it with nothing typed shows the field's error.
+  const [draftTried, setDraftTried] = useState(false);
   const [sent, setSent] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -142,7 +144,7 @@ export function LiveConsoleLiveScreen({ live }: { live: LiveConsole }) {
         <Drawer
           open
           size="lg"
-          onOpenChange={(o) => !o && setOpenId(null)}
+          onOpenChange={(o) => !o && (setOpenId(null), setDraftTried(false))}
           title={open.name}
           subtitle={`${open.question} · ${formatClock(open.secondsLeft)} left`}
           meta={<Badge tone={tileLevel(open) === 'high' ? 'danger' : tileLevel(open) === 'review' ? 'warning' : 'success'}>{tileLevel(open) === 'high' ? 'High concern' : tileLevel(open) === 'review' ? 'Review' : 'Clear'}</Badge>}
@@ -188,7 +190,7 @@ export function LiveConsoleLiveScreen({ live }: { live: LiveConsole }) {
                 <p className="yx-prc-muted">No flags so far.</p>
               )}
             </section>
-            <FormField label="Message to the candidate" helper="Shown to the candidate in the test">
+            <FormField label="Message to the candidate" helper="Shown to the candidate in the test" error={draftTried && !draft.trim() ? 'Type a message first.' : null}>
               <TextArea value={draft} onChange={setDraft} rows={2} maxLength={1000} />
             </FormField>
             {live.onThread ? (
@@ -211,12 +213,14 @@ export function LiveConsoleLiveScreen({ live }: { live: LiveConsole }) {
               <Button
                 icon={MessageSquare}
                 loading={busy && dialog === null}
-                disabled={!draft.trim()}
                 onClick={() => {
                   const text = draft.trim();
+                  setDraftTried(true);
+                  if (!text) return;
                   void run(() => live.onMessage(open.id, text), `Message sent to ${open.name}`).then(() => {
                     setSent((x) => [...x, text]);
                     setDraft('');
+                    setDraftTried(false);
                     void loadThread(open.id);
                   });
                 }}

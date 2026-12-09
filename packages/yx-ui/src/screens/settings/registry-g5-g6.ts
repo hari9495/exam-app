@@ -1364,6 +1364,7 @@ const assessments: SettingsPageDef = {
     {
       title: 'Delivery defaults',
       settings: [
+        { key: 'asmt.walkin_auto_list', label: 'List new drive tests on the walk-in page automatically', kind: 'toggle', value: false, helper: 'Off: a test added to a drive is reached only through the drive’s link until it is listed from its row. On: it shows on the public walk-in page straight away.', starter: true, scope: 'Company', synonyms: ['walk-in', 'drive', 'public page', 'listed'] },
         { key: 'asmt.delivery_mode', label: 'Scheduling', kind: 'radio', value: 'Window', options: ['Window', 'Slot booking'], starter: true, scope: 'Company', synonyms: ['slots', 'test window'] },
         { key: 'asmt.reschedules', label: 'Reschedules allowed', kind: 'number', value: 2, unit: 'times', min: 0, max: 5, starter: true, scope: 'Company' },
         { key: 'asmt.reschedule_cutoff', label: 'Reschedule until', kind: 'number', value: 24, unit: 'hours before the slot', min: 1, max: 72, starter: true, scope: INHERITED },

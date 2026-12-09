@@ -382,6 +382,8 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Question bank', key: 'asmt.packs', synonyms: ['question library', 'starter packs'] },
       { section: 'Question bank', key: 'asmt.item_stats.provisional_answers', synonyms: ['item analysis'] },
       { section: 'Test defaults', key: 'asmt.high_stakes', synonyms: ['approver', 'big test'] },
+      // Answer 3219: whether a test added to a drive is listed on the public walk-in page straight away.
+      { section: 'Delivery defaults', key: 'asmt.walkin_auto_list', synonyms: ['walk-in', 'drive', 'public page', 'listed'] },
       { section: 'Proctoring', key: 'asmt.proctor_mode', synonyms: ['proctoring', 'invigilation'] },
       // W-022b: who may excuse one candidate from proctoring in the live console.
       { section: 'Proctoring', key: 'asmt.bypass_who', synonyms: ['bypass proctoring', 'excuse', 'unblock'] },
