@@ -143,3 +143,19 @@ describe('PRC-19 AI suggestion per criterion', () => {
     expect(screen.getByText(/Suggested 6/)).toBeInTheDocument();
   });
 });
+
+describe('Fairness fits the laptop (FillPage, walk-through 9 Dec 2026)', () => {
+  it('the findings and cards scroll inside a region; the header stays', () => {
+    wrap(<FairnessScreen live={liveFairness()} />);
+    const body = screen.getByRole('region', { name: 'Fairness check' });
+    expect(body.parentElement).toHaveClass('yx-fill');
+    expect(within(body).getByText('Adverse impact (4/5ths rule)')).toBeTruthy();
+    expect(within(body).queryByRole('heading', { name: 'Fairness and validity' })).toBeNull();
+  });
+
+  it('negative: with no test yet it says so instead of Loading forever', () => {
+    wrap(<FairnessScreen live={liveFairness({ data: null, tests: [] })} />);
+    expect(screen.getByText('Pass rates by group show once a test has results.')).toBeTruthy();
+    expect(screen.queryByText('Loading…')).toBeNull();
+  });
+});

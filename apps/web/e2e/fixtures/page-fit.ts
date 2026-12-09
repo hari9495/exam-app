@@ -473,8 +473,6 @@ export const PAGE_FIT_STILL_TO_FIX: Record<'employee' | 'manager' | 'admin', str
     '/yx/expenses/reports',
     '/yx/expenses/to-pay',
     '/yx/hiring/approval-routes',
-    '/yx/hiring/assessments/fairness',
-    '/yx/hiring/assessments/questions',
     '/yx/hiring/costs',
     '/yx/hiring/dashboard',
     '/yx/hiring/interviews',
