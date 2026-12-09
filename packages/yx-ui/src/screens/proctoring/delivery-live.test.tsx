@@ -362,7 +362,7 @@ describe('PRC-07 extra time and upload-and-invite (answer 3218, W-022e)', () => 
     await ue.upload(fileInput(), csv());
     await ue.click(screen.getByRole('button', { name: 'Upload and invite' }));
     expect(onUploadInvite).toHaveBeenCalledWith('e2', expect.any(File));
-    expect((await screen.findAllByText('2 invited; 1 skipped; 1 rows not read')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('2 invited; 1 skipped; 1 row not read')).length).toBeGreaterThan(0);
     const list = screen.getByRole('list', { name: 'Not invited' });
     expect(within(list).getByText('Person 4 on the list: Missing last name')).toBeInTheDocument();
     expect(within(list).getByText('ravi@x.test: Already has an open invitation')).toBeInTheDocument();

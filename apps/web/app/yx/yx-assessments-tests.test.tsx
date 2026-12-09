@@ -184,6 +184,8 @@ it('under integrity review the score report links the incident and offers no Rel
   expect(push).toHaveBeenCalledWith('/yx/hiring/assessments/integrity/inc1');
   expect(screen.queryByRole('button', { name: 'Release result' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Hold result' })).toBeInTheDocument();
+  // The summary says the same as the banner, never the automated level.
+  expect(screen.getByText('Under review')).toBeInTheDocument();
 });
 
 it('negative: with no review open, the unreleased result offers Release and no review link', async () => {
@@ -195,6 +197,7 @@ it('negative: with no review open, the unreleased result offers Release and no r
   wrap(<YxScoreReportPage />);
   expect(await screen.findByRole('button', { name: 'Release result' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Open the review' })).toBeNull();
+  expect(screen.queryByText('Under review')).toBeNull();
 });
 
 it('negative: a results reader gets no actions; certificates off shows no download', async () => {

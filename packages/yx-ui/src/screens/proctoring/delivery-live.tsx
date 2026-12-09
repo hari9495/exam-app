@@ -209,7 +209,7 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
       if (await run('invite', async () => void (res = await live.onUploadInvite!(examId, file)))) {
         const r = res as UploadInviteOutcome | null;
         if (!r) return;
-        done(`${r.created} invited${r.skipped.length ? `; ${r.skipped.length} skipped` : ''}${r.errors.length ? `; ${r.errors.length} rows not read` : ''}`);
+        done(`${r.created} invited${r.skipped.length ? `; ${r.skipped.length} skipped` : ''}${r.errors.length ? `; ${r.errors.length} ${r.errors.length === 1 ? 'row' : 'rows'} not read` : ''}`);
         // Anything skipped or unread stays on screen so it can be fixed; a clean list closes the drawer.
         if (r.skipped.length || r.errors.length) setOutcome(r);
         else {
