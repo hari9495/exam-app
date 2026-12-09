@@ -63,7 +63,8 @@ export { CandidateFrame, CandidateLegalContext, type CandidateLegal } from './pr
 // AS-6 (PRC-19, answers 2019, 2165): marking and fairness.
 export { EvaluatorConsoleScreen, FairnessScreen } from './integrity';
 // Proctoring part 2 (PRC-12, PRC-15; answers 3189-3203): proctoring settings and the company's proctoring activity.
-export { CompanyAuditScreen, ProctoringSettingsScreen } from './live';
+export { CompanyAuditScreen, IdReviewQueueScreen, ProctoringSettingsScreen } from './live';
+export type { LiveIdReview, LiveIdReviewItem } from './id-review-live';
 export { PROCTORING_SETTING_KEYS, type LiveProctoringAudit, type LiveProctoringSettings } from './proctoring-admin-live';
 export type { FairnessData, FairnessRow, LiveEvaluator, LiveFairness, MarkStatus, MarkingItem } from './marking-live';
 // Answer 2234: the candidate's own Run output under the code editor on /exam.

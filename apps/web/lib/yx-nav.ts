@@ -512,6 +512,8 @@ export function buildNav(n: NavInput): NavArea[] {
             ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage', 'asmt.results.view'), L('asmt-fairness', 'Fairness', '/yx/hiring/assessments/fairness')),
             // Proctoring part 2 (PRC-12, PRC-15; answers 3189-3203): the company's proctoring defaults for the settings keys,
             // and the company's proctoring activity for the audit key.
+            // Proctoring part 3 (answer 3195): manual identity checks, for the people who proctor.
+            ...when(Boolean(n.assessments) && any('asmt.proctor', 'exam:manage'), L('asmt-id-review', 'ID review', '/yx/hiring/assessments/id-review')),
             ...when(Boolean(n.assessments) && any('assessments.settings.manage', 'org.settings.manage'), L('asmt-proctoring-settings', 'Proctoring settings', '/yx/hiring/assessments/proctoring-settings')),
             ...when(Boolean(n.assessments) && has('audit.view'), L('asmt-proctoring-activity', 'Proctoring activity', '/yx/hiring/assessments/proctoring-activity')),
           ]),

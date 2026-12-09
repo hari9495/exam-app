@@ -18,6 +18,7 @@ import { CameraFrame, FlagTimeline, IdCapture, IntegrityScoreCard, ProctorTile, 
 import { filterByRisk, integrityLevel, liveCapacity, proctorActionError, sortByConcern, type IntegrityLevel, type LiveTileData, tileLevel } from './proctoring-logic';
 import { EVENTS_SNEHA, SIGNALS_SNEHA, WEEK_DAYS, d } from './proctoring-data';
 import { LiveConsoleLiveScreen, type LiveConsole } from './live-console-live';
+import { LiveIdReviewQueueScreen, type LiveIdReview } from './id-review-live';
 import { LiveProctoringAuditScreen, LiveProctoringSettingsScreen, type LiveProctoringAudit, type LiveProctoringSettings } from './proctoring-admin-live';
 
 /* ================================================================== */
@@ -547,7 +548,13 @@ const ID_QUEUE = [
   { id: 'IDV-312', name: 'Revathi Murthy', doc: 'Admit card + institution-attested photo', masked: 'REG-7713', match: null, liveness: 'Passed', reason: 'No government ID: alternate path', waiting: '1 min' },
 ];
 
-export function IdReviewQueueScreen({ defaultId = 'IDV-310', decided }: { defaultId?: string; decided?: 'approved' | 'rejected' }) {
+type SampleIdReviewProps = { defaultId?: string; decided?: 'approved' | 'rejected' };
+/** PRC-24 ID review; with `live`, the company's queue (proctoring part 3, answers 3195, 3222). */
+export function IdReviewQueueScreen(props: SampleIdReviewProps | { live: LiveIdReview }) {
+  return 'live' in props ? <LiveIdReviewQueueScreen live={props.live} /> : <SampleIdReviewQueue {...props} />;
+}
+
+function SampleIdReviewQueue({ defaultId = 'IDV-310', decided }: SampleIdReviewProps) {
   const [sel, setSel] = useState(defaultId);
   const [reason, setReason] = useState('');
   const item = ID_QUEUE.find((x) => x.id === sel)!;

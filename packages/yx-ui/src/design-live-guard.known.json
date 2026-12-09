@@ -73,7 +73,6 @@
     "proctoring: CandidateAppScreen",
     "proctoring: CapacityPlannerScreen",
     "proctoring: DashboardBuilderScreen",
-    "proctoring: IdReviewQueueScreen",
     "proctoring: InvigilatorAppScreen",
     "proctoring: ProctorPlannerScreen",
     "proctoring: SlotCalendarScreen",

@@ -820,10 +820,23 @@ describe('CandidateWelcomePage', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Ask for a manual identity check' }));
       expect(ask).toHaveBeenCalledWith({ kinds: ['identity'], extraTimePercent: null, note: null, evidence: null });
       unmount();
-      (useCandidateHelp as jest.Mock).mockReturnValue({ data: { request: { kinds: ['identity'], status: 'pending', approvedKinds: [] }, approved: [], extraTimePercent: 0 } });
+      (useCandidateHelp as jest.Mock).mockReturnValue({ data: { request: null, approved: [], extraTimePercent: 0, identityCheck: 'asked' } });
       render(<CandidateWelcomePage />);
       await userEvent.click(screen.getByRole('button', { name: 'Say no and see my options' }));
-      expect(screen.getByText('You asked for a manual identity check')).toBeInTheDocument();
+      expect(screen.getByText('A proctor is checking your identity')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Ask for a manual identity check' })).not.toBeInTheDocument();
+    });
+
+    it('part 3: a check cleared in the ID review queue skips the photo; a refused one says so and keeps the photo check', async () => {
+      mockFaceExam('require_enrolment');
+      (useCandidateHelp as jest.Mock).mockReturnValue({ data: { request: null, approved: [], extraTimePercent: 0, identityCheck: 'cleared' } });
+      const { unmount } = render(<CandidateWelcomePage />);
+      expect(screen.getByText('A manual identity check was approved for you')).toBeInTheDocument();
+      unmount();
+      (useCandidateHelp as jest.Mock).mockReturnValue({ data: { request: null, approved: [], extraTimePercent: 0, identityCheck: 'refused' } });
+      render(<CandidateWelcomePage />);
+      await userEvent.click(screen.getByRole('button', { name: 'Say no and see my options' }));
+      expect(screen.getByText('Your identity could not be confirmed')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Ask for a manual identity check' })).not.toBeInTheDocument();
     });
 

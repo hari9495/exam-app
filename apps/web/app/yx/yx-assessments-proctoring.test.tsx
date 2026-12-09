@@ -7,6 +7,7 @@ import { useAuth } from '../../lib/auth-context';
 import { useYxPermissions } from '../../lib/yx-org';
 import YxProctoringSettingsPage from './(app)/hiring/assessments/proctoring-settings/page';
 import YxProctoringActivityPage from './(app)/hiring/assessments/proctoring-activity/page';
+import YxIdReviewPage from './(app)/hiring/assessments/id-review/page';
 
 jest.mock('next/navigation', () => ({ useRouter: jest.fn(), usePathname: jest.fn(), useSearchParams: jest.fn(), useParams: jest.fn() }));
 jest.mock('../../lib/api-client', () => ({ apiFetch: jest.fn(), apiFetchBlob: jest.fn(), API_BASE: '' }));
@@ -32,6 +33,7 @@ beforeEach(() => {
   (useAuth as jest.Mock).mockReturnValue({ accessToken: 'tok', impersonating: false, actingSuperAdmin: false });
   api.mockImplementation(async (path: string) => {
     if (path === '/org/settings') return { registry: REGISTRY, overrides: [{ key: 'asmt.retention', scopeType: 'tenant', value: '90' }, { key: 'asmt.proctor_mode', scopeType: 'location', value: 'open' }] };
+    if (path === '/asmt/id-reviews') return [{ id: 'r1', candidate: 'Asha Rao', test: 'Java L2', reason: 'Asked for a manual identity check', since: '2026-12-09T05:30:00.000Z', status: 'pending', proposal: null }];
     if (path.startsWith('/payroll/audit?area=proctoring')) return { entries: [{ id: 'e1', at: '2026-12-09T05:30:00.000Z', action: 'asmt.evidence.viewed', sentence: 'Priya viewed the evidence of an attempt', entityType: 'attempt', entityId: 'a1', actor: 'Priya Sharma', actorRole: null, details: null }], next: null };
     return {};
   });
@@ -76,5 +78,29 @@ describe('Proctoring activity page', () => {
     wrap(<YxProctoringActivityPage />);
     await screen.findByRole('table', { name: 'Proctoring actions' });
     expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
+  });
+});
+
+describe('ID review page (part 3)', () => {
+  it('a proctor clears a check with a reason through the queue route', async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.proctor']));
+    wrap(<YxIdReviewPage />);
+    const box = await screen.findByRole('region', { name: 'ID check for Asha Rao' });
+    await userEvent.type(within(box).getByRole('textbox'), 'Matched the admit card on video');
+    await userEvent.click(within(box).getByRole('button', { name: 'Clear identity' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/asmt/id-reviews/r1/clear', { method: 'POST', body: JSON.stringify({ reason: 'Matched the admit card on video' }) }, 'tok'));
+  });
+
+  it('negative: without the proctor key, or acting for someone, nothing can be decided', async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.results.view']));
+    const { unmount } = wrap(<YxIdReviewPage />);
+    await screen.findByRole('region', { name: 'ID check for Asha Rao' });
+    expect(screen.queryByRole('button', { name: 'Clear identity' })).toBeNull();
+    unmount();
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.proctor']));
+    (useAuth as jest.Mock).mockReturnValue({ accessToken: 'tok', impersonating: false, actingSuperAdmin: true });
+    wrap(<YxIdReviewPage />);
+    await screen.findByRole('region', { name: 'ID check for Asha Rao' });
+    expect(screen.queryByRole('button', { name: 'Propose refusal' })).toBeNull();
   });
 });
