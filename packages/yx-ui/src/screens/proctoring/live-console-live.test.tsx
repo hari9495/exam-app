@@ -158,3 +158,20 @@ describe('W-022b unblock and excuse from proctoring', () => {
     expect(screen.queryByRole('button', { name: 'Excuse from proctoring' })).not.toBeInTheDocument();
   });
 });
+
+describe('leftover (b): Send is never greyed out', () => {
+  it('negative: Send with nothing typed shows the field error and sends nothing; with text it sends', async () => {
+    const live = LIVE();
+    render(<LiveConsoleScreen tiles={[]} live={live} />);
+    await openTile('Sneha Iyer');
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send).toBeEnabled();
+    await ue.click(send);
+    expect(screen.getByText('Type a message first.')).toBeInTheDocument();
+    expect(live.onMessage).not.toHaveBeenCalled();
+    await ue.type(screen.getByLabelText(/Message to the candidate/), 'Please face the camera.');
+    expect(screen.queryByText('Type a message first.')).not.toBeInTheDocument();
+    await ue.click(send);
+    expect(live.onMessage).toHaveBeenCalledWith('a1', 'Please face the camera.');
+  });
+});
