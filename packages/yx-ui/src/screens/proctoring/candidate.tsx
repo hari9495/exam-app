@@ -14,7 +14,7 @@ import { Checkbox, RadioGroup, Switch } from '../../components/choice';
 import { FileUpload } from '../../components/upload';
 import { ConfirmDialog } from '../../components/overlay';
 import { Heading, Icon } from '../../components/foundations';
-import { ExamShell, QuestionCard, formatClock, type AutosaveStatus, type ExamQuestionState } from '../../components/exam';
+import { ExamShell, QuestionCard, formatClock, type AutosaveStatus, type ExamQuestionState, type Watched } from '../../components/exam';
 import { PageBanner } from '../../components/notify';
 import { PhoneFrame } from '../_kit/frames';
 import { COMPANY } from '../_kit/data';
@@ -966,12 +966,6 @@ export interface LiveRunnerPause {
   error?: string | null;
 }
 
-export interface Watched {
-  camera: boolean;
-  screen: boolean;
-  activity: boolean;
-}
-
 /** "Your camera and screen recording have stopped. ", naming only what this test turned on; empty when nothing was. */
 export function stoppedSentence(w: Watched | undefined): string {
   const parts = w ? [w.camera ? 'camera' : null, w.screen ? 'screen recording' : null, w.activity ? 'activity monitoring' : null].filter((x): x is string => x !== null) : [];
@@ -984,11 +978,8 @@ export interface LiveRunner {
   testName: string;
   candidateName: string;
   logo?: ReactNode;
-  proctored: boolean;
-  /** What this test turned on, so the submitted page names only what stopped (W-020 follow-up). */
+  /** What this test turns on: the header names only those, and the submitted page names only what stopped. */
   watched?: Watched;
-  /** What is watched, shown under the bar ("Camera on · Screen shared"). */
-  proctoringNote?: string;
   seconds: number;
   /** running; on the candidate's break; paused by the proctor or a check; submitted. */
   status: 'running' | 'break' | 'paused' | 'submitted';
@@ -1422,7 +1413,7 @@ function LiveTestRunnerScreen({ live }: { live: LiveRunner }) {
         onNavigate={live.onNavigate}
         onFinish={live.onFinish}
         logo={live.logo}
-        proctored={live.proctored}
+        proctoring={live.watched}
         onReview={(which) => {
           const first = live.questions.findIndex((x) => (which === 'review' ? x.markedForReview : !x.answered));
           if (first < 0) return;
@@ -1462,7 +1453,6 @@ function LiveTestRunnerScreen({ live }: { live: LiveRunner }) {
               )}
             </div>
           </div>
-          {live.proctoringNote && <p className="yx-prc-row yx-prc-small yx-prc-muted">{live.proctoringNote}</p>}
           {error && <InlineAlert tone="danger" title="That did not work">{error}</InlineAlert>}
           {live.notice && (
             <InlineAlert tone="warning" title={live.notice.title} actions={<Button size="sm" loading={live.notice.busy} onClick={live.notice.onAction}>{live.notice.actionLabel}</Button>}>
@@ -1663,7 +1653,7 @@ export function TestRunnerScreen({ view = 'mcq', conn = 'online', live }: { view
         onNavigate={setCurrent}
         onFinish={() => {}}
         logo={<strong>{COMPANY.shortName}</strong>}
-        proctored
+        proctoring={{ camera: true, screen: true, activity: true }}
         defaultFinishOpen={view === 'finish' || view === 'choice-finish'}
         onReview={() => {}}
         finishNote={choice ? choiceNote(placeSections(CHOICE_SECTIONS, sampleQuestions.map((x) => x.answered))) : undefined}

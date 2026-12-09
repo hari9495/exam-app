@@ -1244,6 +1244,34 @@ describe('CandidateExamPage', () => {
     });
   });
 
+  // The header names only what this test turns on; no line when nothing is.
+  describe('header proctoring line', () => {
+    const run = (p: { webcamEnabled: boolean; screenCaptureEnabled: boolean; enableAntiCheating: boolean }) => {
+      (useAttemptQuery as jest.Mock).mockReturnValue({
+        data: { ...attemptState, screenShareRequired: false, exam: { title: 'Test Exam', proctoring: { enforcement: 'block' as const, strikeLimit: 3, disabledSignals: [], ...p } } },
+        isError: false,
+      });
+      render(<CandidateExamPage />);
+      return document.querySelector('.yx-proctor-notice');
+    };
+
+    it.each([
+      ['camera only', { webcamEnabled: true, screenCaptureEnabled: false, enableAntiCheating: false }, 'Camera on', /Screen|proctored/],
+      ['screen only', { webcamEnabled: false, screenCaptureEnabled: true, enableAntiCheating: false }, 'Screen shared', /Camera|proctored/],
+      ['both', { webcamEnabled: true, screenCaptureEnabled: true, enableAntiCheating: true }, 'Camera on · Screen shared', /proctored/],
+      ['activity only', { webcamEnabled: false, screenCaptureEnabled: false, enableAntiCheating: true }, 'This test is proctored', /Camera|Screen/],
+    ])('%s: names only what is on', (_n, p, line, absent) => {
+      const notice = run(p);
+      expect(notice).toHaveTextContent(line);
+      expect(notice?.textContent).not.toMatch(absent);
+    });
+
+    it('negative: neither, and no activity watching: no proctoring line', () => {
+      expect(run({ webcamEnabled: false, screenCaptureEnabled: false, enableAntiCheating: false })).toBeNull();
+      expect(screen.getByText('What is 2 + 2?')).toBeInTheDocument();
+    });
+  });
+
   describe('screen sharing', () => {
     function attemptWithScreenCapture(overrides: Record<string, unknown> = {}) {
       return {

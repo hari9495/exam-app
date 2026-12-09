@@ -113,7 +113,7 @@ function ExamDemo({
       current={current}
       onNavigate={setCurrent}
       onFinish={() => setFinished(true)}
-      proctored={proctored}
+      proctoring={proctored ? { camera: true, screen: false, activity: true } : undefined}
       defaultFinishOpen={defaultFinishOpen}
       logo={<strong style={{ fontSize: 18 }}>Nilgiri Foods</strong>}
     >
@@ -185,7 +185,7 @@ export const Parts: S = {
           <AutosaveIndicator status="offline" />
         </Section>
         <Section title="Proctoring notice" note="Calm and factual; not an alert.">
-          <ProctoringNotice />
+          <ProctoringNotice>Camera on · Screen shared</ProctoringNotice>
         </Section>
         <Section title="Navigator: 60 questions, 6 per row">
           <div style={{ width: 360 }}>
