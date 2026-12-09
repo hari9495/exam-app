@@ -9,6 +9,7 @@ import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
 import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { addDays, todayIst } from '../src/org-structure/org-validation';
+import { dropLeaveTypeVersions } from './fixtures/leave-versions-cleanup';
 
 // Batch G1 · global core (G1-GLOBAL-CORE-BUILD-DESIGN), end to end against the real database (forced RLS, app role):
 // the India country pack, a person's language and the company's translated words, leave pay steps, and the
@@ -82,6 +83,7 @@ describe('Global core G1 (country packs, languages, translations, pay steps, Add
   }, 240_000);
 
   afterAll(async () => {
+    await dropLeaveTypeVersions([org.A.id, org.B.id]);
     await tenantPrisma
       .forTenant(SUPER, async (tx) => {
         const all = Object.values(users);

@@ -109,9 +109,14 @@ describe('Visitors slice 4', () => {
       };
       ids.in = await emp('Neha', `KF-${run.slice(0, 4)}-1`);
       ids.out = await emp('Ravi', `KF-${run.slice(0, 4)}-2`);
+      // The roll-call counts today's punches (IST): all three fall after IST midnight, in the same order, even when the
+      // test runs just after it (CI 4dfbb41f6 ran at 00:24 IST and Neha's punch 30 minutes back was yesterday's).
       const now = Date.now();
-      const p = (employeeId: string, kind: string, minsAgo: number, locationId: string | null) => ({ ...x, employeeId, kind, punchedAt: new Date(now - minsAgo * 60_000), workOn: new Date(`${istToday}T00:00:00Z`), accepted: true, verdict: 'inside', locationId });
-      await tx.punch.createMany({ data: [p(ids.in, 'in', 30, ids.maa), p(ids.out, 'in', 60, ids.maa), p(ids.out, 'out', 10, null)] });
+      const sinceMidnight = (now + 330 * 60_000) % 86_400_000;
+      const step = Math.min(10 * 60_000, Math.floor(sinceMidnight / 7));
+      const on = new Date(now + 330 * 60_000).toISOString().slice(0, 10);
+      const p = (employeeId: string, kind: string, stepsAgo: number, locationId: string | null) => ({ ...x, employeeId, kind, punchedAt: new Date(now - stepsAgo * step), workOn: new Date(`${on}T00:00:00Z`), accepted: true, verdict: 'inside', locationId });
+      await tx.punch.createMany({ data: [p(ids.in, 'in', 3, ids.maa), p(ids.out, 'in', 6, ids.maa), p(ids.out, 'out', 1, null)] });
     });
     for (const [who, k] of [['admin', 'A'], ['host', 'A'], ['reception', 'A'], ['security', 'A'], ['hr', 'A'], ['adminB', 'B']] as const)
       token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org[k].slug, email: `${who}@vis4-${run}.test`, password: PASSWORD }).expect(200)).body.accessToken;

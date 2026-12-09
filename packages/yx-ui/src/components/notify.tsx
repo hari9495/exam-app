@@ -939,7 +939,8 @@ export function AssistantPanel({ messages, onSend, generating, onStop, onFeedbac
         </header>
       )}
 
-      <div ref={logRef} className="yx-assistant__log" role="log" aria-live="polite">
+      {/* Focusable so a keyboard can scroll a long conversation (axe scrollable-region-focusable). */}
+      <div ref={logRef} className="yx-assistant__log" role="log" aria-live="polite" aria-label="Conversation" tabIndex={0}>
         {messages.length === 0 && empty && <EmptyState compact title={empty.title} description={empty.description} />}
         <ol className="yx-assistant__list">
         {messages.map((m) => (

@@ -389,7 +389,11 @@ export class WorkflowsService {
         const steps = (v.definition as unknown as Definition).steps;
         if (steps.some((s) => s.kind === 'action' && s.action.type === 'webhook')) throw new ConflictException('Webhook steps run in a later release: this workflow cannot be switched on yet.');
       }
-      const runs = (await tx.workflowRun.findMany({ where: { organizationId: org, workflowId: id, status: { in: [...OPEN_RUN] } }, select: { id: true } })).map((r) => r.id);
+      // The runner's lock order (workflow, then run, then its moves): a move running now waits for this change instead of
+      // deadlocking with it (a 500 on CI 7703d3860), and no run starts in between unseen.
+      await tx.$queryRaw`SELECT id FROM workflows WHERE organization_id = ${org}::uuid AND id = ${id}::uuid FOR UPDATE`;
+      const open = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM workflow_runs WHERE organization_id = ${org}::uuid AND workflow_id = ${id}::uuid AND status = ANY(${[...OPEN_RUN]}::text[]) ORDER BY id FOR UPDATE`;
+      const runs = open.map((r) => r.id);
       if (to === 'active' && runs.length) {
         await tx.workflowRun.updateMany({ where: { organizationId: org, id: { in: runs }, status: 'paused' }, data: { status: 'running' } });
         await tx.workflowMove.updateMany({ where: { organizationId: org, runId: { in: runs }, status: 'parked' }, data: { status: 'pending', dueAt: new Date() } });

@@ -13,6 +13,7 @@ import { LeaveService } from '../src/time/leave.service';
 import { TicketsService } from '../src/service-desk/tickets.service';
 import { addDays } from '../src/time/time-maths';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
+import { dropLeaveTypeVersions } from './fixtures/leave-versions-cleanup';
 
 // Step 4 · Time and leave batch 1, end to end against the real database (forced RLS, the app role) and Redis: set-up
 // by HR only, two companies kept apart, who sees whose leave (employee / manager / HR in scope), medical reasons as
@@ -116,6 +117,7 @@ describe('Time and leave batch 1', () => {
   }, 240_000);
 
   afterAll(async () => {
+    await dropLeaveTypeVersions([org.A.id, org.B.id]);
     await tenantPrisma
       .forTenant(SUPER, async (tx) => {
         const all = Object.values(users);

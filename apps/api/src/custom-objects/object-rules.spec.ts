@@ -122,8 +122,15 @@ describe('item 103: custom_records is read and written only through the reposito
     const p = join(dir, n);
     return statSync(p).isDirectory() ? files(p) : p.endsWith('.ts') && !p.endsWith('.spec.ts') ? [p] : [];
   });
+  // A query names the table after FROM / JOIN / INTO / UPDATE / TABLE, or goes through the Prisma delegate. The bare name in
+  // a list (the report index check in metrics/reports-db.ts) reads nothing.
+  const QUERY = /\b(from|join|into|update|table)\s+"?custom_records\b|\.customRecord\./i;
+  it('the query pattern catches each way of reading or writing the table, and not a bare name', () => {
+    for (const q of ['SELECT * FROM custom_records cr', 'LEFT JOIN custom_records r ON', 'INSERT INTO custom_records (id)', 'UPDATE "custom_records" SET', 'DELETE FROM custom_records', 'TRUNCATE TABLE custom_records', 'tx.customRecord.findMany(']) expect(q).toMatch(QUERY);
+    expect("{ table: 'custom_records', index: 'x' }").not.toMatch(QUERY);
+  });
   it('no other file queries the table', () => {
-    const readers = files(SRC).filter((f) => /custom_records\b|\.customRecord\./.test(readFileSync(f, 'utf8'))).map((f) => relative(SRC, f).split(sep).join('/'));
+    const readers = files(SRC).filter((f) => QUERY.test(readFileSync(f, 'utf8'))).map((f) => relative(SRC, f).split(sep).join('/'));
     expect(readers.sort()).toEqual(['custom-objects/records.repository.ts']);
   });
 });

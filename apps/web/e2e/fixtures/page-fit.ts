@@ -382,7 +382,8 @@ export const PAGE_FIT_ROUTES: string[] = [
   '/yx/visitors/watchlist',
 ];
 
-// Still to fix: pages that scroll at 1278 x 635 today, per role. Shrink-only: the guard fails when a page not listed
+// Still to fix: pages that scroll at 1278 x 635 today, per role, on the fresh seed CI runs (corrected from CI runs
+// 48122817676 and 48130415953: the first list was measured on a local database with other data). Shrink-only: the guard fails when a page not listed
 // scrolls, and when a listed page no longer scrolls (take it off the list). /yx/me lands on the legacy /profile page,
 // a separate item, and is skipped.
 export const PAGE_FIT_STILL_TO_FIX: Record<'employee' | 'manager' | 'admin', string[]> = {
@@ -399,6 +400,7 @@ export const PAGE_FIT_STILL_TO_FIX: Record<'employee' | 'manager' | 'admin', str
     '/yx/hiring/referrals/all',
     '/yx/me/bank-abroad',
     '/yx/me/change-requests',
+    '/yx/me/declarations',
     '/yx/me/declarations/pre-clearance',
     '/yx/me/documents/certificate',
     '/yx/me/loans',
@@ -429,7 +431,6 @@ export const PAGE_FIT_STILL_TO_FIX: Record<'employee' | 'manager' | 'admin', str
     '/yx/desk/report-misconduct',
     '/yx/desk/speakup',
     '/yx/engage',
-    '/yx/engage/recognition',
     '/yx/hiring/approval-routes',
     '/yx/hiring/assessments/fairness',
     '/yx/hiring/costs',
@@ -473,8 +474,10 @@ export const PAGE_FIT_STILL_TO_FIX: Record<'employee' | 'manager' | 'admin', str
   ],
   admin: [
     '/yx/admin/login-activity',
+    '/yx/analytics/explorer',
     '/yx/analytics/metrics',
     '/yx/analytics/reports',
+    '/yx/approvals',
     '/yx/contract-labour/compliance',
     '/yx/contract-labour/registers',
     '/yx/desk/accidents/report',
@@ -525,12 +528,14 @@ export const PAGE_FIT_STILL_TO_FIX: Record<'employee' | 'manager' | 'admin', str
     '/yx/people/clearance',
     '/yx/people/directory',
     '/yx/people/import',
+    '/yx/people/onboarding',
     '/yx/people/positions/switch-on',
     '/yx/people/scheduled',
     '/yx/performance/coach',
     '/yx/performance/comp/market',
     '/yx/performance/cycles/new',
     '/yx/performance/handovers',
+    '/yx/requests',
     '/yx/settings',
     '/yx/settings/access',
     '/yx/settings/approval-limits',
@@ -559,6 +564,7 @@ export const PAGE_FIT_STILL_TO_FIX: Record<'employee' | 'manager' | 'admin', str
     '/yx/settings/visitors',
     '/yx/settings/workflows/ai',
     '/yx/support',
+    '/yx/time/auto-roster',
     '/yx/time/balances',
     '/yx/time/hybrid',
     '/yx/time/leave-home',
@@ -574,6 +580,7 @@ export const PAGE_FIT_STILL_TO_FIX: Record<'employee' | 'manager' | 'admin', str
     '/yx/time/setup/locations',
     '/yx/time/shifts-setup',
     '/yx/time/standby',
+    '/yx/time/team',
     '/yx/time/today',
     '/yx/visitors/rollcall',
   ],

@@ -284,8 +284,15 @@ describe('Report builder part 6: performance', () => {
     expect(refused).toBeGreaterThan(0);
   });
 
+  // A 1 ms statement limit alone raced the run: on a fast database every statement finished inside it (CI 7703d3860).
+  // The limit is set, then the run's next statement outlasts it, so the run is always stopped by the timeout (57014).
+  // Callers only await it, so a plain promise stands in for the PrismaPromise.
+  const tiny = (async (tx: Parameters<typeof reportsDb.limitStatements>[0]) => {
+    await tx.$executeRawUnsafe('SET LOCAL statement_timeout = 1');
+    return tx.$executeRawUnsafe('SELECT pg_sleep(0.05)');
+  }) as unknown as typeof reportsDb.limitStatements;
+
   it('a run stopped by its statement timeout says the report is too large (builder and explorer)', async () => {
-    const tiny = (tx: Parameters<typeof reportsDb.limitStatements>[0]) => tx.$executeRawUnsafe('SET LOCAL statement_timeout = 1');
     jest.spyOn(reportsDb, 'limitStatements').mockImplementationOnce(tiny);
     const r = await runPlan();
     expect(r.status).toBe(400);
@@ -442,7 +449,7 @@ describe('Report builder part 6: performance', () => {
     expect(big.body.message).toMatch(/^This report is too large/);
     // The calculated-metric preview: refused (too slow) and audited like the explorer.
     const before = await audits('analytics.metric.refused');
-    jest.spyOn(reportsDb, 'limitStatements').mockImplementationOnce((tx) => tx.$executeRawUnsafe('SET LOCAL statement_timeout = 1'));
+    jest.spyOn(reportsDb, 'limitStatements').mockImplementationOnce(tiny);
     await forget('admin');
     const pre = await api('admin', 'post', '/metrics/definitions/preview').send({ formula: 'workforce.headcount × 2', unit: 'number' });
     expect(pre.status).toBe(400);

@@ -639,27 +639,35 @@ describe('Time ops: attendance, overtime, periods', () => {
       expect((await api('peer', 'post', '/time/me/presence/consent').send({ action: 'give' }).expect(409)).body.message).toMatch(/not turned on/);
       await setting('attendance.presence', 'on');
       await api('peer', 'post', '/time/me/presence/consent').send({ action: 'maybe' }).expect(400);
+      // The signals fall on one IST day, before now. In the first hour after IST midnight today has no active hour yet
+      // (CI 4dfbb41f6 ran this at 00:00:58 IST and counted 0 minutes), so the test uses the last hour of yesterday then.
       const now = Date.now();
-      const midnight = instantAt(today, ZONE, 0).getTime();
-      const signals = [{ at: new Date(Math.max(midnight + 60_000, now - 3 * 3_600_000)).toISOString(), state: 'active' }, { at: new Date(now).toISOString(), state: 'offline' }];
+      const nowOn = new Date(now + 330 * 60_000).toISOString().slice(0, 10);
+      const midnight = instantAt(nowOn, ZONE, 0).getTime();
+      const late = now - midnight < 61 * 60_000;
+      const on = late ? addDays(nowOn, -1) : nowOn;
+      const month = on.slice(0, 7);
+      const signals = late
+        ? [{ at: new Date(midnight - 60 * 60_000).toISOString(), state: 'active' }, { at: new Date(midnight - 60_000).toISOString(), state: 'offline' }]
+        : [{ at: new Date(Math.max(midnight + 60_000, now - 3 * 3_600_000)).toISOString(), state: 'active' }, { at: new Date(now).toISOString(), state: 'offline' }];
       await api('peer', 'post', '/time/me/presence/signals').send({ signals }).expect(403);
       expect((await api('peer', 'post', '/time/me/presence/consent').send({ action: 'give' }).expect(200)).body.repeat).toBe(false);
       expect((await api('peer', 'post', '/time/me/presence/consent').send({ action: 'give' }).expect(200)).body.repeat).toBe(true);
       await api('peer', 'post', '/time/me/presence/signals').send({ signals: [{ at: new Date(now - 2 * 86_400_000).toISOString(), state: 'active' }] }).expect(400);
       await api('peer', 'post', '/time/me/presence/signals').send({ signals: [{ at: 'yesterday', state: 'active' }] }).expect(400);
-      await inA((tx) => tx.attendanceRequest.create({ data: { organizationId: org.A.id, employeeId: ids.peerEmp, workOn: new Date(`${today}T00:00:00Z`), kind: 'wfh', status: 'approved', reason: 'Plumber visit', decidedAt: new Date() } }));
+      await inA((tx) => tx.attendanceRequest.create({ data: { organizationId: org.A.id, employeeId: ids.peerEmp, workOn: new Date(`${on}T00:00:00Z`), kind: 'wfh', status: 'approved', reason: 'Plumber visit', decidedAt: new Date() } }));
       expect((await api('peer', 'post', '/time/me/presence/signals').send({ signals }).expect(200)).body.recorded).toBe(2);
       expect((await api('peer', 'post', '/time/me/presence/signals').send({ signals }).expect(200)).body).toMatchObject({ recorded: 0, ignored: 2 });
-      const mine = (await api('peer', 'get', `/time/me/presence?month=${thisMonth}`).expect(200)).body;
+      const mine = (await api('peer', 'get', `/time/me/presence?month=${month}`).expect(200)).body;
       expect(mine.consent).toBeTruthy();
-      const day = mine.days.find((d: { on: string }) => d.on === today);
+      const day = mine.days.find((d: { on: string }) => d.on === on);
       expect(day).toMatchObject({ byPresence: true });
       expect(day.first).toBeTruthy();
-      const team = (await api('mgr', 'get', `/time/presence?month=${thisMonth}`).expect(200)).body;
+      const team = (await api('mgr', 'get', `/time/presence?month=${month}`).expect(200)).body;
       const t = team.days.find((d: { employeeId: string }) => d.employeeId === ids.peerEmp);
       expect(t).toMatchObject({ first: null, last: null });
       expect(t.activeMinutes).toBeGreaterThan(0);
-      expect((await api('adminB', 'get', `/time/presence?month=${thisMonth}`).expect(200)).body.days).toEqual([]);
+      expect((await api('adminB', 'get', `/time/presence?month=${month}`).expect(200)).body.days).toEqual([]);
       await api('peer', 'post', '/time/me/presence/consent').send({ action: 'withdraw' }).expect(200);
       await api('peer', 'post', '/time/me/presence/consent').send({ action: 'withdraw' }).expect(409);
       await api('peer', 'post', '/time/me/presence/signals').send({ signals }).expect(403);
