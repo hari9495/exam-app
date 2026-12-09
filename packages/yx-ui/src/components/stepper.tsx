@@ -88,6 +88,11 @@ export interface StepperProps {
   showTitle?: boolean;
   /** A record shown as steps (an exit case), not a form: its parts run side by side, so any step can be opened. */
   anyOrder?: boolean;
+  /**
+   * Inside a FillPage (no page scroll at 1278 x 635): the step list and the open step each scroll on their own, so the
+   * page header, the step title and the footer stay in view. Desktop layout only; the phone layout scrolls as usual.
+   */
+  fill?: boolean;
 }
 
 export const REVIEW_ID = 'review';
@@ -120,6 +125,7 @@ export function Stepper({
   layout = 'auto',
   showTitle,
   anyOrder = false,
+  fill = false,
 }: StepperProps) {
   const reviewTitle = review?.title ?? 'Review';
   // The default line under the review step repeats nothing: a title that already says "Check your answers" stands alone.
@@ -131,6 +137,9 @@ export function Stepper({
   const [furthest, setFurthest] = useState(index);
   // Below 1024 px the side step list would squeeze the form, so the compact "Step 2 of 6 · All steps" head is used.
   const narrow = useNarrow(1023) || layout === 'mobile';
+  const mode = narrow ? 'mobile' : layout === 'horizontal' ? 'horizontal' : 'desktop';
+  // The open step scrolls in its own box (horizontal, or desktop in a FillPage), so it takes focus (WCAG 2.1.1).
+  const scrolls = mode === 'horizontal' || (mode === 'desktop' && fill);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
   const hid = useId();
@@ -219,7 +228,7 @@ export function Stepper({
   );
 
   return (
-    <div className="yx-stepper" data-layout={narrow ? 'mobile' : layout === 'horizontal' ? 'horizontal' : 'desktop'}>
+    <div className="yx-stepper" data-layout={mode} data-fill={mode === 'desktop' && fill ? '' : undefined}>
       {showTitle && (
         <Heading level={1} className="yx-stepper__pagetitle">
           {title}
@@ -238,8 +247,7 @@ export function Stepper({
           <InlineAlert tone="danger" title={step.statusNote} actions={step.statusAction} />
         )}
         {steps.map((s, i) => (
-          // Horizontal layout: the step's panel scrolls on its own, so it takes focus (keyboard users can scroll it; WCAG 2.1.1).
-          <div key={s.id} className="yx-stepper__panel" hidden={i !== index} {...(i === index && !narrow && layout === 'horizontal' ? { tabIndex: 0, role: 'region', 'aria-labelledby': hid } : {})}>
+          <div key={s.id} className="yx-stepper__panel" hidden={i !== index} {...(i === index && scrolls ? { tabIndex: 0, role: 'region', 'aria-labelledby': hid } : {})}>
             {s.id === REVIEW_ID ? (
               // The note and the summaries are one stack, with the standard gap between them.
               <div className="yx-stepper__review-step">

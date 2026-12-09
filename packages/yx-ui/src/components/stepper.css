@@ -11,6 +11,17 @@
 .yx-stepper[data-layout="horizontal"] .yx-stepper__main { max-width: none; min-height: 0; }
 /* The padding keeps focus rings inside the scroll box; the negative margin keeps the edges where they were. */
 .yx-stepper[data-layout="horizontal"] .yx-stepper__panel:not([hidden]) { flex: 1; min-height: 0; overflow-y: auto; padding: var(--yx-space-1); margin: calc(var(--yx-space-1) * -1); }
+/* Fill (inside a FillPage, laptop and up): the page header, step title and footer stay; the step list and the open step
+   scroll on their own. Every wrapper between the FillPage and the stepper (tabs, a tab panel) passes the height down. */
+@media (min-width: 1024px) and (min-height: 480px) {
+  .yx-fill :has(.yx-stepper[data-fill]) { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .yx-fill :has(.yx-stepper[data-fill]) > :not(.yx-stepper):not(:has(.yx-stepper[data-fill])) { flex-shrink: 0; }
+  .yx-fill .yx-stepper[data-fill] { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .yx-fill .yx-stepper[data-fill]:has(> .yx-stepper__pagetitle) { grid-template-rows: auto minmax(0, 1fr); }
+  .yx-stepper[data-fill] > .yx-stepper__nav { min-height: 0; overflow-y: auto; }
+  .yx-stepper[data-fill] .yx-stepper__main { min-height: 0; }
+  .yx-stepper[data-fill] .yx-stepper__panel:not([hidden]) { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: var(--yx-space-1); margin: calc(var(--yx-space-1) * -1); }
+}
 .yx-stepper__pagetitle { grid-column: 1 / -1; margin: 0 0 calc(var(--yx-space-4) * -1); }
 .yx-stepper__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .yx-stepper__item { position: relative; }
