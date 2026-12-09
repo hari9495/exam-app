@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma, WalkInGroup } from '@prisma/client';
 import { TenantPrismaService, TenantContext, AuditService } from '@exam-platform/shared';
 import { PipelineService } from '../pipeline/pipeline.service';
+import { WALKIN_AUTO_LIST_KEY, companySetting } from '../assessments/asmt-rules';
 
 export interface WalkInGroupExamSummary {
   id: string;
@@ -150,6 +151,13 @@ export class WalkInGroupsService {
         }
       }
       const currentMembers = await tx.exam.findMany({ where: { walkInGroupId: id }, select: { id: true } });
+      // Answer 3219: a test newly added to the drive is listed on the public walk-in page only when the company's
+      // setting says so (default off: link-only); the row menu still lists or unlists each test.
+      const added = uniqueIds.filter((examId) => !currentMembers.some((m) => m.id === examId));
+      if (added.length > 0) {
+        const listed = (await companySetting(tx, context.organizationId as string, WALKIN_AUTO_LIST_KEY)) === 'on';
+        await tx.exam.updateMany({ where: { id: { in: added }, organizationId: context.organizationId as string }, data: { walkInListed: listed } });
+      }
       const toRemove = currentMembers.map((exam) => exam.id).filter((examId) => !uniqueIds.includes(examId));
       if (toRemove.length > 0) {
         await tx.exam.updateMany({ where: { id: { in: toRemove } }, data: { walkInGroupId: null } });

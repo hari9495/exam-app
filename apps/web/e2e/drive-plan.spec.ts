@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { signIn } from './fixtures/sign-in';
-import { API_BASE, ORG_SLUG, RECRUITER_EMAIL, RECRUITER_PASSWORD, Staff, openOnPhone } from './fixtures/exam-api';
+import { API_BASE, ORG_SLUG, RECRUITER_EMAIL, RECRUITER_PASSWORD, Staff, openOnPhone, setCompanySetting } from './fixtures/exam-api';
 
 // W-022a: a new drive is not a dead end. From the drive: add a test, list it on the public walk-in page, create a
 // session, open the test's live board and results. Another company cannot see or change any of it.
@@ -33,8 +33,11 @@ test('from a new drive: add a test, list it publicly, create a session, open liv
   await add.getByRole('button', { name: 'Add test' }).click();
   await expect(add).toBeHidden();
   const tests = page.getByRole('table', { name: 'Tests in this drive' });
-  // A test is listed on the public page by default (exams.walk_in_listed); it can be taken off and listed again.
+  // Answer 3219: by default (the company setting is off) a test added to a drive is link-only until it is listed.
   const row = tests.getByRole('row', { name: new RegExp(title) });
+  await expect(row).toContainText('Drive link only');
+  await row.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('menuitem', { name: 'List on the public walk-in page' }).click();
   await expect(row).toContainText('Listed');
   await row.getByRole('button', { name: /More actions/ }).click();
   await page.getByRole('menuitem', { name: 'Take off the public walk-in page' }).click();
@@ -107,4 +110,32 @@ test('another company cannot see or change a drive, its tests or its sessions', 
   expect((await other.raw('PATCH', `/exams/${examId}/walk-in-listed`, { walkInListed: true })).status).toBe(404);
   // The drive is unchanged.
   expect(await staff.call('GET', `/walk-in-groups/${drive.id}/drives`)).toHaveLength(1);
+});
+
+// Answer 3219: the company setting "List new drive tests on the walk-in page automatically" (default off).
+test('a test added to a drive follows its own company setting, never another company\'s', async ({ request }) => {
+  const staff = await Staff.signIn(request);
+  const stamp = Date.now();
+  const q = await staff.question('Drive listing: 2 + 2?', ['4', '5']);
+  const listed = async (examId: string) =>
+    ((await staff.call('GET', '/walk-in-groups/eligible-exams')) as { id: string; walkInListed: boolean }[]).find((e) => e.id === examId)?.walkInListed;
+  const addToNewDrive = async (name: string) => {
+    const examId = await staff.publishedTest(`${name} ${stamp}`, [q]);
+    const drive = await staff.call('POST', '/walk-in-groups', { name: `${name} drive ${stamp}` });
+    await staff.call('PATCH', `/exams/${examId}/walk-in`, { walkInEnabled: true });
+    await staff.call('PUT', `/walk-in-groups/${drive.id}/exams`, { examIds: [examId] });
+    return examId;
+  };
+  const ours = await setCompanySetting(ORG_SLUG, 'asmt.walkin_auto_list', null);
+  const theirs = await setCompanySetting(OTHER_ORG, 'asmt.walkin_auto_list', 'on');
+  try {
+    // Negative: another company having it on changes nothing here; ours is off by default, so link-only.
+    expect(await listed(await addToNewDrive('Listing Default'))).toBe(false);
+    // Positive: with ours on, a test added to a drive is listed straight away.
+    await setCompanySetting(ORG_SLUG, 'asmt.walkin_auto_list', 'on');
+    expect(await listed(await addToNewDrive('Listing On'))).toBe(true);
+  } finally {
+    await setCompanySetting(ORG_SLUG, 'asmt.walkin_auto_list', ours);
+    await setCompanySetting(OTHER_ORG, 'asmt.walkin_auto_list', theirs);
+  }
 });

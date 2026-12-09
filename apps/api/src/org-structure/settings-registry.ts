@@ -115,6 +115,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // AS-3 (answer 2013, PRC-32): a candidate may use an earlier result on the same test within this many months (0: never).
   'asmt.result_reuse_months': { label: 'Tests: an earlier result may be used again for (months; 0 = never)', scopes: ['tenant'], dated: false, values: ['0', '3', '6', '12'], default: '6', labels: { '0': 'Never', '3': '3 months', '6': '6 months', '12': '12 months' } },
   // Answers 2121, 2151: AI drafts questions and tests (always drafts a person reviews); a company may switch it off.
+  // Answer 3219: a test added to a drive is listed on the public walk-in page only when the company says so.
+  'asmt.walkin_auto_list': { label: 'List new drive tests on the walk-in page automatically', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off' },
   'asmt.ai_generation': { label: 'Tests: AI drafts questions and tests from a job description', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
   // AS-6 (PRC-19, answer 2019): marking and fairness.
   'asmt.blind_marking': { label: 'Tests: markers do not see who wrote the answer', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },

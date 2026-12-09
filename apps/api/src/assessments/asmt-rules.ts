@@ -53,6 +53,9 @@ export function namesNoSwitch(dto: Partial<Record<keyof ProctorSwitches | 'webca
 
 export const BYPASS_WHO_KEY = 'asmt.bypass_who';
 
+/** Answer 3219: whether a test added to a drive is listed on the public walk-in page straight away. */
+export const WALKIN_AUTO_LIST_KEY = 'asmt.walkin_auto_list';
+
 /** People who manage tests may always excuse a candidate; proctors only when the company's setting says so. */
 export const mayBypass = (who: string, keys: Set<string>) => keys.has('exam:manage') || (who === 'proctors' && keys.has('asmt.proctor'));
 

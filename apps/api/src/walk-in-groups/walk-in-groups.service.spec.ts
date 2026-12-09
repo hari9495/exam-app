@@ -163,6 +163,40 @@ describe('WalkInGroupsService', () => {
   });
 
   describe('setExams', () => {
+    // Answer 3219: a newly added test follows the company setting asmt.walkin_auto_list (default off: link-only).
+    const addTx = (members: string[], setting?: string) => ({
+      walkInGroup: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'group-1', name: 'Group A' }),
+        findFirstOrThrow: jest.fn().mockResolvedValue({ id: 'group-1', name: 'Group A', exams: [] }),
+      },
+      exam: { count: jest.fn(async (q: { where: { id: { in: string[] } } }) => q.where.id.in.length), findMany: jest.fn().mockResolvedValue(members.map((id) => ({ id }))), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      setting: { findMany: jest.fn().mockResolvedValue(setting ? [{ id: 's1', scopeType: 'tenant', scopeId: 'org-1', value: setting, validFrom: null }] : []) },
+    });
+
+    it('by default a newly added test is link-only; a test already in the drive keeps its listing', async () => {
+      const tx = addTx(['exam-1']);
+      tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
+      await service.setExams(context, 'user-1', 'group-1', ['exam-1', 'exam-2']);
+      expect(tx.setting.findMany).toHaveBeenCalledWith({ where: { organizationId: 'org-1', key: 'asmt.walkin_auto_list' } });
+      expect(tx.exam.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['exam-2'] }, organizationId: 'org-1' }, data: { walkInListed: false } });
+      expect(tx.exam.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: { in: expect.arrayContaining(['exam-1']) } }), data: { walkInListed: false } }));
+    });
+
+    it('with the company setting on, a newly added test is listed', async () => {
+      const tx = addTx([], 'on');
+      tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
+      await service.setExams(context, 'user-1', 'group-1', ['exam-2']);
+      expect(tx.exam.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['exam-2'] }, organizationId: 'org-1' }, data: { walkInListed: true } });
+    });
+
+    it('negative: removing tests only never reads or changes the listing', async () => {
+      const tx = addTx(['exam-1', 'exam-2']);
+      tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
+      await service.setExams(context, 'user-1', 'group-1', ['exam-1']);
+      expect(tx.setting.findMany).not.toHaveBeenCalled();
+      expect(tx.exam.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ walkInListed: expect.anything() }) }));
+    });
+
     it('moves an exam out of its current group and into the new one', async () => {
       const tx = {
         walkInGroup: {
@@ -174,6 +208,7 @@ describe('WalkInGroupsService', () => {
           findMany: jest.fn().mockResolvedValue([{ id: 'exam-2' }]), // exam-2 was previously the sole member
           updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
+        setting: { findMany: jest.fn().mockResolvedValue([]) },
       };
       tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
 
