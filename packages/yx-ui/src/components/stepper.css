@@ -15,7 +15,8 @@
    scroll on their own. Every wrapper between the FillPage and the stepper (tabs, a tab panel) passes the height down. */
 @media (min-width: 1024px) and (min-height: 480px) {
   .yx-fill :has(.yx-stepper[data-fill]) { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-  .yx-fill :has(.yx-stepper[data-fill]) > :not(.yx-stepper):not(:has(.yx-stepper[data-fill])) { flex-shrink: 0; }
+  /* A sibling tab panel (a test's Results beside its Build wizard) is left to the Fill tab rules so it can scroll. */
+  .yx-fill :has(.yx-stepper[data-fill]) > :not(.yx-stepper):not(:has(.yx-stepper[data-fill])):not([role="tabpanel"]) { flex-shrink: 0; }
   .yx-fill .yx-stepper[data-fill] { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
   .yx-fill .yx-stepper[data-fill]:has(> .yx-stepper__pagetitle) { grid-template-rows: auto minmax(0, 1fr); }
   .yx-stepper[data-fill] > .yx-stepper__nav { min-height: 0; overflow-y: auto; }

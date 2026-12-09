@@ -11,7 +11,7 @@ import { DataTable, type TableColumn } from '../../components/table';
 import { FilterBar, type FilterFieldDef } from '../../components/filters';
 import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, InlineAlert } from '../../components/feedback';
-import { Card, DescriptionList, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, DescriptionList, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { Segment } from '../../components/segment';
 import { BarChart } from '../../components/charts';
 import { FormField } from '../../components/field';
@@ -236,6 +236,8 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
 
   return (
     <PrcFrame page="Invitations & drives">
+      {/* Fits 1278 x 635: the header and tab list stay, the active tab scrolls inside (walk-through 9 Dec 2026). */}
+      <FillPage>
       <PageHeader
         title="Invitations and drives"
         description="Every invitation of the company and its state. The window closes at the end of the day shown."
@@ -264,7 +266,7 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
           {error}
         </InlineAlert>
       )}
-      <Tabs defaultValue="invitations">
+      <Tabs defaultValue="invitations" className="yx-fill__body">
         <TabsList aria-label="Delivery">
           <TabsTrigger value="invitations" count={live.invitations.length}>
             Invitations
@@ -336,6 +338,7 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
           />
         </TabsContent>
       </Tabs>
+      </FillPage>
       <Drawer
         open={invite}
         onOpenChange={(o) => {
