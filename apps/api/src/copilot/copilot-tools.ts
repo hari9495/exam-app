@@ -5,6 +5,7 @@ import type { AttendanceService } from '../time/attendance.service';
 import type { ApprovalsEngine } from '../workflow/approvals-engine.service';
 import type { PoliciesService } from '../policies/policies.service';
 import type { AssistantService } from '../help/assistant/assistant.service';
+import type { ScopeUser } from '../access/scope';
 import { HOW_TO, NOT_SHARED, type ArgSpec } from './copilot-core';
 
 // Copilot part 1 read tools (copilot-design.md sections 3.1 and 4.1): thin wrappers over the SAME service methods the
@@ -40,7 +41,8 @@ export interface ReadTool {
   /** The API path the same read lives on: a module switched off removes the tool (moduleOfPath). */
   path: string;
   args: Record<string, ArgSpec>;
-  run: (s: ToolServices, ctx: TenantContext & { organizationId: string; userId: string }, args: Record<string, string>, today: string) => Promise<{ rows: number; data: unknown; help?: HelpReply }>;
+  /** `user`: the person's own session (part 4: the team read checks who they manage); absent for a how-to answer. */
+  run: (s: ToolServices, ctx: TenantContext & { organizationId: string; userId: string }, args: Record<string, string>, today: string, user?: ScopeUser) => Promise<{ rows: number; data: unknown; help?: HelpReply }>;
 }
 
 /** Request types about pay (loans and advances, one-time pay, equity, special postings, payroll runs, offers): never their titles. */
@@ -76,6 +78,22 @@ export const READ_TOOLS: readonly ReadTool[] = [
       const m = r.conversation.messages.find((x) => x.id === r.answerId)!;
       const help: HelpReply = { conversationId: r.conversation.id, answerId: r.answerId, outcome: r.outcome, text: m.text, sources: m.sources };
       return { rows: m.sources.length, data: { answer: m.text, sources: m.sources.map((x) => x.title) }, help };
+    },
+  },
+  {
+    // Part 4 (answer 3099): a manager asks who in their team is off; never why (no leave type, no reason). Only the
+    // people the manager sees through their reporting line (the company's manager view scope); anyone else gets nothing.
+    name: 'team.leave_calendar',
+    label: "Your team's leave",
+    description: "For a manager: who in their team is off on which days between two dates (at most 62 days apart). Never the reason or the kind of leave.",
+    path: '/time/team/calendar',
+    args: { from: { type: 'date', required: true }, to: { type: 'date', required: true } },
+    run: async (s, ctx, a, _today, user) => {
+      if (!user) return { rows: 0, data: { team: [], note: 'Only a manager sees their team here.' } };
+      const r = await s.leave.teamCalendar(ctx, user, a.from, a.to, null, true);
+      const team = r.people.filter((p) => !p.me);
+      const off = team.map((p) => ({ name: p.name, off: p.days.map((d) => ({ on: d.on, part: d.part, approved: d.status === 'approved' })) })).filter((p) => p.off.length);
+      return { rows: off.length, data: team.length ? { from: a.from, to: a.to, team: off, ...(off.length ? {} : { note: 'No one in the team is off then.' }) } : { team: [], note: 'Only a manager sees their team here; this person has no team.' } };
     },
   },
   {

@@ -1,4 +1,4 @@
-import type { CopilotConversationView, CopilotProposalView, CopilotState } from './copilot';
+import type { CopilotConversationView, CopilotPlanStepView, CopilotPlanView, CopilotProposalView, CopilotState } from './copilot';
 
 // Samples for the Copilot stories and tests (copilot part 1).
 export const COPILOT_CHAT: CopilotConversationView = {
@@ -119,3 +119,24 @@ export const chatWith = (ask: string, p: CopilotProposalView): CopilotConversati
     { id: `a-${p.id}`, role: 'assistant', text: 'I have prepared it. Check it and press Confirm.', outcome: 'answered', dataUsed: [], proposals: [p] },
   ],
 });
+
+// Part 4 (PLT-63 / PLT-64): a plan as the server writes it; the last step cannot be undone, so it opens its own screen.
+const step = (n: number, tool: string, title: string, value: string, undoable: boolean): CopilotPlanStepView => ({ id: `s${n}`, tool, title, changes: [{ field: 'Dates', value }], dataUsed: [], status: 'proposed', expiresAt: '2026-10-01T10:15:00Z', ref: null, reason: null, step: n, screen: undoable ? 'Apply leave' : 'Raise a request', undoable, href: null });
+export const COPILOT_PLAN: CopilotPlanView = {
+  id: 'plan1',
+  status: 'proposed',
+  expiresAt: '2026-10-01T10:15:00Z',
+  steps: [
+    step(1, 'leave.apply', 'Apply casual leave for Divya Raghunathan', 'Wed 16 Dec 2026 – Thu 17 Dec 2026 (2 days)', true),
+    step(2, 'leave.apply', 'Apply casual leave for Divya Raghunathan', 'Mon 21 Dec 2026 (1 day)', true),
+    { ...step(3, 'request.raise', 'Raise a request to Facilities', 'Chair at desk 4 is broken', false), changes: [{ field: 'Subject', value: 'Chair at desk 4 is broken' }] },
+  ],
+};
+export const COPILOT_PLAN_CHAT: CopilotConversationView = {
+  id: 'cc4',
+  turns: 1,
+  messages: [
+    { id: 'u4', role: 'user', text: 'Apply leave on 16-17 Dec and 21 Dec, and tell facilities my chair is broken', outcome: null, dataUsed: [], proposals: [] },
+    { id: 'a4', role: 'assistant', text: 'I prepared a plan; approve it to run it.', outcome: 'answered', dataUsed: [], proposals: [], plan: COPILOT_PLAN },
+  ],
+};

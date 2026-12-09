@@ -6,6 +6,7 @@ import { ChatLauncher, ChatWindow } from '../../components/chat-window';
 import { MenuItem } from '../../components/menu';
 import { ConfirmDialog } from '../../components/overlay';
 import { CopilotActionCard } from '../platform-b/region-agent-screens';
+import { AgentPlanCard, type PlanStepState } from '../platform-b/platform-b-kit';
 
 /** One message of a copilot chat, as `GET copilot` gives it. */
 export interface CopilotMessageView {
@@ -19,6 +20,26 @@ export interface CopilotMessageView {
   proposals?: CopilotProposalView[];
   /** A how-to answer from YukthiX help: its articles, and the help chat's ids for thumbs and a feature request. */
   help?: CopilotHelpView | null;
+  /** Copilot part 4 (PLT-63 / PLT-64): a plan of several steps the person approves as a whole. */
+  plan?: CopilotPlanView | null;
+}
+
+/** One step of a plan: a prepared action with its place, the screen it uses and whether its module can undo it. */
+export interface CopilotPlanStepView extends Omit<CopilotProposalView, 'status'> {
+  status: CopilotProposalView['status'] | 'skipped' | 'undone';
+  step: number;
+  screen: string;
+  undoable: boolean;
+}
+
+/** A plan, as the API gives it; after Undo, how many steps were taken back and which the module refused. */
+export interface CopilotPlanView {
+  id: string;
+  status: 'proposed' | 'running' | 'finished' | 'cancelled' | 'expired';
+  expiresAt: string;
+  steps: CopilotPlanStepView[];
+  undone?: number;
+  refused?: { step: number; reason: string }[];
 }
 
 /** The help assistant's part of an answer (answers 2101 to 2108): grounded in YukthiX help articles. */
@@ -75,6 +96,8 @@ export interface CopilotProps {
   onDelete: (conversationId: string) => Promise<unknown>;
   /** Confirm, Cancel or Edit a prepared action (the person's own click). */
   onProposal?: (id: string, how: 'confirm' | 'cancel' | 'edit') => Promise<CopilotProposalView>;
+  /** Part 4: approve, cancel or undo a whole plan (the person's own click). */
+  onPlan?: (id: string, how: 'approve' | 'cancel' | 'undo') => Promise<CopilotPlanView>;
   /** Edit: open the app's own form. */
   onOpen?: (href: string) => void;
   /** Thumbs on a how-to answer (kept with YukthiX help's answers, for its staff review). */
@@ -103,7 +126,36 @@ const HELP_UNSURE: Record<string, string> = {
 
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 
-function toPanel(messages: CopilotMessageView[], card: (p: CopilotProposalView) => ReactNode, extra: (m: CopilotMessageView) => ReactNode, rated: Record<string, 'up' | 'down'>): AssistantMessage[] {
+const STEP_STATE: Record<CopilotPlanStepView['status'], PlanStepState> = { proposed: 'waiting', running: 'running', confirmed: 'done', failed: 'failed', edited: 'handed-off', skipped: 'skipped', undone: 'undone', cancelled: 'skipped', expired: 'skipped' };
+
+/** What a step did, in the app's words. */
+function stepResult(s: CopilotPlanStepView, failedAt: number | undefined): string | undefined {
+  if (s.status === 'confirmed') return s.ref ?? 'Done';
+  if (s.status === 'failed') return s.reason ?? 'It could not be done.';
+  if (s.status === 'undone') return s.reason ?? 'Undone';
+  if (s.status === 'edited') return 'Not run here: open it and confirm it on its own screen.';
+  if (s.status === 'skipped') return failedAt ? `Not run: step ${failedAt} failed.` : 'Not run.';
+  return undefined;
+}
+
+/** The plan's last line: what was done, what waits on its own screen, where it stopped, what was undone. */
+function planSummary(p: CopilotPlanView): string | undefined {
+  if (p.status === 'cancelled') return 'Cancelled. Nothing was run.';
+  if (p.status === 'expired') return 'It expired before it was approved. Nothing was run. Ask again, or do it in the app.';
+  if (p.status !== 'finished') return undefined;
+  const n = (st: string) => p.steps.filter((s) => s.status === st).length;
+  const failed = p.steps.find((s) => s.status === 'failed');
+  return [
+    `${n('confirmed')} of ${p.steps.length} steps done.`,
+    n('edited') ? `${n('edited')} to confirm on its own screen.` : '',
+    failed ? `Stopped at step ${failed.step}; the rest did not run.` : '',
+    n('undone') ? `${n('undone')} undone.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function toPanel(messages: CopilotMessageView[], card: (p: CopilotProposalView) => ReactNode, plan: (m: CopilotMessageView) => ReactNode, extra: (m: CopilotMessageView) => ReactNode, rated: Record<string, 'up' | 'down'>): AssistantMessage[] {
   return messages.map((m) => ({
     id: m.id,
     role: m.role,
@@ -113,6 +165,7 @@ function toPanel(messages: CopilotMessageView[], card: (p: CopilotProposalView) 
         {/* A how-to answer cites its articles instead (the sources under it). */}
         {!m.help && m.dataUsed.length > 0 && <span className="yx-ops-muted"> Data used: {m.dataUsed.join(' · ')}</span>}
         {m.proposals?.map(card)}
+        {m.plan && plan(m)}
         {extra(m)}
       </>
     ),
@@ -200,6 +253,63 @@ export function Copilot(props: CopilotProps) {
       live={{ status: p.status, message: p.message, reason: p.reason, expiresText: `Confirm by ${timeOf(p.expiresAt)}`, busy: busy === p.id, onConfirm: () => void decide(p, 'confirm'), onCancel: () => void decide(p, 'cancel'), onEdit: () => void decide(p, 'edit') }}
     />
   );
+  // Part 4: approve, cancel or undo a plan; the card shows each step's result in the app's own words.
+  const decidePlan = async (p: CopilotPlanView, how: 'approve' | 'cancel' | 'undo') => {
+    if (!props.onPlan || busy) return;
+    setBusy(p.id);
+    setError(null);
+    try {
+      const next = await props.onPlan(p.id, how);
+      setConversation((c) => (c ? { ...c, messages: c.messages.map((m) => (m.plan?.id === p.id ? { ...m, plan: next } : m)) } : c));
+      const failed = next.steps.find((s) => s.status === 'failed');
+      if (how === 'approve') toast(failed ? { tone: 'error', title: `Stopped at step ${failed.step}`, description: failed.reason ?? undefined } : { tone: 'success', title: 'Plan done', description: planSummary(next) });
+      if (how === 'cancel') toast({ tone: 'success', title: 'Plan cancelled' });
+      if (how === 'undo') {
+        if (next.refused?.length) setError(next.refused.map((r) => `Step ${r.step}: ${r.reason}`).join(' '));
+        toast(next.undone ? { tone: 'success', title: `${next.undone} ${next.undone === 1 ? 'step' : 'steps'} undone` } : { tone: 'warning', title: 'Nothing was undone' });
+      }
+    } catch (e) {
+      setError(messageOf(e));
+      if (statusOf(e) === 410) setConversation((c) => (c ? { ...c, messages: c.messages.map((m) => (m.plan?.id === p.id ? { ...m, plan: { ...p, status: 'expired' as const } } : m)) } : c));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const planCard = (m: CopilotMessageView) => {
+    const p = m.plan!;
+    const sending = busy === p.id;
+    const phase = p.status === 'running' || (sending && p.status === 'proposed') ? 'progress' : p.status === 'proposed' ? 'plan' : p.status === 'finished' ? 'summary' : 'cancelled';
+    const failedAt = p.steps.find((s) => s.status === 'failed')?.step;
+    return (
+      <AgentPlanCard
+        key={p.id}
+        compact={Boolean(props.window)}
+        request={question(m)}
+        actingAs="as you, with your own permissions"
+        phase={phase}
+        busy={sending}
+        steps={p.steps.map((s) => ({
+          id: s.id,
+          action: s.title,
+          records: s.changes.slice(0, 2).map((c) => c.value).join(' · '),
+          api: s.screen,
+          irreversible: !s.undoable,
+          alwaysConfirm: s.undoable ? undefined : 'no-undo',
+          state: sending && s.status === 'proposed' ? 'running' : STEP_STATE[s.status],
+          result: stepResult(s, failedAt),
+          screen: 'the form',
+        }))}
+        summary={planSummary(p)}
+        onApprove={() => void decidePlan(p, 'approve')}
+        onCancel={() => void decidePlan(p, 'cancel')}
+        onUndo={() => void decidePlan(p, 'undo')}
+        onOpenScreen={(st) => {
+          const href = p.steps.find((x) => x.id === st.id)?.href;
+          if (href) props.onOpen?.(href);
+        }}
+      />
+    );
+  };
   const feedback = (id: string, value: 'up' | 'down') => {
     const h = messages.find((m) => m.id === id)?.help;
     if (!h || !props.onFeedback) return;
@@ -251,7 +361,7 @@ export function Copilot(props: CopilotProps) {
           }}
           title={ASSISTANT_NAME}
           placeholder={asks}
-          messages={toPanel(messages, card, extra, rated)}
+          messages={toPanel(messages, card, planCard, extra, rated)}
           onSend={(t) => void send(t)}
           onFeedback={feedback}
           generating={Boolean(pending)}
@@ -299,7 +409,7 @@ export function Copilot(props: CopilotProps) {
           Your company has used this month's AI allowance. You can still do this in the app; nothing you asked for is lost.
         </InlineAlert>
       )}
-      <AssistantPanel title={ASSISTANT_NAME} placeholder={asks} messages={toPanel(messages, card, extra, rated)} onSend={(t) => void send(t)} onFeedback={feedback} generating={Boolean(pending)} />
+      <AssistantPanel title={ASSISTANT_NAME} placeholder={asks} messages={toPanel(messages, card, planCard, extra, rated)} onSend={(t) => void send(t)} onFeedback={feedback} generating={Boolean(pending)} />
       <p className="yx-ops-muted">{about}</p>
       {conversation && (
         <div className="yx-ops-row">

@@ -63,6 +63,12 @@ export interface ActionTool {
   form: string;
   prepare: (s: ActServices, a: Actor, args: Record<string, string>, today: string) => Promise<Prepared>;
   submit: (s: ActServices, a: Actor, payload: Record<string, unknown>) => Promise<{ id: string; ref: string; message: string }>;
+  /**
+   * Part 4 (PLT-64): Undo, only where the module itself can take it back (a request still waiting for approval is
+   * withdrawn through the app's own withdraw, which refuses once it is decided). Without it, a plan step is "always
+   * confirm": it opens the app's own screen instead of running.
+   */
+  undo?: (s: ActServices, a: Actor, resultId: string) => Promise<{ message: string }>;
 }
 
 /** The app's own validation of a body (the global ValidationPipe's options): the first message, in its words. */
@@ -128,6 +134,10 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
       const r = await s.leave.apply(a.ctx, a.user, dto);
       return { id: r.id, ref: `Leave ${dto.from}${dto.to === dto.from ? '' : ` to ${dto.to}`}`, message: 'Leave request sent for approval.' };
     },
+    undo: async (s, a, id) => {
+      await s.leave.withdraw(a.ctx, a.user, id);
+      return { message: 'Leave request withdrawn.' };
+    },
   },
   {
     name: 'leave.withdraw',
@@ -191,6 +201,10 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
       const dto = await checked(RegulariseDto, payload);
       const r = await s.attendance.regularise(a.ctx, a.user, dto);
       return { id: r.id, ref: `Attendance fix ${dto.on}`, message: r.hrStep ? 'Fix sent for approval; HR is asked too, as this month is over the limit.' : 'Fix sent for approval.' };
+    },
+    undo: async (s, a, id) => {
+      await s.attendance.withdraw(a.ctx, a.user, id);
+      return { message: 'Attendance fix withdrawn.' };
     },
   },
   {
