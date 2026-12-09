@@ -27,6 +27,8 @@ for (const [role, email, password] of ROLES) {
       await page.goto(path, { timeout: 30_000 });
       await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => undefined);
       await page.waitForTimeout(300);
+      // /yx/me sends a desk to /profile from the client; on a slow runner the phone landing can be measured first.
+      if (path === '/yx/me') await page.waitForURL((u) => u.pathname !== '/yx/me', { timeout: 10_000 }).catch(() => undefined);
       const m = await page.evaluate(() => {
         const d = document.scrollingElement!;
         const main = document.querySelector('.yx-shell__content') as HTMLElement | null;
