@@ -237,10 +237,12 @@ function LiveReadyToStartScreen({ live }: { live: LiveReadyToStart }) {
   const open = live.window.state === 'open';
   return (
     <CandidateFrame page="My tests" user={live.candidateName} company={live.companyName}>
+      <div className="yx-prc-ready">
       <Title>Ready to start</Title>
       <p className="yx-prc-muted">{`Hi ${live.candidateName}, you're invited to ${live.testTitle}.`}</p>
       <div className="yx-prc-split">
-        <div className="yx-prc-stack">
+        {/* On a laptop the test details scroll on their own so Start stays in view (same fit as the consent). */}
+        <section className="yx-prc-stack" tabIndex={0} aria-label="About this test">
           <Card title={live.testTitle}>
             <div className="yx-prc-stack">
               <DescriptionList
@@ -293,7 +295,7 @@ function LiveReadyToStartScreen({ live }: { live: LiveReadyToStart }) {
               </li>
             </ul>
           </Card>
-        </div>
+        </section>
         <aside className="yx-prc-stack">
           {!open ? (
             live.window.state === 'not_open' ? (
@@ -354,6 +356,7 @@ function LiveReadyToStartScreen({ live }: { live: LiveReadyToStart }) {
             </div>
           )}
         </aside>
+      </div>
       </div>
     </CandidateFrame>
   );

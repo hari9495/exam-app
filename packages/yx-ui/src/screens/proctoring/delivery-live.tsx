@@ -27,6 +27,7 @@ import { useSay } from '../ops/ops-kit';
 import { CandidateFrame, PrcFrame, type CandidateBrand } from './proctoring-shared';
 import { withExtraTime } from './proctoring-logic';
 import type { BankLoad } from './bank-live';
+import { DrivePlan, type LiveDrivePlan } from './drive-plan-live';
 
 const opt = (xs: string[]) => xs.map((x) => ({ value: x, label: x }));
 const day = (iso: string | null) => (iso ? formatDate(new Date(iso)) : '');
@@ -767,6 +768,8 @@ export interface LiveCampusKit {
   /** Answer 2242: opens a candidate's record in Hire, where candidate records are merged. */
   onOpenCandidate: (candidateId: string) => void;
   onCopyLink: (url: string) => Promise<void>;
+  /** W-022a: the drive's tests and sessions (a new drive starts here, so it is never a dead end). */
+  plan?: LiveDrivePlan;
 }
 
 const VISIBILITY_WORDS: Record<CampusResultsVisibility, string> = { none: 'None', aggregate: 'Counts and pass rate', per_candidate: 'Each student’s result' };
@@ -787,9 +790,10 @@ export function campusProblem(s: LiveCampusSettings): string | null {
   return null;
 }
 
-type RegistrantTab = 'form' | 'registrants' | 'institutions' | 'report';
+type RegistrantTab = 'plan' | 'form' | 'registrants' | 'institutions' | 'report';
 
-export function LiveCampusKitScreen({ live, tab = 'registrants' }: { live: LiveCampusKit; tab?: RegistrantTab }) {
+export function LiveCampusKitScreen({ live, tab: asked }: { live: LiveCampusKit; tab?: RegistrantTab }) {
+  const tab = asked ?? (live.plan && !live.drive.tests.length ? 'plan' : 'registrants');
   const [form, setForm] = useState<LiveCampusSettings | null>(live.settings);
   const [formFor, setFormFor] = useState(live.settings);
   const [branchText, setBranchText] = useState((live.settings?.branches ?? []).join(', '));
@@ -868,6 +872,11 @@ export function LiveCampusKitScreen({ live, tab = 'registrants' }: { live: LiveC
       )}
       <Tabs defaultValue={tab}>
         <TabsList aria-label="Campus kit">
+          {live.plan && (
+            <TabsTrigger value="plan" count={live.plan.tests.length}>
+              Tests and sessions
+            </TabsTrigger>
+          )}
           <TabsTrigger value="form">Registration form</TabsTrigger>
           <TabsTrigger value="registrants" count={counted.length}>
             Registrants
@@ -877,6 +886,11 @@ export function LiveCampusKitScreen({ live, tab = 'registrants' }: { live: LiveC
           </TabsTrigger>
           <TabsTrigger value="report">College-wise report</TabsTrigger>
         </TabsList>
+        {live.plan && (
+          <TabsContent value="plan">
+            <DrivePlan plan={live.plan} />
+          </TabsContent>
+        )}
         <TabsContent value="form">
           {!form ? (
             <EmptyState

@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AttemptInsight, CandidateMessage, CodeAnswerReview, ProctoringAnalysis, ProctoringEvent } from '@prisma/client';
-import { TenantPrismaService, TenantContext, AuditService, BlobStorageService } from '@exam-platform/shared';
+import { TenantPrismaService, TenantContext, AuditService, BlobStorageService, PrismaService, resolvePermissionGrants } from '@exam-platform/shared';
+import { BYPASS_WHO_KEY, companySetting, mayBypass } from '../assessments/asmt-rules';
 import { ExamRuntimeInternalClient } from '../exam-runtime-client/exam-runtime-internal.client';
 import { signProctoringEvidence } from '../common/sign-proctoring-evidence';
 import { ResultsScope, invitationsInScope } from '../rbac/results-scope';
@@ -12,6 +13,7 @@ export class AttemptsAdminService {
     private readonly audit: AuditService,
     private readonly examRuntime: ExamRuntimeInternalClient,
     private readonly blobStorage: BlobStorageService,
+    private readonly prisma: PrismaService,
   ) {}
 
   // The recruiter "View log" modal. metadataJson is a raw JSON string on the Prisma row --
@@ -80,7 +82,7 @@ export class AttemptsAdminService {
     return result;
   }
 
-  async unblock(context: TenantContext, attemptId: string, actorUserId: string): Promise<{ status: string }> {
+  async unblock(context: TenantContext, attemptId: string, actorUserId: string, reason: string): Promise<{ status: string }> {
     await this.requireOwnedAttempt(context, attemptId);
 
     const result = await this.examRuntime.unblock(attemptId);
@@ -90,6 +92,7 @@ export class AttemptsAdminService {
       action: 'attempt.unblock',
       entityType: 'attempt',
       entityId: attemptId,
+      metadata: { reason },
     });
 
     return result;
@@ -102,6 +105,7 @@ export class AttemptsAdminService {
     reason: string,
   ): Promise<{ status: string; proctoringBypassedAt: string | null }> {
     await this.requireOwnedAttempt(context, attemptId);
+    await this.requireMayBypass(context, actorUserId);
 
     const trimmedReason = reason.trim();
     const result = await this.examRuntime.applyProctoringBypass(attemptId, { reason: trimmedReason, actorUserId });
@@ -115,6 +119,19 @@ export class AttemptsAdminService {
     });
 
     return result;
+  }
+
+  /** W-022b: the company's setting says who may excuse a candidate; anyone it leaves out is refused (and it is audited). */
+  private async requireMayBypass(context: TenantContext, actorUserId: string): Promise<void> {
+    const org = context.organizationId as string;
+    const [who, person] = await this.tenantPrisma.forTenant(context, async (tx) => [
+      await companySetting(tx, org, BYPASS_WHO_KEY),
+      await tx.user.findFirst({ where: { id: actorUserId, organizationId: org }, select: { role: true, permissionProfileId: true } }),
+    ] as const);
+    const keys = person ? await resolvePermissionGrants(this.prisma, this.tenantPrisma, { role: person.role, organizationId: org, permissionProfileId: person.permissionProfileId, userId: actorUserId }, ['exam:manage', 'asmt.proctor']) : new Set<string>();
+    if (mayBypass(who, keys)) return;
+    await this.audit.record(context, { actorUserId, action: 'attempt.proctoring_bypass_refused', entityType: 'user', entityId: actorUserId, metadata: { setting: who } });
+    throw new ForbiddenException('Only people who manage tests may excuse a candidate from proctoring here. HR can change who may in Settings.');
   }
 
   async revokeProctoringBypass(

@@ -532,7 +532,7 @@ type Registrant = (typeof REGISTRANTS)[number];
 type CampusKitProps = { tab?: 'form' | 'registrants' | 'institutions' | 'admit' | 'report' };
 
 /** PRC-29; with `live` (AS-3 part 2) a real drive's form, registrants, colleges and report (no admit cards, answer 2014). */
-export function CampusKitScreen(props: CampusKitProps | { live: LiveCampusKit; tab?: 'form' | 'registrants' | 'institutions' | 'report' }) {
+export function CampusKitScreen(props: CampusKitProps | { live: LiveCampusKit; tab?: 'plan' | 'form' | 'registrants' | 'institutions' | 'report' }) {
   return 'live' in props ? <LiveCampusKitScreen live={props.live} tab={props.tab} /> : <SampleCampusKit {...props} />;
 }
 

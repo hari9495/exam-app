@@ -1,8 +1,10 @@
 // AS-5 part 2 (PRC-13, answer 2006): the designed live console with a real test's attempts. Tiles come from the
 // monitoring socket (the page); pausing, resuming and ending each take a reason the attempt's record keeps; ending also
 // asks for the second factor (the page's API call asks and retries). Only kit parts.
+// W-022b: unblocking a blocked attempt and excusing one candidate from proctoring, each with a reason and the second
+// factor; excusing only for the people the company's setting allows (the page leaves onBypass out for anyone else).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MessageSquare, Pause, Play, XOctagon } from 'lucide-react';
+import { MessageSquare, Pause, Play, ShieldOff, Unlock, XOctagon } from 'lucide-react';
 import { Button, ButtonGroup } from '../../components/button';
 import { Badge } from '../../components/display';
 import { Drawer } from '../../components/drawer';
@@ -32,6 +34,10 @@ export interface LiveConsole {
   /** Asks for the second factor first (the page). */
   onEnd: (id: string, reason: string) => Promise<unknown>;
   onMessage: (id: string, text: string) => Promise<unknown>;
+  /** W-022b: lets a blocked attempt carry on (asks for the second factor first, the page). */
+  onUnblock?: (id: string, reason: string) => Promise<unknown>;
+  /** W-022b: excuses this candidate from proctoring for the rest of the attempt. Left out for people who may not. */
+  onBypass?: (id: string, reason: string) => Promise<unknown>;
   /** Answer 2269: the attempt's messages both ways (the drawer reloads it every 10 seconds while open). */
   onThread?: (id: string) => Promise<LiveThreadMessage[]>;
 }
@@ -51,7 +57,7 @@ const CONNECTION = { connecting: { label: 'Connecting…', tone: 'neutral' }, co
 export function LiveConsoleLiveScreen({ live }: { live: LiveConsole }) {
   const [risk, setRisk] = useState<'all' | 'high' | 'review' | 'clear'>('all');
   const [openId, setOpenId] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<null | 'pause' | 'resume' | 'end'>(null);
+  const [dialog, setDialog] = useState<null | 'pause' | 'resume' | 'end' | 'unblock' | 'bypass'>(null);
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
   const [touched, setTouched] = useState(false);
@@ -142,13 +148,22 @@ export function LiveConsoleLiveScreen({ live }: { live: LiveConsole }) {
           meta={<Badge tone={tileLevel(open) === 'high' ? 'danger' : tileLevel(open) === 'review' ? 'warning' : 'success'}>{tileLevel(open) === 'high' ? 'High concern' : tileLevel(open) === 'review' ? 'Review' : 'Clear'}</Badge>}
           footer={
             <>
-              {open.status === 'paused' ? (
+              {open.blocked && live.onUnblock ? (
+                <Button icon={Unlock} onClick={() => setDialog('unblock')}>
+                  Unblock
+                </Button>
+              ) : open.status === 'paused' ? (
                 <Button icon={Play} onClick={() => setDialog('resume')}>
                   Resume
                 </Button>
               ) : (
                 <Button icon={Pause} onClick={() => setDialog('pause')} disabled={open.status !== 'in-progress'}>
                   Pause
+                </Button>
+              )}
+              {live.onBypass && !open.bypassed && (open.status === 'in-progress' || open.status === 'paused') && (
+                <Button icon={ShieldOff} onClick={() => setDialog('bypass')}>
+                  Excuse from proctoring
                 </Button>
               )}
               <Button variant="danger" icon={XOctagon} onClick={() => setDialog('end')} disabled={open.status !== 'in-progress' && open.status !== 'paused'}>
@@ -159,6 +174,12 @@ export function LiveConsoleLiveScreen({ live }: { live: LiveConsole }) {
         >
           <div className="yx-prc-stack">
             {error && <InlineAlert tone="danger" title="That did not work">{error}</InlineAlert>}
+            {open.blocked && (
+              <InlineAlert tone="warning" title="Blocked after repeated flags">
+                {live.onUnblock ? 'The candidate waits until someone unblocks the test. Check the flags first.' : 'The candidate waits until a proctor unblocks the test.'}
+              </InlineAlert>
+            )}
+            {open.bypassed && <InlineAlert tone="info" title="Excused from proctoring">No camera or activity flags are raised for this candidate for the rest of this attempt.</InlineAlert>}
             {open.status === 'terminated' && <InlineAlert tone="info">Attempt ended. It is not a fail: answers and evidence go to the integrity review, and the candidate can appeal.</InlineAlert>}
             <section className="yx-prc-stack" aria-label="Flags so far">
               {events.length ? (
@@ -209,24 +230,48 @@ export function LiveConsoleLiveScreen({ live }: { live: LiveConsole }) {
       <ConfirmDialog
         open={dialog != null && open != null}
         onOpenChange={(o) => !o && close()}
-        title={dialog === 'end' ? `End ${open?.name ?? 'this candidate'}'s attempt?` : dialog === 'resume' ? `Resume ${open?.name ?? 'this candidate'}?` : `Pause ${open?.name ?? 'this candidate'}?`}
+        title={
+          dialog === 'end'
+            ? `End ${open?.name ?? 'this candidate'}'s attempt?`
+            : dialog === 'resume'
+              ? `Resume ${open?.name ?? 'this candidate'}?`
+              : dialog === 'unblock'
+                ? `Unblock ${open?.name ?? 'this candidate'}?`
+                : dialog === 'bypass'
+                  ? `Excuse ${open?.name ?? 'this candidate'} from proctoring?`
+                  : `Pause ${open?.name ?? 'this candidate'}?`
+        }
         consequence={
           dialog === 'end'
             ? 'The candidate can no longer answer. Answers and evidence are kept for review and appeal; this is not a fail. You will be asked for your second factor.'
             : dialog === 'resume'
               ? 'The timer starts again for the candidate.'
-              : 'The timer stops and the candidate sees your message until you resume.'
+              : dialog === 'unblock'
+                ? 'The candidate can carry on from where they stopped. The flags so far stay for the integrity review. You will be asked for your second factor.'
+                : dialog === 'bypass'
+                  ? 'For this candidate only, for the rest of this attempt: no camera or activity flags, and a block is lifted. Answers are still recorded. You will be asked for your second factor.'
+                  : 'The timer stops and the candidate sees your message until you resume.'
         }
-        confirmLabel={dialog === 'end' ? 'End attempt' : dialog === 'resume' ? 'Resume test' : 'Pause test'}
+        confirmLabel={dialog === 'end' ? 'End attempt' : dialog === 'resume' ? 'Resume test' : dialog === 'unblock' ? 'Unblock' : dialog === 'bypass' ? 'Excuse from proctoring' : 'Pause test'}
         destructive={dialog === 'end'}
         onConfirm={() => {
           setTouched(true);
           if (proctorActionError(reason) || !open) return false;
           const id = open.id;
           const name = open.name;
+          const why = reason.trim();
           void run(
-            () => (dialog === 'end' ? live.onEnd(id, reason.trim()) : dialog === 'resume' ? live.onResume(id, reason.trim()) : live.onPause(id, reason.trim(), message.trim() || null)),
-            dialog === 'end' ? `${name}'s attempt ended.` : dialog === 'resume' ? `${name} resumed.` : `${name} paused. Timer stopped.`,
+            () =>
+              dialog === 'end'
+                ? live.onEnd(id, why)
+                : dialog === 'resume'
+                  ? live.onResume(id, why)
+                  : dialog === 'unblock' && live.onUnblock
+                    ? live.onUnblock(id, why)
+                    : dialog === 'bypass' && live.onBypass
+                      ? live.onBypass(id, why)
+                      : live.onPause(id, why, message.trim() || null),
+            dialog === 'end' ? `${name}'s attempt ended.` : dialog === 'resume' ? `${name} resumed.` : dialog === 'unblock' ? `${name} unblocked.` : dialog === 'bypass' ? `${name} excused from proctoring.` : `${name} paused. Timer stopped.`,
           );
           return false;
         }}

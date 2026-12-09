@@ -8,6 +8,9 @@ import { EmailService } from '../src/email/email.service';
 import { notOnHold } from '../src/assessments/asmt-rules';
 import { asApproved } from './fixtures/approved-question';
 import { ProctoringRetentionService } from '../src/proctoring-retention/proctoring-retention.service';
+
+/** The notice text as the runtime stores and hashes it (proctoring-consent.ts consentText): the rows, then the box. */
+const noticeOf = (rows: { what: string; how: string }[], agreement: string) => [...rows.map((r) => `${r.what}: ${r.how}`), `Agreement: ${agreement}`].join('\n');
 import { AiApiKeyResolverService } from '@exam-platform/shared';
 import { AttemptAnalysisService } from '../../exam-runtime/src/proctoring-analysis/attempt-analysis.service';
 import { consentBody } from './fixtures/consent';
@@ -115,7 +118,8 @@ describe('Proctoring privacy (answers 3189-3203)', () => {
       const consent = await inOrg(org.A.id, (tx) => tx.candidateConsent.findUniqueOrThrow({ where: { id: attempt.proctoringConsentId! } }));
       expect(consent).toMatchObject({ candidateId: s.candidateId, purpose: 'proctoring', source: 'assessment', withdrawnAt: null });
       const notice = await inOrg(org.A.id, (tx) => tx.consentNotice.findUniqueOrThrow({ where: { id: consent.noticeId } }));
-      expect(notice.text).toBe(rows.map((r) => `${r.what}: ${r.how}`).join('\n'));
+      // The stored notice is every row and the consent box's sentence, as the candidate read them (W-020 follow-ups).
+      expect(notice.text).toBe(noticeOf(rows, s.current.exam.consentAgreement));
       // The same text next time is the same notice version; a test without screen capture is a new version.
       const again = await started(true);
       const c2 = await inOrg(org.A.id, async (tx) => tx.candidateConsent.findUniqueOrThrow({ where: { id: (await tx.attempt.findUniqueOrThrow({ where: { id: again.attemptId } })).proctoringConsentId! } }));
@@ -173,8 +177,8 @@ describe('Proctoring privacy (answers 3189-3203)', () => {
 
     it('negative: Start is refused with CONSENT_CHANGED when the AI provider changes between the page and Start', async () => {
       const [ct] = await signedInB(1, true);
-      const shown = (await cand(ct!, 'get', '/attempt/current').expect(200)).body.exam as { consentHash: string; consentRows: { what: string; how: string }[] };
-      expect(shown.consentHash).toBe(sha(shown.consentRows.map((r) => `${r.what}: ${r.how}`).join('\n')));
+      const shown = (await cand(ct!, 'get', '/attempt/current').expect(200)).body.exam as { consentHash: string; consentAgreement: string; consentRows: { what: string; how: string }[] };
+      expect(shown.consentHash).toBe(sha(noticeOf(shown.consentRows, shown.consentAgreement)));
       const original = await prisma.organization.findUniqueOrThrow({ where: { id: org.B.id }, select: { aiProvider: true, aiBaseUrl: true } });
       await prisma.organization.update({ where: { id: org.B.id }, data: { aiProvider: 'openai-compatible', aiBaseUrl: 'https://llm.example.org/v1', aiApiKeyEncrypted: null } });
       const attempts = () => inOrg(org.B.id, (tx) => tx.attempt.count());

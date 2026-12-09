@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService, BlobStorageService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
-import { companySetting } from '../asmt-rules';
+import { BYPASS_WHO_KEY, companySetting } from '../asmt-rules';
 import { EmailService } from '../../email/email.service';
 import { buildCandidateEmailHtml } from '../../candidate-emails/candidate-email-render';
 import { ExamRuntimeInternalClient } from '../../exam-runtime-client/exam-runtime-internal.client';
@@ -325,6 +325,12 @@ export class IntegrityReviewService {
    * Answer 2268: the latest camera frame of each running attempt of a test, for the live console's tiles (short-lived
    * links). Watching is the proctor's job, so these are not audited one by one (the incident's frames are).
    */
+  /** W-022b: who may excuse a candidate from proctoring (asmt.bypass_who), so the live console offers it only to them. */
+  async livePolicy(ctx: TenantContext): Promise<{ bypassWho: 'managers' | 'proctors' }> {
+    const who = await this.in(ctx, (tx) => companySetting(tx, ctx.organizationId as string, BYPASS_WHO_KEY));
+    return { bypassWho: who === 'proctors' ? 'proctors' : 'managers' };
+  }
+
   async liveFrames(ctx: TenantContext, examId: string): Promise<{ attemptId: string; url: string; at: string }[]> {
     const rows = await this.in(ctx, (tx) =>
       tx.proctoringEvent.findMany({

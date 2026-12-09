@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { CampusKitScreen, CoordinatorPortalScreen, InvitationsScreen } from './delivery';
+import { DrivePlan } from './drive-plan-live';
 import { CandidatePortalHomeScreen, ResultReuseScreen } from './candidate';
-import { LIVE_INVITATIONS, MY_TESTS, liveCampus, liveCoordinator, liveInvitations, livePortal, liveReuse } from './delivery-live-samples';
+import { LIVE_INVITATIONS, MY_TESTS, liveCampus, liveCoordinator, liveInvitations, livePlan, livePortal, liveReuse } from './delivery-live-samples';
 
 // AS-3 (answers 2001, 2013): the designed invitations page, the candidate's tests and the result-reuse choice, live.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
@@ -321,5 +322,55 @@ describe('PRC-29 college coordinator (live)', () => {
     unmount();
     wrap(<CoordinatorPortalScreen live={{ state: 'expired', view: null, onCopyLink: () => Promise.resolve() }} />);
     expect(screen.getByText('This link has expired or was replaced.')).toBeInTheDocument();
+  });
+});
+
+describe('W-022a drive plan: tests and sessions of a drive', () => {
+  it('adds a test (negative: nothing chosen, nothing sent) and lists it on the public page', async () => {
+    const onAddTest = vi.fn().mockResolvedValue(undefined);
+    const onListTest = vi.fn().mockResolvedValue(undefined);
+    wrap(<DrivePlan plan={livePlan({ onAddTest, onListTest })} />);
+    await ue.click(screen.getByRole('button', { name: 'Add a test' }));
+    const add = screen.getByRole('dialog', { name: 'Add a test to this drive' });
+    await ue.click(within(add).getByRole('button', { name: 'Add test' }));
+    expect(within(add).getByText('Choose a test.')).toBeInTheDocument();
+    expect(onAddTest).not.toHaveBeenCalled();
+    await ue.click(within(add).getByRole('combobox'));
+    await ue.click(screen.getByRole('option', { name: 'Packing line basics' }));
+    await ue.click(within(add).getByRole('button', { name: 'Add test' }));
+    expect(onAddTest).toHaveBeenCalledWith('t2');
+    await ue.click(screen.getByRole('button', { name: /More actions for Campus aptitude 2026/ }));
+    await ue.click(screen.getByRole('menuitem', { name: 'Take off the public walk-in page' }));
+    expect(onListTest).toHaveBeenCalledWith('t1', false);
+  });
+
+  it('opens the live board and results of a test', async () => {
+    const onOpenLive = vi.fn();
+    const onOpenResults = vi.fn();
+    wrap(<DrivePlan plan={livePlan({ onOpenLive, onOpenResults })} />);
+    await ue.click(screen.getByRole('button', { name: 'Live board' }));
+    await ue.click(screen.getByRole('button', { name: 'Results' }));
+    expect(onOpenLive).toHaveBeenCalledWith('t1');
+    expect(onOpenResults).toHaveBeenCalledWith('t1');
+  });
+
+  it('negative: a session without a name or day is not created; the roster of a session opens', async () => {
+    const onCreateSession = vi.fn().mockResolvedValue(undefined);
+    wrap(<DrivePlan plan={livePlan({ onCreateSession })} />);
+    await ue.click(screen.getByRole('button', { name: 'New session' }));
+    const dialog = screen.getByRole('dialog', { name: 'New session' });
+    await ue.click(within(dialog).getByRole('button', { name: 'Create session' }));
+    expect(within(dialog).getByText('Name the session.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Choose the day.')).toBeInTheDocument();
+    expect(onCreateSession).not.toHaveBeenCalled();
+    await ue.keyboard('{Escape}');
+    await ue.click(screen.getByText('Chennai morning'));
+    expect(await screen.findByText('Arjun Nair')).toBeInTheDocument();
+  });
+
+  it('a new drive with no tests and no sessions says what to do next', () => {
+    wrap(<DrivePlan plan={livePlan({ tests: [], sessions: [] })} />);
+    expect(screen.getByText('No test in this drive yet.')).toBeInTheDocument();
+    expect(screen.getByText('No sessions yet.')).toBeInTheDocument();
   });
 });

@@ -53,6 +53,10 @@ export interface LiveTileData {
   accommodation?: string;
   /** Answer 2268: the latest camera frame (a short-lived link); without it the camera placeholder shows. */
   thumbUrl?: string;
+  /** W-022b: stopped after repeated flags; a person must unblock it (status stays 'paused'). */
+  blocked?: boolean;
+  /** W-022b: excused from proctoring for the rest of this attempt. */
+  bypassed?: boolean;
 }
 
 /**
