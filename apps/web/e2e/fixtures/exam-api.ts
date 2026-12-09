@@ -102,7 +102,9 @@ export class Staff {
 
   /** A published test with one section holding the questions; `settings` go on the test before it is published. */
   async publishedTest(title: string, questionIds: string[], settings: Record<string, unknown> = {}, section = 'Section One'): Promise<string> {
-    const exam = await this.call('POST', '/exams', { title, ...settings });
+    // Camera off unless a spec asks for it: CI serves a production build, where the page's e2e switch for the webcam
+    // monitor is compiled out (so a candidate cannot use it), and the fake camera then reads as "face not visible".
+    const exam = await this.call('POST', '/exams', { title, webcamProctoringEnabled: false, ...settings });
     const s = await this.call('POST', `/exams/${exam.id}/sections`, { title: section });
     await this.call('PUT', `/exams/${exam.id}/sections/${s.id}/questions`, { questionIds });
     await this.call('POST', `/exams/${exam.id}/publish`);

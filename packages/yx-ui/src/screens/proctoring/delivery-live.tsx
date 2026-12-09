@@ -794,6 +794,7 @@ type RegistrantTab = 'plan' | 'form' | 'registrants' | 'institutions' | 'report'
 
 export function LiveCampusKitScreen({ live, tab: asked }: { live: LiveCampusKit; tab?: RegistrantTab }) {
   const tab = asked ?? (live.plan && !live.drive.tests.length ? 'plan' : 'registrants');
+  const [picked, setPicked] = useState<string | null>(null);
   const [form, setForm] = useState<LiveCampusSettings | null>(live.settings);
   const [formFor, setFormFor] = useState(live.settings);
   const [branchText, setBranchText] = useState((live.settings?.branches ?? []).join(', '));
@@ -870,7 +871,8 @@ export function LiveCampusKitScreen({ live, tab: asked }: { live: LiveCampusKit;
           {error}
         </InlineAlert>
       )}
-      <Tabs defaultValue={tab}>
+      {/* Until the person picks a tab, the opening one follows the drive's data, so it is right once that has loaded. */}
+      <Tabs value={picked ?? tab} onValueChange={setPicked}>
         <TabsList aria-label="Campus kit">
           {live.plan && (
             <TabsTrigger value="plan" count={live.plan.tests.length}>

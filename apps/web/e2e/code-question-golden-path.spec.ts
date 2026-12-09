@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { Staff, agreeToConsent, attemptFor, fakeCamera, startTest } from './fixtures/exam-api';
 
-/** A code question needs the language installed in the code runner; a runner without it cannot host these tests. */
+/** A code question needs a code runner with the language installed; without one these tests cannot run. */
 async function codeQuestion(staff: Staff, body: Record<string, unknown>): Promise<string> {
   const r = await staff.raw('POST', '/questions', { difficulty: 'easy', options: [], ...body });
-  test.skip(r.status === 400 && /Unsupported language/.test(JSON.stringify(r.body)), `The code runner here has no ${(body.allowedLanguages as string[]).join('/')} runtime`);
+  // 400: the runner lacks the language; 503: there is no runner at all (CI has none).
+  test.skip((r.status === 400 && /Unsupported language/.test(JSON.stringify(r.body))) || r.status === 503, `The code runner here cannot run ${(body.allowedLanguages as string[]).join('/')}`);
   expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
   await staff.approve(r.body.id);
   return r.body.id;

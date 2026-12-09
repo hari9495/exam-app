@@ -11,7 +11,7 @@ import { Button } from '../../components/button';
 import { Badge } from '../../components/display';
 import { DataTable } from '../../components/table';
 import { EmptyState, ErrorState, InlineAlert, Meter } from '../../components/feedback';
-import { ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { FillBody, FillPage, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { FormField } from '../../components/field';
 import { NumberField, TextArea, TextField } from '../../components/inputs';
 import { Segment } from '../../components/segment';
@@ -621,9 +621,14 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
   if (!t)
     return (
       <PrcFrame page="Tests">
-        <PageHeader title="Tests" description="Start from one of your tests or a new one." />
-        {error && <InlineAlert tone="danger" title={error} actions={<Button size="sm" onClick={clearError}>Dismiss</Button>} />}
-        {start}
+        {/* Rule 1278 x 635: the header stays put; a long list of tests scrolls inside. */}
+        <FillPage>
+          <PageHeader title="Tests" description="Start from one of your tests or a new one." />
+          <FillBody label="Tests">
+            {error && <InlineAlert tone="danger" title={error} actions={<Button size="sm" onClick={clearError}>Dismiss</Button>} />}
+            {start}
+          </FillBody>
+        </FillPage>
       </PrcFrame>
     );
 

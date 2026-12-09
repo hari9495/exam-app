@@ -151,6 +151,7 @@ describe('Webcam proctoring pause/block/unblock flow', () => {
     const unblockResponse = await request(adminHttp)
       .post(`/api/v1/attempts/${attemptId}/unblock`)
       .set('Authorization', `Bearer ${recruiterAccessToken}`)
+      .send({ reason: 'Checked the camera frames: the flags were a lighting fault' })
       .expect(201);
     expect(unblockResponse.body).toEqual({ status: 'in_progress' });
 

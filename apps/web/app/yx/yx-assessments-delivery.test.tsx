@@ -75,6 +75,9 @@ beforeEach(() => {
     if (path === '/asmt/invitations/i2/reinvite') throw new Error('This candidate was already re-invited once.');
     if (path === '/asmt/invitations/bulk') return { done: 1, failed: [] };
     if (path === '/walk-in-groups') return { id: 'd9' };
+    // The drive page's Tests and sessions tab (W-022a): no tests or sessions yet.
+    if (path === '/walk-in-groups/eligible-exams') return [];
+    if (path === '/walk-in-groups/d1/drives') return [];
     if (path === '/asmt/drives/d1/campus' && !init?.method) return CAMPUS;
     if (path === '/asmt/institutions' && !init?.method) return [{ id: 'n1', name: 'Coromandel Institute', code: 'CIT-14', city: null, coordinatorName: 'Dr. Latha', coordinatorEmail: 'latha@cit.test', resultsVisibility: 'aggregate', archived: false }];
     if (path === '/asmt/drives/d1/coordinator-link') return { sentTo: 'latha@cit.test' };
