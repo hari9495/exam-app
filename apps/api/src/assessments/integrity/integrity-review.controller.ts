@@ -147,6 +147,13 @@ export class IntegrityReviewController {
     return this.service.liveOpened(ctx, userId, examId);
   }
 
+  // W-022b: the company's rule for who may excuse a candidate from proctoring (the API enforces it on the action too).
+  @Get('live/policy')
+  @RequireAnyPermission('exam:manage', 'asmt.proctor')
+  livePolicy(@CurrentTenant() ctx: TenantContext) {
+    return this.service.livePolicy(ctx);
+  }
+
   // Answer 2268: the latest camera frame of each running attempt, for the live console (proctors).
   @Get('live/:examId/frames')
   @RequireAnyPermission('exam:manage', 'asmt.proctor')

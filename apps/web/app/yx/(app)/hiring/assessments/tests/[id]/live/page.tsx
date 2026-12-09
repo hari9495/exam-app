@@ -7,10 +7,13 @@ import { apiFetch } from '../../../../../../../../lib/api-client';
 import { useAuth } from '../../../../../../../../lib/auth-context';
 import { useApi, useApiWrite } from '../../../../../../../../lib/yx-hiring';
 import { useExamMonitoring } from '../../../../../../../../lib/hooks/useExamMonitoring';
+import { useYxPermissions } from '../../../../../../../../lib/yx-org';
 
 // Assessments AS-5 part 2 › Tests › a test › Live console (PRC-13, answer 2006): the test's attempts live from the
 // monitoring socket, by concern; a proctor pauses, resumes or ends an attempt with a reason the record keeps (ending asks
 // for the second factor: apiFetch asks and retries), and messages the candidate.
+// W-022b: unblocks a blocked attempt and excuses one candidate from proctoring (reason and second factor each); the
+// excuse is offered only to the people the company's setting asmt.bypass_who allows (the API refuses anyone else).
 const STATUS: Record<string, LiveTileData['status']> = {
   in_progress: 'in-progress',
   paused: 'paused',
@@ -27,6 +30,9 @@ export default function YxLiveConsolePage() {
   const m = useExamMonitoring(id);
   const write = useApiWrite();
   const { accessToken } = useAuth();
+  const perms = useYxPermissions();
+  const policy = useApi<{ bypassWho: 'managers' | 'proctors' }>(`/asmt/live/policy`);
+  const mayBypass = perms.has('exam:manage') || (policy.data?.bypassWho === 'proctors' && perms.has('asmt.proctor'));
   // Answer 2277: one "opened the live console" record per visit (not per refresh of the data).
   const recorded = useRef<string | null>(null);
   useEffect(() => {
@@ -62,6 +68,8 @@ export default function YxLiveConsolePage() {
         lastFlag: flags.length ? flags[flags.length - 1]!.type.replace(/_/g, ' ') : undefined,
         question: r.totalQuestions ? `${r.answeredCount ?? 0} of ${r.totalQuestions} answered` : 'Not started',
         secondsLeft: r.remainingSeconds ?? 0,
+        blocked: r.status === 'blocked',
+        bypassed: Boolean(r.proctoringBypassed),
       };
     });
   const post = async (path: string, body: unknown) => {
@@ -83,6 +91,8 @@ export default function YxLiveConsolePage() {
         onResume: (attemptId, reason) => post(`/attempts/${attemptId}/resume`, { reason }),
         onEnd: (attemptId, reason) => post(`/attempts/${attemptId}/force-submit`, { reason }),
         onMessage: (attemptId, text) => post(`/attempts/${attemptId}/message`, { body: text }),
+        onUnblock: (attemptId, reason) => post(`/attempts/${attemptId}/unblock`, { reason }),
+        onBypass: mayBypass ? (attemptId, reason) => post(`/attempts/${attemptId}/proctoring-bypass`, { reason }) : undefined,
         // Answer 2269: the thread both ways (the drawer reloads it while open).
         onThread: (attemptId) => apiFetch(`/attempts/${encodeURIComponent(attemptId)}/messages`, {}, accessToken ?? undefined) as Promise<LiveThreadMessage[]>,
       }}

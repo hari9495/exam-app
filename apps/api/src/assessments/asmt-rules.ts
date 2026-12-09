@@ -49,6 +49,13 @@ export function namesNoSwitch(dto: Partial<Record<keyof ProctorSwitches | 'webca
   return ['enableAntiCheating', 'webcamProctoringEnabled', 'webcamAiAnalysisEnabled', 'screenCaptureEnabled', 'webcamRecordOnly', 'lockdownRequired', 'disabledProctoringSignals'].every((k) => dto[k as keyof typeof dto] === undefined);
 }
 
+/* ------------------------------------------------------------------ excusing a candidate from proctoring (W-022b) */
+
+export const BYPASS_WHO_KEY = 'asmt.bypass_who';
+
+/** People who manage tests may always excuse a candidate; proctors only when the company's setting says so. */
+export const mayBypass = (who: string, keys: Set<string>) => keys.has('exam:manage') || (who === 'proctors' && keys.has('asmt.proctor'));
+
 /* ------------------------------------------------------------------ retention (answer 2008) */
 
 export const RETENTION_KEY = 'asmt.retention';

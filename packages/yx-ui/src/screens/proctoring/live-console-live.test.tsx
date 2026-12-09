@@ -115,3 +115,46 @@ describe('PRC-13 integrity score and camera frame (answer 2268)', () => {
     expect(screen.queryByRole('img', { name: 'Arjun Nair: latest camera frame' })).not.toBeInTheDocument();
   });
 });
+
+describe('W-022b unblock and excuse from proctoring', () => {
+  const blocked = { id: 'a3', name: 'Ravi Shankar', status: 'paused' as const, blocked: true, level: 'high' as const, flags: 3, question: '4 of 20 answered', secondsLeft: 1500 };
+
+  it('unblocks a blocked attempt with a reason; negative: no reason, nothing sent', async () => {
+    const onUnblock = vi.fn().mockResolvedValue(undefined);
+    render(<LiveConsoleScreen tiles={[]} live={LIVE({ tiles: [blocked], onUnblock })} />);
+    await openTile('Ravi Shankar');
+    expect(screen.getByText('Blocked after repeated flags')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Unblock' }));
+    const dialog = screen.getByRole('dialog', { name: 'Unblock Ravi Shankar?' });
+    await ue.click(within(dialog).getByRole('button', { name: 'Unblock' }));
+    expect(onUnblock).not.toHaveBeenCalled();
+    expect(within(dialog).getByText(/at least 10 characters/)).toBeInTheDocument();
+    await ue.type(within(dialog).getByLabelText(/^Reason/), 'Camera glitch, checked the frames.');
+    await ue.click(within(dialog).getByRole('button', { name: 'Unblock' }));
+    expect(onUnblock).toHaveBeenCalledWith('a3', 'Camera glitch, checked the frames.');
+  });
+
+  it('excuses one candidate with a reason, and shows a refusal', async () => {
+    const onBypass = vi.fn().mockRejectedValue(new Error('Only people who manage tests may excuse a candidate from proctoring here.'));
+    render(<LiveConsoleScreen tiles={[]} live={LIVE({ onBypass })} />);
+    await openTile('Sneha Iyer');
+    await ue.click(screen.getByRole('button', { name: 'Excuse from proctoring' }));
+    const dialog = screen.getByRole('dialog', { name: 'Excuse Sneha Iyer from proctoring?' });
+    await ue.type(within(dialog).getByLabelText(/^Reason/), 'Medical device sets off the camera.');
+    await ue.click(within(dialog).getByRole('button', { name: 'Excuse from proctoring' }));
+    expect(onBypass).toHaveBeenCalledWith('a1', 'Medical device sets off the camera.');
+    expect(await screen.findByText(/Only people who manage tests/)).toBeInTheDocument();
+  });
+
+  it('negative: without onBypass (not allowed) or once excused, there is no Excuse button', async () => {
+    const { unmount } = render(<LiveConsoleScreen tiles={[]} live={LIVE()} />);
+    await openTile('Sneha Iyer');
+    expect(screen.queryByRole('button', { name: 'Excuse from proctoring' })).not.toBeInTheDocument();
+    unmount();
+    render(<LiveConsoleScreen tiles={[]} live={LIVE({ onBypass: vi.fn(), tiles: [{ ...blocked, id: 'a4', name: 'Meena Iyer', blocked: false, status: 'in-progress', bypassed: true }] })} />);
+    await openTile('Meena Iyer');
+    expect(screen.getByText('Excused from proctoring')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Excuse from proctoring' })).not.toBeInTheDocument();
+  });
+});
