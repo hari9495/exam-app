@@ -63,6 +63,21 @@ const props = (o: Partial<ExpenseSetupScreenProps> = {}): ExpenseSetupScreenProp
 });
 
 describe('Settings › Expenses', () => {
+  // Page fit (1278 x 635, coordinator 9 Dec 2026): the header and tab list stay put; the open section scrolls inside.
+  it('the policy tabs are the scrolling body of a FillPage, with the header outside', () => {
+    const { container } = render(<ExpenseSetupScreen {...props({})} />);
+    const tabs = screen.getByRole('tablist', { name: 'Policy sections' }).closest('.yx-tabs')!;
+    expect(tabs.classList.contains('yx-fill__body')).toBe(true);
+    expect(tabs.parentElement!.classList.contains('yx-fill')).toBe(true);
+    expect(container.querySelector('.yx-fill > .yx-page-header')).not.toBeNull();
+  });
+
+  it('negative: with no categories there are no tabs, only the starters, still in the page', () => {
+    render(<ExpenseSetupScreen {...props({ categories: [] })} />);
+    expect(screen.queryByRole('tablist', { name: 'Policy sections' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Use the starters' }).closest('.yx-fill')).not.toBeNull();
+  });
+
   it('a company with no categories is offered the starters; the set-up check shows what blocks claims', async () => {
     const onUseStarters = vi.fn(async () => ({}));
     const { unmount } = render(<ExpenseSetupScreen {...props({ categories: [], onUseStarters })} />);

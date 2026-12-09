@@ -1242,6 +1242,8 @@ export function LiveScoreReportScreen({ live }: { live: LiveScoreReport }) {
   const canCertificate = passed && !held && live.onCertificate;
   return (
     <PrcFrame page="Results & reports">
+      {/* Fits 1278 x 635: the header stays, the alerts, scores and sections scroll inside (walk-through 9 Dec 2026). */}
+      <FillPage>
       <ObjectHeader
         name={r.candidateName}
         person
@@ -1292,6 +1294,7 @@ export function LiveScoreReportScreen({ live }: { live: LiveScoreReport }) {
           setConfirm(null);
         }}
       />
+      <FillBody label="Score report">
       {r.sections.some((s) => s.cutoffMissed) && (
         <InlineAlert tone="warning" title="Cut-off not met">
           {r.sections
@@ -1336,6 +1339,8 @@ export function LiveScoreReportScreen({ live }: { live: LiveScoreReport }) {
         <BarChart title="Sections" orientation="horizontal" categories={r.sections.map((s) => s.title)} series={[{ name: 'Score %', values: r.sections.map((s) => Math.round(s.percentage ?? 0)) }]} max={100} valueLabels />
       )}
       {pct != null && <Meter value={pct} max={100} label={`Score against pass mark ${live.passMark}`} warnAt={live.passMark} />}
+      </FillBody>
+      </FillPage>
     </PrcFrame>
   );
 }

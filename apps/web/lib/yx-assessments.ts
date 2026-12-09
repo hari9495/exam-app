@@ -88,7 +88,8 @@ export function scoreReport(d: CandidateDetailResponse): NonNullable<import('@yu
     released: d.released,
     underReview: Boolean(d.integrityReviewId),
     submittedAt: d.submittedAt,
-    integrity: d.integrityAnalysis?.status === 'completed' && level ? (INTEGRITY[level] ?? level) : d.integrityAnalysis ? 'Under review' : 'Not checked',
+    // An open incident review outranks the automated level, so the summary never says clear beside the review banner.
+    integrity: d.integrityReviewId ? 'Under review' : d.integrityAnalysis?.status === 'completed' && level ? (INTEGRITY[level] ?? level) : d.integrityAnalysis ? 'Under review' : 'Not checked',
     sections: d.sections.map((s) => ({ title: s.title, percentage: s.maxScore > 0 ? (s.score / s.maxScore) * 100 : null, cutoffPercent: s.cutoffPercent ?? null, cutoffMissed: Boolean(s.cutoffMissed) })),
   };
 }
