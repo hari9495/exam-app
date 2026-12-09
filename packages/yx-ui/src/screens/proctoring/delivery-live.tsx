@@ -793,7 +793,7 @@ export function campusProblem(s: LiveCampusSettings): string | null {
 type RegistrantTab = 'plan' | 'form' | 'registrants' | 'institutions' | 'report';
 
 export function LiveCampusKitScreen({ live, tab: asked }: { live: LiveCampusKit; tab?: RegistrantTab }) {
-  const tab = asked ?? (live.plan && !live.drive.tests.length ? 'plan' : 'registrants');
+  const tab = asked ?? (live.plan && !live.registrants.length ? 'plan' : 'registrants');
   const [picked, setPicked] = useState<string | null>(null);
   const [form, setForm] = useState<LiveCampusSettings | null>(live.settings);
   const [formFor, setFormFor] = useState(live.settings);
