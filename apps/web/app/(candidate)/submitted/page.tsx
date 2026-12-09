@@ -29,6 +29,8 @@ export default function CandidateSubmittedPage() {
     testName: state?.exam.title ?? 'Test',
     candidateName: state?.candidateName ?? '',
     proctored: Boolean(state?.exam.proctoring.enableAntiCheating),
+    // Name only what this test turned on: a test with the camera off never says the camera stopped.
+    watched: state ? { camera: Boolean(state.exam.proctoring.webcamEnabled), screen: Boolean(state.exam.proctoring.screenCaptureEnabled), activity: Boolean(state.exam.proctoring.enableAntiCheating) } : undefined,
     resultNote,
     survey: state ? { done: Boolean(state.runner?.surveyDone), onSend: actions.sendSurvey } : null,
   };

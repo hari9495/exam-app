@@ -34,7 +34,9 @@ describe('PRC-24 live consent', () => {
     const { rerender } = render(<ConsentScreen live={{ ...LIVE_CONSENT, faceRequired: true, manual: { state: 'none', onAsk } }} />);
     await tick(/recording/);
     await tick(/closed all other applications/);
-    expect(screen.getByRole('button', { name: 'Agree and continue' })).toBeDisabled();
+    await ue.click(screen.getByRole('button', { name: 'Agree and continue' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Tick all three boxes to continue');
+    expect(screen.getByRole('checkbox', { name: /face checks/ })).toHaveFocus();
     rerender(<ConsentScreen live={{ ...LIVE_CONSENT, faceRequired: true, declined: true, manual: { state: 'none', onAsk } }} />);
     await ue.click(screen.getByRole('button', { name: 'Ask for a manual identity check' }));
     expect(onAsk).toHaveBeenCalled();
@@ -46,6 +48,33 @@ describe('PRC-24 live consent', () => {
     await ue.click(screen.getByRole('button', { name: 'Ask for a manual identity check' }));
     expect(await screen.findByText('Your request was not sent.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ask for a manual identity check' })).toBeEnabled();
+  });
+
+  // W-020 follow-up: no disabled confirm button.
+  it('Agree is never disabled; pressed with boxes unticked it says so on each box, focuses the first and does not continue', async () => {
+    const onAgree = vi.fn();
+    render(<ConsentScreen live={{ ...LIVE_CONSENT, onAgree }} />);
+    const agree = screen.getByRole('button', { name: 'Agree and continue' });
+    expect(agree).toBeEnabled();
+    await ue.click(agree);
+    expect(onAgree).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Tick both boxes to continue');
+    const rec = screen.getByRole('checkbox', { name: LIVE_CONSENT.agreement });
+    expect(rec).toHaveFocus();
+    expect(rec).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getAllByText('Tick this box to continue')).toHaveLength(2);
+    await tick(/recording/);
+    expect(screen.getAllByText('Tick this box to continue')).toHaveLength(1);
+    await tick(/closed all other applications/);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await ue.click(agree);
+    expect(onAgree).toHaveBeenCalledWith({ faceChecks: false });
+  });
+
+  it('the recording box says the sentence the server built (part of the stored text), nothing else', () => {
+    render(<ConsentScreen live={{ ...LIVE_CONSENT, agreement: 'I agree to activity recording for this test' }} />);
+    expect(screen.getByRole('checkbox', { name: 'I agree to activity recording for this test' })).toBeInTheDocument();
+    expect(screen.queryByText(/camera, screen and activity/)).not.toBeInTheDocument();
   });
 
   it('an approved manual check replaces the face checks', () => {

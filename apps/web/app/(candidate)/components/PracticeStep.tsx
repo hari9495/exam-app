@@ -2,6 +2,9 @@
 
 import { useState } from 'react';
 import Editor from '@monaco-editor/react';
+// Self-hosted Monaco, as on the exam page: without it this editor loaded Monaco's loader from the CDN and the exam
+// page loaded a second one, which threw "Can only have one anonymous define call per script file".
+import '../../../lib/monaco-setup';
 import { Button } from '@yukthix/ui';
 
 const PRACTICE_MCQ_OPTIONS = ['10', '12', '14'] as const;

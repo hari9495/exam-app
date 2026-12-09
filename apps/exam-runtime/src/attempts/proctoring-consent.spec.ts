@@ -1,4 +1,4 @@
-import { aiReviewerOf, consentRows, consentText } from './proctoring-consent';
+import { aiReviewerOf, consentAgreement, consentRows, consentText, type AiReviewer } from './proctoring-consent';
 import type { ExamProctoringConfig } from './proctoring-config';
 
 const base: ExamProctoringConfig = {
@@ -65,7 +65,40 @@ describe('proctoring consent rows (answer 3193)', () => {
     expect(row(base, 'Photo check')?.how).toBe('Not used for this test');
   });
 
-  it('stores every row as the candidate read it', () => {
-    expect(consentText([{ what: 'Camera', how: 'Snapshots', on: true }, { what: 'Screen', how: 'Not recorded', on: false }])).toBe('Camera: Snapshots\nScreen: Not recorded');
+  it('stores every row and the consent box sentence as the candidate read them', () => {
+    expect(consentText([{ what: 'Camera', how: 'Snapshots', on: true }, { what: 'Screen', how: 'Not recorded', on: false }])).toBe(
+      'Camera: Snapshots\nScreen: Not recorded\nAgreement: I agree to camera and activity recording for this test',
+    );
+  });
+});
+
+// W-020 follow-up: the consent box names only what the test turns on, and its sentence is part of the hashed text.
+describe('the consent box sentence', () => {
+  const say = (c: ExamProctoringConfig, ai: AiReviewer | null = anthropic) => consentAgreement(consentRows(c, ai, false));
+  it.each([
+    ['camera only', { webcamEnabled: true, screenCaptureEnabled: false }, 'I agree to camera and activity recording for this test, and to the AI review described above'],
+    ['screen only', { webcamEnabled: false, screenCaptureEnabled: true }, 'I agree to screen and activity recording for this test, and to the AI review described above'],
+    ['both', { webcamEnabled: true, screenCaptureEnabled: true }, 'I agree to camera, screen and activity recording for this test, and to the AI review described above'],
+    ['neither', { webcamEnabled: false, screenCaptureEnabled: false }, 'I agree to activity recording for this test, and to the AI review described above'],
+  ])('%s: says exactly what is on', (_name, on, sentence) => {
+    expect(say({ ...base, ...on })).toBe(sentence);
+  });
+
+  it.each([
+    ['camera only', { webcamEnabled: true, screenCaptureEnabled: false }, /screen/],
+    ['screen only', { webcamEnabled: false, screenCaptureEnabled: true }, /camera/],
+    ['neither', { webcamEnabled: false, screenCaptureEnabled: false }, /camera|screen/],
+  ])('negative, %s: never names what is off', (_name, on, absent) => {
+    expect(say({ ...base, ...on })).not.toMatch(absent);
+  });
+
+  it('negative: without AI set up, it does not mention AI review', () => {
+    expect(say(base, null)).toBe('I agree to camera and activity recording for this test');
+  });
+
+  it('the stored text ends with the sentence shown, so a changed sentence changes the hash', () => {
+    const rows = consentRows({ ...base, webcamEnabled: false }, anthropic, false);
+    expect(consentText(rows).split('\n').pop()).toBe(`Agreement: ${consentAgreement(rows)}`);
+    expect(consentText(rows)).not.toBe(consentText(consentRows(base, anthropic, false)));
   });
 });

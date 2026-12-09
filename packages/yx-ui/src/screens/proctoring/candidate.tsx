@@ -1,7 +1,7 @@
 // Candidate-facing proctoring screens (T9 portal and full-screen runner): portal home, readiness / system check,
 // accommodation request, consent, identity verification, test runner, result + appeal, privacy centre, candidate app,
 // result reuse (T03–T05, T08). PRC-21 … PRC-28, PRC-31, PRC-32.
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { CalendarClock, Calculator as CalcIcon, Coffee, Download, Eye, Monitor, RotateCcw, Smartphone, Type } from 'lucide-react';
 import { Button } from '../../components/button';
 import { Badge, AiBadge } from '../../components/display';
@@ -498,6 +498,8 @@ export interface LiveConsent {
   testName: string;
   /** What runs during this test, from its proctoring settings. */
   rows: { what: string; how: string; on: boolean }[];
+  /** The consent box's sentence, built by the server from what this test turns on and stored with the agreement. */
+  agreement: string;
   /** The company's retention for recordings and face data (AS-2, answer 2008). */
   retentionDays: number;
   /** Face checks run; `faceRequired`: the test cannot start without the photo (or an approved manual check). */
@@ -561,12 +563,31 @@ function LiveConsentScreen({ live }: { live: LiveConsent }) {
   const manualApproved = live.manual?.state === 'approved';
   // The photo is required unless a manual check was approved; otherwise saying no to face checks is allowed.
   const bioRequired = live.faceChecks && live.faceRequired && !manualApproved;
-  const ok = rec && (!bioRequired || bio) && (!live.attestation || attest);
+  // No disabled confirm button: pressing Agree with a required box unticked says so on the box and moves focus there.
+  const [tried, setTried] = useState(false);
+  const recRef = useRef<HTMLButtonElement>(null);
+  const bioRef = useRef<HTMLButtonElement>(null);
+  const attestRef = useRef<HTMLButtonElement>(null);
+  const missing = [!rec && recRef, bioRequired && !bio && bioRef, Boolean(live.attestation) && !attest && attestRef].filter((r): r is typeof recRef => Boolean(r));
+  const needed = 1 + (bioRequired ? 1 : 0) + (live.attestation ? 1 : 0);
+  const tickAll = needed === 1 ? 'Tick the box to continue' : needed === 2 ? 'Tick both boxes to continue' : 'Tick all three boxes to continue';
+  const boxError = (unticked: boolean) => (tried && unticked ? 'Tick this box to continue' : undefined);
+  const agree = () => {
+    if (missing.length) {
+      setTried(true);
+      missing[0].current?.focus();
+      return;
+    }
+    live.onAgree({ faceChecks: live.faceChecks && !manualApproved && bio });
+  };
   return (
     <CandidateFrame page="My tests" user={live.candidateName} company={live.companyName}>
+      <div className="yx-prc-consent">
       <Title>What we record and why</Title>
       <p className="yx-prc-muted">{`${live.testName}. Nothing here fails you automatically: a person reviews every flag.`}</p>
       <div className="yx-prc-split">
+        {/* The notice: what runs and how long it is kept. On a laptop it scrolls on its own so the choices and Agree stay in view. */}
+        <section className="yx-prc-stack yx-prc-consent__text" tabIndex={0} aria-label="What we record and how long we keep it">
         <Card title="During this test">
           <ul className="yx-prc-plain">
             {live.rows.map((r) => (
@@ -580,7 +601,6 @@ function LiveConsentScreen({ live }: { live: LiveConsent }) {
             ))}
           </ul>
         </Card>
-        <aside className="yx-prc-stack">
           <Card title="How long we keep it">
             <DescriptionList
               items={[
@@ -589,19 +609,23 @@ function LiveConsentScreen({ live }: { live: LiveConsent }) {
               ]}
             />
           </Card>
+        </section>
+        <aside className="yx-prc-stack">
           <Card title="Your choices">
             <div className="yx-prc-stack">
-              <Checkbox label="I agree to camera, screen and activity recording for this test" checked={rec} onChange={setRec} required />
+              <Checkbox ref={recRef} label={live.agreement} checked={rec} onChange={setRec} required error={boxError(!rec)} />
               {live.faceChecks && !manualApproved && (
                 <Checkbox
+                  ref={bioRef}
                   label="I agree to face checks (biometric data) under India's DPDP Act"
                   description={bioRequired ? undefined : 'Saying no is fine: you can still take the test'}
                   checked={bio}
                   onChange={setBio}
                   required={bioRequired}
+                  error={boxError(bioRequired && !bio)}
                 />
               )}
-              {live.attestation && <Checkbox label={live.attestation} checked={attest} onChange={setAttest} required />}
+              {live.attestation && <Checkbox ref={attestRef} label={live.attestation} checked={attest} onChange={setAttest} required error={boxError(!attest)} />}
             </div>
           </Card>
         </aside>
@@ -617,9 +641,15 @@ function LiveConsentScreen({ live }: { live: LiveConsent }) {
       {!live.declined && manualApproved && <ManualCheckOffer manual={live.manual!} />}
       <div className="yx-prc-row">
         <Button onClick={live.onDecline}>Say no and see my options</Button>
-        <Button variant="primary" disabled={!ok} onClick={() => live.onAgree({ faceChecks: live.faceChecks && !manualApproved && bio })}>
+        <Button variant="primary" onClick={agree}>
           Agree and continue
         </Button>
+        {tried && missing.length > 0 && (
+          <p className="yx-field__error" role="alert">
+            {tickAll}
+          </p>
+        )}
+      </div>
       </div>
     </CandidateFrame>
   );
@@ -936,11 +966,27 @@ export interface LiveRunnerPause {
   error?: string | null;
 }
 
+export interface Watched {
+  camera: boolean;
+  screen: boolean;
+  activity: boolean;
+}
+
+/** "Your camera and screen recording have stopped. ", naming only what this test turned on; empty when nothing was. */
+export function stoppedSentence(w: Watched | undefined): string {
+  const parts = w ? [w.camera ? 'camera' : null, w.screen ? 'screen recording' : null, w.activity ? 'activity monitoring' : null].filter((x): x is string => x !== null) : [];
+  if (!parts.length) return '';
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+  return `Your ${list} ${parts.length > 1 ? 'have' : 'has'} stopped. `;
+}
+
 export interface LiveRunner {
   testName: string;
   candidateName: string;
   logo?: ReactNode;
   proctored: boolean;
+  /** What this test turned on, so the submitted page names only what stopped (W-020 follow-up). */
+  watched?: Watched;
   /** What is watched, shown under the bar ("Camera on · Screen shared"). */
   proctoringNote?: string;
   seconds: number;
@@ -1241,7 +1287,7 @@ function LiveTestRunnerScreen({ live }: { live: LiveRunner }) {
       <div className="yx-prc-fullscreen">
         <Heading level={1}>Test submitted</Heading>
         <p className="yx-prc-p">
-          We received your answers{live.submittedAt ? ` at ${live.submittedAt}` : ''}. {live.proctored ? 'Your camera and screen recording have stopped. ' : ''}You can close this window.
+          We received your answers{live.submittedAt ? ` at ${live.submittedAt}` : ''}. {stoppedSentence(live.watched)}You can close this window.
         </p>
         {live.resultNote && <div className="yx-prc-muted">{live.resultNote}</div>}
         {live.survey && <SurveyCard survey={live.survey} />}

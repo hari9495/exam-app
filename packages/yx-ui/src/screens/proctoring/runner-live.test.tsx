@@ -2,12 +2,39 @@ import { useState } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { ResultAppealScreen, TestRunnerScreen, type LiveRunner } from './candidate';
+import { ResultAppealScreen, TestRunnerScreen, stoppedSentence, type LiveRunner } from './candidate';
 import { LIVE_RESULT, LIVE_RUNNER } from './runner-live-samples';
 import { CandidateLegalContext } from './proctoring-shared';
 
 // AS-4a (PRC-26, PRC-27): the designed runner and result page with a real attempt.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
+
+// W-020 follow-up: the submitted page names only what this test turned on.
+describe('what stopped when the test was handed in', () => {
+  it.each([
+    ['camera only', { camera: true, screen: false, activity: false }, 'Your camera has stopped. '],
+    ['screen only', { camera: false, screen: true, activity: false }, 'Your screen recording has stopped. '],
+    ['both', { camera: true, screen: true, activity: false }, 'Your camera and screen recording have stopped. '],
+    ['both with activity', { camera: true, screen: true, activity: true }, 'Your camera, screen recording and activity monitoring have stopped. '],
+    ['neither, activity only', { camera: false, screen: false, activity: true }, 'Your activity monitoring has stopped. '],
+  ])('%s', (_n, w, sentence) => expect(stoppedSentence(w)).toBe(sentence));
+
+  it.each([
+    ['camera off', { camera: false, screen: true, activity: true }, /camera/],
+    ['screen off', { camera: true, screen: false, activity: true }, /screen/],
+  ])('negative, %s: never names what was off', (_n, w, absent) => expect(stoppedSentence(w)).not.toMatch(absent));
+
+  it('negative: nothing turned on (or not known) says nothing stopped', () => {
+    expect(stoppedSentence({ camera: false, screen: false, activity: false })).toBe('');
+    expect(stoppedSentence(undefined)).toBe('');
+  });
+
+  it('the submitted page uses it', () => {
+    render(<TestRunnerScreen live={{ ...LIVE_RUNNER, status: 'submitted', watched: { camera: false, screen: true, activity: false } }} />);
+    expect(screen.getByText(/Your screen recording has stopped\./)).toBeInTheDocument();
+    expect(screen.queryByText(/camera/i)).not.toBeInTheDocument();
+  });
+});
 
 describe('PRC-26 live runner', () => {
   it('answers, marks and moves; the calculator and display settings open; a break starts', async () => {
