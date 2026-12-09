@@ -73,7 +73,7 @@ column is what the older engine screens allowed (section 1 and the API routes); 
 offers today. **works** = same job, **differently** = the job is done another way, **missing** = no control for it,
 **dead** = a control that does nothing or fails.
 
-Totals: 40 actions: 25 work, 7 work differently, 7 missing, 1 was dead and is fixed (rows 7 and 8 restored by W-022c, answer 3218). Rows marked "wired, not run" were read
+Totals: 40 actions: 26 work, 7 work differently, 6 missing, 1 was dead and is fixed (rows 7 and 8 restored by W-022c, row 9 by W-022d, answer 3218). Rows marked "wired, not run" were read
 from the page code (the call is passed to the screen) but not clicked in the walk.
 
 | # | area | old action | new page | verdict | note |
@@ -86,7 +86,7 @@ from the page code (the call is passed to the screen) but not clicked in the wal
 | 6 | Live | proctoring bypass for one candidate (`attempts/:id/proctoring-bypass`, revoke) | Live console | **missing** | |
 | 7 | Tests | per-test settings: availability window, shuffle, release mode, feedback, certificate on/off, IP range, Safe Exam Browser, face check and enrolment policy, strike limit | builder steps 4 to 6 | works (W-022c) | Timing: window, shuffle. Scoring: release mode, what candidates see, pass certificate. Proctoring: network, Safe Exam Browser, face check and its policy, strikes. Saved on `PATCH exams/:id`; drafts only (answer 3218) |
 | 8 | Tests | unpublish, archive a test (`exams/:id/unpublish`, `DELETE exams/:id`) | builder header | works (W-022c) | Unpublish while nobody has started; Archive asks first; Restore as before (answer 3218) |
-| 9 | Results | release or hold one candidate's result (`attempts/:id/results/release`, `/hold`) | score report | **missing** | hold happens only through an integrity decision; release is per test |
+| 9 | Results | release or hold one candidate's result (`attempts/:id/results/release`, `/hold`) | score report | works (W-022d) | Hold result / Release result on the score report, each after a confirm (exam:manage or asmt.evaluate; releasing asks for the second factor again); audited. A hold set here is not a legal hold (AS-5): evidence is kept only while an integrity review is open (answer 3218) |
 | 10 | Results | per-candidate score report | Results › row › score report | **dead, fixed** | the page called `/reports/:exam/candidates/:id/report` (404); now `/exams/...` |
 | 11 | Bank | add, edit, archive questions | Question bank | works | edit goes through submit-for-review |
 | 12 | Bank | publish a question | Question bank, Question review | differently | submit, then a reviewer approves |
@@ -117,10 +117,10 @@ from the page code (the call is passed to the screen) but not clicked in the wal
 | 37 | Item analysis | p, discrimination, flags, calibration | Item analysis | works | shows from 20 answers |
 | 38 | Integrity | AI insight, reanalyse | Integrity review, incident | differently | reviewed as incidents with verdicts and appeals; no reanalyse button |
 | 39 | Certificates | template | Settings › 6.5 › Pass certificate | differently | moved to Settings |
-| 40 | Certificates | candidate download, public verify | `/result`, `/verify` | works | staff cannot download a candidate's certificate (not counted) |
+| 40 | Certificates | candidate download, public verify | `/result`, `/verify` | works | staff download a passing candidate's certificate from the score report when the test's certificate is on (W-022d, answer 3218) |
 
 Not compared: the leaderboard (not wanted, founder 8 Dec 2026). Small things seen on the way: the score report's
-section chart says "No data for this period" when the score is 0 %; Ready to start scrolls 111 px at 1278 x 635.
+section chart said "No data for this period" when the score was 0 % (fixed in W-022d: a 0 % section is drawn at 0); Ready to start scrolls 111 px at 1278 x 635.
 
 ## Counts (sub-pages = stories)
 

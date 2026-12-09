@@ -3,7 +3,7 @@
 // layout, kit parts and words as the designs; only what the server holds is shown, and the server checks every action
 // again (a published or started test is locked, the approver is never the author or the one who asked).
 import { useState } from 'react';
-import { Archive, Copy, ListChecks, MonitorPlay, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { Archive, Copy, Download, Pause, Send, ListChecks, MonitorPlay, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../components/overlay';
 import { MultiSelect, Select } from '../../components/select';
 import { Drawer } from '../../components/drawer';
@@ -1203,9 +1203,17 @@ export interface LiveScoreReport {
     /** cutoffPercent / cutoffMissed: answer 2154 (absent on an older API). */
     sections: { title: string; percentage: number | null; cutoffPercent?: number | null; cutoffMissed?: boolean }[];
   } | null;
+  /** Answer 3218 (W-022d): release or hold this one candidate's result, outside an integrity decision. Absent: no permission. */
+  onRelease?: () => Promise<void>;
+  onHold?: () => Promise<void>;
+  /** Answer 3218 (W-022d): staff download a passing candidate's certificate (the test's certificate must be on). */
+  onCertificate?: () => Promise<void>;
 }
 
 export function LiveScoreReportScreen({ live }: { live: LiveScoreReport }) {
+  const { busy, run, error, clearError } = useRun();
+  const { done } = useSay();
+  const [confirm, setConfirm] = useState<'release' | 'hold' | null>(null);
   if (live.state === 'error')
     return (
       <PrcFrame page="Results & reports">
@@ -1222,18 +1230,62 @@ export function LiveScoreReportScreen({ live }: { live: LiveScoreReport }) {
   const held = r.releaseOverride === 'held';
   const pct = r.percentage == null ? null : Math.round(r.percentage);
   const passed = r.passFail === 'pass';
+  // Only a marked result can be released or held; a held one is released again, anything else can be held.
+  const marked = r.passFail != null;
+  const canRelease = marked && live.onRelease && (held || !r.released);
+  const canHold = marked && live.onHold && !held;
+  const canCertificate = passed && !held && live.onCertificate;
   return (
     <PrcFrame page="Results & reports">
       <ObjectHeader
         name={r.candidateName}
         person
         secondary={live.testTitle}
+        actions={
+          (canRelease || canHold || canCertificate) && (
+            <>
+              {canCertificate && (
+                <Button icon={Download} loading={busy === 'certificate'} onClick={() => void run('certificate', live.onCertificate!)}>
+                  Download certificate
+                </Button>
+              )}
+              {canHold && (
+                <Button icon={Pause} onClick={() => setConfirm('hold')}>
+                  Hold result
+                </Button>
+              )}
+              {canRelease && (
+                <Button variant="primary" icon={Send} onClick={() => setConfirm('release')}>
+                  Release result
+                </Button>
+              )}
+            </>
+          )
+        }
         status={held ? <Badge tone="warning">Result held</Badge> : r.passFail == null ? <Badge>Not marked yet</Badge> : passed ? <Badge tone="success">Passed</Badge> : <Badge tone="danger">Not passed</Badge>}
         facts={[
           { label: 'Submitted', value: r.submittedAt ? formatDate(new Date(r.submittedAt)) : 'Not yet' },
           { label: 'Integrity', value: r.integrity },
           { label: 'Release', value: held ? 'Held' : r.released ? 'Released' : 'Not released' },
         ]}
+      />
+      {error && <InlineAlert tone="danger" title={error} actions={<Button size="sm" onClick={clearError}>Dismiss</Button>} />}
+      <ConfirmDialog
+        open={confirm !== null}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title={confirm === 'hold' ? `Hold ${r.candidateName}'s result?` : `Release ${r.candidateName}'s result?`}
+        consequence={
+          confirm === 'hold'
+            ? 'They stop seeing their result until it is released again. This is recorded in the audit log.'
+            : 'They can see their result as this test shows results to candidates. This is recorded in the audit log.'
+        }
+        confirmLabel={confirm === 'hold' ? 'Hold result' : 'Release result'}
+        onConfirm={async () => {
+          const k = confirm;
+          const fn = k === 'hold' ? live.onHold : live.onRelease;
+          if (k && fn && (await run(k, fn))) done(k === 'hold' ? 'Result held' : 'Result released');
+          setConfirm(null);
+        }}
       />
       {r.sections.some((s) => s.cutoffMissed) && (
         <InlineAlert tone="warning" title="Cut-off not met">
@@ -1246,7 +1298,7 @@ export function LiveScoreReportScreen({ live }: { live: LiveScoreReport }) {
       )}
       {held && (
         <InlineAlert tone="warning" title="Held while it is reviewed">
-          Nothing is released to the candidate until the hold is lifted, and the evidence is kept until then.
+          Nothing is released to the candidate until the hold is lifted. Evidence is kept while an integrity review of this attempt is open.
         </InlineAlert>
       )}
       <div className="yx-prc-grid4">
@@ -1271,7 +1323,7 @@ export function LiveScoreReportScreen({ live }: { live: LiveScoreReport }) {
         )}
       </div>
       {r.sections.length > 0 && (
-        <BarChart title="Sections" orientation="horizontal" categories={r.sections.map((s) => s.title)} series={[{ name: 'Score %', values: r.sections.map((s) => Math.round(s.percentage ?? 0)) }]} valueLabels />
+        <BarChart title="Sections" orientation="horizontal" categories={r.sections.map((s) => s.title)} series={[{ name: 'Score %', values: r.sections.map((s) => Math.round(s.percentage ?? 0)) }]} max={100} valueLabels />
       )}
       {pct != null && <Meter value={pct} max={100} label={`Score against pass mark ${live.passMark}`} warnAt={live.passMark} />}
     </PrcFrame>

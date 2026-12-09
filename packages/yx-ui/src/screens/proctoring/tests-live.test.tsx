@@ -173,6 +173,62 @@ describe('PRC-06 score report (live)', () => {
   });
 });
 
+describe('PRC-06 release, hold and certificate for one candidate (answer 3218, W-022d)', () => {
+  const R = liveReport().report!;
+  it('holds a released result after a confirm, then says so', async () => {
+    const onHold = vi.fn().mockResolvedValue(undefined);
+    wrap(<ScoreReportScreen live={liveReport({ onHold, onRelease: vi.fn() })} />);
+    // Released already: only Hold is offered.
+    expect(screen.queryByRole('button', { name: 'Release result' })).toBeNull();
+    await ue.click(screen.getByRole('button', { name: 'Hold result' }));
+    expect(screen.getByRole('dialog', { name: "Hold Arjun Nair's result?" })).toBeInTheDocument();
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hold result' }));
+    expect(onHold).toHaveBeenCalledTimes(1);
+    expect(await screen.findAllByText('Result held')).not.toHaveLength(0);
+  });
+
+  it('releases a held result; a failed release says why and nothing is claimed', async () => {
+    const onRelease = vi.fn().mockRejectedValueOnce(new Error('Verify it is you to release results.')).mockResolvedValueOnce(undefined);
+    wrap(<ScoreReportScreen live={liveReport({ report: { ...R, releaseOverride: 'held', released: false }, onRelease, onHold: vi.fn() })} />);
+    expect(screen.queryByRole('button', { name: 'Hold result' })).toBeNull();
+    await ue.click(screen.getByRole('button', { name: 'Release result' }));
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Release result' }));
+    expect(await screen.findByText('Verify it is you to release results.')).toBeInTheDocument();
+    expect(screen.queryByText('Result released')).toBeNull();
+    await ue.click(screen.getByRole('button', { name: 'Release result' }));
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Release result' }));
+    expect(onRelease).toHaveBeenCalledTimes(2);
+    expect(await screen.findAllByText('Result released')).not.toHaveLength(0);
+  });
+
+  it('negative: no permission, an unmarked result, a fail or a held result offers nothing it cannot do', () => {
+    const { unmount } = wrap(<ScoreReportScreen live={liveReport()} />);
+    expect(screen.queryByRole('button', { name: /result|certificate/i })).toBeNull();
+    unmount();
+    const u2 = wrap(<ScoreReportScreen live={liveReport({ report: { ...R, passFail: null, released: false }, onRelease: vi.fn(), onHold: vi.fn(), onCertificate: vi.fn() })} />);
+    expect(screen.queryByRole('button', { name: /result|certificate/i })).toBeNull();
+    u2.unmount();
+    const u3 = wrap(<ScoreReportScreen live={liveReport({ report: { ...R, passFail: 'fail' }, onCertificate: vi.fn() })} />);
+    expect(screen.queryByRole('button', { name: 'Download certificate' })).toBeNull();
+    u3.unmount();
+    wrap(<ScoreReportScreen live={liveReport({ report: { ...R, releaseOverride: 'held', released: false }, onCertificate: vi.fn() })} />);
+    expect(screen.queryByRole('button', { name: 'Download certificate' })).toBeNull();
+  });
+
+  it("a test writer downloads a passing candidate's certificate", async () => {
+    const onCertificate = vi.fn().mockResolvedValue(undefined);
+    wrap(<ScoreReportScreen live={liveReport({ onCertificate })} />);
+    await ue.click(screen.getByRole('button', { name: 'Download certificate' }));
+    expect(onCertificate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 0 % section is drawn at 0, not "No data for this period"', () => {
+    wrap(<ScoreReportScreen live={liveReport({ report: { ...R, percentage: 0, passFail: 'fail', sections: [{ title: 'Aptitude', percentage: 0 }, { title: 'Java', percentage: 0 }] } })} />);
+    expect(screen.queryByText('No data for this period.')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Aptitude: 0' })).toBeInTheDocument();
+  });
+});
+
 describe('Settings 6.5 collections that need a second approver (answer 2123)', () => {
   const data = { registry: { 'asmt.bank.second_approver_collections': { label: 'x', values: [], default: '', text: { maxLength: 500 } }, 'asmt.retention': { label: 'y', values: ['30'], default: '30' } } } as unknown as TimeSettingsData;
   it('saves the table rows as the comma list, without blanks, repeats or commas inside a name', () => {

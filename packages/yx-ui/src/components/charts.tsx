@@ -299,10 +299,12 @@ export interface BarChartProps extends ChartCommonProps {
   groupSizes?: number[];
   /** Plot height for vertical bars, px. */
   height?: number;
+  /** A fixed top for the value axis (100 for percentages). With it, all-zero values are real data drawn at 0, not "No data" (answer 3218). */
+  max?: number;
 }
 
 export function BarChart(props: BarChartProps) {
-  const { categories, series, orientation: orientationProp = 'vertical', horizontalBelow, stacked = false, emphasis, groupSizes, money, xLabel = 'Category', minGroupSize = 5, height = 240 } = props;
+  const { categories, series, orientation: orientationProp = 'vertical', horizontalBelow, stacked = false, emphasis, groupSizes, money, xLabel = 'Category', minGroupSize = 5, height = 240, max } = props;
   const [ref, width] = useWidth();
   const orientation = horizontalBelow && width > 0 && width < horizontalBelow ? 'horizontal' : orientationProp;
   const [bind, tipNode] = useTip();
@@ -311,7 +313,7 @@ export function BarChart(props: BarChartProps) {
   const cats = keep.map((i) => categories[i]);
   const ser = limitSeries(series).map((s) => ({ ...s, values: keep.map((i) => s.values[i] ?? null) }));
   // All zero draws a made-up 0–1 axis (₹0, ₹0, ₹1 …), so it is shown as empty too.
-  const empty = cats.length === 0 || ser.every((s) => s.values.every((v) => v == null || v === 0));
+  const empty = cats.length === 0 || ser.every((s) => s.values.every((v) => v == null || (v === 0 && max == null)));
   const valueLabels = props.valueLabels ?? (ser.length === 1 || stacked);
   const fmt = (v: number) => formatValue(v, money);
   const multi = ser.length > 1;
@@ -328,7 +330,7 @@ export function BarChart(props: BarChartProps) {
   let svg: ReactNode = null;
   if (!empty) {
     const stacks = stacked ? stack(ser) : null;
-    const ticks = niceTicks(0, maxValue(ser, stacked), 4);
+    const ticks = niceTicks(0, Math.max(max ?? 0, maxValue(ser, stacked)), 4);
     const top = ticks[ticks.length - 1];
     const tickW = Math.max(...ticks.map((t) => fmt(t).length)) * CHAR_W + 8;
     const vertical = orientation === 'vertical';

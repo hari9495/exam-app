@@ -199,8 +199,8 @@
     "id": "W-022d",
     "area": "Assessments · results",
     "item": "No release or hold for one candidate outside an integrity decision (old: attempts/:id/results/release and /hold); staff cannot download a candidate certificate; the score report chart says \"No data for this period\" when the score is 0 %",
-    "status": "Open",
-    "next": "Lead to plan: actions on the score report"
+    "status": "Done",
+    "next": "Done 9 Dec 2026 (answer 3218): Hold result / Release result and Download certificate on the score report; a 0 % section is drawn at 0. A whole-test release also releases results held here or by an integrity decision (releaseOverride not 'released'): lead to decide"
   },
   {
     "id": "W-022e",
