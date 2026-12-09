@@ -200,13 +200,13 @@
     "area": "Assessments · results",
     "item": "No release or hold for one candidate outside an integrity decision (old: attempts/:id/results/release and /hold); staff cannot download a candidate certificate; the score report chart says \"No data for this period\" when the score is 0 %",
     "status": "Done",
-    "next": "Done 9 Dec 2026 (answer 3218): Hold result / Release result and Download certificate on the score report; a 0 % section is drawn at 0. A whole-test release also releases results held here or by an integrity decision (releaseOverride not 'released'): lead to decide"
+    "next": "Done 9 Dec 2026 (answer 3218): Hold result / Release result and Download certificate on the score report; a 0 % section is drawn at 0. A hold must hold (coordinator, 9 Dec): the whole-test release now passes by results held by hand or under integrity review (open, second review, appeal open or window not closed) and says how many (W-022e branch, first commit)"
   },
   {
     "id": "W-022e",
     "area": "Assessments · invitations",
     "item": "Staff cannot set extra time on one invitation (the candidate must ask; old: invitations/:id/accommodation) and there is no CSV upload-and-invite (old: candidates/bulk-upload-invite). Works differently, not lost: the accommodation queue and Hire bulk send",
-    "status": "Open",
-    "next": "Founder to confirm the new way is enough"
+    "status": "Done",
+    "next": "Answer 3218 (W-022e): an invitation not yet started has an Extra time field (0 to 300 %, candidate:manage, audited); Invite candidates has Upload a list (CSV or Excel, template download, skipped and unread rows listed). The API refusal after the start is now in plain words"
   }
 ]

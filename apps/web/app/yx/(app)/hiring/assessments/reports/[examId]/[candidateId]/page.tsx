@@ -1,6 +1,6 @@
 'use client';
 
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { ScoreReportScreen } from '@yukthix/ui/assessments';
 import { useApi, useApiWrite } from '../../../../../../../../lib/yx-hiring';
 import { apiFetch } from '../../../../../../../../lib/api-client';
@@ -22,6 +22,9 @@ export default function YxScoreReportPage() {
   const exam = useApi<{ title: string; passCriteriaPercent: number; certificatesEnabled?: boolean }>(`/exams/${examId}`);
   const attempt = report.data?.attemptId;
   const decides = Boolean(attempt) && (perms.has('exam:manage' as never) || perms.has('asmt.evaluate' as never));
+  const router = useRouter();
+  const reviewId = report.data?.integrityReviewId;
+  const reviews = perms.has('asmt.proctor' as never) || perms.has('asmt.evaluate' as never) || perms.has('exam:manage' as never);
   const set = (state: 'release' | 'hold') => async () => void (await write('POST', `/attempts/${attempt}/results/${state}`, {}));
   return (
     <ScoreReportScreen
@@ -41,6 +44,7 @@ export default function YxScoreReportPage() {
                 window.open(url, '_blank', 'noopener');
               }
             : undefined,
+        onOpenReview: reviewId && reviews ? () => router.push(`/yx/hiring/assessments/integrity/${reviewId}`) : undefined,
       }}
     />
   );

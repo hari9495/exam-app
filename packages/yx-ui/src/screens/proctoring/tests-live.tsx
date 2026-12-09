@@ -1198,6 +1198,8 @@ export interface LiveScoreReport {
     passFail: string | null;
     releaseOverride: string | null;
     released: boolean;
+    /** Set while the attempt's integrity outcome is not final: release waits for the review (a hold stays allowed). */
+    underReview?: boolean;
     submittedAt: string | null;
     integrity: string;
     /** cutoffPercent / cutoffMissed: answer 2154 (absent on an older API). */
@@ -1208,6 +1210,8 @@ export interface LiveScoreReport {
   onHold?: () => Promise<void>;
   /** Answer 3218 (W-022d): staff download a passing candidate's certificate (the test's certificate must be on). */
   onCertificate?: () => Promise<void>;
+  /** Opens the integrity incident that holds this result back. */
+  onOpenReview?: () => void;
 }
 
 export function LiveScoreReportScreen({ live }: { live: LiveScoreReport }) {
@@ -1232,7 +1236,8 @@ export function LiveScoreReportScreen({ live }: { live: LiveScoreReport }) {
   const passed = r.passFail === 'pass';
   // Only a marked result can be released or held; a held one is released again, anything else can be held.
   const marked = r.passFail != null;
-  const canRelease = marked && live.onRelease && (held || !r.released);
+  // A hold must hold (coordinator, 9 Dec 2026): no release while the integrity review is not settled.
+  const canRelease = marked && live.onRelease && !r.underReview && (held || !r.released);
   const canHold = marked && live.onHold && !held;
   const canCertificate = passed && !held && live.onCertificate;
   return (
@@ -1294,6 +1299,11 @@ export function LiveScoreReportScreen({ live }: { live: LiveScoreReport }) {
             .map((s) => `${s.title}: ${Math.round(s.percentage ?? 0)} % against a cut-off of ${s.cutoffPercent ?? 0} %`)
             .join('. ')}
           . A section below its cut-off fails the test, whatever the total.
+        </InlineAlert>
+      )}
+      {r.underReview && (
+        <InlineAlert tone="warning" title="Under integrity review" actions={live.onOpenReview ? <Button size="sm" onClick={live.onOpenReview}>Open the review</Button> : undefined}>
+          This result cannot be released until the review is settled{live.onRelease ? '' : ' by a reviewer'}. It can still be held.
         </InlineAlert>
       )}
       {held && (

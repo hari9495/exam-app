@@ -307,6 +307,88 @@ describe('PRC-29 import institutions (live, answer 2241)', () => {
   });
 });
 
+describe('PRC-07 extra time and upload-and-invite (answer 3218, W-022e)', () => {
+  const csv = () => new File([['Email,First Name,Last Name', 'anita@x.test,Anita,Das', ''].join(String.fromCharCode(10))], 'list.csv', { type: 'text/csv' });
+  const fileInput = () => document.querySelector('input[type="file"]') as HTMLInputElement;
+  const openUpload = async () => {
+    await ue.click(screen.getAllByRole('button', { name: 'Invite candidates' })[0]!);
+    await ue.click(screen.getByRole('radio', { name: 'Upload a list' }));
+  };
+
+  it('sets extra time on an invitation not yet started, after checking the range', async () => {
+    const onExtraTime = vi.fn().mockResolvedValue(undefined);
+    wrap(<InvitationsScreen live={liveInvitations({ onExtraTime })} />);
+    await ue.click(within(screen.getByRole('table', { name: 'Invitations' })).getByText('Arjun Nair'));
+    const field = screen.getByRole('textbox', { name: /Extra time/ });
+    await ue.clear(field);
+    await ue.type(field, '400');
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getAllByText('Enter a value between 0 and 300').length).toBeGreaterThan(0);
+    expect(onExtraTime).not.toHaveBeenCalled();
+    await ue.clear(field);
+    await ue.type(field, '50');
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onExtraTime).toHaveBeenCalledWith('i1', 50);
+    expect((await screen.findAllByText('Extra time saved')).length).toBeGreaterThan(0);
+  });
+
+  it('negative: once started the extra time is only shown; without the right there is no field; a refusal is shown', async () => {
+    const onExtraTime = vi.fn().mockRejectedValue(new Error('The candidate has already started; extra time can no longer change.'));
+    const { unmount } = wrap(<InvitationsScreen live={liveInvitations({ onExtraTime })} />);
+    await ue.click(within(screen.getByRole('table', { name: 'Invitations' })).getByText('Divya Menon'));
+    expect(screen.queryByRole('textbox', { name: /Extra time/ })).toBeNull();
+    expect(screen.getByText('25 %')).toBeInTheDocument();
+    unmount();
+    const u2 = wrap(<InvitationsScreen live={liveInvitations()} />);
+    await ue.click(within(screen.getByRole('table', { name: 'Invitations' })).getByText('Arjun Nair'));
+    expect(screen.queryByRole('textbox', { name: /Extra time/ })).toBeNull();
+    u2.unmount();
+    wrap(<InvitationsScreen live={liveInvitations({ onExtraTime })} />);
+    await ue.click(within(screen.getByRole('table', { name: 'Invitations' })).getByText('Arjun Nair'));
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/already started/)).toBeInTheDocument();
+    expect(screen.queryByText('Extra time saved')).toBeNull();
+  });
+
+  it('uploads a list and invites; what was skipped or not read stays on screen; the template downloads', async () => {
+    const onUploadInvite = vi.fn().mockResolvedValue({ created: 2, skipped: [{ email: 'ravi@x.test', reason: 'Already has an open invitation' }], errors: [{ row: 4, message: 'Missing last name' }] });
+    const onTemplate = vi.fn().mockResolvedValue(undefined);
+    wrap(<InvitationsScreen live={liveInvitations({ onUploadInvite, onTemplate })} />);
+    await openUpload();
+    await ue.click(screen.getByRole('button', { name: 'Download the template' }));
+    expect(onTemplate).toHaveBeenCalledTimes(1);
+    await ue.click(screen.getByRole('combobox', { name: 'Test' }));
+    await ue.click(screen.getByRole('option', { name: 'Campus aptitude 2026' }));
+    await ue.upload(fileInput(), csv());
+    await ue.click(screen.getByRole('button', { name: 'Upload and invite' }));
+    expect(onUploadInvite).toHaveBeenCalledWith('e2', expect.any(File));
+    expect((await screen.findAllByText('2 invited; 1 skipped; 1 rows not read')).length).toBeGreaterThan(0);
+    const list = screen.getByRole('list', { name: 'Not invited' });
+    expect(within(list).getByText('Person 4 on the list: Missing last name')).toBeInTheDocument();
+    expect(within(list).getByText('ravi@x.test: Already has an open invitation')).toBeInTheDocument();
+  });
+
+  it('negative: no test or no file sends nothing; a refused file is shown; without the right there is no upload choice', async () => {
+    const onUploadInvite = vi.fn().mockRejectedValue(new Error('Only .csv and .xlsx files are accepted.'));
+    const { unmount } = wrap(<InvitationsScreen live={liveInvitations({ onUploadInvite })} />);
+    await openUpload();
+    await ue.click(screen.getByRole('button', { name: 'Upload and invite' }));
+    expect(screen.getByText('Choose a test.')).toBeInTheDocument();
+    expect(screen.getByText('Choose a CSV or Excel file.')).toBeInTheDocument();
+    expect(onUploadInvite).not.toHaveBeenCalled();
+    await ue.click(screen.getByRole('combobox', { name: 'Test' }));
+    await ue.click(screen.getByRole('option', { name: 'Campus aptitude 2026' }));
+    await ue.upload(fileInput(), csv());
+    await ue.click(screen.getByRole('button', { name: 'Upload and invite' }));
+    expect(await screen.findByText('Only .csv and .xlsx files are accepted.')).toBeInTheDocument();
+    unmount();
+    wrap(<InvitationsScreen live={liveInvitations()} />);
+    await ue.click(screen.getAllByRole('button', { name: 'Invite candidates' })[0]!);
+    expect(screen.queryByRole('radio', { name: 'Upload a list' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Candidates' })).toBeInTheDocument();
+  });
+});
+
 describe('PRC-29 college coordinator (live)', () => {
   it('shows their college only, with counts, and no results before the drive closes', () => {
     wrap(<CoordinatorPortalScreen live={liveCoordinator()} />);

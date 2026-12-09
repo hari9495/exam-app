@@ -187,6 +187,25 @@ describe('PRC-06 release, hold and certificate for one candidate (answer 3218, W
     expect(await screen.findAllByText('Result held')).not.toHaveLength(0);
   });
 
+  it("under integrity review: no Release, the review is linked, and Hold stays", async () => {
+    const onOpenReview = vi.fn();
+    const onHold = vi.fn().mockResolvedValue(undefined);
+    wrap(<ScoreReportScreen live={liveReport({ report: { ...R, released: false, underReview: true }, onRelease: vi.fn(), onHold, onOpenReview })} />);
+    expect(screen.getByText('Under integrity review')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Release result' })).toBeNull();
+    await ue.click(screen.getByRole('button', { name: 'Open the review' }));
+    expect(onOpenReview).toHaveBeenCalledTimes(1);
+    await ue.click(screen.getByRole('button', { name: 'Hold result' }));
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hold result' }));
+    expect(onHold).toHaveBeenCalledTimes(1);
+  });
+
+  it("negative: not under review, the same unreleased result offers Release and no review notice", () => {
+    wrap(<ScoreReportScreen live={liveReport({ report: { ...R, released: false, underReview: false }, onRelease: vi.fn(), onHold: vi.fn(), onOpenReview: vi.fn() })} />);
+    expect(screen.getByRole('button', { name: 'Release result' })).toBeInTheDocument();
+    expect(screen.queryByText('Under integrity review')).toBeNull();
+  });
+
   it('releases a held result; a failed release says why and nothing is claimed', async () => {
     const onRelease = vi.fn().mockRejectedValueOnce(new Error('Verify it is you to release results.')).mockResolvedValueOnce(undefined);
     wrap(<ScoreReportScreen live={liveReport({ report: { ...R, releaseOverride: 'held', released: false }, onRelease, onHold: vi.fn() })} />);

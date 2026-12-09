@@ -424,7 +424,8 @@ export class InvitationsService {
         throw new NotFoundException(`Invitation ${invitationId} not found`);
       }
       if (existing.attempt) {
-        throw new BadRequestException(`Invitation ${invitationId} already has an attempt — extra time can no longer be changed`);
+        // Shown to staff as is (W-022e): plain words, no ids.
+        throw new BadRequestException('The candidate has already started this test, so the extra time can no longer change.');
       }
       return tx.invitation.update({ where: { id: invitationId }, data: { extraTimePercent } });
     });

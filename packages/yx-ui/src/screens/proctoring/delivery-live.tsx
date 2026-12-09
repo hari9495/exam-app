@@ -3,7 +3,7 @@
 // and ResultReuseScreen (candidate.tsx) render these when the page passes `live`. Same layout, kit parts and words as the
 // designs; only what the server holds is shown, and the server checks every action again.
 import { useMemo, useRef, useState } from 'react';
-import { Plus, RefreshCw, Send, Upload } from 'lucide-react';
+import { Download, Plus, RefreshCw, Send, Upload } from 'lucide-react';
 import { Button } from '../../components/button';
 import { Badge } from '../../components/display';
 import { FileUpload } from '../../components/upload';
@@ -89,7 +89,22 @@ export interface LiveInvitations {
   onNewDrive?: (name: string) => Promise<string>;
   /** Open a drive's campus kit (PRC-29). */
   onOpenDrive?: (id: string) => void;
+  /** Answer 3218 (W-022e): staff set extra time on one invitation not yet started (0 to 300 %, audited). Absent: not allowed. */
+  onExtraTime?: (id: string, percent: number) => Promise<void>;
+  /** Answer 3218 (W-022e): invite everyone on a CSV or Excel list to one test; new people are added as candidates. */
+  onUploadInvite?: (examId: string, file: File) => Promise<UploadInviteOutcome>;
+  /** The Excel template with the columns the list needs. */
+  onTemplate?: () => Promise<void>;
 }
+
+/** POST candidates/bulk-upload-invite: how many were invited, who was skipped, and the rows that could not be read. */
+export interface UploadInviteOutcome {
+  created: number;
+  skipped: { email: string; reason: string }[];
+  errors: { row: number; message: string }[];
+}
+
+const LIST_COLUMNS = 'Columns: Email, First Name, Last Name; Middle Name and Phone are optional. Up to 500 rows and 5 MB. People not yet in Hire are added as candidates.';
 
 /** POST /asmt/invitations/bulk. */
 export interface BulkOutcome {
@@ -130,6 +145,11 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
   const [reason, setReason] = useState('');
   const [revokeIds, setRevokeIds] = useState<string[] | null>(null);
   const [newDrive, setNewDrive] = useState<string | null>(null);
+  const [mode, setMode] = useState<'pick' | 'file'>('pick');
+  const [file, setFile] = useState<File | null>(null);
+  const [outcome, setOutcome] = useState<UploadInviteOutcome | null>(null);
+  const [extra, setExtra] = useState<{ id: string; value: number | null } | null>(null);
+  const [extraTried, setExtraTried] = useState(false);
   const { busy, run, error, clearError } = useRun();
   const { done, say } = useSay();
   const fields: FilterFieldDef[] = useMemo(
@@ -141,6 +161,10 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
   );
   const rows = useMemo(() => live.invitations.filter((r) => (!q || `${r.name} ${r.email}`.toLowerCase().includes(q.toLowerCase())) && filters.every((f) => matchesFilter((r as unknown as Record<string, unknown>)[f.key], f))), [live.invitations, filters, q]);
   const open = live.invitations.find((x) => x.id === openId);
+  // Extra time can change only until the candidate starts (the API refuses after that).
+  const canExtra = Boolean(open && open.status === 'Invited' && live.onExtraTime);
+  const extraValue = open ? (extra?.id === open.id ? extra.value : open.extraTimePercent) : null;
+  const extraOk = extraValue != null && Number.isInteger(extraValue) && extraValue >= 0 && extraValue <= 300;
   // Candidates picked earlier stay named while the search shows others.
   const known = useRef(new Map<string, { id: string; name: string; email: string }>());
   for (const c of live.candidates) known.current.set(c.id, c);
@@ -179,6 +203,23 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
 
   const sendInvites = async () => {
     setTried(true);
+    if (mode === 'file' && live.onUploadInvite) {
+      if (!examId || !file) return;
+      let res: UploadInviteOutcome | null = null;
+      if (await run('invite', async () => void (res = await live.onUploadInvite!(examId, file)))) {
+        const r = res as UploadInviteOutcome | null;
+        if (!r) return;
+        done(`${r.created} invited${r.skipped.length ? `; ${r.skipped.length} skipped` : ''}${r.errors.length ? `; ${r.errors.length} rows not read` : ''}`);
+        // Anything skipped or unread stays on screen so it can be fixed; a clean list closes the drawer.
+        if (r.skipped.length || r.errors.length) setOutcome(r);
+        else {
+          setInvite(false);
+          setFile(null);
+          setTried(false);
+        }
+      }
+      return;
+    }
     if (!examId || !picked.length) return;
     let res = { created: 0, skipped: 0 };
     if (
@@ -297,14 +338,20 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
       </Tabs>
       <Drawer
         open={invite}
-        onOpenChange={setInvite}
+        onOpenChange={(o) => {
+          setInvite(o);
+          if (!o) {
+            setFile(null);
+            setOutcome(null);
+          }
+        }}
         title="Invite candidates"
         subtitle="Each candidate gets an email with their own link."
         footer={
           <>
             <Button onClick={() => setInvite(false)}>Cancel</Button>
             <Button variant="primary" loading={busy === 'invite'} onClick={() => void sendInvites()}>
-              {picked.length ? `Send ${picked.length} invitation${picked.length === 1 ? '' : 's'}` : 'Send invitations'}
+              {mode === 'file' && live.onUploadInvite ? 'Upload and invite' : picked.length ? `Send ${picked.length} invitation${picked.length === 1 ? '' : 's'}` : 'Send invitations'}
             </Button>
           </>
         }
@@ -318,9 +365,65 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
           <FormField label="Test" required error={tried && !examId ? 'Choose a test.' : undefined} helper={live.tests.length ? undefined : 'No published tests yet. Publish a test first.'}>
             <Select aria-label="Test" value={examId} onChange={setExamId} options={live.tests.map((t) => ({ value: t.id, label: t.title }))} placeholder="Choose a published test" />
           </FormField>
-          <FormField label="Candidates" required error={tried && !picked.length ? 'Choose at least one candidate.' : undefined} helper="Search by name or email. Anyone with an open invitation to this test not yet taken is skipped.">
-            <MultiSelect aria-label="Candidates" value={picked} onChange={setPicked} options={candidateOptions} onSearchChange={live.onCandidateSearch} searchable placeholder="Search candidates" />
-          </FormField>
+          {live.onUploadInvite && (
+            <Segment
+              label="Who to invite"
+              value={mode}
+              onChange={(m) => {
+                setMode(m);
+                setTried(false);
+                setOutcome(null);
+              }}
+              options={[
+                { value: 'pick', label: 'Choose candidates' },
+                { value: 'file', label: 'Upload a list' },
+              ]}
+            />
+          )}
+          {mode === 'file' && live.onUploadInvite ? (
+            <FormField id="invite-list" label="List of candidates" required error={tried && !file ? 'Choose a CSV or Excel file.' : undefined} helper={LIST_COLUMNS}>
+              <FileUpload
+                id="invite-list"
+                upload={async (f) => {
+                  setFile(f);
+                  setOutcome(null);
+                }}
+                onItemsChange={(items) => !items.length && setFile(null)}
+                accept={['.csv', '.xlsx']}
+                multiple={false}
+                maxSize={5 * 1024 * 1024}
+              />
+            </FormField>
+          ) : (
+            <FormField label="Candidates" required error={tried && !picked.length ? 'Choose at least one candidate.' : undefined} helper="Search by name or email. Anyone with an open invitation to this test not yet taken is skipped.">
+              <MultiSelect aria-label="Candidates" value={picked} onChange={setPicked} options={candidateOptions} onSearchChange={live.onCandidateSearch} searchable placeholder="Search candidates" />
+            </FormField>
+          )}
+          {mode === 'file' && live.onUploadInvite && live.onTemplate && (
+            <span>
+              <Button size="sm" icon={Download} loading={busy === 'template'} onClick={() => void run('template', live.onTemplate!)}>
+                Download the template
+              </Button>
+            </span>
+          )}
+          {outcome && (
+            <Card title={`${outcome.created} invited · ${outcome.skipped.length + outcome.errors.length} not invited`}>
+              <ul className="yx-prc-plain" aria-label="Not invited">
+                {outcome.errors.map((e) => (
+                  <li key={`r${e.row}`}>
+                    <span>{`Person ${e.row} on the list: ${e.message}`}</span>
+                    <Badge tone="danger">Not read</Badge>
+                  </li>
+                ))}
+                {outcome.skipped.map((s) => (
+                  <li key={`s${s.email}`}>
+                    <span>{`${s.email}: ${s.reason}`}</span>
+                    <Badge>Skipped</Badge>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
         </div>
       </Drawer>
       {open && (
@@ -380,11 +483,34 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
                 { label: 'Invited on', value: day(open.invitedAt) },
                 { label: 'Open until', value: day(open.expiresAt) },
                 { label: 'Drive', value: open.drive ?? 'None' },
-                { label: 'Extra time', value: open.extraTimePercent ? `${open.extraTimePercent} %` : 'None' },
+                ...(canExtra ? [] : [{ label: 'Extra time', value: open.extraTimePercent ? `${open.extraTimePercent} %` : 'None' }]),
                 { label: 'Reminders sent', value: String(open.resendCount) },
                 ...(open.reinviteReason ? [{ label: 'Re-invite reason', value: open.reinviteReason }] : []),
               ]}
             />
+            {canExtra && (
+              <FormField label="Extra time" required error={extraTried && !extraOk ? 'Enter a value between 0 and 300' : undefined} helper="Added to the test time for this candidate only, until they start. Recorded in the audit log.">
+                <span className="yx-prc-row">
+                  <NumberField value={extraValue} onChange={(v) => setExtra({ id: open.id, value: v })} min={0} max={300} />
+                  <span className="yx-prc-muted">%</span>
+                  <Button
+                    loading={busy === 'extra'}
+                    onClick={() => {
+                      setExtraTried(true);
+                      if (!extraOk) return;
+                      void run('extra', () => live.onExtraTime!(open.id, extraValue!)).then((ok) => {
+                        if (ok) {
+                          done('Extra time saved');
+                          setExtraTried(false);
+                        }
+                      });
+                    }}
+                  >
+                    Save
+                  </Button>
+                </span>
+              </FormField>
+            )}
             {reinvite && (
               <FormField label="Why re-invite" required error={tried && reason.trim().length < 10 ? 'Give a reason of at least 10 characters.' : undefined} helper="Kept with the invitation. The candidate gets a new link and a new window.">
                 <TextArea value={reason} onChange={setReason} rows={3} maxLength={500} />
