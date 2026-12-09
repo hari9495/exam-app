@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { companySetting } from '../assessments/asmt-rules';
 import { Prisma, Question, QuestionOption, QuestionTag, Tag } from '@prisma/client';
 import { TenantPrismaService, answerKeyDiffers, optionRowsDiffer, validateCodeTests, parseCodeTests, CodeTestCase } from '@exam-platform/shared';
@@ -98,7 +98,10 @@ export class QuestionsService {
     if (type !== 'code' || languageMode !== 'fixed') {
       return [];
     }
-    const { languages } = await this.examRuntime.listAvailableLanguages();
+    // The runner being out of reach is not a bad question: say so (503) instead of a bare 500.
+    const { languages } = await this.examRuntime.listAvailableLanguages().catch(() => {
+      throw new ServiceUnavailableException('The code runner cannot be reached right now, so the language cannot be checked. Try again in a few minutes.');
+    });
     return languages.map((entry) => entry.language);
   }
 
