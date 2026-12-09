@@ -36,12 +36,14 @@ import { DataRequestsController } from './data-requests.controller';
 import { DataRequestsService } from './data-requests.service';
 import { WorkflowModule } from '../workflow/workflow.module';
 import { OrgStructureModule } from '../org-structure/org-structure.module';
+import { AuthModule } from '../auth/auth.module';
+import { ServiceDeskModule } from '../service-desk/service-desk.module';
 
 // People core on top of the P06 history engine (step 2c): directory, org chart, team, persons, probation and
 // bulk changes; the record by sensitivity class with self-service and identity / bank change requests (step 2d,
 // P02 §4.4–4.5). Exports PeopleService for the daily probation sweep.
 @Module({
-  imports: [EmployeeHistoryModule, FieldAccessModule, CryptoModule, EmailModule, DocumentsModule, CustomFieldsModule, NotificationsModule, WorkflowModule, OrgStructureModule],
+  imports: [EmployeeHistoryModule, FieldAccessModule, CryptoModule, EmailModule, DocumentsModule, CustomFieldsModule, NotificationsModule, WorkflowModule, OrgStructureModule, AuthModule, ServiceDeskModule],
   providers: [AttritionService, PeopleService, BulkChangesService, ProfileService, WorkforceService, WorkforceJobs, EmployeeImportService, EmployeeImportDraftsService, RestructureService, IdentityChecksService, WorkAuthService, DisabilityService, SamePersonService, ErasureService, BfsiService, PreclearanceService, PayAccessService, DataRequestsService, { provide: REDIS_CONNECTION, useFactory: createRedisConnection }],
   controllers: [AttritionController, PeopleController, WorkforceController, EmployeeImportController, RestructureController, PersonPanelsController, BfsiController, PayAccessController, DataRequestsController],
   exports: [PeopleService, ProfileService, EmployeeImportDraftsService, ErasureService],

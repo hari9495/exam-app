@@ -48,10 +48,41 @@ export function itemsFor(kind: string, found: Partial<Record<DsarModule, number 
   return rows.length ? [...rows] : [{ module: 'hiring' in found ? 'hiring' : 'people', action, records: null }];
 }
 
-/** The person downloads an answer to these kinds: their data (access) or what was corrected (correction). */
-export const ANSWERED_KINDS = ['access', 'correction'] as const;
+/** The person downloads an answer to these kinds: their data (access), what was corrected (correction), the erasure log (erasure). */
+export const ANSWERED_KINDS = ['access', 'correction', 'erasure'] as const;
 
 /** The answer can be downloaded only in its 30 days (answer 3167). */
 export function answerOpen(readyAt: Date | null, now: Date): boolean {
   return Boolean(readyAt) && now.getTime() - readyAt!.getTime() <= ANSWER_KEPT_DAYS * 86_400_000;
+}
+
+/**
+ * DSAR part 3 (dsar-design.md 3.6, answer 3169): the modules whose records the law keeps, by the statutory tables
+ * company deletion keeps (company_statutory_tables(), answer 1975), with the setting that says for how long after the
+ * last day. One list for both: the reason shown is the table's own line from that function.
+ */
+export const KEPT_BY_LAW: Partial<Record<DsarModule, { table: string; years: 'payroll.document_retention_years' | 'privacy.retention.internal_years' }>> = {
+  payroll: { table: 'payslips', years: 'payroll.document_retention_years' },
+  leave: { table: 'statutory_registers', years: 'privacy.retention.internal_years' },
+  attendance: { table: 'statutory_registers', years: 'privacy.retention.internal_years' },
+  timesheets: { table: 'statutory_registers', years: 'privacy.retention.internal_years' },
+};
+export const WHILE_EMPLOYED = 'Kept while they work here: their employment needs it (answer 3169).';
+
+/**
+ * What Run erasure does with a checklist row: erase it, keep it with the reason, or leave it to the handler (a module
+ * with no erase action of its own yet). Someone still employed keeps everything but their help desk words.
+ */
+export function erasureStep(principalKind: string, module: string): { step: 'erase' | 'keep' | 'by_hand'; law?: (typeof KEPT_BY_LAW)[DsarModule] } {
+  if (module === 'helpdesk') return { step: 'erase' };
+  if (principalKind === 'employee') return { step: 'keep' };
+  const law = KEPT_BY_LAW[module as DsarModule];
+  if (law) return { step: 'keep', law };
+  // People: Special data by ErasureService's per-person path; the help desk above: their words and files.
+  return module === 'people' ? { step: 'erase' } : { step: 'by_hand' };
+}
+
+/** "Kept by law until 2032-03-31: Payslips: wage records." (at most 200 characters, the row's kept reason). */
+export function keptByLaw(why: string, until: string | null): string {
+  return `Kept by law${until ? ` until ${until}` : ''}: ${why}`.slice(0, 200);
 }

@@ -286,6 +286,8 @@ export const EMAIL_TYPES = {
   sign_in_code: def('Sign-in codes', 'Sign-in code', 'Someone signs in with a code sent by email.', ['code', 'minutes'], { subject: '{{code}} is your YukthiX sign-in code', heading: 'Your sign-in code', intro: 'Enter this code to sign in to {{companyName}}.' }, CODE_LOCKED),
   verification_code: def('Sign-in codes', 'Verification code', "Someone confirms it's them with a code sent by email.", ['code', 'minutes'], { subject: '{{code}} is your YukthiX verification code', heading: 'Your verification code', intro: "Enter this code to confirm it's you at {{companyName}}." }, CODE_LOCKED),
   mobile_code: def('Sign-in codes', 'Mobile number code', 'Someone adds a mobile number and gets the code by email.', ['code', 'minutes'], { subject: '{{code}} is your YukthiX verification code', heading: 'Verify your mobile number', intro: 'Enter this code to verify your mobile number at {{companyName}}.' }, CODE_LOCKED),
+  // Answer 3208: a privacy officer checks it is really someone with no sign-in (they left, or never joined) who asked.
+  data_request_code: def('Sign-in codes', 'Data request code', 'The privacy officer confirms a data request with a code sent to the contact on record.', ['code', 'minutes'], { subject: '{{code}} is your YukthiX verification code', heading: 'Confirm your data request', intro: 'Read this code to the privacy officer of {{companyName}} to confirm your data request is yours.' }, CODE_LOCKED),
   invite: def('Your account', 'Invitation', 'An admin adds a person, who then sets their password.', ['hours'], { subject: "You're invited to {{companyName}} on YukthiX", heading: 'Welcome to {{companyName}}', intro: 'Hi {{firstName}}, you have a new account at {{companyName}}. Set your password to get started.', buttonLabel: 'Set your password' }, LINK_LOCKED),
   password_reset: def('Your account', 'Password reset', 'Someone asks to reset their password.', ['minutes'], { subject: 'Reset your {{companyName}} password', heading: 'Reset your password', intro: 'We got a request to reset the password for your {{companyName}} account on YukthiX.', buttonLabel: 'Reset password' }, [...LINK_LOCKED, 'The "Didn\'t ask for this?" safety line']),
   password_breached: def('Your account', 'Password found in a breach', "A person's password turns up in a known data breach.", [], { subject: 'Change your YukthiX password', heading: 'Time for a new password', buttonLabel: 'Open My security' }, ['Why the password must change', 'Where the button goes']),
@@ -372,13 +374,14 @@ export async function companyEmail(type: EmailType, i: CompanyEmailInput): Promi
 
 // ---- the emails ----------------------------------------------------------------------------------
 
-export type CodePurpose = 'sign_in' | 'mfa' | 'mobile';
+export type CodePurpose = 'sign_in' | 'mfa' | 'mobile' | 'data_request';
 
-const CODE_TYPE: Record<CodePurpose, EmailType> = { sign_in: 'sign_in_code', mfa: 'verification_code', mobile: 'mobile_code' };
+const CODE_TYPE: Record<CodePurpose, EmailType> = { sign_in: 'sign_in_code', mfa: 'verification_code', mobile: 'mobile_code', data_request: 'data_request_code' };
 const NOT_YOU: Record<CodePurpose, string> = {
   sign_in: "Didn't try to sign in? You can ignore this email; someone may have typed your address by mistake. Your account is safe.",
   mfa: "Didn't try to sign in? Someone may know your password. Change it after you sign in.",
   mobile: "Didn't add a mobile number? You can ignore this email. Your account is safe.",
+  data_request: "Didn't ask about your data? Tell the company's privacy officer; nothing happens without this code.",
 };
 
 interface Personal {

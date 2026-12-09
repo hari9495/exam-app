@@ -726,8 +726,9 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(settingsAdmin && !support, L('validation-rules', 'Validation rules', '/yx/settings/validation-rules')),
         // Answer 1563: the company audit log.
         ...when(has('audit.view') && !support, L('audit-log', 'Audit log', AUDIT_LOG)),
-        // DSAR part 1 (PLT-27): data requests, for privacy.request.handle (the Privacy Officer template).
-        ...when(has('privacy.request.handle') && !support, L('data-requests', 'Data requests', DATA_REQUESTS)),
+        // DSAR (PLT-27): data requests, for privacy.request.handle (the Privacy Officer template) and the second person
+        // who decides refusals and erasures (privacy.request.approve).
+        ...when((has('privacy.request.handle') || has('privacy.request.approve')) && !support, L('data-requests', 'Data requests', DATA_REQUESTS)),
         // Copilot part 2 (PLT-48): every action the copilot prepared and what the person did with it.
         ...when(has('audit.view') && !support, L('agent-actions', 'Agent actions', '/yx/settings/agent-actions')),
         // Batch B item 3 (admin B2): deleted records across YukthiX, restorable until the company's keep days pass.

@@ -29,6 +29,14 @@ describe('buildNav: areas', () => {
     expect(link(nav(['access.role.manage'], { support: true }))).toBeUndefined();
   });
 
+  it('DSAR part 3: Data requests for the handler and for the second person (approve key); never without either or in a support session', () => {
+    const link = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'settings')?.sections.flatMap((x) => x.items).find((l) => l.id === 'data-requests');
+    expect(link(nav(['privacy.request.handle']))).toMatchObject({ label: 'Data requests', href: '/yx/settings/data-requests' });
+    expect(link(nav(['privacy.request.approve']))).toMatchObject({ label: 'Data requests' });
+    expect(link(nav(['org.settings.manage']))).toBeUndefined();
+    expect(link(nav(['privacy.request.approve'], { support: true }))).toBeUndefined();
+  });
+
   it('PLT-51: Feature requests (one’s own, to YukthiX) for everyone signed in, never in a support session', () => {
     const link = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'helpdesk')?.sections.flatMap((x) => x.items).find((l) => l.id === 'feature-requests');
     expect(link(nav())).toMatchObject({ label: 'Feature requests', href: '/yx/me/feature-requests' });

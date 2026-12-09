@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { OrgSecretsCryptoService, TenantPrismaService } from '@exam-platform/shared';
+import { OrgSecretsCryptoService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Tx } from '../org-structure/org-structure.service';
 import { AttachmentsService } from './attachments.service';
@@ -17,8 +17,8 @@ import { Requester, RequesterService } from './requester.service';
 // contact details become "Erased requester"; the tickets' facts stay for reports. A legal hold stops erasure and
 // retention. Every step is audited. The retention job blanks closed tickets' words and files after the company's period.
 
-// DECISION NEEDED: an employee's erasure only blanks their words and files here; their name stays because HR (P01)
-// owns the person record. Confirm that is enough, or route desk erasure through the HR erasure flow.
+// Answer 3172: an employee's desk erasure goes through the HR data request (Run erasure): their words and files go,
+// their name stays while HR keeps the person record.
 
 export const REMOVED_HTML = '<p>[Removed]</p>';
 export const REMOVED_TEXT = '[Removed]';
@@ -146,15 +146,22 @@ export class PrivacyService {
     });
   }
 
+  /** DSAR part 3 (answer 3172): the HR data request's help desk step. Null while the desk's legal hold is on. */
+  async eraseForDataRequest(ctx: TenantContext, personId: string, by: string) {
+    const s = await this.tenantPrisma.forTenant(ctx, (tx) => tx.sdPrivacySettings.findUnique({ where: { organizationId: ctx.organizationId! } }));
+    return s?.legalHold ? null : this.erase(ctx.organizationId!, personId, by, true);
+  }
+
   /** Blanks the words the person wrote and deletes their files; an outside contact's own details are erased too. */
-  private async erase(org: string, personId: string, by: string) {
+  private async erase(org: string, personId: string, by: string, keepPerson = false) {
     const ctx = { organizationId: org, isSuperAdmin: false };
     const out = await deskSystem(
       this.tenantPrisma,
       ctx,
       async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.sd_redact', 'on', true)`;
-        const msgs = await tx.sdTicketMessage.updateMany({ where: { organizationId: org, authorPersonId: personId }, data: { bodyHtml: REMOVED_HTML, bodyText: REMOVED_TEXT } });
+        // Words already removed are not counted again (a second request finds nothing more).
+        const msgs = await tx.sdTicketMessage.updateMany({ where: { organizationId: org, authorPersonId: personId, bodyText: { not: REMOVED_TEXT } }, data: { bodyHtml: REMOVED_HTML, bodyText: REMOVED_TEXT } });
         const files = await tx.sdAttachment.findMany({ where: { organizationId: org, uploadedByPersonId: personId, NOT: { fileName: 'removed' } } });
         await tx.sdAttachment.updateMany({ where: { id: { in: files.map((f) => f.id) } }, data: { scanStatus: 'blocked', scanDetail: 'Removed at the person’s request', fileName: 'removed' } });
         await tx.sdRating.updateMany({ where: { organizationId: org, personId }, data: { comment: null } });
@@ -162,8 +169,9 @@ export class PrivacyService {
         // The masked originals in their words go too (kept rows, emptied values).
         const theirs = (await tx.sdTicketMessage.findMany({ where: { organizationId: org, authorPersonId: personId }, select: { id: true } })).map((m) => m.id);
         await tx.sdSensitiveValue.updateMany({ where: { organizationId: org, messageId: { in: theirs } }, data: { valueEncrypted: this.crypto.encrypt(REMOVED_TEXT) } });
-        // An outside contact is erased as a person; an employee's person belongs to HR and stays (only their words go).
-        const outside = !(await isInternal(tx, org, personId));
+        // An outside contact is erased as a person; an employee's person belongs to HR and stays (only their words go), and
+        // so does anyone erased through an HR data request (a former employee's or pre-boarding hire's record is HR's).
+        const outside = !keepPerson && !(await isInternal(tx, org, personId));
         if (outside) {
           await tx.person.update({ where: { id: personId }, data: { givenName: ERASED, familyName: null, preferredName: null, primaryEmail: null, primaryPhone: null, status: 'erased' } });
           await tx.sdCustomerContact.updateMany({ where: { organizationId: org, personId }, data: { status: 'inactive' } });

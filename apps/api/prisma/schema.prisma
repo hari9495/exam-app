@@ -17201,6 +17201,8 @@ model DataRequestItem {
   /// DSAR part 2: records found when logged (null: collected by hand); what a correction row changed (sealed).
   records        Int?
   correctedSealed String?  @map("corrected_sealed")
+  /// DSAR part 3: what an erasure did on this row, counts only (never the values erased).
+  erasedNote     String?   @map("erased_note") @db.VarChar(300)
 
   @@unique([organizationId, requestId, module], map: "data_request_items_module_key")
   @@map("data_request_items")

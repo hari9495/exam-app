@@ -9,7 +9,8 @@ import { payState, usePayDownload } from '../../../../../../lib/yx-pay';
 import { usePrivacy, usePrivacyWrite } from '../../../../../../lib/yx-privacy';
 import { todayIst } from '../../../../../../lib/yx-org';
 
-// DSAR parts 1-2 (PLT-27): one data request, its checklist by module and activity; every step is recorded in the audit log.
+// DSAR parts 1-3 (PLT-27): one data request, its checklist by module and activity; every step is recorded in the audit log.
+// Part 3: the second person runs the erasure; someone with no sign-in confirms with a code to the contact on record (3208).
 export default function YxDataRequestPage() {
   const router = useRouter();
   const { toast } = useToast();
@@ -37,17 +38,27 @@ export default function YxDataRequestPage() {
         onOpen: () => undefined,
         record: r ?? null,
         onBack: () => router.push('/yx/settings/data-requests'),
-        onTake: step('/assign', { userId: me }, 'Assigned to you'),
-        onIdentity: step('/identity', {}, 'Identity verified; the clock has started'),
-        onItem: (itemId, state, keptReason, corrected) => step(`/items/${encodeURIComponent(itemId)}`, { state, ...(keptReason ? { keptReason } : {}), ...(corrected ? { corrected } : {}) }, state === 'done' ? 'Marked done' : 'Marked blocked')(),
-        onDownloadAnswer: async (format) => {
-          await download(`/privacy/data-requests/${encodeURIComponent(id)}/answer?format=${format}`, `${r!.ref}.${format}`);
-          toast({ tone: 'success', title: 'Answer downloaded', description: 'Hand it to the person; the download is in the activity.' });
-        },
-        onExtend: (reason) => step('/extend', { reason }, 'Due date extended')(),
-        onReady: step('/ready', {}, 'Answer ready; the person has been told'),
-        onClose: step('/close', {}, 'Request closed'),
+        // The second person who only decides (no handle key) sees the record and Refuse / Run erasure, nothing else.
+        ...(r?.canWork !== false && {
+          onTake: step('/assign', { userId: me }, 'Assigned to you'),
+          onIdentity: step('/identity', {}, 'Identity verified; the clock has started'),
+          onItem: (itemId, state, keptReason, corrected) => step(`/items/${encodeURIComponent(itemId)}`, { state, ...(keptReason ? { keptReason } : {}), ...(corrected ? { corrected } : {}) }, state === 'done' ? 'Marked done' : 'Marked blocked')(),
+          onDownloadAnswer: async (format) => {
+            await download(`/privacy/data-requests/${encodeURIComponent(id)}/answer?format=${format}`, `${r!.ref}.${format}`);
+            toast({ tone: 'success', title: 'Answer downloaded', description: 'Hand it to the person; the download is in the activity.' });
+          },
+          onExtend: (reason) => step('/extend', { reason }, 'Due date extended')(),
+          onReady: step('/ready', {}, 'Answer ready; the person has been told'),
+          onClose: step('/close', {}, 'Request closed'),
+          onSendCode: async (to) => {
+            const { sentTo } = await write<{ sentTo: string }>(`/data-requests/${encodeURIComponent(id)}/code`, { to, version: r!.version });
+            toast({ tone: 'success', title: `Code sent to ${sentTo}` });
+            return sentTo;
+          },
+          onCheckCode: (code) => step('/code/check', { code }, 'Identity verified; the clock has started')(),
+        }),
         onRefuse: (reason) => step('/refuse', { reason }, 'Request refused')(),
+        onErase: step('/erase', {}, 'Erasure done; the log shows what was erased and kept'),
       }}
     />
   );

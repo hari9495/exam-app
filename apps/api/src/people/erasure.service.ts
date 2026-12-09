@@ -53,7 +53,7 @@ export class ErasureService {
    * People with Special data past their entity's period on `today` (one person with `only`): those who left (no job
    * today or later), and offers that never joined (a cancelled joining, no employment). Nobody joining again.
    */
-  private async due(tx: Tx, c: CompanyContext, today: string, only?: string): Promise<Due[]> {
+  private async due(tx: Tx, c: CompanyContext, today: string, only?: string, anyTime = false): Promise<Due[]> {
     const org = c.organizationId;
     const rows = await tx.$queryRaw<Candidate[]>(Prisma.sql`
       WITH former AS (
@@ -99,7 +99,8 @@ export class ErasureService {
       const n = years.get(r.entity_id)!;
       // Kept through the day n years after the last day; 0 means deleted the day after they leave.
       const [{ ends }] = await tx.$queryRaw<{ ends: string }[]>`SELECT (${r.last_day}::date + make_interval(years => ${n}::int))::date::text AS ends`;
-      if (ends >= today) continue;
+      // A data request (anyTime) erases on the person's word, without waiting for the period (DSAR part 3, answer 3169).
+      if (ends >= today && !anyTime) continue;
       out.push({
         personId: r.person_id,
         name: displayName({ givenName: r.given_name, familyName: r.family_name, preferredName: r.preferred_name }),
@@ -187,12 +188,24 @@ export class ErasureService {
     return { ...done, failed };
   }
 
+  /** DSAR part 3: what an erasure request would delete for this person now (the same counts the run gives); null: nothing. */
+  async pending(tx: Tx, c: CompanyContext, personId: string): Promise<Omit<ErasureCounts, 'people'> | null> {
+    const [d] = await this.due(tx, c, todayIst(), personId, true);
+    return d ? { aadhaar: d.aadhaar, documents: d.documents, backgroundChecks: d.backgroundChecks, disability: d.disability } : null;
+  }
+
+  /** DSAR part 3: one person's Special data, now, for their erasure request (a former employee or an offer that never joined). */
+  eraseNow(ctx: TenantContext, personId: string, requestId: string) {
+    return this.erase(ctx, personId, todayIst(), requestId);
+  }
+
   /** Re-checks the person under the lock (another server may have done it), then deletes. Null when nothing is due. */
-  private erase(ctx: TenantContext, personId: string, today: string) {
+  private erase(ctx: TenantContext, personId: string, today: string, requestId?: string) {
+    const anyTime = Boolean(requestId);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`privacy-erasure:${org}`}))`;
-      const [d] = await this.due(tx, c, today, personId);
+      const [d] = await this.due(tx, c, today, personId, anyTime);
       if (!d) return null;
       const employees = (await tx.employee.findMany({ where: { organizationId: org, personId }, select: { id: true } })).map((e) => e.id);
       const aadhaar = await tx.employeeIdentifiers.updateMany({
@@ -221,10 +234,13 @@ export class ErasureService {
       // Stored bytes go first: if the transaction then fails, the next run finds the rows and finishes (drop is idempotent).
       for (const r of refs) await this.store.drop(r.ref);
       // The app may not delete documents (kept as uploaded); the owner's function does it for the Special types only.
-      const [{ n: documents }] = await tx.$queryRaw<{ n: number }[]>`SELECT erase_special_documents(${org}::uuid, ${personId}::uuid) AS n`;
+      // A data request's own function checks that request (erasure, being worked, about this person) instead of the period.
+      const [{ n: documents }] = requestId
+        ? await tx.$queryRaw<{ n: number }[]>`SELECT erase_special_documents_by_request(${org}::uuid, ${personId}::uuid, ${requestId}::uuid) AS n`
+        : await tx.$queryRaw<{ n: number }[]>`SELECT erase_special_documents(${org}::uuid, ${personId}::uuid) AS n`;
       const n = { aadhaar: aadhaar.count + sealed.length, documents, backgroundChecks: bgv, disability: disability.count };
       // Counts and the period only: the audit never carries the values it deleted, nor the name.
-      await audit(tx, c, 'privacy.special.erased', 'person', personId, { ...n, keptYears: d.years });
+      await audit(tx, c, 'privacy.special.erased', 'person', personId, { ...n, keptYears: d.years, ...(anyTime ? { byRequest: true } : {}) });
       return n;
     });
   }
