@@ -206,7 +206,7 @@
     "id": "W-022e",
     "area": "Assessments · invitations",
     "item": "Staff cannot set extra time on one invitation (the candidate must ask; old: invitations/:id/accommodation) and there is no CSV upload-and-invite (old: candidates/bulk-upload-invite). Works differently, not lost: the accommodation queue and Hire bulk send",
-    "status": "Open",
-    "next": "Founder to confirm the new way is enough"
+    "status": "Done",
+    "next": "Answer 3218 (W-022e): an invitation not yet started has an Extra time field (0 to 300 %, candidate:manage, audited); Invite candidates has Upload a list (CSV or Excel, template download, skipped and unread rows listed). The API refusal after the start is now in plain words"
   }
 ]

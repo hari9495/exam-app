@@ -73,7 +73,7 @@ column is what the older engine screens allowed (section 1 and the API routes); 
 offers today. **works** = same job, **differently** = the job is done another way, **missing** = no control for it,
 **dead** = a control that does nothing or fails.
 
-Totals: 40 actions: 26 work, 7 work differently, 6 missing, 1 was dead and is fixed (rows 7 and 8 restored by W-022c, row 9 by W-022d, answer 3218). Rows marked "wired, not run" were read
+Totals: 40 actions: 28 work, 5 work differently, 6 missing, 1 was dead and is fixed (rows 7 and 8 restored by W-022c, row 9 by W-022d, rows 26 and 27 by W-022e, answer 3218). Rows marked "wired, not run" were read
 from the page code (the call is passed to the screen) but not clicked in the walk.
 
 | # | area | old action | new page | verdict | note |
@@ -103,8 +103,8 @@ from the page code (the call is passed to the screen) but not clicked in the wal
 | 23 | Invitations | resend | Invitations (bulk and row) | works | Send reminder |
 | 24 | Invitations | revoke | Invitations (bulk) | works | |
 | 25 | Invitations | reinvite | Invitations | works | with a reason; wired, not run |
-| 26 | Invitations | extra time on an invitation (`invitations/:id/accommodation`) | Accommodation requests | differently | the candidate asks and HR decides; staff cannot set it directly |
-| 27 | Invitations | upload a CSV and invite (`candidates/bulk-upload-invite`) | Invite candidates | differently | pick candidates; Hire's candidate list bulk-sends a test |
+| 26 | Invitations | extra time on an invitation (`invitations/:id/accommodation`) | Invitations › an invitation › Extra time | works (W-022e) | 0 to 300 %, until the candidate starts, for candidate:manage; audited. The candidate can still ask through Accommodation requests |
+| 27 | Invitations | upload a CSV and invite (`candidates/bulk-upload-invite`) | Invite candidates › Upload a list | works (W-022e) | CSV or Excel, up to 500 rows and 5 MB, with the template; skipped and unread rows stay listed |
 | 28 | Drives | create a walk-in group | Invitations › New drive | works | |
 | 29 | Live | see who is taking the test, snapshots, events | Live console | works | |
 | 30 | Live | end an attempt | Live console › End attempt | works | with a reason |
