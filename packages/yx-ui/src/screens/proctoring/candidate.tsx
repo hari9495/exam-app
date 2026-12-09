@@ -14,7 +14,7 @@ import { Checkbox, RadioGroup, Switch } from '../../components/choice';
 import { FileUpload } from '../../components/upload';
 import { ConfirmDialog } from '../../components/overlay';
 import { Heading, Icon } from '../../components/foundations';
-import { ExamShell, QuestionCard, formatClock, type AutosaveStatus, type ExamQuestionState } from '../../components/exam';
+import { ExamShell, QuestionCard, formatClock, type AutosaveStatus, type ExamQuestionState, type Watched } from '../../components/exam';
 import { PageBanner } from '../../components/notify';
 import { PhoneFrame } from '../_kit/frames';
 import { COMPANY } from '../_kit/data';
@@ -180,6 +180,8 @@ export interface LiveReadyToStart {
   onPhoto?: () => void;
   onAccommodation: () => void;
   onReadiness: () => void;
+  /** Answer 3215: two practice questions on this computer, nothing sent; back here when done. */
+  onPractice?: () => void;
   onMyTests: () => void;
   starting: boolean;
   onStart: () => void;
@@ -203,6 +205,7 @@ const READY_SAMPLE: LiveReadyToStart = {
   seb: null,
   onAccommodation: () => undefined,
   onReadiness: () => undefined,
+  onPractice: () => undefined,
   onMyTests: () => undefined,
   starting: false,
   onStart: () => undefined,
@@ -343,6 +346,13 @@ function LiveReadyToStartScreen({ live }: { live: LiveReadyToStart }) {
               )}
             </>
           )}
+          {/* Answer 3215: beside Start, so it adds no height to the page. */}
+          {live.onPractice && (
+            <div className="yx-prc-stack">
+              <p className="yx-prc-small yx-prc-muted">Two practice questions to try the screen. Nothing is scored or saved.</p>
+              <Button onClick={live.onPractice}>Try the practice test</Button>
+            </div>
+          )}
         </aside>
       </div>
     </CandidateFrame>
@@ -416,6 +426,78 @@ function SampleReadiness({ state = 'issues' }: { state?: ReadinessState }) {
           )}
         </>
       )}
+    </CandidateFrame>
+  );
+}
+
+/* ------------------------------------------------------------------ PRC-22 · Practice (answer 3215) */
+
+/** Answer 3215: two questions to try the screen. Nothing leaves this page: no attempt, no answers saved, no timer. */
+export interface LivePractice {
+  companyName: string;
+  candidateName: string;
+  /** Skip practice and Continue to the test both come back here: ready to start. */
+  onDone: () => void;
+}
+
+const PRACTICE_STARTER = `function sum(a, b) {
+  // try it out: this isn't scored
+  return a + b;
+}`;
+
+/** PRC-22 practice, built from the runner's own question card and code answer so it looks like the test. */
+export function PracticeScreen({ live, start = 0 }: { live: LivePractice; start?: 0 | 1 }) {
+  const [q, setQ] = useState<0 | 1>(start);
+  const [answer, setAnswer] = useState<string[]>([]);
+  const [marked, setMarked] = useState<[boolean, boolean]>([false, false]);
+  const [code, setCode] = useState(PRACTICE_STARTER);
+  const mark = (i: 0 | 1) => (m: boolean) => setMarked((x) => (i === 0 ? [m, x[1]] : [x[0], m]));
+  return (
+    <CandidateFrame company={live.companyName} user={live.candidateName}>
+      <div className="yx-prc-facets">
+        <aside className="yx-prc-stack">
+          <Heading level={1}>Practice before your test</Heading>
+          <p className="yx-prc-p">Two questions to try the screen: choose an answer, mark a question for review, move between questions, and type code.</p>
+          <p className="yx-prc-muted">Nothing here is scored or saved, and the timer has not started.</p>
+          <Button onClick={live.onDone}>Skip practice</Button>
+        </aside>
+        {q === 0 ? (
+          <QuestionCard
+            number={1}
+            total={2}
+            marks="practice"
+            question="7 + 5 = 12. True or false?"
+            kind="single"
+            options={['True', 'False'].map((o) => ({ id: o, label: o }))}
+            value={answer}
+            onChange={setAnswer}
+            markedForReview={marked[0]}
+            onMarkedForReviewChange={mark(0)}
+            onNext={() => setQ(1)}
+          />
+        ) : (
+          // The same white card as question 1, with the code editor in place of the options.
+          <article className="yx-question" aria-label="Question 2">
+            <fieldset className="yx-question__set">
+              <legend className="yx-question__legend">
+                <span className="yx-question__meta">Question 2 of 2 · practice · Code</span>
+                <span className="yx-question__text">Write a one-line fix for this function (optional). The real test has a Run button to try your code.</span>
+              </legend>
+              {/* Six lines, so the whole question fits the laptop screen without a page scroll. */}
+              <CodeAnswer language="JavaScript" value={code} onChange={setCode} rows={6} />
+            </fieldset>
+            <div className="yx-question__foot">
+              <Checkbox label="Mark for review" checked={marked[1]} onChange={mark(1)} />
+              <div className="yx-question__nav">
+                <Button onClick={() => setQ(0)}>Previous</Button>
+                <Button variant="primary" onClick={live.onDone}>
+                  Continue to the test
+                </Button>
+              </div>
+            </div>
+          </article>
+        )}
+      </div>
     </CandidateFrame>
   );
 }
@@ -966,12 +1048,6 @@ export interface LiveRunnerPause {
   error?: string | null;
 }
 
-export interface Watched {
-  camera: boolean;
-  screen: boolean;
-  activity: boolean;
-}
-
 /** "Your camera and screen recording have stopped. ", naming only what this test turned on; empty when nothing was. */
 export function stoppedSentence(w: Watched | undefined): string {
   const parts = w ? [w.camera ? 'camera' : null, w.screen ? 'screen recording' : null, w.activity ? 'activity monitoring' : null].filter((x): x is string => x !== null) : [];
@@ -984,11 +1060,8 @@ export interface LiveRunner {
   testName: string;
   candidateName: string;
   logo?: ReactNode;
-  proctored: boolean;
-  /** What this test turned on, so the submitted page names only what stopped (W-020 follow-up). */
+  /** What this test turns on: the header names only those, and the submitted page names only what stopped. */
   watched?: Watched;
-  /** What is watched, shown under the bar ("Camera on · Screen shared"). */
-  proctoringNote?: string;
   seconds: number;
   /** running; on the candidate's break; paused by the proctor or a check; submitted. */
   status: 'running' | 'break' | 'paused' | 'submitted';
@@ -1422,7 +1495,7 @@ function LiveTestRunnerScreen({ live }: { live: LiveRunner }) {
         onNavigate={live.onNavigate}
         onFinish={live.onFinish}
         logo={live.logo}
-        proctored={live.proctored}
+        proctoring={live.watched}
         onReview={(which) => {
           const first = live.questions.findIndex((x) => (which === 'review' ? x.markedForReview : !x.answered));
           if (first < 0) return;
@@ -1462,7 +1535,6 @@ function LiveTestRunnerScreen({ live }: { live: LiveRunner }) {
               )}
             </div>
           </div>
-          {live.proctoringNote && <p className="yx-prc-row yx-prc-small yx-prc-muted">{live.proctoringNote}</p>}
           {error && <InlineAlert tone="danger" title="That did not work">{error}</InlineAlert>}
           {live.notice && (
             <InlineAlert tone="warning" title={live.notice.title} actions={<Button size="sm" loading={live.notice.busy} onClick={live.notice.onAction}>{live.notice.actionLabel}</Button>}>
@@ -1663,7 +1735,7 @@ export function TestRunnerScreen({ view = 'mcq', conn = 'online', live }: { view
         onNavigate={setCurrent}
         onFinish={() => {}}
         logo={<strong>{COMPANY.shortName}</strong>}
-        proctored
+        proctoring={{ camera: true, screen: true, activity: true }}
         defaultFinishOpen={view === 'finish' || view === 'choice-finish'}
         onReview={() => {}}
         finishNote={choice ? choiceNote(placeSections(CHOICE_SECTIONS, sampleQuestions.map((x) => x.answered))) : undefined}

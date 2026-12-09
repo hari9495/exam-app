@@ -171,7 +171,42 @@
     "id": "W-022",
     "area": "Assessments · old vs new check",
     "item": "Check every action of the older exam product (assessments-design-map.md section 1, last compared 16 Nov 2026) in the new YukthiX Assessments pages, one by one as the real roles: question bank, test builder, invitations, drives and walk-in, live monitoring, marking, results, reports and compare, item analysis, integrity, certificates, results release. List anything lost. The candidate leaderboard is not wanted (founder 8 Dec 2026) and its leftover endpoint is being removed in W-020",
-    "status": "Queued",
-    "next": "Builder 1 after W-020; then update the counts in assessments-design-map.md"
+    "status": "Done",
+    "next": "Done 9 Dec 2026: 40 actions checked live as the recruiter (23 work, 7 work differently, 9 missing, 1 dead link fixed: the score report page). Table in assessments-design-map.md, \"W-022 old vs new\"; gaps are W-022a to W-022e"
+  },
+  {
+    "id": "W-022a",
+    "area": "Assessments · drives",
+    "item": "A new drive is a dead end: no way to add a test to it, make sessions with time windows, see the drive live board or its results, or list a test on the public walk-in page (old: walk-in-groups/:id/exams, walk-in-groups/:id/drives, drives/:id/live and /results, exams/:id/walk-in-listed). The drive page shows only the campus kit",
+    "status": "Open",
+    "next": "Lead to plan: add Tests and Sessions to the drive page from the kit, wired to the existing routes"
+  },
+  {
+    "id": "W-022b",
+    "area": "Assessments · live console",
+    "item": "No Unblock for an attempt blocked by its strike limit, and no proctoring bypass for one candidate (old: attempts/:id/unblock, attempts/:id/proctoring-bypass and revoke). Resume covers paused attempts only",
+    "status": "Open",
+    "next": "Lead to plan: two actions in the console drawer, with a reason, like End attempt"
+  },
+  {
+    "id": "W-022c",
+    "area": "Assessments · test builder",
+    "item": "Per-test settings the old engine had are not in the builder: availability window, shuffle, results release mode, feedback, certificate on/off, IP range, Safe Exam Browser, face check and enrolment policy, strike limit (proctoring is 3 presets). No Unpublish or Archive (Restore exists with nothing to archive). Sections and Blueprint show Done with 0 sections",
+    "status": "Open",
+    "next": "Lead to decide which are company settings (6.5) and which belong in the builder"
+  },
+  {
+    "id": "W-022d",
+    "area": "Assessments · results",
+    "item": "No release or hold for one candidate outside an integrity decision (old: attempts/:id/results/release and /hold); staff cannot download a candidate certificate; the score report chart says \"No data for this period\" when the score is 0 %",
+    "status": "Open",
+    "next": "Lead to plan: actions on the score report"
+  },
+  {
+    "id": "W-022e",
+    "area": "Assessments · invitations",
+    "item": "Staff cannot set extra time on one invitation (the candidate must ask; old: invitations/:id/accommodation) and there is no CSV upload-and-invite (old: candidates/bulk-upload-invite). Works differently, not lost: the accommodation queue and Hire bulk send",
+    "status": "Open",
+    "next": "Founder to confirm the new way is enough"
   }
 ]

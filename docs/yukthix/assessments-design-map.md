@@ -16,28 +16,21 @@ was built. Every verdict below names its evidence (a file, a route, a model fiel
 
 ## What is live today (plain English)
 
-- **No designed assessment screen is live.** No page under `apps/web` imports any of the 45 screens in
-  `packages/yx-ui/src/screens/proctoring/*.tsx` (search below). 44 of them are on the `notLive` list of
-  `packages/yx-ui/src/design-live-guard.known.json` (lines 177 to 222, `proctoring: …`). The 45th,
-  `LiveConsoleScreen`, is missing from that list only because its story title "PRC-13 · Live console" contains the word
-  "Live", and the guard treats any title with "Live" as a picture of the live app (`design-live-guard.test.ts`,
-  `const copy = /\bLive\b/.test(title)`). It is not live either (question 2020).
-- **But the older exam product is live and does a lot of the job, on older screens.** It is a complete online test
-  product: a question bank, a test builder, invitations, walk-in drives, a candidate test runner in its own service,
-  AI and webcam proctoring, live monitoring, marking, results, certificates and item statistics. It runs on:
-  - the API modules `apps/api/src/questions`, `exams`, `invitations`, `drives`, `walk-in`, `walk-in-groups`,
-    `attempts-admin`, `result-release`, `certificates`, `analytics/item-analytics*`, `reports` (results),
-    `face-enrolment` and `proctoring-retention`;
-  - the candidate service `apps/exam-runtime` (its own app: candidate sign-in from the invitation token, attempts,
-    answers, code runs on Piston, grading, face checks, integrity analysis, AI webcam and screen analysis, live
-    monitoring over a socket, leaderboard), which the API calls through `apps/api/src/exam-runtime-client`;
-  - the staff pages under `apps/web/app/v2/(recruiter)`: `/v2/questions` (list, new, edit, bulk upload, AI generate),
-    `/v2/exams` (list, new, edit with tabs: details, sections, candidates, live monitoring, grading queue, results,
-    leaderboard; preview), `/v2/reports` and `/v2/panel/reports` (per test, per candidate, compare),
-    `/v2/walk-in-groups`, `/v2/drives/[driveId]`, `/v2/today`, and `/v2/settings/certificate`;
-  - the candidate pages `apps/web/app/(candidate)`: `/welcome` (practice question, consent, camera, screen share, Safe
-    Exam Browser, face enrolment), `/start`, `/exam` (the runner), `/submitted`, `/session-ended`; the public walk-in
-    page `/walk-in/[orgSlug]` and certificate check `/verify`.
+- **Updated 9 Dec 2026 (W-022): the designed screens are live and the older staff pages are gone.** Of the 38 designed
+  screens in `bank-tests.tsx`, `delivery.tsx`, `live.tsx`, `integrity.tsx` and `candidate.tsx`, 29 are rendered by a live
+  page and 9 are still on the guard's `notLive` list (`CandidateAppScreen`, `CapacityPlannerScreen`,
+  `CompanyAuditScreen`, `IdReviewQueueScreen`, `InvigilatorAppScreen`, `ProctorPlannerScreen`,
+  `ProctoringSettingsScreen`, `SlotCalendarScreen`, `TestCentresScreen`). Staff work in Hire › Assessments
+  (`apps/web/app/yx/(app)/hiring/assessments`: question bank, reviews, item analysis, tests and the test builder with
+  its Results tab and live console, invitations and drives, marking, results, score report, integrity review and
+  reports, appeals, accommodations, connectivity, fairness). Candidates use the designed pages on `/start`, `/welcome`
+  (consent, photo, ready to start, practice), `/exam`, `/submitted` and `/result`. Every `/v2` staff page except
+  `/v2/surveys` was deleted (W-020, decision 2398).
+- **What the new pages do not do yet** is in "W-022 old vs new, action by action" below. The engine underneath is the
+  same older one: the API modules `apps/api/src/questions`, `exams`, `invitations`, `drives`, `walk-in`,
+  `walk-in-groups`, `attempts-admin`, `result-release`, `certificates`, `analytics/item-analytics*`, `reports`,
+  `face-enrolment` and `proctoring-retention`, the newer `asmt` and `question-bank` routes, and the candidate service
+  `apps/exam-runtime` (the leaderboard was removed, founder 8 Dec 2026).
 - **Hire already uses tests.** A job links tests (`job_exams`); a test can be sent automatically when an application
   enters a stage (`job_exams.send_on_stage_id`, `interviewing/hiring-board.service.ts` line 91), and recruiters send a
   test to many candidates at once from the candidates list (`POST hiring/entries/bulk`, action `assessment`, line 172).
@@ -59,7 +52,7 @@ was built. Every verdict below names its evidence (a file, a route, a model fiel
   no hits). The older product keeps every choice per test on the `exams` row instead, and fixes retention at 90 days in
   code (`proctoring-retention.service.ts` line 8, `face-retention.service.ts` line 6).
 
-So: of 210 stories (208 Proctoring and 2 for Settings 6.5), none is live with its design; 50 are "live (gap)" (an older
+So, as counted on 16 Nov 2026 before AS-1 to AS-6 went live (today: 29 of 38 screens live, above): of 210 stories (208 Proctoring and 2 for Settings 6.5), none was live with its design; 50 are "live (gap)" (an older
 page does part of the job), 21 are "wire design" (the older API already holds what the story shows), 124 are "design
 only, feature not built" and 15 are phone views. Split by the founder's buckets: **A** hiring, now: 25; **B** engine,
 both: 140; **C** certification only, parked: 45.
@@ -71,6 +64,63 @@ loading and error stories take the screen's verdict.
 
 Buckets: **A** hiring assessments inside Hire, needed now · **B** engine pieces both hiring and certification need ·
 **C** certification only (Pearson VUE style), parked until a customer.
+
+## W-022 old vs new, action by action (9 Dec 2026)
+
+Checked on `test/yukthix-main` at f81867198 plus this branch, live in headless Edge at 1278 x 635 as the seeded
+recruiter (older `recruiter` role: `exam:manage`, `question_bank:manage`, `results:view`), with SMTP off. The old
+column is what the older engine screens allowed (section 1 and the API routes); the new column is what the YukthiX page
+offers today. **works** = same job, **differently** = the job is done another way, **missing** = no control for it,
+**dead** = a control that does nothing or fails.
+
+Totals: 40 actions: 23 work, 7 work differently, 9 missing, 1 was dead and is fixed. Rows marked "wired, not run" were read
+from the page code (the call is passed to the screen) but not clicked in the walk.
+
+| # | area | old action | new page | verdict | note |
+|---|---|---|---|---|---|
+| 1 | Drives | add tests to a drive (`PUT walk-in-groups/:id/exams`) | Invitations › Drives › drive page | **missing** | a new drive is created with no test and nothing on its page can add one |
+| 2 | Drives | drive sessions with time windows (`POST walk-in-groups/:id/drives`) | drive page | **missing** | Sessions column stays 0 |
+| 3 | Drives | drive live board and drive results (`drives/:id/live`, `/results`) | drive page | **missing** | the drive page is the campus kit (form, registrants, institutions, college report) |
+| 4 | Drives | list a test on the public walk-in page (`PATCH exams/:id/walk-in`, `walk-in-listed`) | test builder | **missing** | `/walk-in/[orgSlug]` still works for tests listed before |
+| 5 | Live | unblock a blocked attempt (`attempts/:id/unblock`) | Live console | **missing** | Resume covers paused attempts only |
+| 6 | Live | proctoring bypass for one candidate (`attempts/:id/proctoring-bypass`, revoke) | Live console | **missing** | |
+| 7 | Tests | per-test settings: availability window, shuffle, release mode, feedback, certificate on/off, IP range, Safe Exam Browser, face check and enrolment policy, strike limit | builder steps 4 to 6 | **missing** | the builder sets time, pass mark, expected candidates, proctoring mode (3 presets) and AI-allowed only |
+| 8 | Tests | unpublish, archive a test (`exams/:id/unpublish`, `DELETE exams/:id`) | builder | **missing** | Restore exists for archived tests, but nothing archives |
+| 9 | Results | release or hold one candidate's result (`attempts/:id/results/release`, `/hold`) | score report | **missing** | hold happens only through an integrity decision; release is per test |
+| 10 | Results | per-candidate score report | Results › row › score report | **dead, fixed** | the page called `/reports/:exam/candidates/:id/report` (404); now `/exams/...` |
+| 11 | Bank | add, edit, archive questions | Question bank | works | edit goes through submit-for-review |
+| 12 | Bank | publish a question | Question bank, Question review | differently | submit, then a reviewer approves |
+| 13 | Bank | bulk upload (Excel) and template | Question bank › Import | works | |
+| 14 | Bank | AI generate drafts | Question bank › Draft with AI | works | |
+| 15 | Bank | AI tags and distractors | question editor | works | wired, not run |
+| 16 | Bank | question images | question editor | works | wired, not run |
+| 17 | Tests | create, copy a test | Tests | works | Copy and edit |
+| 18 | Tests | sections, fixed questions, pools by tag and difficulty, weights | builder › Sections, Blueprint | works | wired, not run; Sections and Blueprint show Done with 0 sections (step status) |
+| 19 | Tests | duration and pass mark | builder › Timing, Scoring | works | |
+| 20 | Tests | proctoring mode | builder › Proctoring | differently | 3 presets (Open, AI-only, Record & review) instead of each switch |
+| 21 | Tests | publish | builder › Pre-publish checklist | works | the checklist names what blocks it |
+| 22 | Invitations | invite candidates to a test | Invitations › Invite candidates | works | |
+| 23 | Invitations | resend | Invitations (bulk and row) | works | Send reminder |
+| 24 | Invitations | revoke | Invitations (bulk) | works | |
+| 25 | Invitations | reinvite | Invitations | works | with a reason; wired, not run |
+| 26 | Invitations | extra time on an invitation (`invitations/:id/accommodation`) | Accommodation requests | differently | the candidate asks and HR decides; staff cannot set it directly |
+| 27 | Invitations | upload a CSV and invite (`candidates/bulk-upload-invite`) | Invite candidates | differently | pick candidates; Hire's candidate list bulk-sends a test |
+| 28 | Drives | create a walk-in group | Invitations › New drive | works | |
+| 29 | Live | see who is taking the test, snapshots, events | Live console | works | |
+| 30 | Live | end an attempt | Live console › End attempt | works | with a reason |
+| 31 | Live | pause, resume, message | Live console | works | |
+| 32 | Marking | manual marks, finalise | Marking | works | no pending answers in the walk; checked by the page tests |
+| 33 | Marking | AI code review | Marking › suggestion | differently | one AI suggestion per answer |
+| 34 | Results | results list, summary, export | Results, test Results tab | works | |
+| 35 | Results | compare candidates | Results › select › Compare | works | |
+| 36 | Results | release results of a test | Results tab | works | shown only when the test's release mode is manual |
+| 37 | Item analysis | p, discrimination, flags, calibration | Item analysis | works | shows from 20 answers |
+| 38 | Integrity | AI insight, reanalyse | Integrity review, incident | differently | reviewed as incidents with verdicts and appeals; no reanalyse button |
+| 39 | Certificates | template | Settings › 6.5 › Pass certificate | differently | moved to Settings |
+| 40 | Certificates | candidate download, public verify | `/result`, `/verify` | works | staff cannot download a candidate's certificate (not counted) |
+
+Not compared: the leaderboard (not wanted, founder 8 Dec 2026). Small things seen on the way: the score report's
+section chart says "No data for this period" when the score is 0 %; Ready to start scrolls 111 px at 1278 x 635.
 
 ## Counts (sub-pages = stories)
 

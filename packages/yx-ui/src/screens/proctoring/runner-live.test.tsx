@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ResultAppealScreen, TestRunnerScreen, stoppedSentence, type LiveRunner } from './candidate';
 import { LIVE_RESULT, LIVE_RUNNER } from './runner-live-samples';
 import { CandidateLegalContext } from './proctoring-shared';
+import { proctoringLine } from '../../components/exam';
 
 // AS-4a (PRC-26, PRC-27): the designed runner and result page with a real attempt.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
@@ -33,6 +34,37 @@ describe('what stopped when the test was handed in', () => {
     render(<TestRunnerScreen live={{ ...LIVE_RUNNER, status: 'submitted', watched: { camera: false, screen: true, activity: false } }} />);
     expect(screen.getByText(/Your screen recording has stopped\./)).toBeInTheDocument();
     expect(screen.queryByText(/camera/i)).not.toBeInTheDocument();
+  });
+});
+
+// The exam header names only what this test turns on.
+describe('the exam header proctoring line', () => {
+  const notice = () => document.querySelector('.yx-proctor-notice');
+  it.each([
+    ['camera only', { camera: true, screen: false, activity: false }, 'Camera on'],
+    ['screen only', { camera: false, screen: true, activity: false }, 'Screen shared'],
+    ['both', { camera: true, screen: true, activity: true }, 'Camera on · Screen shared'],
+    ['activity only', { camera: false, screen: false, activity: true }, 'This test is proctored'],
+  ])('%s', (_n, w, line) => {
+    expect(proctoringLine(w)).toBe(line);
+    render(<TestRunnerScreen live={{ ...LIVE_RUNNER, watched: w }} />);
+    expect(notice()).toHaveTextContent(line);
+  });
+
+  it.each([
+    ['camera off', { camera: false, screen: true, activity: true }, /Camera/],
+    ['screen off', { camera: true, screen: false, activity: true }, /Screen/],
+  ])('negative, %s: never names what is off', (_n, w, absent) => {
+    render(<TestRunnerScreen live={{ ...LIVE_RUNNER, watched: w }} />);
+    expect(notice()?.textContent).not.toMatch(absent);
+  });
+
+  it('negative: neither (nothing on, or not known) shows no proctoring line', () => {
+    expect(proctoringLine({ camera: false, screen: false, activity: false })).toBeNull();
+    expect(proctoringLine(undefined)).toBeNull();
+    render(<TestRunnerScreen live={{ ...LIVE_RUNNER, watched: { camera: false, screen: false, activity: false } }} />);
+    expect(notice()).toBeNull();
+    expect(screen.queryByText(/proctored|Camera on|Screen shared/)).not.toBeInTheDocument();
   });
 });
 

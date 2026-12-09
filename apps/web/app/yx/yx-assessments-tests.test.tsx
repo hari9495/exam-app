@@ -47,7 +47,7 @@ function route() {
     if (path === '/asmt/tests/e1') return TEST;
     if (path === '/exams' && init?.method === 'POST') return { id: 'e9' };
     if (path === '/exams/e1/duplicate') return { id: 'e8' };
-    if (path === '/reports/e1/candidates/c1/report') return REPORT;
+    if (path === '/exams/e1/candidates/c1/report') return REPORT;
     if (path === '/exams/e1') return { title: TEST.title, passCriteriaPercent: 60 };
     if (path === '/asmt/tests/skills') return [{ id: 'k1', name: 'Java' }];
     if (path.startsWith('/asmt/tests/e1/sections/s1/question-choices')) return { chosen: [], choices: [{ id: 'q7', text: 'What is a stream?', type: 'single_mcq', difficulty: 'easy', marks: 2, skills: ['Java'] }] };

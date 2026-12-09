@@ -4,9 +4,7 @@ import type { LiveConsent, LiveResult, LiveRunner, LiveSelfie } from './candidat
 export const LIVE_RUNNER: LiveRunner = {
   testName: 'Java Backend Developer · L2',
   candidateName: 'Arjun Nair',
-  proctored: true,
   watched: { camera: true, screen: true, activity: true },
-  proctoringNote: 'Camera on · Screen shared',
   seconds: 1930,
   status: 'running',
   breaksLeft: 1,
