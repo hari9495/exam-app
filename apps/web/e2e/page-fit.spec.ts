@@ -37,6 +37,8 @@ for (const [role, email, password] of ROLES) {
       expect(m.url, `${role} was signed out at ${path}`).not.toMatch(/^\/(yx\/sign-in|login)/);
       // /yx/me lands on the legacy /profile page, a separate item: only /yx pages are measured.
       if (!m.url.startsWith('/yx/')) { await paced; continue; }
+      // A page that moves on to another route (/yx/me -> /yx/people/profile) is measured under that route's own entry.
+      if (path === '/yx/me' && m.url !== path) { await paced; continue; }
       if (m.over > 1 && !listed.has(path)) scrolls.push(`${path} (${m.over}px over)`);
       if (m.over <= 1 && listed.has(path)) nowFits.push(path);
       await paced;
