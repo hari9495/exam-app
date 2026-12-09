@@ -287,10 +287,10 @@ const CLOSED: Partial<Record<LiveCopilotAction['status'], string>> = {
 
 /** `compact`: the card inside the floating chat window (about 350px wide): tighter, smaller buttons, same rows. */
 export function CopilotActionCard({ action, live, compact }: { action: CopilotAction; live: LiveCopilotAction; compact?: boolean }) {
-  return <ActionCard a={{ ...action, confirmed: live.status === 'confirmed' }} channel="web" live={live} compact={compact} />;
+  return <ActionCard a={{ ...action, confirmed: live.status === 'confirmed' }} live={live} compact={compact} />;
 }
 
-function ActionCard({ a, channel, live, compact }: { a: CopilotAction; channel: 'web' | 'chat' | 'whatsapp'; live?: LiveCopilotAction; compact?: boolean }) {
+function ActionCard({ a, live, compact }: { a: CopilotAction; live?: LiveCopilotAction; compact?: boolean }) {
   const size = compact ? 'sm' : undefined;
   return (
     <section className="yxp-plan" data-compact data-size={compact ? 'chat' : undefined} aria-label="Prepared action">
@@ -315,7 +315,7 @@ function ActionCard({ a, channel, live, compact }: { a: CopilotAction; channel: 
             {a.changes.map((c, i) => (
               <div key={`${i}-${c.field}`} className="yxp-row yxp-row--between">
                 <dt className="yxp-muted">{c.field}</dt>
-                <dd>{c.masked && channel === 'whatsapp' ? '•••• (open the app to see)' : c.value}</dd>
+                <dd>{c.value}</dd>
               </div>
             ))}
           </dl>
@@ -367,7 +367,7 @@ export function CopilotActionWeb({ action }: { action?: CopilotAction }) {
       <div className="yxp-chat">
         <div className="yxp-chat__body">
           <p className="yxp-chat__msg">Apply 2 days casual leave on 8 and 9 Oct</p>
-          {action && <ActionCard a={action} channel="web" />}
+          {action && <ActionCard a={action} />}
         </div>
       </div>
     </DesktopFrame>
@@ -379,13 +379,14 @@ export function CopilotActionPhone({ action }: { action: CopilotAction }) {
   return (
     <PhoneFrame tab="home" title={ASSISTANT_NAME}>
       <p className="yxp-chat__msg">Apply 2 days casual leave on 8 and 9 Oct</p>
-      <ActionCard a={action} channel="web" />
+      <ActionCard a={action} />
     </PhoneFrame>
   );
 }
 
-// PLT-47 chat card (Teams / Slack / WhatsApp)
-export function CopilotActionChat({ action, channel, ask }: { action: CopilotAction; channel: 'chat' | 'whatsapp'; ask: string }) {
+// PLT-47 chat card (Teams / Slack / WhatsApp). Answer 3105: a chat card is neutral, as the API sends it (copilot-channels.ts):
+// the intro, one line that names no leave type or value ("Leave request, 2 days") and the link to check and confirm in YukthiX.
+export function CopilotActionChat({ action, channel, ask, line }: { action: CopilotAction; channel: 'chat' | 'whatsapp'; ask: string; line: string }) {
   return (
     <div className="yx-screen">
       <div className="yxp-chat" role="region" aria-label={channel === 'whatsapp' ? 'WhatsApp chat preview' : 'Teams chat preview'}>
@@ -397,7 +398,17 @@ export function CopilotActionChat({ action, channel, ask }: { action: CopilotAct
         </div>
         <div className="yxp-chat__body">
           <p className="yxp-chat__msg">{ask}</p>
-          <ActionCard a={action} channel={channel} />
+          {action.notAllowed || action.noCredits ? (
+            <ActionCard a={action} />
+          ) : (
+            <section className="yxp-plan" data-compact aria-label="Prepared action">
+              <p>I have prepared this for you. Check it and confirm it in YukthiX; nothing is submitted until you do.</p>
+              <p className="yxp-plan__action">{line}</p>
+              <Button variant="primary" icon={ArrowRight}>
+                Check and confirm in YukthiX
+              </Button>
+            </section>
+          )}
         </div>
       </div>
     </div>

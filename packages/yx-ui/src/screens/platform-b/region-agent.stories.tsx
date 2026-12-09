@@ -52,13 +52,13 @@ const LEAVE_ACTION: CopilotAction = {
 export const Plt47Web: S = { name: 'PLT-47 · Ask YukthiX action card · web', render: () => <CopilotActionWeb action={LEAVE_ACTION} /> };
 export const Plt47Confirmed: S = { name: 'PLT-47 · Ask YukthiX action card · confirmed', render: () => <CopilotActionWeb action={{ ...LEAVE_ACTION, confirmed: true }} /> };
 export const Plt47Phone: S = { ...phone, name: 'PLT-47 · Ask YukthiX action card · phone', render: () => <CopilotActionPhone action={LEAVE_ACTION} /> };
-export const Plt47Chat: S = { name: 'PLT-47 · Ask YukthiX action card · Teams chat', render: () => <CopilotActionChat channel="chat" ask="Apply 2 days casual leave on 8 and 9 Oct" action={LEAVE_ACTION} /> };
-export const Plt47WhatsApp: S = { name: 'PLT-47 · Ask YukthiX action card · WhatsApp, balance masked', render: () => <CopilotActionChat channel="whatsapp" ask="Leave 8 and 9 Oct please" action={LEAVE_ACTION} /> };
+export const Plt47Chat: S = { name: 'PLT-47 · Ask YukthiX action card · Teams chat (neutral, 3105)', render: () => <CopilotActionChat channel="chat" ask="Apply 2 days casual leave on 8 and 9 Oct" action={LEAVE_ACTION} line="Leave request, 2 days" /> };
+export const Plt47WhatsApp: S = { name: 'PLT-47 · Ask YukthiX action card · WhatsApp (neutral, 3105)', render: () => <CopilotActionChat channel="whatsapp" ask="Leave 8 and 9 Oct please" action={LEAVE_ACTION} line="Leave request, 2 days" /> };
 export const Plt47Manager: S = {
   name: 'PLT-47 · Ask YukthiX · manager asks to approve (sent to app)',
-  render: () => <CopilotActionChat channel="chat" ask="Approve Priya's leave" action={{ ...LEAVE_ACTION, notAllowed: 'Assistants can’t approve or reject requests. Open the approvals inbox to decide on Priya Natarajan’s leave.' }} />,
+  render: () => <CopilotActionChat channel="chat" ask="Approve Priya's leave" line="" action={{ ...LEAVE_ACTION, notAllowed: 'Assistants can’t approve or reject requests. Open the approvals inbox to decide on Priya Natarajan’s leave.' }} />,
 };
-export const Plt47NoCredits: S = { name: 'PLT-47 · Ask YukthiX · no AI credits left', render: () => <CopilotActionChat channel="chat" ask="Apply 2 days casual leave on 8 and 9 Oct" action={{ ...LEAVE_ACTION, noCredits: true }} /> };
+export const Plt47NoCredits: S = { name: 'PLT-47 · Ask YukthiX · no AI credits left', render: () => <CopilotActionChat channel="chat" ask="Apply 2 days casual leave on 8 and 9 Oct" line="" action={{ ...LEAVE_ACTION, noCredits: true }} /> };
 
 /* ---- PLT-48 ---- */
 const ACTIONS: AgentAction[] = [
