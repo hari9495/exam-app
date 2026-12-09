@@ -109,14 +109,28 @@ describe('Visitors slice 4', () => {
       };
       ids.in = await emp('Neha', `KF-${run.slice(0, 4)}-1`);
       ids.out = await emp('Ravi', `KF-${run.slice(0, 4)}-2`);
-      // The roll-call counts today's punches (IST): all three fall after IST midnight, in the same order, even when the
-      // test runs just after it (CI 4dfbb41f6 ran at 00:24 IST and Neha's punch 30 minutes back was yesterday's).
+      ids.night = await emp('Imran', `KF-${run.slice(0, 4)}-3`);
+      ids.old = await emp('Lata', `KF-${run.slice(0, 4)}-4`);
+      // Roll-call across midnight: Imran (night shift) checked in before the last IST midnight, under 24 hours ago (at
+      // 23:54 when there is room; closer to midnight in the day's last minutes, so it stays under 24 hours). Lata
+      // checked in 30 hours ago and never out: past the default 24-hour window.
       const now = Date.now();
       const sinceMidnight = (now + 330 * 60_000) % 86_400_000;
-      const step = Math.min(10 * 60_000, Math.floor(sinceMidnight / 7));
-      const on = new Date(now + 330 * 60_000).toISOString().slice(0, 10);
-      const p = (employeeId: string, kind: string, stepsAgo: number, locationId: string | null) => ({ ...x, employeeId, kind, punchedAt: new Date(now - stepsAgo * step), workOn: new Date(`${on}T00:00:00Z`), accepted: true, verdict: 'inside', locationId });
-      await tx.punch.createMany({ data: [p(ids.in, 'in', 3, ids.maa), p(ids.out, 'in', 6, ids.maa), p(ids.out, 'out', 1, null)] });
+      const midnight = now - sinceMidnight;
+      const beforeMidnight = Math.min(6 * 60_000, Math.floor((86_400_000 - sinceMidnight) / 2));
+      const p = (employeeId: string, kind: string, at: number, locationId: string | null) => {
+        const on = new Date(at + 330 * 60_000).toISOString().slice(0, 10);
+        return { ...x, employeeId, kind, punchedAt: new Date(at), workOn: new Date(`${on}T00:00:00Z`), accepted: true, verdict: 'inside', locationId };
+      };
+      await tx.punch.createMany({
+        data: [
+          p(ids.in, 'in', now - 30 * 60_000, ids.maa),
+          p(ids.out, 'in', now - 60 * 60_000, ids.maa),
+          p(ids.out, 'out', now - 10 * 60_000, null),
+          p(ids.night, 'in', midnight - beforeMidnight, ids.maa),
+          p(ids.old, 'in', now - 30 * 3_600_000, ids.maa),
+        ],
+      });
     });
     for (const [who, k] of [['admin', 'A'], ['host', 'A'], ['reception', 'A'], ['security', 'A'], ['hr', 'A'], ['adminB', 'B']] as const)
       token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org[k].slug, email: `${who}@vis4-${run}.test`, password: PASSWORD }).expect(200)).body.accessToken;
@@ -171,12 +185,13 @@ describe('Visitors slice 4', () => {
     const r = (await api('security', 'get', `/visitors/rollcall?locationId=${ids.maa}`).expect(want(200))).body;
     expect(r.location.name).toBe('Chennai office');
     expect(r.visitors.map((v: { name: string }) => v.name)).toEqual(['Rahul Menon']);
-    // Neha is in; Ravi checked in and then out (his check-out had no location): only Neha.
-    expect(r.employees.map((e: { name: string }) => e.name)).toEqual([`Neha ${run}`]);
-    expect(r.employees[0].code).toBe(`KF-${run.slice(0, 4)}-1`);
+    // Neha is in; Imran checked in before midnight (night shift) and is still in; Ravi checked in and then out (his
+    // check-out had no location); Lata's check-in is 30 hours old, past the 24-hour window. Names in order.
+    expect(r.employees.map((e: { name: string }) => e.name)).toEqual([`Imran ${run}`, `Neha ${run}`]);
+    expect(r.employees[1].code).toBe(`KF-${run.slice(0, 4)}-1`);
     expect(JSON.stringify(r)).not.toMatch(/mobile|\+91/);
     expect((await api('hr', 'get', '/visitors/rollcall').expect(200)).body.location.id).toBe(ids.maa);
-    expect((await api('reception', 'get', `/visitors/rollcall?locationId=${ids.maa}`).expect(200)).body.employees).toHaveLength(1);
+    expect((await api('reception', 'get', `/visitors/rollcall?locationId=${ids.maa}`).expect(200)).body.employees).toHaveLength(2);
     // Out of reach: another location (security, HR of the other entity), another company, a person without the key, bad input.
     await api('security', 'get', `/visitors/rollcall?locationId=${ids.hsr}`).expect(403);
     await api('hr', 'get', `/visitors/rollcall?locationId=${ids.hsr}`).expect(403);
@@ -192,6 +207,27 @@ describe('Visitors slice 4', () => {
     // Security cannot run the desk or read the log.
     await api('security', 'get', `/visitors/desk?locationId=${ids.maa}`).expect(403);
     await api('security', 'get', '/visitors/log').expect(403);
+  });
+
+  it('roll-call window: HR sets it per location under Time; 36 hours brings Lata in, 8 hours drops Imran; bad values refused', async () => {
+    const names = async () => ((await api('security', 'get', `/visitors/rollcall?locationId=${ids.maa}`).expect(200)).body.employees as { name: string }[]).map((e) => e.name);
+    const set = (value: string) => api('admin', 'put', '/org/settings').send({ key: 'attendance.rollcall_hours', scopeType: 'location', scopeId: ids.maa, value });
+    try {
+      await set('36').expect(want(200));
+      expect(await names()).toEqual([`Imran ${run}`, `Lata ${run}`, `Neha ${run}`]);
+      await set('8').expect(200);
+      // Imran's check-in is under 8 hours old only early in the IST day: the list follows his punch's age.
+      const night = await inA((tx) => tx.punch.findFirstOrThrow({ where: { employeeId: ids.night }, select: { punchedAt: true } }));
+      const inWindow = Date.now() - night.punchedAt.getTime() < 8 * 3_600_000;
+      expect(await names()).toEqual(inWindow ? [`Imran ${run}`, `Neha ${run}`] : [`Neha ${run}`]);
+      await set('0').expect(400);
+      await set('1000').expect(400);
+      // Another company's admin cannot change this company's window.
+      await api('adminB', 'put', '/org/settings').send({ key: 'attendance.rollcall_hours', scopeType: 'location', scopeId: ids.maa, value: '48' }).expect((r) => expect([403, 404]).toContain(r.status));
+    } finally {
+      await set('24').expect(200);
+    }
+    expect(await names()).toEqual([`Imran ${run}`, `Neha ${run}`]);
   });
 
   it('608 reports: counts only, by location, purpose and month, including counts kept after deletion; reach checked', async () => {

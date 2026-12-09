@@ -836,6 +836,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'attendance.frequent_breaks.count': { label: 'Frequent breaks: more breaks than this in a day', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['2', '3', '4', '5', '6'], default: '3' },
   'attendance.frequent_breaks.minutes': { label: 'Frequent breaks: or breaks adding up to at least (minutes a day)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['30', '45', '60', '90', '120'], default: '60' },
   // TIM-36: presence-based attendance on work-from-home days (desktop app / Teams presence), only with each person's consent.
+  // Roll-call fix (coordinator, 9 Dec 2026): someone whose latest punch is a check-in counts as on site, across midnight,
+  // for at most this long (a forgotten check-out does not keep a person on the fire roll-call for ever).
+  'attendance.rollcall_hours': { label: 'Fire roll-call: a check-in with no check-out counts as on site for (hours)', scopes: ['tenant', 'location'], dated: false, values: ['8', '12', '16', '24', '36', '48'], default: '24' },
   'attendance.presence': { label: 'Presence-based attendance on work-from-home days', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
   'attendance.factories_act': {
     label: 'Factories Act (overtime is paid at the legal rate)',

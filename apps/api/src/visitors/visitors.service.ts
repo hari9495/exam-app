@@ -25,7 +25,7 @@ import { hoursText } from './walkin-rules';
 
 const KEYS = ['visitors.desk.manage', 'visitors.log.view', 'visitors.settings.manage', 'org.settings.manage', 'visitors.rollcall.view'] as const;
 export const VISITOR_SETTING_KEYS = ['visitors.host_timeout_minutes', 'visitors.id_capture', 'visitors.photo', 'visitors.hours_from', 'visitors.hours_to', 'visitors.all_day', 'visitors.notice', 'visitors.badge', 'visitors.retention_days', 'visitors.id_retention_days', 'visitors.watchlist_review_days', 'visitors.kiosk'] as const;
-type VisitorSettingKey = (typeof VISITOR_SETTING_KEYS)[number];
+type VisitorSettingKey = (typeof VISITOR_SETTING_KEYS)[number] | 'attendance.rollcall_hours';
 const LOOKUP: TenantContext = { organizationId: null, isSuperAdmin: true };
 /**
  * The sweeps run over every company. Tests that sweep with a date in the future pass their own companies here, so a
