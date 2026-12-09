@@ -74,11 +74,10 @@ export class ReportsController {
     @CurrentTenant() tenant: TenantContext,
     @Param('id') id: string,
     @Query() query: ExportFormatQueryDto,
-    @Query('invitationIds') invitationIds: string | undefined,
     @Res({ passthrough: true }) res: Response,
     @ResultsScopeOf() scope: ResultsScope,
   ): Promise<StreamableFile> {
-    const invitationIdList = invitationIds ? invitationIds.split(',').filter(Boolean) : undefined;
+    const invitationIdList = query.invitationIds ? query.invitationIds.split(',').filter(Boolean) : undefined;
     const rows = await this.reportsService.getExportRows(tenant, id, invitationIdList, scope);
     const buffer = await this.buildExportBuffer(query.format, rows);
 

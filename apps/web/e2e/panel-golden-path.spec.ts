@@ -1,142 +1,67 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { signIn } from './fixtures/sign-in';
-import { skipPreV2Console } from './fixtures/pre-v2';
-import { addSectionWithQuestion } from './fixtures/sections';
+import { RECRUITER_EMAIL, RECRUITER_PASSWORD, Staff, agreeToConsent, fakeCamera, startTest } from './fixtures/exam-api';
 
-skipPreV2Console('panel-golden-path.spec.ts');
-
-const RECRUITER_EMAIL = process.env.E2E_RECRUITER_EMAIL ?? 'recruiter@demo-org.test';
-const RECRUITER_PASSWORD = process.env.E2E_RECRUITER_PASSWORD ?? 'Passw0rd!2026';
 const PANEL_EMAIL = process.env.E2E_PANEL_EMAIL ?? 'panel@demo-org.test';
 const PANEL_PASSWORD = process.env.E2E_PANEL_PASSWORD ?? 'Passw0rd!2026';
 
-async function inviteCandidate(page: import('@playwright/test').Page, name: string, email: string, examTitle: string) {
-  await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
-  await page.getByLabel('Email').fill(email);
-  await page.getByRole('button', { name: 'Add candidate' }).click();
-  await expect(page.getByText(email)).toBeVisible();
-
-  await page.getByLabel('Exam to invite to').click();
-  await page.getByRole('option', { name: examTitle, exact: true }).click();
-  await page.locator('.group', { hasText: email }).getByRole('checkbox', { name }).click();
-
-  const [inviteResponse] = await Promise.all([
-    page.waitForResponse((response) => response.url().includes('/invitations') && response.request().method() === 'POST'),
-    page.getByRole('button', { name: 'Send invitations' }).click(),
-  ]);
-  const inviteBody = await inviteResponse.json();
-  return inviteBody.created[0].token as string;
-}
-
-async function settleAttempt(page: import('@playwright/test').Page, token: string, examTitle: string, questionText: string) {
-  // Each candidate token must redeem into its own session. Without clearing cookies first, a
-  // leftover candidate refresh-token cookie from a prior candidate in this same browser context
-  // races the new redeem() call and can silently re-authenticate as the previous candidate.
+async function takeTest(page: Page, token: string, question: string) {
   await page.context().clearCookies();
-  await page.addInitScript(() => {
-    // ponytail: real Chromium exposes navigator.mediaDevices as a non-configurable accessor,
-    // so plain assignment silently no-ops — Object.defineProperty is required to override it.
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => undefined }] }) },
-      configurable: true,
-    });
-    // The mock above isn't a real MediaStream, so useWebcamMonitor's video.srcObject
-    // assignment would throw and fail-safe into reporting a real violation on any
-    // long-running spec — this flag tells it to skip monitoring entirely in e2e runs.
-    (window as unknown as { __DISABLE_WEBCAM_MONITOR__?: boolean }).__DISABLE_WEBCAM_MONITOR__ = true;
-  });
+  await fakeCamera(page);
   await page.goto(`/start?token=${token}`);
-  await expect(page).toHaveURL(/\/welcome$/);
-  // The welcome page always shows the practice step first -- the exam title/Turn on camera
-  // only render once practice is skipped/completed.
-  await page.getByRole('button', { name: /skip practice/i }).click();
-  await expect(page.getByText(examTitle)).toBeVisible();
-  await page.getByRole('button', { name: 'Turn on camera' }).click();
-  await page.getByRole('checkbox', { name: /i understand and consent to monitoring/i }).click();
-  await page.getByRole('button', { name: 'Start test' }).click();
+  await agreeToConsent(page);
+  await startTest(page);
   await expect(page).toHaveURL(/\/exam$/);
-
-  await expect(page.getByText(questionText)).toBeVisible();
-  await page.getByRole('button', { name: /4/ }).click();
-  await page.getByRole('button', { name: 'Review & Submit' }).first().click();
-  await page.getByRole('button', { name: 'Submit' }).click();
+  await expect(page.getByText(question)).toBeVisible();
+  await page.getByRole('radio', { name: /^4/ }).check();
+  await page.getByRole('button', { name: /^Finish/ }).first().click();
+  await page.getByRole('dialog', { name: 'Finish the test?' }).getByRole('button', { name: 'Finish test' }).click();
   await expect(page).toHaveURL(/\/submitted$/);
-  await expect(page.getByText('Exam submitted').first()).toBeVisible();
 }
 
-test('panel member views results, opens a candidate, compares, and exports', async ({ page }) => {
-  const questionText = 'Panel path: 2 + 2?';
-
-  // Recruiter: create exam, question, publish, add two candidates, invite them
-  await signIn(page, RECRUITER_EMAIL, RECRUITER_PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard/);
-
-  await page.getByRole('link', { name: 'Question Bank' }).click();
-  await page.getByRole('link', { name: 'New question' }).click();
-  await page.getByLabel('Question text').fill(questionText);
-  await page.getByLabel('Marks', { exact: true }).fill('5');
-  const optionInputs = page.getByLabel(/Option \d text/);
-  await optionInputs.nth(0).fill('4');
-  await optionInputs.nth(1).fill('5');
-  await page.getByRole('radio', { name: 'Option 1 correct' }).click();
-  await page.getByRole('button', { name: 'Create question' }).click();
-  await expect(page).toHaveURL(/\/questions$/);
-
-  await page.getByRole('link', { name: 'Exams' }).click();
-  await page.getByRole('link', { name: 'New exam' }).click();
-  const examTitle = `Panel Path Exam ${Date.now()}`;
-  await page.getByLabel('Title').fill(examTitle);
-  await page.getByRole('button', { name: 'Create exam' }).click();
-  await expect(page).toHaveURL(/\/exams\/.+\/edit$/);
-
-  await addSectionWithQuestion(page, 'Section One', /Panel path: 2 \+ 2\?/);
-
-  await page.getByRole('button', { name: 'Publish' }).click();
-  await expect(page).toHaveURL(/\/exams$/);
-
-  await page.getByRole('link', { name: 'Candidates' }).click();
+test('a results reader sees who took a test, compares two people, and exports; a panel member not on its job sees no one', async ({ page, request }) => {
+  const staff = await Staff.signIn(request);
   const stamp = Date.now();
-  const candidateAName = 'Panel Path Candidate One';
-  const candidateAEmail = `panel-path-a-${stamp}@example.com`;
-  const candidateBName = 'Panel Path Candidate Two';
-  const candidateBEmail = `panel-path-b-${stamp}@example.com`;
+  const question = 'Panel path: 2 + 2?';
+  const q = await staff.question(question, ['4', '5']);
+  const title = `Panel Path Exam ${stamp}`;
+  const examId = await staff.publishedTest(title, [q]);
+  const a = await staff.invite(examId, 'Panel Path Candidate One', `panel-path-a-${stamp}@example.com`);
+  const b = await staff.invite(examId, 'Panel Path Candidate Two', `panel-path-b-${stamp}@example.com`);
+  await takeTest(page, a.token, question);
+  await takeTest(page, b.token, question);
 
-  const tokenA = await inviteCandidate(page, candidateAName, candidateAEmail, examTitle);
-  const tokenB = await inviteCandidate(page, candidateBName, candidateBEmail, examTitle);
+  await page.context().clearCookies();
+  await signIn(page, RECRUITER_EMAIL, RECRUITER_PASSWORD);
+  await page.goto(`/yx/hiring/assessments/results?test=${examId}`);
+  const table = page.getByRole('table', { name: 'Results' });
+  await expect(table.getByText('Panel Path Candidate One')).toBeVisible({ timeout: 20_000 });
+  await expect(table.getByText('Panel Path Candidate Two')).toBeVisible();
 
-  // Candidates: redeem invitations and settle attempts so the panel has real results to view
-  await settleAttempt(page, tokenA, examTitle, questionText);
-  await settleAttempt(page, tokenB, examTitle, questionText);
+  await table.getByRole('row', { name: /Panel Path Candidate One/ }).getByRole('checkbox').check();
+  await table.getByRole('row', { name: /Panel Path Candidate Two/ }).getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Compare 2' }).click();
+  const compare = page.getByRole('dialog', { name: 'Compare candidates' });
+  await expect(compare.getByRole('row', { name: /^Score Panel Path Candidate One .* Panel Path Candidate Two / })).toBeVisible();
+  await page.keyboard.press('Escape');
 
-  // Panel: log in, view results, open a candidate, compare, export
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('menuitem', { name: 'CSV' }).click();
+  await download;
+
+  // Results are scoped to the reader's own jobs: a panel member not on this test's job sees no one.
+  await page.context().clearCookies();
   await signIn(page, PANEL_EMAIL, PANEL_PASSWORD);
-  await expect(page).toHaveURL(/\/reports$/);
+  await page.goto(`/yx/hiring/assessments/results?test=${examId}`);
+  await expect(page.getByRole('table', { name: 'Results' })).toBeVisible();
+  await expect(page.getByText('No one has taken this test yet.')).toBeVisible();
+  await expect(page.getByText('Panel Path Candidate One')).toHaveCount(0);
+});
 
-  await page.getByRole('link', { name: examTitle }).click();
-  await expect(page).toHaveURL(/\/reports\/.+$/);
-  await expect(page.getByText('Question accuracy')).toBeVisible();
-  await expect(page.getByRole('link', { name: candidateAName })).toBeVisible();
-  await expect(page.getByRole('link', { name: candidateBName })).toBeVisible();
-
-  await page.getByRole('link', { name: candidateAName }).click();
-  await expect(page.getByText('AI Insight')).toBeVisible();
-
-  await page.goBack();
-  await expect(page).toHaveURL(/\/reports\/[^/]+$/);
-  await page.getByRole('checkbox', { name: `Select ${candidateAName}` }).click();
-  await page.getByRole('checkbox', { name: `Select ${candidateBName}` }).click();
-  await page.getByRole('button', { name: 'Compare selected' }).click();
-
-  await expect(page).toHaveURL(/\/compare\?invitationIds=/);
-  await expect(page.getByRole('heading', { name: 'Compare candidates' })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: candidateAName })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: candidateBName })).toBeVisible();
-  await expect(page.getByText('Overall score')).toBeVisible();
-
-  await page.goBack();
-  await expect(page).toHaveURL(/\/reports\/[^/]+$/);
-
-  const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export CSV' }).click();
-  await downloadPromise;
+test('a person who does not read results is told so, and sees no rows', async ({ page }) => {
+  await signIn(page, 'arjun@demo-org.test', PANEL_PASSWORD);
+  await page.goto('/yx/hiring/assessments/results');
+  await expect(page.getByText(/test results/i).first()).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Results' })).toHaveCount(0);
 });
