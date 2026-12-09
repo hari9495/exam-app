@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AskYukthixOpen, Copilot, type CopilotProposalView, type CopilotState } from '@yukthix/ui/desk';
+import { AskYukthixOpen, Copilot, type CopilotPlanView, type CopilotProposalView, type CopilotState } from '@yukthix/ui/desk';
 import { apiFetch } from './api-client';
 import { useAuth } from './auth-context';
 
@@ -28,6 +28,8 @@ function useCopilotQuery(enabled: boolean, channel: 'web' | 'phone') {
       onAsk={(question, conversationId) => call('/copilot/ask', 'POST', { question, channel, ...(conversationId ? { conversationId } : {}) })}
       // Part 2: the person's own Confirm, Cancel or Edit of a prepared action (the API runs it as them, once).
       onProposal={(id, how) => call<CopilotProposalView>(`/copilot/proposals/${encodeURIComponent(id)}/${how}`, 'POST')}
+      // Part 4: the person's own approval, cancel or Undo of a whole plan (run as them, in order, once).
+      onPlan={(id, how) => call<CopilotPlanView>(`/copilot/plans/${encodeURIComponent(id)}/${how}`, 'POST')}
       onOpen={(href) => router.push(href)}
       onFeedback={(id, value) => call(`/help/assistant/answers/${encodeURIComponent(id)}/feedback`, 'PUT', { value })}
       onFeatureRequest={(id, title) => call(`/help/assistant/conversations/${encodeURIComponent(id)}/feature-request`, 'POST', { title })}

@@ -235,14 +235,14 @@ const PLAN_PAY: PlanStep[] = [
 ];
 const req = 'Move the 12 people in the Pune warehouse to the new Chakan location from 1 Nov';
 const as = 'as Lakshmi Venkatesan, with your permissions';
-export const Plt63: S = { name: 'PLT-63 · Agent plan card', render: () => <AgentPlanDesk request={req} steps={PLAN} phase="plan" actingAs={as} /> };
-export const Plt63Confirm: S = { name: 'PLT-63 · Agent plan card · always-confirm step', render: () => <AgentPlanDesk request={`${req}, with the Chakan allowance`} steps={PLAN_PAY} phase="plan" actingAs={as} /> };
-export const Plt63Blocked: S = { name: 'PLT-63 · Agent plan card · outside your permissions', render: () => <AgentPlanDesk request="Release October payroll" steps={[{ id: 'x', action: 'Release October 2026 payroll', records: '248 payslips', api: 'Payroll run screen', alwaysConfirm: 'money', irreversible: true }]} phase="plan" actingAs="as Divya Raghunathan, with your permissions" blocked="You don't have payroll release rights. Ask Suresh Pillai, Payroll Manager." /> };
-export const Plt63Phone: S = { ...phone, name: 'PLT-63 · Agent plan card · phone', render: () => <AgentPlanPhone request={req} steps={PLAN_PAY} phase="plan" actingAs={as} /> };
-export const Plt64Progress: S = { name: 'PLT-64 · Plan progress', render: () => <AgentPlanDesk request={req} steps={TRANSFER_PLAN} phase="progress" actingAs={as} /> };
+export const Plt63: S = { name: 'PLT-63 · Agent plan card', render: () => <AgentPlanDesk request={req} steps={PLAN} phase="plan" actingAs={as} onEdit={() => {}} onStop={() => {}} /> };
+export const Plt63Confirm: S = { name: 'PLT-63 · Agent plan card · always-confirm step', render: () => <AgentPlanDesk request={`${req}, with the Chakan allowance`} steps={PLAN_PAY} phase="plan" actingAs={as} onEdit={() => {}} onStop={() => {}} /> };
+export const Plt63Blocked: S = { name: 'PLT-63 · Agent plan card · outside your permissions', render: () => <AgentPlanDesk request="Release October payroll" steps={[{ id: 'x', action: 'Release October 2026 payroll', records: '248 payslips', api: 'Payroll run screen', alwaysConfirm: 'money', irreversible: true }]} phase="plan" actingAs="as Divya Raghunathan, with your permissions" blocked="You don't have payroll release rights. Ask Suresh Pillai, Payroll Manager." onEdit={() => {}} onStop={() => {}} /> };
+export const Plt63Phone: S = { ...phone, name: 'PLT-63 · Agent plan card · phone', render: () => <AgentPlanPhone request={req} steps={PLAN_PAY} phase="plan" actingAs={as} onEdit={() => {}} onStop={() => {}} /> };
+export const Plt64Progress: S = { name: 'PLT-64 · Plan progress', render: () => <AgentPlanDesk request={req} steps={TRANSFER_PLAN} phase="progress" actingAs={as} onEdit={() => {}} onStop={() => {}} /> };
 export const Plt64Handed: S = {
   name: 'PLT-64 · Plan progress · step handed to its own screen',
-  render: () => <AgentPlanDesk request={req} steps={[...TRANSFER_PLAN.map((s) => ({ ...s, state: 'done' as const })), { ...PLAN_PAY[3], state: 'handed-off' }]} phase="progress" actingAs={as} onOpenScreen={() => {}} />,
+  render: () => <AgentPlanDesk request={req} steps={[...TRANSFER_PLAN.map((s) => ({ ...s, state: 'done' as const })), { ...PLAN_PAY[3], state: 'handed-off' }]} phase="progress" actingAs={as} onOpenScreen={() => {}} onStop={() => {}} />,
 };
 export const Plt64Summary: S = {
   name: 'PLT-64 · Plan summary with undo',
@@ -252,7 +252,7 @@ export const Plt64Failed: S = {
   name: 'PLT-64 · Plan stopped on a failed step',
   render: () => <AgentPlanDesk request={req} steps={[TRANSFER_PLAN[0], { ...TRANSFER_PLAN[1], state: 'failed', result: 'Cost centre CC-OPS-CKN is closed. The plan stopped; nothing else ran.' }, { ...TRANSFER_PLAN[2], state: 'skipped' }]} phase="summary" actingAs={as} summary="Stopped after step 2. Undo withdraws the 12 transfer requests." />,
 };
-export const Plt64Phone: S = { ...phone, name: 'PLT-64 · Plan progress · phone', render: () => <AgentPlanPhone request={req} steps={TRANSFER_PLAN} phase="progress" actingAs={as} /> };
+export const Plt64Phone: S = { ...phone, name: 'PLT-64 · Plan progress · phone', render: () => <AgentPlanPhone request={req} steps={TRANSFER_PLAN} phase="progress" actingAs={as} onEdit={() => {}} onStop={() => {}} /> };
 export const Plt64PhoneSummary: S = { ...phone, name: 'PLT-64 · Plan summary · phone', render: () => <AgentPlanPhone request={req} steps={TRANSFER_PLAN.map((s) => ({ ...s, state: 'done' as const }))} phase="summary" actingAs={as} summary="Done. 12 requests raised, 3 managers notified." /> };
 
 /* ---- Workflow runner part 1: live ---- */

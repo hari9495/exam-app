@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { ToastProvider } from '../../components/notify';
 import { AskYukthixOpen, Copilot, type CopilotProps } from './copilot';
 import { AgentActionsLogScreen, CopilotActionWeb, CopilotActionCard } from '../platform-b/region-agent-screens';
-import { COPILOT_ACTION_CHAT, COPILOT_CARDS, COPILOT_CHAT, COPILOT_HELP_ONLY, COPILOT_HOWTO_CHAT, COPILOT_OFF, COPILOT_PROPOSAL, COPILOT_STATE, chatWith } from './copilot-data';
+import { COPILOT_ACTION_CHAT, COPILOT_CARDS, COPILOT_PLAN, COPILOT_PLAN_CHAT, COPILOT_CHAT, COPILOT_HELP_ONLY, COPILOT_HOWTO_CHAT, COPILOT_OFF, COPILOT_PROPOSAL, COPILOT_STATE, chatWith } from './copilot-data';
 import { useState } from 'react';
 
 const renderIt = (props: Partial<Parameters<typeof Copilot>[0]> = {}) =>
@@ -252,5 +252,61 @@ describe('one bot: how-to answers from YukthiX help (founder 8 Dec 2026)', () =>
     render(<AskYukthixOpen onOpen={onOpen} />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Open Ask YukthiX' }));
     expect(onOpen).toHaveBeenCalled();
+  });
+});
+
+describe('Copilot part 4: a plan of several steps (PLT-63 / PLT-64)', () => {
+  const withPlan = { ...COPILOT_STATE, conversation: COPILOT_PLAN_CHAT };
+  it('shows the plan with its steps, marks the step that opens its own screen, and runs nothing before Approve', async () => {
+    const onPlan = vi.fn();
+    renderIt({ state: withPlan, onPlan });
+    const card = screen.getByRole('region', { name: 'Plan for your approval' });
+    expect(within(card).getByText(/3 steps · 1 can't be undone · 1 need your separate confirmation/)).toBeTruthy();
+    expect(within(card).getByText(/Always confirm: Can't be taken back here/)).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: 'Edit plan' })).toBeNull();
+    expect(onPlan).not.toHaveBeenCalled();
+  });
+
+  it('Approve runs it and shows each result; the hand-off step opens its form; Undo reports what the module refused', async () => {
+    const done = { ...COPILOT_PLAN, status: 'finished' as const, steps: [{ ...COPILOT_PLAN.steps[0], status: 'confirmed' as const, ref: 'Leave 2026-12-16 to 2026-12-17' }, { ...COPILOT_PLAN.steps[1], status: 'confirmed' as const, ref: 'Leave 2026-12-21' }, { ...COPILOT_PLAN.steps[2], status: 'edited' as const, href: '/yx/desk/help?new=1&copilot=s3' }] };
+    const undone = { ...done, steps: [{ ...done.steps[0], status: 'undone' as const, reason: 'Leave request withdrawn.' }, done.steps[1], done.steps[2]], undone: 1, refused: [{ step: 2, reason: 'Only a request still waiting for approval can be withdrawn.' }] };
+    const onPlan = vi.fn().mockResolvedValueOnce(done).mockResolvedValueOnce(undone);
+    const onOpen = vi.fn();
+    renderIt({ state: withPlan, onPlan, onOpen });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Approve plan' }));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Plan finished' })).toBeTruthy());
+    expect(onPlan).toHaveBeenCalledWith('plan1', 'approve');
+    // On the plan card (the toast says it too).
+    expect(screen.getAllByText('2 of 3 steps done. 1 to confirm on its own screen.').some((n) => n.classList.contains('yxp-plan__summary'))).toBe(true);
+    expect(screen.getByText('Leave 2026-12-16 to 2026-12-17')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Open the form' }));
+    expect(onOpen).toHaveBeenCalledWith('/yx/desk/help?new=1&copilot=s3');
+    await user.click(screen.getByRole('button', { name: 'Undo 2 steps' }));
+    await waitFor(() => expect(screen.getByText(/Step 2: Only a request still waiting/)).toBeTruthy());
+    expect(onPlan).toHaveBeenLastCalledWith('plan1', 'undo');
+    expect(screen.getByText('Leave request withdrawn.')).toBeTruthy();
+  });
+
+  it('negative: a failed step stops the plan and says where; a refused approval keeps the plan to approve again', async () => {
+    const failed = { ...COPILOT_PLAN, status: 'finished' as const, steps: [{ ...COPILOT_PLAN.steps[0], status: 'confirmed' as const }, { ...COPILOT_PLAN.steps[1], status: 'failed' as const, reason: 'These days overlap another request.' }, { ...COPILOT_PLAN.steps[2], status: 'skipped' as const }] };
+    const onPlan = vi.fn().mockRejectedValueOnce(Object.assign(new Error('This plan is already being run.'), { status: 409 })).mockResolvedValueOnce(failed);
+    renderIt({ state: withPlan, onPlan });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Approve plan' }));
+    await waitFor(() => expect(screen.getByText('This plan is already being run.')).toBeTruthy());
+    await user.click(screen.getByRole('button', { name: 'Approve plan' }));
+    await waitFor(() => expect(screen.getAllByText('These days overlap another request.').some((n) => n.classList.contains('yxp-plan__result'))).toBe(true));
+    expect(screen.getByText('Not run: step 2 failed.')).toBeTruthy();
+    expect(screen.getByText(/Stopped at step 2; the rest did not run\./)).toBeTruthy();
+  });
+
+  it('cancel closes it with nothing run; an expired plan says so and offers no Approve', async () => {
+    const onPlan = vi.fn().mockResolvedValue({ ...COPILOT_PLAN, status: 'cancelled', steps: COPILOT_PLAN.steps.map((s) => ({ ...s, status: 'cancelled' })) });
+    renderIt({ state: withPlan, onPlan });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.getByText('Cancelled. Nothing was run.')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Approve plan' })).toBeNull();
   });
 });
