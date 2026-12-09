@@ -344,6 +344,24 @@ describe('W-022a drive plan: tests and sessions of a drive', () => {
     expect(onListTest).toHaveBeenCalledWith('t1', false);
   });
 
+  it('chooses the opening tab once the drive has loaded, not while loading (CI 48288455010)', () => {
+    const loaded = liveCampus({ plan: livePlan() });
+    const loading = { ...loaded, state: 'loading' as const, drive: { ...loaded.drive, tests: [] }, registrants: [], plan: livePlan({ tests: [] }) };
+    const { rerender } = wrap(<CampusKitScreen live={loading} />);
+    expect(screen.getByRole('tab', { name: /Tests and sessions/ })).toHaveAttribute('aria-selected', 'true');
+    rerender(<ToastProvider><CampusKitScreen live={loaded} /></ToastProvider>);
+    expect(screen.getByRole('tab', { name: /Registrants/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('negative: a tab the person picked while loading is kept once the drive has loaded', async () => {
+    const loaded = liveCampus({ plan: livePlan() });
+    const loading = { ...loaded, state: 'loading' as const, drive: { ...loaded.drive, tests: [] }, registrants: [], plan: livePlan({ tests: [] }) };
+    const { rerender } = wrap(<CampusKitScreen live={loading} />);
+    await ue.click(screen.getByRole('tab', { name: /Institutions/ }));
+    rerender(<ToastProvider><CampusKitScreen live={loaded} /></ToastProvider>);
+    expect(screen.getByRole('tab', { name: /Institutions/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('opens the live board and results of a test', async () => {
     const onOpenLive = vi.fn();
     const onOpenResults = vi.fn();
