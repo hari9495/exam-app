@@ -1180,7 +1180,8 @@ export function ApprovalsInboxScreen({ waiting, sent, history, defaultTab = 'wai
           </aside>
         </div>
       ) : (
-        page
+        // Rule 1278 x 635: header, tabs and filters stay put; the open tab's list scrolls inside the page.
+        <FillPage>{page}</FillPage>
       )}
       {live?.footer}
     </DesktopFrame>

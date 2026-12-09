@@ -9,7 +9,7 @@ import { Badge } from '../../components/display';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
 import { FormField } from '../../components/field';
 import { Select } from '../../components/select';
-import { Card, PageHeader } from '../../components/shell';
+import { Card, FillBody, FillPage, PageHeader } from '../../components/shell';
 import { DataTable } from '../../components/table';
 import { AnlFrame, ScopeChip } from './proctoring-shared';
 
@@ -91,6 +91,8 @@ export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
   const scopeWord = d && m ? (d.total.hidden ? 'Fewer than the minimum of people in your scope' : `${m.name} ${fmt(m, d.total.value)} · ${d.scope.companyWide ? 'Whole company' : 'Your scope'} · ${d.scope.people} people on average`) : '';
   return (
     <AnlFrame page="Explorer">
+      {/* Rule 1278 x 635: header and pickers stay put; the result scrolls inside the page, whatever its size. */}
+      <FillPage>
       {header}
       <div className="yx-prc-grid4">
         <FormField label="Metric">
@@ -106,6 +108,7 @@ export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
           <Select value={live.compare ? 'ly' : 'none'} onChange={(v) => live.onCompare(v === 'ly')} options={[{ value: 'ly', label: 'Same period last year' }, { value: 'none', label: 'No comparison' }]} />
         </FormField>
       </div>
+      <FillBody label="Result">
       {!m ? (
         <InlineAlert tone="info" title="Choose a metric to see it." />
       ) : s.state === 'refused' ? (
@@ -175,6 +178,8 @@ export function LiveMetricExplorer({ live }: { live: LiveMetrics }) {
           </div>
         </>
       )}
+      </FillBody>
+      </FillPage>
     </AnlFrame>
   );
 }

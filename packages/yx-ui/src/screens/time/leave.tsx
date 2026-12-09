@@ -3355,6 +3355,8 @@ function LiveTeamLeaveCalendar({ live }: { live: LiveTeamLeave }) {
   );
   return (
     <TimePage active="Leave calendar">
+      {/* Rule 1278 x 635: header and view tabs stay put; the open view scrolls inside the page. */}
+      <FillPage>
       <PageHeader
         title="Leave calendar"
         description={d ? `${SCOPE_TEXT[d.scope]} · ${plural(d.people.length, 'person', 'people')}` : undefined}
@@ -3365,6 +3367,7 @@ function LiveTeamLeaveCalendar({ live }: { live: LiveTeamLeave }) {
           <EmptyState title="No one to show" description="People you manage, or look after in HR, appear here." />
         ) : (
           <Tabs
+            className="yx-fill__body"
             value={tab}
             onValueChange={(t) => {
               setTab(t);
@@ -3408,6 +3411,7 @@ function LiveTeamLeaveCalendar({ live }: { live: LiveTeamLeave }) {
           </Tabs>
         ))}
       </LiveStates>
+      </FillPage>
     </TimePage>
   );
 }

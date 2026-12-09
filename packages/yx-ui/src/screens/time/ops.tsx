@@ -16,7 +16,7 @@ import { NumberField, TextField } from '../../components/inputs';
 import { ConfirmDialog, Dialog } from '../../components/overlay';
 import { useNarrow } from '../../components/stepper';
 import { Tooltip } from '../../components/tooltip';
-import { Card, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, FillBody, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
 import { PlainTable } from '../../components/plain-table';
 import { FilterBar } from '../../components/filters';
@@ -1566,6 +1566,8 @@ function LiveReportsScreen({ live }: { live: LiveRegisters | LivePayrollFeed }) 
   const frozen = feed?.data?.frozen;
   return (
     <TimePage active="Reports">
+      {/* Rule 1278 x 635: header and pickers stay put; the feed's rows or the registers scroll inside the page. */}
+      <FillPage>
       <PageHeader
         title={regs ? 'Registers' : 'Payroll feed'}
         description={regs ? "The muster and leave registers each establishment keeps, in its state's format. Every column the law asks for is always there." : 'What payroll reads for each person and month. Read only: it is frozen when the month is locked.'}
@@ -1583,6 +1585,7 @@ function LiveReportsScreen({ live }: { live: LiveRegisters | LivePayrollFeed }) 
       />
       {error && <InlineAlert tone="danger" title="Not downloaded">{error}</InlineAlert>}
       {live.report === 'registers' ? (
+        <FillBody label="Registers">
         <LiveGate state={live.state} onRetry={live.onRetry} what="registers">
           {live.data && !live.data.locations.length && <EmptyState title="No establishments in your scope this month" description="Registers are kept per establishment for the people working there." />}
           {live.data?.locations.map((l) => (
@@ -1614,6 +1617,7 @@ function LiveReportsScreen({ live }: { live: LiveRegisters | LivePayrollFeed }) 
             </Card>
           ))}
         </LiveGate>
+        </FillBody>
       ) : !live.entityId && live.state === 'ready' ? (
         <EmptyState title="No legal entity in your scope this month" description="The payroll feed is kept per legal entity for the people you can see." />
       ) : live.state === 'no-access' ? (
@@ -1629,6 +1633,7 @@ function LiveReportsScreen({ live }: { live: LiveRegisters | LivePayrollFeed }) 
           empty={<EmptyState title="No one in your scope for this month" description="The feed lists the people of this legal entity you can see." />}
         />
       )}
+      </FillPage>
     </TimePage>
   );
 }
