@@ -1,7 +1,8 @@
 // Sample `live` data for the PRC-07, PRC-21 and PRC-32 stories of the states the real pages have (AS-3), and for the
 // tests. Not used by the app.
 import { DEFAULT_CAMPUS_SETTINGS, type LiveCampusKit, type LiveCoordinator, type LiveDriveRow, type LiveInstitution, type LiveInvitationRow, type LiveInvitations, type LiveMyTest, type LivePortal, type LiveRegistrant, type LiveReuse } from './delivery-live';
-import type { CandidateBrand } from './proctoring-shared';
+import type { CandidateBrand } from './proctoring-shared';
+import type { LiveDrivePlan } from './drive-plan-live';
 
 const ok = () => Promise.resolve();
 const nothing = () => undefined;
@@ -139,6 +140,33 @@ export const LIVE_REGISTRANTS: LiveRegistrant[] = [
   reg('r144', 'Lakshmi I', { rollNumber: '21CS143', institutionId: 'n2', college: 'Kongu Valley Engineering College', email: 'lakshmi.i@mail.example.in', match: 'Possible duplicate', duplicateOf: { id: 'r143', name: 'Lakshmi Iyer', email: 'lakshmi@student.example.in', candidateId: 'c143' } }),
   reg('r145', 'Arjun N', { email: 'arjun.n@mail.example.in', rollNumber: '21CS140', match: 'Merged', test: 'Revoked', mergedInto: { id: 'r140', name: 'Arjun Nair', email: 'arjun@student.example.in', candidateId: 'c140' } }),
 ];
+
+/** W-022a: a drive's tests and sessions. */
+export const livePlan = (o: Partial<LiveDrivePlan> = {}): LiveDrivePlan => ({
+  tests: [{ id: 't1', title: 'Campus aptitude 2026', listed: true }],
+  addable: [
+    { id: 't2', title: 'Packing line basics', inOtherDrive: false },
+    { id: 't3', title: 'Quality checks 2026', inOtherDrive: true },
+  ],
+  sessions: [
+    { id: 's1', name: 'Chennai morning', startsAt: '2026-10-03T03:30:00.000Z', endsAt: '2026-10-03T06:30:00.000Z', status: 'ended' },
+    { id: 's2', name: 'Chennai afternoon', startsAt: '2026-10-03T08:30:00.000Z', endsAt: '2026-10-03T11:30:00.000Z', status: 'scheduled' },
+  ],
+  onAddTest: ok,
+  onListTest: ok,
+  onOpenLive: nothing,
+  onOpenResults: nothing,
+  onCreateSession: ok,
+  onSessionRoster: () =>
+    Promise.resolve({
+      rows: [
+        { invitationId: 'i1', candidateName: 'Arjun Nair', examTitle: 'Campus aptitude 2026', state: 'passed', score: 78 },
+        { invitationId: 'i2', candidateName: 'Meena Iyer', examTitle: 'Campus aptitude 2026', state: 'registered', score: null },
+      ],
+      counts: { registered: 1, inProgress: 0, submitted: 0, passed: 1, failed: 0 },
+    }),
+  ...o,
+});
 
 export const liveCampus = (o: Partial<LiveCampusKit> = {}): LiveCampusKit => ({
   state: 'ready',

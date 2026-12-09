@@ -14,6 +14,8 @@ export interface EligibleWalkInExam {
   id: string;
   title: string;
   walkInGroupId: string | null;
+  /** W-022a: shown in the company-wide picker of the public walk-in page. */
+  walkInListed: boolean;
 }
 
 @Injectable()
@@ -41,7 +43,7 @@ export class WalkInGroupsService {
     return this.tenantPrisma.forTenant(context, (tx) =>
       tx.exam.findMany({
         where: { organizationId: context.organizationId as string, walkInEnabled: true },
-        select: { id: true, title: true, walkInGroupId: true },
+        select: { id: true, title: true, walkInGroupId: true, walkInListed: true },
         orderBy: { title: 'asc' },
       }),
     );

@@ -180,3 +180,14 @@ export async function auditOf(action: string, entityId: string): Promise<{ metad
   ]);
   return rows[1] as { metadata: unknown }[];
 }
+
+/** Opens a page on a phone; the first phone visit shows a one-time "Add to home screen" step, passed here. */
+export async function openOnPhone(page: Page, url: string): Promise<void> {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(url);
+  const once = page.getByRole('button', { name: 'Go to Home' });
+  if (await once.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
+    await once.click();
+    await page.goto(url);
+  }
+}
