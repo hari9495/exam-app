@@ -51,6 +51,7 @@ test('a recruiter unblocks a blocked candidate and excuses another from proctori
   await openOnPhone(page, page.url());
   await page.getByRole('button', { name: /^Blocked Path Candidate,/ }).click();
   await expect(page.getByText('Excused from proctoring')).toBeVisible();
+  await page.waitForTimeout(800); // the drawer's open animation, so the shot is not caught mid-fade
   await page.screenshot({ path: '../../.builder-tmp/w022/console-phone.png' });
   await context.close();
 });
