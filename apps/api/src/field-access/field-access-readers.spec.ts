@@ -263,6 +263,7 @@ const NOT_A_VIEW: Record<string, string> = {
   'people/data-requests.service.ts#subject': JOINER + '; finds the person id only',
   'people/data-requests.service.ts#names': JOINER + '; names only, for the request list',
   'people/data-requests.service.ts#people': JOINER + '; names only, to pick whom a request is about',
+  'people/data-requests.service.ts#contactOf': "answer 3208: the email or phone on record, used only to send the person's own one-time code; the handler sees it masked",
   // desk() is the last declaration before the module readers (READERS has a type, so it is not read as one here).
   'people/data-request-modules.ts#desk': "the data principal's answer to their own data request (DPDP): downloaded by the person, or by the privacy officer to hand over when they cannot sign in",
   'service-desk/privacy.service.ts#list': DESK,
