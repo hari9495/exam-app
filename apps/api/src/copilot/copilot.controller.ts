@@ -2,7 +2,7 @@ import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, Par
 import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { Transform, Type } from 'class-transformer';
-import { IsInt, IsISO8601, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
 import type { TenantContext } from '@exam-platform/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { OwnSessionGuard } from '../auth/own-session.guard';
@@ -14,6 +14,7 @@ import type { ScopeUser } from '../access/scope';
 import { companyContext } from '../org-structure/org-structure.service';
 import { CopilotService, type Me } from './copilot.service';
 import { ASSISTANT_NAME } from './copilot-core';
+import { APP_CHANNELS } from './copilot-channels';
 
 /** PLT-48 item 9: a page of the agent actions log, optionally between two moments (the page sends the person's day). */
 export class AgentActionsQueryDto {
@@ -50,6 +51,11 @@ export class CopilotAskDto {
   @IsOptional()
   @IsUUID()
   conversationId?: string;
+
+  /** Part 3: the phone (the Help drawer under 768px) or the web window; a chat app never comes through here. */
+  @IsOptional()
+  @IsIn(APP_CHANNELS)
+  channel?: (typeof APP_CHANNELS)[number];
 }
 
 /** The signed-in person of a customer company, in their own session (acting and support sessions are refused, section 8). */
@@ -78,7 +84,7 @@ export class CopilotController {
   @HttpCode(200)
   @Throttle(STRICT_AI_GENERATE_THROTTLE)
   ask(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: CopilotAskDto) {
-    return this.copilot.ask(me(req, ctx), req.user as ScopeUser, dto.question, dto.conversationId);
+    return this.copilot.ask(me(req, ctx), req.user as ScopeUser, dto.question, dto.conversationId, dto.channel ?? 'web');
   }
 
   /** PLT-47: the person's own Confirm runs the prepared action through the app, as them, once (section 3.2). */

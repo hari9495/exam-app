@@ -436,4 +436,76 @@ describe('Copilot part 2: confirmed actions and the agent actions log', () => {
     expect((await api('emp', 'get', `/copilot/proposals/${cards[2].id}/draft`).expect(200)).body.payload).toEqual({ title: 'Taxi to airport' });
     await api('adminB', 'get', `/copilot/proposals/${cards[2].id}/draft`).expect(404);
   });
+  // ---------------------------------------------------------------- part 3: phone and chat (PLT-47; answers 3098, 3105)
+
+  it('part 3, phone: a card asked from the phone confirms and cancels like the web; the log says Mobile', async () => {
+    script(tool('leave.apply', { type: 'Casual leave', from: d(60), to: d(60) }), tool('expense.draft_claim', { title: 'Phone cab' }), answer('ok'));
+    const out = (await api('emp', 'post', '/copilot/ask').send({ question: 'Leave on that day please', channel: 'phone' }).expect(200)).body;
+    const [leave, claim] = out.conversation.messages.at(-1).proposals as Card[];
+    expect((await proposal(leave.id)).channel).toBe('phone');
+    expect((await api('emp', 'post', `/copilot/proposals/${leave.id}/confirm`).expect(200)).body).toMatchObject({ status: 'confirmed' });
+    expect(await leaveOf((await proposal(leave.id)).resultId!)).toMatchObject({ employeeId: ids.empEmp, status: 'pending' });
+    expect((await api('emp', 'post', `/copilot/proposals/${claim.id}/cancel`).expect(200)).body).toMatchObject({ status: 'cancelled' });
+    await api('emp', 'post', `/copilot/proposals/${claim.id}/confirm`).expect(409);
+    const audits = await copilotAudits();
+    expect(audits.find((a) => a.action === 'copilot.confirmed' && a.entityId === leave.id)?.metadata.channel).toBe('phone');
+    expect(audits.find((a) => a.action === 'copilot.turn' && a.metadata.channel === 'phone')).toBeTruthy();
+    const rows = (await api('admin', 'get', '/copilot/actions').expect(200)).body.rows as { action: string; channel: string; confirmation: string }[];
+    expect(rows.filter((r) => r.channel === 'Mobile').map((r) => r.confirmation)).toEqual(expect.arrayContaining(['Confirmed', 'Cancelled']));
+    // Negative: the browser cannot claim to be a chat app.
+    await api('emp', 'post', '/copilot/ask').send({ question: 'Leave please', channel: 'teams' }).expect(400);
+  });
+
+  it('part 3, phone: an expired or changed card is refused, and nothing is created', async () => {
+    script(tool('leave.apply', { type: 'CL', from: d(62), to: d(62) }), tool('leave.apply', { type: 'CL', from: d(63), to: d(63) }), answer('ok'));
+    const [late, changed] = (await api('emp', 'post', '/copilot/ask').send({ question: 'Two days off', channel: 'phone' }).expect(200)).body.conversation.messages.at(-1).proposals as Card[];
+    await tenantPrisma.forTenant(SUPER, async (tx) => {
+      const p = await tx.copilotProposal.findUniqueOrThrow({ where: { id: late.id } });
+      const expiresAt = new Date(Date.now() - 60_000);
+      await tx.copilotProposal.update({ where: { id: late.id }, data: { expiresAt, signature: sign({ ...p, expiresAt }) } });
+      const q = await tx.copilotProposal.findUniqueOrThrow({ where: { id: changed.id } });
+      await tx.copilotProposal.update({ where: { id: changed.id }, data: { payload: { ...(q.payload as object), to: d(69) } } });
+    });
+    await api('emp', 'post', `/copilot/proposals/${late.id}/confirm`).expect(410);
+    expect((await api('emp', 'post', `/copilot/proposals/${changed.id}/confirm`).expect(409)).body.message).toMatch(/changed after it was prepared/);
+    for (const day0 of [d(62), d(63)]) expect(await inA((tx) => tx.leaveRequest.count({ where: { organizationId: org.A.id, fromOn: new Date(`${day0}T00:00:00Z`) } }))).toBe(0);
+  });
+
+  it('part 3, chat: only chat-safe tools are offered; the card is neutral and confirmed in the app, as the person', async () => {
+    script(tool('attendance.regularise', { date: d(-2), kind: 'full_day', reason: 'x' }), tool('leave.apply', { type: 'Casual leave', from: d(65), to: d(66) }), answer('Your casual leave is ready.'));
+    const reply = await copilot.askInChat({ organizationId: org.A.id, userId: users.emp }, 'teams', 'Leave on those two days');
+    // The model was never told about the action that is not chat-safe, and its try was refused.
+    expect(fake.prompts[0]).toContain('leave.apply');
+    expect(fake.prompts[0]).not.toContain('attendance.regularise');
+    const sent = JSON.stringify(reply.payload);
+    expect(reply.channel).toBe('teams');
+    expect(sent).toContain('Leave request, 2 days');
+    expect(sent).toContain('/yx/home?ask=1');
+    expect(sent).not.toMatch(/Casual|casual/);
+    const turn = (await copilotAudits()).filter((a) => a.action === 'copilot.turn').at(-1)!;
+    expect(turn.metadata).toMatchObject({ channel: 'teams', refused: ['attendance.regularise'] });
+    const card = await tenantPrisma.forTenant(SUPER, (tx) => tx.copilotProposal.findFirstOrThrow({ where: { userId: users.emp, channel: 'teams' }, orderBy: { createdAt: 'desc' } }));
+    expect(card.tool).toBe('leave.apply');
+    // The person opens the app and confirms it there, in their own session.
+    expect((await api('emp', 'post', `/copilot/proposals/${card.id}/confirm`).expect(200)).body).toMatchObject({ status: 'confirmed' });
+    // Another company cannot touch it.
+    await api('adminB', 'post', `/copilot/proposals/${card.id}/confirm`).expect(404);
+  });
+
+  it('part 3, chat: a card for an action that is not chat-safe is never run, even if one is found; a stranger gets nothing', async () => {
+    const id = randomUUID();
+    const expiresAt = new Date(Date.now() + 10 * 60_000);
+    const payload = { title: `Slipped in ${run}` };
+    const preview = { title: 'Draft claim', changes: [], dataUsed: [] };
+    // Written as the platform (the owner-only rule lets only the person or the platform write it).
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.copilotProposal.create({ data: { id, organizationId: org.A.id, userId: users.emp, tool: 'expense.draft_claim', channel: 'slack', payload, preview, expiresAt, signature: sign({ id, organizationId: org.A.id, userId: users.emp, tool: 'expense.draft_claim', payload, preview, expiresAt }) } }));
+    expect((await api('emp', 'post', `/copilot/proposals/${id}/confirm`).expect(409)).body.message).toMatch(/only in the app/);
+    expect((await proposal(id)).status).toBe('failed');
+    expect(await inA((tx) => tx.expenseClaim.count({ where: { organizationId: org.A.id, title: payload.title } }))).toBe(0);
+    // A chat link to someone of another company, or no one active, answers nothing about anyone.
+    script(answer('should not be asked'));
+    const stranger = await copilot.askInChat({ organizationId: org.B.id, userId: users.emp }, 'whatsapp', 'my leave?');
+    expect(JSON.stringify(stranger.payload)).toMatch(/Open YukthiX/);
+    expect(fake.prompts).toHaveLength(0);
+  });
 });

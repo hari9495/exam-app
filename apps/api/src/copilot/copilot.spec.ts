@@ -7,6 +7,7 @@ import { PAY_REQUEST, READ_TOOLS } from './copilot-tools';
 import { CopilotService, sign } from './copilot.service';
 import { ACTION_TOOLS, checked } from './copilot-actions';
 import { ClaimDto } from '../expenses/claims-dto';
+import { APP_CHANNELS, CARD_INTRO, CHANNEL_WORDS, CHAT_REPLY, chatSafe, isChat, toolsFor } from './copilot-channels';
 
 /** A Verhoeff-valid Aadhaar-shaped number (as pii.spec). */
 const aadhaar = (body = '23456789012') => body + [...'0123456789'].find((d) => verhoeffValid(body + d))!;
@@ -172,5 +173,42 @@ describe('copilot part 2: the action tools', () => {
     const s = sign(p);
     expect(sign({ ...p, payload: { to: '2026-03-03', from: '2026-03-02' } })).toBe(s);
     for (const other of [{ userId: 'v' }, { organizationId: 'p' }, { tool: 'leave.withdraw' }, { payload: { from: '2026-03-02', to: '2026-03-09' } }, { expiresAt: new Date('2026-03-02T11:00:00Z') }, { preview: { title: 'Apply Sick leave' } }]) expect(sign({ ...p, ...other })).not.toBe(s);
+  });
+});
+
+describe('copilot part 3: phone and chat (PLT-47 phone and chat; answers 3098, 3105)', () => {
+  const tools = { read: [...READ_TOOLS], act: [...ACTION_TOOLS] };
+
+  it('answer 3098: in a chat app only the read tools and leave.apply are offered; on the web and the phone, all of them', () => {
+    expect(ACTION_TOOLS.filter(chatSafe).map((t) => t.name)).toEqual(['leave.apply']);
+    expect(READ_TOOLS.every(chatSafe)).toBe(true);
+    for (const chat of ['teams', 'slack', 'whatsapp'] as const) {
+      const offered = toolsFor(tools, chat);
+      expect(offered.act.map((t) => t.name)).toEqual(['leave.apply']);
+      expect(offered.read).toHaveLength(READ_TOOLS.length);
+    }
+    for (const app of ['web', 'phone'] as const) expect(toolsFor(tools, app).act).toHaveLength(ACTION_TOOLS.length);
+    expect(isChat('phone')).toBe(false);
+    expect(isChat('whatsapp')).toBe(true);
+  });
+
+  it('answer 3105: a chat card is neutral: its line and the app link only, never the model words, the leave type or a value', () => {
+    const r = { text: 'I prepared your Sick leave for 8 and 9 Oct; 4 of 12 days left.', cards: [{ line: 'Leave request, 2 days' }], url: 'https://app.test/yx/home?ask=1' };
+    for (const chat of ['teams', 'slack', 'whatsapp'] as const) {
+      const out = JSON.stringify(CHAT_REPLY[chat](r));
+      expect(out).toContain('Leave request, 2 days');
+      expect(out).toContain('https://app.test/yx/home?ask=1');
+      expect(out).toContain(CARD_INTRO);
+      expect(out).not.toMatch(/Sick|4 of 12/);
+    }
+    // A read answer (no card) is the answer itself, with a link to open the app.
+    const read = CHAT_REPLY.teams({ text: 'You have 4 days of casual leave.', cards: [], url: 'https://app.test/yx/home?ask=1' }) as { body: { text: string }[]; actions: { title: string }[] };
+    expect(read.body[0]!.text).toBe('You have 4 days of casual leave.');
+    expect(read.actions[0]!.title).toBe('Open YukthiX');
+  });
+
+  it('the agent actions log names each channel; the web sends only web or phone (a chat app never comes through the app)', () => {
+    expect(CHANNEL_WORDS).toEqual({ web: 'Web', phone: 'Mobile', teams: 'Teams', slack: 'Slack', whatsapp: 'WhatsApp' });
+    expect(APP_CHANNELS).toEqual(['web', 'phone']);
   });
 });

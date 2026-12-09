@@ -1,8 +1,8 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '@yukthix/ui';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { apiFetch } from '../../lib/api-client';
 import { useAuth } from '../../lib/auth-context';
 import { DeskHelp } from './(app)/desk-help';
@@ -209,5 +209,82 @@ describe('Ask YukthiX in the Help drawer and the floating window', () => {
     expect(screen.queryByRole('tab', { name: 'Ask YukthiX' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open Ask YukthiX' })).toBeNull();
     expect(document.querySelector('.yx-chat-launcher')).toBeNull();
+  });
+  // Copilot part 3 (PLT-47 phone and chat): the phone's chat is the Mobile channel; a chat app's card link (?ask=1)
+  // opens Ask YukthiX on its card, where the person confirms in their own session.
+  describe('part 3: the phone card and the chat link', () => {
+    const CARD = { id: 'p1', tool: 'leave.apply', title: 'Apply casual leave for Arjun Mehta', changes: [{ field: 'Dates', value: 'Thu 8 Oct 2026 (1 day)' }], dataUsed: ['Your leave balance'], status: 'proposed', expiresAt: '2099-01-01T00:00:00.000Z', ref: null, reason: null };
+    const WITH_CARD = { ...ON, conversation: { id: 'c1', turns: 1, messages: [{ id: 'm1', role: 'user', text: 'Leave on 8 Oct', outcome: null, dataUsed: [] }, { id: 'm2', role: 'assistant', text: 'Check it.', outcome: 'answered', dataUsed: [], proposals: [CARD], help: null }] } };
+    const fromChat = (on: boolean) => (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams(on ? 'ask=1' : ''));
+    const posts: { path: string; body: unknown }[] = [];
+    const servePhone = () => {
+      serveAsk(WITH_CARD);
+      const base = api.getMockImplementation()!;
+      api.mockImplementation(async (path: string, init?: { method?: string; body?: string }, ...rest: unknown[]) => {
+        if (init?.method === 'POST') {
+          posts.push({ path, body: init.body ? JSON.parse(init.body) : null });
+          if (path === '/copilot/proposals/p1/confirm') return { ...CARD, status: 'confirmed', ref: 'Leave 2026-10-08', message: 'Leave request sent for approval.' };
+          if (path === '/copilot/proposals/p1/cancel') return { ...CARD, status: 'cancelled' };
+          if (path === '/copilot/ask') return { remaining: ON.remaining, conversation: WITH_CARD.conversation };
+        }
+        return base(path, init, ...rest);
+      });
+    };
+    beforeEach(() => {
+      posts.length = 0;
+      fromChat(false);
+    });
+    afterEach(() => (useSearchParams as jest.Mock).mockReset());
+
+    it('phone: the card confirms like the web (as the person, through the API) and shows what was done', async () => {
+      phoneWidth(true);
+      servePhone();
+      wrap(<DeskHelp open onOpenChange={() => {}} />);
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(await screen.findByRole('tab', { name: 'Ask YukthiX' }));
+      await user.click(await screen.findByRole('button', { name: 'Confirm' }));
+      expect(posts.map((p) => p.path)).toEqual(['/copilot/proposals/p1/confirm']);
+      expect((await screen.findAllByText('Leave request sent for approval.')).length).toBeGreaterThan(0);
+    });
+
+    it('phone, negative: Cancel closes the card and nothing is submitted; a question from the phone is the Mobile channel', async () => {
+      phoneWidth(true);
+      servePhone();
+      wrap(<DeskHelp open onOpenChange={() => {}} />);
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(await screen.findByRole('tab', { name: 'Ask YukthiX' }));
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+      expect(await screen.findByText(/Nothing was submitted/)).toBeInTheDocument();
+      expect(posts.map((p) => p.path)).toEqual(['/copilot/proposals/p1/cancel']);
+      await user.type(screen.getByPlaceholderText(/Ask how to do something/), 'How many days do I have?');
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(posts.find((p) => p.path === '/copilot/ask')?.body).toMatchObject({ question: 'How many days do I have?', channel: 'phone' }));
+    });
+
+    it('chat link (?ask=1): on a phone the Help drawer opens on Ask YukthiX with the card', async () => {
+      phoneWidth(true);
+      fromChat(true);
+      servePhone();
+      const onOpenChange = jest.fn();
+      const { rerender } = wrap(<DeskHelp open={false} onOpenChange={onOpenChange} />);
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(true));
+      rerender(<QueryClientProvider client={new QueryClient()}><ToastProvider><DeskHelp open onOpenChange={onOpenChange} /></ToastProvider></QueryClientProvider>);
+      expect(await screen.findByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+    });
+
+    it('chat link at desk width: the floating window opens; negative: without the link nothing opens by itself', async () => {
+      phoneWidth(false);
+      fromChat(true);
+      servePhone();
+      wrap(<DeskHelp open={false} onOpenChange={() => {}} />);
+      expect(await screen.findByRole('dialog', { name: 'Ask YukthiX' })).toBeInTheDocument();
+      cleanup();
+      fromChat(false);
+      const onOpenChange = jest.fn();
+      wrap(<DeskHelp open={false} onOpenChange={onOpenChange} />);
+      await waitFor(() => expect(asked).toContain('/copilot'));
+      expect(screen.queryByRole('dialog', { name: 'Ask YukthiX' })).toBeNull();
+      expect(onOpenChange).not.toHaveBeenCalled();
+    });
   });
 });
