@@ -291,6 +291,28 @@ jobs:
   # yx-ui Storybook: a screenshot of every story in light and dark (visual.spec.ts; Linux baselines in
   # packages/yx-ui/tests/__screenshots__/linux, Git LFS) and a WCAG 2.2 AA axe scan of each (a11y.spec.ts).
   # Refreshing the Linux baselines after an intended UI change: packages/yx-ui/tests/README.md.
+  # Founder answer 3216: a kit change that adds something visible cites a founder answer or design ID. Cheap: git and
+  # Node only, no install. Full history is needed to find the guard's own first commit (the base).
+  kit-design-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Guard tests
+        run: node --test scripts/kit-design-guard.test.mjs
+
+      - name: Kit design guard
+        run: node scripts/kit-design-guard.mjs
+
   yx-ui:
     name: yx-ui ${{ matrix.suite }} (shard ${{ matrix.shard }}/${{ matrix.of }})
     runs-on: ubuntu-latest

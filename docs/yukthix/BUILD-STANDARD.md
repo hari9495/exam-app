@@ -77,6 +77,12 @@ negative path. Rework costs more than doing it right once. A builder follows eve
   - A page fits 1278 x 635 without page scroll unless the content needs more.
   - Plain simple English.
   - Accessible: labels, focus order, keyboard use, screen-reader names, contrast.
+- **Kit design guard** (founder answer 3216): a commit that adds something visible to `packages/yx-ui/src/components`
+  (a new component export, a new drawn prop in a `*Props` type, a new `.yx-` CSS class) must cite `answer NNNN` (recorded
+  under a founder answer or decision in docs/yukthix) or a design ID that already exists (DESIGN-SYSTEM.md `§N`, or a
+  screen ID such as PLT-01 from APX-D or a design map). Editing DESIGN-SYSTEM.md in the same commit never counts. A
+  pure refactor adds the trailer `kit-ok: <reason>`; the lead sees every one. CI job `kit-design-guard`; run it yourself
+  with `node scripts/kit-design-guard.mjs`.
 
 ## 3. Test (the builder runs all of this; the lead re-runs it)
 
