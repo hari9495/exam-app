@@ -315,6 +315,7 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "on"
   },
+  "attendance.rollcall_hours": { "label": "Fire roll-call: a check-in with no check-out counts as on site for (hours)", "values": ["8", "12", "16", "24", "36", "48"], "default": "24", "scopes": ["tenant", "location"] },
   "attendance.presence": {
     "label": "Presence-based attendance on work-from-home days",
     "values": [

@@ -89,6 +89,7 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Attendance', key: 'attendance.mode', synonyms: ['attendance mode'] },
       { section: 'Attendance', key: 'attendance.missing_punch_effect', synonyms: ['missing punch'] },
       { section: 'Attendance', key: 'attendance.factories_act', synonyms: ['factories act'] },
+      { section: 'Attendance', key: 'attendance.rollcall_hours', synonyms: ['roll-call', 'fire', 'evacuation', 'on site'] },
     ],
   },
   '3.4': { links: [], settings: [{ section: 'Location defaults', key: 'roster.min_weekly_offs', synonyms: ['weekly holiday', 'day off'] }] },
