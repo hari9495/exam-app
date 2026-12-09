@@ -617,18 +617,8 @@ If you did not apply, ignore this email.`,
   // Cross-tenant candidate-by-token resolution shared by the portal and its later self-service
   // writes (later tasks reuse this). No org context exists yet until the token resolves one, so
   // this bypasses RLS the same way resolveJob/resolveApply do.
-  private async resolvePortalCandidate(portalToken: string): Promise<{ id: string; organizationId: string }> {
-    // M10 AT4 (D10): a merged-away candidate's link opens the kept candidate (a few hops at most).
-    let candidate = await this.tenantPrisma.forTenant(
-      { organizationId: this.LOOKUP_ORG, isSuperAdmin: true },
-      (tx) => tx.candidate.findUnique({ where: { portalToken }, select: { id: true, organizationId: true, erasedAt: true, mergedIntoId: true } }),
-    );
-    for (let hop = 0; candidate?.mergedIntoId && hop < 5; hop++) {
-      const next: string = candidate.mergedIntoId;
-      candidate = await this.tenantPrisma.forTenant({ organizationId: candidate.organizationId, isSuperAdmin: true }, (tx) => tx.candidate.findUnique({ where: { id: next }, select: { id: true, organizationId: true, erasedAt: true, mergedIntoId: true } }));
-    }
-    if (!candidate || candidate.erasedAt || candidate.mergedIntoId) throw new NotFoundException('Portal not found');
-    return { id: candidate.id, organizationId: candidate.organizationId };
+  private resolvePortalCandidate(portalToken: string): Promise<{ id: string; organizationId: string }> {
+    return portalCandidate(this.tenantPrisma, portalToken);
   }
 
   /** M10 AT4: the candidate keeps their details for another retention period (the renewal email's link). */
@@ -1251,4 +1241,22 @@ If you did not apply, ignore this email.`,
     });
     return this.getApplicationStatus(statusToken);
   }
+}
+
+/**
+ * The candidate behind a portal link (no org context until the token resolves one, so this bypasses RLS the same way
+ * resolveJob/resolveApply do). M10 AT4 (D10): a merged-away candidate's link opens the kept candidate (a few hops at most).
+ * Also used by the candidate's data requests (DSAR part 4).
+ */
+export async function portalCandidate(tenantPrisma: TenantPrismaService, portalToken: string): Promise<{ id: string; organizationId: string }> {
+  let candidate = await tenantPrisma.forTenant(
+    { organizationId: '00000000-0000-0000-0000-000000000000', isSuperAdmin: true },
+    (tx) => tx.candidate.findUnique({ where: { portalToken }, select: { id: true, organizationId: true, erasedAt: true, mergedIntoId: true } }),
+  );
+  for (let hop = 0; candidate?.mergedIntoId && hop < 5; hop++) {
+    const next: string = candidate.mergedIntoId;
+    candidate = await tenantPrisma.forTenant({ organizationId: candidate.organizationId, isSuperAdmin: true }, (tx) => tx.candidate.findUnique({ where: { id: next }, select: { id: true, organizationId: true, erasedAt: true, mergedIntoId: true } }));
+  }
+  if (!candidate || candidate.erasedAt || candidate.mergedIntoId) throw new NotFoundException('Portal not found');
+  return { id: candidate.id, organizationId: candidate.organizationId };
 }
