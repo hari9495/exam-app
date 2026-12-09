@@ -510,6 +510,10 @@ export function buildNav(n: NavInput): NavArea[] {
             // AS-6 (PRC-19, answer 2019): marking for markers; fairness for test writers and results readers.
             ...when(Boolean(n.assessments) && any('asmt.evaluate', 'exam:manage'), L('asmt-marking', 'Marking', '/yx/hiring/assessments/marking')),
             ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage', 'asmt.results.view'), L('asmt-fairness', 'Fairness', '/yx/hiring/assessments/fairness')),
+            // Proctoring part 2 (PRC-12, PRC-15; answers 3189-3203): the company's proctoring defaults for the settings keys,
+            // and the company's proctoring activity for the audit key.
+            ...when(Boolean(n.assessments) && any('assessments.settings.manage', 'org.settings.manage'), L('asmt-proctoring-settings', 'Proctoring settings', '/yx/hiring/assessments/proctoring-settings')),
+            ...when(Boolean(n.assessments) && has('audit.view'), L('asmt-proctoring-activity', 'Proctoring activity', '/yx/hiring/assessments/proctoring-activity')),
           ]),
           // Staffing desk slice 1 (HIR-14, HIR-15): its own group, only for a company that turned the desk on.
           // Slice 2 (HIR-16, HIR-17): submissions, placements and the bench.

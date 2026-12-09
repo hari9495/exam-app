@@ -76,6 +76,8 @@ export const PAGE_FIT_ROUTES: string[] = [
   '/yx/hiring/assessments/invitations',
   '/yx/hiring/assessments/item-analysis',
   '/yx/hiring/assessments/marking',
+  '/yx/hiring/assessments/proctoring-activity',
+  '/yx/hiring/assessments/proctoring-settings',
   '/yx/hiring/assessments/questions',
   '/yx/hiring/assessments/results',
   '/yx/hiring/assessments/reviews',

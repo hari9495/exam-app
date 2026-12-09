@@ -1,0 +1,80 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ToastProvider } from '@yukthix/ui';
+import { apiFetch } from '../../lib/api-client';
+import { useAuth } from '../../lib/auth-context';
+import { useYxPermissions } from '../../lib/yx-org';
+import YxProctoringSettingsPage from './(app)/hiring/assessments/proctoring-settings/page';
+import YxProctoringActivityPage from './(app)/hiring/assessments/proctoring-activity/page';
+
+jest.mock('next/navigation', () => ({ useRouter: jest.fn(), usePathname: jest.fn(), useSearchParams: jest.fn(), useParams: jest.fn() }));
+jest.mock('../../lib/api-client', () => ({ apiFetch: jest.fn(), apiFetchBlob: jest.fn(), API_BASE: '' }));
+jest.mock('../../lib/auth-context', () => ({ useAuth: jest.fn() }));
+jest.mock('../../lib/yx-org', () => ({ ...jest.requireActual('../../lib/yx-org'), useYxPermissions: jest.fn() }));
+
+// Proctoring part 2 (PRC-12, PRC-15; answers 3189-3203): the proctoring settings page on GET/PUT /org/settings and the
+// proctoring activity page on the company audit log's Proctoring area.
+const api = apiFetch as jest.Mock;
+const REGISTRY = {
+  'asmt.proctor_mode': { label: 'Tests: default proctoring mode', values: ['open', 'ai', 'record'], labels: { open: 'Open', ai: 'AI-only', record: 'Record & review' }, default: 'ai' },
+  'asmt.retention': { label: 'Keep recordings, clips and face data for (days)', values: ['30', '60', '90'], default: '30' },
+};
+const wrap = (ui: React.ReactElement) =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ToastProvider>{ui}</ToastProvider>
+    </QueryClientProvider>,
+  );
+
+beforeEach(() => {
+  api.mockReset();
+  (useAuth as jest.Mock).mockReturnValue({ accessToken: 'tok', impersonating: false, actingSuperAdmin: false });
+  api.mockImplementation(async (path: string) => {
+    if (path === '/org/settings') return { registry: REGISTRY, overrides: [{ key: 'asmt.retention', scopeType: 'tenant', value: '90' }, { key: 'asmt.proctor_mode', scopeType: 'location', value: 'open' }] };
+    if (path.startsWith('/payroll/audit?area=proctoring')) return { entries: [{ id: 'e1', at: '2026-12-09T05:30:00.000Z', action: 'asmt.evidence.viewed', sentence: 'Priya viewed the evidence of an attempt', entityType: 'attempt', entityId: 'a1', actor: 'Priya Sharma', actorRole: null, details: null }], next: null };
+    return {};
+  });
+});
+
+describe('Proctoring settings page', () => {
+  it('shows the company value (a place value does not count) and saves a change with PUT /org/settings', async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['assessments.settings.manage']));
+    wrap(<YxProctoringSettingsPage />);
+    expect(await screen.findByRole('radio', { name: /AI-only/ })).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(screen.getByRole('radio', { name: /Record & review/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/org/settings', { method: 'PUT', body: JSON.stringify({ key: 'asmt.proctor_mode', value: 'record', scopeType: 'tenant' }) }, 'tok'));
+    expect(api.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('negative: no settings key, or acting for someone, means view only', async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.test.manage']));
+    const { unmount } = wrap(<YxProctoringSettingsPage />);
+    await screen.findByText('View only');
+    expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull();
+    unmount();
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['assessments.settings.manage']));
+    (useAuth as jest.Mock).mockReturnValue({ accessToken: 'tok', impersonating: true, actingSuperAdmin: false });
+    wrap(<YxProctoringSettingsPage />);
+    await screen.findByText('View only');
+  });
+});
+
+describe('Proctoring activity page', () => {
+  it("reads the audit log's Proctoring area and offers the export with audit.export", async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['audit.view', 'audit.export']));
+    wrap(<YxProctoringActivityPage />);
+    const table = await screen.findByRole('table', { name: 'Proctoring actions' });
+    expect(await within(table).findByText('Priya viewed the evidence of an attempt')).toBeTruthy();
+    expect(api).toHaveBeenCalledWith('/payroll/audit?area=proctoring', {}, 'tok');
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeTruthy();
+  });
+
+  it('negative: without audit.export there is no export', async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['audit.view']));
+    wrap(<YxProctoringActivityPage />);
+    await screen.findByRole('table', { name: 'Proctoring actions' });
+    expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
+  });
+});

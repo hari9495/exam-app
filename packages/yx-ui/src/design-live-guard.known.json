@@ -72,12 +72,10 @@
     "proctoring: AskAnalyticsScreen",
     "proctoring: CandidateAppScreen",
     "proctoring: CapacityPlannerScreen",
-    "proctoring: CompanyAuditScreen",
     "proctoring: DashboardBuilderScreen",
     "proctoring: IdReviewQueueScreen",
     "proctoring: InvigilatorAppScreen",
     "proctoring: ProctorPlannerScreen",
-    "proctoring: ProctoringSettingsScreen",
     "proctoring: SlotCalendarScreen",
     "proctoring: TestCentresScreen",
     "settings: MobileRewardsScreen"

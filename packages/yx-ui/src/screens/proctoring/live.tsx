@@ -18,6 +18,7 @@ import { CameraFrame, FlagTimeline, IdCapture, IntegrityScoreCard, ProctorTile, 
 import { filterByRisk, integrityLevel, liveCapacity, proctorActionError, sortByConcern, type IntegrityLevel, type LiveTileData, tileLevel } from './proctoring-logic';
 import { EVENTS_SNEHA, SIGNALS_SNEHA, WEEK_DAYS, d } from './proctoring-data';
 import { LiveConsoleLiveScreen, type LiveConsole } from './live-console-live';
+import { LiveProctoringAuditScreen, LiveProctoringSettingsScreen, type LiveProctoringAudit, type LiveProctoringSettings } from './proctoring-admin-live';
 
 /* ================================================================== */
 /* PRC-12 · Proctoring settings                                        */
@@ -58,7 +59,13 @@ const MATRIX: MatrixRow[] = [
 const ACTIONS: Action[] = ['off', 'flag', 'warn', 'pause', 'terminate'];
 const ACTION_LABEL: Record<Action, string> = { off: 'Off', flag: 'Flag', warn: 'Warn', pause: 'Pause', terminate: 'Terminate' };
 
-export function ProctoringSettingsScreen({ defaultMode = 'record', showMatrix = true, noFace = false, aiAllowed = false }: { defaultMode?: Mode; showMatrix?: boolean; noFace?: boolean; aiAllowed?: boolean }) {
+type SampleSettingsProps = { defaultMode?: Mode; showMatrix?: boolean; noFace?: boolean; aiAllowed?: boolean };
+/** PRC-12; with `live`, the company's asmt.* settings (proctoring part 2). */
+export function ProctoringSettingsScreen(props: SampleSettingsProps | { live: LiveProctoringSettings }) {
+  return 'live' in props ? <LiveProctoringSettingsScreen live={props.live} /> : <SampleProctoringSettings {...props} />;
+}
+
+function SampleProctoringSettings({ defaultMode = 'record', showMatrix = true, noFace = false, aiAllowed = false }: SampleSettingsProps) {
   // PRC-12
   const [mode, setMode] = useState<Mode>(defaultMode);
   const [matrix, setMatrix] = useState<Record<string, Action>>({});
@@ -499,7 +506,12 @@ export const AUDIT_ROWS: AuditRow[] = [
   { id: 'a5', at: d(28, 8, 11, 16), proctor: 'YX-P-0142 · Mohan Das', slot: 'Mon 28 Sep, 9:00 am', candidate: 'Vikram Hegde', action: 'Access denied: grant window ended', grant: '8:45 am – 11:15 am', mfa: true },
 ];
 
-export function CompanyAuditScreen({ rows, state = 'ready' }: { rows: AuditRow[]; state?: ViewState }) {
+/** PRC-15; with `live`, the company's own proctoring actions (answer 3199). */
+export function CompanyAuditScreen(props: { rows: AuditRow[]; state?: ViewState } | { live: LiveProctoringAudit }) {
+  return 'live' in props ? <LiveProctoringAuditScreen live={props.live} /> : <SampleCompanyAudit {...props} />;
+}
+
+function SampleCompanyAudit({ rows, state = 'ready' }: { rows: AuditRow[]; state?: ViewState }) {
   // PRC-15
   return (
     <PrcFrame page="Company audit view">
