@@ -12,7 +12,7 @@ import { loadState, scoreReport, type CandidateDetailResponse } from '../../../.
 export default function YxScoreReportPage() {
   const { examId, candidateId } = useParams<{ examId: string; candidateId: string }>();
   const perms = useYxPermissions();
-  const report = useApi<CandidateDetailResponse>(`/reports/${examId}/candidates/${candidateId}/report`);
+  const report = useApi<CandidateDetailResponse>(`/exams/${examId}/candidates/${candidateId}/report`);
   const exam = useApi<{ title: string; passCriteriaPercent: number }>(`/exams/${examId}`);
   return (
     <ScoreReportScreen

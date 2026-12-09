@@ -55,7 +55,7 @@ export function testRows(page: ExamListPage | undefined): import('@yukthix/ui/as
   return (page?.data ?? []).map((e) => ({ id: e.id, title: e.title, status: e.status, invited: e.invitationCount ?? 0, createdAt: e.createdAt }));
 }
 
-/** GET /reports/:examId/candidates/:candidateId/report, as the score report needs it. */
+/** GET /exams/:examId/candidates/:candidateId/report, as the score report needs it. */
 export interface CandidateDetailResponse {
   candidateName: string;
   status: string;
