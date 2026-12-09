@@ -146,16 +146,16 @@
 /* W-020: a company notice keeps its own line breaks. */
 .yx-prc-prewrap { white-space: pre-line; }
 
-/* W-020 follow-up: the consent fits a laptop (1278 x 635) with no page scroll. The heading and Agree / Say no stay in
+/* W-020 follow-up (W-022 item 1: Ready to start too): the consent fits a laptop (1278 x 635) with no page scroll. The heading and Agree / Say no stay in
    view; the notice (what runs, how long it is kept) scrolls on its own, and the choices column only if it must.
    Below 1101 px wide or 560 px tall the columns stack and the page scrolls as usual (phones). */
-.yx-prc-consent { display: flex; flex-direction: column; gap: var(--yx-space-6); min-width: 0; }
+:is(.yx-prc-consent, .yx-prc-ready) { display: flex; flex-direction: column; gap: var(--yx-space-6); min-width: 0; }
 @media (min-width: 1101px) and (min-height: 560px) {
-  .yx-portal:has(.yx-prc-consent) { height: 100vh; min-height: 0; }
-  .yx-portal:has(.yx-prc-consent) .yx-portal__body { min-height: 0; overflow: hidden; gap: var(--yx-space-4); padding-top: var(--yx-space-4); padding-bottom: var(--yx-space-4); }
-  .yx-portal__body > .yx-prc-consent { flex: 1 1 auto; min-height: 0; gap: var(--yx-space-4); }
-  .yx-prc-consent > * { flex-shrink: 0; }
-  .yx-prc-consent > .yx-prc-split { flex: 0 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
-  .yx-prc-consent__text, .yx-prc-consent > .yx-prc-split > aside { min-height: 0; overflow: auto; }
-  .yx-prc-consent__text:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: var(--yx-focus-width); }
+  .yx-portal:has(:is(.yx-prc-consent, .yx-prc-ready)) { height: 100vh; min-height: 0; }
+  .yx-portal:has(:is(.yx-prc-consent, .yx-prc-ready)) .yx-portal__body { min-height: 0; overflow: hidden; gap: var(--yx-space-4); padding-top: var(--yx-space-4); padding-bottom: var(--yx-space-4); }
+  .yx-portal__body > :is(.yx-prc-consent, .yx-prc-ready) { flex: 1 1 auto; min-height: 0; gap: var(--yx-space-4); }
+  :is(.yx-prc-consent, .yx-prc-ready) > * { flex-shrink: 0; }
+  :is(.yx-prc-consent, .yx-prc-ready) > .yx-prc-split { flex: 0 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .yx-prc-consent__text, :is(.yx-prc-consent, .yx-prc-ready) > .yx-prc-split > :is(aside, section) { min-height: 0; overflow: auto; }
+  :is(.yx-prc-consent__text, .yx-prc-ready > .yx-prc-split > section):focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: var(--yx-focus-width); }
 }
