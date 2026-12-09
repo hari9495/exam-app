@@ -59,6 +59,8 @@ describe('W-022c per-test settings in the new builder', () => {
         await tenantPrisma.forTenant(ctx, (tx) => tx.exam.deleteMany({ where: { organizationId: org[k].id } }));
         await tenantPrisma.forTenant(ctx, (tx) => tx.question.deleteMany({ where: { organizationId: org[k].id } }));
         await tenantPrisma.forTenant(ctx, (tx) => tx.candidate.deleteMany({ where: { organizationId: org[k].id } }));
+        await tenantPrisma.forTenant(ctx, (tx) => tx.location.deleteMany({ where: { organizationId: org[k].id } }));
+        await tenantPrisma.forTenant(ctx, (tx) => tx.legalEntity.deleteMany({ where: { organizationId: org[k].id } }));
         await tenantPrisma.forTenant({ organizationId: org[k].id, isSuperAdmin: true }, (tx) => tx.refreshToken.deleteMany({ where: { user: { organizationId: org[k].id } } }));
         await tenantPrisma.forTenant(ctx, (tx) => tx.user.deleteMany({ where: { organizationId: org[k].id } }));
         await prisma.organization.delete({ where: { id: org[k].id } }).catch(() => undefined);
@@ -104,7 +106,7 @@ describe('W-022c per-test settings in the new builder', () => {
     const end = new Date(Date.now() + 2 * 86_400_000).toISOString();
     const { id } = await exam({ schedulingEnabled: true, availabilityWindowStart: start_, availabilityWindowEnd: end, randomizeOrder: true, resultsReleaseMode: 'manual', feedbackVisibility: 'score', certificatesEnabled: true, allowedIpRange: '203.0.113.0/24', lockdownRequired: true, faceVerificationEnabled: true, faceEnrolmentPolicy: 'require_enrolment', proctoringStrikeLimit: 2 }, 1, false);
     const view = (await A.get(`/asmt/tests/${id}`).expect(200)).body;
-    expect(view.settings).toEqual({ window: { start: start_, end }, shuffle: true, releaseMode: 'manual', feedback: 'score', certificate: true, ipRange: '203.0.113.0/24', safeExamBrowser: true, faceCheck: true, facePolicy: 'require_enrolment', strikeLimit: 2 });
+    expect(view.settings).toEqual({ window: { start: start_, end }, shuffle: true, releaseMode: 'manual', feedback: 'score', certificate: true, ipRange: '203.0.113.0/24', safeExamBrowser: true, faceCheck: true, facePolicy: 'require_enrolment', strikeLimit: 2, timeZone: 'Asia/Kolkata' });
     expect(view.canUnpublish).toBe(false);
     // Negative: the API's own checks still hold (a strike limit out of range, an end before the start, a bad range).
     const title = view.title;
@@ -121,6 +123,22 @@ describe('W-022c per-test settings in the new builder', () => {
     const after = (await A.get(`/asmt/tests/${id}`).expect(200)).body;
     expect(after.status).toBe('draft');
     expect(after.settings).toMatchObject({ shuffle: true, strikeLimit: 2 });
+  });
+
+  // Coordinator, 9 Dec 2026: the window is the company's clock. It comes from the company's locations; India when none is set.
+  it("company time zone: the builder gets the company location's zone, India by default; one company's zone is not another's", async () => {
+    const B = as('B');
+    const id = (await B.post('/exams', { title: 'Zone check' }).expect(201)).body.id as string;
+    expect((await B.get(`/asmt/tests/${id}`).expect(200)).body.settings.timeZone).toBe('Asia/Kolkata');
+    const ctx = { organizationId: org.B.id, isSuperAdmin: false };
+    await tenantPrisma.forTenant(ctx, async (tx) => {
+      const entity = await tx.legalEntity.create({ data: { organizationId: org.B.id, name: 'B Inc', shortName: 'BINC', isDefault: true } });
+      await tx.location.create({ data: { organizationId: org.B.id, legalEntityId: entity.id, name: 'New York', code: 'NYC', address: {}, country: 'US', state: 'US-NY', timezone: 'America/New_York' } });
+    });
+    expect((await B.get(`/asmt/tests/${id}`).expect(200)).body.settings.timeZone).toBe('America/New_York');
+    // Negative: company A has no location, so its tests stay on India's clock.
+    const a = await exam({}, 1, false);
+    expect((await A.get(`/asmt/tests/${a.id}`).expect(200)).body.settings.timeZone).toBe('Asia/Kolkata');
   });
 
   it('availability window: Start is refused before it opens; inside it Start works', async () => {

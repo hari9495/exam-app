@@ -95,6 +95,8 @@ export interface TestSettings {
   faceCheck: boolean;
   facePolicy: string;
   strikeLimit: number;
+  /** The company's time zone: the window is entered and shown on its clock, never the viewer's browser clock. */
+  timeZone: string;
 }
 
 @Injectable()
@@ -218,6 +220,8 @@ export class AsmtTestsService {
           faceCheck: exam.faceVerificationEnabled,
           facePolicy: exam.faceEnrolmentPolicy,
           strikeLimit: exam.proctoringStrikeLimit,
+          // The company's zone is its locations' setting (the first one), India's when none is set yet.
+          timeZone: (await tx.location.findFirst({ where: { organizationId: org, archivedAt: null }, orderBy: { createdAt: 'asc' }, select: { timezone: true } }))?.timezone ?? 'Asia/Kolkata',
         },
         canUnpublish: exam.status === 'published' && started === 0,
       };

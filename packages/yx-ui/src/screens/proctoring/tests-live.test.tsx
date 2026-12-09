@@ -1,8 +1,9 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { ScoreReportScreen, TestBuilderScreen } from './bank-tests';
+import { zonedMoment } from './tests-live';
 import { BUILDER_TEST, BUILDER_WAITING, COMPANY_SKILLS, JD_PLAN, liveBuilder, liveReport } from './tests-live-samples';
 import { timeSettingsListChanges, type TimeSettingsData } from '../settings/time-settings-live';
 
@@ -300,6 +301,38 @@ describe('PRC-04 per-test settings, Unpublish and Archive (answer 3218, W-022c)'
     await ue.click(within(box).getByRole('button', { name: 'Save' }));
     expect(onSaveSettings).toHaveBeenCalledWith({ schedulingEnabled: true, availabilityWindowStart: new Date(SETTINGS.window.start).toISOString(), availabilityWindowEnd: new Date(SETTINGS.window.end).toISOString(), randomizeOrder: true });
     expect(await screen.findAllByText('Timing saved')).not.toHaveLength(0);
+  });
+
+  // Coordinator, 9 Dec 2026: window times are the company's clock (India default Asia/Kolkata), named beside the fields.
+  it('window times: a recruiter whose browser is in another zone sees and saves company time (IST)', async () => {
+    const was = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles';
+    try {
+      const onSaveSettings = vi.fn().mockResolvedValue(undefined);
+      wrap(<TestBuilderScreen live={liveBuilder({ test: withSettings(), onSaveSettings })} />);
+      await toStep(/^Timing and navigation/);
+      const box = screen.getByRole('region', { name: 'When and in what order' });
+      // 04:30 UTC is 10:00 in India (20:30 the day before on the browser's own clock).
+      const opens = within(box).getByLabelText('Opens at (IST)');
+      expect(opens).toHaveValue('10:00');
+      expect(within(box).getByLabelText('Closes at (IST)')).toHaveValue('18:00');
+      expect(within(box).getAllByText('IST')).toHaveLength(2);
+      fireEvent.change(opens, { target: { value: '11:00' } });
+      await ue.click(within(box).getByRole('button', { name: 'Save' }));
+      // 11:00 company time on 10 Jan, not 11:00 in Los Angeles (19:00 UTC).
+      expect(onSaveSettings).toHaveBeenCalledWith(expect.objectContaining({ availabilityWindowStart: '2027-01-10T05:30:00.000Z', availabilityWindowEnd: '2027-01-12T12:30:00.000Z' }));
+    } finally {
+      process.env.TZ = was;
+    }
+  });
+
+  it("zonedMoment reads a day and time on the given zone's clock, daylight saving included; a bad time gives nothing", () => {
+    const day = new Date(2027, 0, 10);
+    expect(zonedMoment(day, '10:00', 'Asia/Kolkata')?.toISOString()).toBe('2027-01-10T04:30:00.000Z');
+    expect(zonedMoment(day, '10:00', 'America/New_York')?.toISOString()).toBe('2027-01-10T15:00:00.000Z');
+    expect(zonedMoment(new Date(2027, 6, 10), '10:00', 'America/New_York')?.toISOString()).toBe('2027-07-10T14:00:00.000Z');
+    expect(zonedMoment(day, '10', 'Asia/Kolkata')).toBeNull();
+    expect(zonedMoment(null, '10:00', 'Asia/Kolkata')).toBeNull();
   });
 
   it('negative: a window with no days is refused on the page and nothing is sent; switching it off sends no times', async () => {

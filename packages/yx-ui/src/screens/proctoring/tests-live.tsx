@@ -11,7 +11,7 @@ import { Button } from '../../components/button';
 import { Badge } from '../../components/display';
 import { DataTable } from '../../components/table';
 import { EmptyState, ErrorState, InlineAlert, Meter } from '../../components/feedback';
-import { ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { FillPage, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { FormField } from '../../components/field';
 import { NumberField, TextArea, TextField } from '../../components/inputs';
 import { DatePicker } from '../../components/date';
@@ -95,6 +95,8 @@ export interface TestSettings {
   facePolicy: 'allow_unenrolled' | 'retry_then_allow' | 'require_enrolment' | string;
   /** Strikes before the attempt is ended (1–10). */
   strikeLimit: number;
+  /** The company's time zone (its locations' setting; India default Asia/Kolkata): the window is entered and shown in it. */
+  timeZone?: string;
 }
 
 /** The fields PATCH /exams/:id takes for them (the older builder's names). */
@@ -236,17 +238,42 @@ const FACE_POLICY = [
   { value: 'allow_unenrolled', label: 'Start without a photo' },
 ];
 const pad = (n: number) => String(n).padStart(2, '0');
-const hhmm = (iso: string) => `${pad(new Date(iso).getHours())}:${pad(new Date(iso).getMinutes())}`;
-/** The viewer's own clock, as the date and time fields show it. */
-const at = (day: Date | null, time: string) => {
-  const m = /^(\d{2}):(\d{2})$/.exec(time);
-  return day && m ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), Number(m[1]), Number(m[2])) : null;
+/** The wall clock of a moment in a time zone. */
+const wallIn = (ms: number, zone: string) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { y: Number(p.year), mo: Number(p.month), d: Number(p.day), h: Number(p.hour), mi: Number(p.minute) };
 };
+/** A day and "HH:MM" read on the company's clock (never the viewer's browser clock), as the moment it names. */
+export function zonedMoment(day: Date | null, time: string, zone: string): Date | null {
+  const m = /^(\d{2}):(\d{2})$/.exec(time);
+  if (!day || !m) return null;
+  const wall = Date.UTC(day.getFullYear(), day.getMonth(), day.getDate(), Number(m[1]), Number(m[2]));
+  let t = wall;
+  // Twice, so a daylight-saving change between the guess and the answer settles.
+  for (let i = 0; i < 2; i++) {
+    const q = wallIn(t, zone);
+    t = wall - (Date.UTC(q.y, q.mo - 1, q.d, q.h, q.mi) - t);
+  }
+  return new Date(t);
+}
+/** A moment as the company's clock shows it: the calendar day (for the date picker) and "HH:MM". */
+export function zonedParts(iso: string, zone: string): { day: Date; time: string } {
+  const q = wallIn(new Date(iso).getTime(), zone);
+  return { day: new Date(q.y, q.mo - 1, q.d), time: `${pad(q.h)}:${pad(q.mi)}` };
+}
+/** The zone's short name for the label beside the fields: "IST". */
+const zoneName = (zone: string) => new Intl.DateTimeFormat('en-IN', { timeZone: zone, timeZoneName: 'short' }).formatToParts(new Date()).find((x) => x.type === 'timeZoneName')?.value ?? zone;
 
 /** One step's settings with its own Save; what is saved is what the runtime enforces (answer 3218). */
 function TestSettingsFields({ part, s, locked, open, busy, onSave }: { part: 'timing' | 'scoring' | 'proctoring'; s: TestSettings; locked: boolean; open: boolean; busy: string | null; onSave: (v: TestSettingsInput, ok: string) => void }) {
   const [v, setV] = useState(s);
-  const [day, setDay] = useState({ from: s.window ? new Date(s.window.start) : null, fromTime: s.window ? hhmm(s.window.start) : '09:00', to: s.window ? new Date(s.window.end) : null, toTime: s.window ? hhmm(s.window.end) : '18:00' });
+  const zone = s.timeZone ?? 'Asia/Kolkata';
+  const zn = zoneName(zone);
+  const [day, setDay] = useState(() => {
+    const a = s.window ? zonedParts(s.window.start, zone) : null;
+    const b = s.window ? zonedParts(s.window.end, zone) : null;
+    return { from: a?.day ?? null, fromTime: a?.time ?? '09:00', to: b?.day ?? null, toTime: b?.time ?? '18:00' };
+  });
   const [tried, setTried] = useState(false);
   const [seen, setSeen] = useState(s);
   if (seen !== s) {
@@ -254,8 +281,8 @@ function TestSettingsFields({ part, s, locked, open, busy, onSave }: { part: 'ti
     setSeen(s);
     setV(s);
   }
-  const start = at(day.from, day.fromTime);
-  const end = at(day.to, day.toTime);
+  const start = zonedMoment(day.from, day.fromTime, zone);
+  const end = zonedMoment(day.to, day.toTime, zone);
   const windowError = v.window && tried ? (!start || !end ? 'Choose the first and last day and times.' : end <= start ? 'The end must be after the start.' : undefined) : undefined;
   const save = () => {
     setTried(true);
@@ -281,13 +308,15 @@ function TestSettingsFields({ part, s, locked, open, busy, onSave }: { part: 'ti
             <FormField label="Opens" error={windowError}>
               <span className="yx-prc-row">
                 <DatePicker value={day.from} onChange={(d) => setDay({ ...day, from: d })} disabled={locked} />
-                <TextField type="time" aria-label="Opens at" value={day.fromTime} onChange={(t) => setDay({ ...day, fromTime: t })} readOnly={locked} />
+                <TextField type="time" aria-label={`Opens at (${zn})`} value={day.fromTime} onChange={(t) => setDay({ ...day, fromTime: t })} readOnly={locked} />
+                <span className="yx-prc-muted">{zn}</span>
               </span>
             </FormField>
             <FormField label="Closes">
               <span className="yx-prc-row">
                 <DatePicker value={day.to} onChange={(d) => setDay({ ...day, to: d })} disabled={locked} />
-                <TextField type="time" aria-label="Closes at" value={day.toTime} onChange={(t) => setDay({ ...day, toTime: t })} readOnly={locked} />
+                <TextField type="time" aria-label={`Closes at (${zn})`} value={day.toTime} onChange={(t) => setDay({ ...day, toTime: t })} readOnly={locked} />
+                <span className="yx-prc-muted">{zn}</span>
               </span>
             </FormField>
           </div>
@@ -1020,6 +1049,7 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
   );
   return (
     <PrcFrame page="Tests">
+      <FillPage>
       <PageHeader
         title={t.title}
         description={`${statusOf(t.status).label} · ${t.sections.length} ${t.sections.length === 1 ? 'section' : 'sections'}`}
@@ -1103,6 +1133,7 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
           </TabsList>
           <TabsContent value="build">
           <Stepper
+            fill
             title="Build test"
             steps={steps}
             current={step}
@@ -1123,6 +1154,7 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
         </Tabs>
       ) : (
         <Stepper
+          fill
           title="Build test"
           steps={steps}
           current={step}
@@ -1137,6 +1169,7 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
           }}
         />
       )}
+      </FillPage>
     </PrcFrame>
   );
 }
