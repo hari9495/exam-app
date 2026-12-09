@@ -779,6 +779,16 @@ export interface LiveWhoAccessed {
   onDownload: (format: 'pdf' | 'json') => Promise<unknown>;
 }
 
+/** DSAR part 4: my data requests on a phone (Me › Privacy › "Correct or erase" row of the MOB Privacy design): ask,
+ * confirm it is mine, download or read the answer. The table shows as cards at phone width. */
+export function MyDataRequestsPhone({ live }: { live?: LiveMyDataRequests }) {
+  return (
+    <PhoneFrame tab="me" title="My data requests">
+      {live ? <MyRequests live={live} /> : <ListSkeleton label="Loading your data requests" />}
+    </PhoneFrame>
+  );
+}
+
 export function WhoAccessedPhone({ live }: { live?: LiveWhoAccessed } = {}) {
   const run = useRun();
   if (live)
