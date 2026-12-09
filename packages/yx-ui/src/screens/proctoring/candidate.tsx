@@ -586,8 +586,10 @@ function LiveConsentScreen({ live }: { live: LiveConsent }) {
       <Title>What we record and why</Title>
       <p className="yx-prc-muted">{`${live.testName}. Nothing here fails you automatically: a person reviews every flag.`}</p>
       <div className="yx-prc-split">
-        <Card title="During this test" className="yx-prc-consent__rows">
-          <ul className="yx-prc-plain" tabIndex={0} aria-label="What runs during this test">
+        {/* The notice: what runs and how long it is kept. On a laptop it scrolls on its own so the choices and Agree stay in view. */}
+        <section className="yx-prc-stack yx-prc-consent__text" tabIndex={0} aria-label="What we record and how long we keep it">
+        <Card title="During this test">
+          <ul className="yx-prc-plain">
             {live.rows.map((r) => (
               <li key={r.what}>
                 <span className="yx-prc-stack" data-gap="sm">
@@ -599,7 +601,6 @@ function LiveConsentScreen({ live }: { live: LiveConsent }) {
             ))}
           </ul>
         </Card>
-        <aside className="yx-prc-stack">
           <Card title="How long we keep it">
             <DescriptionList
               items={[
@@ -608,6 +609,8 @@ function LiveConsentScreen({ live }: { live: LiveConsent }) {
               ]}
             />
           </Card>
+        </section>
+        <aside className="yx-prc-stack">
           <Card title="Your choices">
             <div className="yx-prc-stack">
               <Checkbox ref={recRef} label={live.agreement} checked={rec} onChange={setRec} required error={boxError(!rec)} />
