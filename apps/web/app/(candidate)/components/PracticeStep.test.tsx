@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { loader } from '@monaco-editor/react';
 import { PracticeStep } from './PracticeStep';
 
 jest.mock('@monaco-editor/react', () => ({
@@ -7,9 +8,16 @@ jest.mock('@monaco-editor/react', () => ({
   default: ({ defaultValue }: { defaultValue?: string }) => (
     <textarea aria-label="code-editor" defaultValue={defaultValue} />
   ),
+  loader: { config: jest.fn() },
 }));
 
 describe('PracticeStep', () => {
+  // W-020 follow-up: practice used Monaco's CDN loader and the exam page loaded a second one ("one anonymous define").
+  it('loads Monaco from this site, the same loader the exam page uses, never the CDN', () => {
+    expect(loader.config).toHaveBeenCalledWith({ paths: { vs: `${window.location.origin}/monaco/vs` } });
+    expect(JSON.stringify((loader.config as jest.Mock).mock.calls)).not.toMatch(/jsdelivr|cdn/);
+  });
+
   it('renders the practice MCQ and code question with a Skip affordance', () => {
     render(<PracticeStep onDone={jest.fn()} />);
 
