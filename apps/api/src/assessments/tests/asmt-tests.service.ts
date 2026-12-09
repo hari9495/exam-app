@@ -78,6 +78,23 @@ export interface BuilderTest {
   };
   createdAt: string;
   restoreNeedsReason: boolean;
+  /** Answer 3218 (W-022c): the per-test settings the older builder set, read by the runtime as before. */
+  settings: TestSettings;
+  /** Answer 3218: a published test nobody has started can go back to a draft. */
+  canUnpublish: boolean;
+}
+
+export interface TestSettings {
+  window: { start: string; end: string } | null;
+  shuffle: boolean;
+  releaseMode: string;
+  feedback: string;
+  certificate: boolean;
+  ipRange: string | null;
+  safeExamBrowser: boolean;
+  faceCheck: boolean;
+  facePolicy: string;
+  strikeLimit: number;
 }
 
 @Injectable()
@@ -190,6 +207,19 @@ export class AsmtTestsService {
         createdAt: exam.createdAt.toISOString(),
         // Answer 2307: Restore asks for a reason while a fairness finding on the test is open.
         restoreNeedsReason: exam.status === 'archived' && (await this.exams.openFairnessFinding(tx, org, id)) !== null,
+        settings: {
+          window: exam.schedulingEnabled && exam.availabilityWindowStart && exam.availabilityWindowEnd ? { start: exam.availabilityWindowStart.toISOString(), end: exam.availabilityWindowEnd.toISOString() } : null,
+          shuffle: exam.randomizeOrder,
+          releaseMode: exam.resultsReleaseMode,
+          feedback: exam.feedbackVisibility,
+          certificate: exam.certificatesEnabled,
+          ipRange: exam.allowedIpRange,
+          safeExamBrowser: exam.lockdownRequired,
+          faceCheck: exam.faceVerificationEnabled,
+          facePolicy: exam.faceEnrolmentPolicy,
+          strikeLimit: exam.proctoringStrikeLimit,
+        },
+        canUnpublish: exam.status === 'published' && started === 0,
       };
     });
   }

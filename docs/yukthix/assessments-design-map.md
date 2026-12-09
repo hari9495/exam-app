@@ -73,7 +73,7 @@ column is what the older engine screens allowed (section 1 and the API routes); 
 offers today. **works** = same job, **differently** = the job is done another way, **missing** = no control for it,
 **dead** = a control that does nothing or fails.
 
-Totals: 40 actions: 23 work, 7 work differently, 9 missing, 1 was dead and is fixed. Rows marked "wired, not run" were read
+Totals: 40 actions: 25 work, 7 work differently, 7 missing, 1 was dead and is fixed (rows 7 and 8 restored by W-022c, answer 3218). Rows marked "wired, not run" were read
 from the page code (the call is passed to the screen) but not clicked in the walk.
 
 | # | area | old action | new page | verdict | note |
@@ -84,8 +84,8 @@ from the page code (the call is passed to the screen) but not clicked in the wal
 | 4 | Drives | list a test on the public walk-in page (`PATCH exams/:id/walk-in`, `walk-in-listed`) | test builder | **missing** | `/walk-in/[orgSlug]` still works for tests listed before |
 | 5 | Live | unblock a blocked attempt (`attempts/:id/unblock`) | Live console | **missing** | Resume covers paused attempts only |
 | 6 | Live | proctoring bypass for one candidate (`attempts/:id/proctoring-bypass`, revoke) | Live console | **missing** | |
-| 7 | Tests | per-test settings: availability window, shuffle, release mode, feedback, certificate on/off, IP range, Safe Exam Browser, face check and enrolment policy, strike limit | builder steps 4 to 6 | **missing** | the builder sets time, pass mark, expected candidates, proctoring mode (3 presets) and AI-allowed only |
-| 8 | Tests | unpublish, archive a test (`exams/:id/unpublish`, `DELETE exams/:id`) | builder | **missing** | Restore exists for archived tests, but nothing archives |
+| 7 | Tests | per-test settings: availability window, shuffle, release mode, feedback, certificate on/off, IP range, Safe Exam Browser, face check and enrolment policy, strike limit | builder steps 4 to 6 | works (W-022c) | Timing: window, shuffle. Scoring: release mode, what candidates see, pass certificate. Proctoring: network, Safe Exam Browser, face check and its policy, strikes. Saved on `PATCH exams/:id`; drafts only (answer 3218) |
+| 8 | Tests | unpublish, archive a test (`exams/:id/unpublish`, `DELETE exams/:id`) | builder header | works (W-022c) | Unpublish while nobody has started; Archive asks first; Restore as before (answer 3218) |
 | 9 | Results | release or hold one candidate's result (`attempts/:id/results/release`, `/hold`) | score report | **missing** | hold happens only through an integrity decision; release is per test |
 | 10 | Results | per-candidate score report | Results › row › score report | **dead, fixed** | the page called `/reports/:exam/candidates/:id/report` (404); now `/exams/...` |
 | 11 | Bank | add, edit, archive questions | Question bank | works | edit goes through submit-for-review |
@@ -95,7 +95,7 @@ from the page code (the call is passed to the screen) but not clicked in the wal
 | 15 | Bank | AI tags and distractors | question editor | works | wired, not run |
 | 16 | Bank | question images | question editor | works | wired, not run |
 | 17 | Tests | create, copy a test | Tests | works | Copy and edit |
-| 18 | Tests | sections, fixed questions, pools by tag and difficulty, weights | builder › Sections, Blueprint | works | wired, not run; Sections and Blueprint show Done with 0 sections (step status) |
+| 18 | Tests | sections, fixed questions, pools by tag and difficulty, weights | builder › Sections, Blueprint | works | wired, not run; with 0 sections, Sections and Blueprint say Open, never Done (W-022c) |
 | 19 | Tests | duration and pass mark | builder › Timing, Scoring | works | |
 | 20 | Tests | proctoring mode | builder › Proctoring | differently | 3 presets (Open, AI-only, Record & review) instead of each switch |
 | 21 | Tests | publish | builder › Pre-publish checklist | works | the checklist names what blocks it |

@@ -3,7 +3,7 @@
 // layout, kit parts and words as the designs; only what the server holds is shown, and the server checks every action
 // again (a published or started test is locked, the approver is never the author or the one who asked).
 import { useState } from 'react';
-import { Copy, ListChecks, MonitorPlay, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { Archive, Copy, ListChecks, MonitorPlay, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../components/overlay';
 import { MultiSelect, Select } from '../../components/select';
 import { Drawer } from '../../components/drawer';
@@ -14,6 +14,7 @@ import { EmptyState, ErrorState, InlineAlert, Meter } from '../../components/fee
 import { ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { FormField } from '../../components/field';
 import { NumberField, TextArea, TextField } from '../../components/inputs';
+import { DatePicker } from '../../components/date';
 import { Segment } from '../../components/segment';
 import { RadioGroup, Switch } from '../../components/choice';
 import { REVIEW_ID, Stepper } from '../../components/stepper';
@@ -72,6 +73,44 @@ export interface BuilderTestView {
   createdAt: string;
   /** Answer 2307: a fairness finding on the test is still open, so Restore asks why (at least 10 letters). */
   restoreNeedsReason?: boolean;
+  /** Answer 3218 (W-022c): the per-test settings of the older builder. Absent on an older API: not shown. */
+  settings?: TestSettings;
+  /** Answer 3218: published and nobody has started it, so it can go back to a draft. */
+  canUnpublish?: boolean;
+}
+
+/** Answer 3218: what each setting does is what the runtime already enforces. */
+export interface TestSettings {
+  /** Candidates start only between these times (ISO); null = any time while invited. */
+  window: { start: string; end: string } | null;
+  /** Each candidate gets the questions (and options) in their own order. */
+  shuffle: boolean;
+  releaseMode: 'immediate' | 'manual' | string;
+  feedback: 'none' | 'pass_fail' | 'score' | 'breakdown' | string;
+  certificate: boolean;
+  /** One address or range (CIDR) candidates must start from; null = any network. */
+  ipRange: string | null;
+  safeExamBrowser: boolean;
+  faceCheck: boolean;
+  facePolicy: 'allow_unenrolled' | 'retry_then_allow' | 'require_enrolment' | string;
+  /** Strikes before the attempt is ended (1–10). */
+  strikeLimit: number;
+}
+
+/** The fields PATCH /exams/:id takes for them (the older builder's names). */
+export interface TestSettingsInput {
+  schedulingEnabled?: boolean;
+  availabilityWindowStart?: string;
+  availabilityWindowEnd?: string;
+  randomizeOrder?: boolean;
+  resultsReleaseMode?: string;
+  feedbackVisibility?: string;
+  certificatesEnabled?: boolean;
+  allowedIpRange?: string;
+  lockdownRequired?: boolean;
+  faceVerificationEnabled?: boolean;
+  faceEnrolmentPolicy?: string;
+  proctoringStrikeLimit?: number;
 }
 
 /** Answer 2284: a bank question as the picker shows it (never its answer key). */
@@ -146,6 +185,12 @@ export interface LiveTestBuilder {
   onSetAiAllowed?: (allowed: boolean) => Promise<void>;
   /** Answer 2287: brings an archived test back as it was (test writers). Absent: no Restore. */
   onRestore?: (reason?: string) => Promise<void>;
+  /** Answer 3218: saves per-test settings (a draft only). Absent: the settings are read only. */
+  onSaveSettings?: (v: TestSettingsInput) => Promise<void>;
+  /** Answer 3218: a published test nobody has started goes back to a draft. Absent: no Unpublish. */
+  onUnpublish?: () => Promise<void>;
+  /** Answer 3218: archives the test (no new invitations or starts; reports stay). Absent: no Archive. */
+  onArchive?: () => Promise<void>;
   /** Answer 2267: opens the live console (PRC-13) of a published test; absent for people who cannot proctor. */
   onLiveConsole?: () => void;
   /** Answer 2437: the Results tab of a published or archived test; absent for people who cannot read results. */
@@ -177,6 +222,117 @@ export const poolShort = (s: TestSection) => s.mode === 'pool' && (s.available ?
  * Answer 2154: a section may need its own least percentage. A candidate below it fails the test, whatever the total;
  * the score report says which section. Empty = no cut-off.
  */
+/* ------------------------------------------------------------------ answer 3218 (W-022c): the older builder's settings */
+
+const FEEDBACK = [
+  { value: 'none', label: 'Nothing' },
+  { value: 'pass_fail', label: 'Pass or fail' },
+  { value: 'score', label: 'Their score' },
+  { value: 'breakdown', label: 'Score by section' },
+];
+const FACE_POLICY = [
+  { value: 'retry_then_allow', label: 'Let them retry, then go on' },
+  { value: 'require_enrolment', label: 'Photo needed to start' },
+  { value: 'allow_unenrolled', label: 'Start without a photo' },
+];
+const pad = (n: number) => String(n).padStart(2, '0');
+const hhmm = (iso: string) => `${pad(new Date(iso).getHours())}:${pad(new Date(iso).getMinutes())}`;
+/** The viewer's own clock, as the date and time fields show it. */
+const at = (day: Date | null, time: string) => {
+  const m = /^(\d{2}):(\d{2})$/.exec(time);
+  return day && m ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), Number(m[1]), Number(m[2])) : null;
+};
+
+/** One step's settings with its own Save; what is saved is what the runtime enforces (answer 3218). */
+function TestSettingsFields({ part, s, locked, open, busy, onSave }: { part: 'timing' | 'scoring' | 'proctoring'; s: TestSettings; locked: boolean; open: boolean; busy: string | null; onSave: (v: TestSettingsInput, ok: string) => void }) {
+  const [v, setV] = useState(s);
+  const [day, setDay] = useState({ from: s.window ? new Date(s.window.start) : null, fromTime: s.window ? hhmm(s.window.start) : '09:00', to: s.window ? new Date(s.window.end) : null, toTime: s.window ? hhmm(s.window.end) : '18:00' });
+  const [tried, setTried] = useState(false);
+  const [seen, setSeen] = useState(s);
+  if (seen !== s) {
+    // The server's copy changed (saved): show it.
+    setSeen(s);
+    setV(s);
+  }
+  const start = at(day.from, day.fromTime);
+  const end = at(day.to, day.toTime);
+  const windowError = v.window && tried ? (!start || !end ? 'Choose the first and last day and times.' : end <= start ? 'The end must be after the start.' : undefined) : undefined;
+  const save = () => {
+    setTried(true);
+    if (part === 'timing') {
+      if (v.window && (!start || !end || end <= start)) return;
+      onSave({ schedulingEnabled: Boolean(v.window), ...(v.window ? { availabilityWindowStart: start!.toISOString(), availabilityWindowEnd: end!.toISOString() } : {}), randomizeOrder: v.shuffle }, 'Timing saved');
+    } else if (part === 'scoring') onSave({ resultsReleaseMode: v.releaseMode, feedbackVisibility: v.feedback, certificatesEnabled: v.certificate }, 'Results settings saved');
+    else onSave({ allowedIpRange: (v.ipRange ?? '').trim(), lockdownRequired: v.safeExamBrowser, faceVerificationEnabled: v.faceCheck, faceEnrolmentPolicy: v.facePolicy, proctoringStrikeLimit: v.strikeLimit }, 'Proctoring settings saved');
+  };
+  const button = !locked && (
+    <div className="yx-prc-row">
+      <Button loading={busy === `set:${part}`} onClick={save}>
+        Save
+      </Button>
+    </div>
+  );
+  if (part === 'timing')
+    return (
+      <section className="yx-prc-box yx-prc-stack" aria-label="When and in what order">
+        <Switch label="Only between set times" description="Candidates start only inside this window; an attempt already started carries on." checked={Boolean(v.window)} disabled={locked} onChange={(on) => setV({ ...v, window: on ? (s.window ?? { start: '', end: '' }) : null })} />
+        {v.window && (
+          <div className="yx-prc-grid2">
+            <FormField label="Opens" error={windowError}>
+              <span className="yx-prc-row">
+                <DatePicker value={day.from} onChange={(d) => setDay({ ...day, from: d })} disabled={locked} />
+                <TextField type="time" aria-label="Opens at" value={day.fromTime} onChange={(t) => setDay({ ...day, fromTime: t })} readOnly={locked} />
+              </span>
+            </FormField>
+            <FormField label="Closes">
+              <span className="yx-prc-row">
+                <DatePicker value={day.to} onChange={(d) => setDay({ ...day, to: d })} disabled={locked} />
+                <TextField type="time" aria-label="Closes at" value={day.toTime} onChange={(t) => setDay({ ...day, toTime: t })} readOnly={locked} />
+              </span>
+            </FormField>
+          </div>
+        )}
+        <Switch label="Shuffle for each candidate" description="Each candidate gets the questions and their options in a different order." checked={v.shuffle} disabled={locked} onChange={(on) => setV({ ...v, shuffle: on })} />
+        {button}
+      </section>
+    );
+  if (part === 'scoring')
+    return (
+      <section className="yx-prc-box yx-prc-stack" aria-label="Results for candidates">
+        <div className="yx-prc-grid2">
+          <FormField label="Results show">
+            <Segment label="Results show" value={v.releaseMode === 'manual' ? 'manual' : 'immediate'} disabled={locked} onChange={(m) => setV({ ...v, releaseMode: m })} options={[{ value: 'immediate', label: 'Straight away' }, { value: 'manual', label: 'When we release them' }]} />
+          </FormField>
+          <FormField label="Candidates see">
+            <Select value={v.feedback} disabled={locked} onChange={(f) => f && setV({ ...v, feedback: f })} options={FEEDBACK} />
+          </FormField>
+        </div>
+        <Switch label="Pass certificate" description="Candidates who pass download a certificate (the template is in Settings › Assessments)." checked={v.certificate} disabled={locked} onChange={(on) => setV({ ...v, certificate: on })} />
+        {button}
+      </section>
+    );
+  return (
+    <section className="yx-prc-box yx-prc-stack" aria-label="Where and how candidates take it">
+      <div className="yx-prc-grid2">
+        <FormField label="Allowed network" optional helper="One address or range, e.g. 203.0.113.0/24. Empty: any network.">
+          <TextField value={v.ipRange ?? ''} onChange={(t) => setV({ ...v, ipRange: t })} readOnly={locked} />
+        </FormField>
+        <FormField label="Strikes before the attempt ends" helper={open ? 'Open mode watches nothing, so nothing counts.' : 'Each strike pauses the attempt; the last one ends it.'}>
+          <NumberField value={v.strikeLimit} onChange={(n) => setV({ ...v, strikeLimit: Math.max(1, Math.min(10, Number(n) || 1)) })} readOnly={locked || open} />
+        </FormField>
+      </div>
+      <Switch label="Safe Exam Browser required" description={open ? 'Needs a proctoring mode.' : 'Candidates start only in Safe Exam Browser with your configuration.'} checked={v.safeExamBrowser && !open} disabled={locked || open} onChange={(on) => setV({ ...v, safeExamBrowser: on })} />
+      <Switch label="Face check against their photo" description="Compares the candidate with the photo taken at the start." checked={v.faceCheck} disabled={locked} onChange={(on) => setV({ ...v, faceCheck: on })} />
+      {v.faceCheck && (
+        <FormField label="No photo on file">
+          <Select value={v.facePolicy} disabled={locked} onChange={(f) => f && setV({ ...v, facePolicy: f })} options={FACE_POLICY} />
+        </FormField>
+      )}
+      {button}
+    </section>
+  );
+}
+
 function SectionCutoffs({ sections, locked, busy, onSave }: { sections: TestSection[]; locked: boolean; busy: string | null; onSave: (id: string, v: number | null) => void }) {
   const [draft, setDraft] = useState<Record<string, number | null>>({});
   const value = (s: TestSection) => (s.id in draft ? draft[s.id]! : (s.cutoffPercent ?? null));
@@ -521,6 +677,7 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
   const [step, setStep] = useState('sections');
   const [picking, setPicking] = useState<TestSection | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [restoreWhy, setRestoreWhy] = useState('');
   const [restoreTried, setRestoreTried] = useState(false);
   const { busy, run, error, clearError } = useRun();
@@ -633,6 +790,9 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
   const short = pools.filter(poolShort).length;
   const weights = t.sections.reduce((n, s) => n + s.weightPercent, 0);
   const blocked = t.checks.filter((c) => !c.ok);
+  // Answer 3218: each step's settings; read only without the save call or once the test is locked.
+  const settingsOf = (part: 'timing' | 'scoring' | 'proctoring') =>
+    t.settings && <TestSettingsFields key={`${t.id}:${part}`} part={part} s={t.settings} locked={locked || !live.onSaveSettings} open={t.proctoringMode === 'open'} busy={busy} onSave={(v, ok) => void act(`set:${part}`, () => live.onSaveSettings!(v), ok)} />;
   const saveDetails = () => {
     if (!d.title.trim()) return say('Name the test first.');
     void act('details', () => live.onSaveDetails({ ...d, title: d.title.trim() }), 'Test saved');
@@ -651,6 +811,8 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
     {
       id: 'sections',
       title: 'Sections',
+      // Answer 3218: never "Done" while the test has no section.
+      ...(t.sections.length === 0 ? { status: 'open' as const, statusNote: 'No sections yet' } : {}),
       content: (
         <div className="yx-prc-stack">
           {detailsNote}
@@ -701,8 +863,8 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
     {
       id: 'blueprint',
       title: 'Blueprint',
-      status: short > 0 ? ('error' as const) : undefined,
-      statusNote: short > 0 ? `${short} ${short === 1 ? 'pool is' : 'pools are'} below pool depth` : undefined,
+      status: short > 0 ? ('error' as const) : t.sections.length === 0 ? ('open' as const) : undefined,
+      statusNote: short > 0 ? `${short} ${short === 1 ? 'pool is' : 'pools are'} below pool depth` : t.sections.length === 0 ? 'Add sections first' : undefined,
       content: (
         <div className="yx-prc-stack">
           {short > 0 && (
@@ -745,6 +907,7 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
             </FormField>
           </div>
           {saveButton}
+          {settingsOf('timing')}
         </div>
       ),
     },
@@ -763,6 +926,7 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
             </FormField>
           </div>
           {saveButton}
+          {settingsOf('scoring')}
           {t.sections.length > 0 && (
             <SectionCutoffs
               sections={t.sections}
@@ -804,6 +968,7 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
               }}
             />
           )}
+          {settingsOf('proctoring')}
           <p className="yx-prc-muted yx-prc-small">Live proctoring by a person comes with certification tests.</p>
         </div>
       ),
@@ -864,11 +1029,25 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
             <Button icon={RotateCcw} onClick={() => setRestoring(true)}>
               Restore
             </Button>
-          ) : t.status !== 'draft' && live.onLiveConsole ? (
-            <Button icon={MonitorPlay} onClick={live.onLiveConsole}>
-              Live console
-            </Button>
-          ) : undefined
+          ) : (
+            <>
+              {t.status !== 'draft' && live.onLiveConsole && (
+                <Button icon={MonitorPlay} onClick={live.onLiveConsole}>
+                  Live console
+                </Button>
+              )}
+              {t.canUnpublish && live.onUnpublish && (
+                <Button loading={busy === 'unpublish'} onClick={() => void act('unpublish', live.onUnpublish!, 'Back to a draft: change it, then publish again')}>
+                  Unpublish
+                </Button>
+              )}
+              {t.status !== 'archived' && live.onArchive && (
+                <Button icon={Archive} onClick={() => setArchiving(true)}>
+                  Archive
+                </Button>
+              )}
+            </>
+          )
         }
       />
       {error && <InlineAlert tone="danger" title={error} actions={<Button size="sm" onClick={clearError}>Dismiss</Button>} />}
@@ -877,6 +1056,17 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
           No one can be invited to it. Past attempts and reports stay.{live.onRestore ? ' Restore brings it back as it was before it was archived.' : ''}
         </InlineAlert>
       )}
+      <ConfirmDialog
+        open={archiving}
+        onOpenChange={setArchiving}
+        title={`Archive ${t.title}?`}
+        consequence="No one can be invited to it or start it. Attempts already finished and their reports stay. Restore brings it back as it was."
+        confirmLabel="Archive"
+        onConfirm={async () => {
+          if (live.onArchive && (await run('archive', live.onArchive))) done('Test archived');
+          setArchiving(false);
+        }}
+      />
       <ConfirmDialog
         open={restoring}
         onOpenChange={setRestoring}

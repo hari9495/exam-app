@@ -281,3 +281,116 @@ describe('PRC-04 archived test', () => {
     expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
   });
 });
+
+describe('PRC-04 per-test settings, Unpublish and Archive (answer 3218, W-022c)', () => {
+  const SETTINGS = { window: { start: '2027-01-10T04:30:00.000Z', end: '2027-01-12T12:30:00.000Z' }, shuffle: false, releaseMode: 'immediate', feedback: 'pass_fail', certificate: false, ipRange: null, safeExamBrowser: false, faceCheck: false, facePolicy: 'retry_then_allow', strikeLimit: 3 };
+  const withSettings = (over: Partial<typeof BUILDER_TEST> = {}) => ({ ...BUILDER_TEST, settings: { ...SETTINGS }, ...over });
+  /** Continue until the step titled `title` is the current one. */
+  const toStep = async (title: RegExp) => {
+    const current = () => within(screen.getByRole('navigation', { name: 'Build test steps' })).getByRole('button', { name: title }).getAttribute('aria-current') === 'step';
+    for (let i = 0; i < 8 && !current(); i++) await ue.click(screen.getByRole('button', { name: /^Continue/ }));
+  };
+
+  it('timing: shuffle and the window are saved with the older builder\'s fields', async () => {
+    const onSaveSettings = vi.fn().mockResolvedValue(undefined);
+    wrap(<TestBuilderScreen live={liveBuilder({ test: withSettings(), onSaveSettings })} />);
+    await toStep(/^Timing and navigation/);
+    const box = screen.getByRole('region', { name: 'When and in what order' });
+    await ue.click(within(box).getByRole('switch', { name: /Shuffle for each candidate/ }));
+    await ue.click(within(box).getByRole('button', { name: 'Save' }));
+    expect(onSaveSettings).toHaveBeenCalledWith({ schedulingEnabled: true, availabilityWindowStart: new Date(SETTINGS.window.start).toISOString(), availabilityWindowEnd: new Date(SETTINGS.window.end).toISOString(), randomizeOrder: true });
+    expect(await screen.findAllByText('Timing saved')).not.toHaveLength(0);
+  });
+
+  it('negative: a window with no days is refused on the page and nothing is sent; switching it off sends no times', async () => {
+    const onSaveSettings = vi.fn().mockResolvedValue(undefined);
+    wrap(<TestBuilderScreen live={liveBuilder({ test: withSettings({ settings: { ...SETTINGS, window: null } }), onSaveSettings })} />);
+    await toStep(/^Timing and navigation/);
+    const box = screen.getByRole('region', { name: 'When and in what order' });
+    await ue.click(within(box).getByRole('switch', { name: /Only between set times/ }));
+    await ue.click(within(box).getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Choose the first and last day and times.')).toBeInTheDocument();
+    expect(onSaveSettings).not.toHaveBeenCalled();
+    await ue.click(within(box).getByRole('switch', { name: /Only between set times/ }));
+    await ue.click(within(box).getByRole('button', { name: 'Save' }));
+    expect(onSaveSettings).toHaveBeenCalledWith({ schedulingEnabled: false, randomizeOrder: false });
+  });
+
+  it('scoring: release mode, what candidates see and the pass certificate', async () => {
+    const onSaveSettings = vi.fn().mockResolvedValue(undefined);
+    wrap(<TestBuilderScreen live={liveBuilder({ test: withSettings(), onSaveSettings })} />);
+    await toStep(/^Scoring/);
+    const box = screen.getByRole('region', { name: 'Results for candidates' });
+    await ue.click(within(box).getByRole('radio', { name: 'When we release them' }));
+    await ue.click(within(box).getByRole('switch', { name: /Pass certificate/ }));
+    await ue.click(within(box).getByRole('button', { name: 'Save' }));
+    expect(onSaveSettings).toHaveBeenCalledWith({ resultsReleaseMode: 'manual', feedbackVisibility: 'pass_fail', certificatesEnabled: true });
+  });
+
+  it('proctoring: network, Safe Exam Browser, face check and strikes; negative: Open mode leaves the browser lock and strikes off', async () => {
+    const onSaveSettings = vi.fn().mockResolvedValue(undefined);
+    const { unmount } = wrap(<TestBuilderScreen live={liveBuilder({ test: withSettings(), onSaveSettings })} />);
+    await toStep(/^Proctoring/);
+    const box = screen.getByRole('region', { name: 'Where and how candidates take it' });
+    await ue.type(within(box).getByRole('textbox', { name: /Allowed network/ }), '203.0.113.0/24');
+    await ue.click(within(box).getByRole('switch', { name: /Safe Exam Browser required/ }));
+    await ue.click(within(box).getByRole('switch', { name: /Face check/ }));
+    const strikes = within(box).getByRole('textbox', { name: /Strikes before the attempt ends/ });
+    await ue.clear(strikes);
+    await ue.type(strikes, '1');
+    await ue.click(within(box).getByRole('button', { name: 'Save' }));
+    expect(onSaveSettings).toHaveBeenCalledWith({ allowedIpRange: '203.0.113.0/24', lockdownRequired: true, faceVerificationEnabled: true, faceEnrolmentPolicy: 'retry_then_allow', proctoringStrikeLimit: 1 });
+    unmount();
+    wrap(<TestBuilderScreen live={liveBuilder({ test: withSettings({ proctoringMode: 'open' }), onSaveSettings })} />);
+    await toStep(/^Proctoring/);
+    const open = screen.getByRole('region', { name: 'Where and how candidates take it' });
+    expect(within(open).getByRole('switch', { name: /Safe Exam Browser required/ })).toBeDisabled();
+    expect(within(open).getByText('Open mode watches nothing, so nothing counts.')).toBeInTheDocument();
+  });
+
+  it('negative: a published test shows its settings read only with no Save', async () => {
+    wrap(<TestBuilderScreen live={liveBuilder({ test: withSettings({ status: 'published', editable: false }), onSaveSettings: vi.fn() })} />);
+    await toStep(/^Scoring/);
+    const box = screen.getByRole('region', { name: 'Results for candidates' });
+    expect(within(box).queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(within(box).getByRole('switch', { name: /Pass certificate/ })).toBeDisabled();
+  });
+
+  it('Unpublish sends a published test nobody started back to a draft; Archive asks first', async () => {
+    const onUnpublish = vi.fn().mockResolvedValue(undefined);
+    const onArchive = vi.fn().mockResolvedValue(undefined);
+    wrap(<TestBuilderScreen live={liveBuilder({ test: withSettings({ status: 'published', editable: false, canUnpublish: true }), onUnpublish, onArchive })} />);
+    await ue.click(screen.getByRole('button', { name: 'Unpublish' }));
+    expect(onUnpublish).toHaveBeenCalled();
+    await ue.click(screen.getByRole('button', { name: 'Archive' }));
+    expect(onArchive).not.toHaveBeenCalled();
+    await ue.click(within(screen.getByRole('dialog', { name: /Archive Java Backend Developer/ })).getByRole('button', { name: 'Archive' }));
+    expect(onArchive).toHaveBeenCalled();
+  });
+
+  it('negative: once someone started there is no Unpublish; without the key no Archive; an archived test offers Restore only', async () => {
+    const { unmount } = wrap(<TestBuilderScreen live={liveBuilder({ test: withSettings({ status: 'published', editable: false, canUnpublish: false }), onUnpublish: vi.fn(), onArchive: vi.fn() })} />);
+    expect(screen.queryByRole('button', { name: 'Unpublish' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument();
+    unmount();
+    const r2 = wrap(<TestBuilderScreen live={liveBuilder({ test: withSettings({ status: 'published', editable: false, canUnpublish: true }) })} />);
+    expect(screen.queryByRole('button', { name: 'Unpublish' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull();
+    r2.unmount();
+    wrap(<TestBuilderScreen live={liveBuilder({ test: withSettings({ status: 'archived', editable: false }), onArchive: vi.fn(), onRestore: vi.fn() })} />);
+    expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Restore' })).toBeInTheDocument();
+  });
+
+  it('Sections and Blueprint are never Done with no section; with sections they are once passed', async () => {
+    const { unmount } = wrap(<TestBuilderScreen live={liveBuilder({ test: withSettings({ sections: [] }) })} />);
+    await toStep(/^Scoring/);
+    const nav = screen.getByRole('navigation', { name: 'Build test steps' });
+    expect(within(nav).getByRole('button', { name: /^Sections/ })).toHaveTextContent('Open · No sections yet');
+    expect(within(nav).getByRole('button', { name: /^Blueprint/ })).toHaveTextContent('Open · Add sections first');
+    unmount();
+    wrap(<TestBuilderScreen live={liveBuilder({ test: { ...withSettings(), sections: BUILDER_WAITING.sections } })} />);
+    await toStep(/^Scoring/);
+    expect(within(screen.getByRole('navigation', { name: 'Build test steps' })).getByRole('button', { name: /^Sections/ })).toHaveTextContent('Done');
+  });
+});
