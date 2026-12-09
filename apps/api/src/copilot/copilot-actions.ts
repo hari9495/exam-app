@@ -38,6 +38,8 @@ export interface Preview {
   title: string;
   /** The title the audit log keeps when the card's title names the person (the audit already has their id). */
   auditTitle?: string;
+  /** Answer 3105: the neutral line a chat app may show ("Leave request, 2 days"); only chat-safe actions have one. */
+  chatLine?: string;
   changes: { field: string; value: string; masked?: boolean }[];
   dataUsed: string[];
 }
@@ -51,6 +53,8 @@ export interface ActionTool {
   name: 'leave.apply' | 'leave.withdraw' | 'attendance.regularise' | 'request.raise' | 'expense.draft_claim';
   /** "Data used" and the agent actions log. */
   label: string;
+  /** Answer 3098: may be prepared from a chat app (Teams, Slack, WhatsApp). Only leave.apply. */
+  chatSafe?: true;
   description: string;
   /** The API path the action lives on: a module switched off removes the tool (moduleOfPath). */
   path: string;
@@ -86,6 +90,7 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
   {
     name: 'leave.apply',
     label: 'Apply leave',
+    chatSafe: true,
     description: 'Prepare a leave request for the person to confirm: a leave type (its name or code), the first and last day, and a reason.',
     path: '/time/me/leave',
     args: { type: { type: 'text', max: 60, required: true }, from: { type: 'date', required: true }, to: { type: 'date', required: true }, reason: { type: 'text', max: 500 } },
@@ -105,6 +110,7 @@ export const ACTION_TOOLS: readonly ActionTool[] = [
           // As drawn (PLT-47 web): the person's name, the dates with the day count, balance "x of y", the approver.
           title: `Apply ${t.name.toLowerCase()} for ${me.employee.name}`,
           auditTitle: `Apply ${t.name.toLowerCase()}`,
+          chatLine: `Leave request, ${plan.total} ${plan.total === 1 ? 'day' : 'days'}`,
           changes: [
             { field: 'Dates', value: `${args.from === args.to ? longDay(args.from) : `${longDay(args.from)} – ${longDay(args.to)}`} (${plan.total} ${plan.total === 1 ? 'day' : 'days'})` },
             { field: 'Leave type', value: t.name },

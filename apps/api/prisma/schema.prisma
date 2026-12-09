@@ -15910,6 +15910,8 @@ model CopilotProposal {
   conversationId String?   @map("conversation_id") @db.Uuid
   messageId      String?   @map("message_id") @db.Uuid
   tool           String    @db.VarChar(40)
+  /// Part 3: where it was prepared (web, mobile, teams, slack, whatsapp); a chat app only prepares chat-safe actions.
+  channel        String    @default("web") @db.VarChar(10)
   payload        Json
   preview        Json
   signature      String    @db.VarChar(64)
