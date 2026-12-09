@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowLeftRight, BellOff, Briefcase, CalendarDays, CalendarPlus, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, FileText, Laptop, LifeBuoy, Mail, MailOpen, MoreHorizontal, Plus, Receipt, Settings as SettingsIcon, UserPlus, Wallet } from 'lucide-react';
 import { Segment } from '../../components/segment';
-import { PageHeader, Card, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { PageHeader, Card, FillPage, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { Button, IconButton, Link } from '../../components/button';
 import { Badge, PersonLabel, Avatar } from '../../components/display';
 import { EmptyState, ErrorState, InlineAlert, Skeleton } from '../../components/feedback';
@@ -113,7 +113,7 @@ function NotificationList({ items: initial, defaultCategory = 'All', defaultUnre
   const pickedApprovable = picked.filter((n) => n.approvable);
   const cats = compact ? CATEGORIES.slice(0, 4) : CATEGORIES;
   return (
-    <Tabs value={cat} onValueChange={setCat} className="yx-plt-stack">
+    <Tabs value={cat} onValueChange={setCat} className="yx-plt-stack yx-fill__body">
       <div className="yx-plt-row" data-justify="between">
         <TabsList aria-label="Category">
           {cats.map((c) => (
@@ -327,6 +327,8 @@ export function NotificationsInboxScreen(props: NotificationsInboxProps) {
   if (props.live && narrow) return <NotificationsInboxPhone {...props} />;
   return (
     <DesktopFrame area="home" panelTitle="Home" panel={homePanel('Notifications')} scope="none">
+      {/* Rule 1278 x 635: header and category tabs stay put; the open list scrolls inside the page, however many there are. */}
+      <FillPage>
       <PageHeader
         title="Notifications"
         facts={`${unread} unread`}
@@ -345,6 +347,7 @@ export function NotificationsInboxScreen(props: NotificationsInboxProps) {
         }
       />
       <NotificationList {...props} />
+      </FillPage>
     </DesktopFrame>
   );
 }
@@ -1880,6 +1883,8 @@ export function MyRequestsScreen({ rows, state = 'ready', withdrawId, live }: { 
   const pending = items.filter((r) => r.status === 'Pending').length;
   return (
     <DesktopFrame area="home" panelTitle="Home" panel={homePanel('My requests')} scope="none">
+      {/* Rule 1278 x 635: header and tabs stay put; the open list scrolls inside the page. */}
+      <FillPage>
       <ListPage
         title="My requests"
         description="Everything you asked for, and requests HR or your manager raised on your behalf."
@@ -1921,6 +1926,7 @@ export function MyRequestsScreen({ rows, state = 'ready', withdrawId, live }: { 
           }}
         />
       </ListPage>
+      </FillPage>
     </DesktopFrame>
   );
 }

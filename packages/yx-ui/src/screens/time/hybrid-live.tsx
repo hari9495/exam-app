@@ -15,7 +15,7 @@ import { FormField } from '../../components/field';
 import { Select } from '../../components/select';
 import { ConfirmDialog } from '../../components/overlay';
 import { useNarrow } from '../../components/stepper';
-import { Card, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, FillBody, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { formatDate } from '../../lib/format';
 import { errorText } from '../org/org-kit';
 import { TimePage } from './time-kit';
@@ -463,8 +463,11 @@ type HybridFrameProps = { title: string; description?: string; active: 'Office d
 function HybridDeskFrame({ title, description, active, children }: HybridFrameProps) {
   return (
     <TimePage active={active}>
-      <PageHeader title={title} description={description} />
-      {children}
+      {/* Rule 1278 x 635: the header stays put; the week, team or policy scrolls inside the page. */}
+      <FillPage>
+        <PageHeader title={title} description={description} />
+        <FillBody label={title}>{children}</FillBody>
+      </FillPage>
     </TimePage>
   );
 }

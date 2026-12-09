@@ -6,7 +6,7 @@ import { Button, IconButton } from '../../components/button';
 import { PhoneFrame } from '../_kit/frames';
 import { Text } from '../../components/foundations';
 import { EmptyState, ErrorState, InlineAlert, Skeleton } from '../../components/feedback';
-import { Card, PageHeader } from '../../components/shell';
+import { Card, FillBody, FillPage, PageHeader } from '../../components/shell';
 import { Drawer } from '../../components/drawer';
 import { FormField, useTooEarly } from '../../components/field';
 import { TextArea } from '../../components/inputs';
@@ -209,6 +209,8 @@ export function LiveRecognitionWallScreen({ live }: { live: LiveRecognitionWall 
     );
   return (
     <GrowthFrame area="engage" active="Recognition" persona="emp">
+      {/* Rule 1278 x 635: header and value filters stay put; the wall scrolls inside the page, however many kudos. */}
+      <FillPage>
       <PageHeader title="Recognition" actions={<Button variant="primary" icon={Gift} onClick={live.onGive}>Give kudos</Button>} />
       <div className="yx-growth-row">
         <Button size="sm" aria-pressed={live.value == null} onClick={() => live.onValue(null)}>
@@ -220,12 +222,15 @@ export function LiveRecognitionWallScreen({ live }: { live: LiveRecognitionWall 
           </Button>
         ))}
       </div>
+      <FillBody label="Kudos">
       <div className="yx-growth-feed">
         {wall}
         <Card title="Leaderboard">
           <Text tone="secondary">Your company thanks with badges only, so there are no points or leaderboard. The wall shows everyone’s kudos.</Text>
         </Card>
       </div>
+      </FillBody>
+      </FillPage>
       {thread && (
         <CommentsDrawer
           open

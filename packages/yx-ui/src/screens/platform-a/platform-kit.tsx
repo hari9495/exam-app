@@ -253,8 +253,9 @@ export function ListPage<R>(p: ListPageProps<R>) {
       <PageHeader title={p.title} description={p.description} facts={p.facts} status={p.status} actions={p.actions} />
       {p.above}
       {p.tabs ? (
-        // Each trigger controls a real TabsContent panel (aria-controls must resolve).
-        <Tabs value={p.tab} onValueChange={p.onTabChange}>
+        // Each trigger controls a real TabsContent panel (aria-controls must resolve). In a FillPage the tab row stays and
+        // the open panel scrolls (rule 1278 x 635); elsewhere the class does nothing.
+        <Tabs value={p.tab} onValueChange={p.onTabChange} className="yx-fill__body">
           <TabsList aria-label={`${p.title} views`}>
             {p.tabs.map((t) => (
               <TabsTrigger key={t.id} value={t.id} count={t.count}>
