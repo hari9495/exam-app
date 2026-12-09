@@ -171,6 +171,20 @@ describe('PRC-06 score report (live)', () => {
     expect(screen.getByText('Held while it is reviewed')).toBeInTheDocument();
     expect(screen.queryByText('Passed')).toBeNull();
   });
+
+  it('fits the laptop: the header stays, the alerts and scores scroll inside (FillPage)', () => {
+    wrap(<ScoreReportScreen live={liveReport({ report: { ...liveReport().report!, released: false, underReview: true } })} />);
+    const body = screen.getByRole('region', { name: 'Score report' });
+    expect(body.parentElement).toHaveClass('yx-fill');
+    expect(within(body).getByText('Under integrity review')).toBeInTheDocument();
+    expect(within(body).queryByRole('heading', { name: 'Arjun Nair' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Arjun Nair' })).toBeInTheDocument();
+  });
+
+  it('negative: while loading there is no scroll region', () => {
+    wrap(<ScoreReportScreen live={liveReport({ state: 'loading', report: null })} />);
+    expect(screen.queryByRole('region', { name: 'Score report' })).toBeNull();
+  });
 });
 
 describe('PRC-06 release, hold and certificate for one candidate (answer 3218, W-022d)', () => {

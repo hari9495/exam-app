@@ -16,6 +16,24 @@ const live = (o: Partial<LiveRecord>): LiveRecord => ({
   personal: null, identity: null, pending: [], job: [['Designation', 'Quality Analyst']], scheduled: [], pastChanges: 0, pay: { kind: 'none', grantedBy: 'HR' }, time: null, documents: null, assets: null, history: null, asOf: null, onAsOf: vi.fn(), ...o,
 });
 
+// Page fit (1278 x 635, coordinator 9 Dec 2026): the header stays put and the record scrolls inside a FillBody.
+describe('Person record fits the laptop (FillPage)', () => {
+  it('puts the header outside, and the tabs and side rail inside, one scrolling region', () => {
+    const { container } = wrap(<PersonWorkspace persona="emp" relation="self" today={day('2026-10-20')} live={live({ activity: [] })} />);
+    const body = screen.getByRole('region', { name: "Arjun Kulkarni's record" });
+    expect(body.closest('.yx-fill')).not.toBeNull();
+    expect(within(body).getByRole('tablist', { name: 'Record sections' })).toBeInTheDocument();
+    expect(within(body).queryByRole('heading', { level: 1 })).toBeNull();
+    expect(container.querySelector('.yx-fill')!.querySelector('h1')).not.toBeNull();
+  });
+
+  it('negative: a record that is not found shows no scrolling record region', () => {
+    wrap(<PersonWorkspace persona="emp" relation="self" today={day('2026-10-20')} state="not-found" live={live({})} />);
+    expect(screen.queryByRole('region', { name: "Arjun Kulkarni's record" })).toBeNull();
+    expect(screen.getByText('Not found')).toBeInTheDocument();
+  });
+});
+
 describe('Person roles panel (PPL-35), live', () => {
   const roles = [
     { role: 'Joiner', from: day('2021-02-20'), to: day('2021-03-12'), link: 'Pre-boarding · Quality Inspector' },
