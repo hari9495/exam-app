@@ -415,7 +415,7 @@ describe('ReportsService', () => {
       expect(detail).toEqual({
         candidateId: 'cand-2', candidateName: 'Bob', attemptId: null, status: 'invited',
         score: null, maxScore: null, percentage: null, passFail: null, submittedAt: null,
-        releaseOverride: null, releasedAt: null, released: true,
+        releaseOverride: null, releasedAt: null, released: true, integrityReviewId: null,
         proctoringAnalysis: null, integrityAnalysis: null, sections: [], webcamTimeline: [],
         tabActivitySummary: [], faceEnrolment: null, faceMismatches: [],
       });
