@@ -1,8 +1,9 @@
 import { ArgumentsHost, Catch, HttpException, HttpStatus, Logger, NotFoundException } from '@nestjs/common';
 import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { mintNotFoundRef } from './help/not-found-ref';
+import { TooManyLoginAttemptsException } from './auth/login-protection.service';
 
 // The api's only other global filter is SystemEventsExceptionFilter, a @Catch() catch-all.
 // Without a more specific HttpException filter, every deliberate HttpException (401 bad login,
@@ -29,6 +30,10 @@ export class HttpExceptionFilter extends BaseExceptionFilter {
 
   async catch(exception: HttpException, host: ArgumentsHost): Promise<void> {
     const req = host.getType() === 'http' ? host.switchToHttp().getRequest<Request>() : null;
+    // W-013 F-3: a sign-in lockout also says when to retry in the standard header (the body keeps retryAfterSeconds).
+    if (req && exception instanceof TooManyLoginAttemptsException) {
+      host.switchToHttp().getResponse<Response>().setHeader('Retry-After', String(Math.max(1, Math.ceil(exception.retryAfterSeconds))));
+    }
     const user = req?.user as { organizationId?: string | null; userId?: string; role?: string; actingSuperAdmin?: boolean; supportSessionId?: string | null; permissionProfileId?: string | null } | undefined;
     if (exception.getStatus() !== HttpStatus.NOT_FOUND || !this.tenantPrisma || !user?.organizationId || !req || req.originalUrl.includes('/help/not-found')) {
       return super.catch(exception, host);

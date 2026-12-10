@@ -17,6 +17,6 @@ export function corsOptionsFor(url: string | undefined, origin: string | undefin
   return {
     origin: companyOrigins ? [env.WEB_ORIGIN ?? '', companyOrigins].filter(Boolean) : env.WEB_ORIGIN,
     credentials: true,
-    exposedHeaders: ['Content-Disposition'],
+    exposedHeaders: ['Content-Disposition', 'Retry-After'],
   };
 }

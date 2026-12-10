@@ -199,7 +199,9 @@ describe('account lockout settings and admin unlock (P12 YX-IAM-07)', () => {
         const guess = () =>
           request(server()).post('/api/v1/auth/mfa/verify').set('Cookie', device).set('X-Forwarded-For', freshIp()).send({ mfaToken: first.body.mfaToken, factor: 'recovery_code', code: 'zzzz-zzzz-zzzz-zzzz' });
         for (let i = 0; i < 3; i++) await guess().expect(401);
-        expect((await guess().expect(429)).body.retryAfterSeconds).toBe(1800);
+        const locked = await guess().expect(429);
+        expect(locked.body.retryAfterSeconds).toBe(1800);
+        expect(locked.headers['retry-after']).toBe('1800'); // W-013 F-3: standard header too
       } finally {
         await tenantPrisma.forTenant(SUPER, (tx) => tx.authenticator.update({ where: { id: factor.id }, data: { revokedAt: new Date() } }));
       }
@@ -221,7 +223,9 @@ describe('account lockout settings and admin unlock (P12 YX-IAM-07)', () => {
       const key = sha256(`${orgB().slug}\u0000${ADMIN_B}`);
       await redis.set(`auth:lp:acct:fail:${key}`, '9');
       await login(orgB().slug, ADMIN_B, { password: WRONG }).expect(401);
-      expect((await login(orgB().slug, ADMIN_B).expect(429)).body.retryAfterSeconds).toBe(900);
+      const lockedB = await login(orgB().slug, ADMIN_B).expect(429);
+      expect(lockedB.body.retryAfterSeconds).toBe(900);
+      expect(lockedB.headers['retry-after']).toBe('900');
     });
 
     it('unknown accounts behave exactly like real ones under the company setting (no enumeration)', async () => {
