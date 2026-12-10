@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { BlobStorageService, TenantContext, TenantPrismaService, photosToDrop } from '@exam-platform/shared';
+import { BlobStorageService, LOCAL_BLOB_PREFIX, TenantContext, TenantPrismaService, photosToDrop } from '@exam-platform/shared';
 import { RETENTION_MIN_DAYS, pastRetention, retentionByCompany, retentionCutoff } from '../assessments/asmt-rules';
 import type { TransientIdPhotos } from '../assessments/integrity/id-review.service';
 
@@ -24,7 +24,17 @@ export class PhoneCheckinPhotosService implements TransientIdPhotos {
 
   async get(ctx: TenantContext, reviewId: string): Promise<string | null> {
     const row = await this.tenantPrisma.forTenant(ctx, (tx) => tx.phoneCheckin.findFirst({ where: { idReviewId: reviewId, idFrontPath: { not: null } }, select: { idFrontPath: true } }));
-    return row?.idFrontPath ? ((await this.blobStorage.signIfOurs(row.idFrontPath, LINK_TTL_MS)) as string) : null;
+    const ref = row?.idFrontPath;
+    if (!ref) return null;
+    try {
+      // A laptop with no blob store keeps files in a folder: they are read through the API, never linked (dev only).
+      if (ref.startsWith(LOCAL_BLOB_PREFIX)) return `data:image/${ref.endsWith('.png') ? 'png' : 'jpeg'};base64,${(await this.blobStorage.downloadToBuffer(ref)).toString('base64')}`;
+      return (await this.blobStorage.signIfOurs(ref, LINK_TTL_MS)) as string;
+    } catch (e) {
+      // One unreadable photo must not take the whole queue down: that check shows no photo.
+      this.logger.warn(`ID photo not readable for review ${reviewId}: ${(e as Error).message}`);
+      return null;
+    }
   }
 
   /** The check is decided (cleared, refused, or asked again): its ID photos go. */

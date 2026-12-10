@@ -45,7 +45,7 @@ describe('PRC-25 phone check-in (live)', () => {
     rerender(<PhoneCheckInScreen live={{ ...PHONE, step: 'id_front' }} />);
     expect(screen.getByText(/Cover the first 8 digits/)).toBeTruthy();
     rerender(<PhoneCheckInScreen live={{ ...PHONE, step: 'room', room: 2 }} />);
-    expect(screen.getByText(/Room, 4 photos \(2 of 4\)/)).toBeTruthy();
+    expect(screen.getByLabelText('Steps').textContent).toBe('Step 4 of 4: Room, 4 photos (2 of 4)');
   });
 
   it('all taken: Finish; done: put the phone away; negative: a used code says so', async () => {

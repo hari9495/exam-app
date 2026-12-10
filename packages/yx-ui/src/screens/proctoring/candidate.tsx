@@ -940,20 +940,22 @@ function LivePhonePairingScreen({ live }: { live: LivePhonePairing }) {
               )}
               <ol className="yx-prc-list">
                 <li>Scan the code with your phone. No app is needed.</li>
-                <li>On the phone, take a selfie, both sides of your photo ID and 4 photos of your room.</li>
-                <li>Aadhaar card: cover the first 8 digits before the photo. We never keep the photo of your ID.</li>
+                <li>Take a selfie, both sides of your photo ID and 4 room photos.</li>
                 <li>Then put the phone away.</li>
               </ol>
-              <p className="yx-prc-row yx-prc-small" role="status" aria-live="polite">
-                <Icon icon={Smartphone} />{' '}
-                {live.state === 'opened' ? 'Your phone is taking the photos…' : live.state === 'expired' ? 'The code expired. Make a new one.' : live.state === 'error' ? 'We could not make a code.' : 'Waiting for your phone…'}
-              </p>
+              <p className="yx-prc-small">Aadhaar card: cover the first 8 digits before the photo. We never keep the photo of your ID.</p>
               <div className="yx-prc-row">
+                <p className="yx-prc-row yx-prc-small" role="status" aria-live="polite">
+                  <Icon icon={Smartphone} />{' '}
+                  {live.state === 'opened' ? 'Your phone is taking the photos…' : live.state === 'expired' ? 'The code expired. Make a new one.' : live.state === 'error' ? 'We could not make a code.' : 'Waiting for your phone…'}
+                </p>
                 {(live.state === 'expired' || live.state === 'error' || live.state === 'opened') && (
-                  <Button loading={live.making} onClick={live.onNewCode}>
+                  <Button size="sm" loading={live.making} onClick={live.onNewCode}>
                     New code
                   </Button>
                 )}
+              </div>
+              <div className="yx-prc-row">
                 {live.link && (
                   <a className="yx-prc-small" href={live.link} target="_blank" rel="noopener noreferrer">
                     No phone? Use this computer's camera
@@ -1010,23 +1012,19 @@ export function PhoneCheckInScreen({ live }: { live: LivePhoneCheckIn }) {
       ) : live.state === 'invalid' || live.state === 'error' ? (
         <InlineAlert tone={live.state === 'invalid' ? 'warning' : 'danger'} title={live.message ?? 'Something went wrong. Scan the code on your laptop again.'} />
       ) : live.state === 'done' ? (
-        <div className="yx-prc-fullscreen">
+        <div className="yx-prc-stack">
           <Heading level={2}>Done. Put your phone away now.</Heading>
           <p className="yx-prc-p">Go back to your laptop. Keep the phone out of reach during the test.</p>
         </div>
       ) : (
         <div className="yx-prc-stack">
-          <ol className="yx-prc-steps" aria-label="Steps">
-            {PHONE_STEPS.map((s, i) => (
-              <li key={s.id} data-state={i < idx || (live.complete && i === idx) ? 'done' : undefined} aria-current={i === idx ? 'step' : undefined}>
-                {i + 1}. {s.label}
-                {s.id === 'room' && ` (${live.room} of 4)`}
-              </li>
-            ))}
-          </ol>
+          <p className="yx-prc-small" aria-label="Steps">
+            Step {idx + 1} of 4: <strong>{PHONE_STEPS[idx]!.label}</strong>
+            {live.step === 'room' && ` (${live.room} of 4)`}
+          </p>
           {(live.step === 'id_front' || live.step === 'id_back') && (
             <InlineAlert tone="info" title="Aadhaar card? Cover the first 8 digits first.">
-              PAN card, passport, driving licence or voter ID also work. We never keep the photo of your ID: it is deleted once a person has checked it.
+              PAN, passport, driving licence or voter ID also work. The ID photo is deleted once checked.
             </InlineAlert>
           )}
           <figure className="yx-prc-selfie">{live.camera}</figure>

@@ -63,12 +63,14 @@ export default function PhoneCheckInPage() {
 
   // The front camera for the selfie, the back one for the ID and the room (a laptop has one; it is used for all).
   const done = room >= 4 && step === 'room';
+  // Only a change of camera restarts it (the ID and room steps share the back camera).
+  const facing = step === 'selfie' ? 'user' : 'environment';
   useEffect(() => {
     if (state !== 'ready' || done) return;
     let stream: MediaStream | null = null;
     let stopped = false;
     navigator.mediaDevices
-      ?.getUserMedia({ video: { facingMode: step === 'selfie' ? 'user' : 'environment', width: { ideal: 1280 } }, audio: false })
+      ?.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 } }, audio: false })
       .then((s) => {
         if (stopped) return s.getTracks().forEach((t) => t.stop());
         stream = s;
@@ -79,7 +81,7 @@ export default function PhoneCheckInPage() {
       stopped = true;
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [state, step, done]);
+  }, [state, facing, done]);
 
   const fail = (e: unknown) => {
     const text = e instanceof Error ? e.message : 'The photo was not sent. Try again.';

@@ -22,16 +22,21 @@ export function PhoneCheckInStep({
   const begin = useBeginPhoneCheckin();
   const [code, setCode] = useState<{ qr: string; link: string; expiresAt: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Own flag, not the mutation's isPending: a code asked for during React's development double mount left that stuck.
+  const [making, setMaking] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const newCode = async () => {
     setError(null);
+    setMaking(true);
     try {
       const { token, expiresAt } = await begin.mutateAsync();
       const link = phoneCheckinLink(window.location.origin, token);
       setCode({ qr: await QRCode.toDataURL(link, { margin: 1, width: 240 }), link, expiresAt });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'We could not make a code. Try again.');
+    } finally {
+      setMaking(false);
     }
   };
 
@@ -63,7 +68,7 @@ export function PhoneCheckInStep({
         link: code?.link ?? null,
         state,
         review: status.review,
-        making: begin.isPending,
+        making,
         onNewCode: () => void newCode(),
         onContinue: canGo ? onContinue : undefined,
         error: code ? error : null,
