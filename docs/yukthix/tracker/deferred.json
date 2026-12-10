@@ -77,8 +77,8 @@
   "source": "step0-e2e",
   "date": "2026-10-05",
   "item": "Delete the dead /uploads static file server (see security issues).",
-  "status": "Moved to a step",
-  "note": "Triaged 10 Dec 2026 (W-013): Security review list (W-013 report): still true: StaticUploadsModule still mounts /uploads (apps/api/src/organizations/static-uploads.module.ts) though nothing writes to UPLOADS_ROOT. Remove it."
+  "status": "Done",
+  "note": "Removed (commit 4750d6dc3): the /uploads static mount and uploads-path are gone; health e2e checks a file in the old folder is not served."
  },
  {
   "id": "D-010",
@@ -365,8 +365,8 @@
   "source": "lockout-policy",
   "date": "2026-10-06",
   "item": "Older fields on the Security page still say 'Minimum allowed'; only the new lockout fields say 'YukthiX minimum'.",
-  "status": "Moved to a step",
-  "note": "Triaged 10 Dec 2026 (W-013): Follow-up fix (W-013 report): F-1: three helpers in packages/yx-ui/src/screens/auth/security-settings.tsx (lines 214, 227, 315) still say 'Minimum allowed'; change to 'YukthiX minimum'."
+  "status": "Done",
+  "note": "W-013 F-1 (commit 7e7f75641): every limit on the Security page says \"YukthiX minimum\" / \"YukthiX maximum\"; auth.test.tsx checks the old wording is gone."
  },
  {
   "id": "D-042",
@@ -563,8 +563,8 @@
   "source": "login:1a-sessions",
   "date": "2026-10-06",
   "item": "Retention job: expired and revoked sessions rows and login_events accumulate. Login events must be kept at least 1 year (YX-SECOPS-07); a purge job and its DB role are not built.",
-  "status": "Moved to a step",
-  "note": "Triaged 10 Dec 2026 (W-013): Follow-up fix (W-013 report): F-2: still true: no purge of expired/revoked sessions or login_events older than the retention (YX-SECOPS-07: keep at least 1 year). Add a scheduled sweep like system-events-retention."
+  "status": "Done",
+  "note": "W-013 F-2 (commit 5c7433f58): nightly sign-in-history-retention purges ended sessions and login_events after auth.sign_in_history.keep_days (365 default, never less; DB function purge_sign_in_history), batched and audited; test/sign-in-history-retention.e2e-spec.ts."
  },
  {
   "id": "D-064",
@@ -581,8 +581,8 @@
   "source": "login:1a-sessions",
   "date": "2026-10-06",
   "item": "Retry-After header: the 429 lockout response carries retryAfterSeconds in the body but does not set the HTTP Retry-After header.",
-  "status": "Moved to a step",
-  "note": "Triaged 10 Dec 2026 (W-013): Follow-up fix (W-013 report): F-3: still true: the 429 lockout (auth/login-protection.service.ts TooManyLoginAttemptsException) has retryAfterSeconds in the body but no Retry-After header."
+  "status": "Done",
+  "note": "W-013 F-3 (commit dd37430af): sign-in lockouts send a Retry-After header (exposed via CORS) and keep retryAfterSeconds; http-exception.filter.spec.ts and account-lockout e2e."
  },
  {
   "id": "D-066",
@@ -734,8 +734,8 @@
   "source": "login:1d-otp",
   "date": "2026-10-06",
   "item": "Admins cannot set a mobile number for field staff; only the person can verify their own, after signing in by email code or password. Reason: a number entered by someone else is not proven to belong to the person. Add an admin flow that sends the employee a verification code if it is wanted.",
-  "status": "Not started",
-  "note": "Founder answer 3227 (10 Dec 2026): HR can set a field worker's mobile number; it is used for sign-in only after the person confirms it with a one-time code. The safe half is already enforced: sign-in by mobile requires users.mobile_verified_at (auth.service.ts), and the only writer of users.mobile_number is the person's own code check (mfa.service.ts). Still to build: the HR screen and endpoint that enter the number and send the person the confirmation code."
+  "status": "Done",
+  "note": "Built per founder answer 3227 (commit ec3314df4): HR sets a field worker's mobile from the person record; it waits as pending until the person confirms the texted code on Me > Security; sign-in reads only the verified number. access-privacy e2e covers the positive and negative paths."
  },
  {
   "id": "D-083",
@@ -842,8 +842,8 @@
   "source": "login:1g-ui",
   "date": "2026-10-06",
   "item": "Signed-in people who open /yx/sign-in are not sent on to their landing page.",
-  "status": "Moved to a step",
-  "note": "Triaged 10 Dec 2026 (W-013): Follow-up fix (W-013 report): F-4: still true: apps/web/app/yx/sign-in/yx-sign-in.tsx shows the sign-in screen to someone already signed in; send them to their landing page."
+  "status": "Done",
+  "note": "W-013 F-4 (commit 67461c07b): someone already signed in who opens /yx/sign-in goes to their landing page or a safe ?next=; yx-pages.test.tsx."
  },
  {
   "id": "D-095",
