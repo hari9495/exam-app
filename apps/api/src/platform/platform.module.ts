@@ -26,6 +26,10 @@ import { StaffRolesService } from './staff-roles.service';
 import { EmailModule } from '../email/email.module';
 import { PlatformSettingsController, PlatformSettingsService } from './platform-settings';
 import { IncidentsController } from './incidents.controller';
+import { PublicSubProcessorsController, SecurityRegistersController } from './security-registers.controller';
+import { SecurityRegistersService } from './security-registers.service';
+import { LegalDocumentsController, PlatformLegalDocumentsController } from './legal-documents.controller';
+import { LegalDocumentsService } from './legal-documents.service';
 import { MyNudgeController, NudgesController } from './nudges.controller';
 import { NudgesService } from './nudges.service';
 import { SalesAssistController } from './sales-assist.controller';
@@ -38,8 +42,8 @@ import { IncidentsService } from './incidents.service';
 // Step 3: the YukthiX platform console (P14) and support sessions (P02 Q8).
 @Module({
   imports: [StorageModule, CryptoModule, AuditModule, EmailModule, AuthModule, OrganizationsModule, SmsChannelModule, NotificationsModule],
-  providers: [ConsoleLookupsService, StaffNoticesService, CompanyDeletionService, FileStore, PlatformService, SupportSessionsService, PlatformStaffGuard, CustomerSuccessService, ConsoleOpsService, MaintenanceService, PlatformSettingsService, IncidentsService, StaffRolesService, CsFollowupService, NudgesService, OrgScopeService, SalesAssistService, AnalyticsService],
-  controllers: [ConsoleLookupsController, StaffNoticesController, PlatformController, SupportAccessController, CustomerSuccessController, ConsoleOpsController, MaintenanceController, AvailabilityController, PlatformSettingsController, IncidentsController, StaffRolesController, MyStaffRolesController, NudgesController, MyNudgeController, SalesAssistController, AnalyticsController],
+  providers: [ConsoleLookupsService, StaffNoticesService, CompanyDeletionService, FileStore, PlatformService, SupportSessionsService, PlatformStaffGuard, CustomerSuccessService, ConsoleOpsService, MaintenanceService, PlatformSettingsService, IncidentsService, StaffRolesService, CsFollowupService, NudgesService, OrgScopeService, SalesAssistService, AnalyticsService, SecurityRegistersService, LegalDocumentsService],
+  controllers: [ConsoleLookupsController, StaffNoticesController, PlatformController, SupportAccessController, CustomerSuccessController, ConsoleOpsController, MaintenanceController, AvailabilityController, PlatformSettingsController, IncidentsController, StaffRolesController, MyStaffRolesController, NudgesController, MyNudgeController, SalesAssistController, AnalyticsController, SecurityRegistersController, PublicSubProcessorsController, LegalDocumentsController, PlatformLegalDocumentsController],
   // SD-1.31: "Request access" from a YukthiX Support ticket asks for a support session.
   exports: [StaffNoticesService, CompanyDeletionService, SupportSessionsService, PlatformStaffGuard, IncidentsService, CsFollowupService, StaffRolesService, SalesAssistService, AnalyticsService],
 })
