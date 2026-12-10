@@ -1067,6 +1067,8 @@ model Invitation {
   asmtRegistrants       AsmtRegistrant[]
   /// AS-4b (PRC-23, PRC-11): the candidate's requests for help, decided by the test owner.
   accommodationRequests AccommodationRequest[]
+  /// Proctoring part 3 (answers 3195, 3222): manual identity checks in the ID review queue.
+  idReviews             IdReview[]
 
   @@index([examId, status])
   @@map("invitations")
@@ -17223,4 +17225,30 @@ model DataRequestItem {
 
   @@unique([organizationId, requestId, module], map: "data_request_items_module_key")
   @@map("data_request_items")
+}
+
+/// Proctoring part 3 (answers 3195, 3196, 3222): the ID review queue. One reviewer clears a check; refusing needs a
+/// second, different reviewer. Kept: who, when, the decision and the reason -- never a document number, a face score or
+/// an ID photo. Forced RLS with the support-session exclusion; the app never deletes.
+model IdReview {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  invitationId   String     @map("invitation_id") @db.Uuid
+  /// manual: the candidate asked for a manual identity check (PRC-24)
+  source         String     @default("manual") @db.VarChar(12)
+  /// pending | refusal_proposed | cleared | refused
+  status         String     @default("pending") @db.VarChar(16)
+  clearedBy      String?    @map("cleared_by") @db.Uuid
+  clearedAt      DateTime?  @map("cleared_at") @db.Timestamptz(3)
+  proposedBy     String?    @map("proposed_by") @db.Uuid
+  proposedAt     DateTime?  @map("proposed_at") @db.Timestamptz(3)
+  proposedReason String?    @map("proposed_reason") @db.VarChar(500)
+  refusedBy      String?    @map("refused_by") @db.Uuid
+  refusedAt      DateTime?  @map("refused_at") @db.Timestamptz(3)
+  reason         String?    @db.VarChar(500)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  invitation     Invitation @relation(fields: [invitationId], references: [id], onDelete: Cascade, map: "id_reviews_invitation_id_fkey")
+
+  @@index([organizationId, status, createdAt], map: "id_reviews_queue_idx")
+  @@map("id_reviews")
 }

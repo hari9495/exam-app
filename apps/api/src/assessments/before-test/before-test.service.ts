@@ -158,6 +158,8 @@ export class BeforeTestService {
       if (r.status !== 'pending') throw new ConflictException('This request was already decided. Reload to see the decision.');
       const approved = [...new Set(dto.approvedKinds)];
       if (approved.some((k) => !r.kinds.includes(k))) throw new BadRequestException('Approve only what the candidate asked for.');
+      // Proctoring part 3 (answer 3195): the manual identity check is decided in the ID review queue, by two people to refuse.
+      if (approved.includes('identity')) throw new BadRequestException('Manual identity checks are decided in the ID review queue.');
       const time = approved.includes('time');
       if (time && !(EXTRA_TIME_PERCENTS as readonly number[]).includes(dto.extraTimePercent ?? -1)) throw new BadRequestException('Choose 25 %, 50 % or 100 % extra time to approve.');
       if (time && r.invitation.attempt) throw new ConflictException('The test has started, so extra time can no longer change.');

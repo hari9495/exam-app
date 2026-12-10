@@ -10,7 +10,7 @@ import { DataTable, type TableColumn } from '../../components/table';
 import { FilterBar, type FilterFieldDef } from '../../components/filters';
 import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, InlineAlert } from '../../components/feedback';
-import { Card, DescriptionList, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, DescriptionList, FillPage, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { FormField } from '../../components/field';
 import { NumberField, TextArea, TextField } from '../../components/inputs';
 import { Select } from '../../components/select';
@@ -370,6 +370,8 @@ export function LiveQuestionBank({ live }: { live: LiveBank }) {
   };
   return (
     <PrcFrame page="Question bank">
+      {/* Fits 1278 x 635: the header and tab list stay, the active tab scrolls inside (walk-through 9 Dec 2026). */}
+      <FillPage>
       <PageHeader
         title="Question bank"
         description="Reviewed, versioned questions. Only approved versions can go into a published test."
@@ -390,7 +392,7 @@ export function LiveQuestionBank({ live }: { live: LiveBank }) {
       {live.state === 'error' ? (
         <ErrorState title="We couldn't load the question bank." onRetry={live.onRetry} />
       ) : (
-        <Tabs defaultValue="bank">
+        <Tabs defaultValue="bank" className="yx-fill__body">
           <TabsList aria-label="Question sources">
             <TabsTrigger value="bank" count={live.rows.length}>
               Our questions
@@ -501,6 +503,7 @@ export function LiveQuestionBank({ live }: { live: LiveBank }) {
           </TabsContent>
         </Tabs>
       )}
+      </FillPage>
       {dialog === 'import' && live.onImport && <ImportDialog onImport={live.onImport} onTemplate={live.onDownloadTemplate} onClose={() => setDialog(null)} />}
       {dialog === 'ai' && live.onDraftWithAi && <AiDraftDialog onDraft={live.onDraftWithAi} onClose={() => setDialog(null)} />}
       {open && (

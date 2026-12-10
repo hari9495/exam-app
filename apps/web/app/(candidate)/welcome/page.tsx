@@ -67,12 +67,14 @@ export default function CandidateWelcomePage() {
   const faceVerificationRequired = proctoring?.faceVerificationEnabled === true;
   // AS-4b (PRC-24): an approved manual identity check lets the candidate start without the photo.
   const approvedHelp = help.data?.approved ?? [];
-  const manualCheckApproved = approvedHelp.includes('identity');
-  const manualCheckAsked = help.data?.request?.status === 'pending' && help.data.request.kinds.includes('identity');
+  // Proctoring part 3 (answer 3195): the check is decided in the ID review queue; an older approval still counts.
+  const identityCheck = help.data?.identityCheck ?? null;
+  const manualCheckApproved = identityCheck === 'cleared' || approvedHelp.includes('identity');
+  const manualCheckAsked = identityCheck === 'asked';
   const approvedLine = approvedForYou(approvedHelp, help.data?.extraTimePercent ?? 0);
   const policy = (proctoring?.faceEnrolmentPolicy as EnrolmentPolicy | undefined) ?? 'retry_then_allow';
   const manualCheck: ManualIdentityCheck = {
-    state: manualCheckApproved ? 'approved' : manualCheckAsked ? 'asked' : 'none',
+    state: manualCheckApproved ? 'approved' : manualCheckAsked ? 'asked' : identityCheck === 'refused' ? 'refused' : 'none',
     onAsk: () => askForHelp.mutateAsync({ kinds: ['identity'], extraTimePercent: null, note: null, evidence: null }),
   };
 

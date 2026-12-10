@@ -486,3 +486,20 @@ describe('leftover (c): which tab a drive opens on', () => {
     expect(screen.getByRole('tab', { name: /Registrants/ })).toHaveAttribute('aria-selected', 'true');
   });
 });
+
+describe('Invitations and drives fit the laptop (FillPage, walk-through 9 Dec 2026)', () => {
+  it('the tabs are the Fill body, with the header and tab list in the Fill page', () => {
+    wrap(<InvitationsScreen live={liveInvitations()} />);
+    const tabs = screen.getByRole('tablist', { name: 'Delivery' }).parentElement!;
+    expect(tabs).toHaveClass('yx-fill__body');
+    expect(tabs.parentElement).toHaveClass('yx-fill');
+    expect(screen.getByRole('heading', { name: 'Invitations and drives' }).closest('.yx-fill')).toBe(tabs.parentElement);
+  });
+
+  it('negative: the invite drawer opens outside the scrolling tabs', async () => {
+    wrap(<InvitationsScreen live={liveInvitations()} />);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Invite candidates' })[0]!);
+    const drawer = await screen.findByRole('dialog', { name: 'Invite candidates' });
+    expect(drawer.closest('.yx-fill__body')).toBeNull();
+  });
+});

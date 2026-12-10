@@ -539,6 +539,8 @@ export interface CandidateHelp {
   request: { kinds: string[]; extraTimePercent: number | null; status: string; approvedKinds: string[]; grantedExtraTimePercent: number | null; message: string | null; createdAt: string; decidedAt: string | null } | null;
   approved: string[];
   extraTimePercent: number;
+  /** Proctoring part 3: the manual identity check in the ID review queue (a proposed refusal still reads 'asked'). */
+  identityCheck?: 'asked' | 'cleared' | 'refused' | null;
 }
 
 /** The candidate's requests for help and what was approved for them (answer 2164: "approved for you"). */

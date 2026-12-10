@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Button } from '../../components/button';
 import { AiBadge, Badge } from '../../components/display';
 import { EmptyState, ErrorState, InlineAlert } from '../../components/feedback';
-import { Card, PageHeader } from '../../components/shell';
+import { Card, FillBody, FillPage, PageHeader } from '../../components/shell';
 import { FormField } from '../../components/field';
 import { NumberField, TextArea } from '../../components/inputs';
 import { RadioGroup } from '../../components/choice';
@@ -322,11 +322,14 @@ export function LiveFairnessScreen({ live }: { live: LiveFairness }) {
   const open = d?.review && !d.review.decision ? d.review : null;
   return (
     <PrcFrame page="Fairness">
+      {/* Fits 1278 x 635: the header stays, the findings and cards scroll inside (walk-through 9 Dec 2026). */}
+      <FillPage>
       <PageHeader
         title="Fairness and validity"
-        description={d ? `${d.exam.title} · self-declared, voluntary answers, used only as counts · groups under ${d.minGroup} are hidden` : 'Loading…'}
+        description={d ? `${d.exam.title} · self-declared, voluntary answers, used only as counts · groups under ${d.minGroup} are hidden` : live.state === 'loading' ? 'Loading…' : 'Pass rates by group show once a test has results.'}
         actions={live.tests.length > 1 ? <Select aria-label="Test" size="sm" value={d?.exam.id ?? null} onChange={(v) => v && live.onTest(v)} options={live.tests.map((t) => ({ value: t.id, label: t.title }))} /> : undefined}
       />
+      <FillBody label="Fairness check">
       {error && (
         <InlineAlert tone="danger" title="That did not work">
           {error}
@@ -354,6 +357,8 @@ export function LiveFairnessScreen({ live }: { live: LiveFairness }) {
           <EmptyState compact title="Not enough answers yet." description="The survey shows from 5 answers, so no one can be picked out." />
         )}
       </Card>
+      </FillBody>
+      </FillPage>
       {open && live.onDecide && (
         <ConfirmDialog
           open={deciding}

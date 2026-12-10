@@ -571,7 +571,8 @@ function SampleAccommodationRequest({ submitted = false, employee = false }: { s
 
 /** AS-4a part 2 (answer 2201): the manual identity check a candidate may ask for instead of the photo (AS-4b). */
 export interface ManualIdentityCheck {
-  state: 'none' | 'asked' | 'approved';
+  /** refused: two reviewers refused the check (proctoring part 3); the photo check is still open to them. */
+  state: 'none' | 'asked' | 'approved' | 'refused';
   onAsk: () => Promise<unknown>;
 }
 
@@ -616,8 +617,14 @@ function ManualCheckOffer({ manual }: { manual: ManualIdentityCheck }) {
     );
   if (manual.state === 'asked')
     return (
-      <InlineAlert tone="info" title="You asked for a manual identity check">
+      <InlineAlert tone="info" title="A proctor is checking your identity">
         You will hear back before your test. Your invitation is not used up.
+      </InlineAlert>
+    );
+  if (manual.state === 'refused')
+    return (
+      <InlineAlert tone="warning" title="Your identity could not be confirmed">
+        You can still take the photo check, or contact the recruiter.
       </InlineAlert>
     );
   return (
