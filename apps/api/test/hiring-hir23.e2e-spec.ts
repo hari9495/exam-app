@@ -239,6 +239,7 @@ describe('Hiring HIR-23 bias audit', () => {
   it('answer 474: the NYC notice on the job page; "assess me another way" is kept on the application, audited, and the AI draft waits or skips', async () => {
     // A valid audit, so only the notice decides; the NYC and Albany jobs take applications.
     await api('admin', 'post', '/hiring/bias-audits').send(audit({ auditedOn: daysAgo(5) })).expect(want(201));
+    await setSetting('privacy.dsar.officer_contact', 'privacy@hir23.test'); // YX-SEC-29
     await api('admin', 'post', '/hiring/consent-notices').send({ purpose: 'application', text: 'We use your details only to consider you for this job.' }).expect(want(201));
     const token = async (jobId: string) => (await api('admin', 'patch', `/jobs/${jobId}`).send({ publicApplyEnabled: true, salaryMin: 90000, salaryMax: 120000, salaryCurrency: 'USD' }).expect(want(200))).body.applyToken as string;
     const nyc = await token(ids.nycJob);

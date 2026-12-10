@@ -18,7 +18,7 @@ import { upsertCustomFieldValues, serializeCustomFieldValues, CustomFieldDefinit
 import { resolveConsentStamp } from '../common/consent-check';
 import { EmailService } from '../email/email.service';
 import { scannerFromEnv, type Scanner } from '../common/scanner';
-import { careersLayout, withHero, type CareersLayout, checkConsents, ipHash, isSlug, safeColor } from '../hiring/careers-rules';
+import { careersLayout, withHero, type CareersLayout, checkConsents, ipHash, isSlug, officerContact, safeColor, withOfficer } from '../hiring/careers-rules';
 import { payLawFor } from '../hiring/pay-law';
 import { SETTINGS } from '../org-structure/settings-registry';
 import { publicBrand } from './public-brand';
@@ -127,8 +127,12 @@ export class PublicApplicationsService {
 
   /** The latest notice per purpose (M10 AT3: consent text is versioned; a published version never changes). */
   private async notices(organizationId: string) {
-    const rows = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: true }, (tx) => tx.consentNotice.findMany({ where: { organizationId }, orderBy: { version: 'desc' } }));
-    return ['application', 'talent_pool'].map((p) => rows.find((r) => r.purpose === p)).filter((r): r is NonNullable<typeof r> => Boolean(r));
+    const { rows, contact } = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: true }, async (tx) => ({
+      rows: await tx.consentNotice.findMany({ where: { organizationId }, orderBy: { version: 'desc' } }),
+      contact: await officerContact(tx as never, organizationId),
+    }));
+    // YX-SEC-29: the privacy officer's contact is printed with every notice (the stored words and version stay as accepted).
+    return ['application', 'talent_pool'].map((p) => rows.find((r) => r.purpose === p)).filter((r): r is NonNullable<typeof r> => Boolean(r)).map((r) => ({ ...r, text: withOfficer(r.text, contact) }));
   }
 
   /** HIR-24 answer 224: ask about current or past pay only when the job asks and its location's law allows it (checked on the day). */
