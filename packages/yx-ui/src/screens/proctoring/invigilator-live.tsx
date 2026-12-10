@@ -11,6 +11,7 @@ import { FormField } from '../../components/field';
 import { TextArea, TextField } from '../../components/inputs';
 import { Select } from '../../components/select';
 import { Heading } from '../../components/foundations';
+import { FillBody, FillPage } from '../../components/shell';
 import { PortalFrame } from '../_kit/frames';
 import { useRun } from '../org/org-kit';
 import { useSay } from '../ops/ops-kit';
@@ -80,7 +81,8 @@ export function LiveInvigilatorPortalScreen({ live }: { live: LiveInvigilatorPor
   const person = open && slot ? slot.candidates.find((c) => c.bookingId === open.id) ?? null : null;
   return (
     <PortalFrame tenant={d.company} portal="Invigilator portal" user={d.you}>
-      <div className="yx-prc-stack">
+      {/* A long roll call scrolls inside on a laptop; the search and Sign out stay in view. */}
+      <FillPage>
         <Heading level={1}>{person ? person.name : 'Roll call'}</Heading>
         <p className="yx-prc-muted yx-prc-small">{`${d.centre.name} · ${slot ? `${slotTime(slot.startsAt)} slot · ` : ''}you: ${d.you}`}</p>
         {error && <InlineAlert tone="danger">{error}</InlineAlert>}
@@ -99,6 +101,7 @@ export function LiveInvigilatorPortalScreen({ live }: { live: LiveInvigilatorPor
             {!people.length ? (
               <EmptyState compact title={q ? 'Nobody matches.' : 'Nobody has booked this slot.'} />
             ) : (
+              <FillBody label="Roll call list">
               <ul className="yx-prc-plain" aria-label={`Candidates, ${slotTime(slot.startsAt)} slot`}>
                 {people.map((c) => {
                   const b = deskBadge(c);
@@ -133,11 +136,12 @@ export function LiveInvigilatorPortalScreen({ live }: { live: LiveInvigilatorPor
                   );
                 })}
               </ul>
+              </FillBody>
             )}
             <Button onClick={live.onSignOut}>Sign out</Button>
           </>
         )}
-      </div>
+      </FillPage>
     </PortalFrame>
   );
 }

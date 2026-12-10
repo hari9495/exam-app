@@ -6,13 +6,14 @@ import { ToastProvider } from '@yukthix/ui';
 import { PortalSignInScreen } from '@yukthix/ui/hiring';
 import { InvigilatorAppScreen, type InvigilatorDay, type LiveInvigilatorPortal } from '@yukthix/ui/assessments';
 import { apiFetch } from '../../../lib/api-client';
-import { otpSignIn } from '../../../lib/yx-portal';
+import { otpSignIn, usePortalTenant } from '../../../lib/yx-portal';
 
 // Proctoring part 5 (PRC-30; answers 3176, 3192): the invigilator portal. A person on a centre's list signs in with a
 // one-time code to their email on a day the centre has slots; the session (this tab only) sees that centre's slots
 // today: roll call, seat, the photo ID check and incidents. A call answered 401 part-way shows "sign in again".
 export default function InvigilatorPortalPage() {
   const { org } = useParams<{ org: string }>();
+  const tenant = usePortalTenant(org);
   const base = `/public/invigilator-portal/${encodeURIComponent(org)}`;
   const [token, setToken] = useState<string | null>(null);
   const [data, setData] = useState<InvigilatorDay | null>(null);
@@ -42,7 +43,7 @@ export default function InvigilatorPortalPage() {
     return (
       <ToastProvider>
       <PortalSignInScreen
-        tenant={org}
+        tenant={tenant}
         portal="Invigilator portal"
         footer={{ privacy: 'Privacy notice for test centre invigilators' }}
         signIn={{

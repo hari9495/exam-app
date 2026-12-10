@@ -201,6 +201,28 @@ describe('Invigilator portal page (part 5)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Verify and continue' }));
   };
 
+  it("the sign-in names the company by its display name from the public lookup by slug", async () => {
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (path: string, ...rest: unknown[]) => (path === '/organizations/by-slug/acme/branding' ? { name: 'Acme Foods Pvt Ltd', logoUrl: null } : base(path, ...rest)));
+    (useParams as jest.Mock).mockReturnValue({ org: 'acme' });
+    wrap(<InvigilatorPortalPage />);
+    expect((await screen.findAllByText('Acme Foods Pvt Ltd')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('acme')).toBeNull();
+  });
+
+  it('negative: an unknown company keeps the address name and the sign-in still works', async () => {
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (path: string, ...rest: unknown[]) => {
+      if (path === '/organizations/by-slug/acme/branding') throw Object.assign(new Error('Not found'), { status: 404 });
+      return base(path, ...rest);
+    });
+    (useParams as jest.Mock).mockReturnValue({ org: 'acme' });
+    wrap(<InvigilatorPortalPage />);
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/organizations/by-slug/acme/branding'));
+    expect((await screen.findAllByText('acme')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Send code' })).toBeTruthy();
+  });
+
   it('signs in by code, then marks attendance with the portal session header', async () => {
     await signIn();
     expect(api).toHaveBeenCalledWith('/public/invigilator-portal/acme/code', { method: 'POST', body: JSON.stringify({ email: 'ravi@x.in' }) });
