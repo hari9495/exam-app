@@ -37,6 +37,7 @@ import { ScheduledExportService } from '../account/scheduled-export.service';
 import { NotFoundRetentionService } from '../help/not-found-retention.service';
 import { AssistantService } from '../help/assistant/assistant.service';
 import { CopilotService } from '../copilot/copilot.service';
+import { SignInHistoryRetentionService } from '../auth/sign-in-history-retention.service';
 import { IncidentsService } from '../platform/incidents.service';
 import { CsFollowupService } from '../platform/cs-followup.service';
 import { StaffRolesService } from '../platform/staff-roles.service';
@@ -113,6 +114,7 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
     customObjects: CustomObjectsService,
     copilot: CopilotService,
     reportSnapshots: ReportSnapshotsService,
+    signInHistory: SignInHistoryRetentionService,
   ) {
     // Keys MUST match SWEEP_SCHEDULE ids.
     this.handlers = {
@@ -191,6 +193,8 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
       'copilot-retention': () => copilot.sweep(),
       // Report builder part 6.
       'report-snapshots': () => reportSnapshots.nightly(),
+      // W-013 F-2.
+      'sign-in-history-retention': () => signInHistory.prune(),
     };
     this.worker = logBullErrors(new Worker(SCHEDULED_SWEEPS_QUEUE_NAME, (job) => this.dispatch(job), bullOpts(this.connection)), SCHEDULED_SWEEPS_QUEUE_NAME);
     this.worker.on('failed', (job, err) => this.logger.error(`Sweep "${job?.name}" failed: ${msg(err)}`));

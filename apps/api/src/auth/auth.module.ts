@@ -33,6 +33,7 @@ import { CompanyScopeService } from './company-scope';
 import { RefreshThrottlerGuard } from './refresh-throttler.guard';
 import { CredentialThrottlerGuard } from './credential-throttler.guard';
 import { IdentityProvidersController } from './identity-providers.controller';
+import { SignInHistoryRetentionService } from './sign-in-history-retention.service';
 
 // Its own connection, fast-failing: the shared BullMQ-style connection (maxRetriesPerRequest:
 // null) would park sign-in requests forever during a Redis outage instead of failing closed.
@@ -55,6 +56,7 @@ function createTxtResolver() {
   imports: [PassportModule, JwtModule.register({}), AuditModule, CryptoModule, StorageModule, EmailModule, PasswordPolicyModule, SmsChannelModule],
   providers: [
     AuthService,
+    SignInHistoryRetentionService,
     JwtStrategy,
     SamlStrategy,
     SamlCacheProvider,
@@ -75,6 +77,6 @@ function createTxtResolver() {
     CredentialThrottlerGuard,
   ],
   controllers: [AuthController, SamlController, SsoController, SessionsController, SecurityPolicyController, MfaController, OtpController, IdentityProvidersController, SocialController],
-  exports: [AuthService, IdentityProvidersService, SessionsService, OtpService],
+  exports: [AuthService, IdentityProvidersService, SessionsService, OtpService, SignInHistoryRetentionService],
 })
 export class AuthModule {}
