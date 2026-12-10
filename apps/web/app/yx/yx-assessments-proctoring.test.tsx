@@ -91,6 +91,16 @@ describe('ID review page (part 3)', () => {
     await waitFor(() => expect(api).toHaveBeenCalledWith('/asmt/id-reviews/r1/clear', { method: 'POST', body: JSON.stringify({ reason: 'Matched the admit card on video' }) }, 'tok'));
   });
 
+  it('negative: a short reason is named under the field and nothing is sent (buttons are never disabled)', async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.proctor']));
+    wrap(<YxIdReviewPage />);
+    const box = await screen.findByRole('region', { name: 'ID check for Asha Rao' });
+    await userEvent.type(within(box).getByRole('textbox'), 'ok');
+    await userEvent.click(within(box).getByRole('button', { name: 'Clear identity' }));
+    expect(await within(box).findByText('Write at least 10 characters.')).toBeInTheDocument();
+    expect(api).not.toHaveBeenCalledWith('/asmt/id-reviews/r1/clear', expect.anything(), 'tok');
+  });
+
   it('negative: without the proctor key, or acting for someone, nothing can be decided', async () => {
     (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.results.view']));
     const { unmount } = wrap(<YxIdReviewPage />);

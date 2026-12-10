@@ -209,6 +209,24 @@ describe('CandidateWelcomePage', () => {
     expect(push).not.toHaveBeenCalledWith('/exam');
   });
 
+  it('answer 3221: a start refused for an unapproved ID check says so in its own words', async () => {
+    const mutateAsync = jest.fn().mockRejectedValue(Object.assign(new Error('You do not have access to this.'), { status: 403, code: 'ID_CHECK_REQUIRED' }));
+    (useAttemptQuery as jest.Mock).mockReturnValue({
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      isLoading: false,
+    });
+    (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
+    mockCameraGranted();
+
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith("Your ID check isn't approved yet. The test starts once it is.", 'error'));
+    expect(push).not.toHaveBeenCalledWith('/exam');
+  });
+
   it('redirects straight to /exam if an attempt is already in progress (resume case)', () => {
     (useAttemptQuery as jest.Mock).mockReturnValue({
       data: { status: 'in_progress', remainingSeconds: 100, sections: [], answers: [], messages: [] },

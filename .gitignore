@@ -21,4 +21,5 @@ skills-lock.json
 .desk-files/
 .pay-files/
 .blob-files/
+.blob-local/
 .ci-local/

@@ -216,7 +216,9 @@ export default function CandidateWelcomePage() {
       }
       router.push('/exam');
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't start the exam — please try again.", 'error');
+      // Answer 3221: a required ID check not yet approved has its own words, not the generic 403.
+      const idCheck = (error as { code?: string } | null)?.code === 'ID_CHECK_REQUIRED';
+      toast(idCheck ? "Your ID check isn't approved yet. The test starts once it is." : error instanceof Error ? error.message : "Couldn't start the exam — please try again.", 'error');
       reportClientError(accessToken, {
         kind: 'start_failed',
         message: error instanceof Error ? error.message : 'Start attempt failed',
