@@ -93,14 +93,14 @@ fi
 
 if want e2e; then
   for s in 1 2 3 4; do
-    step "api-e2e-$s" "freshdb seed && cd apps/api && npx jest --config ./test/jest-e2e.json --runInBand --shard=$s/4"
+    step "api-e2e-$s" "freshdb seed && cd apps/api && NODE_OPTIONS=--max-old-space-size=6144 npx jest --config ./test/jest-e2e.json --runInBand --shard=$s/4"
   done
 fi
 
 if want web; then
   export E2E_WEB_PORT=3620 E2E_API_PORT=3621 E2E_RUNTIME_PORT=3623 WEB_BASE_URL=http://localhost:3620
   export NEXT_PUBLIC_API_BASE=http://localhost:3621/api/v1 NEXT_PUBLIC_EXAM_RUNTIME_API_BASE=http://localhost:3623/api/v1
-  export E2E_API_BASE=http://localhost:3621/api/v1 E2E_API_ORIGIN=http://localhost:3621 E2E_LOG_DIR="$LOG/web-e2e-logs"
+  export E2E_BROWSER_CHANNEL=chrome E2E_API_BASE=http://localhost:3621/api/v1 E2E_API_ORIGIN=http://localhost:3621 E2E_LOG_DIR="$LOG/web-e2e-logs"
   for s in 1 2 3 4; do
     stopstack
     step "web-e2e-$s" "freshdb seed && sh scripts/e2e-stack.sh && cd apps/web && npx playwright test --shard=$s/4 --workers=1"
