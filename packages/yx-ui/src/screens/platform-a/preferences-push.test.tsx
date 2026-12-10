@@ -42,4 +42,18 @@ describe('PLT-65 push (T2-E 52)', () => {
     expect(screen.getByText(/Push is switched off for your company/)).toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: /^Push:/ })).toBeNull();
   });
+
+  it('YX-NTF-05: a mandatory notice reads Always sent, its switches on and locked; others still change', async () => {
+    const onToggle = vi.fn();
+    const types = [{ type: 'helpdesk.case.update', group: 'assignments' as const, label: 'There is an update on a case you are part of', emailEnabled: true, pushEnabled: true, mandatory: true }, ...PUSH_TYPES];
+    render(<NotificationPreferencesScreen types={types} digest="daily" onToggle={onToggle} onDigest={vi.fn()} push={{ ...PUSH, onDevice: vi.fn(), onPause: vi.fn(), onQuiet: vi.fn(), onTogglePush: vi.fn() }} />);
+    const email = screen.getByRole('switch', { name: /^There is an update on a case you are part of/ });
+    expect(email).toBeChecked();
+    expect(email).toBeDisabled();
+    expect(screen.getByText('Always sent: this notice can’t be switched off')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: /^Push: There is an update on a case/ })).toBeDisabled();
+    await ue.click(email);
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(screen.getByRole('switch', { name: /^A letter for you is ready/ })).toBeEnabled();
+  });
 });

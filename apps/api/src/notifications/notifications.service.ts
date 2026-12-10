@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Optional, Logger } from '@nestjs/common';
 import { TenantPrismaService, TenantContext, isApprovalEmailEventType, renderTemplateString } from '@exam-platform/shared';
-import { NOTIFICATION_TYPES, NOTIFICATION_TYPE_BY_KEY } from './notification-types';
+import { NOTIFICATION_TYPES, NOTIFICATION_TYPE_BY_KEY, isMandatory } from './notification-types';
 import { renderNotificationEmail, escapeHtml, buildNotificationEmailFooter } from './notification-email-render';
 import { Prisma } from '@prisma/client';
 import { EmailService } from '../email/email.service';
@@ -112,7 +112,8 @@ export class NotificationsService {
       const sends = outbox
         // Only 'immediate' users get a per-event email; 'daily' is batched by the digest sweep and
         // 'off' gets none. The per-type opt-out still applies on top.
-        .filter((entry) => entry.digest === 'immediate' && (entry.prefMap.get(type) ?? true))
+        // YX-NTF-05: a mandatory kind is emailed at once whatever the person chose (cadence and per-kind switch).
+        .filter((entry) => isMandatory(type) || (entry.digest === 'immediate' && (entry.prefMap.get(type) ?? true)))
         .map((entry) => {
           // Behavior-preserving fallback: no template, disabled template, or a non-approval type
           // all fall straight through to the existing generic render -- byte-for-byte unchanged.
@@ -290,13 +291,19 @@ export class NotificationsService {
     );
     const byType = new Map(rows.map((r) => [r.type, r]));
     // T2-E 52 (2877): push per kind, on by default for approvals, off for the rest.
-    return NOTIFICATION_TYPES.map((t) => ({ type: t.type, group: t.group, label: t.label, emailEnabled: byType.get(t.type)?.emailEnabled ?? true, pushEnabled: byType.get(t.type)?.pushEnabled ?? pushDefault(t.type) }));
+    // YX-NTF-05: a mandatory kind always reads on, flagged so the page shows it can't be switched off.
+    return NOTIFICATION_TYPES.map((t) =>
+      t.mandatory
+        ? { type: t.type, group: t.group, label: t.label, emailEnabled: true, pushEnabled: true, mandatory: true }
+        : { type: t.type, group: t.group, label: t.label, emailEnabled: byType.get(t.type)?.emailEnabled ?? true, pushEnabled: byType.get(t.type)?.pushEnabled ?? pushDefault(t.type) },
+    );
   }
 
   // Sparse storage: the defaults (email on, push by kind) are the absence of a row, so going back to both deletes it.
   async setPreference(context: TenantContext, userId: string, type: string, emailEnabled?: boolean, pushEnabled?: boolean): Promise<{ success: true }> {
     if (!NOTIFICATION_TYPE_BY_KEY.has(type)) throw new BadRequestException('Unknown notification type');
     if (emailEnabled === undefined && pushEnabled === undefined) throw new BadRequestException('Say what to change: email or push.');
+    if (isMandatory(type)) throw new BadRequestException('This notice is always sent; it can\'t be switched off.');
     await this.tenantPrisma.forTenant(context, async (tx) => {
       const was = await tx.userNotificationPreference.findUnique({ where: { userId_type: { userId, type } } });
       const email = emailEnabled ?? was?.emailEnabled ?? true;

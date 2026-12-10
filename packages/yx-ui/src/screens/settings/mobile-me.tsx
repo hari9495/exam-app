@@ -982,7 +982,8 @@ export interface LiveMobileSettings {
   /** The person's language; left out when the company has one language. */
   language?: { value: string; choices: { value: string; label: string }[]; onChange: (value: string) => Promise<void> };
   /** Each kind of notification: app (push, when the company has push) and email; a change saves at once. */
-  types: { type: string; label: string; app?: boolean; email: boolean }[];
+  /** `locked`: a mandatory notice (YX-NTF-05), always on. */
+  types: { type: string; label: string; app?: boolean; email: boolean; locked?: boolean }[];
   onToggle: (type: string, channel: 'app' | 'email', on: boolean) => Promise<void>;
   quietHours?: { text: string; href: string };
   devices: { id: string; title: string; sub: string; current: boolean }[];
@@ -1065,8 +1066,8 @@ function LiveSettingsBody({ live }: { live: LiveMobileSettings }) {
               key: t.type,
               label: t.label,
               cells: [
-                ...(app ? [t.app === undefined ? null : <Checkbox key="app" checked={t.app} disabled={busy === `${t.type}:app`} onChange={(on) => void run(`${t.type}:app`, () => live.onToggle(t.type, 'app', on), 'Saved')} aria-label={`${t.label} in app`} />] : []),
-                <Checkbox key="email" checked={t.email} disabled={busy === `${t.type}:email`} onChange={(on) => void run(`${t.type}:email`, () => live.onToggle(t.type, 'email', on), 'Saved')} aria-label={`${t.label} by email`} />,
+                ...(app ? [t.app === undefined ? null : <Checkbox key="app" checked={t.app} disabled={t.locked || busy === `${t.type}:app`} onChange={(on) => void run(`${t.type}:app`, () => live.onToggle(t.type, 'app', on), 'Saved')} aria-label={`${t.label} in app`} />] : []),
+                <Checkbox key="email" checked={t.email} disabled={t.locked || busy === `${t.type}:email`} onChange={(on) => void run(`${t.type}:email`, () => live.onToggle(t.type, 'email', on), 'Saved')} aria-label={`${t.label} by email`} />,
               ],
             }))}
           />

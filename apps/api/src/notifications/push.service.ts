@@ -2,7 +2,8 @@ import { BadRequestException, ForbiddenException, Injectable, Logger } from '@ne
 import * as webpush from 'web-push';
 import { TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { companySetting } from '../time/time-core';
-import { HM, inQuietHours, istHm, pushDefault, pushKeys, pushTitle, validEndpoint } from './push-rules';
+import { HM, inQuietHours, localHm, pushDefault, pushKeys, pushTitle, validEndpoint } from './push-rules';
+import { isMandatory, isUrgent } from './notification-types';
 
 /**
  * T2-E 52 (answers 2875 to 2878): push through the installable web app with the standard Web Push protocol (web-push,
@@ -69,12 +70,17 @@ export class PushService {
       if (!(await this.companyOn(ctx))) return 0;
       const org = ctx.organizationId as string;
       const { users, prefs, subs } = await this.tenantPrisma.forTenant(ctx, async (tx) => ({
-        users: await tx.user.findMany({ where: { organizationId: org, id: { in: userIds }, status: 'active' }, select: { id: true, pushPaused: true, pushQuietFrom: true, pushQuietTo: true } }),
+        users: await tx.user.findMany({ where: { organizationId: org, id: { in: userIds }, status: 'active' }, select: { id: true, pushPaused: true, pushQuietFrom: true, pushQuietTo: true, timeZone: true } }),
         prefs: await tx.userNotificationPreference.findMany({ where: { organizationId: org, userId: { in: userIds }, type }, select: { userId: true, pushEnabled: true } }),
         subs: await tx.pushSubscription.findMany({ where: { organizationId: org, userId: { in: userIds } } }),
       }));
-      const hm = istHm(now);
-      const to = users.filter((u) => !u.pushPaused && !inQuietHours(hm, u.pushQuietFrom, u.pushQuietTo) && (prefs.find((p) => p.userId === u.id)?.pushEnabled ?? pushDefault(type))).map((u) => u.id);
+      // YX-NTF-05: a mandatory kind ignores Pause push and the per-kind choice. YX-NTF-06: quiet hours are read in each
+      // recipient's own time zone; an urgent kind ignores them.
+      const mandatory = isMandatory(type);
+      const urgent = isUrgent(type);
+      const to = users
+        .filter((u) => (mandatory || !u.pushPaused) && (urgent || !inQuietHours(localHm(now, u.timeZone), u.pushQuietFrom, u.pushQuietTo)) && (mandatory || (prefs.find((p) => p.userId === u.id)?.pushEnabled ?? pushDefault(type))))
+        .map((u) => u.id);
       const payload = JSON.stringify({ title: pushTitle(type), url: linkPath.startsWith('/') ? linkPath : '/yx/notifications' });
       const gone: string[] = [];
       let sent = 0;
