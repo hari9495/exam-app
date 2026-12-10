@@ -29,9 +29,9 @@ for n in ORG_SECRETS_ENCRYPTION_KEY JWT_ACCESS_SECRET JWT_REFRESH_SECRET CANDIDA
 done
 
 PASS=(); FAIL=()
-busy() { powershell -NoProfile -Command "(Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { \$_.CommandLine -match 'jest|vitest|typescript.bin.tsc|tsc --noEmit|next build|playwright' }).Count"; }
-waitfree() { # one heavy job on the laptop at a time: wait (bounded, 60 min) for the builders' jest/vitest/tsc to finish
-  for i in $(seq 1 180); do n=$(busy); [ "${n:-0}" -eq 0 ] 2>/dev/null && return 0; sleep 20; done; echo "   (still busy after 60 min; going on)"; }
+busy() { powershell -NoProfile -File scripts/heavy-count.ps1 | tr -dc "0-9"; }
+waitfree() { # one heavy job on the laptop at a time: wait (bounded, 30 min) for the builders' jest/vitest/tsc to finish
+  for i in $(seq 1 90); do n=$(busy); [ "${n:-0}" -eq 0 ] 2>/dev/null && return 0; sleep 20; done; echo "   (still busy after 30 min; going on)"; }
 step() { # step <name> <command...>
   local name=$1; shift
   waitfree
