@@ -41,6 +41,9 @@ const withNotice = <T,>(tx: T): T => {
   // The consent notice is made under the company's notice lock (an advisory lock).
   if (!('$executeRaw' in t)) t.$executeRaw = jest.fn().mockResolvedValue(1);
   if (!('organization' in t)) t.organization = { findUnique: jest.fn().mockResolvedValue(null) };
+  // Proctoring part 4: no booking and a test without slots, so Start is not slot-gated.
+  if (!('slotBooking' in t)) t.slotBooking = { findFirst: jest.fn().mockResolvedValue(null) };
+  if (!('assessmentSlot' in t)) t.assessmentSlot = { count: jest.fn().mockResolvedValue(0) };
   return tx;
 };
 
