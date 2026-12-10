@@ -737,11 +737,11 @@ describe('Payroll batch 5g (off-cycle, arrears, F&F)', () => {
     const daysBefore = (n: number) => new Date(lwdAt.getTime() - n * 86_400_000);
     await scoped(async (tx) => {
       const o = { organizationId: org.A.id };
-      const lt = await tx.leaveType.create({ data: { ...o, code: `P5GCL${run.slice(0, 4)}`, name: 'Casual leave', kind: 'casual' } });
+      const lt = await tx.leaveType.create({ data: { ...o, code: `P5GC${run.slice(0, 4).toUpperCase()}`, name: 'Casual leave', kind: 'casual' } });
       await tx.leaveLedgerEntry.create({ data: { ...o, employeeId: ids.emp1, leaveTypeId: lt.id, entryOn: daysBefore(3), kind: 'adjustment', days: -2, reason: 'Leave beyond the balance' } });
       const course = await tx.learningCourse.create({ data: { ...o, title: 'Food safety lead auditor', cost: '36500.00' } });
       const gone = await tx.learningCourse.create({ data: { ...o, title: 'Cancelled bonded course', cost: '30000.00' } });
-      await tx.learningEnrolment.create({ data: { ...o, employeeId: ids.emp1, courseId: course.id, source: 'self', assignedOn: daysBefore(60), status: 'completed', bondAcceptedAt: daysBefore(60) } });
+      await tx.learningEnrolment.create({ data: { ...o, employeeId: ids.emp1, courseId: course.id, source: 'self', assignedOn: daysBefore(60), status: 'completed', completedAt: daysBefore(40), bondAcceptedAt: daysBefore(60) } });
       await tx.learningEnrolment.create({ data: { ...o, employeeId: ids.emp1, courseId: gone.id, source: 'self', assignedOn: daysBefore(30), status: 'cancelled', bondAcceptedAt: daysBefore(30) } });
       await tx.learningExternalRequest.create({ data: { ...o, employeeId: ids.emp1, title: 'Old certification', provider: 'Board', cost: '40000.00', reason: 'Growth', status: 'approved', bondAcceptedAt: daysBefore(400) } });
     });
