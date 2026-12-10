@@ -102,9 +102,9 @@ describe('buildNav: areas', () => {
   // Answer 2159 (AS-3): Tests next to the Question bank; Invitations & drives for the people who invite candidates.
   it('Hire › Assessments: Tests for test writers, Invitations & drives for inviters', () => {
     const assess = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'hire')?.sections.find((s) => s.label === 'Assessments')?.items.map((l) => l.label) ?? [];
-    expect(assess(nav(['asmt.bank.manage', 'asmt.test.manage'], { assessments: true }))).toEqual(['Question bank', 'Tests', 'Question review', 'Item analysis', 'Fairness']);
+    expect(assess(nav(['asmt.bank.manage', 'asmt.test.manage'], { assessments: true }))).toEqual(['Question bank', 'Tests', 'Question review', 'Item analysis', 'Slot calendar', 'Fairness']);
     // AS-5: test owners also review integrity and appeals; a proctor or evaluator sees only those.
-    expect(assess(nav(['exam:manage'], { assessments: true }))).toEqual(['Tests', 'Integrity review', 'Appeals', 'Integrity reports', 'Marking', 'Fairness', 'ID review']);
+    expect(assess(nav(['exam:manage'], { assessments: true }))).toEqual(['Tests', 'Slot calendar', 'Integrity review', 'Appeals', 'Integrity reports', 'Marking', 'Fairness', 'ID review']);
     // AS-6: an evaluator marks; a results reader sees fairness only.
     expect(assess(nav(['asmt.evaluate'], { assessments: true }))).toEqual(['Integrity review', 'Appeals', 'Integrity reports', 'Marking']);
     expect(assess(nav(['asmt.results.view'], { assessments: true }))).toEqual(['Fairness']);

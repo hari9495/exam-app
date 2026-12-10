@@ -34,11 +34,14 @@ export { ResultAppealScreen, TestRunnerScreen, type LiveAssistant, type LiveInte
 // Assessments AS-3 (PRC-07, PRC-21, PRC-32): invitations and drives, the candidate's tests, using an earlier result.
 export { CampusKitScreen, CoordinatorPortalScreen, InvitationsScreen } from './delivery';
 export { CandidatePortalHomeScreen, ResultReuseScreen } from './candidate';
-export { DEFAULT_CAMPUS_SETTINGS, INVITATION_TONE, MY_TEST_BADGE, bulkWords, campusProblem, canRemind, canRevoke, type BulkOutcome, type CampusFieldMode, type CampusResultsVisibility, type InstitutionImportResult, type LiveCampusKit, type LiveCampusSettings, type LiveCollegeRow, type LiveCoordinator, type LiveCoordinatorView, type LiveInstitution, type LiveInstitutionInput, type LiveRegistrant, type LiveCandidateTestStatus, type LiveDriveRow, type LiveInvitationRow, type LiveInvitationStatus, type LiveInvitations, type LiveMyTest, type LivePortal, type LiveReuse, type LiveReuseOffer, type UploadInviteOutcome } from './delivery-live';
+export { DEFAULT_CAMPUS_SETTINGS, INVITATION_TONE, MY_TEST_BADGE, bulkWords, campusProblem, canRemind, canRevoke, type BulkOutcome, type CampusFieldMode, type CampusResultsVisibility, type InstitutionImportResult, type LiveCampusKit, type LiveCampusSettings, type LiveCollegeRow, type LiveCoordinator, type LiveCoordinatorView, type LiveInstitution, type LiveInstitutionInput, type LiveRegistrant, type LiveCandidateTestStatus, type LiveDriveRow, type LiveInvitationRow, type LiveInvitationStatus, type LiveInvitations, type LiveMyTest, type LivePortal, type LiveBooking, slotWhen, changeRule, type LiveReuse, type LiveReuseOffer, type UploadInviteOutcome } from './delivery-live';
 export { DrivePlan, sessionProblem, type LiveDrivePlan, type LiveDriveSession, type LiveDriveTest, type LiveSessionRoster } from './drive-plan-live';
 export type { CandidateBrand } from './proctoring-shared';
 // Assessments AS-4b (answers 2011, 2164): help before the test, the accommodation queue and connectivity above the cap.
 export { AccommodationQueueScreen, ConnectivityPanelScreen } from './delivery';
+// Proctoring part 4 (answer 3197, PRC-08): the slot calendar.
+export { SlotCalendarScreen } from './delivery';
+export { newSlotProblem, slotDay, slotTime, weekDays, type LiveSlot, type LiveSlotCalendar, type NewSlotInput } from './slots-live';
 export { AccommodationRequestScreen } from './candidate';
 export { HELP_LABEL, approvedForYou, type AccommodationView, type CandidateHelpView, type ConnectivityView, type HelpKind, type LiveAccommodationQueue, type LiveAccommodationRequest, type LiveConnectivity } from './before-test-live';
 export { ReadinessCheckScreen, ReadyToStartScreen, PracticeScreen, type LiveReadiness, type LiveReadyToStart, type LivePractice } from './candidate';

@@ -505,6 +505,8 @@ export function buildNav(n: NavInput): NavArea[] {
             ...when(Boolean(n.assessments) && any('asmt.bank.manage', 'question_bank:manage'), L('asmt-reviews', 'Question review', '/yx/hiring/assessments/reviews'), L('asmt-items', 'Item analysis', '/yx/hiring/assessments/item-analysis')),
             // AS-3 (PRC-07): invitations and drives for the people who invite candidates.
             ...when(Boolean(n.assessments) && any('ats.candidate.manage', 'candidate:manage'), L('asmt-invitations', 'Invitations & drives', '/yx/hiring/assessments/invitations')),
+            // Proctoring part 4 (PRC-08): the slot calendar, for the people who manage tests.
+            ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage'), L('asmt-slots', 'Slot calendar', '/yx/hiring/assessments/slots')),
             // AS-5 (answers 2006, 2012): integrity review and appeals, for the people who proctor, evaluate or own tests.
             ...when(Boolean(n.assessments) && any('asmt.proctor', 'asmt.evaluate', 'exam:manage'), L('asmt-integrity', 'Integrity review', '/yx/hiring/assessments/integrity'), L('asmt-appeals', 'Appeals', '/yx/hiring/assessments/appeals'), L('asmt-integrity-reports', 'Integrity reports', '/yx/hiring/assessments/integrity-reports')),
             // AS-6 (PRC-19, answer 2019): marking for markers; fairness for test writers and results readers.

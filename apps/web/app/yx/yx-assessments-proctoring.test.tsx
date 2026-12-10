@@ -8,6 +8,7 @@ import { useYxPermissions } from '../../lib/yx-org';
 import YxProctoringSettingsPage from './(app)/hiring/assessments/proctoring-settings/page';
 import YxProctoringActivityPage from './(app)/hiring/assessments/proctoring-activity/page';
 import YxIdReviewPage from './(app)/hiring/assessments/id-review/page';
+import YxSlotCalendarPage from './(app)/hiring/assessments/slots/page';
 
 jest.mock('next/navigation', () => ({ useRouter: jest.fn(), usePathname: jest.fn(), useSearchParams: jest.fn(), useParams: jest.fn() }));
 jest.mock('../../lib/api-client', () => ({ apiFetch: jest.fn(), apiFetchBlob: jest.fn(), API_BASE: '' }));
@@ -34,6 +35,7 @@ beforeEach(() => {
   api.mockImplementation(async (path: string) => {
     if (path === '/org/settings') return { registry: REGISTRY, overrides: [{ key: 'asmt.retention', scopeType: 'tenant', value: '90' }, { key: 'asmt.proctor_mode', scopeType: 'location', value: 'open' }] };
     if (path === '/asmt/id-reviews') return [{ id: 'r1', candidate: 'Asha Rao', test: 'Java L2', reason: 'Asked for a manual identity check', since: '2026-12-09T05:30:00.000Z', status: 'pending', proposal: null }];
+    if (path.startsWith('/asmt/slots?from=')) return { from: path.slice(-10), tests: [{ id: 'e1', title: 'Campus aptitude 2026' }], slots: [{ id: 's1', examId: 'e1', test: 'Campus aptitude 2026', place: null, startsAt: `${path.slice(-10)}T03:30:00.000Z`, endsAt: `${path.slice(-10)}T05:00:00.000Z`, seats: 36, booked: 30 }] };
     if (path.startsWith('/payroll/audit?area=proctoring')) return { entries: [{ id: 'e1', at: '2026-12-09T05:30:00.000Z', action: 'asmt.evidence.viewed', sentence: 'Priya viewed the evidence of an attempt', entityType: 'attempt', entityId: 'a1', actor: 'Priya Sharma', actorRole: null, details: null }], next: null };
     return {};
   });
@@ -113,5 +115,38 @@ describe('ID review page (part 3)', () => {
     wrap(<YxIdReviewPage />);
     await screen.findByRole('region', { name: 'ID check for Asha Rao' });
     expect(screen.queryByRole('button', { name: 'Propose refusal' })).toBeNull();
+  });
+});
+
+describe('Slot calendar page (part 4)', () => {
+  it("reads the week from the slot route, moves a week on, and changes a slot's seats with POST", async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.test.manage']));
+    wrap(<YxSlotCalendarPage />);
+    await screen.findByRole('button', { name: /9:00 am.*Online.*30 \/ 36 booked/ });
+    const first = api.mock.calls.find(([p]) => String(p).startsWith('/asmt/slots?from='))![0] as string;
+    expect(new Date(`${first.slice(-10)}T00:00:00Z`).getUTCDay()).toBe(1);
+    // Next week's Monday is always ahead, so its slot can still change.
+    await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    await waitFor(() => expect(api.mock.calls.filter(([p]) => String(p).startsWith('/asmt/slots?from=')).length).toBeGreaterThan(1));
+    await userEvent.click(await screen.findByRole('button', { name: /9:00 am.*Online.*30 \/ 36 booked/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change capacity' }));
+    const dlg = screen.getByRole('dialog', { name: 'Change capacity' });
+    const field = within(dlg).getByRole('textbox');
+    await userEvent.clear(field);
+    await userEvent.type(field, '40');
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/asmt/slots/s1/seats', expect.objectContaining({ method: 'POST', body: JSON.stringify({ seats: 40 }) }), 'tok'));
+  });
+
+  it('negative: acting for someone is view only; a 403 says who grants access', async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.test.manage']));
+    (useAuth as jest.Mock).mockReturnValue({ accessToken: 'tok', impersonating: true, actingSuperAdmin: false });
+    const a = wrap(<YxSlotCalendarPage />);
+    await screen.findByRole('button', { name: /9:00 am/ });
+    expect(screen.queryByRole('button', { name: 'Add slot' })).toBeNull();
+    a.unmount();
+    api.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
+    wrap(<YxSlotCalendarPage />);
+    expect(await screen.findByText(/your System Admin/)).toBeTruthy();
   });
 });

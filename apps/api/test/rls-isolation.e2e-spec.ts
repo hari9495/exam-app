@@ -100,6 +100,8 @@ const LATER_SUPPORT_EXCLUDED = [
   'copilot_conversations', 'copilot_messages', 'copilot_usage', 'copilot_proposals',
   // Proctoring part 3 (answer 3201): the ID review queue (candidate identity decisions).
   'id_reviews',
+  // Proctoring part 4 (answer 3201): slots and the candidates' bookings.
+  'assessment_slots', 'slot_bookings',
   // T2-G 45 (answer 2744): where the company's scheduled export goes (its secret encrypted).
   'company_export_destinations',
   // T2-G 2903: the company's person tags and the tags on each person.

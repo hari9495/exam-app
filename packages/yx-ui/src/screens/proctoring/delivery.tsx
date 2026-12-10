@@ -23,10 +23,11 @@ import { matchesFilter, type FilterValue } from '../../lib/table';
 import { PhoneFrame } from '../_kit/frames';
 import { CandidateFrame, PrcFrame, type ViewState } from './proctoring-shared';
 import { CameraFrame, IdCapture, QrPlaceholder } from './proctoring-kit';
-import { planWaves, slotState, timeCredit } from './proctoring-logic';
+import { planWaves, timeCredit } from './proctoring-logic';
 import { LiveCampusKitScreen, LiveCoordinatorPortalScreen, LiveInvitationsScreen, type LiveCampusKit, type LiveCoordinator, type LiveInvitations } from './delivery-live';
 import { DRIVES, NAMES, WEEK_DAYS, d, type AccommodationRow, type DriveRow, type InvitationRow, type SlotData } from './proctoring-data';
 import { LiveAccommodationQueueScreen, LiveConnectivityPanelScreen, type LiveAccommodationQueue, type LiveConnectivity } from './before-test-live';
+import { LiveSlotCalendarScreen, SlotTile, type LiveSlotCalendar } from './slots-live';
 
 const opt = (xs: string[]) => xs.map((x) => ({ value: x, label: x }));
 const fmtSlot = (x: Date | null) => (x ? `${formatDate(x)}, ${x.getHours() > 12 ? x.getHours() - 12 : x.getHours()}:00 ${x.getHours() >= 12 ? 'pm' : 'am'} IST` : 'Not booked');
@@ -213,7 +214,15 @@ function SampleInvitations({ invitations, drives, state = 'ready', tab = 'invita
 
 const hourText = (h: number) => `${h > 12 ? h - 12 : h}:00 ${h >= 12 ? 'pm' : 'am'}`;
 
-export function SlotCalendarScreen({ slots, defaultSlot = 's4', state = 'ready' }: { slots: SlotData[]; defaultSlot?: string | null; state?: ViewState }) {
+
+type SlotCalendarProps = { slots: SlotData[]; defaultSlot?: string | null; state?: ViewState };
+
+/** PRC-08; with `live` (proctoring part 4) the company's slots of a week. */
+export function SlotCalendarScreen(props: SlotCalendarProps | { live: LiveSlotCalendar }) {
+  return 'live' in props ? <LiveSlotCalendarScreen live={props.live} /> : <SampleSlotCalendar {...props} />;
+}
+
+function SampleSlotCalendar({ slots, defaultSlot = 's4', state = 'ready' }: SlotCalendarProps) {
   // PRC-08
   const [sel, setSel] = useState(defaultSlot);
   const slot = slots.find((s) => s.id === sel);
@@ -248,21 +257,9 @@ export function SlotCalendarScreen({ slots, defaultSlot = 's4', state = 'ready' 
                 <h3>{day}</h3>
                 {slots
                   .filter((s) => s.day === i)
-                  .map((s) => {
-                    const st = slotState(s.capacity, s.booked);
-                    const needsProctor = s.centre === 'Online' && s.proctors * 12 < s.booked;
-                    return (
-                      <button key={s.id} type="button" className="yx-prc-slot" data-state={st} aria-pressed={sel === s.id} onClick={() => setSel(s.id)}>
-                        <strong>{hourText(s.start)}</strong>
-                        <span>{s.centre}</span>
-                        <span className="yx-prc-mono">
-                          {s.booked} / {s.capacity} booked
-                        </span>
-                        <Badge tone={st === 'full' ? 'neutral' : st === 'filling' ? 'warning' : 'success'}>{st === 'full' ? 'Full' : st === 'filling' ? 'Filling' : 'Open'}</Badge>
-                        {needsProctor && <Badge tone="danger">Short of proctors</Badge>}
-                      </button>
-                    );
-                  })}
+                  .map((s) => (
+                    <SlotTile key={s.id} time={hourText(s.start)} where={s.centre} seats={s.capacity} booked={s.booked} selected={sel === s.id} onSelect={() => setSel(s.id)} shortOfProctors={s.centre === 'Online' && s.proctors * 12 < s.booked} />
+                  ))}
               </div>
             ))}
           </div>

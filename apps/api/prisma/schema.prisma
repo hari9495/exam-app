@@ -880,6 +880,7 @@ model Exam {
   sections                      ExamSection[]
   invitations                   Invitation[]
   jobExams                      JobExam[]
+  slots                         AssessmentSlot[]
 
   @@index([organizationId, status])
   @@map("exams")
@@ -1069,6 +1070,7 @@ model Invitation {
   accommodationRequests AccommodationRequest[]
   /// Proctoring part 3 (answers 3195, 3222): manual identity checks in the ID review queue.
   idReviews             IdReview[]
+  slotBookings          SlotBooking[]
 
   @@index([examId, status])
   @@map("invitations")
@@ -17239,4 +17241,47 @@ model IdReview {
 
   @@index([organizationId, status, createdAt], map: "id_reviews_queue_idx")
   @@map("id_reviews")
+}
+
+/// Proctoring part 4 (answer 3197): a bookable slot of a test. Online when place is null. booked never passes seats
+/// (a database check); a booking takes a seat with one conditional update.
+model AssessmentSlot {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  examId         String        @map("exam_id") @db.Uuid
+  place          String?       @db.VarChar(120)
+  startsAt       DateTime      @map("starts_at") @db.Timestamptz(3)
+  endsAt         DateTime      @map("ends_at") @db.Timestamptz(3)
+  seats          Int
+  booked         Int           @default(0)
+  cancelledAt    DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  cancelledBy    String?       @map("cancelled_by") @db.Uuid
+  createdBy      String?       @map("created_by") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  exam           Exam          @relation(fields: [examId], references: [id], onDelete: Cascade, map: "assessment_slots_exam_id_fkey")
+  bookings       SlotBooking[]
+
+  @@index([organizationId, startsAt], map: "assessment_slots_week_idx")
+  @@index([examId, startsAt], map: "assessment_slots_exam_idx")
+  @@map("assessment_slots")
+}
+
+/// Proctoring part 4: a candidate's booking. One live (status booked) per invitation (a partial unique index).
+model SlotBooking {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  slotId         String         @map("slot_id") @db.Uuid
+  invitationId   String         @map("invitation_id") @db.Uuid
+  /// booked | changed (by the candidate) | moved (by the company) | cancelled (the slot was)
+  status         String         @default("booked") @db.VarChar(12)
+  /// Slot changes this invitation has made so far, carried to the new booking.
+  changes        Int            @default(0)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  endedAt        DateTime?      @map("ended_at") @db.Timestamptz(3)
+  slot           AssessmentSlot @relation(fields: [slotId], references: [id], onDelete: Cascade, map: "slot_bookings_slot_id_fkey")
+  invitation     Invitation     @relation(fields: [invitationId], references: [id], onDelete: Cascade, map: "slot_bookings_invitation_id_fkey")
+
+  @@unique([slotId, invitationId], map: "slot_bookings_slot_invitation_key")
+  @@index([slotId, status], map: "slot_bookings_slot_idx")
+  @@map("slot_bookings")
 }
