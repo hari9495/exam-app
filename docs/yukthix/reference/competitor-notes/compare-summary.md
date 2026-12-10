@@ -1379,3 +1379,5 @@ Design note: `proctoring-design.md` (docs/yukthix-portals-design). 10 answers we
 3228. SECOPS-07: technical system logs (system_events) are kept 1 year, then deleted (was 30 days).
 3229. SECOPS-06: the outside penetration test stays on the go-live list; when to do it is decided later.
 3230. SEC-28: builders build the legal-documents mechanism (versioned texts, acceptance, re-acceptance after a material change) with marked placeholder texts; the lawyer writes the real texts (founder to-do).
+3231. PRC-09 big drives: a drive above the size threshold (platform setting, default 1,000 expected candidates) is never blocked; YukthiX support gets an automatic alert with the drive's waves so servers can be prepared. No YukthiX approval step.
+3232. PRC-14 proctor pool: companies roster their own proctors now; a paid YukthiX proctor service (YukthiX staff watch candidates for the customer) is a planned future offer, recorded for the billing/plans work; nothing built now and no Request/Buy buttons until then.
