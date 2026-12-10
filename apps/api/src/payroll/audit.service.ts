@@ -46,8 +46,12 @@ export const AUDIT_AREAS: Record<string, { label: string; prefixes: string[] }> 
   helpdesk: { label: 'Helpdesk', prefixes: ['desk.', 'policy.', 'help.'] },
   approvals: { label: 'Approvals', prefixes: ['workflow.'] },
   projects: { label: 'Projects', prefixes: ['project.', 'timesheet.'] },
-  // PRC-15 (answer 3199): the company's own proctoring actions -- integrity, evidence views, attempt interventions, accommodations.
-  proctoring: { label: 'Proctoring', prefixes: ['asmt.', 'attempt.', 'accommodation.'] },
+  // PRC-15 (answer 3199): the company's own proctoring actions -- integrity, evidence views, accommodations and a
+  // proctor's interventions on an attempt (not the system's settling or grading of it).
+  proctoring: {
+    label: 'Proctoring',
+    prefixes: ['asmt.', 'accommodation.', 'attempt.paused', 'attempt.resumed', 'attempt.force_submit', 'attempt.message_sent', 'attempt.proctoring_', 'attempt.blocked_ip', 'attempt.unblock'],
+  },
 };
 
 /** Field-name parts that carry Confidential pay / identity values (P02 §4.4): masked without the field permission. */

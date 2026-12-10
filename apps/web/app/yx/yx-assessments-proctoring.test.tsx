@@ -79,6 +79,17 @@ describe('Proctoring activity page', () => {
     await screen.findByRole('table', { name: 'Proctoring actions' });
     expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
   });
+
+  it('negative: a 403 on either page says who grants access, not that loading failed', async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set());
+    api.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
+    const a = wrap(<YxProctoringActivityPage />);
+    expect(await screen.findByText(/your System Admin/)).toBeTruthy();
+    a.unmount();
+    wrap(<YxProctoringSettingsPage />);
+    expect(await screen.findByText(/your System Admin/)).toBeTruthy();
+    expect(screen.queryByText("We couldn't load the proctoring settings.")).toBeNull();
+  });
 });
 
 describe('ID review page (part 3)', () => {

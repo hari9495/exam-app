@@ -17,7 +17,7 @@ export default function YxProctoringActivityPage() {
   return (
     <CompanyAuditScreen
       live={{
-        state: state === 'ready' ? 'ready' : state === 'loading' ? 'loading' : 'error',
+        state,
         onRetry: () => void page.refetch(),
         entries: page.data?.entries ?? [],
         onMore: page.data?.next ? () => setBefore(page.data!.next!) : undefined,

@@ -52,6 +52,8 @@ describe('Proctoring settings and the proctoring audit view', () => {
         await tx.auditLog.create({ data: { organizationId: org[k]!, actorUserId: users[`owner${k}`]!, actorName: `owner ${k} ${run}`, action: 'asmt.evidence.viewed', entityType: 'attempt', entityId: randomUUID() } });
         await tx.auditLog.create({ data: { organizationId: org[k]!, actorUserId: users[`owner${k}`]!, actorName: `owner ${k} ${run}`, action: 'attempt.paused', entityType: 'attempt', entityId: randomUUID() } });
         await tx.auditLog.create({ data: { organizationId: org[k]!, actorUserId: users[`owner${k}`]!, actorName: `owner ${k} ${run}`, action: 'expense.claim_submitted', entityType: 'expense' } });
+        // The system settling an attempt is not a proctoring action.
+        await tx.auditLog.create({ data: { organizationId: org[k]!, action: 'attempt.settled', entityType: 'attempt', entityId: randomUUID() } });
       });
     }
   }, 180_000);
@@ -96,6 +98,7 @@ describe('Proctoring settings and the proctoring audit view', () => {
       const a = (await api('auditorA', 'get', '/payroll/audit?area=proctoring').expect(200)).body.entries as Entry[];
       expect(a.map((e) => e.action)).toEqual(expect.arrayContaining(['asmt.evidence.viewed', 'attempt.paused']));
       expect(a.every((e) => /^(asmt|attempt|accommodation)\./.test(e.action))).toBe(true);
+      expect(a.some((e) => e.action === 'attempt.settled')).toBe(false);
       expect(a.some((e) => e.actor === `owner B ${run}`)).toBe(false);
     });
 

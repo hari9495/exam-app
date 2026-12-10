@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Button } from '../../components/button';
 import { DataTable, type TableColumn } from '../../components/table';
-import { EmptyState, ErrorState, InlineAlert } from '../../components/feedback';
+import { EmptyState, ErrorState, InlineAlert, NoAccessState } from '../../components/feedback';
 import { Card, FillBody, FillPage, PageHeader } from '../../components/shell';
 import { FormField } from '../../components/field';
 import { Select } from '../../components/select';
@@ -33,7 +33,7 @@ const CARDS: { title: string; keys: Key[] }[] = [
 ];
 
 export interface LiveProctoringSettings {
-  state: 'loading' | 'ready' | 'error';
+  state: 'loading' | 'ready' | 'error' | 'no-access';
   onRetry: () => void;
   /** The company's value of each setting (its default when never changed). */
   values: Partial<Record<Key, string>>;
@@ -51,6 +51,12 @@ export function LiveProctoringSettingsScreen({ live }: { live: LiveProctoringSet
   const changes = PROCTORING_SETTING_KEYS.filter((k) => edits[k] !== undefined && edits[k] !== live.values[k]).map((k) => ({ key: k, value: edits[k]! }));
   const mode = MODES.find((m) => m.id === value('asmt.proctor_mode')) ?? MODES[1]!;
   const readOnly = !live.onSave;
+  if (live.state === 'no-access')
+    return (
+      <PrcFrame page="Proctoring settings">
+        <NoAccessState grantedBy="your System Admin" what="the proctoring settings" />
+      </PrcFrame>
+    );
   if (live.state === 'error')
     return (
       <PrcFrame page="Proctoring settings">
@@ -111,7 +117,7 @@ export function LiveProctoringSettingsScreen({ live }: { live: LiveProctoringSet
 }
 
 export interface LiveProctoringAudit {
-  state: 'loading' | 'ready' | 'error';
+  state: 'loading' | 'ready' | 'error' | 'no-access';
   onRetry: () => void;
   entries: LiveAuditEntry[];
   onMore?: () => void;
@@ -120,6 +126,12 @@ export interface LiveProctoringAudit {
 }
 
 export function LiveProctoringAuditScreen({ live }: { live: LiveProctoringAudit }) {
+  if (live.state === 'no-access')
+    return (
+      <PrcFrame page="Company audit view">
+        <NoAccessState grantedBy="your System Admin" what="the proctoring activity" />
+      </PrcFrame>
+    );
   const cols: TableColumn<LiveAuditEntry>[] = [
     { key: 'at', header: 'When', value: (r) => r.at, render: (r) => `${formatDate(new Date(r.at))}, ${timeOf(new Date(r.at))}`, width: 170 },
     { key: 'actor', header: 'Who', value: (r) => r.actor, width: 200 },

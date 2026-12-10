@@ -57,6 +57,12 @@ describe('PRC-12 proctoring settings (live, proctoring part 2)', () => {
     expect(screen.getByRole('radio', { name: /Open/ })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('negative: without the key the page says who grants it, not that loading failed', () => {
+    wrap(<ProctoringSettingsScreen live={settings({ state: 'no-access' })} />);
+    expect(screen.queryByText("We couldn't load the proctoring settings.")).toBeNull();
+    expect(screen.getByText(/your System Admin/)).toBeTruthy();
+  });
+
   it('negative: a load error offers a retry', () => {
     wrap(<ProctoringSettingsScreen live={settings({ state: 'error' })} />);
     expect(screen.getByText("We couldn't load the proctoring settings.")).toBeTruthy();
@@ -72,6 +78,12 @@ describe('PRC-15 proctoring activity (live, answer 3199)', () => {
     expect(within(table).getByText('Priya Sharma')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
     expect(onExport).toHaveBeenCalledTimes(1);
+  });
+
+  it('negative: without audit.view the page says who grants it', () => {
+    wrap(<CompanyAuditScreen live={audit({ state: 'no-access' })} />);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByText(/your System Admin/)).toBeTruthy();
   });
 
   it('negative: no export key, no Export; an empty company says so', () => {
