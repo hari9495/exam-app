@@ -5,6 +5,7 @@
 # migrate reset/dev/diff are never used against it.
 #   bash scripts/local-ci.sh            # everything
 #   bash scripts/local-ci.sh unit e2e   # only the named groups: static unit build migrations e2e web a11y
+#   API_SHARDS="2" WEB_SHARDS="3" bash scripts/local-ci.sh e2e web   # rerun only some shards
 # Logs: .ci-local/<step>.log; summary at the end; exit 1 if any step failed.
 # Not run here: the yx-ui visual screenshots (Linux baselines; the cloud run checks them) and npm audit's network gate
 # when offline.
@@ -92,8 +93,8 @@ if want migrations; then
 fi
 
 if want e2e; then
-  for s in 1 2 3 4; do
-    step "api-e2e-$s" "freshdb seed && cd apps/api && NODE_OPTIONS=--max-old-space-size=6144 npx jest --config ./test/jest-e2e.json --runInBand --shard=$s/4"
+  for s in ${API_SHARDS:-1 2 3 4}; do
+    step "api-e2e-$s" "freshdb seed && cd apps/api && NODE_OPTIONS=--max-old-space-size=4096 npx jest --config ./test/jest-e2e.json --maxWorkers=2 --workerIdleMemoryLimit=1536MB --shard=$s/4"
   done
 fi
 
@@ -101,7 +102,7 @@ if want web; then
   export E2E_WEB_PORT=3620 E2E_API_PORT=3621 E2E_RUNTIME_PORT=3623 WEB_BASE_URL=http://localhost:3620
   export NEXT_PUBLIC_API_BASE=http://localhost:3621/api/v1 NEXT_PUBLIC_EXAM_RUNTIME_API_BASE=http://localhost:3623/api/v1
   export E2E_BROWSER_CHANNEL=chrome E2E_API_BASE=http://localhost:3621/api/v1 E2E_API_ORIGIN=http://localhost:3621 E2E_LOG_DIR="$LOG/web-e2e-logs"
-  for s in 1 2 3 4; do
+  for s in ${WEB_SHARDS:-1 2 3 4}; do
     stopstack
     step "web-e2e-$s" "freshdb seed && sh scripts/e2e-stack.sh && cd apps/web && npx playwright test --shard=$s/4 --workers=1"
     stopstack
