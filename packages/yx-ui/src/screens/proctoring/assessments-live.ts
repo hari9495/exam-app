@@ -39,9 +39,11 @@ export { DrivePlan, sessionProblem, type LiveDrivePlan, type LiveDriveSession, t
 export type { CandidateBrand } from './proctoring-shared';
 // Assessments AS-4b (answers 2011, 2164): help before the test, the accommodation queue and connectivity above the cap.
 export { AccommodationQueueScreen, ConnectivityPanelScreen } from './delivery';
-// Proctoring part 4 (answer 3197, PRC-08): the slot calendar.
-export { SlotCalendarScreen } from './delivery';
+// Proctoring part 4 (answer 3197, PRC-08): the slot calendar. Part 5: test centres and the invigilator portal.
+export { InvigilatorAppScreen, SlotCalendarScreen, TestCentresScreen } from './delivery';
 export { newSlotProblem, slotDay, slotTime, weekDays, type LiveSlot, type LiveSlotCalendar, type NewSlotInput } from './slots-live';
+export { centreProblem, checkedIn, deskBadge, type BoardCandidate, type BoardSlot, type CentreInput, type LiveCentre, type LiveTestCentres } from './centres-live';
+export { currentSlot, findCandidates, INCIDENT_TYPES, type InvigilatorDay, type LiveInvigilatorPortal } from './invigilator-live';
 export { AccommodationRequestScreen } from './candidate';
 export { HELP_LABEL, approvedForYou, type AccommodationView, type CandidateHelpView, type ConnectivityView, type HelpKind, type LiveAccommodationQueue, type LiveAccommodationRequest, type LiveConnectivity } from './before-test-live';
 export { ReadinessCheckScreen, ReadyToStartScreen, PracticeScreen, type LiveReadiness, type LiveReadyToStart, type LivePractice } from './candidate';

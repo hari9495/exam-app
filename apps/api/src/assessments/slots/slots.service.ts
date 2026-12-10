@@ -14,6 +14,8 @@ export interface SlotView {
   examId: string;
   test: string;
   place: string | null;
+  /** Part 5: the centre the slot is at (place then shows its name). */
+  centreId: string | null;
   startsAt: string;
   endsAt: string;
   seats: number;
@@ -23,6 +25,7 @@ export interface SlotView {
 export interface SlotWeek {
   from: string;
   tests: { id: string; title: string }[];
+  centres: { id: string; name: string; seats: number }[];
   slots: SlotView[];
 }
 
@@ -31,6 +34,7 @@ export interface NewSlot {
   startsAt: string;
   endsAt: string;
   place?: string | null;
+  centreId?: string | null;
   seats: number;
 }
 
@@ -64,19 +68,21 @@ export class SlotsService {
     const start = new Date(`${from}T00:00:00${IST}`);
     const end = new Date(start.getTime() + 7 * DAY_MS);
     return this.tenantPrisma.forTenant(ctx, async (tx) => {
-      const [slots, tests] = await Promise.all([
+      const [slots, tests, centres] = await Promise.all([
         tx.assessmentSlot.findMany({
           where: { startsAt: { gte: start, lt: end }, cancelledAt: null },
           orderBy: { startsAt: 'asc' },
           take: 500,
-          select: { id: true, examId: true, place: true, startsAt: true, endsAt: true, seats: true, booked: true, exam: { select: { title: true } } },
+          select: { id: true, examId: true, place: true, centreId: true, startsAt: true, endsAt: true, seats: true, booked: true, exam: { select: { title: true } }, centre: { select: { name: true } } },
         }),
         tx.exam.findMany({ where: { status: { not: 'archived' } }, orderBy: { title: 'asc' }, take: 300, select: { id: true, title: true } }),
+        tx.testCentre.findMany({ where: { archivedAt: null }, orderBy: { name: 'asc' }, take: 300, select: { id: true, name: true, seats: true } }),
       ]);
       return {
         from,
         tests,
-        slots: slots.map((s) => ({ id: s.id, examId: s.examId, test: s.exam.title, place: s.place, startsAt: s.startsAt.toISOString(), endsAt: s.endsAt.toISOString(), seats: s.seats, booked: s.booked })),
+        centres,
+        slots: slots.map((s) => ({ id: s.id, examId: s.examId, test: s.exam.title, place: s.centre?.name ?? s.place, centreId: s.centreId, startsAt: s.startsAt.toISOString(), endsAt: s.endsAt.toISOString(), seats: s.seats, booked: s.booked })),
       };
     });
   }
@@ -88,12 +94,18 @@ export class SlotsService {
     if (startsAt <= now) throw new BadRequestException('A slot starts in the future.');
     if (endsAt <= startsAt) throw new BadRequestException('A slot ends after it starts.');
     if (!Number.isInteger(dto.seats) || dto.seats < 1 || dto.seats > 5000) throw new BadRequestException('Seats are a whole number from 1 to 5,000.');
-    const place = dto.place?.trim() || null;
+    const centreId = dto.centreId ?? null;
+    const place = centreId ? null : dto.place?.trim() || null;
     return this.tenantPrisma.forTenant(ctx, async (tx) => {
       const exam = await tx.exam.findFirst({ where: { id: dto.examId, status: { not: 'archived' } }, select: { id: true } });
       if (!exam) throw new NotFoundException('This test was not found.');
-      const slot = await tx.assessmentSlot.create({ data: { organizationId: ctx.organizationId as string, examId: exam.id, place, startsAt, endsAt, seats: dto.seats, createdBy: userId }, select: { id: true } });
-      await AuditService.recordIn(tx, ctx, { actorUserId: userId, action: 'asmt.slot.created', entityType: 'assessment_slot', entityId: slot.id, metadata: { examId: exam.id, startsAt: startsAt.toISOString(), seats: dto.seats, place } });
+      if (centreId) {
+        const centre = await tx.testCentre.findFirst({ where: { id: centreId, archivedAt: null }, select: { seats: true } });
+        if (!centre) throw new NotFoundException('This centre was not found.');
+        if (dto.seats > centre.seats) throw new BadRequestException(`This centre has ${centre.seats} seats, so a slot there has at most ${centre.seats}.`);
+      }
+      const slot = await tx.assessmentSlot.create({ data: { organizationId: ctx.organizationId as string, examId: exam.id, place, centreId, startsAt, endsAt, seats: dto.seats, createdBy: userId }, select: { id: true } });
+      await AuditService.recordIn(tx, ctx, { actorUserId: userId, action: 'asmt.slot.created', entityType: 'assessment_slot', entityId: slot.id, metadata: { examId: exam.id, startsAt: startsAt.toISOString(), seats: dto.seats, place, centreId } });
       return slot;
     });
   }

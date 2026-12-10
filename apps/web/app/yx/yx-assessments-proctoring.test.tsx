@@ -9,6 +9,9 @@ import YxProctoringSettingsPage from './(app)/hiring/assessments/proctoring-sett
 import YxProctoringActivityPage from './(app)/hiring/assessments/proctoring-activity/page';
 import YxIdReviewPage from './(app)/hiring/assessments/id-review/page';
 import YxSlotCalendarPage from './(app)/hiring/assessments/slots/page';
+import YxTestCentresPage from './(app)/hiring/assessments/centres/page';
+import InvigilatorPortalPage from '../invigilate/[org]/page';
+import { useParams } from 'next/navigation';
 
 jest.mock('next/navigation', () => ({ useRouter: jest.fn(), usePathname: jest.fn(), useSearchParams: jest.fn(), useParams: jest.fn() }));
 jest.mock('../../lib/api-client', () => ({ apiFetch: jest.fn(), apiFetchBlob: jest.fn(), API_BASE: '' }));
@@ -22,6 +25,7 @@ const REGISTRY = {
   'asmt.proctor_mode': { label: 'Tests: default proctoring mode', values: ['open', 'ai', 'record'], labels: { open: 'Open', ai: 'AI-only', record: 'Record & review' }, default: 'ai' },
   'asmt.retention': { label: 'Keep recordings, clips and face data for (days)', values: ['30', '60', '90'], default: '30' },
 };
+const BOARD = [{ id: 'sl1', test: 'Campus aptitude 2026', startsAt: '2026-12-10T03:30:00.000Z', endsAt: '2026-12-10T05:00:00.000Z', seats: 40, booked: 1, candidates: [{ bookingId: 'b1', name: 'Asha Rao', ref: '3F2A9C1E', seat: 'C-11', status: 'present', idCheck: 'seen', started: true }] }];
 const wrap = (ui: React.ReactElement) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -36,6 +40,10 @@ beforeEach(() => {
     if (path === '/org/settings') return { registry: REGISTRY, overrides: [{ key: 'asmt.retention', scopeType: 'tenant', value: '90' }, { key: 'asmt.proctor_mode', scopeType: 'location', value: 'open' }] };
     if (path === '/asmt/id-reviews') return [{ id: 'r1', candidate: 'Asha Rao', test: 'Java L2', reason: 'Asked for a manual identity check', since: '2026-12-09T05:30:00.000Z', status: 'pending', proposal: null }];
     if (path.startsWith('/asmt/slots?from=')) return { from: path.slice(-10), tests: [{ id: 'e1', title: 'Campus aptitude 2026' }], slots: [{ id: 's1', examId: 'e1', test: 'Campus aptitude 2026', place: null, startsAt: `${path.slice(-10)}T03:30:00.000Z`, endsAt: `${path.slice(-10)}T05:00:00.000Z`, seats: 36, booked: 30 }] };
+    if (path === '/asmt/centres') return { centres: [{ id: 'c1', name: 'Pune Hall', address: 'FC Road, Pune', rooms: 2, seats: 40, networkNotes: null, invigilators: [{ id: 'i1', name: 'Ravi Kumar', email: 'ravi@x.in' }] }] };
+    if (path.startsWith('/asmt/centres/c1/board?day=')) return { centre: { id: 'c1' }, day: path.slice(-10), slots: BOARD };
+    if (path === '/public/invigilator-portal/acme/verify') return { token: 'ptok', expiresAt: '2030-01-01T00:00:00.000Z' };
+    if (path === '/public/invigilator-portal/acme/me') return { company: 'Acme', you: 'Ravi Kumar', centre: { name: 'Pune Hall', address: 'FC Road' }, day: '2026-12-10', slots: BOARD.map((b) => ({ ...b, endsAt: '2099-01-01T00:00:00.000Z' })) };
     if (path.startsWith('/payroll/audit?area=proctoring')) return { entries: [{ id: 'e1', at: '2026-12-09T05:30:00.000Z', action: 'asmt.evidence.viewed', sentence: 'Priya viewed the evidence of an attempt', entityType: 'attempt', entityId: 'a1', actor: 'Priya Sharma', actorRole: null, details: null }], next: null };
     return {};
   });
@@ -148,5 +156,69 @@ describe('Slot calendar page (part 4)', () => {
     api.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
     wrap(<YxSlotCalendarPage />);
     expect(await screen.findByText(/your System Admin/)).toBeTruthy();
+  });
+});
+
+describe('Test centres page (part 5)', () => {
+  it("reads the centres and the first centre's board for today, and adds an invigilator with POST", async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.test.manage']));
+    wrap(<YxTestCentresPage />);
+    expect(await screen.findByText('1 of 1')).toBeTruthy();
+    expect(api.mock.calls.some(([p]) => /^\/asmt\/centres\/c1\/board\?day=\d{4}-\d{2}-\d{2}$/.test(p))).toBe(true);
+    await userEvent.click(screen.getByRole('tab', { name: 'Centres (1)' }));
+    await userEvent.click(screen.getByText('FC Road, Pune'));
+    const dlg = screen.getByRole('dialog', { name: 'Pune Hall' });
+    const boxes = within(dlg).getAllByRole('textbox');
+    await userEvent.type(boxes[boxes.length - 2]!, 'Lata');
+    await userEvent.type(boxes[boxes.length - 1]!, 'lata@x.in');
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Add invigilator' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/asmt/centres/c1/invigilators', { method: 'POST', body: JSON.stringify({ name: 'Lata', email: 'lata@x.in' }) }, 'tok'));
+  });
+
+  it('negative: acting for someone is view only; a 403 says who grants access', async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.test.manage']));
+    (useAuth as jest.Mock).mockReturnValue({ accessToken: 'tok', impersonating: true, actingSuperAdmin: false });
+    const { unmount } = wrap(<YxTestCentresPage />);
+    await screen.findByText('1 of 1');
+    expect(screen.queryByRole('button', { name: 'Add centre' })).toBeNull();
+    unmount();
+    api.mockImplementation(async () => {
+      throw Object.assign(new Error('Forbidden'), { status: 403 });
+    });
+    wrap(<YxTestCentresPage />);
+    expect(await screen.findByText(/System Admin/)).toBeTruthy();
+  });
+});
+
+describe('Invigilator portal page (part 5)', () => {
+  const signIn = async () => {
+    (useParams as jest.Mock).mockReturnValue({ org: 'acme' });
+    wrap(<InvigilatorPortalPage />);
+    await userEvent.type(screen.getByPlaceholderText('name@example.com'), 'ravi@x.in');
+    await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    await screen.findByRole('button', { name: 'Verify and continue' });
+    await userEvent.type(screen.getAllByRole('textbox')[0]!, '123456');
+    await userEvent.click(screen.getByRole('button', { name: 'Verify and continue' }));
+  };
+
+  it('signs in by code, then marks attendance with the portal session header', async () => {
+    await signIn();
+    expect(api).toHaveBeenCalledWith('/public/invigilator-portal/acme/code', { method: 'POST', body: JSON.stringify({ email: 'ravi@x.in' }) });
+    const list = await screen.findByRole('list', { name: /Candidates/ });
+    await userEvent.click(within(within(list).getByRole('group', { name: 'Attendance for Asha Rao' })).getByRole('button', { name: 'Late' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/public/invigilator-portal/acme/bookings/b1/mark', { method: 'POST', body: JSON.stringify({ status: 'late' }), headers: { 'X-Invigilator-Portal': 'ptok' } }));
+  });
+
+  it('negative: a 401 part-way ends the session and asks to sign in again', async () => {
+    await signIn();
+    await screen.findByRole('list', { name: /Candidates/ });
+    api.mockImplementation(async () => {
+      throw Object.assign(new Error('Sign in again.'), { status: 401 });
+    });
+    const list = screen.getByRole('list', { name: /Candidates/ });
+    await userEvent.click(within(within(list).getByRole('group', { name: 'Attendance for Asha Rao' })).getByRole('button', { name: 'Absent' }));
+    expect(await screen.findByText('Your session has ended.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
+    expect(await screen.findByRole('button', { name: 'Send code' })).toBeTruthy();
   });
 });

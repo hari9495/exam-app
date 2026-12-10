@@ -7,7 +7,7 @@ import { Plus } from 'lucide-react';
 import { Badge } from '../../components/display';
 import { Button, ButtonGroup } from '../../components/button';
 import { EmptyState, ErrorState, InlineAlert, Meter, NoAccessState, Skeleton } from '../../components/feedback';
-import { DescriptionList, PageHeader } from '../../components/shell';
+import { DescriptionList, FillBody, FillPage, PageHeader } from '../../components/shell';
 import { Drawer } from '../../components/drawer';
 import { FormField } from '../../components/field';
 import { NumberField, TextArea, TextField, TimeField } from '../../components/inputs';
@@ -46,8 +46,10 @@ export interface LiveSlot {
   id: string;
   examId: string;
   test: string;
-  /** Null: online. */
+  /** Null: online. At a centre: the centre's name. */
   place: string | null;
+  /** Proctoring part 5: the centre the slot is at. */
+  centreId?: string | null;
   startsAt: string;
   endsAt: string;
   seats: number;
@@ -59,6 +61,7 @@ export interface NewSlotInput {
   startsAt: string;
   endsAt: string;
   place: string | null;
+  centreId?: string | null;
   seats: number;
 }
 
@@ -68,6 +71,8 @@ export interface LiveSlotCalendar {
   /** The week's Monday (YYYY-MM-DD). */
   from: string;
   tests: { id: string; title: string }[];
+  /** Proctoring part 5: the company's centres; a slot can be at one (never more seats than it has). */
+  centres?: { id: string; name: string; seats: number }[];
   slots: LiveSlot[];
   onWeek: (step: -1 | 1) => void;
   /** Absent: the person may look but not change (acting for someone else). */
@@ -97,12 +102,14 @@ export function weekDays(from: string, slots: LiveSlot[]): string[] {
 }
 
 /** Why a new slot cannot be saved yet, or null. */
-export function newSlotProblem(f: { examId: string | null; date: Date | null; start: string | null; end: string | null; online: boolean; place: string; seats: number | null }): string | null {
+export function newSlotProblem(f: { examId: string | null; date: Date | null; start: string | null; end: string | null; online: boolean; place: string; seats: number | null; atCentre?: boolean; centre?: { seats: number } | null }): string | null {
   if (!f.examId) return 'Choose the test.';
   if (!f.date || !f.start || !f.end) return 'Give the date, start and end.';
   if (f.end <= f.start) return 'The slot ends after it starts.';
-  if (!f.online && !f.place.trim()) return 'Name the place, or choose Online.';
+  if (f.atCentre && !f.centre) return 'Choose the centre.';
+  if (!f.online && !f.atCentre && !f.place.trim()) return 'Name the place, or choose Online.';
   if (!f.seats || f.seats < 1) return 'Give the number of seats.';
+  if (f.atCentre && f.centre && f.seats > f.centre.seats) return `This centre has ${f.centre.seats} seats, so a slot there has at most ${f.centre.seats}.`;
   return null;
 }
 
@@ -149,6 +156,8 @@ export function LiveSlotCalendarScreen({ live }: { live: LiveSlotCalendar }) {
   };
   return (
     <PrcFrame page="Slot calendar">
+      {/* Fits 1278 x 635: a busy week scrolls inside, the header stays (walk-through, part 5). */}
+      <FillPage>
       <PageHeader
         title="Slot calendar"
         description={`Week of ${dayLabel(live.from)} · each slot has the seats you set, online or at a place. Times are India time.`}
@@ -170,6 +179,7 @@ export function LiveSlotCalendarScreen({ live }: { live: LiveSlotCalendar }) {
           </>
         }
       />
+      <FillBody label="Slots">
       {live.state === 'loading' ? (
         <Skeleton />
       ) : live.state === 'error' ? (
@@ -221,6 +231,8 @@ export function LiveSlotCalendarScreen({ live }: { live: LiveSlotCalendar }) {
           )}
         </div>
       )}
+      </FillBody>
+      </FillPage>
       {slot && (
         <>
           <Dialog
@@ -318,28 +330,30 @@ export function LiveSlotCalendarScreen({ live }: { live: LiveSlotCalendar }) {
           </ConfirmDialog>
         </>
       )}
-      {live.onAdd && <AddSlotDrawer open={adding} onOpenChange={setAdding} tests={live.tests} onAdd={live.onAdd} />}
+      {live.onAdd && <AddSlotDrawer open={adding} onOpenChange={setAdding} tests={live.tests} centres={live.centres ?? []} onAdd={live.onAdd} />}
     </PrcFrame>
   );
 }
 
-function AddSlotDrawer({ open, onOpenChange, tests, onAdd }: { open: boolean; onOpenChange: (o: boolean) => void; tests: LiveSlotCalendar['tests']; onAdd: NonNullable<LiveSlotCalendar['onAdd']> }) {
+function AddSlotDrawer({ open, onOpenChange, tests, centres, onAdd }: { open: boolean; onOpenChange: (o: boolean) => void; tests: LiveSlotCalendar['tests']; centres: NonNullable<LiveSlotCalendar['centres']>; onAdd: NonNullable<LiveSlotCalendar['onAdd']> }) {
   const [examId, setExamId] = useState<string | null>(null);
   const [date, setDate] = useState<Date | null>(null);
   const [start, setStart] = useState<string | null>(null);
   const [end, setEnd] = useState<string | null>(null);
   const [online, setOnline] = useState('online');
   const [place, setPlace] = useState('');
+  const [centreId, setCentreId] = useState<string | null>(null);
   const [seats, setSeats] = useState<number | null>(30);
   const [tried, setTried] = useState(false);
   const { busy, run, error } = useRun();
   const { done } = useSay();
-  const problem = newSlotProblem({ examId, date, start, end, online: online === 'online', place, seats });
+  const centre = centres.find((c) => c.id === centreId) ?? null;
+  const problem = newSlotProblem({ examId, date, start, end, online: online === 'online', place, seats, atCentre: online === 'centre', centre });
   const save = async () => {
     setTried(true);
     if (problem || !date || !start || !end || !examId || !seats) return;
     const day = ymdOf(date);
-    const ok = await run('add', () => onAdd({ examId, startsAt: `${day}T${start}:00+05:30`, endsAt: `${day}T${end}:00+05:30`, place: online === 'online' ? null : place.trim(), seats }));
+    const ok = await run('add', () => onAdd({ examId, startsAt: `${day}T${start}:00+05:30`, endsAt: `${day}T${end}:00+05:30`, place: online === 'place' ? place.trim() : null, centreId: online === 'centre' ? centreId : null, seats }));
     if (ok) {
       done('Slot added');
       onOpenChange(false);
@@ -376,8 +390,13 @@ function AddSlotDrawer({ open, onOpenChange, tests, onAdd }: { open: boolean; on
           </FormField>
         </div>
         <FormField label="Where" required>
-          <RadioGroup aria-label="Where" value={online} onChange={setOnline} orientation="horizontal" options={[{ value: 'online', label: 'Online' }, { value: 'place', label: 'At a place' }]} />
+          <RadioGroup aria-label="Where" value={online} onChange={setOnline} orientation="horizontal" options={[{ value: 'online', label: 'Online' }, ...(centres.length ? [{ value: 'centre', label: 'At a centre' }] : []), { value: 'place', label: 'At a place' }]} />
         </FormField>
+        {online === 'centre' && (
+          <FormField label="Centre" required helper={centre ? `${centre.seats} seats` : undefined}>
+            <Select value={centreId} onChange={setCentreId} options={centres.map((c) => ({ value: c.id, label: c.name }))} searchable={centres.length > 12} />
+          </FormField>
+        )}
         {online === 'place' && (
           <FormField label="Place" required>
             <TextField value={place} onChange={setPlace} maxLength={120} placeholder="e.g. Chennai college hall" />

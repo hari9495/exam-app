@@ -17250,6 +17250,8 @@ model AssessmentSlot {
   organizationId String        @map("organization_id") @db.Uuid
   examId         String        @map("exam_id") @db.Uuid
   place          String?       @db.VarChar(120)
+  /// Part 5: at a test centre (null: online, or the one-off place).
+  centreId       String?       @map("centre_id") @db.Uuid
   startsAt       DateTime      @map("starts_at") @db.Timestamptz(3)
   endsAt         DateTime      @map("ends_at") @db.Timestamptz(3)
   seats          Int
@@ -17259,6 +17261,7 @@ model AssessmentSlot {
   createdBy      String?       @map("created_by") @db.Uuid
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   exam           Exam          @relation(fields: [examId], references: [id], onDelete: Cascade, map: "assessment_slots_exam_id_fkey")
+  centre         TestCentre?   @relation(fields: [centreId], references: [id], onDelete: SetNull, map: "assessment_slots_centre_id_fkey")
   bookings       SlotBooking[]
 
   @@index([organizationId, startsAt], map: "assessment_slots_week_idx")
@@ -17280,8 +17283,76 @@ model SlotBooking {
   endedAt        DateTime?      @map("ended_at") @db.Timestamptz(3)
   slot           AssessmentSlot @relation(fields: [slotId], references: [id], onDelete: Cascade, map: "slot_bookings_slot_id_fkey")
   invitation     Invitation     @relation(fields: [invitationId], references: [id], onDelete: Cascade, map: "slot_bookings_invitation_id_fkey")
+  checkin        SlotCheckin?
 
   @@unique([slotId, invitationId], map: "slot_bookings_slot_invitation_key")
   @@index([slotId, status], map: "slot_bookings_slot_idx")
   @@map("slot_bookings")
+}
+
+/// Proctoring part 5: a test centre, a room with internet (3198).
+model TestCentre {
+  id             String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  name           String               @db.VarChar(120)
+  address        String               @db.VarChar(500)
+  rooms          Int                  @default(1)
+  seats          Int
+  networkNotes   String?              @map("network_notes") @db.VarChar(1000)
+  archivedAt     DateTime?            @map("archived_at") @db.Timestamptz(3)
+  createdBy      String?              @map("created_by") @db.Uuid
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  invigilators   CentreInvigilator[]
+  slots          AssessmentSlot[]
+
+  @@map("test_centres")
+}
+
+/// Proctoring part 5: who may sign in to a centre's invigilator portal (3192). Removed rows end their sessions.
+model CentreInvigilator {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  centreId       String     @map("centre_id") @db.Uuid
+  name           String     @db.VarChar(120)
+  email          String     @db.VarChar(254)
+  userId         String?    @map("user_id") @db.Uuid
+  removedAt      DateTime?  @map("removed_at") @db.Timestamptz(3)
+  createdBy      String?    @map("created_by") @db.Uuid
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  centre         TestCentre @relation(fields: [centreId], references: [id], onDelete: Cascade, map: "centre_invigilators_centre_id_fkey")
+
+  @@map("centre_invigilators")
+}
+
+/// Answers 3176 and 3192: the one session table of every outside portal. kind says which (invigilator first).
+model PortalSession {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  kind           String    @db.VarChar(20)
+  subjectId      String    @map("subject_id") @db.Uuid
+  tokenHash      String    @unique(map: "portal_sessions_token_key") @map("token_hash") @db.Char(64)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([kind, subjectId], map: "portal_sessions_subject_idx")
+  @@map("portal_sessions")
+}
+
+/// Proctoring part 5: the desk check-in of one booking. No ID image (3196): seen, or admitted / refused with a reason.
+model SlotCheckin {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  bookingId      String      @unique(map: "slot_checkins_booking_key") @map("booking_id") @db.Uuid
+  status         String?     @db.VarChar(8)
+  seat           String?     @db.VarChar(12)
+  idCheck        String?     @map("id_check") @db.VarChar(10)
+  idReason       String?     @map("id_reason") @db.VarChar(500)
+  idBy           String?     @map("id_by") @db.Uuid
+  idAt           DateTime?   @map("id_at") @db.Timestamptz(3)
+  updatedBy      String?     @map("updated_by") @db.Uuid
+  updatedAt      DateTime    @default(now()) @map("updated_at") @db.Timestamptz(3)
+  booking        SlotBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade, map: "slot_checkins_booking_id_fkey")
+
+  @@map("slot_checkins")
 }

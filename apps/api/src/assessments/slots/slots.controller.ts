@@ -25,6 +25,9 @@ class NewSlotDto {
   @IsString()
   @MaxLength(120)
   place?: string;
+  @IsOptional()
+  @IsUUID()
+  centreId?: string;
   @IsInt()
   @Min(1)
   @Max(5000)

@@ -50,7 +50,7 @@ export class SlotBookingService {
 
   private async viewIn(tx: Tx, me: { id: string; organizationId: string; examId: string }, now: Date): Promise<CandidateSlots> {
     const [slots, live, maxChanges, cutoffHours] = await Promise.all([
-      tx.assessmentSlot.findMany({ where: { examId: me.examId, cancelledAt: null, startsAt: { gt: now } }, orderBy: { startsAt: 'asc' }, take: 60, select: { id: true, startsAt: true, endsAt: true, place: true, seats: true, booked: true } }),
+      tx.assessmentSlot.findMany({ where: { examId: me.examId, cancelledAt: null, startsAt: { gt: now } }, orderBy: { startsAt: 'asc' }, take: 60, select: { id: true, startsAt: true, endsAt: true, place: true, seats: true, booked: true, centre: { select: { name: true, address: true } } } }),
       liveBooking(tx, me.id),
       runnerSetting(tx, me.organizationId, 'asmt.slot_changes'),
       runnerSetting(tx, me.organizationId, 'asmt.slot_change_hours'),
@@ -58,8 +58,8 @@ export class SlotBookingService {
     const uses = slots.length > 0 || live !== null || (await tx.assessmentSlot.count({ where: { examId: me.examId, cancelledAt: null } })) > 0;
     return {
       uses,
-      booked: live ? { slotId: live.slotId, startsAt: live.slot.startsAt.toISOString(), endsAt: live.slot.endsAt.toISOString(), place: live.slot.place } : null,
-      slots: slots.map((s) => ({ id: s.id, startsAt: s.startsAt.toISOString(), endsAt: s.endsAt.toISOString(), place: s.place, left: Math.max(0, s.seats - s.booked) })),
+      booked: live ? { slotId: live.slotId, startsAt: live.slot.startsAt.toISOString(), endsAt: live.slot.endsAt.toISOString(), place: placeOf(live.slot) } : null,
+      slots: slots.map((s) => ({ id: s.id, startsAt: s.startsAt.toISOString(), endsAt: s.endsAt.toISOString(), place: placeOf(s), left: Math.max(0, s.seats - s.booked) })),
       changesLeft: Math.max(0, maxChanges - (live?.changes ?? 0)),
       maxChanges,
       cutoffHours,
@@ -111,7 +111,7 @@ export class SlotBookingService {
 }
 
 function liveBooking(tx: Tx, invitationId: string) {
-  return tx.slotBooking.findFirst({ where: { invitationId, status: 'booked' }, select: { id: true, slotId: true, changes: true, slot: { select: { startsAt: true, endsAt: true, place: true } } } });
+  return tx.slotBooking.findFirst({ where: { invitationId, status: 'booked' }, select: { id: true, slotId: true, changes: true, slot: { select: { startsAt: true, endsAt: true, place: true, centre: { select: { name: true, address: true } } } } } });
 }
 
 /**
@@ -128,3 +128,6 @@ export async function slotStartBlock(tx: Tx, examId: string, invitationId: strin
   if (now > live.slot.endsAt) return 'Your booked slot has ended. Contact the recruiter if you still want to take the test.';
   return null;
 }
+
+/** Part 5: a slot at a centre shows the centre and its address to the candidate. */
+const placeOf = (s: { place: string | null; centre: { name: string; address: string } | null }) => (s.centre ? `${s.centre.name}, ${s.centre.address}` : s.place);

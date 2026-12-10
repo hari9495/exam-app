@@ -19,7 +19,7 @@ export default function YxSlotCalendarPage() {
   const perms = useYxPermissions();
   const { impersonating, actingSuperAdmin } = useAuth();
   const [from, setFrom] = useState(() => mondayOf(new Date()));
-  const q = useApi<{ from: string; tests: { id: string; title: string }[]; slots: LiveSlot[] }>(`/asmt/slots?from=${from}`);
+  const q = useApi<{ from: string; tests: { id: string; title: string }[]; centres: { id: string; name: string; seats: number }[]; slots: LiveSlot[] }>(`/asmt/slots?from=${from}`);
   const write = useApiWrite();
   const can = (perms.has('asmt.test.manage') || perms.has('exam:manage')) && !impersonating && !actingSuperAdmin;
   const post = (path: string, body: unknown) => write('POST', path, body).then(() => undefined);
@@ -30,6 +30,7 @@ export default function YxSlotCalendarPage() {
         onRetry: () => void q.refetch(),
         from,
         tests: q.data?.tests ?? [],
+        centres: q.data?.centres ?? [],
         slots: q.data?.slots ?? [],
         onWeek: (step) => setFrom((f) => addWeeks(f, step)),
         ...(can
