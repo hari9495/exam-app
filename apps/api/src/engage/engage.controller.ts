@@ -295,6 +295,15 @@ export class SurveysController {
     return this.surveys.options(ctx);
   }
 
+  // ENG-04 audience: how many people the chosen locations, departments and groups reach today.
+  @Post('reach')
+  @HttpCode(200)
+  @RequirePermissions('engage.survey.manage')
+  async reach(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: AudienceDto) {
+    await this.gate(req);
+    return this.surveys.reach(ctx, dto);
+  }
+
   @Post()
   @RequirePermissions('engage.survey.manage')
   async create(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: SurveyDto) {
