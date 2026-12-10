@@ -750,7 +750,12 @@ describe('Payroll batch 5g (off-cycle, arrears, F&F)', () => {
     expect(waived.items.some((i: { componentCode: string }) => i.componentCode === 'notice_recovery')).toBe(false);
     // The payslip still recovers the waived notice: it is no longer current until the run is calculated again.
     expect(waived.salary).toBeNull();
-    const extra = waived.items.filter((i: { componentCode: string }) => i.componentCode === 'fnf_recovery');
+    // Worked out again (as when the exit inputs get a new revision): the notice stays waived, the LC-06/07 lines come in.
+    await scoped((tx) => tx.fnfSettlement.update({ where: { id }, data: { inputRevision: 0 } }));
+    await fnf.fromInputs(org.A.id, waived.exitCaseId);
+    const again = (await api('payAdmin', 'get', `/payroll/fnf/${id}`).expect(200)).body;
+    expect(again.items.some((i: { componentCode: string }) => i.componentCode === 'notice_recovery')).toBe(false);
+    const extra = again.items.filter((i: { componentCode: string }) => i.componentCode === 'fnf_recovery');
     expect(extra.map((i: { label: string }) => i.label).sort()).toEqual([expect.stringMatching(/^Casual leave: 2\.00 days taken beyond the balance at ₹[\d.]+ a day\.$/), expect.stringMatching(/^Training bond: Food safety lead auditor \(left within 12 months/)]);
     const bond = extra.find((i: { label: string }) => i.label.startsWith('Training bond'));
     expect(bond.held).toBe('HR confirms or waives the training bond recovery.');
