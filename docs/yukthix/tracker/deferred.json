@@ -167,8 +167,8 @@
   "source": "step0-postgres",
   "date": "2026-10-05",
   "item": "Moving existing production data from SQL Server to PostgreSQL (export, load, cutover) is not covered. The README deploy notes cover a fresh PostgreSQL database only.",
-  "status": "Open",
-  "note": "Triaged 10 Dec 2026 (W-013): Founder decision (W-013 report): is there production data on the old SQL Server product to move? Recommended: no migration tool unless live customers exist; start PostgreSQL fresh (README Database)."
+  "status": "Accepted (won't do)",
+  "note": "Founder answer 3224 (10 Dec 2026): no import tool for data from the old SQL Server product unless a live customer needs it; YukthiX starts fresh on PostgreSQL."
  },
  {
   "id": "D-020",
@@ -527,8 +527,8 @@
   "source": "login:1a-sessions",
   "date": "2026-10-06",
   "item": "Bot challenge on public login/OTP pages under attack (YX-IAM-07): needs a CAPTCHA/Turnstile provider decision and a frontend change; not in Part 1a's list.",
-  "status": "Open",
-  "note": "Triaged 10 Dec 2026 (W-013): Founder decision (W-013 report): switch on the bot challenge? Built (auth/bot-challenge.ts, Cloudflare Turnstile), inert until TURNSTILE_SECRET_KEY is set. Recommended: yes, set the keys at go-live."
+  "status": "Done",
+  "note": "Founder answer 3223 (10 Dec 2026): Cloudflare Turnstile, already built (apps/api/src/auth/bot-challenge.ts), is switched on at go-live by setting its keys in server config; off until then. Go-live step, no code left."
  },
  {
   "id": "D-060",
@@ -617,8 +617,8 @@
   "source": "login:1b-passwords-policy",
   "date": "2026-10-06",
   "item": "An option for a company to include the mobile app or the candidate/external portals in its IP allow-lists. They are exempt for now: no mobile client exists yet to tell apart from the web, and the portals do not use staff tokens.",
-  "status": "Open",
-  "note": "Triaged 10 Dec 2026 (W-013): Founder decision (W-013 report): should IP allow-lists cover the mobile app and candidate/external portals? Recommended: keep them exempt until a native mobile app exists."
+  "status": "Accepted (won't do)",
+  "note": "Founder answer 3225 (10 Dec 2026): company IP allow-lists do not apply to candidates and outside portals, nor to a phone app until one exists."
  },
  {
   "id": "D-070",
@@ -680,8 +680,8 @@
   "source": "login:1c-mfa",
   "date": "2026-10-06",
   "item": "SSO sessions do not count as AAL2 even when the identity provider enforces MFA; such users still need a YukthiX factor. Reading the provider's MFA claim belongs with the Google/Entra OIDC part.",
-  "status": "Open",
-  "note": "Triaged 10 Dec 2026 (W-013): Founder decision (W-013 report): count an SSO sign-in as AAL2 when the IdP says it did MFA? Recommended: no for now; keep a YukthiX factor (no amr/acr reading in auth/sso)."
+  "status": "Accepted (won't do)",
+  "note": "Founder answer 3226 (10 Dec 2026): a company's own single sign-on does not count as the second sign-in step yet (the provider's MFA claim is not trusted); a YukthiX factor is still required."
  },
  {
   "id": "D-077",
@@ -734,8 +734,8 @@
   "source": "login:1d-otp",
   "date": "2026-10-06",
   "item": "Admins cannot set a mobile number for field staff; only the person can verify their own, after signing in by email code or password. Reason: a number entered by someone else is not proven to belong to the person. Add an admin flow that sends the employee a verification code if it is wanted.",
-  "status": "Open",
-  "note": "Triaged 10 Dec 2026 (W-013): Founder decision (W-013 report): may HR set a field worker's mobile number? Recommended: yes, but it is used for sign-in only after the person confirms it by code."
+  "status": "Not started",
+  "note": "Founder answer 3227 (10 Dec 2026): HR can set a field worker's mobile number; it is used for sign-in only after the person confirms it with a one-time code. The safe half is already enforced: sign-in by mobile requires users.mobile_verified_at (auth.service.ts), and the only writer of users.mobile_number is the person's own code check (mfa.service.ts). Still to build: the HR screen and endpoint that enter the number and send the person the confirmation code."
  },
  {
   "id": "D-083",
@@ -896,8 +896,8 @@
   "source": "login:fix-review",
   "date": "2026-10-06",
   "item": "The CAPTCHA soft lock suggested in the review was not built. The device-trusted soft lock covers the denial-of-service case; the Turnstile check is optional, off until its keys are set, lets attempts through if Cloudflare is unreachable, and is not on forgot-password.",
-  "status": "Open",
-  "note": "Triaged 10 Dec 2026 (W-013): Founder decision (W-013 report): same as D-059 (Turnstile built, needs keys). Recommended: set the keys at go-live."
+  "status": "Done",
+  "note": "Founder answer 3223 (10 Dec 2026): the Turnstile check (apps/api/src/auth/bot-challenge.ts) is the bot check; it is switched on at go-live by setting its keys in server config. No CAPTCHA soft lock is added."
  },
  {
   "id": "D-101",
