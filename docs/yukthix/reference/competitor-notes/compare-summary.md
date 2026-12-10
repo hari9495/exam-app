@@ -1376,3 +1376,6 @@ Design note: `proctoring-design.md` (docs/yukthix-portals-design). 10 answers we
 3225. D-069: company IP allow-lists do not apply to candidates and outside portals, nor to a phone app until one exists.
 3226. D-076: a company's own single sign-on does not count as the second sign-in step yet (the provider's MFA claim is not trusted); a YukthiX factor is still required.
 3227. D-082: HR can set a field worker's mobile number; it is used for sign-in only after the person confirms it with a one-time code.
+3228. SECOPS-07: technical system logs (system_events) are kept 1 year, then deleted (was 30 days).
+3229. SECOPS-06: the outside penetration test stays on the go-live list; when to do it is decided later.
+3230. SEC-28: builders build the legal-documents mechanism (versioned texts, acceptance, re-acceptance after a material change) with marked placeholder texts; the lawyer writes the real texts (founder to-do).
