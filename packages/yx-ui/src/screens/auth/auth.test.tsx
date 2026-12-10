@@ -576,6 +576,26 @@ describe('MeSecurityScreen', () => {
     expect(onVerifyMobile).toHaveBeenCalledWith('112233');
   });
 
+  it('confirms the number HR set with the texted code, or texts it again (answer 3227)', async () => {
+    const onConfirmPendingMobile = vi.fn().mockRejectedValueOnce(new Error('That code is not right or has expired. Ask for a new one.')).mockResolvedValue(undefined);
+    const onResendPendingMobile = vi.fn().mockResolvedValue(undefined);
+    render(<Me mfa={{ ...MFA_ENROLLED, mobileNumber: null, pendingMobileNumber: '+919845012345' }} onConfirmPendingMobile={onConfirmPendingMobile} onResendPendingMobile={onResendPendingMobile} />);
+    expect(screen.getByRole('status')).toHaveTextContent(/HR added .*98450 12345.* It is not used until you do/);
+    // Negative: pressed too early it asks for the code; a wrong code shows the refusal and nothing is confirmed.
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm number' }));
+    expect(await screen.findByText('Enter the 6-digit code from the text.')).toBeInTheDocument();
+    expect(onConfirmPendingMobile).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByLabelText(/Code from the text/), '000000');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm number' }));
+    expect(await screen.findByText(/not right or has expired/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Text the code again' }));
+    expect(onResendPendingMobile).toHaveBeenCalled();
+    await userEvent.clear(screen.getByLabelText(/Code from the text/));
+    await userEvent.type(screen.getByLabelText(/Code from the text/), '112233');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm number' }));
+    expect(onConfirmPendingMobile).toHaveBeenLastCalledWith('112233');
+  });
+
   it('has loading and error states', () => {
     const { rerender } = render(<Me state="error" onRetry={vi.fn()} />);
     expect(screen.getByText("We couldn't load your security settings.")).toBeInTheDocument();

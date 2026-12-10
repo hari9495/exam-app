@@ -21,6 +21,8 @@ export interface MfaStatus {
   allowedFactors: string[];
   /** Verified mobile number (E.164), or null. */
   mobileNumber: string | null;
+  /** Answer 3227: a number HR set for sign-in, waiting for this person's code (E.164), or null. */
+  pendingMobileNumber?: string | null;
 }
 
 export interface SessionRow {

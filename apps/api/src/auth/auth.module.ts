@@ -77,6 +77,6 @@ function createTxtResolver() {
     CredentialThrottlerGuard,
   ],
   controllers: [AuthController, SamlController, SsoController, SessionsController, SecurityPolicyController, MfaController, OtpController, IdentityProvidersController, SocialController],
-  exports: [AuthService, IdentityProvidersService, SessionsService, OtpService, SignInHistoryRetentionService],
+  exports: [AuthService, IdentityProvidersService, SessionsService, OtpService, SignInHistoryRetentionService, MfaService],
 })
 export class AuthModule {}

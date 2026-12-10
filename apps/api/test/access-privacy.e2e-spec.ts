@@ -9,6 +9,10 @@ import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
 import { addDays, todayIst } from '../src/org-structure/org-validation';
 import { markSteppedUp } from './fixtures/step-up';
+import { devSmsSink } from '../src/sms/providers';
+import Redis from 'ioredis';
+import { createHash } from 'crypto';
+import { invalidateTenantSecurityPolicy } from '@exam-platform/shared';
 
 // Step 2d, access, visibility and privacy, end to end against the real database (forced RLS, app role):
 // scoped role grants and templates (P02 §4.2–4.3, YX-SEC-02/03/18), the record scope engine on every people and
@@ -223,6 +227,7 @@ describe('Access, visibility and privacy (P02 §4.2–4.6; R1)', () => {
       .forTenant(SUPER, async (tx) => {
         await tx.refreshToken.deleteMany({ where: { userId: { in: Object.values(users) } } });
         await tx.session.deleteMany({ where: { userId: { in: Object.values(users) } } });
+        await tx.tenantSecurityPolicy.deleteMany({ where: { organizationId: { in: [org.A.id, org.B.id] } } });
         await tx.organization.deleteMany({ where: { id: { in: [org.A.id, org.B.id] } } });
         await tx.user.deleteMany({ where: { id: { in: Object.values(users) } } });
       })
@@ -1042,6 +1047,72 @@ ${await codeOf(ids.lakshmi)},KFPL,redesignation,${addDays(today, 16)},Title,AN
       await api('adminA', 'delete', `/org/settings/${set.id}`).expect(204);
       await up('adminA');
       await api('adminA', 'post', `/access/grants/${g.id}/revoke`).send({ reason: 'Test over' }).expect(201);
+    });
+
+    // Answer 3227 (D-082): HR sets a field worker's mobile for sign-in; it waits until the person confirms its code.
+    it('HR sets a mobile for sign-in; it signs in only after the person confirms the code (answer 3227)', async () => {
+      const seed = Number.parseInt(runId.slice(0, 6), 16) % 900_000;
+      const num = (n: number) => `+9197${String(seed + n * 1000).padStart(8, '0')}`;
+      const codeTo = async (to: string) => {
+        for (let i = 0; i < 50; i++) {
+          const m = [...devSmsSink.sent].reverse().find((x) => x.to === to);
+          if (m) return m.text.slice(0, 6);
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        throw new Error(`no text to ${to}`);
+      };
+      const set = (who: Who, mobileNumber: string) => api(who, 'post', `/people/employees/${ids.imran}/sign-in-mobile`).send({ mobileNumber });
+      const imranUser = () => tenantPrisma.forTenant(SUPER, (tx) => tx.user.findUniqueOrThrow({ where: { id: users.imranU }, select: { mobileNumber: true, mobileVerifiedAt: true, pendingMobileNumber: true } }));
+      await tenantPrisma.forTenant(SUPER, (tx) => tx.tenantSecurityPolicy.upsert({ where: { organizationId: org.A.id }, create: { organizationId: org.A.id, otpSignInChannels: ['sms'] }, update: { otpSignInChannels: ['sms'] } }));
+      invalidateTenantSecurityPolicy(org.A.id);
+      const smsSignIn = async (identifier: string) => {
+        // Each check starts clean: the resend cooldown for this sign-in would otherwise refuse the second start (429).
+        const id = createHash('sha256').update(`signin ${org.A.slug} ${identifier}`).digest('hex');
+        const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379');
+        await redis.del(`auth:otp:cool:${id}`, `auth:otp:sends:${id}`);
+        redis.disconnect();
+        const before = devSmsSink.sent.length;
+        await request(server()).post('/api/v1/auth/otp/start').send({ organizationSlug: org.A.slug, identifier, channel: 'sms' }).expect(200);
+        await new Promise((r) => setTimeout(r, 500));
+        return devSmsSink.sent.slice(before).some((m) => m.to === identifier);
+      };
+
+      // Negative: no permission (403), another company (404), a bad number (400), a number confirmed by someone else here (409).
+      await set('lakshmiU', num(1)).expect(403);
+      await set('adminB', num(1)).expect(404);
+      await set('hrAll', 'call me').expect(400);
+      await tenantPrisma.forTenant(SUPER, (tx) => tx.user.update({ where: { id: users.divyaU }, data: { mobileNumber: num(2), mobileVerifiedAt: new Date() } }));
+      expect((await set('hrAll', num(2)).expect(409)).body.message).toMatch(/already confirmed for sign-in by another person/);
+
+      // Positive: HR sets it; it waits, a code goes to it, it is audited (masked) and the person is told.
+      sent.length = 0;
+      expect((await set('hrAll', num(1)).expect(200)).body).toMatchObject({ pendingMobileNumber: num(1) });
+      const first = await codeTo(num(1));
+      expect(await imranUser()).toMatchObject({ mobileNumber: null, mobileVerifiedAt: null, pendingMobileNumber: num(1) });
+      const [row] = (await auditRows('user.mobile_set_for_sign_in')).slice(-1);
+      expect(row).toMatchObject({ actor: users.hrAll, entityId: users.imranU });
+      expect(JSON.stringify(row!.metadata)).not.toContain(num(1));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(sent.some((m) => m.to === `imran-${runId}@acc.test` && /mobile number was added/.test(m.subject))).toBe(true);
+      // HR sees it waiting; the manager does not see it at all.
+      expect((await api('hrAll', 'get', `/people/employees/${ids.imran}/profile`).expect(200)).body.signInMobile).toMatchObject({ confirmed: null, pending: num(1) });
+      expect((await api('lakshmiU', 'get', `/people/employees/${ids.imran}/profile`).expect(200)).body.signInMobile).toBeNull();
+      // Rate-limited: HR cannot text it again at once, nor can the person.
+      await set('hrAll', num(1)).expect(429);
+      await api('imranU', 'post', '/auth/otp/mobile/pending/resend').send({}).expect(429);
+
+      // Negative: the waiting number does not sign in (nothing is texted, exactly like an unknown number).
+      expect(await smsSignIn(num(1))).toBe(false);
+      // Negative: a wrong code does not confirm; someone else cannot confirm it for the person.
+      await api('imranU', 'post', '/auth/otp/mobile/pending/verify').send({ code: first === '000000' ? '111111' : '000000' }).expect(400);
+      await api('arjunU', 'post', '/auth/otp/mobile/pending/verify').send({ code: first }).expect(404);
+      // Positive: the person confirms with the code; it becomes the sign-in number and signs in by text.
+      expect((await api('imranU', 'post', '/auth/otp/mobile/pending/verify').send({ code: first }).expect(200)).body).toEqual({ mobileNumber: num(1) });
+      expect(await imranUser()).toMatchObject({ mobileNumber: num(1), pendingMobileNumber: null });
+      expect((await imranUser()).mobileVerifiedAt).not.toBeNull();
+      expect(await smsSignIn(num(1))).toBe(true);
+      // Setting the same confirmed number again is refused.
+      await set('hrAll', num(1)).expect(400);
     });
 
     it('the org chart on a past date: everyone who may open the chart (founder 20 Oct 2026), only their scope (YX-SEC-05)', async () => {

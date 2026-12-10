@@ -154,6 +154,8 @@ export interface ProfileView {
   identity: IdentityView | null;
   /** Internal class: the work phone. */
   work?: { phone: string | null; email?: string | null } | null;
+  /** Answer 3227: for HR who may set it, the confirmed sign-in mobile and one waiting for the person's code. */
+  signInMobile?: { confirmed: string | null; pending: string | null; pendingSince?: string | null } | null;
   /** T2-F 87: the person's own About me (null: none written); undefined from older servers. */
   aboutMe?: string | null;
   /** Internal: the birthday as MM-DD (null when hidden or unknown). */
