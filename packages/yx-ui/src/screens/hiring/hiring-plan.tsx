@@ -2979,6 +2979,7 @@ export function RecruitingCostsScreen({ rows, hires, state = 'ready', addOpen = 
   const add = () => (live ? openSheet(null) : setOpen(true));
   return (
     <HireFrame active="Recruiting costs">
+      <FillPage>
       <PageHeader title="Recruiting costs" description="Costs behind cost per hire. Referral bonuses post from payroll and assessment costs from the test settings, so they're never entered twice." actions={<Button variant="primary" icon={Plus} onClick={add}>Add cost</Button>} />
       <SummaryTiles
         label={`Cost summary, ${live?.quarter.label ?? 'Jul–Sep 2026'}`}
@@ -3015,6 +3016,7 @@ export function RecruitingCostsScreen({ rows, hires, state = 'ready', addOpen = 
         empty={<EmptyState title="No recruiting costs this quarter." description="Add job-board fees, agency fees and events here." action={<Button variant="primary" icon={Plus} onClick={add}>Add cost</Button>} />}
         onExport={() => live?.onExport(list.rows)}
       />
+      </FillPage>
       <Drawer
         open={open}
         onOpenChange={setOpen}
@@ -3147,6 +3149,7 @@ export function AllReferralsScreen({ rows, state = 'ready', confirmId = null, un
   const due = rows.filter((r) => r.bonus === 'due');
   return (
     <HireFrame active="Candidates & talent CRM">
+      <FillPage>
       <PageHeader title="All referrals" description="Everyone referred, by whom, and where each bonus stands. Marking a bonus paid sends it to payroll; it shows in Recruiting costs once that payroll run is approved." />
       <SummaryTiles
         label="Referral bonuses"
@@ -3180,6 +3183,7 @@ export function AllReferralsScreen({ rows, state = 'ready', confirmId = null, un
         }
         empty={<EmptyState title="No referrals yet." description="When employees refer people from Hiring › Referrals, they show here." />}
       />
+      </FillPage>
       {paying && (
         <ConfirmDialog
           open

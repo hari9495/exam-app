@@ -2,15 +2,15 @@ import type { ReactNode } from 'react';
 import { Badge, type BadgeTone } from '../../../components/display';
 import { ErrorState, NoAccessState, Skeleton } from '../../../components/feedback';
 import { NoRecordState } from '../time-kit';
-import { PageHeader } from '../../../components/shell';
+import { FillBody, PageHeader } from '../../../components/shell';
 import { useYxT } from '../../../i18n';
 import type { DayStatus, LeaveStatus, LoadState } from './types';
 
 // Small shared pieces of the wired time screens: the page frame with its load states, and plain-English labels.
 
-export function LivePage({ title, description, facts, actions, state, onRetry, what, grantedBy = 'HR', children }: { title: ReactNode; description?: ReactNode; /** The header's facts line (counts), as the designed PageHeader shows it. */ facts?: ReactNode; actions?: ReactNode; state: LoadState; onRetry?: () => void; what: string; grantedBy?: string; children: ReactNode }) {
+export function LivePage({ title, description, facts, actions, state, onRetry, what, grantedBy = 'HR', fill, children }: { title: ReactNode; description?: ReactNode; /** The header's facts line (counts), as the designed PageHeader shows it. */ facts?: ReactNode; actions?: ReactNode; state: LoadState; onRetry?: () => void; what: string; grantedBy?: string; /** FillPage: the header stays and the content scrolls inside (fits 1278 x 635). */ fill?: boolean; children: ReactNode }) {
   return (
-    <div className="yx-auth__page yx-tim-live">
+    <div className={fill ? 'yx-auth__page yx-tim-live yx-fill' : 'yx-auth__page yx-tim-live'}>
       <PageHeader title={title} description={description} facts={state === 'ready' ? facts : undefined} actions={state === 'ready' ? actions : undefined} />
       {state === 'loading' && (
         <div className="yx-tim-stack" role="status" aria-busy="true" aria-label={`Loading ${what}`}>
@@ -21,7 +21,7 @@ export function LivePage({ title, description, facts, actions, state, onRetry, w
       {state === 'error' && <ErrorState title={`We couldn't load ${what}.`} description="Nothing has changed. Try again in a moment." onRetry={onRetry} />}
       {state === 'no-access' && <NoAccessState grantedBy={grantedBy} what={what} />}
       {state === 'no-record' && <NoRecordState />}
-      {state === 'ready' && <div className="yx-tim-stack">{children}</div>}
+      {state === 'ready' && (fill ? <FillBody label={typeof title === 'string' ? title : what}>{children}</FillBody> : <div className="yx-tim-stack">{children}</div>)}
     </div>
   );
 }

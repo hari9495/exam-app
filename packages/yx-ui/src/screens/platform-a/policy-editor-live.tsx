@@ -9,7 +9,7 @@ import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, Workflow } from 'lucide-react
 import { Button, IconButton, Link } from '../../components/button';
 import { Badge } from '../../components/display';
 import { Drawer } from '../../components/drawer';
-import { Card, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, FillBody, FillPage, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState } from '../../components/feedback';
 import { FormField, useTooEarly } from '../../components/field';
 import { TextArea, TextField } from '../../components/inputs';
@@ -42,7 +42,7 @@ export function LivePolicyEditorScreen({ live }: { live: LivePolicyEditor }) {
   if (live.state === 'error') return <ErrorState title="We couldn't load the approval policies." description="Retry in a moment. Nothing has changed." onRetry={live.onRetry} />;
   const row = types.find((t) => t.key === type);
   return (
-    <div className="yx-plt-stack">
+    <FillPage>
       <PageHeader
         title={live.only ? 'Hiring approvals' : 'Approval policies'}
         description={`Who approves each request type. Reminders after ${live.remindHours} hours, escalation to their manager after ${live.escalateHours} hours (Settings › Approvals). Changes apply to new requests only.`}
@@ -54,10 +54,12 @@ export function LivePolicyEditorScreen({ live }: { live: LivePolicyEditor }) {
           </>
         }
       />
-      {live.move && <MoveCard move={live.move} canEdit={live.canEdit} />}
-      {live.state === 'loading' && <p className="yx-plt-muted">Loading…</p>}
-      {row && <TypeEditor key={`${row.key}:${row.version}`} live={live} row={row} />}
-    </div>
+      <FillBody label={live.only ? 'Hiring approvals' : 'Approval policies'}>
+        {live.move && <MoveCard move={live.move} canEdit={live.canEdit} />}
+        {live.state === 'loading' && <p className="yx-plt-muted">Loading…</p>}
+        {row && <TypeEditor key={`${row.key}:${row.version}`} live={live} row={row} />}
+      </FillBody>
+    </FillPage>
   );
 }
 
