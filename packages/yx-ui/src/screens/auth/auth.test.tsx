@@ -712,9 +712,11 @@ function Settings(over: Partial<SecuritySettingsScreenProps>) {
 describe('SecuritySettingsScreen', () => {
   it('shows the YukthiX minimum next to each limit', () => {
     render(<Settings />);
-    expect(screen.getByText('Minimum allowed: people in sensitive roles.')).toBeInTheDocument();
-    expect(screen.getByText(/Minimum allowed: 12 characters/)).toBeInTheDocument();
-    expect(screen.getByText(/maximum allowed: 12 hours/)).toBeInTheDocument();
+    expect(screen.getByText('YukthiX minimum: people in sensitive roles.')).toBeInTheDocument();
+    expect(screen.getByText(/YukthiX minimum: 12 characters/)).toBeInTheDocument();
+    expect(screen.getByText(/YukthiX maximum: 12 hours/)).toBeInTheDocument();
+    // Negative: the older wording is gone everywhere on the page (W-013 F-1).
+    expect(screen.queryByText(/Minimum allowed|maximum allowed/)).toBeNull();
     expect(screen.getByText(/Allowed: 5 minutes to 8 hours/)).toBeInTheDocument();
     expect(screen.getByText(/YukthiX minimum: lock by the 10th wrong try\. Allowed: 3 to 10\./)).toBeInTheDocument();
     expect(screen.getByText(/YukthiX minimum: 15 minutes\. Allowed: 15 minutes to 24 hours\./)).toBeInTheDocument();
