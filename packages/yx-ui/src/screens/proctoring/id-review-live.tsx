@@ -28,6 +28,8 @@ export interface LiveIdReviewItem {
   proposal?: { by: string; reason: string; mine: boolean } | null;
   /** Answer 3222: a transient ID photo from the phone check-in, while the check is open; never stored. */
   photo?: string | null;
+  /** manual (the candidate asked) or phone (the phone check-in, answer 3221: it may be asked again). */
+  source?: string;
 }
 
 export interface LiveIdReview {
@@ -39,6 +41,8 @@ export interface LiveIdReview {
   onPropose?: (id: string, reason: string) => Promise<void>;
   onConfirm?: (id: string) => Promise<void>;
   onSendBack?: (id: string, reason: string) => Promise<void>;
+  /** Answer 3221: a phone check-in whose photos can't be judged goes back to the candidate to take again. */
+  onAskAgain?: (id: string, reason: string) => Promise<void>;
 }
 
 const at = (iso: string) => `${formatDate(new Date(iso))}, ${timeOf(new Date(iso))}`;
@@ -108,6 +112,11 @@ export function LiveIdReviewQueueScreen({ live }: { live: LiveIdReview }) {
                       <TextArea value={reason} onChange={setReason} rows={2} placeholder="What you checked" />
                     </FormField>
                     <div className="yx-prc-row">
+                      {live.onAskAgain && item.source === 'phone' && (
+                        <Button disabled={short} loading={busy === 'again'} onClick={() => act('again', () => live.onAskAgain!(item.id, reason.trim()), 'Asked to take the photos again')}>
+                          Ask again
+                        </Button>
+                      )}
                       {live.onPropose && (
                         <Button disabled={short} loading={busy === 'propose'} onClick={() => act('propose', () => live.onPropose!(item.id, reason.trim()), 'Refusal proposed: a second reviewer decides')}>
                           Propose refusal

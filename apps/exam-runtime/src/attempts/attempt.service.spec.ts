@@ -41,6 +41,8 @@ const withNotice = <T,>(tx: T): T => {
   // The consent notice is made under the company's notice lock (an advisory lock).
   if (!('$executeRaw' in t)) t.$executeRaw = jest.fn().mockResolvedValue(1);
   if (!('organization' in t)) t.organization = { findUnique: jest.fn().mockResolvedValue(null) };
+  // Answer 3221: no company ID check setting unless a test gives one.
+  if (!('setting' in t)) t.setting = { findFirst: jest.fn().mockResolvedValue(null) };
   return tx;
 };
 

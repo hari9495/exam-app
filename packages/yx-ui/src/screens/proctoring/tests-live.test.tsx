@@ -460,8 +460,10 @@ describe('PRC-04 per-test settings, Unpublish and Archive (answer 3218, W-022c)'
     const strikes = within(box).getByRole('textbox', { name: /Strikes before the attempt ends/ });
     await ue.clear(strikes);
     await ue.type(strikes, '1');
+    // Answer 3221: the phone ID check is this test's own choice (here: checked by a person).
+    await ue.click(within(box).getByRole('radio', { name: 'Checked by a person' }));
     await ue.click(within(box).getByRole('button', { name: 'Save' }));
-    expect(onSaveSettings).toHaveBeenCalledWith({ allowedIpRange: '203.0.113.0/24', lockdownRequired: true, faceVerificationEnabled: true, faceEnrolmentPolicy: 'retry_then_allow', proctoringStrikeLimit: 1 });
+    expect(onSaveSettings).toHaveBeenCalledWith({ allowedIpRange: '203.0.113.0/24', lockdownRequired: true, faceVerificationEnabled: true, faceEnrolmentPolicy: 'retry_then_allow', proctoringStrikeLimit: 1, idCheck: 'person' });
     unmount();
     wrap(<TestBuilderScreen live={liveBuilder({ test: withSettings({ proctoringMode: 'open' }), onSaveSettings })} />);
     await toStep(/^Proctoring/);

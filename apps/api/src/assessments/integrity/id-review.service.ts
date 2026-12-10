@@ -20,7 +20,7 @@ export interface TransientIdPhotos {
 export const ID_PHOTOS = Symbol('ID_PHOTOS');
 
 /** Why a check is in the queue, by its source (the phone check-in adds its own). */
-const SOURCE_REASON: Record<string, string> = { manual: 'Asked for a manual identity check' };
+const SOURCE_REASON: Record<string, string> = { manual: 'Asked for a manual identity check', phone: 'Phone check-in: photo ID and selfie' };
 
 export interface IdReviewView {
   id: string;
@@ -84,6 +84,17 @@ export class IdReviewService {
     );
   }
 
+  /** Answer 3221: a phone check whose photos can't be judged goes back to the candidate to take them again. */
+  async askAgain(ctx: TenantContext, userId: string, id: string, reason: string) {
+    const why = reasonOf(reason);
+    const r = await this.tenantPrisma.forTenant(ctx, (tx) => tx.idReview.findUnique({ where: { id }, select: { source: true } }));
+    if (!r) throw new NotFoundException('This ID check was not found.');
+    if (r.source !== 'phone') throw new BadRequestException('Only a phone check-in can be asked again.');
+    return this.step(ctx, id, 'pending', { status: 'retake', reason: why }, (tx) =>
+      AuditService.recordIn(tx, ctx, { actorUserId: userId, action: 'asmt.id_review.asked_again', entityType: 'id_review', entityId: id, metadata: { reason: why } }),
+    );
+  }
+
   async proposeRefusal(ctx: TenantContext, userId: string, id: string, reason: string) {
     const why = reasonOf(reason);
     return this.step(ctx, id, 'pending', { status: 'refusal_proposed', proposedBy: userId, proposedAt: new Date(), proposedReason: why }, (tx) =>
@@ -124,7 +135,7 @@ export class IdReviewService {
       return { status: data.status as string };
     });
     // Answer 3222: a decided check keeps no photo (a proposal is not a decision; send back keeps it open).
-    if (data.status === 'cleared' || data.status === 'refused') await this.photos?.drop(ctx, id);
+    if (data.status === 'cleared' || data.status === 'refused' || data.status === 'retake') await this.photos?.drop(ctx, id);
     return out;
   }
 }

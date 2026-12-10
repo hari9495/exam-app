@@ -95,6 +95,8 @@ export interface TestSettings {
   facePolicy: 'allow_unenrolled' | 'retry_then_allow' | 'require_enrolment' | string;
   /** Strikes before the attempt is ended (1–10). */
   strikeLimit: number;
+  /** Answer 3221: the phone check-in's ID check for this test; null follows the company setting. */
+  idCheck?: 'off' | 'person' | 'required' | null;
   /** The company's time zone (its locations' setting; India default Asia/Kolkata): the window is entered and shown in it. */
   timeZone?: string;
 }
@@ -113,6 +115,7 @@ export interface TestSettingsInput {
   faceVerificationEnabled?: boolean;
   faceEnrolmentPolicy?: string;
   proctoringStrikeLimit?: number;
+  idCheck?: 'off' | 'person' | 'required' | null;
 }
 
 /** Answer 2284: a bank question as the picker shows it (never its answer key). */
@@ -290,7 +293,7 @@ function TestSettingsFields({ part, s, locked, open, busy, onSave }: { part: 'ti
       if (v.window && (!start || !end || end <= start)) return;
       onSave({ schedulingEnabled: Boolean(v.window), ...(v.window ? { availabilityWindowStart: start!.toISOString(), availabilityWindowEnd: end!.toISOString() } : {}), randomizeOrder: v.shuffle }, 'Timing saved');
     } else if (part === 'scoring') onSave({ resultsReleaseMode: v.releaseMode, feedbackVisibility: v.feedback, certificatesEnabled: v.certificate }, 'Results settings saved');
-    else onSave({ allowedIpRange: (v.ipRange ?? '').trim(), lockdownRequired: v.safeExamBrowser, faceVerificationEnabled: v.faceCheck, faceEnrolmentPolicy: v.facePolicy, proctoringStrikeLimit: v.strikeLimit }, 'Proctoring settings saved');
+    else onSave({ allowedIpRange: (v.ipRange ?? '').trim(), lockdownRequired: v.safeExamBrowser, faceVerificationEnabled: v.faceCheck, faceEnrolmentPolicy: v.facePolicy, proctoringStrikeLimit: v.strikeLimit, idCheck: v.idCheck ?? null }, 'Proctoring settings saved');
   };
   const button = !locked && (
     <div className="yx-prc-row">
@@ -357,6 +360,20 @@ function TestSettingsFields({ part, s, locked, open, busy, onSave }: { part: 'ti
           <Select value={v.facePolicy} disabled={locked} onChange={(f) => f && setV({ ...v, facePolicy: f })} options={FACE_POLICY} />
         </FormField>
       )}
+      <FormField label="ID check by phone" helper="The candidate's phone takes a selfie, both sides of a photo ID and 4 room photos; a person checks the ID. The ID photo is never kept.">
+        <Segment
+          label="ID check by phone"
+          value={v.idCheck ?? 'company'}
+          disabled={locked}
+          onChange={(m) => setV({ ...v, idCheck: m === 'company' ? null : (m as 'off' | 'person' | 'required') })}
+          options={[
+            { value: 'company', label: 'Company default' },
+            { value: 'off', label: 'None' },
+            { value: 'person', label: 'Checked by a person' },
+            { value: 'required', label: 'Required before start' },
+          ]}
+        />
+      </FormField>
       {button}
     </section>
   );

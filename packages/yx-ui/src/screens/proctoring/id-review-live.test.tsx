@@ -58,6 +58,20 @@ describe('PRC-24 ID review queue (live, part 3)', () => {
     expect(screen.getByRole('img', { name: 'ID photo (deleted when you decide)' })).toBeTruthy();
   });
 
+  it('answer 3221: a phone check-in may be asked again with a reason', async () => {
+    const onAskAgain = vi.fn().mockResolvedValue(undefined);
+    wrap(<IdReviewQueueScreen live={live({ items: [{ ...ITEM, source: 'phone', reason: 'Phone check-in: photo ID and selfie' }], onAskAgain })} />);
+    const box = screen.getByRole('region', { name: 'ID check for Sanjay Chatterjee' });
+    await userEvent.type(within(box).getByRole('textbox'), 'The ID photo is too dark to read');
+    await userEvent.click(within(box).getByRole('button', { name: 'Ask again' }));
+    expect(onAskAgain).toHaveBeenCalledWith('r1', 'The ID photo is too dark to read');
+  });
+
+  it('negative: a manual check is never asked again (no photos to retake)', () => {
+    wrap(<IdReviewQueueScreen live={live({ onAskAgain: vi.fn() })} />);
+    expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
+  });
+
   it('negative: view only without the decide key; empty and error states', () => {
     const { unmount } = wrap(<IdReviewQueueScreen live={live({ onClear: undefined, onPropose: undefined, onConfirm: undefined, onSendBack: undefined })} />);
     expect(screen.queryByRole('button', { name: 'Clear identity' })).toBeNull();

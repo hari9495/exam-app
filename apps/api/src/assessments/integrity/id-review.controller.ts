@@ -40,6 +40,14 @@ export class IdReviewController {
     return this.service.clear(ctx, userId, id, dto.reason ?? '');
   }
 
+  /** Answer 3221: a phone check-in's photos are taken again (the photo goes). */
+  @Post(':id/ask-again')
+  @HttpCode(200)
+  @RequireAnyPermission(...PROCTOR)
+  askAgain(@CurrentTenant() ctx: TenantContext, @CurrentUserId() userId: string, @Param('id', ParseUUIDPipe) id: string, @Body() dto: IdReasonDto) {
+    return this.service.askAgain(ctx, userId, id, dto.reason ?? '');
+  }
+
   @Post(':id/propose-refusal')
   @HttpCode(200)
   @RequireAnyPermission(...PROCTOR)

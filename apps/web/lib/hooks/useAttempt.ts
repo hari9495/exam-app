@@ -578,3 +578,36 @@ export function useAskForHelp() {
     onSuccess: (help) => queryClient.setQueryData(['attempt', 'accommodation'], help),
   });
 }
+
+/** Answer 3221: the phone check-in as the laptop sees it. */
+export interface PhoneCheckinStatus {
+  mode: 'off' | 'person' | 'required';
+  checkin: { status: 'waiting' | 'opened' | 'done'; expiresAt: string } | null;
+  review: 'pending' | 'cleared' | 'refused' | 'retake' | null;
+  blocksStart: boolean;
+}
+
+/** Polls while something can still change (the phone is working, or a person is checking); not once decided. */
+export function usePhoneCheckin(enabled = true) {
+  const { accessToken } = useCandidateAuth();
+  return useQuery<PhoneCheckinStatus>({
+    queryKey: ['attempt', 'phone-checkin'],
+    queryFn: () => candidateApiFetch('/attempt/phone-checkin', {}, accessToken ?? undefined) as Promise<PhoneCheckinStatus>,
+    enabled: Boolean(accessToken) && enabled,
+    retry: false,
+    refetchInterval: (query) => {
+      const s = query.state.data;
+      return !s || s.mode === 'off' || s.review === 'cleared' || s.review === 'refused' ? false : 4000;
+    },
+  });
+}
+
+/** A new QR code: the token goes into the phone's link and is never stored by the page. */
+export function useBeginPhoneCheckin() {
+  const { accessToken } = useCandidateAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => candidateApiFetch('/attempt/phone-checkin', { method: 'POST' }, accessToken ?? undefined) as Promise<{ token: string; expiresAt: string }>,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['attempt', 'phone-checkin'] }),
+  });
+}

@@ -877,8 +877,183 @@ function LiveSelfieScreen({ live }: { live: LiveSelfie }) {
   );
 }
 
-export function IdentityCheckScreen({ step = 'id', live }: { step?: IdStep; live?: LiveSelfie }) {
-  // PRC-25; with `live`, the selfie step on the candidate's own camera (answer 2201).
+/** PRC-25's phone pairing step, live (answers 3221, 3222): the QR code for the phone check-in and its review. */
+export interface LivePhonePairing {
+  candidateName: string;
+  companyName: string;
+  /** person: a person checks the ID (the test may start meanwhile); required: the test starts once it is approved. */
+  mode: 'person' | 'required';
+  /** The QR code as an image, and the same link for doing it on this computer instead. */
+  qr: string | null;
+  link: string | null;
+  /** The code's state on the phone; expired: make a new one. */
+  state: 'loading' | 'waiting' | 'opened' | 'done' | 'expired' | 'error';
+  review: 'pending' | 'cleared' | 'refused' | 'retake' | null;
+  onNewCode: () => void;
+  making?: boolean;
+  /** Go on to the start (absent while the test still waits for the check). */
+  onContinue?: () => void;
+  error?: string | null;
+}
+
+function LivePhonePairingScreen({ live }: { live: LivePhonePairing }) {
+  const go = live.onContinue && (
+    <div className="yx-prc-row">
+      <Button variant="primary" onClick={live.onContinue}>
+        Continue
+      </Button>
+    </div>
+  );
+  return (
+    <CandidateFrame page="My tests" user={live.candidateName} company={live.companyName}>
+      <Title>Check your identity</Title>
+      {live.error && <InlineAlert tone="danger" title={live.error} />}
+      {live.review === 'cleared' ? (
+        <div className="yx-prc-stack">
+          <InlineAlert tone="success" title="Your ID check is approved">
+            You can start the test. Put your phone away.
+          </InlineAlert>
+          {go}
+        </div>
+      ) : live.review === 'refused' ? (
+        <InlineAlert tone="danger" title="Your ID check was refused">
+          Contact the person who invited you.
+        </InlineAlert>
+      ) : live.review === 'pending' || live.state === 'done' ? (
+        <div className="yx-prc-stack">
+          <InlineAlert tone="info" title="A person is checking your ID">
+            {live.mode === 'required'
+              ? 'The test starts once they approve it. This page updates by itself; keep it open.'
+              : 'You can start the test while they check. Put your phone away.'}
+          </InlineAlert>
+          {go}
+        </div>
+      ) : (
+        <div className="yx-prc-split">
+          {live.qr ? <QrPlaceholder seed="live" src={live.qr} label="Scan with your phone camera. The code works once, for this test only." /> : <p className="yx-prc-p">{live.state === 'loading' ? 'Making your code…' : ''}</p>}
+          <Card title="Check in with your phone">
+            <div className="yx-prc-stack">
+              {live.review === 'retake' && (
+                <InlineAlert tone="warning" title="Please take the photos again">
+                  The reviewer could not check them. Scan the new code.
+                </InlineAlert>
+              )}
+              <ol className="yx-prc-list">
+                <li>Scan the code with your phone. No app is needed.</li>
+                <li>On the phone, take a selfie, both sides of your photo ID and 4 photos of your room.</li>
+                <li>Aadhaar card: cover the first 8 digits before the photo. We never keep the photo of your ID.</li>
+                <li>Then put the phone away.</li>
+              </ol>
+              <p className="yx-prc-row yx-prc-small" role="status" aria-live="polite">
+                <Icon icon={Smartphone} />{' '}
+                {live.state === 'opened' ? 'Your phone is taking the photos…' : live.state === 'expired' ? 'The code expired. Make a new one.' : live.state === 'error' ? 'We could not make a code.' : 'Waiting for your phone…'}
+              </p>
+              <div className="yx-prc-row">
+                {(live.state === 'expired' || live.state === 'error' || live.state === 'opened') && (
+                  <Button loading={live.making} onClick={live.onNewCode}>
+                    New code
+                  </Button>
+                )}
+                {live.link && (
+                  <a className="yx-prc-small" href={live.link} target="_blank" rel="noopener noreferrer">
+                    No phone? Use this computer's camera
+                  </a>
+                )}
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
+    </CandidateFrame>
+  );
+}
+
+/** Answer 3221: the phone's side of the check-in, in the phone's browser (no app, no sign-in). */
+export type PhoneCheckInStep = 'selfie' | 'id_front' | 'id_back' | 'room';
+export interface LivePhoneCheckIn {
+  /** Known once the code is open. */
+  candidateName?: string;
+  companyName?: string;
+  /** opening: reading the code; invalid: used, expired or replaced (say so); done: put the phone away. */
+  state: 'opening' | 'invalid' | 'ready' | 'done' | 'error';
+  message?: string | null;
+  step: PhoneCheckInStep;
+  /** Room photos taken so far, of 4. */
+  room: number;
+  /** The page's live camera (a <video>), and what to do now or why the last photo was not kept (blurry). */
+  camera: ReactNode;
+  hint: string;
+  busy: boolean;
+  onCapture: () => void;
+  onFinish: () => void;
+  /** All photos are taken: Finish sends them. */
+  complete: boolean;
+}
+
+const PHONE_STEPS: { id: PhoneCheckInStep; label: string }[] = [
+  { id: 'selfie', label: 'Selfie' },
+  { id: 'id_front', label: 'ID front' },
+  { id: 'id_back', label: 'ID back' },
+  { id: 'room', label: 'Room, 4 photos' },
+];
+const PHONE_SHOT: Record<PhoneCheckInStep, string> = { selfie: 'Take selfie', id_front: 'Take photo of ID front', id_back: 'Take photo of ID back', room: 'Take room photo' };
+
+export function PhoneCheckInScreen({ live }: { live: LivePhoneCheckIn }) {
+  const idx = PHONE_STEPS.findIndex((s) => s.id === live.step);
+  return (
+    <CandidateFrame page="My tests" user={live.candidateName ?? ''} company={live.companyName ?? ''}>
+      <Title>Phone check-in</Title>
+      {live.state === 'opening' ? (
+        <p className="yx-prc-p" role="status">
+          Opening your check-in…
+        </p>
+      ) : live.state === 'invalid' || live.state === 'error' ? (
+        <InlineAlert tone={live.state === 'invalid' ? 'warning' : 'danger'} title={live.message ?? 'Something went wrong. Scan the code on your laptop again.'} />
+      ) : live.state === 'done' ? (
+        <div className="yx-prc-fullscreen">
+          <Heading level={2}>Done. Put your phone away now.</Heading>
+          <p className="yx-prc-p">Go back to your laptop. Keep the phone out of reach during the test.</p>
+        </div>
+      ) : (
+        <div className="yx-prc-stack">
+          <ol className="yx-prc-steps" aria-label="Steps">
+            {PHONE_STEPS.map((s, i) => (
+              <li key={s.id} data-state={i < idx || (live.complete && i === idx) ? 'done' : undefined} aria-current={i === idx ? 'step' : undefined}>
+                {i + 1}. {s.label}
+                {s.id === 'room' && ` (${live.room} of 4)`}
+              </li>
+            ))}
+          </ol>
+          {(live.step === 'id_front' || live.step === 'id_back') && (
+            <InlineAlert tone="info" title="Aadhaar card? Cover the first 8 digits first.">
+              PAN card, passport, driving licence or voter ID also work. We never keep the photo of your ID: it is deleted once a person has checked it.
+            </InlineAlert>
+          )}
+          <figure className="yx-prc-selfie">{live.camera}</figure>
+          <p className="yx-prc-p" aria-live="polite">
+            {live.hint}
+          </p>
+          <div className="yx-prc-row">
+            {live.complete ? (
+              <Button variant="primary" loading={live.busy} onClick={live.onFinish}>
+                Finish
+              </Button>
+            ) : (
+              <Button variant="primary" loading={live.busy} onClick={live.onCapture}>
+                {PHONE_SHOT[live.step]}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </CandidateFrame>
+  );
+}
+
+export function IdentityCheckScreen({ step = 'id', live, pairing }: { step?: IdStep; live?: LiveSelfie; pairing?: LivePhonePairing }) {
+  // PRC-25; with `live`, the selfie step on the candidate's own camera (answer 2201); with `pairing`, the phone
+  // check-in's QR code and its review (answers 3221, 3222).
+  if (pairing) return <LivePhonePairingScreen live={pairing} />;
   if (live) return <LiveSelfieScreen live={live} />;
   const base = step === 'id-blurry' ? 'id' : step === 'liveness-fail' || step === 'manual' ? 'selfie' : step;
   const idx = ID_STEPS.findIndex((s) => s.id === base);

@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FaceEnrolmentStep, EnrolmentPolicy, FaceEnrolmentPayload } from '../components/FaceEnrolmentStep';
-import { useAskForHelp, useAttemptQuery, useCandidateHelp, useFaceEnrolment, useReuseOffer, useStartAttempt } from '../../../lib/hooks/useAttempt';
+import { useAskForHelp, useAttemptQuery, useCandidateHelp, useFaceEnrolment, usePhoneCheckin, useReuseOffer, useStartAttempt } from '../../../lib/hooks/useAttempt';
+import { PhoneCheckInStep } from '../components/PhoneCheckInStep';
 import { CandidateFrame, ConsentScreen, PracticeScreen, ReadyToStartScreen, approvedForYou, type LiveConsent, type LiveReadyToStart, type ManualIdentityCheck } from '@yukthix/ui/assessments';
 import { isAttemptStarted } from '../../../lib/types';
 import { useToast } from '../../../components/ui';
@@ -21,11 +22,14 @@ export default function CandidateWelcomePage() {
   // AS-4b (answers 2011, 2164): help asked for before the test, and what was approved.
   const help = useCandidateHelp();
   const askForHelp = useAskForHelp();
+  // Answer 3221: the phone check-in (a test's ID check, or the company's).
+  const phone = usePhoneCheckin();
+  const [phoneNext, setPhoneNext] = useState<'identity' | 'start'>('start');
   const { toast } = useToast();
   const [cameraStatus, setCameraStatus] = useState<'idle' | 'checking' | 'granted' | 'denied'>('idle');
   // AS-4a part 2 (answer 2201): the designed consent (PRC-24), then the designed selfie (PRC-25) when a photo check
   // applies, then the start card. Answer 3215: practice is optional, from the start card, and comes back to it.
-  const [step, setStep] = useState<'practice' | 'consent' | 'identity' | 'start'>('consent');
+  const [step, setStep] = useState<'practice' | 'consent' | 'phone' | 'identity' | 'start'>('consent');
   const [declined, setDeclined] = useState(false);
   const [multiMonitorBlocked, setMultiMonitorBlocked] = useState(false);
   const [screenShareUnsupported, setScreenShareUnsupported] = useState(false);
@@ -78,6 +82,16 @@ export default function CandidateWelcomePage() {
     onAsk: () => askForHelp.mutateAsync({ kinds: ['identity'], extraTimePercent: null, note: null, evidence: null }),
   };
 
+  // Answer 3221: after consent, the phone check-in comes first while it still needs the candidate (or, in required mode,
+  // until a person has approved it); person mode lets them go on once the phone is done.
+  const ph = phone.data;
+  const phoneNeeded = Boolean(ph && ph.mode !== 'off' && ph.review !== 'cleared' && !(ph.mode === 'person' && (ph.review === 'pending' || ph.checkin?.status === 'done')));
+  const next = (to: 'identity' | 'start') => {
+    if (!phoneNeeded) return setStep(to);
+    setPhoneNext(to);
+    setStep('phone');
+  };
+
   // Answer 3215: nothing on the practice screen reaches the server (no attempt, no answers, no timer).
   if (step === 'practice') return <PracticeScreen live={{ companyName: current.organizationName ?? '', candidateName: current.candidateName, onDone: () => setStep('start') }} />;
 
@@ -101,16 +115,20 @@ export default function CandidateWelcomePage() {
       onDecline: () => setDeclined(true),
       onAgree: ({ faceChecks }) => {
         setDeclined(false);
-        if (!faceVerificationRequired || manualCheckApproved) return setStep('start');
-        if (faceChecks) return setStep('identity');
+        if (!faceVerificationRequired || manualCheckApproved) return next('start');
+        if (faceChecks) return next('identity');
         // A refusal is still a fact about this candidate: recorded as not_verified with no image and no consent,
         // so it never reads as a test that simply had the check switched off.
         setFacePayload({ status: 'not_verified', consentGiven: false });
         setFaceStatus('not_verified');
-        setStep('start');
+        next('start');
       },
     };
     return <ConsentScreen live={consent} />;
+  }
+
+  if (step === 'phone' && ph) {
+    return <PhoneCheckInStep status={ph} candidateName={current.candidateName} companyName={current.organizationName ?? ''} onContinue={() => setStep(phoneNext)} />;
   }
 
   if (step === 'identity') {
@@ -217,6 +235,7 @@ export default function CandidateWelcomePage() {
     notes: [
       ...(approvedLine ? [`${approvedLine}.`] : []),
       ...(manualCheckApproved && faceVerificationRequired ? ['A manual identity check was approved for you: no photo is needed to start.'] : []),
+      ...(ph?.blocksStart ? ['This test starts once a person has approved your ID check.'] : []),
     ],
     window:
       current.schedulingWindowState === 'not_open'

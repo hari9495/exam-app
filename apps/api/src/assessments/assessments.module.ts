@@ -11,12 +11,13 @@ import { AsmtTestsService } from './tests/asmt-tests.service';
 import { IntegrityReviewController } from './integrity/integrity-review.controller';
 import { IdReviewController } from './integrity/id-review.controller';
 import { IdReviewService } from './integrity/id-review.service';
+import { FaceEnrolmentModule } from '../face-enrolment/face-enrolment.module';
 import { IntegrityReviewService } from './integrity/integrity-review.service';
 import { IntegrityReportsService } from './integrity/integrity-reports.service';
 
 // Assessments AS-2: the test builder's own routes (/asmt/tests); the engine stays in ExamsModule. AS-5: integrity review.
 @Module({
-  imports: [ExamsModule, NotificationsModule, AiModule, EmailModule, ExamRuntimeClientModule, StorageModule],
+  imports: [ExamsModule, NotificationsModule, AiModule, EmailModule, ExamRuntimeClientModule, StorageModule, FaceEnrolmentModule],
   controllers: [AsmtTestsController, IntegrityReviewController, IdReviewController],
   providers: [AsmtTestsService, IntegrityReviewService, IdReviewService, JdSkillsClient, IntegrityReportsService],
 })

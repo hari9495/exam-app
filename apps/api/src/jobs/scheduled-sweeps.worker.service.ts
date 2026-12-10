@@ -19,6 +19,7 @@ import { SystemEventsRetentionService } from '../system-events/system-events-ret
 import { RecycleBinRetentionService } from '../recycle-bin/recycle-bin-retention.service';
 import { ApiUsageRetentionService } from '../api-usage/api-usage-retention.service';
 import { FaceRetentionService } from '../face-enrolment/face-retention.service';
+import { PhoneCheckinPhotosService } from '../face-enrolment/phone-checkin-photos.service';
 import { ProctoringRetentionService } from '../proctoring-retention/proctoring-retention.service';
 import { DripService } from '../drip/drip.service';
 import { EmployeeHistoryService } from '../employee-history/employee-history.service';
@@ -115,6 +116,7 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
     copilot: CopilotService,
     reportSnapshots: ReportSnapshotsService,
     dataRequests: DataRequestsService,
+    phoneCheckins: PhoneCheckinPhotosService,
   ) {
     // Keys MUST match SWEEP_SCHEDULE ids.
     this.handlers = {
@@ -129,6 +131,7 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
       'recycle-bin-retention': () => recycleBinRetention.prune(),
       'api-usage-retention': () => apiUsageRetention.prune(),
       'face-retention': () => faceRetention.prune(),
+      'phone-checkins': () => phoneCheckins.sweep(),
       // AS-5 part 3 (PRC-28): candidates' erasure requests first, then the retention sweep.
       'proctoring-retention': async () => (await proctoringRetention.eraseRequested()) + (await proctoringRetention.prune()) + (await proctoringRetention.pruneAccommodation()),
       'drip-steps': () => drip.sweep(),

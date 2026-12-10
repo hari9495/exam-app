@@ -54,4 +54,19 @@ describe('IdReviewService', () => {
     expect(r).toMatchObject({ reason: 'Asked for a manual identity check', proposal: { by: 'Priya', mine: true }, photo: 'data:image/png;base64,AA' });
     expect((await svc.queue(ctx, 'u2'))[0]!.proposal!.mine).toBe(false);
   });
+
+  // Answer 3221: ask again is for phone check-ins only; the photo goes and the candidate takes new ones.
+  it('asks a phone check again: retake, audited, photo dropped; negative: a manual check, a short reason, a missing one', async () => {
+    const { svc, tx, photos } = setup({ status: 'pending' });
+    tx.idReview.findUnique.mockResolvedValue({ source: 'phone', proposedBy: null });
+    await expect(svc.askAgain(ctx, 'u1', 'r1', 'The ID photo is too dark')).resolves.toEqual({ status: 'retake' });
+    expect(tx.idReview.updateMany).toHaveBeenCalledWith({ where: { id: 'r1', status: 'pending' }, data: expect.objectContaining({ status: 'retake' }) });
+    expect(AuditService.recordIn).toHaveBeenCalledWith(tx, ctx, expect.objectContaining({ action: 'asmt.id_review.asked_again' }));
+    expect(photos.drop).toHaveBeenCalledWith(ctx, 'r1');
+    await expect(svc.askAgain(ctx, 'u1', 'r1', 'short')).rejects.toBeInstanceOf(BadRequestException);
+    tx.idReview.findUnique.mockResolvedValue({ source: 'manual', proposedBy: null });
+    await expect(svc.askAgain(ctx, 'u1', 'r1', 'The ID photo is too dark')).rejects.toBeInstanceOf(BadRequestException);
+    tx.idReview.findUnique.mockResolvedValue(null);
+    await expect(svc.askAgain(ctx, 'u1', 'r1', 'The ID photo is too dark')).rejects.toThrow('not found');
+  });
 });
