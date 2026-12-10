@@ -111,6 +111,9 @@ export function LiveSlotCalendarScreen({ live }: { live: LiveSlotCalendar }) {
   const [adding, setAdding] = useState(false);
   const [dialog, setDialog] = useState<'seats' | 'move' | 'cancel' | null>(null);
   const [seats, setSeats] = useState<number | null>(null);
+  const [seatsError, setSeatsError] = useState<string | null>(null);
+  // Set on a confirm click: the fields then say what is missing (house rule: confirm buttons stay enabled).
+  const [tried, setTried] = useState(false);
   const [message, setMessage] = useState('');
   const [toSlot, setToSlot] = useState<string | null>(null);
   const { busy, run, error, clearError } = useRun();
@@ -131,6 +134,8 @@ export function LiveSlotCalendarScreen({ live }: { live: LiveSlotCalendar }) {
     setMessage('');
     setToSlot(null);
     setSeats(slot?.seats ?? null);
+    setSeatsError(null);
+    setTried(false);
     setDialog(d);
   };
   const close = () => setDialog(null);
@@ -225,7 +230,16 @@ export function LiveSlotCalendarScreen({ live }: { live: LiveSlotCalendar }) {
             footer={
               <>
                 <Button onClick={close}>Cancel</Button>
-                <Button variant="primary" loading={busy === 'seats'} disabled={!seats || seats < slot.booked} onClick={() => seats && void act('seats', () => live.onSeats!(slot.id, seats), 'Capacity changed')}>
+                <Button
+                  variant="primary"
+                  loading={busy === 'seats'}
+                  onClick={() => {
+                    // House rule: the button stays enabled; a click with too few seats says why on the field.
+                    if (!seats) return setSeatsError('Give the number of seats.');
+                    if (seats < slot.booked) return setSeatsError(`${slot.booked} seats are already booked, so the slot needs at least ${slot.booked}.`);
+                    void act('seats', () => live.onSeats!(slot.id, seats), 'Capacity changed');
+                  }}
+                >
                   Save
                 </Button>
               </>
@@ -233,8 +247,16 @@ export function LiveSlotCalendarScreen({ live }: { live: LiveSlotCalendar }) {
           >
             <div className="yx-prc-stack">
               {error && <InlineAlert tone="danger">{error}</InlineAlert>}
-              <FormField label="Seats" required helper={seats != null && seats < slot.booked ? undefined : `${slot.booked} are booked, so not fewer than that.`} error={seats != null && seats < slot.booked ? `${slot.booked} seats are booked.` : undefined}>
-                <NumberField value={seats} onChange={setSeats} min={1} max={5000} />
+              <FormField label="Seats" required helper={seatsError ? undefined : `${slot.booked} are booked, so not fewer than that.`} error={seatsError ?? undefined}>
+                <NumberField
+                  value={seats}
+                  onChange={(v) => {
+                    setSeats(v);
+                    setSeatsError(null);
+                  }}
+                  min={1}
+                  max={5000}
+                />
               </FormField>
             </div>
           </Dialog>
@@ -246,7 +268,14 @@ export function LiveSlotCalendarScreen({ live }: { live: LiveSlotCalendar }) {
             footer={
               <>
                 <Button onClick={close}>Cancel</Button>
-                <Button variant="primary" loading={busy === 'move'} disabled={!toSlot || shortMessage} onClick={() => toSlot && void act('move', () => live.onMove!(slot.id, toSlot, message.trim()), 'Bookings moved')}>
+                <Button
+                  variant="primary"
+                  loading={busy === 'move'}
+                  onClick={() => {
+                    setTried(true);
+                    if (toSlot && !shortMessage) void act('move', () => live.onMove!(slot.id, toSlot, message.trim()), 'Bookings moved');
+                  }}
+                >
                   Move bookings
                 </Button>
               </>
@@ -255,13 +284,13 @@ export function LiveSlotCalendarScreen({ live }: { live: LiveSlotCalendar }) {
             <div className="yx-prc-stack">
               {error && <InlineAlert tone="danger">{error}</InlineAlert>}
               {targets.length ? (
-                <FormField label="Move to" required>
+                <FormField label="Move to" required error={tried && !toSlot ? 'Choose the slot to move to.' : undefined}>
                   <Select value={toSlot} onChange={setToSlot} options={targets.map((s) => ({ value: s.id, label: `${dayLabel(slotDay(s.startsAt))}, ${slotTime(s.startsAt)} · ${where(s)} · ${s.seats - s.booked} free` }))} />
                 </FormField>
               ) : (
                 <InlineAlert tone="info">No slot of this test this week has {slot.booked} free seats. Add a slot or change a slot&apos;s capacity first.</InlineAlert>
               )}
-              <FormField label="Message to the candidates" required rule={`At least ${MIN_MESSAGE} characters.`}>
+              <FormField label="Message to the candidates" required rule={`At least ${MIN_MESSAGE} characters.`} error={tried && shortMessage ? `Write at least ${MIN_MESSAGE} characters.` : undefined}>
                 <TextArea value={message} onChange={setMessage} maxLength={1000} placeholder="Why the slot changed" />
               </FormField>
             </div>
@@ -274,14 +303,15 @@ export function LiveSlotCalendarScreen({ live }: { live: LiveSlotCalendar }) {
             confirmLabel="Cancel slot"
             cancelLabel="Keep the slot"
             destructive
-            confirmDisabled={shortMessage}
             onConfirm={async () => {
+              setTried(true);
+              if (shortMessage) return false;
               await live.onCancel!(slot.id, message.trim());
               done('Slot cancelled');
             }}
           >
             <div className="yx-prc-stack">
-              <FormField label="Message to the candidates" required rule={`At least ${MIN_MESSAGE} characters.`}>
+              <FormField label="Message to the candidates" required rule={`At least ${MIN_MESSAGE} characters.`} error={tried && shortMessage ? `Write at least ${MIN_MESSAGE} characters.` : undefined}>
                 <TextArea value={message} onChange={setMessage} maxLength={1000} placeholder="Why the slot is cancelled" />
               </FormField>
             </div>

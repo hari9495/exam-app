@@ -634,6 +634,7 @@ export const changeRule = (b: Pick<LiveBooking, 'maxChanges' | 'cutoffHours'>) =
 
 function BookSlotCard({ title, booking, onDone }: { title: string; booking: LiveBooking; onDone: () => void }) {
   const [slot, setSlot] = useState<string | undefined>(undefined);
+  const [tried, setTried] = useState(false);
   const { busy, run, error } = useRun();
   const { done } = useSay();
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -657,21 +658,22 @@ function BookSlotCard({ title, booking, onDone }: { title: string; booking: Live
         ) : (
           <InlineAlert tone="info">No other slots are open right now. Contact the recruiter.</InlineAlert>
         )}
+        {tried && !slot && <InlineAlert tone="danger">Choose a slot first.</InlineAlert>}
         <p className="yx-prc-muted yx-prc-small">{changeRule(booking)}</p>
         <div className="yx-prc-row">
           <Button
             variant="primary"
-            disabled={!slot}
             loading={busy === 'book'}
-            onClick={() =>
-              slot &&
-              void run('book', () => booking.onBook(slot)).then((ok) => {
-                if (ok) {
-                  done(booking.booked ? 'Slot changed' : 'Slot booked');
-                  onDone();
-                }
-              })
-            }
+            onClick={() => {
+              setTried(true);
+              if (slot)
+                void run('book', () => booking.onBook(slot)).then((ok) => {
+                  if (ok) {
+                    done(booking.booked ? 'Slot changed' : 'Slot booked');
+                    onDone();
+                  }
+                });
+            }}
           >
             Book this slot
           </Button>
@@ -760,11 +762,12 @@ export function LivePortalHomeScreen({ live }: { live: LivePortal }) {
                           {t.status === 'started' ? 'Carry on with the test' : 'Start the test'}
                         </Button>
                       )}
-                      {t.status === 'invited' && booked && !changing && (
+                      {t.status === 'invited' && booked && !changing && rule?.ok && (
                         <Button icon={CalendarClock} onClick={() => setAsking(true)}>
                           Change slot
                         </Button>
                       )}
+                      {t.status === 'invited' && booked && rule && !rule.ok && <p className="yx-prc-muted">{rule.reason}</p>}
                       {t.status === 'invited' && live.reuseOffer && <Button onClick={live.onReuse}>Use my earlier result</Button>}
                     </div>
                   )}
@@ -791,15 +794,13 @@ export function LivePortalHomeScreen({ live }: { live: LivePortal }) {
           })}
         </div>
       )}
-      {/* confirmDisabled kept: the change rule is the company's setting; nothing in this dialog can change it (the reason is shown). */}
-      {rule && booking && (
+      {rule?.ok && booking && (
         <ConfirmDialog
           open={asking}
           onOpenChange={setAsking}
           title="Change your slot?"
-          consequence={rule.ok ? `You have ${booking.changesLeft} ${booking.changesLeft === 1 ? 'change' : 'changes'} left.` : rule.reason}
+          consequence={`You have ${booking.changesLeft} ${booking.changesLeft === 1 ? 'change' : 'changes'} left.`}
           confirmLabel="Choose a new slot"
-          confirmDisabled={!rule.ok}
           onConfirm={() => {
             setAsking(false);
             setChanging(true);

@@ -59,9 +59,12 @@ describe('PRC-08 slot calendar (live, part 4)', () => {
     const field = within(dlg).getByRole('textbox');
     await ue.clear(field);
     await ue.type(field, '5');
-    await ue.tab();
-    expect(within(dlg).getByText('12 seats are booked.')).toBeInTheDocument();
-    expect(within(dlg).getByRole('button', { name: 'Save' })).toBeDisabled();
+    await ue.click(within(dlg).getByRole('button', { name: 'Save' }));
+    // One message on the field, Save stays enabled, nothing is sent.
+    expect(within(dlg).getByText('12 seats are already booked, so the slot needs at least 12.')).toBeInTheDocument();
+    expect(within(dlg).queryByText('12 are booked, so not fewer than that.')).toBeNull();
+    expect(within(dlg).getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(l.onSeats).not.toHaveBeenCalled();
     await ue.clear(field);
     await ue.type(field, '150');
     await ue.click(within(dlg).getByRole('button', { name: 'Save' }));
@@ -89,7 +92,9 @@ describe('PRC-08 slot calendar (live, part 4)', () => {
     const options = screen.getAllByRole('option');
     expect(options).toHaveLength(1);
     await ue.click(options[0]!);
-    expect(within(dlg).getByRole('button', { name: 'Move bookings' })).toBeDisabled();
+    await ue.click(within(dlg).getByRole('button', { name: 'Move bookings' }));
+    expect(within(dlg).getByText('Write at least 10 characters.')).toBeInTheDocument();
+    expect(l.onMove).not.toHaveBeenCalled();
     await ue.type(within(dlg).getByRole('textbox'), MSG);
     await ue.click(within(dlg).getByRole('button', { name: 'Move bookings' }));
     expect(l.onMove).toHaveBeenCalledWith('s2', 's4', MSG);
@@ -103,7 +108,9 @@ describe('PRC-08 slot calendar (live, part 4)', () => {
     const dlg = screen.getByRole('dialog', { name: 'Cancel this slot?' });
     expect(within(dlg).getByText(/12 booked candidates lose this slot/)).toBeInTheDocument();
     await ue.type(within(dlg).getByRole('textbox'), 'short');
-    expect(within(dlg).getByRole('button', { name: 'Cancel slot' })).toBeDisabled();
+    await ue.click(within(dlg).getByRole('button', { name: 'Cancel slot' }));
+    expect(within(dlg).getByText('Write at least 10 characters.')).toBeInTheDocument();
+    expect(l.onCancel).not.toHaveBeenCalled();
     await ue.type(within(dlg).getByRole('textbox'), ' notice: the hall is closed');
     await ue.click(within(dlg).getByRole('button', { name: 'Cancel slot' }));
     expect(await within(screen.getByRole('dialog', { name: 'Cancel this slot?' })).findByText('This slot has ended.')).toBeInTheDocument();
@@ -159,6 +166,9 @@ describe('PRC-21 booking a slot (live, part 4)', () => {
     expect(screen.queryByRole('button', { name: 'Start the test' })).toBeNull();
     // The test's own card waits until there is a booking: nothing on it to act on yet.
     expect(screen.queryByRole('region', { name: 'Java Backend Developer · L2' })).toBeNull();
+    await ue.click(within(card).getByRole('button', { name: 'Book this slot' }));
+    expect(within(card).getByText('Choose a slot first.')).toBeInTheDocument();
+    expect(b.onBook).not.toHaveBeenCalled();
     await ue.click(within(card).getByRole('radio', { description: 'Online · 8 places left' }));
     await ue.click(within(card).getByRole('button', { name: 'Book this slot' }));
     expect(b.onBook).toHaveBeenCalledWith('b');
@@ -178,9 +188,9 @@ describe('PRC-21 booking a slot (live, part 4)', () => {
   it('negative: no changes left is refused with the reason; a slot that has started shows Start', async () => {
     const b = booking({ changesLeft: 0, booked: { slotId: 'b', startsAt: '2030-10-01T08:30:00.000Z', endsAt: '2030-10-01T10:00:00.000Z', place: null } });
     const { unmount } = wrap(<CandidatePortalHomeScreen live={livePortal({ booking: b })} />);
-    await ue.click(screen.getByRole('button', { name: 'Change slot' }));
+    // No dead button: the reason shows where Change slot would be.
     expect(screen.getByText('You have already rescheduled 2 times, the most this test allows.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Choose a new slot' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Change slot' })).toBeNull();
     unmount();
     wrap(<CandidatePortalHomeScreen live={livePortal({ booking: booking({ booked: { slotId: 'b', startsAt: '2020-10-01T08:30:00.000Z', endsAt: '2040-10-01T10:00:00.000Z', place: null } }) })} />);
     expect(screen.getByRole('button', { name: 'Start the test' })).toBeInTheDocument();
