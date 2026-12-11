@@ -93,8 +93,8 @@ if want migrations; then
 fi
 
 if want e2e; then
-  for s in ${API_SHARDS:-1 2 3 4}; do
-    step "api-e2e-$s" "freshdb seed && cd apps/api && NODE_OPTIONS=--max-old-space-size=4096 npx jest --config ./test/jest-e2e.json --maxWorkers=2 --workerIdleMemoryLimit=1536MB --shard=$s/4"
+  for s in ${API_SHARDS:-1 2 3 4 5 6 7 8}; do
+    step "api-e2e-$s" "freshdb seed && cd apps/api && NODE_OPTIONS=--max-old-space-size=4096 npx jest --config ./test/jest-e2e.json --maxWorkers=2 --forceExit --shard=$s/8"
   done
 fi
 
