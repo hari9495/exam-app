@@ -357,7 +357,8 @@ export class KioskService {
     return Number(await settingOn(tx, ctxOf(k), 'kiosk.training_opens_minutes', f, todayIn(f.zone)));
   }
 
-  /** Today's training sessions at this kiosk's location that have not ended, with when check-in opens. */
+  /** Today's training sessions at this kiosk's location that have not ended, with when check-in opens; a session already
+   *  open for marking is listed too when it starts just after midnight (it was missing from 23:45 until 00:00). */
   async training(k: Kiosk, token: string | undefined) {
     this.attendanceOnly(k);
     const id = await this.person(k, token);
@@ -374,7 +375,7 @@ export class KioskService {
       return {
         zone,
         sessions: rows
-          .filter((r) => localDate(r.startsAt, zone) === today)
+          .filter((r) => localDate(r.startsAt, zone) === today || r.startsAt.getTime() - opens * 60_000 <= now.getTime())
           .map((r) => ({ id: r.id, title: r.title, room: r.room, startsAt: r.startsAt, endsAt: r.endsAt, opensAt: new Date(r.startsAt.getTime() - opens * 60_000), marked: mine.has(r.id) })),
       };
     });

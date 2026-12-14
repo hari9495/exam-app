@@ -449,7 +449,6 @@ export const PAGE_FIT_STILL_TO_FIX: Record<'employee' | 'manager' | 'admin', str
     '/yx/time/today',
   ],
   admin: [
-    '/yx/admin/login-activity',
     '/yx/analytics/metrics',
     '/yx/analytics/reports',
     '/yx/contract-labour/compliance',
@@ -494,7 +493,6 @@ export const PAGE_FIT_STILL_TO_FIX: Record<'employee' | 'manager' | 'admin', str
     '/yx/people/assets/suppliers',
     '/yx/people/attrition',
     '/yx/people/buddies',
-    '/yx/people/clearance',
     '/yx/people/directory',
     '/yx/people/import',
     '/yx/people/positions/switch-on',

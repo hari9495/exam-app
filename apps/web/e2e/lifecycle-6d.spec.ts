@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { signIn } from './fixtures/sign-in';
 import { stepUp } from './fixtures/time-db';
+import { clearOfIstMidnight } from './fixtures/ist-day';
 
 // Lifecycle batch 6d on the seeded Kaveri Foods demo: Lakshmi (HR) makes a fresh employee (add a joiner who starts
 // today, mark joined), starts an "End of contract" exit with today as the last working day, and sees the clearance and
@@ -25,7 +26,8 @@ async function pick(page: import('@playwright/test').Page, scope: import('@playw
 }
 
 test('a fresh employee → End of contract today → clearance and the payroll hand-off; an instant certificate', async ({ browser }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(300_000 + 11 * 60_000);
+  await clearOfIstMidnight();
   const first = `Ezra${Date.now().toString(36)}`;
   const today = new Date(Date.now() + 330 * 60_000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const hr = await signedIn(browser, 'hr@demo-org.test');
