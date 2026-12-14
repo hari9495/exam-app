@@ -609,3 +609,21 @@ Each has a default and an HR setting per company. Where it changes behaviour, it
 - Per-person reading activity: reading is counted without names on purpose (privacy); mandatory reading is done through policy acknowledgement or a training rule.
 - Plan usage counts per module and separately counted portal users: billing matter, not part of this area.
 - General wiki features with no HR use (open space creation by everyone, personal manuals, explore feeds): YukthiX is an HR suite, not a general wiki.
+
+# Part 7b: Zoho Learn courses (14 Dec 2026, Learning switched on with the founder's OK, one test course "YX test - delete me" with one quiz lesson made, read, then the course deleted and Learning switched back off; it shows in StromBay's audit log)
+
+## Admin (only when Learning is on)
+- Settings add **Courses, Question banks, Categories (with subcategories)**, and a policy **who can create courses** (everyone / admins / chosen users). **Default courses**: new members enrolled automatically.
+- Learning menu: My learning, My authoring, Explore (public courses), Question bank. Create: **course, learning path** (courses in a set order), **question bank**, **SCORM import**.
+
+## Course builder
+- Lessons and **chapters**; **AI course outline**; course branding, tags, **co-authors**, resources; preview; publish.
+- Lesson content types: **video, blocks, text, assignment, quiz, document, SCORM**.
+- Tabs: Overview; **Reports** (total learners, yet to start / in progress / completed, average progress, **time spent**, per-lesson table, by users or **cohorts**, **funnel** started → completed, **export XLSX**); **Learners** (direct users or **cohorts = whole spaces**, completion %, status); **Automation = course reminders** (event: **days after enrolment / days before course expiry / on a date**; to all / yet to start / in progress; once or repeat; **email, in-app, or both**); Settings.
+- Course settings: name, description, permalink; **expiry date-time** (or never); **enrolment: hub users self-enrol (optionally with admin approval) or added learners only (auto-enrolled)**; **expected duration**; navigation **free or sequential**; let learners mark complete themselves; ratings; **certificates (custom or default designs)**; **badges**; rename the completion buttons; **read acknowledgement after each lesson**; delete course.
+
+## Quiz
+- Question types: **single choice, multiple choice, fill in the blank, descriptive**, or **from a question bank (pick or random)**. Per question: custom feedback, score.
+- Quiz settings: **pass mark required to continue**, pass score, show score, **attempts (limit or unlimited)**, **block copying questions / pasting answers**; evaluation: **manual marking for descriptive / all / failed attempts**; **overall timer (auto-submit) or per-question timer**; reveal correct answers; review answers; **randomise questions, shuffle choices**, allow skip, allow going back; **drip release date**; lesson discussions; quiz URL.
+
+Not seen: the learning-path builder and the question-bank editor (both need saving a record; skipped to keep changes to one test course).
