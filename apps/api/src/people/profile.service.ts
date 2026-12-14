@@ -172,6 +172,8 @@ export class ProfileService {
         fields: levels,
         // Internal class: the work phone and email (PPL-03 key facts, Message).
         work: internal ? { phone: employee.workPhone ?? null, email: employee.workEmail ?? null } : null,
+        // Answer 3227: for HR who may set it, the confirmed sign-in mobile and one waiting for the person's code.
+        signInMobile: !v.actingForOther && !a.self && employee.userId && (await this.can(tx, c, v, 'employee.profile.edit', employeeId)) ? await this.signInMobileOf(tx, c, employee.userId) : null,
         // T2-F 87 (answer 2888): the person's own About me, for anyone who may open the record (Internal).
         aboutMe: internal ? (employee.aboutMe ?? null) : null,
         // Internal: the birthday as the directory shows it (day and month), unless the person hides it.
@@ -190,6 +192,12 @@ export class ProfileService {
         },
       };
     });
+  }
+
+  private async signInMobileOf(tx: Tx, c: CompanyContext, userId: string) {
+    const u = await tx.user.findFirst({ where: { id: userId, organizationId: c.organizationId }, select: { mobileNumber: true, mobileVerifiedAt: true, pendingMobileNumber: true, pendingMobileSetAt: true } });
+    if (!u) return null;
+    return { confirmed: u.mobileVerifiedAt ? u.mobileNumber : null, pending: u.pendingMobileNumber, pendingSince: u.pendingMobileSetAt?.toISOString() ?? null };
   }
 
   private async birthday(tx: Tx, c: CompanyContext, employeeId: string) {
@@ -484,6 +492,22 @@ export class ProfileService {
       if (removed.length) await tx.employeeTag.deleteMany({ where: { organizationId: c.organizationId, employeeId, tagId: { in: removed } } });
       if (added.length || removed.length) await audit(tx, c, 'employee.tags.updated', 'employee', employeeId, { added, removed });
       return { tags: await this.tagsOf(tx, c, employeeId), canEdit: true };
+    });
+  }
+
+  /**
+   * Answer 3227: whose account HR may set a sign-in mobile for. HR with employee.profile.edit for the person, never their
+   * own (that is Me > Security), never while acting for someone else, and only an active account in this company.
+   */
+  signInMobileTarget(ctx: TenantContext, v: Viewer, employeeId: string) {
+    return this.history.run(ctx, async (tx, c) => {
+      const a = await this.history.access(tx, c, v, employeeId);
+      if (a.self) throw new BadRequestException('Add your own mobile number in Me › Security.');
+      if (!(await this.can(tx, c, v, 'employee.profile.edit', employeeId))) throw new ForbiddenException('Setting a mobile for sign-in needs employee.profile.edit for this person.');
+      const employee = await tx.employee.findFirstOrThrow({ where: { id: employeeId, organizationId: c.organizationId }, select: { userId: true } });
+      const user = employee.userId ? await tx.user.findFirst({ where: { id: employee.userId, organizationId: c.organizationId }, select: { id: true, status: true } }) : null;
+      if (!user || user.status !== 'active') throw new BadRequestException('This person has no active YukthiX account to sign in with.');
+      return { userId: user.id, organizationId: c.organizationId };
     });
   }
 

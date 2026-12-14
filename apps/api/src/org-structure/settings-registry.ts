@@ -771,6 +771,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // P08 Q4 / YX-LOCK-02: how late an employee may still ask to correct a day of a frozen or locked month (then only HR).
   'payroll.late_request_max_days': { label: 'Late corrections may be asked for up to (days)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['30', '45', '60', '90', '120', '180'], default: '60' },
   // YX-AUD-08: audit is kept at least 8 years (the list never offers less), the last 13 months online.
+  // W-013 F-2: ended sessions and the sign-in log; YukthiX keeps them at least a year (the list never offers less, and the
+  // database purge refuses under 365 days).
+  'auth.sign_in_history.keep_days': { label: 'Keep sign-in history (ended sessions and the sign-in log) for (days)', scopes: ['tenant'], dated: false, values: ['365', '730', '1095', '1825', '2555'], default: '365', guard: 'access.role.manage' },
   'audit.retention_years': { label: 'Keep the audit log for (years)', scopes: ['tenant'], dated: false, values: ['8', '9', '10', '12', '15', '20'], default: '8', guard: 'access.role.manage' },
   // YX-DOC-13: issued pay documents are kept this long, then the file is deleted (a legal hold keeps it).
   // M03 §7.6 / YX-HIS-13 (PAY-2.05): how a change in the middle of a pay period is paid, per change type. Statutory

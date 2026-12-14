@@ -124,4 +124,6 @@ export const SWEEP_SCHEDULE: SweepDefinition[] = [
   { id: 'copilot-retention', cron: '20 23 * * *' },
   // Report builder part 6: month-end headcount snapshots rebuilt nightly (02:00 IST), after the day's job changes.
   { id: 'report-snapshots', cron: '30 20 * * *' },
+  // W-013 F-2: ended sessions and the sign-in log past the company's auth.sign_in_history.keep_days go (05:10 IST).
+  { id: 'sign-in-history-retention', cron: '40 23 * * *' },
 ];

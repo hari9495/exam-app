@@ -84,6 +84,25 @@ export class OtpController {
     return this.mfa.confirmMobile(user, me.session, me.sessionId, dto.code);
   }
 
+  // Answer 3227: the number HR set waits for the person's code; only this confirmation makes it the sign-in number.
+  @Post('otp/mobile/pending/resend')
+  @HttpCode(200)
+  @Throttle(STRICT_AUTH_THROTTLE)
+  @UseGuards(JwtAuthGuard)
+  async resendPendingMobile(@Req() req: Request) {
+    const { user } = await this.me(req);
+    return this.mfa.resendPendingMobile(user, req.ip ?? null);
+  }
+
+  @Post('otp/mobile/pending/verify')
+  @HttpCode(200)
+  @Throttle(STRICT_AUTH_THROTTLE)
+  @UseGuards(JwtAuthGuard)
+  async confirmPendingMobile(@Req() req: Request, @Body() dto: MobileCodeDto) {
+    const { me, user } = await this.me(req);
+    return this.mfa.confirmPendingMobile(user, me.session, dto.code);
+  }
+
   @Delete('otp/mobile')
   @HttpCode(204)
   @UseGuards(JwtAuthGuard)

@@ -266,6 +266,10 @@ model User {
   // E.164; signs in by one-time code (and receives SMS / WhatsApp codes) only once verified.
   mobileNumber           String?              @map("mobile_number") @db.VarChar(16)
   mobileVerifiedAt       DateTime?            @map("mobile_verified_at") @db.Timestamptz(3)
+  // Answer 3227: a number HR set for sign-in, waiting for the person to confirm its code (never used to sign in).
+  pendingMobileNumber    String?              @map("pending_mobile_number") @db.VarChar(16)
+  pendingMobileSetBy     String?              @map("pending_mobile_set_by") @db.Uuid
+  pendingMobileSetAt     DateTime?            @map("pending_mobile_set_at") @db.Timestamptz(3)
   managerId              String?              @map("manager_id") @db.Uuid
   permissionProfileId    String?              @map("permission_profile_id") @db.Uuid
   permissionProfile      PermissionProfile?   @relation(fields: [permissionProfileId], references: [id], onDelete: NoAction, onUpdate: NoAction)

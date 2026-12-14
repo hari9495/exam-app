@@ -38,6 +38,7 @@ import { ScheduledExportService } from '../account/scheduled-export.service';
 import { NotFoundRetentionService } from '../help/not-found-retention.service';
 import { AssistantService } from '../help/assistant/assistant.service';
 import { CopilotService } from '../copilot/copilot.service';
+import { SignInHistoryRetentionService } from '../auth/sign-in-history-retention.service';
 import { IncidentsService } from '../platform/incidents.service';
 import { CsFollowupService } from '../platform/cs-followup.service';
 import { StaffRolesService } from '../platform/staff-roles.service';
@@ -114,6 +115,7 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
     customObjects: CustomObjectsService,
     copilot: CopilotService,
     reportSnapshots: ReportSnapshotsService,
+    signInHistory: SignInHistoryRetentionService,
     dataRequests: DataRequestsService,
   ) {
     // Keys MUST match SWEEP_SCHEDULE ids.
@@ -193,6 +195,8 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
       'copilot-retention': () => copilot.sweep(),
       // Report builder part 6.
       'report-snapshots': () => reportSnapshots.nightly(),
+      // W-013 F-2.
+      'sign-in-history-retention': () => signInHistory.prune(),
       // DSAR part 4.
       'privacy-dsar-overdue': () => dataRequests.overdueSweep(),
     };
