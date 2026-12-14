@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { LiveOtpSignIn } from '@yukthix/ui/lifecycle';
 import { API_BASE, apiFetch } from './api-client';
 import { yxAuthMessage } from './yx-auth-messages';
@@ -67,4 +68,22 @@ export function otpSignIn(base: string, onToken: (token: string, email: string) 
       await onToken(((await post('/verify', { email, code })) as { token: string }).token, email);
     },
   };
+}
+
+/**
+ * The company's display name for a portal sign-in, from the public branding lookup by slug (already public before
+ * sign-in; only the name is used). Shows the slug until it loads, or if the lookup fails.
+ */
+export function usePortalTenant(org: string): string {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    (apiFetch(`/organizations/by-slug/${encodeURIComponent(org)}/branding`) as Promise<{ name?: string }>)
+      .then((b) => live && setName(b?.name?.trim() || null))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [org]);
+  return name ?? org;
 }

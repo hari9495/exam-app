@@ -425,23 +425,28 @@ function sectionTitles(json: string | null): string[] {
   }
 }
 
+const REVIEW_KEYS = ['asmt.proctor', 'asmt.evaluate', 'exam:manage', 'asmt.test.manage'] as const;
+/** Part 6: the people who may take a proctor shift (the proctor key, or test managers who may proctor). */
+export const PROCTOR_KEYS = ['asmt.proctor', 'exam:manage', 'asmt.test.manage'] as const;
+
 /**
- * The people who may review integrity in a company: active users whose profile or an active company grant carries one
+ * The people who may review integrity in a company (or, with `keys`, who hold any of those keys): active users whose profile or an active company grant carries one
  * of the review keys, and its System Admins. shortcut: reads the role JSON with LIKE, as holdersOf does; index it if a
  * company has thousands of roles.
  */
-export async function reviewerIds(tx: Tx, org: string): Promise<string[]> {
+export async function reviewerIds(tx: Tx, org: string, keys: readonly string[] = REVIEW_KEYS): Promise<string[]> {
+  const like = keys.map((k) => `%"${k}"%`);
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT u.id::text FROM users u
     LEFT JOIN permission_profiles p ON p.organization_id = u.organization_id AND p.id = u.permission_profile_id
     WHERE u.organization_id = ${org}::uuid AND u.status = 'active'
-      AND (u.role = 'org_admin' OR p.permissions_json LIKE '%"asmt.proctor"%' OR p.permissions_json LIKE '%"asmt.evaluate"%' OR p.permissions_json LIKE '%"exam:manage"%' OR p.permissions_json LIKE '%"asmt.test.manage"%')
+      AND (u.role = 'org_admin' OR p.permissions_json LIKE ANY (${like}::text[]))
     UNION
     SELECT g.user_id::text FROM role_grants g
     JOIN permission_profiles p ON p.organization_id = g.organization_id AND p.id = g.permission_profile_id
     JOIN users u ON u.organization_id = g.organization_id AND u.id = g.user_id AND u.status = 'active'
     WHERE g.organization_id = ${org}::uuid AND g.status = 'active' AND g.valid_from <= CURRENT_DATE AND (g.valid_to IS NULL OR g.valid_to >= CURRENT_DATE)
-      AND (p.permissions_json LIKE '%"asmt.proctor"%' OR p.permissions_json LIKE '%"asmt.evaluate"%' OR p.permissions_json LIKE '%"exam:manage"%' OR p.permissions_json LIKE '%"asmt.test.manage"%')
+      AND p.permissions_json LIKE ANY (${like}::text[])
     LIMIT 200`;
   return rows.map((r) => r.id);
 }

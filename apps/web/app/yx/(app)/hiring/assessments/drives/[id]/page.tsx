@@ -64,6 +64,7 @@ export default function YxDriveCampusPage() {
         // Answer 2242: candidate records are merged in Hire, from the kept candidate's record.
         onOpenCandidate: (candidateId) => router.push(`/yx/hiring/candidates/${encodeURIComponent(candidateId)}`),
         onCopyLink: (url) => navigator.clipboard.writeText(url),
+        onCapacityPlan: () => router.push(`/yx/hiring/assessments/drives/${id}/capacity`),
         plan: {
           tests: mine.map((e) => ({ id: e.id, title: e.title, listed: e.walkInListed })),
           addable: (published.data?.data ?? [])

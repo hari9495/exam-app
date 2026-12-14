@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import { ConsultantPortalScreen, PortalSignInScreen, type ConsultantMe, type LoadState } from '@yukthix/ui/pay';
 import { apiFetch, apiFetchBlob } from '../../../../lib/api-client';
 import { saveBlob } from '../../../../lib/yx-pay';
-import { otpSignIn } from '../../../../lib/yx-portal';
+import { otpSignIn, usePortalTenant } from '../../../../lib/yx-portal';
 
 // The consultant's own page (PAY-8.01): a one-time code by email, then a 30-minute session that sees only their own
 // invoices, payment advices and TDS certificates. The session lives in this tab only (memory). Founder answer 9 (30 Oct
@@ -13,6 +13,7 @@ import { otpSignIn } from '../../../../lib/yx-portal';
 // Retry, a refusal (403) no access.
 export default function YxConsultantPortalPage() {
   const { org } = useParams<{ org: string }>();
+  const tenant = usePortalTenant(org);
   const base = `/public/consultant/${encodeURIComponent(org)}`;
   const [token, setToken] = useState<string | null>(null);
   const [me, setMe] = useState<ConsultantMe | null>(null);
@@ -50,7 +51,7 @@ export default function YxConsultantPortalPage() {
   if (!token)
     return (
       <PortalSignInScreen
-        tenant={org}
+        tenant={tenant}
         portal="Consultants"
         footer={{ privacy: 'Privacy notice for consultants (G-09)' }}
         signIn={{
@@ -66,7 +67,7 @@ export default function YxConsultantPortalPage() {
   return (
     <ConsultantPortalScreen
       live={{
-        tenant: org,
+        tenant,
         data: me,
         state,
         onRetry: () => void load(token),

@@ -1,4 +1,5 @@
 import { readEvidence } from './accommodation.service';
+import { slotStartBlock } from './slot-booking.service';
 import { integrityState, type CandidateIntegrity } from './integrity-hold';
 import { randomUUID } from 'crypto';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
@@ -710,6 +711,9 @@ export class AttemptService {
       if (windowState === 'closed') {
         throw new BadRequestException("This exam's availability window has closed.");
       }
+      // Proctoring part 4 (answer 3197): a test with slots starts only in the candidate's booked slot.
+      const slotBlock = await slotStartBlock(tx, exam.id, invitation.id, new Date());
+      if (slotBlock) throw new BadRequestException(slotBlock);
 
       const sections = await tx.examSection.findMany({
         where: { examId: exam.id },
