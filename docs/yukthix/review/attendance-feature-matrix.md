@@ -1,250 +1,285 @@
-# Attendance feature matrix: YukthiX vs Keka, greytHR, Zoho People, Darwinbox (14 Dec 2026)
+# Attendance feature matrix: YukthiX vs Keka, greytHR, Zoho People, Darwinbox (version 2, 14 Dec 2026)
 
-Inputs: `functional-review-02-attendance.md` (this folder) and `../reference/competitor-notes/attendance-research-2026-12.md`.
+Inputs: `functional-review-02-attendance.md` (this folder), founder decisions 3236-3240 in `../reference/competitor-notes/compare-summary.md`, and the deep competitor notes in `../reference/competitor-notes/`: `attendance-deep-keka.md`, `attendance-deep-greythr.md`, `attendance-deep-zoho.md`, `attendance-deep-darwinbox.md`.
 
 **How this was built**
-- **YukthiX column:** each row checked in the code (repo `C:\D-drive\exam-app-org`, read-only). Paths are relative to the repo root. `API` = `apps/api/src`, `REG` = `apps/api/src/org-structure/settings-registry.ts`, `UI` = `packages/yx-ui/src/screens/time`, `WEB` = `apps/web/app/yx/(app)/time`.
-- **Competitor columns:** taken only from official help centres and docs. No marketing pages, sign-ups, logins or forms. Each cell carries a source tag; the URLs are listed under the table.
-- **Values:** Yes / Partial / No / ?. "?" means the public help centre does not say either way. It is not a "No".
+- **YukthiX column:** every row re-checked in the code on 14 Dec 2026 (repo `C:\D-drive\exam-app-org`, branch `test/yukthix-main`, read-only, by search only, no build). Paths are relative to the repo root. `API` = `apps/api/src`, `REG` = `apps/api/src/org-structure/settings-registry.ts`, `UI` = `packages/yx-ui/src/screens/time`, `WEB` = `apps/web/app/yx/(app)/time`. A file path without a prefix is in `API/time`. No "Yes" without a file and line.
+- **Competitor columns:** from the deep notes. A tag like `[Kd§4]` means section 4 of `attendance-deep-keka.md`; `Gd` = greytHR, `Zd` = Zoho, `Dd` = Darwinbox. Each deep note lists its URLs (Keka by help-centre article id). Where a deep note says nothing, the cell keeps its first-version value and tag (K40, G12, Z11, D2 and so on, listed under Sources).
+- **Values:** Yes / Partial / No / ?. "?" means the public sources do not say either way. It is not a "No". "mkt" means the only source is the vendor's product page or blog.
+- **Row numbers:** rows 1-58 keep their first-version numbers. New rows (59-82) sit at the end of their group.
 
 **Source limits (read before quoting)**
-- **Keka:** help.keka.com sent 403 to automated reads, and `/admin/` pages need a sign-in. Keka cells rest on help.keka.com article titles and search summaries, not full reads.
-- **greytHR:** help-admin, help-ess and the greythr.freshdesk.com knowledge base were readable. A few cells (35, 36, 40, 47, 51, 54) rest on short summaries.
-- **Zoho People:** help.zoho.com was readable. Cells 7, 26, 37, 51 and 56 rest on titles or snippets.
-- **Darwinbox:** help.darwinbox.com, docs. and support. all need a login. The only public official source is the API reference (api-docs.darwinbox.com), so most cells are "?". Darwinbox "Yes" means an API endpoint or field exists, not a documented feature guide.
+- **Keka:** help-centre pages still refuse automated reads, but the public Zendesk Help Center API returned all 2,435 articles. All 231 attendance articles were read in full. Keka cells now rest on full articles, not titles. Product-page claims (selfie, Wi-Fi clock-in, "200+ devices") are marked as such and not counted as Yes. Three cells (55, 56, 57) keep first-version tags.
+- **greytHR:** about 50 admin help articles and 29 monthly release digests were read. The setting screens behind sign-in were not seen. The Visage kiosk, Office Locator and Astra apps were not installed. Cells 15, 18, 32, 33, 35, 36, 40, 52, 54, 55 and 56 keep first-version tags.
+- **Zoho People:** Administrator Guide 5.0 attendance and shift articles were read. The IP restriction, shift pattern and shift rotation articles were snippets only. Release notes were readable only up to March 2025. Cells 24, 25, 27, 51, 54, 55 and 56 keep first-version tags.
+- **Darwinbox:** the help centre still needs a sign-in. The deep note uses product pages, the public list of Darwinbox's own connector tool names (proof that an action exists, not its rules), the API directory, an old blog and review snippets. Many "?" are now answered, but often only by marketing ("mkt"). Late-mark rules, OT formulas and device models are still not public.
 
 ## Matrix
 
 | # | Feature | YukthiX | YukthiX evidence | Keka | greytHR | Zoho People | Darwinbox |
 |---|---|---|---|---|---|---|---|
 | **Capture** | | | | | | | |
-| 1 | Web clock-in | Yes | API/time/attendance.service.ts:263 (`record`, source `web`) | Yes [K1] | Yes [G1] | Yes [Z1] | ? [D1] |
-| 2 | Clock-in from a phone | Yes (phone browser) | API/time/devices.controller.ts:186 (`me/punch`), source `mobile` in attendance.service.ts:263 | Yes [K2] | Yes [G2] | Yes [Z1] | Partial [D2] (request source "Mobile") |
-| 3 | Selfie on punch | **No** | No selfie on web or phone punches in API/time/attendance.service.ts; photos are only for kiosk face consent (API/time/devices.service.ts:532) | Yes [K3] | Yes [G3] | Yes [Z1] | ? [D1] |
-| 4 | Face liveness check | **No** | API/time/providers/face-match.ts: adapter has enrol / match / remove only, no liveness | Partial [K3] (full liveness "upcoming") | Yes [G4] (blink on Visage) | Yes [Z1] (Android) | ? [D1] |
-| 5 | Geofence, several points per site | Yes | API/time/time-maths.ts:325-340 (`geoPointsOf`, TIM-31 multi-point), :356 `checkInVerdict` | Yes [K4] | Yes [G5] | Yes [Z2] (circle, polygon) | Partial [D2] |
-| 6 | Geofence auto sign-in (app in background) | **No** | No such code in API/time | ? [K4] | Yes [G6] | Partial [Z3] (auto check-out only) | ? [D1] |
-| 7 | IP restriction | Yes | API/time/attendance.service.ts:44 (`networkOf`, location `ipRanges`) | Yes [K5] | Yes [G7] | Yes [Z4] | Partial [D2] |
-| 8 | Wi-Fi name (SSID) check | Yes | API/time/time-maths.ts:359-360 (`wifiNames` match) | ? [K6] | ? [G7] | ? [Z1] | ? [D1] |
-| 9 | Device binding (phone / computer) | Yes | REG:737 `attendance.phone_binding`, REG:739 `attendance.web_device_approval`; API/time/devices.controller.ts:149 `me/bind` | ? [K6] | Partial [G8] (DeviceDetect) | ? [Z1] | ? [D1] |
-| 10 | Kiosk on a shared tablet | Yes | API/time/kiosk.controller.ts; REG `kiosk.methods` pin / qr / face | Yes [K7] | Yes [G9] | Yes [Z5] | ? [D1] |
-| 11 | Face recognition match | Partial | API/time/providers/face-match.ts: provider "to decide", only a dev fake; consent kept (devices.service.ts:533) | Yes [K3] | Yes [G4] | Yes [Z5] | ? [D1] |
-| 12 | Biometric device link (push / SDK / SQL / API) | Partial | Generic JSON batch only: API/payroll/payroll.controller.ts:155 `POST device-batches`, API/time/device-backfill.service.ts | Yes [K8] (SQL, SDK, push, API) | Yes [G10] (SQL / MySQL / Access, API, SFTP) | Yes [Z6] (API, SQL plugin, FTP) | Yes [D2] (punch API with machine id) |
-| 13 | Named device brands (eSSL, ZKTeco, Matrix) | **No** | No ADMS / iclock / vendor adapter anywhere in API/time | ? [K9] | ? [G10] | ? [Z6] | ? [D1] |
-| 14 | Offline punch, synced later | Yes | API/time/devices.controller.ts:193 `me/sync`, API/time/kiosk.controller.ts:86 `sync`; age limit message UI/attendance.tsx:259 | Yes [K10] (Android, kiosk) | ? [G11] | ? [Z5] | ? [D1] |
-| 15 | CSV / Excel punch import | **No** | Punch intake is the JSON batch only (row 12); CSV appears only as export (UI/ops.tsx:1663) | ? [K11] (API only) | Partial [G12] (Excel muster) | Yes [Z7] | Yes [D2] |
+| 1 | Web clock-in | Yes | attendance.service.ts:250, 263 (`record`, source `web`) | Yes [Kd§1] | Yes [Gd§4] | Yes [Zd§3] | Yes [Dd§1 mkt] |
+| 2 | Clock-in from a phone | Yes (phone browser) | devices.controller.ts:186 (`me/punch`); source `mobile` in attendance.service.ts:263 | Yes [Kd§1] | Yes [Gd§4] | Yes [Zd§3] | Yes [Dd§14 mkt] |
+| 3 | Selfie on punch | **No** | No selfie code in API/time. The design only shows "Selfie check-in isn't on for your company yet" (UI/field.tsx:238). Decided in 3240 | Partial [Kd§1] (product page only, no help article) | Yes [Gd§4] (photo sent to the manager) | Yes [Zd§3] (capture, or match to the profile photo) | ? [Dd§3] |
+| 4 | Face liveness check | **No** | providers/face-match.ts:7-15 (enrol, identify, forget only) | ? [Kd§1] (not in any of the 231 articles) | Yes [Gd§4] (blink; anti-spoofing Sep 2025) | Yes [Zd§3] (Android app) | ? [Dd§3] |
+| 5 | Geofence, several points per site | Yes | time-maths.ts:328 (`geoPointsOf`), :356 (`checkInVerdict`) | Yes [Kd§1] (several locations, radius each) | Yes [Gd§4] (6-8 points per office) | Partial [Zd§6] (geo boundaries; shape not public) | Partial [Dd§2 mkt] |
+| 6 | Geofence auto sign-in (app in background) | **No** | No such code in API/time | No [Kd§1, §20] (leaving the fence is not even an auto clock-out) | Yes [Gd§4] (50 m minimum radius) | Partial [Zd§12] (auto check-out on breach only) | ? [Dd§2] |
+| 7 | IP restriction | Yes | attendance.service.ts:44 (`networkOf`); location `ipRanges` (time-maths.ts:336) | Yes [Kd§1] | Yes [Gd§1] | Yes [Zd§6] | Yes [Dd§1 mkt] |
+| 8 | Wi-Fi name (SSID) check | Yes | time-maths.ts:360 (`wifiNames` match) | ? [Kd§1] (product page claim only) | Partial [Gd§4a] (Wi-Fi details kept per office) | ? [Zd§3] | ? [Dd§1] |
+| 9 | Device binding (phone / computer) | Yes | REG:737 `attendance.phone_binding`, REG:739 `attendance.web_device_approval`; devices.controller.ts:149 `me/bind` | ? [Kd§1] | Yes [Gd§4c] (DeviceDetect; change by workflow) | ? [Zd§3] | ? [Dd§1] |
+| 10 | Kiosk on a shared tablet | Yes | kiosk.controller.ts:31-86; REG:741 `kiosk.methods` pin / qr / face | Yes [Kd§1] (paid add-on, face) | Yes [Gd§4d] | Yes [Zd§4] (face only, no PIN or QR) | ? [Dd§3] |
+| 11 | Face recognition match | Partial | providers/face-match.ts:3-5 (provider "to decide"), :21 (dev fake refused in production); consent kept (devices.service.ts:542) | Yes [Kd§1] (kiosk) | Yes [Gd§4] | Yes [Zd§3, §4] | Yes [Dd§3 mkt] |
+| 12 | Biometric device link (push / SDK / SQL / API) | Partial | Generic JSON batch only: API/payroll/payroll.controller.ts:155 `POST device-batches`, API/payroll/dto.ts:130-143; device-backfill.service.ts:10-15 | Yes [Kd§1] (SQL, SDK, push, API; Keka's team sets it up) | Yes [Gd§5] (Astra PC connector; signed swipe API) | Yes [Zd§5] (API, Windows plugin, FTP / SFTP) | Partial [Dd§4] (punch API; method not public) |
+| 13 | Named device brands (eSSL, ZKTeco, Matrix) | **No** | No ADMS / iclock / vendor adapter in apps/api/src. Decided in 3237 | ? [Kd§1] ("200+ devices" on the product page only) | ? [Gd§5] | No [Zd§5] (no brands named; vendor cloud APIs not supported) | Partial [Dd§4] (third-party eSSL / Matrix bridge) |
+| 14 | Offline punch, synced later | Yes | devices.controller.ts:193 `me/sync`; kiosk.controller.ts:86 `sync`; device-rules.ts:20; age limit message UI/attendance.tsx:259 | Yes [Kd§1] (Android, kiosk) | ? [Gd§4] | ? [Zd§16] (none documented) | ? [Dd§3] |
+| 15 | CSV / Excel punch import | **No** | Punch intake is the JSON batch only (row 12); CSV is export only (UI/ops.tsx:1665, 1766). Decided in 3237 | Partial [Kd§1] (log import; past-date clock times not allowed from Excel) | Partial [G12] (Excel muster) | Yes [Zd§5] (XLS / CSV up to 5 MB) | Yes [Dd§1] (backdated attendance API) |
+| 59 | Device user ID mapped to the employee | **No** | Device punches must carry the employee code itself (API/payroll/dto.ts:130-134 `employeeCode`); no mapping table | Yes [Kd§1] (attendance number per person, bulk import) | Yes [Gd§1, §5] (card number; employee number as card) | Yes [Zd§5] (Biometric ID Mapping) | ? [Dd§4] |
+| 60 | Device and sync health alerts | Partial | Kiosk turns "stale", then "offline" after 60 min (device-rules.ts:6-8); nothing for biometric readers (no link yet) | Yes [Kd§1] (sync tool alert email) | Yes [Gd§5] (Astra health, resync) | Partial [Zd§5] (sync audit log) | ? [Dd§4] |
+| 61 | Present by default (no punching) | Yes | REG:622-626 `attendance.mode` = `assumed_present` (dated; by location, department, employment type); day-engine.service.ts:56 | Partial [Kd§2] (switch tracking off per person, no bulk) | ? [Gd§3] | Yes [Zd§11] | ? [Dd§1] |
+| 62 | Timesheet-based attendance | Yes | REG:626 `timesheet` mode; day status `no_timesheet` (time-maths.ts:455); timesheet.service.ts:49 | Partial [Kd§18] (PSA timesheets kept apart; product page claim) | Partial [Gd§11] (timesheets Jun 2026; link to attendance not stated) | Partial [Zd§13] (Time Tracker kept apart) | Partial [Dd§12] (project timesheets; link not stated) |
+| 63 | Break punches (start and end a break) | Yes | dto.ts:228-229 (`break_start`, `break_end`); attendance.service.ts:288-289; frequent-breaks report REG:840-841 | No [Kd§3] (fixed break windows instead) | ? [Gd§6] | Yes [Zd§7] (manual or automatic; paid or unpaid) | ? [Dd§1] |
+| 64 | Punch window around the shift | Partial | Check-in opens N minutes before the shift (REG:707); no closing window after the shift ends | Yes [Kd§7] (slot duration, auto clock-out) | Yes [Gd§6] (in and out margin) | Yes [Zd§14] (margin before and after) | ? [Dd§5] |
 | **Shifts** | | | | | | | |
-| 16 | Several shift types | Yes | REG:712-716 (fixed, flexi, split) | Yes [K12] | Yes [G13] | Yes [Z8] | Partial [D2] |
-| 17 | Night shift across midnight | Yes | API/time/roster-rules.ts:133 (a shift ending before it starts runs into the next day) | ? [K12] | Partial [G14] | Yes [Z8] | Yes [D2] |
-| 18 | Flexi shift with core hours | Yes | REG:712, 714-715 `attendance.flexi.*` | Yes [K13] | Partial [G14] | Yes [Z8] (5 core periods) | ? [D1] |
-| 19 | Split shift | Yes | REG:713, 716 `attendance.split.min_gap_minutes` | Yes [K14] | Yes [G15] | ? [Z8] | ? [D1] |
-| 20 | Auto shift detection from punch time | **No** | No detection code in API/time | Yes [K15] | Yes [G11] | Yes [Z9] | ? [D1] |
-| 21 | Shift rotation | Yes | API/time/dto.ts:698-710 (`PatternDto`, kind `cycle`) | Yes [K16] | Yes [G16] | Yes [Z10] | ? [D1] |
-| 22 | Weekly-off patterns | Yes | API/time/dto.ts:708 (null cycle day = weekly off); REG `roster.min_weekly_offs` | Yes [K17] | Yes [G17] | Yes [Z8] | Yes [D2] |
+| 16 | Several shift types | Yes | REG:712-716 (fixed, flexi, split); roster-rules.ts:137 | Yes [Kd§7] | Yes [Gd§6] | Yes [Zd§14] | Yes [Dd§5 mkt] |
+| 17 | Night shift across midnight | Yes | roster-rules.ts:133 (a shift ending before it starts runs into the next day) | Yes [Kd§5, §7] (day definition for overnight shifts) | Yes [Gd§6] (overstay up to 12 h) | Yes [Zd§14] | Yes [D2] |
+| 18 | Flexi shift with core hours | Yes | REG:712, 714-715 `attendance.flexi.*`; time-maths.ts:425, 631 | Partial [Kd§7] (gross hours, no core hours) | Partial [G14] | Yes [Zd§14] (up to 5 core windows) | ? [Dd§5] |
+| 19 | Split shift | Yes | REG:713, 716 `attendance.split.min_gap_minutes`; time-maths.ts:409 | Yes [Kd§7] (up to 3 shifts a day) | Yes [Gd§6] (2 sessions, 2 h gap) | ? [Zd§14] | ? [Dd§5] |
+| 20 | Auto shift detection from punch time | **No** | No detection code in API/time | Yes [Kd§7] | Yes [Gd§3] | Yes [Zd§14] | ? [Dd§5] |
+| 21 | Shift rotation | Yes | dto.ts:698-710 (`PatternDto`, kind `cycle`) | Yes [Kd§8] (Scheduler add-on) | Yes [Gd§6] (up to 4 weeks) | Yes [Zd§14] | Partial [Dd§5 mkt] (shift patterns) |
+| 22 | Weekly-off patterns | Yes | dto.ts:710 (a null cycle day = weekly off); REG:725 `roster.min_weekly_offs` | Partial [Kd§9] (half days; no 2nd/4th Saturday pattern) | Yes [Gd§3] (weekend policy; 2nd and 4th Saturday) | Yes [Zd§14] (statutory and half weekends) | Yes [Dd§5] |
+| 65 | Shift allowance from attendance | **No** | No shift or night allowance anywhere in apps/api/src | Yes [Kd§11] (by shift or clock-in time; formula) | Partial [Gd§6] (Request Hub use case) | Yes [Zd§14] (per day, prorated by hours) | ? [Dd§5] |
+| 66 | More than two shifts a day for one person | Partial | A split shift has two parts (time-maths.ts:409) | Yes [Kd§7] (up to 3) | Partial [Gd§6] (2 sessions) | ? [Zd§14] | ? [Dd§5] |
 | **Roster** | | | | | | | |
-| 23 | Draft and publish a roster | Yes | API/time/roster.service.ts:311-376 (draft vs published); REG `roster.change_notice_hours` | Yes [K16] | Partial [G18] (upload / override) | ? [Z11] | Partial [D2] (import) |
-| 24 | Shift swap between staff | Yes | API/time/roster.service.ts:25, 42 (`time.shift_swap` with approval), checked by roster-guard.ts | Partial [K18] (change request only) | Partial [G19] (change request only) | Yes [Z12] (support must enable) | ? [D1] |
-| 25 | Open shifts (staff claim or bid) | Yes | API/time/open-shifts.service.ts; REG `roster.open_shift_rule` | ? [K16] | ? [G20] | ? [Z11] (only in separate Zoho Shifts) | ? [D1] |
-| 26 | Auto-roster from demand | Yes | API/time/auto-roster.service.ts (people needed per shift and weekday) | ? [K16] | ? [G16] | Partial [Z13] (pattern-based) | ? [D1] |
-| 27 | Roster law checks (rest, hours, spread, weekly off) | Yes | API/time/roster-rules.ts:10, 36 (blocking rules); REG `roster.max_*`, `attendance.min_rest_hours` | ? [K16] | ? [G13] | Partial [Z11] (max hours, no rest) | ? [D1] |
+| 23 | Draft and publish a roster | Yes | roster.service.ts:311-376 (draft vs published); REG:727 `roster.change_notice_hours` | Yes [Kd§8] (Shift Board, publish) | Partial [Gd§6] (manager upload, override) | Partial [Zd§14] (mapping grid, no publish step) | Partial [Dd§6 mkt] |
+| 24 | Shift swap between staff | Yes | roster.service.ts:25, 42 (`time.shift_swap` with approval), checked by roster-guard.ts | Partial [Kd§8] (change request only) | Partial [Gd§6] (change request only) | Yes [Z12] (support must enable) | Yes [Dd§5] (swap tool) |
+| 25 | Open shifts (staff claim or bid) | Yes | open-shifts.service.ts; REG:729 `roster.open_shift_rule` | ? [Kd§8] | ? [Gd§6] | ? [Z11] (only in the separate Zoho Shifts) | ? [Dd§6] |
+| 26 | Auto-roster from demand | Yes | auto-roster.service.ts (people needed per shift and weekday) | ? [Kd§8] | ? [Gd§6] | Partial [Zd§14] (patterns) | Partial [Dd§6 mkt] (demand-based schedules) |
+| 27 | Roster law checks (rest, hours, spread, weekly off) | Yes | roster-rules.ts:10, 36 (blocking rules); REG:710, 721-725 | ? [Kd§8] | ? [Gd§6] | Partial [Z11] (max hours, no rest) | Partial [Dd§13 mkt] (location hour limits, rest) |
+| 67 | Employee asks to change a shift or weekly off | **No** | Only a peer swap exists (roster.service.ts:42); no other roster request type is registered | Yes [Kd§8] | Yes [Gd§6] (limits, notice, auto-approve) | Yes [Zd§14] (lead time, approval) | Yes [Dd§5] (shift change, weekly-off change) |
+| 68 | Roster import from Excel | **No** | In-app bulk change and copy-week only (time-ops.controller.ts:160, 167; dto.ts:753-765) | Yes [Kd§8] (WO / WOF / WOS codes) | Yes [Gd§6] (manager upload) | ? [Zd§14] | Partial [D2] (import) |
 | **Daily status rules** | | | | | | | |
-| 28 | Grace period | Yes | API/time/dto.ts:533, 593 `graceMinutes` | Yes [K19] | Yes [G13] | Yes [Z14] | ? [D1] |
-| 29 | Half day by hours worked | Yes | API/time/time-maths.ts:600 (`half_day` from worked minutes) | Partial [K20] | Yes [G13] | Yes [Z15] | ? [D1] |
-| 30 | Late-in and early-out tracking | Yes | API/time/attendance-ops.service.ts:326 (late marks, early exits); WEB/reports/page.tsx | Yes [K21] | Yes [G21] | Yes [Z14] | Yes [D2] |
-| 31 | Penalties (leave or loss of pay) | Partial | REG:833-834: late marks over a free count cost days of pay (default 0). No leave-deduction option, no cumulative minutes, no early-out penalty | Yes [K22] | Yes [G21] | Yes [Z14] | ? [D1] |
-| 32 | Missing punch auto-handling | **No** | Day stays `missing_in` / `missing_out` (API/time/attendance-ops.service.ts:24); REG:854 only blocks payroll or warns | Partial [K23] (penalty) | Partial [G11] (auto sign-out) | Yes [Z8] (auto check-out) | ? [D1] |
-| 33 | Missing punch reminder | Partial | Next day's card shows a missed check-out (API/time/attendance-ops.service.ts:150); manual manager nudge (API/time/attendance.service.ts:637); no scheduled reminder | Yes [K24] | ? [G22] | Partial [Z1] | ? [D1] |
+| 28 | Grace period | Yes | dto.ts:533, 593 `graceMinutes`; attendance-ops.service.ts:110 | Yes [Kd§4] | Yes [Gd§6] | Yes [Zd§2] | Yes [Dd§8] |
+| 29 | Half day by hours worked | Yes | time-maths.ts:600 (`half_day` from worked minutes) | Yes [Kd§4] (% of shift hours, tiers) | Yes [Gd§6] | Yes [Zd§1] | Partial [Dd§8] |
+| 30 | Late-in and early-out tracking | Yes | attendance-ops.service.ts:324-327 (late marks, early exits); WEB/reports/page.tsx:13 | Yes [Kd§16] | Yes [Gd§2] | Yes [Zd§2] | Yes [Dd§8] |
+| 31 | Penalties (leave or loss of pay) | Partial | REG:833-834, time-rules.ts:263: late marks over a free count cost days of pay (default 0). No leave option, no early-out or short-hours penalty (rows 69, 70); no 3% cap yet (decided in 3239) | Yes [Kd§4] | Yes [Gd§2] | Yes [Zd§2] | Partial [Dd§8] |
+| 32 | Missing punch auto-handling | **No** | Day stays `missing_in` / `missing_out` (attendance-ops.service.ts:24); REG:854-860 only blocks payroll or warns; the daily job only re-works days (attendance.service.ts:926-938). Decided in 3238 | Partial [Kd§4, §7] (missing-log penalty; auto clock-out at slot end) | Partial [G11] (auto sign-out) | Yes [Zd§3] (auto check-out per shift) | ? [Dd§9] |
+| 33 | Missing punch reminder | Partial | Manual only: HR "remind to fix" (attendance.service.ts:681), check-in nudge (:642); next day's card shows a missed check-out (attendance-ops.service.ts:150). No scheduled reminder. Decided in 3238 | Yes [Kd§15] | ? [G22] | Yes [Zd§2] (missed check-in alert) | Yes [Dd§9 mkt] (nudges) |
+| 69 | Early-out and short-hours penalties | **No** | Short hours is a report only (REG:837-839); only late marks can cost pay (time-rules.ts:263) | Yes [Kd§4] (early leaving Aug 2026; hours shortage) | Yes [Gd§2] | Yes [Zd§2] | Partial [Dd§8] (early-out policy exists) |
+| 70 | Penalty taken from leave before loss of pay | **No** | Late marks cost days of pay only (REG:834; periods.service.ts:707) | Yes [Kd§4] (LOP or paid leave) | Yes [Gd§1] (leave order, then LOP) | Yes [Zd§2] (chosen leave type, then absent) | Partial [Dd§8 mkt] |
+| 71 | Weekly off between absences counted as absent (sandwich) | Partial | Sandwich is per leave type only (time-maths.ts:44-49); an unexplained absence beside a weekly off is not counted | Yes [Kd§4] | Yes [Gd§2] ("convert weekly off to absent") | Yes [Zd§10] (reversed on regularisation) | ? [Dd§8] |
+| 72 | Automatic late / early alerts | **No** | Only manual nudges (attendance.service.ts:642, 681) | Partial [Kd§15] (penalty reminder emails) | Yes [Gd§2] (late-in / early-out emails with times) | Yes [Zd§2] (deviation alerts) | Partial [Dd§11 mkt] (email digests) |
+| 73 | Absconding started from attendance | Yes | API/lifecycle/exit-extras.service.ts:23-25, 384-410 (unauthorised absence starts the timeline) | Partial [Kd§4] (tracks no-shows; no automatic workflow) | ? [Gd§2] | ? [Zd§2] | Yes [Dd§10 mkt] |
 | **Requests** | | | | | | | |
-| 34 | Regularisation | Yes | REG:684 `attendance.regularise_monthly_limit`; API/time/attendance.service.ts:358 approval steps | Yes [K25] | Yes [G23] | Yes [Z16] | Partial [D2] |
-| 35 | On duty | Yes | API/time/on-duty-rules.ts; REG:693-699 | Yes [K26] | Yes [G24] | Yes [Z17] | ? [D1] |
-| 36 | Work from home request | Yes | REG:686, 705 (`wfh_monthly_limit`, `wfh_same_day`) | Yes [K26] | Yes [G25] | Yes [Z18] | ? [D1] |
-| 37 | Hourly permission (short leave) | Yes | REG:697-698 `attendance.permission.*` | Partial [K27] | Yes [G26] | Yes [Z19] | Partial [D2] |
-| 38 | Partial-day request | Partial | Covered by hourly permission (row 37); no separate partial-day type | Yes [K27] | Partial [G27] | Yes [Z17] | ? [D1] |
+| 34 | Regularisation | Yes | REG:684 `attendance.regularise_monthly_limit`; attendance.service.ts:334-359 (approval steps) | Yes [Kd§5] | Yes [Gd§9] | Yes [Zd§10] | Yes [Dd§9] |
+| 35 | On duty | Yes | on-duty-rules.ts; REG:693-699 | Yes [Kd§6] | Yes [G24] | Yes [Zd§9] | ? [Dd§9] |
+| 36 | Work from home request | Yes | REG:686, 705 (`wfh_monthly_limit`, `wfh_same_day`) | Yes [Kd§6] (half day, hourly) | Yes [G25] | Yes [Zd§6] | Yes [Dd§6] |
+| 37 | Hourly permission (short leave) | Yes | REG:697-698 `attendance.permission.*` | Yes [Kd§5] (partial day in minutes) | Yes [Gd§9] | Yes [Zd§8] | Partial [D2] |
+| 38 | Partial-day request | Partial | Covered by hourly permission (row 37); no separate partial-day type | Yes [Kd§5] | Partial [Gd§9] (session-wise) | Yes [Zd§9] (quarter day) | ? [Dd§9] |
+| 74 | Regularisation limits: how far back, hard cap | Partial | The monthly count is a soft cap: past it HR approves too (attendance.service.ts:353-359; REG:684); look-back is any open month (attendance.service.ts:342) | Yes [Kd§5] (count, days back, cut-off, cycle) | Yes [Gd§9] (daily, weekly, monthly caps; past days) | Yes [Zd§10] (within N days; N per period) | ? [Dd§9] |
+| 75 | Live request counters (used / left) | Yes | attendance.service.ts:207-212 (regularise, WFH, permission: limit and used) | Yes [Kd§5] (hard block over quota) | ? [Gd§9] | ? [Zd§10] | ? [Dd§9] |
+| 76 | Bulk regularise / waive penalties | Yes | Mark present for up to 300 people (attendance-ops.controller.ts:90; ops-dto.ts:61-69); late-mark waivers and undo (attendance-ops.controller.ts:123-138) | Yes [Kd§5] (skips approval, marked R) | Yes [Gd§9] (bulk apply, post transaction) | ? [Zd§10] | No [Dd§9] (review complaint) |
 | **Overtime** | | | | | | | |
-| 39 | Overtime rules | Yes | API/time/overtime.service.ts:18-20, 69 (minimum, rounding, daily cap) | Yes [K28] | Yes [G28] | Yes [Z20] | Yes [D2] |
-| 40 | OT approval and pre-approval | Yes | REG:689-690 `attendance.overtime.pre_approval`; API/time/ot-plan-rules.ts | Yes [K29] | Yes [G29] | Partial [Z21] (after the fact) | Yes [D2] |
-| 41 | Comp-off from extra work | Yes | REG `leave.comp_off.*` (claim, expiry, auto from roster) | Yes [K30] | Yes [G28] | Yes [Z22] | Yes [D2] |
-| 42 | OT caps (daily, quarterly, per state) | Yes | API/time/overtime.service.ts:94-100 (state table: daily max, quarterly OT); over-cap paid only after HR override | Partial [K28] | Yes [G28] | Partial [Z20] (alert only) | ? [D1] |
+| 39 | Overtime rules | Yes | overtime.service.ts:17-25 (minimum, rounding, daily cap); time-rules.ts:156-164 | Yes [Kd§12] | Yes [Gd§7] | Yes [Zd§13] | Partial [Dd§7] (thresholds; formula not public) |
+| 40 | OT approval and pre-approval | Yes | REG:689-690 `attendance.overtime.pre_approval`; ot-plan-rules.ts | Yes [Kd§12] | Yes [G29] | Yes [Zd§13] (pre-overtime, Mar 2026) | Yes [D2] |
+| 41 | Comp-off from extra work | Yes | REG:640-647 `leave.comp_off.*`; overtime.service.ts:20-21 (credited once, in the approval) | Yes [Kd§12] (instant credit) | Yes [Gd§7] | Yes [Zd§13] | Yes [Dd§7] |
+| 42 | OT caps (daily, quarterly, per state) | Yes | overtime.service.ts:94-100 (state table); time-rules.ts:160-162; over-cap paid only after HR override (overtime.service.ts:461-476) | Partial [Kd§12] (hours per request only) | Yes [Gd§7] (day, week, month, quarter) | Partial [Zd§13] (thresholds and alerts; Japan preset, no India) | Partial [Dd§13 mkt] |
+| 77 | OT pay rate by day type | Yes | OtRuleDto `rateNormal`, `rateWeeklyOff`, `rateHoliday` (dto.ts:914-924) | Yes [Kd§12] (plus holiday-specific and custom events) | Yes [Gd§7] (0x-4x) | No [Zd§13] (rates only in payroll) | ? [Dd§7] |
+| 78 | Weekly OT (not only daily) | **No** | OT is worked out per day only (time-rules.ts:156-164). Decided in 3236 | Yes [Kd§12] | Partial [Gd§7] (weekly cap) | Yes [Zd§13] (weekly thresholds) | ? [Dd§7] |
+| 79 | OT rounding choices | Partial | Rounds down only, in 1-60 minute units (dto.ts:903; time-rules.ts:159). r.69 rounding decided in 3236 | Yes [Kd§12] (up, down, nearest) | Yes [Gd§7] (up, down, normal) | ? [Zd§13] | ? [Dd§7] |
+| 80 | OT consent recorded | **No** | No consent field on OT plans or claims (dto.ts:880-925). Decided in 3236 | ? [Kd§12] | ? [Gd§7] | ? [Zd§13] | ? [Dd§7] |
 | **Lock and payroll** | | | | | | | |
-| 43 | Attendance lock per period | Yes | API/time/periods.service.ts:21-27 (lock with second sign-in; two-step HR then payroll); REG:829 | Partial [K31] (cut-off date) | Yes [G7] | Yes [Z23] | ? [D1] |
-| 44 | Payroll feed (loss of pay, OT) | Yes | API/time/periods.service.ts:22, 262 (`feedRows`, frozen at lock) | Yes [K32] | Yes [G30] | Yes [Z23] | Partial [D2] |
-| 45 | Corrections after lock go to the next payroll | Yes | API/time/device-backfill.service.ts header (locked month = corrections paid next payroll); REG `payroll.late_request_max_days` | Yes [K31] | Partial [G30] | ? [Z23] | Partial [D2] |
+| 43 | Attendance lock per period | Yes | periods.service.ts:21-27 (lock with second sign-in; two-step HR then payroll); REG:829 | Partial [Kd§13] (no lock control found; cut-off and cycle only) | Yes [Gd§10] | Yes [Zd§15] | ? [Dd§13] |
+| 44 | Payroll feed (loss of pay, OT) | Yes | periods.service.ts:262, 644 (`feedRows`, frozen at lock) | Yes [Kd§13] | Yes [Gd§10] | Yes [Zd§15] | Yes [Dd§13 mkt] |
+| 45 | Corrections after lock go to the next payroll | Yes | device-backfill.service.ts:10-15 (locked month = corrections paid next payroll); REG:767 `payroll.late_request_max_days` | Partial [Kd§5] (locked penalties stay locked) | Partial [Gd§10] (payroll asked to reprocess) | Partial [Zd§15] (LOP pushed after cut-off) | Partial [D2] |
+| 81 | Attendance cycle other than the calendar month (e.g. 26th-25th) | **No** | Periods are calendar months (time-core.ts:585; periods.service.ts:177) | Yes [Kd§5] (cycle, e.g. reset on the 25th) | Yes [Gd§10] (e.g. 26th-25th; several cycles) | Yes [Zd§15] (pay period) | ? [Dd§13] |
 | **Field and hybrid** | | | | | | | |
-| 46 | GPS tracking on duty | Yes | API/time/field.service.ts (consent, on duty only); REG `field.*`. Maps provider still "to decide" (API/time/providers/maps.ts) | Yes [K33] | Yes [G31] | Yes [Z3] | ? [D1] |
-| 47 | Client visit check-ins / beat plan | Yes | API/time/field.service.ts header (TIM-33 visits and beat plan) | ? [K34] | Partial [G32] | Partial [Z17] (on-duty type) | ? [D1] |
-| 48 | Hybrid office-days policy | Yes | API/time/hybrid.service.ts; REG `hybrid.office_days`, `anchor_days`, `evidence` | ? [K35] | ? [G5] | Partial [Z18] (remote-day caps) | ? [D1] |
+| 46 | GPS tracking on duty | Yes | field.service.ts:14-18 (consent, on duty only, stops at check-out); REG:750-753. Maps provider still "to decide" (providers/maps.ts:1-2) | Yes [Kd§1] (continuous punches) | Yes [Gd§4b] | Yes [Zd§12] | ? [Dd§2] |
+| 47 | Client visit check-ins / beat plan | Yes | field.service.ts:14 (TIM-33 visits and beat plan) | Partial [Kd§1] (location punches only) | Partial [Gd§4b] (visits in GPS report) | Partial [Zd§9] (on-duty type) | ? [Dd§2] |
+| 48 | Hybrid office-days policy | Yes | hybrid.service.ts; REG:733-735 `hybrid.office_days`, `anchor_days`, `evidence` | Partial [Kd§6] (WFH caps only) | ? [Gd§4] | Partial [Zd§6] (remote caps, weekdays) | Partial [Dd§6] (home / office roster) |
 | **Reports and dashboards** | | | | | | | |
-| 49 | Muster roll and standard reports | Yes | WEB/muster, WEB/reports/page.tsx (late, early exits, OT, short hours) | Yes [K36] | Yes [G33] | Yes [Z24] | Partial [D2] |
-| 50 | Today's presence dashboard | Yes | API/time/team-today.ts; WEB/today, WEB/presence | Yes [K37] | Yes [G34] | Partial [Z24] | ? [D1] |
-| 51 | Custom report builder for attendance | **No** | Fixed reports with CSV / XLSX export only (UI/ops.tsx:1703, 1766) | Yes [K38] | Yes [G35] | Partial [Z25] (via Zoho Analytics) | Yes [D2] |
+| 49 | Muster roll and standard reports | Yes | WEB/muster, WEB/reports/page.tsx:13 (late, OT, night, short hours) | Yes [Kd§16] | Yes [Gd§12] | Yes [Zd§15] | Partial [Dd§11] |
+| 50 | Today's presence dashboard | Yes | team-today.ts; WEB/today, WEB/presence | Yes [Kd§16] | Yes [Gd§12] | Partial [Zd§1] | Yes [Dd§11 mkt] |
+| 51 | Custom report builder for attendance | Partial | The report builder has an Attendance source with absent and late days only (API/metrics/report-rules.ts:117-127); attendance pages are fixed reports with CSV / XLSX (UI/ops.tsx:1766) | Yes [Kd§16] | Partial [Gd§12] (Custom Attendance Info) | Partial [Z25] (via Zoho Analytics) | ? [Dd§11] |
 | **Notifications and mobile** | | | | | | | |
-| 52 | Clock-in / clock-out reminders | Partial | Manager nudge only (API/time/attendance.service.ts:637); web push exists (apps/web/lib/yx-push.ts) but no shift-start reminder | Yes [K24] | Partial [G22] | Yes [Z1] | ? [D1] |
-| 53 | Native mobile app | **No** | `apps/` holds api, web, site, exam-runtime, ocr-worker; no mobile app. Phone use is the responsive web | Yes [K39] | Yes [G36] | Yes [Z3] | Partial [D2] |
+| 52 | Clock-in / clock-out reminders | Partial | Manager nudge only (attendance.service.ts:642); web push exists (apps/web/lib/yx-push.ts) but no shift-start reminder | Yes [Kd§15] | Partial [G22] | Yes [Zd§3] | ? [Dd§14] |
+| 53 | Native mobile app | **No** | `apps/` holds api, web, site, exam-runtime, ocr-worker. Phones use the installable web app (apps/web/app/manifest.ts, apps/web/public/yx-sw.js) | Yes [Kd§14] | Yes [Gd§4] | Yes [Zd§16] | Partial [Dd§14] (app lacks some attendance) |
 | **AI and integrations** | | | | | | | |
-| 54 | AI assistant for attendance | Partial | API/copilot/copilot-tools.ts:123 `attendance.my_days` (read-only; cannot fix a punch) | ? [K43] | Yes [G37] (NAVOS) | Yes [Z26] (Zia: check-in, regularisation) | ? [D1] |
-| 55 | Teams / Slack clock-in | Partial | API/copilot/copilot-channels.ts:10 (Teams, Slack: read answers only, no clock-in); Teams presence "later" (API/time/presence.service.ts) | Yes [K40] (Slack) | ? [G38] | Yes [Z27] (Teams) | ? [D1] |
-| 56 | Calendar sync | Partial | API/time/calendar-feed.service.ts (private link: leave, holidays, 1:1s, training; no shifts) | Partial [K41] (1:1s only) | ? [G39] | Partial [Z28] (leave, holidays) | ? [D1] |
+| 54 | AI assistant for attendance | Yes | Read: API/copilot/copilot-tools.ts:123 `attendance.my_days`; act: API/copilot/copilot-actions.ts:174-202 `attendance.regularise` (the person checks and confirms) | ? [Kd§18] | Yes [G37] (NAVOS) | Yes [Z26] (Zia: check-in, regularisation) | Yes [Dd§9, §14] (connector tools record attendance and submit fixes) |
+| 55 | Teams / Slack clock-in | Partial | API/copilot/copilot-channels.ts:3-8 (Teams, Slack, WhatsApp: read answers and a leave draft only; no clock-in) | Yes [K40] (Slack) | ? [G38] | Yes [Z27] (Teams) | ? [Dd§11] (WhatsApp notices only) |
+| 56 | Calendar sync | Partial | calendar-feed.service.ts:10-14 (private link: leave, holidays, 1:1s, learning; no shifts) | Partial [K41] (1:1s only) | ? [G39] | Partial [Z28] (leave, holidays) | ? [Dd§11] |
 | **Compliance** | | | | | | | |
-| 57 | Statutory registers (muster, FORM XIV) | Partial | API/time/periods.service.ts (registers PDF / XLSX); formats only KA and TN, flagged "verify" (apps/api/prisma/migrations/20261023000000_time_leave_b2/migration.sql:15-30); no FORM XIV | ? [K42] | Partial [G40] (Gujarat forms) | ? [Z24] | ? [D1] |
-| 58 | Women night-shift consent | Yes | API/time/night-work.service.ts (consent confirmed by one-time code); roster `night` guard (API/time/roster-rules.ts:10); register in WEB/reports | ? [K42] | ? [G21] | ? [Z8] | ? [D1] |
+| 57 | Statutory registers (muster, FORM XIV) | Partial | periods.service.ts:22-23, 811-892 (PDF / XLSX); formats only Karnataka and Tamil Nadu, flagged "verify" (apps/api/prisma/migrations/20261023000000_time_leave_b2/migration.sql:26, 29); no FORM XIV (decided in 3236) | ? [K42] | Yes [Gd§12] (Form 25 TN, Form 28 GJ, Form T KA, CLRA) | Partial [Zd§15] (muster roll, not state forms) | ? [Dd§13] |
+| 58 | Women night-shift consent | Yes | night-work.service.ts:10-16 (consent confirmed by one-time code); roster `night` guard (roster-rules.ts:10); register in WEB/reports | ? [Kd§7] | ? [Gd§6] | ? [Zd§14] | ? [Dd§13] |
+| 82 | Face data erased when someone leaves | Partial | Erased when consent is withdrawn (devices.service.ts:548-556), not on exit. Decided in 3236 | ? [Kd§1] | ? [Gd§4d] | Partial [Zd§4] (kiosk images auto-deleted after 3 months) | ? [Dd§3] |
 
-**Tally (Yes / Partial / No or ?):** YukthiX 39 / 10 / 9. Keka 36 / 8 / 14. greytHR 35 / 12 / 11. Zoho 37 / 11 / 10. Darwinbox 9 / 11 / 38 (help centre needs a login).
+## Scores (82 rows)
+
+| Vendor | Yes | Partial | No | ? |
+|---|---|---|---|---|
+| YukthiX | 47 | 17 | 18 | 0 |
+| Keka | 52 | 16 | 2 | 12 |
+| greytHR | 51 | 15 | 0 | 16 |
+| Zoho People | 51 | 16 | 2 | 13 |
+| Darwinbox | 21 | 21 | 1 | 39 |
+
+First version (58 rows, Yes / Partial / No or ?): YukthiX 39 / 10 / 9, Keka 36 / 8 / 14, greytHR 35 / 12 / 11, Zoho 37 / 11 / 10, Darwinbox 9 / 11 / 38. The new rows were picked because the deep notes show competitors have them, so the new count leans against YukthiX; the old rows alone now score YukthiX 40 / 10 / 8.
 
 ## Sources
 
-**Keka** (help.keka.com)
-- K1 https://help.keka.com/admin/admin-help/how-to-enable-web-clock-in
-- K2 https://help.keka.com/hc/en-us/articles/39946615276177-How-can-we-enable-disable-remote-clock-in
-- K3 https://help.keka.com/hc/en-us/articles/45953553521553-Facial-Recognition-Based-Clock-In-System
-- K4 https://help.keka.com/admin/admin-help/how-to-create-geo-locations-and-assign-them-to-employees
-- K5 https://help.keka.com/hc/en-us/articles/39946498852881-How-do-I-remove-the-restriction-of-the-IP-address-for-Web-Clock-in-in-the-Time-Tracking-Policy
-- K6 https://help.keka.com/hc/en-us/articles/40274759959953-Keka-mobile-app-troubleshooting
-- K7 https://help.keka.com/hc/en-us/articles/39946777733521-CORE-HR-Keka-Kiosk-A-dedicated-attendance-app-for-blue-collar-teams
-- K8 https://help.keka.com/hc/en-us/articles/39946668716817-A-Simple-Guide-to-Supported-Integration-Methods
-- K9 https://help.keka.com/hc/en-us/articles/39946694933009-Getting-started-with-biometric-device-integration
-- K10 https://help.keka.com/hc/en-us/articles/39946785089041-MOBILE-APP-New-feature-release-Offline-attendance-for-Android-users
-- K11 https://help.keka.com/hc/en-us/articles/39946756738577-API-Guide-for-Attendance-Log-Ingestion
-- K12 https://help.keka.com/hc/en-us/articles/39946616397329-Creating-and-Managing-Shifts
-- K13 https://help.keka.com/admin/admin-help/how-to-configure-flexible-shift
-- K14 https://help.keka.com/hc/en-us/articles/49548664317457-Multiple-Shifts-in-Keka
-- K15 https://help.keka.com/hc/en-us/articles/39946624203409-Creating-auto-shift-assignment
-- K16 https://help.keka.com/hc/en-us/articles/39946666949521-Creating-and-managing-Shift-Boards-and-Shift-Rotations-using-the-Scheduler
-- K17 https://help.keka.com/hc/en-us/articles/39946725502609-Creating-and-Managing-Weekly-Offs
-- K18 https://help.keka.com/hc/en-us/articles/39946813188497-How-employees-can-request-for-shift-and-week-off
-- K19 https://help.keka.com/admin/admin-help/how-to-add-grace-period-for-late-arrival
-- K20 https://help.keka.com/admin/admin-help/how-to-configure-settings-to-mark-employees-as-absent-if-they-have-not-completed-the-minimum-number-of-working-hours
-- K21 https://help.keka.com/hc/en-us/articles/49983880761233-Help-Article-Configure-Early-Leaving-Penalisation
-- K22 https://help.keka.com/hc/en-us/articles/39946747232529-Setting-up-a-Penalization-Policy
-- K23 https://help.keka.com/admin/admin-help/how-to-configure-penalty-for-missing-swipe
-- K24 https://help.keka.com/hc/en-us/articles/39946811861009-Proactive-Attendance-Leave-Reminders
-- K25 https://help.keka.com/hc/en-us/articles/39946614770321-How-can-an-employee-Regularize-his-attendance
-- K26 https://help.keka.com/hc/en-us/articles/39946870714385-How-to-apply-WFH-OD-Partial-day-Regularization
-- K27 https://help.keka.com/admin/admin-help/how-to-setup-partial-day-policy
-- K28 https://help.keka.com/hc/en-us/articles/39946620393361-Creating-Overtime-Policies-on-Keka
-- K29 https://help.keka.com/hc/en-us/articles/49984319712529-Help-Article-Configure-Weekly-Overtime-Approval-Chain
-- K30 https://help.keka.com/hc/en-us/articles/39946758577169-Configuring-a-Comp-off
-- K31 https://help.keka.com/hc/en-us/articles/39946655720209-How-to-set-up-attendance-cut-off-date-for-payroll-processing
-- K32 https://help.keka.com/hc/en-us/articles/39946662129169-How-does-the-Penalisation-policy-impact-LOP-days
-- K33 https://help.keka.com/hc/en-us/articles/39946587365521-How-to-setup-policy-for-continuous-Punch-In-Mobile-Application
-- K34 https://help.keka.com/admin/admin-help/how-to-check-the-location-punches-of-employees
-- K35 https://help.keka.com/admin/admin-help/how-to-edit-work-from-home-wfh-policy
-- K36 https://help.keka.com/hc/en-us/articles/39946612402193-Using-Attendance-Reports
-- K37 https://help.keka.com/hc/en-us/articles/39946619415313-Where-can-we-check-all-employees-who-have-punched-in-on-a-particular-day-daily-status-of-attendance
-- K38 https://help.keka.com/hc/en-us/articles/49941067506833-Creating-Custom-Reports-Using-Custom-Report-Builder
-- K39 https://help.keka.com/hc/en-us/articles/39946863995153-Manage-Your-Leave-Attendance-with-the-Keka-Mobile-app
+**Deep notes (version 2, all read 14 Dec 2026)** in `docs/yukthix/reference/competitor-notes/`:
+- `Kd§N` = `attendance-deep-keka.md`, section N. Each block cites Keka help-centre article ids (open at `https://help.keka.com/hc/en-us/articles/<id>`).
+- `Gd§N` = `attendance-deep-greythr.md`, section N (base `https://www.greythr.com/help-admin/`).
+- `Zd§N` = `attendance-deep-zoho.md`, section N (base `https://help.zoho.com/portal/en/kb/people/administrator-guide/`).
+- `Dd§N` = `attendance-deep-darwinbox.md`, section N (product pages, connector tool lists, API directory, reviews).
+
+**First-version sources still cited** (the deep notes do not cover these cells):
 - K40 https://help.keka.com/hc/en-us/articles/39946724410897-Slack-Integration-for-Time-Tracking-and-Leave-Management
 - K41 https://help.keka.com/hc/en-us/articles/39946742256017-Google-Calendar-integration-with-1-1-meetings
 - K42 https://help.keka.com/hc/en-us/articles/41464340017937-Labour-Codes-2025-HR-Payroll-Compliance-Guide-for-Keka-Users
-- K43 https://help.keka.com (no attendance AI article found)
-
-**greytHR** (greythr.com/help-*, greythr.freshdesk.com, admin-help.greythr.com)
-- G1 https://greythr.freshdesk.com/support/solutions/articles/1060000081462
-- G2 https://www.greythr.com/help-ess-mobile/attendance-updates/mark-attendance-greythr-app
-- G3 https://www.greythr.com/help-ess-mobile/attendance-updates/mark-attendance-selfie-greythr
-- G4 https://www.greythr.com/help-admin/attendance-management/employee-attendance-marking-methods/
-- G5 https://www.greythr.com/help-admin/attendance-settings/geofence-office-locator-setup
-- G6 https://www.greythr.com/help-ess-mobile/attendance-updates/geofence-auto-signin
-- G7 https://www.greythr.com/help-admin/attendance-settings/configure-attendance-settings/
-- G8 https://www.greythr.com/help-admin/attendance-settings/enable-devicedetect-feature
-- G9 https://www.greythr.com/help-admin/attendance-settings/configure-greythr-visage-kiosk
-- G10 https://greythr.freshdesk.com/support/solutions/articles/1060000049837
 - G11 https://www.greythr.com/help-ess-mobile/attendance-updates/track-work-time-duration
 - G12 https://greythr.freshdesk.com/support/solutions/articles/1060000050646
-- G13 https://www.greythr.com/help-admin/shift-management/create-manage-employee-shifts/
 - G14 https://admin-help.greythr.com/admin/answers/yvhgrli_qfyugdxdkskvzg/
-- G15 https://www.greythr.com/help-admin/shift-management/enable-split-shift-greythr/
-- G16 https://www.greythr.com/help-admin/shift-management/create-shift-rotation-policy/
-- G17 https://greythr.freshdesk.com/support/solutions/articles/1060000049550
-- G18 https://www.greythr.com/help-admin/shift-management/shift-roster-upload-managers/
-- G19 https://www.greythr.com/help-ess-web/attendance-activities/shift-change-request-greythr
-- G20 https://www.greythr.com/help-ess-web/attendance-activities/
-- G21 https://www.greythr.com/help-admin/attendance-settings/create-attendance-policy-rules/
 - G22 https://www.greythr.com/help-admin/attendance-management/enhanced-email-notifications-attendance
-- G23 https://www.greythr.com/help-ess-web/attendance-activities/apply-attendance-regularization
 - G24 https://www.greythr.com/help-admin/attendance-management/attendance-labels-greythr
 - G25 https://www.greythr.com/help-ess-mobile/attendance-updates/apply-permission-greythr-app
-- G26 https://www.greythr.com/help-admin/attendance-management/apply-short-leave-permission
-- G27 https://www.greythr.com/help-ess-web/attendance-activities/apply-permission-greythr-ess
-- G28 https://www.greythr.com/help-admin/attendance-settings/define-comp-off-overtime-policy
 - G29 https://www.greythr.com/help-admin/attendance-management/approve-overtime-requests
-- G30 https://greythr.freshdesk.com/support/solutions/articles/1060000152745
-- G31 https://www.greythr.com/help-admin/attendance-settings/gps-live-tracking
-- G32 https://www.greythr.com/help-ess-mobile/attendance-updates/gps-live-tracking-managers
-- G33 https://www.greythr.com/help-ess-web/attendance-activities/view-attendance-muster-team
-- G34 https://www.greythr.com/help-admin/attendance-management/view-employee-sign-in-status
-- G35 https://www.greythr.com/help-admin/leave-and-attendance-reports/attendance-leave-reports-guide/
-- G36 https://www.greythr.com/help-ess-mobile/attendance-updates
 - G37 https://www.greythr.com/help-admin/greythr-navos/navos-ai-assistant-greythr
 - G38 https://www.greythr.com/help-admin/attendance-management/attendance-marking-methods (Teams appears only for recruiting)
 - G39 https://greythr.freshdesk.com/support/solutions/articles/1060000138935 (calendar sync is for Recruit only)
-- G40 https://greythr.freshdesk.com/support/solutions/articles/1060000086842
-
-**Zoho People** (base: https://help.zoho.com/portal/en/kb/people/administrator-guide/)
-- Z1 attendance-management/settings/articles/check-in-and-check-out-preferences
-- Z2 common-settings/articles/geo-restrictions
-- Z3 attendance-management/settings/articles/location-tracking-using-zoho-people-mobile-application
-- Z4 common-settings/articles/ip-restrictions-zoho-people
-- Z5 attendance-management/settings/articles/zoho-people-kiosk-zoho-people
-- Z6 attendance-management/biometric-device-integration/articles/biometric-device-integration-overview
-- Z7 attendance-management/operations/articles/import-export-check-in-check-out-data
-- Z8 shifts/settings/articles/shift-settings
-- Z9 shifts/settings/articles/auto-shift-assignment
-- Z10 shifts/settings/articles/shift-rotation
-- Z11 shifts/operations/articles/shift-operations
-- Z12 shifts/settings/articles/shift-swap-zoho-people
-- Z13 shifts/settings/articles/shift-patterns-zoho-people
-- Z14 attendance-management/settings/articles/specific-policies
-- Z15 attendance-management/settings/articles/setting-up-attendance-policy-in-zoho-people
-- Z16 attendance-management/settings/articles/attendance-regularization-zp
-- Z17 attendance-management/settings/articles/on-duty-zoho-people
-- Z18 attendance-management/settings/articles/remote-work-policy-zoho-people
-- Z19 attendance-management/settings/articles/hourly-permissions
-- Z20 attendance-management/settings/articles/overtime-policy-zoho-people-attendance-service
-- Z21 attendance-management/settings/articles/overtime-scheduler
-- Z22 leave/settings/articles/compensatory-off-management
-- Z23 leave/settings/articles/pay-period
-- Z24 reports/articles/attendance-reports
-- Z25 reports/articles/analytics-in-zohopeople
-- Z26 zia-zoho-people/articles/zia-prompts
-- Z27 marketplace/third-party-integrations/articles/zoho-people-for-microsoft-teams
+- Z11 https://help.zoho.com/portal/en/kb/people/administrator-guide/shifts/operations/articles/shift-operations
+- Z12 https://help.zoho.com/portal/en/kb/people/administrator-guide/shifts/settings/articles/shift-swap-zoho-people
+- Z25 https://help.zoho.com/portal/en/kb/people/administrator-guide/reports/articles/analytics-in-zohopeople
+- Z26 https://help.zoho.com/portal/en/kb/people/administrator-guide/zia-zoho-people/articles/zia-prompts
+- Z27 https://help.zoho.com/portal/en/kb/people/administrator-guide/marketplace/third-party-integrations/articles/zoho-people-for-microsoft-teams
 - Z28 https://www.zoho.com/people/help/adminguide/integrations.html
+- D2 https://api-docs.darwinbox.com/view/SWDzg2Pp (official API reference; API access is on request)
 
-**Darwinbox**
-- D1 https://help.darwinbox.com (needs a login; nothing public)
-- D2 https://api-docs.darwinbox.com/view/SWDzg2Pp (official API reference; access to the API itself is on request)
+## What changed from the first version
 
-## Gaps we must close (competitors have it, we do not)
+**Rows:** 58 became 82. The 24 new rows (59-82) cover device ID mapping, device health, present-by-default, timesheet-based attendance, break punches, the punch window, shift allowance, three shifts a day, shift / weekly-off change requests, roster import, early-out and short-hours penalties, leave-before-LOP penalties, the absence sandwich, automatic late alerts, absconding, regularisation limits, request counters, bulk regularisation, OT rate by day type, weekly OT, OT rounding, OT consent, the attendance cycle and face-data erasure on exit.
 
-| Priority | Gap (rows) | Who has it | Why |
+**YukthiX (code re-check):**
+- Row 54 AI assistant: Partial to **Yes**. Ask YukthiX can now raise a regularisation that the person checks and confirms (API/copilot/copilot-actions.ts:174-202).
+- Row 51 custom report builder: No to **Partial**. The report builder now has an Attendance source, but only absent and late days (API/metrics/report-rules.ts:117-127).
+- Row 33 missing-punch reminder: still Partial, but there is now an HR "remind to fix" action (attendance.service.ts:681) beside the check-in nudge.
+- Row 46: the field trail only runs between check-in and check-out (field.service.ts:14-18), so review item A7 is met.
+- Row 53: still No, but the evidence now names the installable web app (manifest and service worker).
+- Every other YukthiX cell was re-checked and kept its value. Line references were refreshed. The settings registry has no new attendance keys since the first version (no selfie, missing-punch auto-close, attendance cycle or CSV import settings yet).
+
+**Competitors (from the deep notes):**
+- **Keka** (full article reads replaced title guesses): selfie Yes to Partial (product page only), liveness Partial to ?, flexi core hours Yes to Partial, weekly-off patterns Yes to Partial, post-lock corrections Yes to Partial. Up: night shift ? to Yes, half day and hourly permission Partial to Yes, CSV import, visits and hybrid ? to Partial. Geofence auto sign-in ? to No.
+- **greytHR:** night shift (overstay), device binding (DeviceDetect) and statutory registers (Form 25, 28, T) up to Yes; Wi-Fi ? to Partial. Custom report builder Yes to Partial (only "Custom Attendance Info").
+- **Zoho People:** missing-punch reminder and OT pre-approval up to Yes; registers and roster publish ? to Partial. Geofence points Yes to Partial (shape no longer public); named device brands ? to No (vendor clouds not supported).
+- **Darwinbox:** 24 cells moved, mostly ? to Yes or Partial from connector tool names and product pages (shift swap, regularisation, WFH roster, grace, AI connector). Biometric link and OT rules Yes to Partial (method and formula not public). Custom report builder Yes to ? (an API is not a report builder).
+
+## Where YukthiX is behind
+
+Rows where YukthiX is No or Partial and at least two competitors are Yes. Rows already decided are marked with the decision number; they need building, not asking.
+
+| Priority | Gap (rows) | Who has it | Status |
 |---|---|---|---|
-| High | Biometric device link: eSSL / ZKTeco ADMS push, plus a SQL / SDK connector for Matrix (12, 13) | All four | Most Indian factories and SME offices punch on these machines; a JSON batch API is not a link a buyer can set up. |
-| High | Missing-punch auto-handling and scheduled reminders (32, 33) | Keka, greytHR, Zoho | Today a missed check-out stays open until someone fixes it, and that blocks the payroll approval by default. |
-| High | Selfie on phone punch, with liveness (3, 4) | Keka, greytHR, Zoho | The standard answer to buddy punching on phones; buyers ask for it by name. |
-| High | Native mobile app, or an installable app with offline queue and background geofence (53, 6) | Keka, greytHR, Zoho | Field and shop-floor staff expect a store app; background auto sign-in needs one. |
-| High | Real face-match provider for the kiosk (11) | Keka, greytHR, Zoho | Only a dev fake today; the kiosk face option cannot go live without it. |
-| Medium | Auto shift detection from the first punch (20) | Keka, greytHR, Zoho | Saves rostering for rotating shop-floor shifts; already listed as a later idea in the review. |
-| Medium | CSV / Excel punch import (15) | Zoho, Darwinbox (greytHR partial) | Day-one migration and devices with no network. |
-| Medium | Richer penalty rules: leave deduction instead of pay, cumulative late minutes, early-out penalty, alert-only mode (31) | Keka, greytHR, Zoho | Buyers expect them. A leave-deduction option is also the safer legal path (review item A4). |
-| Medium | Shift-start clock-in / clock-out reminders (52) | Keka, Zoho | Web push is already built; only the trigger is missing. |
-| Medium | Ask YukthiX attendance actions, such as "fix my missed punch" (54) | greytHR NAVOS, Zoho Zia | Ours only reads attendance; competitors let the assistant raise a regularisation. |
-| Medium | Custom report builder for attendance (51) | Keka, greytHR, Darwinbox | HR teams build their own cuts. Ours are fixed reports with export. |
-| Low | Clock-in from Slack or Teams (55) | Keka (Slack), Zoho (Teams) | Useful for office staff; our chat channels answer questions only. |
-| Low | Separate partial-day request type (38) | Keka, Zoho | Hourly permission covers most cases. |
-| Low | Shifts in the personal calendar feed (56) | Partly anyone | No competitor syncs shifts either; cheap to add to the existing feed. |
+| High | Biometric link with eSSL / ZKTeco / Matrix, device ID mapping, device health (12, 13, 59, 60) | All four (Darwinbox through a bridge) | Decided 3237. Add the ID-mapping table and health alert to the build brief. |
+| High | CSV / Excel punch import (15) | Zoho, Darwinbox (Keka, greytHR partly) | Decided 3237 |
+| High | Missing-punch auto-handling and reminder (32, 33) | Keka, greytHR, Zoho, Darwinbox | Decided 3238 |
+| High | Selfie on phone punch (3) | greytHR, Zoho | Decided 3240 |
+| High | Employee asks to change a shift or weekly off (67) | All four | **New question 3** |
+| High | Penalty from leave before pay, early-out and short-hours penalties, absence sandwich (31, 69, 70, 71) | Keka, greytHR, Zoho (Darwinbox partly) | **New question 1** (3239 covers only the pay cut) |
+| High | Attendance cycle other than the calendar month (81) | Keka, greytHR, Zoho | **New question 2** |
+| High | Real face-match provider and liveness (4, 11) | greytHR, Zoho (Keka kiosk) | **New question 7** |
+| Medium | Weekly OT, OT rounding, OT consent (78, 79, 80) | Keka, Zoho (greytHR partly) | Decided 3236 |
+| Medium | Shift-start reminders and automatic late alerts (52, 72) | Keka, Zoho, greytHR | **New question 4** |
+| Medium | Shift allowance from attendance (65) | Keka, Zoho (greytHR partly) | **New question 5** |
+| Medium | Roster import from Excel (68) | Keka, greytHR | **New question 6** |
+| Medium | Regularisation hard limits: days back and hard cap (74) | Keka, greytHR, Zoho | **New question 8** |
+| Medium | Punch window after the shift ends (64) | Keka, greytHR, Zoho | Small; can ride with 3238 auto-close |
+| Medium | Auto shift detection from the first punch (20) | Keka, greytHR, Zoho | Listed as a later idea in the review (section C) |
+| Medium | Native mobile app, geofence auto sign-in (53, 6) | Keka, greytHR, Zoho | **New question 9** |
+| Medium | Statutory registers: FORM XIV and more states (57) | greytHR | FORM XIV decided 3236; more states follow the state table |
+| Low | Custom attendance reports beyond absent and late days (51) | Keka | Add more measures to the report builder's Attendance source |
+| Low | Separate partial-day request, three shifts a day (38, 66) | Keka, Zoho | Hourly permission and split shifts cover most cases |
+| Low | Clock-in from Slack or Teams, shifts in the calendar feed (55, 56) | Keka (Slack), Zoho (Teams) | Chat is read-only by decision 3098 |
 
-## Where YukthiX leads
+## Where YukthiX is ahead
 
-None of these were found in the competitors' public help centres (Darwinbox's help centre could not be read):
+None of these are documented by the competitors in the deep notes:
 
-- **Roster law guard that blocks, not reports (27).** Rest between shifts, daily and weekly hours, spread-over, weekly off, licence and night-work checks stop a publish, swap, open-shift award or auto-roster placement (API/time/roster-rules.ts). Zoho documents a max-hours alert only.
-- **Women night-shift consent (58).** HR records it and the worker confirms by one-time code; only the worker can withdraw it; the roster blocks night shifts without it; there is a register (API/time/night-work.service.ts).
-- **Open shifts with bids and demand-based auto-roster (25, 26).** None of the four documents either inside the HR product.
-- **Real peer shift swap with law checks (24).** Keka and greytHR only offer a shift change request.
-- **State OT caps with an HR override (42).** Quarterly and daily limits come from a per-state table; over-cap minutes are paid only after an HR override with a reason (API/time/overtime.service.ts:94-100). There is also a dated Factories Act setting for the legal pay rate.
-- **Month close (43, 45).** Two-step lock (HR sends, payroll approves, never the same person) with a second sign-in, plus late device punches previewed and applied once, flowing into the next payroll as corrections.
-- **Network and device controls (8, 9).** Wi-Fi name check, phone binding and web-computer approval, each audited.
-- **Hybrid office days with evidence (48).** Office days and anchor days, met only with a geofence, office-network or kiosk punch.
-- **Privacy-first field tracking (46, 47).** Consent with notice version, tracking only on duty, trail erased on withdrawal, integrity flags shown but never penalised, plus visits and beat plans.
-- **Extras no competitor documents:** strike, lockout and layoff day statuses (API/time/industrial-action.service.ts), standby and call-out minimum pay (API/time/standby.service.ts), presence-based work-from-home with consent (API/time/presence.service.ts), and the fire roll-call (REG:845).
+- **Roster law guard that blocks (27).** Rest between shifts, daily and weekly hours, spread-over, weekly off, licence and night checks stop a publish, swap, open-shift award or auto-roster placement (roster-rules.ts:10, 36). Zoho documents a max-hours limit only; Darwinbox claims "rest periods" on its product page only.
+- **Women night-shift consent (58).** HR records it, the worker confirms by one-time code, only the worker can withdraw it, and the roster blocks night shifts without it (night-work.service.ts).
+- **Open shifts with bids, and demand-based auto-roster (25, 26).** None of the four documents open shifts; Darwinbox's demand scheduling is a product-page claim.
+- **Peer shift swap checked against the law (24).** Keka and greytHR only offer a change request. Darwinbox has a swap tool, rules unknown.
+- **State OT caps with an HR override (42).** Daily and quarterly limits come from a per-state table; over-cap minutes are paid only after an HR override with a reason. greytHR has caps but no state table.
+- **Month close (43, 45).** Two-step lock (HR sends, payroll approves, never the same person) with a second sign-in, and late device punches previewed and applied once as next-payroll corrections. Keka has no documented lock.
+- **Absconding started from attendance (73).** Unauthorised absence starts the notice timeline automatically. Keka says its rule does not; Darwinbox claims a workflow on its product page.
+- **Network and device controls (8, 9).** Wi-Fi name check, phone binding and web-computer approval, each audited. Only greytHR has phone binding.
+- **Hybrid office days with evidence (48).** Office and anchor days, met only by a geofence, office-network or kiosk punch.
+- **Privacy-first field tracking (46, 47).** Consent with notice version, tracking only between check-in and check-out, trail erased on withdrawal, integrity flags never penalised, plus visits and beat plans.
+- **Bulk fixes with audit (76).** Mark present for up to 300 people and waive late marks with a reason and undo. Darwinbox reviewers complain there is no bulk regularisation.
+- **Break punches (63), present-by-default and timesheet modes (61, 62)** as dated company settings. Keka has no break punch.
+- **Extras no competitor documents:** strike, lockout and lay-off day statuses (industrial-action.service.ts), standby and call-out minimum pay (standby.service.ts), presence-based work from home with consent (presence.service.ts), and the fire roll-call (REG:845).
 
-The legal fixes in `functional-review-02-attendance.md` section A (OT rounding r.69, better-of daily or weekly OT, OT consent, the 3% fine cap, FORM XIV, face-data erasure on exit) still apply. Nothing in this matrix changes them.
+The legal fixes in `functional-review-02-attendance.md` section A are decided (3236, 3239) and still apply. Nothing in this matrix changes them.
+
+## New questions for the founder
+
+Only gaps not already covered by decisions 3236-3240. Each policy choice gets a default plus an HR setting per company (and per legal entity or location where it says so).
+
+**1. Should late marks, early exits and short days be able to cost leave instead of pay?** (rows 31, 69, 70, 71)
+Today only late marks can cost pay (off by default, 3239). Keka, greytHR and Zoho let HR take the penalty from a leave type first, then unpaid, and also penalise early exits and short days.
+- (a) Keep it as today: late marks only, pay only.
+- (b) Add "take from leave first (HR picks the leave types in order), then unpaid" for late marks.
+- (c) Option (b), plus early-out and short-hours penalties on the same rules (N free a month, then a quarter, half or full day), plus the absence sandwich (a weekly off between two unexplained absences counts as absent).
+- **Recommended: (c).** Every rule off by default; HR switches each on per company, legal entity or location. Any part that ends in unpaid days keeps the 3239 fine warning and the 3% cap.
+
+**2. Should a company be able to run its attendance month as, say, the 26th to the 25th?** (row 81)
+Today every attendance month is the calendar month.
+- (a) Calendar month only.
+- (b) HR picks the day the cycle starts, per legal entity. Default: the 1st (calendar month). Lock, payroll feed and limits follow the cycle.
+- (c) A different cycle per pay group.
+- **Recommended: (b).** It matches how many Indian payrolls close early; (c) adds work few buyers need.
+
+**3. Should employees be able to ask for a different shift or weekly off, not only swap with a colleague?** (row 67)
+All four competitors have this; we only have the peer swap.
+- (a) Swap only, as today.
+- (b) Add a "change my shift / weekly off" request to the manager, checked by the same roster law guard. HR settings: requests a month (default 2) and notice before the day (default 24 hours, the same as the roster change notice).
+- (c) Option (b), plus auto-approve when the manager does not act in N days.
+- **Recommended: (b).** Auto-approval on a roster could break staffing without anyone noticing.
+
+**4. Should YukthiX remind people to check in and out, and tell managers about late arrivals automatically?** (rows 52, 72)
+3238 covers the next-morning missing-punch reminder only. Web push already exists.
+- (a) No automatic messages; managers nudge by hand, as today.
+- (b) A push and in-app reminder N minutes after the shift starts with no check-in, and at shift end with no check-out. HR setting, default on at 15 minutes.
+- (c) Option (b), plus a daily late-arrivals digest to the manager. HR setting, default off.
+- **Recommended: (c).** The reminder prevents missing punches; the digest stays off so managers are not flooded.
+
+**5. Should attendance work out the shift (night) allowance for payroll?** (row 65)
+Keka and Zoho do; today payroll would need it typed in.
+- (a) No; payroll handles it as a manual input.
+- (b) HR sets an amount per shift per day; attendance counts the days worked on that shift and sends them in the payroll feed.
+- (c) Option (b), with a choice to pay it in proportion to hours worked (Zoho's way).
+- **Recommended: (c).** Default: no allowance on any shift until HR sets one.
+
+**6. Should managers be able to fill a roster in Excel and upload it?** (row 68)
+Keka and greytHR allow it; we have in-app bulk change and copy week.
+- (a) No; the in-app grid only.
+- (b) Download the week or month as XLSX, fill it, upload it. Every row goes through the roster law guard and a preview before anything saves.
+- **Recommended: (b).** Large shop-floor rosters are still planned in Excel.
+
+**7. Which face check should go live: plain match, or match with liveness?** (rows 4, 11)
+The kiosk face option has only a laptop fake today; 3240 adds selfies on phones. greytHR and Zoho check that the face is live (blink or head turn).
+- (a) Plain match, no liveness.
+- (b) Match with liveness wherever face is used (kiosk and selfie). Company setting, default on when face is switched on.
+- **Recommended: (b),** and pick a provider that supports it. Without liveness a printed photo can pass.
+
+**8. Should regularisation have a hard limit, and a limit on how far back?** (row 74)
+Today the monthly number is soft (past it, HR approves too), and any day of an open month can be fixed.
+- (a) Keep as today.
+- (b) Add two HR settings: how many days back a fix may be asked (default: any open month, as today), and what happens at the monthly number: HR also approves (default, as today) or the request is refused.
+- **Recommended: (b).** Today's behaviour stays the default, so nothing changes for current companies.
+
+**9. Do we build a store phone app?** (rows 53, 6)
+Keka, greytHR and Zoho have one. Today phones use the installable web app. Background geofence sign-in and reliable offline punching need a store app.
+- (a) Stay with the installable web app.
+- (b) A small store app for attendance only (punch, selfie, offline queue, background geofence); everything else stays in the web app.
+- (c) A full store app.
+- **Recommended: (b),** after the biometric link (3237). It closes the field-staff gap without rebuilding the whole product.
