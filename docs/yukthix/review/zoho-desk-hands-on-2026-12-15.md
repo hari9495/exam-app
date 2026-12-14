@@ -48,3 +48,17 @@ The founder opened the friend's Zoho One account, which has a higher Desk plan. 
   - **Reopen ticket**: a rating can reopen the ticket ("for all ratings", or by rating).
 
 Code check: YukthiX's time-based (idle) rules are in desk-automation.ts, and a low rating alerts the team lead (surveys.service.ts tellLead). There is no setting to **reopen the ticket on a bad rating**. It's a small optional gap, and the founder decides.
+
+## Test ticket, start to finish (founder's demo Desk, create and delete OK'd)
+I used a made-up contact "YX Test Contact" with no email or phone, so nothing was sent to anyone.
+- **Raise**: the new-ticket form has contact (typing a new name creates a contact), account, email, phone, subject, description, status, owner, product, due date, language, priority, channel (Phone by default), classification and attachments (20 MB).
+- **SLA**: priority High, so the ticket at once showed **"Due today, 05:59 hours left"**. That's the 6-hour High rule. The countdown shows in both the list and the ticket.
+- **Work**:
+  - Tabs: Conversations, Resolution, Attachment, Approval.
+  - Actions: Reply All, a **private comment** (only agents see it), Apply Macro (none set up), Remote Assist, Close Ticket.
+  - The ticket history and the contact's history are locked in this plan.
+- **Resolution**: a separate resolution text with a **"Notify contact"** tick box, and **"Save and add article"**, which turns the resolution into a knowledge-base article. I saved it without notifying anyone.
+- **Close**: status changed to Closed with the closed time, and "Reopen Ticket" appeared. No rating was asked, because ratings are locked in this plan.
+- **Delete**: deleting the ticket moves it and its activities to the recycle bin. Deleting a contact also deletes its tickets. The recycle bin keeps items for 60 days. I permanently deleted both test items, and the recycle bin is empty again.
+
+Code check: YukthiX already has private (internal) notes (mail-in, portal and isInternal) and makes an article from a ticket (insights.controller.ts articleFromTicket). Nothing new beyond 3321.
