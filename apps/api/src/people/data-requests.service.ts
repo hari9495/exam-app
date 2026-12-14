@@ -1,6 +1,6 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { OrgSecretsCryptoService, TenantContext } from '@exam-platform/shared';
+import { OrgSecretsCryptoService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { EmployeeHistoryService, type Viewer } from '../employee-history/employee-history.service';
 import { CompanyContext, Tx, audit } from '../org-structure/org-structure.service';
 import { isoDate, todayIst } from '../org-structure/org-validation';
@@ -12,7 +12,8 @@ import { PrivacyService } from '../service-desk/privacy.service';
 import { ErasureService } from './erasure.service';
 import { settingFor } from './probation';
 import { ProfileService } from './profile.service';
-import { ANSWERED_KINDS, ASKABLE_KINDS, WHILE_EMPLOYED, answerOpen, dueOn, erasureStep, extendedTo, itemsFor, keptByLaw, refFor } from './data-request-rules';
+import { ANSWERED_KINDS, ASKABLE_KINDS, BOARD_LINE, ON_BEHALF_KINDS, WHILE_EMPLOYED, answerOpen, dueOn, erasureStep, extendedTo, itemsFor, keptByLaw, nomineeMatches, refFor } from './data-request-rules';
+import { portalCandidate } from '../public-applications/public-applications.service';
 import { type DsarSubject, dsarFound, dsarPack } from './data-request-modules';
 
 // DSAR part 1 (PLT-27, YX-SEC-36; dsar-design.md, answers 3164-3173). A person asks about their own data in Me › Privacy (signed
@@ -32,6 +33,11 @@ import { type DsarSubject, dsarFound, dsarPack } from './data-request-modules';
 // 3169); someone still working here keeps everything but their help desk words. A legal hold on the person stops it.
 // The answer is the erasure log. Answer 3208: someone with no sign-in confirms with a one-time code sent to the email
 // or phone already on record, never one given in the request; they read it back to the officer.
+// Part 4: a nominee (matching the active nominee row) or a representative asks for an employee or former employee who
+// died or cannot act: one handler checks the proof documents, a nominee reads back a code sent to the nominee's own
+// contact on record, and a second person with the approve key confirms; the officer hands the answer over. A candidate
+// asks from their portal link and confirms with a code to their email on record (answer 3173: the Hire actions carry
+// it out). A grievance's answer names the Data Protection Board. Overdue requests show on Home and are told once a day.
 
 const HANDLE = 'privacy.request.handle';
 const APPROVE = 'privacy.request.approve';
@@ -44,6 +50,14 @@ export interface Principal {
   preboardingId?: string;
   candidateId?: string;
 }
+/** Part 4: someone asking for the person (section 3.4); a nominee must match the active nominee row. */
+export interface OnBehalf {
+  askedBy?: 'nominee' | 'representative';
+  askerName?: string;
+  askerRelation?: string;
+  askerEmail?: string;
+  askerPhone?: string;
+}
 /** Principals with no sign-in to download from: the officer downloads their answer to hand it over. */
 const OFFICER_ANSWERS = ['former_employee', 'offer'];
 
@@ -51,6 +65,8 @@ const day = (d: Date | null) => (d ? isoDate(d) : null);
 
 @Injectable()
 export class DataRequestsService {
+  private readonly logger = new Logger(DataRequestsService.name);
+
   constructor(
     private readonly history: EmployeeHistoryService,
     private readonly profiles: ProfileService,
@@ -59,6 +75,7 @@ export class DataRequestsService {
     private readonly erasure: ErasureService,
     private readonly desk: PrivacyService,
     private readonly otp: OtpService,
+    private readonly tenantPrisma: TenantPrismaService,
   ) {}
 
   private own(v: Viewer) {
@@ -123,7 +140,7 @@ export class DataRequestsService {
   }
 
   /** A new request with its checklist (the modules holding the person's data); identity is set when asked signed in. */
-  private async create(tx: Tx, c: CompanyContext, who: NonNullable<Awaited<ReturnType<DataRequestsService['principal']>>>, kind: string, note: string | undefined, channel: 'me_privacy' | 'logged_by_officer') {
+  private async create(tx: Tx, c: CompanyContext, who: NonNullable<Awaited<ReturnType<DataRequestsService['principal']>>>, kind: string, note: string | undefined, channel: 'me_privacy' | 'logged_by_officer' | 'candidate_portal', extra: Partial<Prisma.DataRequestUncheckedCreateInput> = {}) {
     const today = todayIst();
     const { number, ref } = await this.next(tx, c.organizationId, today);
     const signedIn = channel === 'me_privacy';
@@ -137,7 +154,9 @@ export class DataRequestsService {
         ...who.columns,
         legalEntityId: who.legalEntityId,
         channel,
-        loggedBy: c.userId!,
+        // A candidate's own request from their portal link: nobody logged it.
+        loggedBy: c.userId,
+        ...extra,
         status: signedIn ? 'collecting' : 'verifying_identity',
         noteSealed: note?.trim() ? this.crypto.encrypt(note.trim()) : null,
         ...(signedIn ? { identityMethod: 'signed_in', identityBy: c.userId, identityAt: new Date(), dueOn: new Date(`${await this.due(tx, c, today, kind)}T00:00:00Z`) } : {}),
@@ -177,7 +196,8 @@ export class DataRequestsService {
     this.own(v);
     return this.history.run(ctx, async (tx, c) => {
       const own = await this.mine_(tx, c, v);
-      const rows = await tx.dataRequest.findMany({ where: { organizationId: c.organizationId, employeeId: own }, orderBy: { number: 'desc' }, take: 50 });
+      // A nominee's or representative's request is theirs, not the person's (the officer hands its answer over).
+      const rows = await tx.dataRequest.findMany({ where: { organizationId: c.organizationId, employeeId: own, askedBy: null }, orderBy: { number: 'desc' }, take: 50 });
       const now = new Date();
       return {
         enabled: await this.enabled(tx, c),
@@ -194,9 +214,15 @@ export class DataRequestsService {
           // A logged request waits for the person to confirm it is theirs.
           canConfirm: r.status === 'verifying_identity',
           canDownload: (ANSWERED_KINDS as readonly string[]).includes(r.kind) && r.outcome !== 'refused' && answerOpen(r.responseReadyAt, now),
+          reply: this.replyOf(r),
         })),
       };
     });
+  }
+
+  /** Part 4: a grievance's answer once it is ready, with the line naming the Data Protection Board. */
+  private replyOf(r: Req) {
+    return r.kind === 'grievance' && r.replySealed && r.outcome !== 'refused' ? { text: this.crypto.decrypt(r.replySealed), board: BOARD_LINE } : null;
   }
 
   async ask(ctx: TenantContext, v: Viewer, body: { kind: string; note?: string }) {
@@ -205,7 +231,7 @@ export class DataRequestsService {
     return this.history.run(ctx, async (tx, c) => {
       await this.mustBeOn(tx, c);
       const own = await this.mine_(tx, c, v);
-      if (await tx.dataRequest.findFirst({ where: { organizationId: c.organizationId, employeeId: own, kind: body.kind, status: { not: 'closed' } }, select: { id: true } }))
+      if (await tx.dataRequest.findFirst({ where: { organizationId: c.organizationId, employeeId: own, askedBy: null, kind: body.kind, status: { not: 'closed' } }, select: { id: true } }))
         throw new ConflictException('You already have an open request of this kind. It is answered first.');
       const r = await this.create(tx, c, (await this.principal(tx, c, { employeeId: own }))!, body.kind, body.note, 'me_privacy');
       return { id: r.id, ref: r.ref, dueOn: day(r.dueOn) };
@@ -217,7 +243,7 @@ export class DataRequestsService {
     this.own(v);
     return this.history.run(ctx, async (tx, c) => {
       const own = await this.mine_(tx, c, v);
-      const r = await tx.dataRequest.findFirst({ where: { organizationId: c.organizationId, id, employeeId: own } });
+      const r = await tx.dataRequest.findFirst({ where: { organizationId: c.organizationId, id, employeeId: own, askedBy: null } });
       if (!r) throw new NotFoundException('No such request.');
       if (r.status !== 'verifying_identity') throw new ConflictException('This request is already confirmed.');
       const due = await this.due(tx, c, todayIst(), r.kind);
@@ -235,7 +261,7 @@ export class DataRequestsService {
     this.own(v);
     const r = await this.history.run(ctx, async (tx, c) => {
       const own = await this.mine_(tx, c, v);
-      const r = await tx.dataRequest.findFirst({ where: { organizationId: c.organizationId, id, employeeId: own } });
+      const r = await tx.dataRequest.findFirst({ where: { organizationId: c.organizationId, id, employeeId: own, askedBy: null } });
       if (!r || !(ANSWERED_KINDS as readonly string[]).includes(r.kind) || r.outcome === 'refused' || !answerOpen(r.responseReadyAt, new Date())) throw new NotFoundException('There is no answer to download for this request.');
       const body = await this.answerOf(tx, c, r, true);
       await audit(tx, c, 'privacy.request.downloaded', ENTITY, r.id, { ref: r.ref });
@@ -317,6 +343,7 @@ export class DataRequestsService {
       outcome: r.outcome,
       assignee: r.assigneeUserId ? (n.user.get(r.assigneeUserId) ?? null) : null,
       assigneeUserId: r.assigneeUserId,
+      askedBy: r.askedBy,
     };
   }
 
@@ -370,7 +397,7 @@ export class DataRequestsService {
       const items = await tx.dataRequestItem.findMany({ where: { organizationId: c.organizationId, requestId: r.id }, orderBy: { module: 'asc' } });
       const plan = r.kind === 'erasure' && r.status === 'collecting' ? await this.erasurePlan(tx, c, r, items) : null;
       const log = await tx.auditLog.findMany({ where: { organizationId: c.organizationId, entityType: ENTITY, entityId: r.id }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, action: true, actorUserId: true, actorName: true, createdAt: true } });
-      const n = await this.names(tx, c.organizationId, [r], [r.assigneeUserId, r.identityBy, r.loggedBy]);
+      const n = await this.names(tx, c.organizationId, [r], [r.assigneeUserId, r.identityBy, r.loggedBy, r.proofBy, r.secondCheckBy]);
       const today = todayIst();
       return {
         ...this.row(r, n),
@@ -390,19 +417,58 @@ export class DataRequestsService {
           hold: plan.hold,
           canRun: has(v, APPROVE) && Boolean(r.assigneeUserId) && r.assigneeUserId !== c.userId && !plan.hold && [...plan.rows.values()].some((x) => x.step !== 'by_hand' && x.todo),
         },
-        identityCode: r.status === 'verifying_identity' && OFFICER_ANSWERS.includes(r.principalKind) ? await this.codeTargets(tx, c, r) : null,
+        identityCode: r.status === 'verifying_identity' && (r.askedBy === 'nominee' ? !r.nomineeCodeAt : !r.askedBy && OFFICER_ANSWERS.includes(r.principalKind)) ? await this.codeTargets(tx, c, r) : null,
+        onBehalf: r.askedBy ? await this.onBehalfOf(tx, c, v, r, n.user) : null,
+        reply: this.replyOf(r),
+        // Answer 3173: a candidate's request is carried out by Hire's data rights actions on their record.
+        candidateId: r.candidateId,
         // No sign-in to download with: the officer downloads the answer to hand it over (access and correction only).
-        canDownloadAnswer: OFFICER_ANSWERS.includes(r.principalKind) && (ANSWERED_KINDS as readonly string[]).includes(r.kind) && r.outcome !== 'refused' && answerOpen(r.responseReadyAt, new Date()),
+        canDownloadAnswer: (OFFICER_ANSWERS.includes(r.principalKind) || Boolean(r.askedBy)) && (ANSWERED_KINDS as readonly string[]).includes(r.kind) && r.outcome !== 'refused' && answerOpen(r.responseReadyAt, new Date()),
         activity: log.map((a) => ({ id: a.id, action: a.action, actor: a.actorName ?? 'YukthiX', at: a.createdAt.toISOString() })),
       };
     });
+  }
+
+  /** Part 4: who asks for the person, and where the two checks (and a nominee's code) stand. */
+  private async onBehalfOf(tx: Tx, c: CompanyContext, v: Viewer, r: Req, users: Map<string, string>) {
+    const nominee = r.byNomineeId ? await tx.privacyNominee.findFirst({ where: { organizationId: c.organizationId, id: r.byNomineeId }, select: { name: true, relation: true } }) : null;
+    const asker = r.askerSealed ? (JSON.parse(this.crypto.decrypt(r.askerSealed)) as { name: string; relation: string; contact: string | null }) : null;
+    const codeDone = r.askedBy !== 'nominee' || Boolean(r.nomineeCodeAt);
+    return {
+      askedBy: r.askedBy,
+      name: nominee?.name ?? asker?.name ?? '',
+      relation: nominee?.relation ?? asker?.relation ?? '',
+      contact: asker?.contact ?? null,
+      proof: r.proofBy ? { by: users.get(r.proofBy) ?? null, at: r.proofAt!.toISOString() } : null,
+      nomineeCode: r.askedBy === 'nominee' ? Boolean(r.nomineeCodeAt) : null,
+      secondBy: r.secondCheckBy ? (users.get(r.secondCheckBy) ?? null) : null,
+      canSecondCheck: r.status === 'verifying_identity' && has(v, APPROVE) && Boolean(r.proofBy) && r.proofBy !== c.userId && codeDone,
+    };
+  }
+
+  /** Part 4 (section 3.4): the nominee must match the active nominee row, else nothing is logged. */
+  private async asker(tx: Tx, c: CompanyContext, who: { kind: string; columns: Principal }, kind: string, b: OnBehalf): Promise<Partial<Prisma.DataRequestUncheckedCreateInput>> {
+    if (!b.askedBy) return {};
+    if (!['employee', 'former_employee'].includes(who.kind)) throw new BadRequestException('A nominee or a representative asks only for an employee or a former employee.');
+    if (!(ON_BEHALF_KINDS as readonly string[]).includes(kind)) throw new BadRequestException('A nominee or a representative asks for a copy of the data or its erasure.');
+    const name = b.askerName?.trim() ?? '';
+    const relation = b.askerRelation?.trim() ?? '';
+    if (name.length < 2 || relation.length < 2) throw new BadRequestException('Enter the name and relation of the person asking.');
+    if (b.askedBy === 'nominee') {
+      const row = await tx.privacyNominee.findFirst({ where: { organizationId: c.organizationId, employeeId: who.columns.employeeId!, endedAt: null } });
+      if (!row || !nomineeMatches(row, { name, relation, email: b.askerEmail, phone: b.askerPhone }))
+        throw new ConflictException('This does not match the nominee on record (name, relation, and email or phone). Nothing was logged.');
+      return { askedBy: 'nominee', byNomineeId: row.id };
+    }
+    const contact = [b.askerEmail?.trim(), b.askerPhone?.trim()].filter(Boolean).join(' · ') || null;
+    return { askedBy: 'representative', askerSealed: this.crypto.encrypt(JSON.stringify({ name, relation, contact })) };
   }
 
   /**
    * Answer 3166: a letter, an email to the officer or a call, logged for someone in scope. An employee confirms it signed
    * in; anyone else (a former employee, a pre-boarding hire, a candidate) is verified by the documents the officer checks.
    */
-  async log(ctx: TenantContext, v: Viewer, body: Principal & { kind: string; note?: string }) {
+  async log(ctx: TenantContext, v: Viewer, body: Principal & OnBehalf & { kind: string; note?: string }) {
     this.handler(v);
     if (!(ASKABLE_KINDS as readonly string[]).includes(body.kind)) throw new BadRequestException('Choose the kind of request from the list.');
     if ([body.employeeId, body.preboardingId, body.candidateId].filter(Boolean).length !== 1) throw new BadRequestException('Choose whose data it is.');
@@ -411,7 +477,8 @@ export class DataRequestsService {
       const who = await this.principal(tx, c, body);
       if (!who || !this.inScope(v, HANDLE, who.legalEntityId)) throw new NotFoundException('Person not found');
       if (body.employeeId && (await this.history.ownEmployeeId(tx, c, v)) === body.employeeId) throw new ForbiddenException('Ask for your own data in Me › Privacy.');
-      const r = await this.create(tx, c, who, body.kind, body.note, 'logged_by_officer');
+      const extra = await this.asker(tx, c, who, body.kind, body);
+      const r = await this.create(tx, c, who, body.kind, body.note, 'logged_by_officer', extra);
       return { r, c, user: await this.signIn(tx, c, r) };
     });
     // The confirmation goes only to the person's own sign-in on record, never to an address given in the request.
@@ -421,7 +488,8 @@ export class DataRequestsService {
 
   /** The person's own sign-in, when they are a current employee (everyone else has none to be told on). */
   private async signIn(tx: Tx, c: CompanyContext, r: Req) {
-    if (r.principalKind !== 'employee' || !r.employeeId) return null;
+    // A nominee's or representative's request is not the person's to confirm or be told about.
+    if (r.principalKind !== 'employee' || !r.employeeId || r.askedBy) return null;
     return (await tx.employee.findFirst({ where: { organizationId: c.organizationId, id: r.employeeId }, select: { userId: true } }))?.userId ?? null;
   }
 
@@ -431,7 +499,7 @@ export class DataRequestsService {
     return this.history.run(ctx, async (tx, c) => {
       const r = await this.load(tx, c, v, id);
       if (r.principalKind === 'candidate') throw new ConflictException("A candidate's data is exported from Hire (the candidate's Data rights), not from here.");
-      if (!OFFICER_ANSWERS.includes(r.principalKind)) throw new ConflictException('The person downloads this answer signed in, in Me › Privacy.');
+      if (!OFFICER_ANSWERS.includes(r.principalKind) && !r.askedBy) throw new ConflictException('The person downloads this answer signed in, in Me › Privacy.');
       if (!(ANSWERED_KINDS as readonly string[]).includes(r.kind) || r.outcome === 'refused' || !answerOpen(r.responseReadyAt, new Date())) throw new NotFoundException('There is no answer to download for this request.');
       const body = await this.answerOf(tx, c, r, false);
       await audit(tx, c, 'privacy.request.answer_downloaded', ENTITY, r.id, { ref: r.ref, by: 'officer' });
@@ -446,9 +514,35 @@ export class DataRequestsService {
       const r = await this.load(tx, c, v, id);
       if (r.version !== version) throw new ConflictException('Someone changed this request. Reload and try again.');
       if (r.status !== 'verifying_identity') throw new ConflictException('Identity is already verified.');
+      // Part 4: a nominee's or representative's proof (a death or medical certificate) is checked by two people.
+      if (r.askedBy) {
+        if (r.proofBy) throw new ConflictException('The documents are checked once already: a second person with the approve key confirms them.');
+        await this.move(tx, c.organizationId, r, { proofBy: c.userId, proofAt: new Date() });
+        await audit(tx, c, 'privacy.request.proof_checked', ENTITY, r.id, { ref: r.ref, askedBy: r.askedBy });
+        return { id, dueOn: null, secondCheck: true };
+      }
       const due = await this.due(tx, c, todayIst(), r.kind);
       await this.move(tx, c.organizationId, r, { status: 'collecting', identityMethod: 'documents_checked', identityBy: c.userId, identityAt: new Date(), dueOn: new Date(`${due}T00:00:00Z`) });
       await audit(tx, c, 'privacy.request.identity_verified', ENTITY, r.id, { ref: r.ref, method: 'documents_checked' });
+      return { id, dueOn: due };
+    });
+  }
+
+  /** Answer 3168: the second person (approve key, not the first checker) accepts a nominee's or representative's request. */
+  async secondCheck(ctx: TenantContext, v: Viewer, id: string, version: number) {
+    this.own(v);
+    if (!has(v, APPROVE)) throw new ForbiddenException("Accepting a nominee's or a representative's request needs a second person with the approve key.");
+    return this.history.run(ctx, async (tx, c) => {
+      const r = await this.load(tx, c, v, id, APPROVE);
+      if (r.version !== version) throw new ConflictException('Someone changed this request. Reload and try again.');
+      if (r.status !== 'verifying_identity') throw new ConflictException('Identity is already verified.');
+      if (!r.askedBy) throw new ConflictException("Only a nominee's or a representative's request needs a second check.");
+      if (!r.proofBy) throw new ConflictException('The handler checks the documents first.');
+      if (r.proofBy === c.userId) throw new ForbiddenException('You checked the documents: someone else confirms them.');
+      if (r.askedBy === 'nominee' && !r.nomineeCodeAt) throw new ConflictException("The nominee reads back the one-time code sent to the nominee's contact on record first.");
+      const due = await this.due(tx, c, todayIst(), r.kind);
+      await this.move(tx, c.organizationId, r, { status: 'collecting', identityMethod: 'documents_checked', identityBy: r.proofBy, identityAt: new Date(), secondCheckBy: c.userId, dueOn: new Date(`${due}T00:00:00Z`) });
+      await audit(tx, c, 'privacy.request.identity_verified', ENTITY, r.id, { ref: r.ref, method: 'documents_checked', checks: 2 });
       return { id, dueOn: due };
     });
   }
@@ -511,15 +605,18 @@ export class DataRequestsService {
   }
 
   /** Every checklist row done or blocked: the answer is ready and the person is told to sign in for it. */
-  async ready(ctx: TenantContext, v: Viewer, id: string, version: number) {
+  async ready(ctx: TenantContext, v: Viewer, id: string, version: number, reply?: string) {
     this.handler(v);
+    const text = reply?.trim() ?? '';
     const done = await this.history.run(ctx, async (tx, c) => {
       const r = await this.load(tx, c, v, id);
       if (r.version !== version) throw new ConflictException('Someone changed this request. Reload and try again.');
       if (r.status !== 'collecting') throw new ConflictException('Only a request being collected can be answered.');
       const open = await tx.dataRequestItem.count({ where: { organizationId: c.organizationId, requestId: r.id, state: 'todo' } });
       if (open) throw new ConflictException(`${open} ${open === 1 ? 'module is' : 'modules are'} still to do. Mark each done, or blocked with the reason.`);
-      await this.move(tx, c.organizationId, r, { status: 'response_ready', responseReadyAt: new Date() });
+      // Part 4: a grievance is answered in words; the person reads it with the Data Protection Board line.
+      if (r.kind === 'grievance' && text.length < 10) throw new BadRequestException('Write the answer to the complaint (at least 10 characters).');
+      await this.move(tx, c.organizationId, r, { status: 'response_ready', responseReadyAt: new Date(), ...(r.kind === 'grievance' ? { replySealed: this.crypto.encrypt(text) } : {}) });
       await audit(tx, c, 'privacy.request.response_ready', ENTITY, r.id, { ref: r.ref });
       return { r, c, user: await this.signIn(tx, c, r) };
     });
@@ -659,6 +756,8 @@ export class DataRequestsService {
   /** The person's own contact on record: a former employee's personal email and phone, an offer's own. Never the request's. */
   private async contactOf(tx: Tx, c: CompanyContext, r: Req): Promise<{ email: string | null; phone: string | null }> {
     const org = c.organizationId;
+    // Part 4: a nominee's code goes to the nominee's own contact on the nominee row.
+    if (r.byNomineeId) return (await tx.privacyNominee.findFirst({ where: { organizationId: org, id: r.byNomineeId }, select: { email: true, phone: true } })) ?? { email: null, phone: null };
     const s = await this.subject(tx, c, r);
     const person = s.personId ? await tx.person.findFirst({ where: { organizationId: org, id: s.personId }, select: { primaryEmail: true, primaryPhone: true } }) : null;
     const own = r.employeeId ? await tx.employeePersonalDetails.findFirst({ where: { organizationId: org, employeeId: r.employeeId }, select: { personalEmail: true, personalPhone: true } }) : null;
@@ -681,7 +780,9 @@ export class DataRequestsService {
       const r = await this.load(tx, c, v, id);
       if (r.version !== body.version) throw new ConflictException('Someone changed this request. Reload and try again.');
       if (r.status !== 'verifying_identity') throw new ConflictException('Identity is already verified.');
-      if (!OFFICER_ANSWERS.includes(r.principalKind)) throw new ConflictException(r.principalKind === 'employee' ? 'An employee confirms the request signed in, in Me › Privacy.' : "A candidate is checked from Hire's data rights.");
+      if (r.askedBy === 'representative') throw new ConflictException('A representative is checked by their documents, by two people.');
+      if (r.askedBy === 'nominee' && r.nomineeCodeAt) throw new ConflictException('The nominee already read back a code.');
+      if (!OFFICER_ANSWERS.includes(r.principalKind) && r.askedBy !== 'nominee') throw new ConflictException(r.principalKind === 'employee' ? 'An employee confirms the request signed in, in Me › Privacy.' : "A candidate is checked from Hire's data rights.");
       const to = await this.contactOf(tx, c, r);
       const address = body.to === 'email' ? to.email : to.phone;
       if (!address) throw new ConflictException(body.to === 'email' ? 'There is no email on record for this person.' : 'There is no phone on record for this person.');
@@ -702,12 +803,149 @@ export class DataRequestsService {
       const r = await this.load(tx, c, v, id);
       if (r.version !== body.version) throw new ConflictException('Someone changed this request. Reload and try again.');
       if (r.status !== 'verifying_identity') throw new ConflictException('Identity is already verified.');
+      if (r.askedBy === 'nominee' && r.nomineeCodeAt) throw new ConflictException('The nominee already read back a code.');
       if (!(await this.otp.check(this.codeKey(c.organizationId, r.id), body.code))) throw new BadRequestException('That code is not right, has expired or was used. Send a new one.');
+      // Part 4: the nominee's code is one of the checks; a second person still confirms the documents.
+      if (r.askedBy === 'nominee') {
+        await this.move(tx, c.organizationId, r, { nomineeCodeAt: new Date() });
+        await audit(tx, c, 'privacy.request.nominee_code_checked', ENTITY, r.id, { ref: r.ref });
+        return { id, dueOn: null };
+      }
       const due = await this.due(tx, c, todayIst(), r.kind);
       await this.move(tx, c.organizationId, r, { status: 'collecting', identityMethod: 'code_to_registered_contact', identityBy: c.userId, identityAt: new Date(), dueOn: new Date(`${due}T00:00:00Z`) });
       await audit(tx, c, 'privacy.request.identity_verified', ENTITY, r.id, { ref: r.ref, method: 'code_to_registered_contact' });
       return { id, dueOn: due };
     });
+  }
+
+  // ------------------------------------------------------------------------------------------------ part 4: candidates
+
+  /** The candidate behind a portal link, in their company's context (nobody is signed in). */
+  private async portal(token: string): Promise<{ ctx: TenantContext; candidateId: string }> {
+    const cand = await portalCandidate(this.tenantPrisma, token);
+    return { ctx: { organizationId: cand.organizationId, isSuperAdmin: false, userId: null } as TenantContext, candidateId: cand.id };
+  }
+
+  private portalRow(r: Req) {
+    return {
+      id: r.id,
+      ref: r.ref,
+      kind: r.kind,
+      status: r.status,
+      outcome: r.outcome,
+      receivedAt: r.receivedAt.toISOString(),
+      dueOn: day(r.extendedTo ?? r.dueOn),
+      // Only their own portal request waits for their code; one the officer logged is checked from Hire.
+      canConfirm: r.status === 'verifying_identity' && r.channel === 'candidate_portal',
+      reply: this.replyOf(r),
+    };
+  }
+
+  /** Section 3.1: the candidate's own requests on their portal link, and whether the company takes them. */
+  async portalMine(token: string) {
+    const { ctx, candidateId } = await this.portal(token);
+    return this.history.run(ctx, async (tx, c) => {
+      const rows = await tx.dataRequest.findMany({ where: { organizationId: c.organizationId, candidateId }, orderBy: { number: 'desc' }, take: 50 });
+      return { enabled: await this.enabled(tx, c), officerContact: (await settingFor(tx, c, 'privacy.dsar.officer_contact', { legalEntityId: '' })) || null, requests: rows.map((r) => this.portalRow(r)) };
+    });
+  }
+
+  /** A link can be forwarded: the request waits for a one-time code sent to the email the candidate applied with. */
+  async portalAsk(token: string, body: { kind: string; note?: string }, ip: string | null) {
+    if (!(ASKABLE_KINDS as readonly string[]).includes(body.kind)) throw new BadRequestException('Choose what you are asking for from the list.');
+    const { ctx, candidateId } = await this.portal(token);
+    const made = await this.history.run(ctx, async (tx, c) => {
+      await this.mustBeOn(tx, c);
+      if (await tx.dataRequest.findFirst({ where: { organizationId: c.organizationId, candidateId, kind: body.kind, status: { not: 'closed' } }, select: { id: true } }))
+        throw new ConflictException('You already have an open request of this kind. It is answered first.');
+      const who = await this.principal(tx, c, { candidateId });
+      if (!who) throw new NotFoundException('Portal not found');
+      const r = await this.create(tx, c, who, body.kind, body.note, 'candidate_portal');
+      return { r, c };
+    });
+    const sentTo = await this.portalSend(made.c.organizationId, candidateId, made.r, ip);
+    return { id: made.r.id, ref: made.r.ref, sentTo };
+  }
+
+  private async portalSend(org: string, candidateId: string, r: Req, ip: string | null) {
+    const email = await this.tenantPrisma.forTenant({ organizationId: org, isSuperAdmin: false }, (tx) => tx.candidate.findFirst({ where: { organizationId: org, id: candidateId }, select: { email: true } }));
+    if (!email?.email) throw new ConflictException('There is no email on record. Write to the privacy officer.');
+    await this.otp.reserveSend(this.codeKey(org, r.id), ip);
+    const code = await this.otp.issue(this.codeKey(org, r.id), { to: 'email' });
+    this.otp.deliver('email', email.email, code, 'data_request', org, { userId: '' });
+    return maskEmail(email.email);
+  }
+
+  /** A new code for the candidate's own request still waiting for it. */
+  async portalCode(token: string, id: string, ip: string | null) {
+    const { ctx, candidateId } = await this.portal(token);
+    const r = await this.history.run(ctx, async (tx, c) => {
+      const r = await tx.dataRequest.findFirst({ where: { organizationId: c.organizationId, id, candidateId, channel: 'candidate_portal' } });
+      if (!r) throw new NotFoundException('No such request.');
+      if (r.status !== 'verifying_identity') throw new ConflictException('This request is already confirmed.');
+      await audit(tx, c, 'privacy.request.identity_code_sent', ENTITY, r.id, { ref: r.ref, channel: 'email' });
+      return r;
+    });
+    return { sentTo: await this.portalSend(ctx.organizationId!, candidateId, r, ip) };
+  }
+
+  /** The code from their email: identity is verified and the clock starts; the officer carries it out in Hire. */
+  async portalConfirm(token: string, id: string, code: string) {
+    const { ctx, candidateId } = await this.portal(token);
+    return this.history.run(ctx, async (tx, c) => {
+      const r = await tx.dataRequest.findFirst({ where: { organizationId: c.organizationId, id, candidateId, channel: 'candidate_portal' } });
+      if (!r) throw new NotFoundException('No such request.');
+      if (r.status !== 'verifying_identity') throw new ConflictException('This request is already confirmed.');
+      if (!(await this.otp.check(this.codeKey(c.organizationId, r.id), code))) throw new BadRequestException('That code is not right, has expired or was used. Send a new one.');
+      const due = await this.due(tx, c, todayIst(), r.kind);
+      await this.move(tx, c.organizationId, r, { status: 'collecting', identityMethod: 'code_to_registered_contact', identityAt: new Date(), dueOn: new Date(`${due}T00:00:00Z`) });
+      await audit(tx, c, 'privacy.request.identity_verified', ENTITY, r.id, { ref: r.ref, method: 'code_to_registered_contact' });
+      return { id, dueOn: due };
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------------ part 4: overdue
+
+  /** Section 3.3: open requests past their (extended) due date that this person handles or decides; null without the keys. */
+  async overdueCount(ctx: TenantContext, v: Viewer): Promise<number | null> {
+    if (v.actingForOther || (!has(v, HANDLE) && !has(v, APPROVE))) return null;
+    return this.history.run(ctx, async (tx, c) => {
+      const rows = await tx.dataRequest.findMany({ where: { organizationId: c.organizationId, status: { in: ['collecting', 'verifying_identity'] }, dueOn: { not: null } }, select: { legalEntityId: true, employeeId: true, dueOn: true, extendedTo: true } });
+      const own = await this.history.ownEmployeeId(tx, c, v);
+      const today = todayIst();
+      return rows.filter((r) => isoDate(r.extendedTo ?? r.dueOn!) < today && (this.inScope(v, HANDLE, r.legalEntityId) || this.inScope(v, APPROVE, r.legalEntityId)) && !(own && r.employeeId === own)).length;
+    });
+  }
+
+  /**
+   * Section 3.3: once a day, the handlers and the System Admins of each company with overdue requests are told how
+   * many (no names, no data). A request is counted once a day: a second run the same day finds nothing new to tell.
+   */
+  async overdueSweep(today = todayIst()): Promise<number> {
+    const due = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) =>
+      tx.$queryRaw<{ org: string }[]>`SELECT DISTINCT organization_id::text AS org FROM data_requests
+        WHERE status IN ('collecting', 'verifying_identity') AND COALESCE(extended_to, due_on) < ${today}::date
+          AND (overdue_notice_on IS NULL OR overdue_notice_on < ${today}::date)`,
+    );
+    let told = 0;
+    for (const { org } of due) {
+      const ctx = { organizationId: org, isSuperAdmin: false, userId: null } as TenantContext;
+      const run = await this.history.run(ctx, async (tx, c) => {
+        if (!(await this.enabled(tx, c))) return null;
+        const n = await tx.$executeRaw`UPDATE data_requests SET overdue_notice_on = ${today}::date
+          WHERE organization_id = ${org}::uuid AND status IN ('collecting', 'verifying_identity') AND COALESCE(extended_to, due_on) < ${today}::date
+            AND (overdue_notice_on IS NULL OR overdue_notice_on < ${today}::date)`;
+        if (!n) return null;
+        const total = await tx.dataRequest.count({ where: { organizationId: org, status: { in: ['collecting', 'verifying_identity'] }, OR: [{ extendedTo: { lt: new Date(`${today}T00:00:00Z`) } }, { extendedTo: null, dueOn: { lt: new Date(`${today}T00:00:00Z`) } }] } });
+        const admins = (await tx.user.findMany({ where: { organizationId: org, role: 'org_admin', status: 'active' }, select: { id: true } })).map((u) => u.id);
+        return { c, total, to: [...new Set([...(await companyKeyHolders(tx, org, HANDLE, today)), ...admins])] };
+      }).catch((e: unknown) => (this.logger.error(`Overdue data requests for ${org}: ${e instanceof Error ? e.message : String(e)}`), null));
+      if (!run?.to.length) continue;
+      const body = `${run.total} data ${run.total === 1 ? 'request is' : 'requests are'} past the date the law gives to answer. Open Settings › Data requests.`;
+      await this.notifications.notifySystem({ organizationId: org, isSuperAdmin: false }, run.to, 'privacy.request.overdue', { entityType: ENTITY, entityId: org, contextText: body, linkPath: '/yx/settings/data-requests' }, { subject: 'Data requests are overdue', html: `<p>${body}</p>` });
+      told += run.to.length;
+    }
+    return told;
   }
 }
 

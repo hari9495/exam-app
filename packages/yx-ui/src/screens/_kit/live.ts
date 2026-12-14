@@ -54,7 +54,7 @@ export { ResignationPhone, ResignationSheet, type LiveResignation } from '../peo
 export { ExitInterview, ExitInterviewPhone, type LiveExitInterview } from '../people/exits';
 export { DeathInServiceFlow, type LiveDeath } from '../people/exits';
 export { ProfileChangePhone, ProfileChangeRequest, type LiveProfileChange } from '../people/selfservice';
-export { MyDataScreen, WhoAccessedPhone, type LiveWhoAccessed, type CorrectionInput, type LiveMyData, type LiveMyDataRequests, type NomineeInput, type PrivacyNominee } from '../people/selfservice';
+export { MyDataScreen, MyDataRequestsPhone, WhoAccessedPhone, type LiveWhoAccessed, type CorrectionInput, type LiveMyData, type LiveMyDataRequests, type NomineeInput, type PrivacyNominee } from '../people/selfservice';
 export { ClearancePhone, ClearanceSignoffs, type LiveClearance } from '../people/exits';
 export { AbscondingTimeline, type LiveAbsconding } from '../people/exits';
 // PPL-22 F&F calculator with the live settlements (Payroll › Full and final).

@@ -10,7 +10,9 @@ import { EmptyState, InlineAlert, Skeleton } from '../../components/feedback';
 import { FormField } from '../../components/field';
 import { CodeField, TextArea, TextField, MaskedField } from '../../components/inputs';
 import { Checkbox, RadioGroup } from '../../components/choice';
-import { ConfirmDialog } from '../../components/overlay';
+import { ConfirmDialog, Dialog } from '../../components/overlay';
+import { Select } from '../../components/select';
+import { GrievanceReplyDialog, type GrievanceReply } from '../people/selfservice';
 import { FileUpload } from '../../components/upload';
 import { Icon } from '../../components/foundations';
 import { useToastIfAny } from '../../components/notify';
@@ -260,6 +262,159 @@ export interface LiveCandidatePortal {
   offerHref: (token: string) => string;
   /** Answer 691: tick or untick WhatsApp messages about jobs (the page shows the tick only with this). */
   onWhatsapp?: (optIn: boolean) => Promise<unknown>;
+  /** DSAR part 4 (dsar-design.md 3.1, PLT-27): the candidate's own data requests (the card shows only with this). */
+  dataRequests?: LivePortalDataRequests;
+}
+
+/** DSAR part 4: a link can be forwarded, so each request waits for a code sent to the email the candidate applied with. */
+export interface LivePortalDataRequests {
+  enabled: boolean;
+  officerContact: string | null;
+  requests: { id: string; ref: string; kind: string; status: string; outcome: string | null; receivedAt: string; dueOn: string | null; canConfirm: boolean; reply: GrievanceReply | null }[];
+  /** Resolves with where the code went (masked). */
+  onAsk: (input: { kind: string; note?: string }) => Promise<{ id: string; sentTo: string }>;
+  onSendCode: (id: string) => Promise<{ sentTo: string }>;
+  onConfirm: (id: string, code: string) => Promise<unknown>;
+}
+const DR_KINDS = [
+  { value: 'access', label: 'A copy of my data' },
+  { value: 'correction', label: 'Correct or complete my data' },
+  { value: 'erasure', label: 'Erase my data' },
+  { value: 'consent_withdrawal', label: 'Withdraw a consent' },
+  { value: 'grievance', label: 'A complaint about how my data was handled' },
+];
+const DR_STATUS: Record<string, string> = { verifying_identity: 'Enter the code we emailed', collecting: 'Being worked on', response_ready: 'Answered', closed: 'Closed' };
+
+/** Ask (kind and note), then the code from their email, in one dialog; a request still waiting opens at the code. */
+function PortalRequestDialog({ live, waiting, onOpenChange }: { live: LivePortalDataRequests; waiting: { id: string; sentTo: string | null } | null; onOpenChange: (o: boolean) => void }) {
+  const toast = useToastIfAny();
+  const [kind, setKind] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [made, setMade] = useState(waiting);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
+  const go = async (key: string, fn: () => Promise<void>) => {
+    setBusy(key);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError((e as Error).message || 'That did not work. Try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+  const ask = () => {
+    setTried(true);
+    if (!kind) return void setTimeout(() => document.getElementById('cp-dr-kind')?.focus(), 0);
+    void go('ask', async () => {
+      const r = await live.onAsk({ kind, ...(note.trim() ? { note: note.trim() } : {}) });
+      setMade(r);
+      setTried(false);
+      toast?.toast({ tone: 'success', title: `Code sent to ${r.sentTo}` });
+    });
+  };
+  const resend = () =>
+    void go('send', async () => {
+      const r = await live.onSendCode(made!.id);
+      setMade({ id: made!.id, sentTo: r.sentTo });
+      toast?.toast({ tone: 'success', title: `Code sent to ${r.sentTo}` });
+    });
+  const confirm = () => {
+    setTried(true);
+    if (!/^\d{6}$/.test(code)) return void setTimeout(() => document.getElementById('cp-dr-code')?.focus(), 0);
+    void go('confirm', async () => {
+      await live.onConfirm(made!.id, code);
+      toast?.toast({ tone: 'success', title: 'Request confirmed', description: 'The privacy officer answers within the time the company sets.' });
+      onOpenChange(false);
+    });
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={onOpenChange}
+      title={made ? 'Confirm it is you' : 'Make a data request'}
+      size="md"
+      footer={
+        <>
+          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          {made && (
+            <Button loading={busy === 'send'} onClick={resend}>
+              Send a new code
+            </Button>
+          )}
+          <Button variant="primary" loading={busy === (made ? 'confirm' : 'ask')} onClick={made ? confirm : ask}>
+            {made ? 'Confirm request' : 'Send request'}
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-ps-stack">
+        {made ? (
+          <>
+            <p>{made.sentTo ? `We emailed a 6-digit code to ${made.sentTo}, the email you applied with.` : 'Send a code to the email you applied with.'} Nothing starts until you enter it.</p>
+            <FormField id="cp-dr-code" label="Code" required error={tried && !/^\d{6}$/.test(code) ? 'Enter the 6-digit code from your email.' : null}>
+              <CodeField value={code} onChange={setCode} />
+            </FormField>
+          </>
+        ) : (
+          <>
+            <p>Ask the company about the data it holds about you. We email you a code to check it is you; the answer is due within the days the company sets.</p>
+            <FormField id="cp-dr-kind" label="I am asking for" required error={tried && !kind ? 'Choose what you are asking for.' : null}>
+              <Select aria-label="I am asking for" options={DR_KINDS} value={kind} onChange={setKind} />
+            </FormField>
+            <FormField id="cp-dr-note" label="Details" helper="Optional. Only the people who handle data requests read it.">
+              <TextArea rows={3} value={note} onChange={setNote} maxLength={2000} />
+            </FormField>
+          </>
+        )}
+        {error && <InlineAlert tone="danger">{error}</InlineAlert>}
+      </div>
+    </Dialog>
+  );
+}
+
+/** DSAR part 4 (PLT-27, section 3.1): "Your data" on the candidate's own page: their requests and asking a new one. */
+export function PortalDataRequests({ live }: { live: LivePortalDataRequests }) {
+  const [dialog, setDialog] = useState<null | { id: string; sentTo: string | null } | 'new'>(null);
+  const [reading, setReading] = useState<LivePortalDataRequests['requests'][number] | null>(null);
+  return (
+    <Card title="Your data">
+      {live.enabled ? (
+        <>
+          <p className="yx-ps-muted">Ask for a copy of your data, a correction or erasure, withdraw a consent, or complain about how it was handled.</p>
+          {live.requests.map((r) => (
+            <div key={r.id} className="yx-ps-row">
+              <span>
+                <strong>{r.ref}</strong> · {DR_KINDS.find((k) => k.value === r.kind)?.label ?? r.kind}
+                {r.dueOn ? ` · answer due ${formatDate(new Date(`${r.dueOn}T00:00:00`))}` : ''}
+              </span>
+              <Badge tone={r.outcome === 'refused' ? 'neutral' : r.status === 'verifying_identity' ? 'warning' : r.status === 'collecting' ? 'info' : 'success'}>{r.outcome === 'refused' ? 'Refused' : (DR_STATUS[r.status] ?? r.status)}</Badge>
+              {r.canConfirm && (
+                <Button size="sm" onClick={() => setDialog({ id: r.id, sentTo: null })}>
+                  Enter code
+                </Button>
+              )}
+              {r.reply && (
+                <Button size="sm" onClick={() => setReading(r)}>
+                  Read answer
+                </Button>
+              )}
+            </div>
+          ))}
+          <div>
+            <Button onClick={() => setDialog('new')}>Make a data request</Button>
+          </div>
+        </>
+      ) : (
+        <p className="yx-ps-muted">{live.officerContact ? `For your data, write to the privacy officer: ${live.officerContact}.` : 'For your data, write to the company.'}</p>
+      )}
+      {dialog && <PortalRequestDialog live={live} waiting={dialog === 'new' ? null : dialog} onOpenChange={(o) => !o && setDialog(null)} />}
+      {reading?.reply && <GrievanceReplyDialog refNo={reading.ref} reply={reading.reply} onOpenChange={(o) => !o && setReading(null)} />}
+    </Card>
+  );
 }
 
 const bucketTone = (b: string): BadgeTone => (b === DECISION ? 'neutral' : b === STATUS_STEPS[2] ? 'success' : 'info');
@@ -317,7 +472,7 @@ function PortalBody({ portal, live }: { portal: CandidatePortalView; live?: Live
   };
 
   return (
-    <>
+    <div className="yx-ps-portal">
       <section className="yx-ps-hero">
         <h1>Your applications</h1>
         <p>
@@ -421,6 +576,7 @@ function PortalBody({ portal, live }: { portal: CandidatePortalView; live?: Live
               <WhatsappTick optedIn={portal.whatsappOptedIn} hasPhone={Boolean(portal.phone)} onChange={live?.onWhatsapp ?? (async () => undefined)} />
             </Card>
           )}
+          {live?.dataRequests && <PortalDataRequests live={live.dataRequests} />}
           <Card title="Resume">
             <p className="yx-ps-muted">{portal.hasResume ? 'Your resume is on file. Upload a new one to replace it.' : 'No resume yet. Upload one so the company can read it.'}</p>
             <FormField label={portal.hasResume ? 'Replace your resume' : 'Upload your resume'} helper="PDF file, up to 5 MB">
@@ -437,7 +593,7 @@ function PortalBody({ portal, live }: { portal: CandidatePortalView; live?: Live
           </Card>
         </div>
       </div>
-    </>
+    </div>
   );
 }
 

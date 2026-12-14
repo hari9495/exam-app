@@ -87,3 +87,28 @@ describe('Privacy notices', () => {
     expect(onPublishNotice).toHaveBeenCalledWith('application', expect.stringContaining('delete them any time'));
   });
 });
+
+// Page fit (1278 x 635, e2e page-fit as admin): the title and Publish stay put; the builder and the settings under it
+// scroll inside one region.
+describe('Page builder fits the laptop (FillPage)', () => {
+  it('keeps the title and Publish outside the scrolling region and the extra settings inside it', () => {
+    const { container } = render(
+      <PageBuilder value={CONFIG} onChange={() => undefined} jobs={[]} status="draft">
+        <p>Company pages here</p>
+      </PageBuilder>,
+    );
+    const body = screen.getByRole('region', { name: 'Careers page settings' });
+    expect(body.closest('.yx-fill')).toBe(container.querySelector('.yx-page-builder'));
+    expect(within(body).getByText('Company pages here')).toBeInTheDocument();
+    expect(within(body).getByRole('heading', { name: 'Sections' })).toBeInTheDocument();
+    expect(within(body).queryByRole('heading', { name: 'Careers page', level: 1 })).toBeNull();
+    expect(within(body).queryByRole('button', { name: 'Publish' })).toBeNull();
+  });
+
+  it('negative: without extra settings the region holds only the builder', () => {
+    render(<PageBuilder value={CONFIG} onChange={() => undefined} jobs={[]} status="draft" />);
+    const body = screen.getByRole('region', { name: 'Careers page settings' });
+    expect(within(body).queryByText('Company pages here')).toBeNull();
+    expect(screen.getAllByRole('region', { name: 'Careers page settings' })).toHaveLength(1);
+  });
+});

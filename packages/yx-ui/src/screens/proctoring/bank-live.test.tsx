@@ -314,3 +314,18 @@ describe('bank follow-ups (live)', () => {
     expect(screen.queryByText('1 image needs accessibility text')).toBeNull();
   });
 });
+
+describe('Question bank fits the laptop (FillPage, walk-through 9 Dec 2026)', () => {
+  it('the tabs are the Fill body, with the header in the Fill page', () => {
+    wrap(<QuestionBankScreen live={liveBank()} />);
+    const tabs = screen.getByRole('tablist', { name: 'Question sources' }).parentElement!;
+    expect(tabs).toHaveClass('yx-fill__body');
+    expect(tabs.parentElement).toHaveClass('yx-fill');
+  });
+
+  it('negative: when the bank fails to load there are no tabs, only the error', () => {
+    wrap(<QuestionBankScreen live={liveBank({ state: 'error' })} />);
+    expect(screen.queryByRole('tablist', { name: 'Question sources' })).toBeNull();
+    expect(screen.getByText("We couldn't load the question bank.")).toBeTruthy();
+  });
+});

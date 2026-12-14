@@ -1,18 +1,18 @@
 // Batch G2 item 74 (M09 Q3, Q8; answer 2604): ENG-04 surveys list and builder, ENG-05 take a survey, ENG-06 results and
 // ENG-07 action plans with real records, drawn in the designed layouts. The designed screens (engage-surveys.tsx)
 // render these when given `live`.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Lock, Plus, Send, Trash2 } from 'lucide-react';
 import { Button, IconButton } from '../../components/button';
 import { Badge } from '../../components/display';
 import { Icon, Text } from '../../components/foundations';
 import { EmptyState, ErrorState, InlineAlert, Meter, NoAccessState, Skeleton } from '../../components/feedback';
-import { Card, PageHeader } from '../../components/shell';
+import { Card, FillPage, PageHeader } from '../../components/shell';
 import { Heatmap } from '../../components/charts';
 import { DataTable, type TableColumn } from '../../components/table';
 import { Stepper } from '../../components/stepper';
 import { FieldRow, FormField, useTooEarly } from '../../components/field';
-import { TextArea, TextField } from '../../components/inputs';
+import { NumberField, TextArea, TextField } from '../../components/inputs';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { MultiSelect, Select } from '../../components/select';
 import { DatePicker } from '../../components/date';
@@ -127,6 +127,11 @@ export interface SurveyInput {
   autoAfterDays?: number;
 }
 export interface LiveSurveyBuilder {
+  /** The options failed to load: 403 is no access (a manager has no company surveys), anything else an error. */
+  state?: 'no-access' | 'error';
+  onRetry?: () => void;
+  /** How many people the audience reaches today (the design's "248 people" under Audience). */
+  countAudience?: (a: { locationIds: string[]; departmentIds: string[]; groupIds: string[] }) => Promise<number>;
   options: { starters: Record<SurveyType, LiveQuestion[]>; minGroup: number; locations: { id: string; name: string }[]; departments: { id: string; name: string }[]; groups?: { id: string; name: string }[] } | null;
   /** A draft being changed. */
   initial?: SurveyInput & { id: string };
@@ -146,7 +151,7 @@ export function LiveSurveyBuilderScreen({ live }: { live: LiveSurveyBuilder }) {
   const [name, setName] = useState(init?.name ?? '');
   const [questions, setQuestions] = useState<LiveQuestion[]>(init?.questions ?? o?.starters.pulse ?? []);
   const [anon, setAnon] = useState(init ? init.anonymous : true);
-  const [min, setMin] = useState<string>(String(init?.minGroup ?? o?.minGroup ?? 5));
+  const [min, setMin] = useState<number | null>(init?.minGroup ?? o?.minGroup ?? 5);
   const [audience, setAudience] = useState<string[]>(init ? [...init.locationIds.map((x) => `loc:${x}`), ...init.departmentIds.map((x) => `dep:${x}`), ...(init.groupIds ?? []).map((x) => `grp:${x}`)] : ['everyone']);
   const [opens, setOpens] = useState<Date | null>(init ? day(init.opensOn) : live.today);
   const [closes, setCloses] = useState<Date | null>(init ? day(init.closesOn) : null);
@@ -157,15 +162,53 @@ export function LiveSurveyBuilderScreen({ live }: { live: LiveSurveyBuilder }) {
   const [newQ, setNewQ] = useState('');
   const [newKind, setNewKind] = useState<LiveQuestionKind>('rating');
   const [newOptions, setNewOptions] = useState('');
+  const [writing, setWriting] = useState(false);
+  const [newErr, setNewErr] = useState<string | null>(null);
+  const [people, setPeople] = useState<number | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [savedOnly, setSavedOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const namedOk = type === 'onboarding' || type === 'exit';
-  const early = useTooEarly([
+  const [step, setStep] = useState('template');
+  const missing = [
     ...(name.trim().length < 3 ? [{ fieldId: 'sv-name', message: 'Name the survey (at least 3 letters).' }] : []),
     ...(!questions.length ? [{ fieldId: 'sv-q', message: 'Add at least one question.' }] : []),
     ...(!closes ? [{ fieldId: 'sv-closes', message: 'Choose the closing day.' }] : []),
     ...(opens && closes && closes < opens ? [{ fieldId: 'sv-closes', message: 'The survey must close on or after the day it opens.' }] : []),
-  ]);
+    ...(min == null || min < 3 || min > 10 ? [{ fieldId: 'sv-min', message: 'Enter a group size from 3 to 10.' }] : []),
+  ];
+  const early = useTooEarly(missing);
+  const everyone = audience.includes('everyone');
+  const pick = (prefix: string) => (everyone ? [] : audience.filter((x) => x.startsWith(prefix)).map((x) => x.slice(4)));
+  const audienceKey = everyone ? 'everyone' : [...audience].sort().join(',');
+  const { countAudience } = live;
+  useEffect(() => {
+    if (!countAudience) return;
+    let gone = false;
+    setPeople(null);
+    countAudience({ locationIds: pick('loc:'), departmentIds: pick('dep:'), groupIds: pick('grp:') }).then(
+      (n) => !gone && setPeople(n),
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- audienceKey stands for the selection
+  }, [audienceKey, countAudience]);
+  if (live.state === 'no-access')
+    return (
+      <Hr>
+        <PageHeader title="New survey" />
+        <NoAccessState what="company surveys" grantedBy="your System Admin" />
+      </Hr>
+    );
+  if (live.state === 'error')
+    return (
+      <Hr>
+        <PageHeader title="New survey" />
+        <ErrorState title="We couldn't load the survey builder." description="Try again in a moment." onRetry={live.onRetry} />
+      </Hr>
+    );
   if (!o)
     return (
       <Hr>
@@ -189,23 +232,41 @@ export function LiveSurveyBuilderScreen({ live }: { live: LiveSurveyBuilder }) {
   const choice = newKind === 'single' || newKind === 'multiple';
   const opts = newOptions.split('\n').map((x) => x.trim()).filter(Boolean);
   const addQuestion = () => {
-    if (newQ.trim().length < 3 || (choice && opts.length < 2)) return;
+    if (newQ.trim().length < 3) return setNewErr('Write the question (at least 3 letters).');
+    if (choice && opts.length < 2) return setNewErr('Give at least 2 options, one a line.');
+    setNewErr(null);
     setQuestions((xs) => [...xs, { id: `q${Date.now().toString(36)}`, text: newQ.trim(), kind: newKind, ...(choice ? { options: opts } : {}) }]);
     setNewQ('');
     setNewOptions('');
+    setWriting(false);
+  };
+  // The template descriptions say what each starter set really holds.
+  const holds = (t: SurveyType) => {
+    const scored = o.starters[t].filter((q) => q.kind !== 'text');
+    const comment = scored.length < o.starters[t].length ? ' and a comment' : '';
+    const themes = new Set(scored.map((q) => q.theme).filter(Boolean)).size;
+    return `${scored.length} ${scored.length === 1 ? 'question' : 'questions'}${themes > 1 ? ` across ${themes} themes` : ''}${comment}`;
   };
   const library = Object.values(o.starters).flat().filter((l, i, all) => all.findIndex((x) => x.id === l.id && x.text === l.text) === i && !questions.some((q) => q.text === l.text));
   const input = (): SurveyInput => {
-    const everyone = audience.includes('everyone');
-    return { name: name.trim(), type, anonymous: namedOk ? anon : true, minGroup: Number(min), questions, locationIds: everyone ? [] : audience.filter((x) => x.startsWith('loc:')).map((x) => x.slice(4)), departmentIds: everyone ? [] : audience.filter((x) => x.startsWith('dep:')).map((x) => x.slice(4)), groupIds: everyone ? [] : audience.filter((x) => x.startsWith('grp:')).map((x) => x.slice(4)), opensOn: iso(opens ?? live.today), closesOn: iso(closes!), remind, ...(lifecycle ? { repeat: 'none' as const, autoInvite: auto, autoAfterDays: Number(autoDays) || 0 } : { repeat, autoInvite: false }) };
+    return { name: name.trim(), type, anonymous: namedOk ? anon : true, minGroup: Number(min), questions, locationIds: pick('loc:'), departmentIds: pick('dep:'), groupIds: pick('grp:'), opensOn: iso(opens ?? live.today), closesOn: iso(closes!), remind, ...(lifecycle ? { repeat: 'none' as const, autoInvite: auto, autoAfterDays: Number(autoDays) || 0 } : { repeat, autoInvite: false }) };
   };
   const save = async (launch: boolean) => {
-    if (early.stop()) return;
+    if (missing.length) {
+      // The field may sit on another step (Launch is on Review): open that step, then show and focus the error.
+      const at = { 'sv-name': 'template', 'sv-q': 'questions', 'sv-closes': 'audience', 'sv-min': 'anonymity' }[missing[0]!.fieldId] ?? 'template';
+      setStep(at);
+      early.stop();
+      setTimeout(() => document.getElementById(missing[0]!.fieldId)?.focus(), 0);
+      return;
+    }
     setBusy(true);
     setFailed(null);
     try {
+      setSavedOnly(false);
       const out = await live.onSave(input(), id);
       setId(out.id);
+      setSavedOnly(true);
       if (launch) {
         const r = await live.onLaunch(out.id);
         toast({ tone: 'success', title: `Survey launched to ${r.invited} people.` });
@@ -219,11 +280,16 @@ export function LiveSurveyBuilderScreen({ live }: { live: LiveSurveyBuilder }) {
   };
   return (
     <Hr>
-      <PageHeader title={name.trim() ? `New survey · ${name.trim()}` : 'New survey'} />
-      {failed && <InlineAlert tone="danger" title="Not saved">{failed}</InlineAlert>}
+      {/* Fits 1278 x 635: the header stays put; the step list and the open step scroll on their own. */}
+      <FillPage>
+      <PageHeader title={`${init ? 'Survey draft' : 'New survey'}${name.trim() ? ` · ${name.trim()}` : ''}`} />
+      {/* A launch can fail after the draft saved (nobody in the audience): say which. */}
+      {failed && <InlineAlert tone="danger" title={savedOnly ? 'Saved as a draft, not launched' : 'Not saved'}>{failed}</InlineAlert>}
       <Stepper
+        fill
         title="New survey"
-        defaultCurrent="template"
+        current={step}
+        onCurrentChange={setStep}
         onSaveAndExit={() => void save(false)}
         review={{ title: 'Review and launch', description: 'The anonymity mode can’t change after launch.' }}
         finishLabel="Launch survey"
@@ -244,11 +310,11 @@ export function LiveSurveyBuilderScreen({ live }: { live: LiveSurveyBuilder }) {
                   value={type}
                   onChange={pickType}
                   options={[
-                    { value: 'engagement', label: 'Engagement (yearly)', description: 'Pride, clarity, manager, growth, recognition and a comment' },
-                    { value: 'pulse', label: 'Pulse (monthly)', description: '5 short questions' },
-                    { value: 'enps', label: 'eNPS (quarterly)', description: '1 question and a comment' },
-                    { value: 'onboarding', label: 'Onboarding', description: 'May be named' },
-                    { value: 'exit', label: 'Exit', description: 'May be named' },
+                    { value: 'engagement', label: 'Engagement (yearly)', description: holds('engagement') },
+                    { value: 'pulse', label: 'Pulse (monthly)', description: `${holds('pulse')}; may repeat every month` },
+                    { value: 'enps', label: 'eNPS (quarterly)', description: holds('enps') },
+                    { value: 'onboarding', label: 'Onboarding', description: `${holds('onboarding')}; may be named, may go to each new joiner automatically` },
+                    { value: 'exit', label: 'Exit', description: `${holds('exit')}; may be named, may go to each person whose resignation is accepted` },
                   ]}
                 />
               </div>
@@ -295,14 +361,27 @@ export function LiveSurveyBuilderScreen({ live }: { live: LiveSurveyBuilder }) {
                         ))}
                       </ol>
                     )}
-                    <FormField label="Write a new question" helper={choice ? 'One option a line, at least 2.' : undefined}>
-                      <TextField value={newQ} onChange={setNewQ} maxLength={300} />
-                    </FormField>
-                    <Select aria-label="Question kind" value={newKind} onChange={(v) => setNewKind((v ?? 'rating') as LiveQuestionKind)} options={(Object.keys(KIND_WORDS) as LiveQuestionKind[]).map((k) => ({ value: k, label: KIND_WORDS[k] }))} />
-                    {choice && <TextArea aria-label="Options" value={newOptions} onChange={setNewOptions} rows={3} />}
-                    <Button size="sm" icon={Plus} onClick={addQuestion}>
-                      Add question
-                    </Button>
+                    {writing ? (
+                      <>
+                        <FormField label="New question" helper={choice ? 'One option a line, at least 2.' : undefined} error={newErr}>
+                          <TextField value={newQ} onChange={(v) => (setNewQ(v), setNewErr(null))} maxLength={300} autoFocus />
+                        </FormField>
+                        <Select aria-label="Question kind" value={newKind} onChange={(v) => setNewKind((v ?? 'rating') as LiveQuestionKind)} options={(Object.keys(KIND_WORDS) as LiveQuestionKind[]).map((k) => ({ value: k, label: KIND_WORDS[k] }))} />
+                        {choice && <TextArea aria-label="Options" value={newOptions} onChange={(v) => (setNewOptions(v), setNewErr(null))} rows={3} />}
+                        <div className="yx-growth-row">
+                          <Button size="sm" variant="primary" icon={Plus} onClick={addQuestion}>
+                            Add question
+                          </Button>
+                          <Button size="sm" onClick={() => (setWriting(false), setNewErr(null))}>
+                            Cancel
+                          </Button>
+                        </div>
+                      </>
+                    ) : (
+                      <Button size="sm" icon={Plus} onClick={() => setWriting(true)}>
+                        Write a new question
+                      </Button>
+                    )}
                   </div>
                 </Card>
                 <Card title="Preview" className="yx-growth-builder__preview">
@@ -329,7 +408,7 @@ export function LiveSurveyBuilderScreen({ live }: { live: LiveSurveyBuilder }) {
             description: 'Who, when, reminders',
             content: (
               <div className="yx-growth-stack" style={{ maxWidth: 'var(--yx-form-max)' }}>
-                <FormField label="Audience">
+                <FormField label="Audience" helper={people == null ? undefined : `${people} ${people === 1 ? 'person' : 'people'} today`}>
                   <MultiSelect
                     value={audience}
                     onChange={(a) => setAudience(a.includes('everyone') && !audience.includes('everyone') ? ['everyone'] : a.filter((x) => x !== 'everyone' || a.length === 1))}
@@ -344,7 +423,6 @@ export function LiveSurveyBuilderScreen({ live }: { live: LiveSurveyBuilder }) {
                     <DatePicker value={closes} onChange={setCloses} min={opens ?? live.today} />
                   </FormField>
                 </FieldRow>
-                <Checkbox checked={remind} onChange={setRemind} label="Remind people who haven’t answered, 3 days before closing" description="Reminders use only whether someone answered, never what they said." />
                 {lifecycle ? (
                   <>
                     <Checkbox checked={auto} onChange={setAuto} label={type === 'onboarding' ? 'Send it to each new joiner automatically' : 'Send it to each person whose resignation is accepted'} description="It stays open until it closes; each person is invited once." />
@@ -359,9 +437,15 @@ export function LiveSurveyBuilderScreen({ live }: { live: LiveSurveyBuilder }) {
                     <Segment<'none' | 'monthly' | 'quarterly'> label="Repeat" value={repeat} onChange={setRepeat} options={[{ value: 'none', label: 'Once' }, { value: 'monthly', label: 'Every month' }, { value: 'quarterly', label: 'Every quarter' }]} />
                   </FormField>
                 )}
+                <Checkbox checked={remind} onChange={setRemind} label="Remind people who haven’t answered, 3 days before closing" description="Reminders use only whether someone answered, never what they said." />
               </div>
             ),
-            summary: <Text>{audience.includes('everyone') ? 'Everyone' : `${audience.length} groups`} · {opens ? formatDate(opens) : ''}–{closes ? formatDate(closes) : ''}</Text>,
+            summary: (
+              <Text>
+                {everyone ? 'Everyone' : `${audience.length} groups`} · {opens ? formatDate(opens) : ''}–{closes ? formatDate(closes) : ''}
+                {lifecycle ? (auto ? ' · automatic' : '') : repeat === 'none' ? ' · once' : repeat === 'monthly' ? ' · every month' : ' · every quarter'}
+              </Text>
+            ),
           },
           {
             id: 'anonymity',
@@ -378,8 +462,8 @@ export function LiveSurveyBuilderScreen({ live }: { live: LiveSurveyBuilder }) {
                     { value: 'named', label: 'Named', description: 'Allowed for onboarding and exit surveys only.', disabled: !namedOk },
                   ]}
                 />
-                <FormField label="Smallest group shown" helper="Results for smaller groups are hidden. 3 to 10.">
-                  <Select value={min} onChange={(v) => setMin(v ?? '5')} options={['3', '4', '5', '6', '7', '8', '9', '10'].map((v) => ({ value: v, label: v }))} />
+                <FormField id="sv-min" label="Smallest group shown" helper="Results for smaller groups are hidden. 3 to 10." error={early.errorOf('sv-min')}>
+                  <NumberField value={min} onChange={setMin} min={3} max={10} />
                 </FormField>
                 <InlineAlert tone="info" title="Shown to employees before they answer">
                   {anon || !namedOk ? `“This survey is anonymous. Results are shown only for groups of ${min} or more.”` : '“This survey is named: HR sees your answers with your name.”'}
@@ -390,6 +474,7 @@ export function LiveSurveyBuilderScreen({ live }: { live: LiveSurveyBuilder }) {
           },
         ]}
       />
+      </FillPage>
     </Hr>
   );
 }

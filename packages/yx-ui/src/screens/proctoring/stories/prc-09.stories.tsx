@@ -5,6 +5,7 @@ const meta: Meta<typeof CapacityPlannerScreen> = { title: 'Screens/Proctoring/PR
 export default meta;
 type S = StoryObj<typeof CapacityPlannerScreen>;
 
-export const Draft: S = { name: 'Draft plan, 3 waves' };
-export const OverCapacity: S = { name: 'Wave over capacity (blocked)', args: { perWave: 1800 } };
-export const Approved: S = { args: { approved: true } };
+export const Draft: S = { name: 'Plan, 3 waves' };
+export const OverCapacity: S = { name: 'Wave over capacity (shown, not blocked)', args: { perWave: 1800 } };
+export const NoPlan: S = { name: 'No plan yet', args: { state: 'empty' } };
+export const Loading: S = { name: 'Loading', args: { state: 'loading' } };

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useToast } from '@yukthix/ui';
+import { NoAccessState, useToast } from '@yukthix/ui';
 import { JobsScreen, type LiveJobRow, type NewJob } from '@yukthix/ui/frame';
 import type { OpenPlanLine } from '@yukthix/ui/hiring';
 import type { PersonOption } from '@yukthix/ui/history';
@@ -47,13 +47,15 @@ export default function YxHiringJobsPage() {
   const done = (title: string) => toast({ tone: 'success', title });
   const failed = (title: string) => (e: unknown) => toast({ tone: 'error', title, description: (e as Error).message });
   const id = encodeURIComponent;
+  // An employee without a hiring key reaches this by URL: the API answers 403, so say who gives access.
+  if (loadState(jobs) === 'no-access') return <NoAccessState what="jobs and requisitions" grantedBy="HR" />;
   return (
     <JobsScreen
       rows={[]}
       now={new Date()}
       live={{
         rows,
-        state: loadState(jobs) === 'no-access' ? 'error' : (loadState(jobs) as 'ready' | 'loading' | 'error'),
+        state: loadState(jobs) as 'ready' | 'loading' | 'error',
         onRetry: () => void jobs.refetch(),
         canManage,
         onOpen: (jobId) => router.push(`/yx/hiring/jobs/${id(jobId)}`),

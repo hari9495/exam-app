@@ -98,6 +98,13 @@ describe('Hiring › Jobs (HIR-03 list, live)', () => {
     // No create form, so no field read at all.
     expect(api.mock.calls.map((c) => String(c[0])).filter((x) => x.startsWith('/custom-fields'))).toEqual([]);
   });
+
+  it('negative: an employee with no hiring key (403 on jobs) sees who gives access, not a load error', async () => {
+    routes((key) => (key === 'GET /jobs' ? Promise.reject(Object.assign(new Error('Forbidden'), { status: 403 })) : undefined), []);
+    wrap(<YxHiringJobsPage />);
+    expect(await screen.findByText("You don't have access to jobs and requisitions")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create job' })).toBeNull();
+  });
 });
 
 describe('Hiring › one job (HIR-03 workspace, HIR-24 pay range, live)', () => {

@@ -65,6 +65,7 @@ describe('ScheduledSweepsWorkerService', () => {
       copilot: { sweep: jest.fn().mockResolvedValue({ chats: 0, usage: 0 }) },
       customObjects: { purgeOrphanFiles: jest.fn().mockResolvedValue(0), sweepRecords: jest.fn().mockResolvedValue(0), runJobs: jest.fn().mockResolvedValue(0) },
       reportSnapshots: { nightly: jest.fn().mockResolvedValue({ companies: 0, rows: 0 }) },
+      dataRequests: { overdueSweep: jest.fn().mockResolvedValue(0) },
     };
     const service = new ScheduledSweepsWorkerService(
       connection as never,
@@ -115,6 +116,7 @@ describe('ScheduledSweepsWorkerService', () => {
       services.customObjects as never,
       services.copilot as never,
       services.reportSnapshots as never,
+      services.dataRequests as never,
     );
     return { service, queue, connection, services };
   };
@@ -189,6 +191,7 @@ describe('ScheduledSweepsWorkerService', () => {
       'custom-object-jobs': services.customObjects.runJobs,
       'copilot-retention': services.copilot.sweep,
       'report-snapshots': services.reportSnapshots.nightly,
+      'privacy-dsar-overdue': services.dataRequests.overdueSweep,
     };
     for (const { id } of SWEEP_SCHEDULE) {
       await mockWorker.processor!({ name: id });

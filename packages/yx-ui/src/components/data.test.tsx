@@ -26,6 +26,14 @@ const COLS: TableColumn<Row>[] = [
 ];
 
 describe('DataTable', () => {
+  // Card summary joins cells by "·"; a column with no text of its own (a row button) is marked so it is never joined.
+  it('marks a text-less cell (a row button) and leaves text cells unmarked', () => {
+    const cols: TableColumn<Row>[] = [...COLS, { key: 'act', header: 'Action', value: () => '', render: (r) => <Button size="sm">Open {r.name}</Button> }];
+    render(<DataTable label="People" columns={cols} rows={ROWS} getRowId={(r) => r.id} cardSummary />);
+    const btn = screen.getByRole('button', { name: 'Open Sana Nizami' });
+    expect(btn.closest('td')).toHaveAttribute('data-no-text');
+    expect(screen.getAllByText('Finance')[0].closest('td')).not.toHaveAttribute('data-no-text');
+  });
   // The page hears about a column change after the update, never while the table renders (Directory, 22 Oct 2026).
   it('tells the page once after Reset columns, with no render-time update warning', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});

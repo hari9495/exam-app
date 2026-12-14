@@ -505,11 +505,23 @@ export function buildNav(n: NavInput): NavArea[] {
             ...when(Boolean(n.assessments) && any('asmt.bank.manage', 'question_bank:manage'), L('asmt-reviews', 'Question review', '/yx/hiring/assessments/reviews'), L('asmt-items', 'Item analysis', '/yx/hiring/assessments/item-analysis')),
             // AS-3 (PRC-07): invitations and drives for the people who invite candidates.
             ...when(Boolean(n.assessments) && any('ats.candidate.manage', 'candidate:manage'), L('asmt-invitations', 'Invitations & drives', '/yx/hiring/assessments/invitations')),
+            // Proctoring part 4 (PRC-08): the slot calendar, for the people who manage tests.
+            ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage'), L('asmt-slots', 'Slot calendar', '/yx/hiring/assessments/slots')),
+            // Part 5 (C5): test centres, their invigilators and the check-in board, for the people who manage tests.
+            ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage'), L('asmt-centres', 'Test centres', '/yx/hiring/assessments/centres')),
+            // Part 6 (PRC-14): the company's own proctors on shift against its online slots; proctors may look.
+            ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage', 'asmt.proctor'), L('asmt-proctor-planner', 'Proctor planner', '/yx/hiring/assessments/proctor-planner')),
             // AS-5 (answers 2006, 2012): integrity review and appeals, for the people who proctor, evaluate or own tests.
             ...when(Boolean(n.assessments) && any('asmt.proctor', 'asmt.evaluate', 'exam:manage'), L('asmt-integrity', 'Integrity review', '/yx/hiring/assessments/integrity'), L('asmt-appeals', 'Appeals', '/yx/hiring/assessments/appeals'), L('asmt-integrity-reports', 'Integrity reports', '/yx/hiring/assessments/integrity-reports')),
             // AS-6 (PRC-19, answer 2019): marking for markers; fairness for test writers and results readers.
             ...when(Boolean(n.assessments) && any('asmt.evaluate', 'exam:manage'), L('asmt-marking', 'Marking', '/yx/hiring/assessments/marking')),
             ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage', 'asmt.results.view'), L('asmt-fairness', 'Fairness', '/yx/hiring/assessments/fairness')),
+            // Proctoring part 2 (PRC-12, PRC-15; answers 3189-3203): the company's proctoring defaults for the settings keys,
+            // and the company's proctoring activity for the audit key.
+            // Proctoring part 3 (answer 3195): manual identity checks, for the people who proctor.
+            ...when(Boolean(n.assessments) && any('asmt.proctor', 'exam:manage'), L('asmt-id-review', 'ID review', '/yx/hiring/assessments/id-review')),
+            ...when(Boolean(n.assessments) && any('assessments.settings.manage', 'org.settings.manage'), L('asmt-proctoring-settings', 'Proctoring settings', '/yx/hiring/assessments/proctoring-settings')),
+            ...when(Boolean(n.assessments) && has('audit.view'), L('asmt-proctoring-activity', 'Proctoring activity', '/yx/hiring/assessments/proctoring-activity')),
           ]),
           // Staffing desk slice 1 (HIR-14, HIR-15): its own group, only for a company that turned the desk on.
           // Slice 2 (HIR-16, HIR-17): submissions, placements and the bench.

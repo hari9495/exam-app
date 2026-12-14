@@ -13,6 +13,7 @@ import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { newDeviceToken, sha256 } from '../src/time/device-rules';
 import { WalkInsService } from '../src/visitors/walkins.service';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
+import { clearOfIstMidnight } from './fixtures/ist-day';
 
 // Visitors slice 2 end to end (answers 601, 602, 604, 606, 610): walk-ins on a kiosk in visitor mode (bound to the
 // enrolled device, refused on an attendance kiosk and when the location's kiosk is off) and at the reception desk;
@@ -57,6 +58,7 @@ describe('Visitors slice 2', () => {
   const MOBILE = '98110 44319';
 
   beforeAll(async () => {
+    await clearOfIstMidnight(); // walk-ins and invites are for the India day the suite runs in
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(EmailService).useValue({ send: jest.fn(async (m: { to: string; subject: string; html: string }) => (mails.push(m), { success: true })) })
       .overrideProvider(BlobStorageService).useValue((blob = createFakeBlobStorage()))
@@ -123,8 +125,8 @@ describe('Visitors slice 2', () => {
       token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org[k].slug, email: `${who}@vis2-${run}.test`, password: PASSWORD }).expect(200)).body.accessToken;
     token.acting = (await api('admin', 'post', `/auth/impersonate/${users.reception}`).expect(200)).body.accessToken;
     await setting('visitors.hours_from', '00:00');
-    await setting('visitors.hours_to', '23:59');
-  });
+    await setting('visitors.hours_to', '24:00');
+  }, 25 * 60_000); // room to wait out IST midnight, also on the slower fake clock
 
   afterAll(async () => {
     await tenantPrisma
@@ -179,7 +181,7 @@ describe('Visitors slice 2', () => {
     const me = (await kiosk('visitor', 'get', '/me').expect(200)).body;
     expect(me).toMatchObject({ on: true, inHours: false, open: false });
     expect((await kiosk('visitor', 'post', '/walk-ins').send({ name: 'Priyanka Sethi', mobile: MOBILE, hostName: 'Anita Desai', noticeVersion: 'x', photoBase64: JPEG }).expect(200)).body).toEqual({ state: 'see-reception' });
-    await setting('visitors.hours_to', '23:59');
+    await setting('visitors.hours_to', '24:00');
   });
 
   it('604/606/602: a kiosk walk-in reads the NDA and induction, gives a photo and waits; the host is told', async () => {
@@ -251,7 +253,7 @@ describe('Visitors slice 2', () => {
     await setting('visitors.hours_to', '00:00');
     expect((await api('reception', 'post', '/visitors/walk-ins').send(input).expect(400)).body.message).toMatch(/Give the reason/);
     const made = (await api('reception', 'post', '/visitors/walk-ins').send({ ...input, hoursReason: 'Urgent boiler repair' }).expect(want(201))).body;
-    await setting('visitors.hours_to', '23:59');
+    await setting('visitors.hours_to', '24:00');
     expect(made).toMatchObject({ status: 'waiting', statusText: 'Waiting for host', walkIn: true, hoursOverride: 'Urgent boiler repair' });
     expect(await inA((tx) => tx.auditLog.count({ where: { action: 'visitor.hours_overridden', entityId: made.id, actorUserId: users.reception } }))).toBe(1);
     // The host's minutes pass: reception decides, and a refusal needs the reason.
@@ -423,7 +425,7 @@ describe('Visitors slice 2', () => {
     await setting('visitors.all_day', 'on');
     expect((await kiosk('visitor', 'get', '/me').expect(200)).body).toMatchObject({ inHours: true, open: true, hours: 'all day' });
     await setting('visitors.all_day', 'off');
-    await setting('visitors.hours_to', '23:59');
+    await setting('visitors.hours_to', '24:00');
   });
 
   it('walk answer 794: a type no visit used is removed; a used one is archived (kept on its visits, not offered for new ones)', async () => {

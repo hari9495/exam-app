@@ -115,7 +115,7 @@ export function slotState(capacity: number, booked: number): 'open' | 'filling' 
 /** Reschedule allowed up to 2 times and until 24 h before the slot. */
 export function canReschedule(count: number, hoursToSlot: number, maxCount = 2, cutoffHours = 24): { ok: boolean; reason?: string } {
   if (count >= maxCount) return { ok: false, reason: `You have already rescheduled ${maxCount} times, the most this test allows.` };
-  if (hoursToSlot < cutoffHours) return { ok: false, reason: `Rescheduling closes ${cutoffHours} hours before your slot.` };
+  if (hoursToSlot < cutoffHours) return { ok: false, reason: `Rescheduling closed ${cutoffHours} hours before your slot, so it can no longer change.` };
   return { ok: true };
 }
 

@@ -7,7 +7,7 @@ type Tx = Prisma.TransactionClient;
 /** Answer 2222: read notices are deleted after this many days (platform setting; the database keeps 30 at least). */
 export const NOTICE_KEEP_KEY = 'notices.read_keep_days';
 export const NOTICE_KEEP_DEFAULT = 90;
-export type StaffNoticeKind = 'kept_records_removed' | 'board_notice_due' | 'breach_report_due';
+export type StaffNoticeKind = 'kept_records_removed' | 'board_notice_due' | 'breach_report_due' | 'capacity_plan_over';
 export interface StaffNoticeInput {
   kind: StaffNoticeKind;
   title: string;

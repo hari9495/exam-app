@@ -106,3 +106,19 @@ describe('Test results page for readers (answer 2437)', () => {
     expect(screen.queryByRole('button', { name: 'Release results' })).toBeNull();
   });
 });
+
+describe('Results tab fits the laptop (FillPage, walk-through 9 Dec 2026)', () => {
+  it('the test tabs are the Fill body, so the results table scrolls inside and the header stays', () => {
+    wrap(<TestBuilderScreen live={liveBuilder({ test: published, tab: 'results', results: liveResults() })} />);
+    const tabs = screen.getByRole('tablist', { name: 'Test' }).parentElement!;
+    expect(tabs).toHaveClass('yx-fill__body');
+    expect(tabs.parentElement).toHaveClass('yx-fill');
+    expect(within(tabs).getByRole('table', { name: 'Results' })).toBeTruthy();
+  });
+
+  it('negative: a draft has no tabs; its wizard sits straight in the Fill page', () => {
+    const { container } = wrap(<TestBuilderScreen live={liveBuilder({ results: liveResults() })} />);
+    expect(screen.queryByRole('tablist', { name: 'Test' })).toBeNull();
+    expect(container.querySelector('.yx-fill > .yx-stepper')).not.toBeNull();
+  });
+});

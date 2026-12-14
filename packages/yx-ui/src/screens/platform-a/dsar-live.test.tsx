@@ -192,3 +192,66 @@ describe('Me › Privacy › My requests', () => {
     expect(screen.queryByRole('button', { name: 'Make a data request' })).not.toBeInTheDocument();
   });
 });
+
+describe('DSAR part 4 (PLT-27) live', () => {
+  const OB = { askedBy: 'nominee' as const, name: 'Meera Rao', relation: 'Spouse', contact: null, proof: { by: 'Priya Officer', at: '2026-11-03T05:00:00Z' }, nomineeCode: true, secondBy: null, canSecondCheck: true };
+  const WAIT: LiveDsarRecord = { ...REC, channel: 'logged_by_officer', principalKind: 'former_employee', askedBy: 'nominee', status: 'verifying_identity', dueOn: null, identity: null, onBehalf: OB };
+
+  it('a nominee request: the checks list, and the second person confirms; the first checker gets no second button', async () => {
+    const u = userEvent.setup();
+    const onSecondCheck = vi.fn(async () => {});
+    const { unmount } = render(<LiveDsarScreen view="record" live={live({ record: WAIT, onSecondCheck, onIdentity: async () => {} })} />);
+    expect(screen.getByText(/Access · by their nominee/)).toBeInTheDocument();
+    expect(screen.getByText('Matches the nominee on record')).toBeInTheDocument();
+    // Documents are already checked: no second Documents checked button.
+    expect(screen.queryByRole('button', { name: 'Documents checked' })).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Confirm as second person' }));
+    expect(onSecondCheck).toHaveBeenCalled();
+    unmount();
+    render(<LiveDsarScreen view="record" live={live({ record: { ...WAIT, onBehalf: { ...OB, canSecondCheck: false } }, onSecondCheck })} />);
+    expect(screen.queryByRole('button', { name: 'Confirm as second person' })).not.toBeInTheDocument();
+  });
+
+  it('logging for a nominee asks who is asking and offers only access or erasure', async () => {
+    const u = userEvent.setup();
+    const onLog = vi.fn(async () => {});
+    render(<LiveDsarScreen view="list" live={live({ onLog, people: [] })} />);
+    await u.click(screen.getByRole('button', { name: 'Log a request' }));
+    const dialog = await screen.findByRole('dialog');
+    await u.click(within(dialog).getByRole('radio', { name: 'Their nominee' }));
+    expect(within(dialog).getByText(/must match the nominee on record/)).toBeInTheDocument();
+    await u.click(within(dialog).getByRole('button', { name: 'Log request' }));
+    expect(onLog).not.toHaveBeenCalled();
+    expect(within(dialog).getByText('Enter the name of the person asking.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Enter the email or phone they gave, to match the nominee on record.')).toBeInTheDocument();
+  });
+
+  it('a grievance is answered in words before it is ready; a candidate request opens Hire', async () => {
+    const u = userEvent.setup();
+    const onReady = vi.fn(async () => {});
+    const { unmount } = render(<LiveDsarScreen view="record" live={live({ record: { ...REC, kind: 'grievance' }, onReady })} />);
+    await u.click(screen.getByRole('button', { name: 'Write the answer' }));
+    const dialog = await screen.findByRole('dialog');
+    await u.click(within(dialog).getByRole('button', { name: 'Send answer' }));
+    expect(onReady).not.toHaveBeenCalled();
+    expect(within(dialog).getByText('Write the answer (at least 10 characters).')).toBeInTheDocument();
+    await u.type(within(dialog).getByRole('textbox'), 'We checked and fixed it.');
+    await u.click(within(dialog).getByRole('button', { name: 'Send answer' }));
+    expect(onReady).toHaveBeenCalledWith('We checked and fixed it.');
+    unmount();
+    render(<LiveDsarScreen view="record" live={live({ record: { ...REC, principalKind: 'candidate', candidateId: 'c1' }, hireHref: (id) => `/yx/hiring/candidates/${id}` })} />);
+    expect(screen.getByRole('link', { name: 'Open in Hire' })).toHaveAttribute('href', '/yx/hiring/candidates/c1');
+    expect(screen.getByText('Carried out in Hire')).toBeInTheDocument();
+  });
+
+  it('Me › Privacy: a grievance answer is read with the Data Protection Board line', async () => {
+    const u = userEvent.setup();
+    const base: LiveMyData = { state: 'ready', onRetry: () => {}, log: { enabled: true, company: 'Kaveri Textiles', entries: [] } as unknown as LiveMyData['log'], onDownload: async () => {} };
+    const requests = { enabled: true, officerContact: null, requests: [{ id: 'g1', ref: 'DSR-26-0009', kind: 'grievance', status: 'response_ready', outcome: null, receivedAt: '2026-11-02T05:00:00Z', dueOn: '2026-12-02', canConfirm: false, canDownload: false, reply: { text: 'Only your manager saw it.', board: 'You may complain to the Data Protection Board of India.' } }], onAsk: vi.fn(async () => {}), onConfirm: vi.fn(async () => {}), onAnswer: vi.fn(async () => {}) };
+    render(<MyDataScreen tab="requests" live={{ ...base, requests }} />);
+    await u.click(screen.getByRole('button', { name: 'Read answer' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Only your manager saw it.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Data Protection Board of India/)).toBeInTheDocument();
+  });
+});

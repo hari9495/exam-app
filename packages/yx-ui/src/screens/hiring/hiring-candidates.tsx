@@ -16,7 +16,7 @@ import { useToastIfAny } from '../../components/notify';
 import { ConfirmDialog } from '../../components/overlay';
 import { Segment } from '../../components/segment';
 import { Select } from '../../components/select';
-import { Card, DescriptionList, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, DescriptionList, FillBody, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
 import { CandidateDialog, EmailDialog, PickDialog, STAGE, StageBadge, UploadInviteDialog, istDay } from './candidate-dialogs';
 import { HireFrame, SummaryTiles } from './hiring-kit';
@@ -411,10 +411,12 @@ export function CandidateRetentionScreen({ months, monthsOptions, canChange = tr
     );
   return (
     <HireFrame active="Candidates & talent CRM">
+      <FillPage>
       <PageHeader
         title="Candidate data retention"
         description="Candidates who were not hired are emailed 30 days before the end of the period, then anonymised (DPDP Act). Applications and scores stay without the name. Anyone on legal hold, hired, or with an open application or offer is never touched."
       />
+      <FillBody label="Candidate data retention">
       <SummaryTiles
         label="Retention"
         tiles={[
@@ -491,6 +493,8 @@ export function CandidateRetentionScreen({ months, monthsOptions, canChange = tr
           <DataTable label="Retention runs" columns={runCols} rows={runs} getRowId={(r) => r.id} empty={<EmptyState compact title="No runs yet. It runs every night." />} />
         </div>
       </Card>
+      </FillBody>
+      </FillPage>
       {running && (
         <ConfirmDialog
           open

@@ -1129,7 +1129,7 @@ export function LiveTestBuilderScreen({ live }: { live: LiveTestBuilder }) {
         )}
       </ConfirmDialog>
       {live.results && t.status !== 'draft' ? (
-        <Tabs defaultValue={live.tab ?? 'build'}>
+        <Tabs defaultValue={live.tab ?? 'build'} className="yx-fill__body">
           <TabsList aria-label="Test">
             <TabsTrigger value="build">Build</TabsTrigger>
             <TabsTrigger value="results" count={live.results.rows.length}>

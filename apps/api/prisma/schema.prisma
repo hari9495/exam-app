@@ -880,6 +880,7 @@ model Exam {
   sections                      ExamSection[]
   invitations                   Invitation[]
   jobExams                      JobExam[]
+  slots                         AssessmentSlot[]
 
   @@index([organizationId, status])
   @@map("exams")
@@ -1067,6 +1068,9 @@ model Invitation {
   asmtRegistrants       AsmtRegistrant[]
   /// AS-4b (PRC-23, PRC-11): the candidate's requests for help, decided by the test owner.
   accommodationRequests AccommodationRequest[]
+  /// Proctoring part 3 (answers 3195, 3222): manual identity checks in the ID review queue.
+  idReviews             IdReview[]
+  slotBookings          SlotBooking[]
 
   @@index([examId, status])
   @@map("invitations")
@@ -17167,7 +17171,8 @@ model DataRequest {
   candidateId     String?   @map("candidate_id") @db.Uuid
   legalEntityId   String?   @map("legal_entity_id") @db.Uuid
   channel         String    @db.VarChar(20)
-  loggedBy        String    @map("logged_by") @db.Uuid
+  /// Null only for a candidate's own request from their portal link (DSAR part 4).
+  loggedBy        String?   @map("logged_by") @db.Uuid
   receivedAt      DateTime  @default(now()) @map("received_at") @db.Timestamptz(3)
   identityMethod  String?   @map("identity_method") @db.VarChar(30)
   identityBy      String?   @map("identity_by") @db.Uuid
@@ -17183,6 +17188,17 @@ model DataRequest {
   responseReadyAt DateTime? @map("response_ready_at") @db.Timestamptz(3)
   closedAt        DateTime? @map("closed_at") @db.Timestamptz(3)
   version         Int       @default(0)
+  /// DSAR part 4: a nominee or a representative asks for someone who died or cannot act (two people check).
+  askedBy         String?   @map("asked_by") @db.VarChar(20)
+  byNomineeId     String?   @map("by_nominee_id") @db.Uuid
+  askerSealed     String?   @map("asker_sealed")
+  proofBy         String?   @map("proof_by") @db.Uuid
+  proofAt         DateTime? @map("proof_at") @db.Timestamptz(3)
+  nomineeCodeAt   DateTime? @map("nominee_code_at") @db.Timestamptz(3)
+  secondCheckBy   String?   @map("second_check_by") @db.Uuid
+  /// The answer to a grievance (sealed); the day the last overdue notice went.
+  replySealed     String?   @map("reply_sealed")
+  overdueNoticeOn DateTime? @map("overdue_notice_on") @db.Date
 
   @@unique([organizationId, id], map: "data_requests_org_id_key")
   @@unique([organizationId, number], map: "data_requests_number_key")
@@ -17286,4 +17302,179 @@ model LegalAcceptance {
 
   @@index([organizationId, userId, documentId], map: "legal_acceptances_user_idx")
   @@map("legal_acceptances")
+}
+
+/// Proctoring part 3 (answers 3195, 3196, 3222): the ID review queue. One reviewer clears a check; refusing needs a
+/// second, different reviewer. Kept: who, when, the decision and the reason -- never a document number, a face score or
+/// an ID photo. Forced RLS with the support-session exclusion; the app never deletes.
+model IdReview {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  invitationId   String     @map("invitation_id") @db.Uuid
+  /// manual: the candidate asked for a manual identity check (PRC-24)
+  source         String     @default("manual") @db.VarChar(12)
+  /// pending | refusal_proposed | cleared | refused
+  status         String     @default("pending") @db.VarChar(16)
+  clearedBy      String?    @map("cleared_by") @db.Uuid
+  clearedAt      DateTime?  @map("cleared_at") @db.Timestamptz(3)
+  proposedBy     String?    @map("proposed_by") @db.Uuid
+  proposedAt     DateTime?  @map("proposed_at") @db.Timestamptz(3)
+  proposedReason String?    @map("proposed_reason") @db.VarChar(500)
+  refusedBy      String?    @map("refused_by") @db.Uuid
+  refusedAt      DateTime?  @map("refused_at") @db.Timestamptz(3)
+  reason         String?    @db.VarChar(500)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  invitation     Invitation @relation(fields: [invitationId], references: [id], onDelete: Cascade, map: "id_reviews_invitation_id_fkey")
+
+  @@index([organizationId, status, createdAt], map: "id_reviews_queue_idx")
+  @@map("id_reviews")
+}
+
+/// Proctoring part 4 (answer 3197): a bookable slot of a test. Online when place is null. booked never passes seats
+/// (a database check); a booking takes a seat with one conditional update.
+model AssessmentSlot {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  examId         String        @map("exam_id") @db.Uuid
+  place          String?       @db.VarChar(120)
+  /// Part 5: at a test centre (null: online, or the one-off place).
+  centreId       String?       @map("centre_id") @db.Uuid
+  startsAt       DateTime      @map("starts_at") @db.Timestamptz(3)
+  endsAt         DateTime      @map("ends_at") @db.Timestamptz(3)
+  seats          Int
+  booked         Int           @default(0)
+  cancelledAt    DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  cancelledBy    String?       @map("cancelled_by") @db.Uuid
+  createdBy      String?       @map("created_by") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  exam           Exam          @relation(fields: [examId], references: [id], onDelete: Cascade, map: "assessment_slots_exam_id_fkey")
+  centre         TestCentre?   @relation(fields: [centreId], references: [id], onDelete: SetNull, map: "assessment_slots_centre_id_fkey")
+  bookings       SlotBooking[]
+  /// Part 6: the company's own proctors rostered on this slot.
+  shifts         ProctorShift[]
+
+  @@index([organizationId, startsAt], map: "assessment_slots_week_idx")
+  @@index([examId, startsAt], map: "assessment_slots_exam_idx")
+  @@map("assessment_slots")
+}
+
+/// Proctoring part 4: a candidate's booking. One live (status booked) per invitation (a partial unique index).
+model SlotBooking {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  slotId         String         @map("slot_id") @db.Uuid
+  invitationId   String         @map("invitation_id") @db.Uuid
+  /// booked | changed (by the candidate) | moved (by the company) | cancelled (the slot was)
+  status         String         @default("booked") @db.VarChar(12)
+  /// Slot changes this invitation has made so far, carried to the new booking.
+  changes        Int            @default(0)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  endedAt        DateTime?      @map("ended_at") @db.Timestamptz(3)
+  slot           AssessmentSlot @relation(fields: [slotId], references: [id], onDelete: Cascade, map: "slot_bookings_slot_id_fkey")
+  invitation     Invitation     @relation(fields: [invitationId], references: [id], onDelete: Cascade, map: "slot_bookings_invitation_id_fkey")
+  checkin        SlotCheckin?
+
+  @@unique([slotId, invitationId], map: "slot_bookings_slot_invitation_key")
+  @@index([slotId, status], map: "slot_bookings_slot_idx")
+  @@map("slot_bookings")
+}
+
+/// Proctoring part 5: a test centre, a room with internet (3198).
+model TestCentre {
+  id             String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  name           String               @db.VarChar(120)
+  address        String               @db.VarChar(500)
+  rooms          Int                  @default(1)
+  seats          Int
+  networkNotes   String?              @map("network_notes") @db.VarChar(1000)
+  archivedAt     DateTime?            @map("archived_at") @db.Timestamptz(3)
+  createdBy      String?              @map("created_by") @db.Uuid
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  invigilators   CentreInvigilator[]
+  slots          AssessmentSlot[]
+
+  @@map("test_centres")
+}
+
+/// Proctoring part 5: who may sign in to a centre's invigilator portal (3192). Removed rows end their sessions.
+model CentreInvigilator {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  centreId       String     @map("centre_id") @db.Uuid
+  name           String     @db.VarChar(120)
+  email          String     @db.VarChar(254)
+  userId         String?    @map("user_id") @db.Uuid
+  removedAt      DateTime?  @map("removed_at") @db.Timestamptz(3)
+  createdBy      String?    @map("created_by") @db.Uuid
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  centre         TestCentre @relation(fields: [centreId], references: [id], onDelete: Cascade, map: "centre_invigilators_centre_id_fkey")
+
+  @@map("centre_invigilators")
+}
+
+/// Answers 3176 and 3192: the one session table of every outside portal. kind says which (invigilator first).
+model PortalSession {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  kind           String    @db.VarChar(20)
+  subjectId      String    @map("subject_id") @db.Uuid
+  tokenHash      String    @unique(map: "portal_sessions_token_key") @map("token_hash") @db.Char(64)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([kind, subjectId], map: "portal_sessions_subject_idx")
+  @@map("portal_sessions")
+}
+
+/// Proctoring part 5: the desk check-in of one booking. No ID image (3196): seen, or admitted / refused with a reason.
+model SlotCheckin {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  bookingId      String      @unique(map: "slot_checkins_booking_key") @map("booking_id") @db.Uuid
+  status         String?     @db.VarChar(8)
+  seat           String?     @db.VarChar(12)
+  idCheck        String?     @map("id_check") @db.VarChar(10)
+  idReason       String?     @map("id_reason") @db.VarChar(500)
+  idBy           String?     @map("id_by") @db.Uuid
+  idAt           DateTime?   @map("id_at") @db.Timestamptz(3)
+  updatedBy      String?     @map("updated_by") @db.Uuid
+  updatedAt      DateTime    @default(now()) @map("updated_at") @db.Timestamptz(3)
+  booking        SlotBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade, map: "slot_checkins_booking_id_fkey")
+
+  @@map("slot_checkins")
+}
+
+/// Proctoring part 6 (PRC-14): one of the company's own proctors on an online slot. Removed, never deleted (one live per
+/// slot and person, a partial unique index).
+model ProctorShift {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  slotId         String         @map("slot_id") @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  removedAt      DateTime?      @map("removed_at") @db.Timestamptz(3)
+  removedBy      String?        @map("removed_by") @db.Uuid
+  createdBy      String?        @map("created_by") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  slot           AssessmentSlot @relation(fields: [slotId], references: [id], onDelete: Cascade, map: "proctor_shifts_slot_id_fkey")
+
+  @@index([organizationId], map: "proctor_shifts_organization_id_idx")
+  @@map("proctor_shifts")
+}
+
+/// Proctoring part 6 (PRC-09, answer 3231): a drive's capacity plan. Waves are worked out from it; no approval.
+model DriveCapacityPlan {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  walkInGroupId  String   @unique(map: "drive_capacity_plans_walk_in_group_id_key") @map("walk_in_group_id") @db.Uuid
+  expected       Int
+  perWave        Int      @map("per_wave")
+  gapMinutes     Int      @map("gap_minutes")
+  firstWaveAt    DateTime @map("first_wave_at") @db.Timestamptz(3)
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId], map: "drive_capacity_plans_organization_id_idx")
+  @@map("drive_capacity_plans")
 }

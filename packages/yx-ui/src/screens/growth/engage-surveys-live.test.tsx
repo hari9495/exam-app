@@ -37,6 +37,84 @@ describe('ENG-04 surveys (live)', () => {
   });
 });
 
+describe('ENG-04 builder walk gaps (design parity)', () => {
+  // Later steps of a new survey open with Continue.
+  const forward = async (n: number) => {
+    for (let i = 0; i < n; i++) await ue.click(screen.getByRole('button', { name: 'Continue' }));
+  };
+
+  it('templates say what each starter set holds', () => {
+    show(<SurveyBuilderScreen live={liveSurveyBuilder()} />);
+    expect(screen.getByText(/^1 question$/)).toBeInTheDocument();
+    expect(screen.getAllByText(/questions/).length).toBeGreaterThan(0);
+  });
+
+  it('the audience shows how many people it reaches today, and recounts for a narrower audience', async () => {
+    const countAudience = vi.fn(async (a: { locationIds: string[] }) => (a.locationIds.length ? 31 : 248));
+    show(<SurveyBuilderScreen live={liveSurveyBuilder({ countAudience })} />);
+    await forward(2);
+    expect(await screen.findByText('248 people today')).toBeInTheDocument();
+    expect(countAudience).toHaveBeenCalledWith({ locationIds: [], departmentIds: [], groupIds: [] });
+  });
+
+  it('a new question opens from "Write a new question"; too short or one option says so and adds nothing', async () => {
+    show(<SurveyBuilderScreen live={liveSurveyBuilder()} />);
+    await forward(1);
+    const card = screen.getByRole('region', { name: 'This survey' });
+    const before = within(card).getAllByRole('listitem').length;
+    expect(screen.queryByRole('textbox', { name: 'New question' })).toBeNull();
+    await ue.click(screen.getByRole('button', { name: 'Write a new question' }));
+    await ue.type(screen.getByRole('textbox', { name: 'New question' }), 'Hi');
+    await ue.click(screen.getByRole('button', { name: 'Add question' }));
+    expect(await screen.findByText('Write the question (at least 3 letters).')).toBeInTheDocument();
+    await ue.type(screen.getByRole('textbox', { name: 'New question' }), ' there, how is the canteen?');
+    await ue.click(screen.getByRole('button', { name: 'Add question' }));
+    expect(within(card).getAllByRole('listitem').length).toBe(before + 1);
+    expect(screen.queryByRole('textbox', { name: 'New question' })).toBeNull();
+  });
+
+  it('negative: Launch on Review with no name opens the Template step with the error; nothing is sent', async () => {
+    const onSave = vi.fn();
+    const onLaunch = vi.fn();
+    show(<SurveyBuilderScreen live={liveSurveyBuilder({ onSave, onLaunch })} />);
+    await forward(4);
+    await ue.click(screen.getByRole('button', { name: 'Launch survey' }));
+    expect(await screen.findByText('Name the survey (at least 3 letters).')).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Template' })).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onLaunch).not.toHaveBeenCalled();
+  });
+
+  it('negative: a launch refused after the draft saved says the draft is kept', async () => {
+    const onSave = vi.fn().mockResolvedValue({ id: 's3' });
+    const onLaunch = vi.fn().mockRejectedValue(new Error('Nobody is in that audience today.'));
+    show(<SurveyBuilderScreen live={liveSurveyBuilder({ onSave, onLaunch, initial: { id: 's3', name: 'Pulse', type: 'pulse', anonymous: true, minGroup: 5, questions: liveSurveyBuilder().options!.starters.pulse, locationIds: [], departmentIds: [], opensOn: '2026-10-01', closesOn: '2026-10-12', remind: true } })} />);
+    await forward(4);
+    await ue.click(screen.getByRole('button', { name: 'Launch survey' }));
+    expect(await screen.findByText('Saved as a draft, not launched')).toBeInTheDocument();
+    expect(screen.getByText('Nobody is in that audience today.')).toBeInTheDocument();
+  });
+
+  it('negative: a smallest group outside 3 to 10 stops the save', async () => {
+    const onSave = vi.fn();
+    show(<SurveyBuilderScreen live={liveSurveyBuilder({ onSave, initial: { id: 's3', name: 'Pulse', type: 'pulse', anonymous: true, minGroup: 2, questions: liveSurveyBuilder().options!.starters.pulse, locationIds: [], departmentIds: [], opensOn: '2026-10-01', closesOn: '2026-10-12', remind: true } })} />);
+    await ue.click(screen.getByRole('button', { name: /Save and exit/ }));
+    expect(await screen.findByText('Enter a group size from 3 to 10.')).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('a manager (no company key) sees no access; a failed load offers Try again', async () => {
+    const { unmount } = show(<SurveyBuilderScreen live={liveSurveyBuilder({ state: 'no-access', options: null })} />);
+    expect(screen.getByText(/company surveys/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Save and exit/ })).toBeNull();
+    unmount();
+    const onRetry = vi.fn();
+    show(<SurveyBuilderScreen live={liveSurveyBuilder({ state: 'error', options: null, onRetry })} />);
+    await ue.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalled();
+  });
+});
+
 describe('follow-ups 2664 and 2668', () => {
   const base = { id: 's3', name: 'Pulse', type: 'pulse' as const, anonymous: true, minGroup: 5, questions: liveSurveyBuilder().options!.starters.pulse, locationIds: [], departmentIds: [], opensOn: '2026-10-01', closesOn: '2026-10-12', remind: true };
   it('2664: a pulse keeps its repeat; an onboarding survey sends automatically and never repeats', async () => {

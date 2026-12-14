@@ -53,6 +53,8 @@ export const SWEEP_SCHEDULE: SweepDefinition[] = [
   { id: 'import-drafts-retention', cron: '15 22 * * *' },
   // People follow-up 12: Special data past its period is deleted, only for companies that turned it on (04:15 IST).
   { id: 'privacy-erasure', cron: '45 22 * * *' },
+  // DSAR part 4 (section 3.3): overdue data requests told to their handlers and the System Admins once a day (09:00 IST).
+  { id: 'privacy-dsar-overdue', cron: '30 3 * * *' },
   // Founder answer 385: a default recruiter who left or lost the recruiter key is reported once (hourly at :20).
   { id: 'hiring-default-recruiter', cron: '20 * * * *' },
   // HIR-20: campaign steps every 15 minutes (the send window and daily cap are checked per company); sourced profiles
