@@ -25,7 +25,7 @@ It is on par with Keka and greytHR on the pay run, arrears, loans, final settlem
 ## B. Should add
 | # | Item | Why |
 |---|---|---|
-| B1 | **VPF (voluntary PF)** | Common employee request; no rule exists |
+| B1 | ~~VPF~~ already built (feature matrix 14 Dec); switch on the built payslip PDF password | Correction from the matrix check |
 | B2 | **Direct salary payout and challan payment through a bank or partner API** | RazorpayX's selling point. Today we only make bank and challan files |
 | B3 | Mid-year PF/tax true-up | Was cut; buyers expect the TDS true-up before March |
 | B4 | Host-state PT for people on assignment (EMP-07) and the penny-drop cooling exception (SEC-25) | Rule gaps |
