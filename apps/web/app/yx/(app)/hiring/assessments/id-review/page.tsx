@@ -27,6 +27,8 @@ export default function YxIdReviewPage() {
               onPropose: (id, reason) => post(id, 'propose-refusal', reason),
               onConfirm: (id) => post(id, 'confirm-refusal'),
               onSendBack: (id, reason) => post(id, 'send-back', reason),
+              // Answer 3221: phone check-ins only (the screen offers it on those).
+              onAskAgain: (id, reason) => post(id, 'ask-again', reason),
             }
           : {}),
       }}

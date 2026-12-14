@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { BlobServiceClient, BlockBlobClient, ContainerClient, BlobSASPermissions, SASProtocol } from '@azure/storage-blob';
 import { mkdir, readFile, unlink, writeFile } from 'fs/promises';
-import { dirname, join, resolve, sep } from 'path';
+import { dirname, resolve, sep } from 'path';
 
 // Data URIs into uploadDataUri come straight from a candidate (webcam/screen captures), so
 // the content type is untrusted input, not a server-chosen value. Without an allowlist a
@@ -45,6 +45,8 @@ export type BlobDeleteOutcome =
  * "local-blob:<path>"; they are read back through the API (downloadToBuffer), never signed for a browser.
  */
 export const LOCAL_BLOB_PREFIX = 'local-blob:';
+/** Repo root/.blob-local: this file sits at packages/shared/{src,dist}/storage, four folders down. */
+export const DEFAULT_LOCAL_DIR = resolve(__dirname, '..', '..', '..', '..', '.blob-local');
 
 @Injectable()
 export class BlobStorageService {
@@ -63,10 +65,13 @@ export class BlobStorageService {
     return this.containerClient;
   }
 
-  /** The dev folder when no blob store is set (never in production); null otherwise. */
+  /**
+   * The dev folder when no blob store is set (never in production); null otherwise. By default one folder at the repo
+   * root (.blob-local), so the API and exam-runtime, each started from its own folder, read each other's files.
+   */
   localDir(): string | null {
     if (this.isConfigured() || process.env.NODE_ENV === 'production') return null;
-    return resolve(process.env.BLOB_LOCAL_DIR ?? join(process.cwd(), '.blob-files'));
+    return resolve(process.env.BLOB_LOCAL_DIR ?? DEFAULT_LOCAL_DIR);
   }
 
   /** A path inside the dev folder; a name that climbs out of it is refused. */

@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRouter } from 'next/navigation';
-import { useAskForHelp, useAttemptQuery, useCandidateHelp, useFaceEnrolment, useReuseOffer, useSlots, useStartAttempt } from '../../../lib/hooks/useAttempt';
+import { useAskForHelp, useAttemptQuery, useBeginPhoneCheckin, useCandidateHelp, useFaceEnrolment, usePhoneCheckin, useReuseOffer, useSlots, useStartAttempt, type PhoneCheckinStatus } from '../../../lib/hooks/useAttempt';
 import { useCandidateAuth } from '../../../lib/candidate-auth-context';
 import CandidateWelcomePage from './page';
 
@@ -17,6 +17,9 @@ jest.mock('../../../lib/hooks/useAttempt', () => ({
   // AS-4b: help before the test (none asked by default).
   useCandidateHelp: jest.fn(() => ({ data: { request: null, approved: [], extraTimePercent: 0 } })),
   useAskForHelp: jest.fn(() => ({ mutateAsync: jest.fn() })),
+  // Answer 3221: no ID check unless a test says so.
+  usePhoneCheckin: jest.fn(() => ({ data: { mode: 'off', checkin: null, review: null, blocksStart: false } })),
+  useBeginPhoneCheckin: jest.fn(() => ({ mutateAsync: jest.fn(), isPending: false })),
 }));
 jest.mock('../../../lib/candidate-auth-context', () => ({ useCandidateAuth: jest.fn() }));
 
@@ -45,6 +48,62 @@ async function agreeConsent({ face = false }: { face?: boolean } = {}) {
   await userEvent.click(screen.getByRole('button', { name: 'Agree and continue' }));
 }
 
+
+// Answer 3221: the phone check-in between consent and the start.
+describe('CandidateWelcomePage: phone check-in', () => {
+  const EXAM = { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] };
+  const phone = (s: Partial<PhoneCheckinStatus>) => (usePhoneCheckin as jest.Mock).mockReturnValue({ data: { mode: 'required', checkin: null, review: null, blocksStart: true, ...s } });
+  beforeEach(() => {
+    (useRouter as jest.Mock).mockReturnValue({ push: jest.fn() });
+    (useCandidateAuth as jest.Mock).mockReturnValue({ accessToken: 'token-1', isLoading: false });
+    (useFaceEnrolment as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
+    (useReuseOffer as jest.Mock).mockReturnValue({ data: { offer: null, reused: null } });
+    (useAttemptQuery as jest.Mock).mockReturnValue({ data: EXAM, isLoading: false });
+    (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
+    (useBeginPhoneCheckin as jest.Mock).mockReturnValue({ mutateAsync: jest.fn().mockResolvedValue({ token: 't'.repeat(43), expiresAt: new Date(Date.now() + 900_000).toISOString() }), isPending: false });
+  });
+  afterEach(() => (usePhoneCheckin as jest.Mock).mockReturnValue({ data: { mode: 'off', checkin: null, review: null, blocksStart: false } }));
+
+  it('after consent the laptop shows the QR code, the Aadhaar note and the no-phone link', async () => {
+    phone({});
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    expect(await screen.findByRole('img', { name: /Scan with your phone camera/ })).toBeInTheDocument();
+    expect(screen.getByText(/cover the first 8 digits/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: "No phone? Use this computer's camera" }).getAttribute('href')).toMatch(/\/phone-check-in#t=t{43}$/);
+  });
+
+  it('negative: required mode waits while a person checks: no Continue, no start', async () => {
+    phone({ review: 'pending', checkin: { status: 'done', expiresAt: new Date().toISOString() } });
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    expect(await screen.findByText('A person is checking your ID')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start test' })).toBeNull();
+  });
+
+  it('person mode: once the phone is done the candidate goes on while a person checks', async () => {
+    phone({ mode: 'person', blocksStart: false, review: 'pending', checkin: { status: 'done', expiresAt: new Date().toISOString() } });
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    expect(await screen.findByRole('button', { name: 'Turn on camera' })).toBeInTheDocument();
+  });
+
+  it('negative: a refused check says so and offers no way on', async () => {
+    phone({ review: 'refused' });
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    expect(await screen.findByText('Your ID check was refused')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+  });
+
+  it('an approved check continues to the start', async () => {
+    phone({ review: 'cleared', blocksStart: false });
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    expect(await screen.findByRole('button', { name: 'Turn on camera' })).toBeInTheDocument();
+  });
+});
 
 describe('CandidateWelcomePage', () => {
   const push = jest.fn();
@@ -172,6 +231,24 @@ describe('CandidateWelcomePage', () => {
 
     await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
     await waitFor(() => expect(mockToast).toHaveBeenCalledWith('This exam must be started inside Safe Exam Browser.', 'error'));
+    expect(push).not.toHaveBeenCalledWith('/exam');
+  });
+
+  it('answer 3221: a start refused for an unapproved ID check says so in its own words', async () => {
+    const mutateAsync = jest.fn().mockRejectedValue(Object.assign(new Error('You do not have access to this.'), { status: 403, code: 'ID_CHECK_REQUIRED' }));
+    (useAttemptQuery as jest.Mock).mockReturnValue({
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      isLoading: false,
+    });
+    (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
+    mockCameraGranted();
+
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith("Your ID check isn't approved yet. The test starts once it is.", 'error'));
     expect(push).not.toHaveBeenCalledWith('/exam');
   });
 

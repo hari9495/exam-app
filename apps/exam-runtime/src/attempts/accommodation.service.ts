@@ -101,7 +101,7 @@ export class AccommodationService {
 
 /** What the candidate sees of their requests (also part of the pre-start screen). */
 /** The latest ID review of an invitation (its status only: nothing about the person's ID is stored). */
-const lastIdReview = (tx: Prisma.TransactionClient, invitationId: string) => tx.idReview.findFirst({ where: { invitationId }, orderBy: { createdAt: 'desc' }, select: { status: true } });
+const lastIdReview = (tx: Prisma.TransactionClient, invitationId: string) => tx.idReview.findFirst({ where: { invitationId, source: 'manual' }, orderBy: { createdAt: 'desc' }, select: { status: true } });
 /** What the candidate is told: a proposed refusal is not a refusal until a second reviewer confirms it. */
 export const identityState = (r: { status: string } | null): CandidateHelp['identityCheck'] => (!r ? null : r.status === 'cleared' ? 'cleared' : r.status === 'refused' ? 'refused' : 'asked');
 

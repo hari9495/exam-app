@@ -20,12 +20,13 @@ import { CapacityPlanService } from './planner/capacity-plan.service';
 import { ProctorPlannerService } from './planner/proctor-planner.service';
 import { InvigilatorPortalService } from './centres/invigilator-portal.service';
 import { AuthModule } from '../auth/auth.module';
+import { FaceEnrolmentModule } from '../face-enrolment/face-enrolment.module';
 import { IntegrityReviewService } from './integrity/integrity-review.service';
 import { IntegrityReportsService } from './integrity/integrity-reports.service';
 
 // Assessments AS-2: the test builder's own routes (/asmt/tests); the engine stays in ExamsModule. AS-5: integrity review.
 @Module({
-  imports: [AuthModule, ExamsModule, NotificationsModule, AiModule, EmailModule, ExamRuntimeClientModule, StorageModule],
+  imports: [AuthModule, ExamsModule, NotificationsModule, AiModule, EmailModule, ExamRuntimeClientModule, StorageModule, FaceEnrolmentModule],
   controllers: [AsmtTestsController, IntegrityReviewController, IdReviewController, SlotsController, CentresController, PublicInvigilatorPortalController, ProctorPlannerController, CapacityPlanController],
   providers: [AsmtTestsService, IntegrityReviewService, IdReviewService, SlotsService, CentresService, InvigilatorPortalService, ProctorPlannerService, CapacityPlanService, JdSkillsClient, IntegrityReportsService],
 })

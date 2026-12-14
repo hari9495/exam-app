@@ -6,6 +6,9 @@ export const RESULTS_RELEASE_MODE_VALUES = ['immediate', 'manual'] as const;
 
 export const PROCTORING_ENFORCEMENT_VALUES = ['warn', 'block'] as const;
 
+/** Phone check-in (answer 3221): the test's ID check; null = the company's asmt.id_check. */
+export const ID_CHECK_VALUES = ['off', 'person', 'required'] as const;
+
 export const FACE_ENROLMENT_POLICY_VALUES = ['allow_unenrolled', 'retry_then_allow', 'require_enrolment'] as const;
 
 // Stage 2 ships flag-only: every value here is accepted, stored and surfaced to recruiters, but
@@ -146,6 +149,11 @@ export class CreateExamDto {
   @IsOptional()
   @IsBoolean()
   faceVerificationEnabled?: boolean;
+
+  // Phone check-in (answer 3221): no ID check, checked by a person, or required before start; null = company default.
+  @IsOptional()
+  @IsIn(ID_CHECK_VALUES, { message: 'ID check must be off, person or required' })
+  idCheck?: (typeof ID_CHECK_VALUES)[number] | null;
 
   // What happens when a candidate can't produce a usable reference photo (bad camera, dark
   // room, no face found). Only meaningful while faceVerificationEnabled is true.

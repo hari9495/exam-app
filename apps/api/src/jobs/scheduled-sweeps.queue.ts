@@ -34,6 +34,8 @@ export const SWEEP_SCHEDULE: SweepDefinition[] = [
   { id: 'recycle-bin-retention', cron: '30 3 * * *' },
   { id: 'api-usage-retention', cron: '0 4 * * *' },
   { id: 'face-retention', cron: '30 4 * * *' },
+  // Answer 3222: phone check-ins not finished in time lose their photos within minutes; ID photos never outlive 48 hours.
+  { id: 'phone-checkins', cron: '*/5 * * * *' },
   { id: 'proctoring-retention', cron: '0 5 * * *' },
   // Hourly (not nightly): drip steps have per-step day delays but should go out promptly once due,
   // and each run is bounded (SWEEP_BATCH). Sends due nurture-campaign steps.

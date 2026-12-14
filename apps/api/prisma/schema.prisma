@@ -864,6 +864,8 @@ model Exam {
   screenCaptureEnabled          Boolean       @default(false) @map("screen_capture_enabled")
   lockdownRequired              Boolean       @default(false) @map("lockdown_required")
   faceVerificationEnabled       Boolean       @default(false) @map("face_verification_enabled")
+  /// Phone check-in (answer 3221): off | person | required; null = the company's asmt.id_check.
+  idCheck                       String?       @map("id_check") @db.VarChar(10)
   faceEnrolmentPolicy           String        @default("retry_then_allow") @map("face_enrolment_policy") @db.VarChar(1000)
   // What happens when a confirmed face mismatch fires mid-exam. Stage 2 ships flag-only: every
   // value is accepted, stored and surfaced to recruiters, but only 'flag' has any candidate-
@@ -1074,6 +1076,8 @@ model Invitation {
   accommodationRequests AccommodationRequest[]
   /// Proctoring part 3 (answers 3195, 3222): manual identity checks in the ID review queue.
   idReviews             IdReview[]
+  /// Phone check-in (answers 3221, 3222).
+  phoneCheckins         PhoneCheckin[]
   slotBookings          SlotBooking[]
 
   @@index([examId, status])
@@ -17319,9 +17323,9 @@ model IdReview {
   id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String     @map("organization_id") @db.Uuid
   invitationId   String     @map("invitation_id") @db.Uuid
-  /// manual: the candidate asked for a manual identity check (PRC-24)
+  /// manual: the candidate asked for a manual identity check (PRC-24); phone: the phone check-in (answer 3221)
   source         String     @default("manual") @db.VarChar(12)
-  /// pending | refusal_proposed | cleared | refused
+  /// pending | refusal_proposed | cleared | refused | retake (phone: asked to take the photos again)
   status         String     @default("pending") @db.VarChar(16)
   clearedBy      String?    @map("cleared_by") @db.Uuid
   clearedAt      DateTime?  @map("cleared_at") @db.Timestamptz(3)
@@ -17333,9 +17337,39 @@ model IdReview {
   reason         String?    @db.VarChar(500)
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   invitation     Invitation @relation(fields: [invitationId], references: [id], onDelete: Cascade, map: "id_reviews_invitation_id_fkey")
+  phoneCheckins  PhoneCheckin[]
 
   @@index([organizationId, status, createdAt], map: "id_reviews_queue_idx")
   @@map("id_reviews")
+}
+
+/// Phone check-in (answers 3221, 3222): QR token (hashed, single use) bound to the invitation; the phone's photos. The
+/// ID photo paths live only while the check is open (dropped on the decision, abandon or timeout); the selfie and
+/// room photos follow asmt.retention.
+model PhoneCheckin {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  invitationId   String     @map("invitation_id") @db.Uuid
+  tokenHash      String     @unique(map: "phone_checkins_token_hash_key") @map("token_hash") @db.Char(64)
+  keyHash        String?    @map("key_hash") @db.Char(64)
+  /// waiting | opened | done | abandoned
+  status         String     @default("waiting") @db.VarChar(10)
+  expiresAt      DateTime   @map("expires_at") @db.Timestamptz(3)
+  openedAt       DateTime?  @map("opened_at") @db.Timestamptz(3)
+  doneAt         DateTime?  @map("done_at") @db.Timestamptz(3)
+  idFrontPath    String?    @map("id_front_path") @db.VarChar(1000)
+  idBackPath     String?    @map("id_back_path") @db.VarChar(1000)
+  selfiePath     String?    @map("selfie_path") @db.VarChar(1000)
+  roomPaths      String[]   @default([]) @map("room_paths") @db.VarChar(1000)
+  idReviewId     String?    @map("id_review_id") @db.Uuid
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  invitation     Invitation @relation(fields: [invitationId], references: [id], onDelete: Cascade, map: "phone_checkins_invitation_id_fkey")
+  idReview       IdReview?  @relation(fields: [idReviewId], references: [id], onDelete: SetNull, map: "phone_checkins_id_review_id_fkey")
+
+  @@index([invitationId, createdAt], map: "phone_checkins_invitation_idx")
+  @@index([idReviewId], map: "phone_checkins_review_idx")
+  @@index([status, expiresAt], map: "phone_checkins_sweep_idx")
+  @@map("phone_checkins")
 }
 
 /// Proctoring part 4 (answer 3197): a bookable slot of a test. Online when place is null. booked never passes seats

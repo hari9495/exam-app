@@ -52,7 +52,7 @@ export { AccommodationRequestScreen } from './candidate';
 export { HELP_LABEL, approvedForYou, type AccommodationView, type CandidateHelpView, type ConnectivityView, type HelpKind, type LiveAccommodationQueue, type LiveAccommodationRequest, type LiveConnectivity } from './before-test-live';
 export { ReadinessCheckScreen, ReadyToStartScreen, PracticeScreen, type LiveReadiness, type LiveReadyToStart, type LivePractice } from './candidate';
 // AS-4a part 2 (answer 2201): the designed consent (PRC-24) and selfie (PRC-25) on /welcome.
-export { ConsentScreen, IdentityCheckScreen, type LiveConsent, type LiveSelfie, type ManualIdentityCheck } from './candidate';
+export { ConsentScreen, IdentityCheckScreen, PhoneCheckInScreen, type LiveConsent, type LivePhoneCheckIn, type LivePhonePairing, type PhoneCheckInStep, type LiveSelfie, type ManualIdentityCheck } from './candidate';
 // AS-5 part 1 (answers 2006, 2008, 2012): integrity review and appeals.
 export { AppealsScreen, IncidentWorkspaceScreen, IntegrityQueueScreen, IntegrityReportsScreen } from './integrity';
 export type { LiveIntegrityReportData, LiveIntegrityReports } from './integrity-live';

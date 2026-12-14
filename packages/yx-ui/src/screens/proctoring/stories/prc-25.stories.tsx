@@ -18,3 +18,10 @@ export const WaitingRoom: S = { name: 'Live waiting room (10-minute fall-back)',
 // Answer 2201: the selfie on the candidate's own camera (the page passes its video).
 export const LiveSelfieTryFailed: S = { name: 'Live · selfie, a try failed', args: { live: { ...LIVE_SELFIE, tries: 1, failed: true, hint: 'We could not get a clear photo in time. Face the camera in good light, then blink.' } } };
 export const LiveSelfieBlocked: S = { name: 'Live · photo required and not taken: manual check asked', args: { live: { ...LIVE_SELFIE, tries: 3, blocked: true, manual: { state: 'asked', onAsk: async () => undefined } } } };
+
+// Answers 3221, 3222: the phone check-in. The laptop's QR code (a real code in the app) and the ID review's answer.
+const PAIRING = { candidateName: 'Arjun Nair', companyName: 'Kaveri Software', mode: 'required' as const, qr: null, link: '#phone-check-in', state: 'waiting' as const, review: null, onNewCode: () => undefined };
+export const LivePairingWaiting: S = { name: 'Live · phone check-in: waiting for the phone', args: { pairing: PAIRING } };
+export const LivePairingChecking: S = { name: 'Live · phone check-in: a person is checking (required)', args: { pairing: { ...PAIRING, state: 'done', review: 'pending' } } };
+export const LivePairingRetake: S = { name: 'Live · phone check-in: asked to take the photos again', args: { pairing: { ...PAIRING, review: 'retake' } } };
+export const LivePairingCleared: S = { name: 'Live · phone check-in: approved', args: { pairing: { ...PAIRING, state: 'done', review: 'cleared', onContinue: () => undefined } } };

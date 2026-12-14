@@ -219,6 +219,8 @@ export class AsmtTestsService {
           safeExamBrowser: exam.lockdownRequired,
           faceCheck: exam.faceVerificationEnabled,
           facePolicy: exam.faceEnrolmentPolicy,
+          // Answer 3221: null follows the company's asmt.id_check.
+          idCheck: exam.idCheck,
           strikeLimit: exam.proctoringStrikeLimit,
           // The company's zone is its locations' setting (the first one), India's when none is set yet.
           timeZone: (await tx.location.findFirst({ where: { organizationId: org, archivedAt: null }, orderBy: { createdAt: 'asc' }, select: { timezone: true } }))?.timezone ?? 'Asia/Kolkata',
