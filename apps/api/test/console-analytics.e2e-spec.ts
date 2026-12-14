@@ -134,6 +134,8 @@ describe('Console C-8 YX-09: product analytics', () => {
         GROUP BY 1, 2`);
     const summary = (days: number) => tenantPrisma.forTenant(SUPER, (tx) => AnalyticsService.usage(tx, days));
     const key = (r: { organizationId: string; family: string; actions: number; last: Date }) => `${r.organizationId}|${r.family}|${r.actions}|${new Date(r.last).toISOString()}`;
+    // Only this suite's companies: other suites (other jest workers) write audit rows between the summary and the scan.
+    const mine = (rows: { organizationId: string; family: string; actions: number; last: Date }[]) => rows.filter((r) => r.organizationId === org.A || r.organizationId === org.B).map(key).sort();
 
     it('gives the same answer as the scan, across India day edges and the window, and a rerun never double-counts', async () => {
       // Company B: one action at 00:05 IST two days ago (18:35 UTC the day before), one 40 days ago (outside 30 days).
@@ -146,15 +148,15 @@ describe('Console C-8 YX-09: product analytics', () => {
       // The first run only fills from the last summarised day; refill the whole window as a fresh table would.
       await tenantPrisma.forTenant(SUPER, (tx) => tx.productUsageDaily.deleteMany({}));
       await app.get(AnalyticsService).summariseNightly();
-      for (const days of [1, 3, 30]) expect((await summary(days)).map(key).sort()).toEqual((await scan(days)).map(key).sort());
+      for (const days of [1, 3, 30]) expect(mine(await summary(days))).toEqual(mine(await scan(days)));
       const b = (await summary(30)).filter((r) => r.organizationId === org.B);
       expect(b).toEqual([expect.objectContaining({ family: 'expense', actions: 1 })]);
       expect((await tenantPrisma.forTenant(SUPER, (tx) => tx.productUsageDaily.findFirstOrThrow({ where: { organizationId: org.B } }))).day.toISOString().slice(0, 10)).toBe(twoDaysAgo);
       // Run again, twice: the same rows and counts.
-      const before = (await summary(30)).map(key).sort();
+      const before = mine(await summary(30));
       await app.get(AnalyticsService).summariseNightly();
       await app.get(AnalyticsService).summariseNightly();
-      expect((await summary(30)).map(key).sort()).toEqual(before);
+      expect(mine(await summary(30))).toEqual(before);
       // The page's answer for company A is unchanged.
       expect(((await api('staff', '/platform/analytics').expect(200)).body as Body).byCompany.find((c) => c.id === org.A)!.areas).toEqual({ time: 2, payroll: 1 });
     });
