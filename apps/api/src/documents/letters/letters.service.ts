@@ -950,7 +950,9 @@ export class LettersService implements OnModuleInit {
   }
 
   private async afterIssue(ctx: CompanyContext, id: string) {
-    let family: { caseId: string; contact: string | null; payee: { name: string; email: string | null } | null; org: { name: string; slug: string }; title: string } | null = null;
+    type Family = { caseId: string; contact: string | null; payee: { name: string; email: string | null } | null; org: { name: string; slug: string }; title: string };
+    // Set inside the transaction below (a death in service); `as` keeps TypeScript from narrowing it to null.
+    let family = null as Family | null;
     const users = await this.tenantPrisma.forTenant(ctx, async (tx) => {
       const l = await tx.letterIssue.findFirstOrThrow({ where: { organizationId: ctx.organizationId, id } });
       if (!l.personId) return []; // a candidate's offer letter goes out with the offer email
@@ -977,8 +979,8 @@ export class LettersService implements OnModuleInit {
       const mail = await noticeEmail({ to: u.email, company: u.company, subject: `Your ${u.title.toLowerCase()} is ready`, heading: `Your ${u.title.toLowerCase()} is ready`, blocks: [text('Open YukthiX to read and download it. It is also kept in My documents and letters.'), button('Open my documents and letters', appUrl('/yx/me/documents'))] });
       await this.notifications.notifySystem(ctx, [u.id], 'letter.ready', { entityType: 'letter_issue', entityId: id, contextText: `Your ${u.title.toLowerCase()} is ready in YukthiX`, linkPath: '/yx/me/documents' }, { subject: mail.subject, html: mail.html }).catch(() => undefined);
     }
-    if (!family) return;
-    const f = family as NonNullable<typeof family>;
+    const f = family as Family | null;
+    if (!f) return;
     const what = f.title.toLowerCase();
     if (f.contact) {
       const mail = (to: string) => noticeEmail({ to, company: f.org.name, subject: `The family's ${what} is ready`, heading: `The family's ${what} is ready`, blocks: [text('Open the exit in YukthiX to send it to the family.'), button('Open the exit', appUrl(`/yx/people/exits/${f.caseId}`))] });
