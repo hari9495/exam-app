@@ -588,8 +588,15 @@ describe('Learning: courses, rules, completion, certificates, reminders, complia
   });
 
   it('answer 3309: only an enrolled or started enrolment progresses; every other status is a 409 and earns no certificate', async () => {
+    // One open enrolment per person and course (learning_enrolments_open_key): the previous test row goes first.
+    let last: string | null = null;
     const make = (status: string) =>
-      tenantPrisma.forTenant(SUPER, (tx) => tx.learningEnrolment.create({ data: { organizationId: org.A.id, employeeId: ids.arjun, courseId: ids.course, source: 'self', assignedOn: new Date(`${today}T00:00:00Z`), status } }));
+      tenantPrisma.forTenant(SUPER, async (tx) => {
+        if (last) await tx.learningEnrolment.delete({ where: { id: last } });
+        const e = await tx.learningEnrolment.create({ data: { organizationId: org.A.id, employeeId: ids.arjun, courseId: ids.course, source: 'self', assignedOn: new Date(`${today}T00:00:00Z`), status } });
+        last = e.id;
+        return e;
+      });
     const certs = () => tenantPrisma.forTenant(SUPER, (tx) => tx.learningCertificate.count({ where: { organizationId: org.A.id, employeeId: ids.arjun } }));
     const before = await certs();
     const expected: Record<string, RegExp> = { requested: /waiting for approval/, cancelled: /was cancelled/, declined: /was declined/, waitlisted: /on the waitlist/, no_show: /marked absent/, failed: /not passed/ };
