@@ -6,7 +6,7 @@ import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-struc
 import { IN_STATES, entityTimeZone, localDate, todayIst } from '../org-structure/org-validation';
 import type { ScopeUser, Viewer } from '../access/scope';
 import { StatutoryRulesService } from '../statutory/statutory.service';
-import { pfAdminDue, damages, due, inForce, noPt, penalty, type RuleSet } from '../statutory/evaluator';
+import { pfAdminDue, damages, due, inForce, noLwf, noPt, penalty, type RuleSet } from '../statutory/evaluator';
 import { FORMATS, ecrFile, esiFile, lwfFile, ptFile, type EcrRow, type EsiRow, type LwfRow, type PtRow, type TdsRow } from '../statutory/filing-files';
 import { ETDS_FORMAT, checkFvu, etdsFile, type Deductor } from '../statutory/etds';
 import { FvuRunner, FvuUnavailable, type FvuOutcome } from '../statutory/fvu';
@@ -92,7 +92,7 @@ export async function setupMissing(tx: Tx, org: string, entityId: string, rules:
   const out = ['IN.PF', 'IN.ESI'].filter((s) => !has(s));
   if (!entity.tan && !has('IN.TDS')) out.push('IN.TDS');
   for (const st of [...new Set(places.map((p) => p.state))].sort())
-    for (const s of ['IN.PT', 'IN.LWF']) if (rules.some((r) => r.statute === s && r.jurisdiction === st) && !(s === 'IN.PT' && noPt(rules, st, todayIst())) && !has(s, st)) out.push(`${s} ${st}`);
+    for (const s of ['IN.PT', 'IN.LWF']) if (rules.some((r) => r.statute === s && r.jurisdiction === st) && !(s === 'IN.PT' && noPt(rules, st, todayIst())) && !(s === 'IN.LWF' && noLwf(rules, st, todayIst())) && !has(s, st)) out.push(`${s} ${st}`);
   return out;
 }
 
@@ -453,7 +453,7 @@ export class StatutoryFilingsService {
         else {
           const rs = place ? inForce(rules, kind === 'pt' ? 'IN.PT' : 'IN.LWF', [place.state], `${month}-01`) : null;
           const dueMonths = (rs?.values.months as number[] | undefined) ?? null;
-          if (!rs) reason = `No ${kind === 'pt' ? 'PT' : 'LWF'} in ${place ? (IN_STATES[place.state] ?? place.state) : 'the work state'}`;
+          if (!rs || (kind === 'lwf' && dueMonths && !dueMonths.length)) reason = `No ${kind === 'pt' ? 'PT' : 'LWF'} in ${place ? (IN_STATES[place.state] ?? place.state) : 'the work state'}`;
           else if (kind === 'lwf' && dueMonths && !dueMonths.includes(Number(month.slice(5)))) {
             coverage = 'not_due';
             reason = `LWF is deducted in ${dueMonths.map(monthName).join(' and ')} in ${IN_STATES[place!.state] ?? place!.state}`;

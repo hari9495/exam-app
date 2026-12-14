@@ -110,12 +110,20 @@ describe('Payroll: state statutory rules (batch H)', () => {
     ids.group = (await api('payAdmin', 'post', '/payroll/pay-groups').send({ legalEntityId: ids.entity, name: 'Monthly', cutOffDay: 25, payDay: 0 }).expect(201)).body.id;
     // One person per state on 3,00,000 a year (25,000 a month gross), paid from August 2026.
     for (const st of STATES) emp[st] = await hireIn(st, '300000');
+    // Answer 3304: Haryana and Madhya Pradesh have an LWF Act and Punjab has PT, but no rule is loaded yet, so their pay
+    // would stop. These tests are about the other statute, so those people's profiles name a state with none by law.
+    await scopedA(async (tx) => {
+      for (const [st, over] of [['IN-HR', { lwfState: 'IN-UP' }], ['IN-MP', { lwfState: 'IN-UP' }], ['IN-PB', { ptState: 'IN-UP' }]] as const) {
+        const em = await tx.employment.findFirstOrThrow({ where: { organizationId: org.A.id, employeeId: emp[st] } });
+        await tx.employeeStatutory.create({ data: { organizationId: org.A.id, legalEntityId: ids.entity, employeeId: emp[st], employmentId: em.id, validFrom: new Date('2026-08-01'), pf: 'yes', esi: 'by_wage', ...over } });
+      }
+    });
     // emp1 signs in as an employee (own tax declarations).
     ids.emp1 = await hireIn('IN-KA', '600000', users.emp1);
   }, 600_000);
 
   /** Hires someone at a place in a state on a yearly CTC from 1 Aug 2026, in the monthly pay group. */
-  const hireIn = async (state: string, annualCtc: string, userId?: string) => {
+  const hireIn = async (state: string, annualCtc: string, userId?: string, group = ids.group) => {
     ids[state] ??= await addPlace(state, state.slice(3));
     const id = (
       await api('adminA', 'post', '/people/employees')
@@ -132,7 +140,7 @@ describe('Payroll: state statutory rules (batch H)', () => {
         })
         .expect(201)
     ).body.id as string;
-    await api('payAdmin', 'post', `/payroll/pay-groups/${ids.group}/members`).send({ employeeIds: [id], from: '2026-08-01' }).expect(201);
+    await api('payAdmin', 'post', `/payroll/pay-groups/${group}/members`).send({ employeeIds: [id], from: '2026-08-01' }).expect(201);
     const ch = (
       await api('payAdmin', 'post', `/payroll/employees/${id}/compensation-changes`)
         .send({ employeeId: id, effectiveDate: '2026-08-01', templateVersionId: ids.version, entryMode: 'ctc', annualCtc, reason: 'Joining salary' })
@@ -439,6 +447,33 @@ describe('Payroll: state statutory rules (batch H)', () => {
       await api('payAdminB', 'post', path()).send({ lines: [{ subjectKey: 'sec80c', amount: '1.00' }] }).expect(404);
       await api('payAdmin', 'post', path()).send({ lines: [{ subjectKey: 'lottery', amount: '1.00' }] }).expect(400);
       expect(await scopedA((tx) => tx.taxDeclarationLine.count({ where: { employeeId: emp['IN-AP'] } }))).toBe(1);
+    });
+  });
+
+  describe('Answer 3304: a state with no PT or LWF rule stops the pay run', () => {
+    it('Kerala (PT by law, no rule): the run goes back with a plain failure naming the person and the state; nothing is paid for them', async () => {
+      const group = (await api('payAdmin', 'post', '/payroll/pay-groups').send({ legalEntityId: ids.entity, name: 'Kochi', cutOffDay: 25, payDay: 0 }).expect(201)).body.id as string;
+      const kl = await hireIn('IN-KL', '300000', undefined, group);
+      const runId = (await api('payAdmin', 'post', '/payroll/runs').send({ payGroupId: group, month: '2026-10' }).expect(201)).body.id as string;
+      const ready = (await api('payAdmin', 'get', `/payroll/runs/${runId}/readiness`).expect(200)).body;
+      for (const b of ready.checks.filter((c: { checkKey: string; waived: boolean }) => c.checkKey === 'bank_missing' && !c.waived))
+        await api('payAdmin', 'post', `/payroll/runs/${runId}/validations/${b.id}/waive`).send({ reason: 'Bank details come next week' }).expect(200);
+      await api('payAdmin', 'post', `/payroll/runs/${runId}/calculate`).expect(202);
+      let r = (await api('payAdmin', 'get', `/payroll/runs/${runId}`)).body;
+      for (let i = 0; i < 240 && r.status === 'calculating'; i++) {
+        await new Promise((ok) => setTimeout(ok, 250));
+        r = (await api('payAdmin', 'get', `/payroll/runs/${runId}`)).body;
+      }
+      expect(r.status).not.toBe('calculated');
+      const progress = (await api('payAdmin', 'get', `/payroll/runs/${runId}/progress`).expect(200)).body as { failed: number; failures: { employeeId: string; message: string }[] };
+      expect(progress.failed).toBe(1);
+      expect(progress.failures[0]).toMatchObject({ employeeId: kl, message: expect.stringMatching(new RegExp(`^IN-KL ${run}: YukthiX has no professional tax rule for Kerala \\(IN-KL\\) on 2026-10-31`)) });
+      expect(await scopedA((tx) => tx.payslip.count({ where: { runId } }))).toBe(0);
+    });
+    it('the set-up check says the rules are missing for Kerala; Uttar Pradesh-style "none by law" states are not listed', async () => {
+      const m = await missing();
+      expect(m).toEqual(expect.arrayContaining([expect.stringMatching(/^IN\.PT IN-KL: YukthiX has no professional tax rule for Kerala/), expect.stringMatching(/^IN\.LWF IN-HR: YukthiX has no labour welfare fund rule for Haryana/)]));
+      expect(m.some((x) => /^IN\.(PT|LWF) IN-(KA|AP)/.test(x) && /no .* rule/.test(x))).toBe(false);
     });
   });
 

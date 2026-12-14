@@ -1025,7 +1025,7 @@ export class EmployeeHistoryService implements OnModuleInit {
       return basis ? `${stateName(state)} (${basis.replace(/_/g, '-')} slab)` : `${stateName(state)} (no professional tax)`;
     };
     if (!profile?.ptState) push('Professional tax state', await pt(from.state), await pt(to.state));
-    const lwf = async (state: string) => ((await rule('IN.LWF', state)) ? stateName(state) : `${stateName(state)} (no labour welfare fund)`);
+    const lwf = async (state: string) => (((await rule('IN.LWF', state))?.values as { months?: unknown[] } | undefined)?.months?.length ? stateName(state) : `${stateName(state)} (no labour welfare fund)`);
     if (!profile?.lwfState) push('Labour welfare fund', await lwf(from.state), await lwf(to.state));
     const fence = (l: typeof from) => (l.geoLat !== null && l.geoLng !== null && l.geoRadiusM ? `${l.name}, ${l.geoRadiusM} m` : 'No geofence');
     push('Geofence', fence(from), fence(to));
