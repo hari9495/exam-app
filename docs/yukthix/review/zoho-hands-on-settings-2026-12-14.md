@@ -426,3 +426,33 @@ Each one gets a default and an HR setting per company; off by default where it c
 - LMS course suggestions from the reviewer: already listed as idea C (Q8, learning from review gaps).
 - E-signature on appraisal letters: comp letters are already DSC-signed, and the review has acknowledgement.
 - Data and law items (POSH reassignment, retention, PIP exit checks, outcomes by group, AI help, Slack and Teams, goal progress import): already decided in 3287-3293.
+
+# Part 6: Offboarding service (14 Dec 2026, owner OK'd "Getting started", told not to save)
+View only. The 3-step setup (preferences, permissions, clearances) was read but **not saved**; the settings pages behind it were read. No request was raised.
+
+## Setup steps (not saved)
+- Preferences: enable notice period, either **standard days** or **from an employee-form field**; default HR partner.
+- Permissions: resignation raised by employee / reporting manager / HR partner; **termination** by reporting manager / HR partner; **deceased record** by HR partner. Termination and deceased records with no approval set are **finalised automatically**.
+- Clearances to pick: IT, HR, admin.
+
+## Exit flows
+- Three flow types: **resignation, termination, deceased record**, each with its own flows **by criteria** (department, employee type...).
+- A flow has 5 steps: preferences (notice period, **update employee status on approval**, HR partner, approval: 1 level of reporting-to then HR partner), clearances (owner, **due on the last working date**), exit interview (template, when to start), documents (experience letter, relieving letter), workflows on events (request added / edited / completed / status updated / cancelled / revoked: email alerts, checklists, custom functions).
+- **Last working date**: employees may propose their own (else calculated from notice); **LWD only on working days** (shift to next or previous working day); show LWD to the employee **at submission or only after approval**.
+- **Date of exit** on the employee record: set on approval (resignation) / on submission (termination), or only **on the last working date**; deceased always immediate.
+
+## Extend service
+- Forms: resignation, termination, deceased; clearance forms (IT, HR, admin) with custom fields; related custom forms; custom buttons.
+- Clearance processes: process, form, owner, due date.
+- **Exit interview template "General": 13 questions** (most / least engaging parts, one thing to change, support from manager and colleagues, workload and work-life balance, what would have made you stay, would you recommend us, enjoyed aspects, **1–10 rating**, growth opportunities, felt valued, pay and benefits, manager acknowledged feedback), plus intro and thank-you messages.
+- Offboarding documents: experience letter, relieving letter templates.
+- **Exit reasons list** (editable, reorderable): career opportunities, own business, moving abroad, higher studies, personal, work-life balance.
+
+## Automation
+- Emails per stage for the **manager, HR partner and exiting employee**: submitted, approved, rejected, cancelled, **revoked**, login disabled, completed. Termination and deceased have their own sets.
+- Clearance emails: owner when a clearance starts, **due date changed**, **clearance reopened**; employee / HR partner / manager when all clearances are done. Exit interview: started, completed, HR told when done. Exit documents sent.
+- **Exit scheduler**: runs daily at a set time; **disables login and updates employee status the day after the last working date**.
+- Email templates for new / approved / rejected / **cancellation waiting for approval** per flow type. Workflow logs.
+
+## Operations
+- Track offboarding: in progress / completed / rejected / cancelled / **revoked**, filter by exit type and last-working-date year; manage requests; clearances list; add request.
