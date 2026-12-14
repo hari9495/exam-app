@@ -7,6 +7,9 @@ import { Viewer, buildViewer, has, implicitSql, tenantWide, type ScopeUser, inEn
 import { ApprovalsEngine, Notice, StepSpec } from '../workflow/approvals-engine.service';
 import { DayEngine } from './day-engine.service';
 import { dayPlace, placeOf, teamDot, type DayPlaceRule, type TeamDot, type WorkPlace } from './time-rules';
+import { checkUpload } from '../documents/files.service';
+import { readTable } from '../expenses/card-statement';
+import { parseOpeningTable, type OpeningRow } from './opening-import';
 import { NotificationsService } from '../notifications/notifications.service';
 import { escapeHtml } from '../notifications/notification-email-render';
 import { payOn } from '../payroll/fnf.service';
@@ -130,6 +133,9 @@ const addMonths = (on: string, n: number) => {
  * band only ever changes the yearly days and the ceiling).
  */
 export const withBands = (l: PolicyLine, floored: number) => ({ ...l, annualDays: floored, ...(l.bands?.length ? { bands: l.bands.map((b) => ({ ...b, annualDays: floored > l.annualDays ? Math.max(b.annualDays, floored) : b.annualDays })) } : {}) });
+
+// Answer 3234: opening balances come as CSV or Excel.
+const OPENING_MIME = ['text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'] as const;
 
 @Injectable()
 export class LeaveService implements OnModuleInit {
@@ -1432,6 +1438,66 @@ export class LeaveService implements OnModuleInit {
       const e = await tx.leaveLedgerEntry.create({ data: { organizationId: c.organizationId, employeeId, leaveTypeId: t.id, entryOn: asDate(today), kind: 'adjustment', days: dto.days, reason: dto.reason, createdBy: c.userId ?? null } });
       await audit(tx, c, 'leave.balance.adjusted', 'leave_ledger', e.id, { employeeId, type: t.code, days: dto.days, reason: dto.reason });
       return { id: e.id };
+    });
+  }
+
+  /**
+   * Answer 3234: opening balances from a CSV or Excel file (leave.balance.adjust, people in that key's scope, never one's
+   * own). `commit` false checks only; true adds every row or none, in one transaction, each line audited. The ledger
+   * key opening:<date> stops the same person, type and date being imported twice.
+   */
+  async importOpening(ctx: TenantContext, user: ScopeUser, file: { originalname: string; buffer: Buffer } | undefined, commit: boolean) {
+    const v = await this.viewer(user);
+    if (v.actingForOther) throw new ForbiddenException('Not available while acting for someone else.');
+    if (!file?.buffer?.length) throw new BadRequestException('Choose the file.');
+    const check = await checkUpload(file.originalname, file.buffer, OPENING_MIME, 1);
+    if (!check.ok) throw new BadRequestException({ statusCode: 400, code: 'FILE_REFUSED', message: `${file.originalname} was not read. ${check.reason}` });
+    const today = new Date().toISOString().slice(0, 10);
+    let parsed: OpeningRow[];
+    try {
+      parsed = parseOpeningTable(await readTable(file.originalname, file.buffer), today);
+    } catch (e) {
+      throw new BadRequestException({ statusCode: 400, code: 'FILE_REFUSED', message: (e as Error).message });
+    }
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const own = await this.ownId(tx, c, v);
+      const types = await tx.leaveType.findMany({ where: { organizationId: org } });
+      const codes = [...new Set(parsed.map((r) => r.employeeCode).filter(Boolean))];
+      const jobs = await tx.employment.findMany({ where: { organizationId: org, employeeCode: { in: codes } }, select: { employeeId: true, employeeCode: true, joinedOn: true, exitedOn: true }, orderBy: { joinedOn: 'desc' } });
+      const names = new Map((await tx.employee.findMany({ where: { organizationId: org, id: { in: jobs.map((j) => j.employeeId) } }, select: { id: true, givenName: true, familyName: true, preferredName: true } })).map((e) => [e.id, [e.preferredName ?? e.givenName, e.familyName].filter(Boolean).join(' ')]));
+      const rows: { line: number; employeeCode: string; name: string; type: string; days: number; asOf: string }[] = [];
+      const problems: { line: number; employeeCode: string; problems: string[] }[] = [];
+      const add: { employeeId: string; leaveTypeId: string; type: string; r: OpeningRow }[] = [];
+      for (const r of parsed) {
+        const p = [...r.problems];
+        const job = jobs.find((j) => j.employeeCode.toLowerCase() === r.employeeCode.toLowerCase());
+        // Out of scope reads the same as unknown: the file never tells HR who exists outside their scope.
+        const inScope = job ? await grantCovers(tx, c, v, own, 'leave.balance.adjust', job.employeeId, today) : false;
+        if (r.employeeCode && (!job || !inScope)) p.push(`No employee with the code ${r.employeeCode} in your scope.`);
+        else if (job && job.employeeId === own) p.push('You cannot import your own balance. Ask another HR admin.');
+        else if (job && dateOf(job.joinedOn) > r.asOf) p.push(`As of is before they joined (${dateOf(job.joinedOn)}).`);
+        else if (job?.exitedOn && dateOf(job.exitedOn) < r.asOf) p.push(`As of is after they left (${dateOf(job.exitedOn)}).`);
+        const t = types.find((x) => x.code.toLowerCase() === r.typeCode.toLowerCase());
+        if (r.typeCode && !t) p.push(`No leave type with the code ${r.typeCode}.`);
+        else if (t && !hasBalance(t.kind)) p.push(`${t.name} has no balance to import.`);
+        if (!p.length && job && t && (await tx.leaveLedgerEntry.count({ where: { organizationId: org, employeeId: job.employeeId, leaveTypeId: t.id, periodKey: `opening:${r.asOf}` } })))
+          p.push('An opening balance for this person, leave type and date is already in the ledger.');
+        if (p.length) problems.push({ line: r.line, employeeCode: r.employeeCode, problems: p });
+        else {
+          rows.push({ line: r.line, employeeCode: r.employeeCode, name: names.get(job!.employeeId) ?? r.employeeCode, type: t!.name, days: r.days, asOf: r.asOf });
+          add.push({ employeeId: job!.employeeId, leaveTypeId: t!.id, type: t!.code, r });
+        }
+      }
+      if (!commit || problems.length) return { committed: false, rows, problems };
+      const ids: string[] = [];
+      for (const a of add) {
+        const e = await tx.leaveLedgerEntry.create({ data: { organizationId: org, employeeId: a.employeeId, leaveTypeId: a.leaveTypeId, entryOn: asDate(a.r.asOf), kind: 'opening', days: a.r.days, reason: a.r.reason, periodKey: `opening:${a.r.asOf}`, createdBy: c.userId ?? null } });
+        await audit(tx, c, 'leave.balance.opening_imported', 'leave_ledger', e.id, { employeeId: a.employeeId, type: a.type, days: a.r.days, asOf: a.r.asOf, line: a.r.line });
+        ids.push(e.id);
+      }
+      await audit(tx, c, 'leave.opening_balances.imported', 'leave_ledger', ids[0] ?? 'none', { file: file.originalname.slice(0, 120), rows: add.length });
+      return { committed: true, rows, problems };
     });
   }
 

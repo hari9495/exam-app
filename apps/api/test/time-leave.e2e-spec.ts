@@ -198,6 +198,53 @@ describe('Time and leave batch 1', () => {
     });
   });
 
+  describe('opening balances from a file (answer 3234)', () => {
+    const upload = (who: Who, body: string, commit: boolean, name = 'opening.csv') =>
+      api(who, 'post', `/time/hr/opening-balances?commit=${commit}`).attach('file', Buffer.from(body), { filename: name, contentType: name.endsWith('.csv') ? 'text/csv' : 'text/plain' });
+    const codeOf = (employeeId: string) => inA(async (tx) => (await tx.employment.findFirstOrThrow({ where: { employeeId }, select: { employeeCode: true } })).employeeCode);
+
+    it('checks first, then adds every row or none, each audited; a second import of the same rows is refused', async () => {
+      const [peer, other] = [await codeOf(ids.peerEmp), await codeOf(ids.otherEmp)];
+      const file = `employee_code,leave_type,days,reason\n${peer},EL,7.5,From the old HR system\n${other},cl,2,\n`;
+      const before = await inA((tx) => tx.leaveLedgerEntry.count({ where: { organizationId: org.A.id, kind: 'opening' } }));
+      const check = (await upload('hrAdmin', file, false).expect(200)).body;
+      expect(check).toMatchObject({ committed: false, problems: [], rows: [expect.objectContaining({ line: 2, employeeCode: peer, days: 7.5 }), expect.objectContaining({ line: 3, employeeCode: other, days: 2 })] });
+      expect(await inA((tx) => tx.leaveLedgerEntry.count({ where: { organizationId: org.A.id, kind: 'opening' } }))).toBe(before);
+      expect((await upload('hrAdmin', file, true).expect(200)).body).toMatchObject({ committed: true, problems: [] });
+      const added = await inA((tx) => tx.leaveLedgerEntry.findMany({ where: { organizationId: org.A.id, kind: 'opening' }, orderBy: { days: 'desc' } }));
+      expect(added.slice(0, 2).map((e) => [e.employeeId, Number(e.days), e.reason])).toEqual([[ids.peerEmp, 7.5, 'From the old HR system'], [ids.otherEmp, 2, 'Opening balance (import)']]);
+      expect(await inA((tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'leave.balance.opening_imported' } }))).toBe(2);
+      expect(await inA((tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'leave.opening_balances.imported' } }))).toBe(1);
+      const again = (await upload('hrAdmin', file, true).expect(200)).body;
+      expect(again.committed).toBe(false);
+      expect(again.problems.map((p: { problems: string[] }) => p.problems[0])).toEqual(['An opening balance for this person, leave type and date is already in the ledger.', 'An opening balance for this person, leave type and date is already in the ledger.']);
+    });
+
+    it('negative: bad rows are listed and nothing is added; own record, other company, no key and bad files are refused', async () => {
+      const [peer, mine] = [await codeOf(ids.peerEmp), await codeOf(ids.hrEmp)];
+      const file = `employee_code,leave_type,days,as_of\n${peer},XX,1,\n${mine},EL,1,\nNOPE-1,EL,1,\n${peer},EL,abc,2099-01-01\n${peer},LOP,1,\n`;
+      const before = await inA((tx) => tx.leaveLedgerEntry.count({ where: { organizationId: org.A.id } }));
+      const out = (await upload('hrAdmin', file, true).expect(200)).body;
+      expect(out.committed).toBe(false);
+      expect(out.problems.map((p: { line: number; problems: string[] }) => [p.line, p.problems.join(' ')])).toEqual([
+        [2, 'No leave type with the code XX.'],
+        [3, 'You cannot import your own balance. Ask another HR admin.'],
+        [4, 'No employee with the code NOPE-1 in your scope.'],
+        [5, expect.stringMatching(/^Days must be more than 0.*As of cannot be in the future\./)],
+        [6, expect.stringMatching(/has no balance to import\.$/)],
+      ]);
+      expect(await inA((tx) => tx.leaveLedgerEntry.count({ where: { organizationId: org.A.id } }))).toBe(before);
+      // Company B's admin cannot reach A's people (refused, nothing added).
+      await upload('adminB', `employee_code,leave_type,days\n${peer},EL,1\n`, true).expect(403);
+      expect(await inA((tx) => tx.leaveLedgerEntry.count({ where: { organizationId: org.A.id } }))).toBe(before);
+      await upload('emp', `employee_code,leave_type,days\n${peer},EL,1\n`, false).expect(403);
+      expect((await upload('hrAdmin', 'name,days\nx,1\n', false).expect(400)).body.message).toMatch(/Unknown column: name/);
+      await upload('hrAdmin', 'employee_code,leave_type,days\n', false).expect(400);
+      await upload('hrAdmin', 'employee_code,leave_type,days\nA,EL,1\n', false, 'opening.txt').expect(400);
+      await api('hrAdmin', 'post', '/time/hr/opening-balances?commit=false').expect(400);
+    });
+  });
+
   describe('apply and approve (P03)', () => {
     it('counts days with weekly offs, holidays and the sandwich rule (YX-LV-03)', async () => {
       const plan = (typeId: string, from: string, to: string, extra: object = {}) => api('emp', 'post', '/time/me/leave/preview').send({ leaveTypeId: typeId, from, to, ...extra }).expect(200);

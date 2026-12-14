@@ -1,4 +1,5 @@
 // Leave for employees and managers. TIM-17 … TIM-25.
+import { OpeningBalanceImportDialog, type OpeningImportResult } from './opening-import';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { CalendarPlus, ChevronLeft, ChevronRight, Download, Minus, Plus } from 'lucide-react';
 import { PhoneFrame } from '../_kit/frames';
@@ -2636,6 +2637,8 @@ export interface LiveLeaveCard {
   /** Opens on the grid (the page keeps it in the address, ?view=grid). */
   view?: 'card' | 'grid';
   onView?: (v: 'card' | 'grid') => void;
+  /** Answer 3234: check (commit false) or import (commit true) a file of opening balances; absent: no import. */
+  onImportOpening?: (file: File, commit: boolean) => Promise<OpeningImportResult>;
 }
 
 const isoDate = (s: string) => {
@@ -3441,16 +3444,18 @@ function LiveLeaveCardScreen({ live }: { live: LiveLeaveCard }) {
     action: `${LEDGER_TEXT[l.kind] ?? l.kind} ${l.days > 0 ? '+' : ''}${l.days} ${l.type}${l.reason ? ` · ${l.reason}` : ''}`,
   }));
   const [view0, setView0] = useState<'card' | 'grid'>(live.view ?? 'card');
+  const [importing, setImporting] = useState(false);
   const view = live.onCorrect ? (live.view ?? view0) : 'card';
   const setView = (v: 'card' | 'grid') => (live.onView ? live.onView(v) : setView0(v));
   const viewSwitch = live.onCorrect ? <Segment label="View" value={view} onChange={setView} options={[{ value: 'card', label: 'One person' }, { value: 'grid', label: 'Balance grid' }]} /> : null;
   if (view === 'grid')
     return (
       <TimePage active="Team leave">
-        <PageHeader title="Leave balances · everyone" description="Press a balance to correct it, with a reason" actions={viewSwitch} />
+        <PageHeader title="Leave balances · everyone" description="Press a balance to correct it, with a reason" actions={<div className="yx-tim-row">{viewSwitch}{live.onImportOpening && <Button onClick={() => setImporting(true)}>Import opening balances</Button>}</div>} />
         <LiveStates state={live.state} onRetry={live.onRetry} what="Leave balances">
           {d && <BalanceGrid types={d.types} people={d.people} onCorrect={live.onCorrect!} />}
         </LiveStates>
+        {live.onImportOpening && <OpeningBalanceImportDialog open={importing} onOpenChange={(o) => (setImporting(o), o || live.onRetry?.())} onCheck={live.onImportOpening} />}
       </TimePage>
     );
   return (
