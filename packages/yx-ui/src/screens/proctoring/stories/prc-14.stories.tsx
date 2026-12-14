@@ -5,5 +5,7 @@ const meta: Meta<typeof ProctorPlannerScreen> = { title: 'Screens/Proctoring/PRC
 export default meta;
 type S = StoryObj<typeof ProctorPlannerScreen>;
 
-export const WithYukthixPool: S = { name: 'Own staff + YukthiX pool' };
-export const OwnStaffOnly: S = { name: 'Not opted in: own staff only', args: { optedIn: false } };
+export const OwnStaff: S = { name: 'Own staff, a missed start' };
+export const NoSlots: S = { name: 'No slots this week', args: { state: 'empty' } };
+export const Loading: S = { name: 'Loading', args: { state: 'loading' } };
+export const LoadFailed: S = { name: 'Could not load', args: { state: 'error' } };

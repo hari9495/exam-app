@@ -509,6 +509,8 @@ export function buildNav(n: NavInput): NavArea[] {
             ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage'), L('asmt-slots', 'Slot calendar', '/yx/hiring/assessments/slots')),
             // Part 5 (C5): test centres, their invigilators and the check-in board, for the people who manage tests.
             ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage'), L('asmt-centres', 'Test centres', '/yx/hiring/assessments/centres')),
+            // Part 6 (PRC-14): the company's own proctors on shift against its online slots; proctors may look.
+            ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage', 'asmt.proctor'), L('asmt-proctor-planner', 'Proctor planner', '/yx/hiring/assessments/proctor-planner')),
             // AS-5 (answers 2006, 2012): integrity review and appeals, for the people who proctor, evaluate or own tests.
             ...when(Boolean(n.assessments) && any('asmt.proctor', 'asmt.evaluate', 'exam:manage'), L('asmt-integrity', 'Integrity review', '/yx/hiring/assessments/integrity'), L('asmt-appeals', 'Appeals', '/yx/hiring/assessments/appeals'), L('asmt-integrity-reports', 'Integrity reports', '/yx/hiring/assessments/integrity-reports')),
             // AS-6 (PRC-19, answer 2019): marking for markers; fairness for test writers and results readers.

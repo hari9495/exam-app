@@ -102,6 +102,8 @@ const LATER_SUPPORT_EXCLUDED = [
   'id_reviews',
   // Proctoring part 4 (answer 3201): slots and the candidates' bookings.
   'assessment_slots', 'slot_bookings', 'test_centres', 'centre_invigilators', 'portal_sessions', 'slot_checkins',
+  // Proctoring part 6: the company's own proctor shifts and drive capacity plans.
+  'proctor_shifts', 'drive_capacity_plans',
   // T2-G 45 (answer 2744): where the company's scheduled export goes (its secret encrypted).
   'company_export_destinations',
   // T2-G 2903: the company's person tags and the tags on each person.

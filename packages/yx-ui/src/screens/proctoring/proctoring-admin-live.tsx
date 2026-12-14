@@ -17,7 +17,7 @@ import { PrcFrame } from './proctoring-shared';
 import type { LiveAuditEntry } from '../platform-a/audit-log-live';
 
 /** The company's proctoring settings on this page, by card (registry keys). */
-export const PROCTORING_SETTING_KEYS = ['asmt.proctor_mode', 'asmt.retention', 'asmt.bypass_who', 'asmt.offline_minutes', 'asmt.time_credit_cap', 'asmt.high_stakes', 'asmt.appeal_days', 'asmt.fairness_min_group'] as const;
+export const PROCTORING_SETTING_KEYS = ['asmt.proctor_mode', 'asmt.retention', 'asmt.bypass_who', 'asmt.offline_minutes', 'asmt.time_credit_cap', 'asmt.high_stakes', 'asmt.appeal_days', 'asmt.fairness_min_group', 'asmt.proctor_ratio'] as const;
 type Key = (typeof PROCTORING_SETTING_KEYS)[number];
 
 const MODES: { id: string; name: string; summary: string; records: string }[] = [
@@ -28,7 +28,7 @@ const MODES: { id: string; name: string; summary: string; records: string }[] = 
 
 const CARDS: { title: string; keys: Key[] }[] = [
   { title: 'Evidence and exceptions', keys: ['asmt.retention', 'asmt.bypass_who'] },
-  { title: 'During the test', keys: ['asmt.offline_minutes', 'asmt.time_credit_cap', 'asmt.high_stakes'] },
+  { title: 'During the test', keys: ['asmt.offline_minutes', 'asmt.time_credit_cap', 'asmt.high_stakes', 'asmt.proctor_ratio'] },
   { title: 'Integrity and fairness', keys: ['asmt.appeal_days', 'asmt.fairness_min_group'] },
 ];
 

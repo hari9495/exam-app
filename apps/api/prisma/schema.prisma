@@ -17263,6 +17263,8 @@ model AssessmentSlot {
   exam           Exam          @relation(fields: [examId], references: [id], onDelete: Cascade, map: "assessment_slots_exam_id_fkey")
   centre         TestCentre?   @relation(fields: [centreId], references: [id], onDelete: SetNull, map: "assessment_slots_centre_id_fkey")
   bookings       SlotBooking[]
+  /// Part 6: the company's own proctors rostered on this slot.
+  shifts         ProctorShift[]
 
   @@index([organizationId, startsAt], map: "assessment_slots_week_idx")
   @@index([examId, startsAt], map: "assessment_slots_exam_idx")
@@ -17355,4 +17357,37 @@ model SlotCheckin {
   booking        SlotBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade, map: "slot_checkins_booking_id_fkey")
 
   @@map("slot_checkins")
+}
+
+/// Proctoring part 6 (PRC-14): one of the company's own proctors on an online slot. Removed, never deleted (one live per
+/// slot and person, a partial unique index).
+model ProctorShift {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  slotId         String         @map("slot_id") @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  removedAt      DateTime?      @map("removed_at") @db.Timestamptz(3)
+  removedBy      String?        @map("removed_by") @db.Uuid
+  createdBy      String?        @map("created_by") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  slot           AssessmentSlot @relation(fields: [slotId], references: [id], onDelete: Cascade, map: "proctor_shifts_slot_id_fkey")
+
+  @@index([organizationId], map: "proctor_shifts_organization_id_idx")
+  @@map("proctor_shifts")
+}
+
+/// Proctoring part 6 (PRC-09, answer 3231): a drive's capacity plan. Waves are worked out from it; no approval.
+model DriveCapacityPlan {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  walkInGroupId  String   @unique(map: "drive_capacity_plans_walk_in_group_id_key") @map("walk_in_group_id") @db.Uuid
+  expected       Int
+  perWave        Int      @map("per_wave")
+  gapMinutes     Int      @map("gap_minutes")
+  firstWaveAt    DateTime @map("first_wave_at") @db.Timestamptz(3)
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId], map: "drive_capacity_plans_organization_id_idx")
+  @@map("drive_capacity_plans")
 }

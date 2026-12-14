@@ -1011,6 +1011,8 @@ export interface LiveCampusKit {
   onCopyLink: (url: string) => Promise<void>;
   /** W-022a: the drive's tests and sessions (a new drive starts here, so it is never a dead end). */
   plan?: LiveDrivePlan;
+  /** Proctoring part 6: opens the drive's capacity plan (waves and reserved capacity). */
+  onCapacityPlan?: () => void;
 }
 
 const VISIBILITY_WORDS: Record<CampusResultsVisibility, string> = { none: 'None', aggregate: 'Counts and pass rate', per_candidate: 'Each student’s result' };
@@ -1102,9 +1104,12 @@ export function LiveCampusKitScreen({ live, tab: asked }: { live: LiveCampusKit;
         description={`${live.drive.tests.length ? `Test: ${live.drive.tests.join(', ')}` : 'No test in this drive yet'} · public page ${live.registrationUrl}`}
         status={<Badge tone={live.drive.status === 'Live' ? 'success' : live.drive.status === 'Closed' ? 'neutral' : 'info'}>{live.drive.status}</Badge>}
         actions={
-          <Button loading={busy === 'copy'} onClick={() => void run('copy', () => live.onCopyLink(live.registrationUrl)).then((ok) => ok && done('Registration link copied'))}>
-            Copy registration link
-          </Button>
+          <>
+            {live.onCapacityPlan && <Button onClick={live.onCapacityPlan}>Capacity plan</Button>}
+            <Button loading={busy === 'copy'} onClick={() => void run('copy', () => live.onCopyLink(live.registrationUrl)).then((ok) => ok && done('Registration link copied'))}>
+              Copy registration link
+            </Button>
+          </>
         }
       />
       {error && !inst && !reg && (

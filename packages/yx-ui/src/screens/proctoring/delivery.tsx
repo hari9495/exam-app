@@ -22,12 +22,13 @@ import { formatDate } from '../../lib/format';
 import { matchesFilter, type FilterValue } from '../../lib/table';
 import { CandidateFrame, PrcFrame, type ViewState } from './proctoring-shared';
 import { CameraFrame, QrPlaceholder } from './proctoring-kit';
-import { planWaves, timeCredit } from './proctoring-logic';
+import { timeCredit } from './proctoring-logic';
 import { LiveCampusKitScreen, LiveCoordinatorPortalScreen, LiveInvitationsScreen, type LiveCampusKit, type LiveCoordinator, type LiveInvitations } from './delivery-live';
 import { DRIVES, NAMES, WEEK_DAYS, d, type AccommodationRow, type DriveRow, type InvitationRow, type SlotData } from './proctoring-data';
 import { LiveAccommodationQueueScreen, LiveConnectivityPanelScreen, type LiveAccommodationQueue, type LiveConnectivity } from './before-test-live';
 import { LiveSlotCalendarScreen, SlotTile, type LiveSlotCalendar } from './slots-live';
 import { LiveTestCentresScreen, type BoardSlot, type LiveCentre, type LiveTestCentres } from './centres-live';
+import { LiveCapacityPlanScreen, type LiveCapacityPlan } from './capacity-live';
 import { LiveInvigilatorPortalScreen, type LiveInvigilatorPortal } from './invigilator-live';
 
 const opt = (xs: string[]) => xs.map((x) => ({ value: x, label: x }));
@@ -298,68 +299,24 @@ function SampleSlotCalendar({ slots, defaultSlot = 's4', state = 'ready' }: Slot
 /* PRC-09 · Drive capacity planner                                     */
 /* ================================================================== */
 
-export function CapacityPlannerScreen({ expected = 3600, perWave = 1200, approved = false }: { expected?: number; perWave?: number; approved?: boolean }) {
-  // PRC-09
-  const [wave, setWave] = useState<number | null>(perWave);
-  const waves = planWaves(expected, wave || expected);
-  const capacity = 1500;
-  const over = waves.some((w) => w > capacity);
-  const checks = [
-    { label: 'Load test at planned concurrency: p95 answer save 410 ms (target ≤ 500 ms)', ok: true },
-    { label: 'Runtime pre-warmed for 3 Oct, 8:30 am – 6:00 pm', ok: approved },
-    { label: 'Proctor staffing: AI-only mode, reviewers booked for 5 days after', ok: true },
-    { label: `Every wave within ${capacity.toLocaleString('en-IN')} concurrent`, ok: !over },
-  ];
+/** PRC-09; with `live`, a drive's capacity plan (answer 3231: no approval, nothing blocked). */
+export function CapacityPlannerScreen(props: { expected?: number; perWave?: number; state?: ViewState } | { live: LiveCapacityPlan }) {
+  if ('live' in props) return <LiveCapacityPlanScreen live={props.live} />;
+  const { expected = 3600, perWave = 1200, state = 'ready' } = props;
   return (
-    <PrcFrame page="Capacity planner">
-      <PageHeader
-        title="Drive capacity plan"
-        description="Campus drive · Tamil Nadu 2026 · 3 Oct 2026. Drives over 1,000 candidates need an approved plan."
-        status={approved ? <Badge tone="success">Approved</Badge> : <Badge tone="warning">Draft</Badge>}
-        actions={
-          <Button variant="primary" disabled={over || approved}>
-            {approved ? 'Plan approved' : 'Submit plan for approval'}
-          </Button>
-        }
-      />
-      {over && <InlineAlert tone="danger" title="A wave is over capacity">Wave size {wave?.toLocaleString('en-IN')} is above the reserved {capacity.toLocaleString('en-IN')} concurrent. Use smaller waves or ask for more capacity.</InlineAlert>}
-      <div className="yx-prc-split">
-        <div className="yx-prc-stack">
-          <BarChart
-            title="Expected load vs capacity per wave"
-            description={`${expected.toLocaleString('en-IN')} expected candidates in ${waves.length} staggered waves, 90 minutes apart`}
-            categories={waves.map((_, i) => `Wave ${i + 1} · ${hourText(9 + Math.floor((i * 3) / 2))}`)}
-            series={[
-              { name: 'Candidates', values: waves },
-              { name: 'Reserved capacity', values: waves.map(() => capacity) },
-            ]}
-            valueLabels
-          />
-          <Card title="Go-live checklist">
-            <ul className="yx-prc-plain">
-              {checks.map((c) => (
-                <li key={c.label}>
-                  <span>{c.label}</span>
-                  <Badge tone={c.ok ? 'success' : 'warning'}>{c.ok ? 'Done' : 'Pending'}</Badge>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        </div>
-        <section className="yx-prc-box" aria-label="Plan settings">
-          <FormField label="Expected candidates">
-            <NumberField value={expected} onChange={() => {}} />
-          </FormField>
-          <FormField label="Candidates per wave" helper={`Platform target: 5,000 per drive, 20,000 at once across all companies`}>
-            <NumberField value={wave} onChange={setWave} min={100} />
-          </FormField>
-          <FormField label="Gap between waves">
-            <Select value="90" onChange={() => {}} options={[{ value: '60', label: '60 minutes' }, { value: '90', label: '90 minutes' }, { value: '120', label: '120 minutes' }]} />
-          </FormField>
-          <DescriptionList items={[{ label: 'Waves', value: waves.length }, { label: 'Largest wave', value: Math.max(...waves).toLocaleString('en-IN') }, { label: 'Reserved', value: `${capacity.toLocaleString('en-IN')} concurrent` }]} />
-        </section>
-      </div>
-    </PrcFrame>
+    <LiveCapacityPlanScreen
+      live={{
+        state: state === 'empty' ? 'ready' : state,
+        onRetry: () => {},
+        drive: { id: 'g1', name: 'Campus drive · Tamil Nadu 2026' },
+        plan: state === 'empty' ? null : { expected, perWave, gapMinutes: 90, firstWaveAt: '2026-10-03T09:00:00+05:30' },
+        limits: { threshold: 1000, waveCapacity: 1500 },
+        sessions: 0,
+        staffing: { slots: 4, short: 1 },
+        onSave: async () => {},
+        onCreateSessions: async () => 3,
+      }}
+    />
   );
 }
 

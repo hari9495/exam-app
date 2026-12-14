@@ -10,6 +10,8 @@ import YxProctoringActivityPage from './(app)/hiring/assessments/proctoring-acti
 import YxIdReviewPage from './(app)/hiring/assessments/id-review/page';
 import YxSlotCalendarPage from './(app)/hiring/assessments/slots/page';
 import YxTestCentresPage from './(app)/hiring/assessments/centres/page';
+import YxProctorPlannerPage from './(app)/hiring/assessments/proctor-planner/page';
+import YxDriveCapacityPage from './(app)/hiring/assessments/drives/[id]/capacity/page';
 import InvigilatorPortalPage from '../invigilate/[org]/page';
 import { useParams } from 'next/navigation';
 
@@ -42,6 +44,9 @@ beforeEach(() => {
     if (path.startsWith('/asmt/slots?from=')) return { from: path.slice(-10), tests: [{ id: 'e1', title: 'Campus aptitude 2026' }], slots: [{ id: 's1', examId: 'e1', test: 'Campus aptitude 2026', place: null, startsAt: `${path.slice(-10)}T03:30:00.000Z`, endsAt: `${path.slice(-10)}T05:00:00.000Z`, seats: 36, booked: 30 }] };
     if (path === '/asmt/centres') return { centres: [{ id: 'c1', name: 'Pune Hall', address: 'FC Road, Pune', rooms: 2, seats: 40, networkNotes: null, invigilators: [{ id: 'i1', name: 'Ravi Kumar', email: 'ravi@x.in' }] }] };
     if (path.startsWith('/asmt/centres/c1/board?day=')) return { centre: { id: 'c1' }, day: path.slice(-10), slots: BOARD };
+    if (path.startsWith('/asmt/proctor-planner?from=')) return { from: path.slice(-10), ratio: 12, proctors: [{ id: 'u1', name: 'Divya Menon' }, { id: 'u2', name: 'Karthik Rao' }], slots: [{ id: 's1', examId: 'e1', test: 'Java L2', startsAt: `${path.slice(-10)}T03:30:00.000Z`, endsAt: '2099-01-01T05:00:00.000Z', seats: 40, booked: 30, centre: null, needsProctors: true, need: 3, shifts: [{ id: 'x1', userId: 'u1', name: 'Divya Menon' }], missedStart: false }] };
+    if (path === '/asmt/drives/g1/capacity') return { drive: { id: 'g1', name: 'Campus TN' }, plan: { expected: 3600, perWave: 1200, gapMinutes: 90, firstWaveAt: '2030-12-20T03:30:00.000Z' }, limits: { threshold: 1000, waveCapacity: 1500 }, sessions: 0, staffing: { slots: 0, short: 0 } };
+    if (path === '/asmt/drives/g1/capacity/sessions') return { created: 3 };
     if (path === '/public/invigilator-portal/acme/verify') return { token: 'ptok', expiresAt: '2030-01-01T00:00:00.000Z' };
     if (path === '/public/invigilator-portal/acme/me') return { company: 'Acme', you: 'Ravi Kumar', centre: { name: 'Pune Hall', address: 'FC Road' }, day: '2026-12-10', slots: BOARD.map((b) => ({ ...b, endsAt: '2099-01-01T00:00:00.000Z' })) };
     if (path.startsWith('/payroll/audit?area=proctoring')) return { entries: [{ id: 'e1', at: '2026-12-09T05:30:00.000Z', action: 'asmt.evidence.viewed', sentence: 'Priya viewed the evidence of an attempt', entityType: 'attempt', entityId: 'a1', actor: 'Priya Sharma', actorRole: null, details: null }], next: null };
@@ -187,6 +192,61 @@ describe('Test centres page (part 5)', () => {
     });
     wrap(<YxTestCentresPage />);
     expect(await screen.findByText(/System Admin/)).toBeTruthy();
+  });
+});
+
+describe('Proctor planner page (part 6)', () => {
+  it('reads the week and puts a proctor on shift with POST', async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.test.manage']));
+    wrap(<YxProctorPlannerPage />);
+    expect(await screen.findByText('Short by 2')).toBeTruthy();
+    expect(api.mock.calls.some(([p]) => /^\/asmt\/proctor-planner\?from=\d{4}-\d{2}-\d{2}$/.test(p))).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: /^Staff Java L2/ }));
+    const dlg = await screen.findByRole('dialog');
+    await userEvent.click(within(dlg).getByRole('combobox'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Karthik Rao' }));
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Add to shift' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/asmt/proctor-planner/shifts', { method: 'POST', body: JSON.stringify({ slotId: 's1', userId: 'u2' }) }, 'tok'));
+  });
+
+  it('negative: a proctor may look but not add; a 403 says who grants access', async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.proctor']));
+    const { unmount } = wrap(<YxProctorPlannerPage />);
+    await screen.findByText('Short by 2');
+    expect(screen.queryByRole('button', { name: 'Add shift' })).toBeNull();
+    unmount();
+    api.mockImplementation(async () => {
+      throw Object.assign(new Error('Forbidden'), { status: 403 });
+    });
+    wrap(<YxProctorPlannerPage />);
+    expect(await screen.findByText(/System Admin/)).toBeTruthy();
+  });
+});
+
+describe('Drive capacity plan page (part 6)', () => {
+  it('saves the plan with PUT and creates sessions from the waves', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'g1' });
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.test.manage']));
+    wrap(<YxDriveCapacityPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Save plan' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/asmt/drives/g1/capacity', { method: 'PUT', body: JSON.stringify({ expected: 3600, perWave: 1200, gapMinutes: 90, firstWaveAt: '2030-12-20T09:00:00+05:30' }) }, 'tok'));
+    await userEvent.click(screen.getByRole('button', { name: 'Create sessions from waves' }));
+    expect(await screen.findByText('3 sessions created')).toBeTruthy();
+  });
+
+  it("negative: another company's drive (404) is not found; acting for someone has no Save", async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'g1' });
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['asmt.test.manage']));
+    (useAuth as jest.Mock).mockReturnValue({ accessToken: 'tok', impersonating: true, actingSuperAdmin: false });
+    const { unmount } = wrap(<YxDriveCapacityPage />);
+    await screen.findByText(/3,600 expected candidates/);
+    expect(screen.queryByRole('button', { name: 'Save plan' })).toBeNull();
+    unmount();
+    api.mockImplementation(async () => {
+      throw Object.assign(new Error('Not found'), { status: 404 });
+    });
+    wrap(<YxDriveCapacityPage />);
+    expect(await screen.findByText('This drive is not here.')).toBeTruthy();
   });
 });
 

@@ -3,6 +3,8 @@ import { Prisma } from '@prisma/client';
 import { AuditService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { EmailService } from '../../email/email.service';
 import { escapeHtml } from '../../notifications/notification-email-render';
+import { companySetting } from '../asmt-rules';
+import { RATIO_KEY, needFor, needsProctors } from '../planner/planner-rules';
 
 // Proctoring part 4 (answers 3197, 3201, 3202; proctoring-design.md §3.6, PRC-08): the company's slot calendar. A slot
 // is a test at a time, online or at a named place, with a number of seats. Seats are taken and given back only by
@@ -20,6 +22,8 @@ export interface SlotView {
   endsAt: string;
   seats: number;
   booked: number;
+  /** Part 6: an online, watched slot with fewer proctors on shift than its booked candidates need. */
+  shortOfProctors: boolean;
 }
 
 export interface SlotWeek {
@@ -68,21 +72,22 @@ export class SlotsService {
     const start = new Date(`${from}T00:00:00${IST}`);
     const end = new Date(start.getTime() + 7 * DAY_MS);
     return this.tenantPrisma.forTenant(ctx, async (tx) => {
-      const [slots, tests, centres] = await Promise.all([
+      const [slots, tests, centres, ratio] = await Promise.all([
         tx.assessmentSlot.findMany({
           where: { startsAt: { gte: start, lt: end }, cancelledAt: null },
           orderBy: { startsAt: 'asc' },
           take: 500,
-          select: { id: true, examId: true, place: true, centreId: true, startsAt: true, endsAt: true, seats: true, booked: true, exam: { select: { title: true } }, centre: { select: { name: true } } },
+          select: { id: true, examId: true, place: true, centreId: true, startsAt: true, endsAt: true, seats: true, booked: true, exam: { select: { title: true, enableAntiCheating: true } }, centre: { select: { name: true } }, _count: { select: { shifts: { where: { removedAt: null } } } } },
         }),
         tx.exam.findMany({ where: { status: { not: 'archived' } }, orderBy: { title: 'asc' }, take: 300, select: { id: true, title: true } }),
         tx.testCentre.findMany({ where: { archivedAt: null }, orderBy: { name: 'asc' }, take: 300, select: { id: true, name: true, seats: true } }),
+        companySetting(tx, ctx.organizationId as string, RATIO_KEY).then(Number),
       ]);
       return {
         from,
         tests,
         centres,
-        slots: slots.map((s) => ({ id: s.id, examId: s.examId, test: s.exam.title, place: s.centre?.name ?? s.place, centreId: s.centreId, startsAt: s.startsAt.toISOString(), endsAt: s.endsAt.toISOString(), seats: s.seats, booked: s.booked })),
+        slots: slots.map((s) => ({ id: s.id, examId: s.examId, test: s.exam.title, place: s.centre?.name ?? s.place, centreId: s.centreId, startsAt: s.startsAt.toISOString(), endsAt: s.endsAt.toISOString(), seats: s.seats, booked: s.booked, shortOfProctors: needsProctors({ centreId: s.centreId, proctored: s.exam.enableAntiCheating }) && s._count.shifts < needFor(s.booked, ratio) })),
       };
     });
   }

@@ -54,6 +54,8 @@ export interface LiveSlot {
   endsAt: string;
   seats: number;
   booked: number;
+  /** Proctoring part 6: an online, watched slot with fewer of the company's proctors on shift than it needs. */
+  shortOfProctors?: boolean;
 }
 
 export interface NewSlotInput {
@@ -195,7 +197,7 @@ export function LiveSlotCalendarScreen({ live }: { live: LiveSlotCalendar }) {
                 {live.slots
                   .filter((s) => slotDay(s.startsAt) === day)
                   .map((s) => (
-                    <SlotTile key={s.id} time={slotTime(s.startsAt)} where={where(s)} extra={manyTests ? s.test : undefined} seats={s.seats} booked={s.booked} selected={sel === s.id} onSelect={() => setSel(s.id)} />
+                    <SlotTile key={s.id} time={slotTime(s.startsAt)} where={where(s)} extra={manyTests ? s.test : undefined} seats={s.seats} booked={s.booked} shortOfProctors={s.shortOfProctors} selected={sel === s.id} onSelect={() => setSel(s.id)} />
                   ))}
               </div>
             ))}
@@ -213,6 +215,7 @@ export function LiveSlotCalendarScreen({ live }: { live: LiveSlotCalendar }) {
                   { label: 'Time', value: `${slotTime(slot.startsAt)} to ${slotTime(slot.endsAt)}` },
                 ]}
               />
+              {slot.shortOfProctors && <InlineAlert tone="danger">{`Not enough proctors for ${slot.booked} candidates. Add a proctor shift in the proctor planner.`}</InlineAlert>}
               {canChange && new Date(slot.endsAt).getTime() <= Date.now() && <p className="yx-prc-muted">This slot has ended, so it cannot change.</p>}
               {canChange && new Date(slot.endsAt).getTime() > Date.now() && (
                 <div className="yx-prc-row">

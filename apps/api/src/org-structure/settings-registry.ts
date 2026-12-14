@@ -111,6 +111,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Assessments AS-4a (PRC-26, Settings 6.5 defaults): how long a candidate keeps answering offline (answers kept on the
   // device), and the most time given back automatically for a lost connection in one attempt.
   'asmt.offline_minutes': { label: 'Tests: keep answering offline for up to (minutes)', scopes: ['tenant'], dated: false, values: ['0', '2', '5', '10', '15', '20', '30'], default: '5' },
+  // Proctoring part 6 (PRC-14, Q2): candidates one of the company's proctors watches in an online slot.
+  'asmt.proctor_ratio': { label: 'Tests: candidates per proctor in an online slot', scopes: ['tenant'], dated: false, values: ['5', '8', '10', '12', '15', '20', '25', '30'], default: '12' },
   'asmt.time_credit_cap': { label: 'Tests: automatic time credit cap (minutes per attempt)', scopes: ['tenant'], dated: false, values: ['0', '5', '10', '15', '20', '30'], default: '10' },
   // AS-3 (answer 2013, PRC-32): a candidate may use an earlier result on the same test within this many months (0: never).
   'asmt.result_reuse_months': { label: 'Tests: an earlier result may be used again for (months; 0 = never)', scopes: ['tenant'], dated: false, values: ['0', '3', '6', '12'], default: '6', labels: { '0': 'Never', '3': '3 months', '6': '6 months', '12': '12 months' } },
