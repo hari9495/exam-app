@@ -21,3 +21,19 @@ Account: friend's StromBay Zoho One. Read only: settings pages. Documents, templ
 | **One-time code by SMS as well as email** | **No** | OTP delivered by email only (letters.service:1179) |
 | **More than one person signing in order** (e.g. employee, then a witness or the manager) | **No** | one acceptor per letter |
 | Blockchain / long-term archival time stamps | Not needed | DSC-signed PDF and verify page already prove the letter |
+
+## Second pass: test draft (15 Dec 2026, founder OK'd draft-and-delete)
+Uploaded a made-up one-line text file as "YX-test-letter-delete-me", added the account owner as the only recipient, opened every step up to the field screen, never pressed Send, then moved the draft to Trash and deleted it permanently (only that row ticked each time; afterwards it is in neither list). The friend's other drafts and trash were not opened.
+- **Send form**: documents (PDF, Word, images, spreadsheets, text), document name, recipients with **send in order** (numbered), "add me", **bulk recipients** (one copy per person from a list).
+- **Recipient roles**: needs to sign, **in-person signer**, **signs with witness**, manages recipients, **approver**, receives a copy. Delivery by email (or SMS / WhatsApp when set up). Per recipient: private note, authentication type, language, signature providers (Zoho Sign, eMudhra, Aadhaar eSign, and foreign ones).
+- **Advanced settings**: brand, **days to complete** (default 5 here), **agreement valid until** (an end date for the signed document; a report lists agreements about to expire), document type, folder, description, note to all recipients.
+- **Field screen**: "prefill by you" (sender fills fields first) and per-recipient fields: signature, initials, **company stamp**, image, company, full name, email, sign date, date, text, split text, job title, checkbox, dropdown, radio, checkbox group, payment, attachment, formula; custom fields.
+
+## Code check, second pass
+| Zoho item | YukthiX | Evidence |
+|---|---|---|
+| One letter to many people | Yes | bulk letters / offers (offers/offer-batch.service.ts) |
+| Sender fills fields before sending | Yes | letter fields filled from the record (documents/letters/fields.ts) |
+| Contract end reminders | Yes | lifecycle exit-extras contract-end reminders |
+| In-person signing, witness, approver roles | No; approver exists as letter approval by the entity's signatory (P03) | letters.service issue flow |
+| Payment and formula fields | Not needed for HR letters | |
