@@ -15,7 +15,12 @@ test('a review template can be activated only when its weights reach 100', async
   const starters = page.getByRole('button', { name: 'Use the starters' });
   const list = page.getByRole('table', { name: 'Review templates' });
   await expect(starters.or(list).first()).toBeVisible({ timeout: 30_000 });
-  if (await starters.isVisible()) await starters.click();
+  if (await starters.isVisible()) {
+    await starters.click();
+    // The (empty) lists show at once; wait for the copied scale, or a new template opens with no scale yet and Save
+    // draft only flags "Choose a rating scale" until the scale arrives (local run: the click was lost that way).
+    await expect(page.getByRole('table', { name: 'Rating scales' }).getByRole('row', { name: /Five-point scale/ })).toBeVisible({ timeout: 30_000 });
+  }
   await expect(list).toBeVisible({ timeout: 30_000 });
 
   await page.getByRole('button', { name: 'Add a template' }).click();

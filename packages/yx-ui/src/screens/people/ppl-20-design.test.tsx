@@ -64,3 +64,23 @@ describe('PPL-20 HR view by leaver (live)', () => {
     expect(screen.getByText('2 of 2 sign-offs open. Finance is blocked: Unclaimed advance')).toBeInTheDocument();
   });
 });
+
+// Page fit (1278 x 635, e2e page-fit as admin): the header, filters and open-count notice stay put; the table scrolls inside.
+describe('PPL-20 Clearance fits the laptop (FillPage)', () => {
+  it('puts the header and filters outside, and the sign-offs table inside, one scrolling region', () => {
+    const { container } = render(<ClearanceSignoffs live={{ state: 'ready', onRetry: vi.fn(), rows: [], hrRows: HR_ROWS, onSignOff: vi.fn(), onOpenExit: vi.fn() }} />);
+    const body = screen.getByRole('region', { name: 'Sign-offs' });
+    expect(body.closest('.yx-fill')).not.toBeNull();
+    expect(within(body).getByRole('table', { name: /Clearance sign-offs/ })).toBeInTheDocument();
+    expect(within(body).queryByRole('heading', { level: 1 })).toBeNull();
+    expect(within(body).queryByRole('radiogroup')).toBeNull();
+    expect(container.querySelector('.yx-fill')!.querySelector('h1')).not.toBeNull();
+  });
+
+  it('negative: a load error shows the retry inside the region and no table', () => {
+    render(<ClearanceSignoffs live={{ state: 'error', onRetry: vi.fn(), rows: [], onSignOff: vi.fn() }} />);
+    const body = screen.getByRole('region', { name: 'Sign-offs' });
+    expect(within(body).getByText("We couldn't load the sign-offs")).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+});
