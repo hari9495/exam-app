@@ -335,3 +335,94 @@ View only. Nothing saved; no appraisal cycle created (stopped at the "Create" st
 ## Operations
 - Methods per designation, department, location: KRA, competency, skill set, review questions, summary.
 - Appraisal: appraisal cycles, **salary hike cycle** (separate), **review extension**; create a cycle from a template or from scratch choosing self / multi-rater / manager review and post-steps normalisation and salary hike. Import and export.
+
+## Part 5 YukthiX code check
+
+Read-only, 14 Dec 2026, in `C:\D-drive\exam-app-org` (no build, tests or browser). Paths: `API` = apps/api/src, bare file names = API/performance, `REG` = API/org-structure/settings-registry.ts, `SCH` = apps/api/prisma/schema.prisma, `KIT` = packages/yx-ui/src. Bullets that bundle several features are split into rows. Note: REG line numbers in the functional review and matrix are about 3 lines off today (e.g. `perf.goal.approval` is now REG:317, not 314).
+
+| # | Zoho item | YukthiX | Evidence | Already decided |
+|---|---|---|---|---|
+| **Configuration** | | | | |
+| 1 | Primary methods: KRA, goals, goals linked under KRAs; plus feedback, skills, competency, summary questions | Yes | OKR and KPI goals dto.ts:307; a goal links to a parent SCH:11329, cascade goals.controller.ts:150; review sections goals / competencies / values / questions / overall perf-rules.ts:6 | |
+| 2 | KRA access: view, add, edit, delete for self and reporting-to | Yes | owner, manager chain and HR goals.service.ts:252-280 (scope check :265) | |
+| 3 | Approval when an employee adds a KRA | Yes | `perf.goal.approval` manager / none REG:317; submit goals.service.ts:634-646 | |
+| 4 | KRA weight limits (not over 100 / exactly 100), weight range, sort by weight | Partial | goal weights kept and the total shown as "X of 100" goals.service.ts:280, 640-643, but never enforced; review section weights must add to 100 perf-rules.ts:74-75 | |
+| 5 | Goals: SMART, weights | Partial | weights yes (SCH `Goal.weight`); no SMART check | AI goal suggestions 3291 (off) |
+| 6 | Extra goal access through employee look-up fields | No | access is the fixed chain rule only (row 2) | |
+| 7 | Goal archiving (own or all) | Partial | drop a goal goals.service.ts:679; close a goal period :197; no archive list | |
+| 8 | Feedback to anyone in the department or company; request feedback from anyone | Yes | "any colleague" feedback.service.ts:13; give feedback.controller.ts:84, requests :103-114 | |
+| 9 | Peer-to-peer only (not upward) or 360 | Partial | quick feedback goes to anyone; 360 has peer / report / other peer-rules.ts:4; no company rule to stop upward feedback | |
+| 10 | Anonymous feedback | Partial | anonymous only inside 360, groups of 3+ peer-rules.ts:44-48, REG:320; quick feedback is always named feedback.service.ts:13 | not decided |
+| 11 | Feedback categories (positive, negative, training, observation, reward) | Partial | two kinds only: praise, suggestion dto.ts:446-447 | |
+| 12 | Skill permissions; approval for tagging and level upgrades | Yes | person adds, manager confirms API/learning/learning-skills.service.ts:196, 161; manager assesses learning.controller.ts:545-549; all audited | 2673 |
+| 13 | Mandatory document and reason for a skill level upgrade | Partial | optional 200-character note learning.controller.ts:177-181; a manager's assessment takes no reason learning-skills.service.ts:175 | |
+| 14 | Skill matrix and who can see it | Yes | team matrix learning.controller.ts:521, person :540 (person, manager chain, L&D) | 2671 |
+| 15 | Skill levels with colours | Yes | levels 1-5 learning.controller.ts:174, 179; competency levels starters.ts:97 | |
+| 16 | Skill weights; potential worked out from skills, feeding the 9-box | No | potential is set by hand with a reason calibration.service.ts:226-238, from the manager's proposal (SCH `Review.proposedPotential`) | |
+| 17 | Competency weights (not over 100 %) | No | role map holds an expected level only SCH:11296 | kept as is (2880) |
+| 18 | Salary link to compensation | Yes | comp cycle built from released reviews comp.service.ts:23-27; routes comp.controller.ts:52-122 | |
+| 19 | Appraisal templates (yearly with hike, with multi-rater, with review) | Yes | starters starters.ts:42, from-starter setup.controller.ts:18; versioned templates :49-86. Ratings in whole or half points perf-rules.ts:12 (not one decimal) | |
+| 20 | Order of sections | Yes | `ReviewTemplateSection.seq` SCH:11226 | |
+| 21 | Employee feedback on the appraisal, with automatic reopen | Partial | acknowledge with comment reviews.controller.ts:176, disagree :189, escalated dispute b3.controller.ts:87-147; reopen is by HR with a reason reviews.service.ts:946, never automatic | |
+| 22 | Hike as % or amount | Partial | % only review-dto.ts:457-461; amount is worked out comp-rules.ts:50-53 | |
+| 23 | Multi-rater types; "disable decline rating" | Yes | peer / report / other; manager approves or declines nominations peer.service.ts:207-228 | Q4 |
+| 24 | Normalisation with a mandatory reason | Yes | reason required calibration-rules.ts:73-79; `CalibrationChange` SCH:11827; facilitators only (`perf.calibration.facilitate`) | |
+| 25 | Employee may decline the normalised result | Partial | disagree within 15 days of release REG:319 and dispute; not tied to the calibration change, and the person is not told a change was made | |
+| 26 | Hide self review from the reviewer until … | Yes | `perf.self_review.visible_to_manager` REG:318 | |
+| 27 | Final reviewer can close the review early | No | optional stages and send back reviews.controller.ts:163 exist; no early close | |
+| 28 | Reviewers cannot also be multi-raters | Yes | nominees are never the employee or their manager peer.service.ts:14-15 | |
+| 29 | Exclude people on notice or probation | No | eligibility has only cut-off months, leavers whose exit date has passed, and protected leave review-rules.ts:9-15, 50-59; a person serving notice is reviewed | |
+| 30 | Hide multi-rater status from employees | Yes | no response carries its author peer.service.ts:16-19 | |
+| 31 | Supporting documents when rating goals | No | `ReviewEntry` holds answers only SCH:11607; check-ins hold a note | |
+| 32 | Module ratings in mail merge | No | letters come only from comp apply comp.service.ts:648 | |
+| 33 | Appraisal cycle built from continuous-review scores | No | | |
+| 34 | LMS courses in the cycle; reviewer suggests courses | Partial | a training need with source "review" is raised by hand learning.controller.ts:195 | idea C (Q8) |
+| 35 | Attendance and leave figures on the review page | No | leave is read only for protected-leave eligibility reviews.service.ts:223 | |
+| 36 | Continuous review (monthly, window, self first, 0-5 ratings) | Partial | goal check-ins with confidence (SCH `GoalCheckin`), reminder REG:378; quarterly cycles review-dto.ts:55; no rated monthly review | |
+| 37 | Reports: admin-only export, extra employee fields | Partial | CSV behind `perf.report.view` calibration.controller.ts:85-91; fixed columns | |
+| 38 | 9-box box names editable | No | names fixed in KIT/screens/growth/growth-logic.ts:197-203 | |
+| 39 | Rename terms (KRA, goals, 360, hike) | No | no label setting | |
+| 40 | E-signature for appraisal letters | Partial | comp letters are DSC-signed comp.service.ts:14, API/documents/letters/letters.service.ts:14; the review itself is acknowledged, not signed | |
+| **Extend, automation, permissions** | | | | |
+| 41 | Custom fields and buttons on performance forms | No | custom fields exist (SCH:1954) but nothing in API/performance uses them | |
+| 42 | Notifications (self, appraisal, skills, feedback, goals; reviewer digest; reviewer changed) | Partial | stage due, released, feedback requested and received, nominations, hand-overs, goal check-in due (reviews.service.ts:89, feedback.service.ts:103, goals.service.ts:796, handovers.service.ts); no per-reviewer digest | |
+| 43 | Performance admins limited; normalisation managers | Yes | `perf.*` keys REG:54; `perf.calibration.facilitate` calibration.controller.ts | |
+| 44 | Only selected admins can delete appraisal cycles | No | cycles cannot be deleted by anyone (no delete route in reviews.controller.ts:26-232) | |
+| 45 | Record permissions per role (none / mine / reportees / all) | Yes | scope engine API/access/scope.ts, used in goals.service.ts:265 | |
+| 46 | Field permissions on goals per role | No | | |
+| **Operations** | | | | |
+| 47 | Methods per designation, department, location | Partial | goal templates by department or designation (SCH `GoalTemplate`), competencies by designation (SCH:11296), cycle population; nothing by location | 2844 |
+| 48 | Appraisal cycles, separate salary hike cycle, review extension | Yes | cycles reviews.controller.ts:44-110, extend :103; comp cycles comp.controller.ts:52-122 | |
+| 49 | Create a cycle from a template or from scratch, with calibration and hike after | Yes | cycle templates reviews.controller.ts:32; calibration plan in the wizard SCH:11536; comp cycle linked to the review cycle | |
+| 50 | Import and export | Partial | goal CSV (KPI only) goals.controller.ts:100, competency import setup.controller.ts:100, CSV reports; no import of past ratings | 2881, 3293; B10 |
+
+Totals (50 rows): Yes 19, Partial 17, No 14.
+
+### Worth adding (new, not already decided)
+Each one gets a default and an HR setting per company; off by default where it changes behaviour.
+1. Goal weight rule: `perf.goal.weight_rule` none / at most 100 / exactly 100, checked when goals are sent to the manager. Default none (as today).
+2. Anonymous quick feedback: `perf.feedback.anonymous` off by default. When on, nobody sees the author (not the person, the manager or HR). Show the week, not the time. Hold it until the person has 3+ givers in the period. The author can be revealed only through the existing audited reveal (reason, admins told). No other export or report carries the author.
+3. Feedback categories: `perf.feedback.kinds`, a company list. Default praise and suggestion (as today).
+4. Leave out people on notice or on probation from a cycle: two cycle eligibility switches, with company defaults `perf.cycle.exclude_notice` and `perf.cycle.exclude_probation`. Default off. Each person left out shows in the eligibility list with the rule, and HR can still override with a reason (as today).
+5. Reason, and an optional file, for a skill level raise: `learning.skill.raise_evidence` off / reason / reason and file. Default off. Audited.
+6. Tell the person when calibration changed their rating: `perf.calibration.tell_employee` off / on. When on, the released review shows "changed in calibration" with the facilitator's reason, and the existing disagreement and dispute route applies. Default off. The reason and audit trail stay as they are.
+7. Supporting files on goal check-ins and on the self review's goal answers: `perf.review.attachments` off / on. Default off.
+8. One daily email per reviewer listing every review waiting for them: `perf.notify.reviewer_digest`. Default off (separate emails, as today).
+9. Hike as an amount: the manager may type an amount and it turns into a % against the matrix cell. `perf.comp.entry` pct / pct or amount. Default pct.
+10. Company names for the 9-box boxes: `perf.nine_box.labels`. Default today's names.
+11. Company names for "Goals" ("KRA", "Objectives"), "360" and "Hike": `perf.terms`. Default today's words.
+
+### Skip
+- Attendance and leave figures on the review page: leave includes maternity and other protected leave, which must never lower a rating. Showing it to reviewers invites that bias.
+- Potential worked out from skill levels, and skill weights: potential stays a person's call with a reason (calibration.service.ts:226-238). A formula would hide why someone sits in a box.
+- Automatic reopen from the employee's feedback: a reopen changes a rating, so it stays HR's decision with a reason. Disagreement and dispute already cover the employee's side.
+- Competency weights: already decided to keep them without weights (2880).
+- Final reviewer closes early: send back, extend and HR reopen cover it, and an early close skips people who are owed a say.
+- Continuous rated monthly reviews, and cycles built from those scores: check-ins plus quarterly cycles cover it, and a second rating stream would double the work for managers.
+- Peer-only (no upward) feedback rule: 360 already handles report-to-manager feedback anonymously. Blocking upward feedback cuts the most useful signal.
+- Look-up-field access, field permissions on goals, custom fields and buttons on performance forms: goals hold few fields and the role scope already limits who sees them.
+- "Only selected admins delete cycles": cycles cannot be deleted at all, which is safer.
+- Module ratings in mail merge, extra employee fields in exports, methods by location: low value; cycle population and templates by department or designation cover the real need.
+- LMS course suggestions from the reviewer: already listed as idea C (Q8, learning from review gaps).
+- E-signature on appraisal letters: comp letters are already DSC-signed, and the review has acknowledgement.
+- Data and law items (POSH reassignment, retention, PIP exit checks, outcomes by group, AI help, Slack and Teams, goal progress import): already decided in 3287-3293.
