@@ -218,3 +218,20 @@ Counts: 90 rows. Yes 50, Partial 28, No 12. EPF, ESI and bonus maths were read l
 - Reimbursements: year-to-date per component: eligible, paid, approved unpaid, pending, **unclaimed** (unclaimed becomes fully taxable per a company setting "unclaimed reimbursement handling"; **LTA unclaimed can carry forward to the end of the 4-year block**).
 - Investments: IT declaration and proofs per year; HR can submit on the employee's behalf.
 - Payslips and TDS sheets per year; Form 16 per employee.
+
+## Fifth pass: a demo pay run (15 Dec 2026, founder's own demo org, founder OK'd; run made, approved, rejected, recalled and deleted)
+- **Before the first run** Zoho blocks pay runs until the 8-step setup is done: company PAN (entered by the founder), statutory components (can be "marked as completed" with EPF/ESI off), and **Zoho Books link** (bank account to pay from, payments recorded one by one or grouped, journal on accrual or cash basis, journal posted as **draft or published**, account mapping per pay component). Linked with draft journals at the founder's choice.
+- **Draft run (preview)**: banner "**overdue by N days: salaries must be credited by the 7th**"; **pending tasks** ("3 employees' PAN not found"); period and base days, payroll cost, total net pay, pay day, taxes / benefits / donations totals. Tabs: employee summary (paid days, gross, deductions, taxes, benefits, reimbursements, net), taxes and deductions (employer vs employee, per PT state), **overall insights** (active / paid / skipped / new joiners skipped / withheld / released / LOP reversed counts, statutory summary, payment-mode summary, component-wise totals). Import / export of inputs.
+- **Per person in a draft**: open the pay detail and **add LOP days or an earning inline**; menu: TDS sheet, **withhold salary**, **skip from this payroll**, revise salary, start exit, view employee.
+- **Approve dialog**: after approval employees cannot claim reimbursements or change tax declarations for the month; tick **"post journal entries"** (unticked here, nothing posted).
+- **Approved run**: status Payment due; per person payslip, TDS sheet, payment mode, payment status; **Record payment** (date, paid-through account, count per mode, send payslip emails; payslips show in the portal once payment is recorded): opened and cancelled. Menu: **reject approval (reason required)** → rejected; **edit pay run** → back to draft (pulls latest employee changes); draft menu: **delete pay run**.
+
+## Code check (15 Dec 2026)
+| Zoho item | YukthiX | Evidence |
+|---|---|---|
+| Missing-PAN warning on the run | Yes | payroll/runs.service.ts:483 (pan_missing, warn) |
+| Withhold salary / skip from run | Yes | payroll/inputs.service.ts holds, runs.service.ts exclude |
+| Reopen / void a run with reason | Yes | runs.service.ts 'reopened', payroll-5c.controller.ts void |
+| Accounting journal export | Yes | payroll/exchange-files.service.ts, costing |
+| Payslip release after payment | Yes | payroll/payout.service.ts, pay-dates.ts |
+| **Wage payment deadline warning on a regular run** | **No** | wagesDueBy exists only for exits (lifecycle/exit-rules.ts:105) |
