@@ -11,8 +11,9 @@ import { payOn } from '../payroll/fnf.service';
 import { entitiesFor, payViewer, withPayScope } from '../payroll/pay-access';
 import { DayEngine } from './day-engine.service';
 import { LeaveService } from './leave.service';
-import { Facts, LeaveRules, asDate, companySetting, dateOf, factsOn, grantCovers, hasBalance, holidaysFor, hrApprovers, num, rulesFor, leaveYearFor, settingOn, todayIn, visibleSql, type TimeKey } from './time-core';
+import { Facts, LeaveRules, absenceDates, asDate, factoriesActOn, companySetting, dateOf, factsOn, grantCovers, hasBalance, holidaysFor, hrApprovers, num, rulesFor, leaveYearFor, settingOn, todayIn, visibleSql, type TimeKey } from './time-core';
 import { addDays, daysBetween, isWeeklyOff, leaveYearOf } from './time-maths';
+import { bradfordScore, encashByLaw } from './time-rules';
 import { cloneToYear, holidayCompOffDue, recountedDay, templateRows } from './holiday-rules';
 import { ScheduleBook, lockedDates } from './schedule';
 import { BLOCK_DATE_EXEMPT, blockWindowProblem, rosterCompOffDays, CompOffCredit, compOffExpiries, compOffUseBy, dailyPay, encashAmount, encashMax, encashTerms, encashWindowOpen, longestRun, toCsv } from './leave-rules';
@@ -271,7 +272,10 @@ export class LeaveV2Service implements OnModuleInit {
     const employmentId = await this.employmentOf(tx, org, f.employeeId, today);
     const pay = employmentId ? await payOn(tx, org, employmentId, today) : null;
     const monthly = pay ? Number(basis === 'gross' ? pay.gross : pay.gratuityWage) : 0;
-    const encashable = (await tx.leaveType.findMany({ where: { organizationId: org, active: true } })).filter((t) => hasBalance(t.kind) && (t.rules as unknown as LeaveRules).encashable);
+    const month = Number(today.slice(5, 7));
+    // A3: the OSH Code lets a covered worker cash in earned leave at the end of the calendar year, window or not.
+    const byLaw = encashByLaw(await settingOn(tx, c, 'leave.earned_law', f, today), (await factoriesActOn(tx, c, f, today)).covered, month);
+    const encashable = (await tx.leaveType.findMany({ where: { organizationId: org, active: true } })).filter((t) => hasBalance(t.kind) && ((t.rules as unknown as LeaveRules).encashable || (byLaw && t.kind === 'earned')));
     const balances = await this.leave.balancesIn(tx, c, f, today);
     const done = await tx.leaveEncashment.groupBy({ by: ['leaveTypeId'], where: { organizationId: org, employeeId: f.employeeId, status: 'approved', createdAt: { gte: asDate(year.start) } }, _sum: { days: true } });
     const types = encashable.map((t) => {
@@ -282,8 +286,7 @@ export class LeaveV2Service implements OnModuleInit {
       const terms = encashTerms(t.rules as unknown as LeaveRules, { maxPerYear, minLeft, divisor });
       return { leaveTypeId: t.id, name: t.name, balance: b?.balance ?? 0, pending: b?.pending ?? 0, available, encashedThisYear, ...terms, max: encashMax({ available, maxPerYear: terms.maxPerYear, minLeft: terms.minLeft, encashedThisYear }) };
     }).filter((t) => balances.some((b) => b.leaveTypeId === t.leaveTypeId));
-    const month = Number(today.slice(5, 7));
-    return { window, open: encashWindowOpen(window, month), maxPerYear, minLeft, divisor, basis, monthly: monthly || null, dailyRate: monthly ? encashAmount(monthly, divisor, 1).dailyRate : null, types, employmentId, legalEntityId: f.legalEntityId, year };
+    return { window, open: encashWindowOpen(window, month) || (byLaw && types.length > 0), byLaw, maxPerYear, minLeft, divisor, basis, monthly: monthly || null, dailyRate: monthly ? encashAmount(monthly, divisor, 1).dailyRate : null, types, employmentId, legalEntityId: f.legalEntityId, year };
   }
 
   private encashView(x: EncashRow) {
@@ -784,6 +787,16 @@ export class LeaveV2Service implements OnModuleInit {
           JOIN leave_types t ON t.organization_id = r.organization_id AND t.id = r.leave_type_id AND t.kind = 'lop' WHERE d.organization_id = e.organization_id AND d.employee_id = e.id AND d.active AND d.leave_on BETWEEN ${from}::date AND ${to}::date))`;
       return { report: q.report, month, types, total, rows: rows.map((r) => ({ ...r, days: r.lopLeave + r.absent })) };
     }
+    if (q.report === 'bradford') {
+      // Answer 3299 (a): off by default; a warning to look into, never a penalty.
+      if ((await this.tenantSetting(tx, c, 'leave.bradford')) !== 'on') throw new ConflictException('The absence score is off. HR can turn it on in Settings, Leave.');
+      const warnAt = Number(await this.tenantSetting(tx, c, 'leave.bradford.warn_at'));
+      const base = await tx.$queryRaw<{ employeeId: string; name: string; code: string | null; location: string | null; department: string | null }[]>`
+        SELECT e.id::text AS "employeeId", ${name('e')} AS name, m.employee_code::text AS code, lo.name AS location, de.name AS department ${people} LIMIT 10000`;
+      const dates = await absenceDates(tx, org, base.map((b) => b.employeeId), addDays(today, -364), today);
+      const all = base.map((b) => ({ ...b, ...bradfordScore(dates.get(b.employeeId) ?? []) })).filter((r) => r.score > 0).map((r) => ({ ...r, over: r.score >= warnAt })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+      return { report: q.report, types, total: all.length, warnAt, rows: all.slice(offset, offset + size) };
+    }
     if (q.report === 'liability') return this.liabilityRows(tx, c, people, types.filter((t) => t.hasBalance && t.encashable), size, offset, today, pay);
     // Balances, negatives and leave taken: one row per person, a column per leave type.
     const negative = q.report === 'negative' ? Prisma.sql`AND EXISTS (SELECT 1 FROM leave_ledger l WHERE l.organization_id = e.organization_id AND l.employee_id = e.id GROUP BY l.leave_type_id HAVING sum(l.days) < 0)` : Prisma.empty;
@@ -880,7 +893,7 @@ export class LeaveV2Service implements OnModuleInit {
         locations: (await tx.location.findMany({ where: org, select: { id: true, name: true }, orderBy: { name: 'asc' } })).map((x) => ({ id: x.id, name: String(x.name) })),
         departments: (await tx.department.findMany({ where: org, select: { id: true, name: true }, orderBy: { name: 'asc' } })).map((x) => ({ id: x.id, name: String(x.name) })),
       };
-      return { ...out, filters, page: q.page ?? 1, pageSize: q.pageSize ?? 50 };
+      return { ...out, filters, page: q.page ?? 1, pageSize: q.pageSize ?? 50, bradfordOn: (await this.tenantSetting(tx, c, 'leave.bradford')) === 'on' };
     }, false, reportKeys(q));
   }
 
@@ -895,6 +908,7 @@ export class LeaveV2Service implements OnModuleInit {
       let lines: (string | number | null)[][];
       if (out.report === 'liability') lines = liabilityCsv(out as Liability);
       else if (out.report === 'ledger') lines = [[...head, 'Date', 'Leave', 'Change', 'Reason'], ...(out.rows as { name: string; code: string | null; on: string; type: string; days: number; reason: string }[]).map((r) => [r.name, r.code, r.on, r.type, r.days, r.reason])];
+      else if (out.report === 'bradford') lines = [[...head, 'Location', 'Department', 'Spells', 'Days', 'Absence score'], ...(out.rows as { name: string; code: string | null; location: string | null; department: string | null; spells: number; days: number; score: number }[]).map((r) => [r.name, r.code, r.location, r.department, r.spells, r.days, r.score])];
       else if (out.report === 'lop') lines = [[...head, 'Location', 'Department', 'Unpaid leave days', 'Absent days', 'Total unpaid days'], ...(out.rows as { name: string; code: string | null; location: string | null; department: string | null; lopLeave: number; absent: number; days: number }[]).map((r) => [r.name, r.code, r.location, r.department, r.lopLeave, r.absent, r.days])];
       else lines = [[...head, 'Location', 'Department', ...out.types.map((t) => t.name)], ...(out.rows as { name: string; code: string | null; location: string | null; department: string | null; values: Record<string, number> }[]).map((r) => [r.name, r.code, r.location, r.department, ...out.types.map((t) => r.values[t.id] ?? 0)])];
       await audit(tx, c, 'leave.report.exported', 'leave_report', c.organizationId, { report: q.report, rows: out.total, ...(out.report === 'liability' ? { pay: (out as Liability).money } : {}), filters: { entityId: q.entityId ?? null, locationId: q.locationId ?? null, departmentId: q.departmentId ?? null, month: q.month ?? null } });

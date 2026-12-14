@@ -132,6 +132,9 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Crediting and absence', key: 'leave.joiner_cutoff_day', synonyms: ['joiner', 'new joiner', 'pro-rata', 'pro rata'] },
       { section: 'Crediting and absence', key: 'leave.absent_to_leave', synonyms: ['absent', 'loss of pay', 'lop', 'auto deduct'] },
       { section: 'Crediting and absence', key: 'leave.deduct_order', synonyms: ['deduct order'] },
+      // Answer 3299 (a): off by default; a report and a warning, never a penalty.
+      { section: 'Absence score', key: 'leave.bradford', synonyms: ['bradford', 'absence score', 'absenteeism'] },
+      { section: 'Absence score', key: 'leave.bradford.warn_at', synonyms: ['bradford'] },
       // Tier 3 item 88: the team's average beside one's own on My attendance and My leave.
       { section: 'What people see', key: 'leave.team_compare', synonyms: ['team average', 'me vs team', 'compare'] },
       { section: 'Year end', key: 'leave.encashment.window', synonyms: ['encashment', 'cash in'] },

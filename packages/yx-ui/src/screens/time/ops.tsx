@@ -2239,6 +2239,7 @@ const REPORT_OPTIONS: { value: LeaveReportKind; label: string }[] = [
   { value: 'lop', label: 'Unpaid leave (LOP) to payroll' },
   { value: 'negative', label: 'Negative balances' },
   { value: 'liability', label: 'Leave liability' },
+  { value: 'bradford', label: 'Absence score (Bradford)' },
 ];
 const BASIS_TEXT: Record<string, string> = { basic_da: 'Basic + DA', gross: 'Gross pay' };
 const divisorText = (d: string) => (d === 'calendar' ? 'the days in the month' : d);
@@ -2290,6 +2291,14 @@ function LiveLeaveReports({ live }: { live: LiveLeaveReports }) {
           { key: 'days', header: 'Change', type: 'number', width: 96, value: (x) => x.days, render: (x) => ((x.days ?? 0) > 0 ? `+${x.days}` : String(x.days)) },
           { key: 'reason', header: 'Reason', value: (x) => x.reason, optional: true },
         ]
+      : q.report === 'bradford'
+        ? [
+            person,
+            { key: 'department', header: 'Department', value: (x) => x.department, optional: true },
+            { key: 'spells', header: 'Spells', type: 'number', width: 96, value: (x) => x.spells },
+            { key: 'days', header: 'Days', type: 'number', width: 96, value: (x) => x.days },
+            { key: 'score', header: 'Absence score', type: 'number', width: 140, value: (x) => x.score, render: (x) => (x.over ? <Badge tone="warning">{String(x.score)}</Badge> : x.score) },
+          ]
       : q.report === 'lop'
         ? [
             person,
@@ -2316,7 +2325,7 @@ function LiveLeaveReports({ live }: { live: LiveLeaveReports }) {
         description={q.report === 'ledger' || q.report === 'lop' ? months.find((m) => m.value === (q.month ?? months[0]!.value))?.label : q.report === 'liability' ? 'Unused leave that can be cashed in, as of today' : 'Balances as of today · leave taken in this leave year'}
         actions={
           <div className="yx-tim-row">
-            <div className="yx-tim-picker"><Select aria-label="Report" value={q.report} onChange={(v) => v && set({ report: v as LeaveReportKind })} options={REPORT_OPTIONS.filter((o) => !live.reports || live.reports.includes(o.value))} /></div>
+            <div className="yx-tim-picker"><Select aria-label="Report" value={q.report} onChange={(v) => v && set({ report: v as LeaveReportKind })} options={REPORT_OPTIONS.filter((o) => (!live.reports || live.reports.includes(o.value)) && (o.value !== 'bradford' || d?.bradfordOn || q.report === 'bradford'))} /></div>
             {/* The month is the report's period, so it sits by Report: in the toolbar it pushed Columns to a second row at 1278 px. */}
             {(q.report === 'ledger' || q.report === 'lop') && <div className="yx-tim-picker"><Select aria-label="Month" value={q.month ?? months[0]!.value} onChange={(v) => v && set({ month: v })} options={months} /></div>}
             {live.state === 'ready' && <Button icon={Download} loading={busy === 'export'} onClick={() => void run('export', () => live.onExport(q))}>Export CSV</Button>}
@@ -2325,6 +2334,8 @@ function LiveLeaveReports({ live }: { live: LiveLeaveReports }) {
         }
       />
       {error && <InlineAlert tone="danger" title="Not exported">{error}</InlineAlert>}
+      {/* Answer 3299 (a): a warning to look into, never a penalty. */}
+      {q.report === 'bradford' && <p className="yx-tim-note">Spells × spells × days over the last 12 months, from sick leave, unpaid leave and absent days only. Maternity, POSH and other protected leave never count. {d?.warnAt ? `Scores of ${d.warnAt} or more are marked and shown to approvers. ` : ''}A warning to look into, never a penalty.</p>}
       {q.report === 'liability' && d && (
         d.money ? (
           <Kpis

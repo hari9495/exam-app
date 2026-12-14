@@ -2720,7 +2720,7 @@ function LivePolicyDrawer({ d, policy, live, onOpen, onClose }: { d: TimeSetup; 
 /* ---------------- TIM-27 live ---------------- */
 
 const LIVE_SECTIONS = { basics: 'Basics', crediting: 'Crediting', counting: 'Counting', rules: 'Rules', yearend: 'Year end', absence: 'Absence & notice' } as const;
-const FIELD_SECTION: Record<string, keyof typeof LIVE_SECTIONS> = { 'lt-code': 'basics', 'lt-name': 'basics', 'lt-paid': 'basics', 'lt-paypct': 'basics', 'lt-maxMonth': 'rules', 'lt-maxDays': 'rules', 'lt-weekdays': 'rules', 'lt-row': 'rules', 'lt-encashMax': 'yearend', 'lt-minAge': 'absence' };
+const FIELD_SECTION: Record<string, keyof typeof LIVE_SECTIONS> = { 'lt-code': 'basics', 'lt-name': 'basics', 'lt-paid': 'basics', 'lt-paypct': 'basics', 'lt-maxMonth': 'rules', 'lt-maxDays': 'rules', 'lt-weekdays': 'rules', 'lt-row': 'rules', 'lt-encashMax': 'yearend', 'lt-minAge': 'absence', 'lt-parts': 'counting' };
 /** "Partially paid" (TIM-27 Basics): one pay step of 1-99 % over the whole year. */
 const partPct = (r: LeaveRules) => (r.paySteps?.length === 1 && r.paySteps[0].days >= 366 && r.paySteps[0].percent > 0 && r.paySteps[0].percent < 100 ? r.paySteps[0].percent : null);
 const NOTICE_PERIOD_TEXT: Record<string, string> = { no_change: 'allowed', extends_last_day: 'moves the last working day later', sick_and_unpaid_only: 'only sick and unpaid leave' };
@@ -2770,6 +2770,7 @@ function LiveTypeForm({ d, row, live, crumbs }: { d: TimeSetup; row: LeaveTypeRo
     ...(r.allowedWeekdays && !r.allowedWeekdays.length ? [{ fieldId: 'lt-weekdays', message: 'Tick at least one day.' }] : []),
     ...(r.maxConsecutiveDays != null && r.maxDays != null && r.maxDays > r.maxConsecutiveDays ? [{ fieldId: 'lt-row', message: `More than the limit in a row of ${num(r.maxConsecutiveDays)} days.` }] : []),
     ...(r.minAge != null && r.maxAge != null && r.minAge > r.maxAge ? [{ fieldId: 'lt-minAge', message: `More than the oldest age of ${r.maxAge}.` }] : []),
+    ...(pay === 'unpaid' && (r.quarterDays || r.inHours) ? [{ fieldId: 'lt-parts', message: 'Quarter days and hours are for paid leave only.' }] : []),
   ];
   const saveErrors = useSaveErrors(errors);
   const { errorOf } = saveErrors;
@@ -2915,6 +2916,18 @@ function LiveTypeForm({ d, row, live, crumbs }: { d: TimeSetup; row: LeaveTypeRo
                   <Select value={r.sandwichOn} disabled={r.sandwich === 'none'} onChange={(v) => v && set('sandwichOn', v as LeaveRules['sandwichOn'])} options={[{ value: 'both', label: 'Weekly offs and holidays' }, { value: 'weekly_offs', label: 'Weekly offs only' }, { value: 'holidays', label: 'Holidays only' }]} />
                 </FormField>
                 <Switch label="Half days (first or second half)" checked={r.halfDays} onChange={(v) => set('halfDays', v)} />
+                {/* Answer 3299 (b) / (c): off by default; paid types only. */}
+                <FormField id="lt-parts" label="Less than half a day" error={errorOf('lt-parts')}>
+                  <div className="yx-tim-stack" data-gap="sm">
+                    <Switch label="Quarter days (a quarter or three quarters of one day)" checked={r.quarterDays ?? false} onChange={(v) => set('quarterDays', v)} />
+                    <Switch label="In hours (one day at a time)" checked={r.inHours ?? false} onChange={(v) => set('inHours', v)} />
+                  </div>
+                </FormField>
+                {r.inHours && (
+                  <FormField id="lt-hoursPerDay" label="Hours in a day of this leave" helper="3 hours of an 8-hour day is 0.38 of a day.">
+                    <NumberField value={r.hoursPerDay ?? 8} onChange={(v) => set('hoursPerDay', v ?? 8)} min={4} max={12} />
+                  </FormField>
+                )}
                 {r.sandwich === 'sandwich' && <Checkbox label="A half day next to a weekend still counts the weekend" checked={r.sandwichHalfDays} onChange={(v) => set('sandwichHalfDays', v)} />}
                 {/* Answer 3253: the rule only for longer requests. */}
                 {r.sandwich !== 'none' && (
@@ -2940,6 +2953,10 @@ function LiveTypeForm({ d, row, live, crumbs }: { d: TimeSetup; row: LeaveTypeRo
                 <FieldRow>
                   <FormField id="lt-maxRequests" label="Most requests in a month" optional helper="Counted by the month a request starts. Leave empty for no limit.">
                     <NumberField value={r.maxRequestsPerMonth ?? null} onChange={(v) => set('maxRequestsPerMonth', v)} min={1} max={31} />
+                  </FormField>
+                  {/* Answer 3299 (d). */}
+                  <FormField id="lt-maxWeek" label="Most requests in a week" optional helper="Monday to Sunday, by the day a request starts. Leave empty for no limit.">
+                    <NumberField value={r.maxRequestsPerWeek ?? null} onChange={(v) => set('maxRequestsPerWeek', v)} min={1} max={7} />
                   </FormField>
                   <FormField id="lt-gap" label="Days between two requests" optional helper="Whole days that must pass after one request ends. Leave empty for none.">
                     <NumberField value={r.minGapDays ?? null} onChange={(v) => set('minGapDays', v)} min={1} max={90} />

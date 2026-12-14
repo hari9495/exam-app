@@ -45,7 +45,7 @@ export const LEAVE_PAGE_KEYS: ReadonlySet<string> = new Set([
   'leave.notice_days.default', 'leave.on_behalf.approval', 'leave.send_back', 'leave.encashment.window', 'leave.year_end.encash_excess',
   'leave.liability.divisor', 'leave.probation.leave', 'leave.comp_off.claim_within_days', 'leave.comp_off.expiry_days', 'leave.comp_off.auto_from_roster', 'leave.overview.no_leave_days', 'leave.calendar_feed', 'leave.block_leave.days', 'leave.block_leave.next_year_days',
   'leave.optional_holiday.prorate_on_move', 'leave.year_start_month', 'leave.block_dates.mode', 'leave.team_compare',
-  'leave.earned_law', 'leave.backdated_days', 'leave.joiner_cutoff_day', 'leave.absent_to_leave', 'leave.deduct_order', 'leave.approve_from_email',
+  'leave.bradford', 'leave.bradford.warn_at', 'leave.earned_law', 'leave.backdated_days', 'leave.joiner_cutoff_day', 'leave.absent_to_leave', 'leave.deduct_order', 'leave.approve_from_email',
 ]);
 
 /** The module key that may change a setting besides HR's settings key (answer 1485; S-8, answer 1323), or null. */
@@ -684,6 +684,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'leave.joiner_cutoff_day': { label: 'Joiners after this day of the month get no credit for that month', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '10', '15', '20', '25'], labels: { off: 'Off: share by days worked' }, default: 'off' },
   'leave.absent_to_leave': { label: 'Absent days at the month lock', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['lop', 'leave_first'], labels: { lop: 'Stay loss of pay', leave_first: 'Taken from leave balance first, then loss of pay' }, default: 'lop' },
   'leave.deduct_order': { label: 'When leave is taken for absent days or late marks, take it from', scopes: ['tenant', 'legal_entity'], dated: false, values: ['casual_first', 'earned_first'], labels: { casual_first: 'Casual leave first, then earned leave', earned_first: 'Earned leave first, then casual leave' }, default: 'casual_first' },
+  // Answer 3299 (a): the Bradford absence score, a report and a warning to the approver only, never a penalty.
+  'leave.bradford': { label: 'Absence score (Bradford) in leave reports and to approvers', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
+  'leave.bradford.warn_at': { label: 'Warn approvers when the absence score reaches', scopes: ['tenant'], dated: false, values: ['125', '250', '400', '650'], default: '250' },
   'leave.approve_from_email': { label: 'Approvers can approve leave from the email (single-use link)', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
   'leave.send_back': { label: 'Approvers can send leave back for changes', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on' },
   // Tier 3 item 88: a quiet strip on My attendance and My leave with the team's average beside one's own (never another

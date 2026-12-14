@@ -30,6 +30,18 @@ export class LeavePlanDto {
   @IsOptional()
   @IsIn(['birth', 'third_child', 'adoption', 'miscarriage', 'tubectomy'])
   maternityCase?: 'birth' | 'third_child' | 'adoption' | 'miscarriage' | 'tubectomy';
+
+  /** Answer 3299 (b): a quarter or three quarters of one day, when the type allows it. */
+  @IsOptional()
+  @IsIn([0.25, 0.75])
+  dayPortion?: 0.25 | 0.75;
+
+  /** Answer 3299 (c): hours of one day, in half hours, when the type is taken in hours. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 1 })
+  @Min(0.5)
+  @Max(23.5)
+  hours?: number;
 }
 
 export class ApplyLeaveDto extends LeavePlanDto {

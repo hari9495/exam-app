@@ -56,7 +56,8 @@ export interface CountRules {
 export interface CountedDay {
   on: string;
   part: Half;
-  portion: 0 | 0.5 | 1;
+  /** 0, 0.5 or 1; answer 3299: 0.25, 0.75 or a share of a day in hours for one-day requests. */
+  portion: number;
   countedAs: 'leave' | 'sandwich' | 'holiday' | 'weekly_off';
 }
 

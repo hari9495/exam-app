@@ -198,3 +198,16 @@ describe('leave type rules: sandwich threshold, carry expiry, age', () => {
     expect(() => parseRules({ minAge: 50, maxAge: 40 })).toThrow('youngest age');
   });
 });
+
+// Answer 3299 (b) / (c) / (d): quarter days, hours, requests a week, all off by default.
+describe('leave type rules: quarter days, hours, requests a week', () => {
+  it('off by default; values in range are kept', () => {
+    expect(parseRules({})).toMatchObject({ quarterDays: false, inHours: false, hoursPerDay: 8, maxRequestsPerWeek: null });
+    expect(parseRules({ quarterDays: true, inHours: true, hoursPerDay: 9, maxRequestsPerWeek: 2 })).toMatchObject({ quarterDays: true, inHours: true, hoursPerDay: 9, maxRequestsPerWeek: 2 });
+  });
+  it('refuses a day of 3 hours, 8 requests a week and a non-yes/no switch', () => {
+    expect(() => parseRules({ hoursPerDay: 3 })).toThrow('4 to 12 hours');
+    expect(() => parseRules({ maxRequestsPerWeek: 8 })).toThrow('1 to 7');
+    expect(() => parseRules({ quarterDays: 'yes' })).toThrow('yes or no');
+  });
+});

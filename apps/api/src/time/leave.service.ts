@@ -20,6 +20,7 @@ import {
   CARRY_PROTECTED_KINDS,
   LeaveRules,
   PolicyLine,
+  absenceDates,
   companySetting,
   TIME_KEYS,
   asDate,
@@ -47,7 +48,7 @@ import {
 } from './time-core';
 import { CountedDay, accrualsDue, addDays, afterWait, applyFloors, bandOn, ceilingLapses, countLeaveDays, daysBetween, localDate } from './time-maths';
 import { ScheduleBook, assertOpen, lockedDates } from './schedule';
-import { MaternityCase, daysWorked, eligibilityWindow, maternityChecks } from './time-rules';
+import { MaternityCase, bradfordScore, daysWorked, eligibilityWindow, maternityChecks, partDay } from './time-rules';
 import { joinedRun, BLOCK_DATE_EXEMPT, blockDateStops, creditsDuringAbsence, encashAmount, encashTerms, yearEndWithEncash, monthLimitOver, monthName, noticePeriodMode, statutoryProblem, earnedLeaveEligible, carryCapWithRefused, type EarnedLaw, lastDayAfterLeave, noticeDaysFor, noticeText, optionalLimitAfterMove, probationAllows } from './leave-rules';
 
 // M02 Part A leave on the shared engines: requests route through P03 (manager, then HR by the type's rule), the
@@ -278,6 +279,13 @@ export class LeaveService implements OnModuleInit {
     const offs = new Set<string>();
     for (let d = dto.from; d <= dto.to; d = addDays(d, 1)) if ((await book.day(f, d)).weeklyOff) offs.add(d);
     const counted = countLeaveDays({ from: dto.from, to: dto.to, fromHalf, toHalf, holidays: map, weeklyOff: (d) => offs.has(d), rules: rules });
+    // Answer 3299 (b) / (c): one working day, a quarter of it or some hours, when the type allows it.
+    const part = partDay(rules, t.name, dto, counted.days, fromHalf, toHalf);
+    if (typeof part === 'string') blocks.push(part);
+    else if (part) {
+      counted.days[0] = { ...counted.days[0], part: 'first', portion: part.portion };
+      counted.total = part.portion;
+    }
     const total = counted.total;
     if (!rules.halfDays && (fromHalf !== 'full' || toHalf !== 'full')) blocks.push(`${t.name} is taken in whole days.`);
     if (total === 0) blocks.push('Those days are holidays or weekly offs. Nothing to apply for.');
@@ -329,6 +337,14 @@ export class LeaveService implements OnModuleInit {
         WHERE r.organization_id = ${org}::uuid AND r.employee_id = ${f.employeeId}::uuid AND r.leave_type_id = ${t.id}::uuid AND r.status = ANY(${ACTIVE}::text[])
           AND r.from_on BETWEEN date_trunc('month', ${dto.from}::date) AND (date_trunc('month', ${dto.from}::date) + interval '1 month - 1 day')`;
       if (n.n >= rules.maxRequestsPerMonth) blocks.push(`${t.name} can be asked for at most ${rules.maxRequestsPerMonth === 1 ? 'once' : `${rules.maxRequestsPerMonth} times`} a month. ${onBehalf ? `${f.name} already has` : 'You already have'} ${n.n === 1 ? '1 request' : `${n.n} requests`} starting in ${monthName(dto.from.slice(0, 7))}.`);
+    }
+    // Answer 3299 (d): the most requests starting in one week (Monday to Sunday).
+    if (rules.maxRequestsPerWeek && total > 0) {
+      const [n] = await tx.$queryRaw<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM leave_requests r
+        WHERE r.organization_id = ${org}::uuid AND r.employee_id = ${f.employeeId}::uuid AND r.leave_type_id = ${t.id}::uuid AND r.status = ANY(${ACTIVE}::text[])
+          AND r.from_on BETWEEN date_trunc('week', ${dto.from}::date) AND (date_trunc('week', ${dto.from}::date) + interval '6 days')`;
+      if (n.n >= rules.maxRequestsPerWeek) blocks.push(`${t.name} can be asked for at most ${rules.maxRequestsPerWeek === 1 ? 'once' : `${rules.maxRequestsPerWeek} times`} a week. ${onBehalf ? `${f.name} already has` : 'You already have'} ${n.n === 1 ? '1 request' : `${n.n} requests`} starting that week.`);
     }
     if (rules.minGapDays !== null && rules.minGapDays !== undefined && total > 0) {
       const gap = rules.minGapDays;
@@ -501,6 +517,14 @@ export class LeaveService implements OnModuleInit {
     const statuses = await tx.attendanceDay.findMany({ where: { organizationId: org, employeeId: f.employeeId, workOn: { gte: asDate(win.from), lte: asDate(win.to) } }, select: { status: true } });
     const checks = maternityChecks({ values: await maternityValues(tx, dto.from), maternityCase: dto.maternityCase as MaternityCase, expectedOn: dto.expectedOn, from: dto.from, to: dto.to, worked: daysWorked(statuses.map((s) => s.status)) });
     return [...out, ...checks.filter((m) => !(override && m.includes('days worked')))];
+  }
+
+  /** Answer 3299 (a): the approver's warning line, when on and at or over the company's number; never a penalty. */
+  private async bradfordLine(tx: Tx, c: CompanyContext, employeeId: string, today: string): Promise<{ label: string; value: string }[]> {
+    if ((await companySetting(tx, c, 'leave.bradford')) !== 'on') return [];
+    const warnAt = Number(await companySetting(tx, c, 'leave.bradford.warn_at'));
+    const s = bradfordScore((await absenceDates(tx, c.organizationId, [employeeId], addDays(today, -364), today)).get(employeeId) ?? []);
+    return s.score >= warnAt ? [{ label: 'Absence score', value: `${s.score} (Bradford, last 12 months: ${s.spells} ${s.spells === 1 ? 'spell' : 'spells'}, ${s.days} ${s.days === 1 ? 'day' : 'days'}). A warning to look into, not a penalty.` }] : [];
   }
 
   /** HR lets one person through an eligibility check for one leave type until a date, with a reason (audited). */
@@ -788,6 +812,7 @@ export class LeaveService implements OnModuleInit {
           fromHalf: dto.fromHalf ?? 'full',
           toHalf: dto.toHalf ?? 'full',
           days: p.total,
+          hours: dto.hours ?? null,
           unpaidInNotice: Boolean(p.notice?.unpaid),
           reason,
           certificate: p.certificateNeeded || dto.certificate ? 'pending' : 'none',
@@ -816,7 +841,7 @@ export class LeaveService implements OnModuleInit {
       const summary = [
         { label: 'Leave', value: p.type.name },
         { label: 'Dates', value: `${rangeText(dto.from, dto.to)}${dto.fromHalf === 'second' ? ' (from the second half)' : ''}${dto.toHalf === 'first' ? ' (until the first half)' : ''}` },
-        { label: 'Days', value: String(p.total) },
+        { label: 'Days', value: dto.hours ? `${dto.hours} hours (${p.total} of a day)` : String(p.total) },
         ...(p.type.kind === 'maternity' && dto.expectedOn ? [{ label: 'Expected date', value: fmt(dto.expectedOn) }] : []),
         { label: 'Team', value: p.othersOff ? `${p.othersOff} ${p.othersOff === 1 ? 'other is' : 'others are'} off then` : 'No one else in the team is off then' },
         ...(p.balanceAfter !== null ? [{ label: 'Balance after', value: String(p.balanceAfter) }] : []),
@@ -828,6 +853,8 @@ export class LeaveService implements OnModuleInit {
         // YX-LV-09: approvers see the certificate's status only, never the file; a medical reason never.
         ...(req.certificate !== 'none' ? [{ label: 'Certificate', value: req.certificate === 'verified' ? 'Attached · verified' : 'To be given · pending' }] : []),
         ...(reason && !p.type.rules.medical ? [{ label: 'Reason', value: reason.slice(0, 300) }] : []),
+        // Answer 3299 (a): the approver sees the absence score when the company turned it on and it reached the warning.
+        ...(await this.bradfordLine(tx, c, f.employeeId, today)),
         // P03 Q3: the approver knows who takes over the employee's own approvals while they are away.
         ...(dto.delegateUserId ? [{ label: 'Approves for them while away', value: (await tx.user.findFirst({ where: { organizationId: org, id: dto.delegateUserId }, select: { name: true, email: true } }))?.name ?? 'A colleague' }] : []),
       ];

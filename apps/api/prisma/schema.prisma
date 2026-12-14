@@ -6535,6 +6535,8 @@ model LeaveRequest {
   fromHalf          String    @default("full") @map("from_half") @db.VarChar(6)
   toHalf            String    @default("full") @map("to_half") @db.VarChar(6)
   days              Decimal   @db.Decimal(6, 2)
+  /// Answer 3299 (c): a one-day request given in hours.
+  hours             Decimal?  @db.Decimal(4, 1)
   status            String    @default("pending") @db.VarChar(14)
   /// Answer 2477: taken during the notice period as unpaid; the payroll feed pays none of its days.
   unpaidInNotice    Boolean   @default(false) @map("unpaid_in_notice")

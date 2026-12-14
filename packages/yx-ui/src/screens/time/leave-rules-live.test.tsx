@@ -240,3 +240,31 @@ describe('leave answers 3253 / 3257 / 3258, live', () => {
     expect(screen.queryByRole('combobox', { name: /Carried-forward days lapse/ })).toBeNull();
   });
 });
+
+// Answer 3299 (b) / (c) / (d): quarter days, hours and requests a week, all off until HR turns them on.
+describe('leave answer 3299, live', () => {
+  it('quarter days, hours (a 9-hour day) and one request a week are saved', async () => {
+    const live = editor('cl');
+    wrap(<LeaveTypeEditorScreen live={live} />);
+    await ue.click(screen.getByRole('tab', { name: 'Counting' }));
+    expect(screen.queryByLabelText(/^Hours in a day of this leave/)).toBeNull();
+    await ue.click(screen.getByRole('switch', { name: /^Quarter days/ }));
+    await ue.click(screen.getByRole('switch', { name: /^In hours/ }));
+    await ue.clear(screen.getByLabelText(/^Hours in a day of this leave/));
+    await ue.type(screen.getByLabelText(/^Hours in a day of this leave/), '9');
+    await ue.click(screen.getByRole('tab', { name: 'Rules' }));
+    await ue.type(screen.getByLabelText(/^Most requests in a week/), '1');
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(live.onSaveType).toHaveBeenCalledWith('cl', expect.objectContaining({ rules: expect.objectContaining({ quarterDays: true, inHours: true, hoursPerDay: 9, maxRequestsPerWeek: 1 }) })));
+  });
+
+  it('unpaid leave in quarter days is refused on save (negative)', async () => {
+    const live = editor('lop');
+    wrap(<LeaveTypeEditorScreen live={live} />);
+    await ue.click(screen.getByRole('tab', { name: 'Counting' }));
+    await ue.click(screen.getByRole('switch', { name: /^Quarter days/ }));
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getAllByText('Quarter days and hours are for paid leave only.').length).toBeGreaterThan(0);
+    expect(live.onSaveType).not.toHaveBeenCalled();
+  });
+});
