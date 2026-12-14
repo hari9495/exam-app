@@ -1393,3 +1393,4 @@ Design note: `proctoring-design.md` (docs/yukthix-portals-design). 10 answers we
 3242. Payouts: launch with bank and challan files; direct salary/statutory payment through a partner (RazorpayX, Cashfree, ICICI or similar) after launch, once the founder picks and signs the partner. (14 Dec 2026)
 3243. One combined CA/lawyer question list (leave, attendance, payroll) is prepared as a Word document now, for the founder to send this week. (14 Dec 2026)
 3244. Add voluntary PF (VPF) and the year-end PF/tax true-up. (14 Dec 2026)
+3245. Minimum wages: ship the all-state table with source and last-checked date per figure; HR can override their state rate with a reason (audited); the below-minimum warning stays on; a labour-law update service subscription is added later (founder decides when). (14 Dec 2026)
