@@ -521,3 +521,25 @@ Each has a default and an HR setting per company. Where it changes behaviour, it
 - Editable email texts per exit stage: approval texts per event are already decided (2648); other exit notices stay plain.
 - Zoho's 13-question, 1-10 rating form as the starter: the shorter starter stays; item 4 lets HR add questions.
 - Workflow logs: the step panel and audit already cover it.
+
+# Part 7: Zoho Learn (14 Dec 2026, StromBay's hub on its own domain)
+View only. Only features and settings noted, not the company's documents. The **Learning (courses) module is switched off** in this hub, so course screens could not be seen and were not switched on; this hub is used as a wiki (knowledge base).
+
+## Structure
+- **Hub** → **spaces** (each with logo, banner, description, and who can see it, e.g. "founders and CFO only", "admins only") → **manuals** → **articles**. Personal "my manuals / my articles", bookmarks, shared, explore.
+- **Default spaces and default courses**: new members are enrolled automatically. Landing page choice. Hub name.
+
+## Settings (18 pages)
+- Users: managed from the Zoho One panel; roles (admin...); **user fields** by category with visibility (hub and portal users), field type, user-editable, mandatory.
+- Branding: logo (with or without hub name), favicon light/dark, **theme colours** (accent, header background, header text, selected tab). **Custom domain** (wiki.company.com) and **custom sender email**.
+- **Custom portals** for outside people (customers, partners) to see chosen articles and training; portal users counted separately.
+- **Badges** to reward learners, mapped to courses/paths.
+- Modules on/off: Knowledge (with **download every article's URL as CSV**), Learning, **integration with Zoho People**.
+- Manage spaces, manuals, **tags** (shared by articles and courses).
+- **External sharing** of manuals/articles with **password and expiry date**, listed in one place.
+- **Article templates** (for example an SOP layout: purpose, scope, roles, steps, safety, revisions), draft or published.
+- Policies: who can create spaces (everyone / admins / chosen users); external sharing on/off; private manuals; **archived articles in search** on/off; email notifications (user preference wins); **article export and print** on/off; chat bar; **AI article summary** on/off.
+- Plan usage (users, spaces, manuals, courses, portals, storage). **Audit log** of every hub change. Integrations: **OpenAI AI assistant**.
+
+## Reports
+- Knowledge analytics, last 7 days: spaces / manuals / articles created, comments; new articles, edits, comments; **user activity** for each.
