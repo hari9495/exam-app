@@ -16,6 +16,7 @@ import { PayRunsService } from '../payroll/runs.service';
 import { withPayScope } from '../payroll/pay-access';
 import { JoinersService } from '../lifecycle/joiners.service';
 import { ExitsService } from '../lifecycle/exits.service';
+import { DataRequestsService } from '../people/data-requests.service';
 import { ExitExtrasService } from '../lifecycle/exit-extras.service';
 import { HiringHomeService, type HiringHome } from '../interviewing/hiring-home.service';
 import { CasesService } from '../cases/cases.service';
@@ -88,6 +89,8 @@ export interface HomeWidgets {
   previous?: { month: string; attendanceExceptions?: number; notReadyForPayroll?: number; openCases?: number; joining?: number };
   /** "Coming up": birthdays and work anniversaries in the person's circle this coming week. */
   celebrations?: { id: string; name: string; kind: 'birthday' | 'anniversary'; on: string; years?: number }[];
+  /** DSAR part 4 (section 3.3): data requests past their due date, for their handlers and deciders. */
+  dataRequestsOverdue?: number;
   /** People who hold a hiring key: what waits for them, today's interviews, this week and their open jobs. */
   hiring?: HiringHome;
   /** The finance Home: each part only with the key of the page it comes from (absent without it). */
@@ -210,6 +213,8 @@ export class WorkspaceService {
       if (desks.length && before.every((x) => x !== undefined)) prev.openCases = before.reduce((n: number, x) => n + (x ?? 0), 0);
     }
     if (Object.keys(prev).length > 1) out.previous = prev;
+    const overdue = support ? null : await this.service(DataRequestsService).overdueCount(ctx, v);
+    if (overdue) out.dataRequestsOverdue = overdue;
     const celebrations = await this.celebrations(ctx, user);
     if (celebrations) out.celebrations = celebrations;
     const hiring = await this.service(HiringHomeService).home(ctx, user);

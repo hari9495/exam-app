@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FaceEnrolmentStep, EnrolmentPolicy, FaceEnrolmentPayload } from '../components/FaceEnrolmentStep';
-import { useAskForHelp, useAttemptQuery, useCandidateHelp, useFaceEnrolment, useReuseOffer, useStartAttempt } from '../../../lib/hooks/useAttempt';
+import { useAskForHelp, useAttemptQuery, useCandidateHelp, useFaceEnrolment, useReuseOffer, useSlots, useStartAttempt, waitsForSlot } from '../../../lib/hooks/useAttempt';
 import { CandidateFrame, ConsentScreen, PracticeScreen, ReadyToStartScreen, approvedForYou, type LiveConsent, type LiveReadyToStart, type ManualIdentityCheck } from '@yukthix/ui/assessments';
 import { isAttemptStarted } from '../../../lib/types';
 import { useToast } from '../../../components/ui';
@@ -17,6 +17,8 @@ export default function CandidateWelcomePage() {
   const startAttempt = useStartAttempt();
   // AS-3 (PRC-32): an earlier result this invitation may use (or already uses) is offered first; "retake" skips it.
   const { data: reuse } = useReuseOffer();
+  // Proctoring part 4 (PRC-21): a test with slots is booked on My tests and started in the booked slot.
+  const { data: slots } = useSlots();
   const faceEnrolment = useFaceEnrolment();
   // AS-4b (answers 2011, 2164): help asked for before the test, and what was approved.
   const help = useCandidateHelp();
@@ -46,8 +48,10 @@ export default function CandidateWelcomePage() {
       router.push('/exam');
     } else if (reuse?.reused || (reuse?.offer && !new URLSearchParams(window.location.search).has('retake'))) {
       router.push('/reuse');
+    } else if (current && waitsForSlot(slots)) {
+      router.push('/my-tests');
     }
-  }, [current, isError, router, accessToken, authLoading, reuse]);
+  }, [current, isError, router, accessToken, authLoading, reuse, slots]);
 
   if (isLoading || isError || !current || isAttemptStarted(current)) {
     return (
@@ -67,12 +71,14 @@ export default function CandidateWelcomePage() {
   const faceVerificationRequired = proctoring?.faceVerificationEnabled === true;
   // AS-4b (PRC-24): an approved manual identity check lets the candidate start without the photo.
   const approvedHelp = help.data?.approved ?? [];
-  const manualCheckApproved = approvedHelp.includes('identity');
-  const manualCheckAsked = help.data?.request?.status === 'pending' && help.data.request.kinds.includes('identity');
+  // Proctoring part 3 (answer 3195): the check is decided in the ID review queue; an older approval still counts.
+  const identityCheck = help.data?.identityCheck ?? null;
+  const manualCheckApproved = identityCheck === 'cleared' || approvedHelp.includes('identity');
+  const manualCheckAsked = identityCheck === 'asked';
   const approvedLine = approvedForYou(approvedHelp, help.data?.extraTimePercent ?? 0);
   const policy = (proctoring?.faceEnrolmentPolicy as EnrolmentPolicy | undefined) ?? 'retry_then_allow';
   const manualCheck: ManualIdentityCheck = {
-    state: manualCheckApproved ? 'approved' : manualCheckAsked ? 'asked' : 'none',
+    state: manualCheckApproved ? 'approved' : manualCheckAsked ? 'asked' : identityCheck === 'refused' ? 'refused' : 'none',
     onAsk: () => askForHelp.mutateAsync({ kinds: ['identity'], extraTimePercent: null, note: null, evidence: null }),
   };
 

@@ -43,7 +43,7 @@ export function CameraFrame({ state = 'live', label, size = 'md', kind = 'camera
   if (src)
     return (
       <figure className="yx-cam" data-size={size} data-state={state} data-alert={alert || undefined}>
-        <img src={src} alt={`${label ? label + ': ' : ''}latest camera frame`} className="yx-cam__svg yx-cam__img" />
+        <img src={src} alt={kind === 'camera' ? `${label ? label + ': ' : ''}latest camera frame` : (label ?? 'Photo')} className="yx-cam__svg yx-cam__img" />
       </figure>
     );
   return (

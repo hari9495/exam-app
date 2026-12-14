@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { MyDataScreen, WhoAccessedPhone } from './selfservice';
+import { MyDataScreen, MyDataRequestsPhone, WhoAccessedPhone } from './selfservice';
 
 const meta: Meta = { title: 'Screens/People/PPL-33 · My data and who accessed it', parameters: { layout: 'fullscreen' } };
 export default meta;
@@ -34,3 +34,4 @@ const requestsLive = (enabled: boolean) => ({
 });
 export const Requests: S = { name: 'My requests · make a data request, confirm, download the answer', render: () => <MyDataScreen tab="requests" live={requestsLive(true)} /> };
 export const RequestsOff: S = { name: 'My requests · company does not take them yet', render: () => <MyDataScreen tab="requests" live={{ ...requestsLive(false), requests: { ...requestsLive(false).requests, requests: [] } }} /> };
+export const RequestsPhone: S = { name: 'My requests · phone', ...phone, render: () => <MyDataRequestsPhone live={requestsLive(true).requests} /> };

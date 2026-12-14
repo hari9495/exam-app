@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import { AlumniPortalScreen, NomineePortalScreen, PortalSignInScreen, type LiveAlumniPortal, type PayDocument } from '@yukthix/ui/pay';
 import { apiFetch, apiFetchBlob } from '../../../../lib/api-client';
 import { saveBlob } from '../../../../lib/yx-pay';
-import { otpSignIn } from '../../../../lib/yx-portal';
+import { otpSignIn, usePortalTenant } from '../../../../lib/yx-portal';
 import { payPortalDocs, type PortalMe } from '../../../../lib/yx-portal-docs';
 
 // Pay documents for former employees (7 years) and nominees (YX-DOC-16 / 19): a one-time code by email, then a
@@ -13,6 +13,7 @@ import { payPortalDocs, type PortalMe } from '../../../../lib/yx-portal-docs';
 // The pages are the designed T9-02 sign-in, the former employee's tabs and the nominee's page, with their live paths.
 export default function YxPayPortalPage() {
   const { org } = useParams<{ org: string }>();
+  const tenant = usePortalTenant(org);
   const base = `/public/pay/${encodeURIComponent(org)}/portal`;
   const [session, setSession] = useState<{ token: string; email: string } | null>(null);
   const [me, setMe] = useState<PortalMe | null>(null);
@@ -34,7 +35,7 @@ export default function YxPayPortalPage() {
   if (!session || !me)
     return (
       <PortalSignInScreen
-        tenant={org}
+        tenant={tenant}
         portal="Pay documents"
         footer={{ privacy: 'Privacy notice for former employees (G-09)' }}
         signIn={{ title: 'Sign in to your pay documents', intro: 'For people who have left, for 7 years, and for nominees HR has added. Read only.', live: otpSignIn(base, (token, email) => setSession({ token, email })) }}

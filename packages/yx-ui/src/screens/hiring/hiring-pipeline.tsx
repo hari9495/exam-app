@@ -19,7 +19,7 @@ import { useToastIfAny } from '../../components/notify';
 import { KanbanBoard, type KanbanColumn } from '../../components/kanban';
 import { Calendar, type CalendarEvent } from '../../components/calendar';
 import { CommentThread, Timeline, type Comment, type TimelineItem } from '../../components/timeline';
-import { Card, DescriptionList, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, DescriptionList, FillBody, FillPage, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { Text } from '../../components/foundations';
 import { formatDate, formatINR, formatPhone } from '../../lib/format';
 import { PhoneFrame } from '../_kit/frames';
@@ -1438,9 +1438,13 @@ function LiveInterviewCalendarView({ live }: { live: LiveInterviewCalendar }) {
   }));
   return (
     <HireFrame active="Interviews">
-      {header}
-      {(!recruiter || items.length > 0) && <ScorecardsCard items={items} onOpen={live.onOpen} emptyText="No interviews assigned to you." />}
-      <Calendar events={events} defaultView={recruiter ? 'week' : 'agenda'} defaultDate={today} today={today} onDateChange={live.onDate} onEventClick={(e) => live.onOpen(e.id)} aria-label="Interview calendar" />
+      <FillPage>
+        {header}
+        <FillBody label="Interviews">
+          {(!recruiter || items.length > 0) && <ScorecardsCard items={items} onOpen={live.onOpen} emptyText="No interviews assigned to you." />}
+          <Calendar events={events} defaultView={recruiter ? 'week' : 'agenda'} defaultDate={today} today={today} onDateChange={live.onDate} onEventClick={(e) => live.onOpen(e.id)} aria-label="Interview calendar" />
+        </FillBody>
+      </FillPage>
     </HireFrame>
   );
 }

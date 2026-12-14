@@ -63,10 +63,13 @@
 .yx-prc-cell select { font: inherit; min-height: var(--yx-control-sm); border: var(--yx-border-width) solid var(--yx-input-border); border-radius: var(--yx-radius-control); background: var(--yx-input-bg); color: var(--yx-color-text); }
 
 /* Slot calendar */
+/* Part 5: a picker in a page header keeps its own width instead of stretching the header. */
+.yx-prc-pick { width: calc(var(--yx-space-16) * 3.5); max-width: 100%; }
 .yx-prc-slots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--yx-space-2); }
 .yx-prc-slots__day { display: flex; flex-direction: column; gap: var(--yx-space-2); min-width: 0; }
 .yx-prc-slots__day h3 { margin: 0; font-size: var(--yx-text-sm); font-weight: var(--yx-weight-semibold); padding-bottom: var(--yx-space-1); border-bottom: var(--yx-border-width) solid var(--yx-color-border); }
 .yx-prc-slot { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: var(--yx-space-1); padding: var(--yx-space-2); border: var(--yx-border-width) solid var(--yx-color-border); border-radius: var(--yx-radius-control); background: var(--yx-color-bg-surface); font-size: var(--yx-text-sm); }
+.yx-prc-slot > span:not(.yx-prc-mono) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .yx-prc-slot:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: 2px; }
 .yx-prc-slot[data-state="full"] { background: var(--yx-color-bg-subtle); }
 .yx-prc-slot[aria-pressed="true"] { border-color: var(--yx-color-action-primary); box-shadow: inset 0 0 0 1px var(--yx-color-action-primary); }

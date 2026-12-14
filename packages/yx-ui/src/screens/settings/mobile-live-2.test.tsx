@@ -7,7 +7,7 @@ import { YxI18nProvider } from '../../i18n';
 import { liveLibrary, myPolicy } from '../ops/helpdesk-policy-live-samples';
 import { MyDocumentsPhone, type LiveMyDocuments } from '../people/documents';
 import { ClearancePhone, type LiveClearance } from '../people/exits';
-import { WhoAccessedPhone } from '../people/selfservice';
+import { MyDataRequestsPhone, WhoAccessedPhone } from '../people/selfservice';
 import { MobileAnnouncementScreen, MobileExpensesScreen, MobileFirstRunScreen, type LiveFirstRun, type LiveMobileExpenses } from './mobile-home';
 import { MobileHelpTicketsScreen, MobilePolicyAckScreen, MobilePrivacyScreen, MobileProfileScreen, type LiveMobileHelp } from './mobile-me';
 
@@ -39,6 +39,43 @@ describe('privacy', () => {
     unmount();
     show(<WhoAccessedPhone live={{ state: 'ready', onRetry: vi.fn(), log: { ...log, entries: [] }, onDownload }} />);
     expect(screen.getByText('No one has viewed your sensitive data.')).toBeInTheDocument();
+  });
+
+  it('DSAR part 4: Correct or erase opens my requests only when the company takes them', async () => {
+    const onNavigate = vi.fn();
+    const base = { state: 'ready' as const, onRetry: vi.fn(), recent: [], onDownload: vi.fn(async () => {}), allHref: '/yx/me/privacy?view=access', onNavigate };
+    const { unmount } = show(<MobilePrivacyScreen live={{ ...base, requests: { open: 2, href: '/yx/me/privacy?view=requests' } }} />);
+    await ue.click(screen.getByRole('button', { name: /Correct or erase/ }));
+    expect(screen.getByText(/2 open/)).toBeInTheDocument();
+    expect(onNavigate).toHaveBeenCalledWith('/yx/me/privacy?view=requests');
+    unmount();
+    show(<MobilePrivacyScreen live={base} />);
+    expect(screen.queryByRole('button', { name: /Correct or erase/ })).toBeNull();
+  });
+
+  it('DSAR part 4: my requests on a phone; a grievance answer reads with the Board line, confirm runs, loading shows', async () => {
+    const onConfirm = vi.fn(async () => {});
+    const live = {
+      enabled: true,
+      officerContact: null,
+      requests: [
+        { id: 'g', ref: 'DSR-26-0003', kind: 'grievance', status: 'response_ready', outcome: null, receivedAt: '2026-12-01T10:00:00Z', dueOn: '2026-12-31', canConfirm: false, canDownload: false, reply: { text: 'Only HR opened it.', board: 'You may complain to the Data Protection Board of India.' } },
+        { id: 'e', ref: 'DSR-26-0004', kind: 'erasure', status: 'verifying_identity', outcome: null, receivedAt: '2026-12-02T10:00:00Z', dueOn: null, canConfirm: true, canDownload: false },
+      ],
+      onAsk: vi.fn(async () => {}),
+      onConfirm,
+      onAnswer: vi.fn(async () => {}),
+    };
+    const { unmount } = show(<MyDataRequestsPhone live={live} />);
+    await ue.click(screen.getByRole('button', { name: 'Read answer' }));
+    const dlg = await screen.findByRole('dialog');
+    expect(within(dlg).getByText(/Data Protection Board of India/)).toBeInTheDocument();
+    await ue.click(within(dlg).getAllByRole('button', { name: 'Close' }).at(-1)!);
+    await ue.click(screen.getByRole('button', { name: /It is mine, start it/ }));
+    expect(onConfirm).toHaveBeenCalledWith('e');
+    unmount();
+    show(<MyDataRequestsPhone />);
+    expect(screen.getByRole('status', { name: 'Loading your data requests' })).toBeInTheDocument();
   });
 });
 

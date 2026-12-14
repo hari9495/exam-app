@@ -1,5 +1,6 @@
 import { EmployeeImportDraftsService } from '../people/employee-import-drafts.service';
 import { ErasureService } from '../people/erasure.service';
+import { DataRequestsService } from '../people/data-requests.service';
 import { LearningAssignService } from '../learning/learning-assign.service';
 import { SpeakupService } from '../speakup/speakup.service';
 import { CompanyDocsService } from '../library/company-docs.service';
@@ -115,6 +116,7 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
     copilot: CopilotService,
     reportSnapshots: ReportSnapshotsService,
     signInHistory: SignInHistoryRetentionService,
+    dataRequests: DataRequestsService,
   ) {
     // Keys MUST match SWEEP_SCHEDULE ids.
     this.handlers = {
@@ -195,6 +197,8 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
       'report-snapshots': () => reportSnapshots.nightly(),
       // W-013 F-2.
       'sign-in-history-retention': () => signInHistory.prune(),
+      // DSAR part 4.
+      'privacy-dsar-overdue': () => dataRequests.overdueSweep(),
     };
     this.worker = logBullErrors(new Worker(SCHEDULED_SWEEPS_QUEUE_NAME, (job) => this.dispatch(job), bullOpts(this.connection)), SCHEDULED_SWEEPS_QUEUE_NAME);
     this.worker.on('failed', (job, err) => this.logger.error(`Sweep "${job?.name}" failed: ${msg(err)}`));

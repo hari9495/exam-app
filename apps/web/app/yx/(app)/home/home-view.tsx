@@ -23,7 +23,7 @@ import { usePeople } from '../../../../lib/yx-people';
 import { usePerf } from '../../../../lib/yx-performance';
 import { YxNavContext, useScope } from '../../../../lib/yx-shell';
 import { homeQuickActions, homeTodos, navHref, usePhone } from '../../../../lib/yx-phone';
-import { comingUp, employeeStats, financeHome, hiringHome, homePay, homeWidgets, inboxActions, managerHome, myTasks, weekOf, type HomePayResponse, type HomeWidgets, type TeamTodayResponse } from '../../../../lib/yx-home';
+import { comingUp, employeeStats, financeHome, hiringHome, homePay, homeWidgets, inboxActions, managerHome, myTasks, overdueRequestsCard, weekOf, type HomePayResponse, type HomeWidgets, type TeamTodayResponse } from '../../../../lib/yx-home';
 import { usePay } from '../../../../lib/yx-pay';
 import { useLife } from '../../../../lib/yx-lifecycle';
 import { browserLocation, todayIndia, useTime, useTimeWrite } from '../../../../lib/yx-time';
@@ -77,7 +77,6 @@ export function HomeView({ todosOnly = false }: { todosOnly?: boolean }) {
   const reminders = useQuery<{ cards: HomeReminder[] }>({ queryKey: ['yx', 'home-reminders'], queryFn: () => apiFetch('/notifications/home-reminders', {}, accessToken ?? undefined), enabled: Boolean(accessToken) && !actingSuperAdmin, retry: false });
   const todayKey = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
   const [hiddenReminders, setHiddenReminders] = useState<string[]>(() => (typeof window === 'undefined' ? [] : dismissedToday(todayKey)));
-  const shownReminders = (reminders.data?.cards ?? []).filter((c) => !hiddenReminders.includes(c.id));
   // Answer 1210: Talk to us on the card asks YukthiX to call (the sales-assist queue).
   const [talking, setTalking] = useState(false);
   const inbox = useQuery<ApprovalTask[]>({ queryKey: ['workflow', '/approvals/inbox'], queryFn: () => apiFetch('/workflow/approvals/inbox', {}, accessToken ?? undefined), enabled: Boolean(accessToken) && !actingSuperAdmin, retry: false });
@@ -105,6 +104,9 @@ export function HomeView({ todosOnly = false }: { todosOnly?: boolean }) {
     retry: false,
   });
   const extra = homeWidgets(widgets.data, today);
+  // DSAR part 4 (section 3.3): overdue data requests for their handlers, on every Home ("Not today" hides it for the day).
+  const overdue = overdueRequestsCard(widgets.data?.dataRequestsOverdue);
+  const shownReminders = [...(reminders.data?.cards ?? []), ...(overdue ? [overdue] : [])].filter((c) => !hiddenReminders.includes(c.id));
   const hiring = hiringHome(widgets.data?.hiring, new Date());
 
   // Payroll and statutory people get the finance Home first (a Payroll Admin also holds HR's profile key).

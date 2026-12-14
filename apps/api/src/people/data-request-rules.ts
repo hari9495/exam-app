@@ -86,3 +86,26 @@ export function erasureStep(principalKind: string, module: string): { step: 'era
 export function keptByLaw(why: string, until: string | null): string {
   return `Kept by law${until ? ` until ${until}` : ''}: ${why}`.slice(0, 200);
 }
+
+// ------------------------------------------------------------------------------------------------ part 4
+
+/** Section 3.4: what a nominee or a representative may ask for, as the person could. */
+export const ON_BEHALF_KINDS = ['access', 'erasure'] as const;
+export const ASKED_BY = ['nominee', 'representative'] as const;
+
+/** Section 3.4: the grievance answer tells the person where else they may complain (the pre-boarding portal's words). */
+export const BOARD_LINE = 'If you are not satisfied with this answer, you may complain to the Data Protection Board of India.';
+
+const norm = (s: string | null | undefined) => (s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const digits = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '').slice(-10);
+
+/**
+ * Section 3.4: a nominee is checked against the active nominee row before anything else: the same name and relation,
+ * and the same email or the same phone (spacing, case and a country code do not matter).
+ */
+export function nomineeMatches(row: { name: string; relation: string; email: string | null; phone: string | null }, asker: { name: string; relation: string; email?: string | null; phone?: string | null }): boolean {
+  if (norm(row.name) !== norm(asker.name) || norm(row.relation) !== norm(asker.relation)) return false;
+  const email = Boolean(row.email && asker.email && norm(row.email) === norm(asker.email));
+  const phone = digits(row.phone).length === 10 && digits(row.phone) === digits(asker.phone);
+  return email || phone;
+}

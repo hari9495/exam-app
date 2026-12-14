@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, Res, StreamableFile, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Min } from 'class-validator';
+import { IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Min } from 'class-validator';
 import { TenantContext } from '@exam-platform/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentTenant } from '../auth/current-tenant.decorator';
@@ -9,8 +9,9 @@ import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequireAnyPermission } from '../rbac/permissions.decorator';
 import { ownSession } from '../org-structure/org-structure.controller';
 import { EmployeeHistoryService, RequestUser } from '../employee-history/employee-history.service';
-import { MODERATE_UPLOAD_THROTTLE, STRICT_AUTH_THROTTLE } from '../rate-limit-tiers';
-import { ASKABLE_KINDS, EXTENSION_REASONS, REFUSAL_REASONS } from './data-request-rules';
+import { MODERATE_UPLOAD_THROTTLE, PUBLIC_APPLY_THROTTLE, STRICT_AUTH_THROTTLE, STRICT_WALK_IN_THROTTLE } from '../rate-limit-tiers';
+import { PublicApplicationsThrottlerGuard } from '../public-applications/public-applications.throttler.guard';
+import { ASKABLE_KINDS, ASKED_BY, EXTENSION_REASONS, REFUSAL_REASONS } from './data-request-rules';
 import { DataRequestsService } from './data-requests.service';
 import { MyDataDto } from './profile.dto';
 import { myDataPdf } from './my-data-pdf';
@@ -24,9 +25,22 @@ export class LogDataRequestDto extends AskDataRequestDto {
   @IsOptional() @IsUUID() employeeId?: string;
   @IsOptional() @IsUUID() preboardingId?: string;
   @IsOptional() @IsUUID() candidateId?: string;
+  /** Part 4: a nominee (checked against the nominee on record) or a representative asks for the person. */
+  @IsOptional() @IsIn(ASKED_BY as unknown as string[]) askedBy?: 'nominee' | 'representative';
+  @IsOptional() @IsString() @Length(0, 100) askerName?: string;
+  @IsOptional() @IsString() @Length(0, 40) askerRelation?: string;
+  @IsOptional() @IsEmail() @Length(0, 200) askerEmail?: string;
+  @IsOptional() @Matches(/^[0-9+ -]{6,20}$/, { message: 'Enter a phone number.' }) askerPhone?: string;
 }
 export class VersionDto {
   @IsInt() @Min(0) version!: number;
+}
+export class ReadyDataRequestDto extends VersionDto {
+  /** Part 4: a grievance's answer (required for a grievance). */
+  @IsOptional() @IsString() @Length(0, 4000) reply?: string;
+}
+export class PortalCodeDto {
+  @Matches(/^[0-9]{6}$/, { message: 'Enter the 6-digit code.' }) code!: string;
 }
 export class AssignDataRequestDto extends VersionDto {
   @IsUUID() userId!: string;
@@ -138,6 +152,14 @@ export class DataRequestsController {
     return this.requests.documentsChecked(ctx, await this.viewer(req), requestId, dto.version);
   }
 
+  /** Part 4 (answer 3168): the second person accepts a nominee's or a representative's request. */
+  @Post('privacy/data-requests/:id/identity/second')
+  @HttpCode(200)
+  @RequireAnyPermission('privacy.request.approve')
+  async secondCheck(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', id) requestId: string, @Body() dto: VersionDto) {
+    return this.requests.secondCheck(ctx, await this.viewer(req), requestId, dto.version);
+  }
+
   @Post('privacy/data-requests/:id/assign')
   @HttpCode(200)
   @RequireAnyPermission('privacy.request.handle')
@@ -162,8 +184,8 @@ export class DataRequestsController {
   @Post('privacy/data-requests/:id/ready')
   @HttpCode(200)
   @RequireAnyPermission('privacy.request.handle')
-  async ready(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', id) requestId: string, @Body() dto: VersionDto) {
-    return this.requests.ready(ctx, await this.viewer(req), requestId, dto.version);
+  async ready(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', id) requestId: string, @Body() dto: ReadyDataRequestDto) {
+    return this.requests.ready(ctx, await this.viewer(req), requestId, dto.version, dto.reply);
   }
 
   @Post('privacy/data-requests/:id/close')
@@ -203,5 +225,39 @@ export class DataRequestsController {
   @RequireAnyPermission('privacy.request.handle')
   async checkCode(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', id) requestId: string, @Body() dto: CheckCodeDto) {
     return this.requests.checkCode(ctx, await this.viewer(req), requestId, dto);
+  }
+}
+
+// DSAR part 4 (section 3.1): a candidate's own requests on their portal link. Deliberately not behind JwtAuthGuard (the
+// link is their access, as the rest of the portal); the token-keyed public throttle applies, and the request waits for a
+// one-time code sent to the email the candidate applied with.
+@Controller('public')
+@UseGuards(PublicApplicationsThrottlerGuard)
+@Throttle(STRICT_WALK_IN_THROTTLE)
+export class CandidateDataRequestsController {
+  constructor(private readonly requests: DataRequestsService) {}
+
+  @Get('portal/:portalToken/data-requests')
+  mine(@Param('portalToken') token: string) {
+    return this.requests.portalMine(token);
+  }
+
+  @Post('portal/:portalToken/data-requests')
+  @Throttle(PUBLIC_APPLY_THROTTLE)
+  ask(@Req() req: Request, @Param('portalToken') token: string, @Body() dto: AskDataRequestDto) {
+    return this.requests.portalAsk(token, dto, req.ip ?? null);
+  }
+
+  @Post('portal/:portalToken/data-requests/:id/code')
+  @HttpCode(200)
+  @Throttle(PUBLIC_APPLY_THROTTLE)
+  code(@Req() req: Request, @Param('portalToken') token: string, @Param('id', id) requestId: string) {
+    return this.requests.portalCode(token, requestId, req.ip ?? null);
+  }
+
+  @Post('portal/:portalToken/data-requests/:id/confirm')
+  @HttpCode(200)
+  confirm(@Param('portalToken') token: string, @Param('id', id) requestId: string, @Body() dto: PortalCodeDto) {
+    return this.requests.portalConfirm(token, requestId, dto.code);
   }
 }

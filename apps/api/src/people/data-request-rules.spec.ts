@@ -1,4 +1,4 @@
-import { ANSWERED_KINDS, answerOpen, dueOn, erasureStep, extendedTo, itemsFor, keptByLaw, refFor } from './data-request-rules';
+import { BOARD_LINE, nomineeMatches, ANSWERED_KINDS, answerOpen, dueOn, erasureStep, extendedTo, itemsFor, keptByLaw, refFor } from './data-request-rules';
 
 describe('data request rules (DSAR parts 1 and 2)', () => {
   it('numbers requests per year: DSR-26-0031', () => {
@@ -61,5 +61,24 @@ describe('data request rules (DSAR parts 1 and 2)', () => {
     expect(keptByLaw('Payslips: wage records.', '2032-03-31')).toBe('Kept by law until 2032-03-31: Payslips: wage records.');
     expect(keptByLaw('x'.repeat(300), null)).toHaveLength(200);
     expect(ANSWERED_KINDS).toContain('erasure');
+  });
+});
+
+describe('data request rules (DSAR part 4)', () => {
+  const row = { name: 'Meera Rao', relation: 'Spouse', email: 'meera@home.test', phone: '+91 98450 12345' };
+  it('a nominee matches on name and relation, and email or phone (case, spacing and country code do not matter)', () => {
+    expect(nomineeMatches(row, { name: '  meera  rao ', relation: 'spouse', email: 'MEERA@home.test' })).toBe(true);
+    expect(nomineeMatches(row, { name: 'Meera Rao', relation: 'Spouse', phone: '9845012345' })).toBe(true);
+  });
+  it('negative: another name, another relation, or neither contact matching is refused', () => {
+    expect(nomineeMatches(row, { name: 'Meera R', relation: 'Spouse', email: 'meera@home.test' })).toBe(false);
+    expect(nomineeMatches(row, { name: 'Meera Rao', relation: 'Sister', email: 'meera@home.test' })).toBe(false);
+    expect(nomineeMatches(row, { name: 'Meera Rao', relation: 'Spouse', email: 'other@home.test', phone: '9000000000' })).toBe(false);
+    expect(nomineeMatches(row, { name: 'Meera Rao', relation: 'Spouse' })).toBe(false);
+    // A nominee row with no phone never matches on an empty phone.
+    expect(nomineeMatches({ ...row, phone: null }, { name: 'Meera Rao', relation: 'Spouse', phone: '' })).toBe(false);
+  });
+  it('the grievance answer names the Data Protection Board of India', () => {
+    expect(BOARD_LINE).toMatch(/Data Protection Board of India/);
   });
 });

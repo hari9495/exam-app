@@ -3,7 +3,7 @@
 import { Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { formatDate, useToast } from '@yukthix/ui';
-import { MobilePrivacyScreen, MyDataScreen, WhoAccessedPhone, type LiveMyDataRequests, type PrivacyNominee } from '@yukthix/ui/frame';
+import { MobilePrivacyScreen, MyDataScreen, MyDataRequestsPhone, WhoAccessedPhone, type LiveMyDataRequests, type PrivacyNominee } from '@yukthix/ui/frame';
 import type { AccessLog } from '@yukthix/ui/access';
 import { usePeople, usePeopleWrite } from '../../../../../lib/yx-people';
 import { usePayDownload } from '../../../../../lib/yx-pay';
@@ -27,7 +27,22 @@ function Privacy() {
   const id = me.data?.employeeId;
   const state = log.isError ? ((log.error as { status?: number } | null)?.status === 404 ? 'no-record' : 'error') : log.data ? 'ready' : 'loading';
   const onDownload = (format: 'pdf' | 'json') => download(`/people/me/data?format=${format}`, `my-data.${format}`);
+  const requestsLive: LiveMyDataRequests | undefined = requests.data
+    ? {
+        ...requests.data,
+        onAsk: async (input) => {
+          const made = await write<{ ref: string }>('POST', '/me/data-requests', input);
+          toast({ tone: 'success', title: `Request ${made.ref} sent`, description: 'You see its progress here, and get a message when the answer is ready.' });
+        },
+        onConfirm: async (rid) => {
+          await write('POST', `/me/data-requests/${encodeURIComponent(rid)}/confirm`);
+          toast({ tone: 'success', title: 'Thanks, your request has started' });
+        },
+        onAnswer: (rid, format) => download(`/people/me/data-requests/${encodeURIComponent(rid)}/answer?format=${format}`, `my-data-request.${format}`),
+      }
+    : undefined;
   // T2-H: on a phone, the designed Privacy and "Who accessed my data" screens with the same calls.
+  if (phone && view === 'requests') return <MyDataRequestsPhone live={requestsLive} />;
   if (phone && view === 'access') return <WhoAccessedPhone live={{ state, onRetry: () => void log.refetch(), log: log.data ?? null, onDownload }} />;
   if (phone)
     return (
@@ -38,6 +53,7 @@ function Privacy() {
           recent: (log.data?.entries ?? []).slice(0, 3).map((e) => ({ id: e.id, title: `${e.who}${e.role ? ` · ${e.role}` : ''}`, sub: `Viewed ${e.what.toLowerCase()} · ${formatDate(new Date(e.at))}` })),
           onDownload: () => onDownload('pdf'),
           allHref: '/yx/me/privacy?view=access',
+          ...(requests.data ? { requests: { open: requests.data.requests.filter((r) => r.status !== 'closed').length, href: '/yx/me/privacy?view=requests' } } : {}),
           onNavigate: (href) => router.push(href),
         }}
       />
@@ -58,22 +74,7 @@ function Privacy() {
               },
             }
           : {}),
-        ...(requests.data
-          ? {
-              requests: {
-                ...requests.data,
-                onAsk: async (input) => {
-                  const made = await write<{ ref: string }>('POST', '/me/data-requests', input);
-                  toast({ tone: 'success', title: `Request ${made.ref} sent`, description: 'You see its progress here, and get a message when the answer is ready.' });
-                },
-                onConfirm: async (rid) => {
-                  await write('POST', `/me/data-requests/${encodeURIComponent(rid)}/confirm`);
-                  toast({ tone: 'success', title: 'Thanks, your request has started' });
-                },
-                onAnswer: (rid, format) => download(`/people/me/data-requests/${encodeURIComponent(rid)}/answer?format=${format}`, `my-data-request.${format}`),
-              },
-            }
-          : {}),
+        ...(requestsLive ? { requests: requestsLive } : {}),
         nominee: nominee.data?.nominee ?? null,
         ...(nominee.data
           ? {

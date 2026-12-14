@@ -10,6 +10,7 @@ import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
 import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
+import { clearOfIstMidnight, istToday } from './fixtures/ist-day';
 
 // HLP-13 collective disputes end to end against the real database (forced RLS, the app role). Positive and negative:
 // only the System Admin names the industrial relations team (not HR); IR members (an outside lawyer too) see a dispute,
@@ -33,7 +34,7 @@ describe('HLP-13 collective disputes', () => {
   const token = {} as Record<Who, string>;
   const ids: Record<string, string> = {};
   const api = (who: Who, method: 'get' | 'post', path: string) => request(server())[method](`/api/v1/desk/disputes${path}`).set('Authorization', `Bearer ${token[who]}`);
-  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  let today = istToday(); // set again once clear of IST midnight (beforeAll)
   const shift = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
   const inA = <T>(fn: (tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0]) => Promise<T>) => tenantPrisma.forTenant({ organizationId: org.A.id, isSuperAdmin: false }, fn);
   const asSuper = <T>(fn: (tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0]) => Promise<T>) => tenantPrisma.forTenant(SUPER, fn);
@@ -44,6 +45,8 @@ describe('HLP-13 collective disputes', () => {
   const SETTLEMENT = () => ({ kind: 'conciliation', signedOn: shift(-2), effectiveFrom: shift(-200), covered: 'Unskilled, semi-skilled and skilled workers, Hosur plant', terms: 'Basic pay +11 %, night-shift allowance Rs 120 a shift, transport for all shifts ending after 10 pm.', rates: [{ category: 'skilled', monthlyIncrease: '1500' }, { category: 'unskilled', monthlyIncrease: '1100' }], paperId: ids.signed });
 
   beforeAll(async () => {
+    await clearOfIstMidnight();
+    today = istToday();
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(EmailService)
       .useValue({ send: jest.fn(async () => ({ success: true })) })
@@ -93,7 +96,7 @@ describe('HLP-13 collective disputes', () => {
       const le = await tx.legalEntity.create({ data: { organizationId: org.B.id, name: 'Other Co', shortName: `OC${run.slice(0, 4).toUpperCase()}`, isDefault: true, pan: 'AAPFU0939F' } });
       return tx.location.create({ data: { organizationId: org.B.id, legalEntityId: le.id, name: 'Pune', code: 'PNQ', address: {}, country: 'IN', state: 'IN-MH', timezone: 'Asia/Kolkata' } });
     })).id;
-  }, 180_000);
+  }, 180_000 + 22 * 60_000); // room to wait out IST midnight, also on the slower fake clock
 
   afterAll(async () => {
     await asSuper(async (tx) => {

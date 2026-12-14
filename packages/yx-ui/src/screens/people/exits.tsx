@@ -1006,6 +1006,8 @@ export function ClearanceSignoffs({ owner, live }: { owner?: string; live?: Live
   const pool = hrView ? hrItems : (live?.rows ?? []);
   return (
     <PeopleFrame active="Clearance" persona={owner || (live && !live.hrRows) ? 'mgr' : 'hr'}>
+      {/* Fits 1278 x 635 (no page scroll): the header, filters and notice stay put; the sign-offs scroll inside. */}
+      <FillPage>
       <PageHeader
         title={hrView ? (leaver ? `Clearance · ${leaver.person}` : 'Clearance') : live ? 'Clearance: your sign-offs' : owner ? 'Clearance: your sign-offs' : 'Clearance · Meera Iyer'}
         description={
@@ -1032,6 +1034,7 @@ export function ClearanceSignoffs({ owner, live }: { owner?: string; live?: Live
         </div>
       )}
       {hrView && leaver && hrOpen > 0 && <InlineAlert tone="warning">{`${hrOpen} of ${hrItems.length} sign-offs open.${hrBlocked.map((r) => ` ${LIVE_DEPT[r.department]} is blocked: ${r.blockedReason}`).join('')}`}</InlineAlert>}
+      <FillBody label="Sign-offs">
       {live?.state === 'error' ? (
         <ErrorState title="We couldn't load the sign-offs" description="Check your connection and try again." onRetry={live.onRetry} />
       ) : (
@@ -1061,6 +1064,8 @@ export function ClearanceSignoffs({ owner, live }: { owner?: string; live?: Live
           empty={hrView ? <EmptyState title="No open clearance" description="Leavers in your scope with sign-offs still open show up here." /> : <EmptyState title="Nothing to sign off" description="Clearance items for leavers you own show up here." />}
         />
       )}
+      </FillBody>
+      </FillPage>
       {live && signing && <SignOffDialog item={signing} onClose={() => setSigning(null)} onSignOff={live.onSignOff} />}
       {live?.onBlock && blocking && <BlockItemDialog item={blocking} onBlock={(reason) => live.onBlock!(blocking, reason)} onClose={() => setBlocking(null)} />}
     </PeopleFrame>

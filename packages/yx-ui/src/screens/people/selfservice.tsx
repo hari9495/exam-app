@@ -349,7 +349,8 @@ export interface LiveMyData {
 export interface LiveMyDataRequests {
   enabled: boolean;
   officerContact: string | null;
-  requests: { id: string; ref: string; kind: string; status: string; outcome: string | null; receivedAt: string; dueOn: string | null; canConfirm: boolean; canDownload: boolean }[];
+  /** Part 4: a grievance's answer, with the line naming the Data Protection Board of India. */
+  requests: { id: string; ref: string; kind: string; status: string; outcome: string | null; receivedAt: string; dueOn: string | null; canConfirm: boolean; canDownload: boolean; reply?: GrievanceReply | null }[];
   onAsk: (input: { kind: string; note?: string }) => Promise<void>;
   onConfirm: (id: string) => Promise<void>;
   onAnswer: (id: string, format: 'pdf' | 'json') => Promise<unknown>;
@@ -361,6 +362,25 @@ const ASK_KINDS = [
   { value: 'consent_withdrawal', label: 'Withdraw a consent' },
   { value: 'grievance', label: 'A complaint about how my data was handled' },
 ];
+/** DSAR part 4: the answer to a complaint, and where else the person may complain. */
+export interface GrievanceReply {
+  text: string;
+  board: string;
+}
+
+/** DSAR part 4: reads a grievance's answer (Me › Privacy and the candidate portal). */
+export function GrievanceReplyDialog({ refNo, reply, onOpenChange }: { refNo: string; reply: GrievanceReply; onOpenChange: (o: boolean) => void }) {
+  return (
+    <Dialog open onOpenChange={onOpenChange} title={`Answer to ${refNo}`} size="md" footer={<Button variant="primary" onClick={() => onOpenChange(false)}>Close</Button>}>
+      <div className="yx-ppl__stack">
+        <Text as="p">{reply.text}</Text>
+        <InlineAlert tone="info" title="Not satisfied?">
+          {reply.board}
+        </InlineAlert>
+      </div>
+    </Dialog>
+  );
+}
 const REQ_STATUS: Record<string, string> = { verifying_identity: 'Confirm it is yours', collecting: 'Being collected', response_ready: 'Answer ready', closed: 'Closed' };
 
 function AskDialog({ onOpenChange, onAsk }: { onOpenChange: (o: boolean) => void; onAsk: LiveMyDataRequests['onAsk'] }) {
@@ -400,6 +420,7 @@ function AskDialog({ onOpenChange, onAsk }: { onOpenChange: (o: boolean) => void
 
 function MyRequests({ live }: { live: LiveMyDataRequests }) {
   const [asking, setAsking] = useState(false);
+  const [reading, setReading] = useState<LiveMyDataRequests['requests'][number] | null>(null);
   const { run, busy, error } = useRun();
   const cols: TableColumn<LiveMyDataRequests['requests'][number]>[] = [
     { key: 'ref', header: 'Reference', type: 'id', value: (r) => r.ref },
@@ -421,6 +442,10 @@ function MyRequests({ live }: { live: LiveMyDataRequests }) {
           <Button size="sm" icon={Download} loading={busy === r.id} onClick={() => void run(r.id, () => live.onAnswer(r.id, 'pdf'))}>
             Download answer
           </Button>
+        ) : r.reply ? (
+          <Button size="sm" onClick={() => setReading(r)}>
+            Read answer
+          </Button>
         ) : null,
     },
   ];
@@ -441,6 +466,7 @@ function MyRequests({ live }: { live: LiveMyDataRequests }) {
       {error && <InlineAlert tone="danger" title="That didn't work">{error}</InlineAlert>}
       <DataTable label="My data requests" columns={cols} rows={live.requests} getRowId={(r) => r.id} cardSummary empty={<EmptyState title="No data requests" description="Requests you make, or that the privacy officer logs for you, appear here." />} />
       {asking && <AskDialog onOpenChange={setAsking} onAsk={live.onAsk} />}
+      {reading?.reply && <GrievanceReplyDialog refNo={reading.ref} reply={reading.reply} onOpenChange={(o) => !o && setReading(null)} />}
     </div>
   );
 }
@@ -751,6 +777,16 @@ export interface LiveWhoAccessed {
   onRetry: () => void;
   log: AccessLog | null;
   onDownload: (format: 'pdf' | 'json') => Promise<unknown>;
+}
+
+/** DSAR part 4: my data requests on a phone (Me › Privacy › "Correct or erase" row of the MOB Privacy design): ask,
+ * confirm it is mine, download or read the answer. The table shows as cards at phone width. */
+export function MyDataRequestsPhone({ live }: { live?: LiveMyDataRequests }) {
+  return (
+    <PhoneFrame tab="me" title="My data requests">
+      {live ? <MyRequests live={live} /> : <ListSkeleton label="Loading your data requests" />}
+    </PhoneFrame>
+  );
 }
 
 export function WhoAccessedPhone({ live }: { live?: LiveWhoAccessed } = {}) {

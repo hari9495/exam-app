@@ -69,3 +69,22 @@ describe('Login activity › Accounts (admin A6)', () => {
     expect(screen.queryByRole('tab', { name: /Accounts/ })).not.toBeInTheDocument();
   });
 });
+
+// Page fit (1278 x 635, e2e page-fit as admin): the header and tabs stay put; the open tab scrolls inside.
+describe('Login activity fits the laptop (FillPage)', () => {
+  it('makes the tabs the one scrolling body, with the header outside it', () => {
+    const { container } = render(<Screen tab="events" />);
+    const fill = container.querySelector('.yx-fill')!;
+    const body = fill.querySelector(':scope > .yx-fill__body')!;
+    expect(body).not.toBeNull();
+    expect(within(body as HTMLElement).getByRole('tablist', { name: 'Login activity' })).toBeInTheDocument();
+    expect(within(fill as HTMLElement).getByRole('heading', { name: 'Login activity', level: 1 })).toBeInTheDocument();
+    expect(within(body as HTMLElement).queryByRole('heading', { name: 'Login activity', level: 1 })).toBeNull();
+  });
+
+  it('negative: without access there are no tabs and nothing scrolls inside', () => {
+    const { container } = render(<Screen noAccess />);
+    expect(container.querySelector('.yx-fill__body')).toBeNull();
+    expect(screen.queryByRole('tablist')).toBeNull();
+  });
+});

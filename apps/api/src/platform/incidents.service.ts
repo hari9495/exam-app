@@ -37,8 +37,9 @@ export function dueReminders(i: { certinRemindedAt: Date | null; dpdpRemindedAt:
  * a security breach and linked to a containment reminds the incident staff before the CERT-In and DPDP due times.
  */
 /** Staff roles (answer 1058): the active staff whose roles hold the incidents key (the Security leads) get the reminders. */
-async function incidentHolders(tx: Prisma.TransactionClient) {
-  const roles = (await tx.platformRoleKey.findMany({ where: { key: 'platform.incidents.manage' }, select: { role: true } })).map((r) => r.role);
+/** Active YukthiX staff holding a platform key through one of their staff roles (inside a platform transaction). */
+export async function staffHolding(tx: Prisma.TransactionClient, key: string) {
+  const roles = (await tx.platformRoleKey.findMany({ where: { key }, select: { role: true } })).map((r) => r.role);
   const ids = [...new Set((await tx.platformStaffRole.findMany({ where: { role: { in: roles } }, select: { userId: true } })).map((r) => r.userId))];
   return tx.user.findMany({ where: { id: { in: ids }, organizationId: null, role: 'super_admin', status: 'active' }, select: { id: true, email: true } });
 }
@@ -188,7 +189,7 @@ export class IncidentsService {
           out.push({ incident: r, clocks, due: { certin: c.certinDueAt, dpdp: c.dpdpDueAt }, company });
         }
         const to = out.length
-          ? await incidentHolders(tx)
+          ? await staffHolding(tx, 'platform.incidents.manage')
           : [];
         // Answer 2221: each reminder is also a console notice for the same staff (the email stays).
         for (const w of out)
@@ -241,7 +242,7 @@ export class IncidentsService {
           await AuditService.recordIn(tx, PLATFORM, { actorUserId: null, action: 'platform.containment.board_notice_reminder', entityType: 'company_containment', entityId: c.id, metadata: { organizationId: c.organizationId, containedAt: c.containedAt.toISOString() } });
           out.push({ company, containedAt: c.containedAt, dpdpDueAt: c.dpdpDueAt, id: c.id });
         }
-        const holders = out.length ? await incidentHolders(tx) : [];
+        const holders = out.length ? await staffHolding(tx, 'platform.incidents.manage') : [];
         // Answer 2093: each reminder is also a console notice for the same staff (the email stays).
         for (const w of out)
           await StaffNoticesService.notify(tx, holders.map((u) => u.id), {

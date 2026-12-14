@@ -20,6 +20,27 @@ export interface FairnessView {
   finding: { group: string; ratio: number } | null;
   review: { id: string; finding: string; openedAt: string; decision: string | null; reason: string | null; decidedAt: string | null } | null;
   survey: { responses: number; averageRating: number; clearPercent: number | null } | null;
+  /** Proctoring part 5 (answer 3200): all results by centre and by slot, under the same least group size. */
+  places: { centres: ImpactRow[]; slots: ImpactRow[] };
+}
+
+const slotLabel = (d: Date) => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(d);
+
+/** Pass counts per place (centre, or online) and per slot, from rows of one slot each. */
+export function placeGroups(rows: { startsAt: Date; centre: string | null; attempts: number; passed: number }[], minGroup: number) {
+  // Sorted by time first, so the slots keep time order (a Map keeps insertion order).
+  const ordered = [...rows].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  const sum = (key: (r: (typeof rows)[number]) => string) => {
+    const m = new Map<string, { group: string; attempts: number; passed: number }>();
+    for (const r of ordered) {
+      const g = m.get(key(r)) ?? { group: key(r), attempts: 0, passed: 0 };
+      g.attempts += r.attempts;
+      g.passed += r.passed;
+      m.set(g.group, g);
+    }
+    return impactRows([...m.values()], minGroup).rows;
+  };
+  return { centres: sum((r) => r.centre ?? 'Online'), slots: sum((r) => `${slotLabel(r.startsAt)}${r.centre ? ` · ${r.centre}` : ''}`) };
 }
 
 @Injectable()
@@ -46,6 +67,16 @@ export class FairnessService {
         GROUP BY d.gender`;
       const groups = ['man', 'woman', 'another'].map((g) => ({ group: GROUP[g]!, attempts: counts.find((c) => c.gender === g)?.attempts ?? 0, passed: counts.find((c) => c.gender === g)?.passed ?? 0 }));
       const { rows, finding } = impactRows(groups, minGroup);
+      // Answer 3200: one bad room or time shows. All results (not the voluntary answers), counts only.
+      const byPlace = await tx.$queryRaw<{ startsAt: Date; centre: string | null; attempts: number; passed: number }[]>`
+        SELECT s.starts_at AS "startsAt", c.name AS centre, count(*)::int AS attempts, count(*) FILTER (WHERE r.pass_fail = 'pass')::int AS passed
+        FROM attempts a
+        JOIN results r ON r.attempt_id = a.id AND r.pass_fail IN ('pass', 'fail')
+        JOIN slot_bookings b ON b.invitation_id = a.invitation_id AND b.status = 'booked'
+        JOIN assessment_slots s ON s.id = b.slot_id
+        LEFT JOIN test_centres c ON c.id = s.centre_id
+        WHERE a.exam_id = ${examId}::uuid
+        GROUP BY s.id, s.starts_at, c.name`;
       const review = await tx.asmtFairnessReview.findFirst({ where: { organizationId: org, examId }, orderBy: { openedAt: 'desc' } });
       const surveys = await tx.attemptSurvey.findMany({ where: { attempt: { examId } }, select: { rating: true, clearInstructions: true }, take: 10000 });
       return {
@@ -56,6 +87,7 @@ export class FairnessService {
         finding,
         review: review ? { id: review.id, finding: review.finding, openedAt: review.openedAt.toISOString(), decision: review.decision, reason: review.reason, decidedAt: review.decidedAt?.toISOString() ?? null } : null,
         survey: surveySummary(surveys),
+        places: placeGroups(byPlace, minGroup),
       };
     });
   }

@@ -23,6 +23,7 @@ import { PlatformStaffGuard } from './platform-staff.guard';
 import { ASK_MODEL_DEFAULT, ASK_MODEL_KEY, ASK_MODEL_PATTERN, ASK_SETTINGS } from '../help/assistant/assistant-settings';
 import { LEGACY_OFF_DEFAULT, LEGACY_OFF_KEY, isoDay } from '../public-api/legacy-key';
 import { PROVIDERS_DEFAULT, PROVIDERS_KEY, parseProviders } from '../copilot/copilot-settings';
+import { PLAN_SETTINGS } from '../assessments/planner/planner-rules';
 
 // Answer 1125: Console › Platform settings. Every YukthiX-wide value in one list: the customer-success alerts (C-2), the
 // breach reminders (C-4) and the maintenance rules (C-5). Each is checked against its own allowed range; a change needs
@@ -52,6 +53,8 @@ export const PLATFORM_SETTING_DEFS: Record<string, Def> = {
   ...Object.fromEntries(Object.entries(MAINTENANCE_SETTINGS).map(([k, d]) => [k, whole(d.label, d.default, d.min, d.max)])),
   // Ask YukthiX (answers 2102, 2104, 2108): the Claude model, the daily limit, the hand-over count, how long chats stay.
   ...Object.fromEntries(Object.entries(ASK_SETTINGS).map(([k, d]) => [k, whole(d.label, d.default, d.min, d.max)])),
+  // Proctoring part 6 (answer 3231): the drive plan threshold for a support alert, and the capacity reserved per wave.
+  ...Object.fromEntries(Object.entries(PLAN_SETTINGS).map(([k, d]) => [k, whole(d.label, d.default, d.min, d.max)])),
   [ASK_MODEL_KEY]: {
     label: 'Ask YukthiX: Claude model',
     default: ASK_MODEL_DEFAULT,

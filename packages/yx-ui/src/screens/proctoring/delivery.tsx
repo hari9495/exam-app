@@ -1,8 +1,8 @@
 // Delivery admin: invitations & drives, slot calendar, capacity planner, connectivity, accommodations,
 // campus kit, test centres, invigilator app (T03). PRC-07 … PRC-11, PRC-29, PRC-30.
 import { useMemo, useState } from 'react';
-import { CheckCircle2, Plus, QrCode, RefreshCw, Send, Upload, UserCheck, WifiOff } from 'lucide-react';
-import { Button, ButtonGroup, IconButton } from '../../components/button';
+import { Plus, RefreshCw, Send, Upload } from 'lucide-react';
+import { Button, ButtonGroup } from '../../components/button';
 import { Badge } from '../../components/display';
 import { DataTable, type TableColumn } from '../../components/table';
 import { FilterBar, type FilterFieldDef } from '../../components/filters';
@@ -17,16 +17,19 @@ import { ConfirmDialog } from '../../components/overlay';
 import { Timeline } from '../../components/timeline';
 import { BarChart } from '../../components/charts';
 import { formatClock } from '../../components/exam';
-import { Heading, Icon } from '../../components/foundations';
+import { Heading } from '../../components/foundations';
 import { formatDate } from '../../lib/format';
 import { matchesFilter, type FilterValue } from '../../lib/table';
-import { PhoneFrame } from '../_kit/frames';
 import { CandidateFrame, PrcFrame, type ViewState } from './proctoring-shared';
-import { CameraFrame, IdCapture, QrPlaceholder } from './proctoring-kit';
-import { planWaves, slotState, timeCredit } from './proctoring-logic';
+import { CameraFrame, QrPlaceholder } from './proctoring-kit';
+import { timeCredit } from './proctoring-logic';
 import { LiveCampusKitScreen, LiveCoordinatorPortalScreen, LiveInvitationsScreen, type LiveCampusKit, type LiveCoordinator, type LiveInvitations } from './delivery-live';
 import { DRIVES, NAMES, WEEK_DAYS, d, type AccommodationRow, type DriveRow, type InvitationRow, type SlotData } from './proctoring-data';
 import { LiveAccommodationQueueScreen, LiveConnectivityPanelScreen, type LiveAccommodationQueue, type LiveConnectivity } from './before-test-live';
+import { LiveSlotCalendarScreen, SlotTile, type LiveSlotCalendar } from './slots-live';
+import { LiveTestCentresScreen, type BoardSlot, type LiveCentre, type LiveTestCentres } from './centres-live';
+import { LiveCapacityPlanScreen, type LiveCapacityPlan } from './capacity-live';
+import { LiveInvigilatorPortalScreen, type LiveInvigilatorPortal } from './invigilator-live';
 
 const opt = (xs: string[]) => xs.map((x) => ({ value: x, label: x }));
 const fmtSlot = (x: Date | null) => (x ? `${formatDate(x)}, ${x.getHours() > 12 ? x.getHours() - 12 : x.getHours()}:00 ${x.getHours() >= 12 ? 'pm' : 'am'} IST` : 'Not booked');
@@ -213,7 +216,15 @@ function SampleInvitations({ invitations, drives, state = 'ready', tab = 'invita
 
 const hourText = (h: number) => `${h > 12 ? h - 12 : h}:00 ${h >= 12 ? 'pm' : 'am'}`;
 
-export function SlotCalendarScreen({ slots, defaultSlot = 's4', state = 'ready' }: { slots: SlotData[]; defaultSlot?: string | null; state?: ViewState }) {
+
+type SlotCalendarProps = { slots: SlotData[]; defaultSlot?: string | null; state?: ViewState };
+
+/** PRC-08; with `live` (proctoring part 4) the company's slots of a week. */
+export function SlotCalendarScreen(props: SlotCalendarProps | { live: LiveSlotCalendar }) {
+  return 'live' in props ? <LiveSlotCalendarScreen live={props.live} /> : <SampleSlotCalendar {...props} />;
+}
+
+function SampleSlotCalendar({ slots, defaultSlot = 's4', state = 'ready' }: SlotCalendarProps) {
   // PRC-08
   const [sel, setSel] = useState(defaultSlot);
   const slot = slots.find((s) => s.id === sel);
@@ -248,21 +259,9 @@ export function SlotCalendarScreen({ slots, defaultSlot = 's4', state = 'ready' 
                 <h3>{day}</h3>
                 {slots
                   .filter((s) => s.day === i)
-                  .map((s) => {
-                    const st = slotState(s.capacity, s.booked);
-                    const needsProctor = s.centre === 'Online' && s.proctors * 12 < s.booked;
-                    return (
-                      <button key={s.id} type="button" className="yx-prc-slot" data-state={st} aria-pressed={sel === s.id} onClick={() => setSel(s.id)}>
-                        <strong>{hourText(s.start)}</strong>
-                        <span>{s.centre}</span>
-                        <span className="yx-prc-mono">
-                          {s.booked} / {s.capacity} booked
-                        </span>
-                        <Badge tone={st === 'full' ? 'neutral' : st === 'filling' ? 'warning' : 'success'}>{st === 'full' ? 'Full' : st === 'filling' ? 'Filling' : 'Open'}</Badge>
-                        {needsProctor && <Badge tone="danger">Short of proctors</Badge>}
-                      </button>
-                    );
-                  })}
+                  .map((s) => (
+                    <SlotTile key={s.id} time={hourText(s.start)} where={s.centre} seats={s.capacity} booked={s.booked} selected={sel === s.id} onSelect={() => setSel(s.id)} shortOfProctors={s.centre === 'Online' && s.proctors * 12 < s.booked} />
+                  ))}
               </div>
             ))}
           </div>
@@ -300,68 +299,24 @@ export function SlotCalendarScreen({ slots, defaultSlot = 's4', state = 'ready' 
 /* PRC-09 · Drive capacity planner                                     */
 /* ================================================================== */
 
-export function CapacityPlannerScreen({ expected = 3600, perWave = 1200, approved = false }: { expected?: number; perWave?: number; approved?: boolean }) {
-  // PRC-09
-  const [wave, setWave] = useState<number | null>(perWave);
-  const waves = planWaves(expected, wave || expected);
-  const capacity = 1500;
-  const over = waves.some((w) => w > capacity);
-  const checks = [
-    { label: 'Load test at planned concurrency: p95 answer save 410 ms (target ≤ 500 ms)', ok: true },
-    { label: 'Runtime pre-warmed for 3 Oct, 8:30 am – 6:00 pm', ok: approved },
-    { label: 'Proctor staffing: AI-only mode, reviewers booked for 5 days after', ok: true },
-    { label: `Every wave within ${capacity.toLocaleString('en-IN')} concurrent`, ok: !over },
-  ];
+/** PRC-09; with `live`, a drive's capacity plan (answer 3231: no approval, nothing blocked). */
+export function CapacityPlannerScreen(props: { expected?: number; perWave?: number; state?: ViewState } | { live: LiveCapacityPlan }) {
+  if ('live' in props) return <LiveCapacityPlanScreen live={props.live} />;
+  const { expected = 3600, perWave = 1200, state = 'ready' } = props;
   return (
-    <PrcFrame page="Capacity planner">
-      <PageHeader
-        title="Drive capacity plan"
-        description="Campus drive · Tamil Nadu 2026 · 3 Oct 2026. Drives over 1,000 candidates need an approved plan."
-        status={approved ? <Badge tone="success">Approved</Badge> : <Badge tone="warning">Draft</Badge>}
-        actions={
-          <Button variant="primary" disabled={over || approved}>
-            {approved ? 'Plan approved' : 'Submit plan for approval'}
-          </Button>
-        }
-      />
-      {over && <InlineAlert tone="danger" title="A wave is over capacity">Wave size {wave?.toLocaleString('en-IN')} is above the reserved {capacity.toLocaleString('en-IN')} concurrent. Use smaller waves or ask for more capacity.</InlineAlert>}
-      <div className="yx-prc-split">
-        <div className="yx-prc-stack">
-          <BarChart
-            title="Expected load vs capacity per wave"
-            description={`${expected.toLocaleString('en-IN')} expected candidates in ${waves.length} staggered waves, 90 minutes apart`}
-            categories={waves.map((_, i) => `Wave ${i + 1} · ${hourText(9 + Math.floor((i * 3) / 2))}`)}
-            series={[
-              { name: 'Candidates', values: waves },
-              { name: 'Reserved capacity', values: waves.map(() => capacity) },
-            ]}
-            valueLabels
-          />
-          <Card title="Go-live checklist">
-            <ul className="yx-prc-plain">
-              {checks.map((c) => (
-                <li key={c.label}>
-                  <span>{c.label}</span>
-                  <Badge tone={c.ok ? 'success' : 'warning'}>{c.ok ? 'Done' : 'Pending'}</Badge>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        </div>
-        <section className="yx-prc-box" aria-label="Plan settings">
-          <FormField label="Expected candidates">
-            <NumberField value={expected} onChange={() => {}} />
-          </FormField>
-          <FormField label="Candidates per wave" helper={`Platform target: 5,000 per drive, 20,000 at once across all companies`}>
-            <NumberField value={wave} onChange={setWave} min={100} />
-          </FormField>
-          <FormField label="Gap between waves">
-            <Select value="90" onChange={() => {}} options={[{ value: '60', label: '60 minutes' }, { value: '90', label: '90 minutes' }, { value: '120', label: '120 minutes' }]} />
-          </FormField>
-          <DescriptionList items={[{ label: 'Waves', value: waves.length }, { label: 'Largest wave', value: Math.max(...waves).toLocaleString('en-IN') }, { label: 'Reserved', value: `${capacity.toLocaleString('en-IN')} concurrent` }]} />
-        </section>
-      </div>
-    </PrcFrame>
+    <LiveCapacityPlanScreen
+      live={{
+        state: state === 'empty' ? 'ready' : state,
+        onRetry: () => {},
+        drive: { id: 'g1', name: 'Campus drive · Tamil Nadu 2026' },
+        plan: state === 'empty' ? null : { expected, perWave, gapMinutes: 90, firstWaveAt: '2026-10-03T09:00:00+05:30' },
+        limits: { threshold: 1000, waveCapacity: 1500 },
+        sessions: 0,
+        staffing: { slots: 4, short: 1 },
+        onSave: async () => {},
+        onCreateSessions: async () => 3,
+      }}
+    />
   );
 }
 
@@ -712,143 +667,71 @@ function SampleCoordinatorPortal({ visibility = 'Aggregate' }: { visibility?: 'N
 }
 
 /* ================================================================== */
-/* Test centres (C5)                                                   */
+/* Test centres (C5) and PRC-30 · Invigilator portal                  */
 /* ================================================================== */
+// Part 5: the sample is the live screen on sample data, so the design and the live page never drift. The centre server,
+// sync, package and clock tiles, the offline states, the admit-card QR and ID photos are parked (answers 3192, 3196, 3198).
 
-export function TestCentresScreen({ syncState = 'syncing' }: { syncState?: 'syncing' | 'offline' | 'verified' }) {
-  const seats = Array.from({ length: 40 }, (_, i) => ({ seat: `${String.fromCharCode(65 + Math.floor(i / 10))}-${(i % 10) + 1}`, name: i < 34 ? NAMES[i % 20] : null, checked: i < 28 }));
+const SAMPLE_DAY = '2026-10-03';
+const sampleSlots = (): BoardSlot[] => [
+  {
+    id: 'sl1',
+    test: 'Campus aptitude 2026',
+    startsAt: `${SAMPLE_DAY}T03:30:00Z`,
+    endsAt: `${SAMPLE_DAY}T05:00:00Z`,
+    seats: 40,
+    booked: 12,
+    candidates: NAMES.slice(0, 12).map((n, i) => ({ bookingId: `b${i}`, name: n, ref: `7F3A${String(1000 + i * 37).slice(0, 4)}`, seat: i < 10 ? `C-${i + 11}` : null, status: i < 8 ? 'present' : i === 8 ? 'late' : null, idCheck: i < 7 ? 'seen' : i === 7 ? 'admitted' : null, started: i < 8 })),
+  },
+];
+const SAMPLE_CENTRES: LiveCentre[] = [
+  { id: 'c1', name: 'Chennai college hall', address: 'Anna Salai, Chennai 600002', rooms: 2, seats: 40, networkNotes: 'Campus Wi-Fi; backup 4G router at the desk.', invigilators: [{ id: 'i1', name: 'Ritika Bansal', email: 'ritika@college.example' }] },
+  { id: 'c2', name: 'Pune training centre', address: 'FC Road, Pune 411004', rooms: 1, seats: 24, networkNotes: null, invigilators: [] },
+];
+const noop = async () => {};
+
+/** C5: the centres and one centre's check-in board; with `live` (part 5) the company's own. */
+export function TestCentresScreen(props: { state?: ViewState; tab?: 'board' | 'centres' } | { live: LiveTestCentres }) {
+  if ('live' in props) return <LiveTestCentresScreen live={props.live} />;
+  const state = props.state ?? 'ready';
   return (
-    <PrcFrame page="Test centres">
-      <PageHeader title="Test centres" description="Chennai college hall · 3 Oct 2026, 9:00 am session · centre server CS-CHN-02" actions={<><Button>Download seat plan</Button><Button variant="primary">Open check-in board</Button></>} />
-      {syncState === 'offline' && <InlineAlert tone="warning" title="Centre is offline since 9:42 am">Candidates continue on the local network. Answers and evidence are sealed on the centre server and will sync when the link is back. Results stay held until every hash matches.</InlineAlert>}
-      {syncState === 'verified' && <InlineAlert tone="success">Full sync verified: 34 attempts, 1,912 evidence items, all hashes match. Results can be released.</InlineAlert>}
-      <div className="yx-prc-grid4">
-        <div className="yx-prc-box">
-          <span className="yx-prc-muted yx-prc-small">Package</span>
-          <strong>Encrypted, key released 8:58 am</strong>
-        </div>
-        <div className="yx-prc-box">
-          <span className="yx-prc-muted yx-prc-small">Clock drift</span>
-          <strong className="yx-prc-mono">+0.4 s (logged)</strong>
-        </div>
-        <div className="yx-prc-box">
-          <span className="yx-prc-muted yx-prc-small">Sync</span>
-          <strong>{syncState === 'offline' ? 'Queued: 412 items' : syncState === 'verified' ? 'Complete' : 'Live, 18 s behind'}</strong>
-        </div>
-        <div className="yx-prc-box">
-          <span className="yx-prc-muted yx-prc-small">Checked in</span>
-          <strong>28 of 34</strong>
-        </div>
-      </div>
-      <Card title="Seat plan and check-in (randomised, one empty seat between candidates from the same college)">
-        <div className="yx-prc-grid4" role="list" aria-label="Seats">
-          {seats.map((s) => (
-            <div key={s.seat} role="listitem" className="yx-prc-box" data-tone={s.name ? undefined : 'subtle'}>
-              <span className="yx-prc-row" data-between>
-                <strong className="yx-prc-mono">{s.seat}</strong>
-                {s.name ? s.checked ? <Badge tone="success">Checked in</Badge> : <Badge tone="warning">Not here yet</Badge> : <Badge>Empty</Badge>}
-              </span>
-              <span className="yx-prc-small">{s.name ?? '—'}</span>
-            </div>
-          ))}
-        </div>
-      </Card>
-    </PrcFrame>
+    <LiveTestCentresScreen
+      live={{
+        state: state === 'empty' ? 'ready' : state,
+        onRetry: () => {},
+        centres: state === 'empty' ? [] : SAMPLE_CENTRES,
+        centreId: state === 'empty' ? null : 'c1',
+        onCentre: () => {},
+        day: SAMPLE_DAY,
+        onDay: () => {},
+        board: { state: 'ready', slots: sampleSlots() },
+        onDownload: noop,
+        onAdd: noop,
+        onEdit: noop,
+        onArchive: noop,
+        onAddInvigilator: noop,
+        onRemoveInvigilator: noop,
+      }}
+    />
   );
 }
 
-/* ================================================================== */
-/* PRC-30 · Invigilator app (phone)                                    */
-/* ================================================================== */
+export type InvigilatorView = 'roll' | 'ended';
 
-export type InvigilatorView = 'roll' | 'scan' | 'id-mismatch' | 'incident' | 'offline';
-
-export function InvigilatorAppScreen({ view = 'roll' }: { view?: InvigilatorView }) {
-  // PRC-30
-  const [present, setPresent] = useState<Record<string, 'present' | 'absent' | 'late' | undefined>>({ [NAMES[0]]: 'present', [NAMES[1]]: 'present', [NAMES[2]]: 'late' });
-  const titles: Record<InvigilatorView, string> = { roll: 'Roll call', scan: 'Check in', 'id-mismatch': 'Photo ID check', incident: 'Incident log', offline: 'Roll call' };
+/** PRC-30: the invigilator portal on the invigilator's phone; with `live` (part 5) their centre today. */
+export function InvigilatorAppScreen(props: { view?: InvigilatorView } | { live: LiveInvigilatorPortal }) {
+  if ('live' in props) return <LiveInvigilatorPortalScreen live={props.live} />;
   return (
-    <PhoneFrame tab="me" title={titles[view]} hideTabs actions={<IconButton icon={QrCode} label="Scan admit card" />}>
-      <p className="yx-prc-muted yx-prc-small">Chennai college hall · Room C · 9:00 am session · you: Ritika Bansal</p>
-      {view === 'offline' ? (
-        <InlineAlert tone="warning" title="Offline: 6 entries waiting to sync">
-          <span className="yx-prc-row">
-            <Icon icon={WifiOff} /> Saved on this phone. They sync through the centre server or when the phone is back online.
-          </span>
-        </InlineAlert>
-      ) : (
-        <p className="yx-prc-row yx-prc-small yx-prc-success">
-          <Icon icon={CheckCircle2} /> Synced 9:41 am
-        </p>
-      )}
-      {(view === 'roll' || view === 'offline') && (
-        <ul className="yx-prc-plain" aria-label="Candidates in Room C">
-          {NAMES.slice(0, 8).map((n, i) => (
-            <li key={n}>
-              <span className="yx-prc-stack" data-gap="sm">
-                <strong>{n}</strong>
-                <span className="yx-prc-small yx-prc-muted">Seat C-{i + 11}</span>
-              </span>
-              <ButtonGroup aria-label={`Attendance for ${n}`}>
-                {(['present', 'late', 'absent'] as const).map((s) => (
-                  <Button key={s} size="sm" aria-pressed={present[n] === s} onClick={() => setPresent({ ...present, [n]: s })}>
-                    {s[0].toUpperCase() + s.slice(1)}
-                  </Button>
-                ))}
-              </ButtonGroup>
-            </li>
-          ))}
-        </ul>
-      )}
-      {view === 'scan' && (
-        <div className="yx-prc-stack">
-          <CameraFrame state="live" label="Point at the admit-card QR" size="lg" />
-          <InlineAlert tone="success" title="Valid admit card">Arjun Nair · REG-7700 · Seat C-14. Now check the photo ID.</InlineAlert>
-          <Button variant="primary" fullWidth icon={UserCheck}>
-            Check photo ID
-          </Button>
-        </div>
-      )}
-      {view === 'id-mismatch' && (
-        <div className="yx-prc-stack">
-          <div className="yx-prc-grid2">
-            <CameraFrame state="captured" label="Registration photo" size="sm" />
-            <IdCapture docType="College ID" state="captured" masked="21CS140" />
-          </div>
-          <InlineAlert tone="warning" title="Face match is low (0.41)">This is a flag for review, not a refusal. You decide. If you admit the candidate, record why.</InlineAlert>
-          <FormField label="Reason" required>
-            <TextArea rows={2} defaultValue="Photo is 3 years old; checked college ID and date of birth in person." />
-          </FormField>
-          <Button variant="primary" fullWidth>
-            Admit with reason
-          </Button>
-          <Button fullWidth>Do not admit</Button>
-        </div>
-      )}
-      {view === 'incident' && (
-        <div className="yx-prc-stack">
-          <FormField label="Type" required>
-            <Select value="talking" onChange={() => {}} options={[{ value: 'talking', label: 'Talking to another candidate' }, { value: 'device', label: 'Phone or device' }, { value: 'notes', label: 'Notes or paper' }, { value: 'health', label: 'Health issue' }, { value: 'other', label: 'Other' }]} />
-          </FormField>
-          <div className="yx-prc-grid2">
-            <FormField label="Seat">
-              <TextField value="C-17" readOnly />
-            </FormField>
-            <FormField label="Time">
-              <TextField value="9:38 am" readOnly />
-            </FormField>
-          </div>
-          <FormField label="What you saw" required>
-            <TextArea rows={3} defaultValue="C-17 turned to C-18 twice and whispered. Warned once." />
-          </FormField>
-          <Button icon={Plus}>Add photo</Button>
-          <Button variant="primary" fullWidth>
-            Save to incident log
-          </Button>
-          <p className="yx-prc-muted yx-prc-small">Entries are timestamped, carry your name and become evidence for the reviewer.</p>
-        </div>
-      )}
-    </PhoneFrame>
+    <LiveInvigilatorPortalScreen
+      live={{
+        state: props.view === 'ended' ? 'ended' : 'ready',
+        onRetry: () => {},
+        data: { company: 'Coromandel Tech', you: 'Ritika Bansal', centre: { name: SAMPLE_CENTRES[0]!.name, address: SAMPLE_CENTRES[0]!.address }, day: SAMPLE_DAY, slots: sampleSlots() },
+        onMark: noop,
+        onIdCheck: noop,
+        onIncident: noop,
+        onSignOut: () => {},
+      }}
+    />
   );
 }
-

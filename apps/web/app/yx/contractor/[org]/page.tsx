@@ -5,7 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { PortalSignInScreen } from '@yukthix/ui/hiring';
 import { ContractorPortalScreen, type LiveContractorPortal, type LiveContractorTab } from '@yukthix/ui/desk';
 import { apiFetch } from '../../../../lib/api-client';
-import { otpSignIn } from '../../../../lib/yx-portal';
+import { otpSignIn, usePortalTenant } from '../../../../lib/yx-portal';
 
 const TABS: LiveContractorTab[] = ['establishments', 'workers', 'attendance', 'packs', 'bills'];
 
@@ -16,6 +16,7 @@ const TABS: LiveContractorTab[] = ['establishments', 'workers', 'attendance', 'p
 export default function YxContractorPortalPage() {
   const router = useRouter();
   const { org } = useParams<{ org: string }>();
+  const tenant = usePortalTenant(org);
   const params = useSearchParams();
   const tab = (TABS.includes(params.get('tab') as LiveContractorTab) ? params.get('tab') : 'establishments') as LiveContractorTab;
   const base = `/public/contractor-portal/${encodeURIComponent(org)}`;
@@ -50,7 +51,7 @@ export default function YxContractorPortalPage() {
   if (!token)
     return (
       <PortalSignInScreen
-        tenant={org}
+        tenant={tenant}
         portal="Contractor portal"
         footer={{ privacy: 'Privacy notice for contract-labour vendors (G-09)' }}
         signIn={{
@@ -66,7 +67,7 @@ export default function YxContractorPortalPage() {
   return (
     <ContractorPortalScreen
       live={{
-        tenant: org,
+        tenant,
         tab,
         hrefFor: (t) => `?tab=${t}`,
         // Walk finding: a plain link reloaded the page and signed the contact out.
