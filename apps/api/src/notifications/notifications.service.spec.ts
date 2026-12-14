@@ -26,6 +26,7 @@ describe('NotificationsService', () => {
           findMany: jest.fn().mockResolvedValue([{ id: 'user-2', email: null, name: null }]),
           findUnique: jest.fn().mockResolvedValue({ name: 'User One' }),
         },
+        employee: { findMany: jest.fn().mockResolvedValue([]) },
         userNotification: { create },
         userNotificationPreference: { findMany: jest.fn().mockResolvedValue([]) },
       };
@@ -53,6 +54,7 @@ describe('NotificationsService', () => {
     let tx: {
       setting: { findMany: jest.Mock };
       user: { findMany: jest.Mock; findUnique: jest.Mock };
+      employee: { findMany: jest.Mock };
       userNotification: { create: jest.Mock };
       userNotificationPreference: { findMany: jest.Mock };
       approvalEmailTemplate: { findFirst: jest.Mock };
@@ -62,6 +64,7 @@ describe('NotificationsService', () => {
       tx = {
         setting: { findMany: jest.fn().mockResolvedValue([]) },
         user: { findMany: jest.fn(), findUnique: jest.fn().mockResolvedValue({ name: 'U One' }) },
+        employee: { findMany: jest.fn().mockResolvedValue([]) },
         userNotification: { create: jest.fn() },
         userNotificationPreference: { findMany: jest.fn() },
         approvalEmailTemplate: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -140,6 +143,8 @@ describe('NotificationsService', () => {
     let tx: {
       setting: { findMany: jest.Mock };
       user: { findMany: jest.Mock };
+      employee: { findMany: jest.Mock };
+      exitCase?: { findMany: jest.Mock };
       userNotification: { create: jest.Mock };
       userNotificationPreference: { findMany: jest.Mock };
     };
@@ -147,6 +152,7 @@ describe('NotificationsService', () => {
       tx = {
         setting: { findMany: jest.fn().mockResolvedValue([]) },
         user: { findMany: jest.fn().mockResolvedValue([{ id: 'u2', email: 'u2@x.test', notificationDigest: 'immediate' }]) },
+        employee: { findMany: jest.fn().mockResolvedValue([]) },
         userNotification: { create: jest.fn() },
         userNotificationPreference: { findMany: jest.fn().mockResolvedValue([]) },
       };
@@ -166,6 +172,24 @@ describe('NotificationsService', () => {
       expect(email.send).not.toHaveBeenCalled();
     });
 
+    it('answer 3307: a deceased person (death-in-service exit) gets no bell, email or push; the others still do', async () => {
+      tx.user.findMany.mockResolvedValue([{ id: 'u2', email: 'u2@x.test', notificationDigest: 'immediate' }, { id: 'u3', email: 'u3@x.test', notificationDigest: 'immediate' }]);
+      tx.employee.findMany.mockResolvedValue([{ id: 'e2', userId: 'u2' }, { id: 'e3', userId: 'u3' }]);
+      tx.exitCase = { findMany: jest.fn().mockResolvedValue([{ employeeId: 'e2' }]) };
+      await service.notifySystem(context, ['u2', 'u3'], 'reminder.offer_expiring', target, { subject: 'Offer expiring', html: '<p>x</p>' });
+      expect(tx.exitCase.findMany.mock.calls[0][0].where).toMatchObject({ exitType: 'death', status: { not: 'withdrawn' } });
+      expect(tx.userNotification.create.mock.calls.map((c) => c[0].data.recipientUserId)).toEqual(['u3']);
+      expect(email.send.mock.calls.map((c) => c[0].to)).toEqual(['u3@x.test']);
+    });
+
+    it('answer 3307: a living leaver (any other exit) is still told', async () => {
+      tx.employee.findMany.mockResolvedValue([{ id: 'e2', userId: 'u2' }]);
+      tx.exitCase = { findMany: jest.fn().mockResolvedValue([]) };
+      await service.notifySystem(context, ['u2'], 'reminder.offer_expiring', target, { subject: 'Offer expiring', html: '<p>x</p>' });
+      expect(tx.userNotification.create).toHaveBeenCalledTimes(1);
+      expect(email.send).toHaveBeenCalledTimes(1);
+    });
+
     it('no-ops on an empty recipient list', async () => {
       await service.notifySystem(context, [], 'reminder.offer_expiring', target, { subject: 's', html: 'h' });
       expect(tenantPrisma.forTenant).not.toHaveBeenCalled();
@@ -176,6 +200,7 @@ describe('NotificationsService', () => {
     let tx: {
       setting: { findMany: jest.Mock };
       user: { findMany: jest.Mock; findUnique: jest.Mock };
+      employee: { findMany: jest.Mock };
       userNotification: { create: jest.Mock };
       userNotificationPreference: { findMany: jest.Mock };
       approvalEmailTemplate: { findFirst: jest.Mock };
@@ -195,6 +220,7 @@ describe('NotificationsService', () => {
       tx = {
         setting: { findMany: jest.fn().mockResolvedValue([]) },
         user: { findMany: jest.fn().mockResolvedValue([{ id: 'u2', email: 'u2@x.test', name: 'U Two', notificationDigest: 'immediate' }]), findUnique: jest.fn().mockResolvedValue({ name: '<b>Actor</b>' }) },
+        employee: { findMany: jest.fn().mockResolvedValue([]) },
         userNotification: { create: jest.fn() },
         userNotificationPreference: { findMany: jest.fn().mockResolvedValue([]) },
         approvalEmailTemplate: { findFirst: jest.fn() },
