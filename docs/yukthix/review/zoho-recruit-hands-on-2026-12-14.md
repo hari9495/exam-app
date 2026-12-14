@@ -140,3 +140,64 @@ Read-only check on branch `test/yukthix-main` at 2ab8b5333 (14 Dec 2026). Nothin
 - **Several career sites on own domains** (row 11): own domain is already decided for later (3285).
 - **X posting and social share** (row 7): already an idea in review 05 §C, not new.
 - **Telephony, PhoneBridge, Cliq bot, marketplace pages**: outside hiring; not opened in the hands-on.
+
+# Second pass: sub-tabs and pages missed in the first pass (14 Dec 2026)
+
+## Hiring pipeline stages (Standard Pipeline)
+- Screening: In Review, Qualified, Junk Candidate, Associated, Applied.
+- Submissions: Submitted to hiring manager, Approved by hiring manager.
+- Interview: To be scheduled, Scheduled, In progress, On hold, Rejected hirable.
+- Offered: Offer planned, accepted, made, declined, withdrawn.
+- Hired: Hired, Joined, No show, Converted - Employee, Converted - Temp, Hired by hiring manager, Hired-for-Interview, Forward to Onboarding.
+- Rejected: Unqualified, Rejected by hiring manager, Rejected for interview, Rejected. Archived.
+- Each stage's statuses can be mapped ("Map Status").
+
+## Calendar and email settings
+- Calendar sync with Office 365 + Teams or Google Calendar + Meet for interviews and events.
+- Email settings sub-tabs: Compose (default font), Configure, BCC Dropbox, Email Insights, Email Authentication, Email Relay.
+
+## Template sub-tabs
+- Mail merge templates (Zoho Writer or imported Word) in folders.
+- SMS templates: interview notification to candidate, invite candidate to a job.
+- Approval email templates: approval requested, completed, rejected, delegated, **SLA reminder before due date and on due date**.
+- Organisational email: verified team addresses used as From and Reply-To.
+- Unsubscribe link merge field.
+
+## Modules sub-tabs
+- Tab groups (up to 10), web tabs (intranet pages or apps inside Recruit, shareable to the candidate portal).
+- **Attachment categories per module** (e.g. Resume, Cover Letter; Job Summary) with "publish on career site", "publish on employee portal", "mandatory".
+- Note types: Call, Meeting, Notes, Others (editable).
+
+## Security sub-tabs
+- Roles hierarchy: Recruiter Admin > Recruiter > Hiring Manager > Employee.
+- **Data sharing defaults per module**: candidates, applications, offers, reviews, submissions, vendors, campaigns, to-dos private; departments, job openings, interviews public read-only; assessments public read/write/delete; plus sharing rules per module.
+- **Attachment permissions per profile and category**: view, create, edit, delete, download.
+
+## Portals sub-tabs
+- Employee referral form and employee internal application form ("team change"), each with form rules and validation rules.
+- Portal domain: default zohorecruit domain or the company's own verified subdomain.
+- **Cooling-off period**: candidates cannot reapply or be referred for N months after their last application; separately on/off for employee referral, vendor portal and career site, each with its own alert text.
+- Custom portal: portals for contacts, departments, vendors, candidates.
+
+## Other pages
+- Translations: field names and picklists in 29 languages by export / import of a language file.
+- Territory management (not started): share records by geography, assign recruiters by territory, territory reports.
+
+## Automation sub-pages
+- Webform auto-response rules: which email template answers a candidate who applied through the website (one active rule).
+- Actions: alerts (email when a workflow, blueprint or approval runs), tasks, field updates, **webhooks**, functions. Starter alerts: interview notification to interviewer and candidate, interview cancel and **reschedule** to both, job status change, hired / rejected / archived application.
+- Blueprint "Hiring Process" on Applications (application status as the path; recruitment path).
+- Schedules: custom functions run on a schedule (integrations).
+
+## LinkedIn
+- Job posting Basic (free) and Premium (paid); LinkedIn Apply Connect; Apply with LinkedIn; **LinkedIn Recruiter System Connect** (source from LinkedIn Recruiter inside the ATS) with RSC reports.
+
+## Zia summary and insights
+- Summaries: candidate profile, record, email, notes, **assessment summary**.
+- Zia insights (beta) on applications: resume, fields, ratings and reviews compared with the job; English only; "review before deciding".
+
+## Instant messaging
+- Messaging provider set-up (WhatsApp-style) to keep candidates informed.
+
+## Still not opened (admin plumbing, low value for us)
+Subscriptions, copy customization, customize home page, storage, functions, variables, APIs, SMS gateway, PhoneBridge, mobile apps, marketplace, Zoho/Google/Microsoft/Zapier pages, sub-processors, EEO/OFCCP/HIPAA, email settings sub-tabs (BCC dropbox, insights, authentication, relay), action sub-tabs (tasks, field updates, webhooks, functions lists), source booster detail pages.
