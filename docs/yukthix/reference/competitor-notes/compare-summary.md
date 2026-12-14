@@ -1394,3 +1394,8 @@ Design note: `proctoring-design.md` (docs/yukthix-portals-design). 10 answers we
 3243. One combined CA/lawyer question list (leave, attendance, payroll) is prepared as a Word document now, for the founder to send this week. (14 Dec 2026)
 3244. Add voluntary PF (VPF) and the year-end PF/tax true-up. (14 Dec 2026)
 3245. Minimum wages: ship the all-state table with source and last-checked date per figure; HR can override their state rate with a reason (audited); the below-minimum warning stays on; a labour-law update service subscription is added later (founder decides when). (14 Dec 2026)
+3246. The experience letter is the legal service certificate and is never held: issued on time (about 10 days from exit, figure on the CA list) even with clearance pending; other letters may still be held. (14 Dec 2026, functional review 04)
+3247. Pause: new employee status with company-set reasons (sabbatical, long absence, suspension and similar); payroll, leave accrual and access follow company settings; return-to-work tasks on coming back. Also closes EMP-06 and LC-25 sabbatical. (14 Dec 2026)
+3248. Partners: one Indian e-sign provider with Aadhaar eSign (Leegality, Digio or SignDesk; founder picks after a price comparison I prepare) and SpringVerify for background checks; the founder signs up. (14 Dec 2026)
+3249. Joining-date correction: HR corrects with a reason, a second person approves; once a payroll has run on it, only an arrears-aware correction. (14 Dec 2026)
+3250. People API: read-only employee API with company-issued keys plus joiner, mover and leaver webhooks. (14 Dec 2026)
