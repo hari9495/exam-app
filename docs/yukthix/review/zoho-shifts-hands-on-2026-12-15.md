@@ -40,3 +40,20 @@ Account: founder's own YukthiX demo Zoho login. I created a test organisation, "
 | **Clock-in window and auto clock-out** | **No** | no early-punch window or auto clock-out |
 | **Scheduled vs actual** report | Check | team-today and insights show the day; no rostered-vs-worked report found |
 | Rounding punches to 15 minutes | Not for India | statutory hours use actual time |
+
+## Second pass: create and delete (15 Dec 2026, founder OK'd)
+I added three made-up staff with "Save Employee": Test Alpha, Test Bravo and Test Charlie. They have no email and show "Not Invited", so nothing was sent. Then:
+- **Open shift**: Thursday 09:00-17:00 with **Count 2** (how many people are needed). A position is required; the shift stayed a draft.
+- **Time off**: one day of Vacation for Test Alpha, entered by the admin. It was **approved at once**, counted as **8 hours**, and showed as a grey block on the roster. Each request also shows the person's approved, this-request and total figures.
+- **Auto schedule**:
+  - Options: priority is **fair hours** or **low labour cost**; "don't schedule when unavailable"; maximum consecutive days.
+  - It runs in the background, then shows a **preview to save or discard**.
+  - It gave the founder one slot, the only person with the position. It skipped Test Alpha (on time off) and the two staff without a position, and left one slot open. It didn't say why each person was skipped.
+  - I discarded the preview.
+- **Save week as template / copy week**: I saved the week as a template, then copied it into next week. Open shifts were copied, time off was not.
+- **Timesheets**: list and summary, with time added by hand. **Time-off balances**: taken, scheduled and available hours per type, plus a balance import. **Payroll**: one row per person with regular, overtime, double overtime, PTO (paid time off) and total hours, plus pay, then export and **Finalize**.
+- **Dashboard**: own clock-in button, pending approvals (time off, swap, offer, drop, open shift), upcoming shifts, recent time entries, who's working, no-shows. **Messages** must be switched on.
+- **Delete**: deleting an employee warns about the linked records it removes too (1 time off, 1 time entry). A time off itself can only be denied, not deleted.
+- **Cleanup**: I cleared both weeks' shifts, deleted all three made-up staff (which took their time off with them) and deleted the template. Only the founder is left. The empty organisation stays until the trial ends, because Shifts has no way to delete it.
+
+Code check, second pass: YukthiX's auto roster already uses a fair order (fewest minutes that week, then fewest nights). It skips people on approved or pending leave, holidays and locked days, and keeps to rest, weekly-off and licence rules. It fills only empty days, as drafts, and **names the reason each person was skipped** (auto-roster-plan.ts SkipKind). Zoho doesn't name those reasons. Nothing new to add beyond answer 3320.
