@@ -17,8 +17,8 @@ import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
 import { markSteppedUp } from './fixtures/step-up';
 
 // The PF wage and EPS ceilings are dated rule values (S.O. 5109(E)): 15,000 for periods before 17 Sep 2026 and
-// 25,000 from then (IN.PF 2026-v2, still to verify). A run on each side of the date, and the statutory arrears proposal
-// for a month already paid on the old ceiling.
+// 25,000 from then (IN.PF 2026-v2, still to verify; 2026-v3 adds EDLI on 25,000, answer 3276). A run on each side of the
+// date, and the statutory arrears proposal for a month already paid on the old ceiling (September is split by days).
 describe('Payroll: the PF ceiling from 17 Sep 2026', () => {
   let app: INestApplication;
   let prisma: PrismaService;
@@ -192,7 +192,7 @@ describe('Payroll: the PF ceiling from 17 Sep 2026', () => {
     // A run made before the new rule was loaded: the rules service can hide the 2026 PF version for one run.
     const rules = moduleRef.get(StatutoryRulesService);
     const published = rules.published.bind(rules);
-    rules.published = async () => (await published()).filter((r) => !(hidePf2026 && r.statute === 'IN.PF' && r.version === '2026-v2'));
+    rules.published = async () => (await published()).filter((r) => !(hidePf2026 && r.statute === 'IN.PF' && r.version.startsWith('2026-')));
   }, 300_000);
 
   afterAll(async () => {
@@ -212,7 +212,7 @@ describe('Payroll: the PF ceiling from 17 Sep 2026', () => {
   const pfOf = async (runId: string) => {
     const slip = ((await api('payAdmin', 'get', `/payroll/runs/${runId}/payslips`).expect(200)).body as { id: string; employeeId: string }[]).find((x) => x.employeeId === ids.emp1)!;
     const full = (await linesOf(slip.id)).body as { lines: { code: string; amount: string; explanation: string }[]; ruleVersions?: Record<string, string> };
-    return { id: slip.id, pf: full.lines.find((l) => l.code === 'pf_employee')!, eps: full.lines.find((l) => l.code === 'eps_employer') };
+    return { id: slip.id, pf: full.lines.find((l) => l.code === 'pf_employee')!, eps: full.lines.find((l) => l.code === 'eps_employer'), edli: full.lines.find((l) => l.code === 'edli_employer') };
   };
   const monthRun = async (month: string) => {
     const id = (await api('payAdmin', 'post', '/payroll/runs').send({ payGroupId: ids.group, month }).expect(201)).body.id as string;
@@ -234,14 +234,16 @@ describe('Payroll: the PF ceiling from 17 Sep 2026', () => {
     const oct = await pfOf(ids.oct);
     expect(oct.pf.amount).toBe('3000.00');
     expect(oct.eps?.amount).toBe('2083.00');
+    // Answer 3276 (IN.PF 2026-v3): EDLI on the 25,000 ceiling too; August keeps 75 on 15,000.
+    expect([aug.edli?.amount, oct.edli?.amount]).toEqual(['75.00', '125.00']);
     const versions = (id: string) => scoped(async (tx) => (await tx.payslip.findUniqueOrThrow({ where: { id } })).ruleVersions as Record<string, string>);
     expect((await versions(aug.id))['IN.PF|IN']).toBe('2025-v1');
-    expect((await versions(oct.id))['IN.PF|IN']).toBe('2026-v2');
+    expect((await versions(oct.id))['IN.PF|IN']).toBe('2026-v3');
   });
 
   it('the arrears proposal finds the September run paid on the old ceiling (not August, not October); accepted, it works out the PF owed', async () => {
     const list = (await api('approver1', 'get', '/statutory/arrears-proposals').expect(200)).body as { id: string; statute: string; ruleVersion: string; periods: string[]; employeeCount: number; status: string }[];
-    const p = list.find((x) => x.statute === 'IN.PF' && x.ruleVersion === '2026-v2')!;
+    const p = list.find((x) => x.statute === 'IN.PF' && x.ruleVersion === '2026-v3')!;
     expect(p).toMatchObject({ periods: ['2026-09'], employeeCount: 1, status: 'open' });
     // Negative: another company sees none of it; a person without the arrears key is refused.
     expect(((await api('payAdminB', 'get', '/statutory/arrears-proposals').expect(200)).body as unknown[]).length).toBe(0);
@@ -264,6 +266,7 @@ describe('Payroll: the PF ceiling from 17 Sep 2026', () => {
     if (!sheet) throw new Error('no worksheet from the accepted proposal');
     const lines = await scoped((tx) => tx.arrearsWorksheetLine.findMany({ where: { worksheetId: sheet.id } }));
     const pf = lines.find((l) => l.componentCode === 'pf_employee')!;
-    expect([pf.asPaid?.toFixed(2), pf.corrected.toFixed(2), pf.difference?.toFixed(2)]).toEqual(['1800.00', '3000.00', '1200.00']);
+    // September is split by days (answer 3276): 1-16 Sep on 15,000 (960) and 17-30 Sep on 25,000 (1,400) = 2,360.
+    expect([pf.asPaid?.toFixed(2), pf.corrected.toFixed(2), pf.difference?.toFixed(2)]).toEqual(['1800.00', '2360.00', '560.00']);
   });
 });
