@@ -1389,3 +1389,7 @@ Design note: `proctoring-design.md` (docs/yukthix-portals-design). 10 answers we
 3238. Missing punch: remind the employee next morning; if not fixed in N days (setting) HR resolves. Company setting to auto-close at shift end instead (full shift or half day, HR chooses). (14 Dec 2026)
 3239. Late-mark pay cut stays off by default; when HR turns it on show the Code on Wages fine warning and never cut more than 3% of monthly wages. (14 Dec 2026)
 3240. Selfie on phone punch: company setting, off by default, employee consent recorded, photos kept a short time (default 90 days). (14 Dec 2026)
+3241. Minimum wage, professional tax and LWF figures are collected for all states and UTs from official sources (section, link, last-checked date) and loaded as updatable dated tables; only unclear items go to the CA. (14 Dec 2026, functional review 03)
+3242. Payouts: launch with bank and challan files; direct salary/statutory payment through a partner (RazorpayX, Cashfree, ICICI or similar) after launch, once the founder picks and signs the partner. (14 Dec 2026)
+3243. One combined CA/lawyer question list (leave, attendance, payroll) is prepared as a Word document now, for the founder to send this week. (14 Dec 2026)
+3244. Add voluntary PF (VPF) and the year-end PF/tax true-up. (14 Dec 2026)
