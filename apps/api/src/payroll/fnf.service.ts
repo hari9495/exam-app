@@ -20,6 +20,7 @@ import { PAY_RUN_EDITABLE, entitiesFor, payHolders, payScope, payViewer, require
 import { FNF_COMPONENTS } from './starter';
 import { FlexBenefitsService } from './flex.service';
 import { clawbackDue } from '../offers/offer-rules';
+import { bondDue } from './fnf-recoveries';
 import type { FnfPatchDto, FnfPayeesDto } from './dto-5g';
 
 // Full and final settlement (M03-BUILD-DESIGN §9.9, PAY-7.04 … 7.06). When lifecycle freezes the payroll hand-off for an
@@ -261,6 +262,24 @@ export class FnfService implements OnModuleInit {
       const own = (t.rules as { encashDivisor?: number | null } | null)?.encashDivisor;
       const rate = own ? encashOn.div(own) : encashDaily;
       if (bal && D(bal).gt(0)) items.push({ code: 'leave_encashment', amount: r2(rate.mul(bal)), label: `${t.name}: ${D(bal).toFixed(2)} days at ₹${r2(rate).toFixed(2)} a day.` });
+    }
+    // YX-LC-06 / YX-LC-07 (Leave decision 6): leave taken beyond the balance (a negative balance on the last day) is
+    // recovered at the daily rate of monthly pay, one line per leave type.
+    for (const t of await tx.leaveType.findMany({ where: { organizationId: org }, select: { id: true, name: true } })) {
+      const bal = (await tx.leaveLedgerEntry.aggregate({ where: { organizationId: org, employeeId: em.employeeId, leaveTypeId: t.id, entryOn: { lte: f.lwd } }, _sum: { days: true } }))._sum.days;
+      if (bal && D(bal).lt(0)) items.push({ code: 'fnf_recovery', amount: r2(daily.mul(D(bal).neg())), label: `${t.name}: ${D(bal).neg().toFixed(2)} days taken beyond the balance at ₹${r2(daily).toFixed(2)} a day.` });
+    }
+    // YX-LC-06 / YX-LC-07 (M07 Q5): a training bond the person accepted that the last day falls inside is recovered pro
+    // rata; held until HR confirms or waives it (enforceability varies), which is an edit of this line.
+    const bonds = [
+      ...(await tx.learningEnrolment.findMany({ where: { organizationId: org, employeeId: em.employeeId, bondAcceptedAt: { not: null }, status: { notIn: ['requested', 'waitlisted', 'cancelled', 'declined'] } }, select: { courseId: true, bondAcceptedAt: true } })).map((e) => ({ courseId: e.courseId, at: e.bondAcceptedAt!, cost: null as Prisma.Decimal | null, title: '' })),
+      ...(await tx.learningExternalRequest.findMany({ where: { organizationId: org, employeeId: em.employeeId, bondAcceptedAt: { not: null }, status: 'approved' }, select: { title: true, cost: true, bondAcceptedAt: true } })).map((x) => ({ courseId: null as string | null, at: x.bondAcceptedAt!, cost: x.cost, title: x.title })),
+    ];
+    const courses = new Map((await tx.learningCourse.findMany({ where: { organizationId: org, id: { in: bonds.flatMap((b) => (b.courseId ? [b.courseId] : [])) } }, select: { id: true, title: true, cost: true } })).map((x) => [x.id, x]));
+    for (const b of bonds) {
+      const course = b.courseId ? courses.get(b.courseId) : null;
+      const due = bondDue(course?.cost ?? b.cost ?? 0, b.at, lwd);
+      if (due.gt(0)) items.push({ code: 'fnf_recovery', amount: due, label: `Training bond: ${course?.title ?? b.title} (left within 12 months of ${dateOf(b.at)}, the part not served).`.slice(0, 200), hold: 'HR confirms or waives the training bond recovery.' });
     }
     // Gratuity on the last wage (basic and DA), by the law in force on the last day.
     const grat = await this.gratuityTerms(tx, org, f, em.joinedOn);

@@ -7,6 +7,7 @@ import { todayIst } from '../org-structure/org-validation';
 import { EmailService } from '../email/email.service';
 import { buildCandidateEmailHtml } from '../candidate-emails/candidate-email-render';
 import { ageOn, daysLeft } from './crm-rules';
+import { officerContact, withOfficer } from '../hiring/careers-rules';
 import { minorRule, minorState, sealDob } from './minor';
 
 const FRONTEND = () => process.env.FRONTEND_URL ?? 'http://localhost:3000';
@@ -146,9 +147,12 @@ export class CrmConsentsService {
     const r = await this.sourcedByToken(t);
     const [company, notice] = await Promise.all([
       this.prisma.organization.findUnique({ where: { id: r.organizationId }, select: { name: true } }),
-      this.tenantPrisma.forTenant({ organizationId: r.organizationId, isSuperAdmin: false }, (tx) => tx.consentNotice.findFirst({ where: { organizationId: r.organizationId, purpose: 'talent_pool' }, orderBy: { version: 'desc' }, select: { text: true } })),
+      this.tenantPrisma.forTenant({ organizationId: r.organizationId, isSuperAdmin: false }, async (tx) => {
+        const n = await tx.consentNotice.findFirst({ where: { organizationId: r.organizationId, purpose: 'talent_pool' }, orderBy: { version: 'desc' }, select: { text: true } });
+        return n ? withOfficer(n.text, await officerContact(tx as never, r.organizationId)) : '';
+      }),
     ]);
-    return { orgName: company?.name ?? '', name: r.name, notice: notice?.text ?? '' };
+    return { orgName: company?.name ?? '', name: r.name, notice };
   }
 
   /** The person answers: agree makes them a candidate with a talent-pool consent; refuse erases them at once. */

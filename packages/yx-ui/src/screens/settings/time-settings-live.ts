@@ -530,6 +530,8 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Audit log', key: 'audit.retention_years', synonyms: ['audit trail'] },
       // S-7: the Not found references (who asked for which address), from Access and privacy.
       { section: 'Not found references', key: 'help.not_found.keep_days', synonyms: ['not found'] },
+      // W-013 F-2: ended sessions and the sign-in log; never under a year.
+      { section: 'Sign-in history', key: 'auth.sign_in_history.keep_days', synonyms: ['sign-in history', 'login history', 'sessions'] },
     ],
   },
 };

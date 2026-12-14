@@ -731,12 +731,36 @@ describe('Payroll batch 5g (off-cycle, arrears, F&F)', () => {
     // 5j-D2: its own key (HR Admin and Payroll Admin), not the approver's.
     await api('approver1', 'post', `/payroll/fnf/${id}/waive-notice`).send({ reason: 'Leaving to care for a parent' }).expect(403);
     await api('payAdmin', 'post', `/payroll/fnf/${id}/waive-notice`).send({ reason: 'ok' }).expect(400);
+    // YX-LC-06 / YX-LC-07: leave taken beyond the balance and a training bond inside its 12 months are pulled in when the
+    // settlement is worked out again; a cancelled bonded course and a bond that has run its course are not.
+    const lwdAt = new Date(`${lwd}T00:00:00Z`);
+    const daysBefore = (n: number) => new Date(lwdAt.getTime() - n * 86_400_000);
+    await scoped(async (tx) => {
+      const o = { organizationId: org.A.id };
+      const lt = await tx.leaveType.create({ data: { ...o, code: `P5GC${run.slice(0, 4).toUpperCase()}`, name: 'Casual leave', kind: 'casual' } });
+      await tx.leaveLedgerEntry.create({ data: { ...o, employeeId: ids.emp1, leaveTypeId: lt.id, entryOn: daysBefore(3), kind: 'adjustment', days: -2, reason: 'Leave beyond the balance' } });
+      const course = await tx.learningCourse.create({ data: { ...o, title: 'Food safety lead auditor', cost: '36500.00' } });
+      const gone = await tx.learningCourse.create({ data: { ...o, title: 'Cancelled bonded course', cost: '30000.00' } });
+      await tx.learningEnrolment.create({ data: { ...o, employeeId: ids.emp1, courseId: course.id, source: 'self', assignedOn: daysBefore(60), status: 'completed', completedAt: daysBefore(40), bondAcceptedAt: daysBefore(60) } });
+      await tx.learningEnrolment.create({ data: { ...o, employeeId: ids.emp1, courseId: gone.id, source: 'self', assignedOn: daysBefore(30), status: 'cancelled', bondAcceptedAt: daysBefore(30) } });
+      await tx.learningExternalRequest.create({ data: { ...o, employeeId: ids.emp1, title: 'Old certification', provider: 'Board', cost: '40000.00', reason: 'Growth', status: 'approved', bondAcceptedAt: daysBefore(400) } });
+    });
     const waived = (await api('payAdmin', 'post', `/payroll/fnf/${id}/waive-notice`).send({ reason: 'Leaving to care for a parent' }).expect(200)).body;
     expect(waived.noticeWaived).toMatchObject({ by: users.payAdmin, reason: 'Leaving to care for a parent' });
     expect(waived.items.some((i: { componentCode: string }) => i.componentCode === 'notice_recovery')).toBe(false);
     // The payslip still recovers the waived notice: it is no longer current until the run is calculated again.
     expect(waived.salary).toBeNull();
-    expect(waived.totals).toMatchObject({ earnings: rupee(paise(earned)), recoveries: '0.00', net: null });
+    // Worked out again (as when the exit inputs get a new revision): the notice stays waived, the LC-06/07 lines come in.
+    await scoped((tx) => tx.fnfSettlement.update({ where: { id }, data: { inputRevision: 0 } }));
+    await fnf.fromInputs(org.A.id, waived.exitCaseId);
+    const again = (await api('payAdmin', 'get', `/payroll/fnf/${id}`).expect(200)).body;
+    expect(again.items.some((i: { componentCode: string }) => i.componentCode === 'notice_recovery')).toBe(false);
+    const extra = again.items.filter((i: { componentCode: string }) => i.componentCode === 'fnf_recovery');
+    expect(extra.map((i: { label: string }) => i.label).sort()).toEqual([expect.stringMatching(/^Casual leave: 2\.00 days taken beyond the balance at ₹[\d.]+ a day\.$/), expect.stringMatching(/^Training bond: Food safety lead auditor \(left within 12 months/)]);
+    const bond = extra.find((i: { label: string }) => i.label.startsWith('Training bond'));
+    expect(bond.held).toBe('HR confirms or waives the training bond recovery.');
+    expect(Number(bond.amount)).toBeCloseTo((36500 * 305) / 365, -2);
+    expect(waived.totals).toMatchObject({ earnings: rupee(paise(earned)), net: null });
     await api('payAdmin', 'post', `/payroll/fnf/${id}/waive-notice`).send({ reason: 'Leaving to care for a parent' }).expect(409);
   });
 

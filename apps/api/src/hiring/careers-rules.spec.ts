@@ -1,4 +1,4 @@
-import { checkConsents, ipHash, isSlug, jobSlug, safeColor } from './careers-rules';
+import { checkConsents, ipHash, isSlug, jobSlug, officerContact, safeColor, withOfficer } from './careers-rules';
 
 // The keyed hashes derive their key from the API secret (security review F10).
 process.env.JWT_ACCESS_SECRET ??= 'unit-test-secret-only-for-these-hashes';
@@ -31,5 +31,14 @@ describe('careers rules (AT3)', () => {
     expect(checkConsents(notices, [{ purpose: 'application', version: 3 }]).record.map((r) => r.purpose)).toEqual(['application']);
     expect(checkConsents(notices, [{ purpose: 'application', version: 3 }, { purpose: 'talent_pool', version: 1 }]).record).toHaveLength(2);
     expect(checkConsents([], []).problem).toBeNull();
+  });
+
+  it('YX-SEC-29: every notice prints the privacy officer contact; with none named the text is left as it is', async () => {
+    expect(withOfficer('We use your details.', 'dpo@kaveri.test')).toBe('We use your details.\n\nPrivacy officer: dpo@kaveri.test');
+    expect(withOfficer('We use your details.', '')).toBe('We use your details.');
+    const tx = (value: string | null) => ({ setting: { findFirst: jest.fn().mockResolvedValue(value === null ? null : { value }) } });
+    expect(await officerContact(tx('  dpo@kaveri.test ') as never, 'o1')).toBe('dpo@kaveri.test');
+    expect(await officerContact(tx('   ') as never, 'o1')).toBe('');
+    expect(await officerContact(tx(null) as never, 'o1')).toBe('');
   });
 });

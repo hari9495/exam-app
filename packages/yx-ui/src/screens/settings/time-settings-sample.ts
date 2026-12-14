@@ -925,5 +925,17 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "8",
     "guard": "access.role.manage"
+  },
+  "auth.sign_in_history.keep_days": {
+    "label": "Keep sign-in history (ended sessions and the sign-in log) for (days)",
+    "values": [
+      "365",
+      "730",
+      "1095",
+      "1825",
+      "2555"
+    ],
+    "default": "365",
+    "guard": "access.role.manage"
   }
 };

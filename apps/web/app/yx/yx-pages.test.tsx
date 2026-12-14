@@ -106,6 +106,53 @@ describe('/yx/sign-in (email first, no company code)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
   };
 
+  describe('someone already signed in (W-013 F-4)', () => {
+    const signedIn = (over: object = {}) => {
+      const replace = jest.fn();
+      (useRouter as jest.Mock).mockReturnValue({ push, replace });
+      (useAuth as jest.Mock).mockReturnValue({ login, accessToken: 'tok', role: 'org_admin', isLoading: false, ...over });
+      return replace;
+    };
+    afterEach(() => window.history.replaceState(null, '', '/'));
+
+    it('goes to their landing page, without showing the form', async () => {
+      const replace = signedIn();
+      route({ 'GET /auth/remembered-company': { company: null }, 'GET /auth/sign-in-options': {}, 'GET /lifecycle/me/first-30-days': { card: null } });
+      render(<YxSignInPage />);
+      await waitFor(() => expect(replace).toHaveBeenCalledWith('/yx/home'));
+      expect(screen.queryByLabelText(/Work email/)).toBeNull();
+    });
+
+    it('goes back to a safe ?next= page instead', async () => {
+      window.history.replaceState(null, '', '/yx/sign-in?next=%2Fyx%2Fpayroll%2Fruns');
+      const replace = signedIn();
+      route({ 'GET /auth/remembered-company': { company: null }, 'GET /auth/sign-in-options': {} });
+      render(<YxSignInPage />);
+      await waitFor(() => expect(replace).toHaveBeenCalledWith('/yx/payroll/runs'));
+    });
+
+    it('waits while the session is still being checked, then stays when nobody is signed in', async () => {
+      const replace = signedIn({ accessToken: null, isLoading: true });
+      route({ 'GET /auth/remembered-company': { company: null }, 'GET /auth/sign-in-options': {} });
+      const view = render(<YxSignInPage />);
+      expect(replace).not.toHaveBeenCalled();
+      (useAuth as jest.Mock).mockReturnValue({ login, accessToken: null, role: null, isLoading: false });
+      view.rerender(<YxSignInPage />);
+      expect(await screen.findByLabelText(/Work email/)).toBeInTheDocument();
+      expect(replace).not.toHaveBeenCalled();
+    });
+
+    it('a sign-in finished on this page keeps its own route (no second redirect)', async () => {
+      const replace = signedIn({ accessToken: null });
+      route({ 'GET /auth/remembered-company': { company: null }, 'GET /auth/sign-in-options': {} });
+      const view = render(<YxSignInPage />);
+      await screen.findByLabelText(/Work email/);
+      (useAuth as jest.Mock).mockReturnValue({ login, accessToken: 'new', role: 'org_admin', isLoading: false });
+      view.rerender(<YxSignInPage />);
+      expect(replace).not.toHaveBeenCalled();
+    });
+  });
+
   it('asks for the email first, then the password; one company signs straight in', async () => {
     route({
       'GET /auth/remembered-company': { company: null },

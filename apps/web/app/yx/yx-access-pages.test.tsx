@@ -305,6 +305,45 @@ describe('/yx/people/profile About me (T2-F 87, answer 2888)', () => {
   });
 });
 
+describe('/yx/people/profile mobile for sign-in (answer 3227)', () => {
+  const base = {
+    [`GET ${PERMS_PATH}`]: [],
+    'GET /people/me': { employeeId: 'p-divya', name: 'Divya Raghunathan' },
+    'GET /people/profile-requests': { rows: [] },
+    'GET /org/reference': { states: [], regions: [] },
+    'GET /people/employees/p-divya/as-of': { ...AS_OF, employee: { ...AS_OF.employee, id: 'p-divya' } },
+    'GET /people/employees/p-divya/history': HISTORY,
+    'GET /people/employees/p-divya/person': { id: 'per-divya', roles: [] },
+    'GET /people/profile-requests?status=pending': { rows: [] },
+    'GET /me/leave': { balances: [] },
+  };
+  it('HR adds it from the key facts: the code is texted and the toast says the person confirms it', async () => {
+    const posts: unknown[] = [];
+    route({
+      ...base,
+      'GET /people/employees/p-divya/profile': { ...PROFILE, work: { phone: null, email: null }, signInMobile: { confirmed: null, pending: null } },
+      'POST /people/employees/p-divya/sign-in-mobile': (_: string, init: RequestInit) => (posts.push(JSON.parse(String(init.body))), { pendingMobileNumber: '+919845012345', expiresInSeconds: 300 }),
+    });
+    wrap(<YxProfilePage />);
+    expect(await screen.findByText('Mobile for sign-in')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Add mobile for sign-in' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add mobile for sign-in' });
+    await ue.click(within(dialog).getByRole('button', { name: 'Send the code' }));
+    expect(within(dialog).getByText("Enter Divya's mobile number.")).toBeInTheDocument();
+    expect(posts).toEqual([]);
+    await ue.type(within(dialog).getByRole('textbox', { name: /Mobile number/ }), '+91 98450 12345');
+    await ue.click(within(dialog).getByRole('button', { name: 'Send the code' }));
+    await waitFor(() => expect(posts).toEqual([{ mobileNumber: '+91 98450 12345' }]));
+    expect((await screen.findAllByText(/Divya confirms it in Me › Security/)).length).toBeGreaterThan(0);
+  });
+  it('negative: without the right to set it (no signInMobile from the API) there is no such fact', async () => {
+    route({ ...base, 'GET /people/employees/p-divya/profile': { ...PROFILE, work: { phone: null, email: null }, signInMobile: null } });
+    wrap(<YxProfilePage />);
+    await screen.findByText('XXXXXX821K');
+    expect(screen.queryByText('Mobile for sign-in')).toBeNull();
+  });
+});
+
 describe('/yx/people/profile-requests', () => {
   it('approves a change with the duplicate-value reason when the API asks for one', async () => {
     const bodies: unknown[] = [];

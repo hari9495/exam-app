@@ -12,6 +12,7 @@ import { ConfirmDialog, Dialog } from '../../components/overlay';
 import { MultiSelect, Select } from '../../components/select';
 import { dayKey } from '../../lib/dates';
 import { errorText } from '../org/org-kit';
+import { formatPhone } from '../../lib/format';
 
 /** A document type HR can ask for or upload. `expiryTracked`: the API needs the expiry date (e.g. Passport). */
 export interface AskableType {
@@ -66,6 +67,50 @@ export function WorkPhoneDialog({ name, initial, onSave, onClose }: { name: stri
         <TextField type="tel" value={phone} onChange={setPhone} maxLength={30} />
       </FormField>
     </ConfirmDialog>
+  );
+}
+
+/** Answer 3227: the person's sign-in mobile as HR sees it: the confirmed number, and one waiting for the person's code. */
+export interface SignInMobileState {
+  confirmed: string | null;
+  pending: string | null;
+}
+
+/**
+ * Answer 3227 (D-082): HR adds or changes a field worker's mobile for sign-in. A code is texted to it, and it is used for
+ * signing in only after the person enters that code in Me › Security; until then their current number (if any) stays.
+ */
+export function SignInMobileDialog({ name, state, onSave, onClose }: { name: string; state: SignInMobileState; onSave: (mobileNumber: string) => Promise<void>; onClose: () => void }) {
+  const [mobile, setMobile] = useState(state.pending ?? '');
+  const early = useTooEarly(mobile.trim() && workPhoneOk(mobile) ? [] : [{ fieldId: 'sm-mobile', message: mobile.trim() ? 'Enter the number with the country code, e.g. +91 98450 12345.' : `Enter ${name}'s mobile number.` }]);
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      size="md"
+      title={`${state.confirmed || state.pending ? 'Change' : 'Add'} mobile for sign-in`}
+      consequence={`We text a code to this number. ${name} can sign in with it only after entering that code in Me › Security.${state.confirmed ? ' Until then the current number keeps working.' : ''}`}
+      confirmLabel="Send the code"
+      onConfirm={async () => {
+        if (early.stop()) return false;
+        await onSave(mobile.trim());
+      }}
+    >
+      <FormField id="sm-mobile" label="Mobile number" required helper="With the country code, e.g. +91 98450 12345." error={early.errorOf('sm-mobile')}>
+        <TextField type="tel" inputMode="tel" value={mobile} onChange={setMobile} maxLength={32} />
+      </FormField>
+    </ConfirmDialog>
+  );
+}
+
+/** The key fact on the record: the sign-in mobile, a number waiting for the person's code, and HR's Add / Change. */
+export function SignInMobileValue({ state, name, onChange }: { state: SignInMobileState; name: string; onChange: () => void }) {
+  return (
+    <span className="yx-ppl__row yx-ppl__row--tight">
+      <Text as="span" size="sm">{state.confirmed ? formatPhone(state.confirmed) : 'Not set'}</Text>
+      {state.pending && <Text as="span" size="sm" tone="secondary">{`${formatPhone(state.pending)} waits for ${name} to enter the code`}</Text>}
+      <Button size="sm" onClick={onChange} aria-label={`${state.confirmed || state.pending ? "Change" : "Add"} mobile for sign-in`}>{state.confirmed || state.pending ? "Change" : "Add"}</Button>
+    </span>
   );
 }
 

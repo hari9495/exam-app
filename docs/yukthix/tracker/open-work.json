@@ -165,7 +165,7 @@
     "area": "Rules · built in part or not built",
     "item": "Rules not built (W-014 result): of the 71 rules that read Verify, 24 are now linked as Built + tested; 20 are built in part and 27 not built. Each is on the Rules sheet with status Built in part / Not built and its size and gap (rule-gaps.json). Note: the SEC and SECOPS legal and security ones (SEC-28, 31, 32, 35, SECOPS-05/06/07/09) are pre-launch items",
     "status": "Open",
-    "next": "Plan them into the roadmap; a rule leaves this list once its code and a test cite its ID"
+    "next": "11 Dec 2026, builder 1 (feat/yukthix-w021-rules): built + tested NTF-05, NTF-06 (push only: no employee SMS/WhatsApp channel), SEC-25, SEC-29, LC-06, LC-07, SECOPS-05, SECOPS-07 (1 year), SECOPS-09; SEC-28 mechanism built with PLACEHOLDER texts (blocking accept screen and company notices still to do). SECOPS-06 pen test stays on the go-live list. Next: LC-21, LC-25, EMP-15; a rule leaves this list once its code and a test cite its ID"
   },
   {
     "id": "W-022",

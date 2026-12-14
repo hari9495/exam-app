@@ -1,4 +1,7 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, StreamableFile, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, StreamableFile, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { STRICT_AUTH_THROTTLE } from '../rate-limit-tiers';
+import { MfaService } from '../auth/mfa.service';
 import { Request, Response } from 'express';
 import { TenantContext } from '@exam-platform/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -31,7 +34,7 @@ import { toResponse } from '../custom-fields/custom-fields-config.controller';
 import { CreateCustomFieldDto } from '../custom-fields/dto/create-custom-field.dto';
 import { UpdateCustomFieldDto } from '../custom-fields/dto/update-custom-field.dto';
 import { ProfileService } from './profile.service';
-import { CustomFieldValuesDto, EmergencyContactsDto, FamilyDto, MyDataDto, PersonalDetailsDto, PrivacyNomineeDto, ProfileDecisionDto, ProfileReasonDto, ProfileRequestDto, ProfileRequestListDto, RevealDto, WorkPhoneDto, AboutMeDto, ClearAboutMeDto, PersonTagsDto } from './profile.dto';
+import { CustomFieldValuesDto, EmergencyContactsDto, FamilyDto, MyDataDto, PersonalDetailsDto, PrivacyNomineeDto, ProfileDecisionDto, ProfileReasonDto, ProfileRequestDto, ProfileRequestListDto, RevealDto, WorkPhoneDto, SignInMobileDto, AboutMeDto, ClearAboutMeDto, PersonTagsDto } from './profile.dto';
 import { myDataPdf } from './my-data-pdf';
 
 // People core (P01 §4.4–4.5a; M01 §3.1–3.4, §3.9–3.10). Permissions (P02 YX-SEC-01):
@@ -57,6 +60,7 @@ export class PeopleController {
     private readonly bulk: BulkChangesService,
     private readonly profiles: ProfileService,
     private readonly fields: CustomFieldsService,
+    private readonly mfa: MfaService,
   ) {}
 
   private viewer(req: Request) {
@@ -216,6 +220,21 @@ export class PeopleController {
   async setTags(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PersonTagsDto) {
     ownSession(req);
     return this.profiles.setTags(ctx, await this.viewer(req), id, dto.tagIds);
+  }
+
+  // Answer 3227 (D-082): HR sets a field worker's mobile for sign-in; it waits until the person confirms the code sent to it.
+  @Post('employees/:id/sign-in-mobile')
+  @HttpCode(200)
+  @RequirePermissions('employee.profile.edit')
+  @Throttle(STRICT_AUTH_THROTTLE)
+  async signInMobile(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SignInMobileDto) {
+    ownSession(req);
+    const target = await this.profiles.signInMobileTarget(ctx, await this.viewer(req), id);
+    const actor = (req.user as RequestUser).userId;
+    if (!actor) throw new ForbiddenException('Sign in as yourself to do this.');
+    const user = await this.mfa.loadUser(target.userId);
+    if (!user) throw new BadRequestException('This person has no YukthiX account yet.');
+    return this.mfa.setMobileForPerson({ userId: actor, organizationId: target.organizationId }, user, dto.mobileNumber, req.ip ?? null);
   }
 
   @Put('employees/:id/work-phone')

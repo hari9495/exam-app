@@ -76,6 +76,15 @@ export function careersLayout(saved: unknown, org: { name: string; careersHeadli
   };
 }
 
+/** YX-SEC-29: the company's privacy officer contact (Settings › Access and privacy); '' when not named yet. */
+export async function officerContact(tx: { setting: { findFirst: (a: never) => Promise<{ value: string } | null> } }, organizationId: string): Promise<string> {
+  const row = await tx.setting.findFirst({ where: { organizationId, key: 'privacy.dsar.officer_contact', scopeType: 'tenant' } } as never);
+  return row?.value?.trim() ?? '';
+}
+
+/** YX-SEC-29: every published notice ends with the privacy officer's contact. */
+export const withOfficer = (text: string, contact: string) => (contact ? `${text}\n\nPrivacy officer: ${contact}` : text);
+
 /** A company page's own headline and intro replace the hero's words (when set). */
 export function withHero(layout: CareersLayout, own: { title: string | null; text: string | null } | null): CareersLayout {
   if (!own || (!own.title && !own.text)) return layout;

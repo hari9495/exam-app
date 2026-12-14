@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PersonWorkspace } from './record';
-import { AboutMeDialog, AskDocumentDialog, ClearAboutMeDialog, PersonTagsDialog, SendBackDialog, UploadForPersonDialog, WorkPhoneDialog, workPhoneOk } from './record-dialogs';
+import { AboutMeDialog, AskDocumentDialog, ClearAboutMeDialog, PersonTagsDialog, SendBackDialog, UploadForPersonDialog, WorkPhoneDialog, workPhoneOk, SignInMobileDialog, SignInMobileValue } from './record-dialogs';
 
 // PPL-03 record dialogs (work phone, ask for a document, send back, upload for the person): the stories are the live
 // dialogs; pressed too early they show the field error and focus it; a refusal stays in the open dialog.
@@ -32,6 +32,39 @@ describe('WorkPhoneDialog', () => {
     expect(workPhoneOk('+91 44 4012 3142')).toBe(true);
     expect(workPhoneOk('12345')).toBe(false);
     expect(workPhoneOk('+91 abc 1234567')).toBe(false);
+  });
+});
+
+describe('SignInMobileDialog and its key fact (answer 3227)', () => {
+  it('sends the code to the number; pressed too early or with a bad number it asks again; a refusal stays in the dialog', async () => {
+    const onSave = vi.fn().mockRejectedValueOnce(new Error('This mobile number is already confirmed for sign-in by another person in your company')).mockResolvedValue(undefined);
+    render(<SignInMobileDialog name="Arjun" state={{ confirmed: null, pending: null }} onSave={onSave} onClose={vi.fn()} />);
+    expect(screen.getByRole('dialog', { name: 'Add mobile for sign-in' })).toHaveTextContent(/Arjun can sign in with it only after entering that code/);
+    await ue.click(screen.getByRole('button', { name: 'Send the code' }));
+    expect(await screen.findByText("Enter Arjun's mobile number.")).toBeInTheDocument();
+    await ue.type(screen.getByRole('textbox', { name: /Mobile number/ }), 'call me');
+    await ue.click(screen.getByRole('button', { name: 'Send the code' }));
+    expect(await screen.findByText(/with the country code/)).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+    await ue.clear(screen.getByRole('textbox', { name: /Mobile number/ }));
+    await ue.type(screen.getByRole('textbox', { name: /Mobile number/ }), ' +91 98450 12345 ');
+    await ue.click(screen.getByRole('button', { name: 'Send the code' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith('+91 98450 12345'));
+    expect(await screen.findByText(/already confirmed for sign-in by another person/)).toBeInTheDocument();
+  });
+
+  it('a change says the current number keeps working; the fact shows the waiting number and Add or Change', async () => {
+    const dialog = render(<SignInMobileDialog name="Arjun" state={{ confirmed: '+919845012345', pending: null }} onSave={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByRole('dialog', { name: 'Change mobile for sign-in' })).toHaveTextContent(/current number keeps working/);
+    dialog.unmount();
+    const onChange = vi.fn();
+    const { rerender } = render(<SignInMobileValue name="Arjun" state={{ confirmed: null, pending: null }} onChange={onChange} />);
+    expect(screen.getByText('Not set')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Add mobile for sign-in' }));
+    expect(onChange).toHaveBeenCalled();
+    rerender(<SignInMobileValue name="Arjun" state={{ confirmed: null, pending: '+919845012345' }} onChange={onChange} />);
+    expect(screen.getByText(/waits for Arjun to enter the code/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change mobile for sign-in' })).toBeInTheDocument();
   });
 });
 

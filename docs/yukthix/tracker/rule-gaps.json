@@ -54,16 +54,6 @@
     "size": "M",
     "gap": "contract set/extend/convert exists (exit-extras.contract) as direct update; retirement extension + re-employment change types missing"
   },
-  "YX-LC-06": {
-    "status": "Built in part",
-    "size": "S",
-    "gap": "fnf.service lines (encash, gratuity, notice, bonus, recoveries, loans, clawback, TDS); training-bond recovery + negative-leave line missing"
-  },
-  "YX-LC-07": {
-    "status": "Built in part",
-    "size": "S (same as LC-06)",
-    "gap": "advances/loans/assets/clawback pulled; training bond + negative leave not"
-  },
   "YX-LC-15": {
     "status": "Not built",
     "size": "M",
@@ -88,16 +78,6 @@
     "status": "Built in part",
     "size": "M",
     "gap": "scheduled reports re-check each recipient at send (reports part 3); general notify() does not re-check P02"
-  },
-  "YX-NTF-05": {
-    "status": "Not built",
-    "size": "S",
-    "gap": "no mandatory notification types; prefs = user opt-out then defaults"
-  },
-  "YX-NTF-06": {
-    "status": "Built in part",
-    "size": "S",
-    "gap": "quiet hours for push only, India time (push-rules); not per recipient tz, not SMS/WhatsApp; urgent bypass n/a"
   },
   "YX-NTF-08": {
     "status": "Built in part",
@@ -139,20 +119,10 @@
     "size": "M",
     "gap": "keys: scopes, expiry, revoke, audit (developers-keys); no allowed field-class list / redaction per key"
   },
-  "YX-SEC-25": {
-    "status": "Not built",
-    "size": "S",
-    "gap": "no returned-payment cooling exception (penny drop)"
-  },
   "YX-SEC-28": {
-    "status": "Not built",
-    "size": "L",
-    "gap": "no legal_documents / legal_acceptances; re-acceptance on material change"
-  },
-  "YX-SEC-29": {
     "status": "Built in part",
-    "size": "S",
-    "gap": "privacy_officer role template (answer 3168); no public contact on notices / publish block"
+    "size": "M",
+    "gap": "legal_documents / legal_acceptances, pending + accept API, staff publish, re-acceptance on material change built (W-021) with PLACEHOLDER texts; the blocking accept screen (kit + web gate) and tenant notice publishing (privacy.notice.publish) not yet"
   },
   "YX-SEC-31": {
     "status": "Not built",
@@ -204,25 +174,10 @@
     "size": "M",
     "gap": "CI: npm audit gate + gitleaks; no SAST, container/IaC scan, SBOM, DAST"
   },
-  "YX-SECOPS-05": {
-    "status": "Not built",
-    "size": "S",
-    "gap": "process (vuln SLAs); no vulnerabilities table"
-  },
   "YX-SECOPS-06": {
     "status": "Not built",
     "size": "process",
     "gap": "process (pen test)"
-  },
-  "YX-SECOPS-07": {
-    "status": "Not built",
-    "size": "M",
-    "gap": "process + log retention ≥1y"
-  },
-  "YX-SECOPS-09": {
-    "status": "Not built",
-    "size": "S",
-    "gap": "process (sub-processor reviews, 30-day notice)"
   },
   "YX-SECOPS-10": {
     "status": "Not built",

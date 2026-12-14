@@ -110,6 +110,9 @@ describe('Recruitment batch AT3', () => {
 
   it('consent is versioned per purpose; a stale page is refused; each acceptance is recorded with its version (AT-3.03)', async () => {
     await api('A', 'post', '/hiring/consent-notices').send({ purpose: 'marketing', text: 'Something long enough' }).expect(400);
+    // YX-SEC-29: no notice is published before the company names its privacy officer with a public contact.
+    expect((await api('A', 'post', '/hiring/consent-notices').send({ purpose: 'application', text: 'We use your details to consider you for this job.' }).expect(409)).body.code).toBe('PRIVACY_OFFICER_MISSING');
+    await api('A', 'put', '/org/settings').send({ key: 'privacy.dsar.officer_contact', scopeType: 'tenant', value: 'privacy@kaveri.test' }).expect(200);
     expect((await api('A', 'post', '/hiring/consent-notices').send({ purpose: 'application', text: 'We use your details to consider you for this job.' }).expect(201)).body.version).toBe(1);
     expect((await api('A', 'post', '/hiring/consent-notices').send({ purpose: 'application', text: 'We use your details to consider you for this job, for 12 months.' }).expect(201)).body.version).toBe(2);
     await api('A', 'post', '/hiring/consent-notices').send({ purpose: 'talent_pool', text: 'Keep me in mind for other roles.' }).expect(201);
@@ -120,6 +123,8 @@ describe('Recruitment batch AT3', () => {
       { purpose: 'application', version: 2, text: expect.stringContaining('12 months'), required: true },
       { purpose: 'talent_pool', version: 1, text: expect.any(String), required: false },
     ]);
+    // YX-SEC-29: each notice prints the privacy officer's contact.
+    expect(job.consents.every((n: { text: string }) => n.text.endsWith('Privacy officer: privacy@kaveri.test'))).toBe(true);
     expect(job.applyConsentVersion).toBe(2); // walk-in and one-click re-apply show the same words
 
     await apply({ email: `none-${run}@x.test` }).expect(400);

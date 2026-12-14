@@ -3,6 +3,7 @@ import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platfor
 import { buildViewer, tenantWide, type ScopeUser } from '../access/scope';
 import { audit, inCompany, type Tx } from '../org-structure/org-structure.service';
 import type { CareersEntityDto, ConsentNoticeDto, RecruitingCostDto } from './hiring-dto';
+import { officerContact } from './careers-rules';
 
 // Recruitment batch AT3 (M10-BUILD-DESIGN §6, §13): the staff side of the careers site. Consent text is versioned:
 // publishing makes a new version and never edits an old one, so every candidate's consent points at the exact words
@@ -28,6 +29,9 @@ export class CareersAdminService {
 
   publishNotice(ctx: TenantContext, dto: ConsentNoticeDto) {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      // YX-SEC-29: no privacy notice goes out before the company names its privacy officer with a public contact.
+      if (!(await officerContact(tx as never, c.organizationId)))
+        throw new ConflictException({ statusCode: 409, code: 'PRIVACY_OFFICER_MISSING', message: 'Name the privacy officer and their public contact first (Settings › Access and privacy). Every notice prints it.' });
       const last = await tx.consentNotice.findFirst({ where: { organizationId: c.organizationId, purpose: dto.purpose }, orderBy: { version: 'desc' }, select: { version: true } });
       const notice = await tx.consentNotice.create({
         data: { organizationId: c.organizationId, purpose: dto.purpose, version: (last?.version ?? 0) + 1, text: dto.text, publishedBy: c.userId ?? null },

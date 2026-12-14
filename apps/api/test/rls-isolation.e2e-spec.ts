@@ -227,6 +227,31 @@ describe('PostgreSQL row-level security (app role)', () => {
     ]);
   });
 
+  // W-021 YX-SEC-28: legal documents (a published version never changes) and acceptances (append-only) are tenant
+  // tables; YX-SECOPS-05/09: the vulnerability and sub-processor registers are platform only.
+  it('legal documents and acceptances are forced-RLS and never changed or deleted; the security registers are platform only', async () => {
+    const rows = await prisma.$queryRaw<{ table: string; forced: boolean; policies: bigint; can_update: boolean; can_delete: boolean }[]>`
+      SELECT c.relname AS table, (c.relrowsecurity AND c.relforcerowsecurity) AS forced,
+             (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) AS policies,
+             has_table_privilege('app_runtime', c.oid, 'UPDATE') AS can_update, has_table_privilege('app_runtime', c.oid, 'DELETE') AS can_delete
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+      WHERE c.relname IN ('legal_documents', 'legal_acceptances', 'platform_vulnerabilities', 'platform_sub_processors') ORDER BY c.relname`;
+    expect(rows).toEqual([
+      { table: 'legal_acceptances', forced: true, policies: BigInt(1), can_update: false, can_delete: false },
+      { table: 'legal_documents', forced: true, policies: BigInt(1), can_update: false, can_delete: false },
+      { table: 'platform_sub_processors', forced: true, policies: BigInt(1), can_update: true, can_delete: true },
+      { table: 'platform_vulnerabilities', forced: true, policies: BigInt(1), can_update: true, can_delete: true },
+    ]);
+    // A company reads YukthiX's own documents and its own, never another company's, and cannot publish as YukthiX.
+    const asB = { organizationId: orgB, isSuperAdmin: false };
+    const bDoc = await tenantPrisma.forTenant(asB, (tx) => tx.legalDocument.create({ data: { organizationId: orgB, kind: 'employee_privacy_notice', version: 1, title: 'B notice', body: 'How company B uses your data at work.', material: true } }));
+    const seenByA = await tenantPrisma.forTenant({ organizationId: orgA, isSuperAdmin: false }, (tx) => tx.legalDocument.findMany({ select: { id: true, organizationId: true } }));
+    expect(seenByA.some((d) => d.id === bDoc.id)).toBe(false);
+    expect(seenByA.some((d) => d.organizationId === null)).toBe(true);
+    await expect(tenantPrisma.forTenant({ organizationId: orgA, isSuperAdmin: false }, (tx) => tx.legalDocument.create({ data: { organizationId: null, kind: 'terms', version: 99, title: 'Fake terms', body: 'Not YukthiX terms at all, planted.', material: true } }))).rejects.toThrow();
+    await expect(tenantPrisma.forTenant({ organizationId: orgA, isSuperAdmin: false }, (tx) => tx.platformVulnerability.findMany())).resolves.toEqual([]);
+  });
+
   // P12 Part 1b: the company security policy (IP allow-lists, SSO-only, session limits) is tenant data.
   it('tenant_security_policies is a forced-RLS tenant table', async () => {
     const [row] = await prisma.$queryRaw<{ forced: boolean; policies: bigint }[]>`

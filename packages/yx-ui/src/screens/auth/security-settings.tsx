@@ -211,7 +211,7 @@ function SecurityForm({ policy, floor, providers, admins, providersHref, onSave,
       <ErrorSummary errors={saveErrors.shownErrors} />
 
       <FormSection title="Passkey or second step" description="Admins, payroll and finance approvers, proctors and evaluators always need it.">
-        <FormField label="Who needs one" helper="Minimum allowed: people in sensitive roles.">
+        <FormField label="Who needs one" helper="YukthiX minimum: people in sensitive roles.">
           <Segment
             label="Who needs one"
             options={[{ value: 'sensitive_roles', label: 'Sensitive roles' }, { value: 'all', label: 'Everyone' }]}
@@ -224,7 +224,7 @@ function SecurityForm({ policy, floor, providers, admins, providersHref, onSave,
           {FACTORS.map((f) => (
             <Checkbox key={f.value} id={`sec-factor-${f.value}`} label={f.label} description={f.description} checked={draft.allowedFactors.includes(f.value)} onChange={(on) => toggle('allowedFactors', f.value, on)} />
           ))}
-          <Text as="p" tone={errorOf('sec-factor-passkey') ? 'danger' : 'secondary'} size="sm">Minimum allowed: passkey or authenticator app stays on.</Text>
+          <Text as="p" tone={errorOf('sec-factor-passkey') ? 'danger' : 'secondary'} size="sm">YukthiX minimum: passkey or authenticator app stays on.</Text>
         </fieldset>
       </FormSection>
 
@@ -312,7 +312,7 @@ function SecurityForm({ policy, floor, providers, admins, providersHref, onSave,
             label="Emergency admins (password and second step)"
             required
             error={errorOf('sec-break-glass')}
-            helper={`Minimum allowed: ${floor.breakGlassAccounts.minWhenSsoOnly}, all active admins. Every emergency sign-in is emailed to all admins.`}
+            helper={`YukthiX minimum: ${floor.breakGlassAccounts.minWhenSsoOnly}, all active admins. Every emergency sign-in is emailed to all admins.`}
           >
             <MultiSelect
               value={draft.breakGlassUserIds}
@@ -328,7 +328,7 @@ function SecurityForm({ policy, floor, providers, admins, providersHref, onSave,
         <FormField id="sec-idle" label="Sign out on the web after no activity for" error={errorOf('sec-idle')} helper={`Default ${SESSION_DEFAULTS.idleMinutes} minutes. Allowed: ${floor.sessionIdleMinutes.min} minutes to ${hours(floor.sessionIdleMinutes.max)}.`}>
           <NumberField value={draft.sessionIdleMinutes} onChange={(v) => set({ sessionIdleMinutes: v })} min={floor.sessionIdleMinutes.min} max={floor.sessionIdleMinutes.max} suffix="minutes" placeholder={String(SESSION_DEFAULTS.idleMinutes)} />
         </FormField>
-        <FormField id="sec-absolute" label="Longest web session" error={errorOf('sec-absolute')} helper={`Default and maximum allowed: ${hours(floor.sessionAbsoluteMinutes.max)}. Shortest: ${floor.sessionAbsoluteMinutes.min} minutes.`}>
+        <FormField id="sec-absolute" label="Longest web session" error={errorOf('sec-absolute')} helper={`Default and YukthiX maximum: ${hours(floor.sessionAbsoluteMinutes.max)}. Shortest: ${floor.sessionAbsoluteMinutes.min} minutes.`}>
           <NumberField value={draft.sessionAbsoluteMinutes} onChange={(v) => set({ sessionAbsoluteMinutes: v })} min={floor.sessionAbsoluteMinutes.min} max={floor.sessionAbsoluteMinutes.max} suffix="minutes" placeholder={String(SESSION_DEFAULTS.absoluteMinutes)} />
         </FormField>
         <FormField id="sec-concurrent" label="Sessions per person at once" error={errorOf('sec-concurrent')} helper={`Empty means no limit. When it's reached, the least recently used session is signed out. Allowed: ${floor.maxConcurrentSessions.min} to ${floor.maxConcurrentSessions.max}.`}>
@@ -358,7 +358,7 @@ function SecurityForm({ policy, floor, providers, admins, providersHref, onSave,
       </FormSection>
 
       <FormSection title="Passwords">
-        <FormField id="sec-password" label="Minimum password length" error={errorOf('sec-password')} helper={`Minimum allowed: ${floor.passwordMinLength} characters. Passwords found in known breaches are always refused. Nobody is asked to change their password on a schedule.`}>
+        <FormField id="sec-password" label="Minimum password length" error={errorOf('sec-password')} helper={`YukthiX minimum: ${floor.passwordMinLength} characters. Passwords found in known breaches are always refused. Nobody is asked to change their password on a schedule.`}>
           <NumberField value={draft.passwordMinLength} onChange={(v) => set({ passwordMinLength: v ?? floor.passwordMinLength })} min={floor.passwordMinLength} max={floor.passwordMaxLength} suffix="characters" />
         </FormField>
       </FormSection>

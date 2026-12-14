@@ -22,6 +22,8 @@ export interface NotificationPreference {
   emailEnabled: boolean;
   /** T2-E 52 (2877): push for this kind (on by default for approvals, off for the rest). */
   pushEnabled?: boolean;
+  /** YX-NTF-05: always sent; the person can't switch it off. */
+  mandatory?: boolean;
 }
 
 /**
@@ -146,9 +148,9 @@ export function NotificationPreferencesBody({ state = 'ready', onRetry, types, d
                 <li key={t.type} className={push?.available ? 'yx-plt-row' : undefined}>
                   <Switch
                     label={t.label}
-                    description={t.emailEnabled && !off ? 'Email and in YukthiX' : 'In YukthiX only'}
-                    checked={t.emailEnabled && !off}
-                    disabled={off || busy === t.type}
+                    description={t.mandatory ? 'Always sent: this notice can’t be switched off' : t.emailEnabled && !off ? 'Email and in YukthiX' : 'In YukthiX only'}
+                    checked={t.mandatory || (t.emailEnabled && !off)}
+                    disabled={t.mandatory || off || busy === t.type}
                     onChange={(on) => void save(t.type, () => onToggle(t.type, on), on ? 'Saved. You get an email for this again.' : 'Saved. No email for this; it still shows in Notifications.')}
                   />
                   {push?.available && (
@@ -158,8 +160,8 @@ export function NotificationPreferencesBody({ state = 'ready', onRetry, types, d
                           Push<span className="yx-visually-hidden">: {t.label}</span>
                         </>
                       }
-                      checked={Boolean(t.pushEnabled)}
-                      disabled={busy === `push:${t.type}`}
+                      checked={Boolean(t.mandatory || t.pushEnabled)}
+                      disabled={t.mandatory || busy === `push:${t.type}`}
                       onChange={(on) => void save(`push:${t.type}`, () => push.onTogglePush(t.type, on), on ? 'Saved. This comes as a push too.' : 'Saved. No push for this.')}
                     />
                   )}

@@ -75,6 +75,12 @@ export class PersonTagsDto {
   tagIds!: string[];
 }
 
+/** Answer 3227: the number HR sets for the person's sign-in (it waits for the person's code). */
+export class SignInMobileDto {
+  @IsString() @MinLength(5) @MaxLength(32) @Matches(/^[0-9+()\-. ]+$/)
+  mobileNumber!: string;
+}
+
 export class WorkPhoneDto {
   @IsOptional() @IsString() @MaxLength(30)
   workPhone!: string | null;
