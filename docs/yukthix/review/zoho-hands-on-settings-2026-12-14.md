@@ -456,3 +456,68 @@ View only. The 3-step setup (preferences, permissions, clearances) was read but 
 
 ## Operations
 - Track offboarding: in progress / completed / rejected / cancelled / **revoked**, filter by exit type and last-working-date year; manage requests; clearances list; add request.
+
+## Part 6 YukthiX code check
+Read-only check of the code on 14 Dec 2026 (no build, no tests). Paths are under apps/api/src unless they say otherwise. "Answer" is the decided answer in compare-summary.md.
+
+| # | Zoho item | YukthiX | Evidence | Answer |
+|---|---|---|---|---|
+| 1 | Notice period: standard days, or from an employee-form field | Partial | Standard notice by legal entity, employment type and grade, dated (org-structure/settings-registry.ts:270-271; lifecycle/exits.service.ts:187-193). No notice taken from a field on the person | - |
+| 2 | Default HR partner | Yes | HR step and case owner are the holders of lifecycle.exit.manage over the person, else the System Admins (lifecycle/exits.service.ts:196-201) | - |
+| 3 | Resignation raised by employee / manager / HR partner | Partial | Employee only; acting for someone else is refused (lifecycle/exits.service.ts:295) | - |
+| 4 | Termination raised by manager / HR partner | Partial | HR (lifecycle.exit.manage) only (lifecycle/exits.service.ts:399); a manager needs that key given to them | - |
+| 5 | Deceased record raised by HR partner | Yes | Exit type `death`, date must be today or past (lifecycle/exit-rules.ts:7; lifecycle/exits.service.ts:449) | 3168 (deceased-person privacy requests need a second person) |
+| 6 | Termination and deceased with no approval set are finalised at once | Yes | Only termination, probation termination and retrenchment need approval; the rest are accepted at once (lifecycle/exit-rules.ts:11; lifecycle/exits.service.ts:403) | 2644, 924 (exits take add-on approval steps only) |
+| 7 | Clearances: IT, HR, admin | Yes | Five items: handover, IT, admin, finance, HR, plus one per asset and licence seat (lifecycle/exit-rules.ts:60; lifecycle/exits.service.ts:552) | 2718, 2825 |
+| 8 | Three flow types, each with flows by criteria | Partial | Nine exit types (lifecycle/exit-rules.ts:7). The offboarding checklist template is picked by entity, location, department and employment type (lifecycle/journeys.service.ts:259-260) but not by exit type | - |
+| 9 | Flow preferences: notice, status change on approval, HR partner, approval manager then HR | Yes | Manager step then HR step (lifecycle/exits.service.ts:327); status moves to "notice" on acceptance (lifecycle/exits.service.ts:519) | 2644 |
+| 10 | Clearance owner, due on the last working date | Partial | Owners set (lifecycle/exits.service.ts:545-555). Clearance items have no due date (apps/api/prisma/schema.prisma:8663-8688); checklist tasks do (lifecycle/starters.ts:81-87) | - |
+| 11 | Exit interview: template, when to start | Partial | Opens when the exit is accepted (lifecycle/exits.service.ts:567); one fixed form in code (lifecycle/exit-rules.ts:69-70) | 2604, 2664 (exit survey sent when a resignation is accepted) |
+| 12 | Documents: experience and relieving letters | Yes | Issued the day after the last working day (lifecycle/last-day.service.ts:113-114). The experience letter can still be held (`true` at :114) | 3246 (experience letter never held; not built yet) |
+| 13 | Workflows on events: email alerts, checklists, custom functions | Partial | Checklist with desk requests (lifecycle/exits.service.ts:529); events written to the outbox (lifecycle/exits.service.ts:336); no custom functions | 3250 (leaver webhooks) |
+| 14 | Employee may propose their own last working date | Yes | `requestedLwd` used when later than the notice date (lifecycle/exits.service.ts:512); earlier goes through HR early release (lifecycle/exits.service.ts:831) | - |
+| 15 | Last working date only on a working day | No | Calendar days and months only (lifecycle/exit-rules.ts:45) | - |
+| 16 | Show the last working date at submission or only after approval | No | Always shown at submission (lifecycle/exits.service.ts:317-321) | - |
+| 17 | Date of exit: on approval / submission, or on the last working date | Partial | Always on the last working date; a death or absconding case ends at once (lifecycle/last-day.service.ts:219, :63) | - |
+| 18 | Custom fields on resignation, termination and deceased forms; custom forms and buttons | No | Fixed DTO (lifecycle/exit-dto.ts:13) | - |
+| 19 | Clearance forms with custom fields; clearance processes | No | Item has note and recovery amount only (apps/api/prisma/schema.prisma:8663-8688) | - |
+| 20 | Editable exit interview template (13 questions, 1-10 rating, intro and thank-you text) | No | Constant 5-question form (lifecycle/exit-rules.ts:70) | - |
+| 21 | Offboarding document templates | Yes | Letter templates with relieving, experience, no-dues and family letters (documents/letters/fields.ts:419, :458) | - |
+| 22 | Editable exit reasons list | No | Constant list (lifecycle/exit-rules.ts:22; lifecycle/exit-dto.ts:13) | 2747 (attrition split voluntary / involuntary) |
+| 23 | Emails per stage (submitted, approved, rejected, cancelled, revoked, login disabled, completed) | Partial | Approval engine notices; HR withdrawal notice (lifecycle/exits.service.ts:434); withdrawal after acceptance needs approval (lifecycle/exits.service.ts:365). No "login closed" or "completed" notice | 2648 (approval email texts per event) |
+| 24 | Clearance emails: owner on start, due date changed, reopened, all done | Partial | Owners told on start (lifecycle/exits.service.ts:802). No due date, no reopen, nobody told when all are done (lifecycle/offboarding.service.ts:239-247) | - |
+| 25 | Exit interview emails: started, completed, HR told | Yes | Leaver told (lifecycle/exits.service.ts:812); HR told when answered (lifecycle/offboarding.service.ts:322) | - |
+| 26 | Exit documents sent | Yes | "Your letter is ready" notice and email (documents/letters/letters.service.ts:950-962) | - |
+| 27 | Exit scheduler: login off and status updated the day after the last working date | Yes | Hourly sweep (lifecycle/lifecycle-jobs.ts:60); login closed and employment ended (lifecycle/last-day.service.ts:89, :219) | - |
+| 28 | Email templates per flow; workflow logs | Partial | Step panel with retry (lifecycle/last-day.service.ts:266) and audit rows; exit email texts are fixed | 2648 |
+| 29 | Track offboarding: in progress, completed, rejected, cancelled, revoked; filter by type and year | Partial | The list leaves out withdrawn and rejected cases (lifecycle/exits.service.ts:901); legal entity filter only | 2994, 3015 (leaver's own exit view) |
+
+Totals: 11 Yes, 12 Partial, 6 No.
+
+Already built and ahead of Zoho: maternity-leave block on termination, retrenchment basis and IR permission, VRS, absconding timeline, death claim forms and nominees as payees, notice buy-out and early release, F&F hand-off, encrypted exit interview answers seen only with lifecycle.exit.confidential.view (lifecycle/offboarding.service.ts:313, :335).
+
+Bug found in this check:
+- A death in service emails the person who died. The family letter and the no-dues certificate are issued for the deceased person's record (lifecycle/last-day.service.ts:116-117). Issuing a letter tells the user linked to that record "Your ... is ready" by bell and email (documents/letters/letters.service.ts:950-962), and notifySystem does not skip closed logins (notifications/notifications.service.ts:154-157). Fix: on a death case, never send to the person's own account; send the notice to the family contact (HR) instead.
+- Small: the exit notices in lifecycle/exit-extras.service.ts:89 put the company id where the exit case id belongs (`entityId: org`). The link is still right.
+
+### Worth adding (new, not already decided)
+Each has a default and an HR setting per company. Where it changes behaviour, it is off by default.
+1. Deceased-person guard (with the bug fix above): once a death is recorded, nothing goes to the person's own account or email (no letters, payslips, surveys or reminders). Notices go to the family contact. Letters and dues go to the nominees or legal heirs (exit payees). Wording stays plain and kind. Always on (not a setting).
+2. A second HR person confirms a death record before login closes and dues go to nominees. Setting off by default (today it is recorded at once).
+3. Exit reasons list per company: add, rename, reorder and retire reasons, each marked voluntary or involuntary for attrition (2747). Default: today's 10 reasons.
+4. Exit interview form per company: edit questions, an optional intro and thank-you text, versioned. Answers stay encrypted and private to HR. Default: today's 5-question form.
+5. Clearance list per company: items, owner team and due day counted from the last working day. Owners get a reminder when an item is overdue. A signed-off item can be reopened with a reason (audited). Default: today's 5 items, due on the last working day.
+6. Last working day on a weekly off or holiday: no change (default) / previous working day / next working day, from the person's holiday calendar.
+7. HR records a resignation that came by email or on paper, with the file attached. The employee is told and can dispute it. Setting off by default.
+8. Leaver notices: "your clearance is complete" to the leaver, the manager and HR, and "your staff login closes after your last day; use the alumni sign-in" a day before. On by default (notice only, no change to the flow).
+9. Exit cases list shows withdrawn and rejected cases too, with filters for status, exit type and last-working-day year. No setting needed.
+
+### Skip
+- Custom fields, custom forms, custom buttons and custom functions on exit forms: covered by the general custom fields work and the leaver webhooks (3250); no exit-only builder.
+- Separate flows per exit type: the checklist already picks by entity, location, department and employment type, and each exit type follows its own legal rules in code.
+- Notice period from a field on the person: notice by entity, employment type and grade, dated, covers it; one-off changes go through early release or buy-out.
+- Hiding the last working day until approval: the date comes from the company's own notice policy, so hiding it does not help anyone.
+- Date of exit on approval or submission: YukthiX ends employment on the last working day, which PF, ESI and payroll need; an earlier date would make them wrong.
+- Editable email texts per exit stage: approval texts per event are already decided (2648); other exit notices stay plain.
+- Zoho's 13-question, 1-10 rating form as the starter: the shorter starter stays; item 4 lets HR add questions.
+- Workflow logs: the step panel and audit already cover it.
