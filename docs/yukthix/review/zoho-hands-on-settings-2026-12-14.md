@@ -627,3 +627,93 @@ Each has a default and an HR setting per company. Where it changes behaviour, it
 - Quiz settings: **pass mark required to continue**, pass score, show score, **attempts (limit or unlimited)**, **block copying questions / pasting answers**; evaluation: **manual marking for descriptive / all / failed attempts**; **overall timer (auto-submit) or per-question timer**; reveal correct answers; review answers; **randomise questions, shuffle choices**, allow skip, allow going back; **drip release date**; lesson discussions; quiz URL.
 
 Not seen: the learning-path builder and the question-bank editor (both need saving a record; skipped to keep changes to one test course).
+
+## Part 7b YukthiX code check
+Read-only check of the code on 14 Dec 2026 (no build, no tests). Paths are under apps/api/src unless they say otherwise; "schema" is apps/api/prisma/schema.prisma; "runtime" is apps/exam-runtime/src. "Answer" is the decided answer in compare-summary.md. Not repeated from Part 7: default courses and auto-enrolment (#3), badges (#10), modules on/off (#11), shared tags (#14), audit (#26).
+
+Key point: YukthiX has a full quiz engine, but it is the **assessments** engine for candidates (an invitation belongs to a candidate, schema:1030). Learning courses have no quiz item yet: items are PDF, video, link or SCORM only (schema:16374-16375). The plan is to add a "test" course item that uses the assessments engine and its question bank (2677, 3020). So the quiz rows below say what the engine already does; none of it is reachable from a course today.
+
+| # | Zoho item | YukthiX | Evidence | Answer |
+|---|---|---|---|---|
+| 1 | Settings: courses, question banks, categories with subcategories | Partial | Course list for L&D with item and learner counts (learning/learning.service.ts:526-537). Question bank lives in Assessments (questions/bank/question-bank.service.ts; questions/questions.controller.ts:29). No course categories; courses carry skills only (schema:16354) | 2677, 3020 |
+| 2 | Who can create courses (everyone / admins / chosen users) | Yes | Only people with learning.manage (learning/learning.controller.ts:352-353); roles decide who has it. Not "everyone" | - |
+| 3 | Menu: My learning, My authoring, Explore, Question bank | Partial | My learning, catalogue, courses, certificates, sessions, compliance, skills (apps/web/app/yx/(app)/learning/*). No question bank in Learning | 2677 |
+| 4 | Create: course, learning path, question bank, SCORM import | Partial | Course (learning/learning.service.ts:565); SCORM 1.2 / 2004 (learning/scorm.ts; schema:16448-16470). Learning paths are drawn only (packages/yx-ui/src/screens/growth/learn-admin.tsx:36, :113), no table | 2781; paths in batch G plan |
+| 5 | Lessons and chapters | Partial | Ordered items, each required or optional (schema:16368-16385). No chapters | - |
+| 6 | AI course outline | No | Design only (packages/yx-ui/src/screens/growth/lrn-16.stories.tsx) | 2607, 3021 |
+| 7 | Course branding, tags, co-authors, resources | Partial | Optional items act as resources (schema:16377 required). Skills act as tags (schema:16354). One creator only (schema:16359); no branding | - |
+| 8 | Preview; publish | Partial | Publish needs a required item; retire takes it off the catalogue (learning/learning.service.ts:737-746). No learner preview for the author | - |
+| 9 | Lesson types: video, blocks, text, assignment, quiz, document, SCORM | Partial | Video, PDF, link, SCORM (schema:16374-16375). No text/blocks, assignment or quiz item | 2606, 3020, 3021 |
+| 10 | Reports: totals, status counts, average progress, time spent, per-lesson table, cohorts, funnel, export | Partial | Learner count per course (learning/learning.service.ts:533-534); compliance dashboard and audited CSV for mandatory courses only (learning/learning-reports.service.ts:1-4, :113-130); one person's progress (learning/learning-reports.service.ts:164-198). No per-course status, per-item, funnel or time spent | 2608 (scores Confidential) |
+| 11 | Learners: direct users or cohorts, completion %, status | Partial | Rules by entity, location, department, designation and groups (schema:16390-16411); managers nominate to sessions (learning/learning-sessions.service.ts:316). No "add these named people" for a self-paced course; no per-course learner list | 2745 (groups) |
+| 12 | Course reminders: days after enrolment / before expiry / on a date; to all / not started / in progress; once or repeat; email, in-app or both | Partial | Fixed 7 and 2 days before the due date, then manager and HR after a set number of days (learning/learning-assign.service.ts:14-17, :232-233; settings-registry.ts:217, :219). Only enrolments with a due date get them; nothing for "not started N days after enrolment" | 2609 |
+| 13 | Name, description, permalink | Yes | schema:16337-16338; each course has its own address (/yx/learning/courses/<id>) | - |
+| 14 | Course expiry date-time | Partial | Certificate valid for N months (schema:16349) and a renewal enrolment 30 days before. No date when the course itself closes | 2609 |
+| 15 | Enrolment: self-enrol (optionally with approval) or added learners only | Partial | Self-enrol, or ask through Approvals (schema:16347; learning/learning.service.ts:218-237, :279-280). Every published course shows in the catalogue (learning/learning.service.ts:152); no "assigned only" course | - |
+| 16 | Expected duration | Yes | Course minutes and item minutes (schema:16344, :16376) | - |
+| 17 | Navigation free or sequential | Partial | Free only: any item can be marked done in any order (learning/learning.service.ts:367-392) | - |
+| 18 | Learners mark complete themselves | Yes | learning/learning.controller.ts:306; learning/learning.service.ts:367 | - |
+| 19 | Ratings | Partial | Session ratings only (learning/learning-feedback.service.ts:120; learning/learning.controller.ts:609). No rating of a self-paced course | - |
+| 20 | Certificates, custom or default designs | Partial | One fixed design with validity and a verify code (learning/learning.service.ts:784-797). The test certificate template (schema:2105) is not used for courses | - |
+| 21 | Rename completion buttons | No | - | - |
+| 22 | Read acknowledgement after each lesson | Yes | Marking an item done is the learner's own confirmation (learning/learning.service.ts:367) | - |
+| 23 | Delete course | Partial | Retire, blocked while an active rule uses it (learning/learning.service.ts:746); items can be deleted (learning/learning.controller.ts:389). No hard delete, so training records stay | - |
+| 24 | Question types: single, multiple, fill in the blank, descriptive | Partial | Engine: single_mcq, multi_mcq, true_false, code, essay, file_upload, spoken (questions/dto/create-question.dto.ts:36). No fill in the blank. Not in courses | 3020 |
+| 25 | Questions from a bank, picked or random | Partial | Engine: fixed sections or a random pool by tags (schema:901, :941; exams/exams.service.ts:1140). Not in courses | 2677, 3020 |
+| 26 | Per question: custom feedback, score | Partial | Engine: marks and negative marks (schema:606-607), rubric for essays. No feedback text per question for the learner | - |
+| 27 | Pass mark required to continue; pass score | Partial | Engine: pass % (schema:818) and a section minimum. No course to "continue" in | 3020 |
+| 28 | Show score | Partial | Engine: none / pass-fail / score / breakdown (exams/dto/create-exam.dto.ts:4; runtime attempts/attempt.service.ts:2350-2356) | - |
+| 29 | Attempts: limit or unlimited | No | One invitation is one candidate attempt (schema:1027-1030); no retake count | - |
+| 30 | Block copying questions / pasting answers | Partial | Engine: copy_paste signal with block enforcement (exams/dto/create-exam.dto.ts:25; schema:861 proctoringEnforcement). Candidate tests only | - |
+| 31 | Manual marking: descriptive / all / failed attempts | Partial | Engine: written answers marked by hand, blind and second marker (schema:1244; assessments/marking/marking.service.ts; settings-registry.ts:127-128). No "mark all" or "failed only" mode | - |
+| 32 | Overall timer with auto-submit, or per-question timer | Partial | Engine: overall time with auto-submit (schema:817; runtime grading/attempt-settlement.service.ts:211). No per-question timer | - |
+| 33 | Reveal correct answers; review answers | No | "Breakdown" shows score parts, not the right answers (runtime attempts/attempt.service.ts:2356) | - |
+| 34 | Randomise questions, shuffle choices | Partial | Engine: both (schema:819; runtime attempts/attempt.service.ts:746, :761). Not in courses | - |
+| 35 | Allow skip, allow going back | Partial | Engine: free movement and "mark for review" (runtime attempts/attempt.service.ts:888). No switch to stop going back | - |
+| 36 | Drip release date | Partial | Engine: test availability window (schema:831-832). No release date on course items | - |
+| 37 | Lesson discussions | No | - | - |
+| 38 | Quiz URL | Partial | Engine: invite and walk-in links for candidates. Nothing for employees | - |
+
+Totals: 5 Yes, 28 Partial, 5 No.
+
+Gaps against decided plans: learning paths (batch G plan, "courses, paths and the player") have no table or screen; quiz courses "through the assessment engine" (2606) were not built in G3 and moved to the "test" course item (3020).
+
+Bug seen: a declined or refused enrolment can be brought back to life. `markDone` blocks only `requested` and `cancelled` (learning/learning.service.ts:371-372); `itemDone` then sets the status to `in_progress` with only a version check, no status check (learning/learning.service.ts:389-390). So a person whose course request was refused (status `declined`, learning/learning.service.ts:328), or who declined a nomination (learning/learning-sessions.service.ts:336), can open the old enrolment, mark one item done, become `in_progress`, then finish the course and get a certificate (`completeIn` accepts `in_progress`, learning/learning.service.ts:465). The same goes for `no_show`, `failed` and `waitlisted`. Fix: allow item progress only when the status is `enrolled` or `in_progress`, and add that status filter to the update.
+
+### Worth adding (new, not already decided)
+Each has a default and an HR setting per company where noted. Where it changes behaviour, it is off by default. Quiz items reuse the assessments engine and question bank when the "test" course item (3020) is built; no second quiz engine.
+1. Course report for L&D: learners by status (not started, in progress, completed, overdue), average progress, how many finished each item, started → completed, CSV export (audited). People in the viewer's scope only; scores stay Confidential (2608). No setting.
+2. "Not started" reminder: N days after enrolment if nothing is done, for courses with or without a due date. Setting learning.reminder.not_started_days: off (default) / 3 / 7 / 14.
+3. Items in order: a course option "open items one after another". Off by default (free order, as today).
+4. Assigned-only courses: a course option "show in the catalogue". On by default (as today); off means only rules or L&D can enrol people.
+5. Assign named people to a self-paced course from the course page, with a due date, audited. No setting.
+6. A help article or policy as a course item (links to the existing knowledge or policy page, so there is no second text editor). No setting.
+7. Learner rating of a self-paced course after completion (1-5 and a comment), shown to L&D as an average once 5 people have rated. Setting learning.course_rating: off by default.
+8. Certificate signatory name and company logo on the learning certificate, reusing the company logo and the test certificate signatory field. Default: today's design.
+9. With the test item: attempts limit for employee tests (setting per company, default 3, retake allowed after the result).
+10. With the test item: a short explanation per question and "show correct answers after submit" per test. Off by default, so hiring-test banks are never shown.
+11. With the test item: fill-in-the-blank question type in the shared bank (list of accepted answers, case ignored, auto-marked).
+12. With the test item: "must pass to complete the course" per test item. On by default for new test items (nothing existing changes).
+
+### Skip
+- Course categories and subcategories: skills and the shared tags (Part 7 item 8) already group courses.
+- Chapters: ordered items are enough for HR courses.
+- Co-authors: everyone with learning.manage can edit every course, and the audit shows who changed what.
+- Course branding, permalink choice, renaming completion buttons: decoration.
+- Course expiry date-time: retire plus certificate validity and renewal (2609) cover it.
+- Time spent: not reliable (a tab left open) and close to monitoring people; completion and progress are enough.
+- Choosing email, in-app or both per reminder: each person's notification choice already wins (Part 7 item 21).
+- Text and blocks lesson editor: item 6 reuses help articles and policies instead.
+- Assignment lesson: the test item with a file_upload question and manual marking does the same job.
+- Per-question timer, copy and paste blocking, manual marking modes: exam-grade controls; training tests should stay simple and unproctored.
+- Drip release date: mandatory training is about finishing by a due date; release dates add little.
+- Lesson discussions: the Engage feed and the helpdesk exist; another discussion place needs moderation.
+- Quiz URL and public "Explore" courses: no outsiders in Learning (external-trainer portal is later, 2670).
+- Hard delete of a course: retire keeps completions and certificates as training records.
+- Learning paths, AI course outline, badges, question bank in Learning: already decided (batch G plan, 2607 / 3021, 2603, 2677 / 3020), so not new.
+
+# Part 7c: Zoho Learn learning path and question bank (14 Dec 2026, founder said "check and delete it")
+Learning switched on again; test learning path "YX test path - delete me" and test question bank "YX test bank - delete me" (one topic "test topic", no questions) created, read, both deleted; courses, question banks lists empty again; Learning switched back off.
+
+- **Learning path**: outline of **sections and courses** (add existing courses); branding, tags, co-authors; tabs Overview, **Reports** (learners by status, average progress, time spent, per-course table, users or cohorts, funnel, XLSX export), **Learners** (users or cohorts), **Automation** (path reminders, same as course reminders), Settings (name, description, permalink; enrolment self / with admin approval / invited only and auto-enrolled; duration; **free or sequential order**; rating; **certificate**; badges; delete).
+- **Question bank**: questions grouped by **topics**; types single choice, multiple choice, fill in the blank, descriptive; **CSV import**; share (co-owners); settings; **its own audit log**; delete. Courses pull from it by picking or at random.
