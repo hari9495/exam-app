@@ -40,4 +40,11 @@ describe('candidateApiFetch', () => {
       'This invitation was revoked',
     );
   });
+
+  it("carries the server's code (answer 3221: ID_CHECK_REQUIRED); none when it sends none", async () => {
+    global.fetch = jest.fn(async () => new Response(JSON.stringify({ message: 'x', code: 'ID_CHECK_REQUIRED' }), { status: 403 })) as unknown as typeof fetch;
+    await expect(candidateApiFetch('/attempt/start', { method: 'POST' })).rejects.toMatchObject({ status: 403, code: 'ID_CHECK_REQUIRED' });
+    global.fetch = jest.fn(async () => new Response(JSON.stringify({ message: 'x' }), { status: 403 })) as unknown as typeof fetch;
+    await expect(candidateApiFetch('/attempt/start', { method: 'POST' })).rejects.toMatchObject({ code: undefined });
+  });
 });

@@ -1388,7 +1388,8 @@ const assessments: SettingsPageDef = {
         { key: 'asmt.bypass_who', label: 'Who may excuse a candidate from proctoring', kind: 'segment', value: 'managers', options: ['managers', 'proctors'], optionLabels: { managers: 'People who manage tests', proctors: 'Proctors too' }, helper: 'From the live console, for one candidate, with a reason kept in the audit log. People who manage tests always may.', starter: true, scope: 'Company', synonyms: ['bypass proctoring', 'excuse', 'unblock'] },
         { key: 'asmt.live_ratio', label: 'Live proctor ratio', kind: 'number', value: 12, unit: 'candidates per proctor', min: 8, max: 16, starter: true, scope: 'Company' },
         { key: 'asmt.yx_proctors', label: 'Use YukthiX professional proctors', kind: 'toggle', value: false, availability: 'Professional proctors add-on', scope: 'Company' },
-        { key: 'asmt.id_check', label: 'ID check required for', kind: 'multiselect', value: ['Live', 'Certification tests'], options: ['Live', 'Certification tests', 'Record & review', 'AI-only'], starter: true, scope: 'Company', synonyms: ['id verification', 'face match'] },
+        // Answer 3221: the phone check-in's ID check (a test may choose its own).
+        { key: 'asmt.id_check', label: 'ID check by phone', kind: 'segment', value: 'off', options: ['off', 'person', 'required'], optionLabels: { off: 'No ID check', person: 'Checked by a person', required: 'Required before start' }, helper: 'A test may choose its own. The ID photo is deleted once a person has checked it.', starter: true, scope: 'Company', synonyms: ['id verification', 'phone check-in', 'aadhaar'] },
         { key: 'asmt.room_scan', label: '360° room scan required for', kind: 'multiselect', value: ['Live', 'Certification tests'], options: ['Live', 'Certification tests', 'Record & review'], starter: true, scope: INHERITED },
       ],
     },

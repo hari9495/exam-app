@@ -13,6 +13,8 @@ import { DeliveryService } from './delivery.service';
 import { AccommodationService } from './accommodation.service';
 import { PrivacyService } from './privacy.service';
 import { AssistantService } from './assistant.service';
+import { PhoneCheckinController } from './phone-checkin.controller';
+import { PhoneCheckinService } from './phone-checkin.service';
 
 @Module({
   imports: [
@@ -26,7 +28,7 @@ import { AssistantService } from './assistant.service';
     BillingModule,
     ApiInternalClientModule,
   ],
-  controllers: [AttemptController],
-  providers: [AttemptService, DeliveryService, AccommodationService, PrivacyService, AssistantService, SlotBookingService],
+  controllers: [AttemptController, PhoneCheckinController],
+  providers: [AttemptService, DeliveryService, AccommodationService, PrivacyService, AssistantService, PhoneCheckinService, SlotBookingService],
 })
 export class AttemptModule {}

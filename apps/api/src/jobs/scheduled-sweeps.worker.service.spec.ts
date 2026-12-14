@@ -67,6 +67,7 @@ describe('ScheduledSweepsWorkerService', () => {
       reportSnapshots: { nightly: jest.fn().mockResolvedValue({ companies: 0, rows: 0 }) },
       signInHistory: { prune: jest.fn().mockResolvedValue(0) },
       dataRequests: { overdueSweep: jest.fn().mockResolvedValue(0) },
+      phoneCheckins: { sweep: jest.fn().mockResolvedValue(0) },
     };
     const service = new ScheduledSweepsWorkerService(
       connection as never,
@@ -119,6 +120,7 @@ describe('ScheduledSweepsWorkerService', () => {
       services.reportSnapshots as never,
       services.signInHistory as never,
       services.dataRequests as never,
+      services.phoneCheckins as never,
     );
     return { service, queue, connection, services };
   };
@@ -149,6 +151,7 @@ describe('ScheduledSweepsWorkerService', () => {
       'recycle-bin-retention': services.recycleBinRetention.prune,
       'api-usage-retention': services.apiUsageRetention.prune,
       'face-retention': services.faceRetention.prune,
+      'phone-checkins': services.phoneCheckins.sweep,
       'proctoring-retention': services.proctoringRetention.prune,
       'drip-steps': services.drip.sweep,
       'employee-changes': services.employeeHistory.applyDue,

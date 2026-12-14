@@ -359,6 +359,20 @@ describe('BlobStorageService local folder (dev only)', () => {
     await expect(service.downloadToBuffer('local-blob:../../etc/passwd')).rejects.toThrow(/outside the local store/);
   });
 
+  it('defaults to one folder at the repo root, the same whichever app (working folder) uses it', () => {
+    delete process.env.BLOB_LOCAL_DIR;
+    const root = require('path').resolve(__dirname, '..', '..', '..', '..');
+    expect(new BlobStorageService().localDir()).toBe(require('path').join(root, '.blob-local'));
+    expect(require('fs').existsSync(require('path').join(root, 'packages', 'shared', 'package.json'))).toBe(true);
+    const cwd = process.cwd();
+    process.chdir(require('os').tmpdir());
+    try {
+      expect(new BlobStorageService().localDir()).toBe(require('path').join(root, '.blob-local'));
+    } finally {
+      process.chdir(cwd);
+    }
+  });
+
   it('is never used in production, nor when a blob store is set', async () => {
     process.env.NODE_ENV = 'production';
     const prod = new BlobStorageService();

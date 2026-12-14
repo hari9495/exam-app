@@ -12,6 +12,7 @@ import { SlotBookingService } from './slot-booking.service';
 import { AccommodationService } from './accommodation.service';
 import { PrivacyService } from './privacy.service';
 import { AssistantService } from './assistant.service';
+import { PhoneCheckinService } from './phone-checkin.service';
 import { AccommodationDto } from './dto/accommodation.dto';
 import { resolveClientIp } from '../network/resolve-client-ip';
 import { AnswerDto, AppealDto, AssistantAskDto, ProctorReplyDto, SurveyDto } from './dto/answer.dto';
@@ -37,6 +38,7 @@ export class AttemptController {
     private readonly accommodations: AccommodationService,
     private readonly privacy: PrivacyService,
     private readonly assistant: AssistantService,
+    private readonly phoneCheckins: PhoneCheckinService,
     private readonly slots: SlotBookingService,
   ) {}
 
@@ -121,6 +123,19 @@ export class AttemptController {
   @Throttle(MODERATE_ATTEMPT_THROTTLE)
   askAccommodation(@CurrentCandidate() candidate: CandidateSession, @Body() dto: AccommodationDto) {
     return this.accommodations.ask(candidate, dto);
+  }
+
+  /** Answer 3221: the phone check-in as the laptop sees it (mode, the QR code's state, the review). */
+  @Get('phone-checkin')
+  phoneCheckin(@CurrentCandidate() candidate: CandidateSession) {
+    return this.phoneCheckins.status(candidate);
+  }
+
+  /** Answer 3221: a new QR code (single use, this invitation only, 15 minutes). */
+  @Post('phone-checkin')
+  @Throttle(MODERATE_ATTEMPT_THROTTLE)
+  beginPhoneCheckin(@CurrentCandidate() candidate: CandidateSession) {
+    return this.phoneCheckins.begin(candidate);
   }
 
   @Get('current')

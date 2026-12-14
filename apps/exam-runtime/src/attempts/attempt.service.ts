@@ -1,4 +1,5 @@
 import { readEvidence } from './accommodation.service';
+import { assertIdCheckCleared } from './phone-checkin.service';
 import { slotStartBlock } from './slot-booking.service';
 import { integrityState, type CandidateIntegrity } from './integrity-hold';
 import { randomUUID } from 'crypto';
@@ -703,6 +704,8 @@ export class AttemptService {
       if (invitation.status === 'reused') {
         throw new BadRequestException('You chose to use your earlier result. To take the test again, withdraw that choice first.');
       }
+      // Answer 3221: a test that requires the ID check starts only once a person has cleared the phone check-in.
+      await assertIdCheckCleared(tx, organizationId, invitation.id, exam.idCheck ?? null);
 
       const windowState = this.getSchedulingWindowState(exam);
       if (windowState === 'not_open') {

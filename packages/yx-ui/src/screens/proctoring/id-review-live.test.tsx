@@ -32,9 +32,17 @@ describe('PRC-24 ID review queue (live, part 3)', () => {
   });
 
   it('negative: no reason, no decision; the proposer cannot confirm their own refusal', async () => {
-    const { unmount } = wrap(<IdReviewQueueScreen live={live()} />);
-    expect(screen.getByRole('button', { name: 'Clear identity' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Propose refusal' })).toBeDisabled();
+    // House rule: never disabled; a short reason is named under the field and nothing is sent.
+    const l = live();
+    const { unmount } = wrap(<IdReviewQueueScreen live={l} />);
+    expect(screen.getByRole('button', { name: 'Clear identity' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear identity' }));
+    expect(await screen.findByText('Write at least 10 characters.')).toBeTruthy();
+    await userEvent.type(screen.getByRole('textbox'), 'too short');
+    await userEvent.click(screen.getByRole('button', { name: 'Propose refusal' }));
+    expect(await screen.findByText('Write at least 10 characters.')).toBeTruthy();
+    expect(l.onClear).not.toHaveBeenCalled();
+    expect(l.onPropose).not.toHaveBeenCalled();
     unmount();
     wrap(<IdReviewQueueScreen live={live({ items: [{ ...ITEM, status: 'refusal_proposed', proposal: { by: 'You', reason: 'Face did not match the photo', mine: true } }] })} />);
     expect(screen.getByText(/A second reviewer must confirm/)).toBeTruthy();
@@ -45,7 +53,17 @@ describe('PRC-24 ID review queue (live, part 3)', () => {
   it('a second reviewer confirms or sends back a proposed refusal', async () => {
     const l = live({ items: [{ ...ITEM, status: 'refusal_proposed', proposal: { by: 'Divya', reason: 'Face did not match the photo', mine: false } }] });
     wrap(<IdReviewQueueScreen live={l} />);
-    expect(screen.getByRole('button', { name: 'Send back' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Send back' }));
+    expect(await screen.findByText('Write at least 10 characters to send it back.')).toBeTruthy();
+    expect(l.onSendBack).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByRole('textbox'), 'Ask for a video check instead');
+    await userEvent.click(screen.getByRole('button', { name: 'Send back' }));
+    expect(l.onSendBack).toHaveBeenCalledWith('r1', 'Ask for a video check instead');
+  });
+
+  it('confirming a proposed refusal needs no reason', async () => {
+    const l = live({ items: [{ ...ITEM, status: 'refusal_proposed', proposal: { by: 'Divya', reason: 'Face did not match the photo', mine: false } }] });
+    wrap(<IdReviewQueueScreen live={l} />);
     await userEvent.click(screen.getByRole('button', { name: 'Confirm refusal' }));
     expect(l.onConfirm).toHaveBeenCalledWith('r1');
   });
@@ -56,6 +74,23 @@ describe('PRC-24 ID review queue (live, part 3)', () => {
     unmount();
     wrap(<IdReviewQueueScreen live={live({ items: [{ ...ITEM, photo: 'data:image/png;base64,AAAA' }] })} />);
     expect(screen.getByRole('img', { name: 'ID photo (deleted when you decide)' })).toBeTruthy();
+  });
+
+  it('answer 3221: a phone check-in may be asked again with a reason', async () => {
+    const onAskAgain = vi.fn().mockResolvedValue(undefined);
+    wrap(<IdReviewQueueScreen live={live({ items: [{ ...ITEM, source: 'phone', reason: 'Phone check-in: photo ID and selfie' }], onAskAgain })} />);
+    const box = screen.getByRole('region', { name: 'ID check for Sanjay Chatterjee' });
+    await userEvent.click(within(box).getByRole('button', { name: 'Ask again' }));
+    expect(await within(box).findByText('Write at least 10 characters.')).toBeTruthy();
+    expect(onAskAgain).not.toHaveBeenCalled();
+    await userEvent.type(within(box).getByRole('textbox'), 'The ID photo is too dark to read');
+    await userEvent.click(within(box).getByRole('button', { name: 'Ask again' }));
+    expect(onAskAgain).toHaveBeenCalledWith('r1', 'The ID photo is too dark to read');
+  });
+
+  it('negative: a manual check is never asked again (no photos to retake)', () => {
+    wrap(<IdReviewQueueScreen live={live({ onAskAgain: vi.fn() })} />);
+    expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
   });
 
   it('negative: view only without the decide key; empty and error states', () => {

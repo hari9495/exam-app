@@ -602,7 +602,15 @@ export function CodeRunOutput({ result, error, timeoutSeconds = 5 }: { result: C
 /* ---------- QR placeholder ---------- */
 
 /** Deterministic QR-like pattern from a seed (placeholder only; the real code is signed server-side). */
-export function QrPlaceholder({ seed, label }: { seed: string; label: string }) {
+export function QrPlaceholder({ seed, label, src }: { seed: string; label: string; src?: string }) {
+  // Answer 3221: the real code (an image the page makes) in place of the drawing.
+  if (src)
+    return (
+      <figure className="yx-qr">
+        <img src={src} alt={label} className="yx-qr__svg" />
+        <figcaption>{label}</figcaption>
+      </figure>
+    );
   const n = 21;
   let h = 0;
   for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;

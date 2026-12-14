@@ -26,6 +26,8 @@ export interface LiveIdReviewItem {
   proposal?: { by: string; reason: string; mine: boolean } | null;
   /** Answer 3222: a transient ID photo from the phone check-in, while the check is open; never stored. */
   photo?: string | null;
+  /** manual (the candidate asked) or phone (the phone check-in, answer 3221: it may be asked again). */
+  source?: string;
 }
 
 export interface LiveIdReview {
@@ -37,6 +39,8 @@ export interface LiveIdReview {
   onPropose?: (id: string, reason: string) => Promise<void>;
   onConfirm?: (id: string) => Promise<void>;
   onSendBack?: (id: string, reason: string) => Promise<void>;
+  /** Answer 3221: a phone check-in whose photos can't be judged goes back to the candidate to take again. */
+  onAskAgain?: (id: string, reason: string) => Promise<void>;
 }
 
 /** As the design: how long the candidate has been waiting ("6 min", "3 h", "2 days"). */
@@ -51,14 +55,19 @@ export function LiveIdReviewQueueScreen({ live }: { live: LiveIdReview }) {
   const { busy, run, error, clearError } = useRun();
   const { done } = useSay();
   const item = live.items.find((x) => x.id === sel) ?? live.items[0] ?? null;
+  // House rule: no disabled confirm buttons. A short reason is named under the field on click.
+  const [tooShort, setTooShort] = useState(false);
   const short = reason.trim().length < 10;
-  const act = (key: string, fn: () => Promise<void>, message: string) =>
+  const act = (key: string, fn: () => Promise<void>, message: string, needsReason = true) => {
+    if (needsReason && short) return setTooShort(true);
+    setTooShort(false);
     void run(key, fn).then((ok) => {
       if (!ok) return;
       setReason('');
       setSel(null);
       done(message);
     });
+  };
   if (live.state === 'error')
     return (
       <PrcFrame page="ID review queue">
@@ -106,17 +115,22 @@ export function LiveIdReviewQueueScreen({ live }: { live: LiveIdReview }) {
                 )}
                 {item.status === 'pending' && (live.onClear || live.onPropose) && (
                   <>
-                    <FormField label="Reason" required rule="At least 10 characters.">
-                      <TextArea value={reason} onChange={setReason} rows={2} placeholder="What you checked" />
+                    <FormField label="Reason" required rule="At least 10 characters." error={tooShort ? 'Write at least 10 characters.' : null}>
+                      <TextArea value={reason} onChange={(v) => (setReason(v), setTooShort(false))} rows={2} placeholder="What you checked" />
                     </FormField>
                     <div className="yx-prc-row">
+                      {live.onAskAgain && item.source === 'phone' && (
+                        <Button loading={busy === 'again'} onClick={() => act('again', () => live.onAskAgain!(item.id, reason.trim()), 'Asked to take the photos again')}>
+                          Ask again
+                        </Button>
+                      )}
                       {live.onPropose && (
-                        <Button disabled={short} loading={busy === 'propose'} onClick={() => act('propose', () => live.onPropose!(item.id, reason.trim()), 'Refusal proposed: a second reviewer decides')}>
+                        <Button loading={busy === 'propose'} onClick={() => act('propose', () => live.onPropose!(item.id, reason.trim()), 'Refusal proposed: a second reviewer decides')}>
                           Propose refusal
                         </Button>
                       )}
                       {live.onClear && (
-                        <Button variant="primary" icon={ShieldAlert} disabled={short} loading={busy === 'clear'} onClick={() => act('clear', () => live.onClear!(item.id, reason.trim()), 'Identity cleared')}>
+                        <Button variant="primary" icon={ShieldAlert} loading={busy === 'clear'} onClick={() => act('clear', () => live.onClear!(item.id, reason.trim()), 'Identity cleared')}>
                           Clear identity
                         </Button>
                       )}
@@ -125,17 +139,17 @@ export function LiveIdReviewQueueScreen({ live }: { live: LiveIdReview }) {
                 )}
                 {item.status === 'refusal_proposed' && item.proposal && !item.proposal.mine && (live.onConfirm || live.onSendBack) && (
                   <>
-                    <FormField label="Reason to send back" rule="At least 10 characters, to send it back.">
-                      <TextArea value={reason} onChange={setReason} rows={2} />
+                    <FormField label="Reason to send back" rule="At least 10 characters, to send it back." error={tooShort ? 'Write at least 10 characters to send it back.' : null}>
+                      <TextArea value={reason} onChange={(v) => (setReason(v), setTooShort(false))} rows={2} />
                     </FormField>
                     <div className="yx-prc-row">
                       {live.onSendBack && (
-                        <Button disabled={short} loading={busy === 'back'} onClick={() => act('back', () => live.onSendBack!(item.id, reason.trim()), 'Sent back to the queue')}>
+                        <Button loading={busy === 'back'} onClick={() => act('back', () => live.onSendBack!(item.id, reason.trim()), 'Sent back to the queue')}>
                           Send back
                         </Button>
                       )}
                       {live.onConfirm && (
-                        <Button variant="danger" loading={busy === 'confirm'} onClick={() => act('confirm', () => live.onConfirm!(item.id), 'Refusal confirmed')}>
+                        <Button variant="danger" loading={busy === 'confirm'} onClick={() => act('confirm', () => live.onConfirm!(item.id), 'Refusal confirmed', false)}>
                           Confirm refusal
                         </Button>
                       )}
