@@ -172,7 +172,7 @@ describe('the new versions are well formed and their golden cases pass', () => {
   });
   it('negative: a percent cap above 1, a cap on an unknown key or a blank city is refused', () => {
     const rs = pick('IN.TAXDED', 'TY2026-27-v2');
-    const v = rs.values as Record<string, unknown>;
+    const v = rs.values;
     expect(checkShape({ ...rs, values: { ...v, pctCaps: { sec80ccd2: { old: { govt: '1.4', other: '0.10' }, new: { govt: '0.14', other: '0.14' } } } } as RuleSet['values'] })).toContain('pctCaps.sec80ccd2.old.govt must be a rate between 0 and 1');
     expect(checkShape({ ...rs, values: { ...v, pctCaps: { nope: { old: { govt: '0.1', other: '0.1' }, new: { govt: '0.1', other: '0.1' } } } } as RuleSet['values'] })).toContain('pctCaps.nope is a key of caps');
     expect(checkShape({ ...rs, values: { ...v, hra: { ...(v.hra as object), metroCities: ['Pune', ' '] } } as RuleSet['values'] })).toContain('hra.metroCities lists city names');
