@@ -256,6 +256,74 @@ describe('Leave v2', () => {
       await api('adminA', 'put', '/org/settings').send({ key: 'attendance.factories_act', scopeType: 'location', scopeId: ids.locA, value: 'not_covered', validFrom: today }).expect(200);
       expect((await preview('emp', ids.EL, work(5))).body.blocks).toEqual([]);
     });
+
+    // Answer 3254: how far back a request may start is HR's setting, 7 to 90 days, default 30 (was a fixed 60).
+    it('3254: leave more than 30 days back needs HR by default; HR may allow up to 90; other values are refused', async () => {
+      const back = async (n: number) => (await preview('emp', ids.SL, d(-n))).body.blocks.join(' ');
+      expect(await back(40)).toMatch(/Leave more than 30 days back needs HR/);
+      expect(await back(20)).not.toMatch(/days back needs HR/);
+      await setting('leave.backdated_days', '60');
+      expect(await back(40)).not.toMatch(/days back needs HR/);
+      expect(await back(70)).toMatch(/Leave more than 60 days back needs HR/);
+      await api('adminA', 'put', '/org/settings').send({ key: 'leave.backdated_days', scopeType: 'tenant', value: '120' }).expect(400);
+      await setting('leave.backdated_days', '30');
+    });
+
+    // Answer 3258: optional age limits on a type, on the first day of leave, from the date of birth.
+    it('3258: an age range refuses people outside it and says so when no date of birth is recorded', async () => {
+      const ag = (await api('hrAdmin', 'post', '/time/setup/types').send({ code: 'AG', name: 'Young carers leave', kind: 'casual', paid: true, rules: { noticeDays: 0, minAge: 18, maxAge: 30 } }).expect(201)).body.id;
+      await api('hrAdmin', 'post', '/time/setup/types').send({ code: 'AH', name: 'Bad ages', kind: 'casual', paid: true, rules: { minAge: 40, maxAge: 30 } }).expect(400);
+      const blocks = async () => (await preview('emp', ag, work(5))).body.blocks.join(' ');
+      const dob = (on: string | null) => inA((tx) => tx.employeePersonalDetails.upsert({ where: { organizationId_employeeId: { organizationId: org.A.id, employeeId: ids.empEmp } }, create: { organizationId: org.A.id, employeeId: ids.empEmp, dateOfBirth: on ? new Date(`${on}T00:00:00Z`) : null }, update: { dateOfBirth: on ? new Date(`${on}T00:00:00Z`) : null } }));
+      await dob('1980-05-01');
+      expect(await blocks()).toMatch(/Young carers leave is for people aged 18 to 30 on the first day of leave/);
+      await dob('2000-05-01');
+      expect(await blocks()).not.toMatch(/aged|date of birth/);
+      await dob(null);
+      expect(await blocks()).toMatch(/has an age limit and no date of birth is recorded/);
+      // Types without limits never read the date of birth.
+      expect((await preview('emp', ids.SL, work(5))).body.blocks).toEqual([]);
+      await inA((tx) => tx.leaveType.update({ where: { id: ag }, data: { active: false } }));
+    });
+
+    // Answer 3259: HR can turn approving from the email off; the email then only links to YukthiX. A used link is refused.
+    it('3259: with the setting off the email has no decide link; on, the link decides once and is refused after', async () => {
+      const send = app.get(EmailService).send as jest.Mock;
+      const mailFor = async (from: string) => {
+        await new Promise((r) => setTimeout(r, 300));
+        return send.mock.calls.map((c) => c[0] as { subject: string; html: string }).reverse().find((m) => m.subject.includes('asks for Leave without pay') && m.html.includes(new Date(`${from}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })));
+      };
+      await setting('leave.approve_from_email', 'off');
+      const off = (await api('emp', 'post', '/time/me/leave').send({ leaveTypeId: ids.LOP, from: work(60), to: work(60) }).expect(201)).body.id;
+      const offMail = await mailFor(work(60));
+      expect(offMail?.html).toContain('Review in YukthiX');
+      expect(offMail?.html).not.toContain('/yx/act/');
+      await api('emp', 'post', `/time/me/leave/${off}/withdraw`).expect(200);
+      await setting('leave.approve_from_email', 'on');
+      const on = (await api('emp', 'post', '/time/me/leave').send({ leaveTypeId: ids.LOP, from: work(62), to: work(62) }).expect(201)).body.id;
+      const token = /\/yx\/act\/([\w.-]+)/.exec((await mailFor(work(62)))?.html ?? '')?.[1];
+      expect(token).toBeTruthy();
+      await request(server()).post(`/api/v1/workflow/act/${token}`).send({ decision: 'reject' }).expect(409);
+      await request(server()).post(`/api/v1/workflow/act/${token}`).send({ decision: 'reject', reason: 'Team offsite that week' }).expect(200);
+      await request(server()).post(`/api/v1/workflow/act/${token}`).send({ decision: 'approve' }).expect(410);
+      expect((await inA((tx) => tx.leaveRequest.findFirstOrThrow({ where: { id: on } }))).status).toBe('rejected');
+    });
+
+    // Answers 3253 / 3255 / 3257: the type and policy rules are checked at save.
+    it('3253 / 3255 / 3257: a sandwich threshold and carry expiry save on casual leave; expiry on earned leave and bad values are refused; quarterly credit saves', async () => {
+      const body = { code: 'QX', name: 'Quarterly casual', kind: 'casual', paid: true };
+      await api('hrAdmin', 'post', '/time/setup/types').send({ ...body, rules: { sandwich: 'sandwich', sandwichAboveDays: 0 } }).expect(400);
+      await api('hrAdmin', 'post', '/time/setup/types').send({ ...body, code: 'QY', kind: 'earned', rules: { carryExpiryMonths: 3 } }).expect(400);
+      expect((await api('hrAdmin', 'post', '/time/setup/types').send({ ...body, code: 'QY', kind: 'earned', rules: { carryExpiryMonths: 3 } })).body.message).toMatch(/law protects carried-forward days/);
+      const id = (await api('hrAdmin', 'post', '/time/setup/types').send({ ...body, rules: { sandwich: 'sandwich', sandwichAboveDays: 3, carryExpiryMonths: 3 } }).expect(201)).body.id;
+      expect((await inA((tx) => tx.leaveType.findFirstOrThrow({ where: { id } }))).rules).toMatchObject({ sandwichAboveDays: 3, carryExpiryMonths: 3 });
+      const line = { leaveTypeId: id, annualDays: 12, proRata: true, rounding: 0.5, carryForwardMax: 6 };
+      const pol = (await api('hrAdmin', 'post', '/time/setup/policies').send({ name: 'Quarterly test' }).expect(201)).body.id;
+      expect((await api('hrAdmin', 'post', `/time/setup/policies/${pol}/versions`).send({ validFrom: today, lines: [{ ...line, frequency: 'weekly' }] }).expect(400)).body.message).toMatch(/quarterly, half-yearly/);
+      await api('hrAdmin', 'post', `/time/setup/policies/${pol}/versions`).send({ validFrom: today, lines: [{ ...line, frequency: 'quarterly' }] }).expect(201);
+      await api('emp', 'post', '/time/setup/types').send({ ...body, code: 'QZ' }).expect(403);
+      await inA((tx) => tx.leaveType.update({ where: { id }, data: { active: false } }));
+    });
   });
 
   describe('comp-off (TIM-22)', () => {

@@ -262,6 +262,23 @@ export const mondayOf = (on: string) => addDays(on, 1 - DateTime.fromISO(on, { z
  */
 export const lateMarkDays = (marks: number, free: number, perMark: number) => Math.max(0, marks - free) * perMark;
 
+/**
+ * Answers 3251 / 3252: days of a late penalty or of absence taken from leave before pay, casual or earned leave first
+ * (leave.deduct_order), in half days, never below zero; what is left stays loss of pay.
+ */
+export function takeFromLeave(need: number, balances: readonly { id: string; kind: string; balance: number }[], order: 'casual_first' | 'earned_first'): { id: string; days: number }[] {
+  const kinds = order === 'earned_first' ? ['earned', 'casual'] : ['casual', 'earned'];
+  const out: { id: string; days: number }[] = [];
+  let left = Math.floor(need * 2) / 2;
+  for (const k of kinds)
+    for (const b of balances.filter((x) => x.kind === k)) {
+      const days = Math.min(left, Math.floor(Math.max(0, b.balance) * 2) / 2);
+      if (days > 0) out.push({ id: b.id, days });
+      left -= days;
+    }
+  return out;
+}
+
 export type IndustrialKind = 'strike' | 'lockout' | 'layoff';
 export type Legality = 'legal' | 'illegal' | 'undetermined';
 

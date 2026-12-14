@@ -205,3 +205,38 @@ describe('TIM-29 pay-outs, posted, and the leave-year change, live', () => {
     expect(await screen.findByText('Shwetha Gowda')).toBeInTheDocument();
   });
 });
+
+// Answers 3253 / 3257 / 3258 (14 Dec 2026): per-type sandwich threshold, carried-forward expiry, age limits.
+describe('leave answers 3253 / 3257 / 3258, live', () => {
+  it('sandwich only above N days and an age range are saved; a youngest age over the oldest is refused', async () => {
+    const live = editor('el');
+    wrap(<LeaveTypeEditorScreen live={live} />);
+    await ue.click(screen.getByRole('tab', { name: 'Counting' }));
+    await ue.type(screen.getByLabelText(/^Only for requests of more than/), '3');
+    await ue.click(screen.getByRole('tab', { name: 'Absence & notice' }));
+    await ue.type(screen.getByLabelText(/^Youngest age/), '60');
+    await ue.type(screen.getByLabelText(/^Oldest age/), '40');
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getAllByText('More than the oldest age of 40.').length).toBeGreaterThan(0);
+    expect(live.onSaveType).not.toHaveBeenCalled();
+    await ue.clear(screen.getByLabelText(/^Youngest age/));
+    await ue.type(screen.getByLabelText(/^Youngest age/), '18');
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(live.onSaveType).toHaveBeenCalledWith('el', expect.objectContaining({ rules: expect.objectContaining({ sandwichAboveDays: 3, minAge: 18, maxAge: 40 }) })));
+  });
+
+  it('carried-forward expiry: casual leave can lapse N months in; earned leave says the law protects it and offers no choice', async () => {
+    const live = editor('cl');
+    const { unmount } = wrap(<LeaveTypeEditorScreen live={live} />);
+    await ue.click(screen.getByRole('tab', { name: 'Year end' }));
+    await ue.click(screen.getByRole('combobox', { name: /Carried-forward days lapse/ }));
+    await ue.click(screen.getByRole('option', { name: /^3 months into the leave year/ }));
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(live.onSaveType).toHaveBeenCalledWith('cl', expect.objectContaining({ rules: expect.objectContaining({ carryExpiryMonths: 3 }) })));
+    unmount();
+    wrap(<LeaveTypeEditorScreen live={editor('el')} />);
+    await ue.click(screen.getByRole('tab', { name: 'Year end' }));
+    expect(screen.getByText('Carried-forward days of this kind of leave never lapse: the law protects them.')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /Carried-forward days lapse/ })).toBeNull();
+  });
+});

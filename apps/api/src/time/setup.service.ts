@@ -7,7 +7,7 @@ import { isCidr, todayIst } from '../org-structure/org-validation';
 import { SETTINGS, locationValuesInForce, resolveSetting } from '../org-structure/settings-registry';
 import { AssignPolicyDto, AttendanceRuleDto, CalendarDto, HolidayDto, LeaveTypeDto, PolicyDto, PolicyVersionDto } from './dto';
 import { LeaveService } from './leave.service';
-import { DEFAULT_RULE, LeaveRules, asDate, dateOf, factoriesActFrom, parseLines, parseRules, maternityValues, policyFor, statutoryMinimum, typeOn, yearChangeFor } from './time-core';
+import { CARRY_PROTECTED_KINDS, DEFAULT_RULE, LeaveRules, asDate, dateOf, factoriesActFrom, parseLines, parseRules, maternityValues, policyFor, statutoryMinimum, typeOn, yearChangeFor } from './time-core';
 import { leaveYearWith, monthsIn, shortYearEnd, statutoryProblem, yearChangeProblem } from './leave-rules';
 import { addDays, geoPointsOf, type GeoPoint } from './time-maths';
 
@@ -354,6 +354,7 @@ export class TimeSetupService {
     // YX-LV-14: an unpaid type carries no balance, so it has nothing to go below zero.
     if (dto.kind === 'lop' && rules.negativeLimit) throw new BadRequestException('Leave without pay has no balance, so it cannot go below zero.');
     if (!dto.paid && rules.paySteps) throw new BadRequestException('Only paid leave has pay steps.');
+    if (rules.carryExpiryMonths !== null && CARRY_PROTECTED_KINDS.includes(dto.kind)) throw new BadRequestException('The law protects carried-forward days of this kind of leave, so they cannot lapse.');
     // TIM-27 Year end: cash-in limits and the payout only mean something for a type that can be cashed in.
     if (!rules.encashable && (rules.encashMaxDays !== null || rules.encashMinLeft !== null || rules.encashDivisor !== null)) throw new BadRequestException('Turn on "Can be cashed in" before setting cash-in limits or the payout.');
     // TIM-27 Statutory: a kind the law sets can't be made shorter or less paid than the law (a company may give more).

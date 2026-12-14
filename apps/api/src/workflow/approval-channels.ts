@@ -98,6 +98,35 @@ export class ApprovalCards {
   }
 
   /**
+   * Answer 3259: for the approval email, a single-use link per approver (channel email), when the module allows links for
+   * the request and its preview is full; high risk never. Keyed by the approver's email address (lower case).
+   */
+  async emailLinks(ctx: TenantContext, requestId: string, to: string[], allowed: (tx: Tx, req: Prisma.WfRequestGetPayload<object>) => Promise<boolean>, preview: (tx: Tx, req: Prisma.WfRequestGetPayload<object>) => Promise<'full' | 'neutral'>): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (!to.length || !ctx.organizationId) return out;
+    const org = ctx.organizationId;
+    try {
+      await this.tenantPrisma.forTenant({ organizationId: org, isSuperAdmin: false }, async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.sd_system', 'on', true)`;
+        const req = await tx.wfRequest.findFirst({ where: { organizationId: org, id: requestId, status: 'pending' } });
+        if (!req || req.risk === 'high' || !(await allowed(tx, req).catch(() => false)) || (await preview(tx, req).catch(() => 'neutral' as const)) !== 'full') return;
+        const tasks = await tx.wfTask.findMany({ where: { organizationId: org, requestId, step: req.currentStep, status: 'open', assigneeUserId: { in: to } } });
+        const users = await tx.user.findMany({ where: { organizationId: org, id: { in: tasks.map((t) => t.assigneeUserId) }, status: 'active' }, select: { id: true, email: true } });
+        const web = (process.env.WEB_ORIGIN ?? 'http://localhost:3000').replace(/\/$/, '');
+        for (const t of tasks) {
+          const u = users.find((x) => x.id === t.assigneeUserId);
+          if (!u?.email) continue;
+          const { token } = await this.mint(tx, org, t.id, t.assigneeUserId, 'email');
+          out.set(u.email.toLowerCase(), `${web}/yx/act/${token}`);
+        }
+      });
+    } catch (e) {
+      this.logger.warn(`approval email links not made: ${(e as Error).message}`);
+    }
+    return out;
+  }
+
+  /**
    * After an approval notice was sent (P03 send): a card to each linked chat app and phone of each person holding an
    * open task of the request. Best effort, never inside the decision's transaction. preview says whether the module lets
    * the request's words out of the app.

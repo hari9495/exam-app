@@ -270,7 +270,11 @@ describe('Time and leave batch 1', () => {
       await new Promise((r) => setTimeout(r, 300));
       const mail = send.mock.calls.map((c) => c[0] as { subject: string; html: string }).find((m) => / asks for Earned leave/.test(m.subject));
       expect(mail?.subject).not.toMatch(/Leave: /);
-      expect(mail?.html).toContain('Review in YukthiX');
+      // Answer 3259 (default on): the email carries a single-use link to decide; opening it decides nothing.
+      expect(mail?.html).toContain('Approve or not approve');
+      const link = /\/yx\/act\/([\w.-]+)/.exec(mail?.html ?? '')?.[1];
+      expect(link).toBeTruthy();
+      expect((await request(server()).get(`/api/v1/workflow/act/${link}`).expect(200)).body).toMatchObject({ state: 'open', title: expect.stringMatching(/Earned leave/) });
       expect(mail?.html).toContain('Sent to');
       expect((await balance('emp', 'EL')).available).toBe(before.available - 2);
       // Overlap is refused, and so is more than the balance.

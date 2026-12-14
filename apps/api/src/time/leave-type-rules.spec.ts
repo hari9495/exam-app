@@ -184,3 +184,17 @@ describe('TIM-29 leave-year change (calendar year to financial year)', () => {
     expect(yearChangeProblem('2027-01-01', 1, 4, '2027-01-01')).toContain('not started yet');
   });
 });
+
+// Answers 3253 / 3257 / 3258: the new per-type rules, checked at save.
+describe('leave type rules: sandwich threshold, carry expiry, age', () => {
+  it('accepts the ranges and keeps them; defaults are off', () => {
+    expect(parseRules({}).sandwichAboveDays).toBeNull();
+    expect(parseRules({ sandwichAboveDays: 3, carryExpiryMonths: 3, minAge: 18, maxAge: 60 })).toMatchObject({ sandwichAboveDays: 3, carryExpiryMonths: 3, minAge: 18, maxAge: 60 });
+  });
+  it('refuses out of range or upside-down values', () => {
+    expect(() => parseRules({ sandwichAboveDays: 0 })).toThrow('above 1 to 30 days');
+    expect(() => parseRules({ carryExpiryMonths: 12 })).toThrow('1 to 11 months');
+    expect(() => parseRules({ minAge: 10 })).toThrow('14 to 100');
+    expect(() => parseRules({ minAge: 50, maxAge: 40 })).toThrow('youngest age');
+  });
+});

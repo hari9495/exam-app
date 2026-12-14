@@ -71,6 +71,8 @@ export interface RequestType {
    * keeps cards neutral and the request is decided only after signing in. Omitted = neutral.
    */
   cardPreview?(tx: Tx, req: Prisma.WfRequestGetPayload<object>): Promise<'full' | 'neutral'>;
+  /** Answer 3259: the approval email carries a single-use decide link (only with a full preview; never high risk). Omitted = no. */
+  emailLink?(tx: Tx, req: Prisma.WfRequestGetPayload<object>): Promise<boolean>;
   /**
    * Irreversible requests (P08 YX-AUD-09, e.g. reopening a locked pay period) are decided only on the module's own screen,
    * which asks for a fresh second sign-in step and stores what the approver confirmed. The shared inbox links there.
@@ -1210,6 +1212,11 @@ export class ApprovalsEngine {
           own: await noticeTextFor(tx, ctx.organizationId as string, (await tx.wfRequest.findFirst({ where: { organizationId: ctx.organizationId as string, id: n.requestId }, select: { requestType: true } }))?.requestType ?? '', noticeEvent(n)),
         }));
         const step = n.text.split(': ').pop() ?? n.text;
+        // Answer 3259: a single-use "decide from the email" link per approver where the request type allows it.
+        const asks = n.type === 'workflow.approval.needed' || n.type === 'workflow.approval.reminder';
+        const reqType = asks ? (await this.tenantPrisma.forTenant(ctx, (tx) => tx.wfRequest.findFirst({ where: { organizationId: ctx.organizationId as string, id: n.requestId }, select: { requestType: true } })))?.requestType : null;
+        const linkOk = reqType ? this.typeOf(reqType)?.emailLink : undefined;
+        const act = linkOk ? await this.cards.emailLinks(ctx, n.requestId, to, linkOk, (tx, req) => this.previewOf(tx, req)) : new Map<string, string>();
         // Review item 11: title, requester, step and link only, never the summary; the renderer HTML-escapes them.
         const vars = { title: n.title, requester: who ?? 'Someone', step: n.toRequester ? '' : step, link: url };
         const subject = (own ? mergeNotice(own.subject, vars) : approvalSubject(n, who, Boolean(n.toRequester))).replace(/\s+/g, ' ').slice(0, 150);
@@ -1224,7 +1231,7 @@ export class ApprovalsEngine {
             blocks: [
               ...(own ? mergeNotice(own.body, vars).split(/\n\s*\n/).map((text) => ({ kind: 'text' as const, text: text.trim() })).filter((b) => b.text) : []),
               details([['Request', n.title], ...(n.toRequester ? [] : [['Step', step] as [string, string]])]),
-              button(n.link.startsWith('/yx/approvals') ? 'Review in YukthiX' : 'Open in YukthiX', url),
+              act.has(address.toLowerCase()) ? button('Approve or not approve', act.get(address.toLowerCase())!) : button(n.link.startsWith('/yx/approvals') ? 'Review in YukthiX' : 'Open in YukthiX', url),
             ],
           });
         await this.notifications.notifySystem(ctx, to, n.type, { entityType: 'wf_request', entityId: n.requestId, contextText: subject.slice(0, 300), linkPath: n.link }, email, n.actor ?? null);

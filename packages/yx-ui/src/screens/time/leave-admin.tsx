@@ -2063,7 +2063,8 @@ const creditedTypes = (d: TimeSetup) => d.types.filter((t) => t.active && !['lop
 // Answer 2754: a starter type comes with its suggested line (casual 12, earned 15 carrying 30 ...).
 const blankLine = (leaveTypeId: string, t?: LeaveTypeRow): PolicyLine => ({ leaveTypeId, annualDays: 0, frequency: 'monthly', proRata: true, rounding: 0.5, carryForwardMax: 0, ...(t?.suggestedLine ?? {}) });
 const typeShort = (d: TimeSetup, id: string) => (d.types.find((t) => t.id === id)?.name ?? 'Unknown type').replace(/ leave$/, '');
-const lineText = (l: PolicyLine) => `${num(l.annualDays)} days a year, ${l.frequency === 'monthly' ? 'credited every month' : 'all at the start of the year'}${l.proRata ? ', a share for joiners' : ''}${l.bands?.length ? `, ${l.bands.map((b) => `${num(b.annualDays)} after ${b.fromYears} ${b.fromYears === 1 ? 'year' : 'years'}`).join(', ')}` : ''}`;
+const FREQ_TEXT: Record<PolicyLine['frequency'], string> = { monthly: 'credited every month', quarterly: 'credited every quarter', half_yearly: 'credited every half year', yearly: 'all at the start of the year' };
+const lineText = (l: PolicyLine) => `${num(l.annualDays)} days a year, ${FREQ_TEXT[l.frequency]}${l.proRata ? ', a share for joiners' : ''}${l.bands?.length ? `, ${l.bands.map((b) => `${num(b.annualDays)} after ${b.fromYears} ${b.fromYears === 1 ? 'year' : 'years'}`).join(', ')}` : ''}`;
 /** Answer 2755: what is wrong with a line's service bands (null: fine). */
 export const bandProblem = (l: PolicyLine): string | null => {
   let last = 0;
@@ -2616,7 +2617,7 @@ function LivePolicyDrawer({ d, policy, live, onOpen, onClose }: { d: TimeSetup; 
                           </FormField>
                         </FieldRow>
                         <FormField label="Credited">
-                          <Segment label={`${t.name} credited`} value={l.frequency} onChange={(v) => setLine(l.leaveTypeId, { frequency: v })} options={[{ value: 'monthly', label: 'Every month' }, { value: 'yearly', label: 'All at the start of the year' }]} />
+                          <Segment label={`${t.name} credited`} value={l.frequency} onChange={(v) => setLine(l.leaveTypeId, { frequency: v })} options={[{ value: 'monthly', label: 'Every month' }, { value: 'quarterly', label: 'Every quarter' }, { value: 'half_yearly', label: 'Every half year' }, { value: 'yearly', label: 'All at the start of the year' }]} />
                         </FormField>
                         <Checkbox label="Joiners get a share for the part of the year they work" checked={l.proRata} onChange={(v) => setLine(l.leaveTypeId, { proRata: v })} />
                         {/* Answer 2755: service bands change only the days a year and the ceiling; a band applies from the first credit after the anniversary. */}
@@ -2719,7 +2720,7 @@ function LivePolicyDrawer({ d, policy, live, onOpen, onClose }: { d: TimeSetup; 
 /* ---------------- TIM-27 live ---------------- */
 
 const LIVE_SECTIONS = { basics: 'Basics', crediting: 'Crediting', counting: 'Counting', rules: 'Rules', yearend: 'Year end', absence: 'Absence & notice' } as const;
-const FIELD_SECTION: Record<string, keyof typeof LIVE_SECTIONS> = { 'lt-code': 'basics', 'lt-name': 'basics', 'lt-paid': 'basics', 'lt-paypct': 'basics', 'lt-maxMonth': 'rules', 'lt-maxDays': 'rules', 'lt-weekdays': 'rules', 'lt-row': 'rules', 'lt-encashMax': 'yearend' };
+const FIELD_SECTION: Record<string, keyof typeof LIVE_SECTIONS> = { 'lt-code': 'basics', 'lt-name': 'basics', 'lt-paid': 'basics', 'lt-paypct': 'basics', 'lt-maxMonth': 'rules', 'lt-maxDays': 'rules', 'lt-weekdays': 'rules', 'lt-row': 'rules', 'lt-encashMax': 'yearend', 'lt-minAge': 'absence' };
 /** "Partially paid" (TIM-27 Basics): one pay step of 1-99 % over the whole year. */
 const partPct = (r: LeaveRules) => (r.paySteps?.length === 1 && r.paySteps[0].days >= 366 && r.paySteps[0].percent > 0 && r.paySteps[0].percent < 100 ? r.paySteps[0].percent : null);
 const NOTICE_PERIOD_TEXT: Record<string, string> = { no_change: 'allowed', extends_last_day: 'moves the last working day later', sick_and_unpaid_only: 'only sick and unpaid leave' };
@@ -2768,6 +2769,7 @@ function LiveTypeForm({ d, row, live, crumbs }: { d: TimeSetup; row: LeaveTypeRo
     ...(r.maxDaysPerMonth != null && r.maxDays != null && r.maxDays > r.maxDaysPerMonth ? [{ fieldId: 'lt-maxDays', message: `More than the monthly limit of ${num(r.maxDaysPerMonth)} days. A request that big can never be approved.` }] : []),
     ...(r.allowedWeekdays && !r.allowedWeekdays.length ? [{ fieldId: 'lt-weekdays', message: 'Tick at least one day.' }] : []),
     ...(r.maxConsecutiveDays != null && r.maxDays != null && r.maxDays > r.maxConsecutiveDays ? [{ fieldId: 'lt-row', message: `More than the limit in a row of ${num(r.maxConsecutiveDays)} days.` }] : []),
+    ...(r.minAge != null && r.maxAge != null && r.minAge > r.maxAge ? [{ fieldId: 'lt-minAge', message: `More than the oldest age of ${r.maxAge}.` }] : []),
   ];
   const saveErrors = useSaveErrors(errors);
   const { errorOf } = saveErrors;
@@ -2914,6 +2916,12 @@ function LiveTypeForm({ d, row, live, crumbs }: { d: TimeSetup; row: LeaveTypeRo
                 </FormField>
                 <Switch label="Half days (first or second half)" checked={r.halfDays} onChange={(v) => set('halfDays', v)} />
                 {r.sandwich === 'sandwich' && <Checkbox label="A half day next to a weekend still counts the weekend" checked={r.sandwichHalfDays} onChange={(v) => set('sandwichHalfDays', v)} />}
+                {/* Answer 3253: the rule only for longer requests. */}
+                {r.sandwich !== 'none' && (
+                  <FormField id="lt-sandwichAbove" label="Only for requests of more than (leave days)" optional helper="Empty: every request.">
+                    <NumberField value={r.sandwichAboveDays ?? null} onChange={(v) => set('sandwichAboveDays', v)} min={1} max={30} />
+                  </FormField>
+                )}
               </FormSection>
             </TabsContent>
             <TabsContent value="rules">
@@ -2981,6 +2989,14 @@ function LiveTypeForm({ d, row, live, crumbs }: { d: TimeSetup; row: LeaveTypeRo
               <FormSection title="Year end">
                 {inPolicies.length > 0 && <ul className="yx-tim-list">{inPolicies.map(({ p, l }) => <li key={p.id}><span className="yx-tim-list__main"><strong>{p.name}</strong><span className="yx-tim-muted">{carryText(l)}</span></span></li>)}</ul>}
                 <p className="yx-tim-muted">The carry-forward limit is set in each policy.</p>
+                {/* Answer 3257: off by default; the law protects carried earned leave, so it never lapses. */}
+                {['earned', 'maternity', 'paternity', 'lop'].includes(kind ?? '') ? (
+                  <p className="yx-tim-note">Carried-forward days of this kind of leave never lapse: the law protects them.</p>
+                ) : (
+                  <FormField label="Carried-forward days lapse">
+                    <Select value={r.carryExpiryMonths ? String(r.carryExpiryMonths) : 'never'} onChange={(v) => set('carryExpiryMonths', v && v !== 'never' ? Number(v) : null)} options={[{ value: 'never', label: 'Never' }, ...[1, 2, 3, 6, 9].map((m) => ({ value: String(m), label: `${m} ${m === 1 ? 'month' : 'months'} into the leave year (days taken by then use them first)` }))]} />
+                  </FormField>
+                )}
                 <Switch label="Can be cashed in (payroll pays it later)" checked={r.encashable} onChange={(v) => set('encashable', v)} />
                 {r.encashable && (
                   <>
@@ -3039,6 +3055,15 @@ function LiveTypeForm({ d, row, live, crumbs }: { d: TimeSetup; row: LeaveTypeRo
                     ))}
                   </fieldset>
                 )}
+                {/* Answer 3258: optional age limits, on the first day of leave. */}
+                <FieldRow>
+                  <FormField id="lt-minAge" label="Youngest age" optional helper="On the first day of leave. Empty: no limit." error={errorOf('lt-minAge')}>
+                    <NumberField value={r.minAge ?? null} onChange={(v) => set('minAge', v)} min={14} max={100} />
+                  </FormField>
+                  <FormField id="lt-maxAge" label="Oldest age" optional helper="Empty: no limit.">
+                    <NumberField value={r.maxAge ?? null} onChange={(v) => set('maxAge', v)} min={14} max={100} />
+                  </FormField>
+                </FieldRow>
                 <FormField id="lt-months" label="Months worked before it can be taken" helper="Empty: from the first day.">
                   <NumberField value={r.minMonthsWorked ?? null} onChange={(v) => set('minMonthsWorked', v && v > 0 ? Math.min(120, Math.round(v)) : null)} min={1} max={120} />
                 </FormField>

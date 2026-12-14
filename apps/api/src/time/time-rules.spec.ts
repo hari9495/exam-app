@@ -1,5 +1,5 @@
 import { DayRule, evaluateDay, instantAt } from './time-maths';
-import { compOffDays, daysWorked, eligibilityWindow, maternityChecks, mondayOf, overlapsNight, otSettlement, overtimeFor, patternCell, payOfDay, quarterOf, resolveDay, restConflicts, scheduledMinutes, teamDot, shortBand, dayBreaks, frequentBreaks, workOnForPunch, type ShiftTimes } from './time-rules';
+import { compOffDays, takeFromLeave, daysWorked, eligibilityWindow, maternityChecks, mondayOf, overlapsNight, otSettlement, overtimeFor, patternCell, payOfDay, quarterOf, resolveDay, restConflicts, scheduledMinutes, teamDot, shortBand, dayBreaks, frequentBreaks, workOnForPunch, type ShiftTimes } from './time-rules';
 
 const Z = 'Asia/Kolkata';
 const rule = (start: number, end: number): DayRule => ({ shiftStart: start, shiftEnd: end, graceMinutes: 10, halfDayMinutes: 240, fullDayMinutes: 480, breakMinutes: 30, breakAboveMinutes: 300 });
@@ -230,5 +230,20 @@ describe('short hours and breaks', () => {
     expect(frequentBreaks({ count: 3, minutes: 59 }, limit)).toBe(false);
     expect(frequentBreaks({ count: 4, minutes: 20 }, limit)).toBe(true);
     expect(frequentBreaks({ count: 1, minutes: 60 }, limit)).toBe(true);
+  });
+});
+
+// Answers 3251 / 3252: late penalty and absent days taken from leave first.
+describe('takeFromLeave', () => {
+  const bal = [{ id: 'el', kind: 'earned', balance: 4 }, { id: 'cl', kind: 'casual', balance: 1.75 }, { id: 'sl', kind: 'sick', balance: 9 }];
+  it('casual first in half days, then earned; never sick, never below zero', () => {
+    expect(takeFromLeave(3, bal, 'casual_first')).toEqual([{ id: 'cl', days: 1.5 }, { id: 'el', days: 1.5 }]);
+    expect(takeFromLeave(2, bal, 'earned_first')).toEqual([{ id: 'el', days: 2 }]);
+    expect(takeFromLeave(20, bal, 'casual_first')).toEqual([{ id: 'cl', days: 1.5 }, { id: 'el', days: 4 }]);
+  });
+  it('nothing to take: no balance, a negative balance, or nothing needed', () => {
+    expect(takeFromLeave(2, [{ id: 'cl', kind: 'casual', balance: -1 }], 'casual_first')).toEqual([]);
+    expect(takeFromLeave(0, bal, 'casual_first')).toEqual([]);
+    expect(takeFromLeave(0.4, bal, 'casual_first')).toEqual([]);
   });
 });

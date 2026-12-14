@@ -45,6 +45,7 @@ export const LEAVE_PAGE_KEYS: ReadonlySet<string> = new Set([
   'leave.notice_days.default', 'leave.on_behalf.approval', 'leave.send_back', 'leave.encashment.window', 'leave.year_end.encash_excess',
   'leave.liability.divisor', 'leave.probation.leave', 'leave.comp_off.claim_within_days', 'leave.comp_off.expiry_days', 'leave.comp_off.auto_from_roster', 'leave.overview.no_leave_days', 'leave.calendar_feed', 'leave.block_leave.days', 'leave.block_leave.next_year_days',
   'leave.optional_holiday.prorate_on_move', 'leave.year_start_month', 'leave.block_dates.mode', 'leave.team_compare',
+  'leave.earned_law', 'leave.backdated_days', 'leave.joiner_cutoff_day', 'leave.absent_to_leave', 'leave.deduct_order', 'leave.approve_from_email',
 ]);
 
 /** The module key that may change a setting besides HR's settings key (answer 1485; S-8, answer 1323), or null. */
@@ -678,6 +679,12 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'leave.optional_holiday.prorate_on_move': { label: 'Prorate optional holidays after a move to another office', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['yes', 'no'], default: 'yes' },
   // TIM-39: people in these designations or departments take a block of consecutive working days off each leave year.
   // Founder (30 Oct 2026): a manager may send a leave request back for changes (with what to change) instead of rejecting it.
+  // Answers 3252, 3254, 3256, 3259 (14 Dec 2026).
+  'leave.backdated_days': { label: 'People can apply for leave up to this many days back (more needs HR)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['7', '15', '30', '45', '60', '90'], default: '30' },
+  'leave.joiner_cutoff_day': { label: 'Joiners after this day of the month get no credit for that month', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '10', '15', '20', '25'], labels: { off: 'Off: share by days worked' }, default: 'off' },
+  'leave.absent_to_leave': { label: 'Absent days at the month lock', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['lop', 'leave_first'], labels: { lop: 'Stay loss of pay', leave_first: 'Taken from leave balance first, then loss of pay' }, default: 'lop' },
+  'leave.deduct_order': { label: 'When leave is taken for absent days or late marks, take it from', scopes: ['tenant', 'legal_entity'], dated: false, values: ['casual_first', 'earned_first'], labels: { casual_first: 'Casual leave first, then earned leave', earned_first: 'Earned leave first, then casual leave' }, default: 'casual_first' },
+  'leave.approve_from_email': { label: 'Approvers can approve leave from the email (single-use link)', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
   'leave.send_back': { label: 'Approvers can send leave back for changes', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on' },
   // Tier 3 item 88: a quiet strip on My attendance and My leave with the team's average beside one's own (never another
   // person's numbers; hidden when fewer than 3 others).
@@ -842,6 +849,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Batch A B6 (answer 2316): the roster's bulk change sets these per person from the 1st of a month (employee rows carry
   // valid_from and apply from that month only).
   'attendance.late_marks_free': { label: 'Late marks a month without a deduction', scopes: ['employee', 'tenant', 'legal_entity', 'location'], dated: false, values: ['0', '1', '2', '3', '4', '5', '6'], default: '3' },
+  // Answer 3251: the late-mark penalty takes leave first, then pay (HR chooses).
+  'attendance.late_penalty_takes': { label: 'The late-mark penalty is taken from', scopes: ['employee', 'tenant', 'legal_entity', 'location'], dated: false, values: ['leave_first', 'pay'], labels: { leave_first: 'Leave balance first, then pay', pay: 'Pay only' }, default: 'leave_first' },
   'attendance.late_mark_penalty': { label: 'Each late mark over the free ones costs (days of pay)', scopes: ['employee', 'tenant', 'legal_entity', 'location'], dated: false, values: ['0', '0.5', '1'], default: '0' },
   // Batch C item 16 (answers 2507, 2508): the Short hours and Breaks reports. Bands of worked time on days short of
   // the shift (default under 4 h, 4-6 h, 6-8 h), and what counts as frequent breaks (more than 3, or 60+ minutes a day).

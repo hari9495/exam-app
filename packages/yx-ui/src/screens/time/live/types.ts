@@ -429,6 +429,11 @@ export interface LeaveRules {
   eligibleEmploymentTypes?: string[] | null;
   minMonthsWorked?: number | null;
   probation?: 'allowed' | 'blocked' | null;
+  /** Answers 3253 / 3257 / 3258: sandwich only above N days; carried days lapse N months in; age limits (null: none). */
+  sandwichAboveDays?: number | null;
+  carryExpiryMonths?: number | null;
+  minAge?: number | null;
+  maxAge?: number | null;
 }
 
 /** TIM-27 Statutory: what the law fixes for the type's kind. */
@@ -469,7 +474,7 @@ export interface LeaveStarter {
 export interface PolicyLine {
   leaveTypeId: string;
   annualDays: number;
-  frequency: 'monthly' | 'yearly';
+  frequency: 'monthly' | 'quarterly' | 'half_yearly' | 'yearly';
   proRata: boolean;
   rounding: number;
   carryForwardMax: number | null;

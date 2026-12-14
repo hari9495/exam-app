@@ -1,3 +1,4 @@
+import { ageOn } from '../contract-labour/clra-rules';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
@@ -16,6 +17,7 @@ import { payOn } from '../payroll/fnf.service';
 import { ApplyLeaveDto, AdjustDto, CancelDaysDto, CorrectBalanceDto, ExtendLeaveDto, LeavePlanDto } from './dto';
 import {
   Facts,
+  CARRY_PROTECTED_KINDS,
   LeaveRules,
   PolicyLine,
   companySetting,
@@ -159,6 +161,15 @@ export class LeaveService implements OnModuleInit {
       autoActions: false,
       onDecided: (tx, req, outcome, afterCommit) => this.requestDecided(tx, req, outcome, afterCommit),
       requesterLink: () => '/yx/time/leave',
+      // Answer 3259: cards and the approval email show the request and can be decided by link, except medical and
+      // maternity leave (the approver signs in for those).
+      cardPreview: async (tx, req) => {
+        const r = await tx.leaveRequest.findFirst({ where: { organizationId: req.organizationId, id: req.subjectId ?? '' }, select: { leaveTypeId: true } });
+        const t = r && (await tx.leaveType.findFirst({ where: { organizationId: req.organizationId, id: r.leaveTypeId }, select: { kind: true, rules: true } }));
+        return t && !['maternity', 'paternity'].includes(t.kind) && !(t.rules as unknown as LeaveRules | null)?.medical ? 'full' : 'neutral';
+      },
+      // Answer 3259: approve from the email with a single-use link (setting leave.approve_from_email, default on).
+      emailLink: async (tx, req) => (await companySetting(tx, { organizationId: req.organizationId, isSuperAdmin: false }, 'leave.approve_from_email')) === 'on',
       // Founder (30 Oct 2026): "Send back for changes" (setting leave.send_back, default on).
       sendBack: { allowed: (tx, req) => this.sendBackAllowed(tx, req), apply: (tx, req, reason) => this.sentBack(tx, req, reason) },
     });
@@ -277,7 +288,9 @@ export class LeaveService implements OnModuleInit {
     blocks.push(...(await this.eligibility(tx, org, f, t, rules, dto, today)));
     const v2 = await this.v2Checks(tx, c, f, t, counted.days.filter((x) => x.portion > 0).map((x) => x.on), counted.total, dto, today, warnings);
     blocks.push(...v2.blocks);
-    if (dto.from < addDays(today, -60)) blocks.push('Leave more than 60 days back needs HR. Ask them to record it.');
+    // Answer 3254: how far back a request may start is the company's (7-90 days, default 30).
+    const back = Number(await settingOn(tx, c, 'leave.backdated_days', f, today));
+    if (dto.from < addDays(today, -back)) blocks.push(`Leave more than ${back} days back needs HR. Ask them to record it.`);
     // Founder decision 2: the type's own notice, else the company default (sick leave 0). HR applying for someone skips
     // it unless the company says it applies (leave.notice.on_behalf); applyIn audits the skip.
     const noticeDays = noticeDaysFor(rules.noticeDays, t.kind, Number(await settingOn(tx, c, 'leave.notice_days.default', f, dto.from)));
@@ -474,6 +487,13 @@ export class LeaveService implements OnModuleInit {
     if (rules.minMonthsWorked && !override) {
       const from = addMonths(f.joinedOn, rules.minMonthsWorked);
       if (dto.from < from) out.push(`${t.name} can be taken after ${rules.minMonthsWorked} ${rules.minMonthsWorked === 1 ? 'month' : 'months'} of work, from ${fmt(from)}.`);
+    }
+    // Answer 3258: the age on the first day of leave, from the date of birth (Personal data, read here only to decide).
+    if ((rules.minAge || rules.maxAge) && !override) {
+      const born = (await tx.employeePersonalDetails.findFirst({ where: { organizationId: org, employeeId: f.employeeId }, select: { dateOfBirth: true } }))?.dateOfBirth;
+      const age = born ? ageOn(dateOf(born), dto.from) : null;
+      if (age === null) out.push(`${t.name} has an age limit and no date of birth is recorded on your profile. Ask HR to add it.`);
+      else if ((rules.minAge && age < rules.minAge) || (rules.maxAge && age > rules.maxAge)) out.push(`${t.name} is for people aged ${rules.minAge && rules.maxAge ? `${rules.minAge} to ${rules.maxAge}` : rules.minAge ? `${rules.minAge} or more` : `up to ${rules.maxAge}`} on the first day of leave. Ask HR if this is wrong.`);
     }
     if (t.kind !== 'maternity') return out;
     if (!dto.expectedOn || !dto.maternityCase) return [...out, 'Give the expected date of delivery (or of the event) and the kind of maternity leave.'];
@@ -1625,23 +1645,39 @@ export class LeaveService implements OnModuleInit {
         // Answer 2342: the credits already posted, and each type's balance now, for the ceiling.
         const posted = new Set((await tx.leaveLedgerEntry.findMany({ where: { organizationId: org, employeeId: f.employeeId, periodKey: { not: null } }, select: { leaveTypeId: true, periodKey: true } })).map((x) => `${x.leaveTypeId}|${x.periodKey}`));
         const held = new Map((await tx.leaveLedgerEntry.groupBy({ by: ['leaveTypeId'], where: { organizationId: org, employeeId: f.employeeId }, _sum: { days: true } })).map((g) => [g.leaveTypeId, num(g._sum.days)]));
+        const cutoff = await settingOn(tx, c, 'leave.joiner_cutoff_day', f, local);
+        const joinerCutoffDay = cutoff === 'off' ? null : Number(cutoff);
         const data = policy.lines.flatMap((l) => {
           const t = types.get(l.leaveTypeId);
           if (!t || !t.active || !hasBalance(t.kind) || t.kind === 'comp_off') return [];
           const rules = t.rules as unknown as LeaveRules;
           const notEarning = absences.filter((a) => !creditsDuringAbsence(rules.longAbsence, a.accrues)).map((a) => ({ from: dateOf(a.fromOn), to: dateOf(a.toOn) }));
           const line = withBands(l, ent.get(l.leaveTypeId) ?? l.annualDays);
-          const due = afterWait(accrualsDue(line, { yearStart: year.start, joinedOn: f.joinedOn, exitedOn: f.exitedOn, upTo: local, notEarning, ...(year.short ? { yearEnd: year.end } : {}) }), f.joinedOn, rules.accrualWaitMonths ?? 0);
+          const due = afterWait(accrualsDue(line, { yearStart: year.start, joinedOn: f.joinedOn, exitedOn: f.exitedOn, upTo: local, notEarning, joinerCutoffDay, ...(year.short ? { yearEnd: year.end } : {}) }), f.joinedOn, rules.accrualWaitMonths ?? 0);
           // Answer 2755: the ceiling of the band each credit falls in (2337).
           const ceiling = (on: string) => bandOn(line.bands, f.joinedOn, on)?.maxBalance ?? l.maxBalance;
           const fresh = due.filter((d) => !posted.has(`${t.id}|${d.periodKey}`));
           const row = (d: { on: string; days: number; periodKey: string }, kind: string, reason: string) => ({ organizationId: org, employeeId: f.employeeId, leaveTypeId: t.id, entryOn: asDate(d.on), kind, days: d.days, periodKey: d.periodKey, reason });
           return [
-            ...fresh.map((d) => row(d, 'accrual', l.frequency === 'monthly' ? `${t.name} credit for ${d.periodKey.slice(8)}` : `${t.name} for the year from ${year.start}`)),
+            ...fresh.map((d) => row(d, 'accrual', l.frequency === 'yearly' ? `${t.name} for the year from ${year.start}` : l.frequency === 'monthly' ? `${t.name} credit for ${d.periodKey.slice(8)}` : `${t.name} credit for the ${l.frequency === 'quarterly' ? 'quarter' : 'half year'} from ${d.periodKey.slice(8)}`)),
             ...ceilingLapses(fresh, held.get(t.id) ?? 0, ceiling).map((d) => row(d, 'lapse', `Over the ${ceiling(d.on)}-day ceiling for ${t.name}`)),
           ];
         });
         if (data.length) n += (await tx.leaveLedgerEntry.createMany({ data, skipDuplicates: true })).count;
+        // Answer 3257: carried-forward days lapse N months into the leave year; days taken by then use them first.
+        for (const l of policy.lines) {
+          const t = types.get(l.leaveTypeId);
+          const months = (t?.rules as unknown as LeaveRules | undefined)?.carryExpiryMonths;
+          if (!t || !months || CARRY_PROTECTED_KINDS.includes(t.kind)) continue;
+          const expiry = addMonths(year.start, months);
+          const key = `cf-expiry:${year.start}`;
+          if (local < expiry || posted.has(`${t.id}|${key}`)) continue;
+          const sum = async (where: Prisma.LeaveLedgerEntryWhereInput) => num((await tx.leaveLedgerEntry.aggregate({ where: { organizationId: org, employeeId: f.employeeId, leaveTypeId: t.id, ...where }, _sum: { days: true } }))._sum.days);
+          const carried = await sum({ entryOn: { lt: asDate(year.start) } });
+          const used = -(await sum({ entryOn: { gte: asDate(year.start), lt: asDate(expiry) }, kind: { in: ['taken', 'cancelled', 'encashed'] } }));
+          const lapse = Math.round(Math.min(Math.max(0, carried - Math.max(0, used)), await sum({})) * 100) / 100;
+          if (lapse > 0) n += (await tx.leaveLedgerEntry.createMany({ data: [{ organizationId: org, employeeId: f.employeeId, leaveTypeId: t.id, entryOn: asDate(expiry), kind: 'lapse', days: -lapse, periodKey: key, reason: `${lapse} carried-forward days of ${t.name} lapsed ${months} months into the leave year` }], skipDuplicates: true })).count;
+        }
       }
       return n;
     });

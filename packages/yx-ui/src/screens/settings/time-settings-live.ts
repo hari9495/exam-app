@@ -97,6 +97,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
     links: [],
     settings: [
       { section: 'Late penalty', key: 'attendance.late_mark_penalty', synonyms: ['late coming', 'late marks'] },
+      // Answer 3251: leave first by default, pay only when HR chooses.
+      { section: 'Late penalty', key: 'attendance.late_penalty_takes', synonyms: ['late penalty leave', 'deduct leave'] },
       // Batch C item 16: the Short hours and Breaks reports.
       { section: 'Short hours and breaks', key: 'attendance.short_hours.band1', synonyms: ['short hours', 'negligence', 'under hours'] },
       { section: 'Short hours and breaks', key: 'attendance.short_hours.band2' },
@@ -123,6 +125,13 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Request rules', key: 'leave.notice_days.default', synonyms: ['notice', 'apply ahead'] },
       { section: 'Request rules', key: 'leave.on_behalf.approval' },
       { section: 'Request rules', key: 'leave.send_back' },
+      // Answers 3254 and 3259.
+      { section: 'Request rules', key: 'leave.backdated_days', synonyms: ['backdated', 'past leave', 'apply back'] },
+      { section: 'Request rules', key: 'leave.approve_from_email', synonyms: ['email approval', 'approve by email'] },
+      // Answers 3256 and 3252.
+      { section: 'Crediting and absence', key: 'leave.joiner_cutoff_day', synonyms: ['joiner', 'new joiner', 'pro-rata', 'pro rata'] },
+      { section: 'Crediting and absence', key: 'leave.absent_to_leave', synonyms: ['absent', 'loss of pay', 'lop', 'auto deduct'] },
+      { section: 'Crediting and absence', key: 'leave.deduct_order', synonyms: ['deduct order'] },
       // Tier 3 item 88: the team's average beside one's own on My attendance and My leave.
       { section: 'What people see', key: 'leave.team_compare', synonyms: ['team average', 'me vs team', 'compare'] },
       { section: 'Year end', key: 'leave.encashment.window', synonyms: ['encashment', 'cash in'] },

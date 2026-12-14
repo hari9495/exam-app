@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { CompanyContext, Tx } from '../org-structure/org-structure.service';
 import { ScopeContext, SETTINGS, SettingDef, resolveSetting } from '../org-structure/settings-registry';
 import { Viewer, has, implicitSql, inScopeSql, tenantWide } from '../access/scope';
-import { DayRule, Floor, HolidayOn, ServiceBand, WeeklyOffRule, addDays, eachDay, isWeeklyOff, localDate } from './time-maths';
+import { DayRule, Floor, Frequency, HolidayOn, ServiceBand, WeeklyOffRule, addDays, eachDay, isWeeklyOff, localDate } from './time-maths';
 import { substituteDays } from './holiday-rules';
 import { LeaveYearChange, StatutoryMinimum, leaveYearWith, pickPolicy } from './leave-rules';
 import type { MaternityValues } from './time-rules';
@@ -86,7 +86,17 @@ export interface LeaveRules {
   minMonthsWorked: number | null;
   /** Answer 2477: during probation (null: the company's leave.probation.leave). */
   probation: 'allowed' | 'blocked' | null;
+  /** Answer 3253: the sandwich rule applies only to a request of more than this many leave days (null: always). */
+  sandwichAboveDays: number | null;
+  /** Answer 3258: the age on the first day of leave (null: no limit). */
+  minAge: number | null;
+  maxAge: number | null;
+  /** Answer 3257: days carried into a leave year lapse this many months into it (null: never; never on earned leave). */
+  carryExpiryMonths: number | null;
 }
+
+/** Answer 3257: kinds whose carried days the law protects; their carry-forward never expires. */
+export const CARRY_PROTECTED_KINDS = ['earned', 'maternity', 'paternity', 'lop'];
 
 export interface PayStep {
   /** Days in this step (half days allowed). */
@@ -97,7 +107,7 @@ export interface PayStep {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const DEFAULT_RULES: LeaveRules = { sandwich: 'none', sandwichOn: 'both', sandwichHalfDays: false, halfDays: true, minDays: null, maxDays: null, noticeDays: null, noticeMode: 'block', certificateAfterDays: null, medical: false, negativeLimit: 0, accrualWaitMonths: 0, encashable: false, hrApprovalAboveDays: null, eligibleGenders: null, paySteps: null, payWindow: 'leave_year', maxDaysPerMonth: null, maxRequestsPerMonth: null, minGapDays: null, allowedWeekdays: null, maxConsecutiveDays: null, notWithTypes: null, encashMaxDays: null, encashMinLeft: null, encashDivisor: null, encashAtExit: true, longAbsence: null, noticePeriod: null, eligibleEmploymentTypes: null, minMonthsWorked: null, probation: null };
+export const DEFAULT_RULES: LeaveRules = { sandwich: 'none', sandwichOn: 'both', sandwichHalfDays: false, halfDays: true, minDays: null, maxDays: null, noticeDays: null, noticeMode: 'block', certificateAfterDays: null, medical: false, negativeLimit: 0, accrualWaitMonths: 0, encashable: false, hrApprovalAboveDays: null, eligibleGenders: null, paySteps: null, payWindow: 'leave_year', maxDaysPerMonth: null, maxRequestsPerMonth: null, minGapDays: null, allowedWeekdays: null, maxConsecutiveDays: null, notWithTypes: null, encashMaxDays: null, encashMinLeft: null, encashDivisor: null, encashAtExit: true, longAbsence: null, noticePeriod: null, eligibleEmploymentTypes: null, minMonthsWorked: null, probation: null, sandwichAboveDays: null, minAge: null, maxAge: null, carryExpiryMonths: null };
 export const GENDER_VALUES = ['female', 'male', 'transgender', 'non_binary', 'prefer_not_to_say'];
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -143,6 +153,10 @@ export function parseRules(input: unknown): LeaveRules {
   if (r.probation !== null && r.probation !== 'allowed' && r.probation !== 'blocked') throw new BadRequestException('Choose whether this leave can be taken during probation.');
   if (r.eligibleGenders !== null && (!Array.isArray(r.eligibleGenders) || !r.eligibleGenders.length || r.eligibleGenders.some((g) => !GENDER_VALUES.includes(g)))) throw new BadRequestException('Choose who the leave is for, or leave it open to everyone.');
   if (r.eligibleGenders) r.eligibleGenders = [...new Set(r.eligibleGenders)];
+  if (r.sandwichAboveDays !== null && (!Number.isInteger(r.sandwichAboveDays) || r.sandwichAboveDays < 1 || r.sandwichAboveDays > 30)) throw new BadRequestException('The sandwich rule applies above 1 to 30 days, or always.');
+  for (const k of ['minAge', 'maxAge'] as const) if (r[k] !== null && (!Number.isInteger(r[k]) || (r[k] as number) < 14 || (r[k] as number) > 100)) throw new BadRequestException('An age limit is 14 to 100 years.');
+  if (r.minAge !== null && r.maxAge !== null && r.minAge > r.maxAge) throw new BadRequestException('The youngest age is more than the oldest.');
+  if (r.carryExpiryMonths !== null && (!Number.isInteger(r.carryExpiryMonths) || r.carryExpiryMonths < 1 || r.carryExpiryMonths > 11)) throw new BadRequestException('Carried-forward days lapse 1 to 11 months into the leave year, or never.');
   if (!['leave_year', 'rolling_12_months'].includes(r.payWindow)) throw new BadRequestException('Count earlier days in the leave year or the last 12 months.');
   if (r.paySteps !== null) {
     if (!Array.isArray(r.paySteps) || r.paySteps.length < 1 || r.paySteps.length > 5) throw new BadRequestException('Give 1 to 5 pay steps, or none.');
@@ -182,7 +196,7 @@ export function payStepsFor(steps: readonly PayStep[], takenBefore: number, aske
 export interface PolicyLine {
   leaveTypeId: string;
   annualDays: number;
-  frequency: 'yearly' | 'monthly';
+  frequency: Frequency;
   proRata: boolean;
   rounding: number;
   /** Days carried into the next leave year (null: all); the rest lapses (YX-LV-07). */
@@ -204,7 +218,7 @@ export function parseLines(input: unknown, typeIds: ReadonlySet<string>): Policy
     if (seen.has(id)) throw new BadRequestException('Each leave type appears once in a policy.');
     seen.add(id);
     if (!halfStep(x.annualDays, 0, 366)) throw new BadRequestException(`Line ${i + 1}: days a year are 0 to 366, in half days.`);
-    if (x.frequency !== 'yearly' && x.frequency !== 'monthly') throw new BadRequestException(`Line ${i + 1}: credit monthly or once a year.`);
+    if (!['yearly', 'monthly', 'quarterly', 'half_yearly'].includes(x.frequency as string)) throw new BadRequestException(`Line ${i + 1}: credit monthly, quarterly, half-yearly or once a year.`);
     if (typeof x.proRata !== 'boolean') throw new BadRequestException(`Line ${i + 1}: say whether joiners get a share.`);
     if (![0, 0.25, 0.5, 1].includes(x.rounding as number)) throw new BadRequestException(`Line ${i + 1}: round to none, 0.25, 0.5 or 1 day.`);
     const cf = x.carryForwardMax ?? null;
@@ -213,7 +227,7 @@ export function parseLines(input: unknown, typeIds: ReadonlySet<string>): Policy
     if (mx !== null && !halfStep(mx, 0.5, 400)) throw new BadRequestException(`Line ${i + 1}: the most days held is 0.5 to 400, in half days.`);
     if (mx !== null && cf !== null && (cf as number) > (mx as number)) throw new BadRequestException(`Line ${i + 1}: carry forward is more than the most days held.`);
     const bands = parseBands(x.bands ?? null, i);
-    return { leaveTypeId: id, annualDays: x.annualDays as number, frequency: x.frequency, proRata: x.proRata, rounding: x.rounding as number, carryForwardMax: cf as number | null, ...(mx !== null ? { maxBalance: mx as number } : {}), ...(bands.length ? { bands } : {}) };
+    return { leaveTypeId: id, annualDays: x.annualDays as number, frequency: x.frequency as Frequency, proRata: x.proRata, rounding: x.rounding as number, carryForwardMax: cf as number | null, ...(mx !== null ? { maxBalance: mx as number } : {}), ...(bands.length ? { bands } : {}) };
   });
 }
 
