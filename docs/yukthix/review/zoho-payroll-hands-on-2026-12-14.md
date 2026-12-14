@@ -70,6 +70,13 @@ Organisation profile, users, subscription, bank accounts, data backup, EPF and E
 - Attendance management "Configure now" (a button, not a link; same reason).
 - Pay run screens (need set-up finished first), employee records (personal data).
 
+## Third pass: set-up forms (opened with the founder's OK, then Cancel; nothing saved)
+- **EPF form**: EPF number; deduction cycle; employee rate **12 % of actual PF wage or restricted to 15,000**; employer rate the same choice, split shown as EPF 3.67 % + EPS 8.33 % (EPS on max 15,000); switches: include employer PF in the salary structure (CTC), **include employer EDLI in CTC**, **include admin charges in CTC**, **override the PF rate per employee**; with loss of pay: **pro-rate the restricted PF wage by days worked**, and **if PF wage falls below 15,000 after LOP, count all applicable components**; worked example for 20,000 PF wage (employee 2,400; employer EPS 1,250 + EPF 1,150); "preview EPF for several cases".
+- **ESI form**: ESI number, deduction cycle, employee and employer % of gross, include employer ESI in CTC; note that a person whose pay rises above 21,000 keeps contributing till the end of the contribution period (Apr–Sep / Oct–Mar).
+- **Statutory bonus form**: paid monthly or yearly; % between 8.33 and 20 of salary or minimum wage; monthly payment is taxable; % can change only from the next financial year once assigned; **minimum wage per state** (bonus on the higher of minimum wage or basic + DA).
+- **Attendance preferences**: shift check-in / check-out (day boundary derived from the shift); working hours from first-in-last-out or every valid pair; minimum and maximum hours for half day and full day; **regularisation anytime or limited to N requests a month**.
+- Leave types: list with type and status (only "Absent", inactive, in this trial).
+
 ## YukthiX code check
 
 Read-only check on `test/yukthix-main`, 14 Dec 2026, with Grep. Nothing built or run. `api/` = `apps/api/src/`, `schema` = `apps/api/prisma/schema.prisma`, `settings` = `api/org-structure/settings-registry.ts`, `web/` = `apps/web/app/yx/(app)/`. "Decided" points to `compare-payroll.md` rows (A1-F12), `compare-expenses-pay.md` rows (B1-C10) or numbered answers in `compare-summary.md`. The figures another builder is fixing on `fix/yukthix-pay-figures-2026` (EDLI 25,000, mid-month split, ECR due date, loan exemption 2,00,000, NPS 10/14 %, HRA 8 metros) count as in progress, not gaps.
@@ -154,7 +161,21 @@ Read-only check on `test/yukthix-main`, 14 Dec 2026, with Grep. Nothing built or
 | 76 | POI approvals filtered by year, regime, employee | Partial | proof list by workspace (`api/payroll/tax.controller.ts:180`); filters not checked | E3 |
 | 77 | Send revision letters in bulk | Partial | bulk letter issue (`api/documents/letters/dto.ts:233`, PPL-28); increment letters one at a time from an approved revision (`api/documents/letters/fields.ts:57`) | B6 |
 
-Counts: 77 rows. Yes 41, Partial 26, No 10.
+| 78 | EPF: 12 % of actual PF wage or restricted to the ceiling | Yes | `api/statutory/evaluator.ts:70-80`; per-person choice `api/payroll/calc.ts:68` (`pfOnActualWage`); dated ceiling 15,000 then 25,000 from 17 Sep 2026 (`api/statutory/packs/in.json:94-101`) | D1, B2 note |
+| 79 | Employer share: its own actual / restricted choice | Partial | one per-person choice drives both shares (`api/statutory/evaluator.ts:73-76`) | - |
+| 80 | Employer split EPF 3.67 % + EPS 8.33 % (EPS on the ceiling only) | Yes | `api/statutory/evaluator.ts:77-80` (EPS capped at the ceiling, EPF = 12 % less EPS, no EPS from age 58); Zoho's 20,000 example (2,400 / 1,250 / 1,150) comes out the same at the 15,000 ceiling | D1 |
+| 81 | Employer PF, EDLI and admin charges in CTC (switches) | Yes | `api/payroll/structure.ts:88-94` (PF and ESI by template option; EDLI and admin by the component's in-CTC flag) | B3 |
+| 82 | Override the PF rate per employee | Partial | per-person actual-wage choice and VPF (`api/payroll/calc.ts:68`, `:277`); no reduced 10 % rate, rates fixed in `api/statutory/packs/in.json:16-17` | - |
+| 83 | With LOP: pro-rate the restricted PF wage by days worked | Partial | ceiling scaled only for part-month segments (joiners, mid-month changes) `api/payroll/calc.ts:257-259`; not for LOP days | - |
+| 84 | With LOP: if PF wage falls below the ceiling, count all applicable components | Yes | `api/payroll/calc.ts:260-263` (earned after LOP) | B2 (built) |
+| 85 | Preview EPF for several cases (with an LOP tick) | Partial | template test employee has `lop_days` fixed at 0 (`api/payroll/structure.ts:211`) | D2 Mix (not built yet) |
+| 86 | ESI form: rates, employer ESI in CTC, covered to the end of the contribution period | Yes | `api/statutory/evaluator.ts:98-112` (rounded up, low-wage exemption, period cover); `api/payroll/structure.ts:62`; `api/payroll/calc.ts:284-289` | D3 |
+| 87 | Statutory bonus paid monthly or yearly; monthly is taxable | Yes | `api/payroll/calc.ts:329-330` (monthly earning or yearly provision). See bug 2 | D6, C9 |
+| 88 | Bonus % fixed for the year once assigned (changes from the next year) | No | rate comes from the `bonus.rate` option at run time (`api/payroll/runs.service.ts:1088`); no year lock found | - |
+| 89 | Bonus on the higher of minimum wage or 7,000, minimum wage per state | Partial | maths right (`api/statutory/evaluator.ts:259-266`); minimum wage tables only for Karnataka and Tamil Nadu (`api/statutory/packs/in-min-wages.json`) | D6, batch H (bonus minimum wage per state) |
+| 90 | Attendance: regularisation anytime or N a month | Yes | `settings:692` `attendance.regularise_monthly_limit` | 3268 |
+
+Counts: 90 rows. Yes 50, Partial 28, No 12. EPF, ESI and bonus maths were read line by line; they match the law and Zoho's worked example, apart from bug 2 below.
 
 ### Worth adding (new, not already decided)
 1. **Missing-PT-rule warning (fix first):** when someone works in a state with no PT rule file, the run must stop with "no PT rule for <state>" instead of deducting nothing. Default on, not a setting. Statutory correctness.
@@ -169,6 +190,11 @@ Counts: 77 rows. Yes 41, Partial 26, No 10.
 10. **Pay notice banner on My pay:** HR posts a short notice with an end date on the employee pay pages (for example "proof window closes 15 Feb"). Off by default.
 11. **AO code on the legal entity:** add the TDS assessing officer code next to TAN, optional, shown on Form 16. CA to confirm whether any return needs it.
 
+12. **Employer PF basis of its own:** let the employer share stay on the ceiling while the employee pays on actual wage (and the reverse). HR setting per person, default "same as employee". CA to confirm.
+13. **Reduced 10 % PF rate:** per legal entity, for establishments the PF law allows a 10 % rate. Off by default, dated. CA to confirm who qualifies.
+14. **Pro-rate the PF ceiling by LOP days:** HR setting per legal entity, off by default (today's behaviour). CA to confirm it is allowed.
+15. **Bonus rate fixed for the bonus year:** a new rate applies from the next bonus year start (`payroll.bonus.year_start_month`); a change mid-year is refused or dated forward. Statutory correctness; no setting.
+
 ### Skip
 - **MCP server for outside AI clients:** pay data leaving through AI tools is a big privacy risk; 3250 already gives a read-only People API, and Ask YukthiX covers in-app AI.
 - **Giving / donations from salary and its report:** already F11 Skip; rare, adds 80G receipt work.
@@ -180,12 +206,15 @@ Counts: 77 rows. Yes 41, Partial 26, No 10.
 - **Leave set-up wizard and opening leave balance import:** leave area, not payroll; take up in the leave review if wanted.
 - **Separate reports for FBP, declarations, encashment, variable pay:** the screens and register already show them; add only if a customer asks.
 
-### Real bug seen
-- **PT silently zero in states with no rule file.** `api/payroll/calc.ts:293` looks up `IN.PT` for the person's state; with no rule file it returns nothing and no PT line is made. The run check only warns for states whose rule charges PT (`api/payroll/runs.service.ts:1598`, `ptCharged` in `api/statutory/evaluator.ts:56`), and set-up asks the entity to register PT in that state (`api/payroll/setup.service.ts:182-184`) but never says the rule is missing. So a Kerala, Bihar or Jharkhand employee gets no PT deducted with no warning. LWF has the same gap for its missing states. Not checked by running code.
+### Real bugs seen
+- **Bug 1: PT silently zero in states with no rule file.** `api/payroll/calc.ts:293` looks up `IN.PT` for the person's state; with no rule file it returns nothing and no PT line is made. The run check only warns for states whose rule charges PT (`api/payroll/runs.service.ts:1598`, `ptCharged` in `api/statutory/evaluator.ts:56`), and set-up asks the entity to register PT in that state (`api/payroll/setup.service.ts:182-184`) but never says the rule is missing. So a Kerala, Bihar or Jharkhand employee gets no PT deducted with no warning. LWF has the same gap for its missing states. Not checked by running code.
+- **Bug 2: monthly bonus eligibility uses the month's earned wage, not the salary rate.** `api/payroll/calc.ts:328` passes the earned bonus wage (after LOP) to `bonus()`, which tests it against 21,000 (`api/statutory/evaluator.ts:264`). The yearly bonus uses the salary rate instead (`api/payroll/bonus.service.ts:354`, setting `payroll.bonus.eligibility_rate_on`; founder rule of 30 Oct 2026). So someone on a 22,000 rate with a few LOP days gets a monthly bonus (or provision) they are not due, and the two paths disagree. Not checked by running code.
 
-## Third pass: set-up forms (opened with the founder's OK, then Cancel; nothing saved)
-- **EPF form**: EPF number; deduction cycle; employee rate **12 % of actual PF wage or restricted to 15,000**; employer rate the same choice, split shown as EPF 3.67 % + EPS 8.33 % (EPS on max 15,000); switches: include employer PF in the salary structure (CTC), **include employer EDLI in CTC**, **include admin charges in CTC**, **override the PF rate per employee**; with loss of pay: **pro-rate the restricted PF wage by days worked**, and **if PF wage falls below 15,000 after LOP, count all applicable components**; worked example for 20,000 PF wage (employee 2,400; employer EPS 1,250 + EPF 1,150); "preview EPF for several cases".
-- **ESI form**: ESI number, deduction cycle, employee and employer % of gross, include employer ESI in CTC; note that a person whose pay rises above 21,000 keeps contributing till the end of the contribution period (Apr–Sep / Oct–Mar).
-- **Statutory bonus form**: paid monthly or yearly; % between 8.33 and 20 of salary or minimum wage; monthly payment is taxable; % can change only from the next financial year once assigned; **minimum wage per state** (bonus on the higher of minimum wage or basic + DA).
-- **Attendance preferences**: shift check-in / check-out (day boundary derived from the shift); working hours from first-in-last-out or every valid pair; minimum and maximum hours for half day and full day; **regularisation anytime or limited to N requests a month**.
-- Leave types: list with type and status (only "Absent", inactive, in this trial).
+## Fourth pass: employee record (founder's own demo employees, OK'd by the founder)
+- Tabs: overview, salary details, investments, reimbursements, payslips and forms, loans.
+- Overview: basic info, work location, portal access on/off, **PT on/off per employee**, personal info (DOB, father's name, PAN, differently-abled type), payment mode (cash / bank).
+- Add-employee wizard: basic, salary, personal, payment; flag "**director / person with substantial interest**" (changes perquisite and tax treatment).
+- Salary details: annual and monthly CTC, template, components; **perquisites sheet** with the Form 12BA list (accommodation, vehicle, driver, domestic help, utilities, concessional loans, holiday, travel, meals, education, gifts, credit card, club, use and transfer of assets, start-up ESOPs, non-qualified options, employer contribution to funds above the limit and interest on it, others): value as per rules, amount recovered, taxable amount. The wording cites the new Income-tax Act 2025 sections.
+- Reimbursements: year-to-date per component: eligible, paid, approved unpaid, pending, **unclaimed** (unclaimed becomes fully taxable per a company setting "unclaimed reimbursement handling"; **LTA unclaimed can carry forward to the end of the 4-year block**).
+- Investments: IT declaration and proofs per year; HR can submit on the employee's behalf.
+- Payslips and TDS sheets per year; Form 16 per employee.
