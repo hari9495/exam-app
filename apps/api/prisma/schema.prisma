@@ -17171,7 +17171,8 @@ model DataRequest {
   candidateId     String?   @map("candidate_id") @db.Uuid
   legalEntityId   String?   @map("legal_entity_id") @db.Uuid
   channel         String    @db.VarChar(20)
-  loggedBy        String    @map("logged_by") @db.Uuid
+  /// Null only for a candidate's own request from their portal link (DSAR part 4).
+  loggedBy        String?   @map("logged_by") @db.Uuid
   receivedAt      DateTime  @default(now()) @map("received_at") @db.Timestamptz(3)
   identityMethod  String?   @map("identity_method") @db.VarChar(30)
   identityBy      String?   @map("identity_by") @db.Uuid
@@ -17187,6 +17188,17 @@ model DataRequest {
   responseReadyAt DateTime? @map("response_ready_at") @db.Timestamptz(3)
   closedAt        DateTime? @map("closed_at") @db.Timestamptz(3)
   version         Int       @default(0)
+  /// DSAR part 4: a nominee or a representative asks for someone who died or cannot act (two people check).
+  askedBy         String?   @map("asked_by") @db.VarChar(20)
+  byNomineeId     String?   @map("by_nominee_id") @db.Uuid
+  askerSealed     String?   @map("asker_sealed")
+  proofBy         String?   @map("proof_by") @db.Uuid
+  proofAt         DateTime? @map("proof_at") @db.Timestamptz(3)
+  nomineeCodeAt   DateTime? @map("nominee_code_at") @db.Timestamptz(3)
+  secondCheckBy   String?   @map("second_check_by") @db.Uuid
+  /// The answer to a grievance (sealed); the day the last overdue notice went.
+  replySealed     String?   @map("reply_sealed")
+  overdueNoticeOn DateTime? @map("overdue_notice_on") @db.Date
 
   @@unique([organizationId, id], map: "data_requests_org_id_key")
   @@unique([organizationId, number], map: "data_requests_number_key")

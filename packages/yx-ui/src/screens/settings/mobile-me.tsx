@@ -922,6 +922,8 @@ export interface LiveMobilePrivacy {
   recent: { id: string; title: string; sub: string }[];
   onDownload: () => Promise<unknown>;
   allHref: string;
+  /** DSAR: my data requests, when the company takes them here; open = requests not yet closed. */
+  requests?: { open: number; href: string };
   onNavigate: (href: string) => void;
 }
 
@@ -942,6 +944,9 @@ export function MobilePrivacyScreen({ live }: { live?: LiveMobilePrivacy } = {})
                 sub="A copy of everything we hold about you"
                 onClick={() => void live.onDownload().catch((e: unknown) => toast({ tone: 'error', title: 'Not downloaded', description: e instanceof Error ? e.message : 'Try again in a moment.' }))}
               />
+              {live.requests && (
+                <MRow title="Correct or erase" sub={`Raise a data request${live.requests.open ? ` · ${live.requests.open} open` : ''}`} onClick={() => live.onNavigate(live.requests!.href)} />
+              )}
             </MList>
             <MSection title="Who accessed my data">
               {live.recent.length ? (
