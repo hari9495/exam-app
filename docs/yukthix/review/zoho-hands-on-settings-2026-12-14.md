@@ -733,3 +733,5 @@ Created and removed: test manual "YX test manual - delete me" with a draft artic
 - Article approval = **Yes**: help articles publish only after someone other than the author approves (service-desk/kb.service.ts:21, 637-654).
 - Space roles, PDF/HTML export of a whole manual, per-manual notification choice, external portals, user's own OpenAI key: skipped (portals and outside sharing already decided in 3310 item 1; Ask YukthiX is our own assistant).
 - Nothing new worth adding beyond 3309-3310.
+
+Cleanup finished 14 Dec 2026 (founder: "delete it from trash too"): test manual permanently deleted from the Company space trash (trash shows "It's clean here"). StromBay Learn hub is back to its state before our visits: no test manuals, articles, courses, learning paths or question banks; Learning module Disabled. Zoho Learn review closed; answers 3309-3310.
