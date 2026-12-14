@@ -13,6 +13,7 @@ import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { addDays } from '../src/lifecycle/journey-rules';
 import { LastDayService } from '../src/lifecycle/last-day.service';
 import { ExitExtrasService } from '../src/lifecycle/exit-extras.service';
+import { NotificationsService } from '../src/notifications/notifications.service';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
 import { markSteppedUp } from './fixtures/step-up';
 
@@ -274,7 +275,9 @@ describe('Lifecycle batch 6e', () => {
   });
 
   it('death in service: nominations 60 / 40 become the payees in the hand-off; the family signs in and reads the letter', async () => {
-    emp.suresh = await hire('Suresh', 'SF-020');
+    // Answer 3307: Suresh had a login; nothing may go to it after his death.
+    const sureshUser = (await inA((tx) => tx.user.create({ data: { organizationId: org.A.id, email: `suresh@life6e-${run}.test`, name: `Suresh ${run}`, passwordHash: 'x', role: 'panel' } }))).id;
+    emp.suresh = await hire('Suresh', 'SF-020', { userId: sureshUser });
     await inA((tx) => tx.employeeNomination.createMany({ data: [['Meera', 'Wife', '60'], ['Arjun', 'Son', '40']].map(([name, relation, share]) => ({ organizationId: org.A.id, employeeId: emp.suresh, scheme: 'gratuity', name, relation, sharePercent: share, source: 'hr' })) }));
     const k = (await api('hr', 'post', '/lifecycle/exits').send({ employeeId: emp.suresh, exitType: 'death', lwd: addDays(today, -1), reasonText: 'Passed away' }).expect(201)).body;
     expect(k.interview).toBeNull();
@@ -291,6 +294,17 @@ describe('Lifecycle batch 6e', () => {
     expect(steps['letters.condolence']).toBe('done');
     expect(steps['letters.relieving']).toBeUndefined();
     const mail = `meera-${run}@mail.test`;
+    // Answer 3307: the letter's notice goes to the family contact (HR) and to the first payee, never to the deceased.
+    const sent = email.send.mock.calls.map(([m]) => m);
+    expect(sent.some((m) => m.to === `suresh@life6e-${run}.test`)).toBe(false);
+    expect(sent.filter((m) => m.to === mail)).toEqual([expect.objectContaining({ subject: `Life6E Org A: a letter for you` })]);
+    expect(await inA((tx) => tx.userNotification.count({ where: { recipientUserId: sureshUser } }))).toBe(0);
+    const contact = (await inA((tx) => tx.exitCase.findFirstOrThrow({ where: { id: k.id } }))).familyContactUserId!;
+    expect(await inA((tx) => tx.userNotification.findMany({ where: { recipientUserId: contact, type: 'letter.ready', entityId: k.id }, select: { linkPath: true } }))).toEqual([{ linkPath: `/yx/people/exits/${k.id}` }]);
+    // The shared notification path drops the deceased's login whoever sends; others in the same notice still get it.
+    await app.get(NotificationsService).notifySystem({ organizationId: org.A.id, isSuperAdmin: false }, [sureshUser, users.hr2], 'exit.case.update', { entityType: 'exit_case', entityId: k.id, contextText: 'Check', linkPath: '/yx/people/exits' }, null);
+    expect(await inA((tx) => tx.userNotification.count({ where: { recipientUserId: sureshUser } }))).toBe(0);
+    expect(await inA((tx) => tx.userNotification.count({ where: { recipientUserId: users.hr2, entityId: k.id, contextText: 'Check' } }))).toBe(1);
     email.send.mockClear();
     await request(server()).post(`/api/v1/portal/alumni/${org.A.slug}/code`).send({ email: mail }).expect(200);
     const t = (await request(server()).post(`/api/v1/portal/alumni/${org.A.slug}/verify`).send({ email: mail, code: await codeFor(mail) }).expect(200)).body.token;
@@ -453,6 +467,12 @@ describe('Lifecycle batch 6e', () => {
     const r = await inA((tx) => tx.exitCase.findFirstOrThrow({ where: { employeeId: emp.ravi } }));
     expect(r.exitType).toBe('retirement');
     expect(r.approvedLwd!.toISOString().slice(0, 10)).toMatch(new RegExp(`^${yearsAgo(0, 60).slice(0, 7)}`));
+    // Answer 3307: the notice is on the exit case (it carried the company id before); the contract one on the employment.
+    const on = (where: object) => inA((tx) => tx.userNotification.count({ where: { type: 'exit.case.update', ...where } }));
+    for (let i = 0; i < 50 && !(await on({ entityId: r.id })); i++) await new Promise((ok) => setTimeout(ok, 100));
+    expect(await on({ entityType: 'exit_case', entityId: r.id, contextText: { startsWith: 'A retirement exit opened' } })).toBeGreaterThan(0);
+    expect(await on({ entityType: 'employment', entityId: e1.id, contextText: { startsWith: 'A fixed-term contract ends' } })).toBeGreaterThan(0);
+    expect(await on({ entityId: org.A.id })).toBe(0);
   });
 
   it('YX-LC-32: retrenchment at a 350-worker establishment waits for the government permission; VRS', async () => {

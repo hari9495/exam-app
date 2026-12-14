@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CryptoModule, StorageModule } from '@exam-platform/shared';
 import { AuthModule } from '../auth/auth.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { EmailModule } from '../email/email.module';
 import { RulesEngineModule } from '../rules-engine/rules-engine.module';
 import { WorkflowModule } from '../workflow/workflow.module';
 import { DocumentsController, PublicSharesController } from './documents.controller';
@@ -20,7 +21,7 @@ import { DSC_REVOCATION, DSC_ROOTS, OnlineRevocationChecker } from './signed-pdf
 // P05 shared pieces: the file store and pipeline, person documents (6a), letters and e-sign (6b). Payroll's documents
 // keep their own table and reuse the store, the reference format, the verify page and the signing adapter (D10).
 @Module({
-  imports: [CryptoModule, StorageModule, NotificationsModule, WorkflowModule, RulesEngineModule, AuthModule, FieldAccessModule],
+  imports: [CryptoModule, StorageModule, EmailModule, NotificationsModule, WorkflowModule, RulesEngineModule, AuthModule, FieldAccessModule],
   controllers: [ReverificationController, DocumentsController, PublicSharesController, LettersController],
   providers: [{ provide: DSC_ROOTS, useClass: PublishedCcaRoots }, { provide: DSC_REVOCATION, useClass: OnlineRevocationChecker }, FileStore, FilesService, DocumentsService, DocumentSharesService, ReverificationService, LettersService],
   exports: [FileStore, FilesService, DocumentsService, ReverificationService, LettersService],

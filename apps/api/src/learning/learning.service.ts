@@ -33,6 +33,16 @@ const SCORM_SETTINGS = { maxZipMb: 'learning.scorm.max_zip_mb', maxUnzippedMb: '
 /** Courses that cost more than this carry a 12-month training bond the person accepts when asking (LRN-06). */
 export const BOND_ABOVE = 25000;
 const REQUEST_TYPE = 'learning.enrolment';
+/** Answer 3309: the only enrolment states that items move forward (and so the only ones that complete). */
+const PROGRESSING = ['enrolled', 'in_progress'];
+const NOT_OPEN: Record<string, string> = {
+  requested: 'This course is waiting for approval.',
+  cancelled: 'This enrolment was cancelled.',
+  declined: 'This enrolment was declined, so it cannot be worked on.',
+  waitlisted: 'You are on the waitlist for this course. You can start it once you have a seat.',
+  no_show: 'You were marked absent from this course, so it cannot be completed. Ask L&D to enrol you again.',
+  failed: 'This attempt was not passed, so it cannot be completed. Ask L&D to enrol you again.',
+};
 const EXTERNAL_TYPE = 'learning.external';
 const MIME: Record<'pdf' | 'video', { mime: string; maxMb: number }> = { pdf: { mime: 'application/pdf', maxMb: 20 }, video: { mime: 'video/mp4', maxMb: 100 } };
 type Course = Prisma.LearningCourseGetPayload<object>;
@@ -368,8 +378,6 @@ export class LearningService implements OnModuleInit {
   markDone(ctx: TenantContext, enrolmentId: string, itemId: string) {
     return this.run(ctx, async (tx, c) => {
       const e = await this.mine(tx, c, enrolmentId);
-      if (e.status === 'requested') throw new ConflictException('This course is waiting for approval.');
-      if (e.status === 'cancelled') throw new ConflictException('This enrolment was cancelled.');
       const item = await tx.learningCourseItem.findFirst({ where: { organizationId: c.organizationId, id: itemId, courseId: e.courseId } });
       if (!item) throw new NotFoundException('No such item in this course.');
       if (item.kind === 'scorm') throw new BadRequestException('A SCORM package completes itself when you finish it in the player.');
@@ -380,6 +388,9 @@ export class LearningService implements OnModuleInit {
   /** The shared path of an item done (marked by the learner, or reported by a SCORM package): progress, then completion. */
   private async itemDone(tx: Tx, c: CompanyContext, e: Prisma.LearningEnrolmentGetPayload<object>, itemId: string) {
     if (e.status === 'completed') return { completed: true, certificateId: (await tx.learningCertificate.findUnique({ where: { enrolmentId: e.id } }))?.id ?? null };
+    // Answer 3309: only an enrolled or started course makes progress; a declined, waitlisted, no-show, failed or cancelled
+    // enrolment is never revived (and so never earns a certificate).
+    if (!PROGRESSING.includes(e.status)) throw new ConflictException(NOT_OPEN[e.status] ?? 'This course is not open for you to work on.');
     await tx.learningItemProgress.upsert({ where: { enrolmentId_itemId: { enrolmentId: e.id, itemId } }, create: { organizationId: c.organizationId, enrolmentId: e.id, itemId }, update: {} });
     const required = await tx.learningCourseItem.findMany({ where: { organizationId: c.organizationId, courseId: e.courseId, required: true }, select: { id: true } });
     const done = await tx.learningItemProgress.count({ where: { organizationId: c.organizationId, enrolmentId: e.id, itemId: { in: required.map((r) => r.id) } } });
@@ -387,7 +398,7 @@ export class LearningService implements OnModuleInit {
     const { type } = await tx.learningCourse.findFirstOrThrow({ where: { organizationId: c.organizationId, id: e.courseId }, select: { type: true } });
     if (type === 'self_paced' && required.length && done >= required.length) return { completed: true, certificateId: await this.completeIn(tx, c, e.id) };
     // Optimistic: one change at a time on the enrolment.
-    const moved = await tx.learningEnrolment.updateMany({ where: { id: e.id, version: e.version }, data: { status: 'in_progress', startedAt: e.startedAt ?? new Date(), version: { increment: 1 } } });
+    const moved = await tx.learningEnrolment.updateMany({ where: { id: e.id, version: e.version, status: { in: PROGRESSING } }, data: { status: 'in_progress', startedAt: e.startedAt ?? new Date(), version: { increment: 1 } } });
     if (!moved.count) throw new ConflictException('This course changed. Reload it.');
     return { completed: false, certificateId: null };
   }

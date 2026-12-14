@@ -169,6 +169,8 @@ describe('Lifecycle batch 6d', () => {
     expect(await steps(k.id)).toEqual({ 'workflow.reassign': 'done', 'journey.tasks': 'done', 'auth.sessions': 'done', 'auth.login': 'done', 'workflow.delegations': 'done', 'desk.seats': 'done', 'letters.relieving': 'done', 'letters.experience': 'done' });
     const letters = await inA((tx) => tx.letterIssue.findMany({ where: { subjectId: k.id }, select: { letterType: true, status: true } }));
     expect(letters.map((l) => `${l.letterType}:${l.status}`).sort()).toEqual(['experience:issued', 'relieving:issued']);
+    // Answer 3307 positive: a living leaver still gets "your letter is ready" for each letter (bell; the email too).
+    expect(await inA((tx) => tx.userNotification.count({ where: { recipientUserId: users.ravi, type: 'letter.ready' } }))).toBe(2);
   });
 
   it('a failing step is tried three times, then HR is told; HR fixes it and retries', async () => {

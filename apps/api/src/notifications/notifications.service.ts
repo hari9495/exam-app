@@ -36,6 +36,20 @@ export interface MentionTarget {
   subjectLabel?: string;
 }
 
+/**
+ * Answer 3307: nothing ever goes to a deceased person's own login. A user whose employee record has a death-in-service
+ * exit (not withdrawn) is dropped from every bell, email and push here, the one path all notices take.
+ */
+async function alive<U extends { id: string }>(tx: Prisma.TransactionClient, context: TenantContext, users: U[]): Promise<U[]> {
+  if (!users.length) return users;
+  const org = context.organizationId as string;
+  const emps = await tx.employee.findMany({ where: { organizationId: org, userId: { in: users.map((u) => u.id) } }, select: { id: true, userId: true } });
+  if (!emps.length) return users;
+  const dead = await tx.exitCase.findMany({ where: { organizationId: org, employeeId: { in: emps.map((e) => e.id) }, exitType: 'death', status: { not: 'withdrawn' } }, select: { employeeId: true } });
+  const gone = new Set(emps.filter((e) => dead.some((d) => d.employeeId === e.id)).map((e) => e.userId));
+  return gone.size ? users.filter((u) => !gone.has(u.id)) : users;
+}
+
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
@@ -62,10 +76,10 @@ export class NotificationsService {
     if (ids.length === 0) return;
 
     const { outbox, actorName, approvalTemplate } = await this.tenantPrisma.forTenant(context, async (tx) => {
-      const valid = await tx.user.findMany({
+      const valid = await alive(tx, context, await tx.user.findMany({
         where: { id: { in: ids }, organizationId: context.organizationId as string },
         select: { id: true, email: true, name: true, notificationDigest: true },
-      });
+      }));
       // S-8 (5.4): the company may turn notification emails off; the bell row below is always written.
       const emailsOn = await this.emailsOn(tx, context);
       const outbox: { to: string; prefMap: Map<string, boolean>; digest: string; hi: boolean }[] = [];
@@ -150,11 +164,11 @@ export class NotificationsService {
     const ids = [...new Set(recipientUserIds)].filter((id) => Boolean(id));
     if (ids.length === 0) return;
 
-    const outbox = await this.tenantPrisma.forTenant(context, async (tx) => {
-      const valid = await tx.user.findMany({
+    const { box: outbox, sent } = await this.tenantPrisma.forTenant(context, async (tx) => {
+      const valid = await alive(tx, context, await tx.user.findMany({
         where: { id: { in: ids }, organizationId: context.organizationId as string },
         select: { id: true, email: true, notificationDigest: true },
-      });
+      }));
       const emailsOn = await this.emailsOn(tx, context);
       const box: { to: string; prefMap: Map<string, boolean>; digest: string; hi: boolean }[] = [];
       const hindi = HINDI_TEMPLATES[type] && email ? await hindiReaders(tx, { organizationId: context.organizationId as string, isSuperAdmin: false } as CompanyContext, valid.map((u) => u.id)).catch(() => new Set<string>()) : new Set<string>();
@@ -176,11 +190,11 @@ export class NotificationsService {
           box.push({ to: u.email, prefMap, digest: u.notificationDigest, hi: hindi.has(u.id) });
         }
       }
-      return box;
+      return { box, sent: valid.map((u) => u.id) };
     });
 
     // T2-E 52: a push to each recipient's devices where their choices allow (after the bell rows are saved).
-    if (this.push) void this.push.send(context, ids, type, target.linkPath).catch(() => undefined);
+    if (this.push && sent.length) void this.push.send(context, sent, type, target.linkPath).catch(() => undefined);
     if (outbox.length === 0) return;
     try {
       const sends = outbox

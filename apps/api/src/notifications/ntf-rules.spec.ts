@@ -16,6 +16,7 @@ describe('YX-NTF-05 mandatory notification kinds', () => {
     tx = {
       setting: { findMany: jest.fn().mockResolvedValue([]) },
       user: { findMany: jest.fn(), findUnique: jest.fn().mockResolvedValue({ name: 'A' }) },
+      employee: { findMany: jest.fn().mockResolvedValue([]) },
       userNotification: { create: jest.fn() },
       userNotificationPreference: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn(), upsert: jest.fn(), deleteMany: jest.fn() },
       approvalEmailTemplate: { findFirst: jest.fn().mockResolvedValue(null) },
