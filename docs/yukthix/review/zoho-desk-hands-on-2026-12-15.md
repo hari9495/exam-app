@@ -34,3 +34,17 @@ One rule, "When: ticket create". Each target has: **respond within**, **resolve 
 | Blueprint-style process flows, supervisor (time-based) rules | Not checked hands-on (locked in this plan) | desk-automation.ts has time-based rules |
 
 Result: on the parts I could see, YukthiX's service desk already matches Desk or goes further. No new gaps found.
+
+## Second look: friend's Zoho One Desk (StromBay), read only
+The founder opened the friend's Zoho One account, which has a higher Desk plan. I read settings only. I didn't open the ticket list or any customer data, and saved nothing: the one form I opened was cancelled.
+- **Assignment**: direct assignment and round robin are both open there (no rules set up). A round-robin rule runs on ticket create or on update. It never re-assigns a ticket that another automation already assigned, and it stops at a per-agent limit (threshold).
+- **Blueprint**: open there, but none set up. It's a process of states and transitions. I didn't press "Access the default Blueprint", because that may create one.
+- **Supervisor rules**: open, none set up. They're time-based rules whose actions are alerts, tasks or field updates.
+- **Customer happiness**:
+  - The question is "How would you rate our customer service?", with Good, Okay and Bad. Okay can be turned off.
+  - Each rating has its own thank-you message, both on the rating and on the feedback.
+  - Who can open the rating link: anyone, only the requester and cc'd people, or signed-in end users.
+  - Optional help-centre widget; shows the agent's photo.
+  - **Reopen ticket**: a rating can reopen the ticket ("for all ratings", or by rating).
+
+Code check: YukthiX's time-based (idle) rules are in desk-automation.ts, and a low rating alerts the team lead (surveys.service.ts tellLead). There is no setting to **reopen the ticket on a bad rating**. It's a small optional gap, and the founder decides.
