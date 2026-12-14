@@ -1,14 +1,16 @@
 import { createHash } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { projectTax, type TaxInputs, type TaxProjection } from './tax';
-import { Citation, RuleSet, cite, StatutoryError, bonus, codeWage, deductionCap, esi, exitExempt, gratuity, inForce, injury, loanPerquisite, lwf, maternity, minWage, minWageTableFor, pf, pt, subsistence, type PerqLoanIn } from '../statutory/evaluator';
+import { IN_STATES } from '../org-structure/org-validation';
+import { rateInMonth, type EligibilityRateOn } from './bonus';
+import { Citation, RuleSet, cite, StatutoryError, MissingRuleError, bonus, codeWage, deductionCap, esi, exitExempt, gratuity, inForce, injury, loanPerquisite, lwf, maternity, minWage, minWageTableFor, pf, pt, subsistence, type PerqLoanIn } from '../statutory/evaluator';
 
 // The payroll calculation (M03-BUILD-DESIGN §9.4, PAY-3.04 … 3.16): a pure function of one person's month snapshot and the
 // rule sets. It reads no database and no clock, so a payslip can be reproduced from its snapshot with the rule versions it
 // used (§3.5), and golden and property tests call the same function. Money is Decimal; every line explains itself and
 // cites the rule it came from. TDS (batch 5e, §8.5) comes from the same pure tax function as the employee's tax sheet.
 
-export const ENGINE_VERSION = '5k.2';
+export const ENGINE_VERSION = '5k.3';
 const D = (x: Prisma.Decimal.Value) => new Prisma.Decimal(x);
 const ZERO = D(0);
 const r2 = (x: Prisma.Decimal) => x.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
@@ -96,7 +98,8 @@ export interface Snapshot {
     /** Batch 5g: overpayments the employee agreed to repay, by instalment (absent before 5g). */
     overpayments?: { id: string; instalment: string; balance: string }[];
   };
-  options: { bonusRate: string | null; bonusPayment: 'annual' | 'monthly'; protectedNetPercent: string; netRounding: 'none' | 'rupee'; standardDailyHours: string };
+  /** bonusRateOn: the company's payroll.bonus.eligibility_rate_on (answer 3304; absent on earlier snapshots). */
+  options: { bonusRate: string | null; bonusPayment: 'annual' | 'monthly'; bonusRateOn?: EligibilityRateOn; protectedNetPercent: string; netRounding: 'none' | 'rupee'; standardDailyHours: string };
   held: boolean;
   /** Batch 5e: the tax inputs (absent before 5e; then no TDS line). */
   tax?: TaxInputs | null;
@@ -309,7 +312,14 @@ export function calculatePayslip(s: Snapshot, rules: RuleSet[]): CalcResult {
   }
   const partial = !!s.sub && !s.sub.final;
   const mtd = s.sub?.mtd;
+  // Answer 3304: a state with no PT or LWF rule stops this person's pay instead of leaving the deduction out; a state
+  // with no such tax by law has an explicit rule that charges none.
+  const missing = (what: string, st: string) => {
+    const place = st ? `${IN_STATES[st] ?? st} (${st})` : 'their state (none is recorded)';
+    return new MissingRuleError(`YukthiX has no ${what} rule for ${place} on ${on}, so this pay was not worked out rather than leave ${what} out. Ask YukthiX support to load the state's rule, or correct the state on the person's statutory profile.`);
+  };
   const ptRs = itemsOnly || partial ? null : rule('IN.PT', [s.profile.ptState]);
+  if (!itemsOnly && !partial && !ptRs) throw missing('professional tax', s.profile.ptState);
   if (ptRs) {
     const basis = (ptRs.values as { basis?: string }).basis;
     const ptWage = earned('ptWage').add(mtd?.ptWage ?? 0);
@@ -325,6 +335,7 @@ export function calculatePayslip(s: Snapshot, rules: RuleSet[]): CalcResult {
     add({ code: statCode('pt'), name: nameOf(statCode('pt'), 'Professional tax'), kind: 'deduction', segmentNo: 0, amount, explanation: `${s.profile.ptState} professional tax for this month on the PT wage ${rupees(ptWage)}${amount.lt(r.amount) ? ', limited by the yearly ceiling' : ''}.`, rule: r.citation });
   }
   const lwfRs = !itemsOnly && !partial && s.profile.lwfState ? rule('IN.LWF', [s.profile.lwfState]) : null;
+  if (!itemsOnly && !partial && s.profile.lwfState && !lwfRs) throw missing('labour welfare fund', s.profile.lwfState);
   if (lwfRs) {
     // 2384: a rate-based LWF (Haryana) is on the month's gross earnings.
     const daysEmployed = s.joinedOn ? Math.round((Date.parse(`${on}T00:00:00Z`) - Date.parse(`${s.joinedOn}T00:00:00Z`)) / 86_400_000) + 1 : undefined;
@@ -344,7 +355,15 @@ export function calculatePayslip(s: Snapshot, rules: RuleSet[]): CalcResult {
   if (mwTable) used.set(`${mwTable.statute}|${mwTable.jurisdiction}`, mwTable);
   const mw = mwRs ? minWage(mwRs, { table: mwTable, zone: last?.zone, skill: last?.skill ?? null }) : null;
   if (bonusRs) {
-    const r = bonus(bonusRs, { bonusWage: earned('bonusWage').add(addBack), rate: s.options.bonusRate ?? String(bonusRs.values.minRate), minWageMonthly: mw?.monthly ?? ZERO });
+    // Answer 3304: eligibility (21,000) is tested on the full-month salary rate, as the yearly bonus does (bonus.service),
+    // not on the month's wage after loss of pay; the amount stays on the earned wage. Snapshots made before the setting
+    // (no bonusRateOn) and hourly or daily pay test the earned wage.
+    const rateOn = s.options.bonusRateOn;
+    const segs = s.segments;
+    const salaryRate = rateOn && segs.length
+      ? rateInMonth(segs.map((g) => ({ from: g.from, to: g.to, rate: g.payBasis === 'monthly' ? g.lines.filter((l) => comps.get(l.code)?.bonusWage).reduce((t, l) => t.add(l.monthly), ZERO) : null })), s.period.start.slice(0, 7), segs[0].from, segs[segs.length - 1].to, rateOn)
+      : null;
+    const r = bonus(bonusRs, { bonusWage: earned('bonusWage').add(addBack), rate: s.options.bonusRate ?? String(bonusRs.values.minRate), minWageMonthly: mw?.monthly ?? ZERO, eligibilityWage: salaryRate });
     if (r.eligible) {
       if (s.options.bonusPayment === 'monthly') add({ code: 'bonus', name: nameOf('bonus', 'Bonus'), kind: 'earning', segmentNo: 0, amount: r.monthly, explanation: 'Statutory bonus paid monthly, as the company chose.', rule: r.citation });
       else add({ code: statCode('bonus_provision'), name: nameOf(statCode('bonus_provision'), 'Statutory bonus provision'), kind: 'employer', segmentNo: 0, amount: r.monthly, explanation: 'Monthly provision for the statutory bonus (paid once a year).', rule: r.citation });

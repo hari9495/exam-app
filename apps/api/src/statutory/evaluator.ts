@@ -27,6 +27,8 @@ export interface Citation {
 export const cite = (rs: RuleSet): Citation => ({ statute: rs.statute, jurisdiction: rs.jurisdiction, version: rs.version, verify: rs.verify });
 
 export class StatutoryError extends Error {}
+/** Answer 3304: YukthiX holds no PT or LWF rule for the person's state (unlike a state that charges none by law, which has an explicit rule). */
+export class MissingRuleError extends StatutoryError {}
 
 const round = (x: Prisma.Decimal, how: string, step = '1') => {
   const s = D(step);
@@ -51,6 +53,12 @@ export function inForce(sets: readonly RuleSet[], statute: string, jurisdictions
 export function noPt(sets: readonly RuleSet[], state: string, on: string): boolean {
   const rs = inForce(sets, 'IN.PT', [state], on);
   return !!rs && rs.values.kind === 'pt' && !((rs.values.slabs as unknown[] | undefined) ?? []).length;
+}
+
+/** The state's LWF rule in force charges none: an explicit rule for a state with no labour welfare fund law (answer 3304). */
+export function noLwf(sets: readonly RuleSet[], state: string, on: string): boolean {
+  const rs = inForce(sets, 'IN.LWF', [state], on);
+  return !!rs && rs.values.kind === 'lwf' && !((rs.values.months as unknown[] | undefined) ?? []).length;
 }
 
 /** The state's PT rule in force charges PT (it has slabs): an entity with people there must be registered (A2). */
@@ -257,12 +265,13 @@ export function deductionCap(rs: RuleSet, i: { wages: Prisma.Decimal.Value; coop
 }
 
 /** Statutory bonus provision a month (eligibility and calculation ceilings; the rate the entity chose within the range). */
-export function bonus(rs: RuleSet, i: { bonusWage: Prisma.Decimal.Value; rate: Prisma.Decimal.Value; minWageMonthly: Prisma.Decimal.Value }) {
+/** eligibilityWage (answer 3304): the full-month salary rate the 21,000 test uses; absent, the month's bonus wage is tested. */
+export function bonus(rs: RuleSet, i: { bonusWage: Prisma.Decimal.Value; rate: Prisma.Decimal.Value; minWageMonthly: Prisma.Decimal.Value; eligibilityWage?: Prisma.Decimal.Value | null }) {
   const v = need(rs, 'bonus');
   const rate = D(i.rate);
   if (rate.lt(D(v.minRate as string)) || rate.gt(D(v.maxRate as string))) throw new StatutoryError('The bonus rate is outside the range the law allows.');
   const wage = D(i.bonusWage);
-  if (wage.gt(D(v.eligibilityWage as string))) return { eligible: false, monthly: ZERO, citation: cite(rs) };
+  if (D(i.eligibilityWage ?? wage).gt(D(v.eligibilityWage as string))) return { eligible: false, monthly: ZERO, citation: cite(rs) };
   const ceiling = Prisma.Decimal.max(D(v.calculationCeiling as string), D(i.minWageMonthly));
   return { eligible: true, monthly: money(Prisma.Decimal.min(wage, ceiling).mul(rate)), citation: cite(rs) };
 }

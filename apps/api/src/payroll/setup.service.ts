@@ -3,7 +3,7 @@ import { localOf } from '../documents/payslip-languages';
 import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
-import { todayIst } from '../org-structure/org-validation';
+import { IN_STATES, todayIst } from '../org-structure/org-validation';
 import type { ScopeUser, Viewer } from '../access/scope';
 import { asDate, dateOf, monthRange } from '../time/time-core';
 import { addDays } from '../time/time-maths';
@@ -180,7 +180,10 @@ export class PaySetupService {
     // 2382: a state whose PT rule in force charges none (Delhi, Haryana, Odisha from April 2026) needs no PT registration.
     const sets = await this.rules.published();
     for (const s of await this.states(tx, org, entityId)) {
-      if (noPt(sets, s, todayIst())) continue;
+      // Answer 3304: no rule at all is not "no tax": pay runs for people there stop until YukthiX loads the rule.
+      for (const [statute, what] of [['IN.PT', 'professional tax'], ['IN.LWF', 'labour welfare fund']])
+        if (!inForce(sets, statute, [s], todayIst())) missing.push(`${statute} ${s}: YukthiX has no ${what} rule for ${IN_STATES[s] ?? s} yet, so pay runs for people there stop until it is loaded (ask YukthiX support)`);
+      if (!inForce(sets, 'IN.PT', [s], todayIst()) || noPt(sets, s, todayIst())) continue;
       if (!regs.some((r) => r.statute === 'IN.PT' && r.state === s)) missing.push(`IN.PT ${s}: say whether the entity is registered`);
     }
     return { complete: missing.length === 0, missing };

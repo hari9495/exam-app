@@ -218,7 +218,7 @@ describe('state due dates for PT and LWF (founder item 12, packs/in-dues.json)',
     // Batch H: no due date was found for these states (research §1.1); the filings card shows none and asks to verify.
     const noDueFound = new Set(['IN-AS', 'IN-MZ', 'IN-SK']);
     for (const s of sets.filter((x) => x.statute === 'IN.PT' && x.values.kind === 'pt' && (x.values.slabs as unknown[]).length && !noDueFound.has(x.jurisdiction))) expect({ pt: s.jurisdiction, dated: covered('pt').has(s.jurisdiction) }).toEqual({ pt: s.jurisdiction, dated: true });
-    for (const s of sets.filter((x) => x.statute === 'IN.LWF')) expect({ lwf: s.jurisdiction, dated: covered('lwf').has(s.jurisdiction) }).toEqual({ lwf: s.jurisdiction, dated: true });
+    for (const s of sets.filter((x) => x.statute === 'IN.LWF' && (x.values.months as unknown[]).length)) expect({ lwf: s.jurisdiction, dated: covered('lwf').has(s.jurisdiction) }).toEqual({ lwf: s.jurisdiction, dated: true });
   });
   it('a state calendar is found by the state, never as the national one', () => {
     const all = [...sets, ...dues];

@@ -12,13 +12,14 @@ import { lapsedWorkPermits } from '../people/work-auth.service';
 import type { ScopeUser, Viewer } from '../access/scope';
 import { REDIS_CONNECTION, logBullErrors, bullOpts } from '../jobs/redis-connection';
 import { StatutoryRulesService } from '../statutory/statutory.service';
-import { StatutoryError, empDefaults, esiCovered, inForce, ptCharged, type RuleSet } from '../statutory/evaluator';
+import { MissingRuleError, StatutoryError, empDefaults, esiCovered, inForce, ptCharged, type RuleSet } from '../statutory/evaluator';
 import { asDate, dateOf, factsOn, monthRange, settingOn } from '../time/time-core';
 import { subPeriods } from './frequency';
 import { addDays } from '../time/time-maths';
 import { PeriodsService as TimePeriodsService } from '../time/periods.service';
 import { ApprovalsEngine, type Notice, type StepSpec } from '../workflow/approvals-engine.service';
 import { ENGINE_VERSION, calculatePayslip, hashOf, type CalcComponent, type Segment, type Snapshot } from './calc';
+import type { EligibilityRateOn } from './bonus';
 import { LISTED_SOURCES, PAID_SOURCES, componentDifference, correctionPaid, correctionLabel, monthOf, paidCorrections, shouldBeLop, wasLop, withDayChanged } from './late-corrections';
 import { monthRun } from './month-run';
 import type { ConfirmationDto } from './dto';
@@ -844,10 +845,16 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
         }, PERSON_TX);
       } catch (e) {
         const field = e instanceof NotReady ? e.field : null;
-        const message = e instanceof NotReady || e instanceof StatutoryError ? e.message : 'The calculation failed for this person.';
+        let message = e instanceof NotReady || e instanceof StatutoryError ? e.message : 'The calculation failed for this person.';
         if (!(e instanceof NotReady || e instanceof StatutoryError)) this.logger.error(`payroll calc ${job.runId} ${employmentId}: ${(e as Error).message}`);
         await this.tenantPrisma.forTenant(c, async (tx) => {
           await payScope(tx, [await this.entityOfRun(tx, job.org, job.runId)]);
+          // Answer 3304: the missing-rule message names the person.
+          if (e instanceof MissingRuleError) {
+            const em = await tx.employment.findFirst({ where: { organizationId: job.org, id: employmentId }, select: { employeeId: true } });
+            const p = em ? await tx.employee.findFirst({ where: { organizationId: job.org, id: em.employeeId }, select: { givenName: true, familyName: true, preferredName: true } }) : null;
+            if (p) message = `${[p.preferredName ?? p.givenName, p.familyName].filter(Boolean).join(' ')}: ${message}`;
+          }
           await tx.runEmployee.updateMany({ where: { organizationId: job.org, runId: job.runId, calcVersion: job.version, employmentId, state: 'queued' }, data: { state: 'failed', failure: { field, message }, updatedAt: new Date() } });
         });
       }
@@ -1087,6 +1094,7 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
       options: {
         bonusRate: await option('bonus.rate'),
         bonusPayment: ((await option('bonus.payment')) ?? 'annual') as 'annual' | 'monthly',
+        bonusRateOn: ((await reads.once('setting:bonus-rate-on', () => settingFor(tx, c, 'payroll.bonus.eligibility_rate_on', lev))) ?? 'last_day') as EligibilityRateOn,
         protectedNetPercent: await reads.once('setting:net', () => settingFor(tx, c, 'payroll.protected_net_percent', lev)),
         netRounding: (await reads.once('setting:rounding', () => settingFor(tx, c, 'payroll.net_rounding', lev))) as 'none' | 'rupee',
         standardDailyHours: await reads.once('setting:hours', () => settingFor(tx, c, 'payroll.standard_daily_hours', lev)),

@@ -3253,6 +3253,566 @@
           }
         }
       ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-AN",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Andaman and Nicobar Islands has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Andaman and Nicobar Islands: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-AR",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Arunachal Pradesh has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Arunachal Pradesh: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-AS",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Assam has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Assam: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-BR",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Bihar has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Bihar: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-DH",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Dadra and Nagar Haveli and Daman and Diu has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Dadra and Nagar Haveli and Daman and Diu: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-HP",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Himachal Pradesh has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Himachal Pradesh: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-JK",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Jammu and Kashmir has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Jammu and Kashmir: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-JH",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Jharkhand has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Jharkhand: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-LA",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Ladakh has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Ladakh: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-LD",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Lakshadweep has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Lakshadweep: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-MN",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Manipur has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Manipur: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-ML",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Meghalaya has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Meghalaya: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-MZ",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Mizoram has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Mizoram: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-NL",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Nagaland has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Nagaland: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-PY",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Puducherry has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Puducherry: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-RJ",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Rajasthan has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Rajasthan: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-SK",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Sikkim has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Sikkim: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-TR",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Tripura has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Tripura: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-UK",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Uttarakhand has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Uttarakhand: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
+    },
+    {
+      "statute": "IN.LWF",
+      "jurisdiction": "IN-UP",
+      "version": "2014-v1",
+      "validFrom": "2014-01-01",
+      "lawVersion": "OLD-ACT",
+      "verify": true,
+      "source": "Uttar Pradesh has no labour welfare fund law, per secondary sources only (the states with an LWF Act are Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat, Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana and West Bengal: https://www.greythr.com/wiki/acts/labour-welfare-fund-india ; https://salarybox.in/lwf-rates-india/). Answer 3304. TODO: the CA confirms the no-LWF list.",
+      "values": {
+        "kind": "lwf",
+        "months": [],
+        "employee": "0",
+        "employer": "0"
+      },
+      "golden": [
+        {
+          "name": "Uttar Pradesh: no labour welfare fund",
+          "fn": "lwf",
+          "input": {
+            "month": 12
+          },
+          "expected": {
+            "employee": "0",
+            "employer": "0"
+          }
+        }
+      ]
     }
   ],
   "crosswalk": [
