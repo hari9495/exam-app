@@ -586,4 +586,24 @@ describe('Learning: courses, rules, completion, certificates, reminders, complia
     expect((await api('ldA', 'get', '/learning/needs').expect(200)).body.find((n: { id: string }) => n.id === nid)).toMatchObject({ who: 'Arjun', source: 'Skill gap', skill: 'Reach truck', priority: 'Medium', status: 'New', estCost: 0 });
     expect(await audits('learning.need.raised')).toHaveLength(1);
   });
+
+  it('answer 3309: only an enrolled or started enrolment progresses; every other status is a 409 and earns no certificate', async () => {
+    const make = (status: string) =>
+      tenantPrisma.forTenant(SUPER, (tx) => tx.learningEnrolment.create({ data: { organizationId: org.A.id, employeeId: ids.arjun, courseId: ids.course, source: 'self', assignedOn: new Date(`${today}T00:00:00Z`), status } }));
+    const certs = () => tenantPrisma.forTenant(SUPER, (tx) => tx.learningCertificate.count({ where: { organizationId: org.A.id, employeeId: ids.arjun } }));
+    const before = await certs();
+    const expected: Record<string, RegExp> = { requested: /waiting for approval/, cancelled: /was cancelled/, declined: /was declined/, waitlisted: /on the waitlist/, no_show: /marked absent/, failed: /not passed/ };
+    for (const [status, message] of Object.entries(expected)) {
+      const e = await make(status);
+      expect({ status, message: (await api('arjunU', 'post', `/learning/enrolments/${e.id}/items/${ids.link}/done`).expect(409)).body.message }).toEqual({ status, message: expect.stringMatching(message) });
+      const row = await tenantPrisma.forTenant(SUPER, async (tx) => ({ e: await tx.learningEnrolment.findUniqueOrThrow({ where: { id: e.id } }), progress: await tx.learningItemProgress.count({ where: { enrolmentId: e.id } }) }));
+      expect({ status, now: row.e.status, version: row.e.version, progress: row.progress }).toEqual({ status, now: status, version: 1, progress: 0 });
+    }
+    expect(await certs()).toBe(before);
+    // Positive: a course already in progress still completes and issues its certificate.
+    const started = await make('in_progress');
+    const done = (await api('arjunU', 'post', `/learning/enrolments/${started.id}/items/${ids.link}/done`).expect(200)).body;
+    expect(done).toMatchObject({ completed: true, certificateId: expect.any(String) });
+    expect(await certs()).toBe(before + 1);
+  });
 });
