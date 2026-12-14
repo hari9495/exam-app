@@ -39,3 +39,37 @@ Account: founder's own YukthiX demo Zoho login. Read only: nothing was created, 
 - **Rate card**: for each job title, the base pay per hour, benefit cost %, margin cost % and the client's charge per hour.
 - **Rate rules**: overtime rates and special rates (weekday, weekend, holiday). Both are off.
 - **YukthiX check**: YukthiX is for the employer, not an agency. Its contract-labour module (contractor portal, worker kiosk, invoice checks, CLRA registers and licence rules) already covers the employer's side of contract workers. Pricing and margins for agency clients aren't in YukthiX's scope. **Nothing to add.**
+
+## Second pass (founder OK'd create and delete)
+### Bookings: test appointment
+- **Booked**: Sales, 30 minutes, on 16 Dec 3:00-3:30 pm, for the founder's own existing customer record (nobody else). The slot list moved in **15-minute steps**.
+- The booking got a **Zoho Meeting join link** at once. The summary shows the time, the IP address it was booked from, the source ("In App"), and tabs for appointment, customer and audit info. The audit log is a premium feature.
+- **Status menu** for a future appointment: only Reschedule or Cancel. Completed and no-show apply only after the time has passed.
+- **Rescheduled** to 4:00-4:30 pm, then **cancelled**.
+- **No delete**: Bookings has no way to delete an appointment, so it stays in the history marked Cancelled.
+- **Appointment limits** (per meeting type):
+  - **Slots per day** for this meeting type.
+  - **Slots per customer**, i.e. stop someone booking again until their earlier appointment is completed, cancelled or marked no-show.
+  - **Custom date limits** for a chosen date range.
+  - All three are set to "no limit".
+- **Routing forms**: a premium feature (questions first, then the person is sent to the right booking page). Locked.
+- **Admin centre**: organisation, modules, integrations, product customisations, data administration (privacy and security, export, audit log, email blocklist).
+
+### Workerly: screens (read only, nothing created)
+- **Home**: who is working today (with no-shows and due timesheets), revenue against jobs, revenue per agent, jobs against timesheets, jobs against assigned temps.
+- **Job** (sample record): dates, hours, workdays, job rate (charge per hour, benefit %, margin %), a **client approver** for timesheets, and the number of temps needed. Related: shifts, rates history, notes, attachments, invoices, to-dos.
+- **Timesheets**: empty list.
+- **Temp portal**: each temp gets a login on the company's portal address to see offered, current, upcoming and completed jobs. Temps can **claim open shifts** that match their availability.
+- **Kiosk**: temps can check in on a shared kiosk app (off).
+- **Time clock**:
+  - **GPS location** (mobile only), real-time check-in with a timer, and **shift reminders**.
+  - **Early timesheet submission**.
+  - An **"On the way"** status that the agent sees.
+
+### Result
+- **Bookings**: answer 3322 covers the gaps. Slots per customer matches YukthiX already, since one interview is booked once.
+- **Workerly**: no new gaps:
+  - Shift reminders are in 3320.
+  - Open-shift claiming already exists (time/open-shifts.service.ts).
+  - Kiosk and GPS already exist in YukthiX attendance and contract labour.
+  - The "On the way" status is small and field-staff only, so I've only noted it, not added it.
