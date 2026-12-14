@@ -1,13 +1,13 @@
 // T2-E 52 (answers 2875 to 2877): the pure rules of Web Push.
-import { NOTIFICATION_TYPE_BY_KEY } from './notification-types';
+import { NOTIFICATION_TYPE_BY_KEY, isMandatory } from './notification-types';
 
 /** Push is on by default for approvals waiting and decisions on my requests (the approvals group), off for the rest. */
-export const pushDefault = (type: string) => NOTIFICATION_TYPE_BY_KEY.get(type)?.group === 'approvals';
+export const pushDefault = (type: string) => isMandatory(type) || NOTIFICATION_TYPE_BY_KEY.get(type)?.group === 'approvals';
 
 /** Answer 2876: a short neutral title only (the kind's label), never figures, names or ticket content. */
 export const pushTitle = (type: string) => NOTIFICATION_TYPE_BY_KEY.get(type)?.label ?? 'You have something new in YukthiX';
 
-/** Quiet hours in India time, "HH:MM" to "HH:MM"; a window over midnight (21:00-08:00) wraps. Equal ends: never quiet. */
+/** Quiet hours in the recipient's own time, "HH:MM" to "HH:MM"; a window over midnight (21:00-08:00) wraps. Equal ends: never quiet. */
 export function inQuietHours(nowHm: string, from: string, to: string): boolean {
   if (from === to) return false;
   return from < to ? nowHm >= from && nowHm < to : nowHm >= from || nowHm < to;
@@ -15,6 +15,16 @@ export function inQuietHours(nowHm: string, from: string, to: string): boolean {
 
 /** India time now as "HH:MM". */
 export const istHm = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(11, 16);
+
+/** YX-NTF-06: "HH:MM" now in the recipient's time zone (their profile; India time when unset or unknown). */
+export function localHm(now: Date, timeZone: string | null | undefined): string {
+  try {
+    if (timeZone) return new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+  } catch {
+    /* an unknown zone falls back to India time */
+  }
+  return istHm(now);
+}
 
 export const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 

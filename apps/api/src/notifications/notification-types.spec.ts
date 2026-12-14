@@ -160,6 +160,7 @@ describe('notification catalog', () => {
       'account.export.failed',
       'time.timesheet.lines',
       'time.timesheet.line',
+      'security.bank_change.applied',
     ];
     for (const k of expected) expect(keys).toContain(k);
     expect(NOTIFICATION_TYPES.length).toBe(expected.length);

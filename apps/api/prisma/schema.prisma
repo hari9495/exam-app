@@ -17233,6 +17233,81 @@ model DataRequestItem {
   @@map("data_request_items")
 }
 
+/// W-021 YX-SECOPS-05: YukthiX's vulnerability register (staff only); due_at = triaged_at + the severity's SLA.
+model PlatformVulnerability {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title      String    @db.VarChar(200)
+  /// critical, high, medium, low
+  severity   String    @db.VarChar(8)
+  /// scan, pen_test, dependency, report, other
+  source     String    @db.VarChar(12)
+  triagedAt  DateTime  @default(now()) @map("triaged_at") @db.Timestamptz(3)
+  dueAt      DateTime  @map("due_at") @db.Timestamptz(3)
+  /// open, fixed, accepted (risk accepted, with a note)
+  status     String    @default("open") @db.VarChar(10)
+  closedAt   DateTime? @map("closed_at") @db.Timestamptz(3)
+  note       String?   @db.VarChar(1000)
+  recordedBy String    @map("recorded_by") @db.Uuid
+  closedBy   String?   @map("closed_by") @db.Uuid
+
+  @@index([status, dueAt], map: "platform_vulnerabilities_open_idx")
+  @@map("platform_vulnerabilities")
+}
+
+/// W-021 YX-SECOPS-09: the sub-processors YukthiX uses; additions and removals take effect 30 days after announcement.
+model PlatformSubProcessor {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name               String    @db.VarChar(120)
+  purpose            String    @db.VarChar(300)
+  location           String    @db.VarChar(120)
+  dataCategories     String    @map("data_categories") @db.VarChar(300)
+  assessedOn         DateTime  @map("assessed_on") @db.Date
+  nextReviewOn       DateTime  @map("next_review_on") @db.Date
+  announcedAt        DateTime  @default(now()) @map("announced_at") @db.Timestamptz(3)
+  effectiveOn        DateTime  @map("effective_on") @db.Date
+  removalAnnouncedAt DateTime? @map("removal_announced_at") @db.Timestamptz(3)
+  removedOn          DateTime? @map("removed_on") @db.Date
+  recordedBy         String    @map("recorded_by") @db.Uuid
+
+  @@map("platform_sub_processors")
+}
+
+/// W-021 YX-SEC-28: a legal document version (organization NULL = YukthiX's own). Published versions never change.
+model LegalDocument {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String?  @map("organization_id") @db.Uuid
+  /// terms, privacy_notice, acceptable_use, employee_privacy_notice
+  kind           String   @db.VarChar(30)
+  locale         String   @default("en") @db.VarChar(10)
+  version        Int
+  title          String   @db.VarChar(200)
+  body           String
+  /// A material change asks everyone to accept (or acknowledge) again before going on.
+  material       Boolean
+  /// Stand-in text until the lawyer's version is published.
+  placeholder    Boolean  @default(false)
+  publishedAt    DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
+  publishedBy    String?  @map("published_by") @db.Uuid
+
+  @@map("legal_documents")
+}
+
+/// W-021 YX-SEC-28: one acceptance, acknowledgement or withdrawal; append-only.
+model LegalAcceptance {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  documentId     String   @map("document_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  /// accepted, acknowledged, withdrawn
+  action         String   @db.VarChar(14)
+  at             DateTime @default(now()) @db.Timestamptz(3)
+  ipHash         String?  @map("ip_hash") @db.VarChar(64)
+  userAgent      String?  @map("user_agent") @db.VarChar(300)
+
+  @@index([organizationId, userId, documentId], map: "legal_acceptances_user_idx")
+  @@map("legal_acceptances")
+}
+
 /// Proctoring part 3 (answers 3195, 3196, 3222): the ID review queue. One reviewer clears a check; refusing needs a
 /// second, different reviewer. Kept: who, when, the decision and the reason -- never a document number, a face score or
 /// an ID photo. Forced RLS with the support-session exclusion; the app never deletes.

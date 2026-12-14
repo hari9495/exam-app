@@ -81,7 +81,8 @@ describe('Hiring careers site and candidate pages (T9-09)', () => {
       ids.chennai = (await loc('Chennai office', 'MAA', 'IN', 'IN-TN', 'Asia/Kolkata')).id;
       ids.ny = (await loc('New York office', 'NYC', 'US', 'US-NY', 'America/New_York')).id;
     });
-    // The application notice, version 1.
+    // The application notice, version 1 (YX-SEC-29: after the privacy officer is named).
+    await api('A', 'put', '/org/settings').send({ key: 'privacy.dsar.officer_contact', scopeType: 'tenant', value: 'privacy@careers.test' }).expect(200);
     await api('A', 'post', '/hiring/consent-notices').send({ purpose: 'application', text: 'We use your details only to consider you for this job.' }).expect(201);
 
     const open = await job({ locationId: ids.chennai, showSalary: true, salaryMin: 450000, salaryMax: 600000, askPayHistory: true, description: 'Test raw materials.' });
