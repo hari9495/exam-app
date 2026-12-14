@@ -543,3 +543,69 @@ View only. Only features and settings noted, not the company's documents. The **
 
 ## Reports
 - Knowledge analytics, last 7 days: spaces / manuals / articles created, comments; new articles, edits, comments; **user activity** for each.
+
+## Part 7 YukthiX code check
+Read-only check of the code on 14 Dec 2026 (no build, no tests). Paths are under apps/api/src unless they say otherwise; "schema" is apps/api/prisma/schema.prisma. In YukthiX the "wiki" parts of Zoho Learn sit in Helpdesk knowledge (spaces, categories, articles), Policies (with acknowledgement) and People › Company documents; courses sit in Learning. "Answer" is the decided answer in compare-summary.md. There is no Learning functional review in docs/yukthix/review yet (only 01-07).
+
+| # | Zoho item | YukthiX | Evidence | Answer |
+|---|---|---|---|---|
+| 1 | Hub → spaces (logo, banner, description, who can see) → manuals → articles | Partial | Spaces per desk or company-wide, audience agents / employees / public (schema:5270-5286; service-desk/kb.service.ts:175-190). Categories nest (parentId) and act as manuals (schema:5288-5298). No logo, banner or description; "who can see" is one of 3 audiences, not named people | 3298 (article visibility by group or entity) |
+| 2 | Personal "my manuals / my articles", bookmarks, shared, explore | Partial | Follow an article and be told when it changes (service-desk/kb.service.ts:715, :671-673); employee help home with featured and recent (service-desk/kb.service.ts:1025). Learning catalogue and My learning (apps/web/app/yx/(app)/learning/catalogue). No saved list | - |
+| 3 | Default spaces and default courses; new members enrolled automatically | Yes | Course rules by entity, location, department, designation and group; the daily check enrols joiners and movers (learning/learning-assign.service.ts:15, :183; schema:16390-16411). A company-wide employee space is open to every employee (service-desk/kb.service.ts:19-20) | 2606, 2745 |
+| 4 | Landing page choice; hub name | No | Help home is fixed per space (/yx/help/<company>/<space>); only the space name is set | - |
+| 5 | User fields by category: visibility, type, user-editable, mandatory | Partial | Company custom fields with a data class and "required" (custom-fields/custom-fields.service.ts:40; schema:1962). Not a separate set for a learning hub | - |
+| 6 | Branding: logo, theme colours | Yes | Company logo and colours (organizations/organizations.controller.ts:247, :254; organizations/dto/update-branding-colors.dto.ts:8-12). No favicon per hub | - |
+| 7 | Custom domain (wiki.company.com) | No | No domain field in the schema; help lives on the YukthiX domain | - |
+| 8 | Custom sender email | Yes | Company sender addresses (organizations/org-sender-addresses.service.ts:30) | - |
+| 9 | Portals for outside people to see chosen articles and training | Partial | Public spaces open without sign-in (service-desk/kb.service.ts:1100-1105); portal users read the employee spaces of their desks (service-desk/kb.service.ts:876-882). No training for outsiders | 2670 (external-trainer portal later), 3174-3188 |
+| 10 | Badges for learners, mapped to courses / paths | No | Badges exist only on kudos (engage/dto.ts:220). Learning gives certificates with expiry and a verify code (schema:16482-16499). No learning paths table | 2603 (badges only on kudos); gamification and Open Badges later (batch G plan, M07 waves 5-6) |
+| 11 | Modules on/off (Knowledge, Learning) | Yes | Settings › Modules (org-structure/modules.ts:37-38; org-structure/settings-registry.ts:88). Knowledge goes off with Helpdesk; Policies stay on (org-structure/modules.ts:23-25) | - |
+| 12 | Download every article's URL as CSV | Partial | XML sitemap of a public space (service-desk/kb.service.ts:1144). No CSV, nothing for internal spaces | - |
+| 13 | Integration with Zoho People | Yes | Same product and database: learning rules read job data; the person has a Learning tab | - |
+| 14 | Tags shared by articles and courses | No | Articles have keywords (schema:5328), courses have skills (schema:16354); nothing shared | - |
+| 15 | External sharing of manuals / articles with password and expiry, listed in one place | Partial | Only an employee's own letters and payslips: 1, 7 or 30 days, hashed token, stop sharing, every open audited, own list (documents/shares.service.ts:10-14, :36, :64, :73). No password. Articles: a whole public space only, no one-article link | - |
+| 16 | Article templates (for example SOP), draft or published | Partial | Templates kept by publishers (service-desk/kb.service.ts:763-780; schema:5392); a new article can start from one (service-desk/kb.service.ts:444). Templates have no draft state; no SOP starter | - |
+| 17 | Who can create spaces | Yes | Desk admins for their desk, Service Desk admin for company-wide spaces (service-desk/kb.service.ts:180). Fixed rule, not a setting | - |
+| 18 | External sharing on/off | Partial | Public is a choice per space; no company-wide switch | - |
+| 19 | Private manuals | Partial | Private only per space (agents audience); categories have no audience of their own (schema:5288-5298) | 3298 |
+| 20 | Archived articles in search on/off | No | Retired articles never show to readers (service-desk/kb.service.ts:901-903) | - |
+| 21 | Email notifications, the user's choice wins | Yes | Per-person notification choices (schema:1121) | - |
+| 22 | Article export and print on/off | Partial | Print / Save as PDF on help pages (apps/web/app/yx/help/[org]/[space]/help-client.tsx:72). No switch | - |
+| 23 | Chat bar | Yes | Ask YukthiX, the one floating assistant, answers from help articles (copilot/copilot-tools.ts:71; service-desk/kb.service.ts:1009) | Ask YukthiX decision (one assistant) |
+| 24 | AI article summary on/off | No | The summary is typed by the author (schema:5314). A per-article "use in assistant" flag exists (schema:5329) | - |
+| 25 | Plan usage (users, spaces, courses, storage) | Partial | Company usage page (billing/billing.controller.ts:22). No counts per module | - |
+| 26 | Audit log of every hub change | Yes | Every space, category, article, review, publish, retire and delete is audited (service-desk/kb.service.ts:190, :473, :645, :665, :684, :710); courses too (learning/learning.service.ts:566, :586) | - |
+| 27 | AI assistant integration (OpenAI) | Partial | Ask YukthiX reads YukthiX's own help space only, not the company's articles yet (service-desk/kb.service.ts:1009-1013) | 3298 (Ask YukthiX reads the desk's own articles) |
+| 28 | Knowledge analytics: created, edited, comments, activity per user | Partial | Content-gap report: searches with no result or no click, solved tickets with no article (service-desk/kb.service.ts:1159); health score from views and feedback (service-desk/kb.service.ts:72, :302); feedback with a comment (schema:5418-5428). No weekly created / edited counts. Reading is counted without a user id on purpose (service-desk/kb.service.ts:22) | - |
+
+Totals: 9 Yes, 13 Partial, 6 No.
+
+Already built and ahead of Zoho: a second person approves each article version before it is published (service-desk/kb.service.ts:630-665); review-due and expiry dates that flag or hide an article (service-desk/kb.service.ts:1213); Hindi, Tamil and Telugu translations; Policies with versions, click or code acknowledgement, reminders, a second-person publish and an evidence CSV (policies/policies.service.ts:615; org-structure/settings-registry.ts:162-194); company documents with expiry (library/company-docs.service.ts); SCORM, sessions with QR check-in, mandatory training rules and certificates with a public verify page.
+
+No bug found in this check. (Changing a space's audience does update its articles, through a database trigger: apps/api/prisma/migrations/20261018000000_service_desk_knowledge/migration.sql:300-315.)
+
+Gap against a decided plan: learning paths (ordered courses, for example an onboarding path) are in the batch G plan but no table or screen exists.
+
+### Worth adding (new, not already decided)
+Each has a default and an HR setting per company. Where it changes behaviour, it is off by default.
+1. Share one help article or policy with an outsider (a candidate before joining, a contractor, an auditor): link for 1, 7 or 30 days, plus a password or sign-in by an email code, stop sharing at once, every open audited, all live links listed in one place for HR. Built on the existing letter-share code. Setting off by default; Special-class content can never be shared.
+2. Company switch "public help spaces allowed", off by default. Making a space public publishes every article in it at once, so it asks for a confirmation and a second person, and is audited.
+3. Starter templates for HR: SOP (purpose, scope, roles, steps, safety, revisions), how-to and onboarding page; templates get draft and published states. On by default (only adds choices).
+4. Saved items for employees: save articles, policies and courses to one "Saved" list. No setting needed.
+5. Knowledge activity report for staff: articles created, edited, published and retired, and feedback comments per week, by space and author. Counts only; readers stay unnamed (DPDP). No setting needed.
+6. CSV of the article list for HR (number, title, space, state, owner, review due, address), audited on export. No setting needed.
+7. AI article summary: the company's AI drafts the short summary, the author checks it before publish. Setting off by default (AI credits).
+8. Shared tags on articles, courses, policies and company documents (for example "new joiner", "safety"), so one tag shows a person everything on that topic. Default: no tags.
+
+### Skip
+- Custom domain and per-hub favicon: help stays on the YukthiX domain with the company's logo and colours; a custom domain needs certificates and DNS work for little HR value.
+- Landing page choice and hub name: one help home per space is enough for an HR suite.
+- Logo, banner and description per space: decoration, not HR value.
+- A separate user-field set for the learning hub: company custom fields already cover it.
+- Learner badges: decided to wait (2603; gamification and Open Badges later); certificates cover proof of training.
+- "Archived articles in search": retired articles stay hidden; showing old SOPs or policies in search can mislead people.
+- A switch to block print and export: people can still take screenshots, so it gives false comfort; the sharing rules in item 1 are the real control.
+- Separate chat bar and OpenAI integration: there is one assistant, Ask YukthiX (decided); reading company articles is already decided (3298).
+- Per-person reading activity: reading is counted without names on purpose (privacy); mandatory reading is done through policy acknowledgement or a training rule.
+- Plan usage counts per module and separately counted portal users: billing matter, not part of this area.
+- General wiki features with no HR use (open space creation by everyone, personal manuals, explore feeds): YukthiX is an HR suite, not a general wiki.
