@@ -270,3 +270,41 @@ Count: 40 Yes, 21 Partial, 9 No (70 rows).
 
 ## Not checked by the Part 3 code check (found after it ran)
 Absent Scheduler, Present by Default groups, Shift Rotation, Compensatory Off Scheduler, Timesheet Scheduler, field-level permissions per role, IP/geo restriction for check-in and files, file expiry reminders and automatic archiving, workflow + blueprint builder, onboarding survey templates, HR processes for department/location/designation change, help desk notification switches, engagement survey scoping by manager/department head.
+
+## Part 4: code check of the remaining items
+
+Read-only check of branch test/yukthix-main, 14 Dec 2026, same path short forms as Part 3 (`src/...` = `apps/api/src/...`, `schema:N`, `reg:N`). "Already decided" = answer or item number in `docs/yukthix/reference/competitor-notes/compare-summary.md`.
+
+| Feature | Zoho | YukthiX (Yes / Partial / No + file:line) | Already decided? |
+|---|---|---|---|
+| Absent Scheduler (mark or remind people who did not check in) | Yes | Partial: the hourly job src/time/time-jobs.ts:37 re-checks yesterday and today src/time/attendance.service.ts:926 and marks a day with no punch, leave or request as an exception src/time/attendance-ops.service.ts:252; reminders are by hand only (manager or HR "Nudge", once a day) src/time/attendance.service.ts:637; no automatic check-in reminder | |
+| Present by Default groups | Yes | Partial: `attendance.mode` = `assumed_present` per legal entity / location / department / employment type, dated reg:627-633, used by the day engine src/time/day-engine.service.ts:56; no grade or named-people scope (e.g. "senior staff") | |
+| Shift Rotation | Yes | Yes: shift patterns `weekly` or N-day `cycle` src/time/dto.ts:705, crew offset so crews rotate src/time/time-rules.ts:38-43; auto-roster schema:13525 | 2335 |
+| Compensatory Off Scheduler | Yes | Yes: credits run with the 6-hourly accrual job src/time/time-jobs.ts:63 (holiday on a weekly off, roster-worked days src/time/leave-v2.service.ts:1394, expiry); `leave.comp_off.auto_from_roster` (off) reg:647, claim window and expiry reg:645, reg:652 | item 40 (D9), 2757, 2834 |
+| Timesheet Scheduler (collect logs and submit automatically) | Yes | Partial: a timesheet is already one weekly grid src/time/timesheet.service.ts:397; daily nudge and cut-off reminder reg:765-767, job src/time/time-jobs.ts:63; no automatic submit at cut-off | gap item 23 |
+| Field-level permissions per role | Yes | Partial: field access per role / self / manager with levels hidden / masked / view / edit and reach schema:4764, src/field-access/field-access.service.ts:181; applied to people profile, letters, documents, custom objects src/custom-objects/custom-objects.service.ts:364; not on leave / attendance / travel request forms | item 106, 3038, 3060, 3064, 3070 |
+| IP / geo restriction for check-in and files | Yes | Partial: check-in geofence and office networks src/time/attendance.service.ts:24, :44; company sign-in IP allow-lists for the desk and admin surfaces src/auth/security-policy.service.ts:143, src/auth/auth.service.ts:270; no per-module (e.g. Files only) IP or geo rule | 2475, 3225 (D-069) |
+| File expiry reminders and automatic archiving | Yes | Partial: company documents remind the uploader and document managers once before expiry src/library/company-docs.service.ts:166-193, days reg:215; employee documents remind the person src/documents/documents.service.ts:26; no automatic archiving of old files (only leaver data retention reg:441-443) | item 21, 2695-2697 |
+| Workflow + blueprint builder | Yes | Yes: Workflow studio with event / time triggers, conditions, waits, approval steps and retries src/workflows/runner.service.ts:17-32, screen apps/web/app/yx/(app)/settings/workflows/page.tsx; webhook steps not run yet src/workflows/runner.service.ts:33 | 3040, 3062-3063 |
+| Onboarding survey templates | Yes | Yes: `onboarding` survey type src/engage/dto.ts:43 with starter questions src/engage/engage-rules.ts:53, sent automatically after joining src/engage/dto.ts:91 | 2604, 2664 |
+| HR processes for department / location / designation change | Yes | Partial: typed changes `transfer`, `redesignation`, `promotion` src/employee-history/history-rules.ts:7, requested then approved by someone else, previewed and lettered src/employee-history/employee-history.service.ts:49, :239; approval is one `employee.change.approve` holder, not in the approval rules editor src/workflow/approval-policies.ts:38-72 | |
+| Help desk notification switches | Yes | Partial: each person turns kinds on or off (mandatory ones stay on) src/notifications/notification-types.ts:3, desk kinds :24-71; desk rules can add notices src/service-desk/desk-automation.ts:13-17; no desk-admin switch per event for all agents or requesters | 2877 |
+| Engagement survey scoping by manager / department head | Yes | Partial: surveys are built company-wide by `engage.survey.manage` src/engage/surveys.service.ts:37-38, audience by location / department / group :126; managers see their own team's results only :15-16; a manager or department head cannot create a survey for their own people | 2669 |
+
+Count: 4 Yes, 9 Partial, 0 No (13 rows).
+
+### Worth adding
+
+1. **Automatic check-in reminder** (Absent Scheduler): setting "remind people who have not checked in N minutes after shift start" (off / 30 / 60 / 120), off by default; marking absent is already automatic.
+2. **Present by default for a grade or named people** (Present by Default): add grade and person scopes to `attendance.mode`; default stays `punch`.
+3. **Automatic timesheet submit** (Timesheet Scheduler): setting "submit the week for approval at the cut-off", off by default; empty weeks never submitted.
+4. **Auto-archive expired company documents** (Files): setting "archive company documents N days after expiry" (off / 30 / 90 / 180), off by default; archived files stay downloadable to document managers.
+5. **Job changes in the approval rules editor** (HR processes): add transfer, redesignation and promotion as approval types; default = today's single `employee.change.approve` step.
+6. **Desk notification switches** (Help desk): per desk, on / off per requester and agent event (submitted, status changed, closed, category changed, new comment); default all on, mandatory kinds locked on.
+7. **Team surveys by managers** (Engagement): setting "managers and department heads may send surveys to their own people", off by default; the company's smallest-group rule still hides small teams.
+
+### Skip
+
+- Field-level permissions on leave / attendance / travel request forms: these forms hold few fields and record access already limits who sees them; field access on people data covers the sensitive fields.
+- IP / geo rules per module (e.g. Files only): the company sign-in IP allow-lists and check-in geofence already cover the real risk; per-module rules add setup most Indian SMEs will not use (see D-069, 3225).
+- Shift rotation, comp-off scheduler, workflow + blueprint builder and onboarding survey templates: already built (Yes rows); webhook steps in workflows are already planned.
