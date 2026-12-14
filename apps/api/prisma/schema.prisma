@@ -10031,6 +10031,8 @@ model TaxDeclarationLine {
   rentFrom             String?   @map("rent_from") @db.Char(7)
   rentTo               String?   @map("rent_to") @db.Char(7)
   metro                Boolean?
+  /// Answer 3276: the rented house's city; the HRA metro share comes from it (the metro tick is the fallback).
+  rentCity             String?   @map("rent_city") @db.VarChar(60)
   proofFiles           Json      @default("[]") @map("proof_files")
   proofStatus          String    @default("none") @map("proof_status") @db.VarChar(8)
   approvedAmount       Decimal?  @map("approved_amount") @db.Decimal(14, 2)

@@ -191,7 +191,7 @@ export async function buildTaxInputs(
       },
       deductions: decl.filter((l) => l.subjectKey !== 'hra').map((l) => ({ key: l.subjectKey, amount: counted(l).toFixed(2) })),
       treatyCountry: ws?.dtaaCountry ?? null,
-      rent: hra && hra.rentFrom && hra.rentTo && counted(hra).gt(0) ? { monthly: counted(hra).toFixed(2), from: hra.rentFrom, to: hra.rentTo, metro: !!hra.metro } : null,
+      rent: hra && hra.rentFrom && hra.rentTo && counted(hra).gt(0) ? { monthly: counted(hra).toFixed(2), from: hra.rentFrom, to: hra.rentTo, metro: !!hra.metro, city: hra.rentCity } : null,
     };
   });
 }
@@ -204,8 +204,11 @@ export function whatIfInputs(t: TaxInputs, taxYear: string, w: { rentMonthly?: s
   let out = t;
   if (w.rentMonthly !== undefined) {
     const y = Number(taxYear.slice(0, 4));
-    out = { ...out, rent: D(w.rentMonthly).gt(0) ? { monthly: D(w.rentMonthly).toFixed(2), from: t.rent?.from ?? `${y}-04`, to: t.rent?.to ?? `${y + 1}-03`, metro: w.metro ?? t.rent?.metro ?? false } : null };
-  } else if (w.metro !== undefined && t.rent) out = { ...out, rent: { ...t.rent, metro: w.metro } };
+    out = { ...out, rent: D(w.rentMonthly).gt(0) ? { monthly: D(w.rentMonthly).toFixed(2), from: t.rent?.from ?? `${y}-04`, to: t.rent?.to ?? `${y + 1}-03`, metro: w.metro ?? t.rent?.metro ?? false, ...(w.metro === undefined && t.rent?.city ? { city: t.rent.city } : {}) } : null };
+  } else if (w.metro !== undefined && t.rent) {
+    // A what-if metro choice stands in for the declared city.
+    out = { ...out, rent: { monthly: t.rent.monthly, from: t.rent.from, to: t.rent.to, metro: w.metro } };
+  }
   if (w.homeLoanInterest !== undefined) {
     const rest = out.deductions.filter((x) => x.key !== HOME_LOAN);
     out = { ...out, deductions: D(w.homeLoanInterest).gt(0) ? [...rest, { key: HOME_LOAN, amount: D(w.homeLoanInterest).toFixed(2) }] : rest };
@@ -725,6 +728,7 @@ export class TaxService implements OnModuleInit {
       rentFrom: l.rentFrom,
       rentTo: l.rentTo,
       metro: l.metro,
+      rentCity: l.rentCity,
       proofStatus: l.proofStatus,
       approvedAmount: l.approvedAmount?.toFixed(2) ?? null,
       comment: l.verifierComment,
@@ -804,8 +808,8 @@ export class TaxService implements OnModuleInit {
       if (old && ['approved', 'partly'].includes(old.proofStatus)) throw new ConflictException(`${r.subjectKey} has a verified proof and is not changed.`);
       let pan: { enc: string; last4: string } | null = null;
       if (r.subjectKey === 'hra') {
-        if (!r.rentFrom || !r.rentTo || r.metro === undefined || r.rentFrom > r.rentTo || r.rentFrom < `${y}-04` || r.rentTo > `${y + 1}-03`)
-          throw new BadRequestException('Rent needs the months you pay it in this tax year and whether the city is a metro.');
+        if (!r.rentFrom || !r.rentTo || (r.metro === undefined && !r.rentCity) || r.rentFrom > r.rentTo || r.rentFrom < `${y}-04` || r.rentTo > `${y + 1}-03`)
+          throw new BadRequestException("Rent needs the months you pay it in this tax year and the rented house's city.");
         const yearly = D(r.amount).mul(monthsBetween(r.rentFrom, r.rentTo) + 1);
         if (yearly.gt(landlordPanAbove) && !r.landlordPan) throw new BadRequestException(`Rent above ₹${landlordPanAbove.toFixed(0)} a year needs your landlord's PAN.`);
         // H15: Form No. 124 (Income-tax Rules 2026 r.205) also asks how you are related to the landlord.
@@ -824,6 +828,7 @@ export class TaxService implements OnModuleInit {
         rentFrom: r.subjectKey === 'hra' ? r.rentFrom! : null,
         rentTo: r.subjectKey === 'hra' ? r.rentTo! : null,
         metro: r.subjectKey === 'hra' ? !!r.metro : null,
+        rentCity: r.subjectKey === 'hra' ? (r.rentCity || null) : null,
         updatedAt: new Date(),
       };
       if (old) await tx.taxDeclarationLine.update({ where: { id: old.id }, data: { ...data, ...(old.proofStatus === 'rejected' ? { proofStatus: 'none' } : {}) } });

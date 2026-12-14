@@ -79,6 +79,13 @@ export class DeclarationLineDto {
   @IsOptional()
   @IsBoolean()
   metro?: boolean;
+
+  /** Answer 3276: the rented house's city; the 50% metro share is worked out from it (the tick is the fallback). */
+  @IsOptional()
+  @trim()
+  @IsString()
+  @MaxLength(60)
+  rentCity?: string;
 }
 
 /** PAY-41 what-if on the regime comparison: worked out by the tax engine, never saved as declarations. */

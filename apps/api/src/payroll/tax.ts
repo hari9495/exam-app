@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { RuleSet, StatutoryError, hraExempt, inForce, retireExcess, taxDeduction, tds } from '../statutory/evaluator';
+import { RuleSet, StatutoryError, hraExempt, hraMetro, inForce, retireExcess, taxDeduction, tds } from '../statutory/evaluator';
 
 // Income tax on salary (M03-BUILD-DESIGN §8.5, PAY-5.02 … 5.07): one pure function makes both the employee's tax sheet
 // and the TDS on the payslip (YX-TAX-06). Annual tax on the projected year's income, less tax already deducted (here and
@@ -7,7 +7,7 @@ import { RuleSet, StatutoryError, hraExempt, inForce, retireExcess, taxDeduction
 // count; after it only verified amounts, so any extra tax is spread over what is left (YX-TAX-03). HRA month by month
 // (YX-TAX-04). No or inoperative PAN: never a block, the higher of the slab tax and the no-PAN rate (YX-TAX-10).
 
-export const TAX_CALC_VERSION = '5e.1';
+export const TAX_CALC_VERSION = '5e.2';
 const D = (x: Prisma.Decimal.Value) => new Prisma.Decimal(x);
 const ZERO = D(0);
 const r0 = (x: Prisma.Decimal) => x.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
@@ -52,7 +52,10 @@ export interface TaxInputs {
   /** One future month at the current pay (professional tax: this month's when not given). */
   future: { gross: string; basic: string; hra: string; pt?: string | null };
   deductions: { key: string; amount: string }[];
-  rent: { monthly: string; from: string; to: string; metro: boolean } | null;
+  /** city: the rented house's city (the 50% metro share comes from it when the rules list the cities; else the tick). */
+  rent: { monthly: string; from: string; to: string; metro: boolean; city?: string | null } | null;
+  /** Employer NPS cap (s.124): a Central or State Government employer gets the higher share; absent = any other employer. */
+  employerKind?: 'govt' | 'other';
   /** Review M7: the employer's PF, pension and NPS contributions for the year (projected); above the cap they are taxable. */
   employerRetirement?: string;
   /** Review M7: the employer's PF and pension on this year's approved payslips before this month. */
@@ -112,18 +115,22 @@ export function projectTax(t: TaxInputs, rules: RuleSet[], m: ThisMonth): TaxPro
 
   // HRA, month by month over the months of employment and rent (old regime only).
   let hra = ZERO;
+  const months: TaxMonth[] = [...t.past.months, { month: m.month, basic: m.basic, hra: m.hra }];
+  let f = m.month;
+  for (let i = 0; i < n; i++) months.push({ month: (f = nextMonth(f)), basic: t.future.basic, hra: t.future.hra });
   if (t.regime === 'old' && t.rent && dedRs) {
-    const months: TaxMonth[] = [...t.past.months, { month: m.month, basic: m.basic, hra: m.hra }];
-    let f = m.month;
-    for (let i = 0; i < n; i++) months.push({ month: (f = nextMonth(f)), basic: t.future.basic, hra: t.future.hra });
-    for (const x of months) if (x.month >= t.rent.from && x.month <= t.rent.to) hra = hra.add(hraExempt(dedRs, { hra: x.hra, basic: x.basic, rent: t.rent.monthly, metro: t.rent.metro }).exempt);
-    notes.push(`HRA exemption worked out for each month you paid rent (${t.rent.from} to ${t.rent.to}).`);
+    for (const x of months) if (x.month >= t.rent.from && x.month <= t.rent.to) hra = hra.add(hraExempt(dedRs, { hra: x.hra, basic: x.basic, rent: t.rent.monthly, metro: t.rent.metro, city: t.rent.city }).exempt);
+    const metro = hraMetro(dedRs, { city: t.rent.city, metro: t.rent.metro });
+    notes.push(`HRA exemption worked out for each month you paid rent (${t.rent.from} to ${t.rent.to}), at the ${metro ? 'metro' : 'other city'} share${t.rent.city?.trim() ? ` for ${t.rent.city.trim()}` : ''}.`);
   }
+  // shortcut: the salary for a percent cap is the year's basic (no separate DA component is modelled); add DA when one is.
+  const yearBasic = sum(months.map((x) => x.basic));
   const pt = t.regime === 'old' ? sum([t.past.pt, m.pt, D(t.future.pt ?? m.pt).mul(n), t.previous.pt]) : ZERO;
   const prevExempt = t.regime === 'old' ? D(t.previous.exemptions) : ZERO;
   const deductions = t.deductions.map((x) => {
-    const r = dedRs ? taxDeduction(dedRs, { key: x.key, amount: x.amount, regime: t.regime }) : { allowed: ZERO, known: false, allowedInRegime: false };
+    const r = dedRs ? taxDeduction(dedRs, { key: x.key, amount: x.amount, regime: t.regime, salary: yearBasic, employer: t.employerKind }) : { allowed: ZERO, known: false, allowedInRegime: false };
     if (!r.allowedInRegime && D(x.amount).gt(0)) notes.push(`${x.key} is not allowed in the ${t.regime} regime.`);
+    if ('cap' in r && r.cap && D(x.amount).gt(r.allowed)) notes.push(`${x.key} is limited to ₹${D(r.allowed).toFixed(0)}, its share of your basic pay for the year.`);
     return { key: x.key, claimed: D(x.amount).toFixed(2), allowed: D(r.allowed).toFixed(2) };
   });
   const via = sum(deductions.map((x) => x.allowed));

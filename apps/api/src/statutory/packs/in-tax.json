@@ -51,6 +51,36 @@
       ]
     },
     {
+      "statute": "IN.TAXDED",
+      "jurisdiction": "IN",
+      "version": "TY2026-27-v2",
+      "validFrom": "2026-04-01",
+      "validTo": null,
+      "lawVersion": "IT-2025",
+      "verify": true,
+      "source": "Corrects TY2026-27. Employer NPS: Income-tax Act 2025 s.124(1): up to 14% of salary (basic + DA) for a Central or State Government employer, 10% for others; new regime (s.202): 14% for all. HRA: IT Rules 2026 (G.S.R. 198(E), 20 Mar 2026): 50% for Delhi, Mumbai, Kolkata, Chennai, Bengaluru, Hyderabad, Pune and Ahmedabad. To verify: the CA confirms (s.202 14% for private employers not seen in official text; CA item 60; figures check items 5, 7).",
+      "values": {
+        "kind": "tax_deductions",
+        "caps": { "sec80c": "150000", "sec80ccd1b": "50000", "sec80ccd2": null, "sec80d_self": "25000", "sec80d_self_senior": "50000", "sec80d_parents": "25000", "sec80d_parents_senior": "50000", "sec80e": null, "sec24b": "200000" },
+        "newRegimeKeys": ["sec80ccd2"],
+        "pctCaps": { "sec80ccd2": { "old": { "govt": "0.14", "other": "0.10" }, "new": { "govt": "0.14", "other": "0.14" } } },
+        "hra": { "metroPercent": "0.5", "otherPercent": "0.4", "rentOverBasic": "0.1", "metroCities": ["Delhi", "Mumbai", "Kolkata", "Chennai", "Bengaluru", "Hyderabad", "Pune", "Ahmedabad"] },
+        "landlordPanAbove": "100000",
+        "leaveEncashmentMax": "2500000",
+        "vrsMax": "500000"
+      },
+      "golden": [
+        { "name": "Rent in Pune (one of the 8 cities): the 50% share", "fn": "hra_exempt", "input": { "hra": "25000", "basic": "50000", "rent": "40000", "metro": false, "city": "Pune" }, "expected": { "exempt": "25000" } },
+        { "name": "Rent in Hosur: the 40% share even if metro is ticked", "fn": "hra_exempt", "input": { "hra": "25000", "basic": "50000", "rent": "40000", "metro": true, "city": "Hosur" }, "expected": { "exempt": "20000" } },
+        { "name": "No city given: the metro tick decides", "fn": "hra_exempt", "input": { "hra": "25000", "basic": "50000", "rent": "40000", "metro": true }, "expected": { "exempt": "25000" } },
+        { "name": "Employer NPS, private employer, old regime: 10% of basic 6,00,000", "fn": "tax_deduction", "input": { "key": "sec80ccd2", "amount": "100000", "regime": "old", "salary": "600000", "employer": "other" }, "expected": { "allowed": "60000" } },
+        { "name": "Employer NPS, government employer, old regime: 14%", "fn": "tax_deduction", "input": { "key": "sec80ccd2", "amount": "100000", "regime": "old", "salary": "600000", "employer": "govt" }, "expected": { "allowed": "84000" } },
+        { "name": "Employer NPS, new regime: 14% for every employer", "fn": "tax_deduction", "input": { "key": "sec80ccd2", "amount": "100000", "regime": "new", "salary": "600000", "employer": "other" }, "expected": { "allowed": "84000" } },
+        { "name": "Employer NPS under the cap: all of it", "fn": "tax_deduction", "input": { "key": "sec80ccd2", "amount": "50000", "regime": "old", "salary": "600000", "employer": "other" }, "expected": { "allowed": "50000" } },
+        { "name": "80C capped at 1.5 lakh (old regime)", "fn": "tax_deduction", "input": { "key": "sec80c", "amount": "200000", "regime": "old" }, "expected": { "allowed": "150000" } }
+      ]
+    },
+    {
       "statute": "IN.TDS-NONSAL",
       "jurisdiction": "IN",
       "version": "FY2025-26",
@@ -400,6 +430,27 @@
       "golden": [
         { "name": "No SBI rate loaded: nothing is worked out", "fn": "loan_perquisite", "input": { "loans": [{ "purpose": "personal", "ratePct": "0", "maxOutstanding": "300000", "exempt": false }] }, "expected": { "total": "0", "ratesMissing": true, "smallTotal": false } },
         { "name": "Loans totalling 20,000 (the limit): exempt", "fn": "loan_perquisite", "input": { "loans": [{ "purpose": "personal", "ratePct": "0", "maxOutstanding": "20000", "exempt": false }] }, "expected": { "total": "0", "ratesMissing": false, "smallTotal": true } },
+        { "name": "A medical loan: exempt", "fn": "loan_perquisite", "input": { "loans": [{ "purpose": "personal", "ratePct": "0", "maxOutstanding": "300000", "exempt": true }] }, "expected": { "total": "0", "ratesMissing": false, "smallTotal": false } }
+      ]
+    },
+    {
+      "statute": "IN.PERQ-LOAN",
+      "jurisdiction": "IN",
+      "version": "TY2026-27-v2",
+      "validFrom": "2026-04-01",
+      "validTo": "2027-03-31",
+      "lawVersion": "IT-2025",
+      "verify": true,
+      "source": "Corrects TY2026-27 (20,000; 1962 rule numbers). Income-tax Rules 2026 (Notification 22/2026, G.S.R. 198(E), 20 Mar 2026), Rule 15(5)(a), Table IV: SBI rate for the loan type on the year's first day, on the maximum monthly balance, less interest charged; exempt when the loans total 2,00,000 or less, and medical loans (Rule 18). To verify: the CA confirms the sub-rule and enters the SBI rates (figures check item 2).",
+      "values": {
+        "kind": "loan_perquisite",
+        "rates": { "housing": null, "vehicle": null, "education": null, "personal": null, "other": null },
+        "exemptAggregate": "200000",
+        "medicalExempt": true
+      },
+      "golden": [
+        { "name": "Loans totalling 2,00,000 (the limit): exempt", "fn": "loan_perquisite", "input": { "loans": [{ "purpose": "personal", "ratePct": "0", "maxOutstanding": "200000", "exempt": false }] }, "expected": { "total": "0", "ratesMissing": false, "smallTotal": true } },
+        { "name": "Loans totalling 2,00,001: no longer the small-loan exemption", "fn": "loan_perquisite", "input": { "loans": [{ "purpose": "personal", "ratePct": "0", "maxOutstanding": "200001", "exempt": false }] }, "expected": { "smallTotal": false, "ratesMissing": true } },
         { "name": "A medical loan: exempt", "fn": "loan_perquisite", "input": { "loans": [{ "purpose": "personal", "ratePct": "0", "maxOutstanding": "300000", "exempt": true }] }, "expected": { "total": "0", "ratesMissing": false, "smallTotal": false } }
       ]
     },

@@ -8,12 +8,23 @@ import { Citation, RuleSet, cite, StatutoryError, bonus, codeWage, deductionCap,
 // used (§3.5), and golden and property tests call the same function. Money is Decimal; every line explains itself and
 // cites the rule it came from. TDS (batch 5e, §8.5) comes from the same pure tax function as the employee's tax sheet.
 
-export const ENGINE_VERSION = '5k.1';
+export const ENGINE_VERSION = '5k.2';
 const D = (x: Prisma.Decimal.Value) => new Prisma.Decimal(x);
 const ZERO = D(0);
 const r2 = (x: Prisma.Decimal) => x.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 const roundFor = (x: Prisma.Decimal, how: string) => (how === 'none' ? r2(x) : how === 'up_rupee' ? x.ceil() : x.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP));
 const rupees = (x: Prisma.Decimal.Value) => `₹${D(x).toFixed(2)}`;
+const dayNo = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))) / 86_400_000;
+
+/** A segment cut where a version of `statute` starts inside it: each part with its own days and its own rule (EPFO: September
+ *  2026 PF on 15,000 for 1-16 Sep and 25,000 for 17-30 Sep, wages and ceilings pro rata by days, one ECR). */
+export function ruleParts(rules: readonly RuleSet[], statute: string, jur: string, from: string, to: string) {
+  const cuts = [...new Set(rules.filter((r) => r.statute === statute && r.jurisdiction === jur && r.validFrom > from && r.validFrom <= to).map((r) => r.validFrom))].sort();
+  return [from, ...cuts].map((start, k) => {
+    const end = k < cuts.length ? dayNo(cuts[k]) - 1 : dayNo(to);
+    return { from: start, days: end - dayNo(start) + 1, rs: inForce(rules, statute, [jur], start) };
+  });
+}
 
 export interface CalcComponent {
   code: string;
@@ -252,28 +263,36 @@ export function calculatePayslip(s: Snapshot, rules: RuleSet[]): CalcResult {
     let edli = ZERO;
     let base = ZERO;
     let paidOn = ZERO;
+    let split = false;
     // shortcut: an item-only off-cycle takes PF on all its PF wage under one full-month ceiling, not each arrears month's own.
     (itemsOnly ? [{ ...s.segments[0], days: monthDays }] : s.segments).forEach((g, i) => {
-      const f = D(g.days).div(monthDays);
-      const v = pfRs.values as Record<string, string>;
-      const scaled: RuleSet = { ...pfRs, values: { ...pfRs.values, wageCeiling: D(v.wageCeiling).mul(f).toFixed(2), epsCeiling: D(v.epsCeiling).mul(f).toFixed(2), edliCeiling: D(v.edliCeiling).mul(f).toFixed(2) } };
-      // B2 (answer 2403): a "below the ceiling" component counts only while the rest of the PF wage (earned, after loss of
-      // pay) is under this part's ceiling.
-      const always = pfEarned(i, false).add(addBack.mul(g.days).div(segDays || 1));
-      const wage = always.lt(D(scaled.values.wageCeiling as string)) ? always.add(pfEarned(i, true)) : always;
-      const r = pf(scaled, { pfWage: wage, onActualWage: s.profile.pfOnActualWage, age: s.profile.age });
-      emp = emp.add(r.employee);
-      edli = edli.add(r.edli);
-      base = base.add(wage);
-      paidOn = paidOn.add(r.base);
-      if (s.profile.eps) {
-        epf = epf.add(r.epf);
-        eps = eps.add(r.eps);
-      } else epf = epf.add(r.epf).add(r.eps);
+      // A PF version that starts inside the segment splits it by days, each part on its own rule (any mid-month change).
+      const parts = itemsOnly ? [{ days: g.days, rs: pfRs }] : ruleParts(rules, 'IN.PF', 'IN', g.from, g.to);
+      if (parts.length > 1) split = true;
+      for (const p of parts) {
+        const rs = need(p.rs, 'PF');
+        const f = D(p.days).div(monthDays);
+        const share = D(p.days).div(g.days || 1);
+        const v = rs.values as Record<string, string>;
+        const scaled: RuleSet = { ...rs, values: { ...rs.values, wageCeiling: D(v.wageCeiling).mul(f).toFixed(2), epsCeiling: D(v.epsCeiling).mul(f).toFixed(2), edliCeiling: D(v.edliCeiling).mul(f).toFixed(2) } };
+        // B2 (answer 2403): a "below the ceiling" component counts only while the rest of the PF wage (earned, after loss of
+        // pay) is under this part's ceiling.
+        const always = pfEarned(i, false).add(addBack.mul(g.days).div(segDays || 1)).mul(share);
+        const wage = always.lt(D(scaled.values.wageCeiling as string)) ? always.add(pfEarned(i, true).mul(share)) : always;
+        const r = pf(scaled, { pfWage: wage, onActualWage: s.profile.pfOnActualWage, age: s.profile.age });
+        emp = emp.add(r.employee);
+        edli = edli.add(r.edli);
+        base = base.add(wage);
+        paidOn = paidOn.add(r.base);
+        if (s.profile.eps) {
+          epf = epf.add(r.epf);
+          eps = eps.add(r.eps);
+        } else epf = epf.add(r.epf).add(r.eps);
+      }
     });
     const c = pfRs ? { statute: pfRs.statute, jurisdiction: pfRs.jurisdiction, version: pfRs.version, verify: pfRs.verify } : undefined;
     const ceil = s.profile.pfOnActualWage ? 'on actual wage' : 'up to the wage ceiling for the days in each part of the month';
-    add({ code: statCode('pf_employee'), name: nameOf(statCode('pf_employee'), 'Provident fund'), kind: 'deduction', segmentNo: 0, amount: emp, explanation: `Employee PF on the PF wage ${rupees(base)} (${ceil}).`, rule: c });
+    add({ code: statCode('pf_employee'), name: nameOf(statCode('pf_employee'), 'Provident fund'), kind: 'deduction', segmentNo: 0, amount: emp, explanation: `Employee PF on the PF wage ${rupees(r2(base))} (${ceil}${split ? '; the PF rules changed during the month, so each part uses the rule in force for its days' : ''}).`, rule: c });
     if (D(s.profile.vpfPercent).gt(0)) add({ code: 'vpf', name: nameOf('vpf', 'Voluntary provident fund'), kind: 'deduction', segmentNo: 0, amount: roundFor(base.mul(s.profile.vpfPercent).div(100), 'rupee'), explanation: `Voluntary PF at ${s.profile.vpfPercent}% of the PF wage, as the employee chose.` });
     add({ code: statCode('pf_employer'), name: nameOf(statCode('pf_employer'), 'Provident fund (employer)'), kind: 'employer', segmentNo: 0, amount: epf, explanation: s.profile.eps ? 'Employer share to the provident fund (after the pension part).' : 'Employer share, all to the provident fund (not a pension member).', rule: c });
     add({ code: 'eps_employer', name: 'Pension fund (employer)', kind: 'employer', segmentNo: 0, amount: eps, explanation: `Employer share to the pension fund (capped; none from age ${String(pfRs.values.epsStopAge)}).`, rule: c });
