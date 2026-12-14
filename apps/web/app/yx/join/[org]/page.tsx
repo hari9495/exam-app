@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import { PortalSignInScreen, PreboardingPortalScreen, type PortalClosed, type PortalMe } from '@yukthix/ui/lifecycle';
 import { apiFetch, apiFetchBlob } from '../../../../lib/api-client';
 import { saveBlob } from '../../../../lib/yx-pay';
-import { otpSignIn } from '../../../../lib/yx-portal';
+import { otpSignIn, usePortalTenant } from '../../../../lib/yx-portal';
 
 // The joining portal (T9-01, LIFE-2.01 / 2.02): a joiner signs in with a one-time code to their personal email, then
 // works through the designed T9-01 checklist: forms (PAN, ID and bank after a fresh code), documents, background-check
@@ -14,6 +14,7 @@ import { otpSignIn } from '../../../../lib/yx-portal';
 // lives in this tab only (memory), never in storage.
 export default function YxJoinPortalPage() {
   const { org } = useParams<{ org: string }>();
+  const tenant = usePortalTenant(org);
   const base = `/portal/join/${encodeURIComponent(org)}`;
   const [token, setToken] = useState<string | null>(null);
   const [email, setEmail] = useState('');
@@ -47,7 +48,7 @@ export default function YxJoinPortalPage() {
   if (!token)
     return (
       <PortalSignInScreen
-        tenant={org}
+        tenant={tenant}
         portal="Your joining checklist"
         footer={{ privacy: 'Privacy notice for pre-joiners (G-09)' }}
         signIn={{
@@ -65,7 +66,7 @@ export default function YxJoinPortalPage() {
   return (
     <PreboardingPortalScreen
       live={{
-        tenant: org,
+        tenant,
         state,
         me,
         email,

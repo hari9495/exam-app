@@ -389,6 +389,8 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Proctoring', key: 'asmt.bypass_who', synonyms: ['bypass proctoring', 'excuse', 'unblock'] },
       // Answer 3221: the phone check-in's ID check for tests that do not choose their own.
       { section: 'Proctoring', key: 'asmt.id_check', synonyms: ['id check', 'id verification', 'phone check-in', 'aadhaar'] },
+      // Proctoring part 6: how many candidates one of the company's proctors watches in an online slot.
+      { section: 'Proctoring', key: 'asmt.proctor_ratio', synonyms: ['proctor ratio', 'proctors needed', 'proctor planner'] },
       // AS-5 (answer 2012): how long a candidate may appeal an integrity decision.
       { section: 'Results & retention', key: 'asmt.appeal_days', synonyms: ['appeal', 'integrity appeal'] },
       { section: 'Results & retention', key: 'asmt.retention', synonyms: ['recording retention', 'delete recordings', 'dpdp'] },

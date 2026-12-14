@@ -9,8 +9,6 @@ import { EmptyState, ErrorState, InlineAlert } from '../../components/feedback';
 import { DescriptionList, FillBody, FillPage, PageHeader } from '../../components/shell';
 import { FormField } from '../../components/field';
 import { TextArea } from '../../components/inputs';
-import { formatDate } from '../../lib/format';
-import { timeOf } from '../../lib/dates';
 import { useRun } from '../org/org-kit';
 import { useSay } from '../ops/ops-kit';
 import { PrcFrame } from './proctoring-shared';
@@ -45,7 +43,11 @@ export interface LiveIdReview {
   onAskAgain?: (id: string, reason: string) => Promise<void>;
 }
 
-const at = (iso: string) => `${formatDate(new Date(iso))}, ${timeOf(new Date(iso))}`;
+/** As the design: how long the candidate has been waiting ("6 min", "3 h", "2 days"). */
+export const waiting = (iso: string, now = Date.now()) => {
+  const m = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60_000));
+  return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} day${m < 2880 ? '' : 's'}`;
+};
 
 export function LiveIdReviewQueueScreen({ live }: { live: LiveIdReview }) {
   const [sel, setSel] = useState<string | null>(null);
@@ -87,7 +89,7 @@ export function LiveIdReviewQueueScreen({ live }: { live: LiveIdReview }) {
                     <span className="yx-prc-stack" data-gap="sm">
                       <strong>{x.candidate}</strong>
                       <span className="yx-prc-small yx-prc-muted">
-                        {x.status === 'refusal_proposed' ? 'Refusal proposed' : x.reason} · since {at(x.since)}
+                        {x.status === 'refusal_proposed' ? 'Refusal proposed' : x.reason} · waiting {waiting(x.since)}
                       </span>
                     </span>
                     <Button variant="review" size="sm" aria-pressed={item.id === x.id} onClick={() => (setSel(x.id), setReason(''))}>

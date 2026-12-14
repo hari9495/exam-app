@@ -101,8 +101,10 @@ export function LoginActivityScreen(props: LoginActivityScreenProps) {
     );
   }
 
+  // Fits the laptop (1278 x 635, no page scroll) whatever the number of rows: the header and tabs stay put; the open
+  // tab scrolls inside (a fresh company fit, a busy one scrolled the page).
   return (
-    <div className="yx-auth__page">
+    <div className="yx-auth__page yx-fill">
       <PageHeader
         title="Login activity"
         description="Every sign-in attempt in your company, and who is signed in now."
@@ -118,7 +120,7 @@ export function LoginActivityScreen(props: LoginActivityScreenProps) {
           This is more than usual. Accounts lock after too many wrong tries in a row and the person is emailed. Unlock someone from their row.
         </InlineAlert>
       )}
-      <Tabs value={props.tab} onValueChange={(v) => props.onTabChange(v as LoginActivityTab)}>
+      <Tabs value={props.tab} onValueChange={(v) => props.onTabChange(v as LoginActivityTab)} className="yx-fill__body">
         <TabsList aria-label="Login activity">
           <TabsTrigger value="events">Sign-in attempts</TabsTrigger>
           <TabsTrigger value="sessions" count={props.sessions?.total}>Signed in now</TabsTrigger>

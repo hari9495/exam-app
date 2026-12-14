@@ -7,6 +7,8 @@ import { LastSeenInterceptor } from './last-seen.interceptor';
 import { AttemptService } from './attempt.service';
 import { DeliveryService } from './delivery.service';
 import { ReuseDto } from './dto/reuse.dto';
+import { BookSlotDto } from './dto/book-slot.dto';
+import { SlotBookingService } from './slot-booking.service';
 import { AccommodationService } from './accommodation.service';
 import { PrivacyService } from './privacy.service';
 import { AssistantService } from './assistant.service';
@@ -37,12 +39,27 @@ export class AttemptController {
     private readonly privacy: PrivacyService,
     private readonly assistant: AssistantService,
     private readonly phoneCheckins: PhoneCheckinService,
+    private readonly slots: SlotBookingService,
   ) {}
 
   /** AS-3 (PRC-21): this candidate's tests at this company. */
   @Get('my-tests')
   myTests(@CurrentCandidate() candidate: CandidateSession) {
     return this.delivery.myTests(candidate);
+  }
+
+  /** Proctoring part 4 (PRC-21): the test's slots and this invitation's booking. */
+  @Get('slots')
+  slotView(@CurrentCandidate() candidate: CandidateSession) {
+    return this.slots.view(candidate);
+  }
+
+  /** Book a slot or change the booked one (answer 3202: per-candidate throttle). */
+  @Post('slots/book')
+  @HttpCode(200)
+  @Throttle(MODERATE_ATTEMPT_THROTTLE)
+  bookSlot(@CurrentCandidate() candidate: CandidateSession, @Body() dto: BookSlotDto) {
+    return this.slots.book(candidate, dto.slotId);
   }
 
   /** AS-3 (answer 2013, PRC-32): an earlier result on the same test this invitation may use. */

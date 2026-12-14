@@ -71,12 +71,7 @@
     "proctoring: AnalyticsHomeScreen",
     "proctoring: AskAnalyticsScreen",
     "proctoring: CandidateAppScreen",
-    "proctoring: CapacityPlannerScreen",
     "proctoring: DashboardBuilderScreen",
-    "proctoring: InvigilatorAppScreen",
-    "proctoring: ProctorPlannerScreen",
-    "proctoring: SlotCalendarScreen",
-    "proctoring: TestCentresScreen",
     "settings: MobileRewardsScreen"
   ],
   "retired": {

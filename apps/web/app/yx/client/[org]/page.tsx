@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { ClientPortalScreen, PortalSignInScreen, type LiveClientPortal, type LiveClientTab } from '@yukthix/ui/hiring';
 import { apiFetch, apiFetchBlob } from '../../../../lib/api-client';
-import { otpSignIn } from '../../../../lib/yx-portal';
+import { otpSignIn, usePortalTenant } from '../../../../lib/yx-portal';
 
 const TABS: LiveClientTab[] = ['jobs', 'submissions', 'interviews', 'timesheets', 'invoices', 'tickets'];
 type TicketRows = NonNullable<LiveClientPortal['tickets']>['rows'];
@@ -15,6 +15,7 @@ type TicketRows = NonNullable<LiveClientPortal['tickets']>['rows'];
 export default function YxClientPortalPage() {
   const router = useRouter();
   const { org } = useParams<{ org: string }>();
+  const tenant = usePortalTenant(org);
   const params = useSearchParams();
   const tab = (TABS.includes(params.get('tab') as LiveClientTab) ? params.get('tab') : 'jobs') as LiveClientTab;
   const base = `/public/client-portal/${encodeURIComponent(org)}`;
@@ -46,7 +47,7 @@ export default function YxClientPortalPage() {
   if (!token)
     return (
       <PortalSignInScreen
-        tenant={org}
+        tenant={tenant}
         portal="Client portal"
         footer={{ privacy: 'Privacy notice for client contacts (G-09)' }}
         signIn={{
@@ -63,7 +64,7 @@ export default function YxClientPortalPage() {
   return (
     <ClientPortalScreen
       live={{
-        tenant: org,
+        tenant,
         tab,
         hrefFor: (t) => `?tab=${t}`,
         // Walk finding: a plain link reloaded the page and signed the contact out.

@@ -8,6 +8,7 @@ import { BillingModule } from '../billing/billing.module';
 import { ApiInternalClientModule } from '../api-internal-client/api-internal-client.module';
 import { AttemptController } from './attempt.controller';
 import { AttemptService } from './attempt.service';
+import { SlotBookingService } from './slot-booking.service';
 import { DeliveryService } from './delivery.service';
 import { AccommodationService } from './accommodation.service';
 import { PrivacyService } from './privacy.service';
@@ -28,6 +29,6 @@ import { PhoneCheckinService } from './phone-checkin.service';
     ApiInternalClientModule,
   ],
   controllers: [AttemptController, PhoneCheckinController],
-  providers: [AttemptService, DeliveryService, AccommodationService, PrivacyService, AssistantService, PhoneCheckinService],
+  providers: [AttemptService, DeliveryService, AccommodationService, PrivacyService, AssistantService, PhoneCheckinService, SlotBookingService],
 })
 export class AttemptModule {}

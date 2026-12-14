@@ -3,7 +3,7 @@
 // and ResultReuseScreen (candidate.tsx) render these when the page passes `live`. Same layout, kit parts and words as the
 // designs; only what the server holds is shown, and the server checks every action again.
 import { useMemo, useRef, useState } from 'react';
-import { Download, Plus, RefreshCw, Send, Upload } from 'lucide-react';
+import { CalendarClock, Download, Plus, RefreshCw, Send, Upload } from 'lucide-react';
 import { Button } from '../../components/button';
 import { Badge } from '../../components/display';
 import { FileUpload } from '../../components/upload';
@@ -25,7 +25,7 @@ import { matchesFilter, type FilterValue } from '../../lib/table';
 import { useRun } from '../org/org-kit';
 import { useSay } from '../ops/ops-kit';
 import { CandidateFrame, PrcFrame, type CandidateBrand } from './proctoring-shared';
-import { withExtraTime } from './proctoring-logic';
+import { canReschedule, withExtraTime } from './proctoring-logic';
 import type { BankLoad } from './bank-live';
 import { DrivePlan, type LiveDrivePlan } from './drive-plan-live';
 
@@ -605,6 +605,83 @@ export interface LivePortal {
   onResult: () => void;
   /** Another of the candidate's tests at this company. */
   onOpen: (invitationId: string) => Promise<void>;
+  /** Proctoring part 4 (PRC-21): the open test has slots; null or absent when it does not. */
+  booking?: LiveBooking | null;
+}
+
+/** GET /attempt/slots, for a test with slots. */
+export interface LiveBooking {
+  booked: { slotId: string; startsAt: string; endsAt: string; place: string | null } | null;
+  /** Slots still to come; left 0 is full. */
+  slots: { id: string; startsAt: string; endsAt: string; place: string | null; left: number }[];
+  changesLeft: number;
+  maxChanges: number;
+  cutoffHours: number;
+  onBook: (slotId: string) => Promise<void>;
+}
+
+/** "Thu 1 Oct, 2:00 pm" in the candidate's own time zone. */
+export const slotWhen = (iso: string) => {
+  const d = new Date(iso);
+  const date = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).format(d);
+  const time = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).format(d).toLowerCase().replace(/\u202f/g, ' ');
+  return `${date}, ${time}`;
+};
+
+/** The booking rule in plain words. */
+export const changeRule = (b: Pick<LiveBooking, 'maxChanges' | 'cutoffHours'>) =>
+  b.maxChanges === 0 ? 'Once booked, the slot cannot be changed.' : `You can change your slot up to ${b.maxChanges} ${b.maxChanges === 1 ? 'time' : 'times'}, until ${b.cutoffHours} hours before it starts.`;
+
+function BookSlotCard({ title, booking, onDone }: { title: string; booking: LiveBooking; onDone: () => void }) {
+  const [slot, setSlot] = useState<string | undefined>(undefined);
+  const [tried, setTried] = useState(false);
+  const { busy, run, error } = useRun();
+  const { done } = useSay();
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const choices = booking.slots.filter((s) => s.id !== booking.booked?.slotId);
+  return (
+    <Card title={`${booking.booked ? 'Change your slot' : 'Book a slot'} · ${title}`}>
+      <div className="yx-prc-stack">
+        {error && (
+          <InlineAlert tone="danger" title="That did not work">
+            {error}
+          </InlineAlert>
+        )}
+        <p className="yx-prc-p">Times are in your time zone ({zone}).</p>
+        {choices.length ? (
+          <RadioGroup
+            aria-label="Available slots"
+            value={slot}
+            onChange={setSlot}
+            options={choices.map((s) => ({ value: s.id, label: slotWhen(s.startsAt), description: `${s.place ?? 'Online'} · ${s.left ? `${s.left} ${s.left === 1 ? 'place' : 'places'} left` : 'Full'}`, disabled: !s.left }))}
+          />
+        ) : (
+          <InlineAlert tone="info">No other slots are open right now. Contact the recruiter.</InlineAlert>
+        )}
+        {tried && !slot && <InlineAlert tone="danger">Choose a slot first.</InlineAlert>}
+        <p className="yx-prc-muted yx-prc-small">{changeRule(booking)}</p>
+        <div className="yx-prc-row">
+          <Button
+            variant="primary"
+            loading={busy === 'book'}
+            onClick={() => {
+              setTried(true);
+              if (slot)
+                void run('book', () => booking.onBook(slot)).then((ok) => {
+                  if (ok) {
+                    done(booking.booked ? 'Slot changed' : 'Slot booked');
+                    onDone();
+                  }
+                });
+            }}
+          >
+            Book this slot
+          </Button>
+          {booking.booked && <Button onClick={onDone}>Keep my slot</Button>}
+        </div>
+      </div>
+    </Card>
+  );
 }
 
 export const MY_TEST_BADGE: Record<LiveCandidateTestStatus, { label: string; tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger' }> = {
@@ -621,6 +698,12 @@ const Title = ({ children }: { children: string }) => <Heading level={1}>{childr
 
 export function LivePortalHomeScreen({ live }: { live: LivePortal }) {
   const { busy, run, error } = useRun();
+  const [changing, setChanging] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const booking = live.booking ?? null;
+  const booked = booking?.booked ?? null;
+  const rule = booking && booked ? canReschedule(booking.maxChanges - booking.changesLeft, (Date.parse(booked.startsAt) - Date.now()) / 3_600_000, booking.maxChanges, booking.cutoffHours) : null;
+  const notYet = booked ? Date.now() < Date.parse(booked.startsAt) : false;
   if (live.state === 'error')
     return (
       <CandidateFrame page="My tests" brand={live.brand}>
@@ -642,14 +725,21 @@ export function LivePortalHomeScreen({ live }: { live: LivePortal }) {
         <EmptyState title="No tests for you right now." description={`When ${live.brand.company} invites you to a test, it appears here and we email you.`} />
       ) : (
         <div className="yx-prc-stack">
+          {live.tests
+            .filter((t) => t.current && t.status === 'invited' && booking && (!booked || changing))
+            .map((t) => (
+              <BookSlotCard key="book" title={t.testTitle} booking={booking!} onDone={() => setChanging(false)} />
+            ))}
           {live.tests.map((t) => {
+            // While its booking card shows, the current test's own card adds nothing to act on (no Start before a slot).
+            if (t.current && t.status === 'invited' && booking && (!booked || changing) && !live.reuseOffer) return null;
             const b = MY_TEST_BADGE[t.status];
             const openable = (t.status === 'invited' || t.status === 'started') && !t.current;
             return (
               <Card key={t.invitationId} title={t.testTitle} actions={<Badge tone={b.tone}>{b.label}</Badge>}>
                 <div className="yx-prc-stack">
                   {t.status === 'invited' || t.status === 'started' ? (
-                    <DescriptionList items={[{ label: 'Open until', value: day(t.expiresAt) }, { label: 'Length', value: length(t) }]} />
+                    <DescriptionList items={[...(t.current && booked ? [{ label: 'When', value: `${slotWhen(booked.startsAt)} (your time) · ${booked.place ?? 'Online'}` }] : []), { label: 'Open until', value: day(t.expiresAt) }, { label: 'Length', value: length(t) }]} />
                   ) : (
                     <p className="yx-prc-p">
                       {t.status === 'missed'
@@ -664,11 +754,20 @@ export function LivePortalHomeScreen({ live }: { live: LivePortal }) {
                     </p>
                   )}
                   {t.current && t.status === 'invited' && live.reuseOffer && <InlineAlert tone="info">You took this test recently. You can use that result instead of taking it again.</InlineAlert>}
+                  {t.current && t.status === 'invited' && booked && notYet && <InlineAlert tone="info">You can start the test from {slotWhen(booked.startsAt)}, your booked slot.</InlineAlert>}
                   {t.current && (t.status === 'invited' || t.status === 'started') && (
                     <div className="yx-prc-row">
-                      <Button variant="primary" onClick={live.onStart}>
-                        {t.status === 'started' ? 'Carry on with the test' : 'Start the test'}
-                      </Button>
+                      {(t.status === 'started' || !booking || (booked && !notYet)) && (
+                        <Button variant="primary" onClick={live.onStart}>
+                          {t.status === 'started' ? 'Carry on with the test' : 'Start the test'}
+                        </Button>
+                      )}
+                      {t.status === 'invited' && booked && !changing && rule?.ok && (
+                        <Button icon={CalendarClock} onClick={() => setAsking(true)}>
+                          Change slot
+                        </Button>
+                      )}
+                      {t.status === 'invited' && booked && rule && !rule.ok && <p className="yx-prc-muted">{rule.reason}</p>}
                       {t.status === 'invited' && live.reuseOffer && <Button onClick={live.onReuse}>Use my earlier result</Button>}
                     </div>
                   )}
@@ -694,6 +793,19 @@ export function LivePortalHomeScreen({ live }: { live: LivePortal }) {
             );
           })}
         </div>
+      )}
+      {rule?.ok && booking && (
+        <ConfirmDialog
+          open={asking}
+          onOpenChange={setAsking}
+          title="Change your slot?"
+          consequence={`You have ${booking.changesLeft} ${booking.changesLeft === 1 ? 'change' : 'changes'} left.`}
+          confirmLabel="Choose a new slot"
+          onConfirm={() => {
+            setAsking(false);
+            setChanging(true);
+          }}
+        />
       )}
     </CandidateFrame>
   );
@@ -899,6 +1011,8 @@ export interface LiveCampusKit {
   onCopyLink: (url: string) => Promise<void>;
   /** W-022a: the drive's tests and sessions (a new drive starts here, so it is never a dead end). */
   plan?: LiveDrivePlan;
+  /** Proctoring part 6: opens the drive's capacity plan (waves and reserved capacity). */
+  onCapacityPlan?: () => void;
 }
 
 const VISIBILITY_WORDS: Record<CampusResultsVisibility, string> = { none: 'None', aggregate: 'Counts and pass rate', per_candidate: 'Each student’s result' };
@@ -990,9 +1104,12 @@ export function LiveCampusKitScreen({ live, tab: asked }: { live: LiveCampusKit;
         description={`${live.drive.tests.length ? `Test: ${live.drive.tests.join(', ')}` : 'No test in this drive yet'} · public page ${live.registrationUrl}`}
         status={<Badge tone={live.drive.status === 'Live' ? 'success' : live.drive.status === 'Closed' ? 'neutral' : 'info'}>{live.drive.status}</Badge>}
         actions={
-          <Button loading={busy === 'copy'} onClick={() => void run('copy', () => live.onCopyLink(live.registrationUrl)).then((ok) => ok && done('Registration link copied'))}>
-            Copy registration link
-          </Button>
+          <>
+            {live.onCapacityPlan && <Button onClick={live.onCapacityPlan}>Capacity plan</Button>}
+            <Button loading={busy === 'copy'} onClick={() => void run('copy', () => live.onCopyLink(live.registrationUrl)).then((ok) => ok && done('Registration link copied'))}>
+              Copy registration link
+            </Button>
+          </>
         }
       />
       {error && !inst && !reg && (

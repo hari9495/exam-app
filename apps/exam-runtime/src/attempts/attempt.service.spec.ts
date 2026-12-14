@@ -43,6 +43,9 @@ const withNotice = <T,>(tx: T): T => {
   if (!('organization' in t)) t.organization = { findUnique: jest.fn().mockResolvedValue(null) };
   // Answer 3221: no company ID check setting unless a test gives one.
   if (!('setting' in t)) t.setting = { findFirst: jest.fn().mockResolvedValue(null) };
+  // Proctoring part 4: no booking and a test without slots, so Start is not slot-gated.
+  if (!('slotBooking' in t)) t.slotBooking = { findFirst: jest.fn().mockResolvedValue(null) };
+  if (!('assessmentSlot' in t)) t.assessmentSlot = { count: jest.fn().mockResolvedValue(0) };
   return tx;
 };
 

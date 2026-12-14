@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FaceEnrolmentStep, EnrolmentPolicy, FaceEnrolmentPayload } from '../components/FaceEnrolmentStep';
-import { useAskForHelp, useAttemptQuery, useCandidateHelp, useFaceEnrolment, usePhoneCheckin, useReuseOffer, useStartAttempt } from '../../../lib/hooks/useAttempt';
+import { useAskForHelp, useAttemptQuery, useCandidateHelp, useFaceEnrolment, usePhoneCheckin, useReuseOffer, useSlots, useStartAttempt, waitsForSlot } from '../../../lib/hooks/useAttempt';
 import { PhoneCheckInStep } from '../components/PhoneCheckInStep';
 import { CandidateFrame, ConsentScreen, PracticeScreen, ReadyToStartScreen, approvedForYou, type LiveConsent, type LiveReadyToStart, type ManualIdentityCheck } from '@yukthix/ui/assessments';
 import { isAttemptStarted } from '../../../lib/types';
@@ -18,6 +18,8 @@ export default function CandidateWelcomePage() {
   const startAttempt = useStartAttempt();
   // AS-3 (PRC-32): an earlier result this invitation may use (or already uses) is offered first; "retake" skips it.
   const { data: reuse } = useReuseOffer();
+  // Proctoring part 4 (PRC-21): a test with slots is booked on My tests and started in the booked slot.
+  const { data: slots } = useSlots();
   const faceEnrolment = useFaceEnrolment();
   // AS-4b (answers 2011, 2164): help asked for before the test, and what was approved.
   const help = useCandidateHelp();
@@ -50,8 +52,10 @@ export default function CandidateWelcomePage() {
       router.push('/exam');
     } else if (reuse?.reused || (reuse?.offer && !new URLSearchParams(window.location.search).has('retake'))) {
       router.push('/reuse');
+    } else if (current && waitsForSlot(slots)) {
+      router.push('/my-tests');
     }
-  }, [current, isError, router, accessToken, authLoading, reuse]);
+  }, [current, isError, router, accessToken, authLoading, reuse, slots]);
 
   if (isLoading || isError || !current || isAttemptStarted(current)) {
     return (

@@ -16,10 +16,11 @@ import { formatClock } from '../../components/exam';
 import { PrcFrame, type ViewState } from './proctoring-shared';
 import { CameraFrame, FlagTimeline, IdCapture, IntegrityScoreCard, ProctorTile, ScreenThumb } from './proctoring-kit';
 import { filterByRisk, integrityLevel, liveCapacity, proctorActionError, sortByConcern, type IntegrityLevel, type LiveTileData, tileLevel } from './proctoring-logic';
-import { EVENTS_SNEHA, SIGNALS_SNEHA, WEEK_DAYS, d } from './proctoring-data';
+import { EVENTS_SNEHA, SIGNALS_SNEHA, d } from './proctoring-data';
 import { LiveConsoleLiveScreen, type LiveConsole } from './live-console-live';
 import { LiveIdReviewQueueScreen, type LiveIdReview } from './id-review-live';
 import { LiveProctoringAuditScreen, LiveProctoringSettingsScreen, type LiveProctoringAudit, type LiveProctoringSettings } from './proctoring-admin-live';
+import { LiveProctorPlannerScreen, type LiveProctorPlanner, type PlannerSlot } from './planner-live';
 
 /* ================================================================== */
 /* PRC-12 · Proctoring settings                                        */
@@ -398,90 +399,37 @@ export function LiveConsoleScreen({ tiles: initial, defaultOpenId = null, defaul
 /* PRC-14 · Proctor planner                                            */
 /* ================================================================== */
 
-const PLAN_HOURS = [9, 11, 14, 16];
-const DEMAND = [
-  [36, 0, 22, 0],
-  [45, 18, 30, 0],
-  [12, 0, 0, 0],
-  [48, 0, 40, 12],
-  [0, 96, 0, 0],
+const at = (day: string, hm: string) => `${day}T${hm}:00+05:30`;
+const shift = (id: string, name: string) => ({ id, userId: id, name });
+/** Sample week (Mon 28 Sep 2026): watched online slots, a centre slot and a missed start. */
+const SAMPLE_PLANNER: PlannerSlot[] = [
+  { id: 'p1', examId: 'e1', test: 'Campus aptitude 2026', startsAt: at('2026-09-28', '09:00'), endsAt: at('2026-09-28', '10:30'), seats: 40, booked: 36, centre: null, needsProctors: true, need: 3, shifts: [shift('u1', 'Divya Menon'), shift('u2', 'Karthik Rao')], missedStart: false },
+  { id: 'p2', examId: 'e1', test: 'Campus aptitude 2026', startsAt: at('2026-09-28', '14:00'), endsAt: at('2026-09-28', '15:30'), seats: 24, booked: 22, centre: null, needsProctors: true, need: 2, shifts: [shift('u1', 'Divya Menon'), shift('u3', 'Meera Pillai')], missedStart: true },
+  { id: 'p3', examId: 'e1', test: 'Campus aptitude 2026', startsAt: at('2026-09-29', '09:00'), endsAt: at('2026-09-29', '10:30'), seats: 48, booked: 45, centre: null, needsProctors: true, need: 4, shifts: [shift('u1', 'Divya Menon'), shift('u2', 'Karthik Rao'), shift('u3', 'Meera Pillai'), shift('u4', 'Arun Kumar')], missedStart: false },
+  { id: 'p4', examId: 'e1', test: 'Campus aptitude 2026', startsAt: at('2026-09-29', '11:00'), endsAt: at('2026-09-29', '12:30'), seats: 24, booked: 18, centre: null, needsProctors: true, need: 2, shifts: [], missedStart: false },
+  { id: 'p5', examId: 'e1', test: 'Campus aptitude 2026', startsAt: at('2026-10-01', '14:00'), endsAt: at('2026-10-01', '15:30'), seats: 48, booked: 40, centre: null, needsProctors: true, need: 4, shifts: [shift('u2', 'Karthik Rao'), shift('u4', 'Arun Kumar')], missedStart: false },
+  { id: 'p6', examId: 'e1', test: 'Campus aptitude 2026', startsAt: at('2026-10-02', '11:00'), endsAt: at('2026-10-02', '12:30'), seats: 100, booked: 96, centre: 'Chennai college hall', needsProctors: false, need: 0, shifts: [], missedStart: false },
 ];
-const OWN = [
-  [2, 0, 2, 0],
-  [3, 0, 2, 0],
-  [1, 0, 0, 0],
-  [2, 0, 2, 0],
-  [0, 0, 0, 0],
-];
-const POOL = [
-  [1, 0, 0, 0],
-  [1, 0, 1, 0],
-  [0, 0, 0, 0],
-  [1, 0, 1, 1],
-  [0, 0, 0, 0],
-];
+const SAMPLE_PROCTORS = [shift('u4', 'Arun Kumar'), shift('u1', 'Divya Menon'), shift('u2', 'Karthik Rao'), shift('u3', 'Meera Pillai')].map(({ id, name }) => ({ id, name }));
 
-export function ProctorPlannerScreen({ optedIn = true }: { optedIn?: boolean }) {
-  // PRC-14
+/** PRC-14; with `live`, the company's own proctors on shift (answer 3232: no YukthiX pool). */
+export function ProctorPlannerScreen(props: { state?: ViewState } | { live: LiveProctorPlanner }) {
+  if ('live' in props) return <LiveProctorPlannerScreen live={props.live} />;
+  const state = props.state ?? 'ready';
   return (
-    <PrcFrame page="Proctor planner">
-      <PageHeader
-        title="Proctor planner"
-        description="Shifts against booked Live slots · ratio 1 : 12 · week of 28 Sep"
-        actions={
-          <>
-            <Button>Add shift</Button>
-            <Button variant="primary">{optedIn ? 'Request YukthiX proctors' : 'Buy the YukthiX proctor add-on'}</Button>
-          </>
-        }
-      />
-      {!optedIn && <InlineAlert tone="info">YukthiX-pool capacity is hidden: your company has not opted in to YukthiX proctors. Only your own staff are planned.</InlineAlert>}
-      <InlineAlert tone="warning" title="Missed start on Mon 28 Sep, 2:00 pm">No proctor joined within 10 minutes. 22 attempts continued in Record & review with time credited.</InlineAlert>
-      <div className="yx-prc-scroll">
-        <table className="yx-prc-table" aria-label="Proctors needed and staffed">
-          <thead>
-            <tr>
-              <th scope="col">Slot</th>
-              {WEEK_DAYS.map((w) => (
-                <th key={w} scope="col">
-                  {w}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {PLAN_HOURS.map((h, hi) => (
-              <tr key={h}>
-                <th scope="row">{h > 12 ? `${h - 12}:00 pm` : `${h}:00 am`}</th>
-                {WEEK_DAYS.map((_, di) => {
-                  const booked = DEMAND[di][hi];
-                  const need = Math.ceil(booked / 12);
-                  const own = OWN[di][hi];
-                  const pool = optedIn ? POOL[di][hi] : 0;
-                  const gap = need - own - pool;
-                  if (!booked) return <td key={di} className="yx-prc-cell" data-state="none">—</td>;
-                  return (
-                    <td key={di} className="yx-prc-cell" data-state={gap > 0 ? 'short' : 'good'}>
-                      <div className="yx-prc-stack" data-gap="sm">
-                        <strong>
-                          {booked} booked · need {need}
-                        </strong>
-                        <span>
-                          Own staff {own}
-                          {optedIn && ` · YukthiX ${pool}`}
-                        </span>
-                        <span>{gap > 0 ? `Short by ${gap}` : 'Covered'}</span>
-                      </div>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="yx-prc-muted yx-prc-small">Fri 11:00 am (96 booked) is a centre session with invigilators, so no online proctors are needed.</p>
-    </PrcFrame>
+    <LiveProctorPlannerScreen
+      live={{
+        state: state === 'empty' ? 'ready' : state,
+        onRetry: () => {},
+        from: '2026-09-28',
+        onWeek: () => {},
+        ratio: 12,
+        proctors: SAMPLE_PROCTORS,
+        slots: state === 'empty' ? [] : SAMPLE_PLANNER,
+        onAddShift: async () => {},
+        onRemoveShift: async () => {},
+      }}
+    />
   );
 }
 

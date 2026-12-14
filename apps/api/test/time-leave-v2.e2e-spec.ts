@@ -39,6 +39,11 @@ describe('Leave v2', () => {
   const inA = <T>(fn: (tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0]) => Promise<T>) => tenantPrisma.forTenant({ organizationId: org.A.id, isSuperAdmin: false }, fn);
   const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
   const d = (n: number) => addDays(today, n);
+  // TIM-23 counts the limit per leave year and My leave lists this year's holidays only: the three optional days
+  // d(opt)..d(opt + 2) stay in this year (11 Dec ran d(20) 31 Dec into the next year; on 14 Dec all three were next year).
+  // shortcut: on 30-31 Dec no three days are left, so they go next year and the list shows none of them.
+  const inYear = (n: number) => d(n).slice(0, 4) === today.slice(0, 4);
+  const opt = [20, 3, 0].find((n) => inYear(n + 2)) ?? 20;
   // The location's only weekly off is the weekday two days from today, so today is a working day.
   const offWeekday = ((new Date(`${d(2)}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
   // Joined at the start of this financial year (past-dated hires may go back to it).
@@ -132,7 +137,7 @@ describe('Leave v2', () => {
     await api('hrAdmin', 'post', `/time/setup/policies/${ids.policy}/versions`).send({ validFrom: '2025-01-01', lines: [{ leaveTypeId: ids.EL, annualDays: 18, frequency: 'yearly', proRata: false, rounding: 0.5, carryForwardMax: 30 }, { leaveTypeId: ids.CL, annualDays: 12, frequency: 'yearly', proRata: false, rounding: 0.5, carryForwardMax: 0 }, { leaveTypeId: ids.SL, annualDays: 12, frequency: 'yearly', proRata: false, rounding: 0.5, carryForwardMax: 0 }, { leaveTypeId: ids.LOP, annualDays: 0, frequency: 'yearly', proRata: false, rounding: 0, carryForwardMax: 0 }] }).expect(201);
     await api('hrAdmin', 'post', `/time/setup/policies/${ids.policy}/assign`).send({ scopeType: 'legal_entity', scopeId: ids.entityA, validFrom: '2025-01-01' }).expect(201);
     ids.cal = (await api('hrAdmin', 'post', '/time/setup/calendars').send({ name: 'Bengaluru', locationId: ids.locA, optionalLimit: 2 }).expect(201)).body.id;
-    for (const [n, k] of [[20, 'o1'], [21, 'o2'], [22, 'o3']] as const) ids[k] = (await api('hrAdmin', 'post', `/time/setup/calendars/${ids.cal}/holidays`).send({ on: d(n), name: `Optional ${k}`, kind: 'optional' }).expect(201)).body.id;
+    for (const [n, k] of [[opt, 'o1'], [opt + 1, 'o2'], [opt + 2, 'o3']] as const) ids[k] = (await api('hrAdmin', 'post', `/time/setup/calendars/${ids.cal}/holidays`).send({ on: d(n), name: `Optional ${k}`, kind: 'optional' }).expect(201)).body.id;
     await api('hrAdmin', 'post', `/time/setup/locations/${ids.locA}/rule`).send({ validFrom: today, shiftStart: 570, shiftEnd: 1110, graceMinutes: 10, weeklyOffs: [{ weekday: offWeekday }], checkIn: 'restricted' }).expect(201);
     await inA((tx) => tx.locationAttendanceRule.create({ data: { organizationId: org.A.id, locationId: ids.locA, validFrom: new Date(`${d(-120)}T00:00:00Z`), shiftStart: 570, shiftEnd: 1110, weeklyOffs: [{ weekday: offWeekday }] } }));
     await leave.accrue(org.A.id);
@@ -238,7 +243,9 @@ describe('Leave v2', () => {
 
     it('in a factory, earned leave needs 240 days worked the year before (Factories Act)', async () => {
       await api('adminA', 'put', '/org/settings').send({ key: 'attendance.factories_act', scopeType: 'location', scopeId: ids.locA, value: 'covered', validFrom: '2025-01-01' }).expect(200);
-      expect((await preview('emp', ids.EL, work(5))).body.blocks.join(' ')).toMatch(/needs 240 days worked in \d{4} \(Factories Act\)/);
+      // 240 days, or two thirds of the days from joining (s.79(1)): in late December work(5) is next year, and the year before
+      // is the joining year (fake 28 Dec: "needs 184 days worked in 2026").
+      expect((await preview('emp', ids.EL, work(5))).body.blocks.join(' ')).toMatch(/needs \d+ days worked in \d{4} \(Factories Act\)/);
       expect((await preview('emp', ids.CL, work(5))).body.blocks).toEqual([]);
       await api('adminA', 'put', '/org/settings').send({ key: 'attendance.factories_act', scopeType: 'location', scopeId: ids.locA, value: 'not_covered', validFrom: today }).expect(200);
       expect((await preview('emp', ids.EL, work(5))).body.blocks).toEqual([]);
@@ -387,7 +394,7 @@ describe('Leave v2', () => {
       await api('hrAdmin', 'put', `/time/setup/calendars/${ids.cal}`).send({ name: 'Bengaluru', locationId: ids.locA, optionalLimit: 1, halfDayOpenHalf: 'first' }).expect(200);
       const me = (await api('emp', 'get', '/time/me/leave').expect(200)).body;
       expect(me.holidays.calendar).toMatchObject({ optionalLimit: 1, yearlyLimit: 1, movedOn: null });
-      expect(me.holidays.list.filter((h: { chosen: boolean }) => h.chosen)).toHaveLength(2);
+      expect(me.holidays.list.filter((h: { chosen: boolean }) => h.chosen)).toHaveLength(inYear(opt) ? 2 : 0);
       expect((await api('emp', 'post', `/time/me/holidays/${ids.o3}/choose`).expect(409)).body.message).toMatch(/limit is now 1\. Remove 1 first/);
       await api('emp', 'post', `/time/me/holidays/${ids.o2}/unchoose`).expect(200);
       expect((await api('emp', 'post', `/time/me/holidays/${ids.o3}/choose`).expect(409)).body.message).toMatch(/You can choose 1 optional holiday/);

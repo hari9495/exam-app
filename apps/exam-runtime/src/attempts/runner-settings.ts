@@ -8,6 +8,9 @@ export const RUNNER_SETTINGS = {
   'asmt.time_credit_cap': { values: ['0', '5', '10', '15', '20', '30'], default: '10' },
   // AS-3 (answer 2013): months an earlier result may be used again (0: never).
   'asmt.result_reuse_months': { values: ['0', '3', '6', '12'], default: '6' },
+  // Proctoring part 4: slot changes a candidate may make, and until how many hours before the slot.
+  'asmt.slot_changes': { values: ['0', '1', '2', '3'], default: '2' },
+  'asmt.slot_change_hours': { values: ['0', '12', '24', '48', '72'], default: '24' },
 } as const;
 export type RunnerSettingKey = keyof typeof RUNNER_SETTINGS;
 

@@ -62,36 +62,35 @@ export default function YxHiringCareersPage() {
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
 
   return (
-    <>
-      <PageBuilder
-        // The preview's header shows the group's main company (the first legal entity), else the sign-in name.
-        value={{ ...config, companyName: entities.data?.entities[0]?.name ?? organizationSlug ?? config.companyName }}
-        onChange={(c) => {
-          setConfig(c);
-          setDirty(true);
-        }}
-        jobs={listed.map((j) => kitJob({ slug: j.slug ?? null, applyToken: j.id, title: j.title, location: j.location, employmentType: j.employmentType ?? null, department: j.department, salaryMin: null, salaryMax: null, salaryCurrency: null, postedAt: j.publishedAt ?? j.createdAt }))}
-        status={s.enabled && !dirty ? 'published' : 'draft'}
-        publishing={busy === 'publish'}
-        onPublish={() => void save(true, 'publish', 'Careers page published')}
-        onPreview={() => window.open(`/yx/careers/${organizationSlug ?? ''}`, '_blank', 'noopener')}
-        site={{
-          publicUrl: `${origin}/yx/careers/${organizationSlug ?? ''}`,
-          bannerUrl: s.bannerUrl,
-          onUploadBanner: async (file) => {
-            await banner.mutateAsync(file);
-            toast.toast({ tone: 'success', title: 'Photo uploaded' });
-          },
-          assistantEnabled: s.assistantEnabled,
-          onAssistantChange: (on) =>
-            void update
-              .mutateAsync({ enabled: s.enabled, assistantEnabled: on })
-              .then(() => toast.toast({ tone: 'success', title: on ? 'Careers assistant is on' : 'Careers assistant is off' }))
-              .catch((e: Error) => toast.toast({ tone: 'error', title: 'Not saved', description: e.message })),
-          onUnpublish: () => void save(false, 'offline', 'Careers page is offline'),
-          unpublishing: busy === 'offline',
-        }}
-      />
+    <PageBuilder
+      // The preview's header shows the group's main company (the first legal entity), else the sign-in name.
+      value={{ ...config, companyName: entities.data?.entities[0]?.name ?? organizationSlug ?? config.companyName }}
+      onChange={(c) => {
+        setConfig(c);
+        setDirty(true);
+      }}
+      jobs={listed.map((j) => kitJob({ slug: j.slug ?? null, applyToken: j.id, title: j.title, location: j.location, employmentType: j.employmentType ?? null, department: j.department, salaryMin: null, salaryMax: null, salaryCurrency: null, postedAt: j.publishedAt ?? j.createdAt }))}
+      status={s.enabled && !dirty ? 'published' : 'draft'}
+      publishing={busy === 'publish'}
+      onPublish={() => void save(true, 'publish', 'Careers page published')}
+      onPreview={() => window.open(`/yx/careers/${organizationSlug ?? ''}`, '_blank', 'noopener')}
+      site={{
+        publicUrl: `${origin}/yx/careers/${organizationSlug ?? ''}`,
+        bannerUrl: s.bannerUrl,
+        onUploadBanner: async (file) => {
+          await banner.mutateAsync(file);
+          toast.toast({ tone: 'success', title: 'Photo uploaded' });
+        },
+        assistantEnabled: s.assistantEnabled,
+        onAssistantChange: (on) =>
+          void update
+            .mutateAsync({ enabled: s.enabled, assistantEnabled: on })
+            .then(() => toast.toast({ tone: 'success', title: on ? 'Careers assistant is on' : 'Careers assistant is off' }))
+            .catch((e: Error) => toast.toast({ tone: 'error', title: 'Not saved', description: e.message })),
+        onUnpublish: () => void save(false, 'offline', 'Careers page is offline'),
+        unpublishing: busy === 'offline',
+      }}
+    >
       <CareersCompanyPages
         entities={(entities.data?.entities ?? []).map((e) => {
           const page = entities.data?.pages.find((x) => x.legalEntityId === e.id);
@@ -113,6 +112,6 @@ export default function YxHiringCareersPage() {
           toast.toast({ tone: 'success', title: 'Notice published' });
         }}
       />
-    </>
+    </PageBuilder>
   );
 }

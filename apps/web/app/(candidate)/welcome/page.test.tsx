@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRouter } from 'next/navigation';
-import { useAskForHelp, useAttemptQuery, useBeginPhoneCheckin, useCandidateHelp, useFaceEnrolment, usePhoneCheckin, useReuseOffer, useStartAttempt, type PhoneCheckinStatus } from '../../../lib/hooks/useAttempt';
+import { useAskForHelp, useAttemptQuery, useBeginPhoneCheckin, useCandidateHelp, useFaceEnrolment, usePhoneCheckin, useReuseOffer, useSlots, useStartAttempt, type PhoneCheckinStatus } from '../../../lib/hooks/useAttempt';
 import { useCandidateAuth } from '../../../lib/candidate-auth-context';
 import CandidateWelcomePage from './page';
 
@@ -11,6 +11,9 @@ jest.mock('../../../lib/hooks/useAttempt', () => ({
   useStartAttempt: jest.fn(),
   useFaceEnrolment: jest.fn(),
   useReuseOffer: jest.fn(),
+  // Proctoring part 4: no slots by default.
+  useSlots: jest.fn(() => ({ data: { uses: false, booked: null, slots: [], changesLeft: 0, maxChanges: 2, cutoffHours: 24 } })),
+  waitsForSlot: jest.requireActual('../../../lib/hooks/useAttempt').waitsForSlot,
   // AS-4b: help before the test (none asked by default).
   useCandidateHelp: jest.fn(() => ({ data: { request: null, approved: [], extraTimePercent: 0 } })),
   useAskForHelp: jest.fn(() => ({ mutateAsync: jest.fn() })),
@@ -114,6 +117,7 @@ describe('CandidateWelcomePage', () => {
     (useCandidateHelp as jest.Mock).mockReturnValue({ data: { request: null, approved: [], extraTimePercent: 0 } });
     (useAskForHelp as jest.Mock).mockReturnValue({ mutateAsync: jest.fn() });
     (useReuseOffer as jest.Mock).mockReturnValue({ data: { offer: null, reused: null } });
+    (useSlots as jest.Mock).mockReturnValue({ data: { uses: false, booked: null, slots: [], changesLeft: 0, maxChanges: 2, cutoffHours: 24 } });
     window.history.replaceState(null, '', '/welcome');
   });
 
@@ -135,6 +139,27 @@ describe('CandidateWelcomePage', () => {
     (useReuseOffer as jest.Mock).mockReturnValue({ data: { offer: null, reused: { takenAt: '2026-06-12T00:00:00Z' } } });
     render(<CandidateWelcomePage />);
     await waitFor(() => expect(push).toHaveBeenCalledWith('/reuse'));
+  });
+
+  // Proctoring part 4 (PRC-21): a test with slots is booked on My tests and started in the booked slot.
+  it('sends a candidate who still has to book, or whose slot has not started, to My tests; negative: not in the slot', async () => {
+    (useAttemptQuery as jest.Mock).mockReturnValue({ data: { candidateName: 'Ada', exam: { title: 'Java', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] }, isLoading: false });
+    (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
+    const base = { uses: true, slots: [], changesLeft: 2, maxChanges: 2, cutoffHours: 24 };
+    (useSlots as jest.Mock).mockReturnValue({ data: { ...base, booked: null } });
+    const r1 = render(<CandidateWelcomePage />);
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/my-tests'));
+    r1.unmount();
+    push.mockClear();
+    (useSlots as jest.Mock).mockReturnValue({ data: { ...base, booked: { slotId: 's1', startsAt: '2099-01-01T04:30:00Z', endsAt: '2099-01-01T06:00:00Z', place: null } } });
+    const r2 = render(<CandidateWelcomePage />);
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/my-tests'));
+    r2.unmount();
+    push.mockClear();
+    (useSlots as jest.Mock).mockReturnValue({ data: { ...base, booked: { slotId: 's1', startsAt: '2020-01-01T04:30:00Z', endsAt: '2099-01-01T06:00:00Z', place: null } } });
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    expect(push).not.toHaveBeenCalledWith('/my-tests');
   });
 
   it('shows what is recorded before start (designed consent), then the title, duration and instructions', async () => {

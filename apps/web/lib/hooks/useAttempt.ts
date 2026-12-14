@@ -6,7 +6,7 @@ import { useToast } from '../../components/ui';
 import { isRetryableError, withRetry } from '../retry';
 import { reportClientError } from '../client-error-reporter';
 import { enqueue, loadQueue, saveQueue, settle, type AnswerQueue } from '../answer-queue';
-import type { CandidateBrand, LiveMyTest, LiveReuseOffer } from '@yukthix/ui/assessments';
+import type { CandidateBrand, LiveBooking, LiveMyTest, LiveReuseOffer } from '@yukthix/ui/assessments';
 import { AttemptCurrent, ProctoringEventType, AnswerTelemetry, AnswerFile } from '../types';
 
 const ANSWER_DEBOUNCE_MS = 800;
@@ -503,6 +503,30 @@ export function useMyTests() {
 }
 
 // AS-3 (PRC-32): an earlier result on the same test this invitation may use, or the one it already uses.
+/** Proctoring part 4 (PRC-21): the test's slots and this invitation's booking (GET /attempt/slots). */
+export type CandidateSlots = Omit<LiveBooking, 'onBook'> & { uses: boolean };
+
+export function useSlots() {
+  const { accessToken } = useCandidateAuth();
+  return useQuery<CandidateSlots>({
+    queryKey: ['attempt', 'slots', accessToken],
+    queryFn: () => candidateApiFetch('/attempt/slots', {}, accessToken ?? undefined),
+    enabled: Boolean(accessToken),
+  });
+}
+
+export function useBookSlot() {
+  const { accessToken } = useCandidateAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (slotId: string) => candidateApiFetch('/attempt/slots/book', { method: 'POST', body: JSON.stringify({ slotId }) }, accessToken ?? undefined) as Promise<CandidateSlots>,
+    onSuccess: (slots) => queryClient.setQueryData(['attempt', 'slots', accessToken], slots),
+  });
+}
+
+/** Still to book, or the booked slot has not started: the candidate waits on My tests. */
+export const waitsForSlot = (s: CandidateSlots | undefined, now = Date.now()) => Boolean(s?.uses && (!s.booked || now < Date.parse(s.booked.startsAt)));
+
 export function useReuseOffer() {
   const { accessToken } = useCandidateAuth();
   return useQuery<LiveReuseOffer>({

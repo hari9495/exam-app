@@ -8,7 +8,7 @@ import { ScopeUser, buildViewer, tenantWide } from '../access/scope';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AnnouncementsService } from './announcements.service';
 import { ownGroupIds } from '../user-groups/group-rules';
-import { ActionPlanDto, AnswersDto, SurveyDto, type SurveyQuestionDto } from './dto';
+import { ActionPlanDto, AnswersDto, AudienceDto, SurveyDto, type SurveyQuestionDto } from './dto';
 import { enpsOf, favourable, STARTER_QUESTIONS, type QuestionKind } from './engage-rules';
 import { addMonths } from '../learning/learning-rules';
 
@@ -69,6 +69,11 @@ export class SurveysService {
       // T2-G 42: the company's groups.
       groups: await tx.userGroup.findMany({ where: { organizationId: c.organizationId }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     }));
+  }
+
+  /** ENG-04: the audience's size today, counted the way launch invites it. */
+  reach(ctx: TenantContext, dto: AudienceDto) {
+    return this.announcements.reach(ctx, dto);
   }
 
   list(ctx: TenantContext) {

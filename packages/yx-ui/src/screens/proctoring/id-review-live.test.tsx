@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { IdReviewQueueScreen } from './live';
-import type { LiveIdReview, LiveIdReviewItem } from './id-review-live';
+import { waiting, type LiveIdReview, type LiveIdReviewItem } from './id-review-live';
 
 const wrap = (ui: React.ReactElement) => render(<ToastProvider>{ui}</ToastProvider>);
 const ITEM: LiveIdReviewItem = { id: 'r1', candidate: 'Sanjay Chatterjee', test: 'Java L2', reason: 'Asked for a manual identity check', since: '2026-12-09T05:30:00.000Z', status: 'pending' };
@@ -102,5 +102,16 @@ describe('PRC-24 ID review queue (live, part 3)', () => {
     r.unmount();
     wrap(<IdReviewQueueScreen live={live({ state: 'error' })} />);
     expect(screen.getByText("We couldn't load the ID review queue.")).toBeTruthy();
+  });
+});
+
+describe('waiting time (as the design)', () => {
+  const now = Date.parse('2026-12-10T10:00:00Z');
+  it('minutes, hours, days; never negative', () => {
+    expect(waiting('2026-12-10T09:54:00Z', now)).toBe('6 min');
+    expect(waiting('2026-12-10T07:00:00Z', now)).toBe('3 h');
+    expect(waiting('2026-12-09T09:00:00Z', now)).toBe('1 day');
+    expect(waiting('2026-12-07T09:00:00Z', now)).toBe('3 days');
+    expect(waiting('2026-12-10T10:05:00Z', now)).toBe('0 min');
   });
 });

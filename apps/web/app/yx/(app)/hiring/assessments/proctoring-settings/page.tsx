@@ -30,7 +30,7 @@ export default function YxProctoringSettingsPage() {
   return (
     <ProctoringSettingsScreen
       live={{
-        state: state === 'ready' ? 'ready' : state === 'loading' ? 'loading' : 'error',
+        state,
         onRetry: () => void settings.refetch(),
         values,
         defs,
