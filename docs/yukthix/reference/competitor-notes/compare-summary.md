@@ -1442,3 +1442,8 @@ Design note: `proctoring-design.md` (docs/yukthix-portals-design). 10 answers we
 3291. Performance E5: AI writing help for self reviews, feedback and goal suggestions, off by default. (14 Dec 2026)
 3292. Performance E6: Slack and Teams notifications through the existing connected apps first; a full bot later. (14 Dec 2026)
 3293. Performance E7: goal progress by CSV import first; Jira and Sheets connectors with the integrations work. (14 Dec 2026)
+3294. Help desk E1: at a workplace with 20+ workers every grievance goes to the Grievance Redressal Committee (IR Code s.4) unless HR marks the person 'not a worker'; setting grc.worker_rule, default everyone. Committee make-up checks (equal sides, rotating chair, max 10, women in proportion) to be built per M08 C1. (14 Dec 2026)
+3295. Help desk E2: company setting 'vigil mechanism under s.177', off by default; when on, the fraud/ethics form offers 'send straight to the audit committee chair'; the outside portal (3178) lets the chair and POSH external member in without a staff login. (14 Dec 2026)
+3296. Help desk E3: closed tickets kept 36 months then text and files removed unless legal hold (HR setting 12-96 months); speak-up and POSH cases keep 8 years (M08 Q7), to be built. (14 Dec 2026)
+3297. Help desk E4: a person's own named speak-up reports and messages go in their data-access pack, never committee notes or the other side's words; only after the lawyer answers 3171. (14 Dec 2026)
+3298. Help desk E5: AI help for agents (suggested reply, summary, suggested category), never on sensitive/private tickets; setting desk.ai.agent_help, default off. Also on the build list: Ask YukthiX reads the desk's own help articles (M08 s.3), article/desk visibility by group or entity, ticket API. (14 Dec 2026)
