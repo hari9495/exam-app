@@ -171,3 +171,22 @@ Count: 59 rows. Yes 23, Partial 20, No 16.
 - Approve own trips option: we always block self-approval; keep it that way.
 - Expense anomaly and forecast AI: wait until there is real customer data.
 - Custom domain and branding for the expense app: one app, branded already at company level.
+
+# Working screens (15 Dec 2026, founder OK'd create-and-delete; a Rs.1 test expense and test report were made and deleted, never submitted or approved)
+- **Admin view**: dashboard (spend by month, totals for expenses, advances, reimbursements, trips; pending trips, reports for approval and reimbursement, unreported advances). Trips, reports and advances approval lists; record an offline advance; **batch payments** (reimburse many reports at once); corporate cards (bulk connect, auto-import statements, auto-match to expenses); **budgets** per category, cost centre, department or user, alert at a threshold, **block when the limit is reached**; analytics with 31 ready reports (expense details, unsubmitted expenses, by category / user / department / project / merchant / customer / attendee / currency, mileage, policy violations, report approval time, reimbursement details, awaiting reimbursement, liability summary, advances by user, trip reports, tax summary, card reconciliation, budget vs actuals, activity log, active users), favourites, shared and scheduled reports.
+- **Employee view**: add expense (attach up to 5 receipts of 10 MB, autoscan), **bulk add expenses**, from cards; fields: report, date, merchant, category, amount, **itemize** (split one bill into categories), claim reimbursement tick, GST tax type (domestic, import, not applicable), goods or service, **place of supply**, description, project, invoice number. A **future date warns** but does not block. A category tied to a balance-sheet account is refused ("paid through and expense account cannot be the same"). Expense menu: split, clone, delete.
+- **Report**: name, business purpose, duration, project, trip; **warning-level violations** shown on the report (e.g. expense date outside the report's dates); totals with non-reimbursable and advance applied. Submit asks the submitter to **pick an approver** (plus Cc); when an admin picks themself the button becomes **Approve** (self-approval). Not submitted: it would have approved a real report in a company linked to Zoho Books. Report delete is permanent; its expenses go back to unreported.
+- **My settings**: submits to, policies, own bank account, **delegate** (create, submit and approve for me), **out-of-office approver**.
+
+## Code check (15 Dec 2026)
+| Zoho item | YukthiX | Evidence |
+|---|---|---|
+| Future-date warning | Yes | expenses/claims.service.ts |
+| Batch reimbursement | Yes | claims.service.ts batch, payments.service.ts |
+| Cards import and match | Yes | cards.service.ts, card-statement.ts |
+| Approval delegation / out of office | Yes | workflow/approvals-engine.service.ts |
+| Ready-made expense reports | Yes | expenses/reports.service.ts |
+| Self-approval | Skipped earlier (3303) |
+| **Spend budgets by category / department / person, warn or block** | **No** | budget only on trips (travel.ts, trips.service.ts) |
+| **Itemize one bill across categories** | **No** | split only for card statement lines |
+| **Bulk add several spends in one grid** | **No** | no match |
