@@ -160,8 +160,9 @@ describe('Time and leave batch 1', () => {
       expect((await api('adminB', 'get', '/time/setup').expect(200)).body.types).toEqual([]);
 
       ids.policy = (await api('hrAdmin', 'post', '/time/setup/policies').send({ name: 'Karnataka staff' }).expect(201)).body.id;
-      // Below the Karnataka floor (EL 18, CL 12, SL 12): accepted, and the floor is applied when crediting (P07).
-      await api('hrAdmin', 'post', `/time/setup/policies/${ids.policy}/versions`).send({ validFrom: '2026-01-01', lines: [{ leaveTypeId: ids.EL, annualDays: 12, frequency: 'monthly', proRata: true, rounding: 0.5, carryForwardMax: 10 }, { leaveTypeId: ids.CL, annualDays: 6, frequency: 'yearly', proRata: false, rounding: 0.5, carryForwardMax: 0 }, { leaveTypeId: ids.SL, annualDays: 12, frequency: 'yearly', proRata: false, rounding: 0.5, carryForwardMax: 0 }] }).expect(201);
+      // Below the Karnataka floor (sick 12 a year; the KSCE Act gives no casual leave, checked 14 Dec 2026): accepted, and
+      // the floor is applied when crediting (P07).
+      await api('hrAdmin', 'post', `/time/setup/policies/${ids.policy}/versions`).send({ validFrom: '2026-01-01', lines: [{ leaveTypeId: ids.EL, annualDays: 12, frequency: 'monthly', proRata: true, rounding: 0.5, carryForwardMax: 10 }, { leaveTypeId: ids.CL, annualDays: 6, frequency: 'yearly', proRata: false, rounding: 0.5, carryForwardMax: 0 }, { leaveTypeId: ids.SL, annualDays: 6, frequency: 'yearly', proRata: false, rounding: 0.5, carryForwardMax: 0 }] }).expect(201);
       await api('hrAdmin', 'post', `/time/setup/policies/${ids.policy}/versions`).send({ validFrom: '2026-02-01', lines: [{ leaveTypeId: randomUUID(), annualDays: 1, frequency: 'monthly', proRata: true, rounding: 0.5, carryForwardMax: null }] }).expect(400);
       await api('hrAdmin', 'post', `/time/setup/policies/${ids.policy}/assign`).send({ scopeType: 'legal_entity', scopeId: ids.entityA, validFrom: '2026-01-01' }).expect(201);
       await api('hrAdmin', 'post', `/time/setup/policies/${ids.policy}/assign`).send({ scopeType: 'legal_entity', scopeId: ids.entityB, validFrom: '2026-01-01' }).expect(404);
@@ -174,15 +175,19 @@ describe('Time and leave batch 1', () => {
       // The same rule for the last month (set-up only adds future rows; the test needs past days evaluated alike).
       await inA((tx) => tx.locationAttendanceRule.create({ data: { organizationId: org.A.id, locationId: ids.locA, validFrom: new Date(`${d(-30)}T00:00:00Z`), shiftStart: 570, shiftEnd: 1110, weeklyOffs: [{ weekday: offWeekday }] } }));
       const setup = (await api('hrAdmin', 'get', '/time/setup').expect(200)).body;
-      expect(setup.statutory.map((s: { jurisdiction: string }) => s.jurisdiction)).toEqual(expect.arrayContaining(['IN-KA', 'IN-TN']));
+      // Leave job step 2: only the states the company has a location in (Karnataka), with the date the figures were checked.
+      expect(setup.statutory.map((s: { jurisdiction: string }) => s.jurisdiction)).toEqual(['IN-KA']);
+      expect(setup.statutory[0]).toMatchObject({ version: '2026-v1', lastCheckedOn: '2026-12-14', values: { carry: { earned: 45 } } });
     });
 
     it('accruals follow the policy with the state floor, idempotently; HR adjusts with a reason, never their own', async () => {
       const first = await leave.accrue(org.A.id);
       expect(first).toBeGreaterThan(0);
       expect(await leave.accrue(org.A.id)).toBe(0);
-      // Karnataka CL floor 12 a year (the policy said 6), credited once a year in full (proRata off).
-      expect((await balance('emp', 'CL')).balance).toBe(12);
+      // Karnataka sick leave floor 12 a year (the policy said 6), credited once a year in full (proRata off); casual leave
+      // has no Karnataka floor, so it stays the policy's 6.
+      expect((await balance('emp', 'SL')).balance).toBe(12);
+      expect((await balance('emp', 'CL')).balance).toBe(6);
       await api('emp', 'post', `/time/people/${ids.empEmp}/adjust`).send({ leaveTypeId: ids.EL, days: 5, reason: 'Try' }).expect(403);
       await api('hrAdmin', 'post', `/time/people/${ids.empEmp}/adjust`).send({ leaveTypeId: ids.EL, days: 10, reason: '' }).expect(400);
       await api('hrAdmin', 'post', `/time/people/${ids.hrEmp}/adjust`).send({ leaveTypeId: ids.EL, days: 10, reason: 'Opening balance' }).expect(403);

@@ -6277,6 +6277,8 @@ model StatutoryRuleSet {
   reviewNote      String?   @map("review_note") @db.VarChar(500)
   reviewNoteBy    String?   @map("review_note_by") @db.Uuid
   reviewNoteAt    DateTime? @map("review_note_at") @db.Timestamptz(3)
+  /// Leave job step 2: when we last checked the figures against the official text.
+  lastCheckedOn   DateTime? @map("last_checked_on") @db.Date
 
   @@map("statutory_rule_sets")
 }

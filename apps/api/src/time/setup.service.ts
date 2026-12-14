@@ -75,7 +75,8 @@ export class TimeSetupService {
         tx.location.findMany({ where: { organizationId: org, archivedAt: null }, orderBy: { name: 'asc' } }),
         tx.locationAttendanceRule.findMany({ where: { organizationId: org }, orderBy: { validFrom: 'desc' } }),
         // HLP-14 answer 131: the factory leave table too, when one of the company's locations is a registered factory.
-        tx.location.count({ where: { organizationId: org, archivedAt: null, registeredFactory: true } }).then((n) => tx.statutoryRuleSet.findMany({ where: { statute: { in: n ? ['IN.SE', 'IN.FACTORIES.LEAVE'] : ['IN.SE'] }, status: 'published', OR: [{ validTo: null }, { validTo: { gte: new Date() } }] }, orderBy: [{ statute: 'asc' }, { jurisdiction: 'asc' }] })),
+        // Leave job step 2: only the states the company has a location in (the table now holds every state and UT).
+        tx.location.findMany({ where: { organizationId: org, archivedAt: null }, select: { state: true, registeredFactory: true } }).then((ls) => tx.statutoryRuleSet.findMany({ where: { status: 'published', validFrom: { lte: new Date() }, OR: [{ validTo: null }, { validTo: { gte: new Date() } }], AND: [{ OR: [{ statute: 'IN.SE', jurisdiction: { in: ls.map((l) => l.state) } }, ...(ls.some((l) => l.registeredFactory) ? [{ statute: 'IN.FACTORIES.LEAVE' }] : [])] }] }, orderBy: [{ statute: 'asc' }, { jurisdiction: 'asc' }, { validFrom: 'desc' }] })),
         tx.legalEntity.findMany({ where: { organizationId: org, archivedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
       ]);
       const scopeName = await this.scopeNames(tx, org, assignments.map((a) => ({ type: a.scopeType, id: a.scopeId })));
@@ -182,7 +183,8 @@ export class TimeSetupService {
             }),
           ),
         ),
-        statutory: statutory.map((s) => ({ statute: s.statute, jurisdiction: s.jurisdiction, version: s.version, validFrom: dateOf(s.validFrom), values: s.values, source: s.source, verify: s.verify })),
+        // Ordered newest first per statute and state: only the row in force today (older published rows stay for history).
+        statutory: statutory.filter((s, i, all) => all.findIndex((x) => x.statute === s.statute && x.jurisdiction === s.jurisdiction) === i).map((s) => ({ statute: s.statute, jurisdiction: s.jurisdiction, version: s.version, validFrom: dateOf(s.validFrom), values: s.values, source: s.source, verify: s.verify, lastCheckedOn: s.lastCheckedOn ? dateOf(s.lastCheckedOn) : null })),
       };
     });
   }

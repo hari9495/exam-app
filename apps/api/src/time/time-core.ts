@@ -375,17 +375,27 @@ export async function policyOn(tx: Tx, c: CompanyContext, f: Facts, on: string):
  * same way: its floors join the state's and the higher carry-forward minimum per kind wins. `rules` names each rule set
  * used ("IN.SE IN-KA 1961-v1"), so a minimum always says where it came from.
  */
-export async function statutoryOn(tx: Tx, state: string, on: string, factory = false): Promise<{ floors: Floor[]; carry: Record<string, number>; source: string | null; verify: boolean; rules: string[] }> {
+export async function statutoryOn(tx: Tx, state: string, on: string, factory = false, locationId?: string): Promise<{ floors: Floor[]; carry: Record<string, number>; source: string | null; verify: boolean; rules: string[]; minWorkers: number | null; lastCheckedOn: string | null; belowThreshold: boolean }> {
   const valid = { validFrom: { lte: asDate(on) }, OR: [{ validTo: null }, { validTo: { gte: asDate(on) } }], status: 'published' };
   const rs = await tx.statutoryRuleSet.findFirst({ where: { statute: 'IN.SE', jurisdiction: state, ...valid }, orderBy: { validFrom: 'desc' } });
-  const v = (rs?.values ?? {}) as { floors?: Floor[]; carry?: Record<string, number> };
-  const out = { floors: v.floors ?? [], carry: { ...(v.carry ?? {}) }, source: rs?.source ?? null, verify: rs?.verify ?? false, rules: rs ? [`IN.SE ${state} ${rs.version}`] : [] };
+  const v = (rs?.values ?? {}) as { floors?: Floor[]; carry?: Record<string, number>; minWorkers?: number };
+  // Leave job step 2: many state Acts now apply only from 20 (some 10) workers; below that the state floors do not apply.
+  const minWorkers = v.minWorkers ?? null;
+  const belowThreshold = minWorkers !== null && locationId !== undefined && (await workersAt(tx, locationId, on)) < minWorkers;
+  const out = { floors: belowThreshold ? [] : (v.floors ?? []), carry: belowThreshold ? {} : { ...(v.carry ?? {}) }, source: rs?.source ?? null, verify: rs?.verify ?? false, rules: rs && !belowThreshold ? [`IN.SE ${state} ${rs.version}`] : [], minWorkers, lastCheckedOn: rs?.lastCheckedOn ? rs.lastCheckedOn.toISOString().slice(0, 10) : null, belowThreshold };
   if (!factory) return out;
   const fx = await tx.statutoryRuleSet.findFirst({ where: { statute: 'IN.FACTORIES.LEAVE', jurisdiction: 'IN', ...valid }, orderBy: { validFrom: 'desc' } });
   if (!fx) return out;
   const fv = (fx.values ?? {}) as { floors?: Floor[]; carry?: Record<string, number> };
   for (const [k, n] of Object.entries(fv.carry ?? {})) out.carry[k] = Math.max(out.carry[k] ?? 0, n);
   return { ...out, floors: [...out.floors, ...(fv.floors ?? [])], verify: out.verify || fx.verify, rules: [...out.rules, `IN.FACTORIES.LEAVE IN ${fx.version}`] };
+}
+
+/** People assigned to a location on a date (the establishment's size for a state Act's worker threshold). */
+async function workersAt(tx: Tx, locationId: string, on: string): Promise<number> {
+  const d = asDate(on);
+  const rows = await tx.employeeAssignment.findMany({ where: { locationId, supersededAt: null, validFrom: { lte: d }, OR: [{ validTo: null }, { validTo: { gte: d } }] }, select: { employeeId: true }, distinct: ['employeeId'] });
+  return rows.length;
 }
 
 /** IN.LEAVE maternity values (P07, YX-LV-10): weeks per case, weeks before delivery, days worked for eligibility. */

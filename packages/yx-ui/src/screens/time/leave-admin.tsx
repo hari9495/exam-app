@@ -23,6 +23,7 @@ import { FilterBar } from '../../components/filters';
 import { EMPLOYEES, ENTITIES, LOCATIONS, entityHeadcount, locationHeadcount } from '../_kit/data';
 import { DueBadge, GeoMap, Kpis, TimePage, type TimeNav } from './time-kit';
 import { formatDate } from '../../lib/format';
+import { IN_STATES } from '../../lib/india-states';
 import { errorText, useRun } from '../org/org-kit';
 import type { BlockDateInput, BlockDates, FactoriesActCover, GeoPointInput, HolidayFeeds, HolidayRow, LeaveRules, LeaveStarter, LeaveTypeRow, LoadState, LocationRule, PolicyLine, TimeSetup, YearChangePreview, YearEndPreview } from './live/types';
 import { EL_ENCASH_MAX, EL_ENCASH_MIN_LEFT, HR_ADMIN, LEAVE_REQUESTS, TODAY, balancesFor, elEncashLeftAtYearEnd } from './time-data';
@@ -2046,7 +2047,7 @@ const KINDS = [
 const kindText = (k: string) => KINDS.find((x) => x.value === k)?.label ?? k;
 const COLOURS = ['blue', 'green', 'teal', 'purple', 'orange', 'pink', 'grey', 'red'].map((c) => ({ value: c, label: c[0].toUpperCase() + c.slice(1) }));
 const DEFAULT_RULES: LeaveRules = { sandwich: 'none', sandwichOn: 'both', sandwichHalfDays: false, halfDays: true, minDays: null, maxDays: null, noticeDays: null, noticeMode: 'block', certificateAfterDays: null, medical: false, negativeLimit: 0, encashable: false, hrApprovalAboveDays: null };
-const STATE_TEXT: Record<string, string> = { 'IN-KA': 'Karnataka', 'IN-TN': 'Tamil Nadu' };
+const STATE_TEXT: Readonly<Record<string, string>> = IN_STATES;
 const HOLIDAY_KINDS = [
   { value: 'national', label: 'National holiday' },
   { value: 'state', label: 'State holiday' },
@@ -2119,7 +2120,7 @@ function Statutory({ d }: { d: TimeSetup }) {
         const carry = s.values.carry?.earned ? `earned leave carries forward up to at least ${s.values.carry.earned} days` : '';
         return (
           <span key={`${s.statute ?? 'IN.SE'}-${s.jurisdiction}-${s.version}`}>
-            {factory ? `Registered factories (${s.statute} ${s.version})` : (STATE_TEXT[s.jurisdiction] ?? s.jurisdiction)}: {[floors.join(', '), carry].filter(Boolean).join('; ')}. {s.verify ? 'Being confirmed with our compliance partner.' : ''}{' '}
+            {factory ? `Registered factories (${s.statute} ${s.version})` : `${STATE_TEXT[s.jurisdiction] ?? s.jurisdiction}${s.values.minWorkers ? ` (from ${s.values.minWorkers} workers at a place)` : ''}`}: {[floors.join(', '), carry].filter(Boolean).join('; ') || 'no fixed days in the law'}. {s.lastCheckedOn ? `Last checked ${isoDay(s.lastCheckedOn)}. ` : ''}{s.verify ? 'Being confirmed with our compliance partner.' : ''}{' '}
           </span>
         );
       })}

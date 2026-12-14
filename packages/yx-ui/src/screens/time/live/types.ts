@@ -538,7 +538,7 @@ export interface TimeSetup {
   /** The Maternity Benefit Act values in force (P07 IN.LEAVE). */
   maternity?: { maternityWeeks: number; maternityWeeksThirdChild: number; beforeDeliveryWeeks: number; eligibilityDaysWorked: number; miscarriageWeeks?: number; tubectomyWeeks?: number };
   /** statute: IN.SE (a state's minimums) or IN.FACTORIES.LEAVE (registered factories, HLP-14 answer 131). */
-  statutory: { statute?: string; jurisdiction: string; version: string; validFrom: string; values: { floors?: { kinds: string[]; days: number }[]; carry?: Record<string, number> }; source: string; verify: boolean }[];
+  statutory: { statute?: string; jurisdiction: string; version: string; validFrom: string; values: { floors?: { kinds: string[]; days: number }[]; carry?: Record<string, number>; minWorkers?: number }; source: string; verify: boolean; lastCheckedOn?: string | null }[];
 }
 
 export interface YearEndPreview {
