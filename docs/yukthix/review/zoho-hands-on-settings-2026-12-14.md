@@ -308,3 +308,30 @@ Count: 4 Yes, 9 Partial, 0 No (13 rows).
 - Field-level permissions on leave / attendance / travel request forms: these forms hold few fields and record access already limits who sees them; field access on people data covers the sensitive fields.
 - IP / geo rules per module (e.g. Files only): the company sign-in IP allow-lists and check-in geofence already cover the real risk; per-module rules add setup most Indian SMEs will not use (see D-069, 3225).
 - Shift rotation, comp-off scheduler, workflow + blueprint builder and onboarding survey templates: already built (Yes rows); webhook steps in workflows are already planned.
+
+# Part 5: Performance service (14 Dec 2026, after the account owner pressed "Getting started")
+View only. Nothing saved; no appraisal cycle created (stopped at the "Create" step).
+
+## Configuration
+- **Primary methods**: KRA, Goals, KRA and Goals (independent), or **KRA vs Goals (goals linked under KRAs)**; plus feedback, skill set, competency, summary questionnaire with a final rating.
+- **KRA**: who can view / add / tag-edit / delete (employee for self, reporting-to); approval when an employee adds or tags a KRA; **weights** with limits (tagged KRAs must not exceed 100 % or must equal 100 %), a weight range, sort by weight.
+- **Goals**: SMART; extra access through employee look-up fields; weights; **archiving** (own goals only or all).
+- **Feedback**: to anyone in the department or the whole organisation; **peer-to-peer** (not to people higher up) or **360** (including managers); **anonymous feedback**; categories (positive, negative, training, observation, reward); **request feedback** from anyone.
+- **Skill set**: permissions (view / tag / upgrade / delete for self, manager, department head); approval for tagging and level upgrades; **mandatory document and reason for a level upgrade**; **skill matrix** with who can see it; skill levels 1–4 with colours; weights; **potential** derived from skills and levels, bands feed the **nine-box matrix**.
+- Competency weights (not over 100 %). Salary link to the compensation service.
+- **Appraisal templates**: yearly with hike (self + manager; goals, KRA, review questions; reviewer 1 level of reporting-to; stars with one decimal; hike appraiser = reporting manager; hike approval off), yearly with self and multi-rater, yearly with self and review.
+- **Appraisal review**: order of sections; **employee feedback on the appraisal experience** with **automatic reopen** on conditions; hike as % or amount; multi-rater types (with "disable decline rating"); **normalisation** with mandatory reason and **an option for the employee to decline the normalised result**; restrictions: hide self-review from the reviewer until published, **final reviewer can close the review early**, reviewers can't also be multi-raters, **exclude people on notice or probation**, hide multi-rater status from employees, supporting documents when rating goals, module ratings in mail merge; **appraisal cycle built from continuous-review scores**.
+- **Integration**: LMS courses in the appraisal cycle (reviewer can suggest courses); **attendance and leave figures shown on the review page**.
+- **Continuous review**: monthly (or other) cadence on goals (incl. pending ones), KRA, competency, questions; review window day X to Y; self review first; reviewers by reporting level; guideline document; notifications; applicability and exemptions; exclude notice/probation; rating 0–5 numbers with comments; who shares results.
+- Reports: admins-only export; extra employee fields in exports; **nine-box category names editable**.
+- **Rename terms** (KRA, goals, multi-rater → "360 degree", hike...). **E-signature for appraisal letters**.
+
+## Extend service, automation, permissions
+- Forms: self appraisal, performance appraisal, goals, multi-rater review (custom fields, custom buttons).
+- System notifications for self appraisal (start, submitted, end reminder), appraisal (start, **one digest email per reviewer listing all appraisees**, end reminder, final review done, published, **reviewer changed**), skills (assigned, upgraded, to employee and manager), feedback (requested, received), goals (assigned, completed).
+- **Performance administrators** limited to chosen admins; custom admins; access by look-up fields; **normalisation managers**; **only selected admins can delete appraisal cycles**.
+- Record permissions per role (no data / my data / reportees / reportees + mine / all) and field permissions per role on goals.
+
+## Operations
+- Methods per designation, department, location: KRA, competency, skill set, review questions, summary.
+- Appraisal: appraisal cycles, **salary hike cycle** (separate), **review extension**; create a cycle from a template or from scratch choosing self / multi-rater / manager review and post-steps normalisation and salary hike. Import and export.
