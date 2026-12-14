@@ -429,6 +429,9 @@ describe('Batch G2 Engage', () => {
       await bad({ questions: [Q[0], { ...Q[1], id: 'enps' }] });
       await bad({ questions: [{ id: 'a', text: 'Hmm?', kind: 'slider' }] });
       await bad({ locationIds: [ids.HSRB] });
+      // ENG-04 audience size: the survey key only; another company's location is refused.
+      await api('mgr', 'post', '/engage/surveys/reach').send({ locationIds: [], departmentIds: [] }).expect(403);
+      await api('hr', 'post', '/engage/surveys/reach').send({ locationIds: [ids.HSRB], departmentIds: [] }).expect(400);
     });
 
     it('a draft changes until launch; launch invites the audience today and locks it', async () => {
@@ -436,7 +439,9 @@ describe('Batch G2 Engage', () => {
       ids.survey = s.id;
       await api('hr', 'put', `/engage/surveys/${s.id}`).send({ ...SURVEY, name: 'Pulse, this month (v2)' }).expect(200);
       await api('emp1', 'get', `/engage/my/surveys/${s.id}`).expect(404);
-      expect((await api('hr', 'post', `/engage/surveys/${s.id}/launch`).expect(201)).body.invited).toBe(7);
+      const reach = (await api('hr', 'post', '/engage/surveys/reach').send({ locationIds: SURVEY.locationIds, departmentIds: SURVEY.departmentIds }).expect(200)).body.count;
+      expect(reach).toBe(7);
+      expect((await api('hr', 'post', `/engage/surveys/${s.id}/launch`).expect(201)).body.invited).toBe(reach);
       await api('hr', 'post', `/engage/surveys/${s.id}/launch`).expect(409);
       expect((await api('hr', 'put', `/engage/surveys/${s.id}`).send({ ...SURVEY, anonymous: true, name: 'Changed' }).expect(409)).body.code).toBe('ENGAGE_SURVEY_LAUNCHED');
       expect(await inA((tx) => tx.userNotification.count({ where: { type: 'engage.survey.open', entityId: s.id } }))).toBe(7);
