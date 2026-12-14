@@ -40,7 +40,7 @@ describe('a missing PT or LWF rule stops the pay (answer 3304 a)', () => {
       expect({ st, none: noLwf(RULES, st, '2026-12-31') }).toEqual({ st, none: true });
       const rs = inForce(RULES, 'IN.LWF', [st], '2026-12-31')!;
       expect(rs.verify).toBe(true);
-      expect(rs.source.length).toBeLessThanOrEqual(500);
+      expect((rs as unknown as { source: string }).source.length).toBeLessThanOrEqual(500);
       expect((rs as unknown as { golden: GoldenCase[] }).golden.flatMap((g) => runGolden(rs, g))).toEqual([]);
     }
     for (const st of ['IN-KA', 'IN-MH', 'IN-TN', 'IN-WB', 'IN-DL']) expect({ st, none: noLwf(RULES, st, '2026-12-31') }).toEqual({ st, none: false });
