@@ -201,3 +201,26 @@ Read-only check on branch `test/yukthix-main` at 2ab8b5333 (14 Dec 2026). Nothin
 
 ## Still not opened (admin plumbing, low value for us)
 Subscriptions, copy customization, customize home page, storage, functions, variables, APIs, SMS gateway, PhoneBridge, mobile apps, marketplace, Zoho/Google/Microsoft/Zapier pages, sub-processors, EEO/OFCCP/HIPAA, email settings sub-tabs (BCC dropbox, insights, authentication, relay), action sub-tabs (tasks, field updates, webhooks, functions lists), source booster detail pages.
+
+# Third pass: working screens (15 Dec 2026, founder OK'd create-and-delete)
+- **Home dashboard**: hiring pipeline by job (screening, submissions, interview, offered, hired, rejected, archived), time-to-fill, time-to-hire, age of job, offer acceptance rate, unattended calls, upcoming and completed interviews, my actions.
+- **New job opening** (test job made, then deleted and removed from the recycle bin): title, recruiters, target date, status (in progress, waiting for approval, on hold, filled, cancelled, declined, inactive), industry, salary band, hiring pipeline, department, hiring manager, positions, job type, skills, experience, currency, address or remote, description / requirements / benefits with an AI "Assist". "Save and publish" goes to job boards, career site, both, or the **employee portal (internal jobs and referrals)**; publishing needs city, province, country, postal code and a 150-character description. Save without publishing is allowed.
+- **Job record**: pipeline counts per stage, approvals, business card, related lists (applications, sourcing summary, resume harvester, notes, attachments, interviews, shared vendors, hiring manager submissions, offer letters, to-dos, checklists, pre-screening assessment, ratings and reviews, tags). Menu: schedule interview, calendar bookings, **find matching candidates**, share to vendors, run macro, generate offer letter, mail merge, clone, print, delete (to a 60-day recycle bin).
+- **Interview form**: in-person, video (live or recorded) or log a past interview; round name (general, phone, online, level 1–4, internal), interviewers with **show availability**, candidate, job, time, location, assessment, reminder (from at time to 2 days before).
+- **Candidate form**: this company made mobile, **PAN and Aadhaar mandatory** for every candidate; not filled (no ID numbers typed), form cancelled. So no candidate, pipeline move or offer was tried.
+- **Public career site**: job list with smart filters (type, experience, industry, city, salary), search by what and where, an **AI career assistant** (find matching jobs, register to portal), job page, "I'm interested" opens the application: **resume autofill**, then name, mobile, email, **PAN, Aadhaar and passport all mandatory**, full address, skills, LinkedIn, education and experience rows, photo and resume mandatory, CAPTCHA; then an assessment step.
+- **Reports**: not available to this account (permission denied). Publishing the test job was not tried (it would go public).
+
+## Code check (15 Dec 2026)
+| Zoho item | YukthiX | Evidence |
+|---|---|---|
+| Hiring dashboard: time-to-fill, time-to-hire, offer acceptance | Yes | hiring reports (earlier pass, answers 3200s) |
+| Find matching / past candidates | Yes | hiring/rediscovery.service.ts |
+| Internal jobs and referrals | Yes | earlier decided |
+| Interviewer availability | Yes | hiring-settings (slot booking) |
+| Offer letters | Yes | hiring-dto.ts, hiring-settings.service.ts |
+| Agency / vendor sharing | Yes | hiring-dto.ts |
+| ID numbers at application | **Ours is better**: no PAN / Aadhaar / passport asked at apply (grep in hiring and candidates finds none). Zoho lets a company make them mandatory; under DPDP this is more than needed to apply. Keep ours. |
+| Career site AI assistant | Covered by Ask YukthiX scope; not separately |
+
+Nothing new worth adding from this pass.
