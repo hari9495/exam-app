@@ -46,3 +46,23 @@ Made "YX test workspace - delete me" with a typed 4-row table (department, city,
 | **Alert when a figure crosses a limit** | **No** | no metric alert in metrics, library, dashboard |
 | **Short written findings under a chart** | **No** | no narration in metrics |
 | Auto-built dashboard from a table | No, not worth it | its output here was mostly meaningless |
+
+## Third pass (15 Dec 2026): alert form, Recruit and greytHR samples
+Made "YX test workspace 2 - delete me" (one row, invented) and a chart on it, opened the alert form and cancelled without saving, then deleted the workspace (only the friend's 5 originals remain). No Payroll sample exists in Zoho's gallery; greytHR's (Indian HR and payroll) was read instead. Samples use made-up data.
+- **Alert form** (from a chart's alarm icon, not from a table or dashboard): name; conditions on a chart field or its total (operator, value; more than one condition); repeat daily / weekly / monthly on chosen days at a time (default monthly on the 1st, 09:00 IST); **"alert only if the result changed"**; actions: email, in-app, Slack, Microsoft Teams, webhook, Zoho Flow.
+- **Zoho Recruit sample** (agency-style data): dashboards Activity, Candidates, Clients, Interviews, Job openings, Users. Reports include candidates added vs hired, candidate source, hiring trend, pipelined candidates, **days to fill**, **idle job openings since last change**, job closing rate, openings on hold, time to hire, interviews by source / user / client.
+- **greytHR sample**: dashboards Workforce overview, Attrition and retention, Leave and attendance. Tiles: total, active, **on probation**, exited, attrition rate, gender ratio, average age. Reports: attrition by age and gender, by designation, **by leaving reason**, **regrettable vs non-regrettable**, **tenure at exit**, quarterly attrition, workforce stability, hiring trend, **leave utilisation**, leave by type / duration / weekday pattern, late check-in and early check-out, punctuality, monthly attendance, work-hours distribution, work-anniversary list.
+
+## Code check, third pass
+| Item | YukthiX | Evidence |
+|---|---|---|
+| Hiring funnel, time to hire, hires by source, per-job conversion | Yes | analytics/pipeline-analytics.ts |
+| Late arrivals / punctuality | Yes | metrics metric-rules time.late_days |
+| Exit reason captured | Yes, but not a report breakdown | lifecycle/exit-dto.ts reasonCode |
+| **Attrition by leaving reason** | **No** | not a metric dimension |
+| **Regrettable vs non-regrettable exits** | **No** | no flag anywhere |
+| **Length of service at exit** | **No** | not in metrics |
+| **Days to fill a job** (opened to filled) and **idle job openings** | **No** | pipeline analytics measures candidates, not jobs |
+| **Leave utilisation** (taken vs entitled) | **No** | leave.days_taken only |
+| On-probation headcount | Not a metric | probation exists in people records |
+| Alert actions to Slack / Teams / webhook | Not needed now | 3316 alerts use YukthiX notices and email |
