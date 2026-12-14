@@ -28,3 +28,245 @@ Account: a Zoho One organisation lent by the founder's friend (1 user licence; n
 ## Checked against YukthiX code
 Already have: leave extension and cancel some days (time/leave.service.ts D12), not-with types (leave.service.ts:230), min gap (:314), days per month cap (:290), hourly permission (dto.ts:277), night shift day rules, reopen window for desk.
 Not found in code: **Bradford score**, **quarter-day leave**, **hourly leave units** (only permission), **max requests per week/period**, **office-in vs remote-in day rule**, **late-night hours tracked for pay**, **auto-reopen on poor rating**, **password-protected exports**.
+
+# Part 2: deep look at every Zoho People service (view only, 14 Dec 2026 evening)
+
+## Onboarding
+- Flows switched on separately: candidate pre-onboarding (portal named by the company; welcome email link; offer acceptance), employee onboarding (flows per group), offer and appointment letters with acceptance/rejection tracking.
+- Compensation in onboarding: base currency INR, Indian number format 12,34,56,789.00, extra currencies with exchange rates.
+- Offer letter templates and appointment letter templates.
+
+## Employee Information
+- Dual reporting manager (on/off); "streams" grouping designations.
+- Employee ID rules (pattern like prefix-number-location-state), several rules, a default.
+- Employee statuses: Active, Terminated, Deceased, Resigned, Probation, Notice period (each Active or Inactive type; custom ones can be added).
+- Career history visibility by role (self / reportees).
+- Every service can be linked to HR Help Desk as a category, with a knowledge base (desktop, WorkDrive, cloud, URL).
+
+## Shifts
+- Who can view/edit shift mapping (manager, self); edit past schedules within pay period or year; see department members' shifts.
+- Shift change: reason mandatory; at least N hours before shift; approvals; notify by email/feeds.
+- Shift allowance only if at least N hours clocked.
+- Auto shift assignment from check-in time (today only, past untouched).
+- Shift patterns weekly / monthly / custom, mapped to employees for automatic scheduling.
+
+## Time Tracker (timesheets)
+- Methods: projects, clients, timesheets, job schedule (planned vs actual), billing, break.
+- Time log by total hours, start/end, or timer; reminders; IP and geo checks on timers.
+- Block logs on future / past / weekends / holidays / unpaid / paid leave; overlap allowed / blocked / warn; daily/weekly billable and non-billable caps; cap at estimated hours.
+- Timesheet: period limit (day/week/month), billable filter, exclude logs without client, no overlapping timesheets, min/max hours (alert or block); specific policies per location.
+- Overtime compliance policies from time logs (regular days, weekends, holidays, 7th consecutive day).
+- Job schedule permissions; repeat series excludes weekends/holidays/leave; publish notifications.
+- Billing: bill numbers manual/auto, taxes; pay period; include paid leave and non-billable hours in payroll data.
+
+## LMS (learning)
+- Methods: self-paced, blended (trainer-led + self), e-material manuals, learning plans; share course URL; from-address for mails.
+- 21 starter categories; grading: none / total points / pass-fail / letter grades.
+- Session feedback by all learners or attendees only, on trainer / course / learner; learner can see trainer feedback.
+- Discussions started by admin / trainer / learner; report access admin / trainer / both; extra employee fields in export.
+
+## Files
+- Employee files (payslips, IT statements) with restricted tab; **personal uploads**: employee's private locker (passport etc.) admins see only count and space; max files per employee.
+- List or folder view; team files added by department head; reportee files.
+
+## Employee Engagement
+- eNPS (0-10 single question), pulse surveys (up to 10 rating questions), engagement survey (up to 200 questions).
+
+## HR Letters and Travel (form-based services)
+- HR Letters: starter forms Address Proof, Bonafide Letter, Experience Letter; Travel: Travel Request and Travel Expense forms.
+- Every form service has: custom buttons (automated actions, third-party pushes), **web forms embeddable by iframe** with styling, link to HR Help Desk as a category, knowledge base, approvals, automation, access control.
+
+## Compensation
+- Salary tracking: CTC only, or detailed breakup with benefits, with history; round-off on/off.
+- **Re-authentication** before seeing compensation data after N minutes.
+- Hike push sanction (hikes pushed from Performance need sanction).
+- Multi-currency with exchange rates; starter salary structure (Basic 50% of salary, HRA 40% of basic, fixed/fuel/education/conveyance allowances, flexible pay yearly, PF 12% of basic).
+- Revision letter templates (mail merge limit 1000 a month); revision reasons with types (initial, hike, mid-year appraisal, promotion, adjustment; revision vs correction).
+
+## General (custom forms)
+- Exit Details form; same custom button / web form engine.
+
+## Offboarding
+- Not set up (Getting Started only): flows by applicability each with own notice period and clearance, clearances (KT, assets, approvals), exit interview templates, exit documents (experience, relieving, benefit letters), tracking with timeline.
+
+## Zia (AI assistant)
+- **Bring your own key (BYOK)**; custom instructions for how Zia presents itself and answers; access by role (admins by default), data and actions limited by the role's permissions.
+
+## Not explored
+- Performance and Offboarding need setup first; Operations and Reports pages hold employee data, so skipped. Approvals / Automation / Permissions tabs of each service not opened one by one.
+
+# Part 2b: the other tabs (Extend Service, Approvals, Automation, Permissions)
+
+## Shared engine on every service
+- Extend Service: every service is a set of forms (e.g. Leave form); companies add custom forms (from scratch or cloned), custom fields, field permissions; **custom buttons** run automated actions (update data, push to third-party apps).
+- Approvals: per form, multi-level, added by the company.
+- Automation: **Workflows** (date/time or event based: send emails, update fields), **Blueprints** (custom multi-stage HR processes), **Actions** (email alerts), **Templates** (email templates used by workflows, blueprints and buttons), **Workflow & Custom Button Logs**.
+
+## Attendance automation
+- **Absent Scheduler**: automatically notify or mark absent people who forgot to check in.
+- **Present by Default**: groups of people marked present automatically (e.g. field staff, senior staff).
+
+## Shifts automation
+- **Shift Rotation**: change the assigned shift automatically at a set frequency.
+
+## Time Tracker automation
+- Reminders to log time and submit timesheets; **Timesheet Scheduler** collects time logs into a timesheet and submits it for approval automatically. Forms: Clients, Projects, Jobs.
+
+## HR Help Desk (Preferences / Automation / Permissions)
+- Agent notifications (each can be switched, recipients all agents / current agent): new case, reopened, category changed, cancelled, assigned, deleted, comment with mentions, SLA closure reminder, escalation for pending case.
+- Requester notifications: submitted, status changed, closed, category changed, deleted, new comment.
+- Cases administrators: any admin-role user can oversee all cases.
+
+## Part 3: Zoho vs YukthiX (code check)
+
+Read-only check of branch test/yukthix-main, 14 Dec 2026. Paths: `src/...` = `apps/api/src/...`; `schema:N` = `apps/api/prisma/schema.prisma` line N; `reg:N` = `apps/api/src/org-structure/settings-registry.ts` line N. "Already decided" = answer number in `docs/yukthix/reference/competitor-notes/compare-summary.md`.
+
+| Feature | Zoho | YukthiX (Yes / Partial / No + file:line) | Already decided? |
+|---|---|---|---|
+| **Onboarding** | | | |
+| Candidate pre-onboarding portal (welcome link, forms) | Yes | Yes: Preboarding + portal session schema:8150, schema:8201; joining portal text src/documents/letters/fields.ts:316 | |
+| Offer accept / decline tracking | Yes | Yes: src/offers/offer-builder.service.ts:64-65; counts src/analytics/pipeline-analytics.service.ts:59 | |
+| Onboarding flows per group | Yes | Yes: JourneyTemplate by entity / location / department / employment type schema:8058 | |
+| Offer and appointment letter templates | Yes | Yes: offer from Letters template src/documents/letters/letters.service.ts:639; appointment src/documents/letters/fields.ts:289 | |
+| INR base, Indian number format | Yes | Yes: packages/yx-ui/src/lib/format.ts:26 (en-IN) | |
+| Extra pay currencies with exchange rates | Yes | Partial: Compensation has a currency schema:3402, but salary revision writes INR only src/payroll/structures.service.ts:421; FX rates only for expenses schema:10975 | |
+| **Employee Information** | | | |
+| Dual reporting manager | Yes | Yes: dotted-line manager schema:3371, view access src/access/scope.ts:105 | |
+| Streams grouping designations | Yes | Yes: Designation.jobFamily schema:3089 | |
+| Employee ID rules (pattern, several rules) | Yes | Partial: one prefix per legal entity + next number src/employee-history/employee-history.service.ts:1680; uniqueness scope reg:238; no location/state pattern, no several rules | |
+| Employee statuses incl. custom ones | Yes | Partial: probation / confirmed / notice / exit types incl. death src/people/workforce.service.ts:234, src/lifecycle/exit-rules.ts:7; no custom statuses | 3247 (Pause status) |
+| Career history visibility by role | Yes | Yes: self and managers for the periods they managed src/employee-history/employee-history.controller.ts:22 | |
+| Each service linked to Help Desk category + knowledge base | Yes | Partial: desk categories and KB exist schema:4267, schema:5297; custom request types raise desk requests schema:5867 (effects); no per-module link setting | |
+| **Shifts** | | | |
+| Who sees / edits shift mapping; see team shifts | Yes | Yes: roster.manage key, `roster.staff_see_team` (off) reg:723, src/time/roster.service.ts:670 | |
+| Edit past schedules only while period open | Yes | Yes: locked attendance dates block roster edits src/time/roster.service.ts:337 | |
+| Shift change: reason, notice hours, approval | Yes | Yes: swap request with reason + workflow schema:6917; `roster.change_notice_hours` reg:732 | |
+| Shift allowance only if N hours clocked | Yes | Partial: night-shift days (present / half day) go to payroll src/time/attendance-ops.service.ts:447, src/time/periods.service.ts:732; no minimum-hours rule, no general shift allowance | |
+| Auto shift assignment from check-in time | Yes | No | |
+| Shift patterns weekly / monthly / custom | Yes | Yes: patterns `weekly` or `cycle` src/time/dto.ts:706, schema:6870, assignments schema:6884; auto-roster schema:13525 | |
+| **Time Tracker** | | | |
+| Projects and clients | Yes | Yes: project with client and billing model schema:7066 | |
+| Job schedule (planned vs actual) | Yes | Partial: allocations vs hours booked src/time/timesheet.service.ts:132; no planned job calendar | |
+| Client billing, bill numbers, taxes | Yes | Yes: ProjectBilling schema:7159, invoice series src/projects/project-billing.service.ts:236 | |
+| Break tracking | Yes | Yes: break punches src/time/attendance.service.ts:35 | |
+| Log by total hours / start-end / timer | Yes | Partial: hours per day only (weekly grid) src/time/timesheet.service.ts:444; no timer, no start-end | |
+| Timesheet reminders | Yes | Yes: reg:765-767 | gap item 23 |
+| IP and geo checks on timers | Yes | Partial: geofence / IP on attendance punches src/time/attendance.service.ts:45; no timers to check | |
+| Block logs on future / weekends / holidays / leave | Yes | Partial: future weeks blocked src/time/timesheet.service.ts:402, locked days; holiday / leave shown, not blocked :94 | |
+| Overlap rules | Yes | No (no start-end times, so not needed) | |
+| Billable / non-billable caps, cap at estimate | Yes | Partial: budget hours schema:7071, burn warning reg:514, 24 h per day cap src/time/timesheet.service.ts:444 | gap item 24 (billable totals) |
+| Timesheet period day / week / month, min / max hours, per location | Yes | Partial: weekly only src/time/timesheet.service.ts:397; no min / max hours; settings tenant-wide only reg:761-768 | |
+| Overtime compliance from time logs (7th day etc.) | Yes | Partial: OT rules from attendance with weekly-off / holiday buckets schema:6978; not from timesheets, no 7th-day rule | |
+| Job schedule repeat series | Yes | No | |
+| Hours into payroll data | Yes | Yes: timesheet minutes in payroll feed src/time/periods.service.ts:734 | |
+| **LMS** | | | |
+| Self-paced, classroom / virtual, e-material | Yes | Yes: course types schema:16335, items pdf / video / link / scorm schema:16371 | |
+| Blended (trainer-led + self in one course) | Yes | Partial: one type per course schema:16335 | |
+| Learning plans | Yes | Partial: auto-assign rules src/learning/learning-assign.service.ts:54; no ordered multi-course plan | |
+| Share course URL | Yes | Yes: course page apps/web/app/yx/(app)/learning/courses/[id]/page.tsx | |
+| Course categories | Yes | No (skills only) | |
+| Grading (points / pass-fail / letters) | Yes | Partial: `assessment` course type uses the Assessments test schema:16335 | |
+| Session feedback on trainer / course | Yes | Yes: LearningFeedback schema:16599, src/learning/learning-feedback.service.ts:55 | |
+| Discussions | Yes | No | |
+| Report access, extra fields in export | Yes | Partial: learning compliance pages apps/web/app/yx/(app)/learning/compliance/page.tsx | |
+| **Files** | | | |
+| Employee files with restricted access | Yes | Yes: data classes, managers see Public / Internal only src/documents/documents.service.ts:138 | |
+| Private locker (admin sees count only) | Yes | No: own uploads are seen by HR in scope src/documents/documents.controller.ts:26 | |
+| Max files per employee | Yes | No | |
+| Folder view, company / team files | Yes | Yes: company folders schema:16822 | 2695 |
+| Reportee files | Yes | Yes: src/documents/documents.controller.ts:101 | |
+| **Employee Engagement** | | | |
+| eNPS, pulse, engagement survey | Yes | Yes: src/engage/dto.ts:43 | |
+| **HR Letters and Travel** | | | |
+| Address proof, bonafide, experience letters | Yes | Yes: src/documents/letters/fields.ts:485, :509, :420 | |
+| Travel request | Yes | Yes: Trip with approval schema:10705 | |
+| Travel expense | Yes | Yes: ExpenseClaim schema:10559 | |
+| Custom buttons / third-party pushes | Yes | Partial: webhooks schema:5815; workflow webhook steps not run yet src/workflows/runner.service.ts:33 | |
+| Web forms embeddable by iframe | Yes | No | 3285 (careers widget only) |
+| Form services with approvals, automation, access | Yes | Yes: request types schema:5867, custom objects schema:16955 | |
+| **Compensation** | | | |
+| CTC or detailed breakup, with history | Yes | Yes: dated Compensation schema:3396, CompensationPackage schema:9239 | |
+| Round-off on / off | Yes | Yes: `payroll.net_rounding` reg:792 | |
+| Re-authentication before pay data | Yes | Yes: salary re-check src/rbac/permissions.guard.ts:54 | 2360, 3111 |
+| Hike from Performance needs sanction | Yes | Yes: comp cycle approve then apply src/performance/comp.service.ts:605 | |
+| Multi-currency salary | Yes | Partial (see Onboarding row) | |
+| Starter salary structure | Yes | Yes: src/payroll/starter.ts:91 (Basic 40 % CTC, HRA 50 % Basic, PF, ESI, PT) | |
+| Revision letter template | Yes | Yes: src/documents/letters/fields.ts:327 | |
+| Revision reasons with types (hike, promotion, correction) | Yes | Partial: change types salary_revision / promotion / correction src/employee-history/history-rules.ts:7; no reason list like mid-year / adjustment | |
+| **General** | | | |
+| Custom forms (Exit Details) | Yes | Yes: request types schema:5867; exit case schema:8374 | |
+| **Offboarding** | | | |
+| Flows by applicability with own notice period | Yes | Yes: offboarding checklists src/lifecycle/journeys.service.ts:262; notice by probation / confirmed reg:267-268 | |
+| Clearances (KT, assets, approvals) | Yes | Yes: ClearanceItem schema:8659 | |
+| Exit interview templates | Yes | Partial: one fixed form src/lifecycle/exits.service.ts:567; exit surveys in Engage src/engage/dto.ts:43 | |
+| Exit documents (experience, relieving, no-dues) | Yes | Yes: src/documents/letters/fields.ts:353, :364, :420 | |
+| Tracking with timeline | Yes | Yes: ExitCase schema:8374 | |
+| **Zia (AI)** | | | |
+| Bring your own key | Yes | Yes: company's own key / host src/copilot/copilot-settings.ts:42 | 3090 |
+| Custom instructions for the assistant | Yes | No | |
+| Access by role, limited to the role's permissions | Yes | Partial: company on / off reg:178; answers and actions re-checked with the user's own keys src/copilot/copilot-actions.ts:20; no per-role switch | |
+
+Count: 40 Yes, 21 Partial, 9 No (70 rows).
+
+### Worth adding (Indian SME / mid-market)
+
+1. **Custom employee statuses** (Partial): already decided as Pause (3247); build it with company-set reasons, default list given, HR adds more.
+2. **Employee ID rules** (Partial): a pattern setting per legal entity (prefix, number width, optional location code); default = today's prefix + number.
+3. **Shift allowance with minimum hours** (Partial): an HR setting "pay shift allowance only if at least N hours worked", off by default; feeds the existing night-shift count.
+4. **Auto shift from check-in** (No): setting "pick the nearest shift from the first punch, today only", off by default; useful for factories and retail with no roster.
+5. **Timesheet min / max hours a week** (Partial): setting with "warn" or "block", off by default; allow location scope.
+6. **Block timesheet hours on holidays / leave days** (Partial): setting "warn / block / allow", default warn.
+7. **Multi-currency pay** (Partial): only for companies with staff abroad; keep INR default, allow a pay currency per employee behind a setting, off by default.
+8. **Revision reasons list** (Partial): a company list of revision reasons (hike, promotion, mid-year, adjustment, correction) with starter defaults.
+9. **Exit interview templates** (Partial): let HR edit the exit form questions; default = today's fixed form.
+10. **Private document locker** (No): employees keep personal files HR cannot open (HR sees count only); off by default, per-employee size cap as a setting.
+11. **Learning categories and learning plans** (No / Partial): starter category list HR can edit; a plan = ordered courses with due dates, using the existing auto-assign rules.
+12. **Assistant custom instructions and role access** (No / Partial): a short text box for tone and rules, and an "allowed roles" setting; default = all employees, no extra text.
+
+### Skip
+
+- Client billing, bill numbers, taxes, job schedules and repeat series in Time Tracker: client billing and job planning are project / services work, outside core HR; YukthiX already has project billing for staffing firms.
+- Timer and start-end time logs, overlap rules, IP / geo on timers: Indian SMEs fill daily hours; a timer adds a lot for little gain.
+- Iframe web forms on any service: only careers needs to be public (3285); internal forms stay behind sign-in for safety.
+- Course discussions and letter-grade grading: low demand in SME training; Assessments already covers tests.
+- Overtime from time logs and 7th-day rule: Indian OT is paid from attendance under the Factories Act, which YukthiX already does.
+- Max files per employee: storage is billed per company; a cap adds no value.
+- Blended courses in one record: classroom + self-paced can run as two linked courses.
+
+## Onboarding (other tabs)
+- Onboarding survey templates (default "General Onboarding Feedback Survey", 10 questions).
+- Permissions: chosen users manage offer/appointment letters; record permissions per role; **field permissions per role**; import/export per role; tabular section (e.g. Education) add/edit/delete per role.
+
+## Employee Information (other tabs)
+- **HR Process**: Department Change, Location Change, Designation Change as processes (approval flows); custom field repository shared across forms.
+
+## LMS (other tabs)
+- Course Request form; **course enrolment approval** by course admin.
+- Permissions: who can create / share / moderate (publish or approve) learning plans, self-paced, blended, e-material courses (all users, selected users, conditions; all trainers).
+- Record permissions per role with data scope (no data / my / reportees / reportees + my / all) and view-edit-add-delete; field-level permissions; import/export per role.
+
+## Files (other tabs)
+- Reminders to admins on organisation file expiry; **automatic archiving** of files older than a retention period.
+- Restrict file admin to Super Administrator only; **IP restriction and geo restriction** for access to modules.
+
+## Employee Engagement (other tabs)
+- Engagement administrators (Super Admin only unless granted); managers add surveys only for reportees, department heads only for their department; admins see only surveys they made or that are shared with them.
+- Notification templates: new survey, manual survey, reminder to complete, period extended.
+
+## Leave Tracker (Automation, Permissions)
+- **Compensatory Off Scheduler** (automatic comp-off credit on a schedule).
+- Leave administrators (named employees who can view / add / edit leave entries).
+- Record permissions per role with data scope; **field permissions per role** on the leave form (reason, dates, unit, days/hours...).
+
+## Attendance (Permissions)
+- Attendance administrators (view / add / edit attendance and shift entries).
+- IP restriction; **geo restriction** by named range for all or specific users, applied to attendance check-in/out and breaks, timer start/stop, and file access.
+
+## Shifts / Time Tracker / Compensation / Letters / Travel (Automation, Permissions)
+- Shifts: Blueprints (multi-stage processes) available on shift forms.
+- Time Tracker: timesheet administrators; IP and geo restriction (same as attendance).
+- Compensation: notification when a revision letter is published (editable template).
+- HR Letters and Travel: Access Control with general roles and **specific roles** per form, data scope and field permissions.
+
+## Not checked by the Part 3 code check (found after it ran)
+Absent Scheduler, Present by Default groups, Shift Rotation, Compensatory Off Scheduler, Timesheet Scheduler, field-level permissions per role, IP/geo restriction for check-in and files, file expiry reminders and automatic archiving, workflow + blueprint builder, onboarding survey templates, HR processes for department/location/designation change, help desk notification switches, engagement survey scoping by manager/department head.
