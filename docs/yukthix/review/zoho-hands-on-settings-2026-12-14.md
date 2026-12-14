@@ -735,3 +735,42 @@ Created and removed: test manual "YX test manual - delete me" with a draft artic
 - Nothing new worth adding beyond 3309-3310.
 
 Cleanup finished 14 Dec 2026 (founder: "delete it from trash too"): test manual permanently deleted from the Company space trash (trash shows "It's clean here"). StromBay Learn hub is back to its state before our visits: no test manuals, articles, courses, learning paths or question banks; Learning module Disabled. Zoho Learn review closed; answers 3309-3310.
+
+# Part 8: Zoho People remaining screens (14 Dec 2026, founder said "do it"; view only, nothing saved, no check-in, no personal data recorded)
+
+- **Employee home (My Space)**: check-in card with timer; tabs Activities, Feeds (status, announcements, approvals, mail alerts, holidays), Profile, Approvals, Leave, Attendance; week work schedule; "time logs not submitted today" nudge. Dashboard widgets: birthdays, new hires, favourites, quick links, announcements, leave report, holidays, my goals, pending tasks, my files, work and wedding anniversaries, engagement, sessions. Calendar; **Delegation** (hand approvals to someone for a date range).
+- **Quick-add (+)**: candidate, offer and appointment letters, employee, department, designation, leave, address proof, bonafide and experience letters, travel request and expense, task, exit details.
+- **Leave (employee)**: leave summary, requests, shift; apply form (type, dates, team email, reason); **Bradford score** shown to the employee (absence-pattern score). Team: who is on leave this week. Holidays by year.
+- **Attendance (employee)**: week view with hours worked, check-in, payable / present days; regularisation and on-duty requests; shift.
+- **Timesheets (employee)**: log time (project, job, billable), timesheets, jobs, projects, job schedule (day/week, clone, publish); team: clients.
+- **Learning (employee)**: courses, learning plans, notes, assessments, skills, competencies; catalog, calendar, moderation, course requests.
+- **Help desk (employee)**: Ask Us page with FAQ search and categories; request form: priority, subject, rich description, up to 5 files of 5 MB; My Requests.
+- **Files**: personal uploads (private), department files, organisation files, shared with me / my role. **Engagement**: eNPS, pulse and engagement surveys. **Letters, Travel, Tasks**: form lists (Tasks also checklists, track tasks). **Compensation**: asks the person to sign in again before showing pay.
+- **Team (manager)**: team space, department members with check-in state, approvals inbox with filters (status, approver, employee status).
+- **Organisation**: announcements, policies (files), employee tree, department tree and directory, birthdays, new hires, calendar, locations.
+- **Operations**: per-service admin lists; all-approvals inbox; employee list (Aadhaar / PAN / UAN masked); departments, designations; per-employee operations; leave: requests, holidays, customise balance. **Data administration**: import log, export log, activity log, localisation (rename system terms per language), monthly full backup (5 a month) with schedule, recycle bin (restore within 180 days).
+- **Reports**: my / team / organisation reports; leave (daily status, availability, balances, encashment, loss of pay, data for payroll), attendance (daily status, late/early, office-in vs remote-in, presence hours, data for payroll, **muster roll**, **consecutive absences**), timesheets (logged hours by client, scheduled vs worked, data for payroll), performance (appraisal ratings and history, nine-box), learning, files (acknowledgement and consent receipts), compensation (salary distribution, trend, revisions); headcount, joiners and attrition trends, diversity, exits by experience; custom report builder on any form; **report schedules** emailed to people.
+- **Company-wide settings**: users (login enabled / disabled / invited); organisation details; organisation policy (notifications on/off, chat bar, let employees hide birthday / anniversary / mobile, search by mobile, who changes profile photo and whether it needs approval); organisation structure (legal entity, business unit, division); locations (code, time zone), departments (code, lead, parent), designations; own domains and branded login URL; sender addresses; email authentication (DKIM, DMARC). Roles: general roles (admin, director, manager, team in-charge, team member), specific roles (data admin), function permissions per role (search, delegation, trees, birthdays, API access ...), service administrators with full / partial / no access, **applicability groups** (rule-based employee groups by role, designation, location, department, type, reused for access, forms, workflows, policies). Automation: workflows, blueprints (multi-stage processes), actions (email alerts, field updates, checklists, webhooks, custom functions, e-sign flow), templates, logs.
+- **Marketplace**: Zoho and third-party integrations, FTP. **Developer space**: API per form, connections, functions, widgets, web tabs.
+- **Zia (AI)**: off until enabled; Zoho key or bring your own key; custom instructions for tone; role-based access (admins by default); sensitive data not sent.
+- Not seen: mobile app (not visible in a browser).
+
+## Code check (done myself, 14 Dec 2026)
+| Zoho item | YukthiX | Evidence |
+|---|---|---|
+| Approval delegation | Yes | workflow/approvals-engine.service.ts, time/leave.service.ts |
+| Hide birthday / anniversary | Yes | engage/celebrations.service.ts, people/profile.dto.ts |
+| Profile change approval (incl. photo) | Yes | people/profile.service.ts:43 correction tiers |
+| Report schedules | Yes | jobs/scheduled-sweeps.module.ts, dashboard |
+| Masked IDs | Yes | contract-labour and people masking |
+| Sign in again for sensitive pages | Yes | step-up in access / account controllers |
+| DKIM / DMARC check for sender domains | Yes | email/email.service.ts, service-desk/mail-auth.ts |
+| eNPS and surveys | Yes | engage/surveys.service.ts |
+| Nine-box | Yes | performance/calibration.service.ts |
+| Scheduled full backup / export | Yes | account/scheduled-export |
+| Rename company terms | Decided | 3306 item 11 |
+| Muster roll | Partial | contract labour only (contract-labour/clra-rules.ts) |
+| **Consecutive absences report / alert** | **No** | no match; absconding exists only as an exit type (lifecycle/exit-rules.ts:7) |
+| **Absence-pattern (Bradford) score** | **No** | no match |
+| **Rule-based employee groups reused everywhere** | **Partial** | applicability is per feature (payroll structures, statutory evaluator); no shared group |
+| **Ask YukthiX: company instructions, which roles can use it** | **No** | no match |
