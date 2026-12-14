@@ -56,3 +56,16 @@ View only, in the founder's own trial organisation (3 demo employees, demo templ
 
 ## Not opened
 Organisation profile, users, subscription, bank accounts, data backup, EPF and ESI set-up forms (open only on Enable), PT slab pop-up, employees, pay run details, documents.
+
+## Second pass (sub-pages)
+- **Salary template inside**: Basic 50 % of CTC, HRA 50 % of basic, fixed allowance as the balancing figure, telephone reimbursement with a monthly maximum and **monthly carry forward** of the unused limit; monthly and annual columns; CTC total.
+- **PT slabs pop-up (Telangana, monthly, effective date)**: up to 15,000 nil; 15,001–20,000: 150; above 20,000: 200. Slabs carry an effective-from date.
+- Approvals module: **reimbursement claims** (filter by claim month and employee; HR can add a claim for someone), **proof of investments** ("3 employees yet to submit", filter by year, tax regime, employee), **salary revisions** (filter by payout month; **send revision letters** in bulk).
+- Holidays: per year, **filter by work location**.
+- Leave types page is a set-up wizard (5 steps, "mark as completed"); attendance preferences as noted above.
+- Documents: organisation folders (none yet).
+
+## Still not opened
+- EPF, ESI and statutory bonus set-up forms: they open only by pressing **Enable**, and I did not press it (it can switch the setting on in someone else's account).
+- Attendance management "Configure now" (a button, not a link; same reason).
+- Pay run screens (need set-up finished first), employee records (personal data).
