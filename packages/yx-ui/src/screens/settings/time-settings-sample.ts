@@ -442,6 +442,8 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "off"
   },
+  // Answer 3233: the earned-leave law.
+  "leave.earned_law": { "label": "Earned leave follows", "values": ["osh", "factories"], "labels": { "osh": "OSH Code 2020 (180 days worked)", "factories": "Factories Act 1948 (240 days worked, old rule)" }, "default": "osh", "scopes": ["tenant"] },
   "leave.year_end.encash_excess": {
     "label": "At year end, pay out cash-in leave over the carry-forward limit",
     "values": [

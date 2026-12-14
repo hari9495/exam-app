@@ -92,6 +92,28 @@ export function factoriesElEligible(o: { worked: number; joinedOn: string; prevY
   return { ok: o.worked >= needed, needed };
 }
 
+/** Answer 3233: the earned-leave law a company follows. */
+export type EarnedLaw = 'osh' | 'factories';
+
+/**
+ * Answer 3233: earned leave eligibility under the company's chosen law. OSH Code 2020 s.32(1): 180 days worked in the
+ * calendar year before (someone who joined this year earns it from next year). The old Factories Act 1948 s.79: 240.
+ */
+export function earnedLeaveEligible(law: EarnedLaw, o: { worked: number; joinedOn: string; prevYearStart: string; prevYearEnd: string }): { ok: boolean; needed: number } {
+  if (law === 'factories') return factoriesElEligible(o);
+  if (o.joinedOn > o.prevYearEnd) return { ok: false, needed: 180 };
+  return { ok: o.worked >= 180, needed: 180 };
+}
+
+/**
+ * Answer 3233 (OSH Code s.32(1)(vii)): earned leave applied for and refused carries forward with no cap, so the year-end
+ * cap is raised by the refused days. Under the old Factories Act rule, and for other kinds, the cap stays.
+ */
+export function carryCapWithRefused(cap: number | null, refusedDays: number, law: EarnedLaw, kind: string): number | null {
+  if (cap === null || law !== 'osh' || kind !== 'earned') return cap;
+  return cap + Math.max(0, refusedDays);
+}
+
 /** Consecutive working days in the longest run of leave days (`off` days inside a run neither break nor count). */
 export function longestRun(leaveDays: ReadonlySet<string>, from: string, to: string, isOff: (d: string) => boolean): number {
   let best = 0;

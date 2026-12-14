@@ -632,6 +632,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
     default: 'punch',
   },
   // M02 L1: the leave year starts in this month (1 = calendar year, 4 = financial year), per company or legal entity.
+  // Answer 3233: the earned-leave law. OSH Code 2020 s.32 (180 days worked, refused leave carries over uncapped) by
+  // default; the old Factories Act 1948 s.79 (240 days) only when HR chooses it, with a warning on the settings page.
+  'leave.earned_law': { label: 'Earned leave follows', scopes: ['tenant'], dated: false, values: ['osh', 'factories'], labels: { osh: 'OSH Code 2020 (180 days worked)', factories: 'Factories Act 1948 (240 days worked, old rule)' }, default: 'osh' },
   'leave.year_start_month': { label: 'Leave year starts in', scopes: ['tenant', 'legal_entity'], dated: false, values: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'], default: '1' },
   // Leave v2 (29 Oct 2026). Company choices with a default; HR overrides per company, entity or location.
   // Leave during the notice period: allowed with no change to the last day, allowed and the last day moves by the

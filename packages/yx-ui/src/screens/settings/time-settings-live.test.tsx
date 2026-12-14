@@ -26,14 +26,26 @@ const show = (id: string, over: Partial<LiveSettingsPage> = {}, data = DATA) =>
     </ToastProvider>,
   );
 
+describe('Leave law (answer 3233)', () => {
+  const law = (company: Record<string, string>) => allSettings(timeSettingsPage(pageOf('3.6'), { ...DATA, company }, ALL_LINKS)).find((d) => d.key === 'leave.earned_law')!;
+  it('the OSH Code is the starter value, with no warning', () => {
+    expect(law({})).toMatchObject({ value: 'osh', starter: true });
+    expect(law({}).warning).toBeUndefined();
+  });
+  it('negative: the old Factories Act rule shows a warning that it may not meet current law', () => {
+    expect(law({ 'leave.earned_law': 'factories' })).toMatchObject({ value: 'factories', starter: false, warning: expect.stringMatching(/may not meet current law/) });
+  });
+});
+
 describe('Time & Leave settings (S-2): every hidden setting has a field', () => {
   it('the 40 settings that had no screen each sit on exactly one drawn page, with the starter value marked', () => {
     const keys = unmoved(Object.values(TIME_SETTINGS).flatMap((p) => p.settings.map((s) => s.key)));
     // 48 here (batch A item 7 added the two hourly-permission settings on 3.5, A9 the office-or-remote day rule, batch C item 16
     // the five short-hours and breaks settings on 3.5, 2629 the block-leave next-year days, 2757 comp-off from the roster, 2759 the no-leave window, tier 3 item 88 the team average, 2748 the calendar link, the fire roll-call window on 3.1); 3.11's
     // one (timesheet.tool_suggestions) is on the Projects settings page.
-    expect(keys).toHaveLength(53);
-    expect(new Set(keys).size).toBe(53);
+    // 54 with answer 3233's earned-leave law.
+    expect(keys).toHaveLength(54);
+    expect(new Set(keys).size).toBe(54);
     expect(TIME_SETTINGS['3.11']).toBeUndefined();
     // The one 3.11 is Projects' page: its pre-fill switch is owned by the projects API since P-3 (answer 1409).
     const v = { 'projects.enabled': 'on', 'timesheet.tool_suggestions': 'off' };

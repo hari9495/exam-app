@@ -46,7 +46,7 @@ export interface TimeSettingsData {
  * `list` (answer 2123): a comma-list setting shown as a table, one row a value (the first column), with the drawn column
  * names; the page saves the rows back as the comma list (timeSettingsListChanges).
  */
-type Place = { section: string; key: string; synonyms?: string[]; list?: { columns: string[]; addLabel: string; helper?: string } };
+type Place = { section: string; key: string; synonyms?: string[]; list?: { columns: string[]; addLabel: string; helper?: string }; /** A warning shown while the setting has this value (answer 3233). */ warn?: Record<string, string> };
 /** Drawn page → the settings on it, in the drawn section they belong to (a section not drawn is added after). */
 export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] }> = {
   '3.2': {
@@ -118,6 +118,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
   '3.6': {
     links: ['leave.type_editor', 'leave.year_end_wizard'],
     settings: [
+      // Answer 3233: the earned-leave law; the old Factories Act rule shows a warning.
+      { section: 'Leave law', key: 'leave.earned_law', synonyms: ['osh code', 'factories act', 'earned leave law', '180 days', '240 days'], warn: { factories: 'The Factories Act 1948 was replaced by the OSH Code 2020 on 21 Nov 2025. The 240-day rule may not meet current law: under the OSH Code, 180 days worked earns leave and refused leave carries forward.' } },
       { section: 'Request rules', key: 'leave.notice_days.default', synonyms: ['notice', 'apply ahead'] },
       { section: 'Request rules', key: 'leave.on_behalf.approval' },
       { section: 'Request rules', key: 'leave.send_back' },
@@ -582,6 +584,7 @@ export function timeSettingsPage(design: SettingsPageDef, data: TimeSettingsData
       ...(d.dated ? { helper: 'A change applies from today. Earlier days keep the value they had.' } : {}),
     };
     const labels = Object.fromEntries(d.values.map((o) => [o, d.labels?.[o] ?? pretty(p.key, o)]));
+    if (p.warn?.[value]) Object.assign(base, { warning: p.warn[value], starter: false });
     // S-7 (answer 1484): the values of its own below the company, and where one may be set, on this page.
     const conv = (v: string): SettingValue => (isToggle(d) ? v === truthy(d) : d.multi ? (v ? v.split(',') : []) : v);
     const own = data.byScope?.[p.key];

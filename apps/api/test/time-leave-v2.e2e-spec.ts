@@ -241,11 +241,17 @@ describe('Leave v2', () => {
       expect((await preview('emp', ids.EL, work(5))).body.notice).toBeNull();
     });
 
-    it('in a factory, earned leave needs 240 days worked the year before (Factories Act)', async () => {
+    it('in a factory, earned leave needs 180 days worked the year before (OSH Code), or 240 under the old Factories Act rule HR may choose (answer 3233)', async () => {
       await api('adminA', 'put', '/org/settings').send({ key: 'attendance.factories_act', scopeType: 'location', scopeId: ids.locA, value: 'covered', validFrom: '2025-01-01' }).expect(200);
+      // Default: the OSH Code 2020 s.32, 180 days worked in the calendar year before.
+      expect((await preview('emp', ids.EL, work(5))).body.blocks.join(' ')).toMatch(/needs 180 days worked in \d{4} \(OSH Code\)/);
+      // Negative: only the two laws are accepted.
+      await api('adminA', 'put', '/org/settings').send({ key: 'leave.earned_law', scopeType: 'tenant', value: 'shops_act' }).expect(400);
+      await setting('leave.earned_law', 'factories');
       // 240 days, or two thirds of the days from joining (s.79(1)): in late December work(5) is next year, and the year before
       // is the joining year (fake 28 Dec: "needs 184 days worked in 2026").
       expect((await preview('emp', ids.EL, work(5))).body.blocks.join(' ')).toMatch(/needs \d+ days worked in \d{4} \(Factories Act\)/);
+      await setting('leave.earned_law', 'osh');
       expect((await preview('emp', ids.CL, work(5))).body.blocks).toEqual([]);
       await api('adminA', 'put', '/org/settings').send({ key: 'attendance.factories_act', scopeType: 'location', scopeId: ids.locA, value: 'not_covered', validFrom: today }).expect(200);
       expect((await preview('emp', ids.EL, work(5))).body.blocks).toEqual([]);

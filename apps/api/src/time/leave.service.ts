@@ -43,7 +43,7 @@ import {
 import { CountedDay, accrualsDue, addDays, afterWait, applyFloors, bandOn, ceilingLapses, countLeaveDays, daysBetween, localDate } from './time-maths';
 import { ScheduleBook, assertOpen, lockedDates } from './schedule';
 import { MaternityCase, daysWorked, eligibilityWindow, maternityChecks } from './time-rules';
-import { joinedRun, BLOCK_DATE_EXEMPT, blockDateStops, creditsDuringAbsence, encashAmount, encashTerms, yearEndWithEncash, monthLimitOver, monthName, noticePeriodMode, statutoryProblem, factoriesElEligible, lastDayAfterLeave, noticeDaysFor, noticeText, optionalLimitAfterMove, probationAllows } from './leave-rules';
+import { joinedRun, BLOCK_DATE_EXEMPT, blockDateStops, creditsDuringAbsence, encashAmount, encashTerms, yearEndWithEncash, monthLimitOver, monthName, noticePeriodMode, statutoryProblem, earnedLeaveEligible, carryCapWithRefused, type EarnedLaw, lastDayAfterLeave, noticeDaysFor, noticeText, optionalLimitAfterMove, probationAllows } from './leave-rules';
 
 // M02 Part A leave on the shared engines: requests route through P03 (manager, then HR by the type's rule), the
 // ledger is the only balance (YX-LV-01), days are counted with the location's holidays and weekly offs (YX-LV-03),
@@ -439,8 +439,10 @@ export class LeaveService implements OnModuleInit {
       const y = Number(dto.from.slice(0, 4)) - 1;
       const prev = { prevYearStart: `${y}-01-01`, prevYearEnd: `${y}-12-31` };
       const statuses = await tx.attendanceDay.findMany({ where: { organizationId: org, employeeId: f.employeeId, workOn: { gte: asDate(prev.prevYearStart), lte: asDate(prev.prevYearEnd) } }, select: { status: true } });
-      const e = factoriesElEligible({ ...prev, worked: daysWorked(statuses.map((x) => x.status)), joinedOn: f.joinedOn });
-      if (!e.ok) blocks.push(`Earned leave in a factory needs ${e.needed} days worked in ${y} (Factories Act). Ask HR if this is wrong.`);
+      // Answer 3233: 180 days under the OSH Code 2020 s.32 (default), 240 under the old Factories Act (leave.earned_law).
+      const law = (await settingOn(tx, c, 'leave.earned_law', f, dto.from)) as EarnedLaw;
+      const e = earnedLeaveEligible(law, { ...prev, worked: daysWorked(statuses.map((x) => x.status)), joinedOn: f.joinedOn });
+      if (!e.ok) blocks.push(`Earned leave in a factory needs ${e.needed} days worked in ${y} (${law === 'osh' ? 'OSH Code' : 'Factories Act'}). Ask HR if this is wrong.`);
     }
     return { blocks, blockDates, notice };
   }
@@ -1600,13 +1602,17 @@ export class LeaveService implements OnModuleInit {
       if (!policy) continue;
       const st = await statutoryOn(tx, f.state, yearEnd, f.factory);
       const payOut = (await settingOn(tx, c, 'leave.year_end.encash_excess', f, yearEnd)) === 'on';
+      const law = (await settingOn(tx, c, 'leave.earned_law', f, yearEnd)) as EarnedLaw;
       const company = { maxPerYear: Number(await settingOn(tx, c, 'leave.encashment.max_days', f, yearEnd)), minLeft: 0, divisor: 26 };
       for (const l of policy.lines) {
         const t = types.get(l.leaveTypeId);
         if (!t || !hasBalance(t.kind)) continue;
         const sum = num((await tx.leaveLedgerEntry.aggregate({ where: { organizationId: org, employeeId: f.employeeId, leaveTypeId: t.id, entryOn: { lte: asDate(yearEnd) } }, _sum: { days: true } }))._sum.days);
         // P07: a company carry-forward cap below the state's accumulation floor is raised to it.
-        const cap = l.carryForwardMax === null ? null : Math.max(l.carryForwardMax, st.carry[t.kind] ?? 0);
+        const floorCap = l.carryForwardMax === null ? null : Math.max(l.carryForwardMax, st.carry[t.kind] ?? 0);
+        // Answer 3233: under the OSH Code, earned leave applied for and refused this year carries forward over the cap.
+        const refused = law === 'osh' && t.kind === 'earned' && floorCap !== null ? num((await tx.leaveRequest.aggregate({ where: { organizationId: org, employeeId: f.employeeId, leaveTypeId: t.id, status: 'rejected', fromOn: { gte: asDate(year.start), lte: asDate(yearEnd) } }, _sum: { days: true } }))._sum.days) : 0;
+        const cap = carryCapWithRefused(floorCap, refused, law, t.kind);
         const rules = t.rules as unknown as LeaveRules;
         let encashLeft = 0;
         if (payOut && rules.encashable) {
