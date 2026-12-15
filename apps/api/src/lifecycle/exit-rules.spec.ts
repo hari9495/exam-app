@@ -2,7 +2,7 @@ import { checkAnswers } from '../rules-engine/forms';
 import { capSegments } from '../employee-history/history-rules';
 import { todayIst } from '../org-structure/org-validation';
 import { SETTINGS } from '../org-structure/settings-registry';
-import { EXIT_INTERVIEW_FORM, EXIT_REASONS_DEFAULT, parseExitReasons, alumniUntil, lwdOnWorkingDay, lwdStage, noticeLabel, parseNotice, standardLwd, vrsBenefit, ageOn, wagesDueBy, workingDaysUntil } from './exit-rules';
+import { EXIT_INTERVIEW_FORM, EXIT_REASONS_DEFAULT, CLEARANCE_ITEMS_DEFAULT, parseClearanceItems, parseExitReasons, alumniUntil, lwdOnWorkingDay, lwdStage, noticeLabel, parseNotice, standardLwd, vrsBenefit, ageOn, wagesDueBy, workingDaysUntil } from './exit-rules';
 
 describe('exit rules (lifecycle 6c)', () => {
   it('notice in calendar days runs from the day after the resignation', () => {
@@ -107,5 +107,23 @@ describe('answer 3308 (2): company exit reasons', () => {
     expect(parseExitReasons('Own business:voluntary,own business:involuntary')).toHaveProperty('problem');
     expect(parseExitReasons(`${'x'.repeat(41)}:voluntary`)).toHaveProperty('problem');
     expect(parseExitReasons(' , ')).toEqual({ problem: 'Keep at least one exit reason.' });
+  });
+});
+
+describe('answer 3308 (4): company clearance list', () => {
+  it('the default is the 5 starter items due on the last working day, and matches the registry', () => {
+    const r = parseClearanceItems(CLEARANCE_ITEMS_DEFAULT);
+    expect('items' in r && r.items.map((i) => [i.department, i.dueDays])).toEqual([['manager_handover', 0], ['it', 0], ['admin', 0], ['finance', 0], ['hr', 0]]);
+    expect(SETTINGS['exit.clearance.items']!.default).toBe(CLEARANCE_ITEMS_DEFAULT);
+  });
+  it('reads item, team (any case) and days before or after the last day', () => {
+    expect(parseClearanceItems('Laptop back:it:-2, Advance settled:Finance:5')).toEqual({ items: [{ title: 'Laptop back', department: 'it', dueDays: -2 }, { title: 'Advance settled', department: 'finance', dueDays: 5 }] });
+  });
+  it('refuses an unknown team, a day that is not a whole number in range, a missing part and an empty list', () => {
+    expect(parseClearanceItems('Keys:Security:0')).toHaveProperty('problem');
+    expect(parseClearanceItems('Keys:Admin:1.5')).toHaveProperty('problem');
+    expect(parseClearanceItems('Keys:Admin:181')).toHaveProperty('problem');
+    expect(parseClearanceItems('Keys:Admin')).toHaveProperty('problem');
+    expect(parseClearanceItems(' ')).toEqual({ problem: 'Keep at least one clearance item.' });
   });
 });
