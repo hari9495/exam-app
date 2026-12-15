@@ -1049,4 +1049,10 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   "attendance.punch_reminder_manager_minutes": {"label": "Then tell the manager after a further (minutes)", "values": ["15", "30", "60", "120"], "default": "30", "scopes": ["tenant", "legal_entity", "location"]},
   // Answer 3320 (4): no check-out this many hours after the shift ends clocks the person out at the shift end, flagged to the manager (never overtime by itself).
   "attendance.auto_clock_out_hours": {"label": "Clock people out automatically if they have not, hours after the shift ends", "values": ["off", "2", "4", "6", "8"], "labels": {"off": "Off", "2": "2 hours", "4": "4 hours", "6": "6 hours", "8": "8 hours"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3320 (2): staff availability; people change the days they cannot work at least this many days ahead (off: not used).
+  "roster.availability_notice_days": {"label": "Staff availability: people change the days they cannot work at least (days ahead)", "values": ["off", "0", "3", "7", "14"], "labels": {"off": "Not used", "0": "Any time", "3": "3 days ahead", "7": "7 days ahead", "14": "14 days ahead"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3320 (3): people may give a shift to a teammate (who agrees) or drop it, the manager approving like a swap.
+  "roster.giveaway": {"label": "Let people give away a shift (to a teammate, or drop it)", "values": ["off", "on"], "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3320 (3): a shift is dropped (with no teammate taking it) at least this many hours before it starts.
+  "roster.giveaway_notice_hours": {"label": "A shift can be dropped up to (hours before it starts)", "values": ["12", "24", "48", "72"], "default": "24", "scopes": ["tenant", "legal_entity", "location"]},
 };

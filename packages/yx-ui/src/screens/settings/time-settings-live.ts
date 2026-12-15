@@ -82,6 +82,12 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Overtime policy', key: 'attendance.night_hours', synonyms: ['night', 'late-night', 'night allowance'] },
       { section: 'Patterns and roster', key: 'roster.change_notice_hours' },
       { section: 'Patterns and roster', key: 'roster.open_shift_rule' },
+      // Answer 3320 (2): staff availability; people change the days they cannot work at least this many days ahead (off: not used).
+      { section: 'Patterns and roster', key: 'roster.availability_notice_days', synonyms: ['availability', 'unavailable', 'cannot work'] },
+      // Answer 3320 (3): people may give a shift to a teammate (who agrees) or drop it, the manager approving like a swap.
+      { section: 'Patterns and roster', key: 'roster.giveaway', synonyms: ['give away', 'drop shift', 'shift pool'] },
+      // Answer 3320 (3): a shift is dropped (with no teammate taking it) at least this many hours before it starts.
+      { section: 'Patterns and roster', key: 'roster.giveaway_notice_hours', synonyms: ['drop notice'] },
       // S-7 (answer 1321): from Company rules.
       { section: 'Flexi and split shifts', key: 'attendance.shift_types.flexi', synonyms: ['flexi'] },
       { section: 'Flexi and split shifts', key: 'attendance.shift_types.split', synonyms: ['split shift'] },

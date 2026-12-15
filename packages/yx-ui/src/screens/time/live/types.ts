@@ -594,7 +594,7 @@ export interface ShiftRef {
 }
 export interface RosterConflictRow {
   on: string;
-  kind: 'rest' | 'overlap' | 'leave' | 'holiday' | 'night' | 'hours' | 'spread' | 'week' | 'weekly_off' | 'licence';
+  kind: 'rest' | 'overlap' | 'leave' | 'holiday' | 'night' | 'hours' | 'spread' | 'week' | 'weekly_off' | 'licence' | 'unavailable';
   message: string;
 }
 export interface RosterCell {
@@ -637,6 +637,21 @@ export interface MyShifts {
   days: { on: string; shift: ShiftRef | null; off: boolean; employed: boolean }[];
   colleagues: { id: string; name: string }[];
   swaps: { id: string; on: string; mine: boolean; with: string; status: 'pending' | 'approved' | 'rejected' | 'withdrawn'; reason: string | null }[];
+  /** Answer 3320 (2): my days I cannot work (null or absent: the company does not use availability). */
+  availability?: { noticeDays: number; earliest: string; items: UnavailableRow[] } | null;
+  /** Answer 3320 (3): giving a shift away (null or absent: the company does not allow it). */
+  giveaway?: { noticeHours: number } | null;
+  giveaways?: { id: string; on: string; mine: boolean; with: string | null; status: 'pending' | 'approved' | 'rejected' | 'withdrawn'; reason: string | null }[];
+}
+
+/** Answer 3320 (2): a day I cannot work, every week (ISO weekday 1-7) or one date. */
+export interface UnavailableRow {
+  id: string;
+  weekday: number | null;
+  onDate: string | null;
+  validFrom: string;
+  validTo: string | null;
+  note: string | null;
 }
 
 export interface ShiftVersionRow {

@@ -261,4 +261,89 @@ describe('Time attendance (Zoho answers)', () => {
       expect(await alerts.punchWatch(org.A.id, instantAt(on, Z, shift.shiftStart + 50))).toBe(0);
     });
   });
+
+  // ------------------------------------------------------------------ answers 3320 (2) and (3): availability and giving a shift away
+  describe('3320 (2) staff availability and 3320 (3) giving a shift away', () => {
+    const inbox = async (who: Who) => (await api(who, 'get', '/workflow/approvals/inbox').expect(200)).body as { taskId: string; title: string; step: { name: string } }[];
+    const decide = (who: Who, taskId: string, decision: 'approve' | 'reject') => api(who, 'post', `/workflow/approvals/tasks/${taskId}/decide`).send({ decision, ...(decision === 'reject' ? { reason: 'No cover that day' } : {}) });
+    const workingDays: string[] = [];
+    const isoWeekday = (iso: string) => ((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+    const entry = (employeeId: string, on: string) => inA((tx) => tx.rosterEntry.findFirst({ where: { employeeId, workOn: new Date(`${on}T00:00:00Z`) } }));
+
+    beforeAll(async () => {
+      await inA(async (tx) => {
+        const book = await ScheduleBook.load(tx, org.A.id);
+        for (let n = 2; n <= 20; n++) if ((await book.day((await factsOn(tx, org.A.id, ids.empEmp, d(n)))!, d(n))).shift) workingDays.push(d(n));
+      });
+    });
+
+    it('availability: off by default; then a weekly day and a date at least 7 days ahead; the roster warns, never blocks', async () => {
+      await api('emp', 'post', '/time/me/availability').send({ weekday: 2 }).expect(400);
+      await setting('adminA', 'roster.availability_notice_days', '7').expect(200);
+      const far = workingDays.find((x) => x >= d(7))!;
+      // Negative: inside the notice, both or neither kind, a bad weekday.
+      expect((await api('emp', 'post', '/time/me/availability').send({ on: d(3) }).expect(400)).body.message).toContain('at least 7 days ahead');
+      await api('emp', 'post', '/time/me/availability').send({ weekday: 2, on: far }).expect(400);
+      await api('emp', 'post', '/time/me/availability').send({}).expect(400);
+      await api('emp', 'post', '/time/me/availability').send({ weekday: 9 }).expect(400);
+      const once = (await api('emp', 'post', '/time/me/availability').send({ on: far, note: 'Exam' }).expect(201)).body;
+      await api('emp', 'post', '/time/me/availability').send({ on: far }).expect(409);
+      const weekly = (await api('emp', 'post', '/time/me/availability').send({ weekday: isoWeekday(far) === 1 ? 2 : 1 }).expect(201)).body;
+      expect(weekly.validFrom).toBe(d(7));
+      const mine = (await api('emp', 'get', `/time/me/shifts?week=${today}`).expect(200)).body;
+      expect(mine.availability).toMatchObject({ noticeDays: 7, earliest: d(7) });
+      expect(mine.availability.items).toHaveLength(2);
+      const week = (await api('mgr', 'get', `/time/roster?week=${far}`).expect(200)).body;
+      const cell = week.people.find((x: { id: string }) => x.id === ids.empEmp).cells.find((c: { on: string }) => c.on === far);
+      expect(cell.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'unavailable', message: 'Not available: Exam' })]));
+      // Removing: someone else's is not found; the date (outside the notice) ends; twice is refused.
+      await api('peer', 'post', `/time/me/availability/${once.id}/end`).expect(404);
+      await api('empB', 'post', `/time/me/availability/${once.id}/end`).expect(404);
+      await api('emp', 'post', `/time/me/availability/${once.id}/end`).expect(200);
+      await api('emp', 'post', `/time/me/availability/${once.id}/end`).expect(409);
+      expect((await api('emp', 'post', `/time/me/availability/${weekly.id}/end`).expect(200)).body.validTo).toBe(d(6));
+    });
+
+    it('giveaway: off by default; a teammate agrees and the manager approves, the roster changes', async () => {
+      const [x1] = workingDays;
+      await api('emp', 'post', '/time/me/giveaways').send({ on: x1, colleagueEmployeeId: ids.peerEmp, reason: 'Exam' }).expect(400);
+      await setting('adminA', 'roster.giveaway', 'on').expect(200);
+      // A named shift on the day for emp; the peer is off that day so the shift fits their rest and hours.
+      const shiftId = (await api('hrAdmin', 'post', '/time/shifts').send({ code: 'GM', name: 'Gift morning', colour: 'orange', night: false, validFrom: today, start: 600, end: 960, graceMinutes: 10, halfDayMinutes: 180, fullDayMinutes: 330, breakMinutes: 30, breakAboveMinutes: 300 }).expect(201)).body.id as string;
+      await inA((tx) => tx.rosterEntry.createMany({ data: [{ organizationId: org.A.id, employeeId: ids.empEmp, workOn: new Date(`${x1}T00:00:00Z`), shiftId, isOff: false, published: true, source: 'manual' }, { organizationId: org.A.id, employeeId: ids.peerEmp, workOn: new Date(`${x1}T00:00:00Z`), shiftId: null, isOff: true, published: true, source: 'manual' }] }));
+      // Negative: not a teammate (the manager has no manager), another company's person.
+      await api('emp', 'post', '/time/me/giveaways').send({ on: x1, colleagueEmployeeId: ids.hrEmp, reason: 'Exam' }).expect(404);
+      await api('emp', 'post', '/time/me/giveaways').send({ on: x1, colleagueEmployeeId: ids.empBEmp, reason: 'Exam' }).expect(404);
+      const g = (await api('emp', 'post', '/time/me/giveaways').send({ on: x1, colleagueEmployeeId: ids.peerEmp, reason: 'Exam' }).expect(201)).body;
+      await api('emp', 'post', '/time/me/giveaways').send({ on: x1, colleagueEmployeeId: ids.peerEmp, reason: 'Again' }).expect(409);
+      const ask = (await inbox('peer')).find((t) => t.title.includes('Gift morning'))!;
+      expect(ask.step.name).toBe('Colleague agrees');
+      await decide('peer', ask.taskId, 'approve').expect(200);
+      const boss = (await inbox('mgr')).find((t) => t.title.includes('Gift morning'))!;
+      await decide('mgr', boss.taskId, 'approve').expect(200);
+      expect(await entry(ids.empEmp, x1)).toMatchObject({ isOff: true, published: true, source: 'giveaway' });
+      expect(await entry(ids.peerEmp, x1)).toMatchObject({ shiftId, isOff: false, published: true, source: 'giveaway' });
+      expect((await api('emp', 'get', `/time/me/shifts?week=${today}`).expect(200)).body.giveaways.find((x: { id: string }) => x.id === g.id)).toMatchObject({ status: 'approved', with: expect.any(String) });
+    });
+
+    it('giveaway: dropping needs the notice, the manager decides; withdraw and the usual shift to a colleague are refused', async () => {
+      const x2 = workingDays[1]!;
+      await setting('adminA', 'roster.giveaway_notice_hours', '72').expect(200);
+      const tooSoon = workingDays.find((x) => x <= d(2));
+      if (tooSoon) expect((await api('emp', 'post', '/time/me/giveaways').send({ on: tooSoon, reason: 'Exam' }).expect(400)).body.message).toContain('72 hours');
+      await setting('adminA', 'roster.giveaway_notice_hours', '24').expect(200);
+      await api('emp', 'post', '/time/me/giveaways').send({ on: x2, colleagueEmployeeId: ids.peerEmp, reason: 'Exam' }).expect(400); // the location's usual shift has no id
+      const g = (await api('emp', 'post', '/time/me/giveaways').send({ on: x2, reason: 'Exam' }).expect(201)).body;
+      await api('peer', 'post', `/time/me/giveaways/${g.id}/withdraw`).expect(404);
+      await api('emp', 'post', `/time/me/giveaways/${g.id}/withdraw`).expect(200);
+      await api('emp', 'post', `/time/me/giveaways/${g.id}/withdraw`).expect(409);
+      const again = (await api('emp', 'post', '/time/me/giveaways').send({ on: x2, reason: 'Exam' }).expect(201)).body;
+      const t = (await inbox('mgr')).find((x) => x.title.includes('drops'))!;
+      expect(t.step.name).toBe('Manager');
+      await decide('mgr', t.taskId, 'reject').expect(200);
+      expect(await inA((tx) => tx.shiftGiveaway.findUnique({ where: { id: again.id } }).then((x) => x?.status))).toBe('rejected');
+      expect(await entry(ids.empEmp, x2)).toBeNull();
+      expect(await tenantPrisma.forTenant({ organizationId: org.B.id, isSuperAdmin: false }, (tx) => tx.shiftGiveaway.count())).toBe(0);
+    });
+  });
 });

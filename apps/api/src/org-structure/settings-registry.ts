@@ -763,6 +763,12 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'roster.change_notice_hours': { label: 'Notice before a published shift changes (hours)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['0', '12', '24', '48', '72'], default: '24' },
   // TIM-35: how an open shift is given: the manager picks from the bids (fair order suggested), or the first eligible claim wins.
   'roster.open_shift_rule': { label: 'Open shifts go to', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['manager_picks', 'first_come'], default: 'manager_picks' },
+  // Answer 3320 (2): staff availability; people change the days they cannot work at least this many days ahead (off: not used).
+  'roster.availability_notice_days': { label: 'Staff availability: people change the days they cannot work at least (days ahead)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', '0', '3', '7', '14'], labels: { off: 'Not used', '0': 'Any time', '3': '3 days ahead', '7': '7 days ahead', '14': '14 days ahead' }, default: 'off' },
+  // Answer 3320 (3): people may give a shift to a teammate (who agrees) or drop it, the manager approving like a swap.
+  'roster.giveaway': { label: 'Let people give away a shift (to a teammate, or drop it)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', 'on'], default: 'off' },
+  // Answer 3320 (3): a shift is dropped (with no teammate taking it) at least this many hours before it starts.
+  'roster.giveaway_notice_hours': { label: 'A shift can be dropped up to (hours before it starts)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['12', '24', '48', '72'], default: '24' },
   // TIM-38: a call-out is paid at least this long, however short the work.
   'standby.call_out_minimum_hours': { label: 'A call-out is paid for at least (hours)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['0', '1', '2', '3', '4'], default: '2' },
   // TIM-41: office days a week (0: no hybrid rule), the days everyone is in, and what counts as being in the office.

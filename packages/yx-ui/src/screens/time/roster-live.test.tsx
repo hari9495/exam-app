@@ -195,6 +195,64 @@ describe('TIM-08 My shifts and swaps, live', () => {
   });
 });
 
+// ------------------------------------------------------------------ answers 3320 (2) and (3): availability and giving a shift away
+
+describe('Answers 3320 (2) and (3) on My shifts', () => {
+  const AVAIL = { noticeDays: 7, earliest: '2026-10-16', items: [{ id: 'u1', weekday: 2, onDate: null, validFrom: '2026-10-20', validTo: null, note: 'College' }] };
+  const withExtras = (over: Partial<LiveMyShifts> = {}) =>
+    mine({ data: { ...MINE, swaps: [], availability: AVAIL, giveaway: { noticeHours: 24 }, giveaways: [] }, onAddAvailability: vi.fn(async () => ({})), onEndAvailability: vi.fn(async () => ({})), onGiveaway: vi.fn(async () => ({})), onWithdrawGiveaway: vi.fn(async () => ({})), ...over });
+
+  it('lists the days I cannot work; removing one and adding a weekly day call the API', async () => {
+    const live = withExtras();
+    render(<ShiftSwapSheet live={live} />);
+    const list = screen.getByRole('list', { name: "Days I can't work" });
+    expect(list).toHaveTextContent('Every Tuesday');
+    expect(list).toHaveTextContent('College');
+    expect(screen.getByText(/Changes need 7 days' notice/)).toBeInTheDocument();
+    await ue.click(within(list).getByRole('button', { name: 'Remove' }));
+    expect(live.onEndAvailability).toHaveBeenCalledWith('u1');
+    await ue.click(screen.getByRole('button', { name: 'Add a day' }));
+    const dialog = screen.getByRole('dialog');
+    // Negative: nothing chosen shows the error, never a disabled button.
+    await ue.click(within(dialog).getByRole('button', { name: 'Add' }));
+    expect(within(dialog).getByText('Choose the day of the week.')).toBeInTheDocument();
+    expect(live.onAddAvailability).not.toHaveBeenCalled();
+    await ue.click(within(dialog).getByRole('combobox', { name: /Day of the week/ }));
+    await ue.click(await screen.findByRole('option', { name: 'Friday' }));
+    await ue.click(within(dialog).getByRole('button', { name: 'Add' }));
+    expect(live.onAddAvailability).toHaveBeenCalledWith({ weekday: 5 });
+  });
+
+  it('gives a shift to a teammate or drops it; errors only on send', async () => {
+    const live = withExtras();
+    render(<ShiftSwapSheet live={live} />);
+    await ue.click(screen.getAllByRole('button', { name: 'Give away' })[0]);
+    const dialog = screen.getByRole('dialog');
+    await ue.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(within(dialog).getByText('Choose who takes it, or drop it.')).toBeInTheDocument();
+    expect(live.onGiveaway).not.toHaveBeenCalled();
+    await ue.click(within(dialog).getByRole('combobox', { name: /Who takes it/ }));
+    await ue.click(await screen.findByRole('option', { name: 'Nobody: drop it' }));
+    await ue.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Exam');
+    expect(within(dialog).getByText(/your manager finds cover/)).toBeInTheDocument();
+    await ue.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(live.onGiveaway).toHaveBeenCalledWith({ on: '2026-10-09', reason: 'Exam' });
+  });
+
+  it('negative: a company without them shows neither; a pending giveaway can be withdrawn', async () => {
+    const { unmount } = render(<ShiftSwapSheet live={mine({ data: { ...MINE, swaps: [] } })} />);
+    expect(screen.queryByRole('button', { name: 'Give away' })).not.toBeInTheDocument();
+    expect(screen.queryByText("Days I can't work")).not.toBeInTheDocument();
+    unmount();
+    const live = withExtras({ data: { ...MINE, swaps: [], giveaway: { noticeHours: 24 }, giveaways: [{ id: 'g1', on: '2026-10-10', mine: true, with: null, status: 'pending', reason: 'Exam' }] } });
+    render(<ShiftSwapSheet live={live} />);
+    expect(screen.getByText('Giveaway pending')).toBeInTheDocument();
+    expect(screen.getByText(/your manager decides and finds cover/)).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Withdraw' }));
+    expect(live.onWithdrawGiveaway).toHaveBeenCalledWith('g1');
+  });
+});
+
 // ------------------------------------------------------------------ TIM-06 shifts set-up
 
 const SETUP: ShiftSetup = {

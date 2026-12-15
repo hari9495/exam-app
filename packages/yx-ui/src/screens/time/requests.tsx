@@ -35,6 +35,7 @@ import type { DeviceBatch, DeviceDayView, DevicePreview, IndustrialEvent, Indust
 // TIM-08 live (Me › My shifts).
 import { useSaveErrors } from '../../components/field';
 import type { MyShifts } from './live/types';
+import { GiveAwayDrawer, MyAvailabilityCard, type AvailabilityInput } from './shift-availability-live';
 import './time.css';
 import { useYxT } from '../../i18n';
 
@@ -1258,6 +1259,12 @@ export interface LiveMyShifts {
   today: string;
   onSwap: (input: { on: string; colleagueEmployeeId: string; reason: string }) => Promise<unknown>;
   onWithdrawSwap: (id: string) => Promise<unknown>;
+  /** Answer 3320 (2): add or remove a day I cannot work (shown when the company uses availability). */
+  onAddAvailability?: (input: AvailabilityInput) => Promise<unknown>;
+  onEndAvailability?: (id: string) => Promise<unknown>;
+  /** Answer 3320 (3): give a shift away or withdraw the request (shown when the company allows it). */
+  onGiveaway?: (input: { on: string; colleagueEmployeeId?: string; reason: string }) => Promise<unknown>;
+  onWithdrawGiveaway?: (id: string) => Promise<unknown>;
 }
 
 const SWAP_STATUS: Record<MyShifts['swaps'][number]['status'], { label: string; tone: BadgeTone }> = { pending: { label: 'Waiting', tone: 'info' }, approved: { label: 'Approved', tone: 'success' }, rejected: { label: 'Not approved', tone: 'danger' }, withdrawn: { label: 'Withdrawn', tone: 'neutral' } };
@@ -1300,6 +1307,16 @@ function LiveMyShiftsPage({ live: p, phone }: { live: LiveMyShifts; phone?: bool
   };
   const pending = (d?.swaps ?? []).filter((s) => s.status === 'pending');
   const decided = (d?.swaps ?? []).filter((s) => s.status !== 'pending');
+  // Answer 3320 (3): giving a shift away, when the company allows it.
+  const [giveOn, setGiveOn] = useState<string | null>(null);
+  const [giveOpen, setGiveOpen] = useState(false);
+  const canGive = Boolean(d?.giveaway && p.onGiveaway);
+  const gifts = d?.giveaways ?? [];
+  const giftOn = (iso: string) => gifts.find((g) => g.on === iso && g.status === 'pending' && g.mine);
+  const give = (iso: string) => {
+    setGiveOn(iso);
+    setGiveOpen(true);
+  };
   return (
     <ShiftsFrame phone={phone}>
       {phone && swappable.length > 0 && Boolean(d?.colleagues.length) && (
@@ -1321,18 +1338,46 @@ function LiveMyShiftsPage({ live: p, phone }: { live: LiveMyShifts; phone?: bool
                 {s.mine ? <>Next: {s.with} agrees, then your manager decides.</> : <>Agree or decline it in Approvals. Saying no has no effect on you.</>}
               </InlineAlert>
             ))}
+            {gifts.filter((g) => g.status === 'pending').map((g) => (
+              <InlineAlert
+                key={g.id}
+                tone="info"
+                title={g.mine ? `${g.with ? `Offered to ${g.with}` : 'Dropped'} · ${swapDay(g.on)}` : `${g.with} offers you a shift · ${swapDay(g.on)}`}
+                actions={g.mine && p.onWithdrawGiveaway ? <Button size="sm" loading={busy === g.id} onClick={() => void run(g.id, () => p.onWithdrawGiveaway!(g.id))}>Withdraw</Button> : undefined}
+              >
+                {g.mine ? (g.with ? <>Next: {g.with} agrees, then your manager decides.</> : <>Next: your manager decides and finds cover.</>) : <>Agree or decline it in Approvals.</>}
+              </InlineAlert>
+            ))}
             <Card title="Next two weeks">
               <ul className="yx-tim-list" aria-label="My shifts">
                 {days.map((x) => (
                   <li key={x.on}>
                     <span className="yx-tim-row"><DayDate date={swapDate(x.on)} /> · {swapShift(x.shift)}{x.on === p.today && <Badge tone="info">Today</Badge>}</span>
-                    {pendingOn(x.on) ? <Badge tone="neutral">Swap pending</Badge> : x.on >= p.today && x.shift && d.colleagues.length > 0 && <Button size="sm" onClick={() => ask(x.on)}>Ask to swap</Button>}
+                    {pendingOn(x.on) ? <Badge tone="neutral">Swap pending</Badge> : giftOn(x.on) ? <Badge tone="neutral">Giveaway pending</Badge> : x.on >= p.today && x.shift && (
+                      <span className="yx-tim-row">
+                        {d.colleagues.length > 0 && <Button size="sm" onClick={() => ask(x.on)}>Ask to swap</Button>}
+                        {canGive && <Button size="sm" onClick={() => give(x.on)}>Give away</Button>}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
               {!days.length && <p className="yx-tim-muted">No shifts published for you yet.</p>}
               {days.length > 0 && !d.colleagues.length && <p className="yx-tim-note">No teammate to swap with: a swap is with someone who has the same manager.</p>}
             </Card>
+            {d.availability && p.onAddAvailability && p.onEndAvailability && <MyAvailabilityCard data={d.availability} onAdd={p.onAddAvailability} onEnd={p.onEndAvailability} />}
+            {canGive && (
+              <GiveAwayDrawer
+                open={giveOpen}
+                onOpenChange={setGiveOpen}
+                days={swappable.filter((x) => !giftOn(x.on))}
+                initialOn={giveOn}
+                colleagues={d.colleagues}
+                noticeHours={d.giveaway!.noticeHours}
+                shiftText={(x) => swapShift(x.shift)}
+                onSend={p.onGiveaway!}
+              />
+            )}
             {decided.length > 0 && (
               <Card title="Earlier swaps">
                 <ul className="yx-tim-list" aria-label="Swaps">

@@ -1,5 +1,6 @@
 import { namedCodes } from './time-core';
 import { punchWatch, shiftEndMinute } from './punch-watch';
+import { unavailableOn, unavailableText, type Unavailable } from './availability-rules';
 
 // Attendance and roster (Zoho comparison answers): the pure rules of the build.
 describe('answer 3301 (2): named people by employee code', () => {
@@ -39,5 +40,24 @@ describe('answers 3301 (1), 3320 (1) and (4): punch reminders and auto clock-out
     expect(punchWatch({ ...base, remindAfter: null, nowMin: 700 })).toEqual([]);
     expect(punchWatch({ ...base, hasIn: true, remindAfter: null, nowMin: 1400 })).toEqual([]);
     expect(punchWatch({ ...base, hasIn: true, hasOut: true, autoOutHours: 1, nowMin: 1400 })).toEqual([]);
+  });
+});
+
+describe('answer 3320 (2): staff availability', () => {
+  const rows: Unavailable[] = [
+    { id: 'tue', weekday: 2, onDate: null, validFrom: '2026-12-22', validTo: null, note: 'College' },
+    { id: 'once', weekday: null, onDate: '2026-12-31', validFrom: '2026-12-15', validTo: null, note: null },
+    { id: 'ended', weekday: 4, onDate: null, validFrom: '2026-12-01', validTo: '2026-12-20', note: null },
+  ];
+  it('every week from its first day, and one date', () => {
+    expect(unavailableOn(rows, '2026-12-29')?.id).toBe('tue');
+    expect(unavailableOn(rows, '2026-12-31')?.id).toBe('once');
+    expect(unavailableOn(rows, '2026-12-17')?.id).toBe('ended');
+    expect(unavailableText(rows[0]!)).toBe('Not available (every Tuesday): College');
+  });
+  it('negative: before it starts, after it ends, and other days are available', () => {
+    expect(unavailableOn(rows, '2026-12-15')).toBeNull(); // a Tuesday before the weekly row starts
+    expect(unavailableOn(rows, '2026-12-24')).toBeNull(); // a Thursday after the row ended
+    expect(unavailableOn(rows, '2026-12-30')).toBeNull();
   });
 });

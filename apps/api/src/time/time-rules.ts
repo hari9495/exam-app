@@ -94,7 +94,7 @@ function spanOf(base: string, on: string, s: Pick<DayRule, 'shiftStart' | 'shift
 
 export interface Conflict {
   on: string;
-  kind: 'rest' | 'overlap' | 'leave' | 'holiday' | 'night';
+  kind: 'rest' | 'overlap' | 'leave' | 'holiday' | 'night' | 'unavailable';
   message: string;
 }
 
