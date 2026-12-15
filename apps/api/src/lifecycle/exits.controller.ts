@@ -6,7 +6,7 @@ import { CurrentTenant } from '../auth/current-tenant.decorator';
 import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequireAnyPermission, RequirePermissions } from '../rbac/permissions.decorator';
 import type { ScopeUser } from '../access/scope';
-import { AssetCategoryDto, AssetDto, CompanyExitDto, ManualStepDto, SettledOutsideDto, HrFactsDto, InterviewDto, InterviewNotesDto, IssueAssetDto, NoticeChangeDto, ProbationReviewDto, ReasonDto, ResignDto, ReturnAssetDto, BlockItemDto, SignOffDto, VersionDto, ExitListDto, InterviewFormDto } from './exit-dto';
+import { AssetCategoryDto, AssetDto, CompanyExitDto, ManualStepDto, SettledOutsideDto, HrFactsDto, InterviewDto, InterviewNotesDto, IssueAssetDto, NoticeChangeDto, ProbationReviewDto, ReasonDto, ResignDto, ReturnAssetDto, BlockItemDto, SignOffDto, VersionDto, ExitListDto, InterviewFormDto, RecordResignationDto } from './exit-dto';
 import { ExitsService } from './exits.service';
 import { OffboardingService } from './offboarding.service';
 import { LastDayService } from './last-day.service';
@@ -46,6 +46,13 @@ export class ExitsController {
   @Post('me/resignation')
   resign(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: ResignDto) {
     return this.exits.resign(ctx, this.user(req), dto);
+  }
+
+  /** Answer 3308 (6): the employee disputes a resignation HR recorded for them (no key: their own, before acceptance). */
+  @Post('me/resignation/dispute')
+  @HttpCode(200)
+  dispute(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: ReasonDto) {
+    return this.exits.dispute(ctx, this.user(req), dto.reason);
   }
 
   @Post('me/resignation/withdraw')
@@ -117,6 +124,13 @@ export class ExitsController {
   @Get('exits')
   list(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query() q: ExitListDto) {
     return this.exits.list(ctx, this.user(req), q.legalEntityId, q);
+  }
+
+  /** Answer 3308 (6): HR records a resignation received by email or on paper (setting on; checked per person). */
+  @Post('exits/recorded-resignation')
+  @RequirePermissions('lifecycle.exit.manage')
+  recordResignation(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: RecordResignationDto) {
+    return this.exits.recordResignation(ctx, this.user(req), dto);
   }
 
   @Post('exits')

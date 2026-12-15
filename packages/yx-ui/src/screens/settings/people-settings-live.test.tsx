@@ -31,7 +31,7 @@ describe('People settings (S-4): every hidden setting has a field', () => {
     // 2.4 (S-6) holds new approval settings, not lifecycle ones that had no screen.
     const S4 = Object.fromEntries(Object.entries(PEOPLE_SETTINGS).filter(([id]) => id !== '2.4'));
     const keys = unmoved(Object.values(S4).flatMap((p) => p.settings.map((s) => s.key)));
-    expect(keys).toHaveLength(35); // 3308 (2) exit reasons, (4) clearance list, (7) exit notices, 3323 (2) last working day on a holiday (2.7). W-013 F-2: 2.10's sign-in history. DSAR part 1: 2.2's five data request settings (3164-3173). Report builder part 1: 2.2's minimum group for metrics (3074). T2-F 79: 2.2 Home page who may personalise. IT assets: 2.8's acknowledgement and recovery settings (2712), the warranty and contract alerts (2714), the licence alert (2718), bookings (2715)
+    expect(keys).toHaveLength(36); // 3308 (2) exit reasons, (4) clearance list, (6) HR-recorded resignations, (7) exit notices, 3323 (2) last working day on a holiday (2.7). W-013 F-2: 2.10's sign-in history. DSAR part 1: 2.2's five data request settings (3164-3173). Report builder part 1: 2.2's minimum group for metrics (3074). T2-F 79: 2.2 Home page who may personalise. IT assets: 2.8's acknowledgement and recovery settings (2712), the warranty and contract alerts (2714), the licence alert (2718), bookings (2715)
     const all = [...keys, ...Object.values(TIME_SETTINGS).flatMap((p) => p.settings.map((s) => s.key)), ...Object.values(PAY_SETTINGS).flatMap((p) => p.settings.map((s) => s.key))];
     expect(new Set(all).size).toBe(all.length);
     for (const [id, spec] of Object.entries(S4)) {
@@ -50,6 +50,8 @@ describe('People settings (S-4): every hidden setting has a field', () => {
   it('3308 (7): exit notices are one on/off switch in Notice and resignation, on by default', () => {
     const f = allSettings(page('2.7')).find((d) => d.key === 'exit.notices')!;
     expect(f).toMatchObject({ kind: 'toggle', value: true });
+    // 3308 (6): recording a resignation received by email or on paper is off by default.
+    expect(allSettings(page('2.7')).find((d) => d.key === 'exit.resignation.hr_recorded')).toMatchObject({ kind: 'toggle', value: false });
   });
   it('3308 (2): exit reasons show as a table of reason and voluntary or involuntary; a row without a mark is flagged; rows save back in order', () => {
     const f = allSettings(page('2.7')).find((d) => d.key === 'exit.reasons')!;

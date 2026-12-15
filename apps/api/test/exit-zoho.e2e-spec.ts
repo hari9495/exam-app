@@ -305,4 +305,50 @@ describe('Exit: Zoho follow-ups (3308, 3323 (2))', () => {
     });
     expect(raw.every((r) => !r.answersEnc.includes('own shop'))).toBe(true);
   });
+
+  it('3308 (6): HR records a resignation received by email with the letter (off by default); another HR person decides; the employee disputes it', async () => {
+    const sita = await inA((tx) => tx.employee.findFirstOrThrow({ where: { id: emp.sita } }));
+    const doc = (await api('hr', 'post', `/documents/people/${sita.personId}/resignation_letter`).attach('file', Buffer.from('%PDF-1.4\n%%EOF'), { filename: 'resignation.pdf', contentType: 'application/pdf' }).expect(201)).body;
+    const receivedOn = addDays(today, -3);
+    const body = { employeeId: emp.sita, receivedVia: 'email', receivedOn, documentId: doc.id, reasonCode: 'Own venture', reasonText: 'Email of 13 Dec: leaving to start a bakery.' };
+    // Off by default.
+    expect((await api('hr', 'get', '/lifecycle/exits').expect(200)).body.record).toBeNull();
+    await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send(body).expect(403);
+    await setting('exit.resignation.hr_recorded', 'on');
+    expect((await api('hr', 'get', '/lifecycle/exits').expect(200)).body.record.reasons).toContain('Own venture');
+    // Negative: no key, a day ahead or too far back, a document that is not this person's letter, an unknown reason.
+    await api('mgr', 'post', '/lifecycle/exits/recorded-resignation').send(body).expect(403);
+    await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send({ ...body, receivedOn: addDays(today, 1) }).expect(400);
+    await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send({ ...body, receivedOn: addDays(today, -61) }).expect(400);
+    await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send({ ...body, documentId: randomUUID() }).expect(400);
+    await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send({ ...body, reasonCode: 'Bored' }).expect(400);
+    await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send({ ...body, receivedVia: 'fax' }).expect(400);
+    await api('adminB', 'post', '/lifecycle/exits/recorded-resignation').send(body).expect(404);
+    email.send.mockClear();
+    const caseId = (await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send(body).expect(201)).body.id as string;
+    const k = await inA((tx) => tx.exitCase.findFirstOrThrow({ where: { id: caseId } }));
+    expect(k).toMatchObject({ status: 'submitted', initiatedBy: 'employee', recordedBy: users.hr, receivedVia: 'email', letterDocumentId: doc.id, reasonCode: 'Own venture' });
+    expect(k.submittedOn.toISOString().slice(0, 10)).toBe(receivedOn);
+    expect(mails('sita').some((m) => m.includes('HR recorded your resignation'))).toBe(true);
+    await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send(body).expect(409);
+    // The HR step goes to another HR person than the one who recorded it.
+    await decide('mgr');
+    const hrTask = await inA((tx) => tx.wfTask.findFirstOrThrow({ where: { status: 'open', assigneeUserId: { in: [users.hr, users.hr2] } }, orderBy: { createdAt: 'desc' } }));
+    expect(hrTask.assigneeUserId).toBe(users.hr2);
+    const mine = (await api('sita', 'get', '/lifecycle/me/resignation').expect(200)).body;
+    expect(mine.current.recorded).toMatchObject({ via: 'email', receivedOn, disputedAt: null });
+    // Dispute: only one's own recorded resignation, with a reason.
+    await api('ravi', 'post', '/lifecycle/me/resignation/dispute').send({ reason: 'Not me' }).expect(404);
+    await api('sita', 'post', '/lifecycle/me/resignation/dispute').send({ reason: 'x' }).expect(400);
+    email.send.mockClear();
+    expect((await api('sita', 'post', '/lifecycle/me/resignation/dispute').send({ reason: 'I never sent that email.' }).expect(200)).body).toEqual({ status: 'withdrawn' });
+    const after = await inA((tx) => tx.exitCase.findFirstOrThrow({ where: { id: caseId } }));
+    expect(after).toMatchObject({ status: 'withdrawn', disputeReason: 'I never sent that email.' });
+    expect(after.disputedAt).not.toBeNull();
+    expect(mails('hr').some((m) => m.includes('disputes the recorded resignation'))).toBe(true);
+    expect(await inA((tx) => tx.wfTask.count({ where: { id: hrTask.id, status: 'open' } }))).toBe(0);
+    expect(await inA((tx) => tx.auditLog.count({ where: { action: 'exit.case.disputed', entityId: caseId } }))).toBe(1);
+    await api('sita', 'post', '/lifecycle/me/resignation/dispute').send({ reason: 'Again' }).expect(404);
+    await setting('exit.resignation.hr_recorded', 'off');
+  });
 });

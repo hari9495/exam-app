@@ -271,6 +271,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // uses the policy in force on the day it is submitted (YX-LC-04). Starter values: probation 15 days, confirmed 30.
   'exit.notice.probation': { label: 'Notice period during probation', scopes: ['tenant', 'legal_entity', 'employment_type', 'grade'], dated: true, values: ['0d', '7d', '15d', '30d', '45d', '60d', '90d', '1m', '2m', '3m'], default: '15d' },
   'exit.notice.confirmed': { label: 'Notice period once confirmed', scopes: ['tenant', 'legal_entity', 'employment_type', 'grade'], dated: true, values: ['0d', '7d', '15d', '30d', '45d', '60d', '90d', '1m', '2m', '3m'], default: '30d' },
+  // Answer 3308 (6): HR records a resignation received by email or on paper (the letter attached); the employee can dispute it.
+  'exit.resignation.hr_recorded': { label: 'HR can record a resignation received by email or on paper', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off' },
   // Answer 3308 (4): the company clearance list: item, owner team, due day from the last working day.
   'exit.clearance.items': { label: 'Clearance items (item, owner team, due days from the last working day)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 3000 }, default: 'Work and files handed over:Manager:0,Accounts closed; devices and data handed back:IT:0,Access card; keys and seat handed back:Admin:0,Advances; loans and expense claims settled:Finance:0,Documents and exit formalities done:HR:0' },
   // Answer 3308 (7): "clearance complete" to the leaver, manager and HR, and the last-day alumni sign-in notice.

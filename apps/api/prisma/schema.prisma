@@ -8431,6 +8431,12 @@ model ExitCase {
   reasonCode           String?   @map("reason_code") @db.VarChar(40)
   /// Answer 3308 (2): voluntary · involuntary, from the company reason when it was given
   reasonKind           String?   @map("reason_kind") @db.VarChar(12)
+  /// Answer 3308 (6): HR recorded it from an email or paper letter (the person's document); the employee's dispute
+  recordedBy           String?   @map("recorded_by") @db.Uuid
+  receivedVia          String?   @map("received_via") @db.VarChar(8)
+  letterDocumentId     String?   @map("letter_document_id") @db.Uuid
+  disputedAt           DateTime? @map("disputed_at") @db.Timestamptz(3)
+  disputeReason        String?   @map("dispute_reason") @db.VarChar(1000)
   reasonText           String?   @map("reason_text") @db.VarChar(1000)
   submittedOn          DateTime  @map("submitted_on") @db.Date
   requestedLwd         DateTime? @map("requested_lwd") @db.Date

@@ -13,6 +13,7 @@ import { Segment } from '../../../components/segment';
 import { Select } from '../../../components/select';
 import { Card } from '../../../components/shell';
 import { DataTable, type TableColumn } from '../../../components/table';
+import { FileUpload } from '../../../components/upload';
 import { dayKey } from '../../../lib/dates';
 import { LivePage, dateText } from '../../time/live/kit';
 import type { ExitStep, Handoff } from './types';
@@ -185,6 +186,63 @@ export function StartExitDialog({ people, permissions, today, onClose, onStart }
       </FormField>
       <FormField id="se-reason" label="Reason" required helper="Kept on the record. The person does not see it here." error={tried && reason.trim().length < 3 ? 'Enter a reason of at least 3 characters.' : null}>
         <TextArea value={reason} onChange={setReason} rows={2} maxLength={1000} />
+      </FormField>
+    </ConfirmDialog>
+  );
+}
+
+/** Answer 3308 (6): what HR records for a resignation received by email or on paper; the letter goes with it. */
+export type RecordResignationInput = { employeeId: string; receivedVia: 'email' | 'paper'; receivedOn: string; reasonCode: string; reasonText: string };
+
+/** Answer 3308 (6): HR records a resignation that came by email or on paper, with the letter; the employee can dispute it. */
+export function RecordResignationDialog({ people, reasons, today, onClose, onRecord }: { people: Choice[]; reasons: string[]; today: string; onClose: () => void; onRecord: (input: RecordResignationInput, letter: File) => Promise<unknown> }) {
+  const [who, setWho] = useState<string | null>(null);
+  const [via, setVia] = useState<'email' | 'paper'>('email');
+  const [on, setOn] = useState<Date | null>(null);
+  const [reason, setReason] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [letter, setLetter] = useState<File | null>(null);
+  const [tried, setTried] = useState(false);
+  const problems = {
+    who: who ? null : 'Choose the person.',
+    on: on ? null : 'Choose the day it was received.',
+    reason: reason ? null : 'Choose the reason they gave.',
+    text: text.trim().length >= 3 ? null : 'Write what they said, at least 3 characters.',
+    letter: letter ? null : 'Attach the email or letter.',
+  };
+  const shown = (k: keyof typeof problems) => (tried ? problems[k] : null);
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      size="md"
+      title="Record a resignation"
+      consequence="It goes to the manager and then another HR person, as if the employee had resigned here. The employee is told and can dispute it before it is accepted."
+      confirmLabel="Record resignation"
+      onConfirm={async () => {
+        setTried(true);
+        if (Object.values(problems).some(Boolean)) return false;
+        await onRecord({ employeeId: who!, receivedVia: via, receivedOn: dayKey(on!), reasonCode: reason!, reasonText: text.trim() }, letter!);
+        onClose();
+      }}
+    >
+      <FormField id="rr-who" label="Person" required error={shown('who')}>
+        <Select aria-label="Person" value={who} onChange={setWho} options={people} searchable />
+      </FormField>
+      <FormField id="rr-via" label="Received by">
+        <Segment label="Received by" value={via} onChange={(v) => setVia(v as 'email' | 'paper')} options={[{ value: 'email', label: 'Email' }, { value: 'paper', label: 'Letter on paper' }]} />
+      </FormField>
+      <FormField id="rr-on" label="Received on" required helper="The notice period runs from this day. Up to 60 days back." error={shown('on')}>
+        <DatePicker value={on} onChange={setOn} max={fromKey(today)} aria-label="Received on" />
+      </FormField>
+      <FormField id="rr-reason" label="Reason" required error={shown('reason')}>
+        <Select aria-label="Reason" value={reason} onChange={setReason} options={reasons.map((r) => ({ value: r, label: r }))} />
+      </FormField>
+      <FormField id="rr-text" label="What they said" required error={shown('text')}>
+        <TextArea value={text} onChange={setText} rows={2} maxLength={1000} />
+      </FormField>
+      <FormField id="rr-letter" label="The email or letter" required helper="Kept as the person's confidential document." error={shown('letter')}>
+        <FileUpload id="rr-letter" multiple={false} accept={['.pdf', '.jpg', '.png']} upload={async (f) => setLetter(f)} onItemsChange={(items) => setLetter(items.find((i) => i.status === 'done')?.file ?? null)} />
       </FormField>
     </ConfirmDialog>
   );

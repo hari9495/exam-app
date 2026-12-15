@@ -51,6 +51,12 @@ export interface ResignDto {
   reasonText: string;
   requestedLwd?: string | null;
 }
+export interface RecordResignationDto extends ResignDto {
+  employeeId: string;
+  receivedVia: 'email' | 'paper';
+  receivedOn: string;
+  documentId: string;
+}
 export interface CompanyExitDto {
   employeeId: string;
   exitType: ExitType;
@@ -265,6 +271,8 @@ export class ExitsService implements OnModuleInit {
       reasonCode: opts.reasonVisible ? k.reasonCode : null,
       reasonText: opts.reasonVisible ? k.reasonText : null,
       withdrawalReason: opts.reasonVisible ? k.withdrawalReason : null,
+      // Answer 3308 (6): recorded by HR from an email or letter; the employee's dispute.
+      recorded: k.receivedVia ? { via: k.receivedVia, receivedOn: iso(k.submittedOn), disputedAt: k.disputedAt?.toISOString() ?? null, disputeReason: opts.reasonVisible ? k.disputeReason : null } : null,
       submittedOn: iso(k.submittedOn),
       requestedLwd: isoOrNull(k.requestedLwd),
       noticePeriod: k.noticePeriod,
@@ -315,15 +323,31 @@ export class ExitsService implements OnModuleInit {
       const e = await this.employmentOf(tx, org, own.employeeId);
       await this.history.lockEmployment(tx, c, e.id);
       if (await tx.exitCase.findFirst({ where: { organizationId: org, employmentId: e.id, status: { in: LIVE } }, select: { id: true } })) throw new ConflictException('You have already resigned. Your resignation is on this page.');
-      const today = todayIst();
+      const r = await this.openResignationIn(tx, c, e, own.personId, { ...dto, from: todayIst() });
+      notices = r.notices;
+      return r.id;
+    });
+    if (notices.length) await this.approvals.send(ctx, notices);
+    return this.mine(ctx, user).then((m) => ({ ...m, id: res }));
+  }
+
+  /**
+   * A resignation from the day it was given (`from`): the company reason, the notice and last day from that day, and
+   * P03 exit.resignation (manager, then HR other than whoever records it). Answer 3308 (6): HR may record one received by
+   * email or on paper (`recorded`), with the letter as the person's document.
+   */
+  private async openResignationIn(tx: Tx, c: CompanyContext, e: Employment, personId: string, dto: { reasonCode: string; reasonText: string; requestedLwd?: string | null; from: string; recorded?: { via: 'email' | 'paper'; documentId: string } }) {
+    const org = c.organizationId;
+    {
+      const today = dto.from;
       const asked = (REASON_OF_CODE[dto.reasonCode] ?? dto.reasonCode).trim().toLowerCase();
       const reason = (await this.reasons(tx, c)).find((r) => r.label.toLowerCase() === asked);
       if (!reason) throw new BadRequestException('Choose one of the reasons in the list.');
       const n = await this.noticeOn(tx, c, e, today);
       const std = await this.lwdBy(tx, c, e, n, today);
-      if (dto.requestedLwd && dto.requestedLwd < today) throw new BadRequestException('The day you want to leave cannot be in the past.');
+      if (dto.requestedLwd && dto.requestedLwd < todayIst()) throw new BadRequestException('The day you want to leave cannot be in the past.');
       const k = await tx.exitCase.create({
-        data: { organizationId: org, employmentId: e.id, employeeId: e.employeeId, personId: own.personId, exitType: 'resignation', initiatedBy: 'employee', reasonCode: reason.label, reasonKind: reason.kind, reasonText: dto.reasonText.trim(), submittedOn: asDate(today), requestedLwd: dto.requestedLwd ? asDate(dto.requestedLwd) : null, noticePeriod: n.period, standardLwd: asDate(std), status: 'submitted', createdBy: c.userId ?? null },
+        data: { organizationId: org, employmentId: e.id, employeeId: e.employeeId, personId, exitType: 'resignation', initiatedBy: 'employee', reasonCode: reason.label, reasonKind: reason.kind, reasonText: dto.reasonText.trim(), submittedOn: asDate(today), requestedLwd: dto.requestedLwd ? asDate(dto.requestedLwd) : null, noticePeriod: n.period, standardLwd: asDate(std), status: 'submitted', createdBy: c.userId ?? null, ...(dto.recorded ? { recordedBy: c.userId ?? null, receivedVia: dto.recorded.via, letterDocumentId: dto.recorded.documentId } : {}) },
       });
       await this.openHrFacts(tx, org, k.id, {});
       const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: org, id: e.employeeId } });
@@ -337,8 +361,8 @@ export class ExitsService implements OnModuleInit {
           ...(dto.requestedLwd ? [{ label: 'Asked to leave on', value: dto.requestedLwd }] : []),
           { label: 'Notice', value: noticeLabel(n.period) },
         ],
-        subjectPersonId: own.personId,
-        requesterUserId: c.userId ?? null,
+        subjectPersonId: personId,
+        requesterUserId: dto.recorded ? (emp.userId ?? null) : (c.userId ?? null),
         raisedByUserId: c.userId ?? null,
         steps: [
           ...(await this.managerStep(tx, org, e.employeeId)),
@@ -348,14 +372,66 @@ export class ExitsService implements OnModuleInit {
         payloadFields: [],
         fallbackUserIds: await this.hrDeciders(tx, org, e.employeeId, [c.userId]),
       });
-      notices = sub.notices;
       await tx.exitCase.update({ where: { id: k.id }, data: { wfRequestId: sub.id } });
-      await audit(tx, c, 'exit.case.opened', 'exit_case', k.id, { exitType: 'resignation', employeeId: e.employeeId, standardLwd: std, notice: n.period });
+      await audit(tx, c, dto.recorded ? 'exit.case.recorded' : 'exit.case.opened', 'exit_case', k.id, { exitType: 'resignation', employeeId: e.employeeId, standardLwd: std, notice: n.period, ...(dto.recorded ? { receivedVia: dto.recorded.via, receivedOn: today } : {}) });
       await tx.eventOutbox.create({ data: { organizationId: org, eventType: 'exit.case.opened', payload: { exitCaseId: k.id, employeeId: e.employeeId, exitType: 'resignation' } } });
-      return k.id;
+      return { id: k.id, notices: sub.notices, userId: emp.userId, lwd: std };
+    }
+  }
+
+  /** Answer 3308 (6): HR records a resignation received by email or on paper (setting exit.resignation.hr_recorded). */
+  async recordResignation(ctx: TenantContext, user: ScopeUser, dto: RecordResignationDto) {
+    const v = await this.viewer(user);
+    if (v.actingForOther) throw new ForbiddenException('Record it signed in as yourself.');
+    let notices: Notice[] = [];
+    const res = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      if ((await settingFor(tx, c, 'exit.resignation.hr_recorded', { legalEntityId: '' })) !== 'on') throw new ForbiddenException('Your company has not turned on recording resignations received by email or on paper.');
+      const emp = await tx.employee.findFirst({ where: { organizationId: org, id: dto.employeeId } });
+      const own = await ownOf(tx, c, v);
+      if (!emp || !(await reachesPerson(tx, c, v, 'lifecycle.exit.manage', emp.personId, own))) throw new NotFoundException('No such employee.');
+      if (own.employeeId === emp.id) throw new ForbiddenException('Resign from Me › Resign instead.');
+      const today = todayIst();
+      if (dto.receivedOn > today) throw new BadRequestException('The day it was received cannot be in the future.');
+      if (dto.receivedOn < addDaysIso(today, -60)) throw new BadRequestException('Record a resignation within 60 days of receiving it.');
+      const doc = await tx.document.findFirst({ where: { organizationId: org, id: dto.documentId, personId: emp.personId, typeKey: 'resignation_letter' }, select: { id: true } });
+      if (!doc) throw new BadRequestException('Attach the resignation letter or email to this person first.');
+      const e = await this.employmentOf(tx, org, emp.id);
+      await this.history.lockEmployment(tx, c, e.id);
+      if (await tx.exitCase.findFirst({ where: { organizationId: org, employmentId: e.id, status: { in: LIVE } }, select: { id: true } })) throw new ConflictException('This person already has an exit in progress.');
+      const r = await this.openResignationIn(tx, c, e, emp.personId, { ...dto, from: dto.receivedOn, recorded: { via: dto.receivedVia, documentId: doc.id } });
+      notices = r.notices;
+      return { ...r, name: displayName(emp) };
     });
     if (notices.length) await this.approvals.send(ctx, notices);
-    return this.mine(ctx, user).then((m) => ({ ...m, id: res }));
+    if (res.userId)
+      await this.notifications
+        .notifySystem(ctx, [res.userId], 'exit.case.update', { entityType: 'exit_case', entityId: res.id, contextText: `HR recorded your resignation received by ${dto.receivedVia === 'email' ? 'email' : 'letter'} on ${dto.receivedOn}`, linkPath: '/yx/me/resign' }, { subject: 'HR recorded your resignation', html: `<p>HR recorded your resignation received by ${dto.receivedVia === 'email' ? 'email' : 'letter'} on ${dto.receivedOn}, with a last working day of ${res.lwd} by your notice. If you did not resign, dispute it in YukthiX under Me › Resign before it is accepted.</p>` })
+        .catch(() => undefined);
+    return { id: res.id };
+  }
+
+  /** Answer 3308 (6): the employee disputes a resignation HR recorded, before it is accepted: it is withdrawn with the reason. */
+  async dispute(ctx: TenantContext, user: ScopeUser, reason: string) {
+    const v = await this.viewer(user);
+    if (v.actingForOther) throw new ForbiddenException('Only the employee can dispute it, signed in as themselves.');
+    const out = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const own = await ownOf(tx, c, v);
+      const k = own.employeeId ? await tx.exitCase.findFirst({ where: { organizationId: org, employeeId: own.employeeId, exitType: 'resignation', recordedBy: { not: null }, status: { in: ['submitted', 'accepted'] } } }) : null;
+      if (!k) throw new NotFoundException('You have no resignation recorded by HR.');
+      if (k.status !== 'submitted') throw new ConflictException('It is already accepted. Talk to HR, or ask to withdraw it.');
+      if (k.wfRequestId) await this.approvals.withdraw(tx, c, k.wfRequestId, c.userId ?? null, `Disputed: ${reason.trim()}`.slice(0, 500));
+      await tx.exitCase.update({ where: { id: k.id }, data: { status: 'withdrawn', withdrawnAt: new Date(), withdrawnBy: c.userId ?? null, withdrawalReason: `Disputed by the employee: ${reason.trim()}`.slice(0, 1000), disputedAt: new Date(), disputeReason: reason.trim(), version: { increment: 1 } } });
+      await audit(tx, c, 'exit.case.disputed', 'exit_case', k.id, { recordedBy: k.recordedBy, reason: reason.trim() });
+      await tx.eventOutbox.create({ data: { organizationId: org, eventType: 'exit.case.withdrawn', payload: { exitCaseId: k.id, employeeId: k.employeeId, tickets: [] } } });
+      const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: org, id: k.employeeId } });
+      return { to: k.recordedBy!, id: k.id, who: displayName(emp) };
+    });
+    await this.notifications
+      .notifySystem(ctx, [out.to], 'exit.case.update', { entityType: 'exit_case', entityId: out.id, contextText: `${out.who} disputes the resignation you recorded`, linkPath: `/yx/people/exits/${out.id}` }, { subject: `${out.who} disputes the recorded resignation`, html: '<p>The resignation you recorded is withdrawn: the employee says they did not resign. Their reason is on the exit case.</p>' })
+      .catch(() => undefined);
+    return { status: 'withdrawn' };
   }
 
   /** Before acceptance the employee withdraws alone; after it, the manager and HR decide (P03 exit.withdrawal). */
@@ -961,7 +1037,10 @@ export class ExitsService implements OnModuleInit {
           canManage: manage,
         };
       });
-      return { today: todayIst(), rows: out };
+      // Answer 3308 (6): HR may record a resignation received by email or on paper, from the company's reasons.
+      const canRecord = wideManage || (!v.actingForOther && v.grants.has('lifecycle.exit.manage'));
+      const record = canRecord && (await settingFor(tx, c, 'exit.resignation.hr_recorded', { legalEntityId: '' })) === 'on' ? { reasons: (await this.reasons(tx, c)).map((r) => r.label) } : null;
+      return { today: todayIst(), rows: out, record };
     });
   }
 

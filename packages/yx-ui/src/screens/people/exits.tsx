@@ -68,6 +68,8 @@ export interface LiveResignation {
   data: MyResignation | null;
   onResign: (input: { reasonCode: string; reasonText: string; requestedLwd: string | null }) => Promise<unknown>;
   onWithdraw: (reason: string) => Promise<unknown>;
+  /** Answer 3308 (6): dispute a resignation HR recorded for me, before it is accepted. */
+  onDispute?: (reason: string) => Promise<unknown>;
   interviewHref: string;
   /** Voluntary retirement schemes open to me (6e). */
   vrs?: { schemes: MyVrsScheme[]; onApply: (s: MyVrsScheme, input: { requestedLwd: string; reasonText: string | null }) => Promise<unknown> };
@@ -243,14 +245,49 @@ function WithdrawResignationDialog({ accepted, onClose, onWithdraw }: { accepted
   );
 }
 
+/** Answer 3308 (6): the employee says they did not resign; the recorded resignation is withdrawn with the reason. */
+export function DisputeResignationDialog({ via, onClose, onDispute }: { via: 'email' | 'paper'; onClose: () => void; onDispute: (reason: string) => Promise<unknown> }) {
+  const [reason, setReason] = useState('');
+  const early = useTooEarly(reason.trim().length < 3 ? [{ fieldId: 'rd-why', message: 'Say what is wrong, at least 3 characters.' }] : []);
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Dispute this resignation?"
+      consequence={`It is withdrawn now, and the HR person who recorded it from the ${via === 'email' ? 'email' : 'letter'} is told your reason.`}
+      confirmLabel="Dispute resignation"
+      cancelLabel="Keep it"
+      onConfirm={async () => {
+        if (early.stop()) return false;
+        await onDispute(reason.trim());
+        onClose();
+      }}
+    >
+      <FormField id="rd-why" label="What is wrong" required error={early.errorOf('rd-why')}>
+        <TextArea value={reason} onChange={setReason} rows={2} maxLength={500} />
+      </FormField>
+    </ConfirmDialog>
+  );
+}
+
 function ResignationStatus({ k, today, live, phone }: { k: MyExit; today: string; live: LiveResignation; phone?: boolean }) {
   const [withdrawing, setWithdrawing] = useState(false);
+  const [disputing, setDisputing] = useState(false);
   const s = RESIGN_STATUS[k.status];
   const canWithdraw = (k.status === 'submitted' || k.status === 'accepted') && !k.pendingChange && k.initiatedBy === 'employee';
   const day = (iso: string) => formatDate(isoDay(iso));
   const facts = [`Submitted ${day(k.submittedOn)}`, `notice ${k.noticeLabel}`, `last working day ${day(k.lastDay)}${k.status === 'submitted' ? ' (by notice)' : ''}`, ...(k.requestedLwd ? [`you asked to leave on ${day(k.requestedLwd)}`] : [])];
   return (
     <MePageFrame phone={phone} active="My exit" title="Your resignation" status={<Badge tone={s.tone}>{s.label}</Badge>} description={facts.join(' · ')} actions={canWithdraw ? <Button fullWidth={phone} onClick={() => setWithdrawing(true)}>Withdraw resignation</Button> : undefined}>
+      {k.recorded && k.status === 'submitted' && (
+        <InlineAlert
+          tone="warning"
+          title={`HR recorded this from your ${k.recorded.via === 'email' ? 'email' : 'letter'} of ${formatDate(isoDay(k.recorded.receivedOn))}`}
+          actions={live.onDispute ? <Button size="sm" onClick={() => setDisputing(true)}>Dispute resignation</Button> : undefined}
+        >
+          If you did not resign, dispute it before it is accepted.
+        </InlineAlert>
+      )}
       {k.pendingChange?.kind === 'withdrawal' && (
         <InlineAlert tone="info" title="Withdrawal asked for">
           Your manager and HR decide on it.
@@ -286,6 +323,7 @@ function ResignationStatus({ k, today, live, phone }: { k: MyExit; today: string
       </Card>
       {live.exitSteps && <ExitStepsCard steps={live.exitSteps} />}
       {withdrawing && <WithdrawResignationDialog accepted={k.status === 'accepted'} onClose={() => setWithdrawing(false)} onWithdraw={live.onWithdraw} />}
+      {disputing && k.recorded && live.onDispute && <DisputeResignationDialog via={k.recorded.via} onClose={() => setDisputing(false)} onDispute={live.onDispute} />}
     </MePageFrame>
   );
 }
@@ -411,6 +449,8 @@ export interface LiveExits {
   onRetry: () => void;
   onOpen: (id: string) => void;
   onStart?: () => void;
+  /** Answer 3308 (6): HR records a resignation received by email or on paper (when the company turned it on). */
+  onRecord?: () => void;
   children?: ReactNode;
 }
 
@@ -448,7 +488,7 @@ export function ExitCasesList({ rows, persona = 'hr', state: ownState = 'ready',
   const bar = <FilterBar fields={fields} value={filters} onChange={setFilters} />;
   return (
     <PeopleFrame active="Exit cases" persona={persona}>
-      <PageHeader title="Exit cases" description="From approval and notice to clearance, exit interview, F&F and documents." actions={live ? (live.onStart ? <Button variant="primary" onClick={live.onStart}>Start exit</Button> : undefined) : hr ? <Button variant="primary">Start exit</Button> : undefined} />
+      <PageHeader title="Exit cases" description="From approval and notice to clearance, exit interview, F&F and documents." actions={live ? (live.onStart || live.onRecord ? <>{live.onRecord && <Button onClick={live.onRecord}>Record resignation</Button>}{live.onStart && <Button variant="primary" onClick={live.onStart}>Start exit</Button>}</> : undefined) : hr ? <Button variant="primary">Start exit</Button> : undefined} />
       {live?.state === 'no-access' ? (
         <NoAccessState what="the exit cases" grantedBy="your HR admin" />
       ) : live?.state === 'error' ? (

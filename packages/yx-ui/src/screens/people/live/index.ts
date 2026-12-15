@@ -19,6 +19,8 @@ export {
 export {
   MyAssetsScreen,
   StartExitDialog,
+  RecordResignationDialog,
+  type RecordResignationInput,
   AddAssetDrawer,
   type MyAssetsScreenProps,
   type ExitCasesScreenProps,

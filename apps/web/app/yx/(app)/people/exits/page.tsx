@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@yukthix/ui';
 import { ExitCasesList } from '@yukthix/ui/frame';
-import { StartExitDialog, type ExitRow, type IrOverview } from '@yukthix/ui/lifecycle';
+import { RecordResignationDialog, StartExitDialog, type ExitRow, type IrOverview } from '@yukthix/ui/lifecycle';
+import { usePeople } from '../../../../../lib/yx-people';
 import { todayIst, useYxPermissions, loadState } from '../../../../../lib/yx-org';
 import { useJoinerPlaces, useLife, useLifeWrite } from '../../../../../lib/yx-lifecycle';
 import { useScopeParams, withParams } from '../../../../../lib/yx-shell';
@@ -18,7 +19,11 @@ export default function YxExitsPage() {
   const { toast } = useToast();
   const perms = useYxPermissions();
   const canStart = perms.has('lifecycle.exit.manage');
-  const data = useLife<{ today: string; rows: ExitRow[] }>(withParams('/lifecycle/exits?status=all', sp.entity));
+  const data = useLife<{ today: string; rows: ExitRow[]; record?: { reasons: string[] } | null }>(withParams('/lifecycle/exits?status=all', sp.entity));
+  const record = data.data?.record ?? null;
+  // Answer 3308 (6): the letter is uploaded as the person's document first, so the employee's person id is needed.
+  const staff = usePeople<{ id: string; personId: string }[]>(record ? '/employees' : null);
+  const [recording, setRecording] = useState(false);
   const places = useJoinerPlaces(canStart);
   const write = useLifeWrite();
   const ir = useLife<IrOverview>(canStart ? '/lifecycle/ir-permissions' : null);
@@ -35,7 +40,8 @@ export default function YxExitsPage() {
         onRetry: () => void data.refetch(),
         onOpen: open,
         ...(canStart ? { onStart: () => setStarting(true) } : {}),
-        children: starting && (
+        ...(record ? { onRecord: () => setRecording(true) } : {}),
+        children: starting ? (
           <StartExitDialog
             people={places.managers}
             permissions={(ir.data?.requests ?? []).filter((r) => r.kind !== 'layoff' && r.status !== 'refused').map((r) => ({ value: r.id, label: `${r.kind} applied ${r.appliedOn} (${r.status})` }))}
@@ -48,7 +54,24 @@ export default function YxExitsPage() {
               return k;
             }}
           />
-        ),
+        ) : recording && record ? (
+          <RecordResignationDialog
+            people={places.managers}
+            reasons={record.reasons}
+            today={today}
+            onClose={() => setRecording(false)}
+            onRecord={async (x, letter) => {
+              const personId = staff.data?.find((p) => p.id === x.employeeId)?.personId;
+              if (!personId) throw new Error('This person could not be found. Reload the page.');
+              const form = new FormData();
+              form.append('file', letter);
+              const doc = await write<{ id: string }>('POST', `/documents/people/${encodeURIComponent(personId)}/resignation_letter`, form);
+              const k = await write<{ id: string }>('POST', '/lifecycle/exits/recorded-resignation', { ...x, documentId: doc.id });
+              toast({ tone: 'success', title: `Resignation recorded for ${places.managers.find((m) => m.value === x.employeeId)?.label.split(',')[0] ?? 'the employee'}` });
+              open(k.id);
+            }}
+          />
+        ) : null,
       }}
     />
   );

@@ -424,6 +424,8 @@ export interface ExitCase {
   reasonText: string | null;
   /** Why HR or the employee withdrew it (HR and the leaver only). */
   withdrawalReason?: string | null;
+  /** Answer 3308 (6): HR recorded it from an email or letter (received on submittedOn); the employee's dispute. */
+  recorded?: { via: 'email' | 'paper'; receivedOn: string; disputedAt: string | null; disputeReason: string | null } | null;
   submittedOn: string;
   requestedLwd: string | null;
   noticePeriod: string;

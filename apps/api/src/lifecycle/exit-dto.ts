@@ -674,3 +674,32 @@ export class InterviewFormDto {
   @Min(1)
   basedOn!: number;
 }
+
+/** Answer 3308 (6): a resignation HR received by email or on paper, with the letter already uploaded as the person's document. */
+export class RecordResignationDto {
+  @IsUUID()
+  employeeId!: string;
+
+  @IsIn(['email', 'paper'])
+  receivedVia!: 'email' | 'paper';
+
+  @Matches(ISO)
+  receivedOn!: string;
+
+  @IsUUID()
+  documentId!: string;
+
+  @trim()
+  @IsString()
+  @Length(2, 40)
+  reasonCode!: string;
+
+  @trim()
+  @IsString()
+  @Length(3, 1000)
+  reasonText!: string;
+
+  @IsOptional()
+  @Matches(ISO)
+  requestedLwd?: string | null;
+}
