@@ -81,6 +81,7 @@ describe('notification catalog', () => {
       'payroll.fnf.due',
       'payroll.overpayment.consent',
       'payroll.bonus.submitted',
+      'payroll.tax.proof_reminder',
       'expense.trip.update',
       'expense.advance.update',
       'expense.payment.update',

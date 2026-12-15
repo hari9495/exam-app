@@ -10,7 +10,7 @@ import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequirePermissions } from '../rbac/permissions.decorator';
 import { MODERATE_UPLOAD_THROTTLE } from '../rate-limit-tiers';
 import type { ScopeUser } from '../access/scope';
-import { CertificateDto, CertificateListDto, DeclarationsDto, Form12bDecisionDto, Form12bDto, Form12bQueueDto, IssueCertificateDto, PanStatusDto, PerquisiteDto, ProofDecisionDto, ProofQueueDto, RegimeOverrideDto, RegimeRequestDto, RegimeWhatIfDto, ResidencyRequestDto, TaxWindowActionDto, WorkspaceListDto, WorkspacePatchDto } from './dto-5e';
+import { CertificateDto, CertificateListDto, DeclarationsDto, Form12bDecisionDto, Form12bDto, Form12bQueueDto, IssueCertificateDto, PanStatusDto, PerquisiteDto, ProofDecisionDto, ProofQueueDto, ProofReminderDto, RegimeOverrideDto, RegimeRequestDto, RegimeWhatIfDto, ResidencyRequestDto, TaxWindowActionDto, WorkspaceListDto, WorkspacePatchDto } from './dto-5e';
 import { TaxService } from './tax.service';
 
 // Payroll batch 5e, income tax (M03-BUILD-DESIGN §14.5). Every route declares its key (YX-SEC-01) or is the signed-in
@@ -181,6 +181,20 @@ export class TaxController {
   @RequirePermissions('tax.proof.verify')
   proofQueue(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query() q: ProofQueueDto) {
     return this.tax.proofQueue(ctx, this.user(req), q.status);
+  }
+
+  /** Answer 3305 (3): who has not sent proofs yet this tax year. */
+  @Get('proofs/missing')
+  @RequirePermissions('tax.proof.verify')
+  missingProofs(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.tax.missingProofs(ctx, this.user(req));
+  }
+
+  @Post('proofs/remind')
+  @HttpCode(200)
+  @RequirePermissions('tax.proof.verify')
+  remindProofs(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: ProofReminderDto) {
+    return this.tax.remindProofs(ctx, this.user(req), dto.workspaceIds);
   }
 
   @Get('proofs/:workspaceId/lines/:lineId/files/:n')
