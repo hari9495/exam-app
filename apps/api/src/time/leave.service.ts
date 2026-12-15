@@ -523,8 +523,9 @@ export class LeaveService implements OnModuleInit {
   private async bradfordLine(tx: Tx, c: CompanyContext, employeeId: string, today: string): Promise<{ label: string; value: string }[]> {
     if ((await companySetting(tx, c, 'leave.bradford')) !== 'on') return [];
     const warnAt = Number(await companySetting(tx, c, 'leave.bradford.warn_at'));
-    const s = bradfordScore((await absenceDates(tx, c.organizationId, [employeeId], addDays(today, -364), today)).get(employeeId) ?? []);
-    return s.score >= warnAt ? [{ label: 'Absence score', value: `${s.score} (Bradford, last 12 months: ${s.spells} ${s.spells === 1 ? 'spell' : 'spells'}, ${s.days} ${s.days === 1 ? 'day' : 'days'}). A warning to look into, not a penalty.` }] : [];
+    const period = Number(await companySetting(tx, c, 'leave.bradford.period_days'));
+    const s = bradfordScore((await absenceDates(tx, c.organizationId, [employeeId], addDays(today, 1 - period), today)).get(employeeId) ?? []);
+    return s.score >= warnAt ? [{ label: 'Absence score', value: `${s.score} (Bradford, last ${period === 365 ? '12' : period === 180 ? '6' : '3'} months: ${s.spells} ${s.spells === 1 ? 'spell' : 'spells'}, ${s.days} ${s.days === 1 ? 'day' : 'days'}). A warning to look into, not a penalty.` }] : [];
   }
 
   /** HR lets one person through an eligibility check for one leave type until a date, with a reason (audited). */

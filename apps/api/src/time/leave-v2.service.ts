@@ -793,9 +793,11 @@ export class LeaveV2Service implements OnModuleInit {
       const warnAt = Number(await this.tenantSetting(tx, c, 'leave.bradford.warn_at'));
       const base = await tx.$queryRaw<{ employeeId: string; name: string; code: string | null; location: string | null; department: string | null }[]>`
         SELECT e.id::text AS "employeeId", ${name('e')} AS name, m.employee_code::text AS code, lo.name AS location, de.name AS department ${people} LIMIT 10000`;
-      const dates = await absenceDates(tx, org, base.map((b) => b.employeeId), addDays(today, -364), today);
-      const all = base.map((b) => ({ ...b, ...bradfordScore(dates.get(b.employeeId) ?? []) })).filter((r) => r.score > 0).map((r) => ({ ...r, over: r.score >= warnAt })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-      return { report: q.report, types, total: all.length, warnAt, rows: all.slice(offset, offset + size) };
+      const period = Number(await this.tenantSetting(tx, c, 'leave.bradford.period_days'));
+      const dates = await absenceDates(tx, org, base.map((b) => b.employeeId), addDays(today, 1 - period), today);
+      // Answer 3311 (2): the absences behind the score are shown with it.
+      const all = base.map((b) => ({ ...b, dates: [...new Set(dates.get(b.employeeId) ?? [])].sort(), ...bradfordScore(dates.get(b.employeeId) ?? []) })).filter((r) => r.score > 0).map((r) => ({ ...r, over: r.score >= warnAt })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+      return { report: q.report, types, total: all.length, warnAt, periodDays: period, rows: all.slice(offset, offset + size) };
     }
     if (q.report === 'liability') return this.liabilityRows(tx, c, people, types.filter((t) => t.hasBalance && t.encashable), size, offset, today, pay);
     // Balances, negatives and leave taken: one row per person, a column per leave type.
@@ -908,7 +910,7 @@ export class LeaveV2Service implements OnModuleInit {
       let lines: (string | number | null)[][];
       if (out.report === 'liability') lines = liabilityCsv(out as Liability);
       else if (out.report === 'ledger') lines = [[...head, 'Date', 'Leave', 'Change', 'Reason'], ...(out.rows as { name: string; code: string | null; on: string; type: string; days: number; reason: string }[]).map((r) => [r.name, r.code, r.on, r.type, r.days, r.reason])];
-      else if (out.report === 'bradford') lines = [[...head, 'Location', 'Department', 'Spells', 'Days', 'Absence score'], ...(out.rows as { name: string; code: string | null; location: string | null; department: string | null; spells: number; days: number; score: number }[]).map((r) => [r.name, r.code, r.location, r.department, r.spells, r.days, r.score])];
+      else if (out.report === 'bradford') lines = [[...head, 'Location', 'Department', 'Spells', 'Days', 'Absence score', 'Absence dates'], ...(out.rows as { name: string; code: string | null; location: string | null; department: string | null; spells: number; days: number; score: number; dates: string[] }[]).map((r) => [r.name, r.code, r.location, r.department, r.spells, r.days, r.score, r.dates.join('; ')])];
       else if (out.report === 'lop') lines = [[...head, 'Location', 'Department', 'Unpaid leave days', 'Absent days', 'Total unpaid days'], ...(out.rows as { name: string; code: string | null; location: string | null; department: string | null; lopLeave: number; absent: number; days: number }[]).map((r) => [r.name, r.code, r.location, r.department, r.lopLeave, r.absent, r.days])];
       else lines = [[...head, 'Location', 'Department', ...out.types.map((t) => t.name)], ...(out.rows as { name: string; code: string | null; location: string | null; department: string | null; values: Record<string, number> }[]).map((r) => [r.name, r.code, r.location, r.department, ...out.types.map((t) => r.values[t.id] ?? 0)])];
       await audit(tx, c, 'leave.report.exported', 'leave_report', c.organizationId, { report: q.report, rows: out.total, ...(out.report === 'liability' ? { pay: (out as Liability).money } : {}), filters: { entityId: q.entityId ?? null, locationId: q.locationId ?? null, departmentId: q.departmentId ?? null, month: q.month ?? null } });

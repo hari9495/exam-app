@@ -531,6 +531,20 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "250"
   },
+  "leave.bradford.period_days": {
+    "label": "Absence score looks back over",
+    "values": [
+      "90",
+      "180",
+      "365"
+    ],
+    "labels": {
+      "90": "The last 3 months",
+      "180": "The last 6 months",
+      "365": "The last 12 months"
+    },
+    "default": "365"
+  },
   "leave.earned_law": { "label": "Earned leave follows", "values": ["osh", "factories"], "labels": { "osh": "OSH Code 2020 (180 days worked)", "factories": "Factories Act 1948 (240 days worked, old rule)" }, "default": "osh", "scopes": ["tenant"] },
   "leave.year_end.encash_excess": {
     "label": "At year end, pay out cash-in leave over the carry-forward limit",

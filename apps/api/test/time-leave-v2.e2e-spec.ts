@@ -379,6 +379,13 @@ describe('Leave v2', () => {
       expect(mine).toMatchObject({ over: true });
       expect(mine.score).toBe(mine.spells * mine.spells * mine.days);
       expect(body.warnAt).toBe(125);
+      // Answer 3311 (2): the absences behind the score come with it, within the period (12 months by default).
+      expect(body.periodDays).toBe(365);
+      expect(mine.dates).toHaveLength(mine.days);
+      expect(mine.dates).toEqual(expect.arrayContaining([10, 20, 30, 40, 50, 60].map((n) => d(-n))));
+      await setting('leave.bradford.period_days', '90');
+      expect((await api('hrAdmin', 'get', q).expect(200)).body.periodDays).toBe(90);
+      await api('adminA', 'put', '/org/settings').send({ key: 'leave.bradford.period_days', scopeType: 'tenant', value: '45' }).expect(400);
       await api('emp', 'get', q).expect(403);
       // The approver sees the score on the request; the employee's own preview does not.
       const id = (await api('emp', 'post', '/time/me/leave').send({ leaveTypeId: ids.LOP, from: work(120), to: work(120) }).expect(201)).body.id;

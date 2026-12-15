@@ -135,6 +135,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       // Answer 3299 (a): off by default; a report and a warning, never a penalty.
       { section: 'Absence score', key: 'leave.bradford', synonyms: ['bradford', 'absence score', 'absenteeism'] },
       { section: 'Absence score', key: 'leave.bradford.warn_at', synonyms: ['bradford'] },
+      // Answer 3311 (2).
+      { section: 'Absence score', key: 'leave.bradford.period_days', synonyms: ['bradford', 'absence period'] },
       // Tier 3 item 88: the team's average beside one's own on My attendance and My leave.
       { section: 'What people see', key: 'leave.team_compare', synonyms: ['team average', 'me vs team', 'compare'] },
       { section: 'Year end', key: 'leave.encashment.window', synonyms: ['encashment', 'cash in'] },

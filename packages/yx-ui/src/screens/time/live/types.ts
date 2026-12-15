@@ -1011,6 +1011,8 @@ export interface LeaveReport {
   /** Answer 3299 (a): the company turned the absence score on (the report is offered only then), and its warning number. */
   bradfordOn?: boolean;
   warnAt?: number;
+  /** Answer 3311 (2): the days the score looks back over (90, 180 or 365). */
+  periodDays?: number;
 }
 export interface LeaveReportRow {
   employeeId: string;
@@ -1034,6 +1036,8 @@ export interface LeaveReportRow {
   /** Answer 3299 (a): the absence score (spells x spells x days, last 12 months) and whether it reached the warning. */
   spells?: number;
   score?: number;
+  /** Answer 3311 (2): the absence dates behind the score (ISO). */
+  dates?: string[];
   over?: boolean;
 }
 

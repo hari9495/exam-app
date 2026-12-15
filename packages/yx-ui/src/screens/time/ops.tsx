@@ -2298,6 +2298,8 @@ function LiveLeaveReports({ live }: { live: LiveLeaveReports }) {
             { key: 'spells', header: 'Spells', type: 'number', width: 96, value: (x) => x.spells },
             { key: 'days', header: 'Days', type: 'number', width: 96, value: (x) => x.days },
             { key: 'score', header: 'Absence score', type: 'number', width: 140, value: (x) => x.score, render: (x) => (x.over ? <Badge tone="warning">{String(x.score)}</Badge> : x.score) },
+            // Answer 3311 (2): the absences behind the score.
+            { key: 'dates', header: 'Absences', value: (x) => (x.dates ?? []).map((d) => formatDate(new Date(`${d}T00:00:00`))).join(', ') },
           ]
       : q.report === 'lop'
         ? [
@@ -2335,7 +2337,7 @@ function LiveLeaveReports({ live }: { live: LiveLeaveReports }) {
       />
       {error && <InlineAlert tone="danger" title="Not exported">{error}</InlineAlert>}
       {/* Answer 3299 (a): a warning to look into, never a penalty. */}
-      {q.report === 'bradford' && <p className="yx-tim-note">Spells × spells × days over the last 12 months, from sick leave, unpaid leave and absent days only. Maternity, POSH and other protected leave never count. {d?.warnAt ? `Scores of ${d.warnAt} or more are marked and shown to approvers. ` : ''}A warning to look into, never a penalty.</p>}
+      {q.report === 'bradford' && <p className="yx-tim-note">Spells × spells × days over the last {d?.periodDays === 90 ? '3' : d?.periodDays === 180 ? '6' : '12'} months, from sick leave, unpaid leave and absent days only. Maternity, POSH and other protected leave never count. {d?.warnAt ? `Scores of ${d.warnAt} or more are marked and shown to approvers. ` : ''}A warning to look into, never a penalty.</p>}
       {q.report === 'liability' && d && (
         d.money ? (
           <Kpis

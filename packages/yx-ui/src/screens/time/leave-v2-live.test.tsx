@@ -213,11 +213,14 @@ describe('Leave reports: absence score (answer 3299)', () => {
   const BASE: LeaveReport = { report: 'balances', types: [], total: 0, page: 1, pageSize: 50, filters: { entities: [], locations: [], departments: [] }, rows: [] };
   const live = (data: LeaveReport, report: LeaveReport['report'] = data.report) => ({ state: 'ready' as const, data, query: { report, page: 1, pageSize: 50 }, onQuery: vi.fn(), onExport: vi.fn(async () => undefined) });
   it('on: listed as a report; scores at the warning are marked and the note says it is never a penalty', async () => {
-    const data: LeaveReport = { ...BASE, report: 'bradford', total: 2, warnAt: 250, bradfordOn: true, rows: [{ employeeId: 'e1', name: 'Meera Krishnan', code: 'KF-2', spells: 7, days: 9, score: 441, over: true }, { employeeId: 'e2', name: 'Asha Rao', code: null, spells: 2, days: 3, score: 12, over: false }] };
+    const data: LeaveReport = { ...BASE, report: 'bradford', total: 2, warnAt: 250, periodDays: 180, bradfordOn: true, rows: [{ employeeId: 'e1', name: 'Meera Krishnan', code: 'KF-2', spells: 7, days: 9, score: 441, over: true, dates: ['2026-03-02', '2026-05-11'] }, { employeeId: 'e2', name: 'Asha Rao', code: null, spells: 2, days: 3, score: 12, over: false }] };
     render(<LeaveReportsScreen live={live(data)} />);
     expect(screen.getByText(/A warning to look into, never a penalty/)).toBeInTheDocument();
     expect(screen.getByText(/Scores of 250 or more are marked/)).toBeInTheDocument();
     expect(screen.getByText('441')).toBeInTheDocument();
+    // Answer 3311 (2): the period and the absences behind the score.
+    expect(screen.getByText(/over the last 6 months/)).toBeInTheDocument();
+    expect(screen.getByText(/2 Mar 2026, 11 May 2026/)).toBeInTheDocument();
     await ue.click(screen.getByRole('combobox', { name: 'Report' }));
     expect(await screen.findByRole('option', { name: 'Absence score (Bradford)' })).toBeInTheDocument();
   });
