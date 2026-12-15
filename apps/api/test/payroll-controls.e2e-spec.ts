@@ -1,4 +1,5 @@
 import { Test } from '@nestjs/testing';
+import { PrismaClient } from '@prisma/client';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import * as argon2 from 'argon2';
@@ -304,13 +305,15 @@ describe('Enterprise E5 payroll controls', () => {
     expect(((await api('payAdmin', 'get', '/payroll/pay-groups').expect(200)).body as { id: string; payDayHoliday: string }[]).find((g) => g.id === fresh)!.payDayHoliday).toBe('previous');
     // The migration: groups that exist already keep 'no change'; a group added after it gets 'previous' (run on a temp copy).
     const sql = readFileSync(join(__dirname, '..', 'prisma', 'migrations', '202617z0001057_pay_day_holiday', 'migration.sql'), 'utf8').replace(/^--.*$/gm, '');
-    const migrated = await prisma.$transaction(async (tx) => {
+    // The app role may not create tables, so the owner (the role migrations run as) runs it.
+    const owner = new PrismaClient({ datasources: { db: { url: process.env.MIGRATION_DATABASE_URL } } });
+    const migrated = await owner.$transaction(async (tx) => {
       await tx.$executeRawUnsafe('CREATE TEMP TABLE "pay_groups" (id int) ON COMMIT DROP');
       await tx.$executeRawUnsafe('INSERT INTO "pay_groups" (id) VALUES (1)');
       for (const st of sql.split(';').map((x) => x.trim()).filter(Boolean)) await tx.$executeRawUnsafe(st);
       await tx.$executeRawUnsafe('INSERT INTO "pay_groups" (id) VALUES (2)');
       return tx.$queryRawUnsafe<{ id: number; pay_day_holiday: string }[]>('SELECT id, pay_day_holiday FROM pg_temp."pay_groups" ORDER BY id');
-    });
+    }).finally(() => owner.$disconnect());
     expect(migrated).toEqual([{ id: 1, pay_day_holiday: 'none' }, { id: 2, pay_day_holiday: 'previous' }]);
   });
 
