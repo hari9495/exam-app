@@ -310,7 +310,8 @@ export class DeskImportDto {
 
 /** Batch F item 33: the manager's answer to a question from their team; `solve` marks it solved. */
 export class ManagerAnswerDto {
-  @Text(1, 20000)
+  /** Plain or formatted (answer 3328); the service checks 20,000 on the words. */
+  @Text(1, 100_000)
   text!: string;
 
   @IsOptional()
@@ -642,8 +643,8 @@ export class RaiseTicketDto {
   @Text(1, 200)
   subject!: string;
 
-  /** Plain text from the requester (turned into safe HTML). */
-  @Text(1, 20000)
+  /** Plain text, or formatted text from the YukthiX box (answer 3328); the service checks 20,000 on the words. */
+  @Text(1, 100_000)
   description!: string;
 
   @IsOptional()

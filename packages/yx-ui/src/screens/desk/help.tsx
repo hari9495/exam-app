@@ -7,6 +7,7 @@ import { EmptyState, InlineAlert } from '../../components/feedback';
 import { FormField, useTooEarly } from '../../components/field';
 import { ASSISTANT_NAME, useToast } from '../../components/notify';
 import { TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, richTextLength, richTextPlain } from '../../components/editor';
 import { Checkbox } from '../../components/choice';
 import { Select } from '../../components/select';
 import { Segment } from '../../components/segment';
@@ -84,13 +85,13 @@ function useRaiseForm(desks: RaiseDesk[], suggest?: { onSuggest?: (q: string) =>
   const desk = desks.find((d) => d.id === deskId);
   const deskFields = desk && (!typeId || typeId === desk.types[0]?.id) ? (desk.fields ?? []) : [];
   const category = desk?.categories.find((c) => c.id === categoryId);
-  const suggestions = useSuggestions(`${subject} ${details.slice(0, 200)}`, suggest?.onSuggest);
+  const suggestions = useSuggestions(`${subject} ${richTextPlain(details).slice(0, 200)}`, suggest?.onSuggest);
   const uid = useId();
   const id = (k: string) => `${uid}-${k}`;
   const early = useTooEarly([
     ...(deskId ? [] : [{ fieldId: id('desk'), message: 'Choose a team.' }]),
     ...(subject.trim() ? [] : [{ fieldId: id('subject'), message: 'Write a subject.' }]),
-    ...(details.trim() ? [] : [{ fieldId: id('details'), message: 'Add the details.' }]),
+    ...(richTextIsEmpty(details) ? [{ fieldId: id('details'), message: 'Add the details.' }] : richTextLength(details) > 20000 ? [{ fieldId: id('details'), message: `Keep the details within 20,000 characters (now ${richTextLength(details).toLocaleString('en-IN')}).` }] : []),
   ]);
   const fields = (
     <>
@@ -133,7 +134,8 @@ function useRaiseForm(desks: RaiseDesk[], suggest?: { onSuggest?: (q: string) =>
       <SuggestList items={suggestions} onOpen={suggest?.onOpen} hrefOf={suggest?.hrefOf} />
       <RaiseFields key={deskId ?? ''} fields={deskFields} values={fieldValues} onChange={setFieldValues} errors={fieldErrors} />
       <FormField id={id('details')} error={early.errorOf(id('details'))} label="Details" required helper="Add dates, error messages or steps so the team can help faster. You can add files after raising it.">
-        <TextArea value={details} onChange={setDetails} rows={5} maxLength={20000} />
+        {/* Answer 3328: formatting only; files are added on the ticket after raising it. */}
+        <RichTextEditor value={details} onChange={setDetails} mergeFields={[]} />
       </FormField>
       <FormField label="How soon do you need it?">
         <Segment label="How soon do you need it?" options={URGENCY.map((u) => ({ value: u.value, label: u.label }))} value={urgency} onChange={setUrgency} />
@@ -154,7 +156,7 @@ function useRaiseForm(desks: RaiseDesk[], suggest?: { onSuggest?: (q: string) =>
     dirty: Boolean(subject || details),
     input: (): RaiseInput => {
       const f = raiseFieldValues(deskFields, fieldValues);
-      return { deskId: deskId!, categoryId: categoryId ?? undefined, typeId: typeId ?? undefined, subject: subject.trim(), description: details.trim(), impact: 3, urgency: Number(urgency), private: isPrivate || undefined, ...(f ? { fields: f } : {}) };
+      return { deskId: deskId!, categoryId: categoryId ?? undefined, typeId: typeId ?? undefined, subject: subject.trim(), description: details, impact: 3, urgency: Number(urgency), private: isPrivate || undefined, ...(f ? { fields: f } : {}) };
     },
     /** Shows the server's per-field messages of a refused raise (400 FIELD_ERRORS). */
     refused: (e: unknown) => setFieldErrors(fieldErrorsOf(e) ?? {}),

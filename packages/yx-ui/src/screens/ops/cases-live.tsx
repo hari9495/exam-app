@@ -15,7 +15,7 @@ import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
 import { FormField, useTooEarly } from '../../components/field';
 import { TextArea, TextField } from '../../components/inputs';
-import { RichTextEditor, richTextLength, richTextPlain } from '../../components/editor';
+import { RichTextEditor, richTextIsEmpty, richTextLength, richTextPlain } from '../../components/editor';
 import { Checkbox } from '../../components/choice';
 import { Select } from '../../components/select';
 import { Segment } from '../../components/segment';
@@ -450,11 +450,11 @@ export function AskedQuestions({ asked }: { asked: LiveAskedQuestions }) {
   const d = asked.openId && asked.detail?.id === asked.openId ? asked.detail : null;
   const send = async (solve: boolean) => {
     setTried(true);
-    if (!text.trim()) return void setTimeout(() => document.getElementById('asked-answer')?.focus(), 0);
+    if (richTextIsEmpty(text) || richTextLength(text) > 20000) return void setTimeout(() => document.getElementById('asked-answer')?.focus(), 0);
     setBusy(solve ? 'solve' : 'send');
     setFailed(null);
     try {
-      await asked.onAnswer(d!.id, text.trim(), solve);
+      await asked.onAnswer(d!.id, text, solve);
       toast({ tone: 'success', title: solve ? 'Answer sent and marked solved.' : 'Answer sent.' });
       setText('');
       setTried(false);
@@ -507,7 +507,7 @@ export function AskedQuestions({ asked }: { asked: LiveAskedQuestions }) {
                 <li key={m.id} className="yx-ops-list__item">
                   <span className="yx-ops-list__main">
                     <span className="yx-ops-list__title">{m.fromMe ? 'You' : 'They wrote'}</span>
-                    <span className="yx-ops-list__sub">{m.text}</span>
+                    <span className="yx-ops-list__sub">{m.html ? <RichTextEditor readOnly value={m.html} aria-label={m.fromMe ? 'You' : 'They wrote'} /> : m.text}</span>
                   </span>
                   <span className="yx-ops-muted">{formatDate(new Date(m.at))}</span>
                 </li>
@@ -516,8 +516,8 @@ export function AskedQuestions({ asked }: { asked: LiveAskedQuestions }) {
             {d.done ? (
               <InlineAlert tone="info">Solved. If the person replies, it opens again for the help desk.</InlineAlert>
             ) : (
-              <FormField id="asked-answer" label="Your answer" required error={tried && !text.trim() ? 'Write your answer first.' : null}>
-                <TextArea value={text} onChange={setText} rows={4} maxLength={20000} />
+              <FormField id="asked-answer" label="Your answer" required error={tried && richTextIsEmpty(text) ? 'Write your answer first.' : richTextLength(text) > 20000 ? `Keep your answer within 20,000 characters (now ${richTextLength(text).toLocaleString('en-IN')}).` : null}>
+                <RichTextEditor value={text} onChange={setText} mergeFields={[]} />
               </FormField>
             )}
           </div>
