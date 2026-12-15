@@ -9,6 +9,7 @@ import { asDate, isoDate, todayIst } from './org-validation';
 import { audit, CompanyContext, inCompany, Tx } from './org-structure.service';
 import { companyTerms, termProblem } from './terms';
 import { readerLocale } from './ui-locale';
+import { lockBonusRate } from '../payroll/bonus-rate-lock';
 import { PAYROLL_APPROVAL_KEYS, ScopeContext, ScopeType, SECOND_PERSON_KEY, SETTINGS, SettingDef, SettingRow, resolveSetting } from './settings-registry';
 
 // P01 §4.6 scoped settings (YX-ORG-12, YX-ORG-18): overrides per scope, resolved most-specific first, every
@@ -249,6 +250,7 @@ export class OrgSettingsService {
         await audit(tx, c, 'org.setting.change_requested', 'setting_change_request', r.id, { key: dto.key, scopeType, scopeId, from: existing?.value ?? null, to: dto.value });
         return { pending: true as const, id: r.id, key: dto.key };
       }
+      await lockBonusRate(tx, c, dto.key, scopeType, scopeId);
       const row = existing
         ? await tx.setting.update({ where: { id: existing.id }, data: { value: dto.value, updatedBy: c.userId } })
         : await tx.setting.create({ data: { ...where, value: dto.value, updatedBy: c.userId } });
@@ -327,6 +329,7 @@ export class OrgSettingsService {
       if (!done.count) throw new ConflictException('This change was already decided.');
       const where = { organizationId: c.organizationId, key: r.key, scopeType: r.scopeType, scopeId: r.scopeId, validFrom: null };
       const existing = await tx.setting.findFirst({ where });
+      await lockBonusRate(tx, c, r.key, r.scopeType, r.scopeId);
       const row = existing ? await tx.setting.update({ where: { id: existing.id }, data: { value, updatedBy: c.userId } }) : await tx.setting.create({ data: { ...where, value, updatedBy: c.userId } });
       await audit(tx, c, 'org.setting.change_approved', 'setting_change_request', id, { key: r.key, to: value, requestedBy: r.requestedBy });
       await audit(tx, c, 'org.setting.changed', 'setting', row.id, { key: r.key, scopeType: r.scopeType, scopeId: r.scopeId, validFrom: null, from: existing?.value ?? null, to: value, control: Boolean(def.guard), requestedBy: r.requestedBy, approvedBy: c.userId, requestId: id });
@@ -354,6 +357,7 @@ export class OrgSettingsService {
       if (row.validFrom && isoDate(row.validFrom) <= todayIst()) {
         throw new ConflictException('That value is already in force. Add a new value from a later date instead (YX-HIS-07).');
       }
+      await lockBonusRate(tx, c, row.key, row.scopeType, row.scopeId);
       await tx.setting.delete({ where: { id } });
       if (row.key === 'employee_code.scope') await rekeyEmployeeCodes(tx, c, SETTINGS['employee_code.scope'].default);
       await audit(tx, c, 'org.setting.removed', 'setting', id, { key: row.key, scopeType: row.scopeType, scopeId: row.scopeId, validFrom: row.validFrom ? isoDate(row.validFrom) : null, value: row.value, control: Boolean(SETTINGS[row.key]?.guard) });

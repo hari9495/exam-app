@@ -44,6 +44,8 @@ function ExpensesHome() {
   const review = useExp<{ claims: ClaimSummary[] }>(withParams('/claims?view=review', sp.entity), h?.toReview !== null && h?.toReview !== undefined);
   const finance = pays || (h?.toReview !== null && h?.toReview !== undefined);
   const write = useExpWrite();
+  // Answer 3305 (6): finance may add a claim for someone without a login (a 403 or no one: no button).
+  const claimFor = useExp<{ people: { id: string; name: string }[] }>('/claim-for', perms.has('expense.finance.review'));
   // Keka ideas (2026-11): expenses saved first, claimed later (my own only).
   const saved = useExp<{ items: SavedExpense[] }>('/me/items', Boolean(h));
   const myClaims = useExp<MyClaimsPage>(`/me/claims${claimQuery(filter)}`, Boolean(h));
@@ -90,6 +92,17 @@ function ExpensesHome() {
           router.push(`${EXP_LINKS.claim(c.id)}${then ? `?add=${then}` : ''}`);
         },
         onOpen: (id) => router.push(EXP_LINKS.claim(id)),
+        ...(claimFor.data?.people.length
+          ? {
+              claimFor: {
+                people: claimFor.data.people,
+                onStart: async (title: string, employeeId: string) => {
+                  const c = await write<{ id: string }>('POST', '/claims', { title, employeeId });
+                  router.push(EXP_LINKS.claim(c.id));
+                },
+              },
+            }
+          : {}),
         onOpenTrip: (id) => router.push(EXP_LINKS.trip(id)),
         onOpenAdvance: (id) => router.push(EXP_LINKS.advance(id)),
         onRequestTrip: () => router.push(`${EXP_LINKS.trips}?new=1`),

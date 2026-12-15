@@ -15,6 +15,9 @@ export const BankAdvice: S = { name: 'Bank advice', args: { report: 'bank' } };
 export const HoldAgeing: S = { name: 'Hold ageing', args: { report: 'holds' } };
 export const Gratuity: S = { name: 'Gratuity provision', args: { report: 'gratuity' } };
 export const LoanLedger: S = { name: 'Loan ledger', args: { report: 'loans' } };
+// Answer 3305 (4), (5).
+export const Liability: S = { name: 'Payroll liability summary', args: { report: 'liability' } };
+export const LoanPerquisites: S = { name: 'Loan perquisites', args: { report: 'perquisites' } };
 export const Empty: S = { name: 'Empty · no data for filters', args: { report: 'holds', group: 'tn' } };
 export const Loading: S = { name: 'Loading', args: { state: 'loading' } };
 export const ErrorState: S = { name: 'Error · the report did not load', args: { state: 'error' } };

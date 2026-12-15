@@ -164,6 +164,77 @@ export function historyItems(items: CompensationHistoryItem[]): TimelineItem[] {
   });
 }
 
+/** GET payroll/compensation-changes/letters-due (answer 3305 (7)). */
+export interface LetterDue {
+  changeId: string;
+  employeeId: string;
+  name: string;
+  code: string;
+  effectiveFrom: string;
+  newAnnualCtc: string;
+}
+
+/** Answer 3305 (7): every approved change still without its letter, issued at once with one signatory. */
+function BulkLettersDrawer({ due, onClose, onIssue }: { due: LetterDue[]; onClose: () => void; onIssue: NonNullable<LiveCompensation['onLettersBulk']> }) {
+  const { toast } = useToast();
+  const { busy, error, run } = useRun();
+  const [signatory, setSignatory] = useState('');
+  const [failed, setFailed] = useState<{ name: string; message: string }[]>([]);
+  const early = useTooEarly([...(signatory.trim().length < 2 ? [{ fieldId: 'bl-sign', message: 'Give the name of the person who signs the letters.' }] : []), ...(!due.length ? [{ fieldId: 'bl-sign', message: 'No approved change is waiting for its letter.' }] : [])]);
+  return (
+    <Drawer
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Revision letters due"
+      subtitle={`${due.length} approved ${due.length === 1 ? 'change' : 'changes'} without a letter`}
+      size="lg"
+      notice={error ? <InlineAlert tone="danger" title="The letters were not issued">{error}</InlineAlert> : undefined}
+      footer={
+        <>
+          <Button onClick={onClose}>Close</Button>
+          <Button
+            variant="primary"
+            loading={busy === 'bulk'}
+            onClick={() =>
+              !early.stop() &&
+              void run('bulk', async () => {
+                const r = await onIssue(due.map((d) => d.changeId), signatory.trim());
+                setFailed(r.failed.map((f) => ({ name: due.find((d) => d.changeId === f.changeId)?.name ?? 'Someone', message: f.message })));
+                toast({ tone: 'success', title: `${r.issued} revision ${r.issued === 1 ? 'letter' : 'letters'} issued.` });
+              })
+            }
+          >
+            Issue {due.length} {due.length === 1 ? 'letter' : 'letters'}
+          </Button>
+        </>
+      }
+    >
+      <div className="yx-pay-stack">
+        {failed.length > 0 && (
+          <InlineAlert tone="warning" title={`${failed.length} not issued`}>
+            {failed.map((f) => `${f.name}: ${f.message}`).join(' ')}
+          </InlineAlert>
+        )}
+        <FormField id="bl-sign" label="Letters signed by" required error={early.errorOf('bl-sign')}>
+          <TextField value={signatory} onChange={setSignatory} />
+        </FormField>
+        <DataTable
+          label="Approved changes without a letter"
+          columns={[
+            { key: 'name', header: 'Employee', type: 'person', value: (d) => d.name, person: (d) => ({ name: d.name }), width: 200 },
+            { key: 'code', header: 'Code', value: (d) => d.code, width: 100 },
+            { key: 'from', header: 'From', value: (d) => d.effectiveFrom, render: (d) => dateText(d.effectiveFrom), width: 120 },
+            { key: 'ctc', header: 'New annual CTC', type: 'money', value: (d) => Number(d.newAnnualCtc), render: (d) => rupees(d.newAnnualCtc), width: 150 },
+          ]}
+          rows={due}
+          getRowId={(d) => d.changeId}
+          empty={<EmptyState title="Every approved change has its letter." />}
+        />
+      </div>
+    </Drawer>
+  );
+}
+
 export interface LiveCompensation {
   onSearch: (q: string) => Promise<EmployeeHit[]>;
   employee: EmployeeHit | null;
@@ -177,8 +248,11 @@ export interface LiveCompensation {
   /** Changing pay: HR with the salary grant and the job-change right (founder 21 Oct 2026). Without it, no new salary. */
   onSubmit?: (c: CompensationInput & { reason: string }) => Promise<{ changeId: string; status: string }>;
   onLetter: (changeId: string, signatory: string) => Promise<{ referenceNo: string }>;
+  /** Answer 3305 (7): approved pay changes still without their revision letter (absent: no bulk issue). */
+  lettersDue?: LetterDue[] | null;
+  onLettersBulk?: (changeIds: string[], signatory: string) => Promise<{ issued: number; failed: { changeId: string; message: string }[] }>;
   profile: StatutoryProfile | null;
-  onSaveProfile: (p: { validFrom: string; pf: 'yes' | 'no'; esi: 'yes' | 'no' | 'by_wage'; vpfPercent?: string; reason: string }) => Promise<unknown>;
+  onSaveProfile: (p: { validFrom: string; pf: 'yes' | 'no'; esi: 'yes' | 'no' | 'by_wage'; vpfPercent?: string; ptOff?: boolean; reason: string }) => Promise<unknown>;
   /** PAY-42: the same CTC worked out with every template the person can use (nothing is kept). */
   onSuggest?: (annualCtc: string, effectiveDate: string) => Promise<SplitSuggestion[]>;
   /** PAY-42: whether a law changed after the options were made (checked before an option is used). */
@@ -300,7 +374,7 @@ export function LiveSuggestSplitDrawer({
   );
 }
 
-type ProfileForm = { validFrom: string; pf: 'yes' | 'no'; esi: 'yes' | 'no' | 'by_wage'; vpfPercent: string; reason: string };
+type ProfileForm = { validFrom: string; pf: 'yes' | 'no'; esi: 'yes' | 'no' | 'by_wage'; vpfPercent: string; ptOff?: boolean; reason: string };
 
 export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) {
   const { toast } = useToast();
@@ -347,7 +421,15 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
   const grossDiff = preview && cur?.package ? Number(preview.monthlyGross) - Number(cur.package.monthlyGross) : null;
   const profileNow = p.profile?.history.find((h) => !h.validTo) ?? null;
   const workOut = () => run('preview', async () => setPreview(await p.onPreview(form)));
-  const header = <PageHeader title="Compensation" description="A new or revised salary is a dated change that someone else approves. Its breakup is kept with it." />;
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const header = (
+    <PageHeader
+      title="Compensation"
+      description="A new or revised salary is a dated change that someone else approves. Its breakup is kept with it."
+      actions={p.lettersDue && p.onLettersBulk ? <Button onClick={() => setBulkOpen(true)}>Revision letters due ({p.lettersDue.length})</Button> : undefined}
+    />
+  );
+  const bulk = bulkOpen && p.lettersDue && p.onLettersBulk ? <BulkLettersDrawer due={p.lettersDue} onClose={() => setBulkOpen(false)} onIssue={p.onLettersBulk} /> : null;
   // No salary key: say so up front instead of offering a person search that can't show anything.
   if (p.state === 'no-access')
     return (
@@ -359,6 +441,7 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
   return (
     <div className="yx-pay-stack">
       {header}
+      {bulk}
       <section className="yx-pay-panel" aria-label="Find a person">
         <FieldRow>
           <FormField id="cp-q" label="Find a person" error={searchEarly.errorOf('cp-q')}>
@@ -501,6 +584,7 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
                         { label: 'PF', value: profileNow.pf === 'yes' ? 'Member' : 'Not a member' },
                         { label: 'Voluntary PF', value: `${profileNow.vpfPercent}%` },
                         { label: 'ESI', value: profileNow.esi === 'by_wage' ? 'By the wage limit' : profileNow.esi === 'yes' ? 'Yes' : 'No' },
+                        ...(profileNow.ptOff ? [{ label: 'Professional tax', value: 'Off' }] : []),
                       ]}
                     />
                   )}
@@ -517,6 +601,10 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
                   </FormField>
                   <FormField id="sp-esi" label="ESI">
                     <Segment label="ESI" value={prof.esi} onChange={(v) => setProf({ ...prof, esi: v })} options={[{ value: 'by_wage', label: 'By wage limit' }, { value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
+                  </FormField>
+                  {/* Answer 3305 (17): professional tax off for this one person, with the reason below (audited). */}
+                  <FormField id="sp-pt" label="Professional tax" helper={prof.ptOff ? 'None is deducted from this date. Say why below, for example an exempt category.' : undefined}>
+                    <Segment label="Professional tax" value={prof.ptOff ? 'off' : 'on'} onChange={(v) => setProf({ ...prof, ptOff: v === 'off' })} options={[{ value: 'on', label: "By the state's rule" }, { value: 'off', label: 'Off for this person' }]} />
                   </FormField>
                   <FormField id="sp-reason" label="Reason" required error={profileEarly.errorOf('sp-reason')}>
                     <TextField value={prof.reason} onChange={(v) => setProf({ ...prof, reason: v })} />

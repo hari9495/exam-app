@@ -79,6 +79,7 @@ export const PAYROLL_APPROVAL_KEYS: ReadonlySet<string> = new Set([
   'payroll.bonus.min_working_days', 'payroll.bonus.min_amount', 'payroll.bonus.allocable_percent', 'payroll.bonus.carry_years', 'payroll.bonus.year_start_month',
   'payroll.bonus.due_months', 'payroll.loan.max_gross_months', 'payroll.loan.after_probation', 'payroll.loan.interest_rate.advance', 'payroll.loan.interest_rate.loan',
   'payroll.reports_access.days',
+  'payroll.wage_deadline_day', 'payroll.bonus.rate_lock',
 ]);
 
 export const SETTINGS: Readonly<Record<string, SettingDef>> = {
@@ -292,6 +293,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // total the cost-centre owner approves too.
   'expense.finance_audit': { label: 'Expenses: finance check of claims', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'flagged_only', 'all', 'sample_10pct'], default: 'flagged_only' },
   'expense.claim_window_days': { label: 'Expenses: bills older than this many days need the finance check', scopes: ['tenant', 'legal_entity'], dated: false, values: ['30', '60', '90', '180'], default: '60' },
+  // Answer 3305 (6): finance may add a claim for someone without a login (off: everyone claims for themselves).
+  'expense.claim.on_behalf': { label: 'Expenses: finance adds claims for people without a login', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'no_login'], default: 'off' },
   'expense.cc_owner_above': { label: 'Expenses: the cost-centre owner also approves claims above', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '10000', '25000', '50000', '100000'], default: 'off' },
   // Batch E3 (M05 §10.1 – §10.2, §11.3): how approved claims are paid, the payroll cut-off, and recovering overdue advances.
   'expense.route.default': { label: 'Expenses: approved claims are paid', scopes: ['tenant', 'legal_entity'], dated: false, values: ['payroll', 'payout'], default: 'payroll' },
@@ -823,6 +826,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Enterprise E4 (O20-O22, answers 2653-2655): accounting and costing, on Settings 4.12.
   // Enterprise E3 (answer 2651): a back-dated salary change or joining date drafts arrears worksheets by itself.
   'payroll.arrears.auto_draft': { label: 'Draft arrears by themselves after a back-dated salary change or joining date', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on', labels: { on: 'On: draft them; payroll still checks and approves each one', off: 'Off: payroll drafts them by hand' } },
+  // Answer 3314: a stricter wage-payment day than the law's (rule set IN.WAGEDUE); the run and the payroll home warn past it, never block.
+  'payroll.wage_deadline_day': { label: "Warn when a month's wages are not paid by", scopes: ['tenant', 'legal_entity'], dated: false, values: ['law', '1', '3', '5'], labels: { law: "The law's day", '1': 'The 1st of the next month', '3': 'The 3rd of the next month', '5': 'The 5th of the next month' }, default: 'law' },
   'payroll.journal.suspense': { label: 'Pay lines with no ledger account go to the suspense account', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on', labels: { on: 'On: park them there and let the journal go to the books', off: 'Off: refuse the export until every line is mapped' } },
   'payroll.costing.split': { label: 'Split each person\'s payroll cost by', scopes: ['tenant', 'legal_entity'], dated: false, values: ['cost_centre', 'project_hours'], default: 'cost_centre', labels: { cost_centre: 'Cost centre (from the job)', project_hours: 'Project hours (approved timesheets, else allocations)' } },
   'payroll.journal.format': { label: 'Journal export format', scopes: ['tenant', 'legal_entity'], dated: false, values: ['csv', 'tally', 'zoho', 'sap', 'oracle'], default: 'csv', labels: { csv: 'CSV', tally: 'Tally (XML)', zoho: 'Zoho Books (CSV)', sap: 'SAP (flat file)', oracle: 'Oracle GL (interface CSV)' } },
@@ -861,6 +866,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'payroll.bonus.calculation_ceiling': { label: 'Bonus is worked out on the wage up to (₹ a month, or the minimum wage if higher)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['7000', '10000', '15000', '21000'], default: '7000' },
   'payroll.bonus.min_rate': { label: 'Lowest bonus rate (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['8.33', '10', '12', '15', '20'], default: '8.33' },
   'payroll.bonus.max_rate': { label: 'Highest bonus rate (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['8.33', '10', '12', '15', '20'], default: '20' },
+  // Answer 3305 (13): a change to the bonus rates applies at once (default), or from the next bonus year (the year's rates are kept).
+  'payroll.bonus.rate_lock': { label: 'A change to the bonus rates applies', scopes: ['tenant', 'legal_entity'], dated: false, values: ['now', 'year'], labels: { now: 'At once, to bonuses not yet approved', year: 'From the next bonus year' }, default: 'now' },
   'payroll.bonus.min_working_days': { label: 'Working days in the year needed for bonus', scopes: ['tenant', 'legal_entity'], dated: false, values: ['1', '15', '30'], default: '30' },
   'payroll.bonus.min_amount': { label: 'Least bonus for a whole year (₹)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['100', '500', '1000'], default: '100' },
   'payroll.bonus.allocable_percent': { label: 'Allocable surplus is this share of the available surplus (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['60', '67'], default: '60' },

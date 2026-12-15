@@ -229,7 +229,8 @@ describe('Payroll batch 5b', () => {
     const members = (await api('payAdmin', 'get', `/payroll/pay-groups/${g.id}/members`).expect(200)).body;
     expect(members.map((m: { employeeCode: string }) => m.employeeCode)).toEqual(['P5B-001']);
     const cal = (await api('payAdmin', 'get', `/payroll/pay-groups/${g.id}/calendar?year=2026`).expect(200)).body;
-    expect(cal[1]).toEqual({ month: '2026-02', periodStart: '2026-02-01', periodEnd: '2026-02-28', cutOff: '2026-02-25', release: null, changed: null, payDate: '2026-03-01' });
+    // Answer 3305 (1): a new group moves a weekend pay day to the working day before (Sunday 1 March to Friday 27 February).
+    expect(cal[1]).toEqual({ month: '2026-02', periodStart: '2026-02-01', periodEnd: '2026-02-28', cutOff: '2026-02-25', release: null, changed: null, payDate: '2026-02-27' });
     await api('payAdmin', 'patch', `/payroll/pay-groups/${g.id}`).send({ legalEntityId: ids.entityA, name: 'Monthly staff', cutOffDay: 20, payDay: 1, version: 99 }).expect(409);
   });
 
@@ -330,9 +331,21 @@ describe('Payroll batch 5b', () => {
     await api('payAdmin', 'post', `/payroll/compensation-changes/${ch.changeId}/letter`).send({ signatory: 'Asha Rao', confirmation: { phrase: 'ISSUE', impact: [] } }).expect(400);
     await stepUp('payAdmin');
     await api('payAdmin', 'post', `/payroll/compensation-changes/${ch.changeId}/letter`).send({ signatory: 'Asha Rao' }).expect(400);
-    const letter = (await api('payAdmin', 'post', `/payroll/compensation-changes/${ch.changeId}/letter`).send({ signatory: 'Asha Rao', confirmation: { phrase: 'ISSUE RL', impact: [] } }).expect(201)).body;
-    expect(letter.referenceNo).toMatch(/RL/);
+    // Answer 3305 (7): approved changes still without their letter, issued many at once; the count is in the phrase.
+    const due = (await api('payAdmin', 'get', '/payroll/compensation-changes/letters-due').expect(200)).body as { changeId: string; employeeId: string; newAnnualCtc: string }[];
+    expect(due).toEqual(expect.arrayContaining([expect.objectContaining({ changeId: ch.changeId, employeeId: ids.empEmp, newAnnualCtc: '726000.00' })]));
+    await api('emp', 'get', '/payroll/compensation-changes/letters-due').expect(403);
+    expect(((await api('payAdminB', 'get', '/payroll/compensation-changes/letters-due').expect(200)).body as { changeId: string }[]).some((x) => x.changeId === ch.changeId)).toBe(false);
+    const gone = randomUUID();
+    const bulk = { signatory: 'Asha Rao', changeIds: [ch.changeId, gone] };
+    await api('payAdmin', 'post', '/payroll/compensation-changes/letters').send({ ...bulk, confirmation: { phrase: 'ISSUE RL', impact: [] } }).expect(400);
+    await api('payAdmin', 'post', '/payroll/compensation-changes/letters').send({ ...bulk, changeIds: [], confirmation: { phrase: 'ISSUE 0 RL', impact: [] } }).expect(400);
+    await api('emp', 'post', '/payroll/compensation-changes/letters').send({ ...bulk, confirmation: { phrase: 'ISSUE 2 RL', impact: [] } }).expect(403);
+    expect((await api('payAdmin', 'post', '/payroll/compensation-changes/letters').send({ ...bulk, confirmation: { phrase: 'ISSUE 2 RL', impact: [] } }).expect(200)).body).toEqual({ issued: 1, failed: [{ changeId: gone, message: 'Not found' }] });
+    expect(((await api('payAdmin', 'get', '/payroll/compensation-changes/letters-due').expect(200)).body as { changeId: string }[]).some((x) => x.changeId === ch.changeId)).toBe(false);
+    // Once: the single letter and a second bulk both refuse it now.
     await api('payAdmin', 'post', `/payroll/compensation-changes/${ch.changeId}/letter`).send({ signatory: 'Asha Rao', confirmation: { phrase: 'ISSUE RL', impact: [] } }).expect(409);
+    expect((await api('payAdmin', 'post', '/payroll/compensation-changes/letters').send({ signatory: 'Asha Rao', changeIds: [ch.changeId], confirmation: { phrase: 'ISSUE 1 RL', impact: [] } }).expect(200)).body.failed[0].message).toMatch(/already has its letter/);
   });
 
   it('compensation history (PAY-12): the approved salary with who asked and approved; self and payroll read it, others cannot; audited', async () => {
@@ -400,6 +413,12 @@ describe('Payroll batch 5b', () => {
     await api('payAdmin', 'put', path).send({ ...base, esi: 'no' }).expect(400);
     await api('payAdmin', 'put', path).send({ ...base, higherPension: true }).expect(400);
     await api('payAdmin', 'put', path).send({ ...base, vpfPercent: '5' }).expect(200);
+    // Answer 3305 (17): professional tax off for this person, from the next day, with the reason; a bad flag is refused.
+    const nextDay = new Date(Date.parse(`${base.validFrom}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    await api('payAdmin', 'put', path).send({ ...base, validFrom: nextDay, ptOff: 'yes' }).expect(400);
+    expect((await api('payAdmin', 'put', path).send({ ...base, validFrom: nextDay, ptOff: true, reason: 'Exempt category: disability' }).expect(200)).body).toMatchObject({ ptOff: true, reason: 'Exempt category: disability' });
+    const history = (await api('payAdmin', 'get', path).expect(200)).body.history as { validFrom: string; ptOff: boolean }[];
+    expect(history.map((h) => [h.validFrom, h.ptOff])).toEqual([[nextDay, true], [base.validFrom, false]]);
     await api('payAdmin', 'put', path).send({ ...base, validFrom: hired }).expect(409);
     await api('hrAdmin', 'put', path).send(base).expect(403);
     expect(await inA((tx) => tx.employeeStatutory.count())).toBe(0);

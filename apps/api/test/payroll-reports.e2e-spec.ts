@@ -323,6 +323,35 @@ describe('Payroll reports (PAY-25)', () => {
     expect(both.totals).toMatchObject({ opening: '10000.00', recovered: '4000.00', closing: '6000.00' });
   });
 
+  it('answer 3305 (4): liability summary: owed from the payslips; paid from payments and deposited challans; still due never below zero', async () => {
+    const reg = (await api('payAdmin', `/payroll/reports/register?${KA()}&from=${M}&to=${M}`).expect(200)).body;
+    const get = async () => (await api('payAdmin', `/payroll/reports/liability?${KA()}&from=${M}&to=${M}`).expect(200)).body as { rows: { legalEntityId: string; month: string; item: string; owed: string; paid: string; due: string }[]; totals: { owed: string } };
+    const row = (r: Awaited<ReturnType<typeof get>>, item: string) => r.rows.find((x) => x.item === item && x.month === M)!;
+    const before = await get();
+    expect(row(before, 'net')).toMatchObject({ legalEntityId: ids.ka, owed: reg.totals.net, paid: '0.00', due: reg.totals.net });
+    expect(row(before, 'tds')).toMatchObject({ owed: reg.totals.lines.tds, paid: '0.00', due: reg.totals.lines.tds });
+    expect(row(before, 'pf').owed).toBe(D(reg.totals.lines.pf_employee).add(D(reg.totals.lines.pf_employer)).toFixed(2));
+    // The month's salary TDS deposited, more than the payslips hold: paid shows it, nothing is still due.
+    await payScoped((tx) => tx.tdsChallan.create({ data: { organizationId: org.A.id, legalEntityId: ids.ka, depositMonth: new Date(`${M}-01T00:00:00Z`), lawVersion: 'OLD-ACT', tds: D(reg.totals.lines.tds).add(100), status: 'deposited', challanNo: '00042', bsrCode: '0510308', depositDate: new Date(), updatedBy: users.payAdmin } }));
+    const after = await get();
+    expect(row(after, 'tds')).toMatchObject({ paid: D(reg.totals.lines.tds).add(100).toFixed(2), due: '0.00' });
+    // Negative: another entity's view never shows Karnataka's rows; no key, no report.
+    expect((await api('tnOnly', `/payroll/reports/liability?from=${M}&to=${M}`).expect(200)).body.rows.every((x: { legalEntityId: string }) => x.legalEntityId === ids.tn)).toBe(true);
+  });
+
+  it('answer 3305 (5): loan perquisites: the perquisite lines in the months per person with a loan, and a projection to March', async () => {
+    await payScoped((tx) => tx.payslipLine.create({ data: { organizationId: org.A.id, legalEntityId: ids.ka, employeeId: ids.asha, payslipId: ids.ashaM, position: 90, componentCode: 'loan_perquisite', name: 'Loan perquisite (taxable, not paid)', kind: 'info', amount: D('125'), explanation: 'Interest benefit on a loan.' } }));
+    const r = (await api('payAdmin', `/payroll/reports/perquisites?${KA()}&from=${P}&to=${M}`).expect(200)).body;
+    expect(r).toMatchObject({ kind: 'perquisites', to: M, monthsLeft: 7, total: 1, totals: { soFar: '125.00' } });
+    // Below the small-loan total the projection is nothing (or no rule loaded); either way never negative.
+    expect(r.rows[0]).toMatchObject({ employeeId: ids.asha, loans: 1, outstanding: '6000.00', soFar: '125.00' });
+    expect(Number(r.rows[0].projected)).toBeGreaterThanOrEqual(0);
+    expect(r.rows[0].yearTotal).toBe(D('125').add(D(r.rows[0].projected)).toFixed(2));
+    // Negative: July alone has no perquisite line; the TN grant sees no Karnataka loan.
+    expect((await api('payAdmin', `/payroll/reports/perquisites?${KA()}&from=${P}&to=${P}`).expect(200)).body.totals.soFar).toBe('0.00');
+    expect((await api('tnOnly', `/payroll/reports/perquisites?from=${M}&to=${M}`).expect(200)).body.total).toBe(0);
+  });
+
   it('CSV export: every row with the same scope, formula-safe, audited', async () => {
     const res = await api('payAdmin', `/payroll/reports/register?${KA()}&from=${M}&to=${M}&format=csv&pageSize=1`).expect(200);
     expect(res.headers['content-type']).toContain('text/csv');

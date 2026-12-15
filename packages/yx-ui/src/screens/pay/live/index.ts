@@ -37,7 +37,7 @@ export { PaymentModesPanel, type LivePayments, type LiveRunPayments, type LivePa
 export { PayrollSetupScreen } from '../comp-setup';
 export type { LivePayrollSetup, SetupStep, SetupLink, GroupInput, GoLiveReadiness, ReadinessItem, ParallelRunView } from '../setup-live';
 export { CompensationScreen, TemplateBuilderScreen, ComponentLibraryScreen, PayslipLayoutScreen } from '../comp-setup';
-export { type LiveCompensation, type LiveTemplates, type LiveComponentLibrary, type LivePayslipLayout, type SplitSuggestion, type CompensationHistoryItem, type SplitFreshness } from '../comp-setup-live';
+export { type LiveCompensation, type LiveTemplates, type LiveComponentLibrary, type LivePayslipLayout, type SplitSuggestion, type CompensationHistoryItem, type SplitFreshness, type LetterDue } from '../comp-setup-live';
 export { ArrearsBaseScreen, ActuarialScreen, BonusComputationScreen } from '../offcycle';
 export type { LiveArrears, LiveActuarial, LiveArrearsChanges, RuleProposal, ArrearsJobRow } from '../offcycle-live';
 // PAY-25 payroll reports (design with `live`).
@@ -86,12 +86,13 @@ export {
   type MyPayBand,
   type LiveMyPayDocuments,
 } from '../employee-pay';
-export { LoansScreen, ProofQueueScreen, EwaAdminScreen, PayrollReportsScreen, type LiveLoans, type LiveProofQueue, type ProofStatusFilter, type Form12bRow, type ResidencyRow, type PanLinkRow, type LiveEwaAdmin, type AdminTaxWindow, type TaxWindowAction } from '../admin-tax-loans';
+export { LoansScreen, ProofQueueScreen, EwaAdminScreen, PayrollReportsScreen, type LiveLoans, type LiveProofQueue, type ProofStatusFilter, type MissingProofRow, type Form12bRow, type ResidencyRow, type PanLinkRow, type LiveEwaAdmin, type AdminTaxWindow, type TaxWindowAction } from '../admin-tax-loans';
 // PAY-11 · Off-cycle run (design with `live`): a new off-cycle run, and an off-cycle run's page.
 export { OffCycleRunScreen } from '../offcycle';
 export type { LiveOffCycleRun, OffcycleItem } from '../offcycle-run-live';
 // PAY-01 · statutory dues and one stage row per pay group (round 2).
 export { groupRuns, homeDueItems, type HomeDues } from '../payroll-home-live';
+export { PayNoticesDrawer, type LivePayNotices, type PayNotice, type PayNoticeInput } from '../pay-notices-live';
 export type { RunInputSources } from '../run-workspace-live';
 // HLP-12 answers 92, 93: the run's special days card.
 export type { RunSpecialDays, SpecialDaysInput } from '../special-days-card';

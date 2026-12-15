@@ -103,7 +103,7 @@ export interface HomeWidgets {
  */
 export interface FinanceHome {
   /** payroll.run.view, prepare or approve: regular runs, never void. */
-  runs?: { id: string; month: string; entity: string; status: string; people: number | null; net: string | null; payOn: string; preparedBy: string; preparedByMe: boolean; requestId: string | null; approveNow: boolean; preparedRole: string | null; submittedOn: string | null; variance: { flagged: number; threshold: string } }[];
+  runs?: { id: string; month: string; entity: string; status: string; people: number | null; net: string | null; payOn: string; preparedBy: string; preparedByMe: boolean; requestId: string | null; approveNow: boolean; preparedRole: string | null; submittedOn: string | null; variance: { flagged: number; threshold: string }; wageDeadline: { due: string; late: boolean } | null }[];
   /** expense.payout.manage: claims approved and not paid (not the person's own), bank files not released. */
   /** previous: claims to pay at the end of last month (rupees), only when on record and covering all the person sees now. */
   claims?: { count: number; amount: string; previous?: number; batches: { id: string; rows: number; total: string; payOn: string; madeBy: string; madeByMe: boolean }[] };

@@ -180,6 +180,14 @@ describe('Finance home (parity with PLT-02 finance)', () => {
       ['October salaries', null, 'Being prepared', 'Open run'],
     ]);
   });
+
+  it('answer 3314: a run past the wage deadline says so on its money-out row; on time it does not', () => {
+    const rows = (wageDeadline: { due: string; late: boolean } | null) =>
+      financeHome({ runs: [{ ...run, id: 'r11', month: '2026-10', status: 'approved', people: 10, net: '500000.00', payOn: '2026-11-09', wageDeadline }] }, '2026-10', '2026-11-02').moneyOut!.map((r) => [r.status, r.tone]);
+    expect(rows({ due: '2026-11-07', late: true })).toEqual([['Past the wage deadline (7 Nov) · Approved, not paid yet', 'danger']]);
+    expect(rows({ due: '2026-11-10', late: false })).toEqual([['Approved, not paid yet', 'success']]);
+    expect(rows(null)).toEqual([['Approved, not paid yet', 'success']]);
+  });
 });
 
 describe('inboxActions (Home "Needs your action", 5 Nov 2026)', () => {

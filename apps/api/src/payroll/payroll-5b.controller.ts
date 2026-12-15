@@ -20,6 +20,7 @@ import {
   ImportDto,
   LayoutDto,
   LegalOptionDto,
+  BulkLetterDto,
   LetterDto,
   MemberDto,
   PayGroupDto,
@@ -276,6 +277,21 @@ export class Payroll5bController {
   @RequirePermissions('employee.salary.manage', 'employee.change.manage')
   change(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CompensationChangeDto) {
     return this.structures.change(ctx, this.user(req), { ...dto, employeeId: id });
+  }
+
+  /** Answer 3305 (7): approved pay changes still without their revision letter. */
+  @Get('compensation-changes/letters-due')
+  @RequirePermissions('payroll.document.issue')
+  lettersDue(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.structures.lettersDue(ctx, this.user(req));
+  }
+
+  @Post('compensation-changes/letters')
+  @HttpCode(200)
+  @RequirePermissions('payroll.document.issue')
+  @RequireStepUp()
+  lettersBulk(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: BulkLetterDto) {
+    return this.structures.lettersBulk(ctx, this.user(req), dto);
   }
 
   @Post('compensation-changes/:changeId/letter')

@@ -130,6 +130,15 @@ export class ProofDecisionDto {
   comment?: string;
 }
 
+/** Answer 3305 (3): remind these people to send their tax proofs. */
+export class ProofReminderDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @IsUUID('all', { each: true })
+  workspaceIds!: string[];
+}
+
 export class ProofQueueDto {
   @IsOptional()
   @IsIn(['pending', 'approved', 'partly', 'rejected'])

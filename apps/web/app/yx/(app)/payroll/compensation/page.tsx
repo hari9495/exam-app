@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { CompensationScreen, type Breakup, type CompensationInForce, type EmployeeHit, type SalaryTemplate, type StatutoryProfile } from '@yukthix/ui/pay';
-import type { CompensationHistoryItem, LiveCompensation, SplitFreshness, SplitSuggestion } from '@yukthix/ui/pay';
+import type { CompensationHistoryItem, LetterDue, LiveCompensation, SplitFreshness, SplitSuggestion } from '@yukthix/ui/pay';
 import { payState, usePay, usePayWrite } from '../../../../../lib/yx-pay';
 import { usePeopleSearch } from '../../../../../lib/yx-pay-5b';
 import { todayIndia } from '../../../../../lib/yx-time';
@@ -23,6 +23,9 @@ export default function YxPayCompensationPage() {
   // the statutory profile.
   const perms = useYxPermissions();
   const changesPay = perms.has('employee.salary.manage') && perms.has('employee.change.manage');
+  // Answer 3305 (7): approved changes still without their revision letter (payroll.document.issue; otherwise no button).
+  const canIssue = perms.has('payroll.document.issue');
+  const lettersDue = usePay<LetterDue[]>(canIssue ? '/compensation-changes/letters-due' : null);
   const live: LiveCompensation = {
     onSearch: search,
     employee,
@@ -47,6 +50,17 @@ export default function YxPayCompensationPage() {
           impact: [{ label: 'Person', value: employee!.name }],
         },
       }),
+    ...(canIssue && lettersDue.data
+      ? {
+          lettersDue: lettersDue.data,
+          onLettersBulk: (changeIds: string[], signatory: string) =>
+            write<{ issued: number; failed: { changeId: string; message: string }[] }>('/compensation-changes/letters', {
+              changeIds,
+              signatory,
+              confirmation: { phrase: `ISSUE ${changeIds.length} RL`, impact: [{ label: 'Letters', value: String(changeIds.length) }] },
+            }),
+        }
+      : {}),
     profile: profile.data ?? null,
     onSaveProfile: (p) => write(`/employees/${id}/statutory-profile`, p, 'PUT'),
   };

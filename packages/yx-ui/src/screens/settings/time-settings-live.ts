@@ -203,6 +203,8 @@ export const PAY_SETTINGS: Record<string, { links: string[]; settings: Place[] }
       { section: 'Mid-month changes', key: 'payroll.mid_period.revision', synonyms: ['increment', 'arrears'] },
       { section: 'Mid-month changes', key: 'payroll.mid_period.cutoff_day', synonyms: ['cut-off'] },
       { section: 'Back-dated pay', key: 'payroll.arrears.auto_draft', synonyms: ['arrears', 'back-dated', 'retro pay'] },
+      // Answer 3314: a stricter wage-payment day than the law's (rule set IN.WAGEDUE); the run and the payroll home warn past it, never block.
+      { section: 'Paying wages on time', key: 'payroll.wage_deadline_day', synonyms: ['wage deadline', 'pay by', 'Code on Wages', 'late wages'] },
       { section: 'Changes to these settings', key: 'payroll.settings.second_person', synonyms: ['second approver', 'maker checker', 'four eyes'] },
       { section: 'Changes to these settings', key: 'payroll.settings.lapse_days', synonyms: ['expire', 'pending change'] },
     ],
@@ -231,6 +233,8 @@ export const PAY_SETTINGS: Record<string, { links: string[]; settings: Place[] }
       { section: 'Statutory bonus', key: 'payroll.bonus.calculation_ceiling' },
       { section: 'Statutory bonus', key: 'payroll.bonus.min_rate' },
       { section: 'Statutory bonus', key: 'payroll.bonus.max_rate' },
+      // Answer 3305 (13): a change to the bonus rates applies at once (default), or from the next bonus year (the year's rates are kept).
+      { section: 'Statutory bonus', key: 'payroll.bonus.rate_lock', synonyms: ['bonus rate lock', 'bonus year', 'rate change'] },
       { section: 'Statutory bonus', key: 'payroll.bonus.min_working_days' },
       { section: 'Statutory bonus', key: 'payroll.bonus.min_amount' },
       { section: 'Statutory bonus', key: 'payroll.bonus.allocable_percent' },
@@ -363,6 +367,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Approval and finance check', key: 'expense.cc_owner_above', synonyms: ['cost centre owner'] },
       { section: 'Approval and finance check', key: 'expense.finance_audit', synonyms: ['finance check', 'audit'] },
       { section: 'Approval and finance check', key: 'expense.claim_window_days', synonyms: ['old bills'] },
+      { section: 'Approval and finance check', key: 'expense.claim.on_behalf', synonyms: ['no login', 'claim for someone', 'on behalf', 'reimbursement'] },
       { section: 'Over-limit and payment', key: 'expense.route.default', synonyms: ['reimbursement', 'pay claims'] },
       { section: 'Over-limit and payment', key: 'expense.route.payout_above', synonyms: ['direct payout'] },
       { section: 'Over-limit and payment', key: 'expense.payroll_cutoff_day', synonyms: ['payroll cut-off'] },

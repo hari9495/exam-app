@@ -2,6 +2,8 @@ import type { Prisma } from '@prisma/client';
 import type { Tx } from '../org-structure/org-structure.service';
 import { asDate, dateOf, monthRange } from '../time/time-core';
 import { addDays } from '../time/time-maths';
+import { workday } from '../lifecycle/exit-rules';
+import { holidaysNear } from '../lifecycle/settlement';
 
 // Enterprise E5 (O17, answer 2657): a pay group's input cut-off and payslip release dates for a month. The group's days
 // give the default (cut-off: that day of the month; release: that many days after the period ends, 0 = when published);
@@ -35,6 +37,27 @@ export const releaseTooLate = (releaseDay: number, payDay: number) => releaseDay
 export function payDateOf(payDay: number, month: string): string {
   const { to } = monthRange(month);
   return payDay === 0 ? to : addDays(to, payDay);
+}
+
+export const PAY_DAY_HOLIDAY = ['previous', 'next', 'none'] as const;
+export type PayDayHoliday = (typeof PAY_DAY_HOLIDAY)[number];
+
+/** Answer 3305 (1): a pay date on a weekend or holiday moves to the working day before or after, or stays (pure). */
+export function shiftPayDay(on: string, rule: string, holidays: ReadonlySet<string>): string {
+  if (rule !== 'previous' && rule !== 'next') return on;
+  let d = on;
+  for (let i = 0; i < 31 && !workday(d, holidays); i++) d = addDays(d, rule === 'previous' ? -1 : 1);
+  return d;
+}
+
+/**
+ * A period's pay date: pay day after the period's last day, moved off a weekend or holiday by the group's rule.
+ * shortcut: the company-wide holiday calendar and a Saturday-Sunday weekend; use the paying bank's calendar if one is kept.
+ */
+export async function payDateIn(tx: Tx, org: string, g: { payDay: number; payDayHoliday: string }, periodEnd: string): Promise<string> {
+  const on = addDays(periodEnd, g.payDay);
+  if (g.payDayHoliday === 'none') return on;
+  return shiftPayDay(on, g.payDayHoliday, await holidaysNear(tx, org, null, addDays(on, -31), addDays(on, 31)));
 }
 
 /** The dates in force for a month: the month's own, else the group's. */

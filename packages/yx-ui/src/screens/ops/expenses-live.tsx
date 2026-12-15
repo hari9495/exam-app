@@ -94,6 +94,8 @@ export interface LiveHome {
   saved?: LiveSavedExpenses;
   /** Batch E A7 (2553): my claims filtered and paged (absent: the home's own list, no filters). */
   myClaims?: LiveMyClaims;
+  /** Answer 3305 (6): finance adds a claim for someone without a login (absent or no one: no button). */
+  claimFor?: { people: { id: string; name: string }[]; onStart: (title: string, employeeId: string) => Promise<unknown> };
 }
 
 /** Batch E A7: the past-claim filters' state and the page they gave. */
@@ -176,6 +178,36 @@ export function NewClaimDialog({ open, onClose, onStart, initialTitle = '' }: { 
   );
 }
 
+/** Answer 3305 (6): finance names the person (no login) and the claim, then fills it in like their own. */
+export function ClaimForDialog({ open, onClose, people, onStart }: { open: boolean; onClose: () => void; people: { id: string; name: string }[]; onStart: (title: string, employeeId: string) => Promise<unknown> }) {
+  const [who, setWho] = useState('');
+  const [title, setTitle] = useState('');
+  const early = useTooEarly([...(!who ? [{ fieldId: 'cf-who', message: 'Choose whom the claim is for.' }] : []), ...(title.trim().length < 2 ? [{ fieldId: 'cf-title', message: 'Say what the claim is for, in at least 2 characters.' }] : [])]);
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={(o) => !o && (early.reset(), onClose())}
+      size="md"
+      title="Claim for someone"
+      consequence="For people without a login. You add the bills and send it; their manager approves it as usual, and the claim is theirs."
+      confirmLabel="Start claim"
+      onConfirm={async () => {
+        if (early.stop()) return false;
+        await onStart(title.trim(), who);
+        setTitle('');
+        setWho('');
+      }}
+    >
+      <FormField id="cf-who" label="Whom it is for" required error={early.errorOf('cf-who')}>
+        <Select searchable aria-label="Whom it is for" value={who} onChange={(v) => setWho(v ?? '')} placeholder="Choose a person" options={people.map((p) => ({ value: p.id, label: p.name || 'Someone' }))} />
+      </FormField>
+      <FormField id="cf-title" label="What is it for" required error={early.errorOf('cf-title')} helper="For example: Fuel, October">
+        <TextField value={title} onChange={setTitle} maxLength={150} />
+      </FormField>
+    </ConfirmDialog>
+  );
+}
+
 function ClaimTiles({ claims, onOpen }: { claims: ClaimSummary[]; onOpen: (id: string) => void }) {
   return (
     <ul className="yx-ops-stack yx-ops-plain" data-gap="sm" aria-label="My claims">
@@ -245,6 +277,18 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
   }, [live.startNew, live.startTitle]);
   const shown = views.some((v) => v.value === view) ? view : 'emp';
   const switcher = views.length > 1 ? <Segment label="Show" value={shown} onChange={setView} options={views} /> : null;
+  const [forOpen, setForOpen] = useState(false);
+  const forDialog = live.claimFor?.people.length ? (
+    <ClaimForDialog
+      open={forOpen}
+      onClose={() => setForOpen(false)}
+      people={live.claimFor.people}
+      onStart={async (t, id) => {
+        await live.claimFor!.onStart(t, id);
+        setForOpen(false);
+      }}
+    />
+  ) : null;
   const dialog = <NewClaimDialog key={live.startTitle ?? ''} initialTitle={live.startTitle ?? ''} open={naming !== null} onClose={() => setNaming(null)} onStart={async (t) => {
     await live.onNew(t, naming?.then);
     setNaming(null);
@@ -381,6 +425,7 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
         actions={
           <>
             <Button icon={Plane} onClick={live.onRequestTrip}>Request a trip</Button>
+            {forDialog && <Button icon={Plus} onClick={() => setForOpen(true)}>Claim for someone</Button>}
             <Button variant="primary" icon={Plus} onClick={() => setNaming({})}>
               New claim
             </Button>
@@ -415,6 +460,7 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
       </FillBody>
       </FillPage>
       {dialog}
+      {forDialog}
     </OpsDesk>
   );
 }
@@ -947,6 +993,7 @@ export function LiveClaimComposer({ live }: { live: LiveClaim }) {
   const body = (
     <div className="yx-ops-stack">
       {phone && lead}
+{c.addedBy && <InlineAlert tone="info" title="Added for this person">{c.addedBy} added this claim for {c.person}, who has no login. Their manager approves it.</InlineAlert>}
       {c.decisionNote && (c.status === 'sent_back' || c.status === 'rejected') && <InlineAlert tone={c.status === 'rejected' ? 'danger' : 'warning'} title={c.status === 'rejected' ? 'Rejected' : 'Sent back to you'}>{c.decisionNote}</InlineAlert>}
       {blockers.length > 0 && (
         <InlineAlert tone="danger" title="Fix these to submit the claim">
@@ -1155,6 +1202,7 @@ export function LiveClaimReview({ live }: { live: LiveClaim }) {
         }
       />
       {c.can.review && <InlineAlert tone="info" title="Finance audit step">This claim has flagged lines (over limit, missing receipt, duplicates). Clear or confirm each flag before it goes to payment.</InlineAlert>}
+{c.addedBy && <InlineAlert tone="info" title="Added for this person">{c.addedBy} added this claim for {c.person}, who has no login. Their manager approves it.</InlineAlert>}
       {c.decisionNote && <InlineAlert tone={c.status === 'rejected' ? 'danger' : 'warning'} title="Approver's note">{c.decisionNote}</InlineAlert>}
       {c.can.review && claimFlags.length > 0 && (
         <Card title="Flags on the whole claim">

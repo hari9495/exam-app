@@ -9176,6 +9176,8 @@ model PayGroup {
   dayBasis       String    @default("calendar") @map("day_basis") @db.VarChar(8)
   cutOffDay      Int       @default(25) @map("cut_off_day") @db.SmallInt
   payDay         Int       @default(0) @map("pay_day") @db.SmallInt
+  /// Answer 3305 (1): a pay date on a weekend or holiday moves to the working day before ('previous'), after ('next'), or stays ('none').
+  payDayHoliday  String    @default("previous") @map("pay_day_holiday") @db.VarChar(8)
   /// Enterprise E5 (O17): payslips are shown to employees from this day of the month after the period (0: when published).
   releaseDay     Int       @default(0) @map("release_day") @db.SmallInt
   membershipRule Json?     @map("membership_rule")
@@ -9340,6 +9342,8 @@ model EmployeeStatutory {
   esi                 String    @db.VarChar(8)
   pwdCeilingConsent   Boolean   @default(false) @map("pwd_ceiling_consent")
   ptState             String?   @map("pt_state") @db.VarChar(6)
+  /// Answer 3305 (17): no professional tax for this person (the profile's reason says why).
+  ptOff               Boolean   @default(false) @map("pt_off")
   lwfState            String?   @map("lwf_state") @db.VarChar(6)
   reason              String?   @db.VarChar(500)
   createdBy           String?   @map("created_by") @db.Uuid
@@ -17560,4 +17564,39 @@ model DriveCapacityPlan {
 
   @@index([organizationId], map: "drive_capacity_plans_organization_id_idx")
   @@map("drive_capacity_plans")
+}
+
+/// Answer 3305 (13): a bonus rate kept for one bonus year after it was changed during that year (the change applies next year).
+model BonusRateLock {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  scopeType      String   @map("scope_type") @db.VarChar(20)
+  scopeId        String   @map("scope_id") @db.Uuid
+  key            String   @db.VarChar(100)
+  yearStart      DateTime @map("year_start") @db.Date
+  value          String   @db.VarChar(10)
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, scopeType, scopeId, key, yearStart], map: "bonus_rate_locks_one_key")
+  @@map("bonus_rate_locks")
+}
+
+/// Answer 3305 (8): a notice on the employee pay pages until its end date (one legal entity, or all). Migration 1060.
+model PayNotice {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  legalEntityId  String?   @map("legal_entity_id") @db.Uuid
+  title          String    @db.VarChar(120)
+  body           String    @db.VarChar(600)
+  tone           String    @default("info") @db.VarChar(8)
+  startsOn       DateTime  @map("starts_on") @db.Date
+  endsOn         DateTime  @map("ends_on") @db.Date
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+  endedBy        String?   @map("ended_by") @db.Uuid
+
+  @@index([organizationId, endsOn], map: "pay_notices_org_ends_idx")
+  @@map("pay_notices")
 }

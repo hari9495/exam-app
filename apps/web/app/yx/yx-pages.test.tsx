@@ -999,6 +999,28 @@ describe('/yx layout', () => {
     window.localStorage.clear();
   });
 
+  it('answer 3305 (8): payroll notices show on the employee pay pages and hide until tomorrow; not on other pages', async () => {
+    const NOTICE = { id: 'pn1', title: 'Proof window closes', body: 'Send your tax proofs by the 31st.', tone: 'warning', endsOn: '2099-01-31' };
+    (usePathname as jest.Mock).mockReturnValue('/yx/me/payslips');
+    route({ ...PLAIN, 'GET /payroll/me/notices': [NOTICE] });
+    const { unmount } = wrap(<YxAppLayout><p>page</p></YxAppLayout>);
+    expect(await screen.findByText('Send your tax proofs by the 31st.')).toBeInTheDocument();
+    expect(screen.getByText('page')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide until tomorrow' }));
+    expect(screen.queryByText('Send your tax proofs by the 31st.')).toBeNull();
+    expect(Object.keys(window.localStorage).some((k) => k.includes('pay-pn1:u-divya'))).toBe(true);
+    unmount();
+    window.localStorage.clear();
+    // Negative: another page never asks for them, so nothing shows.
+    api.mockClear();
+    (usePathname as jest.Mock).mockReturnValue('/yx/home');
+    route({ ...PLAIN, 'GET /payroll/me/notices': [NOTICE] });
+    wrap(<YxAppLayout><p>page</p></YxAppLayout>);
+    await screen.findByText('page');
+    expect(screen.queryByText('Send your tax proofs by the 31st.')).toBeNull();
+    expect(api.mock.calls.some(([path]) => String(path).startsWith('/payroll/me/notices'))).toBe(false);
+  });
+
   it('sends a signed-out visitor to the sign-in page', () => {
     const replace = jest.fn();
     (useRouter as jest.Mock).mockReturnValue({ push: jest.fn(), replace });
