@@ -34,6 +34,8 @@ export { ResultAppealScreen, TestRunnerScreen, type LiveAssistant, type LiveInte
 // Assessments AS-3 (PRC-07, PRC-21, PRC-32): invitations and drives, the candidate's tests, using an earlier result.
 export { CampusKitScreen, CoordinatorPortalScreen, InvitationsScreen } from './delivery';
 export { CandidatePortalHomeScreen, ResultReuseScreen } from './candidate';
+// Answer 3336 (PRC-31): the candidate app (phone view of the live candidate pages).
+export { CandidateAppScreen, useCandidatePhone, type LiveCandidateApp } from './candidate';
 export { DEFAULT_CAMPUS_SETTINGS, INVITATION_TONE, MY_TEST_BADGE, bulkWords, campusProblem, canRemind, canRevoke, type BulkOutcome, type CampusFieldMode, type CampusResultsVisibility, type InstitutionImportResult, type LiveCampusKit, type LiveCampusSettings, type LiveCollegeRow, type LiveCoordinator, type LiveCoordinatorView, type LiveInstitution, type LiveInstitutionInput, type LiveRegistrant, type LiveCandidateTestStatus, type LiveDriveRow, type LiveInvitationRow, type LiveInvitationStatus, type LiveInvitations, type LiveMyTest, type LivePortal, type LiveBooking, slotWhen, changeRule, type LiveReuse, type LiveReuseOffer, type UploadInviteOutcome } from './delivery-live';
 export { DrivePlan, sessionProblem, type LiveDrivePlan, type LiveDriveSession, type LiveDriveTest, type LiveSessionRoster } from './drive-plan-live';
 export type { CandidateBrand } from './proctoring-shared';

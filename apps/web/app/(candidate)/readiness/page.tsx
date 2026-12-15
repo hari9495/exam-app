@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ReadinessCheckScreen, type SystemCheck } from '@yukthix/ui/assessments';
+import { CandidateAppScreen, ReadinessCheckScreen, useCandidatePhone, type LiveReadiness, type SystemCheck } from '@yukthix/ui/assessments';
 import { useAttemptQuery } from '../../../lib/hooks/useAttempt';
 import { isAttemptStarted } from '../../../lib/types';
 import { candidateApiFetch } from '../../../lib/candidate-api-client';
@@ -11,6 +11,11 @@ import { readinessChecks, runProbes, type Needs } from '../../../lib/readiness';
 
 // AS-4b (PRC-22): the designed readiness check, live: the candidate's computer checked in the browser for what this test
 // needs (camera, displays, screen sharing, Safe Exam Browser, network, device). Nothing is saved; the start checks again.
+// Answer 3336 (PRC-31): on a phone, the same checks in the candidate app view.
+function ReadinessView({ live }: { live: LiveReadiness }) {
+  return useCandidatePhone() ? <CandidateAppScreen live={{ view: 'readiness', readiness: live }} /> : <ReadinessCheckScreen live={live} />;
+}
+
 export default function CandidateReadinessPage() {
   const router = useRouter();
   const { accessToken } = useCandidateAuth();
@@ -41,7 +46,7 @@ export default function CandidateReadinessPage() {
     if (current.data && isAttemptStarted(current.data)) router.push('/exam');
   }, [current.data, router]);
   return (
-    <ReadinessCheckScreen
+    <ReadinessView
       live={{
         companyName: current.data?.organizationName ?? '',
         testTitle: preview?.exam.title ?? 'Your test',

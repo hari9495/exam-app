@@ -1,7 +1,7 @@
 // Candidate-facing proctoring screens (T9 portal and full-screen runner): portal home, readiness / system check,
 // accommodation request, consent, identity verification, test runner, result + appeal, privacy centre, candidate app,
 // result reuse (T03–T05, T08). PRC-21 … PRC-28, PRC-31, PRC-32.
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { CalendarClock, Calculator as CalcIcon, Coffee, Download, Eye, Monitor, RotateCcw, Smartphone, Type } from 'lucide-react';
 import { Button } from '../../components/button';
 import { Badge, AiBadge } from '../../components/display';
@@ -18,7 +18,7 @@ import { ExamShell, QuestionCard, formatClock, type AutosaveStatus, type ExamQue
 import { PageBanner } from '../../components/notify';
 import { PhoneFrame } from '../_kit/frames';
 import { COMPANY } from '../_kit/data';
-import { CandidateFrame, type CandidateBrand } from './proctoring-shared';
+import { CandidateFrame, CandidatePhoneContext, type CandidateBrand } from './proctoring-shared';
 import { LivePortalHomeScreen, LiveResultReuseScreen, type LivePortal, type LiveReuse } from './delivery-live';
 import { Calculator, CameraFrame, CodeAnswer, ConnectionStatus, EvidenceFrame, IdCapture, OptionLabel, QrPlaceholder, QuestionMedia, SystemCheckList, type ConnState, type QuestionImage, type SystemCheck } from './proctoring-kit';
 import { canReschedule, withExtraTime } from './proctoring-logic';
@@ -2401,7 +2401,61 @@ function SamplePrivacyCentre({ confirmErase, legalHold, requested }: { confirmEr
 
 export type AppView = 'tests' | 'readiness' | 'runner' | 'pinning' | 'result' | 'privacy';
 
-export function CandidateAppScreen({ view = 'tests' }: { view?: AppView }) {
+/**
+ * Answer 3336 (PRC-31), live: the candidate's phone view of the same live pages (My tests, readiness, result, privacy
+ * centre) inside the phone frame, so a phone shows the designed app with the same data and actions. A test that records
+ * the screen is laptop only. Screen pinning needs the native Android app, which is not built yet.
+ */
+export type LiveCandidateApp =
+  | { view: 'tests'; portal: LivePortal; /** The open test records the screen: it can't be taken on a phone. */ laptopOnly?: boolean; onReadiness?: () => void }
+  | { view: 'readiness'; readiness: LiveReadiness }
+  | { view: 'result'; result: LiveResult }
+  | { view: 'privacy'; privacy: LivePrivacy };
+
+const PHONE = '(max-width: 767px)';
+/** True on a phone-width screen (the candidate pages switch to the candidate app view there). */
+export function useCandidatePhone() {
+  return useSyncExternalStore(
+    (on) => {
+      const m = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(PHONE) : null;
+      m?.addEventListener('change', on);
+      return () => m?.removeEventListener('change', on);
+    },
+    () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(PHONE).matches : false),
+    () => false,
+  );
+}
+
+function LiveCandidateAppScreen({ live }: { live: LiveCandidateApp }) {
+  const title = { tests: 'My tests', readiness: 'Readiness', result: 'Result', privacy: 'Privacy centre' }[live.view];
+  const current = live.view === 'tests' ? live.portal.tests.find((t) => t.current && (t.status === 'invited' || t.status === 'started')) : undefined;
+  return (
+    <PhoneFrame tab="me" title={title} hideTabs>
+      <CandidatePhoneContext.Provider value>
+        {live.view === 'tests' && current && live.laptopOnly && (
+          <Card title={current.testTitle} actions={<Badge>Laptop only</Badge>}>
+            <p className="yx-prc-small">This test records your screen, so it can't be taken on a phone. Open the invite on a laptop; your attempt is not used up.</p>
+          </Card>
+        )}
+        {live.view === 'tests' && current && !live.laptopOnly && live.onReadiness && (
+          <Button variant="primary" fullWidth onClick={live.onReadiness}>
+            Run readiness check
+          </Button>
+        )}
+        {live.view === 'tests' && <LivePortalHomeScreen live={live.laptopOnly ? { ...live.portal, tests: live.portal.tests.filter((t) => t !== current) } : live.portal} />}
+        {live.view === 'readiness' && <ReadinessCheckScreen live={live.readiness} />}
+        {live.view === 'result' && <ResultAppealScreen live={live.result} />}
+        {live.view === 'privacy' && <PrivacyCentreScreen live={live.privacy} />}
+      </CandidatePhoneContext.Provider>
+    </PhoneFrame>
+  );
+}
+
+export function CandidateAppScreen(props: { view?: AppView } | { live: LiveCandidateApp }) {
+  return 'live' in props ? <LiveCandidateAppScreen live={props.live} /> : <CandidateAppDesign {...props} />;
+}
+
+function CandidateAppDesign({ view = 'tests' }: { view?: AppView }) {
   // PRC-31
   const title: Record<AppView, string> = { tests: 'My tests', readiness: 'Readiness', runner: 'Campus aptitude 2026', pinning: 'Pin this app', result: 'Result', privacy: 'Privacy centre' };
   return (

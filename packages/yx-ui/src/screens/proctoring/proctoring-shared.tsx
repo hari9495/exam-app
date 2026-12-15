@@ -112,7 +112,17 @@ function CandidateLegalLinks() {
  * Live pages name the real company: `brand` (AS-3: company, candidate and the My tests tab) or `company` (AS-4a: the
  * company only, no portal tabs or legal links). A sample name or a link that goes nowhere never reaches a real candidate.
  */
+/** Answer 3336 (PRC-31): inside the candidate app's phone frame, a live candidate page drops its desktop portal frame. */
+export const CandidatePhoneContext = createContext(false);
+
 export function CandidateFrame({ page, children, user = 'Arjun Nair', brand, company }: { page?: CandPage; children: ReactNode; user?: string; brand?: CandidateBrand; company?: string }) {
+  if (useContext(CandidatePhoneContext))
+    return (
+      <>
+        {children}
+        <CandidateLegalLinks />
+      </>
+    );
   if (brand)
     return (
       <PortalFrame tenant={brand.company} tenantLogoUrl={brand.logoUrl} portal="Candidate test portal" user={brand.candidate} nav={brand.myTestsHref ? [{ label: 'My tests', href: brand.myTestsHref, active: page === 'My tests' }] : []}>

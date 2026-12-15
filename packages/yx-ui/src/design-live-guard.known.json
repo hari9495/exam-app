@@ -68,7 +68,6 @@
     "portals: StatusPageScreen",
     "portals: TrainerPortalScreen",
     "portals: VendorPortalScreen",
-    "proctoring: CandidateAppScreen",
     "settings: MobileRewardsScreen"
   ],
   "retired": {

@@ -4,8 +4,9 @@ import { ToastProvider } from '@yukthix/ui';
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { CandidatePortalHomeScreen, type LivePortal } from '@yukthix/ui/assessments';
-import { useBookSlot, useCandidateBrand, useMyTests, useReuseOffer, useSlots } from '../../../lib/hooks/useAttempt';
+import { CandidateAppScreen, CandidatePortalHomeScreen, useCandidatePhone, type LivePortal } from '@yukthix/ui/assessments';
+import { useAttemptQuery, useBookSlot, useCandidateBrand, useMyTests, useReuseOffer, useSlots } from '../../../lib/hooks/useAttempt';
+import { isAttemptStarted } from '../../../lib/types';
 import { useCandidateAuth } from '../../../lib/candidate-auth-context';
 
 // AS-3 (PRC-21): the designed "My tests" page, live: every test of this candidate at this company; another one opens
@@ -20,6 +21,12 @@ export default function MyTestsPage() {
   // Proctoring part 4 (PRC-21): booking a slot, when the open test has slots.
   const slots = useSlots();
   const book = useBookSlot();
+  // Answer 3336 (PRC-31): on a phone, the candidate app view; a test that records the screen or needs the lockdown
+  // browser is laptop only there.
+  const phone = useCandidatePhone();
+  const attempt = useAttemptQuery();
+  const preview = attempt.data && !isAttemptStarted(attempt.data) ? attempt.data : null;
+  const laptopOnly = Boolean(preview?.exam.proctoring?.screenCaptureEnabled || preview?.exam.proctoring?.lockdownRequired);
 
   useEffect(() => {
     if (!authLoading && !accessToken) router.push('/session-ended');
@@ -44,7 +51,7 @@ export default function MyTestsPage() {
   // The kit's toasts need their provider; the candidate layout has only the older one.
   return (
     <ToastProvider>
-      <CandidatePortalHomeScreen live={live} />
+      {phone ? <CandidateAppScreen live={{ view: 'tests', portal: live, laptopOnly, onReadiness: () => router.push('/readiness') }} /> : <CandidatePortalHomeScreen live={live} />}
     </ToastProvider>
   );
 }
