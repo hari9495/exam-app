@@ -30,6 +30,7 @@ import { statuteText } from './live/setup';
 import type { LoadState } from './live/types';
 import type { CoverageRow, SetupEntity } from './live/types-5b';
 import { WageDeadlineAlert } from './wage-deadline-alert';
+import { PayNoticesButton, type LivePayNotices } from './pay-notices-live';
 import { periodsOf, type HubCard, type OffcycleKind, type PayGroupRef, type PayRun, type RunReadiness, type RunStatus, type StatutoryHub } from './live/types-5j';
 
 const monthLabel = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -119,6 +120,8 @@ export interface LivePayrollHome {
   onAddToOffcycle?: (correctionId: string) => Promise<{ runId: string }>;
   /** Opens the leaver's full and final settlement. */
   fnfHref?: (fnfId: string) => string;
+  /** Answer 3305 (8): notices to employees on their pay pages (payroll.setup.manage; absent: no button). */
+  notices?: LivePayNotices;
 }
 
 /** This month's run: the first regular run of the month that is not void (the top bar narrows it to one company). */
@@ -216,6 +219,7 @@ function LiveHome({ live }: { live: LivePayrollHome }) {
         actions={
           live.state === 'ready' ? (
             <>
+              <PayNoticesButton live={live.notices} />
               {live.canOffcycle && !notSetUp && <Button onClick={() => (live.onNewOffcycle ? live.onNewOffcycle() : setCreating({ kind: 'offcycle' }))}>Start off-cycle run</Button>}
               {primary}
             </>

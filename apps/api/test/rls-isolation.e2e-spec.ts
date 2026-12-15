@@ -109,6 +109,7 @@ const LATER_SUPPORT_EXCLUDED = [
   'staff_unavailability', 'shift_giveaways',
   // Payroll (answer 3305 (13)): bonus rates kept for a bonus year.
   'bonus_rate_locks',
+  'pay_notices',
   // T2-G 45 (answer 2744): where the company's scheduled export goes (its secret encrypted).
   'company_export_destinations',
   // T2-G 2903: the company's person tags and the tags on each person.

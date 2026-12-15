@@ -92,6 +92,7 @@ export { OffCycleRunScreen } from '../offcycle';
 export type { LiveOffCycleRun, OffcycleItem } from '../offcycle-run-live';
 // PAY-01 · statutory dues and one stage row per pay group (round 2).
 export { groupRuns, homeDueItems, type HomeDues } from '../payroll-home-live';
+export { PayNoticesDrawer, type LivePayNotices, type PayNotice, type PayNoticeInput } from '../pay-notices-live';
 export type { RunInputSources } from '../run-workspace-live';
 // HLP-12 answers 92, 93: the run's special days card.
 export type { RunSpecialDays, SpecialDaysInput } from '../special-days-card';

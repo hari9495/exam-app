@@ -17581,3 +17581,22 @@ model BonusRateLock {
   @@unique([organizationId, scopeType, scopeId, key, yearStart], map: "bonus_rate_locks_one_key")
   @@map("bonus_rate_locks")
 }
+
+/// Answer 3305 (8): a notice on the employee pay pages until its end date (one legal entity, or all). Migration 1060.
+model PayNotice {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  legalEntityId  String?   @map("legal_entity_id") @db.Uuid
+  title          String    @db.VarChar(120)
+  body           String    @db.VarChar(600)
+  tone           String    @default("info") @db.VarChar(8)
+  startsOn       DateTime  @map("starts_on") @db.Date
+  endsOn         DateTime  @map("ends_on") @db.Date
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+  endedBy        String?   @map("ended_by") @db.Uuid
+
+  @@index([organizationId, endsOn], map: "pay_notices_org_ends_idx")
+  @@map("pay_notices")
+}

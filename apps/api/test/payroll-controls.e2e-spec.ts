@@ -300,4 +300,32 @@ describe('Enterprise E5 payroll controls', () => {
     await (await save('sometimes')).expect(400);
     expect((await groupNow()).payDayHoliday).toBe('next');
   });
+
+  it('answer 3305 (8): a notice on the employee pay pages until its end day; ended early it goes; refusals', async () => {
+    const day = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const notice = { title: 'Proof window closes', body: 'Send your tax proofs by the 31st.', tone: 'warning', startsOn: today, endsOn: day(7) };
+    // Negative first: no key; the end before the start, in the past, over a year; a bad tone; another entity.
+    await api('viewer', 'get', '/payroll/notices').expect(403);
+    await api('emp1', 'post', '/payroll/notices').send(notice).expect(403);
+    await api('payAdmin', 'post', '/payroll/notices').send({ ...notice, endsOn: day(-1) }).expect(400);
+    await api('payAdmin', 'post', '/payroll/notices').send({ ...notice, startsOn: day(-10), endsOn: day(-2) }).expect(400);
+    await api('payAdmin', 'post', '/payroll/notices').send({ ...notice, endsOn: day(400) }).expect(400);
+    await api('payAdmin', 'post', '/payroll/notices').send({ ...notice, tone: 'loud' }).expect(400);
+    await api('payAdmin', 'post', '/payroll/notices').send({ ...notice, legalEntityId: randomUUID() }).expect(404);
+    expect(await inA((tx) => tx.payNotice.count())).toBe(0);
+    const n = (await api('payAdmin', 'post', '/payroll/notices').send(notice).expect(201)).body;
+    expect(n).toMatchObject({ legalEntityId: null, title: notice.title, startsOn: today, endsOn: day(7), ended: false });
+    const later = (await api('payAdmin', 'post', '/payroll/notices').send({ ...notice, legalEntityId: ids.entity, title: 'Next month', startsOn: day(1), endsOn: day(9) }).expect(201)).body;
+    // The employee sees the one in force today, not the one starting tomorrow.
+    expect((await api('emp1', 'get', '/payroll/me/notices').expect(200)).body).toEqual([{ id: n.id, title: notice.title, body: notice.body, tone: 'warning', endsOn: day(7) }]);
+    const listed = (await api('payAdmin', 'get', '/payroll/notices').expect(200)).body;
+    expect(listed.notices.map((x: { id: string }) => x.id).sort()).toEqual([n.id, later.id].sort());
+    expect(listed).toMatchObject({ all: true, entities: [{ id: ids.entity, name: 'E5 Mills' }] });
+    // Ended early: gone for the employee, kept (ended) for payroll; audited.
+    expect((await api('payAdmin', 'post', `/payroll/notices/${n.id}/end`).expect(200)).body.ended).toBe(true);
+    expect((await api('emp1', 'get', '/payroll/me/notices').expect(200)).body).toEqual([]);
+    await api('emp1', 'post', `/payroll/notices/${later.id}/end`).expect(403);
+    await api('payAdmin', 'post', `/payroll/notices/${randomUUID()}/end`).expect(404);
+    expect(await inA((tx) => tx.auditLog.count({ where: { entityId: n.id, action: { in: ['payroll.notice.created', 'payroll.notice.ended'] } } }))).toBe(2);
+  });
 });
