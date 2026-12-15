@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { QuestionsService } from './questions.service';
 import { TenantPrismaService, BlobStorageService, AiApiKeyResolverService } from '@exam-platform/shared';
 import { JobsService } from '../jobs/jobs.service';
@@ -130,6 +130,13 @@ describe('QuestionsService', () => {
         }),
       }),
     );
+  });
+
+  it('negative: the code runner out of reach is a 503 with a plain message, not a 500, and nothing is saved', async () => {
+    examRuntime.listAvailableLanguages.mockRejectedValueOnce(new Error('fetch failed'));
+    const dto = { type: 'code', text: 'Reverse a string.', difficulty: 'easy', marks: 5, languageMode: 'fixed', allowedLanguages: ['javascript'], options: [] };
+    await expect(service.create(context, 'user-1', dto as never)).rejects.toThrow(ServiceUnavailableException);
+    expect(tenantPrisma.forTenant).not.toHaveBeenCalled();
   });
 
   it('persists partialCredit for a multi_mcq question', async () => {

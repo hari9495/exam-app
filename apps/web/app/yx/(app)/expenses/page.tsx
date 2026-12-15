@@ -4,6 +4,7 @@ import { Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MobileExpensesScreen } from '@yukthix/ui/frame';
 import { usePhone } from '../../../../lib/yx-phone';
+import { useCopilotDraft } from '../../../../lib/yx-copilot';
 import { ExpensesHomeScreen, EXP_LINKS, claimQuery, parseClaimQuery, type AdvanceSummary, type ClaimSummary, type ExpenseHome, type MyCardLines, type MyClaimsPage, type SavedExpense, type ToPayData, type TripSummary } from '@yukthix/ui/expenses';
 import { loadState, todayIst, useYxPermissions } from '../../../../lib/yx-org';
 import { useExp, useExpWrite } from '../../../../lib/yx-expenses';
@@ -19,6 +20,8 @@ function ExpensesHome() {
   const startNew = useSearchParams()?.get('new') === '1';
   // ?save=1: the "Add an expense" action (Ctrl K) opens the saved-expense drawer.
   const startAdd = useSearchParams()?.get('save') === '1';
+  // Copilot Edit (?copilot=): the new-claim dialog with the card's title; the person starts the claim.
+  const startTitle = useCopilotDraft<{ title: string }>('expense.draft_claim')?.payload.title ?? null;
   // Batch E A7 (2553): the past-claim filters live in the address (?status=&sentFrom=&q=&page=), so a list can be shared.
   const search = useSearchParams();
   const filter = parseClaimQuery(new URLSearchParams(search?.toString() ?? ''));
@@ -99,6 +102,7 @@ function ExpensesHome() {
           onChange: (next) => router.replace(`${EXP_LINKS.home}${claimQuery(next)}`, { scroll: false }),
         },
         startNew,
+        startTitle,
         saved: saved.data
           ? {
               items: saved.data.items,

@@ -5,6 +5,7 @@ import { Spinner } from '@yukthix/ui';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { HelpCentreScreen, type DevOutboxItem, type MyChannels, type KbArticleView, type KbHome, type KbSuggestion, type MyTicketRow, type PickOption, type PublicBanner, type RaiseDesk } from '@yukthix/ui/desk';
 import { apiFetch } from '../../../../../lib/api-client';
+import { useCopilotDraft } from '../../../../../lib/yx-copilot';
 import { useAuth } from '../../../../../lib/auth-context';
 import { deskState, useDesk, useDeskUpload, useDeskWrite } from '../../../../../lib/yx-desk';
 import { usePhone } from '../../../../../lib/yx-phone';
@@ -28,6 +29,8 @@ function YxDeskHelpPageInner() {
   const tickets = useDesk<MyTicketRow[]>('/my/tickets');
   const banners = useDesk<PublicBanner[]>('/my/banners');
   const write = useDeskWrite();
+  // Copilot Edit (?copilot=): the raise form filled in from the card; the person raises it.
+  const raiseDraft = useCopilotDraft<{ deskId: string; subject: string; description: string }>('request.raise')?.payload ?? null;
   const upload = useDeskUpload();
   // SD-2.19: a proactive chat offer for this page, shown after its delay when an agent is online.
   const prompt = useDesk<{ queueId: string; desk: string; text: string; afterSeconds: number } | null>('/my/chat/prompt?path=/yx/desk/help');
@@ -111,6 +114,7 @@ function YxDeskHelpPageInner() {
             }
           : null,
         startRaise: params?.get('new') === '1',
+        startDraft: desks.data ? raiseDraft : null,
         onBack: () => router.push('/yx/me'),
       }}
     />

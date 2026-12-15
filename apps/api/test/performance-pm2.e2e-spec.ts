@@ -244,6 +244,19 @@ describe('Performance batch PM2', () => {
     expect(rows.map((r) => r.metadataJson ?? '').join(' ')).not.toContain('client calls');
   });
 
+  // Answer check 3109: "my data" gives the author the private notes they wrote; the person they are about never sees them.
+  it('my data: the author gets "private notes I wrote"; the colleague written about does not', async () => {
+    const myData = (who: Who) => request(server()).get('/api/v1/people/me/data').set('Authorization', `Bearer ${token[who]}`).expect(200);
+    const n = (await api('priya', 'post', '/notes').send({ employeeId: emp.arjun, text: 'Ready to lead the next launch.' }).expect(201)).body as { id: string };
+    const mine = (await myData('priya')).body;
+    expect(mine.privateNotesIWrote).toEqual([expect.objectContaining({ about: `Arjun ${run}`, note: 'Ready to lead the next launch.', writtenOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })]);
+    const his = await myData('arjun');
+    expect(his.body.privateNotesIWrote).toEqual([]);
+    expect(his.text).not.toContain('Ready to lead the next launch.');
+    await api('priya', 'delete', `/notes/${n.id}`).expect(200);
+    expect((await myData('priya')).body.privateNotesIWrote).toEqual([]);
+  });
+
   it('T2-C 71 (answer 2844): HR keeps goal templates by department or designation; each person sees the ones that fit', async () => {
     type T = { id: string; title: string; kind: string; keyResults: string[]; department: string | null };
     const plantId = randomUUID();

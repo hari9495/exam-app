@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Button } from '@yukthix/ui';
 import { AuthFrame } from '@yukthix/ui/auth';
 
-// The YukthiX error screen under /yx (the root error.tsx is Prudent Hire's). The reference (digest) is the only
+// The YukthiX error screen under /yx (the root error.tsx is the plain one outside /yx). The reference (digest) is the only
 // handle that ties what the person saw to the server log in production.
 export default function YxError({ error, retry }: { error: Error & { digest?: string }; retry: () => void }) {
   useEffect(() => {

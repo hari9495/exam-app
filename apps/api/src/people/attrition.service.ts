@@ -4,7 +4,9 @@ import { audit, inCompany, Tx } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
 import { buildViewer, tenantWide, type ScopeUser } from '../access/scope';
 import { toCsv } from '../performance/calibration-rules';
-import { MIN_GROUP, figures, monthEnds, splitBy, type ExitRow, type HeadRow, type Split } from './attrition';
+import { settingFor } from './probation';
+import { minGroupOf } from '../metrics/metric-rules';
+import { figures, monthEnds, splitBy, type ExitRow, type HeadRow, type Split } from './attrition';
 
 export const ATTRITION_KEY = 'people.analytics.view';
 const SPLIT_WORDS: Record<Split, string> = { entity: 'Legal entity', department: 'Department', location: 'Location', grade: 'Grade' };
@@ -79,15 +81,17 @@ export class AttritionService {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const { heads, exits } = await this.rows(tx, c.organizationId, days);
       const names = await this.names(tx, c.organizationId, split);
+      // Answer check 3103: the company's minimum, the same as the metric explorer.
+      const min = minGroupOf(await settingFor(tx, c, 'analytics.min_group', { legalEntityId: '00000000-0000-0000-0000-000000000000' }));
       const name = (id: string | null) => (id ? (names.get(id) ?? 'Removed') : split === 'grade' ? 'No grade' : 'Not set');
-      const groups = splitBy(split, days, heads, exits)
+      const groups = splitBy(split, days, heads, exits, min)
         .map((g) => ({ ...g, name: name(g.id) }))
         .sort((a, b) => Number(a.hidden) - Number(b.hidden) || a.name.localeCompare(b.name));
       return {
         from: p.from,
         to: p.to,
         by: split,
-        minGroup: MIN_GROUP,
+        minGroup: min,
         months: days.map((day) => ({ month: day.slice(0, 7), headcount: heads.filter((h) => h.day === day).length })),
         total: figures(days, heads, exits),
         groups,
@@ -102,7 +106,7 @@ export class AttritionService {
     const line = (label: string, f: { avgHeadcount: number; exits: number; voluntary: number; involuntary: number; notRecorded: number; rate: number | null; voluntaryRate: number | null }) => [label, f.avgHeadcount, f.exits, f.voluntary, f.involuntary, f.notRecorded, f.rate ?? '', f.voluntaryRate ?? ''];
     const rows = [
       line('Whole company', r.total),
-      ...r.groups.map((g) => (g.hidden ? [g.name, `Fewer than ${MIN_GROUP} people`, '', '', '', '', '', ''] : line(g.name, g))),
+      ...r.groups.map((g) => (g.hidden ? [g.name, `Fewer than ${r.minGroup} people`, '', '', '', '', '', ''] : line(g.name, g))),
       [],
       ['Month', 'Headcount on the last day'],
       ...r.months.map((m) => [m.month, m.headcount]),

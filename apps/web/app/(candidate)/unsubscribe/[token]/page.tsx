@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { EMAIL_LINK_SAVE_FAILED, UnsubscribeScreen, type LiveUnsubscribe } from '@yukthix/ui/assessments';
 import { API_BASE } from '../../../../lib/api-client';
-import { CandidateButton } from '../../components/CandidateButton';
-import { TerminalCard } from '../../components/TerminalCard';
 
+// The unsubscribe link in every candidate email. No account; the token is the key. W-020 (answer 3213): the kit's
+// UnsubscribeScreen.
 interface UnsubscribeState {
   optedOut: boolean;
   orgName: string;
@@ -16,8 +17,10 @@ interface UnsubscribeState {
 export default function UnsubscribePage() {
   const { token } = useParams<{ token: string }>();
   const [state, setState] = useState<UnsubscribeState | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [invalid, setInvalid] = useState(false);
+  const [saving, setSaving] = useState<'email' | 'whatsapp' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const sending = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -26,78 +29,48 @@ export default function UnsubscribePage() {
         if (!res.ok) throw new Error('not ok');
         return res.json();
       })
-      .then((data: UnsubscribeState) => {
-        if (!cancelled) setState(data);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
+      .then((data: UnsubscribeState) => !cancelled && setState(data))
+      .catch(() => !cancelled && setInvalid(true));
     return () => {
       cancelled = true;
     };
   }, [token]);
 
-  async function setOptedOut(optedOut: boolean) {
-    setSaving(true);
+  async function save(what: 'email' | 'whatsapp', run: () => Promise<Partial<UnsubscribeState>>) {
+    if (sending.current) return; // one change at a time: a second click while saving sends nothing
+    sending.current = true;
+    setSaving(what);
+    setError(null);
     try {
-      const res = await fetch(`${API_BASE}/public/unsubscribe/${token}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ optedOut }),
-      });
-      if (!res.ok) throw new Error('not ok');
-      const data = (await res.json()) as { optedOut: boolean };
-      setState((prev) => (prev ? { ...prev, optedOut: data.optedOut } : prev));
+      const next = await run();
+      setState((prev) => (prev ? { ...prev, ...next } : prev));
     } catch {
-      setFailed(true);
+      setError(EMAIL_LINK_SAVE_FAILED);
     } finally {
-      setSaving(false);
+      sending.current = false;
+      setSaving(null);
     }
   }
 
-  // Answer 561: stop WhatsApp messages about jobs (opting in again is on the application page).
-  async function stopWhatsapp() {
-    setSaving(true);
-    try {
-      const res = await fetch(`${API_BASE}/public/unsubscribe/${token}/whatsapp`, { method: 'POST' });
-      if (!res.ok) throw new Error('not ok');
-      setState((prev) => (prev ? { ...prev, whatsappOptedIn: false } : prev));
-    } catch {
-      setFailed(true);
-    } finally {
-      setSaving(false);
-    }
-  }
+  const post = async (path: string, body?: object) => {
+    const res = await fetch(`${API_BASE}/public/unsubscribe/${token}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    if (!res.ok) throw new Error('not ok');
+    return res;
+  };
 
-  if (failed) {
-    return <TerminalCard tone="error" title="Invalid link" body="This unsubscribe link isn't valid." />;
-  }
-  if (!state) {
-    return <TerminalCard tone="loading" title="Loading" body="This only takes a moment." />;
-  }
-
-  return (
-    <TerminalCard
-      tone={state.optedOut ? 'neutral' : 'success'}
-      title={state.orgName}
-      body={
-        state.optedOut
-          ? 'You are unsubscribed and will not receive further emails from this organization.'
-          : 'You are subscribed to emails from this organization.'
-      }
-    >
-      <div className="flex flex-col items-center gap-2">
-        <CandidateButton disabled={saving} onClick={() => setOptedOut(!state.optedOut)}>
-          {saving ? 'Saving…' : state.optedOut ? 'Re-subscribe' : 'Unsubscribe'}
-        </CandidateButton>
-        {state.whatsappOptedIn ? (
-          <CandidateButton variant="secondary" disabled={saving} onClick={() => void stopWhatsapp()}>
-            Stop WhatsApp messages about jobs
-          </CandidateButton>
-        ) : state.whatsappOptedIn === false ? (
-          <p className="text-sm text-candidate-text-secondary">You get no WhatsApp messages about jobs from this organization.</p>
-        ) : null}
-      </div>
-    </TerminalCard>
-  );
+  const live: LiveUnsubscribe = invalid
+    ? { state: 'invalid' }
+    : !state
+      ? { state: 'loading' }
+      : {
+          state: 'ready',
+          orgName: state.orgName,
+          optedOut: state.optedOut,
+          whatsappOptedIn: state.whatsappOptedIn ?? null,
+          saving,
+          error,
+          onToggleEmail: () => void save('email', async () => ({ optedOut: ((await (await post('', { optedOut: !state.optedOut })).json()) as { optedOut: boolean }).optedOut })),
+          onStopWhatsapp: () => void save('whatsapp', async () => (await post('/whatsapp'), { whatsappOptedIn: false })),
+        };
+  return <UnsubscribeScreen live={live} />;
 }

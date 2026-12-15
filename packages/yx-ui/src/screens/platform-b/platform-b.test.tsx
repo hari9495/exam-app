@@ -13,7 +13,7 @@ import {
   trialExtension,
 } from './platform-b-kit';
 import { JobsErrorsScreen, FeatureRequestsScreen, jobsForPersona, type JobError } from './growth-screens';
-import { canMoveRegion, regionsFor } from './region-agent-screens';
+import { canMoveRegion, CopilotActionChat, regionsFor } from './region-agent-screens';
 import { RUN_STEPS, OT_IMPACT_ROWS, TRANSFER_PLAN, d } from './platform-b-data';
 
 describe('notice of change (P19 YX-RULE-13)', () => {
@@ -141,5 +141,22 @@ describe('agent plan card (PLT-63 / 64)', () => {
   it('offers undo only for reversible done steps', () => {
     render(<AgentPlanCard request="Move" phase="summary" actingAs="as you" steps={TRANSFER_PLAN.map((s) => ({ ...s, state: 'done' as const }))} />);
     expect(screen.getByRole('button', { name: 'Undo 2 steps' })).toBeEnabled();
+  });
+});
+
+describe('PLT-47 chat card preview (answer 3105)', () => {
+  const action = { title: 'Apply casual leave for Divya', changes: [{ field: 'Leave type', value: 'Casual leave' }, { field: 'Balance after', value: '6 of 14 days', masked: true }], dataUsed: ['Your leave balance'] };
+  it('is neutral: the line and the link, never the leave type or a value', () => {
+    render(<CopilotActionChat channel="whatsapp" ask="Leave please" action={action} line="Leave request, 2 days" />);
+    expect(screen.getByText('Leave request, 2 days')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check and confirm in YukthiX' })).toBeInTheDocument();
+    expect(screen.queryByText('Casual leave')).toBeNull();
+    expect(screen.queryByText(/6 of 14/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+  });
+  it('still says what to do when the assistant may not do it', () => {
+    render(<CopilotActionChat channel="chat" ask="Approve Priya" action={{ ...action, notAllowed: 'Assistants can not approve.' }} line="" />);
+    expect(screen.getByText('Assistants can not approve.')).toBeInTheDocument();
+    expect(screen.queryByText('Leave request, 2 days')).toBeNull();
   });
 });

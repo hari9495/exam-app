@@ -36,6 +36,16 @@ describe('FeatureRequestsConsoleScreen', () => {
     expect(screen.getByText(/Call me on \[phone\]/)).toBeTruthy();
     expect(screen.getByText('YXS-118')).toBeTruthy();
   });
+
+  // Answer 3207: help centre writers reach the review without the feature-requests key.
+  it('review only: the review tab and its figures; no request tab, list or action', () => {
+    render(<ToastProvider><FeatureRequestsConsoleScreen state="ready" requests={[]} review={ASSISTANT_REVIEW} onDecide={vi.fn()} reviewOnly /></ToastProvider>);
+    expect(screen.getByRole('tab', { name: 'Ask YukthiX review' })).toBeTruthy();
+    expect(screen.getByText('Answered from help')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /Feature requests/ })).toBeNull();
+    expect(screen.queryByRole('table', { name: 'Feature requests' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /actions/i })).toBeNull();
+  });
 });
 
 // Answer 2132: the review on its own console page, for the help centre writers.

@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowLeftRight, BellOff, Briefcase, CalendarDays, CalendarPlus, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, FileText, Laptop, LifeBuoy, Mail, MailOpen, MoreHorizontal, Plus, Receipt, Settings as SettingsIcon, UserPlus, Wallet } from 'lucide-react';
 import { Segment } from '../../components/segment';
-import { PageHeader, Card, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { PageHeader, Card, FillPage, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { Button, IconButton, Link } from '../../components/button';
 import { Badge, PersonLabel, Avatar } from '../../components/display';
 import { EmptyState, ErrorState, InlineAlert, Skeleton } from '../../components/feedback';
@@ -113,7 +113,7 @@ function NotificationList({ items: initial, defaultCategory = 'All', defaultUnre
   const pickedApprovable = picked.filter((n) => n.approvable);
   const cats = compact ? CATEGORIES.slice(0, 4) : CATEGORIES;
   return (
-    <Tabs value={cat} onValueChange={setCat} className="yx-plt-stack">
+    <Tabs value={cat} onValueChange={setCat} className="yx-plt-stack yx-fill__body">
       <div className="yx-plt-row" data-justify="between">
         <TabsList aria-label="Category">
           {cats.map((c) => (
@@ -327,6 +327,8 @@ export function NotificationsInboxScreen(props: NotificationsInboxProps) {
   if (props.live && narrow) return <NotificationsInboxPhone {...props} />;
   return (
     <DesktopFrame area="home" panelTitle="Home" panel={homePanel('Notifications')} scope="none">
+      {/* Rule 1278 x 635: header and category tabs stay put; the open list scrolls inside the page, however many there are. */}
+      <FillPage>
       <PageHeader
         title="Notifications"
         facts={`${unread} unread`}
@@ -345,6 +347,7 @@ export function NotificationsInboxScreen(props: NotificationsInboxProps) {
         }
       />
       <NotificationList {...props} />
+      </FillPage>
     </DesktopFrame>
   );
 }
@@ -1177,7 +1180,8 @@ export function ApprovalsInboxScreen({ waiting, sent, history, defaultTab = 'wai
           </aside>
         </div>
       ) : (
-        page
+        // Rule 1278 x 635: header, tabs and filters stay put; the open tab's list scrolls inside the page.
+        <FillPage>{page}</FillPage>
       )}
       {live?.footer}
     </DesktopFrame>
@@ -1744,62 +1748,9 @@ export function RequestSheetBody(props: RequestSheetProps) {
   );
 }
 
-/** T2-F 81 (answer 2886): "+ New" in the top bar: the drawn type picker with only the types this person may raise;
- * picking one opens that type's live form (its own page). The inline forms wait for the approvals pass. */
-export interface LiveRequestSheet {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  types: { id: RequestTypeId; href: string }[];
-  onPick: (href: string) => void;
-  /** Platform tools group 1 part 2: the company's own published request types this person may raise. */
-  custom?: { id: string; name: string; description: string | null; href: string }[];
-}
-
-function LiveRequestPicker({ live }: { live: LiveRequestSheet }) {
-  const [query, setQuery] = useState('');
-  const q = query.trim().toLowerCase();
-  const mine = REQUEST_TYPES.filter((t) => live.types.some((x) => x.id === t.id));
-  const matches = mine.filter(typeMatches(q));
-  const tc = useYxT('customRequest');
-  const custom = (live.custom ?? []).filter((t) => !q || `${t.name} ${t.description ?? ''}`.toLowerCase().includes(q));
-  const pickCustom = (href: string) => {
-    live.onOpenChange(false);
-    live.onPick(href);
-  };
-  const pick = (id: RequestTypeId) => {
-    live.onOpenChange(false);
-    live.onPick(live.types.find((x) => x.id === id)!.href);
-  };
-  return (
-    <Drawer open={live.open} onOpenChange={live.onOpenChange} title="What do you want to request?" size="lg" description="Pick a type. Its form opens.">
-      <div className="yx-plt-stack">
-        {mine.length + (live.custom?.length ?? 0) > 0 && <TextField value={query} onChange={setQuery} aria-label="Search request types" placeholder="Search: leave, ticket, letter…" />}
-        {custom.length > 0 && (
-          <section className="yx-plt-stack" data-gap="sm" aria-label={tc('pickerGroup')}>
-            <h3 className="yx-plt-h">{tc('pickerGroup')}</h3>
-            <div className="yx-plt-types" role="group" aria-label={tc('pickerGroup')}>
-              {custom.map((t) => (
-                <TypeButton key={t.id} icon={FileText} label={t.name} desc={t.description} onClick={() => pickCustom(t.href)} />
-              ))}
-            </div>
-          </section>
-        )}
-        {mine.length === 0 && !live.custom?.length ? (
-          <EmptyState compact title="Nothing to request here yet." description="Your company has not set up requests you can raise. Ask HR from Help." />
-        ) : matches.length === 0 && custom.length === 0 ? (
-          <EmptyState compact title="No request type matches." description="Try another word, or ask HR from Help." />
-        ) : (
-          <TypeGroups types={matches} onPick={pick} />
-        )}
-      </div>
-    </Drawer>
-  );
-}
-
 // PLT-05 · Request sheet (desk: drawer over Home). Send lives in the drawer footer, always visible.
-export function RequestSheetScreen(props: RequestSheetProps & { live?: LiveRequestSheet; /** A company request type's form (group 1 part 2). */ request?: LiveCustomRequest }) {
+export function RequestSheetScreen(props: RequestSheetProps & { /** A company request type's form (group 1 part 2). */ request?: LiveCustomRequest }) {
   if (props.request) return <LiveCustomRequestSheet live={props.request} />;
-  if (props.live) return <LiveRequestPicker live={props.live} />;
   return <DesignRequestSheet {...props} />;
 }
 
@@ -1933,6 +1884,8 @@ export function MyRequestsScreen({ rows, state = 'ready', withdrawId, live }: { 
   const pending = items.filter((r) => r.status === 'Pending').length;
   return (
     <DesktopFrame area="home" panelTitle="Home" panel={homePanel('My requests')} scope="none">
+      {/* Rule 1278 x 635: header and tabs stay put; the open list scrolls inside the page. */}
+      <FillPage>
       <ListPage
         title="My requests"
         description="Everything you asked for, and requests HR or your manager raised on your behalf."
@@ -1974,6 +1927,7 @@ export function MyRequestsScreen({ rows, state = 'ready', withdrawId, live }: { 
           }}
         />
       </ListPage>
+      </FillPage>
     </DesktopFrame>
   );
 }

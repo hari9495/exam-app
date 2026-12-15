@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import { AuditService, PrismaService, TenantContext, TenantPrismaService, resolvePermissionGrants } from '@exam-platform/shared';
+import { Prisma } from '@prisma/client';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import { legacyIsOff, legacyOffOn } from '../public-api/legacy-key';
 
@@ -8,6 +9,9 @@ import { legacyIsOff, legacyOffOn } from '../public-api/legacy-key';
 export const API_KEY_SCOPES = ['candidates.read', 'exams.read', 'invitations.read'] as const;
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 export const SCOPE_NEEDS: Record<ApiKeyScope, string> = { 'candidates.read': 'candidate:manage', 'exams.read': 'exam:manage', 'invitations.read': 'exam:manage' };
+/** Custom objects part 3: a key may read (view), add (create) or change (edit) one object's records through the public API. */
+export const OBJECT_API_SCOPE = /^obj\.[a-z][a-z0-9_]{1,39}\.(view|create|edit)$/;
+export const isKeyScope = (s: string) => (API_KEY_SCOPES as readonly string[]).includes(s) || OBJECT_API_SCOPE.test(s);
 /** How long a key may live: no key lives for ever (a year at most). */
 export const API_KEY_DAYS = [30, 90, 180, 365] as const;
 /** Active keys a company may hold at once. */
@@ -65,19 +69,37 @@ export class DevelopersService {
       const legacy = await tx.organization.findUnique({ where: { id: organizationId }, select: { apiKeyPrefix: true, apiKeyCreatedAt: true, apiKeyHash: true } });
       // Answer 3048: the day the older key stops working, and whether that day has come.
       const offOn = await legacyOffOn(this.tenantPrisma);
-      return { keys, legacy: legacy?.apiKeyHash ? { prefix: legacy.apiKeyPrefix, createdAt: legacy.apiKeyCreatedAt?.toISOString() ?? null, offOn, off: legacyIsOff(offOn) } : null, scopes: API_KEY_SCOPES, days: API_KEY_DAYS };
+      // Each live object the API serves gives three scopes (read, add, change), named after the object.
+      const objects = await tx.customObject.findMany({ where: { organizationId, status: 'active', scopeModel: { not: 'restricted' } }, orderBy: { label: 'asc' }, select: { key: true, pluralLabel: true } });
+      const acts = [['view', 'read'], ['create', 'add'], ['edit', 'change']] as const;
+      const objectScopes = objects.flatMap((o) => acts.map(([a, word]) => ({ value: `obj.${o.key}.${a}`, label: `${o.pluralLabel}: ${word}` })));
+      return { keys, legacy: legacy?.apiKeyHash ? { prefix: legacy.apiKeyPrefix, createdAt: legacy.apiKeyCreatedAt?.toISOString() ?? null, offOn, off: legacyIsOff(offOn) } : null, scopes: [...API_KEY_SCOPES, ...objectScopes.map((s) => s.value)], labels: Object.fromEntries(objectScopes.map((s) => [s.value, s.label])), days: API_KEY_DAYS };
     });
   }
 
   /** The scopes this person may put on a key: those whose matching key they hold. */
-  private async allowed(ctx: TenantContext, maker: Maker): Promise<Set<string>> {
+  private async allowed(ctx: TenantContext, maker: Maker, wanted: readonly string[] = []): Promise<Set<string>> {
+    const objectScopes = wanted.filter((s) => OBJECT_API_SCOPE.test(s));
     const held = await resolvePermissionGrants(this.prisma, this.tenantPrisma, { role: maker.role, organizationId: ctx.organizationId ?? null, permissionProfileId: maker.permissionProfileId, userId: maker.userId }, [...new Set(Object.values(SCOPE_NEEDS))]);
-    return new Set(API_KEY_SCOPES.filter((s) => held.has(SCOPE_NEEDS[s])));
+    // Security review (part 3): an object scope reads and writes records company-wide with no place limit, so only a
+    // System Admin (who defines objects) may put one on a key, never a holder of a place-scoped object key.
+    return new Set([...API_KEY_SCOPES.filter((s) => held.has(SCOPE_NEEDS[s])), ...objectScopes.filter(() => maker.role === 'org_admin')]);
+  }
+
+  /** Object scopes name a live object that the API serves (restricted objects are members-only, never the API). */
+  private async checkObjects(ctx: TenantContext, scopes: readonly string[]) {
+    const keys = [...new Set(scopes.filter((s) => OBJECT_API_SCOPE.test(s)).map((s) => s.split('.')[1]))];
+    if (!keys.length) return;
+    const found = await this.tenantPrisma.forTenant(ctx, (tx) => tx.customObject.findMany({ where: { organizationId: this.org(ctx), key: { in: keys }, status: 'active', scopeModel: { not: 'restricted' } }, select: { key: true } }));
+    const missing = keys.filter((k) => !found.some((f) => f.key === k));
+    if (missing.length) throw new BadRequestException(`No live object the API can serve: ${missing.join(', ')}.`);
   }
 
   async createKey(ctx: TenantContext, maker: Maker, dto: { name: string; scopes: string[]; days: number }) {
     const organizationId = this.org(ctx);
-    const allowed = await this.allowed(ctx, maker);
+    if (dto.scopes.some((s) => !isKeyScope(s))) throw new BadRequestException('A scope is not one a key may carry.');
+    await this.checkObjects(ctx, dto.scopes);
+    const allowed = await this.allowed(ctx, maker, dto.scopes);
     const beyond = dto.scopes.filter((s) => !allowed.has(s));
     if (beyond.length) throw new ForbiddenException(`You cannot give a key more than you hold: ${beyond.join(', ')}.`);
     return this.tenantPrisma.forTenant(ctx, async (tx) => {
@@ -93,7 +115,8 @@ export class DevelopersService {
   /** A new key with the same name, scopes and length of life replaces this one, which stops at once. */
   async rotateKey(ctx: TenantContext, maker: Maker, id: string) {
     const organizationId = this.org(ctx);
-    const allowed = await this.allowed(ctx, maker);
+    const before = await this.tenantPrisma.forTenant(ctx, (tx) => tx.apiKey.findFirst({ where: { id, organizationId }, select: { scopes: true } }));
+    const allowed = await this.allowed(ctx, maker, before?.scopes ?? []);
     return this.tenantPrisma.forTenant(ctx, async (tx) => {
       const old = await tx.apiKey.findFirst({ where: { id, organizationId } });
       if (!old) throw new NotFoundException('No such API key.');
@@ -104,9 +127,23 @@ export class DevelopersService {
       const k = newKey();
       await tx.apiKey.update({ where: { id: old.id }, data: { revokedAt: new Date(), revokedBy: maker.userId } });
       const row = await tx.apiKey.create({ data: { organizationId, name: old.name, prefix: k.prefix, keyHash: k.keyHash, scopes: old.scopes, expiresAt: new Date(Date.now() + life), createdBy: maker.userId, rotatedFrom: old.id } });
+      await this.carryCaps(tx, organizationId, old.id, row.id, maker.userId);
       await AuditService.recordIn(tx, ctx, { actorUserId: maker.userId, action: 'integration.api_key.rotated', entityType: 'api_key', entityId: row.id, metadata: { from: old.id, oldPrefix: old.prefix, prefix: row.prefix, name: row.name } });
       return { id: row.id, key: k.key, prefix: k.prefix, name: row.name, expiresAt: row.expiresAt.toISOString() };
     });
+  }
+
+  /**
+   * Security review (part 3): the new key keeps the old key's field access caps. Each cap is applied again for the new
+   * audience as a closing from the key's full reach (an applied change carries it, as every cap must).
+   */
+  private async carryCaps(tx: Prisma.TransactionClient, organizationId: string, from: string, to: string, userId: string) {
+    const caps = await tx.fieldAccessRule.findMany({ where: { organizationId, audience: `apikey:${from}` } });
+    for (const cap of caps) {
+      const now = new Date();
+      const change = await tx.fieldAccessChange.create({ data: { organizationId, fieldSource: cap.fieldSource, fieldKey: cap.fieldKey, audience: `apikey:${to}`, fromLevel: 'edit', fromReach: 'company', toLevel: cap.level, toReach: cap.reach, reason: 'Kept when the API key was rotated.', status: 'applied', raisedBy: userId, raisedAt: now, decidedBy: userId, decidedAt: now } });
+      await tx.fieldAccessRule.create({ data: { organizationId, fieldSource: cap.fieldSource, fieldKey: cap.fieldKey, audience: `apikey:${to}`, level: cap.level, reach: cap.reach, updatedBy: userId, changeId: change.id } });
+    }
   }
 
   async revokeKey(ctx: TenantContext, userId: string, id: string) {
@@ -116,6 +153,8 @@ export class DevelopersService {
       if (!old) throw new NotFoundException('No such API key.');
       if (old.revokedAt) throw new ConflictException('This key is already revoked.');
       await tx.apiKey.update({ where: { id: old.id }, data: { revokedAt: new Date(), revokedBy: userId } });
+      // The key's own field access caps go with it (owner function: the app may not delete caps; revoked keys only).
+      await tx.$queryRaw`SELECT drop_api_key_caps(${organizationId}::uuid, ${old.id}::uuid) AS n`;
       await AuditService.recordIn(tx, ctx, { actorUserId: userId, action: 'integration.api_key.revoked', entityType: 'api_key', entityId: old.id, metadata: { name: old.name, prefix: old.prefix } });
       return { revoked: true };
     });

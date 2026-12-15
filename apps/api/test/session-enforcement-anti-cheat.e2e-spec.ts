@@ -8,6 +8,7 @@ import { TenantPrismaService } from '@exam-platform/shared';
 import { markSteppedUp } from './fixtures/step-up';
 import { EmailService } from '../src/email/email.service';
 import { asApproved } from './fixtures/approved-question';
+import { consentBody } from './fixtures/consent';
 
 describe('Session Enforcement & Anti-Cheat HTTP flow', () => {
   let adminApp: INestApplication;
@@ -135,7 +136,7 @@ describe('Session Enforcement & Anti-Cheat HTTP flow', () => {
     const startResponse = await request(runtimeHttp)
       .post('/api/v1/attempt/start')
       .set('Authorization', `Bearer ${firstAccessToken}`)
-      .send({ deviceFingerprint: 'fp-first-device', consent: true })
+      .send({ ...(await consentBody(runtimeHttp, firstAccessToken)), deviceFingerprint: 'fp-first-device' })
       .expect(201);
     const attemptId = startResponse.body.id;
 
@@ -164,7 +165,7 @@ describe('Session Enforcement & Anti-Cheat HTTP flow', () => {
   it('records client-reported proctoring events with server-computed severity, and rejects a client-submitted multi_login', async () => {
     const token = await inviteAndGetToken('bob@ci-anticheat.test', 'Bob');
     const accessToken = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token }).expect(200)).body.accessToken;
-    const attemptId = (await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${accessToken}`).send({ consent: true }).expect(201)).body.id;
+    const attemptId = (await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${accessToken}`).send({ ...(await consentBody(runtimeHttp, accessToken)) }).expect(201)).body.id;
 
     await request(runtimeHttp)
       .post('/api/v1/attempt/proctoring-event')
@@ -194,7 +195,7 @@ describe('Session Enforcement & Anti-Cheat HTTP flow', () => {
   it('force-submits an in-progress attempt and records an audit log entry', async () => {
     const token = await inviteAndGetToken('carol@ci-anticheat.test', 'Carol');
     const accessToken = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token }).expect(200)).body.accessToken;
-    const attemptId = (await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${accessToken}`).send({ consent: true }).expect(201)).body.id;
+    const attemptId = (await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${accessToken}`).send({ ...(await consentBody(runtimeHttp, accessToken)) }).expect(201)).body.id;
 
     await markSteppedUp(tenantPrisma, recruiterAccessToken); // AS-0 (2006): the second factor again
     const forceSubmitResponse = await request(adminHttp)
@@ -224,7 +225,7 @@ describe('Session Enforcement & Anti-Cheat HTTP flow', () => {
     await request(runtimeHttp)
       .post('/api/v1/attempt/start')
       .set('Authorization', `Bearer ${accessToken}`)
-      .send({ consent: true })
+      .send({ ...(await consentBody(runtimeHttp, accessToken)) })
       .expect(201);
   });
 });

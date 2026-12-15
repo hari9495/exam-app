@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { ErrorScreen } from '../../../components/ErrorScreen';
 
 /**
- * Exam-scoped error boundary. The root boundary is wrong here: its "Back to Prudent Hire" action
+ * Exam-scoped error boundary. The root boundary is wrong here: its "Back to YukthiX" action
  * would walk a candidate out of a live attempt. Answers are persisted server-side by the debounced
  * `saveAnswer` mutation, so the correct recovery is to reload back INTO the attempt — and the copy
  * says only what is actually true (saved answers survive; the last keystroke or two may not have

@@ -26,14 +26,48 @@ const show = (id: string, over: Partial<LiveSettingsPage> = {}, data = DATA) =>
     </ToastProvider>,
   );
 
+describe('Leave law (answer 3233)', () => {
+  const law = (company: Record<string, string>) => allSettings(timeSettingsPage(pageOf('3.6'), { ...DATA, company }, ALL_LINKS)).find((d) => d.key === 'leave.earned_law')!;
+  it('the OSH Code is the starter value, with no warning', () => {
+    expect(law({})).toMatchObject({ value: 'osh', starter: true });
+    expect(law({}).warning).toBeUndefined();
+  });
+  it('negative: the old Factories Act rule shows a warning that it may not meet current law', () => {
+    expect(law({ 'leave.earned_law': 'factories' })).toMatchObject({ value: 'factories', starter: false, warning: expect.stringMatching(/may not meet current law/) });
+  });
+});
+
+describe('Leave answers 3251-3259: each policy has a starter value and an HR choice', () => {
+  const on = (page: string, key: string, company: Record<string, string> = {}) => allSettings(timeSettingsPage(pageOf(page), { ...DATA, company }, ALL_LINKS)).find((d) => d.key === key)!;
+  it('starters: leave first for the late penalty, absent days stay loss of pay, 30 days back, no joiner cut-off, email approval on', () => {
+    expect(on('3.5', 'attendance.late_penalty_takes')).toMatchObject({ value: 'leave_first', starter: true });
+    expect(on('3.6', 'leave.absent_to_leave')).toMatchObject({ value: 'lop', starter: true });
+    expect(on('3.6', 'leave.backdated_days')).toMatchObject({ value: '30', starter: true });
+    expect(on('3.6', 'leave.joiner_cutoff_day')).toMatchObject({ value: 'off', starter: true });
+    expect(on('3.6', 'leave.approve_from_email')).toMatchObject({ starter: true });
+    expect(on('3.6', 'leave.deduct_order')).toMatchObject({ value: 'casual_first', starter: true });
+    // Answer 3299 (a): the absence score is off until HR turns it on.
+    expect(on('3.6', 'leave.bradford')).toMatchObject({ starter: true });
+    expect(on('3.6', 'leave.bradford.warn_at')).toMatchObject({ value: '250', starter: true });
+    // Answer 3311 (2): the period, 12 months unless HR changes it.
+    expect(on('3.6', 'leave.bradford.period_days')).toMatchObject({ value: '365', starter: true });
+  });
+  it('negative: a company value is shown as the company\'s, not the starter', () => {
+    expect(on('3.6', 'leave.backdated_days', { 'leave.backdated_days': '7' })).toMatchObject({ value: '7', starter: false });
+    expect(on('3.5', 'attendance.late_penalty_takes', { 'attendance.late_penalty_takes': 'pay' })).toMatchObject({ value: 'pay', starter: false });
+  });
+});
+
 describe('Time & Leave settings (S-2): every hidden setting has a field', () => {
   it('the 40 settings that had no screen each sit on exactly one drawn page, with the starter value marked', () => {
     const keys = unmoved(Object.values(TIME_SETTINGS).flatMap((p) => p.settings.map((s) => s.key)));
     // 48 here (batch A item 7 added the two hourly-permission settings on 3.5, A9 the office-or-remote day rule, batch C item 16
-    // the five short-hours and breaks settings on 3.5, 2629 the block-leave next-year days, 2757 comp-off from the roster, 2759 the no-leave window, tier 3 item 88 the team average, 2748 the calendar link); 3.11's
+    // the five short-hours and breaks settings on 3.5, 2629 the block-leave next-year days, 2757 comp-off from the roster, 2759 the no-leave window, tier 3 item 88 the team average, 2748 the calendar link, the fire roll-call window on 3.1); 3.11's
     // one (timesheet.tool_suggestions) is on the Projects settings page.
-    expect(keys).toHaveLength(52);
-    expect(new Set(keys).size).toBe(52);
+    // 54 with answer 3233's earned-leave law; 60 with answers 3251, 3252, 3254, 3256, 3259 (and the deduct order).
+    // 63 with answer 3311 (2)'s absence-score period; 62 with answer 3299 (a)'s absence score and its warning number.
+    expect(keys).toHaveLength(63);
+    expect(new Set(keys).size).toBe(63);
     expect(TIME_SETTINGS['3.11']).toBeUndefined();
     // The one 3.11 is Projects' page: its pre-fill switch is owned by the projects API since P-3 (answer 1409).
     const v = { 'projects.enabled': 'on', 'timesheet.tool_suggestions': 'off' };

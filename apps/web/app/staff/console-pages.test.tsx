@@ -345,10 +345,24 @@ describe('/staff/feature-requests', () => {
     await waitFor(() => expect(calls).toContain('PUT /platform/feature-requests/fr1 {"status":"planned","version":4}'));
   });
 
-  it('negative: without the key the page says so', async () => {
+  it('negative: with neither key the page says so', async () => {
     api.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
     wrap(<ConsoleFeatureRequestsPage />);
     expect(await screen.findByText("You don't have access to feature requests")).toBeInTheDocument();
+  });
+
+  // Answer 3207: a help centre writer without the feature-requests key: the review tab, never the list or a decision.
+  it('writer without the key: the review tab with its figures; no request list or actions', async () => {
+    route({
+      'GET /platform/assistant/review': REVIEW,
+      'GET /platform/feature-requests': () => Promise.reject(Object.assign(new Error('Forbidden'), { status: 403 })),
+    });
+    wrap(<ConsoleFeatureRequestsPage />);
+    expect(await screen.findByText('Answered from help')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Ask YukthiX review' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Feature requests/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /actions/i })).toBeNull();
+    expect(screen.queryByText("You don't have access to feature requests")).toBeNull();
   });
 });
 

@@ -26,7 +26,7 @@ STEP_DOCS = {'0': ['P01'], '1': ['P12', 'P04'], '2': ['P01', 'P02', 'P06', 'M01'
              '3b': ['M14', 'M08'], '4': ['M02', 'P03', 'P07'], '5': ['M03', 'P07', 'P08']}
 DONE, IN_PROGRESS = {'0', '1', '2'}, set()
 RULE_STATUSES = ['Built + tested', 'Built, no test cites it', 'Tested, code not linked', 'UI prototype only',
-                 'Verify (step done, not linked)', 'In progress', 'Not started', 'Not needed']
+                 'Verify (step done, not linked)', 'Built in part', 'Not built', 'In progress', 'Not started', 'Not needed']
 TEST_RESULTS = ['Pass', 'Fail', 'Blocked', 'Not tested']
 WORK_STATUSES = ['Open', 'In progress', 'Done', 'Parked', 'Not started', 'Accepted (won\'t do)', 'Moved to a step']
 RULE_RE = re.compile(r'YX-[A-Z0-9]+(?:-[A-Z0-9]+)*-\d+[a-z]?')
@@ -190,21 +190,25 @@ def main():
     wb.remove(wb.active)
     today = date.today().isoformat()
 
-    # Rules
+    # Rules. rule-gaps.json (W-014): rules checked and found built in part or not built, with the size and the gap;
+    # a citation in code and a test still wins, so a rule moves to Built + tested once it is linked.
+    gaps = json.loads((HERE / 'rule-gaps.json').read_text(encoding='utf-8'))
     rrows = []
     for rid, r in sorted(rules.items(), key=lambda kv: (kv[1]['doc'], kv[0])):
         c = cites.get(rid)
         auto = rule_status(rid, r['doc'], c)
+        g = gaps.get(rid)
+        if g and auto.startswith(('Verify', 'Not started', 'In progress')): auto = g['status']
         ex = sorted((c['backend'] | c['test']) if c else set())[:3]
         rrows.append([rid, r['doc'], rid.rsplit('-', 1)[0], ', '.join(steps_for(r['doc'])), r['text'][:600], auto, None, None,
-                      len(c['backend']) if c else 0, len(c['test']) if c else 0, len(c['ui']) if c else 0, '\n'.join(ex), None])
+                      len(c['backend']) if c else 0, len(c['test']) if c else 0, len(c['ui']) if c else 0, '\n'.join(ex), None, f"{g['size']}: {g['gap']}" if g else None])
     rh = ['Rule ID', 'Doc', 'Area', 'Roadmap step', 'Rule (from the design doc)', 'Status (auto)', 'Override (you)', 'Status',
-          'Code files', 'Test files', 'UI files', 'Where (first 3)', 'Notes (you)']
-    ws = sheet(wb, 'Rules', rh, rrows, [16, 8, 12, 9, 80, 24, 22, 24, 8, 8, 8, 50, 30], keep, wrap=(5, 12, 13))
+          'Code files', 'Test files', 'UI files', 'Where (first 3)', 'Notes (you)', 'Size: gap (W-014)']
+    ws = sheet(wb, 'Rules', rh, rrows, [16, 8, 12, 9, 80, 24, 22, 24, 8, 8, 8, 50, 30, 60], keep, wrap=(5, 12, 13, 14))
     for i in range(2, len(rrows) + 2):
         ws[f'H{i}'] = f'=IF(G{i}<>"",G{i},F{i})'
     dropdown(ws, 'G', RULE_STATUSES, len(rrows))
-    colour(ws, f'F2:H{len(rrows) + 1}', {'Built +': 'green', 'Built,': 'amber', 'Tested,': 'amber', 'Verify': 'red',
+    colour(ws, f'F2:H{len(rrows) + 1}', {'Built +': 'green', 'Built,': 'amber', 'Tested,': 'amber', 'Built in part': 'amber', 'Not built': 'red', 'Verify': 'red',
                                          'In progress': 'blue', 'Not needed': 'grey'})
     n_rules = len(rrows) + 1
 
@@ -387,6 +391,7 @@ def main():
     notes = [
         'Rules: every YX-... rule in the design docs. "Built + tested" means a code file and a test file cite the rule ID.',
         '"Verify" means its roadmap step is done but no code or test cites the rule: confirm it is built and add the ID to its test, or build it.',
+        '"Built in part" and "Not built" come from rule-gaps.json (W-014 check): the last column says the size (S, M, L) and what is missing.',
         'Override (you) on the Rules sheet replaces the automatic status (e.g. "Not needed" with a note).',
         'Manual tests: the founder test script (manual-tests.json). Set Result (you) to Pass, Fail, Blocked or Not tested; empty counts as not tested.',
         'Deferred: things each build job reported as left out. Close, move to a step, or accept each one.',

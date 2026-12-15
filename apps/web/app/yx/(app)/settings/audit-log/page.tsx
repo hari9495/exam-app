@@ -20,6 +20,7 @@ const AREAS = [
   ['helpdesk', 'Helpdesk'],
   ['approvals', 'Approvals'],
   ['projects', 'Projects'],
+  ['proctoring', 'Proctoring'],
 ].map(([value, label]) => ({ value: value!, label: label! }));
 
 const query = (f: LiveAuditFilters, before?: string) => {

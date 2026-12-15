@@ -70,6 +70,12 @@ export default function YxTestBuilderPage() {
         // Answer 2287: Restore an archived test (the API checks the key and audits it).
         // Answer 2307: with a fairness finding still open the screen asks why; the API checks it again.
         onRestore: async (reason) => void (await write('POST', `${t}/restore`, reason ? { reason } : undefined)),
+        // Answer 3218 (W-022c): the older builder's per-test settings, Unpublish and Archive, on the same routes it used.
+        // The route needs the title (the older builder always sent it); the saved one goes with the settings.
+        onSaveSettings: async (v) => void (await write('PATCH', `/exams/${id}`, { title: test.data?.title, ...v })),
+        ...(perms.has('exam:manage' as never)
+          ? { onUnpublish: async () => void (await write('POST', `/exams/${id}/unpublish`)), onArchive: async () => void (await write('DELETE', `/exams/${id}`)) }
+          : {}),
         onLiveConsole: perms.has('exam:manage' as never) ? () => router.push(`${BANK_BASE}/tests/${id}/live`) : undefined,
         results: results ?? undefined,
         tab,

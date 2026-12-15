@@ -207,3 +207,40 @@ describe('T2-G 2913: comp-off and encashment in Hindi', () => {
     expect(screen.getByRole('dialog', { name: 'Claim comp-off' })).toBeInTheDocument();
   });
 });
+
+// Answer 3299 (a): the absence score report, offered only when the company turned it on; a warning, never a penalty.
+describe('Leave reports: absence score (answer 3299)', () => {
+  const BASE: LeaveReport = { report: 'balances', types: [], total: 0, page: 1, pageSize: 50, filters: { entities: [], locations: [], departments: [] }, rows: [] };
+  const live = (data: LeaveReport, report: LeaveReport['report'] = data.report) => ({ state: 'ready' as const, data, query: { report, page: 1, pageSize: 50 }, onQuery: vi.fn(), onExport: vi.fn(async () => undefined) });
+  it('on: listed as a report; scores at the warning are marked and the note says it is never a penalty', async () => {
+    const data: LeaveReport = { ...BASE, report: 'bradford', total: 2, warnAt: 250, periodDays: 180, bradfordOn: true, rows: [{ employeeId: 'e1', name: 'Meera Krishnan', code: 'KF-2', spells: 7, days: 9, score: 441, over: true, dates: ['2026-03-02', '2026-05-11'] }, { employeeId: 'e2', name: 'Asha Rao', code: null, spells: 2, days: 3, score: 12, over: false }] };
+    render(<LeaveReportsScreen live={live(data)} />);
+    expect(screen.getByText(/A warning to look into, never a penalty/)).toBeInTheDocument();
+    expect(screen.getByText(/Scores of 250 or more are marked/)).toBeInTheDocument();
+    expect(screen.getByText('441')).toBeInTheDocument();
+    // Answer 3311 (2): the period and the absences behind the score.
+    expect(screen.getByText(/over the last 6 months/)).toBeInTheDocument();
+    expect(screen.getByText(/2 Mar 2026, 11 May 2026/)).toBeInTheDocument();
+    await ue.click(screen.getByRole('combobox', { name: 'Report' }));
+    expect(await screen.findByRole('option', { name: 'Absence score (Bradford)' })).toBeInTheDocument();
+  });
+  it('off: the report is not offered (negative)', async () => {
+    render(<LeaveReportsScreen live={live({ ...BASE, bradfordOn: false })} />);
+    await ue.click(screen.getByRole('combobox', { name: 'Report' }));
+    expect(await screen.findByRole('option', { name: 'Balances' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Absence score (Bradford)' })).toBeNull();
+  });
+});
+
+// Answer 3233 / A3: opened by the OSH Code in December, the drawer says why; the company's own window says nothing extra.
+describe('Encashment by law (A3)', () => {
+  it('the OSH Code note shows when the law opens it, and not otherwise (negative)', async () => {
+    const { unmount } = render(<LeaveHomeScreen live={home({ encash: { data: { ...EN, window: 'off', byLaw: true }, onRequest: vi.fn(async () => ({})), onWithdraw: vi.fn() } })} />);
+    await ue.click(screen.getByRole('button', { name: 'Encash leave' }));
+    expect(within(screen.getByRole('dialog', { name: 'Encash leave' })).getByText(/OSH Code 2020 lets you cash in earned leave/)).toBeInTheDocument();
+    unmount();
+    render(<LeaveHomeScreen live={home({ encash: { data: EN, onRequest: vi.fn(async () => ({})), onWithdraw: vi.fn() } })} />);
+    await ue.click(screen.getByRole('button', { name: 'Encash leave' }));
+    expect(screen.queryByText(/OSH Code 2020 lets you cash in/)).toBeNull();
+  });
+});

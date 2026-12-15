@@ -71,7 +71,8 @@ export interface LiveTestResults {
   /** Exports the chosen people (all when none is chosen). */
   onExport: (format: 'csv' | 'xlsx' | 'pdf', invitationIds: string[]) => Promise<void>;
   /** Absent for people who cannot release results. */
-  onRelease?: (notify: boolean) => Promise<{ released: number }>;
+  /** `held`: results held by hand or still under integrity review, passed by (a hold must hold). */
+  onRelease?: (notify: boolean) => Promise<{ released: number; held?: number }>;
   onCompare: (invitationIds: string[]) => Promise<CompareResult[]>;
 }
 
@@ -290,12 +291,13 @@ export function TestResultsPanel({ live }: { live: LiveTestResults }) {
         open={releasing}
         onOpenChange={setReleasing}
         title="Release results to every candidate?"
-        consequence="Each candidate who has finished sees their result. This cannot be taken back; it is recorded in the audit log."
+        consequence="Each candidate who has finished sees their result, except results on hold or still under integrity review. This cannot be taken back; it is recorded in the audit log."
         confirmLabel="Release"
         onConfirm={async () => {
           // ConfirmDialog keeps itself open and shows the reason when this throws.
-          const { released } = await live.onRelease!(notify);
-          done(released ? `Released ${released} ${released === 1 ? 'result' : 'results'}` : 'All results were already released');
+          const { released, held = 0 } = await live.onRelease!(notify);
+          const words = released ? `Released ${released} ${released === 1 ? 'result' : 'results'}` : held ? 'Nothing released' : 'All results were already released';
+          done(held ? `${words}. ${held} held ${held === 1 ? 'result was' : 'results were'} not released` : words);
         }}
       >
         <Checkbox checked={notify} onChange={setNotify} label="Also email each candidate their outcome" />

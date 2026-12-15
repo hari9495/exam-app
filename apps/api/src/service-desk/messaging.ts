@@ -33,6 +33,21 @@ export interface InboundMessage {
   from: string;
   text: string;
   at: Date;
+  /** A tapped button's id (WhatsApp reply button, Slack block action, our own shape); its words are in `text`. */
+  action?: string;
+}
+
+/** Answer 3220: the one-tap hand-off from Ask YukthiX to the help desk; its id is `${HANDOFF}:<token>`. */
+export const HANDOFF = 'yx-desk-raise';
+export const HANDOFF_TITLE = 'Raise a help desk request';
+/** WhatsApp reply buttons carry at most 20 characters. */
+export const HANDOFF_TITLE_SHORT = 'Raise a request';
+const ACTION_RE = /^[A-Za-z0-9:_-]{1,80}$/;
+const action = (x: unknown) => (typeof x === 'string' && ACTION_RE.test(x) ? x : undefined);
+
+/** Answer 3220: the person asks for a human, so Ask YukthiX does not try to answer. */
+export function wantsPerson(raw: string): boolean {
+  return /\b(talk|speak|chat|connect)\s+(me\s+)?(to|with)\s+(a\s+|an\s+|some\s*)?(person|human|someone|somebody|agent|people|support|executive)\b|\b(raise|open|create|log)\s+(a\s+|an\s+)?(ticket|request|complaint)\b|\b(real|actual)\s+(person|human)\b|\bhelp\s*desk\b|^\s*(human|agent|person)\s*[.!]?\s*$/i.test(raw);
 }
 
 export type Headers = Record<string, string | string[] | undefined>;
@@ -91,10 +106,14 @@ export function parseInbound(kind: MsgKind, scheme: Scheme, body: unknown): { me
       for (const c of isObj(e) && Array.isArray(e.changes) ? e.changes.slice(0, 20) : []) {
         const v = isObj(c) && isObj(c.value) ? c.value : null;
         for (const m of v && Array.isArray(v.messages) ? v.messages.slice(0, 50) : []) {
-          if (!isObj(m) || m.type !== 'text' || !isObj(m.text)) continue;
+          if (!isObj(m)) continue;
+          // A tapped reply button (answer 3220) comes back as an interactive message with the button's id.
+          const tap = m.type === 'interactive' && isObj(m.interactive) && isObj(m.interactive.button_reply) ? m.interactive.button_reply : null;
+          if (m.type !== 'text' && !tap) continue;
+          const body = tap ? text(tap.title) : isObj(m.text) ? text(m.text.body) : '';
           const from = e164(m.from);
           const at = when(m.timestamp);
-          if (from && at && typeof m.id === 'string' && text(m.text.body)) out.push({ id: m.id.slice(0, 200), from, text: text(m.text.body), at });
+          if (from && at && typeof m.id === 'string' && body) out.push({ id: m.id.slice(0, 200), from, text: body, at, ...(tap ? { action: action(tap.id) } : {}) });
         }
       }
     }
@@ -102,6 +121,16 @@ export function parseInbound(kind: MsgKind, scheme: Scheme, body: unknown): { me
   }
   if (scheme === 'slack') {
     if (body.type === 'url_verification' && typeof body.challenge === 'string') return { messages: [], challenge: body.challenge.slice(0, 200) };
+    // A tapped button (answer 3220): Slack's block action, posted to the same address.
+    if (body.type === 'block_actions') {
+      const u = isObj(body.user) ? body.user : null;
+      const a = Array.isArray(body.actions) && isObj(body.actions[0]) ? body.actions[0] : null;
+      const team = isObj(body.team) && typeof body.team.id === 'string' ? body.team.id : '';
+      const at = a && typeof a.action_ts === 'string' ? when(Math.floor(Number(a.action_ts))) : null;
+      const id = a ? action(a.value ?? a.action_id) : undefined;
+      if (u && typeof u.id === 'string' && a && at && id && typeof body.trigger_id === 'string') out.push({ id: `tap:${body.trigger_id}`.slice(0, 200), from: `${team}:${u.id}`.slice(0, 200), text: HANDOFF_TITLE, at, action: id });
+      return { messages: out };
+    }
     const ev = isObj(body.event) ? body.event : null;
     // Only people writing to the app (no bots, no edits, no joins) count.
     if (body.type !== 'event_callback' || !ev || ev.type !== 'message' || ev.subtype || ev.bot_id || typeof ev.user !== 'string') return { messages: [] };
@@ -116,7 +145,7 @@ export function parseInbound(kind: MsgKind, scheme: Scheme, body: unknown): { me
     if (!isObj(m) || typeof m.id !== 'string') continue;
     const from = kind === 'whatsapp' || kind === 'sms' ? e164(m.from) : typeof m.from === 'string' && /^[A-Za-z0-9:_@.-]{3,200}$/.test(m.from) ? m.from : null;
     const at = when(m.at);
-    if (from && at && text(m.text)) out.push({ id: m.id.slice(0, 200), from, text: text(m.text), at });
+    if (from && at && text(m.text)) out.push({ id: m.id.slice(0, 200), from, text: text(m.text), at, ...(action(m.action) ? { action: action(m.action) } : {}) });
   }
   return { messages: out };
 }
@@ -188,7 +217,7 @@ export interface Template {
 }
 
 export type Outgoing =
-  | { mode: 'text'; text: string }
+  | { mode: 'text'; text: string; button?: { id: string; title: string } }
   | { mode: 'template'; template: Template; params: string[]; text: string }
   | { mode: 'none'; reason: 'no_approved_template' | 'not_linked' };
 

@@ -37,7 +37,7 @@ const TEST = {
   approval: { needed: true, threshold: 500, requestedBy: 'Meera Iyer', requestedAt: '2026-11-15T09:30:00.000Z', approvedBy: null, approvedAt: null, current: false, canApprove: true },
   createdAt: '2026-11-12T09:30:00.000Z',
 };
-const REPORT = { candidateName: 'Arjun Nair', status: 'submitted', score: 58, maxScore: 80, percentage: 72.5, passFail: 'pass', releaseOverride: null, released: true, submittedAt: '2026-11-14T06:22:00.000Z', integrityAnalysis: { status: 'completed', level: 'low' }, sections: [{ title: 'Java', score: 58, maxScore: 80 }] };
+const REPORT = { candidateName: 'Arjun Nair', attemptId: 'a1', status: 'submitted', score: 58, maxScore: 80, percentage: 72.5, passFail: 'pass', releaseOverride: null, released: true, submittedAt: '2026-11-14T06:22:00.000Z', integrityAnalysis: { status: 'completed', level: 'low' }, sections: [{ title: 'Java', score: 58, maxScore: 80 }] };
 
 function route() {
   api.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -47,7 +47,7 @@ function route() {
     if (path === '/asmt/tests/e1') return TEST;
     if (path === '/exams' && init?.method === 'POST') return { id: 'e9' };
     if (path === '/exams/e1/duplicate') return { id: 'e8' };
-    if (path === '/reports/e1/candidates/c1/report') return REPORT;
+    if (path === '/exams/e1/candidates/c1/report') return REPORT;
     if (path === '/exams/e1') return { title: TEST.title, passCriteriaPercent: 60 };
     if (path === '/asmt/tests/skills') return [{ id: 'k1', name: 'Java' }];
     if (path.startsWith('/asmt/tests/e1/sections/s1/question-choices')) return { chosen: [], choices: [{ id: 'q7', text: 'What is a stream?', type: 'single_mcq', difficulty: 'easy', marks: 2, skills: ['Java'] }] };
@@ -151,6 +151,65 @@ it('the score report shows raw marks to a test writer and not to a recruiter', a
   wrap(<YxScoreReportPage />);
   expect(await screen.findByText('Not shown to recruiters. Compare candidates on the score.')).toBeInTheDocument();
   expect(screen.queryByText('58 / 80')).toBeNull();
+});
+
+// Answer 3218 (W-022d): hold or release this one result, and a test writer downloads the certificate.
+it('the score report holds this result on the attempt route and opens the certificate when the test gives one', async () => {
+  const open = jest.spyOn(window, 'open').mockImplementation(() => null);
+  route();
+  const base = api.getMockImplementation()!;
+  api.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === '/exams/e1') return { title: TEST.title, passCriteriaPercent: 60, certificatesEnabled: true };
+    if (path === '/attempts/a1/certificate') return { url: 'https://blob.test/cert.pdf' };
+    return base(path, init);
+  });
+  wrap(<YxScoreReportPage />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Hold result' }));
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hold result' }));
+  await waitFor(() => expect(calls).toContain('POST /attempts/a1/results/hold {}'));
+  await userEvent.click(screen.getByRole('button', { name: 'Download certificate' }));
+  await waitFor(() => expect(open).toHaveBeenCalledWith('https://blob.test/cert.pdf', '_blank', 'noopener'));
+  open.mockRestore();
+});
+
+// A hold must hold (coordinator, 9 Dec 2026): under integrity review the report links the review instead of Release.
+it('under integrity review the score report links the incident and offers no Release; Hold stays', async () => {
+  route();
+  const base = api.getMockImplementation()!;
+  api.mockImplementation(async (path: string, init?: RequestInit) =>
+    path === '/exams/e1/candidates/c1/report' ? { ...REPORT, released: false, integrityReviewId: 'inc1' } : base(path, init),
+  );
+  wrap(<YxScoreReportPage />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Open the review' }));
+  expect(push).toHaveBeenCalledWith('/yx/hiring/assessments/integrity/inc1');
+  expect(screen.queryByRole('button', { name: 'Release result' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Hold result' })).toBeInTheDocument();
+  // The summary says the same as the banner, never the automated level.
+  expect(screen.getByText('Under review')).toBeInTheDocument();
+});
+
+it('negative: with no review open, the unreleased result offers Release and no review link', async () => {
+  route();
+  const base = api.getMockImplementation()!;
+  api.mockImplementation(async (path: string, init?: RequestInit) =>
+    path === '/exams/e1/candidates/c1/report' ? { ...REPORT, released: false, integrityReviewId: null } : base(path, init),
+  );
+  wrap(<YxScoreReportPage />);
+  expect(await screen.findByRole('button', { name: 'Release result' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Open the review' })).toBeNull();
+  expect(screen.queryByText('Under review')).toBeNull();
+});
+
+it('negative: a results reader gets no actions; certificates off shows no download', async () => {
+  (useYxPermissions as jest.Mock).mockReturnValue(new Set(['results:view']));
+  const { unmount } = wrap(<YxScoreReportPage />);
+  await screen.findByText('Not shown to recruiters. Compare candidates on the score.');
+  expect(screen.queryByRole('button', { name: /result|certificate/i })).toBeNull();
+  unmount();
+  (useYxPermissions as jest.Mock).mockReturnValue(new Set(['exam:manage']));
+  wrap(<YxScoreReportPage />);
+  expect(await screen.findByRole('button', { name: 'Hold result' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Download certificate' })).toBeNull();
 });
 
 it('negative: an integrity check still running reads "Under review"; none reads "Not checked"', () => {

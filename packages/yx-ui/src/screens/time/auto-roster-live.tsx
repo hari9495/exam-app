@@ -10,7 +10,7 @@ import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState } from '../../components/feedback';
 import { useToast } from '../../components/notify';
 import { ConfirmDialog } from '../../components/overlay';
-import { Card, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
 import { Select } from '../../components/select';
 import { RosterGrid, type RosterPerson, type RosterValue, type Shift } from '../../components/roster';
@@ -204,6 +204,8 @@ export function LiveAutoRosterScreen({ live: p }: { live: LiveAutoRoster }) {
 
   return (
     <TimePage active="Roster">
+      {/* Rule 1278 x 635: header, alerts and tabs stay put; the open tab scrolls inside the page. */}
+      <FillPage>
       <PageHeader
         title={`Auto-roster · ${d.location.name}`}
         description={`Week of ${formatDate(start)} · ${plural(d.people.count, 'person', 'people')} you plan · ${lastRun}`}
@@ -235,7 +237,7 @@ export function LiveAutoRosterScreen({ live: p }: { live: LiveAutoRoster }) {
           {busy !== 'generate' && <span className="yx-tim-row"><span className="yx-tim-muted">Another planner started this run.</span><Button size="sm" onClick={p.onRetry}>Check again</Button></span>}
         </div>
       ) : (
-        <Tabs value={activeTab} onValueChange={setTab}>
+        <Tabs value={activeTab} onValueChange={setTab} className="yx-fill__body">
           <TabsList aria-label="Auto-roster">
             <TabsTrigger value="demand">Demand</TabsTrigger>
             <TabsTrigger value="draft">Coverage and draft</TabsTrigger>
@@ -345,6 +347,7 @@ export function LiveAutoRosterScreen({ live: p }: { live: LiveAutoRoster }) {
           </TabsContent>
         </Tabs>
       )}
+      </FillPage>
       <Drawer open={!!open} onOpenChange={(o) => !o && setExplain(null)} title={open ? `${open.name} · ${formatDate(localDate(open.on))}` : ''} subtitle={open ? `${open.weekday} · ${open.got} of ${open.need} filled` : undefined}>
         {open && (
           <div className="yx-tim-stack">

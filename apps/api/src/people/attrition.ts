@@ -2,9 +2,9 @@
 // that day, not those whose last day it was); attrition = exits in the period ÷ average month-end headcount. Voluntary
 // = the person resigned or took VRS (the exit case was started by the employee); involuntary = the company ended it;
 // an exit with no exit case (imported) is "not recorded". Split by legal entity, department, location or grade, a group
-// whose average headcount is under 5 shows no numbers (as survey results do), so no one person can be singled out.
+// whose average headcount is under the company minimum (analytics.min_group, at least 5) shows no numbers, so no one
+// person can be singled out; a company under the minimum sees its whole-company total and no split.
 
-export const MIN_GROUP = 5;
 export const SPLITS = ['entity', 'department', 'location', 'grade'] as const;
 export type Split = (typeof SPLITS)[number];
 
@@ -65,11 +65,15 @@ export function figures(days: readonly string[], heads: readonly HeadRow[], exit
 export type GroupFigures = { id: string | null; hidden: false } & Figures;
 export type HiddenGroup = { id: string | null; hidden: true };
 
-/** The split: each group's figures, or hidden when its average headcount is under MIN_GROUP (and secondary suppression). */
-export function splitBy(split: Split, days: readonly string[], heads: readonly HeadRow[], exits: readonly ExitRow[]): (GroupFigures | HiddenGroup)[] {
+/**
+ * The split: each group's figures, or hidden when its average headcount is under `min` (the company's analytics.min_group,
+ * answer check 3103), with secondary suppression. A company under the minimum gets no split at all.
+ */
+export function splitBy(split: Split, days: readonly string[], heads: readonly HeadRow[], exits: readonly ExitRow[], min: number): (GroupFigures | HiddenGroup)[] {
+  if (figures(days, heads, exits).avgHeadcount < min) return [];
   const ids = [...new Set([...heads.map((h) => h[split]), ...exits.map((e) => e[split])])];
   const all = ids.map((id) => ({ id, f: figures(days, heads.filter((h) => h[split] === id), exits.filter((e) => e[split] === id)) }));
-  const hide = new Set(all.filter((g) => g.f.avgHeadcount < MIN_GROUP).map((g) => g.id));
+  const hide = new Set(all.filter((g) => g.f.avgHeadcount < min).map((g) => g.id));
   // Secondary suppression: one hidden group could be worked out as the total minus the shown ones, so while exactly one
   // is hidden the smallest shown group is hidden too (hidden groups are always none or two and more).
   while (hide.size === 1) {

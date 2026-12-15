@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { candidateApiFetch } from '../candidate-api-client';
+import { CandidateApiError, candidateApiFetch } from '../candidate-api-client';
 import { useCandidateAuth } from '../candidate-auth-context';
 import { useToast } from '../../components/ui';
 import { isRetryableError, withRetry } from '../retry';
 import { reportClientError } from '../client-error-reporter';
 import { enqueue, loadQueue, saveQueue, settle, type AnswerQueue } from '../answer-queue';
-import type { CandidateBrand, LiveMyTest, LiveReuseOffer } from '@yukthix/ui/assessments';
-import { AttemptCurrent, ProctoringEventType, CandidateLeaderboardResponse, AnswerTelemetry, AnswerFile } from '../types';
+import type { CandidateBrand, LiveBooking, LiveMyTest, LiveReuseOffer } from '@yukthix/ui/assessments';
+import { AttemptCurrent, ProctoringEventType, AnswerTelemetry, AnswerFile } from '../types';
 
 const ANSWER_DEBOUNCE_MS = 800;
 
@@ -39,8 +39,13 @@ export function useStartAttempt() {
   const { accessToken } = useCandidateAuth();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => candidateApiFetch('/attempt/start', { method: 'POST', body: JSON.stringify({ consent: true }) }, accessToken ?? undefined),
+    // The consent text's fingerprint from the page goes back with the agreement; a 409 (CONSENT_CHANGED) means the text
+    // changed since, so the page fetches it again and the candidate reads the new rows before agreeing.
+    mutationFn: (consentHash?: string) => candidateApiFetch('/attempt/start', { method: 'POST', body: JSON.stringify({ consent: true, ...(consentHash ? { consentHash } : {}) }) }, accessToken ?? undefined),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['attempt', 'current'] }),
+    onError: (e) => {
+      if (e instanceof CandidateApiError && e.status === 409) void queryClient.invalidateQueries({ queryKey: ['attempt', 'current'] });
+    },
   });
 }
 
@@ -467,20 +472,6 @@ export function useFaceEnrolment() {
   });
 }
 
-export function useLeaderboard(enabled: boolean) {
-  const { accessToken } = useCandidateAuth();
-  return useQuery<CandidateLeaderboardResponse>({
-    queryKey: ['attempt', 'leaderboard'],
-    queryFn: () => candidateApiFetch('/attempt/leaderboard', {}, accessToken ?? undefined),
-    enabled: Boolean(accessToken) && enabled,
-    // 30s, matched to the /attempt/current poll. At 5s this was ~70% of all
-    // steady-state server load for a large cohort (12 req/min/candidate =
-    // ~200 req/s at 1000), and second-by-second rankings mid-exam aren't
-    // worth that cost. See ADO #6827.
-    refetchInterval: 30_000,
-  });
-}
-
 export function useCodeLanguages(enabled: boolean) {
   const { accessToken } = useCandidateAuth();
   return useQuery<{ language: string; version: string }[]>({
@@ -512,6 +503,30 @@ export function useMyTests() {
 }
 
 // AS-3 (PRC-32): an earlier result on the same test this invitation may use, or the one it already uses.
+/** Proctoring part 4 (PRC-21): the test's slots and this invitation's booking (GET /attempt/slots). */
+export type CandidateSlots = Omit<LiveBooking, 'onBook'> & { uses: boolean };
+
+export function useSlots() {
+  const { accessToken } = useCandidateAuth();
+  return useQuery<CandidateSlots>({
+    queryKey: ['attempt', 'slots', accessToken],
+    queryFn: () => candidateApiFetch('/attempt/slots', {}, accessToken ?? undefined),
+    enabled: Boolean(accessToken),
+  });
+}
+
+export function useBookSlot() {
+  const { accessToken } = useCandidateAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (slotId: string) => candidateApiFetch('/attempt/slots/book', { method: 'POST', body: JSON.stringify({ slotId }) }, accessToken ?? undefined) as Promise<CandidateSlots>,
+    onSuccess: (slots) => queryClient.setQueryData(['attempt', 'slots', accessToken], slots),
+  });
+}
+
+/** Still to book, or the booked slot has not started: the candidate waits on My tests. */
+export const waitsForSlot = (s: CandidateSlots | undefined, now = Date.now()) => Boolean(s?.uses && (!s.booked || now < Date.parse(s.booked.startsAt)));
+
 export function useReuseOffer() {
   const { accessToken } = useCandidateAuth();
   return useQuery<LiveReuseOffer>({
@@ -548,6 +563,8 @@ export interface CandidateHelp {
   request: { kinds: string[]; extraTimePercent: number | null; status: string; approvedKinds: string[]; grantedExtraTimePercent: number | null; message: string | null; createdAt: string; decidedAt: string | null } | null;
   approved: string[];
   extraTimePercent: number;
+  /** Proctoring part 3: the manual identity check in the ID review queue (a proposed refusal still reads 'asked'). */
+  identityCheck?: 'asked' | 'cleared' | 'refused' | null;
 }
 
 /** The candidate's requests for help and what was approved for them (answer 2164: "approved for you"). */
@@ -583,5 +600,38 @@ export function useAskForHelp() {
         accessToken ?? undefined,
       ) as Promise<CandidateHelp>,
     onSuccess: (help) => queryClient.setQueryData(['attempt', 'accommodation'], help),
+  });
+}
+
+/** Answer 3221: the phone check-in as the laptop sees it. */
+export interface PhoneCheckinStatus {
+  mode: 'off' | 'person' | 'required';
+  checkin: { status: 'waiting' | 'opened' | 'done'; expiresAt: string } | null;
+  review: 'pending' | 'cleared' | 'refused' | 'retake' | null;
+  blocksStart: boolean;
+}
+
+/** Polls while something can still change (the phone is working, or a person is checking); not once decided. */
+export function usePhoneCheckin(enabled = true) {
+  const { accessToken } = useCandidateAuth();
+  return useQuery<PhoneCheckinStatus>({
+    queryKey: ['attempt', 'phone-checkin'],
+    queryFn: () => candidateApiFetch('/attempt/phone-checkin', {}, accessToken ?? undefined) as Promise<PhoneCheckinStatus>,
+    enabled: Boolean(accessToken) && enabled,
+    retry: false,
+    refetchInterval: (query) => {
+      const s = query.state.data;
+      return !s || s.mode === 'off' || s.review === 'cleared' || s.review === 'refused' ? false : 4000;
+    },
+  });
+}
+
+/** A new QR code: the token goes into the phone's link and is never stored by the page. */
+export function useBeginPhoneCheckin() {
+  const { accessToken } = useCandidateAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => candidateApiFetch('/attempt/phone-checkin', { method: 'POST' }, accessToken ?? undefined) as Promise<{ token: string; expiresAt: string }>,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['attempt', 'phone-checkin'] }),
   });
 }

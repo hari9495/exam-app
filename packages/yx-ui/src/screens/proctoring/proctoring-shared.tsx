@@ -1,5 +1,7 @@
 // Frames and panel links for Proctoring (area 'assess') and Analytics (area 'analytics'), APX-D §1.2.
 import { createContext, useContext, useState, type ReactNode } from 'react';
+import { Info } from 'lucide-react';
+import { Icon } from '../../components/foundations';
 import { Button, Link } from '../../components/button';
 import { Dialog } from '../../components/overlay';
 import { DesktopFrame, PortalFrame, type PanelSection } from '../_kit/frames';
@@ -44,6 +46,15 @@ export function AnlFrame({ page, children }: { page: AnlPage; children: ReactNod
     <DesktopFrame area="analytics" panelTitle="Analytics" panel={anlPanel(page)}>
       {children}
     </DesktopFrame>
+  );
+}
+
+/** Whose figures these are, for which period, and how fresh (analytics pages). */
+export function ScopeChip({ scope = 'Kaveri Foods Pvt Ltd · all entities', period = 'FY 2026-27', fresh = 'data as of today 2:00 am' }: { scope?: string; period?: string; fresh?: string }) {
+  return (
+    <span className="yx-anl-scope">
+      <Icon icon={Info} /> {scope} · {period} · {fresh}
+    </span>
   );
 }
 

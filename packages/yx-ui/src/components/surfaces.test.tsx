@@ -275,7 +275,13 @@ describe('PageBuilder', () => {
   });
 });
 
-describe('Brand placeholders', () => {
+describe('Brand', () => {
+  it('logo tone: default by default, inverse (all white) on dark backgrounds', () => {
+    const { container } = render(<><Logo /><Logo tone="inverse" /></>);
+    const [plain, white] = container.querySelectorAll('.yx-logo');
+    expect(plain).toHaveAttribute('data-tone', 'default');
+    expect(white).toHaveAttribute('data-tone', 'inverse');
+  });
   it('has one accessible name and hides Powered by when white-labelled', () => {
     render(<Logo />);
     expect(screen.getByRole('img', { name: 'YukthiX' })).toBeInTheDocument();

@@ -27,6 +27,8 @@ export interface Citation {
 export const cite = (rs: RuleSet): Citation => ({ statute: rs.statute, jurisdiction: rs.jurisdiction, version: rs.version, verify: rs.verify });
 
 export class StatutoryError extends Error {}
+/** Answer 3304: YukthiX holds no PT or LWF rule for the person's state (unlike a state that charges none by law, which has an explicit rule). */
+export class MissingRuleError extends StatutoryError {}
 
 const round = (x: Prisma.Decimal, how: string, step = '1') => {
   const s = D(step);
@@ -40,7 +42,8 @@ const out = (x: Prisma.Decimal) => (x.isInteger() ? x.toFixed(0) : x.toFixed(2))
 /** The rule set in force on a date (latest valid_from on or before it, not ended). */
 export function inForce(sets: readonly RuleSet[], statute: string, jurisdictions: readonly string[], on: string): RuleSet | null {
   for (const j of jurisdictions) {
-    const hit = sets.filter((s) => s.statute === statute && s.jurisdiction === j && s.validFrom <= on && (!s.validTo || s.validTo >= on)).sort((a, b) => b.validFrom.localeCompare(a.validFrom))[0];
+    // A correction published from the same date (IN.PF 2026-v3 over 2026-v2) wins over the version it corrects.
+    const hit = sets.filter((s) => s.statute === statute && s.jurisdiction === j && s.validFrom <= on && (!s.validTo || s.validTo >= on)).sort((a, b) => b.validFrom.localeCompare(a.validFrom) || b.version.localeCompare(a.version, 'en', { numeric: true }))[0];
     if (hit) return hit;
   }
   return null;
@@ -50,6 +53,12 @@ export function inForce(sets: readonly RuleSet[], statute: string, jurisdictions
 export function noPt(sets: readonly RuleSet[], state: string, on: string): boolean {
   const rs = inForce(sets, 'IN.PT', [state], on);
   return !!rs && rs.values.kind === 'pt' && !((rs.values.slabs as unknown[] | undefined) ?? []).length;
+}
+
+/** The state's LWF rule in force charges none: an explicit rule for a state with no labour welfare fund law (answer 3304). */
+export function noLwf(sets: readonly RuleSet[], state: string, on: string): boolean {
+  const rs = inForce(sets, 'IN.LWF', [state], on);
+  return !!rs && rs.values.kind === 'lwf' && !((rs.values.months as unknown[] | undefined) ?? []).length;
 }
 
 /** The state's PT rule in force charges PT (it has slabs): an entity with people there must be registered (A2). */
@@ -256,12 +265,13 @@ export function deductionCap(rs: RuleSet, i: { wages: Prisma.Decimal.Value; coop
 }
 
 /** Statutory bonus provision a month (eligibility and calculation ceilings; the rate the entity chose within the range). */
-export function bonus(rs: RuleSet, i: { bonusWage: Prisma.Decimal.Value; rate: Prisma.Decimal.Value; minWageMonthly: Prisma.Decimal.Value }) {
+/** eligibilityWage (answer 3304): the full-month salary rate the 21,000 test uses; absent, the month's bonus wage is tested. */
+export function bonus(rs: RuleSet, i: { bonusWage: Prisma.Decimal.Value; rate: Prisma.Decimal.Value; minWageMonthly: Prisma.Decimal.Value; eligibilityWage?: Prisma.Decimal.Value | null }) {
   const v = need(rs, 'bonus');
   const rate = D(i.rate);
   if (rate.lt(D(v.minRate as string)) || rate.gt(D(v.maxRate as string))) throw new StatutoryError('The bonus rate is outside the range the law allows.');
   const wage = D(i.bonusWage);
-  if (wage.gt(D(v.eligibilityWage as string))) return { eligible: false, monthly: ZERO, citation: cite(rs) };
+  if (D(i.eligibilityWage ?? wage).gt(D(v.eligibilityWage as string))) return { eligible: false, monthly: ZERO, citation: cite(rs) };
   const ceiling = Prisma.Decimal.max(D(v.calculationCeiling as string), D(i.minWageMonthly));
   return { eligible: true, monthly: money(Prisma.Decimal.min(wage, ceiling).mul(rate)), citation: cite(rs) };
 }
@@ -283,7 +293,7 @@ export function serviceYears(from: string, to: string): { completed: number; cou
 
 /**
  * Gratuity due on exit (batch 5g): daysPerYear / monthDays of the last monthly wage per counted year, up to the cap; only
- * after minYears of service (fixedTermMinYears for a fixed-term employee), and with no minimum on death or disablement.
+ * after minYears of service (fixedTermMinYears for a fixed-term employee, YX-LC-28), and with no minimum on death or disablement.
  */
 export function gratuityDue(rs: RuleSet, i: { lastWage: Prisma.Decimal.Value; joined: string; lastDay: string; fixedTerm?: boolean; death?: boolean }) {
   const v = need(rs, 'gratuity');
@@ -394,28 +404,50 @@ export function tds(rs: RuleSet, i: { taxable: Prisma.Decimal.Value; regime: 'ne
 interface TaxDeductions {
   caps: Record<string, string | null>;
   newRegimeKeys: string[];
-  hra: { metroPercent: string; otherPercent: string; rentOverBasic: string };
+  /** metroCities (IT Rules 2026): the rented house's city decides the 50% share; without a list (or a city) the tick does. */
+  hra: { metroPercent: string; otherPercent: string; rentOverBasic: string; metroCities?: string[] };
+  /** A cap as a share of salary (basic + DA) by regime and employer (employer NPS, s.124 / s.202 of the Act 2025). */
+  pctCaps?: Record<string, Record<'old' | 'new', Record<'govt' | 'other', string>>>;
   landlordPanAbove: string;
   leaveEncashmentMax: string;
   vrsMax: string;
 }
 
+// Old and other spellings of the metro cities (a spelling, not a rule value).
+const CITY_ALIASES: Record<string, string> = { 'new delhi': 'delhi', bangalore: 'bengaluru', bombay: 'mumbai', calcutta: 'kolkata', madras: 'chennai' };
+const cityKey = (c: string) => {
+  const k = c.trim().toLowerCase().replace(/\s+/g, ' ');
+  return CITY_ALIASES[k] ?? k;
+};
+
+/** The metro share applies: from the rented house's city when the rules list the cities, else the employee's tick. */
+export function hraMetro(rs: RuleSet, i: { city?: string | null; metro: boolean }) {
+  const v = need(rs, 'tax_deductions') as unknown as TaxDeductions;
+  const list = v.hra.metroCities;
+  return list && i.city?.trim() ? list.map(cityKey).includes(cityKey(i.city)) : i.metro;
+}
+
 /** One month's HRA exemption (old regime): the least of HRA received, rent above the set share of basic, and the metro / other share of basic. */
-export function hraExempt(rs: RuleSet, i: { hra: Prisma.Decimal.Value; basic: Prisma.Decimal.Value; rent: Prisma.Decimal.Value; metro: boolean }) {
+export function hraExempt(rs: RuleSet, i: { hra: Prisma.Decimal.Value; basic: Prisma.Decimal.Value; rent: Prisma.Decimal.Value; metro: boolean; city?: string | null }) {
   const v = need(rs, 'tax_deductions') as unknown as TaxDeductions;
   const basic = D(i.basic);
-  const least = Prisma.Decimal.min(D(i.hra), Prisma.Decimal.max(ZERO, D(i.rent).sub(basic.mul(D(v.hra.rentOverBasic)))), basic.mul(D(i.metro ? v.hra.metroPercent : v.hra.otherPercent)));
-  return { exempt: money(Prisma.Decimal.max(ZERO, least)), citation: cite(rs) };
+  const metro = hraMetro(rs, i);
+  const least = Prisma.Decimal.min(D(i.hra), Prisma.Decimal.max(ZERO, D(i.rent).sub(basic.mul(D(v.hra.rentOverBasic)))), basic.mul(D(metro ? v.hra.metroPercent : v.hra.otherPercent)));
+  return { exempt: money(Prisma.Decimal.max(ZERO, least)), metro, citation: cite(rs) };
 }
 
 /** A deduction claimed under one subject key, within its cap (no cap = the amount); unknown keys allow nothing. */
-export function taxDeduction(rs: RuleSet, i: { key: string; amount: Prisma.Decimal.Value; regime: 'new' | 'old' }) {
+export function taxDeduction(rs: RuleSet, i: { key: string; amount: Prisma.Decimal.Value; regime: 'new' | 'old'; salary?: Prisma.Decimal.Value; employer?: 'govt' | 'other' }) {
   const v = need(rs, 'tax_deductions') as unknown as TaxDeductions;
   const known = i.key in v.caps;
   const allowedInRegime = i.regime === 'old' || v.newRegimeKeys.includes(i.key);
   const cap = v.caps[i.key];
-  const allowed = !known || !allowedInRegime ? ZERO : cap === null || cap === undefined ? D(i.amount) : Prisma.Decimal.min(D(i.amount), D(cap));
-  return { allowed: money(allowed), known, allowedInRegime, citation: cite(rs) };
+  let allowed = !known || !allowedInRegime ? ZERO : cap === null || cap === undefined ? D(i.amount) : Prisma.Decimal.min(D(i.amount), D(cap));
+  // A percent-of-salary cap (employer NPS): the year's basic + DA x the regime's and employer's share.
+  const pct = v.pctCaps?.[i.key]?.[i.regime]?.[i.employer ?? 'other'];
+  const pctCap = pct !== undefined ? D(i.salary ?? 0).mul(D(pct)) : null;
+  if (pctCap) allowed = Prisma.Decimal.min(allowed, pctCap);
+  return { allowed: money(allowed), known, allowedInRegime, ...(pctCap ? { cap: money(pctCap) } : {}), citation: cite(rs) };
 }
 
 /** Leave encashment at exit (s.10(10AA)(ii)): the least of the cap, what was paid, 10 months' average pay and the leave credit (at most 30 days a year of service). */
@@ -464,8 +496,11 @@ export function penalty(rs: RuleSet, i: { item: string; amount: Prisma.Decimal.V
 export function due(rs: RuleSet, i: { key: string; month: string }) {
   const v = need(rs, 'calendar');
   type Due = { dueDay: number; monthOffset: number };
-  const item = (v.items as (Due & { key: string; march?: Due; byMonth?: Record<string, Due> })[]).find((x) => x.key === i.key);
+  const item = (v.items as (Due & { key: string; march?: Due; byMonth?: Record<string, Due>; dated?: Record<string, string> })[]).find((x) => x.key === i.key);
   if (!item) throw new StatutoryError(`No due date for ${i.key}`);
+  // dated: a one-off date for one wage month set by a notice (EPFO 13 Oct 2026: September 2026 ECR by 31 Oct).
+  const fixed = item.dated?.[i.month];
+  if (fixed) return { due: fixed, citation: cite(rs) };
   // byMonth (H9): a wage month's own date, for amounts paid once a half-year (Punjab LWF: April-September by 15 October).
   const rule = item.byMonth?.[String(Number(i.month.slice(5)))] ?? (item.march && i.month.endsWith('-03') ? item.march : item);
   const d = new Date(`${i.month}-01T00:00:00Z`);
@@ -573,6 +608,11 @@ export function checkShape(rs: RuleSet, limits: { ptAnnualMax?: string } = {}): 
     rate(t.hra?.metroPercent, 'hra.metroPercent');
     rate(t.hra?.otherPercent, 'hra.otherPercent');
     rate(t.hra?.rentOverBasic, 'hra.rentOverBasic');
+    if (t.hra?.metroCities !== undefined && (!Array.isArray(t.hra.metroCities) || t.hra.metroCities.some((c) => typeof c !== 'string' || !c.trim()))) problems.push('hra.metroCities lists city names');
+    for (const [k, byRegime] of Object.entries(t.pctCaps ?? {})) {
+      if (!(k in (t.caps ?? {}))) problems.push(`pctCaps.${k} is a key of caps`);
+      for (const r of ['old', 'new'] as const) for (const e of ['govt', 'other'] as const) rate(byRegime?.[r]?.[e], `pctCaps.${k}.${r}.${e}`);
+    }
     for (const k of ['landlordPanAbove', 'leaveEncashmentMax', 'vrsMax'] as const) if (!amount(t[k])) problems.push(`${k} is whole rupees`);
     if (!Array.isArray(t.newRegimeKeys) || t.newRegimeKeys.some((k) => !(k in (t.caps ?? {})))) problems.push('newRegimeKeys lists keys of caps');
   }

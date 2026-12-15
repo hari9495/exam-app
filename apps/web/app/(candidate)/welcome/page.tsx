@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { PracticeStep } from '../components/PracticeStep';
 import { FaceEnrolmentStep, EnrolmentPolicy, FaceEnrolmentPayload } from '../components/FaceEnrolmentStep';
-import { useAskForHelp, useAttemptQuery, useCandidateHelp, useFaceEnrolment, useReuseOffer, useStartAttempt } from '../../../lib/hooks/useAttempt';
-import { ConsentScreen, ReadyToStartScreen, approvedForYou, type LiveConsent, type LiveReadyToStart, type ManualIdentityCheck } from '@yukthix/ui/assessments';
+import { useAskForHelp, useAttemptQuery, useCandidateHelp, useFaceEnrolment, usePhoneCheckin, useReuseOffer, useSlots, useStartAttempt, waitsForSlot } from '../../../lib/hooks/useAttempt';
+import { PhoneCheckInStep } from '../components/PhoneCheckInStep';
+import { CandidateFrame, ConsentScreen, PracticeScreen, ReadyToStartScreen, approvedForYou, type LiveConsent, type LiveReadyToStart, type ManualIdentityCheck } from '@yukthix/ui/assessments';
 import { isAttemptStarted } from '../../../lib/types';
 import { useToast } from '../../../components/ui';
 import { useCandidateAuth } from '../../../lib/candidate-auth-context';
@@ -18,15 +18,20 @@ export default function CandidateWelcomePage() {
   const startAttempt = useStartAttempt();
   // AS-3 (PRC-32): an earlier result this invitation may use (or already uses) is offered first; "retake" skips it.
   const { data: reuse } = useReuseOffer();
+  // Proctoring part 4 (PRC-21): a test with slots is booked on My tests and started in the booked slot.
+  const { data: slots } = useSlots();
   const faceEnrolment = useFaceEnrolment();
   // AS-4b (answers 2011, 2164): help asked for before the test, and what was approved.
   const help = useCandidateHelp();
   const askForHelp = useAskForHelp();
+  // Answer 3221: the phone check-in (a test's ID check, or the company's).
+  const phone = usePhoneCheckin();
+  const [phoneNext, setPhoneNext] = useState<'identity' | 'start'>('start');
   const { toast } = useToast();
   const [cameraStatus, setCameraStatus] = useState<'idle' | 'checking' | 'granted' | 'denied'>('idle');
-  // AS-4a part 2 (answer 2201): practice, then the designed consent (PRC-24), then the designed selfie (PRC-25) when a
-  // photo check applies, then the start card.
-  const [step, setStep] = useState<'practice' | 'consent' | 'identity' | 'start'>('practice');
+  // AS-4a part 2 (answer 2201): the designed consent (PRC-24), then the designed selfie (PRC-25) when a photo check
+  // applies, then the start card. Answer 3215: practice is optional, from the start card, and comes back to it.
+  const [step, setStep] = useState<'practice' | 'consent' | 'phone' | 'identity' | 'start'>('consent');
   const [declined, setDeclined] = useState(false);
   const [multiMonitorBlocked, setMultiMonitorBlocked] = useState(false);
   const [screenShareUnsupported, setScreenShareUnsupported] = useState(false);
@@ -47,14 +52,21 @@ export default function CandidateWelcomePage() {
       router.push('/exam');
     } else if (reuse?.reused || (reuse?.offer && !new URLSearchParams(window.location.search).has('retake'))) {
       router.push('/reuse');
+    } else if (current && waitsForSlot(slots)) {
+      router.push('/my-tests');
     }
-  }, [current, isError, router, accessToken, authLoading, reuse]);
+  }, [current, isError, router, accessToken, authLoading, reuse, slots]);
 
   if (isLoading || isError || !current || isAttemptStarted(current)) {
-    return <p className="p-8 text-sm text-candidate-text-tertiary">Loading…</p>;
+    return (
+      <CandidateFrame company={current?.organizationName ?? ''} user={current?.candidateName ?? ''}>
+        <p className="yx-prc-muted">Loading…</p>
+      </CandidateFrame>
+    );
   }
 
   const proctoring = current.exam.proctoring;
+  const consentHash = current.exam.consentHash;
   // UX-only detection -- SEB's user agent contains "SEB/x.y". The server independently
   // verifies the SEB ConfigKey hash on /attempt/start, so spoofing this string only gets a
   // candidate as far as a rejected start.
@@ -63,36 +75,39 @@ export default function CandidateWelcomePage() {
   const faceVerificationRequired = proctoring?.faceVerificationEnabled === true;
   // AS-4b (PRC-24): an approved manual identity check lets the candidate start without the photo.
   const approvedHelp = help.data?.approved ?? [];
-  const manualCheckApproved = approvedHelp.includes('identity');
-  const manualCheckAsked = help.data?.request?.status === 'pending' && help.data.request.kinds.includes('identity');
+  // Proctoring part 3 (answer 3195): the check is decided in the ID review queue; an older approval still counts.
+  const identityCheck = help.data?.identityCheck ?? null;
+  const manualCheckApproved = identityCheck === 'cleared' || approvedHelp.includes('identity');
+  const manualCheckAsked = identityCheck === 'asked';
   const approvedLine = approvedForYou(approvedHelp, help.data?.extraTimePercent ?? 0);
   const policy = (proctoring?.faceEnrolmentPolicy as EnrolmentPolicy | undefined) ?? 'retry_then_allow';
   const manualCheck: ManualIdentityCheck = {
-    state: manualCheckApproved ? 'approved' : manualCheckAsked ? 'asked' : 'none',
+    state: manualCheckApproved ? 'approved' : manualCheckAsked ? 'asked' : identityCheck === 'refused' ? 'refused' : 'none',
     onAsk: () => askForHelp.mutateAsync({ kinds: ['identity'], extraTimePercent: null, note: null, evidence: null }),
   };
 
-  if (step === 'practice') {
-    return (
-      <div className="mx-auto flex flex-1 max-w-xl flex-col justify-center gap-6 p-8">
-        <PracticeStep onDone={() => setStep('consent')} />
-      </div>
-    );
-  }
+  // Answer 3221: after consent, the phone check-in comes first while it still needs the candidate (or, in required mode,
+  // until a person has approved it); person mode lets them go on once the phone is done.
+  const ph = phone.data;
+  const phoneNeeded = Boolean(ph && ph.mode !== 'off' && ph.review !== 'cleared' && !(ph.mode === 'person' && (ph.review === 'pending' || ph.checkin?.status === 'done')));
+  const next = (to: 'identity' | 'start') => {
+    if (!phoneNeeded) return setStep(to);
+    setPhoneNext(to);
+    setStep('phone');
+  };
+
+  // Answer 3215: nothing on the practice screen reaches the server (no attempt, no answers, no timer).
+  if (step === 'practice') return <PracticeScreen live={{ companyName: current.organizationName ?? '', candidateName: current.candidateName, onDone: () => setStep('start') }} />;
 
   if (step === 'consent') {
-    const camera = proctoring?.webcamEnabled !== false;
     const consent: LiveConsent = {
       candidateName: current.candidateName,
       companyName: current.organizationName ?? '',
       testName: current.exam.title,
-      rows: [
-        { what: 'Camera', how: camera ? 'Snapshots and checks that your face is in view' : 'Not used for this test', on: camera },
-        { what: 'Screen', how: proctoring?.screenCaptureEnabled ? 'Screenshots of your whole screen when a rule is broken' : 'Not recorded', on: Boolean(proctoring?.screenCaptureEnabled) },
-        { what: 'Browser activity', how: 'Tab switches, leaving full screen, copy and paste, right-click, developer tools', on: true },
-        { what: 'Code editor activity', how: 'Paste sizes and typing amounts in code answers', on: true },
-        { what: 'Photo check', how: faceVerificationRequired ? 'A photo at the start, to check it is still you during the test' : 'Not used for this test', on: faceVerificationRequired },
-      ],
+      // Answer 3193: the server builds the rows (AI review, provider and country, screenshot timing) and stores the
+      // same text with the agreement, so what is shown is what is recorded.
+      rows: current.exam.consentRows,
+      agreement: current.exam.consentAgreement,
       retentionDays: current.exam.evidenceRetentionDays ?? 30,
       faceChecks: faceVerificationRequired,
       faceRequired: policy === 'require_enrolment',
@@ -104,16 +119,20 @@ export default function CandidateWelcomePage() {
       onDecline: () => setDeclined(true),
       onAgree: ({ faceChecks }) => {
         setDeclined(false);
-        if (!faceVerificationRequired || manualCheckApproved) return setStep('start');
-        if (faceChecks) return setStep('identity');
+        if (!faceVerificationRequired || manualCheckApproved) return next('start');
+        if (faceChecks) return next('identity');
         // A refusal is still a fact about this candidate: recorded as not_verified with no image and no consent,
         // so it never reads as a test that simply had the check switched off.
         setFacePayload({ status: 'not_verified', consentGiven: false });
         setFaceStatus('not_verified');
-        setStep('start');
+        next('start');
       },
     };
     return <ConsentScreen live={consent} />;
+  }
+
+  if (step === 'phone' && ph) {
+    return <PhoneCheckInStep status={ph} candidateName={current.candidateName} companyName={current.organizationName ?? ''} onContinue={() => setStep(phoneNext)} />;
   }
 
   if (step === 'identity') {
@@ -183,7 +202,7 @@ export default function CandidateWelcomePage() {
     setScreenShareUnsupported(false);
 
     try {
-      await startAttempt.mutateAsync();
+      await startAttempt.mutateAsync(consentHash);
       // Only now does an attempt exist to hang the enrolment row off. Best-effort on purpose:
       // if this POST fails the candidate is already in the exam and stays in it, unenrolled --
       // a candidate must never be stuck. (Under require_enrolment they never reached this
@@ -201,7 +220,9 @@ export default function CandidateWelcomePage() {
       }
       router.push('/exam');
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't start the exam — please try again.", 'error');
+      // Answer 3221: a required ID check not yet approved has its own words, not the generic 403.
+      const idCheck = (error as { code?: string } | null)?.code === 'ID_CHECK_REQUIRED';
+      toast(idCheck ? "Your ID check isn't approved yet. The test starts once it is." : error instanceof Error ? error.message : "Couldn't start the exam — please try again.", 'error');
       reportClientError(accessToken, {
         kind: 'start_failed',
         message: error instanceof Error ? error.message : 'Start attempt failed',
@@ -220,6 +241,7 @@ export default function CandidateWelcomePage() {
     notes: [
       ...(approvedLine ? [`${approvedLine}.`] : []),
       ...(manualCheckApproved && faceVerificationRequired ? ['A manual identity check was approved for you: no photo is needed to start.'] : []),
+      ...(ph?.blocksStart ? ['This test starts once a person has approved your ID check.'] : []),
     ],
     window:
       current.schedulingWindowState === 'not_open'
@@ -241,6 +263,7 @@ export default function CandidateWelcomePage() {
     onPhoto: faceVerificationRequired && faceStatus === 'pending' && !manualCheckApproved ? () => setStep('consent') : undefined,
     onAccommodation: () => router.push('/accommodation'),
     onReadiness: () => router.push('/readiness'),
+    onPractice: () => setStep('practice'),
     onMyTests: () => router.push('/my-tests'),
     // faceEnrolment.isPending matters because the enrolment POST runs AFTER start resolves: without it the button
     // re-enables mid-flight and a second click would try to start the attempt all over again.

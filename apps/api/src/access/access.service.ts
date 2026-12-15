@@ -66,6 +66,7 @@ export const CONFIDENTIAL_LABEL: Record<string, string> = {
   'employee.identity.manage': 'change identity and bank details',
   'employee.identity.approve': 'approve bank and identity changes',
   'employee.aadhaar.view': 'see Special data',
+  'employee.special_fields.view': 'see Special company fields',
   'pay.range.view': 'see pay ranges',
   'pay.range.manage': 'change pay ranges',
   'org.entity.statutory.manage': 'change company tax identifiers',

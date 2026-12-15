@@ -25,11 +25,12 @@ const SOURCES: [keyof SearchResult, SearchHit['source']][] = [
   ['requests', 'Requests'],
   ['candidates', 'Candidates'],
   ['tickets', 'Tickets'],
+  ['records', 'Records'],
 ];
 
 export function toSearchHits(r: SearchResult | undefined): SearchHit[] {
   if (!r) return [];
-  return SOURCES.flatMap(([key, source]) => r[key].map((h) => ({ id: `${key}:${h.id}`, source, title: h.label, subtitle: h.secondary, entity: '', href: h.href })));
+  return SOURCES.flatMap(([key, source]) => (r[key] ?? []).map((h) => ({ id: `${key}:${h.id}`, source, title: h.label, subtitle: h.secondary, entity: '', href: h.href })));
 }
 
 export interface MineRow {

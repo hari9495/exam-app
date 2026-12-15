@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FilterToggle } from '../../components/filter-toggle';
 import { CalendarClock, FileText, Lock, Plus, Upload, UserPlus } from 'lucide-react';
 import { Button } from '../../components/button';
-import { Card, ObjectHeader, PageHeader } from '../../components/shell';
+import { Card, FillBody, FillPage, ObjectHeader, PageHeader } from '../../components/shell';
 import { KanbanBoard, type KanbanCard, type KanbanColumn } from '../../components/kanban';
 import { DataTable, type TableColumn } from '../../components/table';
 import { PlainTable } from '../../components/plain-table';
@@ -117,6 +117,8 @@ export function OnboardingBoard({ columns, state = 'ready', live }: { columns: K
   const add = live ? live.onAdd : () => {};
   return (
     <PeopleFrame active="Onboarding board">
+      {/* Rule 1278 x 635: header and filters stay put; the board scrolls inside the page. */}
+      <FillPage>
       <PageHeader
         title="Onboarding"
         description={
@@ -184,9 +186,12 @@ export function OnboardingBoard({ columns, state = 'ready', live }: { columns: K
 Only overdue ({overdue})
 </FilterToggle>
           </div>
-          <KanbanBoard key={filterKey} aria-label="Onboarding board" defaultColumns={shown} noun="joiner" readOnly={Boolean(live)} onOpenCard={live ? live.onOpenCard : () => {}} />
+          <FillBody label="Joiners">
+            <KanbanBoard key={filterKey} aria-label="Onboarding board" defaultColumns={shown} noun="joiner" readOnly={Boolean(live)} onOpenCard={live ? live.onOpenCard : () => {}} />
+          </FillBody>
         </>
       )}
+      </FillPage>
       {live?.children}
     </PeopleFrame>
   );

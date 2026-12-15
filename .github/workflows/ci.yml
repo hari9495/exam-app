@@ -1,15 +1,22 @@
 name: CI
 
-# Once per change: pull requests, and main after a merge. A branch push alone ran every job a second time.
+# Once per change: pull requests, main after a merge, and the test branch after each merge (8 Dec 2026: the
+# full suite moved off the laptop, which could run only one heavy job at a time). Other branch pushes ran
+# every job a second time, so they still don't trigger it; workflow_dispatch runs it by hand for any branch.
 on:
   push:
-    branches: [main]
+    branches: [main, test/yukthix-main]
+    # 15 Dec 2026: notes-only pushes (decisions, reviews) started a full hour-long run each and queued behind
+    # each other; they change no code, so they skip CI.
+    paths-ignore: ['docs/**', '**/*.md']
   pull_request:
+  workflow_dispatch:
 
-# A newer push to a pull request cancels its older run; main runs are never cancelled.
+# A newer push to a pull request or to the test branch cancels its older run (only the newest commit matters);
+# main runs are never cancelled.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || (github.ref == 'refs/heads/test/yukthix-main' && 'test-branch') || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/test/yukthix-main' }}
 
 # Private-repo runners have about 7 GB, so Node's default heap is about 2 GB; the jest, Next and Storybook steps ran
 # out of it (18 Nov 2026, PR #221). 6 GB still leaves room for Postgres and Redis on the runner.
@@ -288,6 +295,28 @@ jobs:
   # yx-ui Storybook: a screenshot of every story in light and dark (visual.spec.ts; Linux baselines in
   # packages/yx-ui/tests/__screenshots__/linux, Git LFS) and a WCAG 2.2 AA axe scan of each (a11y.spec.ts).
   # Refreshing the Linux baselines after an intended UI change: packages/yx-ui/tests/README.md.
+  # Founder answer 3216: a kit change that adds something visible cites a founder answer or design ID. Cheap: git and
+  # Node only, no install. Full history is needed to find the guard's own first commit (the base).
+  kit-design-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Guard tests
+        run: node --test scripts/kit-design-guard.test.mjs
+
+      - name: Kit design guard
+        run: node scripts/kit-design-guard.mjs
+
   yx-ui:
     name: yx-ui ${{ matrix.suite }} (shard ${{ matrix.shard }}/${{ matrix.of }})
     runs-on: ubuntu-latest

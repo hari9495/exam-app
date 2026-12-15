@@ -62,6 +62,7 @@ const MESSAGES = {
   sign_in: { label: 'sign-in code' },
   mfa: { label: 'verification code' },
   mobile: { label: 'mobile verification code' },
+  data_request: { label: 'data request code' },
 } as const;
 export type OtpPurpose = keyof typeof MESSAGES;
 
@@ -206,7 +207,7 @@ export class OtpService {
       ? await Promise.all([
           this.prisma.organization.findUnique({ where: { id: named }, select: { name: true } }),
           this.looks.recipient(named, to),
-          this.looks.forCompany(named, purpose === 'sign_in' ? 'sign_in_code' : purpose === 'mfa' ? 'verification_code' : 'mobile_code'),
+          this.looks.forCompany(named, ({ sign_in: 'sign_in_code', mfa: 'verification_code', mobile: 'mobile_code', data_request: 'data_request_code' } as const)[purpose]),
         ])
       : [null, null, null];
     const mail = await codeEmail({ to, code, purpose, company: org?.name, firstName: person?.firstName, look, minutes: OTP_TTL_SECONDS / 60, insteadOfText });

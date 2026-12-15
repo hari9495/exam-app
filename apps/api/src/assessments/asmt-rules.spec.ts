@@ -1,4 +1,4 @@
-import { modeOf, namesNoSwitch, needsApproval, presetOf, retentionCutoff, retentionDays, testFingerprint } from './asmt-rules';
+import { integrityPending, modeOf, namesNoSwitch, needsApproval, presetOf, retentionCutoff, retentionDays, testFingerprint } from './asmt-rules';
 
 describe('AS-2 rules', () => {
   describe('proctoring modes (answer 2007)', () => {
@@ -72,5 +72,24 @@ describe('AS-2 rules', () => {
       expect(testFingerprint({ ...base, switches: presetOf('open') })).not.toBe(fp);
       expect(testFingerprint({ ...base, sections: [{ ...base.sections[0]!, questionIds: ['a', 'b', 'c'] }] })).not.toBe(fp);
     });
+  });
+});
+
+// A hold must hold (coordinator, 9 Dec 2026): a whole-test release passes by a result whose integrity outcome is not final.
+describe('integrityPending', () => {
+  const now = new Date('2026-12-09T10:00:00.000Z');
+  const later = new Date('2026-12-20T10:00:00.000Z');
+  const earlier = new Date('2026-12-01T10:00:00.000Z');
+  it('open, second review, an open appeal or an appeal window still open is pending', () => {
+    expect(integrityPending({ status: 'open', appealClosesAt: null, appeal: null }, now)).toBe(true);
+    expect(integrityPending({ status: 'second_review', appealClosesAt: null, appeal: null }, now)).toBe(true);
+    expect(integrityPending({ status: 'decided', appealClosesAt: earlier, appeal: { status: 'open' } }, now)).toBe(true);
+    expect(integrityPending({ status: 'decided', appealClosesAt: later, appeal: null }, now)).toBe(true);
+  });
+  it('negative: no incident, a decided one with no window, a closed window or a decided appeal is final', () => {
+    expect(integrityPending(null, now)).toBe(false);
+    expect(integrityPending({ status: 'decided', appealClosesAt: null, appeal: null }, now)).toBe(false);
+    expect(integrityPending({ status: 'decided', appealClosesAt: earlier, appeal: null }, now)).toBe(false);
+    expect(integrityPending({ status: 'decided', appealClosesAt: later, appeal: { status: 'upheld' } }, now)).toBe(false);
   });
 });

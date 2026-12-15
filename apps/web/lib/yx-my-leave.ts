@@ -11,7 +11,7 @@ const id = encodeURIComponent;
  * Me › Leave's live wiring (TIM-17 … TIM-25): used by My leave and, for "Request leave" on the week (batch D A8), by My
  * timesheet. The API reaches only the signed-in person's own leave.
  */
-export function useMyLeaveLive(opts: { startApplying?: boolean; onOpenCard?: () => void } = {}): LiveLeaveHome {
+export function useMyLeaveLive(opts: { startApplying?: boolean; startDraft?: LiveLeaveHome['startDraft']; startOpen?: string | null; onOpenCard?: () => void } = {}): LiveLeaveHome {
   const { accessToken } = useAuth();
   const leave = useTime<MyLeave>('/me/leave');
   const compOff = useTime<MyCompOff>('/me/comp-off');
@@ -48,6 +48,8 @@ export function useMyLeaveLive(opts: { startApplying?: boolean; onOpenCard?: () 
     },
     onFindPeople: (q) => apiFetch(`/workflow/people?q=${id(q)}`, {}, accessToken ?? undefined) as Promise<PersonOption[]>,
     startApplying: opts.startApplying,
+    startDraft: opts.startDraft,
+    startOpen: opts.startOpen,
     compOff: { data: compOff.data ?? null, onClaim: (input) => write('/me/comp-off', 'POST', input, true, 'Comp-off claim sent to your manager'), onWithdraw: (cid) => write(`/me/comp-off/${id(cid)}/withdraw`, 'POST', undefined, true, 'Comp-off claim withdrawn') },
     encash: { data: encash.data ?? null, onRequest: (input) => write('/me/encashment', 'POST', input, true, 'Encashment sent for approval'), onWithdraw: (eid) => write(`/me/encashment/${id(eid)}/withdraw`, 'POST', undefined, true, 'Encashment request withdrawn') },
     peers: { data: peers.data ?? null },

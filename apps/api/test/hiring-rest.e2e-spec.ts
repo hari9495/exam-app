@@ -377,6 +377,8 @@ describe('Hiring rest: campaigns, sourced profiles, under 18', () => {
     const waAudience = async () => (await api('rec', 'post', '/hiring/campaigns/audience').send({ poolId: ids.pool, channel: 'whatsapp' }).expect(200)).body.enrolled as number;
 
     beforeAll(async () => {
+      // YX-SEC-29: a consent notice is published only after the company names its privacy officer.
+      await api('admin', 'put', '/org/settings').send({ key: 'privacy.dsar.officer_contact', scopeType: 'tenant', value: 'privacy@hiring-rest.test' }).expect(want(200));
       await api('admin', 'post', '/hiring/consent-notices').send({ purpose: 'application', text: 'We use your details only to consider you for this job.' }).expect(want(201));
       const jobId = (await api('admin', 'post', '/jobs').send({ title: 'Packer' }).expect(201)).body.id;
       applyToken = (await api('admin', 'patch', `/jobs/${jobId}`).send({ publicApplyEnabled: true }).expect(want(200))).body.applyToken;

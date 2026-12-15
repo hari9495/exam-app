@@ -40,9 +40,12 @@ export class ProctoringRetentionService {
         const work = await this.tenantPrisma.forTenant(ctx, async (tx) => {
           const attempts = await tx.attempt.findMany({ where: { invitation: { candidateId: r.candidateId } }, select: { id: true } });
           const ids = attempts.map((a) => a.id);
-          const held = ids.length
+          // Answer 3197: a candidate under legal hold keeps everything until the hold is lifted.
+          const held =
+            (await tx.candidate.count({ where: { id: r.candidateId, legalHoldAt: { not: null } } })) ||
+            (ids.length
             ? await tx.integrityIncident.count({ where: { attemptId: { in: ids }, OR: [{ status: { not: 'decided' } }, { appeal: { is: { status: 'open' } } }, { appeal: { is: null }, appealClosesAt: { gt: now } }] } })
-            : 0;
+            : 0);
           if (held) return null;
           const events = await tx.proctoringEvent.findMany({ where: { attemptId: { in: ids }, OR: [{ metadataJson: { contains: '"snapshot"' } }, { metadataJson: { contains: '"screenshot"' } }] }, select: { id: true, metadataJson: true } });
           const urls: string[] = [];
@@ -104,7 +107,7 @@ export class ProctoringRetentionService {
     try {
       const [days, rows] = await this.tenantPrisma.forTenant(superAdmin, async (tx) => [
         await retentionByCompany(tx),
-        await tx.accommodationRequest.findMany({ where: { evidencePath: { not: null }, status: { not: 'pending' }, decidedAt: { lt: retentionCutoff(now, RETENTION_MIN_DAYS) } }, select: { id: true, evidencePath: true, decidedAt: true, organizationId: true }, take: 500 }),
+        await tx.accommodationRequest.findMany({ where: { evidencePath: { not: null }, status: { not: 'pending' }, decidedAt: { lt: retentionCutoff(now, RETENTION_MIN_DAYS) }, invitation: { candidate: { legalHoldAt: null } } }, select: { id: true, evidencePath: true, decidedAt: true, organizationId: true }, take: 500 }),
       ] as const);
       const due = rows.filter((r) => r.decidedAt && pastRetention(r.decidedAt, r.organizationId, days, now));
       if (!due.length) return 0;

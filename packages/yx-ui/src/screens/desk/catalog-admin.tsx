@@ -83,7 +83,7 @@ let seq = 0;
 const nid = (p: string) => `${p}${Date.now().toString(36)}${++seq}`;
 
 /** The P19 fields a form offers its rules (answers), as the ConditionBuilder wants them. */
-function formRuleFields(form: FormDef, extra: RuleField[] = []): RuleField[] {
+export function formRuleFields(form: FormDef, extra: RuleField[] = []): RuleField[] {
   const out: RuleField[] = [];
   for (const f of form.sections.flatMap((s) => s.fields)) {
     if (f.type === 'separator') continue;

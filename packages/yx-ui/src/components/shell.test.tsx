@@ -3,6 +3,11 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import {
+  ListRow,
+  FillBody,
+  FillColumns,
+  FillPage,
+  FillPane,
   AppShell,
   ScopePicker,
   useKeySequences,
@@ -188,6 +193,15 @@ describe('Breadcrumbs', () => {
     const menu = await screen.findByRole('menu');
     expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Engineering', 'QA team', 'Divya Raghunathan']);
   });
+
+  it('a crumb with no page or action is plain text, not a link that does nothing (W-007)', () => {
+    render(<Breadcrumbs items={[{ label: 'Console' }, { label: 'People', href: '/p' }, { label: 'Cases', onClick: () => undefined }, { label: 'Here' }]} />);
+    expect(screen.queryByRole('link', { name: 'Console' })).toBeNull();
+    expect(screen.getByText('Console').tagName).toBe('SPAN');
+    expect(screen.getByRole('link', { name: 'People' })).toHaveAttribute('href', '/p');
+    expect(screen.getByText('Cases').tagName).toBe('A');
+    expect(document.querySelectorAll('a:not([href])')).toHaveLength(1);
+  });
 });
 
 const UNITS: OrgUnit[] = [
@@ -371,14 +385,74 @@ describe('CommandPalette (founder review 30 Sep 2026)', () => {
   });
 });
 
-describe('TopBar + New (T2-F 81)', () => {
-  it('shows New only with a handler, and it opens the picker', () => {
-    const onNew = vi.fn();
-    const { unmount } = render(<TopBar onNew={onNew} />);
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    expect(onNew).toHaveBeenCalledTimes(1);
-    unmount();
-    render(<TopBar />);
-    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+describe('TopBar has no + New (answer 3205)', () => {
+  it('never shows a New button, even with every other tool in the bar', () => {
+    render(<TopBar onSearch={vi.fn()} onAsk={vi.fn()} onHelp={vi.fn()} entity={<span>Kaveri Foods</span>} />);
+    expect(screen.queryByRole('button', { name: /^new/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Help' })).toBeInTheDocument();
+  });
+  it('negative: an old onNew prop passed by mistake still shows nothing', () => {
+    render(<TopBar {...({ onNew: vi.fn() } as object)} />);
+    expect(screen.queryByRole('button', { name: /^new/i })).toBeNull();
+  });
+});
+
+describe('ListRow', () => {
+  it('is one button named by its title and detail that opens on click', async () => {
+    const onClick = vi.fn();
+    render(<ListRow title="KA01 van" detail="White · Pune" onClick={onClick} />);
+    const row = screen.getByRole('button', { name: /KA01 van\s*White · Pune/ });
+    expect(row.className).toContain('yx-list-row');
+    await userEvent.click(row);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves out the detail line when there is none', () => {
+    render(<ListRow title="KA02 van" detail="" onClick={vi.fn()} />);
+    expect(document.querySelector('.yx-list-row__detail')).toBeNull();
+  });
+});
+
+describe('FillPage', () => {
+  it('wraps the screen so its body scrolls inside instead of the page (1278 x 635 rule)', () => {
+    render(
+      <FillPage>
+        <h1>Builder</h1>
+        <div className="yx-fill__body">Canvas</div>
+      </FillPage>,
+    );
+    const fill = screen.getByRole('heading', { name: 'Builder' }).parentElement!;
+    expect(fill.className).toBe('yx-fill');
+    expect(screen.getByText('Canvas').parentElement).toBe(fill);
+  });
+
+  it('FillBody: the rest of a tall screen scrolls in a named region the keyboard can focus', () => {
+    render(
+      <FillPage>
+        <h1>Home</h1>
+        <FillBody label="Home">Widgets</FillBody>
+      </FillPage>,
+    );
+    const body = screen.getByRole('region', { name: 'Home' });
+    expect(body).toHaveAttribute('tabindex', '0');
+    expect(body).toHaveClass('yx-fill__body');
+    expect(body.parentElement).toHaveClass('yx-fill');
+  });
+
+  it('FillColumns: each pane is a named region the keyboard can focus to scroll it', () => {
+    const { container } = render(
+      <FillPage>
+        <h1>My leave</h1>
+        <FillColumns>
+          <FillPane label="Requests" span={7}>List</FillPane>
+          <FillPane label="Holidays" span={5}>Days</FillPane>
+        </FillColumns>
+      </FillPage>,
+    );
+    const panes = within(container).getAllByRole('region').filter((r) => r.classList.contains('yx-fill__pane'));
+    expect(panes.map((p) => p.getAttribute('aria-label'))).toEqual(['Requests', 'Holidays']);
+    for (const p of panes) expect(p).toHaveAttribute('tabindex', '0');
+    expect(panes[0]).toHaveStyle({ gridColumn: 'span 7' });
+    expect(panes[0].parentElement).toHaveClass('yx-fill__body', 'yx-fill__cols');
   });
 });

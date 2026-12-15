@@ -1,4 +1,4 @@
-import { NO_CAP, capFor, ceilingOf, customField, effective, floorName, fieldOf, isOpening, maskFor, maskValue, type Cap, type Relation } from './field-access-rules';
+import { NO_CAP, capFor, ceilingOf, customField, effective, floorName, fieldOf, isOpening, maskFor, maskValue, type Cap, type Relation, SPECIAL_FIELDS_KEY } from './field-access-rules';
 
 // Item 106: the pure field access rules (caps only narrow; the floor; who is matched; opening vs closing).
 const rel = (o: Partial<Relation> = {}): Relation => ({ self: false, manager: false, sameEntity: false, roles: [], acting: false, admin: false, ...o });
@@ -114,5 +114,22 @@ describe('field access rules', () => {
     expect(capFor(conf.key, rel({ roles: roles('p1') }), r, conf.baseKeys)).toBe('hidden');
     expect(capFor(pers.key, rel({ roles: roles('p1') }), r, pers.baseKeys)).toBe('edit');
   });
+
+  it('question 3080: a Special company field is opened by its own key and floored like Aadhaar (the person: masked)', () => {
+    const sp = customField({ id: '7c9e6679-7425-40de-944b-e07fc1f90ae7', label: 'Blood group', dataClass: 'special', fieldType: 'text' });
+    expect(sp).toMatchObject({ cls: 'special', baseKeys: [SPECIAL_FIELDS_KEY], floorKey: SPECIAL_FIELDS_KEY });
+    expect(floorName(sp)).toBe('Special data');
+    expect(ceilingOf(sp, 'role:p1', ['employee.aadhaar.view', 'employee.identity.view'])).toBe('masked'); // Aadhaar's key does not open it
+    expect(ceilingOf(sp, 'role:p1', [SPECIAL_FIELDS_KEY])).toBe('edit');
+    expect(ceilingOf(sp, 'self', [])).toBe('masked');
+  });
 });
 
+
+describe('part 3 security review: an API key cap is for that key only', () => {
+  const key = 'apikey:11111111-1111-1111-1111-111111111111';
+  it('a key cap never hides the field from a person (matched or not, acting or not)', () => {
+    const r = rules({ [`obj:van.colour|${key}`]: { level: 'hidden', reach: 'company' } });
+    for (const who of [rel(), rel({ roles: roles('p1') }), rel({ admin: true }), rel({ acting: true }), rel({ manager: true })]) expect(capFor('obj:van.colour', who, r, ID)).toBe('edit');
+  });
+});

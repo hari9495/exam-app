@@ -42,7 +42,7 @@ import { legacyIsOff, legacyOffMessage, legacyOffOn } from '../public-api/legacy
 export interface BrandingResponse {
   // The organisation's own display name. Consumers render this in place of the
   // product name wherever branding applies -- including the browser tab title,
-  // which previously always read "Prudent Hire" because nothing exposed this.
+  // which otherwise always reads the product name, YukthiX.
   name: string;
   logoUrl: string | null;
   primaryColor: string | null;

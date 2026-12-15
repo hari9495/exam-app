@@ -46,6 +46,8 @@ export interface FeatureRequestsScreenProps {
   requests: FeatureRequestRow[];
   review: AssistantReview | null;
   defaultTab?: 'requests' | 'review';
+  /** Answer 3207: a help centre writer without the feature-requests key sees the review tab only (no list, no decisions). */
+  reviewOnly?: boolean;
   onDecide: (id: string, change: { status?: FeatureStatus; duplicateOf?: string; note?: string; version: number }) => Promise<unknown>;
 }
 
@@ -59,7 +61,9 @@ const OUTCOME_LABEL: Record<string, string> = { not_covered: 'Not in help', need
 export function FeatureRequestsConsoleScreen(props: FeatureRequestsScreenProps) {
   const { toast } = useToast();
   const [dialog, ask] = useConfirm();
-  const [tab, setTab] = useState(props.defaultTab ?? 'requests');
+  const [picked, setTab] = useState(props.defaultTab ?? 'requests');
+  // reviewOnly is known only once the list is refused, after the first render: derived, not initial state.
+  const tab = props.reviewOnly ? 'review' : picked;
   const decide = (r: FeatureRequestRow, status: FeatureStatus) =>
     ask({
       title: `Mark request ${r.number} ${FEATURE_STATUS_LABEL[status]}?`,
@@ -93,10 +97,10 @@ export function FeatureRequestsConsoleScreen(props: FeatureRequestsScreenProps) 
     <ConsolePage crumb="Feature requests" title="Feature requests and Ask YukthiX" description="What people asked Ask YukthiX for, and how its answers are doing." state={props.state} onRetry={props.onRetry} what="feature requests">
       <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
         <TabsList aria-label="Feature requests and the assistant review">
-          <TabsTrigger value="requests" count={props.requests.length}>Feature requests</TabsTrigger>
+          {!props.reviewOnly && <TabsTrigger value="requests" count={props.requests.length}>Feature requests</TabsTrigger>}
           <TabsTrigger value="review">Ask YukthiX review</TabsTrigger>
         </TabsList>
-        <TabsContent value="requests">
+        {!props.reviewOnly && <TabsContent value="requests">
           <Card title="Requests">
             <DataTable
               label="Feature requests"
@@ -122,7 +126,7 @@ export function FeatureRequestsConsoleScreen(props: FeatureRequestsScreenProps) 
               )}
             />
           </Card>
-        </TabsContent>
+        </TabsContent>}
         <TabsContent value="review">
           <AssistantReviewPanel review={r} />
         </TabsContent>

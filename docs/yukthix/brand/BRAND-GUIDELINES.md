@@ -87,6 +87,8 @@
 | Analytics | **YukthiX Analytics** | Included with every product; named only when sold as a capability |
 | Whole platform | **YukthiX** (or "the YukthiX platform") | Never "YukthiX HR Suite" in public copy; that is the internal project name |
 
+**New products (founder, 8 Dec 2026, Q5a):** every new product follows the same rule: YukthiX plus one plain word, preferably a verb for what it does for you (Hire, Assess). Planned: **YukthiX Write** (writing assistant) and **YukthiX Speak** (voice typing; or YukthiX Voice), both to be reserved after a trademark check. No invented sub-brand names. YukthiX HR stays as it is: buyers search for "HR software". Each product gets an icon from the logo family rule (decision Q7a).
+
 Rules: the product name is always the two words together ("YukthiX Hire", never "Hire" alone in public copy). Descriptors stay in English in every language. Other named things:
 - Partner programme: **YukthiX Partners**; badge: **YukthiX Verified Partner**.
 - Developer platform: **YukthiX Developers** (docs, API, sandbox).
@@ -207,6 +209,9 @@ Purposeful, 120–200 ms in the product (full rules and the five milestone delig
 ### 3.10 Sound (optional, later)
 Notification sound for the mobile app; none in payroll flows. Decide when M04 ships.
 
+### 3.11 Marketing pages — **decided (8 Dec 2026): the Juice launch look**
+The public website (`apps/site`), launch pages and other marketing material use the look of the Juice launch design (`docs/yukthix/marketing/launch/`), kept in the brand font (IBM Plex Sans) and brand colour (Azure `#3B5FE3`). Juice designs marketing material; the team supplies the content and facts, and invented claims are removed. On marketing pages only, this look allows: pale azure background gradients and an Azure panel gradient; black pill buttons; weight 700 for large headings; soft rounded cards (22 px); Juice-made illustrations in place of the flat geometric style (3.5); and a large footer wordmark. Body text stays at WCAG 2.2 AA (muted text `#686868` or darker on white). None of this enters the product UI, which stays on [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md).
+
 ---
 
 ## Part 4 · Applications (how the brand shows up)
@@ -314,11 +319,14 @@ Brand health signals: unprompted recall in the target segments, website conversi
 | Q3 | Promise / tagline: **"Everything. Included."**; positioning statement adopted (1.5–1.6) | 27 Sep 2026 |
 | Q4 | Personality: Straightforward, Confident, Warm, Precise, each with a "but never" (1.7) | 27 Sep 2026 |
 | Q5 | Architecture: master brand + descriptor: YukthiX HR / Hire / Assess / Analytics (1.9) | 27 Sep 2026 |
+| Q5a | New products keep master brand + plain word (verb where possible): YukthiX Write, YukthiX Speak reserved pending trademark check; YukthiX HR unchanged (1.9) | 8 Dec 2026 |
 | Q6 | Name story: yukti + X; pronounced YOOK-thee-eks (1.10) | 27 Sep 2026 |
 | Q7 | Logo: custom wordmark + X monogram by a professional designer; brief issued (3.1) | 27 Sep 2026 |
+| Q7a | Logo direction A, "the YukthiX dot": three arms + a dot (the products still to come); each product = its own sign + the same dot. Files and rules in brand/logo/ (build-logo.cjs). Final after a trademark search in India | 8 Dec 2026 |
 | Q8 | Colour: Azure `#3B5FE3` is the brand colour; palette v1.0 (3.2) | 27 Sep 2026 |
 | Q9 | Imagery: real Indian workplace photography; flat geometric illustration (3.5–3.6) | 27 Sep 2026 |
 | Q10 | "Powered by YukthiX" on by default on tenant surfaces; white-label (included) removes it; consent and Secure Client screens always YukthiX-branded (5.1) | 27 Sep 2026 |
+| M1 | Marketing look: Juice launch design in IBM Plex Sans and Azure, marketing surfaces only (3.11) | 8 Dec 2026 |
 | DS | Product design system v1.0 decided ([DESIGN-SYSTEM.md](DESIGN-SYSTEM.md)): typography changed to IBM Plex (3.3); colour ramps, chart palette and dark mode defined there (3.2, 3.7); quiet brand expression inside the product | 28 Sep 2026 |
 
 ## Part 10 · Team actions (assets to produce against the rules above)

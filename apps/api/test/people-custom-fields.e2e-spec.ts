@@ -127,7 +127,7 @@ describe('People: Additional details (employee custom fields)', () => {
     await set('hr', { [ids.pub]: 'XXL' }).expect(400); // not one of the choices
   });
 
-  it('each viewer reads only the classes theirs to see; nothing else is sent', async () => {
+  it('YX-EMP-03: each viewer reads only the classes theirs to see; nothing else is sent', async () => {
     const col = await read('col');
     expect(shown(col)).toEqual({ 'T-shirt size': 'L' });
     expect(JSON.stringify(col)).not.toMatch(/0004412|B positive|8899|Forklift|Blood|Gate/);
@@ -145,7 +145,7 @@ describe('People: Additional details (employee custom fields)', () => {
     await api('col', 'get', `/people/employees/${randomUUID()}/custom-fields`).expect(404);
   });
 
-  it('editing follows the classes: the person their Personal fields only, HR what they read with employee.profile.edit', async () => {
+  it('YX-EMP-03: editing follows the classes: the person their Personal fields only, HR what they read with employee.profile.edit', async () => {
     await set('emp', { [ids.per]: 'O positive' }).expect(200);
     await set('emp', { [ids.pub]: 'M' }).expect(403);
     await set('emp', { [ids.int]: 'X' }).expect(403);

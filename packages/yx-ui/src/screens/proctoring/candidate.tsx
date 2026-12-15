@@ -1,7 +1,7 @@
 // Candidate-facing proctoring screens (T9 portal and full-screen runner): portal home, readiness / system check,
 // accommodation request, consent, identity verification, test runner, result + appeal, privacy centre, candidate app,
 // result reuse (T03–T05, T08). PRC-21 … PRC-28, PRC-31, PRC-32.
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { CalendarClock, Calculator as CalcIcon, Coffee, Download, Eye, Monitor, RotateCcw, Smartphone, Type } from 'lucide-react';
 import { Button } from '../../components/button';
 import { Badge, AiBadge } from '../../components/display';
@@ -14,7 +14,7 @@ import { Checkbox, RadioGroup, Switch } from '../../components/choice';
 import { FileUpload } from '../../components/upload';
 import { ConfirmDialog } from '../../components/overlay';
 import { Heading, Icon } from '../../components/foundations';
-import { ExamShell, QuestionCard, formatClock, type AutosaveStatus, type ExamQuestionState } from '../../components/exam';
+import { ExamShell, QuestionCard, formatClock, type AutosaveStatus, type ExamQuestionState, type Watched } from '../../components/exam';
 import { PageBanner } from '../../components/notify';
 import { PhoneFrame } from '../_kit/frames';
 import { COMPANY } from '../_kit/data';
@@ -180,6 +180,8 @@ export interface LiveReadyToStart {
   onPhoto?: () => void;
   onAccommodation: () => void;
   onReadiness: () => void;
+  /** Answer 3215: two practice questions on this computer, nothing sent; back here when done. */
+  onPractice?: () => void;
   onMyTests: () => void;
   starting: boolean;
   onStart: () => void;
@@ -203,6 +205,7 @@ const READY_SAMPLE: LiveReadyToStart = {
   seb: null,
   onAccommodation: () => undefined,
   onReadiness: () => undefined,
+  onPractice: () => undefined,
   onMyTests: () => undefined,
   starting: false,
   onStart: () => undefined,
@@ -234,10 +237,12 @@ function LiveReadyToStartScreen({ live }: { live: LiveReadyToStart }) {
   const open = live.window.state === 'open';
   return (
     <CandidateFrame page="My tests" user={live.candidateName} company={live.companyName}>
+      <div className="yx-prc-ready">
       <Title>Ready to start</Title>
       <p className="yx-prc-muted">{`Hi ${live.candidateName}, you're invited to ${live.testTitle}.`}</p>
       <div className="yx-prc-split">
-        <div className="yx-prc-stack">
+        {/* On a laptop the test details scroll on their own so Start stays in view (same fit as the consent). */}
+        <section className="yx-prc-stack" tabIndex={0} aria-label="About this test">
           <Card title={live.testTitle}>
             <div className="yx-prc-stack">
               <DescriptionList
@@ -290,7 +295,7 @@ function LiveReadyToStartScreen({ live }: { live: LiveReadyToStart }) {
               </li>
             </ul>
           </Card>
-        </div>
+        </section>
         <aside className="yx-prc-stack">
           {!open ? (
             live.window.state === 'not_open' ? (
@@ -343,7 +348,15 @@ function LiveReadyToStartScreen({ live }: { live: LiveReadyToStart }) {
               )}
             </>
           )}
+          {/* Answer 3215: beside Start, so it adds no height to the page. */}
+          {live.onPractice && (
+            <div className="yx-prc-row yx-prc-ready__practice" data-between>
+              <p className="yx-prc-small yx-prc-muted">Two practice questions to try the screen. Nothing is scored or saved.</p>
+              <Button onClick={live.onPractice}>Try the practice test</Button>
+            </div>
+          )}
         </aside>
+      </div>
       </div>
     </CandidateFrame>
   );
@@ -420,6 +433,78 @@ function SampleReadiness({ state = 'issues' }: { state?: ReadinessState }) {
   );
 }
 
+/* ------------------------------------------------------------------ PRC-22 · Practice (answer 3215) */
+
+/** Answer 3215: two questions to try the screen. Nothing leaves this page: no attempt, no answers saved, no timer. */
+export interface LivePractice {
+  companyName: string;
+  candidateName: string;
+  /** Skip practice and Continue to the test both come back here: ready to start. */
+  onDone: () => void;
+}
+
+const PRACTICE_STARTER = `function sum(a, b) {
+  // try it out: this isn't scored
+  return a + b;
+}`;
+
+/** PRC-22 practice, built from the runner's own question card and code answer so it looks like the test. */
+export function PracticeScreen({ live, start = 0 }: { live: LivePractice; start?: 0 | 1 }) {
+  const [q, setQ] = useState<0 | 1>(start);
+  const [answer, setAnswer] = useState<string[]>([]);
+  const [marked, setMarked] = useState<[boolean, boolean]>([false, false]);
+  const [code, setCode] = useState(PRACTICE_STARTER);
+  const mark = (i: 0 | 1) => (m: boolean) => setMarked((x) => (i === 0 ? [m, x[1]] : [x[0], m]));
+  return (
+    <CandidateFrame company={live.companyName} user={live.candidateName}>
+      <div className="yx-prc-facets">
+        <aside className="yx-prc-stack">
+          <Heading level={1}>Practice before your test</Heading>
+          <p className="yx-prc-p">Two questions to try the screen: choose an answer, mark a question for review, move between questions, and type code.</p>
+          <p className="yx-prc-muted">Nothing here is scored or saved, and the timer has not started.</p>
+          <Button onClick={live.onDone}>Skip practice</Button>
+        </aside>
+        {q === 0 ? (
+          <QuestionCard
+            number={1}
+            total={2}
+            marks="practice"
+            question="7 + 5 = 12. True or false?"
+            kind="single"
+            options={['True', 'False'].map((o) => ({ id: o, label: o }))}
+            value={answer}
+            onChange={setAnswer}
+            markedForReview={marked[0]}
+            onMarkedForReviewChange={mark(0)}
+            onNext={() => setQ(1)}
+          />
+        ) : (
+          // The same white card as question 1, with the code editor in place of the options.
+          <article className="yx-question" aria-label="Question 2">
+            <fieldset className="yx-question__set">
+              <legend className="yx-question__legend">
+                <span className="yx-question__meta">Question 2 of 2 · practice · Code</span>
+                <span className="yx-question__text">Write a one-line fix for this function (optional). The real test has a Run button to try your code.</span>
+              </legend>
+              {/* Six lines, so the whole question fits the laptop screen without a page scroll. */}
+              <CodeAnswer language="JavaScript" value={code} onChange={setCode} rows={6} />
+            </fieldset>
+            <div className="yx-question__foot">
+              <Checkbox label="Mark for review" checked={marked[1]} onChange={mark(1)} />
+              <div className="yx-question__nav">
+                <Button onClick={() => setQ(0)}>Previous</Button>
+                <Button variant="primary" onClick={live.onDone}>
+                  Continue to the test
+                </Button>
+              </div>
+            </div>
+          </article>
+        )}
+      </div>
+    </CandidateFrame>
+  );
+}
+
 /* ================================================================== */
 /* PRC-23 · Accommodation request                                      */
 /* ================================================================== */
@@ -486,7 +571,8 @@ function SampleAccommodationRequest({ submitted = false, employee = false }: { s
 
 /** AS-4a part 2 (answer 2201): the manual identity check a candidate may ask for instead of the photo (AS-4b). */
 export interface ManualIdentityCheck {
-  state: 'none' | 'asked' | 'approved';
+  /** refused: two reviewers refused the check (proctoring part 3); the photo check is still open to them. */
+  state: 'none' | 'asked' | 'approved' | 'refused';
   onAsk: () => Promise<unknown>;
 }
 
@@ -498,6 +584,8 @@ export interface LiveConsent {
   testName: string;
   /** What runs during this test, from its proctoring settings. */
   rows: { what: string; how: string; on: boolean }[];
+  /** The consent box's sentence, built by the server from what this test turns on and stored with the agreement. */
+  agreement: string;
   /** The company's retention for recordings and face data (AS-2, answer 2008). */
   retentionDays: number;
   /** Face checks run; `faceRequired`: the test cannot start without the photo (or an approved manual check). */
@@ -529,8 +617,14 @@ function ManualCheckOffer({ manual }: { manual: ManualIdentityCheck }) {
     );
   if (manual.state === 'asked')
     return (
-      <InlineAlert tone="info" title="You asked for a manual identity check">
+      <InlineAlert tone="info" title="A proctor is checking your identity">
         You will hear back before your test. Your invitation is not used up.
+      </InlineAlert>
+    );
+  if (manual.state === 'refused')
+    return (
+      <InlineAlert tone="warning" title="Your identity could not be confirmed">
+        You can still take the photo check, or contact the recruiter.
       </InlineAlert>
     );
   return (
@@ -561,12 +655,31 @@ function LiveConsentScreen({ live }: { live: LiveConsent }) {
   const manualApproved = live.manual?.state === 'approved';
   // The photo is required unless a manual check was approved; otherwise saying no to face checks is allowed.
   const bioRequired = live.faceChecks && live.faceRequired && !manualApproved;
-  const ok = rec && (!bioRequired || bio) && (!live.attestation || attest);
+  // No disabled confirm button: pressing Agree with a required box unticked says so on the box and moves focus there.
+  const [tried, setTried] = useState(false);
+  const recRef = useRef<HTMLButtonElement>(null);
+  const bioRef = useRef<HTMLButtonElement>(null);
+  const attestRef = useRef<HTMLButtonElement>(null);
+  const missing = [!rec && recRef, bioRequired && !bio && bioRef, Boolean(live.attestation) && !attest && attestRef].filter((r): r is typeof recRef => Boolean(r));
+  const needed = 1 + (bioRequired ? 1 : 0) + (live.attestation ? 1 : 0);
+  const tickAll = needed === 1 ? 'Tick the box to continue' : needed === 2 ? 'Tick both boxes to continue' : 'Tick all three boxes to continue';
+  const boxError = (unticked: boolean) => (tried && unticked ? 'Tick this box to continue' : undefined);
+  const agree = () => {
+    if (missing.length) {
+      setTried(true);
+      missing[0].current?.focus();
+      return;
+    }
+    live.onAgree({ faceChecks: live.faceChecks && !manualApproved && bio });
+  };
   return (
     <CandidateFrame page="My tests" user={live.candidateName} company={live.companyName}>
+      <div className="yx-prc-consent">
       <Title>What we record and why</Title>
       <p className="yx-prc-muted">{`${live.testName}. Nothing here fails you automatically: a person reviews every flag.`}</p>
       <div className="yx-prc-split">
+        {/* The notice: what runs and how long it is kept. On a laptop it scrolls on its own so the choices and Agree stay in view. */}
+        <section className="yx-prc-stack yx-prc-consent__text" tabIndex={0} aria-label="What we record and how long we keep it">
         <Card title="During this test">
           <ul className="yx-prc-plain">
             {live.rows.map((r) => (
@@ -580,7 +693,6 @@ function LiveConsentScreen({ live }: { live: LiveConsent }) {
             ))}
           </ul>
         </Card>
-        <aside className="yx-prc-stack">
           <Card title="How long we keep it">
             <DescriptionList
               items={[
@@ -589,19 +701,23 @@ function LiveConsentScreen({ live }: { live: LiveConsent }) {
               ]}
             />
           </Card>
+        </section>
+        <aside className="yx-prc-stack">
           <Card title="Your choices">
             <div className="yx-prc-stack">
-              <Checkbox label="I agree to camera, screen and activity recording for this test" checked={rec} onChange={setRec} required />
+              <Checkbox ref={recRef} label={live.agreement} checked={rec} onChange={setRec} required error={boxError(!rec)} />
               {live.faceChecks && !manualApproved && (
                 <Checkbox
+                  ref={bioRef}
                   label="I agree to face checks (biometric data) under India's DPDP Act"
                   description={bioRequired ? undefined : 'Saying no is fine: you can still take the test'}
                   checked={bio}
                   onChange={setBio}
                   required={bioRequired}
+                  error={boxError(bioRequired && !bio)}
                 />
               )}
-              {live.attestation && <Checkbox label={live.attestation} checked={attest} onChange={setAttest} required />}
+              {live.attestation && <Checkbox ref={attestRef} label={live.attestation} checked={attest} onChange={setAttest} required error={boxError(!attest)} />}
             </div>
           </Card>
         </aside>
@@ -617,9 +733,15 @@ function LiveConsentScreen({ live }: { live: LiveConsent }) {
       {!live.declined && manualApproved && <ManualCheckOffer manual={live.manual!} />}
       <div className="yx-prc-row">
         <Button onClick={live.onDecline}>Say no and see my options</Button>
-        <Button variant="primary" disabled={!ok} onClick={() => live.onAgree({ faceChecks: live.faceChecks && !manualApproved && bio })}>
+        <Button variant="primary" onClick={agree}>
           Agree and continue
         </Button>
+        {tried && missing.length > 0 && (
+          <p className="yx-field__error" role="alert">
+            {tickAll}
+          </p>
+        )}
+      </div>
       </div>
     </CandidateFrame>
   );
@@ -633,7 +755,9 @@ function SampleConsent({ minor = false, noFace = false, keystroke = true, declin
   const ok = rec && (noFace || bio) && (!minor || guardian);
   const rows: [string, string, boolean][] = [
     ['Camera', noFace ? 'Recorded for the reviewer. No face analysis runs.' : 'Recorded at low quality; face checks every few minutes', true],
-    ['Screen', 'Your whole screen, at a low frame rate', true],
+    ['Screen', 'Screenshots of your whole screen about every minute, and when a rule is broken', true],
+    // Answer 3193: whenever pictures or screenshots go to an AI model, say so, name it and where it runs.
+    ['AI review', 'Your webcam pictures and screenshots and your activity during the test (the browser and code editor activity below) are checked by an AI model from Anthropic (United States). A person reviews every flag before anything is decided.', true],
     ['Microphone', 'Recorded; only moments with a second voice are reviewed. No speech-to-text of your room.', true],
     ['Phone camera', 'Not used for this test', false],
     ['ID document', 'Photo checked against your face; we keep the type, the last 4 characters and the result', true],
@@ -753,8 +877,181 @@ function LiveSelfieScreen({ live }: { live: LiveSelfie }) {
   );
 }
 
-export function IdentityCheckScreen({ step = 'id', live }: { step?: IdStep; live?: LiveSelfie }) {
-  // PRC-25; with `live`, the selfie step on the candidate's own camera (answer 2201).
+/** PRC-25's phone pairing step, live (answers 3221, 3222): the QR code for the phone check-in and its review. */
+export interface LivePhonePairing {
+  candidateName: string;
+  companyName: string;
+  /** person: a person checks the ID (the test may start meanwhile); required: the test starts once it is approved. */
+  mode: 'person' | 'required';
+  /** The QR code as an image, and the same link for doing it on this computer instead. */
+  qr: string | null;
+  link: string | null;
+  /** The code's state on the phone; expired: make a new one. */
+  state: 'loading' | 'waiting' | 'opened' | 'done' | 'expired' | 'error';
+  review: 'pending' | 'cleared' | 'refused' | 'retake' | null;
+  onNewCode: () => void;
+  making?: boolean;
+  /** Go on to the start (absent while the test still waits for the check). */
+  onContinue?: () => void;
+  error?: string | null;
+}
+
+function LivePhonePairingScreen({ live }: { live: LivePhonePairing }) {
+  const go = live.onContinue && (
+    <div className="yx-prc-row">
+      <Button variant="primary" onClick={live.onContinue}>
+        Continue
+      </Button>
+    </div>
+  );
+  return (
+    <CandidateFrame page="My tests" user={live.candidateName} company={live.companyName}>
+      <Title>Check your identity</Title>
+      {live.error && <InlineAlert tone="danger" title={live.error} />}
+      {live.review === 'cleared' ? (
+        <div className="yx-prc-stack">
+          <InlineAlert tone="success" title="Your ID check is approved">
+            You can start the test. Put your phone away.
+          </InlineAlert>
+          {go}
+        </div>
+      ) : live.review === 'refused' ? (
+        <InlineAlert tone="danger" title="Your ID check was refused">
+          Contact the person who invited you.
+        </InlineAlert>
+      ) : live.review === 'pending' || live.state === 'done' ? (
+        <div className="yx-prc-stack">
+          <InlineAlert tone="info" title="A person is checking your ID">
+            {live.mode === 'required'
+              ? 'The test starts once they approve it. This page updates by itself; keep it open.'
+              : 'You can start the test while they check. Put your phone away.'}
+          </InlineAlert>
+          {go}
+        </div>
+      ) : (
+        <div className="yx-prc-split">
+          {live.qr ? <QrPlaceholder seed="live" src={live.qr} label="Scan with your phone camera. The code works once, for this test only." /> : <p className="yx-prc-p">{live.state === 'loading' ? 'Making your code…' : ''}</p>}
+          <Card title="Check in with your phone">
+            <div className="yx-prc-stack">
+              {live.review === 'retake' && (
+                <InlineAlert tone="warning" title="Please take the photos again">
+                  The reviewer could not check them. Scan the new code.
+                </InlineAlert>
+              )}
+              <ol className="yx-prc-list">
+                <li>Scan the code with your phone. No app is needed.</li>
+                <li>Take a selfie, both sides of your photo ID and 4 room photos.</li>
+                <li>Then put the phone away.</li>
+              </ol>
+              <p className="yx-prc-small">Aadhaar card: cover the first 8 digits before the photo. We never keep the photo of your ID.</p>
+              <div className="yx-prc-row">
+                <p className="yx-prc-row yx-prc-small" role="status" aria-live="polite">
+                  <Icon icon={Smartphone} />{' '}
+                  {live.state === 'opened' ? 'Your phone is taking the photos…' : live.state === 'expired' ? 'The code expired. Make a new one.' : live.state === 'error' ? 'We could not make a code.' : 'Waiting for your phone…'}
+                </p>
+                {(live.state === 'expired' || live.state === 'error' || live.state === 'opened') && (
+                  <Button size="sm" loading={live.making} onClick={live.onNewCode}>
+                    New code
+                  </Button>
+                )}
+              </div>
+              <div className="yx-prc-row">
+                {live.link && (
+                  <a className="yx-prc-small" href={live.link} target="_blank" rel="noopener noreferrer">
+                    No phone? Use this computer's camera
+                  </a>
+                )}
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
+    </CandidateFrame>
+  );
+}
+
+/** Answer 3221: the phone's side of the check-in, in the phone's browser (no app, no sign-in). */
+export type PhoneCheckInStep = 'selfie' | 'id_front' | 'id_back' | 'room';
+export interface LivePhoneCheckIn {
+  /** Known once the code is open. */
+  candidateName?: string;
+  companyName?: string;
+  /** opening: reading the code; invalid: used, expired or replaced (say so); done: put the phone away. */
+  state: 'opening' | 'invalid' | 'ready' | 'done' | 'error';
+  message?: string | null;
+  step: PhoneCheckInStep;
+  /** Room photos taken so far, of 4. */
+  room: number;
+  /** The page's live camera (a <video>), and what to do now or why the last photo was not kept (blurry). */
+  camera: ReactNode;
+  hint: string;
+  busy: boolean;
+  onCapture: () => void;
+  onFinish: () => void;
+  /** All photos are taken: Finish sends them. */
+  complete: boolean;
+}
+
+const PHONE_STEPS: { id: PhoneCheckInStep; label: string }[] = [
+  { id: 'selfie', label: 'Selfie' },
+  { id: 'id_front', label: 'ID front' },
+  { id: 'id_back', label: 'ID back' },
+  { id: 'room', label: 'Room, 4 photos' },
+];
+const PHONE_SHOT: Record<PhoneCheckInStep, string> = { selfie: 'Take selfie', id_front: 'Take photo of ID front', id_back: 'Take photo of ID back', room: 'Take room photo' };
+
+export function PhoneCheckInScreen({ live }: { live: LivePhoneCheckIn }) {
+  const idx = PHONE_STEPS.findIndex((s) => s.id === live.step);
+  return (
+    <CandidateFrame page="My tests" user={live.candidateName ?? ''} company={live.companyName ?? ''}>
+      <Title>Phone check-in</Title>
+      {live.state === 'opening' ? (
+        <p className="yx-prc-p" role="status">
+          Opening your check-in…
+        </p>
+      ) : live.state === 'invalid' || live.state === 'error' ? (
+        <InlineAlert tone={live.state === 'invalid' ? 'warning' : 'danger'} title={live.message ?? 'Something went wrong. Scan the code on your laptop again.'} />
+      ) : live.state === 'done' ? (
+        <div className="yx-prc-stack">
+          <Heading level={2}>Done. Put your phone away now.</Heading>
+          <p className="yx-prc-p">Go back to your laptop. Keep the phone out of reach during the test.</p>
+        </div>
+      ) : (
+        <div className="yx-prc-stack">
+          <p className="yx-prc-small" aria-label="Steps">
+            Step {idx + 1} of 4: <strong>{PHONE_STEPS[idx]!.label}</strong>
+            {live.step === 'room' && ` (${live.room} of 4)`}
+          </p>
+          {(live.step === 'id_front' || live.step === 'id_back') && (
+            <InlineAlert tone="info" title="Aadhaar card? Cover the first 8 digits first.">
+              PAN, passport, driving licence or voter ID also work. The ID photo is deleted once checked.
+            </InlineAlert>
+          )}
+          <figure className="yx-prc-selfie">{live.camera}</figure>
+          <p className="yx-prc-p" aria-live="polite">
+            {live.hint}
+          </p>
+          <div className="yx-prc-row">
+            {live.complete ? (
+              <Button variant="primary" loading={live.busy} onClick={live.onFinish}>
+                Finish
+              </Button>
+            ) : (
+              <Button variant="primary" loading={live.busy} onClick={live.onCapture}>
+                {PHONE_SHOT[live.step]}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </CandidateFrame>
+  );
+}
+
+export function IdentityCheckScreen({ step = 'id', live, pairing }: { step?: IdStep; live?: LiveSelfie; pairing?: LivePhonePairing }) {
+  // PRC-25; with `live`, the selfie step on the candidate's own camera (answer 2201); with `pairing`, the phone
+  // check-in's QR code and its review (answers 3221, 3222).
+  if (pairing) return <LivePhonePairingScreen live={pairing} />;
   if (live) return <LiveSelfieScreen live={live} />;
   const base = step === 'id-blurry' ? 'id' : step === 'liveness-fail' || step === 'manual' ? 'selfie' : step;
   const idx = ID_STEPS.findIndex((s) => s.id === base);
@@ -934,13 +1231,20 @@ export interface LiveRunnerPause {
   error?: string | null;
 }
 
+/** "Your camera and screen recording have stopped. ", naming only what this test turned on; empty when nothing was. */
+export function stoppedSentence(w: Watched | undefined): string {
+  const parts = w ? [w.camera ? 'camera' : null, w.screen ? 'screen recording' : null, w.activity ? 'activity monitoring' : null].filter((x): x is string => x !== null) : [];
+  if (!parts.length) return '';
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+  return `Your ${list} ${parts.length > 1 ? 'have' : 'has'} stopped. `;
+}
+
 export interface LiveRunner {
   testName: string;
   candidateName: string;
   logo?: ReactNode;
-  proctored: boolean;
-  /** What is watched, shown under the bar ("Camera on · Screen shared"). */
-  proctoringNote?: string;
+  /** What this test turns on: the header names only those, and the submitted page names only what stopped. */
+  watched?: Watched;
   seconds: number;
   /** running; on the candidate's break; paused by the proctor or a check; submitted. */
   status: 'running' | 'break' | 'paused' | 'submitted';
@@ -1239,7 +1543,7 @@ function LiveTestRunnerScreen({ live }: { live: LiveRunner }) {
       <div className="yx-prc-fullscreen">
         <Heading level={1}>Test submitted</Heading>
         <p className="yx-prc-p">
-          We received your answers{live.submittedAt ? ` at ${live.submittedAt}` : ''}. {live.proctored ? 'Your camera and screen recording have stopped. ' : ''}You can close this window.
+          We received your answers{live.submittedAt ? ` at ${live.submittedAt}` : ''}. {stoppedSentence(live.watched)}You can close this window.
         </p>
         {live.resultNote && <div className="yx-prc-muted">{live.resultNote}</div>}
         {live.survey && <SurveyCard survey={live.survey} />}
@@ -1374,7 +1678,7 @@ function LiveTestRunnerScreen({ live }: { live: LiveRunner }) {
         onNavigate={live.onNavigate}
         onFinish={live.onFinish}
         logo={live.logo}
-        proctored={live.proctored}
+        proctoring={live.watched}
         onReview={(which) => {
           const first = live.questions.findIndex((x) => (which === 'review' ? x.markedForReview : !x.answered));
           if (first < 0) return;
@@ -1414,7 +1718,6 @@ function LiveTestRunnerScreen({ live }: { live: LiveRunner }) {
               )}
             </div>
           </div>
-          {live.proctoringNote && <p className="yx-prc-row yx-prc-small yx-prc-muted">{live.proctoringNote}</p>}
           {error && <InlineAlert tone="danger" title="That did not work">{error}</InlineAlert>}
           {live.notice && (
             <InlineAlert tone="warning" title={live.notice.title} actions={<Button size="sm" loading={live.notice.busy} onClick={live.notice.onAction}>{live.notice.actionLabel}</Button>}>
@@ -1615,7 +1918,7 @@ export function TestRunnerScreen({ view = 'mcq', conn = 'online', live }: { view
         onNavigate={setCurrent}
         onFinish={() => {}}
         logo={<strong>{COMPANY.shortName}</strong>}
-        proctored
+        proctoring={{ camera: true, screen: true, activity: true }}
         defaultFinishOpen={view === 'finish' || view === 'choice-finish'}
         onReview={() => {}}
         finishNote={choice ? choiceNote(placeSections(CHOICE_SECTIONS, sampleQuestions.map((x) => x.answered))) : undefined}

@@ -150,7 +150,7 @@ export function PersonHistoryScreen({ state, onRetry, people, personId, onPickPe
   ];
   return (
     <div className="yx-auth__page">
-      <PageHeader breadcrumbs={<Breadcrumbs items={[{ label: 'People' }, { label: 'Job history' }]} />} title="Job history" description="What was true on any date, what is scheduled, and every correction." />
+      <PageHeader breadcrumbs={<Breadcrumbs items={[{ label: 'People', href: '/yx/people/directory' }, { label: 'Job history' }]} />} title="Job history" description="What was true on any date, what is scheduled, and every correction." />
       {state === 'loading' && <Skeleton height={240} />}
       {state === 'error' && <ErrorState title="We couldn't load the people you can see." description="Nothing has changed. Try again in a moment." onRetry={onRetry} />}
       {state === 'no-access' && <NoAccessState grantedBy="HR" what="job history" />}

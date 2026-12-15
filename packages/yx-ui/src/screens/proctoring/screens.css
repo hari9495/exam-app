@@ -5,22 +5,32 @@
 .yx-prc-row[data-between] { justify-content: space-between; }
 .yx-prc-split { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--yx-space-16) * 5.5); gap: var(--yx-space-6); align-items: start; }
 .yx-prc-split[data-wide-aside] { grid-template-columns: minmax(0, 1fr) calc(var(--yx-space-16) * 7); }
+/* The live Metric explorer: a narrow definition aside, so the figures' table keeps table rows at 1278 x 635. */
+.yx-prc-split[data-narrow-aside] { grid-template-columns: minmax(0, 1fr) calc(var(--yx-space-16) * 4.375); }
 .yx-prc-facets { display: grid; grid-template-columns: calc(var(--yx-space-16) * 4) minmax(0, 1fr); gap: var(--yx-space-6); align-items: start; }
 .yx-prc-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--yx-space-4); }
 .yx-prc-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--yx-space-4); }
 .yx-prc-grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--yx-space-4); }
+.yx-prc-chips { list-style: none; margin: 0; padding: 0; }
+/* A toolbar of fields: rows closer together (the report builder's settings). */
+.yx-prc-grid4[data-dense] { row-gap: var(--yx-space-2); }
+/* A grid cell two columns wide (the report builder's Show as and Columns). */
+.yx-prc-span2 { grid-column: span 2; }
 .yx-prc-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--yx-space-16) * 3.5)), 1fr)); gap: var(--yx-space-3); }
 @media (max-width: 1100px) {
   .yx-prc-split, .yx-prc-split[data-wide-aside], .yx-prc-facets { grid-template-columns: minmax(0, 1fr); }
   .yx-prc-grid3, .yx-prc-grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 640px) { .yx-prc-grid2, .yx-prc-grid3, .yx-prc-grid4 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .yx-prc-grid2, .yx-prc-grid3, .yx-prc-grid4 { grid-template-columns: minmax(0, 1fr); } .yx-prc-span2 { grid-column: auto; } }
 
 .yx-prc-muted { color: var(--yx-color-text-secondary); margin: 0; }
 .yx-prc-small { font-size: var(--yx-text-sm); }
 .yx-prc-mono { font-family: var(--yx-font-mono); font-variant-numeric: tabular-nums; }
 .yx-prc-p { margin: 0; }
 .yx-prc-list { margin: 0; padding-left: var(--yx-space-5); display: flex; flex-direction: column; gap: var(--yx-space-1); }
+/* Report builder part 3: who gets what from a schedule, one line per recipient. */
+.yx-prc-gets { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--yx-space-2); max-height: 160px; overflow-y: auto; }
+.yx-prc-gets li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--yx-space-2); }
 .yx-prc-plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .yx-prc-plain > li { padding: var(--yx-space-2) 0; border-bottom: var(--yx-border-width) solid var(--yx-color-border); display: flex; flex-wrap: wrap; align-items: center; gap: var(--yx-space-2); justify-content: space-between; }
 .yx-prc-plain > li:last-child { border-bottom: 0; }
@@ -53,10 +63,13 @@
 .yx-prc-cell select { font: inherit; min-height: var(--yx-control-sm); border: var(--yx-border-width) solid var(--yx-input-border); border-radius: var(--yx-radius-control); background: var(--yx-input-bg); color: var(--yx-color-text); }
 
 /* Slot calendar */
+/* Part 5: a picker in a page header keeps its own width instead of stretching the header. */
+.yx-prc-pick { width: calc(var(--yx-space-16) * 3.5); max-width: 100%; }
 .yx-prc-slots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--yx-space-2); }
 .yx-prc-slots__day { display: flex; flex-direction: column; gap: var(--yx-space-2); min-width: 0; }
 .yx-prc-slots__day h3 { margin: 0; font-size: var(--yx-text-sm); font-weight: var(--yx-weight-semibold); padding-bottom: var(--yx-space-1); border-bottom: var(--yx-border-width) solid var(--yx-color-border); }
 .yx-prc-slot { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: var(--yx-space-1); padding: var(--yx-space-2); border: var(--yx-border-width) solid var(--yx-color-border); border-radius: var(--yx-radius-control); background: var(--yx-color-bg-surface); font-size: var(--yx-text-sm); }
+.yx-prc-slot > span:not(.yx-prc-mono) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .yx-prc-slot:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: 2px; }
 .yx-prc-slot[data-state="full"] { background: var(--yx-color-bg-subtle); }
 .yx-prc-slot[aria-pressed="true"] { border-color: var(--yx-color-action-primary); box-shadow: inset 0 0 0 1px var(--yx-color-action-primary); }
@@ -133,3 +146,24 @@
 
 /* AS-6 (answer 2237): the company privacy notice keeps its own line breaks. */
 .yx-prc-notice-text { white-space: pre-wrap; }
+/* W-020: a company notice keeps its own line breaks. */
+.yx-prc-prewrap { white-space: pre-line; }
+
+/* W-020 follow-up (W-022 item 1: Ready to start too): the consent fits a laptop (1278 x 635) with no page scroll. The heading and Agree / Say no stay in
+   view; the notice (what runs, how long it is kept) scrolls on its own, and the choices column only if it must.
+   Below 1101 px wide or 560 px tall the columns stack and the page scrolls as usual (phones). */
+/* Leftover (a): the practice hint sits beside its button, so the camera-on aside fits a laptop; it wraps when narrow. */
+.yx-prc-ready__practice > p { flex: 1 1 10rem; margin: 0; }
+:is(.yx-prc-consent, .yx-prc-ready) { display: flex; flex-direction: column; gap: var(--yx-space-6); min-width: 0; }
+@media (min-width: 1101px) and (min-height: 560px) {
+  .yx-portal:has(:is(.yx-prc-consent, .yx-prc-ready)) { height: 100vh; min-height: 0; }
+  .yx-portal:has(:is(.yx-prc-consent, .yx-prc-ready)) .yx-portal__body { min-height: 0; overflow: hidden; gap: var(--yx-space-4); padding-top: var(--yx-space-4); padding-bottom: var(--yx-space-4); }
+  .yx-portal__body > :is(.yx-prc-consent, .yx-prc-ready) { flex: 1 1 auto; min-height: 0; gap: var(--yx-space-4); }
+  :is(.yx-prc-consent, .yx-prc-ready) > * { flex-shrink: 0; }
+  :is(.yx-prc-consent, .yx-prc-ready) > .yx-prc-split { flex: 0 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .yx-prc-consent__text, :is(.yx-prc-consent, .yx-prc-ready) > .yx-prc-split > :is(aside, section) { min-height: 0; overflow: auto; }
+  /* Leftover (a): with the camera on, the aside holds the frame, Start and the practice test without scrolling. */
+  .yx-prc-ready > .yx-prc-split > aside > * { flex-shrink: 0; }
+  .yx-prc-ready .yx-cam[data-size="md"] { max-width: calc(var(--yx-space-16) * 4); }
+  :is(.yx-prc-consent__text, .yx-prc-ready > .yx-prc-split > section):focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: var(--yx-focus-width); }
+}

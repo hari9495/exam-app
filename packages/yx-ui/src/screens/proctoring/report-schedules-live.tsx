@@ -1,7 +1,7 @@
 // G4 (answers 2690-2692): ANL-08 Schedules and exports with real records. The designed SchedulesScreen (analytics.tsx)
 // renders this when given `library`: schedules of report-library reports (each recipient's own copy; confidential ones
 // are a link, never an attachment) and the export log for its key holders.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, Plus } from 'lucide-react';
 import { Button } from '../../components/button';
 import { Badge } from '../../components/display';
@@ -26,6 +26,12 @@ export interface LiveScheduleRow {
   nextRunAt: string;
   lastRunAt: string | null;
   lastResult: string | null;
+}
+export interface SchedulePreviewRow {
+  id: string;
+  name: string;
+  gets: 'attachment' | 'link' | 'nothing';
+  why: string;
 }
 export interface LiveExportRow {
   id: string;
@@ -54,6 +60,8 @@ export interface LiveReportSchedules {
   people: { id: string; name: string }[];
   onCreate: (input: { reportId: string; frequency: ScheduleFrequency; recipientIds: string[] }) => Promise<unknown>;
   onEnd: (id: string) => Promise<unknown>;
+  /** Report builder part 3: per recipient, the attachment, a link or nothing, and why (shown before saving). */
+  onPreview?: (input: { reportId: string; recipientIds: string[] }) => Promise<{ recipients: SchedulePreviewRow[] }>;
   /** Only for holders of the export-log key. */
   exportLog?: { rows: LiveExportRow[]; onDownload: () => Promise<unknown> } | null;
   /** T2-G 46: the import log next to it, for the same key holders. */
@@ -197,6 +205,20 @@ function ScheduleDialog({ live, onClose }: { live: LiveReportSchedules; onClose:
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const chosen = live.reports.find((r) => r.id === report);
+  const [preview, setPreview] = useState<SchedulePreviewRow[] | null>(null);
+  const whoKey = who.join(',');
+  useEffect(() => {
+    setPreview(null);
+    if (!report || !who.length || !live.onPreview) return;
+    let gone = false;
+    live.onPreview({ reportId: report, recipientIds: who }).then(
+      (r) => !gone && setPreview(r.recipients),
+      () => !gone && setPreview(null),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [report, whoKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     setTried(true);
     if (!report || !who.length) return;
@@ -237,6 +259,18 @@ function ScheduleDialog({ live, onClose }: { live: LiveReportSchedules; onClose:
         <FormField label="Recipients" required helper="Only people who may open this report; anyone who loses it stops getting it." error={tried && !who.length ? 'Choose at least one person.' : null}>
           <MultiSelect value={who} onChange={setWho} options={live.people.map((p) => ({ value: p.id, label: p.name }))} />
         </FormField>
+        {preview && (
+          <section aria-label="Who gets what" className="yx-prc-stack" data-gap="sm">
+            <strong>Who gets what</strong>
+            <ul className="yx-prc-gets">
+              {preview.map((p) => (
+                <li key={p.id}>
+                  <span>{p.name}</span> <Badge tone={p.gets === 'attachment' ? 'success' : p.gets === 'link' ? 'info' : 'warning'}>{p.gets === 'attachment' ? 'CSV attached' : p.gets === 'link' ? 'Link to sign in' : 'Nothing'}</Badge> <span className="yx-prc-small">{p.why}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {chosen && (
           <InlineAlert tone="info">
             {chosen.sensitivity === 'Confidential' ? (

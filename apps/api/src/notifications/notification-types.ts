@@ -1,5 +1,9 @@
 export type NotificationGroup = 'mentions' | 'assignments' | 'approvals' | 'reminders';
-export interface NotificationTypeDef { type: string; group: NotificationGroup; label: string; }
+/**
+ * YX-NTF-05: `mandatory` kinds can't be switched off by the person (email and push go regardless of their choices).
+ * YX-NTF-06: `urgent` kinds go at once and ignore quiet hours (APX-A "U"). OTP codes never go through here.
+ */
+export interface NotificationTypeDef { type: string; group: NotificationGroup; label: string; mandatory?: true; urgent?: true; }
 
 export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   { type: 'mention', group: 'mentions', label: 'You are @mentioned in feedback' },
@@ -45,22 +49,22 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   { type: 'engage.kudos.received', group: 'mentions', label: 'A colleague thanked you with kudos' },
   { type: 'engage.moderation.outcome', group: 'mentions', label: 'A moderator approved, hid or removed your post, or wrote to you' },
   { type: 'engage.announcement.reminder', group: 'reminders', label: 'An announcement is waiting for you to acknowledge it' },
-  { type: 'helpdesk.policy.to_acknowledge', group: 'reminders', label: 'A company policy is waiting for you to acknowledge it' },
+  { type: 'helpdesk.policy.to_acknowledge', group: 'reminders', label: 'A company policy is waiting for you to acknowledge it', mandatory: true },
   { type: 'helpdesk.policy.overdue_report', group: 'reminders', label: 'Someone in your team is overdue acknowledging a policy' },
   { type: 'helpdesk.policy.to_publish', group: 'approvals', label: 'A policy version is waiting for you to publish it' },
   { type: 'helpdesk.policy.decided', group: 'approvals', label: 'A policy version you wrote was published or sent back' },
   // HLP-06 speak-up.
-  { type: 'helpdesk.speakup.received', group: 'assignments', label: 'A speak-up report was routed to you' },
+  { type: 'helpdesk.speakup.received', group: 'assignments', label: 'A speak-up report was routed to you', mandatory: true },
   { type: 'engage.moderation.routed', group: 'assignments', label: 'A feed moderator asks HR to look at someone' },
   { type: 'people.company_doc.expiring', group: 'reminders', label: 'A company document expires soon' },
   { type: 'helpdesk.ic.term_ending', group: 'reminders', label: 'An Internal Committee member\'s term ends within 30 days' },
   // HLP-07/08/09 cases.
-  { type: 'helpdesk.case.update', group: 'assignments', label: 'There is an update on a case you are part of' },
-  { type: 'helpdesk.case.task', group: 'assignments', label: 'A case needs you to carry out an action (interim relief)' },
+  { type: 'helpdesk.case.update', group: 'assignments', label: 'There is an update on a case you are part of', mandatory: true },
+  { type: 'helpdesk.case.task', group: 'assignments', label: 'A case needs you to carry out an action (interim relief)', mandatory: true },
   // HLP-08 founder answer 73: a manager's misconduct report is waiting for HR in scope.
   { type: 'helpdesk.case.misconduct_reported', group: 'assignments', label: 'A manager reported misconduct by someone in your HR scope' },
   // HLP-12 accident cases.
-  { type: 'helpdesk.accident.reported', group: 'assignments', label: 'A workplace accident was reported to the safety team' },
+  { type: 'helpdesk.accident.reported', group: 'assignments', label: 'A workplace accident was reported to the safety team', mandatory: true, urgent: true },
   { type: 'helpdesk.accident.update', group: 'assignments', label: 'An accident case needs you (you handle it, or injury leave was recorded for your team)' },
   { type: 'helpdesk.accident.contractor_late', group: 'reminders', label: 'A contractor has not filed the ESIC accident report of a contract worker' },
   // HLP-13 collective disputes.
@@ -195,9 +199,21 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   // Settings (answers 1522, 1523): a payroll setting change waits for you; your change was decided or lapsed.
   { type: 'settings.change.waiting', group: 'approvals', label: 'A payroll setting change waits for a second person' },
   { type: 'settings.change.decided', group: 'approvals', label: 'Your payroll setting change was approved, rejected or lapsed' },
-  { type: 'visitor.walkin.approval.host', group: 'approvals', label: 'A walk-in visitor is asking for you at reception' },
+  // Answer check 3106: a scheduled report skipped a recipient with no work email.
+  { type: 'library.report.recipient_skipped', group: 'reminders', label: 'Your scheduled report was not sent to someone (no work email, or they no longer open it)' },
+  { type: 'library.report.schedule_paused', group: 'reminders', label: 'Your scheduled report is paused: you no longer open it' },
+  // Report builder part 4: a Confidential calculated metric waits for a second person; the maker hears the outcome.
+  { type: 'analytics.metric.approval', group: 'approvals', label: 'A Confidential calculated metric waits for a second person to publish it' },
+  { type: 'analytics.metric.decided', group: 'approvals', label: 'Your calculated metric change was approved or turned down' },
+  { type: 'visitor.walkin.approval.host', group: 'approvals', label: 'A walk-in visitor is asking for you at reception', urgent: true },
+  // YX-SEC-25: a new bank account was let into pay early after a returned payment (APX-A: mandatory, urgent).
+  { type: 'security.bank_change.applied', group: 'reminders', label: 'Your new bank account will be used for pay now (after a payment came back)', mandatory: true, urgent: true },
   // T2-G 45 (answer 2744): the scheduled company data export could not be sent to the company's storage.
   { type: 'account.export.failed', group: 'reminders', label: 'The scheduled data export to your storage did not go through' },
 ];
 
 export const NOTIFICATION_TYPE_BY_KEY = new Map(NOTIFICATION_TYPES.map((t) => [t.type, t]));
+/** YX-NTF-05 */
+export const isMandatory = (type: string) => NOTIFICATION_TYPE_BY_KEY.get(type)?.mandatory === true;
+/** YX-NTF-06 */
+export const isUrgent = (type: string) => NOTIFICATION_TYPE_BY_KEY.get(type)?.urgent === true;

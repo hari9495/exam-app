@@ -82,6 +82,11 @@ export class AssistantService {
     @Optional() @Inject(ASK_CLIENT) private readonly client: AskClient | null,
   ) {}
 
+  /** Switched on: the YukthiX model key is set (the merged Ask YukthiX window routes how-to questions here). */
+  get on(): boolean {
+    return Boolean(this.client);
+  }
+
   /** A platform setting (its default when not set), read in the platform context. */
   async setting(key: AskSettingKey): Promise<number> {
     const v = Number((await this.tenantPrisma.forTenant(PLATFORM, (tx) => tx.platformSetting.findUnique({ where: { key } })))?.value);

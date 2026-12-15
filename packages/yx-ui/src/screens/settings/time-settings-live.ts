@@ -46,7 +46,7 @@ export interface TimeSettingsData {
  * `list` (answer 2123): a comma-list setting shown as a table, one row a value (the first column), with the drawn column
  * names; the page saves the rows back as the comma list (timeSettingsListChanges).
  */
-type Place = { section: string; key: string; synonyms?: string[]; list?: { columns: string[]; addLabel: string; helper?: string } };
+type Place = { section: string; key: string; synonyms?: string[]; list?: { columns: string[]; addLabel: string; helper?: string }; /** A warning shown while the setting has this value (answer 3233). */ warn?: Record<string, string> };
 /** Drawn page → the settings on it, in the drawn section they belong to (a section not drawn is added after). */
 export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] }> = {
   '3.2': {
@@ -89,6 +89,7 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Attendance', key: 'attendance.mode', synonyms: ['attendance mode'] },
       { section: 'Attendance', key: 'attendance.missing_punch_effect', synonyms: ['missing punch'] },
       { section: 'Attendance', key: 'attendance.factories_act', synonyms: ['factories act'] },
+      { section: 'Attendance', key: 'attendance.rollcall_hours', synonyms: ['roll-call', 'fire', 'evacuation', 'on site'] },
     ],
   },
   '3.4': { links: [], settings: [{ section: 'Location defaults', key: 'roster.min_weekly_offs', synonyms: ['weekly holiday', 'day off'] }] },
@@ -96,6 +97,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
     links: [],
     settings: [
       { section: 'Late penalty', key: 'attendance.late_mark_penalty', synonyms: ['late coming', 'late marks'] },
+      // Answer 3251: leave first by default, pay only when HR chooses.
+      { section: 'Late penalty', key: 'attendance.late_penalty_takes', synonyms: ['late penalty leave', 'deduct leave'] },
       // Batch C item 16: the Short hours and Breaks reports.
       { section: 'Short hours and breaks', key: 'attendance.short_hours.band1', synonyms: ['short hours', 'negligence', 'under hours'] },
       { section: 'Short hours and breaks', key: 'attendance.short_hours.band2' },
@@ -117,9 +120,23 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
   '3.6': {
     links: ['leave.type_editor', 'leave.year_end_wizard'],
     settings: [
+      // Answer 3233: the earned-leave law; the old Factories Act rule shows a warning.
+      { section: 'Leave law', key: 'leave.earned_law', synonyms: ['osh code', 'factories act', 'earned leave law', '180 days', '240 days'], warn: { factories: 'The Factories Act 1948 was replaced by the OSH Code 2020 on 21 Nov 2025. The 240-day rule may not meet current law: under the OSH Code, 180 days worked earns leave and refused leave carries forward.' } },
       { section: 'Request rules', key: 'leave.notice_days.default', synonyms: ['notice', 'apply ahead'] },
       { section: 'Request rules', key: 'leave.on_behalf.approval' },
       { section: 'Request rules', key: 'leave.send_back' },
+      // Answers 3254 and 3259.
+      { section: 'Request rules', key: 'leave.backdated_days', synonyms: ['backdated', 'past leave', 'apply back'] },
+      { section: 'Request rules', key: 'leave.approve_from_email', synonyms: ['email approval', 'approve by email'] },
+      // Answers 3256 and 3252.
+      { section: 'Crediting and absence', key: 'leave.joiner_cutoff_day', synonyms: ['joiner', 'new joiner', 'pro-rata', 'pro rata'] },
+      { section: 'Crediting and absence', key: 'leave.absent_to_leave', synonyms: ['absent', 'loss of pay', 'lop', 'auto deduct'] },
+      { section: 'Crediting and absence', key: 'leave.deduct_order', synonyms: ['deduct order'] },
+      // Answer 3299 (a): off by default; a report and a warning, never a penalty.
+      { section: 'Absence score', key: 'leave.bradford', synonyms: ['bradford', 'absence score', 'absenteeism'] },
+      { section: 'Absence score', key: 'leave.bradford.warn_at', synonyms: ['bradford'] },
+      // Answer 3311 (2).
+      { section: 'Absence score', key: 'leave.bradford.period_days', synonyms: ['bradford', 'absence period'] },
       // Tier 3 item 88: the team's average beside one's own on My attendance and My leave.
       { section: 'What people see', key: 'leave.team_compare', synonyms: ['team average', 'me vs team', 'compare'] },
       { section: 'Year end', key: 'leave.encashment.window', synonyms: ['encashment', 'cash in'] },
@@ -381,7 +398,15 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Question bank', key: 'asmt.packs', synonyms: ['question library', 'starter packs'] },
       { section: 'Question bank', key: 'asmt.item_stats.provisional_answers', synonyms: ['item analysis'] },
       { section: 'Test defaults', key: 'asmt.high_stakes', synonyms: ['approver', 'big test'] },
+      // Answer 3219: whether a test added to a drive is listed on the public walk-in page straight away.
+      { section: 'Delivery defaults', key: 'asmt.walkin_auto_list', synonyms: ['walk-in', 'drive', 'public page', 'listed'] },
       { section: 'Proctoring', key: 'asmt.proctor_mode', synonyms: ['proctoring', 'invigilation'] },
+      // W-022b: who may excuse one candidate from proctoring in the live console.
+      { section: 'Proctoring', key: 'asmt.bypass_who', synonyms: ['bypass proctoring', 'excuse', 'unblock'] },
+      // Answer 3221: the phone check-in's ID check for tests that do not choose their own.
+      { section: 'Proctoring', key: 'asmt.id_check', synonyms: ['id check', 'id verification', 'phone check-in', 'aadhaar'] },
+      // Proctoring part 6: how many candidates one of the company's proctors watches in an online slot.
+      { section: 'Proctoring', key: 'asmt.proctor_ratio', synonyms: ['proctor ratio', 'proctors needed', 'proctor planner'] },
       // AS-5 (answer 2012): how long a candidate may appeal an integrity decision.
       { section: 'Results & retention', key: 'asmt.appeal_days', synonyms: ['appeal', 'integrity appeal'] },
       { section: 'Results & retention', key: 'asmt.retention', synonyms: ['recording retention', 'delete recordings', 'dpdp'] },
@@ -437,16 +462,24 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
   },
   // Settings S-7 (answers 1321, 1561, 1564): the settings that were on Company rules and Access and privacy.
   '2.2': {
-    links: [],
+    links: ['privacy.dsar.requests'],
     settings: [
       { section: 'Manager access', key: 'access.manager.view_scope', synonyms: ['manager sees'] },
       { section: 'Team pay access', key: 'pay_access.days', synonyms: ['team pay'] },
       { section: 'Team pay access', key: 'pay_access.scope' },
+      // Report builder part 1 (answer 3074): metrics hide groups smaller than this (5, a company may raise it).
+      { section: 'Transparency and analytics', key: 'analytics.min_group', synonyms: ['minimum group', 'suppression', 'anonymity', 'small groups'] },
       { section: 'Privacy', key: 'privacy.who_accessed', synonyms: ['who looked'] },
       { section: 'Privacy', key: 'privacy.retention.internal_years', synonyms: ['retention'] },
       { section: 'Privacy', key: 'privacy.retention.personal_years' },
       { section: 'Privacy', key: 'privacy.retention.special_years' },
       { section: 'Privacy', key: 'privacy.erasure.enabled', synonyms: ['erasure', 'delete special data'] },
+      // DSAR part 1 (answers 3164-3173): off until the System Admin switches it on; the clock starts at identity.
+      { section: 'Data requests', key: 'privacy.dsar.enabled', synonyms: ['DSAR', 'data subject request', 'right to access'] },
+      { section: 'Data requests', key: 'privacy.dsar.due_days', synonyms: ['DSAR due', 'response time'] },
+      { section: 'Data requests', key: 'privacy.dsar.grievance_days', synonyms: ['grievance', 'complaint'] },
+      { section: 'Data requests', key: 'privacy.dsar.officer_contact', synonyms: ['privacy officer', 'grievance officer', 'DPO'] },
+      { section: 'Data requests', key: 'privacy.dsar.processing_summary', synonyms: ['how we use your data', 'processing'] },
       { section: 'Home page', key: 'home.personalise_roles', synonyms: ['edit home', 'customise home', 'widgets'] },
       { section: 'Home page', key: 'home.pay_on_employee_home', synonyms: ['net pay on home'] },
     ],
@@ -513,6 +546,8 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Audit log', key: 'audit.retention_years', synonyms: ['audit trail'] },
       // S-7: the Not found references (who asked for which address), from Access and privacy.
       { section: 'Not found references', key: 'help.not_found.keep_days', synonyms: ['not found'] },
+      // W-013 F-2: ended sessions and the sign-in log; never under a year.
+      { section: 'Sign-in history', key: 'auth.sign_in_history.keep_days', synonyms: ['sign-in history', 'login history', 'sessions'] },
     ],
   },
 };
@@ -567,6 +602,7 @@ export function timeSettingsPage(design: SettingsPageDef, data: TimeSettingsData
       ...(d.dated ? { helper: 'A change applies from today. Earlier days keep the value they had.' } : {}),
     };
     const labels = Object.fromEntries(d.values.map((o) => [o, d.labels?.[o] ?? pretty(p.key, o)]));
+    if (p.warn?.[value]) Object.assign(base, { warning: p.warn[value], starter: false });
     // S-7 (answer 1484): the values of its own below the company, and where one may be set, on this page.
     const conv = (v: string): SettingValue => (isToggle(d) ? v === truthy(d) : d.multi ? (v ? v.split(',') : []) : v);
     const own = data.byScope?.[p.key];

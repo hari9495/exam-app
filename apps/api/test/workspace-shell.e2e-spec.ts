@@ -167,7 +167,7 @@ describe('Workspace search and counts (design shell step 1; P02 §4.3, YX-SEC-05
 
   it('people: someone with no employee record and no HR key gets no people at all', async () => {
     const out = await search('outsiderA', WORD);
-    expect(out).toEqual({ people: [], requests: [], candidates: [], tickets: [] });
+    expect(out).toEqual({ people: [], requests: [], candidates: [], tickets: [], records: [] });
   });
 
   it('requests: only those the person asked for, raised, or holds a task on', async () => {
@@ -187,7 +187,7 @@ describe('Workspace search and counts (design shell step 1; P02 §4.3, YX-SEC-05
 
   it('rejects over-long input, ignores one-letter input, and treats LIKE wildcards literally', async () => {
     await api('arjunA', 'get', `/workspace/search?q=${'x'.repeat(101)}`).expect(400);
-    expect(await search('adminA', 'Z')).toEqual({ people: [], requests: [], candidates: [], tickets: [] });
+    expect(await search('adminA', 'Z')).toEqual({ people: [], requests: [], candidates: [], tickets: [], records: [] });
     expect((await search('adminA', '%%')).candidates).toEqual([]);
     await request(server()).get('/api/v1/workspace/search?q=ab').expect(401);
   });

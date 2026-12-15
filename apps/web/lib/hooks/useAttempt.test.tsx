@@ -107,10 +107,12 @@ describe('useStartAttempt', () => {
     }
     render(<Probe />, { wrapper });
 
-    await hook!.mutateAsync();
+    await hook!.mutateAsync(undefined);
 
     expect(calls[0].url).toContain('/attempt/start');
     expect(calls[0].body).toEqual({ consent: true });
+    await hook!.mutateAsync('f'.repeat(64));
+    expect(calls[1].body).toEqual({ consent: true, consentHash: 'f'.repeat(64) });
   });
 });
 

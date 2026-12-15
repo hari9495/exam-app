@@ -1,18 +1,13 @@
 'use client';
 
 // Public candidate survey response page. Un-authed: the per-response token in the URL IS the
-// authorization. GET renders the question set; POST submits answers. Mirrors the unsubscribe page.
+// authorization. GET renders the question set; POST submits answers. W-020 (answer 3213): the kit's SurveyLinkScreen.
 // Backend: apps/api/src/surveys/public-surveys.controller.ts.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { EMAIL_LINK_SAVE_FAILED, SurveyLinkScreen, type LiveSurveyLink, type SurveyQuestion } from '@yukthix/ui/assessments';
 import { API_BASE } from '../../../../lib/api-client';
-import { CandidateButton } from '../../components/CandidateButton';
-import { TerminalCard } from '../../components/TerminalCard';
 
-interface SurveyQuestion {
-  type: 'rating' | 'text';
-  prompt: string;
-}
 interface SurveyState {
   orgName: string;
   surveyName: string;
@@ -23,10 +18,11 @@ interface SurveyState {
 export default function SurveyResponsePage() {
   const { token } = useParams<{ token: string }>();
   const [state, setState] = useState<SurveyState | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [answers, setAnswers] = useState<(number | string | null)[]>([]);
-  const [submitting, setSubmitting] = useState(false);
+  const [invalid, setInvalid] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const sending = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -35,103 +31,38 @@ export default function SurveyResponsePage() {
         if (!res.ok) throw new Error('not ok');
         return res.json();
       })
-      .then((data: SurveyState) => {
-        if (!cancelled) {
-          setState(data);
-          setAnswers(data.questions.map(() => null));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
+      .then((data: SurveyState) => !cancelled && setState(data))
+      .catch(() => !cancelled && setInvalid(true));
     return () => {
       cancelled = true;
     };
   }, [token]);
 
-  function setAnswer(i: number, value: number | string | null) {
-    setAnswers((prev) => prev.map((a, j) => (j === i ? value : a)));
-  }
-
-  async function submit() {
-    setSubmitting(true);
+  async function submit(answers: (number | string | null)[]) {
+    if (sending.current) return; // a second click while sending sends nothing
+    sending.current = true;
+    setSaving(true);
+    setError(null);
     try {
-      const res = await fetch(`${API_BASE}/public/surveys/${token}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ answers }),
-      });
+      const res = await fetch(`${API_BASE}/public/surveys/${token}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers }) });
+      if (res.status === 409) return setDone(true); // already sent (another tab): the answers are in
+      if (res.status === 404) return setInvalid(true);
       if (!res.ok) throw new Error('not ok');
       setDone(true);
     } catch {
-      setFailed(true);
+      setError(EMAIL_LINK_SAVE_FAILED);
     } finally {
-      setSubmitting(false);
+      sending.current = false;
+      setSaving(false);
     }
   }
 
-  if (failed) {
-    return <TerminalCard tone="error" title="Invalid link" body="This survey link isn't valid." />;
-  }
-  if (!state) {
-    return <TerminalCard tone="loading" title="Loading" body="This only takes a moment." />;
-  }
-  if (done || state.status === 'submitted') {
-    return <TerminalCard tone="success" title="Thank you" body="Your feedback has been recorded. You can close this page." />;
-  }
-
-  return (
-    <div className="flex flex-1 items-start justify-center px-8 pb-32 pt-8">
-      <div className="candidate-rise w-full max-w-md rounded-lg border border-candidate-border bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_10px_28px_-18px_rgba(16,24,40,0.20)]">
-        <h1 className="font-display text-lg font-bold text-candidate-text">{state.surveyName}</h1>
-        <p className="mt-1 text-sm text-candidate-text-secondary">{state.orgName} would value your feedback. It only takes a minute.</p>
-
-        <div className="mt-5 flex flex-col gap-5">
-          {state.questions.map((q, i) => (
-            <div key={i}>
-              <label className="text-sm font-medium text-candidate-text">{q.prompt}</label>
-              {q.type === 'rating' ? (
-                <div className="mt-2 flex gap-2">
-                  {[1, 2, 3, 4, 5].map((n) => {
-                    const selected = answers[i] === n;
-                    return (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => setAnswer(i, selected ? null : n)}
-                        aria-pressed={selected}
-                        className={
-                          'h-10 w-10 rounded-lg border text-sm font-medium transition-colors ' +
-                          (selected
-                            ? 'border-candidate-primary bg-candidate-primary text-candidate-on-primary'
-                            : 'border-candidate-border bg-white text-candidate-text hover:bg-candidate-primary-light')
-                        }
-                      >
-                        {n}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <textarea
-                  value={(answers[i] as string) ?? ''}
-                  onChange={(e) => setAnswer(i, e.target.value || null)}
-                  rows={3}
-                  maxLength={5000}
-                  className="mt-2 w-full rounded-lg border border-candidate-border bg-white p-3 text-sm text-candidate-text outline-hidden focus:border-candidate-primary"
-                  placeholder="Your answer (optional)"
-                />
-              )}
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-6">
-          <CandidateButton disabled={submitting} onClick={submit}>
-            {submitting ? 'Submitting…' : 'Submit feedback'}
-          </CandidateButton>
-        </div>
-      </div>
-    </div>
-  );
+  const live: LiveSurveyLink = invalid
+    ? { state: 'invalid' }
+    : !state
+      ? { state: 'loading' }
+      : done || state.status === 'submitted'
+        ? { state: 'thanks', orgName: state.orgName }
+        : { state: 'ask', orgName: state.orgName, surveyName: state.surveyName, questions: state.questions, saving, error, onSubmit: (a) => void submit(a) };
+  return <SurveyLinkScreen live={live} />;
 }

@@ -47,7 +47,11 @@ export class TemplateSyncService implements OnApplicationBootstrap {
       tx.permissionProfile.findMany({ where: { OR: [{ templateChecked: false }, { templateKey: { not: null } }] }, select: { organizationId: true }, distinct: ['organizationId'] }),
     );
     let changed = 0;
-    for (const o of orgs) changed += await this.syncOrg(o.organizationId);
+    // Roles of a removed company stay behind (no foreign key); the company is gone, so there is nothing to bring up.
+    const live = new Set(
+      (await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) => tx.organization.findMany({ where: { id: { in: orgs.map((o) => o.organizationId) } }, select: { id: true } }))).map((o) => o.id),
+    );
+    for (const o of orgs) if (live.has(o.organizationId)) changed += await this.syncOrg(o.organizationId);
     return changed;
   }
 
@@ -56,6 +60,7 @@ export class TemplateSyncService implements OnApplicationBootstrap {
     const ctx = { organizationId, isSuperAdmin: false };
     return this.tenantPrisma.forTenant(ctx, async (tx) => {
       let changed = 0;
+      if (!(await tx.organization.findUnique({ where: { id: organizationId }, select: { id: true } }))) return 0;
       for (const p of await tx.permissionProfile.findMany({ where: { organizationId, archivedAt: null, OR: [{ templateChecked: false }, { templateKey: { not: null } }] } })) {
         let templateKey = p.templateKey;
         let templateSet = p.templateSet;

@@ -16,7 +16,7 @@ import { Checkbox, RadioGroup } from '../../components/choice';
 import { Select } from '../../components/select';
 import { Segment } from '../../components/segment';
 import { FileUpload, type UploadItem } from '../../components/upload';
-import { Card, PageHeader } from '../../components/shell';
+import { Card, FillBody, FillPage, PageHeader } from '../../components/shell';
 import { BottomSheet } from '../../components/overlay';
 import { useNarrow } from '../../components/stepper';
 import { formatDate } from '../../lib/format';
@@ -64,6 +64,8 @@ export interface LiveHelp {
   channels?: MyChannelsCardProps | null;
   /** ?new=1 opens the raise form. */
   startRaise?: boolean;
+  /** Copilot part 2 Edit: the raise form opens with the card's desk, subject and details; the person raises it. */
+  startDraft?: { deskId: string; subject: string; description: string } | null;
   /** Phone: the back arrow goes to Me. */
   onBack?: () => void;
   /** Answers 1662, 1685: the devices of the person a ticket is for, for "Which device?" on an IT desk. */
@@ -112,8 +114,8 @@ export function LiveHelpCentre({ live }: { live: LiveHelp }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kb.openNumber]);
   useEffect(() => {
-    if (live.startRaise) setRaising(true);
-  }, [live.startRaise]);
+    if (live.startRaise || live.startDraft) setRaising(true);
+  }, [live.startRaise, live.startDraft]);
   // Answer 1647: where the ticket came from: the article being read, else the words searched.
   const [origin, setOrigin] = useState<Pick<RaiseInput, 'originArticleId' | 'originQuery'>>({});
   const raise = (from: { articleId?: string } = {}) => {
@@ -136,6 +138,8 @@ export function LiveHelpCentre({ live }: { live: LiveHelp }) {
   const tickets = <MyTickets live={live} />;
   const form = (
     <RaiseForm
+      key={live.startDraft ? `draft-${live.startDraft.deskId}-${live.desks.length}` : 'form'}
+      draft={live.startDraft ?? undefined}
       desks={live.desks}
       onPickDevice={live.onPickDevice}
       onPickPlace={live.onPickPlace}
@@ -200,6 +204,8 @@ export function LiveHelpCentre({ live }: { live: LiveHelp }) {
   return (
     <ReadingAidsFrame value={aids}>
       <OpsDesk area="helpdesk" active="Help centre" member={false}>
+        {/* Rule 1278 x 635: the header stays put, the cards scroll inside the page. */}
+        <FillPage>
         <PageHeader
           title={t('title')}
           description={t('description')}
@@ -209,6 +215,7 @@ export function LiveHelpCentre({ live }: { live: LiveHelp }) {
             </Button>
           }
         />
+        <FillBody label={t('title')}>
         <Workspace
           main={
             <>
@@ -230,6 +237,8 @@ export function LiveHelpCentre({ live }: { live: LiveHelp }) {
             </>
           }
         />
+        </FillBody>
+        </FillPage>
         {form}
         {reader}
       </OpsDesk>
@@ -391,6 +400,8 @@ function ResolvedCard({ ticket: t, onRate, onReopen }: { ticket: MyTicketRow; on
 
 interface RaiseFormProps {
   desks: RaiseDesk[];
+  /** A copilot card sent to the app: the form starts from it. */
+  draft?: { deskId: string; subject: string; description: string };
   onPickDevice?: LiveHelp['onPickDevice'];
   onPickPlace?: LiveHelp['onPickPlace'];
   onBehalf?: LiveHelp['onBehalf'];
@@ -410,9 +421,10 @@ function RaiseForm(p: RaiseFormProps) {
   // T2-G 84b (2911): the form in the reader's language.
   const tr = useYxT('raiseTicket');
   const options = topicOptions(p.desks);
-  const [topic, setTopic] = useState<string | null>(options.length === 1 ? options[0].value : null);
-  const [subject, setSubject] = useState('');
-  const [details, setDetails] = useState('');
+  const drafted = p.draft && options.some((o) => o.value === `${p.draft!.deskId}|`) ? `${p.draft.deskId}|` : null;
+  const [topic, setTopic] = useState<string | null>(drafted ?? (options.length === 1 ? options[0].value : null));
+  const [subject, setSubject] = useState(p.draft?.subject ?? '');
+  const [details, setDetails] = useState(p.draft?.description ?? '');
   const [isPrivate, setPrivate] = useState(false);
   const [assetId, setAssetId] = useState<string | null>(null);
   // Answer 1911: the building and area of a facilities ticket.

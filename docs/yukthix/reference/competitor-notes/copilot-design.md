@@ -164,8 +164,10 @@ masked values as "open the app to see" (the drawn WhatsApp card), and only tools
 - **Audit** (the agent actions log, PLT-48, reads these): `copilot.turn` (who, channel, model, credits, tool calls by
   name and count; never the text), `copilot.read` (tool, record count), `copilot.proposed` (tool, payload hash, field
   keys), `copilot.confirmed` / `copilot.cancelled` / `copilot.expired` / `copilot.failed` (by whom, the result's record
-  id or the refusal reason), `copilot.undone`. The module's own audit row for the change names the person as actor and
-  carries `via: 'copilot'` and the proposal id.
+  id or the refusal reason), `copilot.undone`. The module's own audit row for the change names the person as actor (it
+  is the same service call the app makes). Built (part 2, review 4): the link is kept in `copilot.confirmed`, whose
+  entity is the proposal and whose metadata holds the tool and the module record's id (`resultId`), so the module's row
+  and the copilot's row join on that id; the module rows themselves are unchanged.
 
 ## 8. Acting, support and delegation
 
@@ -198,7 +200,7 @@ All tables carry `organization_id`, forced RLS (`tenant_isolation`, `support_ses
   company, acting, support), the tool's result equals what the same person gets from the API, after the copilot
   ceiling; a person without the key gets the refusal, not an empty result that hides the reason.
 - **Action parity**: a confirmed proposal produces exactly the record the API produces for the same input (same
-  validation errors, same approver, same audit row plus `via: 'copilot'`).
+  validation errors, same approver, same audit row; the copilot link is in `copilot.confirmed`, section 7).
 - **Security e2e** (real database, forced RLS, the app role):
   - the model asks for a tool outside the allow-list (approve, change pay, delete, call a URL): refused, audited;
   - a tool call with another person's id or another company's id in its arguments: schema refuses it;

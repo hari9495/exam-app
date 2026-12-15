@@ -24,6 +24,8 @@ export const STRICT_AI_GENERATE_THROTTLE = { default: { limit: isTest ? 10_000 :
 export const MODERATE_UPLOAD_THROTTLE = { default: { limit: isTest ? 10_000 : 10, ttl: seconds(60) } };
 // Item 103: custom object record writes, 50 a second per company (ObjectWriteThrottlerGuard) (design note §5; bulk import queues above that).
 export const OBJECT_WRITE_THROTTLE = { default: { limit: isTest ? 10_000 : 50, ttl: seconds(1) } };
+// Item 103: a records CSV export reads up to 10,000 rows: 5 a minute (a heavy route, security review 4).
+export const OBJECT_EXPORT_THROTTLE = { default: { limit: isTest ? 10_000 : 5, ttl: seconds(60) } };
 export const PUBLIC_API_THROTTLE = { default: { limit: isTest ? 10_000 : 60, ttl: seconds(60) } };
 // Service Desk inbound mail webhook: one mail provider posts every company's mail from a few addresses. Each post is
 // signed per mailbox and each sender is limited (20 in 10 minutes), so this only caps raw volume per provider address.

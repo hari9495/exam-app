@@ -7,9 +7,12 @@ import { LastSeenInterceptor } from './last-seen.interceptor';
 import { AttemptService } from './attempt.service';
 import { DeliveryService } from './delivery.service';
 import { ReuseDto } from './dto/reuse.dto';
+import { BookSlotDto } from './dto/book-slot.dto';
+import { SlotBookingService } from './slot-booking.service';
 import { AccommodationService } from './accommodation.service';
 import { PrivacyService } from './privacy.service';
 import { AssistantService } from './assistant.service';
+import { PhoneCheckinService } from './phone-checkin.service';
 import { AccommodationDto } from './dto/accommodation.dto';
 import { resolveClientIp } from '../network/resolve-client-ip';
 import { AnswerDto, AppealDto, AssistantAskDto, ProctorReplyDto, SurveyDto } from './dto/answer.dto';
@@ -35,12 +38,28 @@ export class AttemptController {
     private readonly accommodations: AccommodationService,
     private readonly privacy: PrivacyService,
     private readonly assistant: AssistantService,
+    private readonly phoneCheckins: PhoneCheckinService,
+    private readonly slots: SlotBookingService,
   ) {}
 
   /** AS-3 (PRC-21): this candidate's tests at this company. */
   @Get('my-tests')
   myTests(@CurrentCandidate() candidate: CandidateSession) {
     return this.delivery.myTests(candidate);
+  }
+
+  /** Proctoring part 4 (PRC-21): the test's slots and this invitation's booking. */
+  @Get('slots')
+  slotView(@CurrentCandidate() candidate: CandidateSession) {
+    return this.slots.view(candidate);
+  }
+
+  /** Book a slot or change the booked one (answer 3202: per-candidate throttle). */
+  @Post('slots/book')
+  @HttpCode(200)
+  @Throttle(MODERATE_ATTEMPT_THROTTLE)
+  bookSlot(@CurrentCandidate() candidate: CandidateSession, @Body() dto: BookSlotDto) {
+    return this.slots.book(candidate, dto.slotId);
   }
 
   /** AS-3 (answer 2013, PRC-32): an earlier result on the same test this invitation may use. */
@@ -104,6 +123,19 @@ export class AttemptController {
   @Throttle(MODERATE_ATTEMPT_THROTTLE)
   askAccommodation(@CurrentCandidate() candidate: CandidateSession, @Body() dto: AccommodationDto) {
     return this.accommodations.ask(candidate, dto);
+  }
+
+  /** Answer 3221: the phone check-in as the laptop sees it (mode, the QR code's state, the review). */
+  @Get('phone-checkin')
+  phoneCheckin(@CurrentCandidate() candidate: CandidateSession) {
+    return this.phoneCheckins.status(candidate);
+  }
+
+  /** Answer 3221: a new QR code (single use, this invitation only, 15 minutes). */
+  @Post('phone-checkin')
+  @Throttle(MODERATE_ATTEMPT_THROTTLE)
+  beginPhoneCheckin(@CurrentCandidate() candidate: CandidateSession) {
+    return this.phoneCheckins.begin(candidate);
   }
 
   @Get('current')
@@ -268,11 +300,6 @@ export class AttemptController {
   @Throttle(MODERATE_ATTEMPT_THROTTLE)
   screenAnalysis(@CurrentCandidate() candidate: CandidateSession, @Body() dto: ScreenAnalysisDto) {
     return this.attemptService.analyzeScreenCapture(candidate, dto);
-  }
-
-  @Get('leaderboard')
-  getLeaderboard(@CurrentCandidate() candidate: CandidateSession) {
-    return this.attemptService.getLeaderboard(candidate);
   }
 
   @Get('code-languages')

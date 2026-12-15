@@ -26,6 +26,7 @@ describe('NotificationsService in the reader language', () => {
     const tx = {
       setting: { findMany: jest.fn().mockResolvedValue([]) },
       user: { findMany: jest.fn().mockResolvedValue([{ id: 'u-hi', email: 'hi@x.test', notificationDigest: 'immediate' }, { id: 'u-en', email: 'en@x.test', notificationDigest: 'immediate' }]) },
+      employee: { findMany: jest.fn().mockResolvedValue([]) },
       userNotification: { create: jest.fn() },
       userNotificationPreference: { findMany: jest.fn().mockResolvedValue([]) },
     };

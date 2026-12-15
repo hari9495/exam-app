@@ -211,6 +211,24 @@ describe('Stepper', () => {
     // steps already visited stay reachable from the step list
     expect(screen.getByRole('button', { name: /Review/ })).toBeEnabled();
   });
+  // No page scroll at 1278 x 635 (W-022c test builder): fill is opt-in, so every other wizard looks the same.
+  it('fill marks the stepper and makes the open step a focusable scroll region; without it nothing changes', () => {
+    const steps = [{ id: 'a', title: 'A', content: 'A body' }, { id: 'b', title: 'B', content: 'B body' }];
+    const { container, unmount } = render(<Stepper fill title="Q" finishLabel="Go" steps={steps} />);
+    expect(container.querySelector('.yx-stepper')).toHaveAttribute('data-fill');
+    const open = (c: HTMLElement) => c.querySelector('.yx-stepper__panel:not([hidden])');
+    expect(open(container)).toHaveAttribute('tabindex', '0');
+    expect(open(container)).toHaveAttribute('role', 'region');
+    unmount();
+    const plain = render(<Stepper title="Q" finishLabel="Go" steps={steps} />);
+    expect(plain.container.querySelector('.yx-stepper')).not.toHaveAttribute('data-fill');
+    expect(open(plain.container)).not.toHaveAttribute('tabindex');
+    plain.unmount();
+    // The phone layout scrolls the page as usual, even when fill is asked for.
+    const phone = render(<Stepper fill layout="mobile" title="Q" finishLabel="Go" steps={steps} />);
+    expect(phone.container.querySelector('.yx-stepper')).not.toHaveAttribute('data-fill');
+    expect(open(phone.container)).not.toHaveAttribute('tabindex');
+  });
 });
 
 /* ---------- Setup checklist ---------- */

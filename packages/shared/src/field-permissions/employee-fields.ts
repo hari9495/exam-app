@@ -67,6 +67,8 @@ export const CONFIDENTIAL_KEYS: readonly string[] = [
   'employee.identity.manage',
   'employee.identity.approve',
   'employee.aadhaar.view',
+  // Question 3080: the company's own Special employee fields.
+  'employee.special_fields.view',
   'pay.range.view',
   'pay.range.manage',
   'org.entity.statutory.manage',

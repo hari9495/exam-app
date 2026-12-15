@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { YxToasts } from './yx-toasts';
 
-export const metadata: Metadata = { title: { absolute: 'YukthiX', template: '%s | YukthiX' } };
+// The tab icon is the YukthiX app icon (founder answer 3206); the root app/icon.png still serves the older non-/yx pages.
+export const metadata: Metadata = { title: { absolute: 'YukthiX', template: '%s | YukthiX' }, icons: { icon: '/yukthix-icon.svg' } };
 
 // YukthiX pages (P12 §7) use the YukthiX design system (packages/yx-ui), loaded in the root layout.
 export default function YxLayout({ children }: { children: React.ReactNode }) {

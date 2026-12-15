@@ -1,5 +1,5 @@
 import { FieldAccessService } from '../field-access/field-access.service';
-import { GOVERNED_FIELDS, fieldOf, maskFor, maskValue, type Level } from '../field-access/field-access-rules';
+import { GOVERNED_FIELDS, SPECIAL_FIELDS_KEY, fieldOf, maskFor, maskValue, type Level } from '../field-access/field-access-rules';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { assertNotHeld } from '../platform/containment';
 import { Prisma } from '@prisma/client';
@@ -7,7 +7,7 @@ import { OrgSecretsCryptoService, TenantContext, maskShaped, maskTail } from '@e
 import { audit, CompanyContext, Tx } from '../org-structure/org-structure.service';
 import { asDate, isCountry, isSubdivisionOf, isoDate, todayIst } from '../org-structure/org-validation';
 import { covers, has } from '../access/scope';
-import { serializeCustomFieldValues, upsertCustomFieldValues, type CustomFieldDefinitionLite } from '../custom-fields/custom-field-values';
+import { openCustomValue, sealCustomValue, serializeCustomFieldValues, upsertCustomFieldValues, type CustomFieldDefinitionLite } from '../custom-fields/custom-field-values';
 import type { CustomFieldDataClass } from '../custom-fields/dto/create-custom-field.dto';
 import { displayName, EmployeeHistoryService, Viewer } from '../employee-history/employee-history.service';
 import { EmailService } from '../email/email.service';
@@ -48,7 +48,7 @@ const KIND_FIELD: Record<Kind, string | null> = { pan: 'pan', aadhaar: 'aadhaar'
 export const PROOF_TYPE: Partial<Record<Kind, string>> = { bank_salary: 'bank_proof', bank_reimbursement: 'bank_proof', pan: 'pan_card', aadhaar: 'aadhaar', legal_name: 'name_change_proof', passport: 'passport' };
 const FIELD_LABEL: Record<string, string> = { pan: 'PAN', uan: 'UAN', esic: 'ESIC IP number', bank_salary: 'Salary bank account', bank_reimbursement: 'Reimbursement bank account' };
 /** Views of someone's Confidential / Special data, shown to them in "Who accessed my data" (P02 §7, P08). */
-export const SENSITIVE_VIEW_ACTIONS = ['employee.pay.viewed', 'employee.identity.viewed', 'employee.aadhaar.viewed', 'employee.identity_checks.viewed', 'employee.disability.viewed', 'compliance.declaration.viewed'] as const;
+export const SENSITIVE_VIEW_ACTIONS = ['employee.pay.viewed', 'employee.identity.viewed', 'employee.aadhaar.viewed', 'employee.identity_checks.viewed', 'employee.disability.viewed', 'compliance.declaration.viewed', 'employee.custom_fields.special_viewed'] as const;
 /** PPL-33 Context: where the look happened, from what each view records. */
 const PAY_CONTEXT: Record<string, string> = { as_of: 'Your record, as on a date', history: 'Your job history', segments: 'Your pay history', change: 'A change to your job or pay', batch: 'A bulk change', impact: 'Checking a change before it was made' };
 
@@ -172,6 +172,8 @@ export class ProfileService {
         fields: levels,
         // Internal class: the work phone and email (PPL-03 key facts, Message).
         work: internal ? { phone: employee.workPhone ?? null, email: employee.workEmail ?? null } : null,
+        // Answer 3227: for HR who may set it, the confirmed sign-in mobile and one waiting for the person's code.
+        signInMobile: !v.actingForOther && !a.self && employee.userId && (await this.can(tx, c, v, 'employee.profile.edit', employeeId)) ? await this.signInMobileOf(tx, c, employee.userId) : null,
         // T2-F 87 (answer 2888): the person's own About me, for anyone who may open the record (Internal).
         aboutMe: internal ? (employee.aboutMe ?? null) : null,
         // Internal: the birthday as the directory shows it (day and month), unless the person hides it.
@@ -190,6 +192,12 @@ export class ProfileService {
         },
       };
     });
+  }
+
+  private async signInMobileOf(tx: Tx, c: CompanyContext, userId: string) {
+    const u = await tx.user.findFirst({ where: { id: userId, organizationId: c.organizationId }, select: { mobileNumber: true, mobileVerifiedAt: true, pendingMobileNumber: true, pendingMobileSetAt: true } });
+    if (!u) return null;
+    return { confirmed: u.mobileVerifiedAt ? u.mobileNumber : null, pending: u.pendingMobileNumber, pendingSince: u.pendingMobileSetAt?.toISOString() ?? null };
   }
 
   private async birthday(tx: Tx, c: CompanyContext, employeeId: string) {
@@ -484,6 +492,22 @@ export class ProfileService {
       if (removed.length) await tx.employeeTag.deleteMany({ where: { organizationId: c.organizationId, employeeId, tagId: { in: removed } } });
       if (added.length || removed.length) await audit(tx, c, 'employee.tags.updated', 'employee', employeeId, { added, removed });
       return { tags: await this.tagsOf(tx, c, employeeId), canEdit: true };
+    });
+  }
+
+  /**
+   * Answer 3227: whose account HR may set a sign-in mobile for. HR with employee.profile.edit for the person, never their
+   * own (that is Me > Security), never while acting for someone else, and only an active account in this company.
+   */
+  signInMobileTarget(ctx: TenantContext, v: Viewer, employeeId: string) {
+    return this.history.run(ctx, async (tx, c) => {
+      const a = await this.history.access(tx, c, v, employeeId);
+      if (a.self) throw new BadRequestException('Add your own mobile number in Me › Security.');
+      if (!(await this.can(tx, c, v, 'employee.profile.edit', employeeId))) throw new ForbiddenException('Setting a mobile for sign-in needs employee.profile.edit for this person.');
+      const employee = await tx.employee.findFirstOrThrow({ where: { id: employeeId, organizationId: c.organizationId }, select: { userId: true } });
+      const user = employee.userId ? await tx.user.findFirst({ where: { id: employee.userId, organizationId: c.organizationId }, select: { id: true, status: true } }) : null;
+      if (!user || user.status !== 'active') throw new BadRequestException('This person has no active YukthiX account to sign in with.');
+      return { userId: user.id, organizationId: c.organizationId };
     });
   }
 
@@ -999,6 +1023,8 @@ export class ProfileService {
     if (a && (self || covers(a.periods, todayIst()))) read.add('internal');
     if (self || (await this.can(tx, c, v, 'employee.personal.view', employeeId))) read.add('personal');
     if (self || (await this.can(tx, c, v, 'employee.identity.view', employeeId))) read.add('confidential');
+    // Question 3080: Special company fields need their own key over the person (the person sees their own masked).
+    if (self || (await this.can(tx, c, v, SPECIAL_FIELDS_KEY as Parameters<EmployeeHistoryService['reaches']>[3], employeeId))) read.add('special');
     const edit = new Set<CustomFieldDataClass>();
     if (!v.actingForOther) {
       if (self) edit.add('personal');
@@ -1012,30 +1038,42 @@ export class ProfileService {
   }
 
   /**
-   * What the viewer gets on each company field: the baseline from its data class (edit, view, or masked for
+   * YX-EMP-03: what the viewer gets on each company field (P02 applies by data class, as on built-in fields): the baseline from its data class (edit, view, or masked for
    * Confidential), then the company's field access cap (item 106, answer 3061) through the one gate.
    */
-  private async customLevels(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string, access: { read: Set<CustomFieldDataClass>; edit: Set<CustomFieldDataClass> }) {
+  private async customLevels(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string, access: { self: boolean; read: Set<CustomFieldDataClass>; edit: Set<CustomFieldDataClass> }) {
     const gate = await this.fieldGate.gate(tx, c, v, employeeId);
     const defs = await this.employeeFields(tx, c);
     return defs
       .map((d) => {
         const cls = d.dataClass as CustomFieldDataClass;
-        const baseline: Level = !access.read.has(cls) ? 'hidden' : access.edit.has(cls) ? 'edit' : cls === 'confidential' ? 'masked' : 'view';
+        // Special: the person their own masked (as Aadhaar); in full only with the key (the floor holds the rest).
+        const baseline: Level = !access.read.has(cls) ? 'hidden' : cls === 'special' && access.self ? 'masked' : access.edit.has(cls) ? 'edit' : cls === 'confidential' ? 'masked' : 'view';
         return { d, level: gate(`custom:${d.id}`, baseline) };
       })
       .filter((x) => x.level !== 'hidden');
   }
 
-  private async fieldsView(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string, access: { read: Set<CustomFieldDataClass>; edit: Set<CustomFieldDataClass> }) {
+  private async fieldsView(tx: Tx, c: CompanyContext, v: Viewer, employeeId: string, access: { self: boolean; read: Set<CustomFieldDataClass>; edit: Set<CustomFieldDataClass> }) {
     const levels = await this.customLevels(tx, c, v, employeeId, access);
     const defs = levels.map((x) => x.d);
     if (!defs.length) return { fields: [] };
     // Only the values of the fields the viewer may read are fetched at all.
     const rows = await tx.customFieldValue.findMany({ where: { organizationId: c.organizationId, entityType: 'employee', entityId: employeeId, definitionId: { in: defs.map((d) => d.id) } } });
     const values = serializeCustomFieldValues(rows, defs as CustomFieldDefinitionLite[]);
+    // Question 3080: a Special value is opened only for a viewer who reads it in full; anyone else gets its mask.
+    const sealed = (d: (typeof defs)[number], level: Level) => {
+      const r = rows.find((x) => x.definitionId === d.id);
+      if (!r?.valueEncrypted) return null;
+      return level === 'masked' ? r.valueMask : openCustomValue(this.crypto, c.organizationId, d.id, employeeId, r.valueEncrypted);
+    };
+    const opened = defs.filter((d, i) => d.dataClass === 'special' && levels[i].level !== 'masked' && rows.some((r) => r.definitionId === d.id && r.valueEncrypted));
+    if (opened.length && !access.self) await audit(tx, c, 'employee.custom_fields.special_viewed', 'employee', employeeId, { fields: opened.map((d) => d.key) });
     return {
       fields: defs.map((d, i) => {
+        if (d.dataClass === 'special') {
+          return { id: d.id, label: d.label, fieldType: d.fieldType, options: d.optionsJson ? (JSON.parse(d.optionsJson) as string[]) : null, required: d.required, dataClass: d.dataClass, value: sealed(d, levels[i].level), canEdit: levels[i].level === 'edit' };
+        }
         const value = values[i].value;
         return {
           id: d.id,
@@ -1060,12 +1098,16 @@ export class ProfileService {
   /** Sets the given fields only; each must be one the viewer edits. Audited with the field keys, never values (P08). */
   setCustomFields(ctx: TenantContext, v: Viewer, employeeId: string, dto: CustomFieldValuesDto) {
     return this.history.run(ctx, async (tx, c) => {
-      const access = await this.fieldAccess(tx, c, v, employeeId);
       const ids = Object.keys(dto.values);
+      // Security review (3080): the definitions are locked while the values are written, so a field made Special at the
+      // same moment waits, and this save then reads its new class (and seals the value).
+      const uuids = ids.filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x));
+      if (uuids.length) await tx.$queryRaw`SELECT id FROM custom_field_definitions WHERE organization_id = ${c.organizationId}::uuid AND id = ANY(${uuids}::uuid[]) FOR SHARE`;
+      const access = await this.fieldAccess(tx, c, v, employeeId);
       const defs = (await this.customLevels(tx, c, v, employeeId, access)).filter((x) => ids.includes(x.d.id) && x.level === 'edit').map((x) => x.d);
       // Unknown, archived, hidden and read-only fields get one answer, so a field's existence is not leaked.
       if (!ids.length || defs.length !== ids.length) throw new ForbiddenException('You may not change one or more of these fields.');
-      await upsertCustomFieldValues(tx, c.organizationId, 'employee', employeeId, defs as CustomFieldDefinitionLite[], dto.values);
+      await upsertCustomFieldValues(tx, c.organizationId, 'employee', employeeId, defs as CustomFieldDefinitionLite[], dto.values, (d, v) => (defs.find((x) => x.id === d.id)?.dataClass === 'special' ? sealCustomValue(this.crypto, c.organizationId, d, employeeId, v) : null));
       await audit(tx, c, 'employee.custom_fields.updated', 'employee', employeeId, { fields: defs.map((d) => d.key), by: access.self ? 'self' : 'hr' });
       return this.fieldsView(tx, c, v, employeeId, access);
     });
@@ -1089,6 +1131,10 @@ export class ProfileService {
       const docs = p.personId ? await tx.document.findMany({ where: { organizationId: org, personId: p.personId }, orderBy: { createdAt: 'asc' }, select: { typeKey: true, status: true, expiresOn: true, createdAt: true } }) : [];
       const types = await this.docTypeNames(tx, org, docs.map((d) => d.typeKey));
       const letters = p.personId ? await tx.letterIssue.findMany({ where: { organizationId: org, personId: p.personId, status: 'issued' }, orderBy: { issuedAt: 'asc' }, select: { title: true, referenceNo: true, issuedAt: true } }) : [];
+      // Answer check 3109: the private notes this person wrote about colleagues are their own data, so they get them.
+      // Notes others wrote about them are not included (whether the subject must get them is open with the lawyer).
+      const notes = c.userId ? await tx.perfPersonNote.findMany({ where: { organizationId: org, authorUserId: c.userId }, orderBy: { createdAt: 'asc' }, select: { employeeId: true, text: true, createdAt: true, updatedAt: true } }) : [];
+      const about = new Map((await tx.employee.findMany({ where: { organizationId: org, id: { in: [...new Set(notes.map((n) => n.employeeId))] } }, select: { id: true, givenName: true, familyName: true, preferredName: true } })).map((e) => [e.id, [e.preferredName ?? e.givenName, e.familyName].filter(Boolean).join(' ')]));
       await audit(tx, c, 'employee.data.exported', 'employee', own, {});
       return {
         company: access.company,
@@ -1102,6 +1148,7 @@ export class ProfileService {
         documents: docs.map((d) => ({ type: types.get(d.typeKey) ?? d.typeKey, status: d.status, addedOn: isoDate(d.createdAt), expiresOn: d.expiresOn ? isoDate(d.expiresOn) : null })),
         letters: letters.map((l) => ({ title: l.title, reference: l.referenceNo, issuedOn: l.issuedAt ? isoDate(l.issuedAt) : null })),
         changeRequests: requests.map((r) => ({ change: r.label, status: r.status, askedOn: isoDate(r.requestedAt), decidedOn: r.decidedAt ? isoDate(r.decidedAt) : null })),
+        privateNotesIWrote: notes.map((n) => ({ about: about.get(n.employeeId) ?? 'Someone who has left', note: n.text, writtenOn: isoDate(n.createdAt), changedOn: n.updatedAt > n.createdAt ? isoDate(n.updatedAt) : null })),
         viewedBy: access.entries.map((e) => ({ who: e.who, role: e.role, what: e.what, context: e.context, at: e.at.toISOString() })),
       };
     });
@@ -1272,9 +1319,9 @@ export class ProfileService {
             at: r.createdAt,
             who: r.actorName || r.actorEmail || 'YukthiX system',
             role: roleOf(r.actorUserId),
-            what: doc ? docType.get(r.entityId!)! : r.action === 'employee.pay.viewed' ? 'Pay' : r.action === 'employee.aadhaar.viewed' ? 'Aadhaar' : r.action === 'employee.identity_checks.viewed' ? 'Identity checks' : r.action === 'employee.disability.viewed' ? 'Disability declaration' : r.action === 'compliance.declaration.viewed' ? 'Annual declaration (holdings and related persons)' : (FIELD_LABEL[String(meta.field)] ?? 'Identity details'),
+            what: doc ? docType.get(r.entityId!)! : r.action === 'employee.pay.viewed' ? 'Pay' : r.action === 'employee.aadhaar.viewed' ? 'Aadhaar' : r.action === 'employee.identity_checks.viewed' ? 'Identity checks' : r.action === 'employee.disability.viewed' ? 'Disability declaration' : r.action === 'compliance.declaration.viewed' ? 'Annual declaration (holdings and related persons)' : r.action === 'employee.custom_fields.special_viewed' ? 'Special company fields' : (FIELD_LABEL[String(meta.field)] ?? 'Identity details'),
             context: doc ? 'Your documents' : r.action === 'employee.pay.viewed' ? (PAY_CONTEXT[String(meta.what)] ?? 'Your record') : r.action === 'employee.identity_checks.viewed' ? 'The identity panel on your record' : r.action === 'employee.disability.viewed' ? 'Disability declarations list' : r.action === 'compliance.declaration.viewed' ? 'Compliance review' : 'Shown in full on your record',
-            className: ['employee.aadhaar.viewed', 'employee.identity_checks.viewed', 'employee.disability.viewed'].includes(r.action) ? 'special' : 'confidential',
+            className: ['employee.aadhaar.viewed', 'employee.identity_checks.viewed', 'employee.disability.viewed', 'employee.custom_fields.special_viewed'].includes(r.action) ? 'special' : 'confidential',
           };
         }),
       };

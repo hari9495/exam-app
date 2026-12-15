@@ -4,7 +4,7 @@ export { DirectoryPhone, DirectoryScreen, type DirectoryMe, type DirectorySavedV
 export type { WorkforceRow } from '../people/people-data';
 export { PALETTE_PLACEHOLDER, RoleHomeScreen, type HomeLayout, type LiveHome, type RoleHomeScreenProps, layoutIds, nextLayout } from '../platform-a/shell-home';
 // The Home panel's pages (design audit step 2): notifications, search, my requests, delegation, notification preferences.
-export { NotificationsInboxScreen, ApprovalsInboxPhone, MyRequestsPhone, MyRequestsScreen, DelegationPhone, DelegationScreen, type LiveMyRequestsPhone, ApprovalsInboxScreen, RequestSheetScreen, type LiveRequestSheet, type RequestTypeId, type LiveInbox, type LiveMyRequests, type LiveDelegation, type LiveApprovals, type NotificationsInboxProps } from '../platform-a/inbox';
+export { NotificationsInboxScreen, ApprovalsInboxPhone, MyRequestsPhone, MyRequestsScreen, DelegationPhone, DelegationScreen, type LiveMyRequestsPhone, ApprovalsInboxScreen, RequestSheetScreen, type RequestTypeId, type LiveInbox, type LiveMyRequests, type LiveDelegation, type LiveApprovals, type NotificationsInboxProps } from '../platform-a/inbox';
 export type { ApprovalRow } from '../platform-a/platform-data';
 export type { ApprovalStep } from '../../components/timeline';
 export { SearchResultsScreen, type LiveSearchResults, type SearchHit } from '../platform-a/shell-home';
@@ -54,7 +54,7 @@ export { ResignationPhone, ResignationSheet, type LiveResignation } from '../peo
 export { ExitInterview, ExitInterviewPhone, type LiveExitInterview } from '../people/exits';
 export { DeathInServiceFlow, type LiveDeath } from '../people/exits';
 export { ProfileChangePhone, ProfileChangeRequest, type LiveProfileChange } from '../people/selfservice';
-export { MyDataScreen, WhoAccessedPhone, type LiveWhoAccessed, type CorrectionInput, type LiveMyData, type NomineeInput, type PrivacyNominee } from '../people/selfservice';
+export { MyDataScreen, MyDataRequestsPhone, WhoAccessedPhone, type LiveWhoAccessed, type CorrectionInput, type LiveMyData, type LiveMyDataRequests, type NomineeInput, type PrivacyNominee } from '../people/selfservice';
 export { ClearancePhone, ClearanceSignoffs, type LiveClearance } from '../people/exits';
 export { AbscondingTimeline, type LiveAbsconding } from '../people/exits';
 // PPL-22 F&F calculator with the live settlements (Payroll › Full and final).
@@ -93,7 +93,7 @@ export { UnionRegister, type LiveUnionRegister } from '../people/relations';
 export { RestructureWizard } from '../people/changes';
 export { MassUpdateDrawer, PositionRecordScreen, PositionsScreen, PositionsSwitchOnScreen, SeatChangeDrawer, seatStatusBadge, type SeatChangeInput, type SeatList, type SeatOptions, type SeatRecord, type SeatRow, type SeatValues, type SwitchOnData } from '../people/positions';
 export { FinishedRestructuresScreen, RestructureRecord, type ContinuityItemData, type FinishedRestructure, type LiveRestructure, type RestructureDraftState, type RestructureInput, type RestructurePreview, type RestructureRecordData, type RestructureSetup, type RestructureSummary } from '../people/restructure';
-export { AboutMeDialog, ClearAboutMeDialog, PersonTagsDialog, AskDocumentDialog, SendBackDialog, UploadForPersonDialog, WorkPhoneDialog, workPhoneOk, type AskableType } from '../people/record-dialogs';
+export { AboutMeDialog, ClearAboutMeDialog, PersonTagsDialog, AskDocumentDialog, SendBackDialog, UploadForPersonDialog, WorkPhoneDialog, workPhoneOk, SignInMobileDialog, SignInMobileValue, type SignInMobileState, type AskableType } from '../people/record-dialogs';
 export { DispatchProofDialog, StartAbscondingDialog, StopAbscondingDialog } from '../people/exits';
 export { SetupHubScreen, type LiveSetupHub, type ModuleCard, type SetupHubProps } from '../platform-a/setup-admin';
 export { QuickStartPanel, quickStartLanes, type LiveQuickStart } from '../platform-b/growth-screens';
@@ -159,7 +159,14 @@ export type { LiveNeedRow, LiveSkillProfileData, LiveSkillSuggestions, LiveSkill
 export { ReportLibraryScreen } from '../proctoring/analytics';
 export { MetricExplorerScreen } from '../proctoring/analytics';
 export { type AttritionSplit, type AttritionView, type LiveAttrition } from '../proctoring/attrition-live';
+export { type LiveMetrics, type MetricCatalogue, type MetricInfo, type MetricSeriesView } from '../proctoring/metric-explorer-live';
+// Report builder part 4 (ANL-07): the live metric catalogue and calculated metrics.
+export { MetricCatalogueScreen } from '../proctoring/analytics';
+export { type LiveMetricCatalogue, type MetricCatalogueView, type CatalogueMetric, type MetricDraftInput, type MetricPreview } from '../proctoring/metric-catalogue-live';
 export type { LiveReportLibrary, LiveReportRow } from '../proctoring/report-library-live';
+// Report builder part 2 (ANL-05): built reports.
+export { ReportBuilderScreen } from '../proctoring/analytics';
+export { startPlan, type LiveReportBuilder, type ReportCatalogue, type ReportPlanView, type ReportResult, type SavedReportInfo } from '../proctoring/report-builder-live';
 export { CompanyDocumentsScreen } from '../people/company-docs';
 export type { CompanyDocRow, CompanyDocsData, LiveCompanyDocs, UploadInput } from '../people/company-docs';
 // G4 (2690-2692): scheduled report emails and the export log (ANL-08).
@@ -178,13 +185,17 @@ export { AutomationsScreen, AutomationDetailScreen, LookupTablesScreen, Validati
 export type { AutomationRow, AutomationRecord, AutomationDryRun, LiveAutomations, LiveAutomationDetail } from '../platform-b/automations-live';
 export type { LookupTableRow, LookupTableRecord, LiveLookupTables, LiveLookupTable, ValidationRuleRow, ValidationRuleRecord, ValidationRuleInput, LiveValidationRules } from '../platform-b/lookups-validation-live';
 // Platform tools group 1 (request types and custom forms): the designed screens with `live`.
-export { RequestTypesScreen, RequestTypeBuilderScreen, ObjectBuilderScreen, CustomObjectScreen } from '../platform-a/custom';
-export type { LiveObjectBuilder, LiveObjectRecords, LiveObjectRecord, LiveObjectField, ObjectDraft, ObjectFieldDraft, ObjectScopeModel } from '../platform-a/custom-objects-live';
+export { RequestTypesScreen, RequestTypeBuilderScreen, ObjectBuilderScreen, CustomObjectScreen, CustomObjectPhone, LayoutBuilderScreen, PackagesScreen } from '../platform-a/custom';
+export type { RecordImportResult, LayoutPreview, LiveLayoutBuilder, LiveLayoutSection, LiveObjectBuilder, LiveObjectRecords, LiveObjectRecord, LiveObjectField, ObjectDraft, ObjectFieldDraft, ObjectScopeModel } from '../platform-a/custom-objects-live';
+export type { LivePackages, LivePackage } from '../platform-a/packages-live';
 export type { RequestTypeRow, RequestTypeRecord, RequestTypeDraft, LiveRequestTypes, LiveRequestType } from '../platform-a/request-types-live';
 export { RequestSheetPhone } from '../platform-a/inbox';
 export { LiveCustomRequestRecordView, type CustomRequestForm, type CustomRequestRecord, type LiveCustomRequest, type LiveCustomRequestRecord } from '../platform-a/custom-request-live';
 // 3044 (PLT-31): the Time & Leave policies page, live.
 export { PoliciesPageScreen } from '../platform-a/governance';
+// DSAR part 1 (PLT-27): the data request list and record, live.
+export { DsarScreen } from '../platform-a/governance';
+export type { LiveDsar, LiveDsarRecord, LiveDsarRow, LiveDsarInput } from '../platform-a/dsar-live';
 export { policyPoints, type LivePolicyPoints, type PolicyPointRow, type PolicyPointsInput } from '../platform-a/policy-points-live';
 export { JobsErrorsScreen } from '../platform-b/growth-screens';
 export type { LiveErrorRow, LiveJobsErrors } from '../platform-b/jobs-live';

@@ -1,128 +1,212 @@
 [
- {
-  "id": "W-001",
-  "area": "Step 2 · Org & employee core",
-  "item": "Parts 2c employee record, 2d access & field visibility, 2e People/Settings screens wired; then independent security review, fix every finding, push feat/yukthix-org",
-  "status": "Done",
-  "next": "PR #131 opened 7 Oct 2026 (stacked on #130); 15 review findings fixed; all suites green"
- },
- {
-  "id": "W-002",
-  "area": "CI · dependencies",
-  "item": "Upgrade jest 29 → 30 and tailwind 3 → 4 so the strict audit gate (high/critical) passes on the full tree; push #129 with the security fix 377eca4c",
-  "status": "Done",
-  "next": "Jest 30 + Tailwind 4 + security patches pushed to #129 (CI passing) and merged into #130; being ported to #128"
- },
- {
-  "id": "W-003",
-  "area": "Branches",
-  "item": "Merge feat/yukthix-login into feat/yukthix-workspace (#130); resolve GO-LIVE-CHECKLIST.md (login branch created its own copy)",
-  "status": "Done",
-  "next": "Merged 7 Oct 2026 (e27b49c9); checklist kept both versions (item 11 + sign-in section)"
- },
- {
-  "id": "W-004",
-  "area": "Branches",
-  "item": "Merge order to main: #128 PostgreSQL → #129 login → #130 workspace → #131 step 2",
-  "status": "Done",
-  "next": "Merged to main 9 Oct 2026 (admin merge, founder approved): #128, #129, #130, #131"
- },
- {
-  "id": "W-005",
-  "area": "Security review",
-  "item": "Email-first sign-in: platform staff (super admin) accounts appear as a 'YukthiX' choice in the company picker when email and password match. Staff should sign in only through the locked-down console path with hardware keys (P12)",
-  "status": "Done",
-  "next": "Fixed on feat/yukthix-login (9 Oct 2026), merged to main with #129"
- },
- {
-  "id": "W-006",
-  "area": "Security review",
-  "item": "Verified email domains are never re-checked; a lapsed domain keeps routing to SSO until removed. Add a periodic DNS re-check",
-  "status": "Done",
-  "next": "Fixed on feat/yukthix-login (9 Oct 2026), merged to main with #129"
- },
- {
-  "id": "W-007",
-  "area": "UI",
-  "item": "1,039 prototype buttons outside pay/auth have no action yet; each is wired when its backend step lands (scan-dead-buttons.mjs per wired screen must be 0)",
-  "status": "Open",
-  "next": "Per step"
- },
- {
-  "id": "W-008",
-  "area": "UI · Payroll",
-  "item": "Payroll screen fixes parked by founder until the payroll backend (step 5)",
-  "status": "Parked",
-  "next": "Step 5"
- },
- {
-  "id": "W-009",
-  "area": "Step 3 · Platform console",
-  "item": "Companies & lifecycle, plans & prices, shared channel accounts (move the shared Zoho SMS account here), support sessions, audit",
-  "status": "Not started",
-  "next": "After step 2"
- },
- {
-  "id": "W-010",
-  "area": "Step 3b · Service Desk (M14)",
-  "item": "Full ITSM + ESM in four phases (core → ESM → ITIL → operations); one open decision: live chat transport",
-  "status": "Not started",
-  "next": "Write the detailed M14 design before the build"
- },
- {
-  "id": "W-011",
-  "area": "Steps 4–6+",
-  "item": "Time & leave (4), payroll & statutory (5), then lifecycle, expenses, performance, learning, engage, benefits, projects, contract labour, ATS, mobile",
-  "status": "Not started",
-  "next": "See Roadmap sheet"
- },
- {
-  "id": "W-012",
-  "area": "Infrastructure (P13)",
-  "item": "Gap register A3: infrastructure & operations parked for the engineering team (P13 team brief)",
-  "status": "Parked",
-  "next": "Engineering team"
- },
- {
-  "id": "W-013",
-  "area": "Deferred items",
-  "item": "105 items deferred by earlier build jobs (sheet 'Deferred'): each must be closed, moved to a step, or accepted with a reason",
-  "status": "Open",
-  "next": "Triage in the Deferred sheet"
- },
- {
-  "id": "W-014",
-  "area": "Rules not linked",
-  "item": "Rules whose step is done but that no code or test cites (Rules sheet status 'Verify'): confirm each is built and add the rule ID to its test, or build it",
-  "status": "Open",
-  "next": "Triage in the Rules sheet"
- },
- {
-  "id": "W-015",
-  "area": "CI · dependencies",
-  "item": "Port the same dependency fixes (security patches, Jest 30, Tailwind 4) to #128 PostgreSQL so its CI passes",
-  "status": "Done",
-  "next": "Ported to #128; CI passing"
- },
- {
-  "id": "W-016",
-  "area": "Security review",
-  "item": "Sign-in without the company shown (email-first): a locked account answers 'Wrong email or password' even with the right password, while the company-scoped page answers 'Too many tries'. Decide how to tell a locked person without revealing which emails have accounts (e.g. lock the email identifier on the same threshold, then show the lock for both).",
-  "status": "Done",
-  "next": "Fixed on feat/yukthix-login (9 Oct 2026), merged to main with #129"
- },
- {
-  "id": "W-017",
-  "area": "Assessments AS-1",
-  "item": "Question bank pages are live but not in the menu; the older /questions routes still publish without review (question 2121) and attempts do not record the question version (2122).",
-  "status": "Open",
-  "next": "Lead: menu and /v2/questions redirect after AS-0 merges"
- },
- {
-  "id": "W-018",
-  "area": "Ask YukthiX follow-ups",
-  "item": "Help centre writers without the new feature-requests key cannot reach the Ask YukthiX review tab (question 2132).",
-  "status": "Open",
-  "next": "Founder answer 2132, then a small console change"
- }
+  {
+    "id": "W-001",
+    "area": "Step 2 · Org & employee core",
+    "item": "Parts 2c employee record, 2d access & field visibility, 2e People/Settings screens wired; then independent security review, fix every finding, push feat/yukthix-org",
+    "status": "Done",
+    "next": "PR #131 opened 7 Oct 2026 (stacked on #130); 15 review findings fixed; all suites green"
+  },
+  {
+    "id": "W-002",
+    "area": "CI · dependencies",
+    "item": "Upgrade jest 29 → 30 and tailwind 3 → 4 so the strict audit gate (high/critical) passes on the full tree; push #129 with the security fix 377eca4c",
+    "status": "Done",
+    "next": "Jest 30 + Tailwind 4 + security patches pushed to #129 (CI passing) and merged into #130; being ported to #128"
+  },
+  {
+    "id": "W-003",
+    "area": "Branches",
+    "item": "Merge feat/yukthix-login into feat/yukthix-workspace (#130); resolve GO-LIVE-CHECKLIST.md (login branch created its own copy)",
+    "status": "Done",
+    "next": "Merged 7 Oct 2026 (e27b49c9); checklist kept both versions (item 11 + sign-in section)"
+  },
+  {
+    "id": "W-004",
+    "area": "Branches",
+    "item": "Merge order to main: #128 PostgreSQL → #129 login → #130 workspace → #131 step 2",
+    "status": "Done",
+    "next": "Merged to main 9 Oct 2026 (admin merge, founder approved): #128, #129, #130, #131"
+  },
+  {
+    "id": "W-005",
+    "area": "Security review",
+    "item": "Email-first sign-in: platform staff (super admin) accounts appear as a 'YukthiX' choice in the company picker when email and password match. Staff should sign in only through the locked-down console path with hardware keys (P12)",
+    "status": "Done",
+    "next": "Fixed on feat/yukthix-login (9 Oct 2026), merged to main with #129"
+  },
+  {
+    "id": "W-006",
+    "area": "Security review",
+    "item": "Verified email domains are never re-checked; a lapsed domain keeps routing to SSO until removed. Add a periodic DNS re-check",
+    "status": "Done",
+    "next": "Fixed on feat/yukthix-login (9 Oct 2026), merged to main with #129"
+  },
+  {
+    "id": "W-007",
+    "area": "UI",
+    "item": "Buttons with no action. Code scan 8 Dec 2026: 854 (was 1,039); about 650 are in screens live pages use, but the scan cannot see actions a live page passes in, so the real number needs a live check",
+    "status": "Open",
+    "next": "Add a no-action-button check to the page-fit crawl (all routes x 3 roles), then fix per area in batches"
+  },
+  {
+    "id": "W-008",
+    "area": "UI · Payroll",
+    "item": "Payroll screen fixes parked by founder until the payroll backend (step 5)",
+    "status": "Done",
+    "next": "8 Dec 2026: payroll designed screens are live (design-live guard); only PAY Group health (GroupHealthScreen) is not live"
+  },
+  {
+    "id": "W-009",
+    "area": "Step 3 · Platform console",
+    "item": "Companies & lifecycle, plans & prices, shared channel accounts (move the shared Zoho SMS account here), support sessions, audit",
+    "status": "Open",
+    "next": "Pages are live (count on 8 Dec 2026): staff console 31. Re-check against the Roadmap sheet and close what is done"
+  },
+  {
+    "id": "W-010",
+    "area": "Step 3b · Service Desk (M14)",
+    "item": "Full ITSM + ESM in four phases (core → ESM → ITIL → operations); one open decision: live chat transport",
+    "status": "Open",
+    "next": "Pages are live (count on 8 Dec 2026): desk 39 (service desk). Re-check against the Roadmap sheet and close what is done"
+  },
+  {
+    "id": "W-011",
+    "area": "Steps 4–6+",
+    "item": "Time & leave (4), payroll & statutory (5), then lifecycle, expenses, performance, learning, engage, benefits, projects, contract labour, ATS, mobile",
+    "status": "Open",
+    "next": "Pages are live (count on 8 Dec 2026): time 44, payroll 45, hiring 51, people 56, performance 32, learning 21, engage 17, expenses 11, projects 9, contract labour 9. Re-check against the Roadmap sheet"
+  },
+  {
+    "id": "W-012",
+    "area": "Infrastructure (P13)",
+    "item": "Gap register A3: infrastructure & operations parked for the engineering team (P13 team brief)",
+    "status": "Parked",
+    "next": "Engineering team"
+  },
+  {
+    "id": "W-013",
+    "area": "Deferred items",
+    "item": "105 items deferred by earlier build jobs (sheet 'Deferred'): each must be closed, moved to a step, or accepted with a reason",
+    "status": "Done",
+    "next": "Triaged 10 Dec 2026: 49 done, 27 moved (W-007, W-009, W-011, W-012, W-021, security review list, 4 follow-up fixes F-1 to F-4), 23 accepted with a reason, 6 open for founder decisions (D-019, D-059, D-069, D-076, D-082, D-100). Notes per row in the Deferred sheet."
+  },
+  {
+    "id": "W-014",
+    "area": "Rules not linked",
+    "item": "Rules whose step is done but that no code or test cites (Rules sheet status 'Verify'): confirm each is built and add the rule ID to its test, or build it",
+    "status": "Done",
+    "next": "Done 8 Dec 2026: 24 linked as Built + tested; the other 47 are W-021"
+  },
+  {
+    "id": "W-015",
+    "area": "CI · dependencies",
+    "item": "Port the same dependency fixes (security patches, Jest 30, Tailwind 4) to #128 PostgreSQL so its CI passes",
+    "status": "Done",
+    "next": "Ported to #128; CI passing"
+  },
+  {
+    "id": "W-016",
+    "area": "Security review",
+    "item": "Sign-in without the company shown (email-first): a locked account answers 'Wrong email or password' even with the right password, while the company-scoped page answers 'Too many tries'. Decide how to tell a locked person without revealing which emails have accounts (e.g. lock the email identifier on the same threshold, then show the lock for both).",
+    "status": "Done",
+    "next": "Fixed on feat/yukthix-login (9 Oct 2026), merged to main with #129"
+  },
+  {
+    "id": "W-017",
+    "area": "Assessments AS-1",
+    "item": "Question bank: in the menu and the old /questions publish now refuses (needs review). Still open: answers do not record the question version (2122); Answer.questionVersion exists but nothing writes it",
+    "status": "Done",
+    "next": "Merged 7703d3860 (8 Dec 2026). Answers from before AS-4a stay null and show as Not recorded"
+  },
+  {
+    "id": "W-018",
+    "area": "Ask YukthiX follow-ups",
+    "item": "Help centre writers without the new feature-requests key cannot reach the Ask YukthiX review tab (question 2132).",
+    "status": "Done",
+    "next": "Answer 3207; merged 884f258c2 (9 Dec 2026): writers get a review-only console page"
+  },
+  {
+    "id": "W-019",
+    "area": "UI · designed screens not live",
+    "item": "80 designed screens are not live (design-live guard, 8 Dec 2026, after W-019 batch 1): portals 39, AI agent / Ask YukthiX actions and other platform-b screens 17, proctoring analytics 12, platform 5 (billing, chat app, partners, custom objects on phone), growth 4, phone Rewards 1 (W-019a), hiring 1 (AI interview, W-019b), pay 1 (group health, W-019c). Most are features not built yet",
+    "status": "Open",
+    "next": "Each goes live with its feature; the guard list may only shrink"
+  },
+  {
+    "id": "W-019a",
+    "area": "UI · designed screens not live",
+    "item": "Phone Rewards (MobileRewardsScreen) is designed but has no backend: no points or rewards tables or API. It goes with the growth RewardsScreen",
+    "status": "Backlog",
+    "next": "Build the rewards backend (points, catalogue, redemptions) with the growth Rewards screen, then make both live"
+  },
+  {
+    "id": "W-019b",
+    "area": "UI · designed screens not live",
+    "item": "AI interview review (AiInterviewReviewScreen, HIR-08) is designed but has no backend: recorded answers, AI scores, integrity flags, identity checkpoints and the human-alternative route",
+    "status": "Backlog",
+    "next": "Build the AI interview backend, then make HIR-08 live"
+  },
+  {
+    "id": "W-019c",
+    "area": "UI · designed screens not live",
+    "item": "Group health (GroupHealthScreen, PAY-43) is designed but has no backend: eligibility, broker, disclosures, quotes and endorsements",
+    "status": "Blocked",
+    "next": "Blocked on a licensed insurance broker partner; then build the backend and make PAY-43 live"
+  },
+  {
+    "id": "W-020",
+    "area": "Assessments · candidate screens",
+    "item": "The 14 candidate test pages (apps/web/app/(candidate): welcome, consent, readiness, exam, submitted, result, my tests and others) still use the old exam app look; none use the yx-ui kit. The designed CandidateAppScreen is not live. The test engine (apps/exam-runtime) stays. Then remove the 7 unlinked old /v2 admin pages (decision 2398)",
+    "status": "Queued",
+    "next": "After the current batches: wire the designed candidate screens to the live engine, P+N end-to-end tests on desk and phone, then delete /v2"
+  },
+  {
+    "id": "W-021",
+    "area": "Rules · built in part or not built",
+    "item": "Rules not built (W-014 result): of the 71 rules that read Verify, 24 are now linked as Built + tested; 20 are built in part and 27 not built. Each is on the Rules sheet with status Built in part / Not built and its size and gap (rule-gaps.json). Note: the SEC and SECOPS legal and security ones (SEC-28, 31, 32, 35, SECOPS-05/06/07/09) are pre-launch items",
+    "status": "Open",
+    "next": "11 Dec 2026, builder 1 (feat/yukthix-w021-rules): built + tested NTF-05, NTF-06 (push only: no employee SMS/WhatsApp channel), SEC-25, SEC-29, LC-06, LC-07, SECOPS-05, SECOPS-07 (1 year), SECOPS-09; SEC-28 mechanism built with PLACEHOLDER texts (blocking accept screen and company notices still to do). SECOPS-06 pen test stays on the go-live list. Next: LC-21, LC-25, EMP-15; a rule leaves this list once its code and a test cite its ID"
+  },
+  {
+    "id": "W-022",
+    "area": "Assessments · old vs new check",
+    "item": "Check every action of the older exam product (assessments-design-map.md section 1, last compared 16 Nov 2026) in the new YukthiX Assessments pages, one by one as the real roles: question bank, test builder, invitations, drives and walk-in, live monitoring, marking, results, reports and compare, item analysis, integrity, certificates, results release. List anything lost. The candidate leaderboard is not wanted (founder 8 Dec 2026) and its leftover endpoint is being removed in W-020",
+    "status": "Done",
+    "next": "Done 9 Dec 2026: 40 actions checked live as the recruiter (23 work, 7 work differently, 9 missing, 1 dead link fixed: the score report page). Table in assessments-design-map.md, \"W-022 old vs new\"; gaps are W-022a to W-022e"
+  },
+  {
+    "id": "W-022a",
+    "area": "Assessments · drives",
+    "item": "A new drive is a dead end: no way to add a test to it, make sessions with time windows, see the drive live board or its results, or list a test on the public walk-in page (old: walk-in-groups/:id/exams, walk-in-groups/:id/drives, drives/:id/live and /results, exams/:id/walk-in-listed). The drive page shows only the campus kit",
+    "status": "Open",
+    "next": "Lead to plan: add Tests and Sessions to the drive page from the kit, wired to the existing routes"
+  },
+  {
+    "id": "W-022b",
+    "area": "Assessments · live console",
+    "item": "No Unblock for an attempt blocked by its strike limit, and no proctoring bypass for one candidate (old: attempts/:id/unblock, attempts/:id/proctoring-bypass and revoke). Resume covers paused attempts only",
+    "status": "Open",
+    "next": "Lead to plan: two actions in the console drawer, with a reason, like End attempt"
+  },
+  {
+    "id": "W-022c",
+    "area": "Assessments · test builder",
+    "item": "Per-test settings the old engine had are not in the builder: availability window, shuffle, results release mode, feedback, certificate on/off, IP range, Safe Exam Browser, face check and enrolment policy, strike limit (proctoring is 3 presets). No Unpublish or Archive (Restore exists with nothing to archive). Sections and Blueprint show Done with 0 sections",
+    "status": "Open",
+    "next": "Lead to decide which are company settings (6.5) and which belong in the builder"
+  },
+  {
+    "id": "W-022d",
+    "area": "Assessments · results",
+    "item": "No release or hold for one candidate outside an integrity decision (old: attempts/:id/results/release and /hold); staff cannot download a candidate certificate; the score report chart says \"No data for this period\" when the score is 0 %",
+    "status": "Done",
+    "next": "Done 9 Dec 2026 (answer 3218): Hold result / Release result and Download certificate on the score report; a 0 % section is drawn at 0. A hold must hold (coordinator, 9 Dec): the whole-test release now passes by results held by hand or under integrity review (open, second review, appeal open or window not closed) and says how many (W-022e branch, first commit)"
+  },
+  {
+    "id": "W-022e",
+    "area": "Assessments · invitations",
+    "item": "Staff cannot set extra time on one invitation (the candidate must ask; old: invitations/:id/accommodation) and there is no CSV upload-and-invite (old: candidates/bulk-upload-invite). Works differently, not lost: the accommodation queue and Hire bulk send",
+    "status": "Done",
+    "next": "Answer 3218 (W-022e): an invitation not yet started has an Extra time field (0 to 300 %, candidate:manage, audited); Invite candidates has Upload a list (CSV or Excel, template download, skipped and unread rows listed). The API refusal after the start is now in plain words"
+  }
 ]

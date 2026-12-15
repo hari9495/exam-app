@@ -7,6 +7,7 @@ import { PrismaService, TenantPrismaService } from '@exam-platform/shared';
 import { EmailService } from '../src/email/email.service';
 import { AiInvocationService } from '../src/ai/ai-invocation.service';
 import { approveQuestion, asApproved } from './fixtures/approved-question';
+import { consentBody } from './fixtures/consent';
 
 // Assessments follow-ups (answers 2151, 2158, 2202, 2204, 2224), end to end against the real database (forced RLS):
 //   2224 a retired question approved before is restored, approved and audited; a never-approved one is not;
@@ -175,7 +176,7 @@ describe('Assessments follow-ups', () => {
       expect(mail[0]!.text).toMatch(/approved the help you asked for with FU .*: 2 extra breaks of up to 20 minutes; proctoring that does not watch where you look/);
       expect(mail[0]!.text).toMatch(/Their message: Both approved\./);
       // 2202: the runner gives 1 + 2 breaks of 20 minutes and does not watch gaze for this candidate.
-      await cand(c.ct, 'post', '/attempt/start').send({ consent: true }).expect(201);
+      await cand(c.ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, c.ct)) }).expect(201);
       const cur = (await cand(c.ct, 'get', '/attempt/current').expect(200)).body;
       expect(cur.runner).toMatchObject({ breaksAllowed: 3, breakMinutes: 20 });
       expect(cur.exam.proctoring.disabledSignals).toEqual(expect.arrayContaining(['looking_down', 'webcam_head_turned']));
@@ -183,7 +184,7 @@ describe('Assessments follow-ups', () => {
       const other = (await api('adminA', 'post', '/candidates').send({ email: `o-${randomUUID().slice(0, 8)}@fu.test`, name: 'Ravi' }).expect(201)).body.id;
       const inv = (await api('adminA', 'post', `/exams/${c.exam}/invitations`).send({ candidateIds: [other] }).expect(201)).body.created[0];
       const ct2 = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: inv.token }).expect(200)).body.accessToken as string;
-      await cand(ct2, 'post', '/attempt/start').send({ consent: true }).expect(201);
+      await cand(ct2, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, ct2)) }).expect(201);
       const cur2 = (await cand(ct2, 'get', '/attempt/current').expect(200)).body;
       expect(cur2.runner).toMatchObject({ breaksAllowed: 1, breakMinutes: 10 });
       expect(cur2.exam.proctoring.disabledSignals).not.toContain('webcam_head_turned');
@@ -192,7 +193,7 @@ describe('Assessments follow-ups', () => {
     it('a declined request is emailed too; negative: breaks cannot change once the test has started', async () => {
       const c = await candidate();
       await cand(c.ct, 'post', '/attempt/accommodation').send({ kinds: ['breaks'] }).expect(201);
-      await cand(c.ct, 'post', '/attempt/start').send({ consent: true }).expect(201);
+      await cand(c.ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, c.ct)) }).expect(201);
       const req = await inOrg(org.A.id, (tx) => tx.accommodationRequest.findFirstOrThrow({ where: { invitationId: c.invitation } }));
       await api('writer', 'post', `/asmt/accommodations/${req.id}/decide`).send({ approvedKinds: ['breaks'], extraBreaks: 1, breakMinutes: 10 }).expect(409);
       await api('writer', 'post', `/asmt/accommodations/${req.id}/decide`).send({ approvedKinds: [], message: 'The test has already started.' }).expect(200);
@@ -250,7 +251,7 @@ describe('Assessments follow-ups', () => {
       const c = (await api('adminA', 'post', '/candidates').send({ email: `r-${randomUUID().slice(0, 8)}@fu.test`, name: 'Asha' }).expect(201)).body.id;
       const inv = (await api('adminA', 'post', `/exams/${exam}/invitations`).send({ candidateIds: [c] }).expect(201)).body.created[0];
       const ct = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: inv.token }).expect(200)).body.accessToken as string;
-      const attemptId = (await cand(ct, 'post', '/attempt/start').send({ consent: true }).expect(201)).body.id as string;
+      const attemptId = (await cand(ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, ct)) }).expect(201)).body.id as string;
       await cand(ct, 'post', '/attempt/answer').send({ questionId: ids.essay, selectedOptionIds: [], answerText: 'Group deviations by station; the line lead owns each fix.' }).expect(201);
       await cand(ct, 'post', '/attempt/submit').send({}).expect(201);
       const at = `/asmt/marking/${attemptId}/${ids.essay}`;

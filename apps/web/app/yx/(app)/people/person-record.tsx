@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { formatPhone, useToast, type ActivityEntry } from '@yukthix/ui';
-import { AboutMeDialog, AskDocumentDialog, ChangeActionDrawer, ClearAboutMeDialog, ContactsDrawer, PersonTagsDialog, SendBackDialog, UploadForPersonDialog, WorkPhoneDialog, type AskableType, CustomFieldsDrawer, FamilyDrawer, PayAccessDialog, MobileProfileScreen, PersonWorkspace, type PayAccessAskInput, type PayAccessRow, type RecordCustomField, type FieldRow, type LiveRecord, type LiveRecordPay, type RecordDoc } from '@yukthix/ui/frame';
+import { AboutMeDialog, AskDocumentDialog, ChangeActionDrawer, ClearAboutMeDialog, ContactsDrawer, PersonTagsDialog, SendBackDialog, UploadForPersonDialog, WorkPhoneDialog, SignInMobileDialog, SignInMobileValue, type AskableType, CustomFieldsDrawer, FamilyDrawer, PayAccessDialog, MobileProfileScreen, PersonWorkspace, type PayAccessAskInput, type PayAccessRow, type RecordCustomField, type FieldRow, type LiveRecord, type LiveRecordPay, type RecordDoc } from '@yukthix/ui/frame';
 import { CancelDialog, ChangeDialog, PersonalDialog, type ProfileRequest, type ProfileView, type RevealField } from '@yukthix/ui/access';
 import { draftForm, type AsOfView, type HistoryView, type PersonOption } from '@yukthix/ui/history';
 import type { AssetRow, QueueDocument } from '@yukthix/ui/lifecycle';
@@ -148,6 +148,7 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
   const [pay, setPay] = useState<{ busy: boolean; error: string | null; data: Compensation | null }>({ busy: false, error: null, data: null });
   const [docDialog, setDocDialog] = useState<{ kind: 'request' | 'reject'; doc?: RecordDoc } | null>(null);
   const [phoneOpen, setPhoneOpen] = useState(false);
+  const [signInMobileOpen, setSignInMobileOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const tagList = useOrg<{ id: string; name: string }[]>('/masters/tags', tagsOpen);
   const [aboutOpen, setAboutOpen] = useState<'edit' | 'clear' | null>(null);
@@ -245,6 +246,8 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
     facts: [
       ...(workEmail ? [{ label: 'Work email', value: workEmail }] : []),
       ...(prof?.work ? [{ label: 'Work phone', value: prof.work.phone ? formatPhone(prof.work.phone) : 'Not on file' }] : []),
+      // Answer 3227: HR adds or changes the person's mobile for sign-in (used only after the person confirms its code).
+      ...(prof?.signInMobile ? [{ label: 'Mobile for sign-in', value: <SignInMobileValue name={first} state={prof.signInMobile} onChange={() => setSignInMobileOpen(true)} /> }] : []),
       ...(a?.dottedLineManagers?.length ? [{ label: 'Secondary manager', value: a.dottedLineManagers.map((m) => m.name).join(', ') }] : []),
       ...(a?.employmentType ? [{ label: 'Employment type', value: a.employmentType.name ?? '' }] : []),
       ...(v?.employee.legalEntity ? [{ label: 'Legal entity', value: v.employee.legalEntity.name }] : []),
@@ -435,6 +438,18 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
             done(`${first}'s tags saved`);
           }}
           onClose={() => setTagsOpen(false)}
+        />
+      )}
+      {signInMobileOpen && prof?.signInMobile && (
+        <SignInMobileDialog
+          name={first}
+          state={prof.signInMobile}
+          onSave={async (mobileNumber) => {
+            const r = (await write('POST', `/employees/${p}/sign-in-mobile`, { mobileNumber })) as { pendingMobileNumber: string };
+            void profile.refetch();
+            done(`Code texted to ${formatPhone(r.pendingMobileNumber)}. ${first} confirms it in Me › Security.`);
+          }}
+          onClose={() => setSignInMobileOpen(false)}
         />
       )}
       {phoneOpen && (

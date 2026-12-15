@@ -2823,7 +2823,7 @@ function TaxDeclarations({ live, w }: { live: LiveTax; w: MyTaxWorkspace }) {
                     <>
                       <br />
                       <span className="yx-pay-muted">
-                        {monthName(l.rentFrom)} to {monthName(l.rentTo)} · {l.metro ? 'metro city' : 'other city'}
+                        {monthName(l.rentFrom)} to {monthName(l.rentTo)} · {l.rentCity ?? (l.metro ? 'metro city' : 'other city')}
                       </span>
                     </>
                   )}
@@ -2867,7 +2867,7 @@ function DeclareDrawer({ line, subjects, taxYear, onClose, onSave }: { line: Dec
   const [amount, setAmount] = useState(line?.amount ?? '');
   const [from, setFrom] = useState(line?.rentFrom ?? '');
   const [to, setTo] = useState(line?.rentTo ?? '');
-  const [metro, setMetro] = useState<'yes' | 'no'>(line?.metro ? 'yes' : 'no');
+  const [city, setCity] = useState(line?.rentCity ?? '');
   const [landlord, setLandlord] = useState(line?.landlordName ?? '');
   const [pan, setPan] = useState('');
   const [relation, setRelation] = useState<LandlordRelationship | null>(line?.landlordRelationship ?? null);
@@ -2878,6 +2878,7 @@ function DeclareDrawer({ line, subjects, taxYear, onClose, onSave }: { line: Dec
     ...(!MONEY_RE.test(amount.trim()) ? [{ fieldId: 'dc-amount', message: hra ? 'Give the rent for one month in rupees.' : 'Give the amount for the year in rupees.' }] : []),
     ...(hra && (!MONTH_RE.test(from) || from < `${y}-04` || from > `${y + 1}-03`) ? [{ fieldId: 'dc-from', message: `A month from April ${y} to March ${y + 1}.` }] : []),
     ...(hra && (!MONTH_RE.test(to) || to < from || to > `${y + 1}-03`) ? [{ fieldId: 'dc-to', message: 'A month after the first, up to March.' }] : []),
+    ...(hra && !city.trim() ? [{ fieldId: 'dc-city', message: 'Give the city of the rented house.' }] : []),
     ...(hra && pan.trim() && !/^[A-Z]{5}\d{4}[A-Z]$/.test(pan.trim().toUpperCase()) ? [{ fieldId: 'dc-pan', message: "The landlord's PAN is 10 letters and digits, like ABCDE1234F." }] : []),
   ];
   return (
@@ -2892,7 +2893,7 @@ function DeclareDrawer({ line, subjects, taxYear, onClose, onSave }: { line: Dec
         onSave({
           subjectKey: key!,
           amount: amount.trim(),
-          ...(hra ? { rentFrom: from, rentTo: to, metro: metro === 'yes', ...(landlord.trim() ? { landlordName: landlord.trim() } : {}), ...(pan.trim() ? { landlordPan: pan.trim().toUpperCase() } : {}), ...(relation ? { landlordRelationship: relation } : {}) } : {}),
+          ...(hra ? { rentFrom: from, rentTo: to, rentCity: city.trim(), ...(landlord.trim() ? { landlordName: landlord.trim() } : {}), ...(pan.trim() ? { landlordPan: pan.trim().toUpperCase() } : {}), ...(relation ? { landlordRelationship: relation } : {}) } : {}),
         })
       }
     >
@@ -2917,16 +2918,9 @@ function DeclareDrawer({ line, subjects, taxYear, onClose, onSave }: { line: Dec
                   <TextField type="month" value={to} onChange={setTo} />
                 </FormField>
               </FieldRow>
-              <FormField id="dc-metro" label="City">
-                <Segment
-                  label="City"
-                  value={metro}
-                  onChange={setMetro}
-                  options={[
-                    { value: 'yes', label: 'Delhi, Mumbai, Kolkata or Chennai' },
-                    { value: 'no', label: 'Elsewhere' },
-                  ]}
-                />
+              {/* Answer 3276: payroll works out the 50% (metro) or 40% share from the city. */}
+              <FormField id="dc-city" label="City of the rented house" required helper="Delhi, Mumbai, Kolkata, Chennai, Bengaluru, Hyderabad, Pune and Ahmedabad get 50% of basic; other cities 40%." error={errorOf('dc-city')}>
+                <TextField value={city} onChange={setCity} maxLength={60} />
               </FormField>
               <FormField id="dc-landlord" label="Landlord's name" optional>
                 <TextField value={landlord} onChange={setLandlord} maxLength={200} />

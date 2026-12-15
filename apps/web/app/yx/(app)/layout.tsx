@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CalendarClock, Languages, Laptop, ShieldCheck, UserCheck } from 'lucide-react';
 import { AccessibilityMenu, applyTerms, Button, CommandPalette, InlineAlert, NoticeBar, NotificationCentre, ProfileMenu, ScopePicker, ShortcutHelp, shortcutGroups, Spinner, TermsProvider, ToastProvider, useAccessibility, useCommandPaletteShortcut, useShortcutHelp, useToast, type Terms } from '@yukthix/ui';
 import { useAppearance, type MfaStatus } from '@yukthix/ui/auth';
-import { AvailabilityState, DesktopFrame, PALETTE_PLACEHOLDER, RequestSheetScreen, SCREEN_RAIL, type AreaId } from '@yukthix/ui/frame';
+import { AvailabilityState, DesktopFrame, PALETTE_PLACEHOLDER, SCREEN_RAIL, type AreaId } from '@yukthix/ui/frame';
 import { downForMaintenance } from '../../../lib/yx-availability';
 import { ContainedBanner } from '@yukthix/ui/console';
 import type { LegalEntity } from '@yukthix/ui/org';
@@ -18,8 +18,7 @@ import { useAuth } from '../../../lib/auth-context';
 import { useCurrentUser } from '../../../lib/hooks/useCurrentUser';
 import { useMarkAllNotificationsRead, useMarkNotificationRead } from '../../../lib/hooks/useNotifications';
 import { useBellItems } from '../../../lib/yx-bell';
-import { newRequestTypes, useYxPalette } from '../../../lib/yx-palette';
-import { useCustomRequestTypes } from '../../../lib/yx-custom-requests';
+import { useYxPalette } from '../../../lib/yx-palette';
 import { TourHost } from '../../../lib/yx-tours';
 import { AvailabilityBanner, type CurrentIncident } from '@yukthix/ui/desk';
 import { decodeJwtPayload } from '../../../lib/jwt';
@@ -102,6 +101,8 @@ function Frame({ children }: { children: React.ReactNode }) {
   // Projects P-1: the menu shows Projects once the company switched it on, to key holders and project managers.
   const projectsOn = useQuery<{ enabled: boolean; canOpen: boolean; lineApprovals?: number; reports?: boolean }>({ queryKey: ['projects', '/status'], queryFn: () => apiFetch('/projects/status', {}, accessToken ?? undefined), enabled: Boolean(accessToken) && !actingSuperAdmin, retry: false });
   // Shares the cache with My security, so the banner clears as soon as a factor is added there.
+  // Answer 3086: the custom objects whose records the person may open (People › Records).
+  const objects = useQuery<{ key: string; label: string; pluralLabel: string }[]>({ queryKey: ['objects', '/available'], queryFn: () => apiFetch('/objects/available', {}, accessToken ?? undefined), enabled: Boolean(accessToken) && !actingSuperAdmin, retry: false, staleTime: 60_000 });
   const mfa = useQuery<MfaStatus>({ queryKey: ['yx', 'mfa'], queryFn: () => apiFetch('/auth/mfa', {}, accessToken ?? undefined), enabled: Boolean(accessToken) });
   // Answer 948 (C-5): planned maintenance, the day before and during a window. Never blocks anything by itself.
   const availability = useQuery<{ maintenance: { phase: 'upcoming' | 'now'; title: string; startsAt: string; endsAt: string } | null; incident?: CurrentIncident | null }>({ queryKey: ['yx', 'availability'], queryFn: () => apiFetch('/availability', {}, accessToken ?? undefined), enabled: Boolean(accessToken), retry: false, refetchInterval: (q) => (q.state.data?.maintenance?.phase === 'now' ? 60_000 : 15 * 60_000) });
@@ -113,7 +114,6 @@ function Frame({ children }: { children: React.ReactNode }) {
   const phone = usePhone();
   // T2-H (answer 2928): the first-run steps on a person's first phone sign-in (never in a support or acting session).
   const firstRun = usePhoneFirstRun(phone === true && !actingSuperAdmin && !impersonating);
-  const [newOpen, setNewOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   // T2-G 84a (answer 2743): the company's own words for department, grade and the rest, on every screen and in the menu.
   // T2-G 84b: and the reader's screen language (Hindi or English; English for every word not yet in Hindi).
@@ -178,12 +178,13 @@ function Frame({ children }: { children: React.ReactNode }) {
         projectReports: Boolean(projectsOn.data?.reports),
         panellist: Boolean(myInterviews.data?.length),
         trainer: Boolean(learningRoles.data?.trainer),
+        objects: objects.data,
         modulesOff,
         moduleOrder,
       })),
     // perms.data drives perms.has
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [terms, locale, perms.data, role, support, employee, team.data, people.data, myClearance.data, myTasks.data, firstDays.data, counts.data, staffingDesk.data, assessmentsOn.data, projectsOn.data, myInterviews.data, modulesOff, moduleOrder],
+    [terms, locale, perms.data, role, support, employee, team.data, people.data, myClearance.data, myTasks.data, firstDays.data, counts.data, staffingDesk.data, assessmentsOn.data, projectsOn.data, myInterviews.data, objects.data, modulesOff, moduleOrder],
   );
   // Ctrl K as designed (PLT-20): Recent, Actions, people, requests and tickets, pages when typed.
   const palette = useYxPalette({ nav: withAccount(nav, { support, employee }), pathname, open: paletteOpen, userId: me.data?.id, orgId: me.data?.organizationId, waiting: counts.data?.approvals, self: employee && !support, help: !support,
@@ -216,10 +217,6 @@ function Frame({ children }: { children: React.ReactNode }) {
   const [mfaHidden, setMfaHidden] = useState(false);
   useEffect(() => setMfaHidden(Boolean(userId) && hiddenToday(localStore(), 'mfa', userId!, todayIst())), [userId]);
 
-  // T2-F 81 (answer 2886): "+ New": the request types this person may raise (never in a support session).
-  const newTypes = support ? [] : newRequestTypes(withAccount(nav, { support, employee }), { self: employee, help: true, job: perms.has('ats.requisition.raise') });
-  // Platform tools group 1 part 2: hooks before the loading return.
-  const customTypes = useCustomRequestTypes(!support);
 
   // T2-F 80 (answer 2885): the rail's "last used" slot: opening a page in an area that is not on this person's rail
   // keeps it (and the page) in this browser; nothing shows until one is used. Only once the menu (grants) is known.
@@ -266,9 +263,6 @@ function Frame({ children }: { children: React.ReactNode }) {
   const top = shown.sections[0]?.items[0];
   const crumbs = hit && top && (hit.link.id !== top.id || pathname !== hit.link.href) ? [{ label: shown.title, href: top.href }, { label: hit.link.label }] : undefined;
   const go = (href: string) => router.push(href);
-  // Platform tools group 1 part 2: the company's own published request types in "+ New" (not offered on the phone when
-  // the type is desk-only).
-  const custom = (customTypes.data?.types ?? []).filter((t) => !phone || t.mobile).map((t) => ({ id: t.id, name: t.name, description: t.description, href: `/yx/me/requests/new/${t.id}` }));
 
   const mfaMissing = Boolean(mfa.data?.required && mfa.data.factors.length === 0);
   const mfaOverdue = mfaMissing && new Date(mfa.data!.enrolmentDueAt) <= new Date();
@@ -348,7 +342,6 @@ function Frame({ children }: { children: React.ReactNode }) {
       railItems={rail}
       live={{
         onNavigate: go,
-        ...(newTypes.length || custom.length ? { onNew: () => setNewOpen(true) } : {}),
         lastUsed: lastArea && !rail.some((r) => r.id === lastArea.area) ? { ...SCREEN_RAIL.find((r) => r.id === lastArea.area)!, href: lastArea.href } : null,
         // T2-H: on a phone, Search opens the designed full-screen phone search.
         onSearch: () => (phone ? go('/yx/search') : setPaletteOpen(true)),
@@ -390,7 +383,6 @@ function Frame({ children }: { children: React.ReactNode }) {
         tabBadges: { requests: counts.data?.approvals ?? 0 },
         overlays: (
           <>
-            {newTypes.length + custom.length > 0 && <RequestSheetScreen live={{ open: newOpen, onOpenChange: setNewOpen, types: newTypes, onPick: go, custom }} />}
             <CommandPalette
               groups={palette.groups}
               open={paletteOpen}

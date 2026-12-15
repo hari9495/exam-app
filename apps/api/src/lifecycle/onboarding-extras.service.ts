@@ -19,9 +19,9 @@ import { REHIRE_OPTIONS, offerRehire, rehireOverridesIn } from './rehire-policy'
 //   rehire   (LIFE-5.01, YX-LC-11 / 18) someone who worked here before joins on the same employee record; the
 //            company's rehire policy gives every option a default and HR may change one for this rehire with a
 //            reason (audited); the impact preview says what each choice means before joining;
-//   batches  (LIFE-5.02, PPL-14) a campus batch joins on one day: moving the batch's day moves every member and their
+//   batches  (LIFE-5.02, PPL-14, YX-LC-24) a campus batch joins on one day: moving the batch's day moves every member and their
 //            checklist; engagement touchpoints; a letter of intent to every member;
-//   buddy    (LIFE-5.03, PPL-41) a colleague who helps the joiner settle in: never the manager or the joiner; the
+//   buddy    (LIFE-5.03, PPL-41, YX-LC-33) a colleague who helps the joiner settle in: never the manager or the joiner; the
 //            checklist's buddy tasks (the day-30 check-in) go to them.
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);

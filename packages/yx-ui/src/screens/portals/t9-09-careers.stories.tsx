@@ -67,6 +67,27 @@ export const StatusNotFound: S = { name: 'Application status · link not valid',
 export const Portal: S = { name: 'Candidate page', render: () => <CandidatePortalScreen brand={CAND_BRAND} state="ready" portal={CAND_PORTAL} /> };
 // Answer 691: the WhatsApp tick on the candidate page, for all their applications.
 export const PortalWhatsapp: S = { name: 'Candidate page · Message me on WhatsApp about jobs', render: () => <CandidatePortalScreen brand={CAND_BRAND} state="ready" portal={{ ...CAND_PORTAL, whatsappOptedIn: false }} /> };
+// DSAR part 4 (dsar-design.md 3.1, PLT-27): "Your data" on the candidate's own page.
+const PORTAL_LIVE = {
+  onSaveDetails: later,
+  onUploadResume: later,
+  onQuickApply: later,
+  interviewHref: (t: string) => `#${t}`,
+  offerHref: (t: string) => `#${t}`,
+  dataRequests: {
+    enabled: true,
+    officerContact: 'privacy@kaveri.example',
+    requests: [
+      { id: 'd1', ref: 'DSR-26-0031', kind: 'access', status: 'verifying_identity', outcome: null, receivedAt: '2026-12-08T10:00:00Z', dueOn: null, canConfirm: true, reply: null },
+      { id: 'd2', ref: 'DSR-26-0024', kind: 'grievance', status: 'response_ready', outcome: null, receivedAt: '2026-11-12T10:00:00Z', dueOn: '2026-12-12', canConfirm: false, reply: { text: 'We checked: only the recruiter for your job saw your resume.', board: 'If you are not satisfied with this answer, you may complain to the Data Protection Board of India.' } },
+    ],
+    onAsk: async () => (await later(), { id: 'd3', sentTo: 'a•••@mail.example' }),
+    onSendCode: async () => (await later(), { sentTo: 'a•••@mail.example' }),
+    onConfirm: later,
+  },
+};
+export const PortalDataRequests: S = { name: 'Candidate page · your data requests', render: () => <CandidatePortalScreen brand={CAND_BRAND} state="ready" portal={CAND_PORTAL} live={PORTAL_LIVE} /> };
+export const PortalDataRequestsPhone: S = { name: 'Candidate page · your data requests · phone', globals: phone, render: () => <CandidatePortalScreen brand={CAND_BRAND} state="ready" portal={CAND_PORTAL} live={PORTAL_LIVE} /> };
 export const PortalPhone: S = { name: 'Candidate page · phone', globals: phone, render: () => <CandidatePortalScreen brand={CAND_BRAND} state="ready" portal={CAND_PORTAL} /> };
 export const PortalEmpty: S = { name: 'Candidate page · no applications, full form to apply', render: () => <CandidatePortalScreen brand={CAND_BRAND} state="ready" portal={{ ...CAND_PORTAL, hasResume: false, oneClick: false, applications: [] }} /> };
 export const Offer: S = { name: 'Offer to accept', render: () => <OfferAcceptScreen brand={CAND_BRAND} state="ready" offer={OFFER} /> };

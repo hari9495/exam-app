@@ -139,6 +139,26 @@ describe('PAY-16 live: Pay groups (/yx/payroll/pay-groups)', () => {
     await waitFor(() => expect(l.onSaveGroup).toHaveBeenCalledWith(null, expect.objectContaining({ legalEntityId: 'le-kfpl', name: 'Plant weekly', frequency: 'weekly', anchorDate: '2026-11-02' })));
   });
 
+  it('payslips are shown by the day before pay day (answer 3101): a later release is a field error, an earlier one saves', async () => {
+    const l = live({ page: 'group' });
+    render(<PayrollSetupScreen live={l} />);
+    await ue.click(within(shown()).getByRole('button', { name: 'Add pay group' }));
+    const drawer = screen.getByRole('dialog');
+    await ue.type(within(drawer).getByRole('textbox', { name: /Pay group name/ }), 'Staff monthly');
+    const pick = async (combo: RegExp, option: string) => {
+      await ue.click(within(drawer).getByRole('combobox', { name: combo }));
+      await ue.click(await screen.findByRole('option', { name: option }));
+    };
+    // Paid on the month's last day: any release after the month ends is too late.
+    await pick(/Payslips shown to employees/, '3 days after the month ends');
+    await ue.click(within(drawer).getByRole('button', { name: 'Save' }));
+    expect(within(drawer).getByText('Show payslips by the day before pay day.')).toBeInTheDocument();
+    expect(l.onSaveGroup).not.toHaveBeenCalled();
+    await pick(/Pay day/, 'Day 5 of the next month');
+    await ue.click(within(drawer).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(l.onSaveGroup).toHaveBeenCalledWith(null, expect.objectContaining({ name: 'Staff monthly', payDay: 5, releaseDay: 3 })));
+  });
+
   it('members and calendar: Add with no one ticked names the search; ticked people are added from the date', async () => {
     const l = live({ page: 'group' });
     render(<PayrollSetupScreen live={l} />);

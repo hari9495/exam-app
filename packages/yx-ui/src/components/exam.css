@@ -28,6 +28,7 @@
 }
 .yx-exam__id { display: flex; align-items: center; gap: var(--yx-space-3); min-width: 0; }
 .yx-exam__logo { display: inline-flex; align-items: center; max-height: var(--yx-space-10); }
+.yx-exam__logo img { max-height: var(--yx-space-10); width: auto; }
 .yx-exam__titles { min-width: 0; }
 .yx-exam__name { margin: 0; font-size: var(--yx-text-lg); line-height: var(--yx-leading-lg); font-weight: var(--yx-weight-semibold); }
 .yx-exam__candidate { margin: 0; font-size: var(--yx-text-md); line-height: var(--yx-leading-md); color: var(--yx-color-text-secondary); }

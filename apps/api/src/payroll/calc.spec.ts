@@ -23,7 +23,8 @@ describe('calculatePayslip', () => {
     expect(amount(r, 'esi_employee')).toBe('0.00');
     expect(r.lines.find((l) => l.code === 'pf_employee')).toMatchObject({ rule: { statute: 'IN.PF' }, verify: true });
     expect(r.lines.every((l) => l.explanation.length > 10)).toBe(true);
-    expect(r.ruleVersions['IN.PF|IN']).toBe('2026-v2');
+    // Answer 3276: 2026-v3 corrects 2026-v2 from the same date (EDLI on 25,000).
+    expect(r.ruleVersions['IN.PF|IN']).toBe('2026-v3');
     expect(r.minWage).toMatchObject({ below: false });
   });
 

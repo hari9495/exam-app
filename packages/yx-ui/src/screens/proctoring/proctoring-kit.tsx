@@ -43,7 +43,7 @@ export function CameraFrame({ state = 'live', label, size = 'md', kind = 'camera
   if (src)
     return (
       <figure className="yx-cam" data-size={size} data-state={state} data-alert={alert || undefined}>
-        <img src={src} alt={`${label ? label + ': ' : ''}latest camera frame`} className="yx-cam__svg yx-cam__img" />
+        <img src={src} alt={kind === 'camera' ? `${label ? label + ': ' : ''}latest camera frame` : (label ?? 'Photo')} className="yx-cam__svg yx-cam__img" />
       </figure>
     );
   return (
@@ -506,7 +506,7 @@ export interface CodeTestResult {
   detail?: string;
 }
 /** Plain monospace editor with line numbers and a test-results panel. Hidden tests never show input or output. */
-export function CodeAnswer({ language, value, onChange, results, running, onRun, runs }: { language: string; value: string; onChange: (v: string) => void; results?: CodeTestResult[]; running?: boolean; onRun?: () => void; runs?: number }) {
+export function CodeAnswer({ language, value, onChange, results, running, onRun, runs, rows = 10 }: { language: string; value: string; onChange: (v: string) => void; results?: CodeTestResult[]; running?: boolean; onRun?: () => void; runs?: number; rows?: number }) {
   const lines = value.split('\n').length;
   return (
     <div className="yx-code">
@@ -522,7 +522,7 @@ export function CodeAnswer({ language, value, onChange, results, running, onRun,
         <pre className="yx-code__gutter" aria-hidden="true">
           {Array.from({ length: lines }, (_, i) => i + 1).join('\n')}
         </pre>
-        <textarea className="yx-code__area" value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} aria-label={`Code editor, ${language}`} rows={Math.max(10, lines)} />
+        <textarea className="yx-code__area" value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} aria-label={`Code editor, ${language}`} rows={Math.max(rows, lines)} />
       </div>
       {results && (
         <div className="yx-code__results" aria-live="polite">
@@ -602,7 +602,15 @@ export function CodeRunOutput({ result, error, timeoutSeconds = 5 }: { result: C
 /* ---------- QR placeholder ---------- */
 
 /** Deterministic QR-like pattern from a seed (placeholder only; the real code is signed server-side). */
-export function QrPlaceholder({ seed, label }: { seed: string; label: string }) {
+export function QrPlaceholder({ seed, label, src }: { seed: string; label: string; src?: string }) {
+  // Answer 3221: the real code (an image the page makes) in place of the drawing.
+  if (src)
+    return (
+      <figure className="yx-qr">
+        <img src={src} alt={label} className="yx-qr__svg" />
+        <figcaption>{label}</figcaption>
+      </figure>
+    );
   const n = 21;
   let h = 0;
   for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;

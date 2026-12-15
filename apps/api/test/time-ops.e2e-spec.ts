@@ -389,6 +389,8 @@ describe('Time ops: attendance, overtime, periods', () => {
       // Free 1 late mark, then a full day of pay each (the company settings).
       await setting('attendance.late_marks_free', '1');
       await setting('attendance.late_mark_penalty', '1');
+      // This test is about pay; answer 3251's leave-first default is tested below.
+      await setting('attendance.late_penalty_takes', 'pay');
       const q = `/time/periods/late-marks?legalEntityId=${ids.entityA}&month=${lockMonth}`;
       await api('mgr', 'get', q).expect(403);
       await api('hrExec', 'get', q).expect(403);
@@ -423,7 +425,40 @@ describe('Time ops: attendance, overtime, periods', () => {
       expect(await feedLop(ids.empEmp)).toBe(before);
       // Waived again for the lock below (kept after the lock).
       await api('hrAdmin', 'post', '/time/periods/late-marks/waive').send({ ...body, items: [{ employeeId: ids.empEmp, on: L(6) }], reason: 'Heavy rain closed the gate' }).expect(200);
-      await inA((tx) => tx.setting.deleteMany({ where: { organizationId: org.A.id, key: { in: ['attendance.late_marks_free', 'attendance.late_mark_penalty'] } } }));
+      await inA((tx) => tx.setting.deleteMany({ where: { organizationId: org.A.id, key: { in: ['attendance.late_marks_free', 'attendance.late_mark_penalty', 'attendance.late_penalty_takes'] } } }));
+    });
+
+    // Answers 3251 / 3252: the late penalty takes leave first by default (HR may choose pay); absent days stay loss of pay
+    // unless HR turns on "leave first"; only casual and earned leave, never more than the balance.
+    it('3251 / 3252: late penalty from leave first by default, pay when HR says so; absent days to leave only when turned on', async () => {
+      const casual = await inA((tx) => tx.leaveType.create({ data: { organizationId: org.A.id, code: 'CLP', name: 'Casual (penalty test)', kind: 'casual' } }));
+      await inA((tx) => tx.leaveLedgerEntry.create({ data: { organizationId: org.A.id, employeeId: ids.empEmp, leaveTypeId: casual.id, entryOn: new Date(`${L(1)}T00:00:00Z`), kind: 'opening', days: 1.5, periodKey: 'opening:penalty-test', reason: 'Opening balance (test)' } }));
+      await upsertLate(ids.empEmp, L(9), 25);
+      await inA((tx) => tx.attendanceDay.upsert({ where: { organizationId_employeeId_workOn: { organizationId: org.A.id, employeeId: ids.empEmp, workOn: new Date(`${L(10)}T00:00:00Z`) } }, create: { organizationId: org.A.id, employeeId: ids.empEmp, workOn: new Date(`${L(10)}T00:00:00Z`), mode: 'punch', status: 'absent', workedMinutes: 0 }, update: { status: 'absent' } }));
+      // Two late marks this month (one from the test above), one free: one day of penalty.
+      await setting('attendance.late_marks_free', '1');
+      await setting('attendance.late_mark_penalty', '1');
+      const feed = async () => ((await api('hrAdmin', 'get', `/time/payroll-feed?legalEntityId=${ids.entityA}&month=${lockMonth}`).expect(200)).body.rows as { employeeId: string; lopDays: number; lateLopDays: number }[]).find((r) => r.employeeId === ids.empEmp)!;
+      // Default: leave first. The late mark's day comes from casual leave; the absent day stays loss of pay.
+      const leaveFirst = await feed();
+      await setting('attendance.late_penalty_takes', 'pay');
+      const payOnly = await feed();
+      expect(payOnly.lateLopDays - leaveFirst.lateLopDays).toBe(1);
+      expect(payOnly.lopDays - leaveFirst.lopDays).toBe(1);
+      // HR turns on absent days to leave: the 0.5 left covers half of the absent day (half days, never below zero).
+      // Back to the default (leave first) for the late penalty.
+      await inA((tx) => tx.setting.deleteMany({ where: { organizationId: org.A.id, key: 'attendance.late_penalty_takes' } }));
+      await setting('leave.absent_to_leave', 'leave_first');
+      expect(leaveFirst.lopDays - (await feed()).lopDays).toBe(0.5);
+      // A value outside the list is refused through the settings API.
+      await api('adminA', 'put', '/org/settings').send({ key: 'leave.absent_to_leave', scopeType: 'tenant', value: 'always' }).expect(400);
+      await inA(async (tx) => {
+        await tx.setting.deleteMany({ where: { organizationId: org.A.id, key: { in: ['attendance.late_marks_free', 'attendance.late_mark_penalty', 'attendance.late_penalty_takes', 'leave.absent_to_leave'] } } });
+        // Attendance days cannot be deleted (audit): the two test days go back to plain present days.
+        await tx.attendanceDay.updateMany({ where: { organizationId: org.A.id, employeeId: ids.empEmp, workOn: { in: [new Date(`${L(9)}T00:00:00Z`), new Date(`${L(10)}T00:00:00Z`)] } }, data: { status: 'present', lateMinutes: 0 } });
+        // The ledger is append-only: the test type is set inactive instead.
+        await tx.leaveType.update({ where: { id: casual.id }, data: { active: false } });
+      });
     });
 
     // Founder answer 2527: a manager asks HR to waive their own team's late marks; HR waives or declines from the same list.
@@ -639,27 +674,35 @@ describe('Time ops: attendance, overtime, periods', () => {
       expect((await api('peer', 'post', '/time/me/presence/consent').send({ action: 'give' }).expect(409)).body.message).toMatch(/not turned on/);
       await setting('attendance.presence', 'on');
       await api('peer', 'post', '/time/me/presence/consent').send({ action: 'maybe' }).expect(400);
+      // The signals fall on one IST day, before now. In the first hour after IST midnight today has no active hour yet
+      // (CI 4dfbb41f6 ran this at 00:00:58 IST and counted 0 minutes), so the test uses the last hour of yesterday then.
       const now = Date.now();
-      const midnight = instantAt(today, ZONE, 0).getTime();
-      const signals = [{ at: new Date(Math.max(midnight + 60_000, now - 3 * 3_600_000)).toISOString(), state: 'active' }, { at: new Date(now).toISOString(), state: 'offline' }];
+      const nowOn = new Date(now + 330 * 60_000).toISOString().slice(0, 10);
+      const midnight = instantAt(nowOn, ZONE, 0).getTime();
+      const late = now - midnight < 61 * 60_000;
+      const on = late ? addDays(nowOn, -1) : nowOn;
+      const month = on.slice(0, 7);
+      const signals = late
+        ? [{ at: new Date(midnight - 60 * 60_000).toISOString(), state: 'active' }, { at: new Date(midnight - 60_000).toISOString(), state: 'offline' }]
+        : [{ at: new Date(Math.max(midnight + 60_000, now - 3 * 3_600_000)).toISOString(), state: 'active' }, { at: new Date(now).toISOString(), state: 'offline' }];
       await api('peer', 'post', '/time/me/presence/signals').send({ signals }).expect(403);
       expect((await api('peer', 'post', '/time/me/presence/consent').send({ action: 'give' }).expect(200)).body.repeat).toBe(false);
       expect((await api('peer', 'post', '/time/me/presence/consent').send({ action: 'give' }).expect(200)).body.repeat).toBe(true);
       await api('peer', 'post', '/time/me/presence/signals').send({ signals: [{ at: new Date(now - 2 * 86_400_000).toISOString(), state: 'active' }] }).expect(400);
       await api('peer', 'post', '/time/me/presence/signals').send({ signals: [{ at: 'yesterday', state: 'active' }] }).expect(400);
-      await inA((tx) => tx.attendanceRequest.create({ data: { organizationId: org.A.id, employeeId: ids.peerEmp, workOn: new Date(`${today}T00:00:00Z`), kind: 'wfh', status: 'approved', reason: 'Plumber visit', decidedAt: new Date() } }));
+      await inA((tx) => tx.attendanceRequest.create({ data: { organizationId: org.A.id, employeeId: ids.peerEmp, workOn: new Date(`${on}T00:00:00Z`), kind: 'wfh', status: 'approved', reason: 'Plumber visit', decidedAt: new Date() } }));
       expect((await api('peer', 'post', '/time/me/presence/signals').send({ signals }).expect(200)).body.recorded).toBe(2);
       expect((await api('peer', 'post', '/time/me/presence/signals').send({ signals }).expect(200)).body).toMatchObject({ recorded: 0, ignored: 2 });
-      const mine = (await api('peer', 'get', `/time/me/presence?month=${thisMonth}`).expect(200)).body;
+      const mine = (await api('peer', 'get', `/time/me/presence?month=${month}`).expect(200)).body;
       expect(mine.consent).toBeTruthy();
-      const day = mine.days.find((d: { on: string }) => d.on === today);
+      const day = mine.days.find((d: { on: string }) => d.on === on);
       expect(day).toMatchObject({ byPresence: true });
       expect(day.first).toBeTruthy();
-      const team = (await api('mgr', 'get', `/time/presence?month=${thisMonth}`).expect(200)).body;
+      const team = (await api('mgr', 'get', `/time/presence?month=${month}`).expect(200)).body;
       const t = team.days.find((d: { employeeId: string }) => d.employeeId === ids.peerEmp);
       expect(t).toMatchObject({ first: null, last: null });
       expect(t.activeMinutes).toBeGreaterThan(0);
-      expect((await api('adminB', 'get', `/time/presence?month=${thisMonth}`).expect(200)).body.days).toEqual([]);
+      expect((await api('adminB', 'get', `/time/presence?month=${month}`).expect(200)).body.days).toEqual([]);
       await api('peer', 'post', '/time/me/presence/consent').send({ action: 'withdraw' }).expect(200);
       await api('peer', 'post', '/time/me/presence/consent').send({ action: 'withdraw' }).expect(409);
       await api('peer', 'post', '/time/me/presence/signals').send({ signals }).expect(403);

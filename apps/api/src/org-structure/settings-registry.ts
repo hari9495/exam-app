@@ -45,6 +45,7 @@ export const LEAVE_PAGE_KEYS: ReadonlySet<string> = new Set([
   'leave.notice_days.default', 'leave.on_behalf.approval', 'leave.send_back', 'leave.encashment.window', 'leave.year_end.encash_excess',
   'leave.liability.divisor', 'leave.probation.leave', 'leave.comp_off.claim_within_days', 'leave.comp_off.expiry_days', 'leave.comp_off.auto_from_roster', 'leave.overview.no_leave_days', 'leave.calendar_feed', 'leave.block_leave.days', 'leave.block_leave.next_year_days',
   'leave.optional_holiday.prorate_on_move', 'leave.year_start_month', 'leave.block_dates.mode', 'leave.team_compare',
+  'leave.bradford', 'leave.bradford.warn_at', 'leave.bradford.period_days', 'leave.earned_law', 'leave.backdated_days', 'leave.joiner_cutoff_day', 'leave.absent_to_leave', 'leave.deduct_order', 'leave.approve_from_email',
 ]);
 
 /** The module key that may change a setting besides HR's settings key (answer 1485; S-8, answer 1323), or null. */
@@ -111,10 +112,17 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Assessments AS-4a (PRC-26, Settings 6.5 defaults): how long a candidate keeps answering offline (answers kept on the
   // device), and the most time given back automatically for a lost connection in one attempt.
   'asmt.offline_minutes': { label: 'Tests: keep answering offline for up to (minutes)', scopes: ['tenant'], dated: false, values: ['0', '2', '5', '10', '15', '20', '30'], default: '5' },
+  // Proctoring part 6 (PRC-14, Q2): candidates one of the company's proctors watches in an online slot.
+  'asmt.proctor_ratio': { label: 'Tests: candidates per proctor in an online slot', scopes: ['tenant'], dated: false, values: ['5', '8', '10', '12', '15', '20', '25', '30'], default: '12' },
   'asmt.time_credit_cap': { label: 'Tests: automatic time credit cap (minutes per attempt)', scopes: ['tenant'], dated: false, values: ['0', '5', '10', '15', '20', '30'], default: '10' },
   // AS-3 (answer 2013, PRC-32): a candidate may use an earlier result on the same test within this many months (0: never).
   'asmt.result_reuse_months': { label: 'Tests: an earlier result may be used again for (months; 0 = never)', scopes: ['tenant'], dated: false, values: ['0', '3', '6', '12'], default: '6', labels: { '0': 'Never', '3': '3 months', '6': '6 months', '12': '12 months' } },
+  // Proctoring part 4 (PRC-21, PRC-08): how often a candidate may change a booked slot, and until how long before it.
+  'asmt.slot_changes': { label: 'Tests: a candidate may change their slot (times)', scopes: ['tenant'], dated: false, values: ['0', '1', '2', '3'], default: '2' },
+  'asmt.slot_change_hours': { label: 'Tests: slot changes close before the slot (hours)', scopes: ['tenant'], dated: false, values: ['0', '12', '24', '48', '72'], default: '24' },
   // Answers 2121, 2151: AI drafts questions and tests (always drafts a person reviews); a company may switch it off.
+  // Answer 3219: a test added to a drive is listed on the public walk-in page only when the company says so.
+  'asmt.walkin_auto_list': { label: 'List new drive tests on the walk-in page automatically', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off' },
   'asmt.ai_generation': { label: 'Tests: AI drafts questions and tests from a job description', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
   // AS-6 (PRC-19, answer 2019): marking and fairness.
   'asmt.blind_marking': { label: 'Tests: markers do not see who wrote the answer', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
@@ -132,6 +140,11 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'asmt.retention': { label: 'Keep recordings, clips and face data for (days)', scopes: ['tenant'], dated: false, values: ['30', '60', '90', '180', '365'], default: '30' },
   'asmt.high_stakes': { label: 'A test for more people than this needs an approver (expected candidates)', scopes: ['tenant'], dated: false, values: ['50', '100', '200', '500', '1000', '2000'], default: '500' },
   // AS-5 (answer 2012): a candidate may appeal an integrity verdict for this many days after it is given.
+  // W-022b: who may excuse one candidate from proctoring in the live console (people who manage tests always may).
+  // Answer 3221: the phone check-in's ID check for tests that do not choose their own: none, checked by a person, or
+  // required (approved) before the test starts.
+  'asmt.id_check': { label: 'Tests: ID check by phone', scopes: ['tenant'], dated: false, values: ['off', 'person', 'required'], default: 'off', labels: { off: 'No ID check', person: 'Checked by a person', required: 'Required before start' } },
+  'asmt.bypass_who': { label: 'Who may excuse a candidate from proctoring', scopes: ['tenant'], dated: false, values: ['managers', 'proctors'], default: 'managers', labels: { managers: 'People who manage tests', proctors: 'Proctors too' } },
   'asmt.appeal_days': { label: 'Candidates may appeal an integrity decision for (days)', scopes: ['tenant'], dated: false, values: Array.from({ length: 30 }, (_, i) => String(i + 1)), default: '7' },
   // HLP-04 (founder 3 Nov 2026): how often a published help article is checked again (YX-GRO-07). Desk set-up › Settings.
   // Help H-1 (answer 942): the Help drawer's "This page" tab (help articles tagged with the page).
@@ -164,6 +177,15 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'approval.escalate_hours': { label: 'Approvals: escalate to the approver\u2019s manager after (hours)', scopes: ['tenant'], dated: false, values: ['24', '48', '72', '96', '120'], default: '48' },
   // Workflow runner part 5 (PLT-62): admins may ask the company's AI to draft a workflow (a person still publishes it).
   'workflow.ai_build': { label: 'Workflows: draft workflows with the company\u2019s AI', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
+  // Copilot part 1 (answers 3091, 3094, 3096, 3104): off until a System Admin switches it on; the turns per person;
+  // how long conversations stay; and "India only" (no copilot until an India-hosted provider is on YukthiX's list).
+  'copilot.enabled': { label: 'Ask YukthiX: answers about a person’s own leave, attendance, requests and policies, and prepares actions', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', guard: 'access.role.manage' },
+  'copilot.turns_per_hour': { label: 'Ask YukthiX: questions per person per hour', scopes: ['tenant'], dated: false, values: ['10', '20', '30', '45', '60'], default: '30' },
+  'copilot.turns_per_day': { label: 'Ask YukthiX: questions per person per day', scopes: ['tenant'], dated: false, values: ['50', '100', '150', '200', '300'], default: '150' },
+  'copilot.keep_days': { label: 'Ask YukthiX: keep conversations for (days after the last message)', scopes: ['tenant'], dated: false, values: ['7', '14', '30', '60', '90'], default: '30' },
+  'copilot.india_only': { label: 'Ask YukthiX: only AI providers that process in India', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', guard: 'access.role.manage' },
+  // Report builder part 1 (answer 3074): metrics show no number for a group of fewer people than this; never below 5.
+  'analytics.min_group': { label: 'Reports: hide groups smaller than (people)', scopes: ['tenant'], dated: false, values: ['5', '6', '7', '8', '9', '10'], default: '5' },
   'policy.ai_writer': { label: 'Policies: write policy drafts with the company’s AI', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
   // HLP-14 (answer 106): unapproved policy drafts are discarded by the daily clean-up after this many days untouched.
   'policy.ai_draft.discard_days': { label: 'Policies: discard unapproved AI drafts after (days untouched)', scopes: ['tenant'], dated: false, values: ['30', '60', '90', '180', '365'], default: '90' },
@@ -426,6 +448,15 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Founder 30 Oct 2026 (item 12): the nightly job deletes Special data past privacy.retention.special_years. Off until HR
   // has read the dry run (Settings › Access and privacy); pay records keep their own period.
   'privacy.erasure.enabled': { label: 'Delete Special data when its period ends', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
+  // DSAR part 1 (answers 3164, 3165, 3166, 3170): the data request tracker is off until the System Admin switches it on
+  // (Me › Privacy "Download my data" works either way). Days to answer count from when identity is verified; the
+  // grievance limit stays within the DPDP Rules' outer limit (lawyer to confirm). The officer's contact is published on
+  // the careers site and portals for anyone with no signed-in channel; the processing summary goes into the access answer.
+  'privacy.dsar.enabled': { label: 'Data requests: track requests about personal data', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off', guard: 'access.role.manage' },
+  'privacy.dsar.due_days': { label: 'Data requests: days to answer access, correction, erasure and consent requests', scopes: ['tenant'], dated: false, values: ['7', '15', '30'], default: '30' },
+  'privacy.dsar.grievance_days': { label: 'Data requests: days to answer a grievance', scopes: ['tenant'], dated: false, values: ['7', '15', '30', '60', '90'], default: '30' },
+  'privacy.dsar.officer_contact': { label: 'Data requests: the privacy officer contact people write to', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 300 }, default: '' },
+  'privacy.dsar.processing_summary': { label: 'Data requests: how we use your data (sent with every access answer)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 2000 }, default: '' },
   // PLT-02 / settings 2.2 Home page (19 Oct 2026): employees see their own latest net pay on Home, hidden until they ask.
   // HIR-24 (founder decision 7, 9 Nov 2026): where no law requires it (India), showing a new job's pay range on the careers
   // page and job boards is the company's choice (starter off: today's behaviour, founder question 221); asking applicants about their current or past pay
@@ -605,6 +636,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
     default: 'punch',
   },
   // M02 L1: the leave year starts in this month (1 = calendar year, 4 = financial year), per company or legal entity.
+  // Answer 3233: the earned-leave law. OSH Code 2020 s.32 (180 days worked, refused leave carries over uncapped) by
+  // default; the old Factories Act 1948 s.79 (240 days) only when HR chooses it, with a warning on the settings page.
+  'leave.earned_law': { label: 'Earned leave follows', scopes: ['tenant'], dated: false, values: ['osh', 'factories'], labels: { osh: 'OSH Code 2020 (180 days worked)', factories: 'Factories Act 1948 (240 days worked, old rule)' }, default: 'osh' },
   'leave.year_start_month': { label: 'Leave year starts in', scopes: ['tenant', 'legal_entity'], dated: false, values: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'], default: '1' },
   // Leave v2 (29 Oct 2026). Company choices with a default; HR overrides per company, entity or location.
   // Leave during the notice period: allowed with no change to the last day, allowed and the last day moves by the
@@ -648,6 +682,17 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'leave.optional_holiday.prorate_on_move': { label: 'Prorate optional holidays after a move to another office', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['yes', 'no'], default: 'yes' },
   // TIM-39: people in these designations or departments take a block of consecutive working days off each leave year.
   // Founder (30 Oct 2026): a manager may send a leave request back for changes (with what to change) instead of rejecting it.
+  // Answers 3252, 3254, 3256, 3259 (14 Dec 2026).
+  'leave.backdated_days': { label: 'People can apply for leave up to this many days back (more needs HR)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['7', '15', '30', '45', '60', '90'], default: '30' },
+  'leave.joiner_cutoff_day': { label: 'Joiners after this day of the month get no credit for that month', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '10', '15', '20', '25'], labels: { off: 'Off: share by days worked' }, default: 'off' },
+  'leave.absent_to_leave': { label: 'Absent days at the month lock', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['lop', 'leave_first'], labels: { lop: 'Stay loss of pay', leave_first: 'Taken from leave balance first, then loss of pay' }, default: 'lop' },
+  'leave.deduct_order': { label: 'When leave is taken for absent days or late marks, take it from', scopes: ['tenant', 'legal_entity'], dated: false, values: ['casual_first', 'earned_first'], labels: { casual_first: 'Casual leave first, then earned leave', earned_first: 'Earned leave first, then casual leave' }, default: 'casual_first' },
+  // Answer 3299 (a): the Bradford absence score, a report and a warning to the approver only, never a penalty.
+  'leave.bradford': { label: 'Absence score (Bradford) in leave reports and to approvers', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
+  // Answer 3311 (2): the period the score looks back over.
+  'leave.bradford.period_days': { label: 'Absence score looks back over', scopes: ['tenant'], dated: false, values: ['90', '180', '365'], labels: { '90': 'The last 3 months', '180': 'The last 6 months', '365': 'The last 12 months' }, default: '365' },
+  'leave.bradford.warn_at': { label: 'Warn approvers when the absence score reaches', scopes: ['tenant'], dated: false, values: ['125', '250', '400', '650'], default: '250' },
+  'leave.approve_from_email': { label: 'Approvers can approve leave from the email (single-use link)', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
   'leave.send_back': { label: 'Approvers can send leave back for changes', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on' },
   // Tier 3 item 88: a quiet strip on My attendance and My leave with the team's average beside one's own (never another
   // person's numbers; hidden when fewer than 3 others).
@@ -744,6 +789,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // P08 Q4 / YX-LOCK-02: how late an employee may still ask to correct a day of a frozen or locked month (then only HR).
   'payroll.late_request_max_days': { label: 'Late corrections may be asked for up to (days)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['30', '45', '60', '90', '120', '180'], default: '60' },
   // YX-AUD-08: audit is kept at least 8 years (the list never offers less), the last 13 months online.
+  // W-013 F-2: ended sessions and the sign-in log; YukthiX keeps them at least a year (the list never offers less, and the
+  // database purge refuses under 365 days).
+  'auth.sign_in_history.keep_days': { label: 'Keep sign-in history (ended sessions and the sign-in log) for (days)', scopes: ['tenant'], dated: false, values: ['365', '730', '1095', '1825', '2555'], default: '365', guard: 'access.role.manage' },
   'audit.retention_years': { label: 'Keep the audit log for (years)', scopes: ['tenant'], dated: false, values: ['8', '9', '10', '12', '15', '20'], default: '8', guard: 'access.role.manage' },
   // YX-DOC-13: issued pay documents are kept this long, then the file is deleted (a legal hold keeps it).
   // M03 §7.6 / YX-HIS-13 (PAY-2.05): how a change in the middle of a pay period is paid, per change type. Statutory
@@ -809,6 +857,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Batch A B6 (answer 2316): the roster's bulk change sets these per person from the 1st of a month (employee rows carry
   // valid_from and apply from that month only).
   'attendance.late_marks_free': { label: 'Late marks a month without a deduction', scopes: ['employee', 'tenant', 'legal_entity', 'location'], dated: false, values: ['0', '1', '2', '3', '4', '5', '6'], default: '3' },
+  // Answer 3251: the late-mark penalty takes leave first, then pay (HR chooses).
+  'attendance.late_penalty_takes': { label: 'The late-mark penalty is taken from', scopes: ['employee', 'tenant', 'legal_entity', 'location'], dated: false, values: ['leave_first', 'pay'], labels: { leave_first: 'Leave balance first, then pay', pay: 'Pay only' }, default: 'leave_first' },
   'attendance.late_mark_penalty': { label: 'Each late mark over the free ones costs (days of pay)', scopes: ['employee', 'tenant', 'legal_entity', 'location'], dated: false, values: ['0', '0.5', '1'], default: '0' },
   // Batch C item 16 (answers 2507, 2508): the Short hours and Breaks reports. Bands of worked time on days short of
   // the shift (default under 4 h, 4-6 h, 6-8 h), and what counts as frequent breaks (more than 3, or 60+ minutes a day).
@@ -818,6 +868,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'attendance.frequent_breaks.count': { label: 'Frequent breaks: more breaks than this in a day', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['2', '3', '4', '5', '6'], default: '3' },
   'attendance.frequent_breaks.minutes': { label: 'Frequent breaks: or breaks adding up to at least (minutes a day)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['30', '45', '60', '90', '120'], default: '60' },
   // TIM-36: presence-based attendance on work-from-home days (desktop app / Teams presence), only with each person's consent.
+  // Roll-call fix (coordinator, 9 Dec 2026): someone whose latest punch is a check-in counts as on site, across midnight,
+  // for at most this long (a forgotten check-out does not keep a person on the fire roll-call for ever).
+  'attendance.rollcall_hours': { label: 'Fire roll-call: a check-in with no check-out counts as on site for (hours)', scopes: ['tenant', 'location'], dated: false, values: ['8', '12', '16', '24', '36', '48'], default: '24' },
   'attendance.presence': { label: 'Presence-based attendance on work-from-home days', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
   'attendance.factories_act': {
     label: 'Factories Act (overtime is paid at the legal rate)',

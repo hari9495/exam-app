@@ -9,6 +9,7 @@ import { AiInvocationService } from '../src/ai/ai-invocation.service';
 import { sealDob } from '../src/talent-crm/minor';
 import { asApproved } from './fixtures/approved-question';
 import { markSteppedUp } from './fixtures/step-up';
+import { consentBody } from './fixtures/consent';
 
 // Assessments AS-6 (answers 2019, 2154, 2165, 2237), end to end against the real database (forced RLS, the app role):
 //   2154   a section below its cut-off fails the attempt even when the total passes;
@@ -140,7 +141,7 @@ describe('Assessments AS-6: marking and fairness', () => {
     it('the total passes (the second section weighs 0 by default), but that section at 0 % misses its 60 % cut-off: fail', async () => {
       await api('adminA', 'post', `/exams/${ids.cutExam}/publish`).expect(201);
       const [c] = await invite(ids.cutExam, 1);
-      await cand(c!.ct, 'post', '/attempt/start').send({ consent: true }).expect(201);
+      await cand(c!.ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, c!.ct)) }).expect(201);
       await cand(c!.ct, 'post', '/attempt/answer').send({ questionId: ids.q1, selectedOptionIds: [ids.q1right] }).expect(201);
       await cand(c!.ct, 'post', '/attempt/answer').send({ questionId: ids.q2, selectedOptionIds: [ids.q2wrong] }).expect(201);
       await cand(c!.ct, 'post', '/attempt/submit').send({}).expect(201);
@@ -160,7 +161,7 @@ describe('Assessments AS-6: marking and fairness', () => {
       await api('adminA', 'post', `/exams/${t.exam}/publish`).expect(201);
       const [adult, kid] = await invite(t.exam, 2);
       for (const c of [adult!, kid!]) {
-        await cand(c.ct, 'post', '/attempt/start').send({ consent: true }).expect(201);
+        await cand(c.ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, c.ct)) }).expect(201);
         await cand(c.ct, 'post', '/attempt/answer').send({ questionId: ids.essay, selectedOptionIds: [], answerText: 'Group deviations by station, then 5 Whys; the line lead owns each fix.' }).expect(201);
         await cand(c.ct, 'post', '/attempt/submit').send({}).expect(201);
       }
@@ -248,14 +249,14 @@ describe('Assessments AS-6: marking and fairness', () => {
       const people = await invite(t.exam, plan.length);
       for (const [i, [gender, pass]] of plan.entries()) {
         const ct = people[i]!.ct;
-        await cand(ct, 'post', '/attempt/start').send({ consent: true }).expect(201);
+        await cand(ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, ct)) }).expect(201);
         await cand(ct, 'post', '/attempt/answer').send({ questionId: ids.q1, selectedOptionIds: [pass ? ids.q1right : (await inOrg(org.A.id, (tx) => tx.questionOption.findFirstOrThrow({ where: { questionId: ids.q1, isCorrect: false } }))).id] }).expect(201);
         await cand(ct, 'post', '/attempt/submit').send({}).expect(201);
         await cand(ct, 'post', '/attempt/survey').send({ rating: i % 2 ? 4 : 5, clearInstructions: i !== 0, gender }).expect(201);
       }
       // Negative: an answer that is not one of the choices is refused.
       const [extra] = await invite(t.exam, 1);
-      await cand(extra!.ct, 'post', '/attempt/start').send({ consent: true }).expect(201);
+      await cand(extra!.ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, extra!.ct)) }).expect(201);
       await cand(extra!.ct, 'post', '/attempt/submit').send({}).expect(201);
       await cand(extra!.ct, 'post', '/attempt/survey').send({ rating: 3, gender: 'female' }).expect(400);
     });
@@ -344,7 +345,7 @@ describe('Assessments AS-6: marking and fairness', () => {
 
     it('in the runner: copy and paste are not watched; a question and its answer are logged; the turn is counted', async () => {
       [c] = await invite(exam, 1);
-      attempt = (await cand(c!.ct, 'post', '/attempt/start').send({ consent: true }).expect(201)).body.id;
+      attempt = (await cand(c!.ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, c!.ct)) }).expect(201)).body.id;
       const cur = (await cand(c!.ct, 'get', '/attempt/current').expect(200)).body;
       expect(cur.runner.aiAllowed).toBe(true);
       expect(cur.exam.proctoring.disabledSignals).toEqual(expect.arrayContaining(['copy_paste', 'editor_paste']));
@@ -390,7 +391,7 @@ describe('Assessments AS-6: marking and fairness', () => {
       const other = (await test([[ids.essay]])).exam;
       await api('adminA', 'post', `/exams/${other}/publish`).expect(201);
       const [d] = await invite(other, 1);
-      await cand(d!.ct, 'post', '/attempt/start').send({ consent: true }).expect(201);
+      await cand(d!.ct, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, d!.ct)) }).expect(201);
       expect((await cand(d!.ct, 'get', '/attempt/current').expect(200)).body.runner.aiAllowed).toBe(false);
       await cand(d!.ct, 'get', '/attempt/assistant').expect(403);
       await cand(d!.ct, 'post', '/attempt/assistant').send({ message: 'Hi' }).expect(403);

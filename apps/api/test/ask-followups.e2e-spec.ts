@@ -1,3 +1,4 @@
+import { PrismaClient } from '@prisma/client';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import * as argon2 from 'argon2';
@@ -162,6 +163,24 @@ describe('Ask YukthiX follow-ups (2112, 2113)', () => {
       }
       await api('rules', 'get', '/platform/feature-requests').expect(403);
       await api('rules', 'put', `/platform/feature-requests/${randomUUID()}`).send({ status: 'planned', version: 1 }).expect(403);
+      await api('rules', 'get', '/platform/assistant/review?days=1').expect(403);
+    });
+
+    // Answer 3207: no fixed role holds the writers' key without the feature-requests key yet, so the Rules editor role
+    // gets the writers' key for this test only (restored straight after).
+    it('3207: a help centre writer without the feature-requests key reads the review; never the list or a decision', async () => {
+      // The role keys are the migrations' fixed sets: only the database owner writes them.
+      const owner = new PrismaClient({ datasources: { db: { url: process.env.MIGRATION_DATABASE_URL } } });
+      await owner.platformRoleKey.create({ data: { role: 'rules_editor', key: 'platform.helpcentre.write' } });
+      try {
+        await api('rules', 'get', '/platform/assistant/review?days=1').expect(200);
+        await api('rules', 'get', '/platform/feature-requests').expect(403);
+        await api('rules', 'put', `/platform/feature-requests/${randomUUID()}`).send({ status: 'planned', version: 1 }).expect(403);
+      } finally {
+        await owner.platformRoleKey.deleteMany({ where: { role: 'rules_editor', key: 'platform.helpcentre.write' } });
+        await owner.$disconnect();
+      }
+      // Neither key: refused.
       await api('rules', 'get', '/platform/assistant/review?days=1').expect(403);
     });
 

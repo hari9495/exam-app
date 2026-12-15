@@ -12,13 +12,14 @@ import { lapsedWorkPermits } from '../people/work-auth.service';
 import type { ScopeUser, Viewer } from '../access/scope';
 import { REDIS_CONNECTION, logBullErrors, bullOpts } from '../jobs/redis-connection';
 import { StatutoryRulesService } from '../statutory/statutory.service';
-import { StatutoryError, empDefaults, esiCovered, inForce, ptCharged, type RuleSet } from '../statutory/evaluator';
+import { MissingRuleError, StatutoryError, empDefaults, esiCovered, inForce, ptCharged, type RuleSet } from '../statutory/evaluator';
 import { asDate, dateOf, factsOn, monthRange, settingOn } from '../time/time-core';
 import { subPeriods } from './frequency';
 import { addDays } from '../time/time-maths';
 import { PeriodsService as TimePeriodsService } from '../time/periods.service';
 import { ApprovalsEngine, type Notice, type StepSpec } from '../workflow/approvals-engine.service';
 import { ENGINE_VERSION, calculatePayslip, hashOf, type CalcComponent, type Segment, type Snapshot } from './calc';
+import type { EligibilityRateOn } from './bonus';
 import { LISTED_SOURCES, PAID_SOURCES, componentDifference, correctionPaid, correctionLabel, monthOf, paidCorrections, shouldBeLop, wasLop, withDayChanged } from './late-corrections';
 import { monthRun } from './month-run';
 import type { ConfirmationDto } from './dto';
@@ -837,16 +838,23 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
             data: { organizationId: job.org, legalEntityId: r.legalEntityId, runId: r.id, runType: r.runType, employmentId, employeeId: re.employeeId, periodStart: r.periodStart, subPeriod: r.subPeriod, calcVersion: job.version, version: await this.nextVersion(tx, job.org, employmentId, r), gross: result.gross, deductions: result.deductions, net: result.net, employerCost: result.employerCost, ruleVersions: result.ruleVersions, snapshotHash: hashOf(snap), resultHash: result.resultHash, verify: result.verify, held: snap.held },
           });
           await tx.payslipLine.createMany({ data: result.lines.map((l, i) => ({ organizationId: job.org, legalEntityId: r.legalEntityId, employeeId: re.employeeId, payslipId: slip.id, position: i, componentCode: l.code, name: l.name.slice(0, 80), kind: l.kind, segmentNo: l.segmentNo, amount: l.amount, quantity: l.quantity ?? null, rate: l.rate ?? null, explanation: l.explanation.slice(0, 1000), rule: l.rule ? (l.rule as unknown as Prisma.InputJsonValue) : Prisma.DbNull, verify: !!l.verify, sourceRef: l.sourceRef ?? null, separate: !!l.separate })) });
+          // YX-HIS-09: the inputs are frozen with the payslip, so reproduce() can make it again.
           await tx.payslipSnapshot.create({ data: { payslipId: slip.id, organizationId: job.org, legalEntityId: r.legalEntityId, employeeId: re.employeeId, inputs: snap as unknown as Prisma.InputJsonValue, ruleVersions: result.ruleVersions, engineVersion: ENGINE_VERSION, inputsHash: hashOf(snap) } });
           if (result.tax) await tx.tdsProjection.create({ data: { payslipId: slip.id, organizationId: job.org, legalEntityId: r.legalEntityId, employeeId: re.employeeId, employmentId, taxYear: result.tax.taxYear, lawVersion: result.tax.lawVersion, regime: result.tax.regime, calcVersion: result.tax.calcVersion, monthTds: result.tax.monthTds, annualTax: result.tax.tax.total, inputs: snap.tax as unknown as Prisma.InputJsonValue, result: result.tax as unknown as Prisma.InputJsonValue } });
           await tx.runEmployee.update({ where: { id: re.id }, data: { state: 'ok', failure: Prisma.DbNull, updatedAt: new Date() } });
         }, PERSON_TX);
       } catch (e) {
         const field = e instanceof NotReady ? e.field : null;
-        const message = e instanceof NotReady || e instanceof StatutoryError ? e.message : 'The calculation failed for this person.';
+        let message = e instanceof NotReady || e instanceof StatutoryError ? e.message : 'The calculation failed for this person.';
         if (!(e instanceof NotReady || e instanceof StatutoryError)) this.logger.error(`payroll calc ${job.runId} ${employmentId}: ${(e as Error).message}`);
         await this.tenantPrisma.forTenant(c, async (tx) => {
           await payScope(tx, [await this.entityOfRun(tx, job.org, job.runId)]);
+          // Answer 3304: the missing-rule message names the person.
+          if (e instanceof MissingRuleError) {
+            const em = await tx.employment.findFirst({ where: { organizationId: job.org, id: employmentId }, select: { employeeId: true } });
+            const p = em ? await tx.employee.findFirst({ where: { organizationId: job.org, id: em.employeeId }, select: { givenName: true, familyName: true, preferredName: true } }) : null;
+            if (p) message = `${[p.preferredName ?? p.givenName, p.familyName].filter(Boolean).join(' ')}: ${message}`;
+          }
           await tx.runEmployee.updateMany({ where: { organizationId: job.org, runId: job.runId, calcVersion: job.version, employmentId, state: 'queued' }, data: { state: 'failed', failure: { field, message }, updatedAt: new Date() } });
         });
       }
@@ -1086,6 +1094,7 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
       options: {
         bonusRate: await option('bonus.rate'),
         bonusPayment: ((await option('bonus.payment')) ?? 'annual') as 'annual' | 'monthly',
+        bonusRateOn: ((await reads.once('setting:bonus-rate-on', () => settingFor(tx, c, 'payroll.bonus.eligibility_rate_on', lev))) ?? 'last_day') as EligibilityRateOn,
         protectedNetPercent: await reads.once('setting:net', () => settingFor(tx, c, 'payroll.protected_net_percent', lev)),
         netRounding: (await reads.once('setting:rounding', () => settingFor(tx, c, 'payroll.net_rounding', lev))) as 'none' | 'rupee',
         standardDailyHours: await reads.once('setting:hours', () => settingFor(tx, c, 'payroll.standard_daily_hours', lev)),

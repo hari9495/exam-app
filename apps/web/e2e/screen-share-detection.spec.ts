@@ -1,103 +1,39 @@
 import { test, expect } from '@playwright/test';
 import { signIn } from './fixtures/sign-in';
-import { skipPreV2Console } from './fixtures/pre-v2';
-import { addSectionWithQuestion } from './fixtures/sections';
+import { RECRUITER_EMAIL, RECRUITER_PASSWORD, Staff, agreeToConsent, startTest } from './fixtures/exam-api';
 
-skipPreV2Console('screen-share-detection.spec.ts');
+test('a second display stops the start, and a display added mid-test raises a live flag', async ({ page, browser, request }) => {
+  const staff = await Staff.signIn(request);
+  const stamp = Date.now();
+  const q = await staff.question('Screen path: 2 + 2?', ['4', '5']);
+  const examId = await staff.publishedTest(`Screen Detection Exam ${stamp}`, [q]);
+  const { token } = await staff.invite(examId, 'Screen Path Candidate', `screen-path-${stamp}@example.com`);
 
-const RECRUITER_EMAIL = process.env.E2E_RECRUITER_EMAIL ?? 'recruiter@demo-org.test';
-const RECRUITER_PASSWORD = process.env.E2E_RECRUITER_PASSWORD ?? 'Passw0rd!2026';
+  const context = await browser.newContext();
+  const candidate = await context.newPage();
+  await candidate.addInitScript(() => {
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => undefined }] }) }, configurable: true });
+    const w = window as unknown as { __DISABLE_WEBCAM_MONITOR__?: boolean; __MOCK_IS_EXTENDED__?: boolean };
+    w.__DISABLE_WEBCAM_MONITOR__ = true;
+    w.__MOCK_IS_EXTENDED__ = true;
+    Object.defineProperty(window.screen, 'isExtended', { get: () => w.__MOCK_IS_EXTENDED__, configurable: true });
+  });
+  await candidate.goto(`/start?token=${token}`);
+  await agreeToConsent(candidate);
+  await startTest(candidate);
+  await expect(candidate.getByText('Please disconnect additional displays before starting the test.')).toBeVisible();
+  await expect(candidate).toHaveURL(/\/welcome$/);
 
-test('multi-monitor gates exam start, and a display added mid-exam raises a live proctoring flag', async ({ page, browser }) => {
-  // Recruiter: create question + exam, publish, invite (same scaffold as live-monitoring spec)
+  await candidate.evaluate(() => ((window as unknown as { __MOCK_IS_EXTENDED__?: boolean }).__MOCK_IS_EXTENDED__ = false));
+  await candidate.getByRole('button', { name: 'Start test' }).click();
+  await expect(candidate).toHaveURL(/\/exam$/);
+  await expect(candidate.getByText('Screen path: 2 + 2?')).toBeVisible();
+
   await signIn(page, RECRUITER_EMAIL, RECRUITER_PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard/);
-
-  await page.getByRole('link', { name: 'Question Bank' }).click();
-  await page.getByRole('link', { name: 'New question' }).click();
-  await page.getByLabel('Question text').fill('Screen path: 2 + 2?');
-  await page.getByLabel('Marks', { exact: true }).fill('5');
-  const optionInputs = page.getByLabel(/Option \d text/);
-  await optionInputs.nth(0).fill('4');
-  await optionInputs.nth(1).fill('5');
-  await page.getByRole('radio', { name: 'Option 1 correct' }).click();
-  await page.getByRole('button', { name: 'Create question' }).click();
-  await expect(page).toHaveURL(/\/questions$/);
-
-  await page.getByRole('link', { name: 'Exams' }).click();
-  await page.getByRole('link', { name: 'New exam' }).click();
-  const examTitle = `Screen Detection Exam ${Date.now()}`;
-  await page.getByLabel('Title').fill(examTitle);
-  await page.getByRole('button', { name: 'Create exam' }).click();
-  await expect(page).toHaveURL(/\/exams\/.+\/edit$/);
-
-  await addSectionWithQuestion(page, 'Section One', /Screen path: 2 \+ 2\?/);
-  await page.getByRole('button', { name: 'Publish' }).click();
-  await expect(page).toHaveURL(/\/exams$/);
-
-  await page.getByRole('link', { name: 'Candidates' }).click();
-  const candidateEmail = `screen-path-${Date.now()}@example.com`;
-  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Screen Path Candidate');
-  await page.getByLabel('Email').fill(candidateEmail);
-  await page.getByRole('button', { name: 'Add candidate' }).click();
-  await expect(page.getByText(candidateEmail)).toBeVisible();
-
-  await page.getByLabel('Exam to invite to').click();
-  await page.getByRole('option', { name: examTitle, exact: true }).click();
-  await page.locator('.group', { hasText: candidateEmail }).getByRole('checkbox', { name: 'Screen Path Candidate' }).click();
-  const [inviteResponse] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes('/invitations') && r.request().method() === 'POST'),
-    page.getByRole('button', { name: 'Send invitations' }).click(),
-  ]);
-  const inviteToken: string = (await inviteResponse.json()).created[0].token;
-
-  // Recruiter: open the exam's Live tab so the mid-exam flag can be observed later
-  await page.getByRole('link', { name: 'Exams' }).click();
-  await page.locator('.group', { hasText: examTitle }).getByRole('link', { name: 'Edit' }).click();
-  await page.getByRole('tab', { name: 'Live' }).click();
-  await expect(page.getByText('Screen Path Candidate')).toBeVisible();
-
-  // Candidate context: webcam mock + a mutable isExtended mock (getter over a window flag)
-  const candidateContext = await browser.newContext();
-  const candidatePage = await candidateContext.newPage();
-  await candidatePage.addInitScript(() => {
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => undefined }] }) },
-      configurable: true,
-    });
-    (window as unknown as { __DISABLE_WEBCAM_MONITOR__?: boolean }).__DISABLE_WEBCAM_MONITOR__ = true;
-    (window as unknown as { __MOCK_IS_EXTENDED__?: boolean }).__MOCK_IS_EXTENDED__ = true;
-    Object.defineProperty(window.screen, 'isExtended', {
-      get: () => (window as unknown as { __MOCK_IS_EXTENDED__?: boolean }).__MOCK_IS_EXTENDED__,
-      configurable: true,
-    });
-  });
-
-  await candidatePage.goto(`/start?token=${inviteToken}`);
-  await expect(candidatePage).toHaveURL(/\/welcome$/);
-  await candidatePage.getByRole('button', { name: /skip practice/i }).click();
-  await candidatePage.getByRole('button', { name: 'Turn on camera' }).click();
-  await candidatePage.getByRole('checkbox', { name: /i understand and consent to monitoring/i }).click();
-
-  // Gate: start refused while a second display is "connected"
-  await candidatePage.getByRole('button', { name: 'Start test' }).click();
-  await expect(candidatePage.getByText('Please disconnect additional displays before starting the test.')).toBeVisible();
-  await expect(candidatePage).toHaveURL(/\/welcome$/);
-
-  // "Disconnect" the display and retry -- proceeds into the exam
-  await candidatePage.evaluate(() => {
-    (window as unknown as { __MOCK_IS_EXTENDED__?: boolean }).__MOCK_IS_EXTENDED__ = false;
-  });
-  await candidatePage.getByRole('button', { name: 'Start test' }).click();
-  await expect(candidatePage).toHaveURL(/\/exam$/);
-  await expect(candidatePage.getByText('Screen path: 2 + 2?')).toBeVisible();
-
-  // Mid-exam: "plug in" a display; the 15s watcher fires multi_monitor_detected;
-  // the recruiter's live view shows it (allow one full poll interval + transport).
-  await candidatePage.evaluate(() => {
-    (window as unknown as { __MOCK_IS_EXTENDED__?: boolean }).__MOCK_IS_EXTENDED__ = true;
-  });
-  await expect(page.getByText('multi_monitor_detected')).toBeVisible({ timeout: 25_000 });
-
-  await candidateContext.close();
+  await page.goto(`/yx/hiring/assessments/tests/${examId}/live`);
+  await expect(page.getByText('Screen Path Candidate').first()).toBeVisible({ timeout: 20_000 });
+  await candidate.evaluate(() => ((window as unknown as { __MOCK_IS_EXTENDED__?: boolean }).__MOCK_IS_EXTENDED__ = true));
+  await page.getByText('Screen Path Candidate').first().click();
+  await expect(page.getByText(/multi monitor detected/i).first()).toBeVisible({ timeout: 30_000 });
+  await context.close();
 });

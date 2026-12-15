@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Spinner, useToast } from '@yukthix/ui';
 import { AttendanceCalendarPhone, AttendanceCalendarScreen, DayCardPhone, MobileCheckInSheet, MyAttendanceTodayScreen, type DayCard, type LiveMyAttendance, type MyAttendance, type MyInsights, type MyNightWork, type NightCodeSent, type PunchResult } from '@yukthix/ui/time';
 import { usePhone } from '../../../../../lib/yx-phone';
+import { useCopilotDraft } from '../../../../../lib/yx-copilot';
 import { browserLocation, timeState, todayIndia, useOtherWrite, useTime, useTimeRead, useTimeWrite } from '../../../../../lib/yx-time';
 
 // Me › Attendance: the designed attendance calendar (my month, day cards, fixes, work from home, night work) and, with
@@ -27,6 +28,7 @@ function YxMyAttendanceInner() {
   // Answer 2282: a late request may say which leave the day was (the person's own leave types).
   const leave = useTime<{ balances: { code: string; name: string }[] }>(today ? null : '/me/leave');
   const write = useTimeWrite();
+  const fixDraft = useCopilotDraft<{ on: string; kind: 'missed_in' | 'missed_out' | 'wrong_time' | 'full_day'; inMinute?: number; outMinute?: number; reason: string }>('attendance.regularise')?.payload ?? null;
   const read = useTimeRead();
   const other = useOtherWrite();
   const { toast } = useToast();
@@ -56,7 +58,9 @@ function YxMyAttendanceInner() {
     // TIM-07: a day of a frozen or locked month goes as a late correction (manager, HR, payroll), paid next payroll.
     onLateCorrection: (input) => other('/payroll/me/late-corrections', input),
     leaveTypes: (leave.data?.balances ?? []).map((b) => ({ code: b.code, name: b.name })),
-    defaultRequest: request === 'wfh' || request === 'regularise' ? request : undefined,
+    defaultRequest: request === 'wfh' || (request === 'regularise' && !fixDraft) ? request : undefined,
+    // Copilot Edit (?copilot=): the fix sheet opens on the card's day, filled in; the person sends it.
+    defaultDraft: fixDraft,
     night: night.data ?? null,
     onNightOptIn: (optIn) => write('/me/night-work/opt-in', 'PUT', { optIn }),
     onNightCode: (id) => write<NightCodeSent>(`/me/night-consents/${encodeURIComponent(id)}/code`, 'POST', undefined, false),

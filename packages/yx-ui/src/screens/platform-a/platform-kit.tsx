@@ -2,7 +2,7 @@
 import { SETTINGS_GROUPS as SETTINGS_MAP } from '../settings/settings-groups';
 import { settingsPanel as mapPanel } from '../settings/settings-screens';
 import { useMemo, useState, type ReactNode } from 'react';
-import { DataTable, type TableColumn } from '../../components/table';
+import { DataTable, type ColumnState, type TableColumn } from '../../components/table';
 import { FilterBar, SavedViewMenu, type FilterFieldDef, type SavedView } from '../../components/filters';
 import { PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { isFilterActive, matchesFilter, type FilterValue } from '../../lib/table';
@@ -154,11 +154,26 @@ export interface ListPageProps<R> {
   onRowClick?: (r: R) => void;
   activeRowId?: string | null;
   pageSize?: number;
-  onExport?: boolean;
+  /** true: the designed Export button (stories); a function: the live export (CSV, which the API makes). */
+  onExport?: boolean | (() => void);
   /** The live app's retry for the error state (the stories show a fixed reference instead). */
   onRetry?: () => void;
   /** Drawers / dialogs opened from the list. */
   children?: ReactNode;
+  /**
+   * Part 3 (PLT-26 live): the API searches, filters and keeps views. The rows come already filtered; search and
+   * filters are reported up, views are chosen and saved through these, and the column state is reported up too.
+   */
+  server?: {
+    onSearch: (q: string) => void;
+    onFilters: (f: FilterValue[]) => void;
+    view: string;
+    onView: (id: string) => void;
+    onSaveViewAs?: (name: string, shared: boolean) => void;
+    canShareViews?: boolean;
+    columnState?: Partial<ColumnState>;
+    onColumnState?: (s: ColumnState) => void;
+  };
 }
 
 /** Filters rows client-side: each active filter matches the column of the same key; search matches any column text. */
@@ -185,7 +200,7 @@ export function ListPage<R>(p: ListPageProps<R>) {
   const [search, setSearch] = useState(p.defaultSearch ?? '');
   const [view, setView] = useState(p.views?.[0]?.id ?? '');
   const [selected, setSelected] = useState<string[]>(p.defaultSelected ?? []);
-  const rows = useMemo(() => filterRows(p.rows, p.columns, filters, search, p.filterValue), [p.rows, p.columns, filters, search, p.filterValue]);
+  const rows = useMemo(() => (p.server ? p.rows : filterRows(p.rows, p.columns, filters, search, p.filterValue)), [p.server, p.rows, p.columns, filters, search, p.filterValue]);
   const filtered = filters.some(isFilterActive) || search.trim() !== '';
 
   const table = (
@@ -212,13 +227,24 @@ export function ListPage<R>(p: ListPageProps<R>) {
         pageSize={p.pageSize}
         onRetry={p.state === 'error' ? (p.onRetry ?? (() => {})) : undefined}
         errorReference={p.state === 'error' && !p.onRetry ? 'REQ-7F3A-2291' : undefined}
-        onExport={p.onExport ? () => {} : undefined}
+        onExport={typeof p.onExport === 'function' ? p.onExport : p.onExport ? () => {} : undefined}
+        exportFormats={typeof p.onExport === 'function' ? ['csv'] : undefined}
         toolbar={
           p.filters ? (
-            <FilterBar fields={p.filters} value={filters} onChange={setFilters} search={search} onSearchChange={setSearch} searchPlaceholder={p.searchPlaceholder} />
+            <FilterBar fields={p.filters} value={filters} onChange={(f) => (setFilters(f), p.server?.onFilters(f))} search={search} onSearchChange={(q) => (setSearch(q), p.server?.onSearch(q))} searchPlaceholder={p.searchPlaceholder} />
           ) : undefined
         }
-        views={p.views ? <SavedViewMenu views={p.views} currentId={view} onSelect={setView} modified={filtered} onSave={() => {}} onSaveAs={() => {}} /> : undefined}
+        views={
+          p.views ? (
+            p.server ? (
+              <SavedViewMenu views={p.views} currentId={p.server.view} onSelect={p.server.onView} modified={filtered} onSaveAs={p.server.onSaveViewAs} canShare={Boolean(p.server.canShareViews)} />
+            ) : (
+              <SavedViewMenu views={p.views} currentId={view} onSelect={setView} modified={filtered} onSave={() => {}} onSaveAs={() => {}} />
+            )
+          ) : undefined
+        }
+        defaultColumnState={p.server?.columnState}
+        onColumnStateChange={p.server?.onColumnState}
       />
   );
 
@@ -227,8 +253,9 @@ export function ListPage<R>(p: ListPageProps<R>) {
       <PageHeader title={p.title} description={p.description} facts={p.facts} status={p.status} actions={p.actions} />
       {p.above}
       {p.tabs ? (
-        // Each trigger controls a real TabsContent panel (aria-controls must resolve).
-        <Tabs value={p.tab} onValueChange={p.onTabChange}>
+        // Each trigger controls a real TabsContent panel (aria-controls must resolve). In a FillPage the tab row stays and
+        // the open panel scrolls (rule 1278 x 635); elsewhere the class does nothing.
+        <Tabs value={p.tab} onValueChange={p.onTabChange} className="yx-fill__body">
           <TabsList aria-label={`${p.title} views`}>
             {p.tabs.map((t) => (
               <TabsTrigger key={t.id} value={t.id} count={t.count}>

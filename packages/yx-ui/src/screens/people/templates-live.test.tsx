@@ -149,6 +149,20 @@ describe('PPL-29 letter templates, live', () => {
     expect(live.onCompose).toHaveBeenCalledWith(expect.objectContaining({ name: 'Relieving, short', paragraphs: PARAS }));
   });
 
+  // Answer check 3102: a new offer template starts on "Accepts it" (the candidate signs); other letters on "Only receives it".
+  it('a new offer letter template starts on "Accepts it"; another type stays on "Only receives it"', async () => {
+    page({ data: { ...DATA, templates: [...DATA.templates, T('t6', 'Offer letter', { letterType: 'offer' })] } });
+    await ue.click(screen.getByRole('button', { name: 'New template' }));
+    const drawer = within(screen.getByRole('dialog'));
+    const signs = () => drawer.getByRole('radiogroup', { name: 'The person' });
+    await ue.click(drawer.getByRole('combobox', { name: 'Letter type' }));
+    await ue.click(await screen.findByRole('option', { name: 'Relieving letter' }));
+    expect(within(signs()).getByRole('radio', { name: 'Only receives it' })).toHaveAttribute('aria-checked', 'true');
+    await ue.click(drawer.getByRole('combobox', { name: 'Letter type' }));
+    await ue.click(await screen.findByRole('option', { name: 'Offer' }));
+    expect(within(signs()).getByRole('radio', { name: 'Accepts it' })).toHaveAttribute('aria-checked', 'true');
+  });
+
   // Founder 26 Oct 2026 (PPL-28): "one per person" is the company's policy on the template, saved with the next version.
   it('HR changes "Per person" on a template; the next version carries it', async () => {
     const live = page();

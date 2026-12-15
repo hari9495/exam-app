@@ -391,7 +391,7 @@ function Effective({ userId, loadEffective }: { userId: string; loadEffective: R
 export function GroupsScreen({ state, onRetry, groups }: { state: LoadState; onRetry?: () => void; groups?: UserGroupsPanelProps }) {
   return (
     <div className="yx-auth__page">
-      <PageHeader breadcrumbs={<Breadcrumbs items={[{ label: 'Settings' }, { label: 'People & Access' }, { label: 'Groups' }]} />} title="Groups" description="Groups of people for announcements, surveys, learning rules and approvals." />
+      <PageHeader breadcrumbs={<Breadcrumbs items={[{ label: 'Settings', href: '/yx/settings' }, { label: 'People & Access', href: '/yx/settings/people-and-access' }, { label: 'Groups' }]} />} title="Groups" description="Groups of people for announcements, surveys, learning rules and approvals." />
       {state === 'loading' && <Skeleton height={240} />}
       {state === 'error' && <ErrorState title="We couldn't load the groups." description="Check your connection and try again." onRetry={onRetry} />}
       {state === 'no-access' && <NoAccessState grantedBy="your HR Admin or System Admin" what="groups" />}
@@ -465,7 +465,7 @@ export function RolesAccessScreen(props: RolesAccessScreenProps) {
   return (
     <div className="yx-auth__page">
       <PageHeader
-        breadcrumbs={<Breadcrumbs items={[{ label: 'Access' }, { label: 'Roles & access' }]} />}
+        breadcrumbs={<Breadcrumbs items={[{ label: 'Access', href: '/yx/settings/people-and-access' }, { label: 'Roles & access' }]} />}
         title="Roles & access"
         description="Who holds which role, over which people, and from when."
         actions={state === 'ready' ? <Button variant="primary" onClick={() => setGiving(true)}>Give access</Button> : undefined}

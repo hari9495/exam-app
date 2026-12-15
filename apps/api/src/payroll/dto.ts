@@ -218,7 +218,7 @@ export class AuditQueryDto {
 
   /** Settings S-5 (answer 1563): one area of the company audit log (AUDIT_AREAS). */
   @IsOptional()
-  @IsIn(['settings', 'access', 'people', 'time', 'payroll', 'hiring', 'performance', 'expenses', 'helpdesk', 'approvals', 'projects'])
+  @IsIn(['settings', 'access', 'people', 'time', 'payroll', 'hiring', 'performance', 'expenses', 'helpdesk', 'approvals', 'projects', 'proctoring'])
   area?: string;
 
   /** Answer 1563: a person, by any part of their name or email. */

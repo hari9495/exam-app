@@ -15,6 +15,7 @@ export const SCREEN_PAGES: Record<string, string> = {
   'PLT-16': '/yx/settings/audit-log',
   'PLT-17': '/yx/settings/support-access',
   'PLT-19': '/yx/settings/account/plan-and-add-ons',
+  'PLT-27': '/yx/settings/data-requests',
   'PLT-29': '/yx/settings/integrations/calendar-and-chat',
   // Platform tools group 3 (Settings 1.8 Policies, rules & automations).
   'PLT-24': '/yx/settings/request-types',
@@ -23,6 +24,7 @@ export const SCREEN_PAGES: Record<string, string> = {
   'PLT-35': '/yx/settings/automations',
   'PLT-36': '/yx/settings/validation-rules',
   // Workflow runner part 1: the studio opens from the Workflows list; the gallery has its own page.
+  'PLT-48': '/yx/settings/agent-actions',
   'PLT-55': '/yx/settings/workflows',
   'PLT-56': '/yx/settings/workflows/templates',
   'PLT-38': '/yx/settings/jobs',
@@ -112,6 +114,9 @@ export const SCREEN_PAGES: Record<string, string> = {
   'PRJ-03': '/yx/projects/capacity',
   'CLB-01': '/yx/contract-labour/contractors',
   'CLB-04': '/yx/contract-labour/registers',
+  'ANL-04': '/yx/analytics/explorer',
+  'ANL-05': '/yx/analytics/builder',
+  'ANL-07': '/yx/analytics/metrics',
   'ANL-08': '/yx/analytics/schedules',
   'VIS-02': '/yx/visitors/invites',
 };

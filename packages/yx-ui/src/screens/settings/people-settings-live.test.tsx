@@ -31,7 +31,7 @@ describe('People settings (S-4): every hidden setting has a field', () => {
     // 2.4 (S-6) holds new approval settings, not lifecycle ones that had no screen.
     const S4 = Object.fromEntries(Object.entries(PEOPLE_SETTINGS).filter(([id]) => id !== '2.4'));
     const keys = unmoved(Object.values(S4).flatMap((p) => p.settings.map((s) => s.key)));
-    expect(keys).toHaveLength(24); // T2-F 79: 2.2 Home page who may personalise. IT assets: 2.8's acknowledgement and recovery settings (2712), the warranty and contract alerts (2714), the licence alert (2718), bookings (2715)
+    expect(keys).toHaveLength(31); // W-013 F-2: 2.10's sign-in history. DSAR part 1: 2.2's five data request settings (3164-3173). Report builder part 1: 2.2's minimum group for metrics (3074). T2-F 79: 2.2 Home page who may personalise. IT assets: 2.8's acknowledgement and recovery settings (2712), the warranty and contract alerts (2714), the licence alert (2718), bookings (2715)
     const all = [...keys, ...Object.values(TIME_SETTINGS).flatMap((p) => p.settings.map((s) => s.key)), ...Object.values(PAY_SETTINGS).flatMap((p) => p.settings.map((s) => s.key))];
     expect(new Set(all).size).toBe(all.length);
     for (const [id, spec] of Object.entries(S4)) {
@@ -47,6 +47,15 @@ describe('People settings (S-4): every hidden setting has a field', () => {
     expect(f('retirement.age')).toMatchObject({ value: '60', starter: false, scope: 'Company · own value at 1 place (Company rules)' });
     expect(page('2.7').related ?? []).toEqual([]);
     expect(allSettings(page('2.10')).find((d) => d.key === 'audit.retention_years')!.legal).toEqual({ value: 8, kind: 'min', statute: LIMITS['audit.retention_years'].act });
+  });
+
+  it('sign-in history (W-013 F-2) sits on 2.10, offers a year or more only, and is locked without the access key', () => {
+    const f = allSettings(page('2.10')).find((d) => d.key === 'auth.sign_in_history.keep_days')!;
+    expect(f).toMatchObject({ value: '365', starter: true });
+    expect(f.options).toEqual(['365', '730', '1095', '1825', '2555']);
+    // Negative: nothing under a year is offered, and only the access admin may change it.
+    expect((f.options ?? []).some((o) => Number(o) < 365)).toBe(false);
+    expect(allSettings(page('2.10', { ...DATA, canGuard: false })).find((d) => d.key === 'auth.sign_in_history.keep_days')!.locked).toMatch(/manages access/);
   });
 
   it('a change saves with its stored value', async () => {

@@ -1,6 +1,6 @@
 import { formatDate, formatINR, type ActionItem } from '@yukthix/ui';
 import type { ApprovalTask } from '@yukthix/ui/desk';
-import type { LiveHome } from '@yukthix/ui/frame';
+import type { HomeReminder, LiveHome } from '@yukthix/ui/frame';
 import type { MyAttendance, MyLeave, Muster, TeamCalendar, TeamLeaveHome } from '@yukthix/ui/time';
 
 // GET /workspace/home (design audit step 2, home parity 19 Oct 2026): the Home widgets, each present only when the
@@ -24,6 +24,8 @@ export interface HomeWidgets {
   hiring?: HiringHome;
   /** Payroll, expense payout and statutory people (finance Home). Each part is absent without its page's key. */
   finance?: FinanceHome;
+  /** DSAR part 4 (section 3.3): data requests past their due date, for their handlers and deciders. */
+  dataRequestsOverdue?: number;
 }
 
 /** Amounts are rupees as decimal strings. */
@@ -464,4 +466,10 @@ export function inboxActions(tasks: ApprovalTask[], teamLeave?: TeamLeaveHome): 
       ...(note ? { note } : {}),
     };
   });
+}
+
+/** DSAR part 4 (section 3.3): a Home card while data requests are past their due date (absent without the keys). */
+export function overdueRequestsCard(n: number | undefined): HomeReminder | null {
+  if (!n) return null;
+  return { kind: 'data_requests', id: 'data-requests-overdue', title: 'Data requests overdue', body: `${n} data ${n === 1 ? 'request is' : 'requests are'} past the date the law gives to answer.`, href: '/yx/settings/data-requests', closesOn: null };
 }

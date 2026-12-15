@@ -73,9 +73,9 @@ describe('loan perquisite (Rule 3(7)(i))', () => {
     expect(money(loanPerquisite(tiny, { loans: [loan({ maxOutstanding: '25125', ratePct: '11.98' })] }).total)).toBe('0.42');
   });
 
-  it('dated: the shipped version covers tax year 2026-27 only', () => {
-    expect(inForce(TAX, 'IN.PERQ-LOAN', ['IN'], '2026-04-01')?.version).toBe('TY2026-27');
-    expect(inForce(TAX, 'IN.PERQ-LOAN', ['IN'], '2027-03-31')?.version).toBe('TY2026-27');
+  it('dated: the shipped version covers tax year 2026-27 only (TY2026-27-v2 corrects TY2026-27, answer 3276)', () => {
+    expect(inForce(TAX, 'IN.PERQ-LOAN', ['IN'], '2026-04-01')?.version).toBe('TY2026-27-v2');
+    expect(inForce(TAX, 'IN.PERQ-LOAN', ['IN'], '2027-03-31')?.version).toBe('TY2026-27-v2');
     expect(inForce(TAX, 'IN.PERQ-LOAN', ['IN'], '2027-04-01')).toBeNull();
     expect(inForce(TAX, 'IN.PERQ-LOAN', ['IN'], '2026-03-31')).toBeNull();
   });

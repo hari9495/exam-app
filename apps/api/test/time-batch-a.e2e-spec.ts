@@ -11,6 +11,7 @@ import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { addDays } from '../src/time/time-maths';
 import { LeaveService } from '../src/time/leave.service';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
+import { dropLeaveTypeVersions } from './fixtures/leave-versions-cleanup';
 
 // Tier 1 batch A (attendance and leave daily), end to end against the real database (forced RLS, the app role): each item
 // positive and negative, two companies kept apart.
@@ -97,6 +98,7 @@ describe('Time batch A', () => {
   }, 300_000);
 
   afterAll(async () => {
+    await dropLeaveTypeVersions([org.A.id, org.B.id]);
     await tenantPrisma
       .forTenant(SUPER, async (tx) => {
         const all = Object.values(users);

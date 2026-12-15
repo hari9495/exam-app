@@ -14,7 +14,7 @@ export default function NotFound() {
           href="/"
           className="rounded-lg bg-ink px-4 py-2 font-body text-sm font-semibold text-paper transition-opacity hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ink/30"
         >
-          Back to Prudent Hire
+          Back to YukthiX
         </Link>
       }
     />

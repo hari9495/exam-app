@@ -3,23 +3,36 @@ import Link from 'next/link';
 import { PAID_EXTRAS } from '../../lib/content';
 import { formatMoney, PRODUCTS } from '../../lib/price';
 import { PriceCalculator } from '../../components/PriceCalculator';
-import { TickList } from '../../components/Tick';
 import { Cta } from '../../components/Cta';
 import { Compare } from '../../components/Compare';
+import { Faq } from '../../components/Faq';
 
 export const metadata: Metadata = {
-  title: 'Pricing',
+  title: 'Pricing: ₹96 a person a month, every feature included',
   alternates: { canonical: '/pricing/' },
-  description: 'One published price: ₹96 ($1) per employee, recruiter seat or test attempt a month. Every feature included, no 50-person minimum, no add-on modules.',
+  description: 'One public price list: ₹96 ($1) a month for each employee or recruiter seat, and ₹96 for each test attempt. Every feature included, no 50-person minimum.',
 };
+
+// Billing policies the team applies (founder answers in compare-summary.md). Only what is true today; automatic
+// trial expiry, late-payment rules and attempt reservations are left out until the app enforces them (truth audit, 8 Dec 2026).
+const BILLING = [
+  { q: 'Who counts as an employee?', a: 'Each active employee in YukthiX HR. Someone who leaves counts until the end of the month of their last working day.' },
+  { q: 'Who needs a recruiter seat?', a: 'People who run hiring day to day in YukthiX Hire. Hiring managers and interviewers do not need a seat.' },
+  { q: 'How is a test attempt counted?', a: 'Each candidate taking a test once is one test attempt. Sending invitations costs nothing.' },
+  { q: 'Can we change our numbers?', a: 'Add more at any time. If you pay monthly, you can lower your numbers from the next month. If you pay yearly, you can lower them at renewal.' },
+  { q: 'Is there a trial?', a: 'YukthiX HR has a 30-day trial you can start on your own, with no card and no limit on employees. If you need longer, ask us: we can extend it once, by up to 14 days. For YukthiX Hire and YukthiX Assess, book a call and we will set them up with you.' },
+  { q: 'Can the price change?', a: 'We tell you 90 days before any price rise. A published price is never edited, and price cuts apply straight away.' },
+  { q: 'Can we leave and take our data?', a: 'Yes. A System Admin can export your company’s records at any time. There is no exit fee.' },
+  { q: 'Is GST included?', a: 'No. GST, or the tax where you are, is added on top of these prices.' },
+];
 
 export default function Pricing() {
   return (
     <>
       <section className="hero">
         <div className="wrap" style={{ display: 'block' }}>
-          <h1 style={{ maxWidth: '14em' }}>₹96 a person. Everything included.</h1>
-          <p className="lede">₹96 a month for each employee, recruiter seat or test attempt. $1 outside India. There is one price list, it is public, and it is the same for every company. You pay for the people you have, with no 50-person minimum.</p>
+          <h1 style={{ maxWidth: '14em' }}>₹96 a person. One public price list.</h1>
+          <p className="lede">₹96 a month for each employee or recruiter seat, and ₹96 for each test attempt. $1 outside India. The price list is the same for every company, and every feature of a product is included. You pay for the people you have: there is no 50-person minimum, only the small monthly minimum below.</p>
         </div>
       </section>
 
@@ -34,7 +47,7 @@ export default function Pricing() {
               {PRODUCTS.map((p) => (
                 <tr key={p.key}>
                   <th scope="row"><Link href={`/${p.key}/`}>{p.name}</Link></th>
-                  <td>Each {p.unit}</td>
+                  <td>Each {p.unit}{p.key === 'assess' ? '' : ', a month'}</td>
                   <td><strong className="num">₹96</strong></td>
                   <td><strong className="num">$1</strong></td>
                   <td className="num">{formatMoney(p.min.INR, 'INR')} / {formatMoney(p.min.USD, 'USD')}</td>
@@ -53,7 +66,7 @@ export default function Pricing() {
         <div className="wrap">
           <div className="head reveal">
             <h2>Work out your price</h2>
-            <p>Change the numbers. The total uses the same price list we bill from.</p>
+            <p>Change the numbers. The total uses our published price list.</p>
           </div>
           <PriceCalculator />
         </div>
@@ -61,35 +74,26 @@ export default function Pricing() {
 
       <Compare />
 
-      <section className="section tint">
+      <section className="section tint" id="extras">
         <div className="wrap split">
           <div>
             <h2>What costs extra</h2>
-            <p className="lede" style={{ marginTop: 20 }}>Only things that cost us money every time you use them, or services from partners. Never a feature.</p>
+            <p className="lede" style={{ marginTop: 20 }}>A short list. No feature of a product is on it. SMS and WhatsApp messages go through your own provider, which bills you for them.</p>
           </div>
-          <TickList items={PAID_EXTRAS} className="ticks one" />
+          <ul className="plain-list">
+            {PAID_EXTRAS.map((x) => <li key={x}>{x}</li>)}
+          </ul>
         </div>
       </section>
 
       <section className="section">
         <div className="wrap">
-          <div className="head reveal"><h2>The fine print, in plain words</h2></div>
-          <dl className="deflist">
-            <div><dt>How the numbers work</dt><dd>You choose how many employees, recruiter seats and test attempts a month you pay for. When you reach a number, you can buy more on the spot and carry on. Extra bought mid-month is charged only for the days left in that month. Nothing already running ever stops: employees keep their pay and attendance, and a candidate in a test finishes it.</dd></div>
-            <div><dt>Who uses a seat</dt><dd>An employee who leaves counts until the end of the month of their last working day. In YukthiX Hire, only recruiters use a seat. Hiring managers and interviewers do not.</dd></div>
-            <div><dt>Test attempts</dt><dd>Sending invitations is free. Each open invitation keeps a place in the month’s attempts, so a candidate you invited can always take the test. Cancel an invitation and its place comes back. Unused attempts do not carry over to the next month.</dd></div>
-            <div><dt>Changing your numbers</dt><dd>Buy more at any time. Lower your numbers from the next month. There is no yearly lock-in.</dd></div>
-            <div><dt>Trial</dt><dd>30 days with no card and no limit on employees, recruiters or tests, so you can try it with your real company. Live bank files, statutory filings and bulk SMS or WhatsApp wait until you switch on. You start paying when you switch a product on. Need longer? You can extend once, by 14 days. If you do not switch on, the account becomes read-only for 30 days, with full export, and then your data is deleted. We remind you before that happens.</dd></div>
-            <div><dt>Late payment</dt><dd>You get 15 days’ grace after a bill is due. After that the account becomes read-only, but payroll still runs, so your employees are paid. If the bill is still unpaid 15 days later, the account is paused.</dd></div>
-            <div><dt>Price changes</dt><dd>We tell you 90 days before any price rise. Price cuts apply straight away.</dd></div>
-            <div><dt>Leaving</dt><dd>Export all your data at any time, even while a bill is unpaid. No exit fee.</dd></div>
-            <div><dt>Support</dt><dd>Included: business hours, longer hours on payroll days, and round the clock for outages. Priority Support is an add-on.</dd></div>
-            <div><dt>Taxes</dt><dd>GST, or the tax where you are, is added on top of these prices.</dd></div>
-          </dl>
+          <div className="head reveal"><h2>How billing works</h2></div>
+          <Faq items={BILLING} />
         </div>
       </section>
 
-      <Cta title="Questions about your price?" body="Tell us your headcount and how you hire. We will send the exact monthly amount." />
+      <Cta title="Still have a billing question?" body="The calculator above shows your monthly amount. For anything it does not answer, book a 30-minute call." />
     </>
   );
 }

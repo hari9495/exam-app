@@ -37,6 +37,9 @@ export interface MeSecurityScreenProps {
   onSendMobileCode: (mobileNumber: string) => Promise<string>;
   onVerifyMobile: (code: string) => Promise<void>;
   onRemoveMobile: () => Promise<void>;
+  /** Answer 3227: confirm the number HR set with the code texted to it, or text the code again. */
+  onConfirmPendingMobile?: (code: string) => Promise<void>;
+  onResendPendingMobile?: () => Promise<void>;
   /** Changes the password; other devices are signed out, this one stays. Omit to hide the card (no password to change). */
   onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
   /** The company's minimum length (YukthiX floor 12). */
@@ -283,7 +286,7 @@ function PasswordCard({ onChangePassword, minLength }: { onChangePassword: (curr
   );
 }
 
-function MobileCard({ mfa, onSendMobileCode, onVerifyMobile, onRemoveMobile }: MeSecurityScreenProps & { mfa: MfaStatus }) {
+function MobileCard({ mfa, onSendMobileCode, onVerifyMobile, onRemoveMobile, onConfirmPendingMobile, onResendPendingMobile }: MeSecurityScreenProps & { mfa: MfaStatus }) {
   const [number, setNumber] = useState('');
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState('');
@@ -305,9 +308,30 @@ function MobileCard({ mfa, onSendMobileCode, onVerifyMobile, onRemoveMobile }: M
       setCode('');
     });
   };
+  const confirmPending = (e: FormEvent) => {
+    e.preventDefault();
+    if (busy || earlyCode.stop() || !onConfirmPendingMobile) return;
+    void run(async () => {
+      await onConfirmPendingMobile(code.trim());
+      setCode('');
+    });
+  };
+  const pending = mfa.pendingMobileNumber && onConfirmPendingMobile ? (
+    <form className="yx-auth__form" onSubmit={confirmPending} noValidate>
+      <Text as="p" tone="secondary" role="status">HR added {formatPhone(mfa.pendingMobileNumber)} for signing in. Enter the 6-digit code we texted to it. It is not used until you do.</Text>
+      <FormField id="yx-mobile-code" label="Code from the text" required error={earlyCode.errorOf('yx-mobile-code')}>
+        <CodeField value={code} onChange={setCode} />
+      </FormField>
+      {error && <InlineAlert tone="danger">{error}</InlineAlert>}
+      <div className="yx-auth__row">
+        <Button type="submit" variant="primary" loading={busy}>Confirm number</Button>
+        {onResendPendingMobile && <Button onClick={() => void run(onResendPendingMobile)}>Text the code again</Button>}
+      </div>
+    </form>
+  ) : null;
   return (
     <Card title="Mobile number">
-      {mfa.mobileNumber ? (
+      {pending ?? (mfa.mobileNumber ? (
         <div className="yx-auth__item">
           <div className="yx-auth__item-main">
             <Text weight="medium">{formatPhone(mfa.mobileNumber)}</Text>
@@ -344,7 +368,7 @@ function MobileCard({ mfa, onSendMobileCode, onVerifyMobile, onRemoveMobile }: M
             <Button type="submit" loading={busy}>Text me a code</Button>
           </div>
         </form>
-      )}
+      ))}
     </Card>
   );
 }

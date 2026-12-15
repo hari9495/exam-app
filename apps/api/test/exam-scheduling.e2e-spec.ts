@@ -7,6 +7,7 @@ import { PrismaService } from '@exam-platform/shared';
 import { TenantPrismaService } from '@exam-platform/shared';
 import { EmailService } from '../src/email/email.service';
 import { asApproved } from './fixtures/approved-question';
+import { consentBody } from './fixtures/consent';
 
 describe('Exam scheduling HTTP flow', () => {
   let adminApp: INestApplication;
@@ -158,7 +159,7 @@ describe('Exam scheduling HTTP flow', () => {
     const startBeforeOpen = await request(runtimeHttp)
       .post('/api/v1/attempt/start')
       .set('Authorization', `Bearer ${aliceAccessToken}`)
-      .send({ consent: true })
+      .send({ ...(await consentBody(runtimeHttp, aliceAccessToken)) })
       .expect(400);
     expect(startBeforeOpen.body.message).toContain('not open yet');
 
@@ -204,7 +205,7 @@ describe('Exam scheduling HTTP flow', () => {
     const startResponse = await request(runtimeHttp)
       .post('/api/v1/attempt/start')
       .set('Authorization', `Bearer ${aliceAccessToken}`)
-      .send({ consent: true })
+      .send({ ...(await consentBody(runtimeHttp, aliceAccessToken)) })
       .expect(201);
     const attemptId = startResponse.body.id;
     expect(startResponse.body.status).toBe('in_progress');
@@ -231,7 +232,7 @@ describe('Exam scheduling HTTP flow', () => {
     const startAgainResponse = await request(runtimeHttp)
       .post('/api/v1/attempt/start')
       .set('Authorization', `Bearer ${aliceAccessToken}`)
-      .send({ consent: true })
+      .send({ ...(await consentBody(runtimeHttp, aliceAccessToken)) })
       .expect(201);
     expect(startAgainResponse.body.id).toBe(attemptId);
 

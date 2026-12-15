@@ -51,6 +51,8 @@ export interface MfaUser {
   mfaEnrolmentDueAt: Date;
   mobileNumber?: string | null;
   mobileVerifiedAt?: Date | null;
+  /** Answer 3227: a number HR set, waiting for this person's code (never signs in). */
+  pendingMobileNumber?: string | null;
   passwordChangeRequired?: boolean;
 }
 
@@ -170,6 +172,7 @@ export class MfaService {
           mfaEnrolmentDueAt: true,
           mobileNumber: true,
           mobileVerifiedAt: true,
+          pendingMobileNumber: true,
           passwordChangeRequired: true,
         },
       }),
@@ -230,6 +233,8 @@ export class MfaService {
       assuranceLevel: session.assuranceLevel,
       mfaVerifiedAt: session.mfaVerifiedAt,
       mobileNumber: user.mobileVerifiedAt ? (user.mobileNumber ?? null) : null,
+      // Answer 3227: the number HR set, waiting for the person to confirm its code.
+      pendingMobileNumber: user.pendingMobileNumber ?? null,
     };
   }
 
@@ -708,5 +713,67 @@ export class MfaService {
       metadata: { mobile: maskMobile(user.mobileNumber) },
     });
     this.sessions.notifySecurityChange(user, 'Mobile number removed from your YukthiX account', `The mobile number ${maskMobile(user.mobileNumber)} was removed from your account.`);
+  }
+
+  // ---- a mobile number HR sets for sign-in (answer 3227, D-082) ------------------------------
+
+  // HR may enter a field worker's number, but it is not proven to be theirs: it waits as pending, a code goes to it,
+  // and only the person's own confirmation (signed in, on Me > Security) makes it the verified sign-in number.
+  private pendingKey = (userId: string) => `auth:otp:mobile-hr:${userId}`;
+
+  private async sendPendingCode(target: MfaUser, mobileNumber: string, ip: string | null) {
+    if (!(await this.otp.channelAvailable('sms', target.organizationId))) throw new BadRequestException('Codes by text message are not available right now');
+    // Per person, so neither HR nor the person can make it text the number over and over (YX-IAM-10).
+    await this.otp.reserveSend(`mobile-hr ${target.id}`, ip);
+    const code = await this.otp.issue(this.pendingKey(target.id), { userId: target.id, mobileNumber });
+    this.otp.deliver('sms', mobileNumber, code, 'mobile', target.organizationId, { userId: target.id });
+  }
+
+  /** HR (the caller checked employee.profile.edit for this person) sets `target`'s number; it waits for the code. */
+  async setMobileForPerson(actor: { userId: string; organizationId: string }, target: MfaUser, raw: string, ip: string | null) {
+    const mobileNumber = normaliseMobileNumber(raw);
+    if (!mobileNumber) throw new BadRequestException('Enter a valid mobile number, with the country code if it is not an Indian number');
+    if (target.mobileVerifiedAt && target.mobileNumber === mobileNumber) throw new BadRequestException('This number is already confirmed for sign-in on this account');
+    const ctx = contextFor(target);
+    // Inside the company only (RLS): a number confirmed by someone else here can never be moved to this person.
+    const taken = await this.tenantPrisma.forTenant(ctx, (tx) =>
+      tx.user.count({ where: { organizationId: target.organizationId, mobileNumber, mobileVerifiedAt: { not: null }, id: { not: target.id } } }),
+    );
+    if (taken) throw new ConflictException('This mobile number is already confirmed for sign-in by another person in your company');
+    await this.sendPendingCode(target, mobileNumber, ip);
+    await this.tenantPrisma.forTenant(ctx, async (tx) => {
+      await tx.user.update({ where: { id: target.id }, data: { pendingMobileNumber: mobileNumber, pendingMobileSetBy: actor.userId, pendingMobileSetAt: new Date() } });
+      await AuditService.recordIn(tx, ctx, { actorUserId: actor.userId, action: 'user.mobile_set_for_sign_in', entityType: 'user', entityId: target.id, metadata: { mobile: maskMobile(mobileNumber), ip } });
+    });
+    this.sessions.notifySecurityChange(target, 'A mobile number was added to your YukthiX account', `HR added the mobile number ${maskMobile(mobileNumber)} for signing in. It is used only after you enter the code we texted to it, in Me > Security. If this is not your number, tell HR.`);
+    return { pendingMobileNumber: mobileNumber, expiresInSeconds: OTP_TTL_SECONDS };
+  }
+
+  /** The person sends the code again to the number HR set. */
+  async resendPendingMobile(user: MfaUser, ip: string | null) {
+    if (!user.pendingMobileNumber) throw new NotFoundException('No mobile number is waiting to be confirmed');
+    await this.sendPendingCode(user, user.pendingMobileNumber, ip);
+    return { pendingMobileNumber: user.pendingMobileNumber, expiresInSeconds: OTP_TTL_SECONDS, resendAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS };
+  }
+
+  /** The person enters the code: the number HR set becomes their verified sign-in number. */
+  async confirmPendingMobile(user: MfaUser, session: SessionAssurance, code: string) {
+    if (!user.pendingMobileNumber) throw new NotFoundException('No mobile number is waiting to be confirmed');
+    await this.assertMayChangeMobile(user, session);
+    const proven = await this.otp.check(this.pendingKey(user.id), code);
+    // A code for an older number HR has since replaced does not confirm the new one.
+    if (!proven || proven.userId !== user.id || proven.mobileNumber !== user.pendingMobileNumber) throw new BadRequestException('That code is not right or has expired. Ask for a new one.');
+    const ctx = contextFor(user);
+    try {
+      await this.tenantPrisma.forTenant(ctx, async (tx) => {
+        await tx.user.update({ where: { id: user.id }, data: { mobileNumber: proven.mobileNumber, mobileVerifiedAt: new Date(), pendingMobileNumber: null, pendingMobileSetBy: null, pendingMobileSetAt: null } });
+        await AuditService.recordIn(tx, ctx, { actorUserId: user.id, action: 'user.mobile_verified', entityType: 'user', entityId: user.id, metadata: { mobile: maskMobile(proven.mobileNumber), setBy: 'hr' } });
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002') throw new ConflictException('This mobile number is already used by another account in your organisation');
+      throw error;
+    }
+    this.sessions.notifySecurityChange(user, 'Mobile number added to your YukthiX account', `The mobile number ${maskMobile(proven.mobileNumber)} was confirmed on your account and can now receive sign-in codes.`);
+    return { mobileNumber: proven.mobileNumber };
   }
 }

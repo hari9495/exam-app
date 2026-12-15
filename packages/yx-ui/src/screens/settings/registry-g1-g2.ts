@@ -691,6 +691,13 @@ export const GROUP_2: SettingsGroupDef = {
           ],
         },
         {
+          // DSAR part 1 (answers 3164-3173): requests from people about their own data.
+          title: 'Data requests',
+          settings: [
+            { key: 'privacy.dsar.requests', label: 'Data requests', kind: 'link', linkScreenId: 'PLT-27', linkLabel: 'Open data requests', helper: 'Access, correction, erasure, consent withdrawal and complaints, with their due dates.', synonyms: ['DSAR', 'data subject request', 'right to access', 'erasure request'] },
+          ],
+        },
+        {
           title: 'Home page',
           description: 'What each role sees on their home after signing in.',
           settings: [

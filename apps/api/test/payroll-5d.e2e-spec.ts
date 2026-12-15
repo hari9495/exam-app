@@ -382,6 +382,9 @@ describe('Payroll batch 5d', () => {
       account: '•••• 2444',
       usableNow: true,
     });
+    // YX-SEC-25: the cooling period is waived (audited), and the employee is still told (a notice they can't switch off).
+    expect(await inA((tx) => tx.userNotification.count({ where: { recipientUserId: users.emp1, type: 'security.bank_change.applied' } }))).toBe(1);
+    expect(JSON.parse((await inA((tx) => tx.auditLog.findFirstOrThrow({ where: { action: 'payroll.bank.expedited', entityId: s1.id } }))).metadataJson ?? '{}')).toMatchObject({ coolingWaived: true, pennyDropReference: 'PD-778899' });
     // Pay it again (founder 29 Oct 2026): next bank file, with a reason; audited; once only.
     await api('auditor', 'post', `/payroll/payslips/${s1.id}/repay`).send({ route: 'next_bank_file', reason: 'Account fixed' }).expect(403);
     await api('payAdminB', 'post', `/payroll/payslips/${s1.id}/repay`).send({ route: 'next_bank_file', reason: 'Account fixed' }).expect(404);

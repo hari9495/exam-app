@@ -69,6 +69,8 @@ export const HISTORY_KEYS = [
   'employee.identity.manage',
   'employee.identity.approve',
   'employee.aadhaar.view',
+  // Question 3080: the company's own Special employee fields.
+  'employee.special_fields.view',
   // PPL-38: disability declarations (Special), the HR diversity role.
   'employee.disability.view',
   // PPL-43 / PPL-44: the compliance officer, for the designated persons in scope.
@@ -83,6 +85,9 @@ export const HISTORY_KEYS = [
   'pipeline:manage',
   // PPL-02: future dates on the org chart (scheduled, unannounced changes).
   'org.structure.view',
+  // DSAR part 1 (answer 3168): data requests in scope, and the second person for refusals.
+  'privacy.request.handle',
+  'privacy.request.approve',
 ] as const;
 export type Key = (typeof HISTORY_KEYS)[number];
 export type { Viewer } from '../access/scope';
@@ -231,7 +236,7 @@ export class EmployeeHistoryService implements OnModuleInit {
     }
   }
 
-  /** Runs `fn` in a transaction that is always rolled back, returning its result (P06 §4.3 impact preview). */
+  /** Runs `fn` in a transaction that is always rolled back, returning its result (P06 §4.3 impact preview; YX-EMP-05: every job change is typed, previewed, approved and lettered). */
   async preview<T>(ctx: TenantContext, fn: (tx: Tx, c: CompanyContext) => Promise<T>): Promise<T> {
     try {
       await this.run(ctx, async (tx, c) => {
@@ -753,6 +758,7 @@ export class EmployeeHistoryService implements OnModuleInit {
   }
 
   /** YX-HIS-12: limit from the company setting, default the start of the entity's financial year. */
+  // YX-ORG-10: future changes wait for their day; past ones follow the HIS-12 tiers; a locked month gets arrears, never reopens.
   async retroLimit(tx: Tx, c: CompanyContext, legalEntityId: string, today: string): Promise<string> {
     const entity = await tx.legalEntity.findFirstOrThrow({ where: { id: legalEntityId, organizationId: c.organizationId }, select: { fyStartMonth: true } });
     const rows = await tx.setting.findMany({ where: { organizationId: c.organizationId, key: 'employee_change.retro_limit' } });
@@ -1019,7 +1025,7 @@ export class EmployeeHistoryService implements OnModuleInit {
       return basis ? `${stateName(state)} (${basis.replace(/_/g, '-')} slab)` : `${stateName(state)} (no professional tax)`;
     };
     if (!profile?.ptState) push('Professional tax state', await pt(from.state), await pt(to.state));
-    const lwf = async (state: string) => ((await rule('IN.LWF', state)) ? stateName(state) : `${stateName(state)} (no labour welfare fund)`);
+    const lwf = async (state: string) => (((await rule('IN.LWF', state))?.values as { months?: unknown[] } | undefined)?.months?.length ? stateName(state) : `${stateName(state)} (no labour welfare fund)`);
     if (!profile?.lwfState) push('Labour welfare fund', await lwf(from.state), await lwf(to.state));
     const fence = (l: typeof from) => (l.geoLat !== null && l.geoLng !== null && l.geoRadiusM ? `${l.name}, ${l.geoRadiusM} m` : 'No geofence');
     push('Geofence', fence(from), fence(to));
@@ -1632,7 +1638,7 @@ export class EmployeeHistoryService implements OnModuleInit {
   }
 
   /** The hire inside the caller's transaction (lifecycle 6b: a joiner joins in the same transaction as their record). */
-  /** A new hire; with `rehireOf`, a new employment on that employee's existing record (lifecycle 6e, YX-LC-11 / 18). */
+  /** A new hire; with `rehireOf`, a new employment on that employee's existing record (lifecycle 6e, YX-LC-11 / 18, YX-ORG-19). */
   async createEmployeeIn(tx: Tx, c: CompanyContext, v: Viewer, dto: EmployeeCreateDto, rehireOf: string | null = null, opts: { transfer?: boolean } = {}) {
     const payload = toPayload({ assignment: dto.assignment, status: dto.status });
     this.checkPayload('join', payload, v);

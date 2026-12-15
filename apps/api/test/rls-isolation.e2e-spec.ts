@@ -74,6 +74,12 @@ const HIRING_SUPPORT_EXCLUDED = ['offers', 'pipeline_feedback', 'referrals', 're
 // Later features that also carry the RESTRICTIVE support_session_excluded policy (added 9 Nov 2026 from the catalogue,
 // pg_policy, when this list had fallen behind): helpdesk cases, BFSI and pay extras, expenses cards, performance disputes.
 const LATER_SUPPORT_EXCLUDED = [
+  // Founder answers 3189-3203 (8 Dec 2026): attempts, proctoring events and face enrolments (pictures, face data).
+  'attempts', 'proctoring_events', 'face_enrolments',
+  // Founder answer 8 Dec 2026 (3164-3188 recheck): the desk, staffing-client and contractor portal sessions too.
+  'sd_portal_sessions', 'staffing_portal_sessions', 'contractor_portal_sessions',
+  // DSAR part 1 (answers 3164-3173): data requests and their checklists; YukthiX staff never read them.
+  'data_requests', 'data_request_items',
   // Settings S-9 (answer 1332): a whole-company export never runs inside a support session.
   'company_exports',
   // T2-E 52: Web Push subscriptions (a person's devices) are never read or changed inside a support session.
@@ -88,6 +94,17 @@ const LATER_SUPPORT_EXCLUDED = [
   'field_access_changes',
   // Item 103: custom objects, their versions and members, records and unique values (support never reads them).
   'custom_objects', 'custom_object_versions', 'custom_object_members', 'custom_records', 'custom_record_uniques',
+  // Item 103 part 2: record links and page layouts.
+  'custom_record_links', 'custom_object_layouts', 'custom_record_changes', 'custom_object_views', 'custom_object_jobs', 'custom_object_packages',
+  // Copilot part 1: conversations, messages and turns (YukthiX staff never read them, answer 3095).
+  'copilot_conversations', 'copilot_messages', 'copilot_usage', 'copilot_proposals',
+  // Proctoring part 3 (answer 3201): the ID review queue (candidate identity decisions).
+  'id_reviews',
+  'phone_checkins',
+  // Proctoring part 4 (answer 3201): slots and the candidates' bookings.
+  'assessment_slots', 'slot_bookings', 'test_centres', 'centre_invigilators', 'portal_sessions', 'slot_checkins',
+  // Proctoring part 6: the company's own proctor shifts and drive capacity plans.
+  'proctor_shifts', 'drive_capacity_plans',
   // T2-G 45 (answer 2744): where the company's scheduled export goes (its secret encrypted).
   'company_export_destinations',
   // T2-G 2903: the company's person tags and the tags on each person.
@@ -114,7 +131,7 @@ const LATER_SUPPORT_EXCLUDED = [
   'it_suppliers', 'asset_contracts', 'asset_contract_assets', 'asset_licences', 'asset_licence_seats', 'asset_bookings',
   // Expenses cards; performance market rates, coach and disputes.
   'expense_cards', 'expense_card_lines', 'expense_card_mappings', 'expense_card_statements',
-  'comp_market_rates', 'comp_market_surveys', 'perf_coach_dismissals', 'perf_coach_prefs', 'perf_dispute_exports', 'perf_dispute_files', 'timesheet_files', 'lookup_tables', 'lookup_rows', 'request_types', 'request_type_versions', 'custom_requests', 'custom_request_effects', 'workflows', 'workflow_versions', 'workflow_runs', 'workflow_run_steps', 'workflow_waits', 'workflow_moves', 'perf_disputes', 'perf_home_snapshots',
+  'comp_market_rates', 'comp_market_surveys', 'perf_coach_dismissals', 'perf_coach_prefs', 'perf_dispute_exports', 'perf_dispute_files', 'timesheet_files', 'lookup_tables', 'lookup_rows', 'request_types', 'request_type_versions', 'custom_requests', 'custom_request_effects', 'workflows', 'workflow_versions', 'workflow_runs', 'workflow_run_steps', 'workflow_waits', 'workflow_moves', 'report_definitions', 'report_versions', 'analytics_shown_sets', 'metric_definitions', 'metric_versions', 'report_snapshots', 'perf_disputes', 'perf_home_snapshots',
   // Batch C item 6: late-mark penalty waivers (they change pay); answer 2527: a manager's requests for them.
   'late_mark_waivers', 'late_mark_waiver_requests',
   // Batch F item 32: private notes about a colleague (author only, also a RESTRICTIVE author_only policy).
@@ -209,6 +226,31 @@ describe('PostgreSQL row-level security (app role)', () => {
       { table: 'login_events', forced: true, policies: BigInt(1), can_update: false, can_delete: false },
       { table: 'sessions', forced: true, policies: BigInt(1), can_update: true, can_delete: true },
     ]);
+  });
+
+  // W-021 YX-SEC-28: legal documents (a published version never changes) and acceptances (append-only) are tenant
+  // tables; YX-SECOPS-05/09: the vulnerability and sub-processor registers are platform only.
+  it('legal documents and acceptances are forced-RLS and never changed or deleted; the security registers are platform only', async () => {
+    const rows = await prisma.$queryRaw<{ table: string; forced: boolean; policies: bigint; can_update: boolean; can_delete: boolean }[]>`
+      SELECT c.relname AS table, (c.relrowsecurity AND c.relforcerowsecurity) AS forced,
+             (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) AS policies,
+             has_table_privilege('app_runtime', c.oid, 'UPDATE') AS can_update, has_table_privilege('app_runtime', c.oid, 'DELETE') AS can_delete
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+      WHERE c.relname IN ('legal_documents', 'legal_acceptances', 'platform_vulnerabilities', 'platform_sub_processors') ORDER BY c.relname`;
+    expect(rows).toEqual([
+      { table: 'legal_acceptances', forced: true, policies: BigInt(1), can_update: false, can_delete: false },
+      { table: 'legal_documents', forced: true, policies: BigInt(1), can_update: false, can_delete: false },
+      { table: 'platform_sub_processors', forced: true, policies: BigInt(1), can_update: true, can_delete: true },
+      { table: 'platform_vulnerabilities', forced: true, policies: BigInt(1), can_update: true, can_delete: true },
+    ]);
+    // A company reads YukthiX's own documents and its own, never another company's, and cannot publish as YukthiX.
+    const asB = { organizationId: orgB, isSuperAdmin: false };
+    const bDoc = await tenantPrisma.forTenant(asB, (tx) => tx.legalDocument.create({ data: { organizationId: orgB, kind: 'employee_privacy_notice', version: 1, title: 'B notice', body: 'How company B uses your data at work.', material: true } }));
+    const seenByA = await tenantPrisma.forTenant({ organizationId: orgA, isSuperAdmin: false }, (tx) => tx.legalDocument.findMany({ select: { id: true, organizationId: true } }));
+    expect(seenByA.some((d) => d.id === bDoc.id)).toBe(false);
+    expect(seenByA.some((d) => d.organizationId === null)).toBe(true);
+    await expect(tenantPrisma.forTenant({ organizationId: orgA, isSuperAdmin: false }, (tx) => tx.legalDocument.create({ data: { organizationId: null, kind: 'terms', version: 99, title: 'Fake terms', body: 'Not YukthiX terms at all, planted.', material: true } }))).rejects.toThrow();
+    await expect(tenantPrisma.forTenant({ organizationId: orgA, isSuperAdmin: false }, (tx) => tx.platformVulnerability.findMany())).resolves.toEqual([]);
   });
 
   // P12 Part 1b: the company security policy (IP allow-lists, SSO-only, session limits) is tenant data.
@@ -898,6 +940,51 @@ describe('PostgreSQL row-level security (app role)', () => {
 
   // Batch T2-E item 52 (answer 2875): Web Push subscriptions, one per signed-in device.
   const T2E_TABLES = ['push_subscriptions'];
+  // Portals recheck (founder answers 3164-3188, 8 Dec 2026): the desk, staffing-client and contractor portal sessions
+  // had forced RLS but were not on this list; they also carry the support-session exclusion (migration 0023).
+  const PORTAL_SESSION_TABLES = ['contractor_portal_sessions', 'sd_portal_sessions', 'staffing_portal_sessions'];
+  it('the desk, staffing-client and contractor portal session tables are forced-RLS tenant tables', async () => {
+    const rows = await prisma.$queryRaw<{ table: string; forced: boolean; policies: bigint }[]>`
+      SELECT c.relname AS table, (c.relrowsecurity AND c.relforcerowsecurity) AS forced, (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+      WHERE c.relname = ANY(${PORTAL_SESSION_TABLES}) ORDER BY c.relname`;
+    expect(rows).toEqual(PORTAL_SESSION_TABLES.map((table) => ({ table, forced: true, policies: BigInt(2) })));
+  });
+
+  it("(b) org A cannot see or plant org B's desk, staffing-client or contractor portal sessions", async () => {
+    const owner = { contractor_portal_sessions: ['contact_id', 'agency_id'], sd_portal_sessions: ['portal_id', 'person_id'], staffing_portal_sessions: ['contact_id', 'client_id'] } as const;
+    for (const t of PORTAL_SESSION_TABLES) {
+      const [a, b] = owner[t as keyof typeof owner];
+      // Planting a row for company B from company A's context is refused by the policy (before any foreign key).
+      await expect(
+        tenantPrisma.forTenant(asA(), (tx) =>
+          tx.$executeRawUnsafe(`INSERT INTO ${t} (organization_id, ${a}, ${b}, token_hash, expires_at) VALUES ($1::uuid, gen_random_uuid(), gen_random_uuid(), 'x', now())`, orgB),
+        ),
+      ).rejects.toThrow(RLS_VIOLATION);
+      // Nothing of company B is visible from company A, nor anything at all without a company.
+      const [seen] = await tenantPrisma.forTenant(asA(), (tx) => tx.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM ${t} WHERE organization_id = $1::uuid`, orgB));
+      expect(seen!.n).toBe(0);
+      const [none] = await prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM ${t}`);
+      expect(none!.n).toBe(0);
+    }
+  });
+
+  it('inside a support session company A can plant none of its own desk, staffing-client or contractor portal sessions', async () => {
+    const support = { organizationId: orgA, isSuperAdmin: false, supportSessionId: randomUUID() };
+    const owner = { contractor_portal_sessions: ['contact_id', 'agency_id'], sd_portal_sessions: ['portal_id', 'person_id'], staffing_portal_sessions: ['contact_id', 'client_id'] } as const;
+    for (const t of PORTAL_SESSION_TABLES) {
+      const [a, b] = owner[t as keyof typeof owner];
+      const plant = (ctx: typeof support | ReturnType<typeof asA>) =>
+        tenantPrisma.forTenant(ctx, (tx) => tx.$executeRawUnsafe(`INSERT INTO ${t} (organization_id, ${a}, ${b}, token_hash, expires_at) VALUES ($1::uuid, gen_random_uuid(), gen_random_uuid(), 'x', now())`, orgA));
+      // Outside a support session the row passes the policies and only its missing owners stop it (a foreign key).
+      await expect(plant(asA())).rejects.toThrow(/foreign key/i);
+      // Inside one, the RESTRICTIVE policy refuses it first; and nothing is readable.
+      await expect(plant(support)).rejects.toThrow(RLS_VIOLATION);
+      const [seen] = await tenantPrisma.forTenant(support, (tx) => tx.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM ${t}`));
+      expect(seen!.n).toBe(0);
+    }
+  });
+
   it('the T2-E push subscriptions table is a forced-RLS tenant table with the support-session exclusion', async () => {
     const rows = await prisma.$queryRaw<{ table: string; forced: boolean; policies: bigint }[]>`
       SELECT c.relname AS table, (c.relrowsecurity AND c.relforcerowsecurity) AS forced, (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) AS policies

@@ -34,6 +34,8 @@ export const SWEEP_SCHEDULE: SweepDefinition[] = [
   { id: 'recycle-bin-retention', cron: '30 3 * * *' },
   { id: 'api-usage-retention', cron: '0 4 * * *' },
   { id: 'face-retention', cron: '30 4 * * *' },
+  // Answer 3222: phone check-ins not finished in time lose their photos within minutes; ID photos never outlive 48 hours.
+  { id: 'phone-checkins', cron: '*/5 * * * *' },
   { id: 'proctoring-retention', cron: '0 5 * * *' },
   // Hourly (not nightly): drip steps have per-step day delays but should go out promptly once due,
   // and each run is bounded (SWEEP_BATCH). Sends due nurture-campaign steps.
@@ -53,6 +55,8 @@ export const SWEEP_SCHEDULE: SweepDefinition[] = [
   { id: 'import-drafts-retention', cron: '15 22 * * *' },
   // People follow-up 12: Special data past its period is deleted, only for companies that turned it on (04:15 IST).
   { id: 'privacy-erasure', cron: '45 22 * * *' },
+  // DSAR part 4 (section 3.3): overdue data requests told to their handlers and the System Admins once a day (09:00 IST).
+  { id: 'privacy-dsar-overdue', cron: '30 3 * * *' },
   // Founder answer 385: a default recruiter who left or lost the recruiter key is reported once (hourly at :20).
   { id: 'hiring-default-recruiter', cron: '20 * * * *' },
   // HIR-20: campaign steps every 15 minutes (the send window and daily cap are checked per company); sourced profiles
@@ -113,4 +117,15 @@ export const SWEEP_SCHEDULE: SweepDefinition[] = [
   { id: 'scheduled-company-exports', cron: '30 20 * * *' },
   // T2-G 42: rule groups (after the day's job changes, 'employee-changes').
   { id: 'rule-groups', cron: '20 2 * * *' },
+  // Custom objects part 2 review: custom-object files no record holds are deleted a day after upload (04:40 IST).
+  { id: 'custom-object-files', cron: '10 23 * * *' },
+  // Custom objects part 5: retention, removed fields and the purge nightly (04:55 IST); open jobs every 5 minutes.
+  { id: 'custom-object-records', cron: '25 23 * * *' },
+  { id: 'custom-object-jobs', cron: '*/5 * * * *' },
+  // Copilot part 1 (answer 3094): conversations past the company's copilot.keep_days are deleted (04:50 IST).
+  { id: 'copilot-retention', cron: '20 23 * * *' },
+  // Report builder part 6: month-end headcount snapshots rebuilt nightly (02:00 IST), after the day's job changes.
+  { id: 'report-snapshots', cron: '30 20 * * *' },
+  // W-013 F-2: ended sessions and the sign-in log past the company's auth.sign_in_history.keep_days go (05:10 IST).
+  { id: 'sign-in-history-retention', cron: '40 23 * * *' },
 ];

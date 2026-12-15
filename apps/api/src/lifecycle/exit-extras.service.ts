@@ -84,9 +84,10 @@ export class ExitExtrasService {
     if (!tenantWide(v, 'lifecycle.exit.manage') && !(v.scopes.get('lifecycle.exit.manage') ?? []).some((s) => s.type === 'legal_entity' && s.id === legalEntityId)) throw new ForbiddenException('You cannot manage exits of that legal entity.');
   }
 
-  private async tell(org: string, users: (string | null)[], text: string, link: string) {
+  /** about: the record the notice is on (answer 3307: the exit case, never the company id). */
+  private async tell(org: string, users: (string | null)[], text: string, link: string, about: { type: string; id: string }) {
     const to = [...new Set(users.filter((u): u is string => Boolean(u)))];
-    if (to.length) await this.notifications.notifySystem({ organizationId: org, isSuperAdmin: false }, to, 'exit.case.update', { entityType: 'exit_case', entityId: org, contextText: text, linkPath: link }, { subject: 'An exit needs your attention', html: '<p>An exit needs your attention in YukthiX.</p>' }).catch(() => undefined);
+    if (to.length) await this.notifications.notifySystem({ organizationId: org, isSuperAdmin: false }, to, 'exit.case.update', { entityType: about.type, entityId: about.id, contextText: text, linkPath: link }, { subject: 'An exit needs your attention', html: '<p>An exit needs your attention in YukthiX.</p>' }).catch(() => undefined);
   }
 
   private async managerUser(tx: Tx, org: string, employmentId: string) {
@@ -378,7 +379,7 @@ export class ExitExtrasService {
     });
     // Each notice is a letter in YukthiX (the person's vault); HR also sends it by email and registered post.
     for (let i = 0; i < notices; i++) await this.letters.issueSystem(c, { letterType: 'absconding_notice', personId }).catch((err: Error) => this.logger.warn(`absconding notice: ${err.message}`));
-    if (notify.length) await this.tell(org, notify, abscondingText(name, doneNow), '/yx/people/absconding');
+    if (notify.length) await this.tell(org, notify, abscondingText(name, doneNow), '/yx/people/absconding', { type: 'absconding_timeline', id });
   }
 
   /**
@@ -454,7 +455,7 @@ export class ExitExtrasService {
         if (today >= opensOn && day >= today) {
           const id = await this.exits.openSystemExitIn(tx, c, e.employeeId, 'retirement', day, 'Retirement age (company policy)');
           await audit(tx, c, 'exit.retirement.opened', 'exit_case', id, { lastDay: day });
-          void this.tell(org, [...(await holdersOf(tx, org, 'lifecycle.exit.manage', e.employeeId, today)), (await this.managerUser(tx, org, e.id)) ?? ''], `A retirement exit opened (last day ${day})`, `/yx/people/exits/${id}`);
+          void this.tell(org, [...(await holdersOf(tx, org, 'lifecycle.exit.manage', e.employeeId, today)), (await this.managerUser(tx, org, e.id)) ?? ''], `A retirement exit opened (last day ${day})`, `/yx/people/exits/${id}`, { type: 'exit_case', id });
           continue;
         }
       }
@@ -468,7 +469,7 @@ export class ExitExtrasService {
           await tx.eventOutbox.create({ data: { organizationId: org, eventType: 'employment.contract_ending', payload: { employmentId: e.id, employeeId: e.employeeId, contractEndOn: end, daysLeft: left } } });
           await audit(tx, c, 'employment.contract_ending', 'employee', e.employeeId, { contractEndOn: end, daysLeft: left });
           const to = [...(await holdersOf(tx, org, 'lifecycle.exit.manage', e.employeeId, today)), (await this.managerUser(tx, org, e.id)) ?? ''];
-          void this.tell(org, to, `A fixed-term contract ends in ${left} days: extend it, convert it or let it end`, '/yx/people/exits');
+          void this.tell(org, to, `A fixed-term contract ends in ${left} days: extend it, convert it or let it end`, '/yx/people/exits', { type: 'employment', id: e.id });
         }
       }
       const action = await settingFor(tx, c, 'contract_end.action', { legalEntityId: e.legalEntityId, employmentTypeId: a?.employmentTypeId });
@@ -531,7 +532,7 @@ export class ExitExtrasService {
     return { ok: true };
   }
 
-  // ------------------------------------------------------------------------------------------ IR permissions, closure, VRS schemes (LIFE-5.07)
+  // ------------------------------------------------------------------------------------------ IR permissions, closure, VRS schemes (LIFE-5.07, YX-LC-32)
 
   async permissions(ctx: TenantContext, user: ScopeUser) {
     const v = await this.viewer(user);

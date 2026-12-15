@@ -38,6 +38,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from './menu';
 import { FileUpload, type FileUploadProps, type UploadItem } from './upload';
 import { PoweredBy } from './brand';
 import { AccessibilityMenu } from './accessibility';
+import { FillBody } from './shell';
 
 /* ================================================================== */
 /* Tenant accent: the ONE place a runtime colour is accepted (§38)     */
@@ -753,6 +754,8 @@ export interface PageBuilderProps {
   defaultSelectedId?: string;
   /** The live site's own settings, shown under Page: banner photo, assistant, address and taking it offline. */
   site?: PageBuilderSite;
+  /** More settings under the builder (the company pages, the notices), in the same scrolling body. */
+  children?: ReactNode;
 }
 
 export interface PageBuilderSite {
@@ -791,6 +794,7 @@ export function PageBuilder({
   defaultDevice = 'desktop',
   defaultSelectedId,
   site,
+  children,
 }: PageBuilderProps) {
   const [device, setDevice] = useState(defaultDevice);
   const [selectedId, setSelectedId] = useState<string | null>(defaultSelectedId ?? value.sections[0]?.id ?? null);
@@ -854,7 +858,9 @@ export function PageBuilder({
   const items = selected && 'items' in selected ? (selected.items as unknown as Item[]) : null;
 
   return (
-    <div className="yx-page-builder">
+    // Fits the laptop (1278 x 635, no page scroll): the title and Publish stay put; the builder and the settings under it
+    // scroll inside. Below 1280 the settings panel wraps under the preview, so the body is taller than the screen.
+    <div className="yx-page-builder yx-fill">
       <header className="yx-page-builder__head">
         <div className="yx-page-builder__titles">
           <h1 className="yx-page-builder__title">Careers page</h1>
@@ -878,6 +884,7 @@ export function PageBuilder({
         </div>
       </header>
 
+      <FillBody label="Careers page settings">
       <div className="yx-page-builder__body">
         {/* Sections list */}
         <section className="yx-page-builder__panel yx-page-builder__sections" aria-labelledby={`${listId}-h`}>
@@ -1123,6 +1130,8 @@ export function PageBuilder({
           )}
         </section>
       </div>
+      {children}
+      </FillBody>
     </div>
   );
 }

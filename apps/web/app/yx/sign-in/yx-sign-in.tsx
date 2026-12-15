@@ -1,10 +1,14 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { MfaChallengeScreen, SignInScreen } from '@yukthix/ui/auth';
 import { useYxSignIn } from '../../../lib/hooks/useYxSignIn';
 import { passkeyAssertion } from '../../../lib/yx-security';
 import { SignInLanguage } from '../../../lib/sign-in-language';
+import { useAuth } from '../../../lib/auth-context';
+import { yxLandingPath } from '../../../lib/yx-landing';
+import { takeNext } from '../../../lib/safe-next';
 
 // The API puts the single-use code (or "it did not work") in the URL fragment, which never reaches a
 // server, a log or a Referer header (ASVS V3.1.1). Read it once, then the address bar is the plain
@@ -29,6 +33,22 @@ export function YxSignIn({ callback = false }: { callback?: boolean }) {
 
 function SignInSteps({ callback }: { callback: boolean }) {
   const s = useYxSignIn();
+  const router = useRouter();
+  const { accessToken, role, isLoading } = useAuth();
+
+  // W-013 F-4: someone already signed in (session restored on load) goes on to their page instead of a
+  // second sign-in. Decided once, when the session check ends, so a sign-in made here keeps its own route.
+  const checked = useRef(false);
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (callback || isLoading || checked.current) return;
+    checked.current = true;
+    if (!accessToken) return;
+    setLeaving(true);
+    const next = takeNext();
+    void (next ? Promise.resolve(next) : yxLandingPath(accessToken, role ?? undefined)).then((to) => router.replace(to));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading, accessToken]);
 
   // The code is single-use and wiped from the URL on first read: run once (React Strict Mode).
   const started = useRef(false);
@@ -38,6 +58,8 @@ function SignInSteps({ callback }: { callback: boolean }) {
     void s.redeemSocial(takeCallbackParams().get('code'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [callback]);
+
+  if (leaving) return null;
 
   if (s.challenge) {
     return (

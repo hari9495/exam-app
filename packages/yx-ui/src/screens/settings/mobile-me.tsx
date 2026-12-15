@@ -196,40 +196,6 @@ export function MobileRequestTypePickerScreen({ live }: { live?: LiveRequestType
   );
 }
 
-/** Custom request type form (mobile-enabled layout from the form builder, PLT-23). */
-export function MobileCustomRequestScreen({ sent }: { sent?: boolean }) {
-  const [size, setSize] = useState<string | null>('8');
-  return (
-    <PhoneFrame tab="requests" title="Uniform request" back={<BackButton />}>
-      {sent ? (
-        <InlineAlert tone="success" title="Request sent to Stores, Hosur plant">
-          You'll get a notification when the uniform is ready to collect. Track it in Requests › Mine.
-        </InlineAlert>
-      ) : (
-        <>
-          <FormField label="Item" required>
-            <RadioGroup aria-label="Item" defaultValue="Safety shoes" options={['Safety shoes', 'Coverall', 'Hair net pack'].map((v) => ({ value: v, label: v }))} />
-          </FormField>
-          <FormField label="Size (UK)" required>
-            <Select value={size} onChange={setSize} options={['6', '7', '8', '9', '10'].map((v) => ({ value: v, label: v }))} />
-          </FormField>
-          <FormField label="Reason" optional>
-            <TextArea rows={2} defaultValue="Sole worn out" />
-          </FormField>
-          <MCard title="What happens next">
-            <p className="yx-m-muted">Goes to Stores, Hosur plant. One pair of shoes a year is free; this is your first this year.</p>
-          </MCard>
-          <MPin>
-            <Button variant="primary" fullWidth>
-              Send request
-            </Button>
-          </MPin>
-        </>
-      )}
-    </PhoneFrame>
-  );
-}
-
 /** T2-H: the Probation page's queue and review call, on a phone. */
 export interface LiveMobileProbation {
   rows: ProbRow[];
@@ -276,32 +242,6 @@ function SampleProbationReview({ decision = 'confirm', errors }: { decision?: 'c
           Send to HR
         </Button>
       </MPin>
-    </PhoneFrame>
-  );
-}
-
-/** Requests › Team › Timesheet approvals for project managers (M12). */
-export function MobileTimesheetApprovalsScreen({ empty }: { empty?: boolean }) {
-  return (
-    <PhoneFrame tab="requests" title="Timesheets" back={<BackButton />}>
-      {empty ? (
-        <EmptyState compact title="No timesheets waiting." description="Submitted weeks for your projects appear here." />
-      ) : (
-        <>
-          <p className="yx-m-muted">Quality automation · 4 people · week of 21 Sep 2026</p>
-          <TimesheetApprovalCard
-            employee={{ name: 'Sana Nizami', secondary: 'Quality Inspector' }}
-            weekLabel="Week of 21 Sep 2026"
-            lines={[
-              { id: 'l1', project: 'Quality automation', task: 'Line sensor tests', hours: 22, billable: true },
-              { id: 'l2', project: 'Quality automation', task: 'Supplier audit', hours: 12, billable: true },
-              { id: 'l3', project: 'Internal', task: 'Training', hours: 6 },
-            ]}
-            onApprove={() => {}}
-            onSendBack={() => {}}
-          />
-        </>
-      )}
     </PhoneFrame>
   );
 }
@@ -498,28 +438,6 @@ export function MobileProfileScreen({ pending = true, live }: { pending?: boolea
         <MRow title="Family and nominees" sub="3 people" />
         <MRow title="Emergency contact" sub="Ramesh Raghunathan" />
         <MRow title="Job" sub={`Reports to ${ME.manager}`} nav={false} />
-      </MList>
-    </PhoneFrame>
-  );
-}
-
-/** Me › Documents, letters, certificates (full list is PPL-30). */
-export function MobileDocumentsScreen() {
-  return (
-    <PhoneFrame tab="me" title="Documents" back={<BackButton />}>
-      <MPin>
-        <Button variant="primary" fullWidth>
-          Get a letter
-        </Button>
-      </MPin>
-      <MList label="Letters">
-        <MRow icon={FileText} title="Employment certificate" sub="Issued 12 Sep 2026 · QR verified" />
-        <MRow icon={FileText} title="Appointment letter" sub="5 Apr 2019" />
-        <MRow icon={FileText} title="Form 16 · FY 2025–26" sub="15 Jun 2026" />
-      </MList>
-      <MList label="My uploads">
-        <MRow icon={FileText} title="PAN card" end={<Badge tone="success">Verified</Badge>} />
-        <MRow icon={FileText} title="Passport" end={<Badge tone="warning">Expires 2 Nov 2026</Badge>} />
       </MList>
     </PhoneFrame>
   );
@@ -1004,6 +922,8 @@ export interface LiveMobilePrivacy {
   recent: { id: string; title: string; sub: string }[];
   onDownload: () => Promise<unknown>;
   allHref: string;
+  /** DSAR: my data requests, when the company takes them here; open = requests not yet closed. */
+  requests?: { open: number; href: string };
   onNavigate: (href: string) => void;
 }
 
@@ -1024,6 +944,9 @@ export function MobilePrivacyScreen({ live }: { live?: LiveMobilePrivacy } = {})
                 sub="A copy of everything we hold about you"
                 onClick={() => void live.onDownload().catch((e: unknown) => toast({ tone: 'error', title: 'Not downloaded', description: e instanceof Error ? e.message : 'Try again in a moment.' }))}
               />
+              {live.requests && (
+                <MRow title="Correct or erase" sub={`Raise a data request${live.requests.open ? ` · ${live.requests.open} open` : ''}`} onClick={() => live.onNavigate(live.requests!.href)} />
+              )}
             </MList>
             <MSection title="Who accessed my data">
               {live.recent.length ? (
@@ -1064,7 +987,8 @@ export interface LiveMobileSettings {
   /** The person's language; left out when the company has one language. */
   language?: { value: string; choices: { value: string; label: string }[]; onChange: (value: string) => Promise<void> };
   /** Each kind of notification: app (push, when the company has push) and email; a change saves at once. */
-  types: { type: string; label: string; app?: boolean; email: boolean }[];
+  /** `locked`: a mandatory notice (YX-NTF-05), always on. */
+  types: { type: string; label: string; app?: boolean; email: boolean; locked?: boolean }[];
   onToggle: (type: string, channel: 'app' | 'email', on: boolean) => Promise<void>;
   quietHours?: { text: string; href: string };
   devices: { id: string; title: string; sub: string; current: boolean }[];
@@ -1147,8 +1071,8 @@ function LiveSettingsBody({ live }: { live: LiveMobileSettings }) {
               key: t.type,
               label: t.label,
               cells: [
-                ...(app ? [t.app === undefined ? null : <Checkbox key="app" checked={t.app} disabled={busy === `${t.type}:app`} onChange={(on) => void run(`${t.type}:app`, () => live.onToggle(t.type, 'app', on), 'Saved')} aria-label={`${t.label} in app`} />] : []),
-                <Checkbox key="email" checked={t.email} disabled={busy === `${t.type}:email`} onChange={(on) => void run(`${t.type}:email`, () => live.onToggle(t.type, 'email', on), 'Saved')} aria-label={`${t.label} by email`} />,
+                ...(app ? [t.app === undefined ? null : <Checkbox key="app" checked={t.app} disabled={t.locked || busy === `${t.type}:app`} onChange={(on) => void run(`${t.type}:app`, () => live.onToggle(t.type, 'app', on), 'Saved')} aria-label={`${t.label} in app`} />] : []),
+                <Checkbox key="email" checked={t.email} disabled={t.locked || busy === `${t.type}:email`} onChange={(on) => void run(`${t.type}:email`, () => live.onToggle(t.type, 'email', on), 'Saved')} aria-label={`${t.label} by email`} />,
               ],
             }))}
           />

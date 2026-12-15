@@ -20,6 +20,8 @@ const FIGURE = /(?<![\w.$'"`-])(\d{3,}(_\d{3})*|\d+\.\d+)(?![\w.'"`])/;
 
 const ALLOWED: { file: string; text: string; why: string }[] = [
   { file: 'payroll/reports.service.ts', text: 'const EXPORT_LIMIT = 50_000;', why: 'a row cap on the CSV export so one request cannot pull an unbounded file; not a legal figure' },
+  { file: 'time/dto.ts', text: '@IsIn([0.25, 0.75])', why: 'quarter-day leave portions (answer 3299 (b)); a fraction of one day, not a legal figure' },
+  { file: 'time/dto.ts', text: 'dayPortion?: 0.25 | 0.75;', why: 'the same quarter-day portions as a type; not a legal figure' },
 ];
 
 function files(dir: string): string[] {

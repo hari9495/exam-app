@@ -142,6 +142,17 @@ describe('HLP-06 Speak-up set-up (live)', () => {
     expect(screen.queryByText('Set-up is not finished')).not.toBeInTheDocument();
   });
 
+  // Answer check 3108: a workplace of 10 or more people without its own Internal Committee is named; none, no warning.
+  it('warns when a workplace with 10 or more people has no committee of its own; no warning when none does', () => {
+    const base = liveSetup();
+    const { unmount } = show(<SpeakUpSetupScreen live={{ ...base, data: { ...base.data!, noCommittee: [{ id: 'loc-hsr', name: 'Hosur plant', people: 42 }] } }} />);
+    expect(screen.getByText('A workplace needs its own Internal Committee')).toBeInTheDocument();
+    expect(screen.getByText(/Hosur plant \(42 people\) has 10 or more people but no committee of its own/)).toBeInTheDocument();
+    unmount();
+    show(<SpeakUpSetupScreen live={{ ...base, data: { ...base.data!, noCommittee: [] } }} />);
+    expect(screen.queryByText('A workplace needs its own Internal Committee')).not.toBeInTheDocument();
+  });
+
   it('answer 2591: adding to the IC asks whether she is a woman and when the term ends; a man cannot preside', async () => {
     const onAdd = vi.fn().mockResolvedValue(undefined);
     show(<SpeakUpSetupScreen live={liveSetup({ onAdd, start: { adding: 'ic' } })} />);

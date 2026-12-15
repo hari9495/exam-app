@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCandidateAuth } from '../../../lib/candidate-auth-context';
@@ -23,6 +24,21 @@ describe('CandidateStartPage', () => {
 
     await waitFor(() => expect(redeem).toHaveBeenCalledWith('abc123'));
     await waitFor(() => expect(push).toHaveBeenCalledWith('/welcome'));
+  });
+
+  it('redeems a link once, even when React runs the effect twice (a second redeem ends the first session: 401)', async () => {
+    const redeem = jest.fn().mockResolvedValue(undefined);
+    (useCandidateAuth as jest.Mock).mockReturnValue({ redeem });
+    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('token=abc123'));
+
+    render(
+      <StrictMode>
+        <CandidateStartPage />
+      </StrictMode>,
+    );
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/welcome'));
+    expect(redeem).toHaveBeenCalledTimes(1);
   });
 
   it('shows an error when the token is missing', async () => {

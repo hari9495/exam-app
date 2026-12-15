@@ -2,7 +2,6 @@ import { CHECKED_ON, GREYTHR, HRONE, hireRows, hrRows } from '../lib/compare';
 import { formatMoney } from '../lib/price';
 
 const inr = (n: number) => formatMoney(n, 'INR');
-const times = (them: number, us: number) => `${(them / us).toFixed(1)}×`;
 
 function Table({ caption, unit, rows, them }: { caption: string; unit: string; rows: { n: number; yukthix: number; greythr: number }[]; them: string }) {
   return (
@@ -10,7 +9,7 @@ function Table({ caption, unit, rows, them }: { caption: string; unit: string; r
       <table className="price-table compare">
         <caption>{caption}</caption>
         <thead>
-          <tr><th scope="col">{unit}</th><th scope="col" className="amt">YukthiX</th><th scope="col" className="amt">{them}</th><th scope="col" className="amt">Times more</th></tr>
+          <tr><th scope="col">{unit}</th><th scope="col" className="amt">YukthiX</th><th scope="col" className="amt">{them}</th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
@@ -18,7 +17,6 @@ function Table({ caption, unit, rows, them }: { caption: string; unit: string; r
               <th scope="row" className="num">{r.n}</th>
               <td className="amt num"><strong>{inr(r.yukthix)}</strong></td>
               <td className="amt num">{inr(r.greythr)}</td>
-              <td className="amt num">{times(r.greythr, r.yukthix)}</td>
             </tr>
           ))}
         </tbody>
@@ -32,8 +30,8 @@ export function Compare() {
     <section className="section" id="compare">
       <div className="wrap">
         <div className="head reveal">
-          <h2>What the same team pays elsewhere</h2>
-          <p>Many Indian HR products charge for 50 people even if you have 10, then sells performance, expenses and recruiting as add-ons. Here is the same set of features at list prices, per month, before GST.</p>
+          <h2>The same team at greytHR list prices</h2>
+          <p>greytHR and HROne both start with a base price that covers 50 people, even if you have fewer. greytHR sells performance, expenses and timesheets as add-ons. Here is the same set of features at list prices, per month, before GST.</p>
         </div>
         <div className="compare-grid">
           <Table caption="HR and payroll, with attendance, performance, expenses and timesheets" unit="Employees" rows={hrRows()} them="greytHR" />

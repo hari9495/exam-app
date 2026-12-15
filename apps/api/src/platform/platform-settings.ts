@@ -22,6 +22,8 @@ import { INVITE_EXPIRE_KEY } from './staff-roles.service';
 import { PlatformStaffGuard } from './platform-staff.guard';
 import { ASK_MODEL_DEFAULT, ASK_MODEL_KEY, ASK_MODEL_PATTERN, ASK_SETTINGS } from '../help/assistant/assistant-settings';
 import { LEGACY_OFF_DEFAULT, LEGACY_OFF_KEY, isoDay } from '../public-api/legacy-key';
+import { PROVIDERS_DEFAULT, PROVIDERS_KEY, parseProviders } from '../copilot/copilot-settings';
+import { PLAN_SETTINGS } from '../assessments/planner/planner-rules';
 
 // Answer 1125: Console › Platform settings. Every YukthiX-wide value in one list: the customer-success alerts (C-2), the
 // breach reminders (C-4) and the maintenance rules (C-5). Each is checked against its own allowed range; a change needs
@@ -51,6 +53,8 @@ export const PLATFORM_SETTING_DEFS: Record<string, Def> = {
   ...Object.fromEntries(Object.entries(MAINTENANCE_SETTINGS).map(([k, d]) => [k, whole(d.label, d.default, d.min, d.max)])),
   // Ask YukthiX (answers 2102, 2104, 2108): the Claude model, the daily limit, the hand-over count, how long chats stay.
   ...Object.fromEntries(Object.entries(ASK_SETTINGS).map(([k, d]) => [k, whole(d.label, d.default, d.min, d.max)])),
+  // Proctoring part 6 (answer 3231): the drive plan threshold for a support alert, and the capacity reserved per wave.
+  ...Object.fromEntries(Object.entries(PLAN_SETTINGS).map(([k, d]) => [k, whole(d.label, d.default, d.min, d.max)])),
   [ASK_MODEL_KEY]: {
     label: 'Ask YukthiX: Claude model',
     default: ASK_MODEL_DEFAULT,
@@ -58,6 +62,16 @@ export const PLATFORM_SETTING_DEFS: Record<string, Def> = {
     check: (raw) => {
       const v = raw.trim().toLowerCase();
       return ASK_MODEL_PATTERN.test(v) && v.length <= 60 ? { value: v } : { error: 'Ask YukthiX model: give a Claude model ID, such as claude-opus-5-5.' };
+    },
+  },
+  // Answer 3104: the AI providers the copilot may use (each with a no-training agreement) and where each processes.
+  [PROVIDERS_KEY]: {
+    label: 'Ask YukthiX: approved AI providers (no training on the data), each host=region',
+    default: PROVIDERS_DEFAULT,
+    allowed: 'a comma list of host=REGION (a two-letter country code), e.g. api.anthropic.com=US',
+    check: (raw) => {
+      const r = parseProviders(raw);
+      return 'error' in r ? r : { value: [...r.value].map(([h, g]) => `${h}=${g}`).join(',') };
     },
   },
   [BLOCK_DATES_KEY]: {

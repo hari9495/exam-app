@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { CompanyContext, Tx } from '../org-structure/org-structure.service';
 import { ScopeContext, SETTINGS, SettingDef, resolveSetting } from '../org-structure/settings-registry';
 import { Viewer, has, implicitSql, inScopeSql, tenantWide } from '../access/scope';
-import { DayRule, Floor, HolidayOn, ServiceBand, WeeklyOffRule, addDays, eachDay, isWeeklyOff, localDate } from './time-maths';
+import { DayRule, Floor, Frequency, HolidayOn, ServiceBand, WeeklyOffRule, addDays, eachDay, isWeeklyOff, localDate } from './time-maths';
 import { substituteDays } from './holiday-rules';
 import { LeaveYearChange, StatutoryMinimum, leaveYearWith, pickPolicy } from './leave-rules';
 import type { MaternityValues } from './time-rules';
@@ -86,7 +86,24 @@ export interface LeaveRules {
   minMonthsWorked: number | null;
   /** Answer 2477: during probation (null: the company's leave.probation.leave). */
   probation: 'allowed' | 'blocked' | null;
+  /** Answer 3253: the sandwich rule applies only to a request of more than this many leave days (null: always). */
+  sandwichAboveDays: number | null;
+  /** Answer 3258: the age on the first day of leave (null: no limit). */
+  minAge: number | null;
+  maxAge: number | null;
+  /** Answer 3257: days carried into a leave year lapse this many months into it (null: never; never on earned leave). */
+  carryExpiryMonths: number | null;
+  /** Answer 3299 (b): a one-day request may be a quarter or three quarters of a day (paid types only). */
+  quarterDays: boolean;
+  /** Answer 3299 (c): a one-day request may be given in hours, counted against a day of this many hours (paid types only). */
+  inHours: boolean;
+  hoursPerDay: number;
+  /** Answer 3299 (d): the most requests of this type starting in one week, Monday to Sunday (null: no limit). */
+  maxRequestsPerWeek: number | null;
 }
+
+/** Answer 3257: kinds whose carried days the law protects; their carry-forward never expires. */
+export const CARRY_PROTECTED_KINDS = ['earned', 'maternity', 'paternity', 'lop'];
 
 export interface PayStep {
   /** Days in this step (half days allowed). */
@@ -97,7 +114,7 @@ export interface PayStep {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const DEFAULT_RULES: LeaveRules = { sandwich: 'none', sandwichOn: 'both', sandwichHalfDays: false, halfDays: true, minDays: null, maxDays: null, noticeDays: null, noticeMode: 'block', certificateAfterDays: null, medical: false, negativeLimit: 0, accrualWaitMonths: 0, encashable: false, hrApprovalAboveDays: null, eligibleGenders: null, paySteps: null, payWindow: 'leave_year', maxDaysPerMonth: null, maxRequestsPerMonth: null, minGapDays: null, allowedWeekdays: null, maxConsecutiveDays: null, notWithTypes: null, encashMaxDays: null, encashMinLeft: null, encashDivisor: null, encashAtExit: true, longAbsence: null, noticePeriod: null, eligibleEmploymentTypes: null, minMonthsWorked: null, probation: null };
+export const DEFAULT_RULES: LeaveRules = { sandwich: 'none', sandwichOn: 'both', sandwichHalfDays: false, halfDays: true, minDays: null, maxDays: null, noticeDays: null, noticeMode: 'block', certificateAfterDays: null, medical: false, negativeLimit: 0, accrualWaitMonths: 0, encashable: false, hrApprovalAboveDays: null, eligibleGenders: null, paySteps: null, payWindow: 'leave_year', maxDaysPerMonth: null, maxRequestsPerMonth: null, minGapDays: null, allowedWeekdays: null, maxConsecutiveDays: null, notWithTypes: null, encashMaxDays: null, encashMinLeft: null, encashDivisor: null, encashAtExit: true, longAbsence: null, noticePeriod: null, eligibleEmploymentTypes: null, minMonthsWorked: null, probation: null, sandwichAboveDays: null, minAge: null, maxAge: null, carryExpiryMonths: null, quarterDays: false, inHours: false, hoursPerDay: 8, maxRequestsPerWeek: null };
 export const GENDER_VALUES = ['female', 'male', 'transgender', 'non_binary', 'prefer_not_to_say'];
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -111,7 +128,7 @@ export function parseRules(input: unknown): LeaveRules {
   const r = { ...DEFAULT_RULES, ...input } as LeaveRules;
   if (!['none', 'sandwich', 'always'].includes(r.sandwich)) throw new BadRequestException('Choose how weekends and holidays between leave days count.');
   if (!['weekly_offs', 'holidays', 'both'].includes(r.sandwichOn)) throw new BadRequestException('Choose whether the sandwich rule covers weekly offs, holidays or both.');
-  for (const k of ['sandwichHalfDays', 'halfDays', 'medical', 'encashable', 'encashAtExit'] as const) if (typeof r[k] !== 'boolean') throw new BadRequestException('Use yes or no for the switches.');
+  for (const k of ['sandwichHalfDays', 'halfDays', 'medical', 'encashable', 'encashAtExit', 'quarterDays', 'inHours'] as const) if (typeof r[k] !== 'boolean') throw new BadRequestException('Use yes or no for the switches.');
   for (const k of ['minDays', 'maxDays', 'certificateAfterDays', 'hrApprovalAboveDays', 'encashMaxDays', 'encashMinLeft'] as const) {
     if (r[k] !== null && !halfStep(r[k], 0, 366)) throw new BadRequestException('Days are 0 to 366, in half days.');
   }
@@ -143,6 +160,12 @@ export function parseRules(input: unknown): LeaveRules {
   if (r.probation !== null && r.probation !== 'allowed' && r.probation !== 'blocked') throw new BadRequestException('Choose whether this leave can be taken during probation.');
   if (r.eligibleGenders !== null && (!Array.isArray(r.eligibleGenders) || !r.eligibleGenders.length || r.eligibleGenders.some((g) => !GENDER_VALUES.includes(g)))) throw new BadRequestException('Choose who the leave is for, or leave it open to everyone.');
   if (r.eligibleGenders) r.eligibleGenders = [...new Set(r.eligibleGenders)];
+  if (r.sandwichAboveDays !== null && (!Number.isInteger(r.sandwichAboveDays) || r.sandwichAboveDays < 1 || r.sandwichAboveDays > 30)) throw new BadRequestException('The sandwich rule applies above 1 to 30 days, or always.');
+  for (const k of ['minAge', 'maxAge'] as const) if (r[k] !== null && (!Number.isInteger(r[k]) || (r[k] as number) < 14 || (r[k] as number) > 100)) throw new BadRequestException('An age limit is 14 to 100 years.');
+  if (r.minAge !== null && r.maxAge !== null && r.minAge > r.maxAge) throw new BadRequestException('The youngest age is more than the oldest.');
+  if (!Number.isInteger(r.hoursPerDay) || r.hoursPerDay < 4 || r.hoursPerDay > 12) throw new BadRequestException('A day of leave in hours is 4 to 12 hours.');
+  if (r.maxRequestsPerWeek !== null && (!Number.isInteger(r.maxRequestsPerWeek) || r.maxRequestsPerWeek < 1 || r.maxRequestsPerWeek > 7)) throw new BadRequestException('Most requests in a week is 1 to 7.');
+  if (r.carryExpiryMonths !== null && (!Number.isInteger(r.carryExpiryMonths) || r.carryExpiryMonths < 1 || r.carryExpiryMonths > 11)) throw new BadRequestException('Carried-forward days lapse 1 to 11 months into the leave year, or never.');
   if (!['leave_year', 'rolling_12_months'].includes(r.payWindow)) throw new BadRequestException('Count earlier days in the leave year or the last 12 months.');
   if (r.paySteps !== null) {
     if (!Array.isArray(r.paySteps) || r.paySteps.length < 1 || r.paySteps.length > 5) throw new BadRequestException('Give 1 to 5 pay steps, or none.');
@@ -182,7 +205,7 @@ export function payStepsFor(steps: readonly PayStep[], takenBefore: number, aske
 export interface PolicyLine {
   leaveTypeId: string;
   annualDays: number;
-  frequency: 'yearly' | 'monthly';
+  frequency: Frequency;
   proRata: boolean;
   rounding: number;
   /** Days carried into the next leave year (null: all); the rest lapses (YX-LV-07). */
@@ -204,7 +227,7 @@ export function parseLines(input: unknown, typeIds: ReadonlySet<string>): Policy
     if (seen.has(id)) throw new BadRequestException('Each leave type appears once in a policy.');
     seen.add(id);
     if (!halfStep(x.annualDays, 0, 366)) throw new BadRequestException(`Line ${i + 1}: days a year are 0 to 366, in half days.`);
-    if (x.frequency !== 'yearly' && x.frequency !== 'monthly') throw new BadRequestException(`Line ${i + 1}: credit monthly or once a year.`);
+    if (!['yearly', 'monthly', 'quarterly', 'half_yearly'].includes(x.frequency as string)) throw new BadRequestException(`Line ${i + 1}: credit monthly, quarterly, half-yearly or once a year.`);
     if (typeof x.proRata !== 'boolean') throw new BadRequestException(`Line ${i + 1}: say whether joiners get a share.`);
     if (![0, 0.25, 0.5, 1].includes(x.rounding as number)) throw new BadRequestException(`Line ${i + 1}: round to none, 0.25, 0.5 or 1 day.`);
     const cf = x.carryForwardMax ?? null;
@@ -213,7 +236,7 @@ export function parseLines(input: unknown, typeIds: ReadonlySet<string>): Policy
     if (mx !== null && !halfStep(mx, 0.5, 400)) throw new BadRequestException(`Line ${i + 1}: the most days held is 0.5 to 400, in half days.`);
     if (mx !== null && cf !== null && (cf as number) > (mx as number)) throw new BadRequestException(`Line ${i + 1}: carry forward is more than the most days held.`);
     const bands = parseBands(x.bands ?? null, i);
-    return { leaveTypeId: id, annualDays: x.annualDays as number, frequency: x.frequency, proRata: x.proRata, rounding: x.rounding as number, carryForwardMax: cf as number | null, ...(mx !== null ? { maxBalance: mx as number } : {}), ...(bands.length ? { bands } : {}) };
+    return { leaveTypeId: id, annualDays: x.annualDays as number, frequency: x.frequency as Frequency, proRata: x.proRata, rounding: x.rounding as number, carryForwardMax: cf as number | null, ...(mx !== null ? { maxBalance: mx as number } : {}), ...(bands.length ? { bands } : {}) };
   });
 }
 
@@ -375,17 +398,27 @@ export async function policyOn(tx: Tx, c: CompanyContext, f: Facts, on: string):
  * same way: its floors join the state's and the higher carry-forward minimum per kind wins. `rules` names each rule set
  * used ("IN.SE IN-KA 1961-v1"), so a minimum always says where it came from.
  */
-export async function statutoryOn(tx: Tx, state: string, on: string, factory = false): Promise<{ floors: Floor[]; carry: Record<string, number>; source: string | null; verify: boolean; rules: string[] }> {
+export async function statutoryOn(tx: Tx, state: string, on: string, factory = false, locationId?: string): Promise<{ floors: Floor[]; carry: Record<string, number>; source: string | null; verify: boolean; rules: string[]; minWorkers: number | null; lastCheckedOn: string | null; belowThreshold: boolean }> {
   const valid = { validFrom: { lte: asDate(on) }, OR: [{ validTo: null }, { validTo: { gte: asDate(on) } }], status: 'published' };
   const rs = await tx.statutoryRuleSet.findFirst({ where: { statute: 'IN.SE', jurisdiction: state, ...valid }, orderBy: { validFrom: 'desc' } });
-  const v = (rs?.values ?? {}) as { floors?: Floor[]; carry?: Record<string, number> };
-  const out = { floors: v.floors ?? [], carry: { ...(v.carry ?? {}) }, source: rs?.source ?? null, verify: rs?.verify ?? false, rules: rs ? [`IN.SE ${state} ${rs.version}`] : [] };
+  const v = (rs?.values ?? {}) as { floors?: Floor[]; carry?: Record<string, number>; minWorkers?: number };
+  // Leave job step 2: many state Acts now apply only from 20 (some 10) workers; below that the state floors do not apply.
+  const minWorkers = v.minWorkers ?? null;
+  const belowThreshold = minWorkers !== null && locationId !== undefined && (await workersAt(tx, locationId, on)) < minWorkers;
+  const out = { floors: belowThreshold ? [] : (v.floors ?? []), carry: belowThreshold ? {} : { ...(v.carry ?? {}) }, source: rs?.source ?? null, verify: rs?.verify ?? false, rules: rs && !belowThreshold ? [`IN.SE ${state} ${rs.version}`] : [], minWorkers, lastCheckedOn: rs?.lastCheckedOn ? rs.lastCheckedOn.toISOString().slice(0, 10) : null, belowThreshold };
   if (!factory) return out;
   const fx = await tx.statutoryRuleSet.findFirst({ where: { statute: 'IN.FACTORIES.LEAVE', jurisdiction: 'IN', ...valid }, orderBy: { validFrom: 'desc' } });
   if (!fx) return out;
   const fv = (fx.values ?? {}) as { floors?: Floor[]; carry?: Record<string, number> };
   for (const [k, n] of Object.entries(fv.carry ?? {})) out.carry[k] = Math.max(out.carry[k] ?? 0, n);
   return { ...out, floors: [...out.floors, ...(fv.floors ?? [])], verify: out.verify || fx.verify, rules: [...out.rules, `IN.FACTORIES.LEAVE IN ${fx.version}`] };
+}
+
+/** People assigned to a location on a date (the establishment's size for a state Act's worker threshold). */
+async function workersAt(tx: Tx, locationId: string, on: string): Promise<number> {
+  const d = asDate(on);
+  const rows = await tx.employeeAssignment.findMany({ where: { locationId, supersededAt: null, validFrom: { lte: d }, OR: [{ validTo: null }, { validTo: { gte: d } }] }, select: { employeeId: true }, distinct: ['employeeId'] });
+  return rows.length;
 }
 
 /** IN.LEAVE maternity values (P07, YX-LV-10): weeks per case, weeks before delivery, days worked for eligibility. */
@@ -628,4 +661,23 @@ export async function refreshTypeCopies(tx: Tx, org: string, today: string): Pro
     FROM (SELECT DISTINCT ON (leave_type_id) leave_type_id, rules, paid FROM leave_type_versions
           WHERE organization_id = ${org}::uuid AND valid_from <= ${today}::date ORDER BY leave_type_id, valid_from DESC) v
     WHERE t.organization_id = ${org}::uuid AND t.id = v.leave_type_id AND (t.rules IS DISTINCT FROM v.rules OR t.paid IS DISTINCT FROM v.paid)`;
+}
+
+/**
+ * Answer 3299 (a): the days that count for the absence score: approved sick and unpaid leave, and absent days. Maternity,
+ * paternity, POSH and every other leave kind never count (a warning to look into, never a penalty).
+ */
+export async function absenceDates(tx: Tx, org: string, employeeIds: string[], from: string, to: string): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (!employeeIds.length) return out;
+  const rows = await tx.$queryRaw<{ employeeId: string; on: string }[]>`
+    SELECT d.employee_id::text AS "employeeId", d.leave_on::text AS on FROM leave_request_days d
+    JOIN leave_requests r ON r.organization_id = d.organization_id AND r.id = d.request_id AND r.status IN ('approved', 'cancel_pending')
+    JOIN leave_types t ON t.organization_id = r.organization_id AND t.id = r.leave_type_id AND t.kind IN ('sick', 'lop')
+    WHERE d.organization_id = ${org}::uuid AND d.employee_id = ANY(${employeeIds}::uuid[]) AND d.active AND d.portion > 0 AND d.leave_on BETWEEN ${from}::date AND ${to}::date
+    UNION
+    SELECT x.employee_id::text, x.work_on::text FROM attendance_days x
+    WHERE x.organization_id = ${org}::uuid AND x.employee_id = ANY(${employeeIds}::uuid[]) AND x.status = 'absent' AND x.work_on BETWEEN ${from}::date AND ${to}::date`;
+  for (const r of rows) out.set(r.employeeId, [...(out.get(r.employeeId) ?? []), r.on]);
+  return out;
 }

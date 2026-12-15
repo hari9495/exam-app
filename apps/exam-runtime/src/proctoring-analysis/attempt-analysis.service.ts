@@ -2,8 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { TenantPrismaService, AiApiKeyResolverService, AiNotConfiguredError, AI_NOT_CONFIGURED_STATUS } from '@exam-platform/shared';
 import { QuotaService } from '../billing/quota.service';
 import { ProctoringRiskClient } from './proctoring-risk.client';
+import { proctoringConsentHeld } from '../attempts/proctoring-consent';
 
 const CLEAN_SUMMARY = 'No proctoring events were recorded during this attempt.';
+const NO_CONSENT_SUMMARY = 'Not analysed: there is no monitoring agreement on record for this attempt.';
 
 @Injectable()
 export class AttemptAnalysisService {
@@ -42,13 +44,17 @@ export class AttemptAnalysisService {
         }),
       );
 
-      const events = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: false }, (tx) =>
-        tx.proctoringEvent.findMany({ where: { attemptId }, orderBy: { occurredAt: 'asc' } }),
-      );
+      const [events, consented] = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: false }, async (tx) => [
+        await tx.proctoringEvent.findMany({ where: { attemptId }, orderBy: { occurredAt: 'asc' } }),
+        await proctoringConsentHeld(tx, attempt),
+      ] as const);
 
       let result: { status: string; riskLevel: string | null; summary: string | null };
       if (events.length === 0) {
         result = { status: 'skipped_clean', riskLevel: 'low', summary: CLEAN_SUMMARY };
+      } else if (!consented) {
+        // Security review (8 Dec 2026, answer 3193): the timeline goes to the AI model only with the recorded, unwithdrawn agreement.
+        result = { status: 'skipped_no_consent', riskLevel: null, summary: NO_CONSENT_SUMMARY };
       } else {
         const timeline = events.map((event) => ({
           eventType: event.eventType,

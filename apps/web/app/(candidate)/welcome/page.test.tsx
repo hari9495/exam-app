@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRouter } from 'next/navigation';
-import { useAskForHelp, useAttemptQuery, useCandidateHelp, useFaceEnrolment, useReuseOffer, useStartAttempt } from '../../../lib/hooks/useAttempt';
+import { useAskForHelp, useAttemptQuery, useBeginPhoneCheckin, useCandidateHelp, useFaceEnrolment, usePhoneCheckin, useReuseOffer, useSlots, useStartAttempt, type PhoneCheckinStatus } from '../../../lib/hooks/useAttempt';
 import { useCandidateAuth } from '../../../lib/candidate-auth-context';
 import CandidateWelcomePage from './page';
 
@@ -11,34 +11,36 @@ jest.mock('../../../lib/hooks/useAttempt', () => ({
   useStartAttempt: jest.fn(),
   useFaceEnrolment: jest.fn(),
   useReuseOffer: jest.fn(),
+  // Proctoring part 4: no slots by default.
+  useSlots: jest.fn(() => ({ data: { uses: false, booked: null, slots: [], changesLeft: 0, maxChanges: 2, cutoffHours: 24 } })),
+  waitsForSlot: jest.requireActual('../../../lib/hooks/useAttempt').waitsForSlot,
   // AS-4b: help before the test (none asked by default).
   useCandidateHelp: jest.fn(() => ({ data: { request: null, approved: [], extraTimePercent: 0 } })),
   useAskForHelp: jest.fn(() => ({ mutateAsync: jest.fn() })),
+  // Answer 3221: no ID check unless a test says so.
+  usePhoneCheckin: jest.fn(() => ({ data: { mode: 'off', checkin: null, review: null, blocksStart: false } })),
+  useBeginPhoneCheckin: jest.fn(() => ({ mutateAsync: jest.fn(), isPending: false })),
 }));
 jest.mock('../../../lib/candidate-auth-context', () => ({ useCandidateAuth: jest.fn() }));
 
 const mockToast = jest.fn();
+// Answer 3193: the server sends the consent rows; the page shows them as they are.
+const AGREEMENT = 'I agree to camera, screen and activity recording for this test';
+const CONSENT_ROWS = [
+  { what: 'Camera', how: 'Snapshots and checks that your face is in view', on: true },
+  { what: 'Browser activity', how: 'Tab switches, leaving full screen, copy and paste, right-click, developer tools', on: true },
+];
 jest.mock('../../../components/ui', () => {
   const actual = jest.requireActual('../../../components/ui');
   return { ...actual, useToast: () => ({ toast: mockToast }) };
 });
-jest.mock('@monaco-editor/react', () => ({
-  __esModule: true,
-  default: ({ defaultValue }: { defaultValue?: string }) => (
-    <textarea aria-label="code-editor" defaultValue={defaultValue} />
-  ),
-}));
 
 function mockCameraGranted() {
   const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop: jest.fn() }] });
   Object.defineProperty(global.navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true });
 }
 
-async function skipPracticeOnly() {
-  await userEvent.click(screen.getByRole('button', { name: /skip practice/i }));
-}
-
-// Answer 2201: consent is the designed step (PRC-24) after practice. Ticks what it asks for and agrees.
+// Answer 2201: consent is the designed step (PRC-24), the first on /welcome (practice is optional, answer 3215). Ticks what it asks for and agrees.
 async function agreeConsent({ face = false }: { face?: boolean } = {}) {
   await userEvent.click(screen.getByRole('checkbox', { name: /camera, screen and activity recording/i }));
   if (face) await userEvent.click(screen.getByRole('checkbox', { name: /face checks/i }));
@@ -46,11 +48,62 @@ async function agreeConsent({ face = false }: { face?: boolean } = {}) {
   await userEvent.click(screen.getByRole('button', { name: 'Agree and continue' }));
 }
 
-/** Practice skipped and consent given: the start card. */
-async function skipPractice() {
-  await skipPracticeOnly();
-  await agreeConsent();
-}
+
+// Answer 3221: the phone check-in between consent and the start.
+describe('CandidateWelcomePage: phone check-in', () => {
+  const EXAM = { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] };
+  const phone = (s: Partial<PhoneCheckinStatus>) => (usePhoneCheckin as jest.Mock).mockReturnValue({ data: { mode: 'required', checkin: null, review: null, blocksStart: true, ...s } });
+  beforeEach(() => {
+    (useRouter as jest.Mock).mockReturnValue({ push: jest.fn() });
+    (useCandidateAuth as jest.Mock).mockReturnValue({ accessToken: 'token-1', isLoading: false });
+    (useFaceEnrolment as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
+    (useReuseOffer as jest.Mock).mockReturnValue({ data: { offer: null, reused: null } });
+    (useAttemptQuery as jest.Mock).mockReturnValue({ data: EXAM, isLoading: false });
+    (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
+    (useBeginPhoneCheckin as jest.Mock).mockReturnValue({ mutateAsync: jest.fn().mockResolvedValue({ token: 't'.repeat(43), expiresAt: new Date(Date.now() + 900_000).toISOString() }), isPending: false });
+  });
+  afterEach(() => (usePhoneCheckin as jest.Mock).mockReturnValue({ data: { mode: 'off', checkin: null, review: null, blocksStart: false } }));
+
+  it('after consent the laptop shows the QR code, the Aadhaar note and the no-phone link', async () => {
+    phone({});
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    expect(await screen.findByRole('img', { name: /Scan with your phone camera/ })).toBeInTheDocument();
+    expect(screen.getByText(/cover the first 8 digits/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: "No phone? Use this computer's camera" }).getAttribute('href')).toMatch(/\/phone-check-in#t=t{43}$/);
+  });
+
+  it('negative: required mode waits while a person checks: no Continue, no start', async () => {
+    phone({ review: 'pending', checkin: { status: 'done', expiresAt: new Date().toISOString() } });
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    expect(await screen.findByText('A person is checking your ID')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start test' })).toBeNull();
+  });
+
+  it('person mode: once the phone is done the candidate goes on while a person checks', async () => {
+    phone({ mode: 'person', blocksStart: false, review: 'pending', checkin: { status: 'done', expiresAt: new Date().toISOString() } });
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    expect(await screen.findByRole('button', { name: 'Turn on camera' })).toBeInTheDocument();
+  });
+
+  it('negative: a refused check says so and offers no way on', async () => {
+    phone({ review: 'refused' });
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    expect(await screen.findByText('Your ID check was refused')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+  });
+
+  it('an approved check continues to the start', async () => {
+    phone({ review: 'cleared', blocksStart: false });
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    expect(await screen.findByRole('button', { name: 'Turn on camera' })).toBeInTheDocument();
+  });
+});
 
 describe('CandidateWelcomePage', () => {
   const push = jest.fn();
@@ -64,12 +117,13 @@ describe('CandidateWelcomePage', () => {
     (useCandidateHelp as jest.Mock).mockReturnValue({ data: { request: null, approved: [], extraTimePercent: 0 } });
     (useAskForHelp as jest.Mock).mockReturnValue({ mutateAsync: jest.fn() });
     (useReuseOffer as jest.Mock).mockReturnValue({ data: { offer: null, reused: null } });
+    (useSlots as jest.Mock).mockReturnValue({ data: { uses: false, booked: null, slots: [], changesLeft: 0, maxChanges: 2, cutoffHours: 24 } });
     window.history.replaceState(null, '', '/welcome');
   });
 
   // AS-3 (PRC-32): an earlier result on the same test is offered first; the candidate may choose to retake instead.
   it('sends a candidate with an earlier result to the choice, or one already using it; negative: not after choosing to retake, not without one', async () => {
-    (useAttemptQuery as jest.Mock).mockReturnValue({ data: { candidateName: 'Ada', exam: { title: 'Java', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] }, isLoading: false });
+    (useAttemptQuery as jest.Mock).mockReturnValue({ data: { candidateName: 'Ada', exam: { title: 'Java', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] }, isLoading: false });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
     const offer = { attemptId: 'a1', testTitle: 'Java', takenAt: '2026-06-12T00:00:00Z', passed: true, validUntil: '2026-12-12T00:00:00Z', months: 6 };
     (useReuseOffer as jest.Mock).mockReturnValue({ data: { offer, reused: null } });
@@ -79,7 +133,7 @@ describe('CandidateWelcomePage', () => {
     push.mockClear();
     window.history.replaceState(null, '', '/welcome?retake=1');
     const r2 = render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     expect(push).not.toHaveBeenCalledWith('/reuse');
     r2.unmount();
     (useReuseOffer as jest.Mock).mockReturnValue({ data: { offer: null, reused: { takenAt: '2026-06-12T00:00:00Z' } } });
@@ -87,15 +141,35 @@ describe('CandidateWelcomePage', () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith('/reuse'));
   });
 
+  // Proctoring part 4 (PRC-21): a test with slots is booked on My tests and started in the booked slot.
+  it('sends a candidate who still has to book, or whose slot has not started, to My tests; negative: not in the slot', async () => {
+    (useAttemptQuery as jest.Mock).mockReturnValue({ data: { candidateName: 'Ada', exam: { title: 'Java', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] }, isLoading: false });
+    (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
+    const base = { uses: true, slots: [], changesLeft: 2, maxChanges: 2, cutoffHours: 24 };
+    (useSlots as jest.Mock).mockReturnValue({ data: { ...base, booked: null } });
+    const r1 = render(<CandidateWelcomePage />);
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/my-tests'));
+    r1.unmount();
+    push.mockClear();
+    (useSlots as jest.Mock).mockReturnValue({ data: { ...base, booked: { slotId: 's1', startsAt: '2099-01-01T04:30:00Z', endsAt: '2099-01-01T06:00:00Z', place: null } } });
+    const r2 = render(<CandidateWelcomePage />);
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/my-tests'));
+    r2.unmount();
+    push.mockClear();
+    (useSlots as jest.Mock).mockReturnValue({ data: { ...base, booked: { slotId: 's1', startsAt: '2020-01-01T04:30:00Z', endsAt: '2099-01-01T06:00:00Z', place: null } } });
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    expect(push).not.toHaveBeenCalledWith('/my-tests');
+  });
+
   it('shows what is recorded before start (designed consent), then the title, duration and instructions', async () => {
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { exam: { title: 'Backend Screening', instructions: 'Answer all questions.', durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { exam: { title: 'Backend Screening', instructions: 'Answer all questions.', durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPracticeOnly();
 
     expect(screen.getByRole('heading', { name: 'What we record and why' })).toBeInTheDocument();
     expect(screen.getByText('Tab switches, leaving full screen, copy and paste, right-click, developer tools')).toBeInTheDocument();
@@ -109,13 +183,13 @@ describe('CandidateWelcomePage', () => {
 
   it('greets the candidate by name so shared devices are not confusing', async () => {
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { candidateName: 'Ada Lovelace', exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { candidateName: 'Ada Lovelace', exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.getByText(/Hi Ada Lovelace/)).toBeInTheDocument();
   });
@@ -123,14 +197,14 @@ describe('CandidateWelcomePage', () => {
   it('starts the attempt and navigates to /exam', async () => {
     const mutateAsync = jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'in_progress' });
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
@@ -144,19 +218,37 @@ describe('CandidateWelcomePage', () => {
     // SEB-lockdown-still-required 403 below behind a misleading message.
     const mutateAsync = jest.fn().mockRejectedValue(new Error('This exam must be started inside Safe Exam Browser.'));
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
     await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
     await waitFor(() => expect(mockToast).toHaveBeenCalledWith('This exam must be started inside Safe Exam Browser.', 'error'));
+    expect(push).not.toHaveBeenCalledWith('/exam');
+  });
+
+  it('answer 3221: a start refused for an unapproved ID check says so in its own words', async () => {
+    const mutateAsync = jest.fn().mockRejectedValue(Object.assign(new Error('You do not have access to this.'), { status: 403, code: 'ID_CHECK_REQUIRED' }));
+    (useAttemptQuery as jest.Mock).mockReturnValue({
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      isLoading: false,
+    });
+    (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
+    mockCameraGranted();
+
+    render(<CandidateWelcomePage />);
+    await agreeConsent();
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith("Your ID check isn't approved yet. The test starts once it is.", 'error'));
     expect(push).not.toHaveBeenCalledWith('/exam');
   });
 
@@ -210,7 +302,7 @@ describe('CandidateWelcomePage', () => {
         exam: {
           title: 'Scheduled Exam', instructions: null, durationMinutes: 60,
           schedulingEnabled: true, availabilityWindowStart: '2026-07-20T09:00:00.000Z', availabilityWindowEnd: '2026-07-27T18:00:00.000Z',
-          proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
+          consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
         },
         schedulingWindowState: 'not_open',
         sections: [],
@@ -220,7 +312,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.getByText(/opens on/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start test' })).not.toBeInTheDocument();
@@ -232,7 +324,7 @@ describe('CandidateWelcomePage', () => {
         exam: {
           title: 'Scheduled Exam', instructions: null, durationMinutes: 60,
           schedulingEnabled: true, availabilityWindowStart: '2026-07-01T09:00:00.000Z', availabilityWindowEnd: '2026-07-02T18:00:00.000Z',
-          proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
+          consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
         },
         schedulingWindowState: 'closed',
         sections: [],
@@ -242,7 +334,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.getByText(/window has closed/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start test' })).not.toBeInTheDocument();
@@ -254,7 +346,7 @@ describe('CandidateWelcomePage', () => {
         exam: {
           title: 'Scheduled Exam', instructions: null, durationMinutes: 60,
           schedulingEnabled: true, availabilityWindowStart: '2026-07-01T09:00:00.000Z', availabilityWindowEnd: '2026-12-31T18:00:00.000Z',
-          proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
+          consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
         },
         schedulingWindowState: 'open',
         sections: [],
@@ -265,7 +357,7 @@ describe('CandidateWelcomePage', () => {
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
 
     expect(await screen.findByRole('button', { name: 'Start test' })).toBeInTheDocument();
@@ -274,7 +366,7 @@ describe('CandidateWelcomePage', () => {
   it('shows the normal Start button when schedulingWindowState is null (non-scheduled exam)', async () => {
     (useAttemptQuery as jest.Mock).mockReturnValue({
       data: {
-        exam: { title: 'Normal Exam', instructions: null, durationMinutes: 60, schedulingEnabled: false, availabilityWindowStart: null, availabilityWindowEnd: null, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } },
+        exam: { title: 'Normal Exam', instructions: null, durationMinutes: 60, schedulingEnabled: false, availabilityWindowStart: null, availabilityWindowEnd: null, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } },
         schedulingWindowState: null,
         sections: [],
       },
@@ -284,7 +376,7 @@ describe('CandidateWelcomePage', () => {
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
 
     expect(await screen.findByRole('button', { name: 'Start test' })).toBeInTheDocument();
@@ -294,13 +386,13 @@ describe('CandidateWelcomePage', () => {
     const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop: jest.fn() }] });
     Object.defineProperty(global.navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true });
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.queryByRole('button', { name: /start test/i })).not.toBeInTheDocument();
     const enableButton = screen.getByRole('button', { name: /turn on camera/i });
@@ -314,13 +406,13 @@ describe('CandidateWelcomePage', () => {
     const getUserMedia = jest.fn().mockRejectedValue(new Error('denied'));
     Object.defineProperty(global.navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true });
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: /turn on camera/i }));
 
     expect(await screen.findByText('Camera blocked')).toBeInTheDocument();
@@ -331,13 +423,13 @@ describe('CandidateWelcomePage', () => {
   it('shows Start exam once the camera is granted', async () => {
     mockCameraGranted();
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
 
     expect(await screen.findByRole('img', { name: 'Your camera: Camera on' })).toBeInTheDocument();
@@ -346,27 +438,43 @@ describe('CandidateWelcomePage', () => {
 
   it('negative: consent cannot be given without agreeing to the recording', async () => {
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPracticeOnly();
     await userEvent.click(screen.getByRole('checkbox', { name: /i have closed all other applications/i }));
 
-    expect(screen.getByRole('button', { name: 'Agree and continue' })).toBeDisabled();
+    // No disabled confirm button: pressing it says what is missing, on the box, and moves focus there.
+    await userEvent.click(screen.getByRole('button', { name: 'Agree and continue' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Tick both boxes to continue');
+    const box = screen.getByRole('checkbox', { name: /camera, screen and activity recording/i });
+    expect(box).toHaveFocus();
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('heading', { name: 'What we record and why' })).toBeInTheDocument();
+  });
+
+  it('the consent box says what the server built: camera off, it never mentions the camera', async () => {
+    (useAttemptQuery as jest.Mock).mockReturnValue({
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: 'I agree to screen and activity recording for this test', proctoring: { webcamEnabled: false, screenCaptureEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      isLoading: false,
+    });
+    (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
+
+    render(<CandidateWelcomePage />);
+    expect(screen.getByRole('checkbox', { name: 'I agree to screen and activity recording for this test' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /camera/i })).not.toBeInTheDocument();
   });
 
   it('negative: saying no to the recording explains the test cannot be taken without it', async () => {
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPracticeOnly();
     await userEvent.click(screen.getByRole('button', { name: 'Say no and see my options' }));
 
     expect(screen.getByText(/cannot be taken without the recording/)).toBeInTheDocument();
@@ -379,7 +487,7 @@ describe('CandidateWelcomePage', () => {
       data: {
         exam: {
           title: 'Backend Screening', instructions: null, durationMinutes: 45,
-          proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [], lockdownRequired: true },
+          consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [], lockdownRequired: true },
         },
         sections: [],
       },
@@ -388,7 +496,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(await screen.findByText('Safe Exam Browser required')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /download the configuration/i })).toBeInTheDocument();
@@ -398,29 +506,30 @@ describe('CandidateWelcomePage', () => {
   it('negative: consent waits for the close-all-apps attestation too', async () => {
     mockCameraGranted();
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPracticeOnly();
     // Only the recording consent -- not the apps-closed attestation.
     await userEvent.click(screen.getByRole('checkbox', { name: /camera, screen and activity recording/i }));
 
-    expect(screen.getByRole('button', { name: 'Agree and continue' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Agree and continue' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Tick both boxes to continue');
+    expect(screen.getByRole('checkbox', { name: /i have closed all other applications/i })).toHaveFocus();
   });
 
   it('enables Start exam once both camera is granted and consent is checked', async () => {
     mockCameraGranted();
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
 
     expect(await screen.findByRole('button', { name: 'Start test' })).toBeEnabled();
@@ -429,7 +538,7 @@ describe('CandidateWelcomePage', () => {
   it('shows a section/question-count breakdown when the preview includes sections', async () => {
     (useAttemptQuery as jest.Mock).mockReturnValue({
       data: {
-        exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } },
+        exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } },
         sections: [{ title: 'Aptitude', questionCount: 5 }, { title: 'Coding', questionCount: 2 }],
       },
       isLoading: false,
@@ -437,7 +546,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.getByText('Aptitude')).toBeInTheDocument();
     expect(screen.getByText('5 questions')).toBeInTheDocument();
@@ -449,7 +558,7 @@ describe('CandidateWelcomePage', () => {
   it('uses singular "question total" when the breakdown totals exactly one question', async () => {
     (useAttemptQuery as jest.Mock).mockReturnValue({
       data: {
-        exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } },
+        exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } },
         sections: [{ title: 'General Knowledge', questionCount: 1 }],
       },
       isLoading: false,
@@ -457,7 +566,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.getAllByText('1 question')).toHaveLength(2);
   });
@@ -470,14 +579,14 @@ describe('CandidateWelcomePage', () => {
     setIsExtended(true);
     const mutateAsync = jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'in_progress' });
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
@@ -489,14 +598,14 @@ describe('CandidateWelcomePage', () => {
     setIsExtended(true);
     const mutateAsync = jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'in_progress' });
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
     expect(mutateAsync).not.toHaveBeenCalled();
@@ -510,14 +619,14 @@ describe('CandidateWelcomePage', () => {
     setIsExtended(undefined);
     const mutateAsync = jest.fn().mockResolvedValue({ id: 'attempt-1', status: 'in_progress' });
     (useAttemptQuery as jest.Mock).mockReturnValue({
-      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
+      data: { exam: { title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] },
       isLoading: false,
     });
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
@@ -531,7 +640,7 @@ describe('CandidateWelcomePage', () => {
       data: {
         exam: {
           title: 'Backend Screening', instructions: null, durationMinutes: 45,
-          proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: ['multi_monitor_detected'] },
+          consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: ['multi_monitor_detected'] },
         },
         sections: [],
       },
@@ -541,7 +650,7 @@ describe('CandidateWelcomePage', () => {
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
@@ -557,7 +666,7 @@ describe('CandidateWelcomePage', () => {
       data: {
         exam: {
           title: 'Backend Screening', instructions: null, durationMinutes: 45,
-          proctoring: { webcamEnabled: true, screenCaptureEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
+          consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, screenCaptureEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
         },
         sections: [],
       },
@@ -567,7 +676,7 @@ describe('CandidateWelcomePage', () => {
     mockCameraGranted();
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
@@ -589,7 +698,7 @@ describe('CandidateWelcomePage', () => {
       data: {
         exam: {
           title: 'Backend Screening', instructions: null, durationMinutes: 45,
-          proctoring: { webcamEnabled: true, screenCaptureEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
+          consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: true, screenCaptureEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
         },
         sections: [],
       },
@@ -598,7 +707,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(screen.getByRole('button', { name: 'Turn on camera' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
@@ -614,7 +723,7 @@ describe('CandidateWelcomePage', () => {
       data: {
         exam: {
           title: 'Backend Screening', instructions: null, durationMinutes: 45,
-          proctoring: { webcamEnabled: false, screenCaptureEnabled: false, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
+          consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: false, screenCaptureEnabled: false, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
         },
         sections: [],
       },
@@ -623,18 +732,24 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
 
     await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
     expect(screen.queryByText(/does not support/i)).not.toBeInTheDocument();
   });
 
-  it('shows the screen-capture consent line only when screen capture is on', async () => {
+  // Answer 3193: the AI review row (provider, country, a person reviews every flag) and the corrected Screen row come
+  // from the server; the page shows exactly those rows and nothing it made up.
+  it('shows the server consent rows, including the AI review row, and no row the server did not send', async () => {
+    const withAi = [
+      { what: 'Screen', how: 'Screenshots of your whole screen about every minute, and when a rule is broken', on: true },
+      { what: 'AI review', how: 'Your screenshots are checked by an AI model from Anthropic (United States). A person reviews every flag before anything is decided.', on: true },
+    ];
     (useAttemptQuery as jest.Mock).mockReturnValue({
       data: {
         exam: {
-          title: 'Backend Screening', instructions: null, durationMinutes: 45,
+          title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: withAi,
           proctoring: { webcamEnabled: true, screenCaptureEnabled: true, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
         },
         sections: [],
@@ -644,14 +759,14 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
     const { rerender } = render(<CandidateWelcomePage />);
-    await skipPracticeOnly();
 
-    expect(screen.getByText('Screenshots of your whole screen when a rule is broken')).toBeInTheDocument();
+    expect(screen.getByText('Screenshots of your whole screen about every minute, and when a rule is broken')).toBeInTheDocument();
+    expect(screen.getByText(/checked by an AI model from Anthropic \(United States\)\. A person reviews every flag/)).toBeInTheDocument();
 
     (useAttemptQuery as jest.Mock).mockReturnValue({
       data: {
         exam: {
-          title: 'Backend Screening', instructions: null, durationMinutes: 45,
+          title: 'Backend Screening', instructions: null, durationMinutes: 45, consentRows: [{ what: 'Screen', how: 'Not recorded', on: false }],
           proctoring: { webcamEnabled: true, screenCaptureEnabled: false, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
         },
         sections: [],
@@ -660,7 +775,7 @@ describe('CandidateWelcomePage', () => {
     });
     rerender(<CandidateWelcomePage />);
 
-    expect(screen.queryByText('Screenshots of your whole screen when a rule is broken')).not.toBeInTheDocument();
+    expect(screen.queryByText(/checked by an AI model/)).not.toBeInTheDocument();
     expect(screen.getByText('Not recorded')).toBeInTheDocument();
   });
 
@@ -671,7 +786,7 @@ describe('CandidateWelcomePage', () => {
       data: {
         exam: {
           title: 'Backend Screening', instructions: null, durationMinutes: 45,
-          proctoring: { webcamEnabled: false, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
+          consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: false, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
         },
         sections: [],
       },
@@ -680,7 +795,7 @@ describe('CandidateWelcomePage', () => {
     (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
 
     render(<CandidateWelcomePage />);
-    await skipPractice();
+    await agreeConsent();
 
     expect(screen.queryByRole('button', { name: /turn on camera/i })).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
@@ -701,7 +816,7 @@ describe('CandidateWelcomePage', () => {
             title: 'Backend Screening', instructions: null, durationMinutes: 45,
             // webcamEnabled false keeps this focused on the face gate: no camera-permission step
             // stands between the settled enrolment and the Start button.
-            proctoring: {
+            consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: {
               webcamEnabled: false, enforcement: 'block', strikeLimit: 3, disabledSignals: [],
               faceVerificationEnabled: true, faceEnrolmentPolicy,
             },
@@ -715,7 +830,6 @@ describe('CandidateWelcomePage', () => {
     // The photo is optional under this policy: consent to the recording, but not to face checks.
     async function declineThePhoto() {
       render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       await agreeConsent({ face: false });
     }
 
@@ -785,11 +899,12 @@ describe('CandidateWelcomePage', () => {
       (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 
       render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       // Without the face checks the test cannot start: Agree waits for them.
       await userEvent.click(screen.getByRole('checkbox', { name: /camera, screen and activity recording/i }));
       await userEvent.click(screen.getByRole('checkbox', { name: /i have closed all other applications/i }));
-      expect(screen.getByRole('button', { name: 'Agree and continue' })).toBeDisabled();
+      await userEvent.click(screen.getByRole('button', { name: 'Agree and continue' }));
+      expect(screen.getByRole('checkbox', { name: /face checks/i })).toHaveFocus();
+      expect(screen.queryByRole('button', { name: 'Start test' })).not.toBeInTheDocument();
 
       await userEvent.click(screen.getByRole('button', { name: 'Say no and see my options' }));
 
@@ -803,16 +918,27 @@ describe('CandidateWelcomePage', () => {
       const ask = jest.fn().mockResolvedValue({});
       (useAskForHelp as jest.Mock).mockReturnValue({ mutateAsync: ask });
       const { unmount } = render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       await userEvent.click(screen.getByRole('button', { name: 'Say no and see my options' }));
       await userEvent.click(screen.getByRole('button', { name: 'Ask for a manual identity check' }));
       expect(ask).toHaveBeenCalledWith({ kinds: ['identity'], extraTimePercent: null, note: null, evidence: null });
       unmount();
-      (useCandidateHelp as jest.Mock).mockReturnValue({ data: { request: { kinds: ['identity'], status: 'pending', approvedKinds: [] }, approved: [], extraTimePercent: 0 } });
+      (useCandidateHelp as jest.Mock).mockReturnValue({ data: { request: null, approved: [], extraTimePercent: 0, identityCheck: 'asked' } });
       render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       await userEvent.click(screen.getByRole('button', { name: 'Say no and see my options' }));
-      expect(screen.getByText('You asked for a manual identity check')).toBeInTheDocument();
+      expect(screen.getByText('A proctor is checking your identity')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Ask for a manual identity check' })).not.toBeInTheDocument();
+    });
+
+    it('part 3: a check cleared in the ID review queue skips the photo; a refused one says so and keeps the photo check', async () => {
+      mockFaceExam('require_enrolment');
+      (useCandidateHelp as jest.Mock).mockReturnValue({ data: { request: null, approved: [], extraTimePercent: 0, identityCheck: 'cleared' } });
+      const { unmount } = render(<CandidateWelcomePage />);
+      expect(screen.getByText('A manual identity check was approved for you')).toBeInTheDocument();
+      unmount();
+      (useCandidateHelp as jest.Mock).mockReturnValue({ data: { request: null, approved: [], extraTimePercent: 0, identityCheck: 'refused' } });
+      render(<CandidateWelcomePage />);
+      await userEvent.click(screen.getByRole('button', { name: 'Say no and see my options' }));
+      expect(screen.getByText('Your identity could not be confirmed')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Ask for a manual identity check' })).not.toBeInTheDocument();
     });
 
@@ -820,7 +946,6 @@ describe('CandidateWelcomePage', () => {
       mockFaceExam('require_enrolment');
       (useCandidateHelp as jest.Mock).mockReturnValue({ data: { request: null, approved: ['identity', 'reader'], extraTimePercent: 0 } });
       render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       // No face checks to agree to: the approved manual check replaces the photo.
       expect(screen.getByText('A manual identity check was approved for you')).toBeInTheDocument();
       expect(screen.queryByRole('checkbox', { name: /face checks/i })).not.toBeInTheDocument();
@@ -835,7 +960,6 @@ describe('CandidateWelcomePage', () => {
       (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
       Object.defineProperty(global.navigator, 'mediaDevices', { value: { getUserMedia: jest.fn(() => new Promise(() => undefined)) }, configurable: true });
       render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       await agreeConsent({ face: true });
 
       expect(screen.getByRole('heading', { name: 'Check your identity' })).toBeInTheDocument();
@@ -863,7 +987,7 @@ describe('CandidateWelcomePage', () => {
         data: {
           exam: {
             title: 'Backend Screening', instructions: null, durationMinutes: 45,
-            proctoring: { webcamEnabled: false, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
+            consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: false, enforcement: 'block', strikeLimit: 3, disabledSignals: [] },
           },
           sections: [],
         },
@@ -876,7 +1000,6 @@ describe('CandidateWelcomePage', () => {
       (useFaceEnrolment as jest.Mock).mockReturnValue({ mutateAsync: enrol, isPending: false });
 
       render(<CandidateWelcomePage />);
-      await skipPracticeOnly();
       expect(screen.queryByRole('checkbox', { name: /face checks/i })).not.toBeInTheDocument();
       await agreeConsent();
       expect(screen.queryByRole('heading', { name: 'Check your identity' })).not.toBeInTheDocument();
@@ -884,6 +1007,61 @@ describe('CandidateWelcomePage', () => {
 
       await waitFor(() => expect(push).toHaveBeenCalledWith('/exam'));
       expect(enrol).not.toHaveBeenCalled();
+    });
+  });
+  // Answer 3215: practice is optional, from the start card; nothing on it reaches the server, and both ways out come back.
+  describe('practice', () => {
+    const data = { candidateName: 'Ada', organizationName: 'Kaveri Foods', exam: { title: 'Java', instructions: null, durationMinutes: 45, consentRows: CONSENT_ROWS, consentAgreement: AGREEMENT, proctoring: { webcamEnabled: false, enforcement: 'block', strikeLimit: 3, disabledSignals: [] } }, sections: [] };
+    let start: jest.Mock;
+    let enrol: jest.Mock;
+    const realFetch = global.fetch;
+    beforeEach(() => {
+      start = jest.fn();
+      enrol = jest.fn();
+      global.fetch = jest.fn() as unknown as typeof fetch;
+      (useAttemptQuery as jest.Mock).mockReturnValue({ data, isLoading: false });
+      (useStartAttempt as jest.Mock).mockReturnValue({ mutateAsync: start, mutate: start, isPending: false });
+      (useFaceEnrolment as jest.Mock).mockReturnValue({ mutateAsync: enrol, isPending: false });
+    });
+    afterEach(() => {
+      global.fetch = realFetch;
+    });
+    const noServerCalls = () => {
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+      expect(enrol).not.toHaveBeenCalled();
+      expect(push).not.toHaveBeenCalled();
+    };
+
+    it('opens from the start card, answers, marks and moves, then Continue comes back ready to start, with no attempt or answer sent', async () => {
+      render(<CandidateWelcomePage />);
+      // Not forced: consent is first, practice is not on the way.
+      expect(screen.queryByRole('button', { name: /skip practice/i })).not.toBeInTheDocument();
+      await agreeConsent();
+      await userEvent.click(await screen.findByRole('button', { name: 'Try the practice test' }));
+      expect(screen.getByRole('heading', { name: 'Practice before your test' })).toBeInTheDocument();
+      expect(screen.queryByText(/DRAFT/)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('radio', { name: 'True' }));
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Mark for review' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+      const q2 = screen.getByRole('article', { name: 'Question 2' });
+      expect(q2).toHaveClass('yx-question');
+      await userEvent.type(screen.getByRole('textbox', { name: /code/i }), 'x');
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Mark for review' }));
+      expect(screen.getByRole('checkbox', { name: 'Mark for review' })).toBeChecked();
+      await userEvent.click(screen.getByRole('button', { name: 'Continue to the test' }));
+      expect(await screen.findByRole('button', { name: 'Start test' })).toBeInTheDocument();
+      noServerCalls();
+    });
+
+    it('Skip practice comes back to the same place, ready to start, with nothing sent', async () => {
+      render(<CandidateWelcomePage />);
+      await agreeConsent();
+      await userEvent.click(await screen.findByRole('button', { name: 'Try the practice test' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Skip practice' }));
+      expect(await screen.findByRole('button', { name: 'Start test' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Practice before your test' })).not.toBeInTheDocument();
+      noServerCalls();
     });
   });
 });

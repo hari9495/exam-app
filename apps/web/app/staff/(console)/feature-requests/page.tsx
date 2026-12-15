@@ -11,10 +11,13 @@ export default function ConsoleFeatureRequestsPage() {
   const requests = useConsole<FeatureRequestRow[]>('/feature-requests');
   const review = useConsole<AssistantReview>('/assistant/review?days=30');
   const write = useConsoleWrite();
+  // Answer 3207: a help centre writer without the feature-requests key gets the page with the review tab only.
+  const reviewOnly = loadState(requests) === 'no-access';
   return (
     <FeatureRequestsConsoleScreen
-      state={loadState(requests)}
-      onRetry={() => void requests.refetch()}
+      state={reviewOnly ? loadState(review) : loadState(requests)}
+      reviewOnly={reviewOnly}
+      onRetry={() => void (reviewOnly ? review : requests).refetch()}
       requests={requests.data ?? []}
       review={review.data ?? null}
       onDecide={(id, change) => write(`/feature-requests/${encodeURIComponent(id)}`, 'PUT', change)}

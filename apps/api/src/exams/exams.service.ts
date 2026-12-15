@@ -322,6 +322,7 @@ export class ExamsService {
           availabilityWindowStart: scheduling.availabilityWindowStart,
           availabilityWindowEnd: scheduling.availabilityWindowEnd,
           allowedIpRange: dto.allowedIpRange ?? null,
+          ...(dto.idCheck !== undefined ? { idCheck: dto.idCheck } : {}),
           ...proctoring,
           ...faceId,
           createdBy: userId,
@@ -550,6 +551,7 @@ export class ExamsService {
           ...(dto.walkInListed !== undefined ? { walkInListed: dto.walkInListed } : {}),
           ...(dto.aiAllowed !== undefined ? { aiAllowed: dto.aiAllowed } : {}),
           ...(dto.allowedIpRange !== undefined ? { allowedIpRange: dto.allowedIpRange || null } : {}),
+          ...(dto.idCheck !== undefined ? { idCheck: dto.idCheck } : {}),
           ...proctoring,
           ...faceId,
           schedulingEnabled: scheduling.schedulingEnabled,
@@ -855,6 +857,7 @@ export class ExamsService {
           faceVerificationEnabled: exam.faceVerificationEnabled,
           faceEnrolmentPolicy: exam.faceEnrolmentPolicy,
           faceMismatchAction: exam.faceMismatchAction,
+          idCheck: exam.idCheck,
           schedulingEnabled: false,
           availabilityWindowStart: null,
           availabilityWindowEnd: null,
@@ -1331,6 +1334,10 @@ export class ExamsService {
         where: { examId, status: 'pending_manual_grade' },
         include: { invitation: { include: { candidate: true } }, answers: { include: { question: true } }, proctoringAnalysis: true },
       });
+
+      // Security review (8 Dec 2026, as answer 3195): this queue hands out signed pictures and screenshots, so each
+      // opening is audited once (which exam, never the evidence itself).
+      await AuditService.recordIn(tx, context, { actorUserId: context.userId ?? null, action: 'asmt.evidence.viewed', entityType: 'exam', entityId: examId, metadata: { view: 'pending_grading' } });
 
       const tabActivityRows = await tx.proctoringEvent.findMany({
         where: { attemptId: { in: attempts.map((attempt) => attempt.id) }, eventType: { in: [...TAB_ACTIVITY_EVENT_TYPES] } },

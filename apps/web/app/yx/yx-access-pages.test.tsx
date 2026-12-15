@@ -305,6 +305,45 @@ describe('/yx/people/profile About me (T2-F 87, answer 2888)', () => {
   });
 });
 
+describe('/yx/people/profile mobile for sign-in (answer 3227)', () => {
+  const base = {
+    [`GET ${PERMS_PATH}`]: [],
+    'GET /people/me': { employeeId: 'p-divya', name: 'Divya Raghunathan' },
+    'GET /people/profile-requests': { rows: [] },
+    'GET /org/reference': { states: [], regions: [] },
+    'GET /people/employees/p-divya/as-of': { ...AS_OF, employee: { ...AS_OF.employee, id: 'p-divya' } },
+    'GET /people/employees/p-divya/history': HISTORY,
+    'GET /people/employees/p-divya/person': { id: 'per-divya', roles: [] },
+    'GET /people/profile-requests?status=pending': { rows: [] },
+    'GET /me/leave': { balances: [] },
+  };
+  it('HR adds it from the key facts: the code is texted and the toast says the person confirms it', async () => {
+    const posts: unknown[] = [];
+    route({
+      ...base,
+      'GET /people/employees/p-divya/profile': { ...PROFILE, work: { phone: null, email: null }, signInMobile: { confirmed: null, pending: null } },
+      'POST /people/employees/p-divya/sign-in-mobile': (_: string, init: RequestInit) => (posts.push(JSON.parse(String(init.body))), { pendingMobileNumber: '+919845012345', expiresInSeconds: 300 }),
+    });
+    wrap(<YxProfilePage />);
+    expect(await screen.findByText('Mobile for sign-in')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Add mobile for sign-in' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add mobile for sign-in' });
+    await ue.click(within(dialog).getByRole('button', { name: 'Send the code' }));
+    expect(within(dialog).getByText("Enter Divya's mobile number.")).toBeInTheDocument();
+    expect(posts).toEqual([]);
+    await ue.type(within(dialog).getByRole('textbox', { name: /Mobile number/ }), '+91 98450 12345');
+    await ue.click(within(dialog).getByRole('button', { name: 'Send the code' }));
+    await waitFor(() => expect(posts).toEqual([{ mobileNumber: '+91 98450 12345' }]));
+    expect((await screen.findAllByText(/Divya confirms it in Me › Security/)).length).toBeGreaterThan(0);
+  });
+  it('negative: without the right to set it (no signInMobile from the API) there is no such fact', async () => {
+    route({ ...base, 'GET /people/employees/p-divya/profile': { ...PROFILE, work: { phone: null, email: null }, signInMobile: null } });
+    wrap(<YxProfilePage />);
+    await screen.findByText('XXXXXX821K');
+    expect(screen.queryByText('Mobile for sign-in')).toBeNull();
+  });
+});
+
 describe('/yx/people/profile-requests', () => {
   it('approves a change with the duplicate-value reason when the API asks for one', async () => {
     const bodies: unknown[] = [];
@@ -466,8 +505,8 @@ describe('/yx layout: the rail last-used slot (T2-F 80, answer 2885)', () => {
   });
 });
 
-describe('/yx layout: + New in the top bar (T2-F 81, answer 2886)', () => {
-  it('opens the type picker with the types this person may raise; picking one opens its form', async () => {
+describe('/yx layout: no + New in the top bar (answer 3205)', () => {
+  it('an employee who may raise requests sees the top bar without a New button', async () => {
     const { usePathname } = jest.requireMock('next/navigation') as { usePathname: jest.Mock };
     usePathname.mockReturnValue('/yx/home');
     const { default: YxAppLayout } = await import('./(app)/layout');
@@ -478,10 +517,8 @@ describe('/yx layout: + New in the top bar (T2-F 81, answer 2886)', () => {
       'GET /users/me': { id: 'u-emp', email: 'emp@demo-org.test', name: 'Emp', role: 'panel', organizationId: 'org-1' },
     });
     wrap(<YxAppLayout><p>page</p></YxAppLayout>);
-    await ue.click(await screen.findByRole('button', { name: 'New' }));
-    const sheet = await screen.findByRole('dialog', { name: 'What do you want to request?' });
-    expect(within(sheet).queryByRole('button', { name: /Job request/ })).toBeNull();
-    await ue.click(within(sheet).getByRole('button', { name: /Helpdesk ticket/ }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/yx/desk/help?new=1'));
+    await screen.findByRole('navigation', { name: 'Areas' });
+    expect(screen.queryByRole('button', { name: /^new/i })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'What do you want to request?' })).toBeNull();
   });
 });

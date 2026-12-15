@@ -18,7 +18,7 @@ import { upsertCustomFieldValues, serializeCustomFieldValues, CustomFieldDefinit
 import { resolveConsentStamp } from '../common/consent-check';
 import { EmailService } from '../email/email.service';
 import { scannerFromEnv, type Scanner } from '../common/scanner';
-import { careersLayout, withHero, type CareersLayout, checkConsents, ipHash, isSlug, safeColor } from '../hiring/careers-rules';
+import { careersLayout, withHero, type CareersLayout, checkConsents, ipHash, isSlug, officerContact, safeColor, withOfficer } from '../hiring/careers-rules';
 import { payLawFor } from '../hiring/pay-law';
 import { SETTINGS } from '../org-structure/settings-registry';
 import { publicBrand } from './public-brand';
@@ -127,8 +127,12 @@ export class PublicApplicationsService {
 
   /** The latest notice per purpose (M10 AT3: consent text is versioned; a published version never changes). */
   private async notices(organizationId: string) {
-    const rows = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: true }, (tx) => tx.consentNotice.findMany({ where: { organizationId }, orderBy: { version: 'desc' } }));
-    return ['application', 'talent_pool'].map((p) => rows.find((r) => r.purpose === p)).filter((r): r is NonNullable<typeof r> => Boolean(r));
+    const { rows, contact } = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: true }, async (tx) => ({
+      rows: await tx.consentNotice.findMany({ where: { organizationId }, orderBy: { version: 'desc' } }),
+      contact: await officerContact(tx as never, organizationId),
+    }));
+    // YX-SEC-29: the privacy officer's contact is printed with every notice (the stored words and version stay as accepted).
+    return ['application', 'talent_pool'].map((p) => rows.find((r) => r.purpose === p)).filter((r): r is NonNullable<typeof r> => Boolean(r)).map((r) => ({ ...r, text: withOfficer(r.text, contact) }));
   }
 
   /** HIR-24 answer 224: ask about current or past pay only when the job asks and its location's law allows it (checked on the day). */
@@ -339,7 +343,7 @@ export class PublicApplicationsService {
         ].join('\n'),
       )
       .join('\n');
-    return `<?xml version="1.0" encoding="utf-8"?>\n<source>\n  <publisher>Prudent Hire</publisher>\n${entries}\n</source>\n`;
+    return `<?xml version="1.0" encoding="utf-8"?>\n<source>\n  <publisher>YukthiX</publisher>\n${entries}\n</source>\n`;
   }
 
   private readonly JOB_FEED_SELECT = {
@@ -617,18 +621,8 @@ If you did not apply, ignore this email.`,
   // Cross-tenant candidate-by-token resolution shared by the portal and its later self-service
   // writes (later tasks reuse this). No org context exists yet until the token resolves one, so
   // this bypasses RLS the same way resolveJob/resolveApply do.
-  private async resolvePortalCandidate(portalToken: string): Promise<{ id: string; organizationId: string }> {
-    // M10 AT4 (D10): a merged-away candidate's link opens the kept candidate (a few hops at most).
-    let candidate = await this.tenantPrisma.forTenant(
-      { organizationId: this.LOOKUP_ORG, isSuperAdmin: true },
-      (tx) => tx.candidate.findUnique({ where: { portalToken }, select: { id: true, organizationId: true, erasedAt: true, mergedIntoId: true } }),
-    );
-    for (let hop = 0; candidate?.mergedIntoId && hop < 5; hop++) {
-      const next: string = candidate.mergedIntoId;
-      candidate = await this.tenantPrisma.forTenant({ organizationId: candidate.organizationId, isSuperAdmin: true }, (tx) => tx.candidate.findUnique({ where: { id: next }, select: { id: true, organizationId: true, erasedAt: true, mergedIntoId: true } }));
-    }
-    if (!candidate || candidate.erasedAt || candidate.mergedIntoId) throw new NotFoundException('Portal not found');
-    return { id: candidate.id, organizationId: candidate.organizationId };
+  private resolvePortalCandidate(portalToken: string): Promise<{ id: string; organizationId: string }> {
+    return portalCandidate(this.tenantPrisma, portalToken);
   }
 
   /** M10 AT4: the candidate keeps their details for another retention period (the renewal email's link). */
@@ -1251,4 +1245,22 @@ If you did not apply, ignore this email.`,
     });
     return this.getApplicationStatus(statusToken);
   }
+}
+
+/**
+ * The candidate behind a portal link (no org context until the token resolves one, so this bypasses RLS the same way
+ * resolveJob/resolveApply do). M10 AT4 (D10): a merged-away candidate's link opens the kept candidate (a few hops at most).
+ * Also used by the candidate's data requests (DSAR part 4).
+ */
+export async function portalCandidate(tenantPrisma: TenantPrismaService, portalToken: string): Promise<{ id: string; organizationId: string }> {
+  let candidate = await tenantPrisma.forTenant(
+    { organizationId: '00000000-0000-0000-0000-000000000000', isSuperAdmin: true },
+    (tx) => tx.candidate.findUnique({ where: { portalToken }, select: { id: true, organizationId: true, erasedAt: true, mergedIntoId: true } }),
+  );
+  for (let hop = 0; candidate?.mergedIntoId && hop < 5; hop++) {
+    const next: string = candidate.mergedIntoId;
+    candidate = await tenantPrisma.forTenant({ organizationId: candidate.organizationId, isSuperAdmin: true }, (tx) => tx.candidate.findUnique({ where: { id: next }, select: { id: true, organizationId: true, erasedAt: true, mergedIntoId: true } }));
+  }
+  if (!candidate || candidate.erasedAt || candidate.mergedIntoId) throw new NotFoundException('Portal not found');
+  return { id: candidate.id, organizationId: candidate.organizationId };
 }

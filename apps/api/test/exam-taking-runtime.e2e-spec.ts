@@ -7,6 +7,7 @@ import { PrismaService } from '@exam-platform/shared';
 import { TenantPrismaService } from '@exam-platform/shared';
 import { EmailService } from '../src/email/email.service';
 import { asApproved } from './fixtures/approved-question';
+import { consentBody } from './fixtures/consent';
 
 describe('Exam-Taking Runtime HTTP flow', () => {
   let adminApp: INestApplication;
@@ -191,7 +192,7 @@ describe('Exam-Taking Runtime HTTP flow', () => {
     const startResponse = await request(runtimeHttp)
       .post('/api/v1/attempt/start')
       .set('Authorization', `Bearer ${candidateAccessToken}`)
-      .send({ consent: true })
+      .send({ ...(await consentBody(runtimeHttp, candidateAccessToken)) })
       .expect(201);
     expect(startResponse.body.status).toBe('in_progress');
 
@@ -295,7 +296,7 @@ describe('Exam-Taking Runtime HTTP flow', () => {
     const bobAccess = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: bobTokens.token }).expect(200)).body.accessToken;
     const carolAccess = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: carolTokens.token }).expect(200)).body.accessToken;
 
-    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${bobAccess}`).send({ consent: true }).expect(201);
+    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${bobAccess}`).send({ ...(await consentBody(runtimeHttp, bobAccess)) }).expect(201);
 
     const carolState = await request(runtimeHttp)
       .get('/api/v1/attempt/current')
@@ -314,7 +315,7 @@ describe('Exam-Taking Runtime HTTP flow', () => {
     const startResponse = await request(runtimeHttp)
       .post('/api/v1/attempt/start')
       .set('Authorization', `Bearer ${daveAccess}`)
-      .send({ consent: true })
+      .send({ ...(await consentBody(runtimeHttp, daveAccess)) })
       .expect(201);
 
     await tenantPrisma.forTenant({ organizationId: orgId, isSuperAdmin: false }, (tx) =>
@@ -424,7 +425,7 @@ describe('Exam-Taking Runtime HTTP flow', () => {
     const frankRedeem = await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: frankToken }).expect(200);
     const frankAccessToken = frankRedeem.body.accessToken;
 
-    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${frankAccessToken}`).send({ consent: true }).expect(201);
+    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${frankAccessToken}`).send({ ...(await consentBody(runtimeHttp, frankAccessToken)) }).expect(201);
 
     const correctEasyOptionId = easyQuestion.body.options.find((o: { text: string }) => o.text === 'Tokyo').id;
     const wrongHardOptionId = hardQuestion.body.options.find((o: { text: string }) => o.text === 'O(n)').id;
@@ -513,7 +514,7 @@ describe('Exam-Taking Runtime HTTP flow', () => {
       await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: graceInvite.body.created[0].token }).expect(200)
     ).body.accessToken;
 
-    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${graceAccessToken}`).send({ consent: true }).expect(201);
+    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${graceAccessToken}`).send({ ...(await consentBody(runtimeHttp, graceAccessToken)) }).expect(201);
 
     const stateResponse = await request(runtimeHttp)
       .get('/api/v1/attempt/current')
@@ -577,7 +578,7 @@ describe('Exam-Taking Runtime HTTP flow', () => {
       await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: henryInvite.body.created[0].token }).expect(200)
     ).body.accessToken;
 
-    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${henryAccessToken}`).send({ consent: true }).expect(201);
+    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${henryAccessToken}`).send({ ...(await consentBody(runtimeHttp, henryAccessToken)) }).expect(201);
 
     const firstRead = await request(runtimeHttp).get('/api/v1/attempt/current').set('Authorization', `Bearer ${henryAccessToken}`).expect(200);
     const secondRead = await request(runtimeHttp).get('/api/v1/attempt/current').set('Authorization', `Bearer ${henryAccessToken}`).expect(200);
@@ -636,7 +637,7 @@ describe('Exam-Taking Runtime HTTP flow', () => {
       await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: ivyInvite.body.created[0].token }).expect(200)
     ).body.accessToken;
 
-    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${ivyAccessToken}`).send({ consent: true }).expect(201);
+    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${ivyAccessToken}`).send({ ...(await consentBody(runtimeHttp, ivyAccessToken)) }).expect(201);
 
     const stateResponse = await request(runtimeHttp)
       .get('/api/v1/attempt/current')

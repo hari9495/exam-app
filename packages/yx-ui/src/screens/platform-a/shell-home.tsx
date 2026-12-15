@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { Segment } from '../../components/segment';
 import {
-  AppShell, CommandPalette, ScopePicker, type ScopePeriod, PanelGroup, PanelLink, ProfileMenu, SidePanel, SideRail, TopBar, PageHeader, Card, type PaletteGroup, type RailItem,
+  AppShell, CommandPalette, ScopePicker, type ScopePeriod, PanelGroup, PanelLink, ProfileMenu, SidePanel, SideRail, TopBar, PageHeader, Card, FillBody, FillPage, type PaletteGroup, type RailItem,
 } from '../../components/shell';
 import { Monogram } from '../../components/brand';
 import { NotificationCentre, useToast, type NotificationItem } from '../../components/notify';
@@ -1130,8 +1130,9 @@ function LiveHomeBody({ persona, data, loading, live }: { persona: RoleHomeScree
     ...laterHiring,
   ];
   const greeting = persona === 'hr' ? `Exceptions, runs and what is due across ${live.company}.` : persona === 'employee' || persona === 'manager' ? t(persona) : GREETING[persona];
+  // Rule 1278 x 635: Home is taller than the laptop, so the greeting and quick actions stay and the widgets scroll inside.
   return (
-    <>
+    <FillPage>
       <div className="yx-plt-row" data-justify="between">
         <div className="yx-plt-greet">
           <Heading level={1}>{t(partOfDay(live.today), { name: live.firstName })}</Heading>
@@ -1158,8 +1159,10 @@ function LiveHomeBody({ persona, data, loading, live }: { persona: RoleHomeScree
         ) : null}
       </div>
       {/* Controlled: live widgets arrive as their data loads. T2-F 79: Edit home when the company allows the role. */}
-      <LiveGrid widgets={widgets} layout={live.layout} />
-    </>
+      <FillBody label="Home">
+        <LiveGrid widgets={widgets} layout={live.layout} />
+      </FillBody>
+    </FillPage>
   );
 }
 
@@ -1407,7 +1410,7 @@ export function CommandPaletteScreen({ defaultSearch = '', persona = 'manager' }
 
 export interface SearchHit {
   id: string;
-  source: 'People' | 'Requests' | 'Documents' | 'Tickets' | 'Policies' | 'Candidates' | 'Settings';
+  source: 'People' | 'Requests' | 'Documents' | 'Tickets' | 'Policies' | 'Candidates' | 'Settings' | 'Records';
   title: string;
   subtitle: string;
   snippet?: string;
@@ -1587,7 +1590,7 @@ export function SearchResultsScreen({ query, hits, state = 'ready', persona = 'm
  * (tapped, not typed), recent searches, and icons on suggestions. */
 const MOBILE_SCOPES: { key: SearchHit['source'] | 'Actions'; label: string; sources: SearchHit['source'][] }[] = [
   { key: 'People', label: '@ People', sources: ['People', 'Candidates'] },
-  { key: 'Requests', label: '# References', sources: ['Requests', 'Tickets'] },
+  { key: 'Requests', label: '# References', sources: ['Requests', 'Tickets', 'Records'] },
   { key: 'Actions', label: '> Actions', sources: [] },
 ];
 const MOBILE_SUGGESTED = [

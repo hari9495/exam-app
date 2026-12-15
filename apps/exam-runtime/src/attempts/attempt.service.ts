@@ -1,4 +1,6 @@
 import { readEvidence } from './accommodation.service';
+import { assertIdCheckCleared } from './phone-checkin.service';
+import { slotStartBlock } from './slot-booking.service';
 import { integrityState, type CandidateIntegrity } from './integrity-hold';
 import { randomUUID } from 'crypto';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
@@ -26,13 +28,14 @@ import { QuotaService } from '../billing/quota.service';
 import { ApiInternalClient } from '../api-internal-client/api-internal.client';
 import { AttemptSettlementService, PauseReason, SettlementExam } from '../grading/attempt-settlement.service';
 import { MonitoringGateway } from '../monitoring/monitoring.gateway';
-import { LeaderboardService, AUTO_GRADABLE_QUESTION_TYPES, CandidateLeaderboardResponse } from '../leaderboard/leaderboard.service';
 import { CandidateSession } from '../candidate-auth/current-candidate.decorator';
 import { AnswerDto, SurveyDto } from './dto/answer.dto';
 import { runnerSetting } from './runner-settings';
 import { StartAttemptDto } from './dto/start-attempt.dto';
 import { getProctoringEventSeverity, isStrikeWorthy } from './proctoring-severity';
 import { resolveProctoringConfig, isSignalEnabled, isProctoringBypassActive, ExamProctoringConfig } from './proctoring-config';
+import { sebStartToken } from '../candidate-auth/invitation-token';
+import { aiReviewerOf, consentAgreement, consentHash, consentRows, consentText, proctoringConsentHeld, proctoringNotice, recordProctoringConsent, type ConsentRow } from './proctoring-consent';
 import { invitationExam } from './invitation-exam';
 import { ReportProctoringEventDto } from './dto/report-proctoring-event.dto';
 import { shuffle } from './shuffle';
@@ -136,6 +139,12 @@ interface AttemptPreviewResponse {
     proctoring: ExamProctoringConfig;
     /** AS-2 (answer 2008): how long the company keeps recordings, clips and face data, told before consent. */
     evidenceRetentionDays: number;
+    /** Answer 3193: what the candidate agrees to, row by row; the same text is stored with the agreement. */
+    consentRows: ConsentRow[];
+    /** The consent box's sentence (part of the hashed text), naming only what this test turns on. */
+    consentAgreement: string;
+    /** sha256 of the rows' text; Start refuses (CONSENT_CHANGED) when it no longer matches. */
+    consentHash: string;
   };
   schedulingWindowState: 'not_open' | 'open' | 'closed' | null;
   sections: AttemptSectionSummary[];
@@ -404,7 +413,6 @@ export class AttemptService {
     private readonly pistonClient: PistonClient,
     private readonly pistonRuntimes: PistonRuntimesService,
     private readonly runLimiter: RunLimiter,
-    private readonly leaderboardService: LeaderboardService,
     private readonly audit: AuditService,
     private readonly blobStorage: BlobStorageService,
     private readonly aiApiKeyResolver: AiApiKeyResolverService,
@@ -448,6 +456,7 @@ export class AttemptService {
             availabilityWindowEnd: exam.availabilityWindowEnd,
             proctoring: resolveProctoringConfig(exam),
             evidenceRetentionDays: await evidenceRetentionDays(tx, organizationId),
+            ...(await this.consentFor(tx, organizationId, exam)),
           },
           schedulingWindowState: this.getSchedulingWindowState(exam),
           sections: sections.map((section) => ({
@@ -650,7 +659,7 @@ export class AttemptService {
     // Lockdown gate, before any attempt row exists: the request must carry the ConfigKey hash
     // only SEB running OUR generated config can produce (see packages/shared/src/seb). Checked
     // outside the transaction -- pure hashing, no I/O.
-    this.enforceSebLockdown(exam, invitation.token, seb);
+    this.enforceSebLockdown(exam, invitation, seb);
 
     // Hard quota: block STARTING a new proctored attempt when the org has exhausted its monthly
     // proctoring minutes. Never checked mid-exam -- a candidate already testing is never interrupted.
@@ -667,7 +676,13 @@ export class AttemptService {
       }
     }
 
-    return this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: false }, async (tx) => {
+    // Answer 3193: the agreement is kept with the exact rows the candidate was shown. The notice is found or made in its
+    // own short transactions first, so many candidates starting at once share one notice instead of clashing in Start's.
+    const tenant = { organizationId, isSuperAdmin: false };
+    const consented = dto.consent === true ? await this.tenantPrisma.forTenant(tenant, async (tx) => consentText(await this.consentRowsFor(tx, organizationId, exam))) : null;
+    const notice = consented === null ? null : await proctoringNotice((fn) => this.tenantPrisma.forTenant(tenant, fn), organizationId, consented);
+
+    return this.tenantPrisma.forTenant(tenant, async (tx) => {
       const existing = await tx.attempt.findUnique({ where: { invitationId: invitation.id } });
       if (existing) {
         return { id: existing.id, status: existing.status };
@@ -675,13 +690,22 @@ export class AttemptService {
 
       await this.enforceIpRestriction(exam, organizationId, invitation.id, clientIp, 'start');
 
-      if (dto.consent !== true) {
+      if (consented === null || notice === null) {
         throw new BadRequestException('You must consent to exam monitoring before starting.');
       }
+      // The text changed since the page was shown (say the company changed its AI provider): show the new text first.
+      // A monitored test also needs the fingerprint: without it nothing proves which text the candidate saw.
+      const proctored = resolveProctoringConfig(exam).enableAntiCheating;
+      if ((dto.consentHash === undefined && proctored) || (dto.consentHash !== undefined && dto.consentHash !== consentHash(consented))) {
+        throw new ConflictException({ code: 'CONSENT_CHANGED', message: 'What this test records has changed. Read it again and agree to start.' });
+      }
+      const proctoringConsentId = await recordProctoringConsent(tx, organizationId, invitation.candidateId, notice);
       // AS-3 (answer 2013): this invitation uses an earlier result; taking the test again means withdrawing that first.
       if (invitation.status === 'reused') {
         throw new BadRequestException('You chose to use your earlier result. To take the test again, withdraw that choice first.');
       }
+      // Answer 3221: a test that requires the ID check starts only once a person has cleared the phone check-in.
+      await assertIdCheckCleared(tx, organizationId, invitation.id, exam.idCheck ?? null);
 
       const windowState = this.getSchedulingWindowState(exam);
       if (windowState === 'not_open') {
@@ -690,6 +714,9 @@ export class AttemptService {
       if (windowState === 'closed') {
         throw new BadRequestException("This exam's availability window has closed.");
       }
+      // Proctoring part 4 (answer 3197): a test with slots starts only in the candidate's booked slot.
+      const slotBlock = await slotStartBlock(tx, exam.id, invitation.id, new Date());
+      if (slotBlock) throw new BadRequestException(slotBlock);
 
       const sections = await tx.examSection.findMany({
         where: { examId: exam.id },
@@ -751,6 +778,7 @@ export class AttemptService {
           optionOrderJson,
           deviceFingerprint: dto.deviceFingerprint,
           consentAt: new Date(),
+          proctoringConsentId,
         },
       });
       this.monitoringGateway.emitAttemptStatus(exam.id, {
@@ -768,7 +796,7 @@ export class AttemptService {
   ): Promise<{ questionId: string; selectedOptionIds: string[]; answerText: string | null; isMarkedForReview: boolean; stale?: boolean }> {
     const { organizationId, exam, invitation } = await this.resolveContext(session.invitationId);
 
-    const { response, isAutoGradable } = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: false }, async (tx) => {
+    const response = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: false }, async (tx) => {
       const attempt = await tx.attempt.findUnique({ where: { invitationId: invitation.id } });
       if (!attempt) {
         throw new NotFoundException('No attempt has been started');
@@ -789,10 +817,7 @@ export class AttemptService {
       const savedAt = dto.clientSavedAt ? new Date(Math.min(new Date(dto.clientSavedAt).getTime(), Date.now())) : new Date();
       const existing = await tx.answer.findUnique({ where: { attemptId_questionId: { attemptId: settled.id, questionId: dto.questionId } } });
       if (dto.clientSavedAt && existing?.clientSavedAt && existing.clientSavedAt > savedAt) {
-        return {
-          response: { questionId: dto.questionId, selectedOptionIds: JSON.parse(existing.selectedOptionIdsJson) as string[], answerText: existing.answerText, isMarkedForReview: existing.isMarkedForReview, stale: true },
-          isAutoGradable: false,
-        };
+        return { questionId: dto.questionId, selectedOptionIds: JSON.parse(existing.selectedOptionIdsJson) as string[], answerText: existing.answerText, isMarkedForReview: existing.isMarkedForReview, stale: true };
       }
       const stamp = { questionVersion: question.version, clientSavedAt: savedAt };
 
@@ -822,10 +847,7 @@ export class AttemptService {
             ...telemetryPatch,
           },
         });
-        return {
-          response: { questionId: dto.questionId, selectedOptionIds: [], answerText: dto.answerText ?? null, isMarkedForReview },
-          isAutoGradable: false,
-        };
+        return { questionId: dto.questionId, selectedOptionIds: [], answerText: dto.answerText ?? null, isMarkedForReview };
       }
 
       if (question.type === 'essay') {
@@ -848,10 +870,7 @@ export class AttemptService {
             ...stamp,
           },
         });
-        return {
-          response: { questionId: dto.questionId, selectedOptionIds: [], answerText: dto.answerText ?? null, isMarkedForReview },
-          isAutoGradable: false,
-        };
+        return { questionId: dto.questionId, selectedOptionIds: [], answerText: dto.answerText ?? null, isMarkedForReview };
       }
 
       if (answerFilePolicyFor(question.type)) {
@@ -863,10 +882,7 @@ export class AttemptService {
           create: { attemptId: settled.id, questionId: dto.questionId, selectedOptionIdsJson: JSON.stringify([]), isMarkedForReview, ...stamp },
           update: { isMarkedForReview, answeredAt: new Date(), ...stamp },
         });
-        return {
-          response: { questionId: dto.questionId, selectedOptionIds: [], answerText: null, isMarkedForReview },
-          isAutoGradable: false,
-        };
+        return { questionId: dto.questionId, selectedOptionIds: [], answerText: null, isMarkedForReview };
       }
 
       // An empty selection means "no answer yet, possibly just toggling markedForReview" — skip option validation.
@@ -891,21 +907,8 @@ export class AttemptService {
         },
       });
 
-      return {
-        response: { questionId: dto.questionId, selectedOptionIds: dto.selectedOptionIds, answerText: null, isMarkedForReview },
-        isAutoGradable: AUTO_GRADABLE_QUESTION_TYPES.includes(question.type),
-      };
+      return { questionId: dto.questionId, selectedOptionIds: dto.selectedOptionIds, answerText: null, isMarkedForReview };
     });
-
-    // computeRecruiterView opens its own tenantPrisma.forTenant(...) transaction — this must only
-    // fire after the outer transaction above has fully resolved (committed), not from inside its
-    // callback, or it risks a nested transaction reading stale/uncommitted data. Fire-and-forget so
-    // it never delays the response to the candidate.
-    if (isAutoGradable) {
-      void this.broadcastLeaderboard(organizationId, exam.id).catch((error) =>
-        this.logger.error('Failed to broadcast leaderboard update', error as Error),
-      );
-    }
 
     return response;
   }
@@ -932,7 +935,7 @@ export class AttemptService {
     // Phase 1 (short tx): validate the attempt is live and the question + policy accept this upload.
     // All checks are in-memory (no blob), so the policy/type/size validation lives here where the
     // question type is known.
-    const { attemptId, replaceExisting } = await this.tenantPrisma.forTenant(context, async (tx) => {
+    const { attemptId, replaceExisting, questionVersion } = await this.tenantPrisma.forTenant(context, async (tx) => {
       const attempt = await tx.attempt.findUnique({ where: { invitationId: invitation.id } });
       if (!attempt) throw new NotFoundException('No attempt has been started');
       const settled = await this.attemptSettlement.settleIfExpired(tx, exam, attempt);
@@ -953,7 +956,7 @@ export class AttemptService {
       if (!policy.replaceExisting && parseAnswerFiles(existing?.answerFilesJson).length >= policy.maxCount) {
         throw new BadRequestException(`You can upload at most ${policy.maxCount} files for this question`);
       }
-      return { attemptId: settled.id, replaceExisting: policy.replaceExisting };
+      return { attemptId: settled.id, replaceExisting: policy.replaceExisting, questionVersion: question.version };
     });
 
     // Phase 2 (no tx): the slow upload.
@@ -971,8 +974,9 @@ export class AttemptService {
       const answerFilesJson = JSON.stringify(list);
       await tx.answer.upsert({
         where: { attemptId_questionId: { attemptId, questionId: dto.questionId } },
-        create: { attemptId, questionId: dto.questionId, selectedOptionIdsJson: '[]', answerFilesJson },
-        update: { answerFilesJson, answeredAt: new Date() },
+        // Answer 2122: the question version this file answers, as the other answer saves record it.
+        create: { attemptId, questionId: dto.questionId, selectedOptionIdsJson: '[]', answerFilesJson, questionVersion },
+        update: { answerFilesJson, answeredAt: new Date(), questionVersion },
       });
       return { files: list, replacedPaths };
     });
@@ -1456,23 +1460,24 @@ export class AttemptService {
     if (!exam.enableAntiCheating || !exam.lockdownRequired) {
       throw new BadRequestException('This exam does not require Safe Exam Browser');
     }
-    return { plistXml: buildSebConfig({ startUrl: this.sebStartUrl(invitation.token) }).plistXml };
+    return { plistXml: buildSebConfig({ startUrl: this.sebStartUrl(invitation) }).plistXml };
   }
 
-  private sebStartUrl(invitationToken: string): string {
-    return `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/start?token=${invitationToken}`;
+  /** Answer 3201: the stored link token is a hash, so the SEB start link carries its own signed token. */
+  private sebStartUrl(invitation: { id: string; resendCount: number }): string {
+    return `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/start?token=${sebStartToken(invitation)}`;
   }
 
   private enforceSebLockdown(
     exam: { enableAntiCheating: boolean; lockdownRequired: boolean },
-    invitationToken: string,
+    invitation: { id: string; resendCount: number },
     seb?: SebRequestContext,
   ): void {
     if (!exam.enableAntiCheating || !exam.lockdownRequired) {
       return;
     }
     const expected = seb
-      ? requestConfigKeyHash(seb.requestUrl, buildSebConfig({ startUrl: this.sebStartUrl(invitationToken) }).configKey)
+      ? requestConfigKeyHash(seb.requestUrl, buildSebConfig({ startUrl: this.sebStartUrl(invitation) }).configKey)
       : undefined;
     if (!seb?.configKeyHash || seb.configKeyHash.toLowerCase() !== expected) {
       // Not secret material: the hash derives from a config the candidate already holds.
@@ -1508,6 +1513,8 @@ export class AttemptService {
       if (!proctoring.screenCaptureEnabled || attempt.status !== 'in_progress') {
         return null;
       }
+      // Answer 3193: no screenshot goes to the AI model without the candidate's recorded agreement.
+      if (!(await proctoringConsentHeld(tx, attempt))) return null;
       return attempt;
     });
     if (!phase1) {
@@ -1816,35 +1823,6 @@ export class AttemptService {
       }),
     );
     return { status };
-  }
-
-  async getLeaderboard(session: CandidateSession): Promise<CandidateLeaderboardResponse> {
-    const { organizationId, exam, invitation } = await this.resolveContext(session.invitationId);
-    const attempt = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: false }, (tx) =>
-      tx.attempt.findUnique({ where: { invitationId: invitation.id }, include: { result: true } }),
-    );
-    // Live, in-exam ranking stays always-on (accepted trade-off from the original Live
-    // Leaderboard design). Once the attempt is no longer live, this is post-submission
-    // result data -- only show it if the exam's feedback level already permits the
-    // candidate to see their own score, mirroring buildFeedback()'s enforcement.
-    const isLive = !attempt || attempt.status === 'in_progress' || attempt.status === 'paused' || attempt.status === 'blocked';
-    const canSeeOwnScore = exam.feedbackVisibility === 'score' || exam.feedbackVisibility === 'breakdown';
-    // A withheld result (manual-release mode, not yet released) must not leak via the leaderboard
-    // either -- same release gate as buildFeedback().
-    const released =
-      attempt?.result?.releaseOverride === 'released'
-        ? true
-        : attempt?.result?.releaseOverride === 'held'
-          ? false
-          : exam.resultsReleaseMode !== 'manual';
-    if (!isLive && (!canSeeOwnScore || !released)) {
-      return { you: null, top: [] };
-    }
-    if (!isLive && attempt) {
-      const integrity = await this.tenantPrisma.forTenant({ organizationId, isSuperAdmin: false }, (tx) => integrityState(tx, attempt.id));
-      if (integrity.held || integrity.invalidated) return { you: null, top: [] };
-    }
-    return this.leaderboardService.computeCandidateView({ organizationId, isSuperAdmin: false }, exam.id, invitation.id);
   }
 
   async webcamResume(session: CandidateSession): Promise<{ status: string }> {
@@ -2163,6 +2141,22 @@ export class AttemptService {
     return { organizationId: exam.organizationId, exam, invitation };
   }
 
+  /** The rows and their fingerprint, sent back with consent at Start. */
+  private async consentFor(tx: Prisma.TransactionClient, organizationId: string, exam: Parameters<typeof resolveProctoringConfig>[0]) {
+    const consentRows = await this.consentRowsFor(tx, organizationId, exam);
+    return { consentRows, consentAgreement: consentAgreement(consentRows), consentHash: consentHash(consentText(consentRows)) };
+  }
+
+  /** Answer 3193: the consent rows for this test, naming the company's AI provider and whether faces are matched. */
+  private async consentRowsFor(tx: Prisma.TransactionClient, organizationId: string, exam: Parameters<typeof resolveProctoringConfig>[0]): Promise<ConsentRow[]> {
+    // organizations has no row security (the AI key resolver reads it the same way).
+    const org = await tx.organization.findUnique({ where: { id: organizationId }, select: { aiProvider: true, aiBaseUrl: true } });
+    // Nothing goes to an AI model when the company has none set up. Any lookup error fails closed: no AI row, so the
+    // agreement does not name AI review and proctoringConsentHeld keeps everything from AI later too.
+    const aiReady = await this.aiApiKeyResolver.resolve(organizationId).then(() => true, () => false);
+    return consentRows(resolveProctoringConfig(exam), aiReady ? aiReviewerOf(org) : null, this.faceEmbedder.isAvailable());
+  }
+
   private async getOrganizationBranding(
     organizationId: string,
   ): Promise<{ name: string | null; logoUrl: string | null; primaryColor: string | null }> {
@@ -2390,10 +2384,6 @@ export class AttemptService {
     return { status: 'settled', visibility, passFail, percentage, sections, certificateAvailable };
   }
 
-  private async broadcastLeaderboard(organizationId: string, examId: string): Promise<void> {
-    const rows = await this.leaderboardService.computeRecruiterView({ organizationId, isSuperAdmin: false }, examId);
-    this.monitoringGateway.emitLeaderboardUpdate(examId, rows);
-  }
 }
 
 /** Answer 2270: the candidate's face checks per face-check pause. */

@@ -266,6 +266,10 @@ model User {
   // E.164; signs in by one-time code (and receives SMS / WhatsApp codes) only once verified.
   mobileNumber           String?              @map("mobile_number") @db.VarChar(16)
   mobileVerifiedAt       DateTime?            @map("mobile_verified_at") @db.Timestamptz(3)
+  // Answer 3227: a number HR set for sign-in, waiting for the person to confirm its code (never used to sign in).
+  pendingMobileNumber    String?              @map("pending_mobile_number") @db.VarChar(16)
+  pendingMobileSetBy     String?              @map("pending_mobile_set_by") @db.Uuid
+  pendingMobileSetAt     DateTime?            @map("pending_mobile_set_at") @db.Timestamptz(3)
   managerId              String?              @map("manager_id") @db.Uuid
   permissionProfileId    String?              @map("permission_profile_id") @db.Uuid
   permissionProfile      PermissionProfile?   @relation(fields: [permissionProfileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -860,6 +864,8 @@ model Exam {
   screenCaptureEnabled          Boolean       @default(false) @map("screen_capture_enabled")
   lockdownRequired              Boolean       @default(false) @map("lockdown_required")
   faceVerificationEnabled       Boolean       @default(false) @map("face_verification_enabled")
+  /// Phone check-in (answer 3221): off | person | required; null = the company's asmt.id_check.
+  idCheck                       String?       @map("id_check") @db.VarChar(10)
   faceEnrolmentPolicy           String        @default("retry_then_allow") @map("face_enrolment_policy") @db.VarChar(1000)
   // What happens when a confirmed face mismatch fires mid-exam. Stage 2 ships flag-only: every
   // value is accepted, stored and surfaced to recruiters, but only 'flag' has any candidate-
@@ -880,6 +886,7 @@ model Exam {
   sections                      ExamSection[]
   invitations                   Invitation[]
   jobExams                      JobExam[]
+  slots                         AssessmentSlot[]
 
   @@index([organizationId, status])
   @@map("exams")
@@ -1051,6 +1058,8 @@ model Invitation {
   reusedAt               DateTime?               @map("reused_at") @db.Timestamptz(3)
   /// AS-3 (PRC-07): a missed invitation is re-invited once, with a reason (10+ characters, a database check).
   reinvitedAt            DateTime?               @map("reinvited_at") @db.Timestamptz(3)
+  /// When the link was last sent (invite, resend, walk-in re-registration); the walk-in form re-sends at most every 15 minutes.
+  linkSentAt             DateTime?               @default(now()) @map("link_sent_at") @db.Timestamptz(3)
   reinviteReason         String?                 @map("reinvite_reason") @db.VarChar(500)
   exam                   Exam                    @relation(fields: [examId], references: [id], onDelete: Cascade)
   candidate              Candidate               @relation(fields: [candidateId], references: [id], onDelete: Cascade)
@@ -1065,6 +1074,11 @@ model Invitation {
   asmtRegistrants       AsmtRegistrant[]
   /// AS-4b (PRC-23, PRC-11): the candidate's requests for help, decided by the test owner.
   accommodationRequests AccommodationRequest[]
+  /// Proctoring part 3 (answers 3195, 3222): manual identity checks in the ID review queue.
+  idReviews             IdReview[]
+  /// Phone check-in (answers 3221, 3222).
+  phoneCheckins         PhoneCheckin[]
+  slotBookings          SlotBooking[]
 
   @@index([examId, status])
   @@map("invitations")
@@ -1140,6 +1154,8 @@ model Attempt {
   pausedReason                  String?              @map("paused_reason") @db.VarChar(50)
   pausedDurationMs              Int                  @default(0) @map("paused_duration_ms")
   consentAt                     DateTime?            @map("consent_at") @db.Timestamptz(3)
+  /// Answer 3193: the candidate_consents row (purpose 'proctoring') of this attempt's agreement; the AI reviews need it.
+  proctoringConsentId           String?              @map("proctoring_consent_id") @db.Uuid
   screenShareStartedAt          DateTime?            @map("screen_share_started_at") @db.Timestamptz(3)
   proctoringBypassedAt          DateTime?            @map("proctoring_bypassed_at") @db.Timestamptz(3)
   proctoringBypassedBy          String?              @map("proctoring_bypassed_by") @db.Uuid
@@ -1965,6 +1981,10 @@ model CustomFieldValue {
   valueText      String?   @map("value_text") @db.Text
   valueNumber    Float?    @map("value_number")
   valueDate      DateTime? @map("value_date") @db.Timestamptz(3)
+  /// Question 3080: a Special employee field's value, sealed with the organisation's key (never in the plain columns).
+  valueEncrypted String?   @map("value_encrypted") @db.Text
+  /// Its mask (the last four of a long text, else a fixed mark), shown to the person and anyone capped to Masked.
+  valueMask      String?   @map("value_mask") @db.VarChar(40)
   updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([organizationId, definitionId, entityId])
@@ -6265,6 +6285,8 @@ model StatutoryRuleSet {
   reviewNote      String?   @map("review_note") @db.VarChar(500)
   reviewNoteBy    String?   @map("review_note_by") @db.Uuid
   reviewNoteAt    DateTime? @map("review_note_at") @db.Timestamptz(3)
+  /// Leave job step 2: when we last checked the figures against the official text.
+  lastCheckedOn   DateTime? @map("last_checked_on") @db.Date
 
   @@map("statutory_rule_sets")
 }
@@ -6517,6 +6539,8 @@ model LeaveRequest {
   fromHalf          String    @default("full") @map("from_half") @db.VarChar(6)
   toHalf            String    @default("full") @map("to_half") @db.VarChar(6)
   days              Decimal   @db.Decimal(6, 2)
+  /// Answer 3299 (c): a one-day request given in hours.
+  hours             Decimal?  @db.Decimal(4, 1)
   status            String    @default("pending") @db.VarChar(14)
   /// Answer 2477: taken during the notice period as unpaid; the payroll feed pays none of its days.
   unpaidInNotice    Boolean   @default(false) @map("unpaid_in_notice")
@@ -10011,6 +10035,8 @@ model TaxDeclarationLine {
   rentFrom             String?   @map("rent_from") @db.Char(7)
   rentTo               String?   @map("rent_to") @db.Char(7)
   metro                Boolean?
+  /// Answer 3276: the rented house's city; the HRA metro share comes from it (the metro tick is the fallback).
+  rentCity             String?   @map("rent_city") @db.VarChar(60)
   proofFiles           Json      @default("[]") @map("proof_files")
   proofStatus          String    @default("none") @map("proof_status") @db.VarChar(8)
   approvedAmount       Decimal?  @map("approved_amount") @db.Decimal(14, 2)
@@ -15846,6 +15872,83 @@ model AssistantDailyCount {
   @@map("assistant_daily_counts")
 }
 
+/// Copilot part 1 (copilot-design.md section 9): the person's own conversation with the company copilot.
+model CopilotConversation {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  channel        String           @default("web") @db.VarChar(10)
+  startedAt      DateTime         @default(now()) @map("started_at") @db.Timestamptz(3)
+  lastAt         DateTime         @default(now()) @map("last_at") @db.Timestamptz(3)
+  turns          Int              @default(0) @db.SmallInt
+  messages       CopilotMessage[]
+
+  @@unique([organizationId, id], map: "copilot_conversations_org_id_key")
+  @@index([organizationId, userId, lastAt(sort: Desc)], map: "copilot_conversations_user_idx")
+  @@index([lastAt], map: "copilot_conversations_last_idx")
+  @@map("copilot_conversations")
+}
+
+/// One message; an answer carries its tool calls (name, arguments hash, rows) and the credits it used, never the rows.
+model CopilotMessage {
+  id             String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  userId         String              @map("user_id") @db.Uuid
+  conversationId String              @map("conversation_id") @db.Uuid
+  role           String              @db.VarChar(10)
+  text           String              @db.VarChar(4000)
+  tools          Json                @default("[]")
+  credits        Int                 @default(0) @db.SmallInt
+  outcome        String?             @db.VarChar(20)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  conversation   CopilotConversation @relation(fields: [organizationId, conversationId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction, map: "copilot_messages_conversation_fkey")
+
+  @@unique([organizationId, id], map: "copilot_messages_org_id_key")
+  @@index([conversationId, createdAt], map: "copilot_messages_conversation_idx")
+  @@map("copilot_messages")
+}
+
+/// Copilot turns per person per India hour (copilot.turns_per_hour, copilot.turns_per_day).
+model CopilotUsage {
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  day            DateTime @db.Date
+  hour           Int      @db.SmallInt
+  turns          Int      @default(0)
+
+  @@id([userId, day, hour])
+  @@map("copilot_usage")
+}
+
+/// Copilot part 2: an action the copilot prepared for the person to confirm (signed, single use, 15 minutes).
+model CopilotProposal {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  conversationId String?   @map("conversation_id") @db.Uuid
+  messageId      String?   @map("message_id") @db.Uuid
+  tool           String    @db.VarChar(40)
+  /// Part 3: where it was prepared (web, phone, teams, slack, whatsapp); a chat app only prepares chat-safe actions.
+  channel        String    @default("web") @db.VarChar(10)
+  payload        Json
+  preview        Json
+  signature      String    @db.VarChar(64)
+  status         String    @default("proposed") @db.VarChar(10)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  resultId       String?   @map("result_id") @db.Uuid
+  resultRef      String?   @map("result_ref") @db.VarChar(60)
+  reason         String?   @db.VarChar(500)
+  /// Part 4 (PLT-63 / PLT-64): the plan this step belongs to and its place in it (1 to 8); both or neither.
+  planId         String?   @map("plan_id") @db.Uuid
+  planStep       Int?      @map("plan_step") @db.SmallInt
+
+  @@unique([organizationId, id], map: "copilot_proposals_org_id_key")
+  @@index([organizationId, userId, createdAt(sort: Desc)], map: "copilot_proposals_user_idx")
+  @@map("copilot_proposals")
+}
+
 /// Answer 2105: a feature request sent from Ask YukthiX, for the staff Feature requests list.
 model FeatureRequest {
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -16611,6 +16714,120 @@ model ReportFavourite {
   @@map("report_favourites")
 }
 
+/// Report builder part 2 (ANL-05): a built report: its owner and the company roles it is shared with (the definition,
+/// never a result). A change is a new frozen version.
+model ReportDefinition {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(100)
+  ownerUserId    String   @map("owner_user_id") @db.Uuid
+  sharedRoleIds  String[] @default([]) @map("shared_role_ids") @db.Uuid
+  status         String   @default("active") @db.VarChar(10)
+  currentVersion Int      @map("current_version")
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, id], map: "report_definitions_org_id_key")
+  @@index([organizationId, ownerUserId], map: "report_definitions_owner_idx")
+  @@map("report_definitions")
+}
+
+/// A saved report's plan (JSON, checked by parseReport) and the metric versions it pins: frozen (a trigger refuses updates).
+model ReportVersion {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  reportId       String   @map("report_id") @db.Uuid
+  version        Int
+  plan           Json
+  metricVersions Json     @default("{}") @map("metric_versions")
+  savedBy        String   @map("saved_by") @db.Uuid
+  savedAt        DateTime @default(now()) @map("saved_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, reportId, version], map: "report_versions_key")
+  @@map("report_versions")
+}
+
+/// Report builder part 4 (ANL-07): a company's calculated metric (`custom.<slug>`): owner, status, the unpublished
+/// draft and who must not approve it (maker-checker for Confidential). Figures are never stored.
+model MetricDefinition {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  key            String   @db.VarChar(50)
+  name           String   @db.VarChar(80)
+  ownerUserId    String   @map("owner_user_id") @db.Uuid
+  status         String   @default("draft") @db.VarChar(10)
+  currentVersion Int      @default(0) @map("current_version")
+  draft          Json?
+  draftBy        String?  @map("draft_by") @db.Uuid
+  pendingBy      String?  @map("pending_by") @db.Uuid
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, id], map: "metric_definitions_org_id_key")
+  @@unique([organizationId, key], map: "metric_definitions_org_key_key")
+  @@map("metric_definitions")
+}
+
+/// A published calculated-metric version: frozen formula, unit, sensitivity and the input versions (a trigger refuses updates).
+model MetricVersion {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  metricId       String    @map("metric_id") @db.Uuid
+  version        Int
+  formula        String    @db.VarChar(300)
+  unit           String    @db.VarChar(10)
+  description    String    @default("") @db.VarChar(500)
+  sensitivity    String    @db.VarChar(12)
+  inputs         Json      @default("{}")
+  note           String    @default("") @db.VarChar(200)
+  madeBy         String    @map("made_by") @db.Uuid
+  approvedBy     String?   @map("approved_by") @db.Uuid
+  requestedBy    String?   @map("requested_by") @db.Uuid
+  publishedAt    DateTime  @default(now()) @map("published_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, metricId, version], map: "metric_versions_key")
+  @@map("metric_versions")
+}
+
+/// Report builder part 6: month-end facts for headcount-type figures, one row per employment and day (scope applies at
+/// read). Kept in step by the report_snapshots_stale triggers on employments and employee_assignments; rebuilt nightly.
+model ReportSnapshot {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  source           String   @db.VarChar(20)
+  day              DateTime @db.Date
+  employmentId     String   @map("employment_id") @db.Uuid
+  employeeId       String   @map("employee_id") @db.Uuid
+  legalEntityId    String?  @map("legal_entity_id") @db.Uuid
+  departmentId     String?  @map("department_id") @db.Uuid
+  locationId       String?  @map("location_id") @db.Uuid
+  gradeId          String?  @map("grade_id") @db.Uuid
+  employmentTypeId String?  @map("employment_type_id") @db.Uuid
+  takenAt          DateTime @default(now()) @map("taken_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, id], map: "report_snapshots_org_id_key")
+  @@unique([organizationId, source, day, employmentId], map: "report_snapshots_day_key")
+  @@map("report_snapshots")
+}
+
+/// Report builder part 3: the people a figure result counted (a sketch of keyed hashes), per viewer, for differencing.
+model AnalyticsShownSet {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  planHash       String   @map("plan_hash") @db.VarChar(64)
+  /// The months counted, "YYYY-MM..YYYY-MM" (null: before the span was kept).
+  span           String?  @db.VarChar(16)
+  size           Int
+  sketch         Bytes
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, userId, createdAt], map: "analytics_shown_sets_viewer_idx")
+  @@map("analytics_shown_sets")
+}
+
 /// G4 (item 21): a folder of company documents (everyone, or the document managers only).
 model CompanyDocFolder {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -16756,6 +16973,15 @@ model CustomObject {
   personField      String?  @map("person_field") @db.VarChar(40)
   titleField       String?  @map("title_field") @db.VarChar(40)
   selfService      Boolean  @default(false) @map("self_service")
+  /// Answer 3137: "Send changes to your webhook" for this object (a System Admin switches it).
+  sendWebhooks     Boolean  @default(true) @map("send_webhooks")
+  /// Part 5: fields removed from a published version ({key, type, label, at}); values kept 30 days, then stripped.
+  archivedFields   Json     @default("[]") @map("archived_fields")
+  /// Part 5: a publish waiting for a second person ({by, at, version, reasons}).
+  pendingPublish   Json?    @map("pending_publish")
+  /// Part 5: records are deleted this many months after `retentionFrom` (a date field, or "person_left"); 0 keeps them.
+  retentionMonths  Int      @default(0) @map("retention_months") @db.SmallInt
+  retentionFrom    String?  @map("retention_from") @db.VarChar(40)
   status           String   @default("draft") @db.VarChar(10)
   publishedVersion Int?     @map("published_version")
   draft            Json     @default("{\"sections\":[],\"rules\":[]}")
@@ -16770,6 +16996,52 @@ model CustomObject {
   @@map("custom_objects")
 }
 
+/// Part 5: a publish applied to existing records, or values copied between two fields, in batches of 500.
+model CustomObjectJob {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  objectId       String    @map("object_id") @db.Uuid
+  kind           String    @db.VarChar(10)
+  targetVersion  Int       @map("target_version")
+  fromField      String?   @map("from_field") @db.VarChar(40)
+  toField        String?   @map("to_field") @db.VarChar(40)
+  cursor         String?   @db.Uuid
+  status         String    @default("queued") @db.VarChar(10)
+  total          Int       @default(0)
+  done           Int       @default(0)
+  skipped        Int       @default(0)
+  error          String?   @db.VarChar(300)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  @@map("custom_object_jobs")
+}
+
+/// Part 6 (PLT-25): a bundle of object definitions added to the company; promoted by a second System Admin.
+model CustomObjectPackage {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String    @db.VarChar(80)
+  packageVersion String    @map("package_version") @db.VarChar(30)
+  bundle         Json
+  checksum       String    @db.Char(64)
+  objects        Int       @db.SmallInt
+  changes        Int       @default(0) @db.SmallInt
+  status         String    @default("uploaded") @db.VarChar(10)
+  uploadedBy     String?   @map("uploaded_by") @db.Uuid
+  uploadedAt     DateTime  @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+  requestedBy    String?   @map("requested_by") @db.Uuid
+  requestedAt    DateTime? @map("requested_at") @db.Timestamptz(3)
+  decidedBy      String?   @map("decided_by") @db.Uuid
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  result         Json?
+
+  @@unique([organizationId, id], map: "custom_object_packages_org_id_key")
+  @@index([organizationId, uploadedAt(sort: Desc)], map: "custom_object_packages_org_idx")
+  @@map("custom_object_packages")
+}
+
 model CustomObjectVersion {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid
@@ -16777,6 +17049,8 @@ model CustomObjectVersion {
   version        Int
   definition     Json
   publishedBy    String?  @map("published_by") @db.Uuid
+  /// Review 13: who asked for a version that needed a second person (never the publisher).
+  requestedBy    String?  @map("requested_by") @db.Uuid
   publishedAt    DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
 
   @@unique([objectId, version], map: "custom_object_versions_object_version_key")
@@ -16833,4 +17107,418 @@ model CustomRecordUnique {
 
   @@id([organizationId, objectId, fieldKey, valueNorm])
   @@map("custom_record_uniques")
+}
+
+/// Item 103 part 2: a record's links to another object's records and to its files (reverse lists, "restrict" on delete).
+model CustomRecordLink {
+  organizationId String @map("organization_id") @db.Uuid
+  recordId       String @map("record_id") @db.Uuid
+  fieldKey       String @map("field_key") @db.VarChar(40)
+  toType         String @map("to_type") @db.VarChar(10)
+  toId           String @map("to_id") @db.Uuid
+
+  @@id([organizationId, recordId, fieldKey, toId])
+  @@index([organizationId, toType, toId], map: "custom_record_links_to_idx")
+  @@map("custom_record_links")
+}
+
+/// Item 103 part 3: field-by-field record history (old and new values for Public, Internal and Personal fields only;
+/// Confidential and Special say "changed"). Redacted again for each viewer on read.
+model CustomRecordChange {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  objectId       String   @map("object_id") @db.Uuid
+  recordId       String   @map("record_id") @db.Uuid
+  changedAt      DateTime @default(now()) @map("changed_at") @db.Timestamptz(3)
+  changedBy      String?  @map("changed_by") @db.Uuid
+  via            String   @default("ui") @db.VarChar(8)
+  changes        Json     @default("[]")
+
+  @@index([organizationId, recordId, changedAt(sort: Desc)], map: "custom_record_changes_record_idx")
+  @@map("custom_record_changes")
+}
+
+/// Item 103 part 3 (PLT-26): a saved list view (search, filter, sort, columns); own, or shared by a System Admin.
+model CustomObjectView {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  objectId       String   @map("object_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  name           String   @db.VarChar(80)
+  shared         Boolean  @default(false)
+  query          Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, objectId, userId, name], map: "custom_object_views_name_key")
+  @@map("custom_object_views")
+}
+
+/// Item 103 part 2 (PLT-23): an object's page layout per device (sections, order, hidden and locked fields).
+model CustomObjectLayout {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  objectId       String   @map("object_id") @db.Uuid
+  device         String   @db.VarChar(8)
+  sections       Json     @default("[]")
+  version        Int      @default(1)
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// Part 3: the role this layout is for (null: the default for everyone); partial unique indexes in the migration SQL.
+  roleId         String?  @map("role_id") @db.Uuid
+  /// Part 3: the forms engine's show / hide / require / lock rules (at most 40).
+  rules          Json     @default("[]")
+
+  @@map("custom_object_layouts")
+}
+
+/// DSAR part 1 (PLT-27): a person's request about their own personal data. The request text is sealed; the timeline is the audit log.
+model DataRequest {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  number          Int
+  ref             String    @db.VarChar(20)
+  kind            String    @db.VarChar(20)
+  principalKind   String    @default("employee") @map("principal_kind") @db.VarChar(20)
+  employeeId      String?   @map("employee_id") @db.Uuid
+  /// DSAR part 2: a pre-boarding hire or a candidate is the subject instead of an employee (one of the three).
+  preboardingId   String?   @map("preboarding_id") @db.Uuid
+  candidateId     String?   @map("candidate_id") @db.Uuid
+  legalEntityId   String?   @map("legal_entity_id") @db.Uuid
+  channel         String    @db.VarChar(20)
+  /// Null only for a candidate's own request from their portal link (DSAR part 4).
+  loggedBy        String?   @map("logged_by") @db.Uuid
+  receivedAt      DateTime  @default(now()) @map("received_at") @db.Timestamptz(3)
+  identityMethod  String?   @map("identity_method") @db.VarChar(30)
+  identityBy      String?   @map("identity_by") @db.Uuid
+  identityAt      DateTime? @map("identity_at") @db.Timestamptz(3)
+  dueOn           DateTime? @map("due_on") @db.Date
+  extendedTo      DateTime? @map("extended_to") @db.Date
+  extensionReason String?   @map("extension_reason") @db.VarChar(30)
+  status          String    @db.VarChar(20)
+  outcome         String?   @db.VarChar(20)
+  refusalReason   String?   @map("refusal_reason") @db.VarChar(30)
+  assigneeUserId  String?   @map("assignee_user_id") @db.Uuid
+  noteSealed      String?   @map("note_sealed")
+  responseReadyAt DateTime? @map("response_ready_at") @db.Timestamptz(3)
+  closedAt        DateTime? @map("closed_at") @db.Timestamptz(3)
+  version         Int       @default(0)
+  /// DSAR part 4: a nominee or a representative asks for someone who died or cannot act (two people check).
+  askedBy         String?   @map("asked_by") @db.VarChar(20)
+  byNomineeId     String?   @map("by_nominee_id") @db.Uuid
+  askerSealed     String?   @map("asker_sealed")
+  proofBy         String?   @map("proof_by") @db.Uuid
+  proofAt         DateTime? @map("proof_at") @db.Timestamptz(3)
+  nomineeCodeAt   DateTime? @map("nominee_code_at") @db.Timestamptz(3)
+  secondCheckBy   String?   @map("second_check_by") @db.Uuid
+  /// The answer to a grievance (sealed); the day the last overdue notice went.
+  replySealed     String?   @map("reply_sealed")
+  overdueNoticeOn DateTime? @map("overdue_notice_on") @db.Date
+
+  @@unique([organizationId, id], map: "data_requests_org_id_key")
+  @@unique([organizationId, number], map: "data_requests_number_key")
+  @@index([organizationId, employeeId], map: "data_requests_employee_idx")
+  @@index([organizationId, preboardingId], map: "data_requests_preboarding_idx")
+  @@index([organizationId, candidateId], map: "data_requests_candidate_idx")
+  @@map("data_requests")
+}
+
+/// DSAR part 1: one module a data request touches (the "Data pull by module" checklist and the erasure log).
+model DataRequestItem {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  requestId      String    @map("request_id") @db.Uuid
+  module         String    @db.VarChar(30)
+  action         String    @db.VarChar(10)
+  state          String    @default("todo") @db.VarChar(10)
+  keptReason     String?   @map("kept_reason") @db.VarChar(200)
+  doneBy         String?   @map("done_by") @db.Uuid
+  doneAt         DateTime? @map("done_at") @db.Timestamptz(3)
+  /// DSAR part 2: records found when logged (null: collected by hand); what a correction row changed (sealed).
+  records        Int?
+  correctedSealed String?  @map("corrected_sealed")
+  /// DSAR part 3: what an erasure did on this row, counts only (never the values erased).
+  erasedNote     String?   @map("erased_note") @db.VarChar(300)
+
+  @@unique([organizationId, requestId, module], map: "data_request_items_module_key")
+  @@map("data_request_items")
+}
+
+/// W-021 YX-SECOPS-05: YukthiX's vulnerability register (staff only); due_at = triaged_at + the severity's SLA.
+model PlatformVulnerability {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title      String    @db.VarChar(200)
+  /// critical, high, medium, low
+  severity   String    @db.VarChar(8)
+  /// scan, pen_test, dependency, report, other
+  source     String    @db.VarChar(12)
+  triagedAt  DateTime  @default(now()) @map("triaged_at") @db.Timestamptz(3)
+  dueAt      DateTime  @map("due_at") @db.Timestamptz(3)
+  /// open, fixed, accepted (risk accepted, with a note)
+  status     String    @default("open") @db.VarChar(10)
+  closedAt   DateTime? @map("closed_at") @db.Timestamptz(3)
+  note       String?   @db.VarChar(1000)
+  recordedBy String    @map("recorded_by") @db.Uuid
+  closedBy   String?   @map("closed_by") @db.Uuid
+
+  @@index([status, dueAt], map: "platform_vulnerabilities_open_idx")
+  @@map("platform_vulnerabilities")
+}
+
+/// W-021 YX-SECOPS-09: the sub-processors YukthiX uses; additions and removals take effect 30 days after announcement.
+model PlatformSubProcessor {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name               String    @db.VarChar(120)
+  purpose            String    @db.VarChar(300)
+  location           String    @db.VarChar(120)
+  dataCategories     String    @map("data_categories") @db.VarChar(300)
+  assessedOn         DateTime  @map("assessed_on") @db.Date
+  nextReviewOn       DateTime  @map("next_review_on") @db.Date
+  announcedAt        DateTime  @default(now()) @map("announced_at") @db.Timestamptz(3)
+  effectiveOn        DateTime  @map("effective_on") @db.Date
+  removalAnnouncedAt DateTime? @map("removal_announced_at") @db.Timestamptz(3)
+  removedOn          DateTime? @map("removed_on") @db.Date
+  recordedBy         String    @map("recorded_by") @db.Uuid
+
+  @@map("platform_sub_processors")
+}
+
+/// W-021 YX-SEC-28: a legal document version (organization NULL = YukthiX's own). Published versions never change.
+model LegalDocument {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String?  @map("organization_id") @db.Uuid
+  /// terms, privacy_notice, acceptable_use, employee_privacy_notice
+  kind           String   @db.VarChar(30)
+  locale         String   @default("en") @db.VarChar(10)
+  version        Int
+  title          String   @db.VarChar(200)
+  body           String
+  /// A material change asks everyone to accept (or acknowledge) again before going on.
+  material       Boolean
+  /// Stand-in text until the lawyer's version is published.
+  placeholder    Boolean  @default(false)
+  publishedAt    DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
+  publishedBy    String?  @map("published_by") @db.Uuid
+
+  @@map("legal_documents")
+}
+
+/// W-021 YX-SEC-28: one acceptance, acknowledgement or withdrawal; append-only.
+model LegalAcceptance {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  documentId     String   @map("document_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  /// accepted, acknowledged, withdrawn
+  action         String   @db.VarChar(14)
+  at             DateTime @default(now()) @db.Timestamptz(3)
+  ipHash         String?  @map("ip_hash") @db.VarChar(64)
+  userAgent      String?  @map("user_agent") @db.VarChar(300)
+
+  @@index([organizationId, userId, documentId], map: "legal_acceptances_user_idx")
+  @@map("legal_acceptances")
+}
+
+/// Proctoring part 3 (answers 3195, 3196, 3222): the ID review queue. One reviewer clears a check; refusing needs a
+/// second, different reviewer. Kept: who, when, the decision and the reason -- never a document number, a face score or
+/// an ID photo. Forced RLS with the support-session exclusion; the app never deletes.
+model IdReview {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  invitationId   String     @map("invitation_id") @db.Uuid
+  /// manual: the candidate asked for a manual identity check (PRC-24); phone: the phone check-in (answer 3221)
+  source         String     @default("manual") @db.VarChar(12)
+  /// pending | refusal_proposed | cleared | refused | retake (phone: asked to take the photos again)
+  status         String     @default("pending") @db.VarChar(16)
+  clearedBy      String?    @map("cleared_by") @db.Uuid
+  clearedAt      DateTime?  @map("cleared_at") @db.Timestamptz(3)
+  proposedBy     String?    @map("proposed_by") @db.Uuid
+  proposedAt     DateTime?  @map("proposed_at") @db.Timestamptz(3)
+  proposedReason String?    @map("proposed_reason") @db.VarChar(500)
+  refusedBy      String?    @map("refused_by") @db.Uuid
+  refusedAt      DateTime?  @map("refused_at") @db.Timestamptz(3)
+  reason         String?    @db.VarChar(500)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  invitation     Invitation @relation(fields: [invitationId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "id_reviews_invitation_id_fkey")
+  phoneCheckins  PhoneCheckin[]
+
+  @@index([organizationId, status, createdAt], map: "id_reviews_queue_idx")
+  @@map("id_reviews")
+}
+
+/// Phone check-in (answers 3221, 3222): QR token (hashed, single use) bound to the invitation; the phone's photos. The
+/// ID photo paths live only while the check is open (dropped on the decision, abandon or timeout); the selfie and
+/// room photos follow asmt.retention.
+model PhoneCheckin {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  invitationId   String     @map("invitation_id") @db.Uuid
+  tokenHash      String     @unique(map: "phone_checkins_token_hash_key") @map("token_hash") @db.Char(64)
+  keyHash        String?    @map("key_hash") @db.Char(64)
+  /// waiting | opened | done | abandoned
+  status         String     @default("waiting") @db.VarChar(10)
+  expiresAt      DateTime   @map("expires_at") @db.Timestamptz(3)
+  openedAt       DateTime?  @map("opened_at") @db.Timestamptz(3)
+  doneAt         DateTime?  @map("done_at") @db.Timestamptz(3)
+  idFrontPath    String?    @map("id_front_path") @db.VarChar(1000)
+  idBackPath     String?    @map("id_back_path") @db.VarChar(1000)
+  selfiePath     String?    @map("selfie_path") @db.VarChar(1000)
+  roomPaths      String[]   @default([]) @map("room_paths") @db.VarChar(1000)
+  idReviewId     String?    @map("id_review_id") @db.Uuid
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  invitation     Invitation @relation(fields: [invitationId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "phone_checkins_invitation_id_fkey")
+  idReview       IdReview?  @relation(fields: [idReviewId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "phone_checkins_id_review_id_fkey")
+
+  @@index([invitationId, createdAt], map: "phone_checkins_invitation_idx")
+  @@index([idReviewId], map: "phone_checkins_review_idx")
+  @@index([status, expiresAt], map: "phone_checkins_sweep_idx")
+  @@map("phone_checkins")
+}
+
+/// Proctoring part 4 (answer 3197): a bookable slot of a test. Online when place is null. booked never passes seats
+/// (a database check); a booking takes a seat with one conditional update.
+model AssessmentSlot {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  examId         String        @map("exam_id") @db.Uuid
+  place          String?       @db.VarChar(120)
+  /// Part 5: at a test centre (null: online, or the one-off place).
+  centreId       String?       @map("centre_id") @db.Uuid
+  startsAt       DateTime      @map("starts_at") @db.Timestamptz(3)
+  endsAt         DateTime      @map("ends_at") @db.Timestamptz(3)
+  seats          Int
+  booked         Int           @default(0)
+  cancelledAt    DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  cancelledBy    String?       @map("cancelled_by") @db.Uuid
+  createdBy      String?       @map("created_by") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  exam           Exam          @relation(fields: [examId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "assessment_slots_exam_id_fkey")
+  centre         TestCentre?   @relation(fields: [centreId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "assessment_slots_centre_id_fkey")
+  bookings       SlotBooking[]
+  /// Part 6: the company's own proctors rostered on this slot.
+  shifts         ProctorShift[]
+
+  @@index([organizationId, startsAt], map: "assessment_slots_week_idx")
+  @@index([examId, startsAt], map: "assessment_slots_exam_idx")
+  @@map("assessment_slots")
+}
+
+/// Proctoring part 4: a candidate's booking. One live (status booked) per invitation (a partial unique index).
+model SlotBooking {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  slotId         String         @map("slot_id") @db.Uuid
+  invitationId   String         @map("invitation_id") @db.Uuid
+  /// booked | changed (by the candidate) | moved (by the company) | cancelled (the slot was)
+  status         String         @default("booked") @db.VarChar(12)
+  /// Slot changes this invitation has made so far, carried to the new booking.
+  changes        Int            @default(0)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  endedAt        DateTime?      @map("ended_at") @db.Timestamptz(3)
+  slot           AssessmentSlot @relation(fields: [slotId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "slot_bookings_slot_id_fkey")
+  invitation     Invitation     @relation(fields: [invitationId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "slot_bookings_invitation_id_fkey")
+  checkin        SlotCheckin?
+
+  @@unique([slotId, invitationId], map: "slot_bookings_slot_invitation_key")
+  @@index([slotId, status], map: "slot_bookings_slot_idx")
+  @@map("slot_bookings")
+}
+
+/// Proctoring part 5: a test centre, a room with internet (3198).
+model TestCentre {
+  id             String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  name           String               @db.VarChar(120)
+  address        String               @db.VarChar(500)
+  rooms          Int                  @default(1)
+  seats          Int
+  networkNotes   String?              @map("network_notes") @db.VarChar(1000)
+  archivedAt     DateTime?            @map("archived_at") @db.Timestamptz(3)
+  createdBy      String?              @map("created_by") @db.Uuid
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  invigilators   CentreInvigilator[]
+  slots          AssessmentSlot[]
+
+  @@map("test_centres")
+}
+
+/// Proctoring part 5: who may sign in to a centre's invigilator portal (3192). Removed rows end their sessions.
+model CentreInvigilator {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  centreId       String     @map("centre_id") @db.Uuid
+  name           String     @db.VarChar(120)
+  email          String     @db.VarChar(254)
+  userId         String?    @map("user_id") @db.Uuid
+  removedAt      DateTime?  @map("removed_at") @db.Timestamptz(3)
+  createdBy      String?    @map("created_by") @db.Uuid
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  centre         TestCentre @relation(fields: [centreId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "centre_invigilators_centre_id_fkey")
+
+  @@map("centre_invigilators")
+}
+
+/// Answers 3176 and 3192: the one session table of every outside portal. kind says which (invigilator first).
+model PortalSession {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  kind           String    @db.VarChar(20)
+  subjectId      String    @map("subject_id") @db.Uuid
+  tokenHash      String    @unique(map: "portal_sessions_token_key") @map("token_hash") @db.Char(64)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([kind, subjectId], map: "portal_sessions_subject_idx")
+  @@map("portal_sessions")
+}
+
+/// Proctoring part 5: the desk check-in of one booking. No ID image (3196): seen, or admitted / refused with a reason.
+model SlotCheckin {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  bookingId      String      @unique(map: "slot_checkins_booking_key") @map("booking_id") @db.Uuid
+  status         String?     @db.VarChar(8)
+  seat           String?     @db.VarChar(12)
+  idCheck        String?     @map("id_check") @db.VarChar(10)
+  idReason       String?     @map("id_reason") @db.VarChar(500)
+  idBy           String?     @map("id_by") @db.Uuid
+  idAt           DateTime?   @map("id_at") @db.Timestamptz(3)
+  updatedBy      String?     @map("updated_by") @db.Uuid
+  updatedAt      DateTime    @default(now()) @map("updated_at") @db.Timestamptz(3)
+  booking        SlotBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "slot_checkins_booking_id_fkey")
+
+  @@map("slot_checkins")
+}
+
+/// Proctoring part 6 (PRC-14): one of the company's own proctors on an online slot. Removed, never deleted (one live per
+/// slot and person, a partial unique index).
+model ProctorShift {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  slotId         String         @map("slot_id") @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  removedAt      DateTime?      @map("removed_at") @db.Timestamptz(3)
+  removedBy      String?        @map("removed_by") @db.Uuid
+  createdBy      String?        @map("created_by") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  slot           AssessmentSlot @relation(fields: [slotId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "proctor_shifts_slot_id_fkey")
+
+  @@index([organizationId], map: "proctor_shifts_organization_id_idx")
+  @@map("proctor_shifts")
+}
+
+/// Proctoring part 6 (PRC-09, answer 3231): a drive's capacity plan. Waves are worked out from it; no approval.
+model DriveCapacityPlan {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  walkInGroupId  String   @unique(map: "drive_capacity_plans_walk_in_group_id_key") @map("walk_in_group_id") @db.Uuid
+  expected       Int
+  perWave        Int      @map("per_wave")
+  gapMinutes     Int      @map("gap_minutes")
+  firstWaveAt    DateTime @map("first_wave_at") @db.Timestamptz(3)
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId], map: "drive_capacity_plans_organization_id_idx")
+  @@map("drive_capacity_plans")
 }

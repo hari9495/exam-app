@@ -8,6 +8,7 @@ import { EmailService } from '../src/email/email.service';
 import { ProctoringRetentionService } from '../src/proctoring-retention/proctoring-retention.service';
 import { FaceRetentionService } from '../src/face-enrolment/face-retention.service';
 import { asApproved } from './fixtures/approved-question';
+import { consentBody } from './fixtures/consent';
 
 // Assessments AS-2 (founder answers 2007, 2008; Settings 6.5; PRC-04), end to end against the real database:
 //   6.5    the assessments settings key changes the company's test defaults (and nothing else); bad values are refused;
@@ -218,7 +219,7 @@ describe('Assessments AS-2: settings 6.5, proctoring modes, checklist, approval 
         const cand = (await api(who, 'post', '/candidates').send({ email: `ret-${o}-${randomUUID().slice(0, 6)}@as2.test`, name: 'Ret' }).expect(201)).body.id;
         const inv = (await api(who, 'post', `/exams/${exam}/invitations`).send({ candidateIds: [cand] }).expect(201)).body.created[0];
         const ct = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: inv.token }).expect(200)).body.accessToken;
-        await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${ct}`).send({ consent: true }).expect(201);
+        await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${ct}`).send({ ...(await consentBody(runtimeHttp, ct)) }).expect(201);
         await request(runtimeHttp).post('/api/v1/attempt/submit').set('Authorization', `Bearer ${ct}`).expect(201);
         const attempt = (await inOrg(org[o].id, (tx) => tx.attempt.findFirstOrThrow({ where: { invitationId: inv.id }, select: { id: true } }))).id;
         const ev = await tenantPrisma.forTenant(SUPER, (tx) => tx.proctoringEvent.create({ data: { attemptId: attempt, eventType: 'no_face', severity: 'medium', occurredAt: new Date(Date.now() - 40 * DAY), metadataJson: JSON.stringify({ snapshot: `https://not-a-real-blob.invalid/${attempt}.jpg`, reason: 'no_face' }) } }));

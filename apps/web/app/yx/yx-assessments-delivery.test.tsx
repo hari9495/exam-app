@@ -75,6 +75,9 @@ beforeEach(() => {
     if (path === '/asmt/invitations/i2/reinvite') throw new Error('This candidate was already re-invited once.');
     if (path === '/asmt/invitations/bulk') return { done: 1, failed: [] };
     if (path === '/walk-in-groups') return { id: 'd9' };
+    // The drive page's Tests and sessions tab (W-022a): no tests or sessions yet.
+    if (path === '/walk-in-groups/eligible-exams') return [];
+    if (path === '/walk-in-groups/d1/drives') return [];
     if (path === '/asmt/drives/d1/campus' && !init?.method) return CAMPUS;
     if (path === '/asmt/institutions' && !init?.method) return [{ id: 'n1', name: 'Coromandel Institute', code: 'CIT-14', city: null, coordinatorName: 'Dr. Latha', coordinatorEmail: 'latha@cit.test', resultsVisibility: 'aggregate', archived: false }];
     if (path === '/asmt/drives/d1/coordinator-link') return { sentTo: 'latha@cit.test' };
@@ -106,6 +109,48 @@ describe('Hire › Assessments › Invitations & drives (PRC-07)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Re-invite' }));
     expect(calls).toContain('POST /asmt/invitations/i2/reinvite {"reason":"Power cut at the college"}');
     expect(await screen.findByText('This candidate was already re-invited once.')).toBeInTheDocument();
+  });
+
+  // Answer 3218 (W-022e): extra time on one invitation, and inviting a whole list from a file.
+  it('saves extra time on the accommodation route and uploads a list with the test as form data', async () => {
+    const base = api.getMockImplementation()!;
+    let sent: FormData | null = null;
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/candidates/bulk-upload-invite') {
+        sent = init?.body as FormData;
+        log(path);
+        return { created: [{ id: 'n2' }], skipped: [{ email: 'old@x.test', reason: 'Already invited' }], errors: [] };
+      }
+      return base(path, init);
+    });
+    wrap(<YxInvitationsPage />);
+    await userEvent.click(await screen.findByText('Arjun Nair'));
+    const field = screen.getByRole('textbox', { name: /Extra time/ });
+    await userEvent.clear(field);
+    await userEvent.type(field, '25');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(calls).toContain('POST /invitations/i1/accommodation {"extraTimePercent":25}');
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getAllByRole('button', { name: 'Invite candidates' })[0]!);
+    await userEvent.click(screen.getByRole('radio', { name: 'Upload a list' }));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Test' }));
+    await userEvent.click(screen.getByRole('option', { name: 'Java L2' }));
+    await userEvent.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File(['Email'], 'list.csv', { type: 'text/csv' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Upload and invite' }));
+    expect(calls).toContain('GET /candidates/bulk-upload-invite');
+    expect(sent!.get('examId')).toBe('e1');
+    expect((sent!.get('file') as File).name).toBe('list.csv');
+    expect((await screen.findAllByText('1 invited; 1 skipped')).length).toBeGreaterThan(0);
+  });
+
+  it('negative: without the candidate key there is no extra-time field and no upload choice', async () => {
+    (useYxPermissions as jest.Mock).mockReturnValue(new Set(['exam:manage']));
+    wrap(<YxInvitationsPage />);
+    await userEvent.click(await screen.findByText('Arjun Nair'));
+    expect(screen.queryByRole('textbox', { name: /Extra time/ })).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getAllByRole('button', { name: 'Invite candidates' })[0]!);
+    expect(screen.queryByRole('radio', { name: 'Upload a list' })).toBeNull();
   });
 
   it('negative: a load failure shows retry', async () => {

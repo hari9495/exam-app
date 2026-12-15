@@ -20,7 +20,7 @@ import { RequestEffectsService } from './request-effects.service';
 
 export const MAX_TYPES = 50;
 /** The desk's own pickers (a device from the asset register, a business application) stay with the desk. */
-export const ALLOWED_FIELD_TYPES = FIELD_TYPES.filter((t) => t !== 'asset' && t !== 'app');
+export const ALLOWED_FIELD_TYPES = FIELD_TYPES.filter((t) => t !== 'asset' && t !== 'app' && t !== 'record');
 const TYPE_LABEL: Record<string, string> = {
   text: 'Short text', textarea: 'Long text', number: 'Number', email: 'Email', phone: 'Phone', url: 'Web address', date: 'Date', choice: 'Pick one',
   multi_choice: 'Pick several', checkbox: 'Tick box', person: 'Person', location: 'Location', cost_centre: 'Cost centre', formula: 'Formula', separator: 'Divider', file: 'A file (checked for viruses)',

@@ -9,6 +9,7 @@ import { EmailService } from '../src/email/email.service';
 import { ProctoringRiskClient } from '../../exam-runtime/src/proctoring-analysis/proctoring-risk.client';
 import { InsightClient } from '../../exam-runtime/src/attempt-insight/insight.client';
 import { asApproved } from './fixtures/approved-question';
+import { consentBody } from './fixtures/consent';
 
 describe('AI Evaluation Insight flow', () => {
   let adminApp: INestApplication;
@@ -152,7 +153,7 @@ describe('AI Evaluation Insight flow', () => {
     const token = inviteResponse.body.created[0].token;
 
     const accessToken = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token }).expect(200)).body.accessToken;
-    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${accessToken}`).send({ consent: true }).expect(201);
+    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${accessToken}`).send({ ...(await consentBody(runtimeHttp, accessToken)) }).expect(201);
     // Answer the single true/false question correctly so the attempt has a non-empty
     // topicBreakdown to assert on — the settlement flow only scores answered questions.
     await request(runtimeHttp)

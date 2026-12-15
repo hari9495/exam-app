@@ -4,8 +4,8 @@ export const CF_ENTITY_TYPES = ['candidate', 'job'] as const;
 /** Every entity a definition may describe; the hiring settings route takes only CF_ENTITY_TYPES. */
 export const CF_ALL_ENTITY_TYPES = ['candidate', 'job', 'employee'] as const;
 export type CustomFieldEntityType = (typeof CF_ALL_ENTITY_TYPES)[number];
-/** Employee fields' data class (P02 §4.4): who reads and edits the values. */
-export const CF_DATA_CLASSES = ['public', 'internal', 'personal', 'confidential'] as const;
+/** Employee fields' data class (P02 §4.4): who reads and edits the values; Special (question 3080) is sealed. */
+export const CF_DATA_CLASSES = ['public', 'internal', 'personal', 'confidential', 'special'] as const;
 export type CustomFieldDataClass = (typeof CF_DATA_CLASSES)[number];
 export const CF_FIELD_TYPES = ['text', 'number', 'date', 'select'] as const;
 

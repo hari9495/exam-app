@@ -54,5 +54,7 @@ export class PolicyJobs implements OnModuleInit, OnModuleDestroy {
   imports: [AuthModule, DocumentsModule, NotificationsModule, AiModule, CryptoModule],
   controllers: [PoliciesAdminController, MyPoliciesController, PolicyWriterController],
   providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, PoliciesService, PolicyJobs, PolicyWriterService],
+  // Copilot part 1: policies.search reads through the same methods as My policies.
+  exports: [PoliciesService],
 })
 export class PoliciesModule {}

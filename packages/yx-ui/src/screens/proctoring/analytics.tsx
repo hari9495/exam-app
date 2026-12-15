@@ -1,7 +1,7 @@
 // Analytics (P09, 11-analytics §6.2): home, role dashboards, dashboard builder, metric explorer, report builder,
 // report library, metric catalogue + calculated metrics, schedules + export log, Ask analytics. ANL-01 … ANL-09.
 import { useMemo, useState, type ReactNode } from 'react';
-import { BarChart3, Download, Info, Lock, Plus, Search, Star } from 'lucide-react';
+import { BarChart3, Download, Lock, Plus, Search, Star } from 'lucide-react';
 import { Button, ButtonGroup } from '../../components/button';
 import { Badge, AiBadge } from '../../components/display';
 import { DataTable } from '../../components/table';
@@ -24,19 +24,17 @@ import { deliveryMode, inheritedSensitivity, suppress, type Sensitivity } from '
 import { EXPORTS, METRICS, MONTHS, REPORTS, SCHEDULES, d, type MetricRow, type ReportRow, type ScheduleRow } from './proctoring-data';
 import { LiveReportLibraryScreen, type LiveReportLibrary } from './report-library-live';
 import { LiveAttritionScreen, type LiveAttrition } from './attrition-live';
+import { LiveMetricExplorer, type LiveMetrics } from './metric-explorer-live';
+import { LiveReportBuilderScreen, type LiveReportBuilder } from './report-builder-live';
 import { LiveReportSchedulesScreen, type LiveReportSchedules } from './report-schedules-live';
+import { LiveMetricCatalogueScreen, type LiveMetricCatalogue } from './metric-catalogue-live';
 
 const DEPTS = ['Engineering', 'Operations', 'Finance', 'People', 'Sales', 'Quality'];
 const SENS_TONE: Record<Sensitivity, 'neutral' | 'warning' | 'danger'> = { Internal: 'neutral', Confidential: 'warning', Special: 'danger' };
 
 /** Scope + freshness chip shown on every widget (YX-MET-05). */
-export function ScopeChip({ scope = 'Kaveri Foods Pvt Ltd · all entities', period = 'FY 2026-27', fresh = 'data as of today 2:00 am' }: { scope?: string; period?: string; fresh?: string }) {
-  return (
-    <span className="yx-anl-scope">
-      <Icon icon={Info} /> {scope} · {period} · {fresh}
-    </span>
-  );
-}
+export { ScopeChip } from './proctoring-shared';
+import { ScopeChip } from './proctoring-shared';
 
 const stat = (id: string, label: string, value: number, extra: Partial<Parameters<typeof StatCard>[0]> = {}): DashboardWidget => ({
   id,
@@ -375,7 +373,8 @@ export function DashboardBuilderScreen({ wizard = true, step = 'chart', share = 
 /* ANL-04 · Metric explorer                                            */
 /* ================================================================== */
 
-export function MetricExplorerScreen(props: { view?: 'trend' | 'breakdown' | 'table'; dimension?: string; suppressed?: boolean; loading?: boolean; /** T2-G 47 (answer 2747): live, for headcount and attrition. */ live?: LiveAttrition }) {
+export function MetricExplorerScreen(props: { view?: 'trend' | 'breakdown' | 'table'; dimension?: string; suppressed?: boolean; loading?: boolean; /** T2-G 47 (answer 2747): live, for headcount and attrition. */ live?: LiveAttrition; /** Report builder part 1: live, every governed metric. */ metrics?: LiveMetrics }) {
+  if (props.metrics) return <LiveMetricExplorer live={props.metrics} />;
   return props.live ? <LiveAttritionScreen live={props.live} /> : <MetricExplorerDesign {...props} />;
 }
 
@@ -460,7 +459,11 @@ const REPORT_COLUMNS = [
   { key: 'rating', label: 'Last rating', locked: true },
 ];
 
-export function ReportBuilderScreen({ grouped = true, chartOn = false, empty = false }: { grouped?: boolean; chartOn?: boolean; empty?: boolean }) {
+export function ReportBuilderScreen(props: { grouped?: boolean; chartOn?: boolean; empty?: boolean } | { live: LiveReportBuilder }) {
+  return 'live' in props ? <LiveReportBuilderScreen live={props.live} /> : <ReportBuilderDesign {...props} />;
+}
+
+function ReportBuilderDesign({ grouped = true, chartOn = false, empty = false }: { grouped?: boolean; chartOn?: boolean; empty?: boolean }) {
   // ANL-05
   const [cols, setCols] = useState(['name', 'dept', 'loc', 'lwd', 'reason']);
   const [chartView, setChart] = useState(chartOn);
@@ -592,23 +595,30 @@ function SampleReportLibrary({ query = '', favouritesOnly = false }: { query?: s
 /* ANL-07 · Metric catalogue + calculated-metric builder               */
 /* ================================================================== */
 
-export function MetricCatalogueScreen({ selected = 'workforce.attrition_rate', builder = false, persona = 'HR' }: { selected?: string; builder?: boolean; persona?: 'HR' | 'Employee' }) {
+export function MetricCatalogueScreen(props: { selected?: string; builder?: boolean; persona?: 'HR' | 'Employee' } | { live: LiveMetricCatalogue }) {
+  // Report builder part 4: the live catalogue and calculated metrics.
+  if ('live' in props) return <LiveMetricCatalogueScreen live={props.live} />;
+  return <SampleMetricCatalogue {...props} />;
+}
+
+function SampleMetricCatalogue({ selected = 'workforce.attrition_rate', builder = false, persona = 'HR' }: { selected?: string; builder?: boolean; persona?: 'HR' | 'Employee' }) {
   // ANL-07
   const [sel, setSel] = useState(selected);
   const m = METRICS.find((x) => x.key === sel)!;
   const inputs: Sensitivity[] = ['Confidential', 'Internal'];
   return (
     <AnlFrame page="Metric catalogue">
-      <PageHeader title="Metric catalogue" description="Governed definitions. Standard metrics can't be changed; your company can add calculated metrics from them." actions={persona === 'HR' ? <Button variant="primary" icon={Plus}>New calculated metric</Button> : undefined} />
+      <PageHeader title="Metric catalogue" description="Governed definitions. Standard metrics are fixed; your company adds calculated ones." actions={persona === 'HR' ? <Button variant="primary" icon={Plus}>New calculated metric</Button> : undefined} />
       <div className="yx-prc-split" data-wide-aside>
         <DataTable
           label="Metrics"
+          cardSummary
           columns={[
             { key: 'name', header: 'Metric', value: (r: MetricRow) => r.name, render: (r) => <span className="yx-prc-row">{r.name} {r.calculated && <Badge tone="info">Calculated</Badge>}</span>, width: 220 },
             { key: 'key', header: 'Key', type: 'id', value: (r: MetricRow) => r.key, width: 220 },
-            { key: 'domain', header: 'Domain', value: (r: MetricRow) => r.domain, groupable: true, width: 130 },
+            { key: 'domain', header: 'Domain', value: (r: MetricRow) => r.domain, groupable: true, optional: true, width: 130 },
             { key: 'sens', header: 'Sensitivity', type: 'status', value: (r: MetricRow) => r.sensitivity, statusTone: (v) => SENS_TONE[v as Sensitivity], width: 120 },
-            { key: 'v', header: 'Version', value: (r: MetricRow) => `v${r.version}`, width: 80 },
+            { key: 'v', header: 'Version', value: (r: MetricRow) => `v${r.version}`, width: 80, optional: true },
           ]}
           rows={METRICS}
           getRowId={(r) => r.key}

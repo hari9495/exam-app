@@ -1349,6 +1349,9 @@ const assessments: SettingsPageDef = {
         { key: 'asmt.navigation', label: 'Navigation', kind: 'radio', value: 'Free, with mark for review', options: ['Free, with mark for review', 'Forward only'], helper: 'Adaptive sections are always forward only.', starter: true, scope: 'Company' },
         { key: 'asmt.attempts_hiring', label: 'Attempts for hiring tests', kind: 'number', value: 1, unit: 'attempts', min: 1, max: 5, starter: true, scope: 'Company', synonyms: ['retake'] },
         { key: 'asmt.result_reuse_months', label: 'An earlier result may be used again for', kind: 'select', value: '6 months', options: ['Never', '3 months', '6 months', '12 months'], helper: 'The same test only. The candidate chooses and agrees; a result under review is never used.', starter: true, scope: 'Company', synonyms: ['reuse', 'retake', 'earlier result'] },
+        // Proctoring part 4 (PRC-21): changing a booked slot.
+        { key: 'asmt.slot_changes', label: 'A candidate may change their slot', kind: 'number', value: 2, unit: 'times', min: 0, max: 3, starter: true, scope: 'Company', synonyms: ['reschedule', 'slot', 'booking'] },
+        { key: 'asmt.slot_change_hours', label: 'Slot changes close before the slot', kind: 'number', value: 24, unit: 'hours', min: 0, max: 72, helper: 'One of 0, 12, 24, 48 or 72 hours.', scope: 'Company', synonyms: ['reschedule', 'slot'] },
         { key: 'asmt.attempts_training', label: 'Attempts for training tests', kind: 'number', value: 3, unit: 'attempts', min: 1, max: 10, starter: true, scope: 'Company' },
         { key: 'asmt.cooldown', label: 'Wait between attempts', kind: 'number', value: 7, unit: 'days', min: 0, max: 90, starter: true, scope: INHERITED },
         { key: 'asmt.exposure_cap', label: 'Show one question to at most', kind: 'percent', value: 30, min: 5, max: 100, unit: '% of candidates', helper: 'Counted over the last 30 days, so questions don’t leak.', starter: true, scope: 'Company', synonyms: ['question leak', 'exposure'] },
@@ -1364,12 +1367,14 @@ const assessments: SettingsPageDef = {
     {
       title: 'Delivery defaults',
       settings: [
+        { key: 'asmt.walkin_auto_list', label: 'List new drive tests on the walk-in page automatically', kind: 'toggle', value: false, helper: 'Off: a test added to a drive is reached only through the drive’s link until it is listed from its row. On: it shows on the public walk-in page straight away.', starter: true, scope: 'Company', synonyms: ['walk-in', 'drive', 'public page', 'listed'] },
         { key: 'asmt.delivery_mode', label: 'Scheduling', kind: 'radio', value: 'Window', options: ['Window', 'Slot booking'], starter: true, scope: 'Company', synonyms: ['slots', 'test window'] },
         { key: 'asmt.reschedules', label: 'Reschedules allowed', kind: 'number', value: 2, unit: 'times', min: 0, max: 5, starter: true, scope: 'Company' },
         { key: 'asmt.reschedule_cutoff', label: 'Reschedule until', kind: 'number', value: 24, unit: 'hours before the slot', min: 1, max: 72, starter: true, scope: INHERITED },
         { key: 'asmt.reminders', label: 'Reminders', kind: 'multiselect', value: ['24 hours before', '1 hour before'], options: ['48 hours before', '24 hours before', '1 hour before'], starter: true, scope: INHERITED },
         { key: 'asmt.no_show_grace', label: 'No-show after', kind: 'number', value: 15, unit: 'minutes', min: 5, max: 60, starter: true, scope: INHERITED },
         { key: 'asmt.offline_minutes', label: 'Keep answering offline for up to', kind: 'number', value: 5, unit: 'minutes', min: 0, max: 30, starter: true, scope: 'Company', overrides: [{ scope: 'Hosur plant trade tests', value: 10 }], synonyms: ['internet drop', 'offline'] },
+        { key: 'asmt.proctor_ratio', label: 'Candidates per proctor in an online slot', kind: 'number', value: 12, unit: 'candidates', min: 5, max: 30, helper: 'The proctor planner shows a slot short of proctors when fewer of your proctors are on shift than this needs.', starter: true, scope: 'Company', synonyms: ['proctor ratio', 'proctors needed'] },
         { key: 'asmt.time_credit_cap', label: 'Automatic time credit cap', kind: 'number', value: 10, unit: 'minutes per attempt', min: 0, max: 30, starter: true, scope: 'Company' },
         { key: 'asmt.device', label: 'Device policy', kind: 'radio', value: 'Desktop only', options: ['Desktop only', 'Any device'], helper: 'Phones and tablets are allowed only for tests without a person watching (unproctored or AI-watched).', starter: true, scope: 'Company' },
         { key: 'asmt.readiness', label: 'Failed readiness checks', kind: 'radio', value: 'Block camera and browser; warn on the rest', options: ['Block camera and browser; warn on the rest', 'Warn on all', 'Block on all'], starter: true, scope: 'Company', synonyms: ['system check'] },
@@ -1380,9 +1385,11 @@ const assessments: SettingsPageDef = {
       settings: [
         { key: 'asmt.proctor_mode', label: 'Default proctoring mode', kind: 'radio', value: 'AI-only', options: ['Open', 'AI-only', 'Record & review', 'Live'], starter: true, scope: 'Company', synonyms: ['proctoring', 'invigilation'] },
         { key: 'asmt.action_matrix', label: 'Action matrix per detection', kind: 'link', linkScreenId: 'PRC-12', linkLabel: 'Edit proctoring actions', helper: 'Off, flag, warn, pause or end, never below the mode’s minimum.' },
+        { key: 'asmt.bypass_who', label: 'Who may excuse a candidate from proctoring', kind: 'segment', value: 'managers', options: ['managers', 'proctors'], optionLabels: { managers: 'People who manage tests', proctors: 'Proctors too' }, helper: 'From the live console, for one candidate, with a reason kept in the audit log. People who manage tests always may.', starter: true, scope: 'Company', synonyms: ['bypass proctoring', 'excuse', 'unblock'] },
         { key: 'asmt.live_ratio', label: 'Live proctor ratio', kind: 'number', value: 12, unit: 'candidates per proctor', min: 8, max: 16, starter: true, scope: 'Company' },
         { key: 'asmt.yx_proctors', label: 'Use YukthiX professional proctors', kind: 'toggle', value: false, availability: 'Professional proctors add-on', scope: 'Company' },
-        { key: 'asmt.id_check', label: 'ID check required for', kind: 'multiselect', value: ['Live', 'Certification tests'], options: ['Live', 'Certification tests', 'Record & review', 'AI-only'], starter: true, scope: 'Company', synonyms: ['id verification', 'face match'] },
+        // Answer 3221: the phone check-in's ID check (a test may choose its own).
+        { key: 'asmt.id_check', label: 'ID check by phone', kind: 'segment', value: 'off', options: ['off', 'person', 'required'], optionLabels: { off: 'No ID check', person: 'Checked by a person', required: 'Required before start' }, helper: 'A test may choose its own. The ID photo is deleted once a person has checked it.', starter: true, scope: 'Company', synonyms: ['id verification', 'phone check-in', 'aadhaar'] },
         { key: 'asmt.room_scan', label: '360° room scan required for', kind: 'multiselect', value: ['Live', 'Certification tests'], options: ['Live', 'Certification tests', 'Record & review'], starter: true, scope: INHERITED },
       ],
     },

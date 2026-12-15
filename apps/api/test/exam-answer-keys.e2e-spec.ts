@@ -6,6 +6,7 @@ import { bootAdminApp, bootRuntimeApp } from './dual-app';
 import { PrismaService, TenantPrismaService } from '@exam-platform/shared';
 import { EmailService } from '../src/email/email.service';
 import { asApproved } from './fixtures/approved-question';
+import { consentBody } from './fixtures/consent';
 
 // Security fix (assessments audit, 13 Nov 2026): answer keys (correct options, model answers, code test cases) go only
 // to people who write tests or questions; an Interview coordinator (candidate view only) reads no test results; the
@@ -76,7 +77,7 @@ describe('Answer keys and test results (security fix)', () => {
     await api('writer', 'post', `/jobs/${job}/entries`).send({ candidateId: cand }).expect(201);
     const inv = (await api('writer', 'post', `/exams/${ids.exam}/invitations`).send({ candidateIds: [cand] }).expect(201)).body.created[0].token;
     const ct = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: inv }).expect(200)).body.accessToken;
-    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${ct}`).send({ consent: true }).expect(201);
+    await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${ct}`).send({ ...(await consentBody(runtimeHttp, ct)) }).expect(201);
     await request(runtimeHttp).post('/api/v1/attempt/answer').set('Authorization', `Bearer ${ct}`).send({ questionId: ids.question, selectedOptionIds: [ids.right] }).expect(201);
     await request(runtimeHttp).post('/api/v1/attempt/submit').set('Authorization', `Bearer ${ct}`).expect(201);
     ids.attempt = (await inOrg((tx) => tx.attempt.findFirstOrThrow({ where: { examId: ids.exam }, select: { id: true } }))).id;

@@ -3,6 +3,14 @@
 import type { RegistryDef } from './time-settings-live';
 
 export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
+  // Report builder part 1 (answer 3074): Settings 2.2, metrics hide groups smaller than this (never below 5).
+  "analytics.min_group": { "label": "Reports: hide groups smaller than (people)", "values": ["5", "6", "7", "8", "9", "10"], "default": "5", "scopes": ["tenant"] },
+  // DSAR part 1 (answers 3164-3173): Settings 2.2 Data requests.
+  "privacy.dsar.enabled": { "label": "Data requests: track requests about personal data", "values": ["off", "on"], "default": "off", "guard": "access.role.manage", "scopes": ["tenant"] },
+  "privacy.dsar.due_days": { "label": "Data requests: days to answer access, correction, erasure and consent requests", "values": ["7", "15", "30"], "default": "30", "scopes": ["tenant"] },
+  "privacy.dsar.grievance_days": { "label": "Data requests: days to answer a grievance", "values": ["7", "15", "30", "60", "90"], "default": "30", "scopes": ["tenant"] },
+  "privacy.dsar.officer_contact": { "label": "Data requests: the privacy officer contact people write to", "values": [], "text": { "maxLength": 300 }, "default": "", "scopes": ["tenant"] },
+  "privacy.dsar.processing_summary": { "label": "Data requests: how we use your data (sent with every access answer)", "values": [], "text": { "maxLength": 2000 }, "default": "", "scopes": ["tenant"] },
   // T2-F 79 (answer 2884): Settings 2.2 Home page, who may personalise their own home.
   "home.personalise_roles": { "label": "Roles that may personalise their own home", "values": ["employee", "manager", "hr", "finance", "recruiter"], "default": "", "multi": true, "labels": { "employee": "Employee", "manager": "Manager", "hr": "HR", "finance": "Finance", "recruiter": "Recruiter" }, "scopes": ["tenant"] },
   // IT assets part 1 (answer 2712): Settings 2.8.
@@ -307,6 +315,7 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "on"
   },
+  "attendance.rollcall_hours": { "label": "Fire roll-call: a check-in with no check-out counts as on site for (hours)", "values": ["8", "12", "16", "24", "36", "48"], "default": "24", "scopes": ["tenant", "location"] },
   "attendance.presence": {
     "label": "Presence-based attendance on work-from-home days",
     "values": [
@@ -433,6 +442,110 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "off"
   },
+  // Answer 3233: the earned-leave law.
+  "attendance.late_penalty_takes": {
+    "label": "The late-mark penalty is taken from",
+    "values": [
+      "leave_first",
+      "pay"
+    ],
+    "labels": {
+      "leave_first": "Leave balance first, then pay",
+      "pay": "Pay only"
+    },
+    "default": "leave_first"
+  },
+  "leave.backdated_days": {
+    "label": "People can apply for leave up to this many days back (more needs HR)",
+    "values": [
+      "7",
+      "15",
+      "30",
+      "45",
+      "60",
+      "90"
+    ],
+    "default": "30"
+  },
+  "leave.joiner_cutoff_day": {
+    "label": "Joiners after this day of the month get no credit for that month",
+    "values": [
+      "off",
+      "10",
+      "15",
+      "20",
+      "25"
+    ],
+    "labels": {
+      "off": "Off: share by days worked"
+    },
+    "default": "off"
+  },
+  "leave.absent_to_leave": {
+    "label": "Absent days at the month lock",
+    "values": [
+      "lop",
+      "leave_first"
+    ],
+    "labels": {
+      "lop": "Stay loss of pay",
+      "leave_first": "Taken from leave balance first, then loss of pay"
+    },
+    "default": "lop"
+  },
+  "leave.deduct_order": {
+    "label": "When leave is taken for absent days or late marks, take it from",
+    "values": [
+      "casual_first",
+      "earned_first"
+    ],
+    "labels": {
+      "casual_first": "Casual leave first, then earned leave",
+      "earned_first": "Earned leave first, then casual leave"
+    },
+    "default": "casual_first"
+  },
+  "leave.approve_from_email": {
+    "label": "Approvers can approve leave from the email (single-use link)",
+    "values": [
+      "on",
+      "off"
+    ],
+    "default": "on"
+  },
+  "leave.bradford": {
+    "label": "Absence score (Bradford) in leave reports and to approvers",
+    "values": [
+      "off",
+      "on"
+    ],
+    "default": "off"
+  },
+  "leave.bradford.warn_at": {
+    "label": "Warn approvers when the absence score reaches",
+    "values": [
+      "125",
+      "250",
+      "400",
+      "650"
+    ],
+    "default": "250"
+  },
+  "leave.bradford.period_days": {
+    "label": "Absence score looks back over",
+    "values": [
+      "90",
+      "180",
+      "365"
+    ],
+    "labels": {
+      "90": "The last 3 months",
+      "180": "The last 6 months",
+      "365": "The last 12 months"
+    },
+    "default": "365"
+  },
+  "leave.earned_law": { "label": "Earned leave follows", "values": ["osh", "factories"], "labels": { "osh": "OSH Code 2020 (180 days worked)", "factories": "Factories Act 1948 (240 days worked, old rule)" }, "default": "osh", "scopes": ["tenant"] },
   "leave.year_end.encash_excess": {
     "label": "At year end, pay out cash-in leave over the carry-forward limit",
     "values": [
@@ -913,6 +1026,18 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
       "20"
     ],
     "default": "8",
+    "guard": "access.role.manage"
+  },
+  "auth.sign_in_history.keep_days": {
+    "label": "Keep sign-in history (ended sessions and the sign-in log) for (days)",
+    "values": [
+      "365",
+      "730",
+      "1095",
+      "1825",
+      "2555"
+    ],
+    "default": "365",
     "guard": "access.role.manage"
   }
 };

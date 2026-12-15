@@ -12,11 +12,29 @@ const meOf = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'people'
 const ME6 = ['Profile', 'Documents & letters', 'Change requests', 'Declarations', 'Privacy', 'My exit'];
 
 describe('buildNav: areas', () => {
+  it('3086: People › More lists the objects the person may open (from the server); none without any, never in a support session', () => {
+    const objects = [{ key: 'van', label: 'Van', pluralLabel: 'Vans' }, { key: 'uniform_issue', label: 'Uniform issue', pluralLabel: 'Uniform issues' }];
+    const recs = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'people')?.sections.find((s) => s.label === 'More')?.items.filter((l) => l.id.startsWith('object-'));
+    expect(recs(nav([], { objects }))).toEqual([expect.objectContaining({ label: 'Vans', href: '/yx/objects/van' }), expect.objectContaining({ label: 'Uniform issues', href: '/yx/objects/uniform_issue' })]);
+    expect(recs(nav([], { objects: [] }))).toBeUndefined();
+    expect(recs(nav([]))).toBeUndefined();
+    expect(recs(nav([], { objects, support: true }))).toBeUndefined();
+    expect(recs(nav(['lifecycle.exit.manage'], { objects }))).toHaveLength(2); // beside HR's other More pages
+  });
+
   it('item 106: Field access beside Roles & access for access.role.manage, never in a support session or without the key', () => {
     const link = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'settings')?.sections.flatMap((x) => x.items).find((l) => l.id === 'field-access');
     expect(link(nav(['access.role.manage']))).toMatchObject({ label: 'Field access', href: '/yx/settings/field-access' });
     expect(link(nav(['org.settings.manage']))).toBeUndefined();
     expect(link(nav(['access.role.manage'], { support: true }))).toBeUndefined();
+  });
+
+  it('DSAR part 3: Data requests for the handler and for the second person (approve key); never without either or in a support session', () => {
+    const link = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'settings')?.sections.flatMap((x) => x.items).find((l) => l.id === 'data-requests');
+    expect(link(nav(['privacy.request.handle']))).toMatchObject({ label: 'Data requests', href: '/yx/settings/data-requests' });
+    expect(link(nav(['privacy.request.approve']))).toMatchObject({ label: 'Data requests' });
+    expect(link(nav(['org.settings.manage']))).toBeUndefined();
+    expect(link(nav(['privacy.request.approve'], { support: true }))).toBeUndefined();
   });
 
   it('PLT-51: Feature requests (one’s own, to YukthiX) for everyone signed in, never in a support session', () => {
@@ -84,13 +102,13 @@ describe('buildNav: areas', () => {
   // Answer 2159 (AS-3): Tests next to the Question bank; Invitations & drives for the people who invite candidates.
   it('Hire › Assessments: Tests for test writers, Invitations & drives for inviters', () => {
     const assess = (n: ReturnType<typeof buildNav>) => n.find((a) => a.id === 'hire')?.sections.find((s) => s.label === 'Assessments')?.items.map((l) => l.label) ?? [];
-    expect(assess(nav(['asmt.bank.manage', 'asmt.test.manage'], { assessments: true }))).toEqual(['Question bank', 'Tests', 'Question review', 'Item analysis', 'Fairness']);
+    expect(assess(nav(['asmt.bank.manage', 'asmt.test.manage'], { assessments: true }))).toEqual(['Question bank', 'Tests', 'Question review', 'Item analysis', 'Slot calendar', 'Test centres', 'Proctor planner', 'Fairness']);
     // AS-5: test owners also review integrity and appeals; a proctor or evaluator sees only those.
-    expect(assess(nav(['exam:manage'], { assessments: true }))).toEqual(['Tests', 'Integrity review', 'Appeals', 'Integrity reports', 'Marking', 'Fairness']);
+    expect(assess(nav(['exam:manage'], { assessments: true }))).toEqual(['Tests', 'Slot calendar', 'Test centres', 'Proctor planner', 'Integrity review', 'Appeals', 'Integrity reports', 'Marking', 'Fairness', 'ID review']);
     // AS-6: an evaluator marks; a results reader sees fairness only.
     expect(assess(nav(['asmt.evaluate'], { assessments: true }))).toEqual(['Integrity review', 'Appeals', 'Integrity reports', 'Marking']);
     expect(assess(nav(['asmt.results.view'], { assessments: true }))).toEqual(['Fairness']);
-    expect(assess(nav(['asmt.proctor'], { assessments: true }))).toEqual(['Integrity review', 'Appeals', 'Integrity reports']);
+    expect(assess(nav(['asmt.proctor'], { assessments: true }))).toEqual(['Proctor planner', 'Integrity review', 'Appeals', 'Integrity reports', 'ID review']);
     expect(assess(nav(['asmt.evaluate'], { assessments: false }))).toEqual([]);
     expect(assess(nav(['ats.candidate.manage'], { assessments: true }))).toEqual(['Invitations & drives']);
     expect(assess(nav(['candidate:manage'], { assessments: true }))).toEqual(['Invitations & drives']);
@@ -115,9 +133,23 @@ describe('buildNav: scorecard templates (answer 345)', () => {
 });
 
 describe('buildNav: G4 report library and company documents', () => {
+  it('Report builder (ANL-05) for the build key with a metric key, never in a support session; shared reports open from the library', () => {
+    expect(labels(nav(['people.analytics.view', 'analytics.reports.build']), 'analytics')).toEqual(['Metric explorer', 'Report builder', 'Metric catalogue', 'Report library']);
+    expect(labels(nav(['attendance.view']), 'analytics')).toEqual(['Metric explorer', 'Metric catalogue', 'Report library', 'Schedules and exports']);
+    expect(labels(nav(['people.analytics.view']), 'analytics')).toEqual(['Metric explorer', 'Metric catalogue', 'Report library']);
+    expect(areas(nav(['analytics.reports.build']))).not.toContain('analytics');
+    // Part 5: a custom object's view key opens the builder and the library for that object's figures (not the explorer).
+    const assets = { objects: [{ key: 'asset', label: 'Asset', pluralLabel: 'Assets' }] };
+    expect(labels(nav(['obj.asset.view', 'analytics.reports.build'], assets), 'analytics')).toEqual(['Report builder', 'Report library']);
+    expect(areas(nav(['analytics.reports.build'], assets))).not.toContain('analytics');
+    expect(areas(nav(['people.analytics.view', 'analytics.reports.build'], { support: true }))).not.toContain('analytics');
+  });
+
   it('Report library for a report key or a manager, never a plain employee or a support session; Company documents for everyone with a job or the key', () => {
     expect(areas(nav([], { employee: true }))).not.toContain('analytics');
-    expect(labels(nav(['expense.report.view']), 'analytics')).toEqual(['Report library', 'Schedules and exports']);
+    // Report builder part 5: the expense report key opens expense metrics too.
+    expect(labels(nav(['expense.report.view']), 'analytics')).toEqual(['Metric explorer', 'Metric catalogue', 'Report library', 'Schedules and exports']);
+    expect(labels(nav(['statutory.filing.view']), 'analytics')).toEqual(['Report library', 'Schedules and exports']);
     expect(labels(nav([], { employee: true, manager: true }), 'analytics')).toEqual(['Report library']);
     expect(labels(nav(['exports.log.view']), 'analytics')).toEqual(['Schedules and exports']);
     expect(areas(nav(['expense.report.view'], { support: true }))).not.toContain('analytics');
@@ -353,7 +385,7 @@ describe('buildNav: Settings', () => {
   });
 
   it('the settings admin gets the S-7 pages (no retired Company rules), Countries and Translations; set-up pages follow their keys', () => {
-    expect(labels(nav(['org.settings.manage']), 'settings')).toEqual(['All settings', 'Set-up hub', 'Modules', 'Legal entities', 'Locations', 'Structure', 'Countries', 'Translations', 'Company & branding', 'Employee records', 'Set-up hub settings', 'Rules & automations', 'Document types', 'Notifications', 'Policies', 'Help and tips', 'Expense settings', 'Performance settings', 'Assessment settings', 'Custom fields', 'Request types', 'Custom objects', 'Approvals', 'Access requests', 'Directory & privacy', 'Security rules', 'Onboarding & probation', 'Job changes & transfers', 'Exit & lifecycle policies', 'Assets', 'Employee relations & cases', 'Audit & data retention', 'Approval policies', 'Approval limits', 'Automations', 'Run log', 'Workflows', 'Jobs & errors', 'Lookup tables', 'Validation rules', 'Recycle bin', 'Attendance modes', 'Check-in & devices', 'Shifts & patterns', 'Weekly offs', 'Late & regularisation', 'Leave types', 'Holiday calendars', 'Leave year', 'Projects & timesheets', 'Visitors', 'Payroll policies', 'Payslip settings', 'Tax', 'Bonus & loan rules', 'Accounting & costing', 'Contract labour', 'Benefits & FBP', 'Hiring', 'Staffing desk']);
+    expect(labels(nav(['org.settings.manage']), 'settings')).toEqual(['All settings', 'Set-up hub', 'Modules', 'Legal entities', 'Locations', 'Structure', 'Countries', 'Translations', 'Company & branding', 'Employee records', 'Set-up hub settings', 'Rules & automations', 'Document types', 'Notifications', 'Policies', 'Help and tips', 'Expense settings', 'Performance settings', 'Assessment settings', 'Custom fields', 'Request types', 'Custom objects', 'Packages & promotion', 'Approvals', 'Access requests', 'Directory & privacy', 'Security rules', 'Onboarding & probation', 'Job changes & transfers', 'Exit & lifecycle policies', 'Assets', 'Employee relations & cases', 'Audit & data retention', 'Approval policies', 'Approval limits', 'Automations', 'Run log', 'Workflows', 'Jobs & errors', 'Lookup tables', 'Validation rules', 'Recycle bin', 'Attendance modes', 'Check-in & devices', 'Shifts & patterns', 'Weekly offs', 'Late & regularisation', 'Leave types', 'Holiday calendars', 'Leave year', 'Projects & timesheets', 'Visitors', 'Payroll policies', 'Payslip settings', 'Tax', 'Bonus & loan rules', 'Accounting & costing', 'Contract labour', 'Benefits & FBP', 'Hiring', 'Staffing desk']);
     // Settings 6.1 Hiring: recruiting, hiring admins and HR read it (the API decides who changes it).
     expect(labels(nav(['ats.settings.manage']), 'settings')).toEqual(['All settings', 'Hiring']);
     // AS-2 (Settings 6.5): a test owner with only the assessments settings key gets that page and nothing else.
@@ -791,6 +823,10 @@ describe('Platform tools group 3: the rules pages in Settings', () => {
     expect(link(nav(['org.settings.manage']), 'custom-objects')?.href).toBe('/yx/settings/objects');
     expect(link(nav(['employee.change.manage']), 'custom-objects')).toBeUndefined();
     expect(link(nav(['org.settings.manage'], { support: true }), 'custom-objects')).toBeUndefined();
+    // Part 6: Packages & promotion, the same key, never in a support session.
+    expect(link(nav(['org.settings.manage']), 'object-packages')?.href).toBe('/yx/settings/objects/packages');
+    expect(link(nav(['employee.change.manage']), 'object-packages')).toBeUndefined();
+    expect(link(nav(['org.settings.manage'], { support: true }), 'object-packages')).toBeUndefined();
     // Group 3 part 2: lookup tables and validation rules, the same key.
     expect(link(nav(['org.settings.manage']), 'lookup-tables')?.href).toBe('/yx/settings/lookup-tables');
     expect(activeLink(nav(['org.settings.manage']), '/yx/settings/lookup-tables/abc')?.link.label).toBe('Lookup tables');

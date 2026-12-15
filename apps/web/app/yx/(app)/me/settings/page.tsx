@@ -44,7 +44,7 @@ export default function YxPhoneSettingsPage() {
         state: prefs.isLoading || sessions.isLoading ? 'loading' : prefs.isError ? 'error' : 'ready',
         onRetry: () => void Promise.all([prefs.refetch(), sessions.refetch()]),
         ...(lang && lang.choices.length > 1 ? { language: { value: lang.language, choices: lang.choices.map((l) => ({ value: l, label: LANGUAGE_LABEL[l] })), onChange: async (v) => void (await writeGlobal('PUT', '/me/language', { language: v as Language })) } } : {}),
-        types: (prefs.data ?? []).map((p) => ({ type: p.type, label: p.label, email: p.emailEnabled, ...(app ? { app: Boolean(p.pushEnabled) } : {}) })),
+        types: (prefs.data ?? []).map((p) => ({ type: p.type, label: p.label, email: p.emailEnabled, ...(app ? { app: Boolean(p.pushEnabled) } : {}), ...(p.mandatory ? { locked: true } : {}) })),
         onToggle: (type, channel, value) => patch('/notifications/preferences', channel === 'app' ? { type, pushEnabled: value } : { type, emailEnabled: value }),
         ...(app && push.data ? { quietHours: { text: `${push.data.quietFrom} – ${push.data.quietTo}`, href: '/yx/me/notifications' } } : {}),
         devices: (sessions.data ?? []).map((s) => ({ id: s.id, title: deviceLabel(s.userAgent), sub: `Last used ${formatDate(new Date(s.lastSeenAt))}`, current: Boolean(s.current) })),

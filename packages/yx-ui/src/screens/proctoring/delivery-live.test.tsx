@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { CampusKitScreen, CoordinatorPortalScreen, InvitationsScreen } from './delivery';
+import { DrivePlan } from './drive-plan-live';
 import { CandidatePortalHomeScreen, ResultReuseScreen } from './candidate';
-import { LIVE_INVITATIONS, MY_TESTS, liveCampus, liveCoordinator, liveInvitations, livePortal, liveReuse } from './delivery-live-samples';
+import { LIVE_INVITATIONS, MY_TESTS, liveCampus, liveCoordinator, liveInvitations, livePlan, livePortal, liveReuse } from './delivery-live-samples';
 
 // AS-3 (answers 2001, 2013): the designed invitations page, the candidate's tests and the result-reuse choice, live.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
@@ -306,6 +307,88 @@ describe('PRC-29 import institutions (live, answer 2241)', () => {
   });
 });
 
+describe('PRC-07 extra time and upload-and-invite (answer 3218, W-022e)', () => {
+  const csv = () => new File([['Email,First Name,Last Name', 'anita@x.test,Anita,Das', ''].join(String.fromCharCode(10))], 'list.csv', { type: 'text/csv' });
+  const fileInput = () => document.querySelector('input[type="file"]') as HTMLInputElement;
+  const openUpload = async () => {
+    await ue.click(screen.getAllByRole('button', { name: 'Invite candidates' })[0]!);
+    await ue.click(screen.getByRole('radio', { name: 'Upload a list' }));
+  };
+
+  it('sets extra time on an invitation not yet started, after checking the range', async () => {
+    const onExtraTime = vi.fn().mockResolvedValue(undefined);
+    wrap(<InvitationsScreen live={liveInvitations({ onExtraTime })} />);
+    await ue.click(within(screen.getByRole('table', { name: 'Invitations' })).getByText('Arjun Nair'));
+    const field = screen.getByRole('textbox', { name: /Extra time/ });
+    await ue.clear(field);
+    await ue.type(field, '400');
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getAllByText('Enter a value between 0 and 300').length).toBeGreaterThan(0);
+    expect(onExtraTime).not.toHaveBeenCalled();
+    await ue.clear(field);
+    await ue.type(field, '50');
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onExtraTime).toHaveBeenCalledWith('i1', 50);
+    expect((await screen.findAllByText('Extra time saved')).length).toBeGreaterThan(0);
+  });
+
+  it('negative: once started the extra time is only shown; without the right there is no field; a refusal is shown', async () => {
+    const onExtraTime = vi.fn().mockRejectedValue(new Error('The candidate has already started; extra time can no longer change.'));
+    const { unmount } = wrap(<InvitationsScreen live={liveInvitations({ onExtraTime })} />);
+    await ue.click(within(screen.getByRole('table', { name: 'Invitations' })).getByText('Divya Menon'));
+    expect(screen.queryByRole('textbox', { name: /Extra time/ })).toBeNull();
+    expect(screen.getByText('25 %')).toBeInTheDocument();
+    unmount();
+    const u2 = wrap(<InvitationsScreen live={liveInvitations()} />);
+    await ue.click(within(screen.getByRole('table', { name: 'Invitations' })).getByText('Arjun Nair'));
+    expect(screen.queryByRole('textbox', { name: /Extra time/ })).toBeNull();
+    u2.unmount();
+    wrap(<InvitationsScreen live={liveInvitations({ onExtraTime })} />);
+    await ue.click(within(screen.getByRole('table', { name: 'Invitations' })).getByText('Arjun Nair'));
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/already started/)).toBeInTheDocument();
+    expect(screen.queryByText('Extra time saved')).toBeNull();
+  });
+
+  it('uploads a list and invites; what was skipped or not read stays on screen; the template downloads', async () => {
+    const onUploadInvite = vi.fn().mockResolvedValue({ created: 2, skipped: [{ email: 'ravi@x.test', reason: 'Already has an open invitation' }], errors: [{ row: 4, message: 'Missing last name' }] });
+    const onTemplate = vi.fn().mockResolvedValue(undefined);
+    wrap(<InvitationsScreen live={liveInvitations({ onUploadInvite, onTemplate })} />);
+    await openUpload();
+    await ue.click(screen.getByRole('button', { name: 'Download the template' }));
+    expect(onTemplate).toHaveBeenCalledTimes(1);
+    await ue.click(screen.getByRole('combobox', { name: 'Test' }));
+    await ue.click(screen.getByRole('option', { name: 'Campus aptitude 2026' }));
+    await ue.upload(fileInput(), csv());
+    await ue.click(screen.getByRole('button', { name: 'Upload and invite' }));
+    expect(onUploadInvite).toHaveBeenCalledWith('e2', expect.any(File));
+    expect((await screen.findAllByText('2 invited; 1 skipped; 1 row not read')).length).toBeGreaterThan(0);
+    const list = screen.getByRole('list', { name: 'Not invited' });
+    expect(within(list).getByText('Person 4 on the list: Missing last name')).toBeInTheDocument();
+    expect(within(list).getByText('ravi@x.test: Already has an open invitation')).toBeInTheDocument();
+  });
+
+  it('negative: no test or no file sends nothing; a refused file is shown; without the right there is no upload choice', async () => {
+    const onUploadInvite = vi.fn().mockRejectedValue(new Error('Only .csv and .xlsx files are accepted.'));
+    const { unmount } = wrap(<InvitationsScreen live={liveInvitations({ onUploadInvite })} />);
+    await openUpload();
+    await ue.click(screen.getByRole('button', { name: 'Upload and invite' }));
+    expect(screen.getByText('Choose a test.')).toBeInTheDocument();
+    expect(screen.getByText('Choose a CSV or Excel file.')).toBeInTheDocument();
+    expect(onUploadInvite).not.toHaveBeenCalled();
+    await ue.click(screen.getByRole('combobox', { name: 'Test' }));
+    await ue.click(screen.getByRole('option', { name: 'Campus aptitude 2026' }));
+    await ue.upload(fileInput(), csv());
+    await ue.click(screen.getByRole('button', { name: 'Upload and invite' }));
+    expect(await screen.findByText('Only .csv and .xlsx files are accepted.')).toBeInTheDocument();
+    unmount();
+    wrap(<InvitationsScreen live={liveInvitations()} />);
+    await ue.click(screen.getAllByRole('button', { name: 'Invite candidates' })[0]!);
+    expect(screen.queryByRole('radio', { name: 'Upload a list' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Candidates' })).toBeInTheDocument();
+  });
+});
+
 describe('PRC-29 college coordinator (live)', () => {
   it('shows their college only, with counts, and no results before the drive closes', () => {
     wrap(<CoordinatorPortalScreen live={liveCoordinator()} />);
@@ -321,5 +404,102 @@ describe('PRC-29 college coordinator (live)', () => {
     unmount();
     wrap(<CoordinatorPortalScreen live={{ state: 'expired', view: null, onCopyLink: () => Promise.resolve() }} />);
     expect(screen.getByText('This link has expired or was replaced.')).toBeInTheDocument();
+  });
+});
+
+describe('W-022a drive plan: tests and sessions of a drive', () => {
+  it('adds a test (negative: nothing chosen, nothing sent) and lists it on the public page', async () => {
+    const onAddTest = vi.fn().mockResolvedValue(undefined);
+    const onListTest = vi.fn().mockResolvedValue(undefined);
+    wrap(<DrivePlan plan={livePlan({ onAddTest, onListTest })} />);
+    await ue.click(screen.getByRole('button', { name: 'Add a test' }));
+    const add = screen.getByRole('dialog', { name: 'Add a test to this drive' });
+    await ue.click(within(add).getByRole('button', { name: 'Add test' }));
+    expect(within(add).getByText('Choose a test.')).toBeInTheDocument();
+    expect(onAddTest).not.toHaveBeenCalled();
+    await ue.click(within(add).getByRole('combobox'));
+    await ue.click(screen.getByRole('option', { name: 'Packing line basics' }));
+    await ue.click(within(add).getByRole('button', { name: 'Add test' }));
+    expect(onAddTest).toHaveBeenCalledWith('t2');
+    await ue.click(screen.getByRole('button', { name: /More actions for Campus aptitude 2026/ }));
+    await ue.click(screen.getByRole('menuitem', { name: 'Take off the public walk-in page' }));
+    expect(onListTest).toHaveBeenCalledWith('t1', false);
+  });
+
+  it('chooses the opening tab once the drive has loaded, not while loading (CI 48288455010)', () => {
+    const loaded = liveCampus({ plan: livePlan() });
+    const loading = { ...loaded, state: 'loading' as const, drive: { ...loaded.drive, tests: [] }, registrants: [], plan: livePlan({ tests: [] }) };
+    const { rerender } = wrap(<CampusKitScreen live={loading} />);
+    expect(screen.getByRole('tab', { name: /Tests and sessions/ })).toHaveAttribute('aria-selected', 'true');
+    rerender(<ToastProvider><CampusKitScreen live={loaded} /></ToastProvider>);
+    expect(screen.getByRole('tab', { name: /Registrants/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('negative: a tab the person picked while loading is kept once the drive has loaded', async () => {
+    const loaded = liveCampus({ plan: livePlan() });
+    const loading = { ...loaded, state: 'loading' as const, drive: { ...loaded.drive, tests: [] }, registrants: [], plan: livePlan({ tests: [] }) };
+    const { rerender } = wrap(<CampusKitScreen live={loading} />);
+    await ue.click(screen.getByRole('tab', { name: /Institutions/ }));
+    rerender(<ToastProvider><CampusKitScreen live={loaded} /></ToastProvider>);
+    expect(screen.getByRole('tab', { name: /Institutions/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('opens the live board and results of a test', async () => {
+    const onOpenLive = vi.fn();
+    const onOpenResults = vi.fn();
+    wrap(<DrivePlan plan={livePlan({ onOpenLive, onOpenResults })} />);
+    await ue.click(screen.getByRole('button', { name: 'Live board' }));
+    await ue.click(screen.getByRole('button', { name: 'Results' }));
+    expect(onOpenLive).toHaveBeenCalledWith('t1');
+    expect(onOpenResults).toHaveBeenCalledWith('t1');
+  });
+
+  it('negative: a session without a name or day is not created; the roster of a session opens', async () => {
+    const onCreateSession = vi.fn().mockResolvedValue(undefined);
+    wrap(<DrivePlan plan={livePlan({ onCreateSession })} />);
+    await ue.click(screen.getByRole('button', { name: 'New session' }));
+    const dialog = screen.getByRole('dialog', { name: 'New session' });
+    await ue.click(within(dialog).getByRole('button', { name: 'Create session' }));
+    expect(within(dialog).getByText('Name the session.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Choose the day.')).toBeInTheDocument();
+    expect(onCreateSession).not.toHaveBeenCalled();
+    await ue.keyboard('{Escape}');
+    await ue.click(screen.getByText('Chennai morning'));
+    expect(await screen.findByText('Arjun Nair')).toBeInTheDocument();
+  });
+
+  it('a new drive with no tests and no sessions says what to do next', () => {
+    wrap(<DrivePlan plan={livePlan({ tests: [], sessions: [] })} />);
+    expect(screen.getByText('No test in this drive yet.')).toBeInTheDocument();
+    expect(screen.getByText('No sessions yet.')).toBeInTheDocument();
+  });
+});
+
+describe('leftover (c): which tab a drive opens on', () => {
+  it('a drive with tests but no registrants opens on Tests and sessions', () => {
+    wrap(<CampusKitScreen live={liveCampus({ plan: livePlan(), registrants: [] })} />);
+    expect(screen.getByRole('tab', { name: /Tests and sessions/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('negative: a drive with registrants keeps opening on Registrants', () => {
+    wrap(<CampusKitScreen live={liveCampus({ plan: livePlan() })} />);
+    expect(screen.getByRole('tab', { name: /Registrants/ })).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
+describe('Invitations and drives fit the laptop (FillPage, walk-through 9 Dec 2026)', () => {
+  it('the tabs are the Fill body, with the header and tab list in the Fill page', () => {
+    wrap(<InvitationsScreen live={liveInvitations()} />);
+    const tabs = screen.getByRole('tablist', { name: 'Delivery' }).parentElement!;
+    expect(tabs).toHaveClass('yx-fill__body');
+    expect(tabs.parentElement).toHaveClass('yx-fill');
+    expect(screen.getByRole('heading', { name: 'Invitations and drives' }).closest('.yx-fill')).toBe(tabs.parentElement);
+  });
+
+  it('negative: the invite drawer opens outside the scrolling tabs', async () => {
+    wrap(<InvitationsScreen live={liveInvitations()} />);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Invite candidates' })[0]!);
+    const drawer = await screen.findByRole('dialog', { name: 'Invite candidates' });
+    expect(drawer.closest('.yx-fill__body')).toBeNull();
   });
 });

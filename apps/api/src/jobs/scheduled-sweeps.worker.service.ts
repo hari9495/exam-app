@@ -1,5 +1,6 @@
 import { EmployeeImportDraftsService } from '../people/employee-import-drafts.service';
 import { ErasureService } from '../people/erasure.service';
+import { DataRequestsService } from '../people/data-requests.service';
 import { LearningAssignService } from '../learning/learning-assign.service';
 import { SpeakupService } from '../speakup/speakup.service';
 import { CompanyDocsService } from '../library/company-docs.service';
@@ -18,6 +19,7 @@ import { SystemEventsRetentionService } from '../system-events/system-events-ret
 import { RecycleBinRetentionService } from '../recycle-bin/recycle-bin-retention.service';
 import { ApiUsageRetentionService } from '../api-usage/api-usage-retention.service';
 import { FaceRetentionService } from '../face-enrolment/face-retention.service';
+import { PhoneCheckinPhotosService } from '../face-enrolment/phone-checkin-photos.service';
 import { ProctoringRetentionService } from '../proctoring-retention/proctoring-retention.service';
 import { DripService } from '../drip/drip.service';
 import { EmployeeHistoryService } from '../employee-history/employee-history.service';
@@ -36,6 +38,8 @@ import { InternalApplicationsService } from '../internal-applications/internal-a
 import { ScheduledExportService } from '../account/scheduled-export.service';
 import { NotFoundRetentionService } from '../help/not-found-retention.service';
 import { AssistantService } from '../help/assistant/assistant.service';
+import { CopilotService } from '../copilot/copilot.service';
+import { SignInHistoryRetentionService } from '../auth/sign-in-history-retention.service';
 import { IncidentsService } from '../platform/incidents.service';
 import { CsFollowupService } from '../platform/cs-followup.service';
 import { StaffRolesService } from '../platform/staff-roles.service';
@@ -46,6 +50,8 @@ import { QuestionReviewNudgesService } from '../questions/bank/review-nudges.ser
 import { SettingChangeNoticesService } from '../org-structure/setting-change-notices.service';
 
 import { ProjectsService } from '../projects/projects.service';
+import { CustomObjectsService } from '../custom-objects/custom-objects.service';
+import { ReportSnapshotsService } from '../metrics/snapshots';
 import { ProjectCostService } from '../projects/project-cost.service';
 
 function msg(e: unknown): string {
@@ -107,6 +113,12 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
     internalApplications: InternalApplicationsService,
     scheduledExports: ScheduledExportService,
     userGroups: UserGroupsService,
+    customObjects: CustomObjectsService,
+    copilot: CopilotService,
+    reportSnapshots: ReportSnapshotsService,
+    signInHistory: SignInHistoryRetentionService,
+    dataRequests: DataRequestsService,
+    phoneCheckins: PhoneCheckinPhotosService,
   ) {
     // Keys MUST match SWEEP_SCHEDULE ids.
     this.handlers = {
@@ -121,6 +133,7 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
       'recycle-bin-retention': () => recycleBinRetention.prune(),
       'api-usage-retention': () => apiUsageRetention.prune(),
       'face-retention': () => faceRetention.prune(),
+      'phone-checkins': () => phoneCheckins.sweep(),
       // AS-5 part 3 (PRC-28): candidates' erasure requests first, then the retention sweep.
       'proctoring-retention': async () => (await proctoringRetention.eraseRequested()) + (await proctoringRetention.prune()) + (await proctoringRetention.pruneAccommodation()),
       'drip-steps': () => drip.sweep(),
@@ -176,6 +189,19 @@ export class ScheduledSweepsWorkerService implements OnModuleInit, OnModuleDestr
       'scheduled-company-exports': () => scheduledExports.sweep(),
       // T2-G 42 (answer 2745): rule groups' members worked out again every night.
       'rule-groups': () => userGroups.sweep(),
+      // Custom objects part 2 review: files no record holds, a day after upload.
+      'custom-object-files': () => customObjects.purgeOrphanFiles(),
+      // Custom objects part 5: retention, removed fields' values after 30 days, deleted records after 30 days; and the jobs.
+      'custom-object-records': () => customObjects.sweepRecords(),
+      'custom-object-jobs': () => customObjects.runJobs(),
+      // Copilot part 1 (answer 3094): conversations past the company's copilot.keep_days go.
+      'copilot-retention': () => copilot.sweep(),
+      // Report builder part 6.
+      'report-snapshots': () => reportSnapshots.nightly(),
+      // W-013 F-2.
+      'sign-in-history-retention': () => signInHistory.prune(),
+      // DSAR part 4.
+      'privacy-dsar-overdue': () => dataRequests.overdueSweep(),
     };
     this.worker = logBullErrors(new Worker(SCHEDULED_SWEEPS_QUEUE_NAME, (job) => this.dispatch(job), bullOpts(this.connection)), SCHEDULED_SWEEPS_QUEUE_NAME);
     this.worker.on('failed', (job, err) => this.logger.error(`Sweep "${job?.name}" failed: ${msg(err)}`));

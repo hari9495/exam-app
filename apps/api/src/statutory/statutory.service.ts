@@ -109,6 +109,7 @@ export class StatutoryRulesService {
         lawVersion: r.lawVersion,
         transitional: r.transitional,
         verify: r.verify,
+        lastCheckedOn: r.lastCheckedOn ? iso(r.lastCheckedOn) : null,
         draftedBy: r.draftedBy,
         draftedByName: r.draftedBy ? (names.get(r.draftedBy) ?? 'Former staff') : 'YukthiX',
         reviewedBy: r.reviewedBy,

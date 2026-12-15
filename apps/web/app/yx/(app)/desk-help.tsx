@@ -1,13 +1,14 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
+import { useEffect } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { HelpDrawer, ToursPanel, WhatsNewDrawer, WhatsNewSheet, type KbSuggestion, type MyTicketRow, type PublicBanner, type RaiseDesk } from '@yukthix/ui/desk';
 import { apiFetch } from '../../../lib/api-client';
 import { useAuth } from '../../../lib/auth-context';
 import { useDesk, useDeskWrite } from '../../../lib/yx-desk';
 import { useWhatsNew } from '../../../lib/yx-whats-new';
 import { useToursPanel } from '../../../lib/yx-tours';
-import { useAskYukthix } from '../../../lib/yx-ask-yukthix';
+import { useAskYukthixTab, useAskYukthixWindow } from '../../../lib/yx-copilot';
 import { usePhone } from '../../../lib/yx-phone';
 
 // In-app Help (US-B-100, Help and onboarding H-1), opened from Help in the top bar on every page: known issues, This page
@@ -26,17 +27,30 @@ export function DeskHelp({ open, onOpenChange }: { open: boolean; onOpenChange: 
   const pageHelp = page.isError ? { state: 'error' as const, articles: [] } : !page.data ? (page.isLoading ? { state: 'loading' as const, articles: [] } : null) : page.data.on ? { state: 'ready' as const, articles: page.data.articles } : null;
   const tours = useToursPanel(); // Help H-5 (answer 944): the Tours tab (none while the company has tours off)
   const news = useWhatsNew(open); // Help H-4 (answer 943): the What's new tab shows only when there are entries
-  const assistant = useAskYukthix(open); // Ask YukthiX (answers 2101 to 2108); left out for staff and while acting
   const phone = usePhone();
+  // Ask YukthiX (founder 8 Dec 2026: one bot): the floating window on desk widths; the drawer's tab opens it, or holds the
+  // chat under 768px. Left out for staff and while acting.
+  const ask = useAskYukthixWindow(phone);
+  const assistant = useAskYukthixTab(open, phone, () => (onOpenChange(false), ask.open()));
+  // Part 3: a chat app's card links here with ?ask=1 (it decides nothing): Ask YukthiX opens on its prepared card.
+  const fromChat = useSearchParams()?.get('ask') === '1';
+  const openAsk = ask.open;
+  useEffect(() => {
+    if (!fromChat || phone === null) return;
+    // The phone's chat is the drawer's tab; at desk widths the window, once the API says it is on.
+    if (phone) onOpenChange(true);
+    else if (ask.on) openAsk();
+  }, [fromChat, phone, ask.on]); // eslint-disable-line react-hooks/exhaustive-deps -- once per arrival from a chat link
   const write = useDeskWrite();
   const { accessToken } = useAuth();
   // The API takes letters, digits, - . / _ and spaces, up to 100.
   const screen = (pathname ?? '').replace(/[^A-Za-z0-9\-./_ ]/g, '').slice(0, 100);
   return (
     <>
+      {ask.window}
       {open && (
         <HelpDrawer
-          key={`${desks.data ? 'ready' : 'loading'}-${page.data ? 'page' : 'no-page'}`}
+          key={`${desks.data ? 'ready' : 'loading'}-${page.data ? 'page' : 'no-page'}${fromChat && assistant ? '-ask' : ''}`}
           open
           onOpenChange={onOpenChange}
           desks={desks.data ?? []}
@@ -48,6 +62,7 @@ export function DeskHelp({ open, onOpenChange }: { open: boolean; onOpenChange: 
           onSuggest={(q) => apiFetch(`/desk/my/kb/suggest?q=${encodeURIComponent(q)}&from=drawer`, {}, accessToken ?? undefined) as Promise<KbSuggestion[]>}
           articleHref={(a) => a.href ?? `/yx/desk/help?article=${a.number}`}
           pageHelp={pageHelp}
+          defaultTab={fromChat && assistant ? 'assistant' : undefined}
           assistant={assistant ?? undefined}
           whatsNew={news?.entries.length ? phone ? <WhatsNewSheet live={news} /> : <WhatsNewDrawer live={news} /> : undefined}
           tours={tours ? <ToursPanel live={{ ...tours, onStart: (id, step) => (onOpenChange(false), tours.onStart(id, step)) }} /> : undefined}

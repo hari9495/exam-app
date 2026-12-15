@@ -1,15 +1,18 @@
 import { Test } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { validate } from 'class-validator';
 import { BlobServiceClient, ContainerClient, StorageSharedKeyCredential } from '@azure/storage-blob';
 import { AttemptsAdminService } from './attempts-admin.service';
-import { TenantPrismaService, AuditService, BlobStorageService } from '@exam-platform/shared';
+import { TenantPrismaService, AuditService, BlobStorageService, PrismaService, resolvePermissionGrants } from '@exam-platform/shared';
 import { ExamRuntimeInternalClient } from '../exam-runtime-client/exam-runtime-internal.client';
 import { BypassProctoringDto } from './dto/bypass-proctoring.dto';
 
 // Only BlobServiceClient.fromConnectionString is faked below (real-BlobStorageService nested
 // describe) -- ContainerClient/StorageSharedKeyCredential stay the real SDK classes, same
 // pattern as packages/shared/src/storage/blob-storage.service.spec.ts.
+// W-022b: who may excuse a candidate reads the person's keys; each test sets them.
+jest.mock('@exam-platform/shared', () => ({ ...jest.requireActual('@exam-platform/shared'), resolvePermissionGrants: jest.fn() }));
+
 jest.mock('@azure/storage-blob', () => {
   const actual = jest.requireActual('@azure/storage-blob');
   return { ...actual, BlobServiceClient: { fromConnectionString: jest.fn() } };
@@ -56,17 +59,40 @@ describe('AttemptsAdminService', () => {
         { provide: AuditService, useValue: audit },
         { provide: ExamRuntimeInternalClient, useValue: examRuntime },
         { provide: BlobStorageService, useValue: blobStorage },
+        { provide: PrismaService, useValue: {} },
       ],
     }).compile();
     service = moduleRef.get(AttemptsAdminService);
   });
 
   describe('listProctoringEvents', () => {
-    it('throws NotFoundException when the attempt is not in the caller organization', async () => {
+    let recordIn: jest.SpyInstance;
+    beforeEach(() => {
+      recordIn = jest.spyOn(AuditService, 'recordIn').mockResolvedValue(undefined);
+    });
+    afterEach(() => recordIn.mockRestore());
+
+    it('throws NotFoundException when the attempt is not in the caller organization, and audits nothing', async () => {
       const tx = { attempt: { findFirst: jest.fn().mockResolvedValue(null) } };
       tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
 
       await expect(service.listProctoringEvents(context, 'attempt-1')).rejects.toThrow(NotFoundException);
+      expect(recordIn).not.toHaveBeenCalled();
+    });
+
+    // Answer 3195: the log hands out signed webcam pictures and screenshots; each opening is audited.
+    it('writes an evidence-viewed audit row in the same transaction when the log is opened', async () => {
+      const tx = {
+        attempt: { findFirst: jest.fn().mockResolvedValue({ id: 'attempt-1', examId: 'exam-1' }) },
+        proctoringEvent: { findMany: jest.fn().mockResolvedValue([]) },
+      };
+      tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
+
+      await service.listProctoringEvents({ ...context, userId: 'user-9' }, 'attempt-1');
+
+      expect(recordIn).toHaveBeenCalledWith(tx, expect.anything(), {
+        actorUserId: 'user-9', action: 'asmt.evidence.viewed', entityType: 'attempt', entityId: 'attempt-1', metadata: { view: 'proctoring_log', examId: 'exam-1' },
+      });
     });
 
     it('returns the ordered proctoring events for an owned attempt, unchanged when there is no metadata', async () => {
@@ -173,7 +199,7 @@ describe('AttemptsAdminService', () => {
         process.env.AZURE_STORAGE_CONNECTION_STRING = 'UseDevelopmentStorage=true';
         process.env.AZURE_STORAGE_CONTAINER = 'container';
         const realBlobStorage = new BlobStorageService();
-        realService = new AttemptsAdminService(tenantPrisma as never, audit as never, examRuntime as never, realBlobStorage);
+        realService = new AttemptsAdminService(tenantPrisma as never, audit as never, examRuntime as never, realBlobStorage, {} as never);
       });
 
       afterEach(() => {
@@ -228,7 +254,7 @@ describe('AttemptsAdminService', () => {
       const tx = { attempt: { findFirst: jest.fn().mockResolvedValue(null) } };
       tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
 
-      await expect(service.unblock(context, 'attempt-1', 'user-1')).rejects.toThrow(NotFoundException);
+      await expect(service.unblock(context, 'attempt-1', 'user-1', 'Camera glitch, not cheating')).rejects.toThrow(NotFoundException);
       expect(examRuntime.unblock).not.toHaveBeenCalled();
     });
 
@@ -239,7 +265,7 @@ describe('AttemptsAdminService', () => {
       tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
       examRuntime.unblock.mockResolvedValue({ status: 'in_progress' });
 
-      await service.unblock(superAdminContext, 'attempt-1', 'user-1');
+      await service.unblock(superAdminContext, 'attempt-1', 'user-1', 'Camera glitch, not cheating');
 
       expect(findFirst).toHaveBeenCalledWith({ where: { id: 'attempt-1' } });
       expect(examRuntime.unblock).toHaveBeenCalledWith('attempt-1');
@@ -250,11 +276,11 @@ describe('AttemptsAdminService', () => {
       tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
       examRuntime.unblock.mockResolvedValue({ status: 'in_progress' });
 
-      const result = await service.unblock(context, 'attempt-1', 'user-1');
+      const result = await service.unblock(context, 'attempt-1', 'user-1', 'Camera glitch, not cheating');
 
       expect(examRuntime.unblock).toHaveBeenCalledWith('attempt-1');
       expect(audit.record).toHaveBeenCalledWith(context, {
-        actorUserId: 'user-1', action: 'attempt.unblock', entityType: 'attempt', entityId: 'attempt-1',
+        actorUserId: 'user-1', action: 'attempt.unblock', entityType: 'attempt', entityId: 'attempt-1', metadata: { reason: 'Camera glitch, not cheating' },
       });
       expect(result).toEqual({ status: 'in_progress' });
     });
@@ -515,10 +541,40 @@ describe('AttemptsAdminService', () => {
   });
 
   describe('proctoring bypass', () => {
+    // W-022b: who may excuse a candidate is the company setting asmt.bypass_who (default: people who manage tests).
+    const grants = resolvePermissionGrants as jest.Mock;
+    const bypassTx = (who?: string) => ({
+      attempt: { findFirst: jest.fn().mockResolvedValue({ id: 'a1' }) },
+      setting: { findMany: jest.fn().mockResolvedValue(who ? [{ id: 's1', scopeType: 'tenant', scopeId: 'org-1', value: who, validFrom: null }] : []) },
+      user: { findFirst: jest.fn().mockResolvedValue({ role: 'recruiter', permissionProfileId: null }) },
+    });
+    beforeEach(() => {
+      grants.mockResolvedValue(new Set(['exam:manage']));
+    });
+
+    it('negative: a proctor who does not manage tests is refused (403) by default, audited, and nothing changes', async () => {
+      grants.mockResolvedValue(new Set(['asmt.proctor']));
+      examRuntime.applyProctoringBypass = jest.fn();
+      tenantPrisma.forTenant.mockImplementation((_ctx: unknown, fn: (tx: unknown) => unknown) => fn(bypassTx()));
+
+      await expect(service.bypassProctoring(context, 'a1', 'user-1', 'webcam driver crashing')).rejects.toThrow(ForbiddenException);
+      expect(examRuntime.applyProctoringBypass).not.toHaveBeenCalled();
+      expect(audit.record).toHaveBeenCalledWith(context, expect.objectContaining({ action: 'attempt.proctoring_bypass_refused', metadata: { setting: 'managers' } }));
+    });
+
+    it('a proctor may when the company setting says proctors too', async () => {
+      grants.mockResolvedValue(new Set(['asmt.proctor']));
+      examRuntime.applyProctoringBypass = jest.fn().mockResolvedValue({ status: 'in_progress', proctoringBypassedAt: null });
+      tenantPrisma.forTenant.mockImplementation((_ctx: unknown, fn: (tx: unknown) => unknown) => fn(bypassTx('proctors')));
+
+      await service.bypassProctoring(context, 'a1', 'user-1', 'webcam driver crashing');
+      expect(examRuntime.applyProctoringBypass).toHaveBeenCalled();
+    });
+
     it('calls the runtime with the reason and actor, then audits', async () => {
       examRuntime.applyProctoringBypass = jest.fn().mockResolvedValue({ status: 'in_progress', proctoringBypassedAt: '2026-07-26T00:00:00.000Z' });
       tenantPrisma.forTenant.mockImplementation((_ctx: unknown, fn: (tx: unknown) => unknown) =>
-        fn({ attempt: { findFirst: jest.fn().mockResolvedValue({ id: 'a1' }) } }),
+        fn(bypassTx()),
       );
 
       const result = await service.bypassProctoring(context, 'a1', 'user-1', 'webcam driver crashing');
@@ -537,7 +593,7 @@ describe('AttemptsAdminService', () => {
     it('trims leading/trailing whitespace from the reason before calling the runtime and auditing', async () => {
       examRuntime.applyProctoringBypass = jest.fn().mockResolvedValue({ status: 'in_progress', proctoringBypassedAt: null });
       tenantPrisma.forTenant.mockImplementation((_ctx: unknown, fn: (tx: unknown) => unknown) =>
-        fn({ attempt: { findFirst: jest.fn().mockResolvedValue({ id: 'a1' }) } }),
+        fn(bypassTx()),
       );
 
       await service.bypassProctoring(context, 'a1', 'user-1', '  webcam driver crashing  ');
@@ -549,7 +605,7 @@ describe('AttemptsAdminService', () => {
     it('audits the revoke with its own action name', async () => {
       examRuntime.revokeProctoringBypass = jest.fn().mockResolvedValue({ status: 'in_progress', proctoringBypassedAt: null });
       tenantPrisma.forTenant.mockImplementation((_ctx: unknown, fn: (tx: unknown) => unknown) =>
-        fn({ attempt: { findFirst: jest.fn().mockResolvedValue({ id: 'a1' }) } }),
+        fn(bypassTx()),
       );
 
       await service.revokeProctoringBypass(context, 'a1', 'user-1');
@@ -587,6 +643,13 @@ describe('AttemptsAdminService', () => {
   });
 
   describe('BypassProctoringDto validation', () => {
+    it('rejects a reason under 10 characters', async () => {
+      const dto = new BypassProctoringDto();
+      dto.reason = 'too short';
+
+      expect((await validate(dto)).length).toBeGreaterThan(0);
+    });
+
     it('rejects a whitespace-only reason', async () => {
       const dto = new BypassProctoringDto();
       dto.reason = '   ';

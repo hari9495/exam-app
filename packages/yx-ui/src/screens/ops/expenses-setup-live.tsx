@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '../../components/button';
 import { PlainTable } from '../../components/plain-table';
-import { PageHeader } from '../../components/shell';
+import { FillPage, PageHeader } from '../../components/shell';
 import { Checkbox } from '../../components/choice';
 import { ConditionBuilder, emptyRule } from '../../components/condition';
 import { DatePicker } from '../../components/date';
@@ -125,6 +125,8 @@ export function LivePolicyScreen({ live: p, defaultTab = 'matrix', defaultSheet 
   return (
     <CanEdit.Provider value={canEdit}>
     <OpsDesk area="expenses" active="Expense policy">
+      {/* Fits 1278 x 635 (no page scroll): the header and the tab list stay put; the open section scrolls inside. */}
+      <FillPage>
       <PageHeader title="Expense policy" description="Limits by category, grade and city tier, with the rates, categories and registrations they use. Dated versions; claims use the version valid on the expense date." status={canEdit ? undefined : <Badge tone="neutral">Read only</Badge>} />
       {noCategories ? (
         <Card title="Start from the YukthiX starters">
@@ -142,7 +144,7 @@ export function LivePolicyScreen({ live: p, defaultTab = 'matrix', defaultSheet 
       ) : (
         <>
           {p.check && <SetupCheckCard check={p.check} />}
-          <Tabs value={tab} onValueChange={(v) => setTab(v as PolicyTab)}>
+          <Tabs value={tab} onValueChange={(v) => setTab(v as PolicyTab)} className="yx-fill__body">
             <TabsList aria-label="Policy sections">
               <TabsTrigger value="matrix">Limits matrix</TabsTrigger>
               <TabsTrigger value="rates">Mileage & per diem</TabsTrigger>
@@ -170,6 +172,7 @@ export function LivePolicyScreen({ live: p, defaultTab = 'matrix', defaultSheet 
           </Tabs>
         </>
       )}
+      </FillPage>
     </OpsDesk>
     </CanEdit.Provider>
   );

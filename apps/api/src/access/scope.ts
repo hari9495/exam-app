@@ -18,6 +18,8 @@ export interface ScopeUser {
   permissionProfileId?: string | null;
   actingSuperAdmin?: boolean;
   impersonatorUserId?: string;
+  /** The signed-in session's assurance (aal2: it used two-step verification). */
+  session?: { assuranceLevel?: string | null } | null;
 }
 
 /** Who is asking: their keys with scopes and whether it is really them. */
@@ -28,6 +30,8 @@ export interface Viewer {
   scopes: ReadonlyMap<string, readonly GrantScope[]>;
   /** Impersonation or YukthiX staff in a company: no pay, no Confidential reads, no writes (P02 YX-SEC-20). */
   actingForOther: boolean;
+  /** This session used two-step verification (desk seats open only then where the company asks it of everyone). */
+  twoStep?: boolean;
 }
 
 /** [from, to | null] inclusive; from '0001-01-01' when open-ended. */
@@ -35,7 +39,7 @@ export type Period = [string, string | null];
 
 export async function buildViewer(prisma: PrismaService, tenantPrisma: TenantPrismaService, user: ScopeUser, keys: readonly string[]): Promise<Viewer> {
   const scopes = await resolveScopedGrants(prisma, tenantPrisma, { role: user.role, organizationId: user.organizationId ?? null, permissionProfileId: user.permissionProfileId, userId: user.userId ?? null }, [...keys]);
-  return { userId: user.userId ?? null, grants: new Set(scopes.keys()), scopes, actingForOther: Boolean(user.impersonatorUserId || user.actingSuperAdmin) };
+  return { userId: user.userId ?? null, grants: new Set(scopes.keys()), scopes, actingForOther: Boolean(user.impersonatorUserId || user.actingSuperAdmin), twoStep: user.session?.assuranceLevel === 'aal2' };
 }
 
 export const has = (v: Viewer, key: string) => v.grants.has(key);

@@ -7,7 +7,7 @@ import { isCidr, todayIst } from '../org-structure/org-validation';
 import { SETTINGS, locationValuesInForce, resolveSetting } from '../org-structure/settings-registry';
 import { AssignPolicyDto, AttendanceRuleDto, CalendarDto, HolidayDto, LeaveTypeDto, PolicyDto, PolicyVersionDto } from './dto';
 import { LeaveService } from './leave.service';
-import { DEFAULT_RULE, LeaveRules, asDate, dateOf, factoriesActFrom, parseLines, parseRules, maternityValues, policyFor, statutoryMinimum, typeOn, yearChangeFor } from './time-core';
+import { CARRY_PROTECTED_KINDS, DEFAULT_RULE, LeaveRules, asDate, dateOf, factoriesActFrom, parseLines, parseRules, maternityValues, policyFor, statutoryMinimum, typeOn, yearChangeFor } from './time-core';
 import { leaveYearWith, monthsIn, shortYearEnd, statutoryProblem, yearChangeProblem } from './leave-rules';
 import { addDays, geoPointsOf, type GeoPoint } from './time-maths';
 
@@ -75,7 +75,8 @@ export class TimeSetupService {
         tx.location.findMany({ where: { organizationId: org, archivedAt: null }, orderBy: { name: 'asc' } }),
         tx.locationAttendanceRule.findMany({ where: { organizationId: org }, orderBy: { validFrom: 'desc' } }),
         // HLP-14 answer 131: the factory leave table too, when one of the company's locations is a registered factory.
-        tx.location.count({ where: { organizationId: org, archivedAt: null, registeredFactory: true } }).then((n) => tx.statutoryRuleSet.findMany({ where: { statute: { in: n ? ['IN.SE', 'IN.FACTORIES.LEAVE'] : ['IN.SE'] }, status: 'published', OR: [{ validTo: null }, { validTo: { gte: new Date() } }] }, orderBy: [{ statute: 'asc' }, { jurisdiction: 'asc' }] })),
+        // Leave job step 2: only the states the company has a location in (the table now holds every state and UT).
+        tx.location.findMany({ where: { organizationId: org, archivedAt: null }, select: { state: true, registeredFactory: true } }).then((ls) => tx.statutoryRuleSet.findMany({ where: { status: 'published', validFrom: { lte: new Date() }, OR: [{ validTo: null }, { validTo: { gte: new Date() } }], AND: [{ OR: [{ statute: 'IN.SE', jurisdiction: { in: ls.map((l) => l.state) } }, ...(ls.some((l) => l.registeredFactory) ? [{ statute: 'IN.FACTORIES.LEAVE' }] : [])] }] }, orderBy: [{ statute: 'asc' }, { jurisdiction: 'asc' }, { validFrom: 'desc' }] })),
         tx.legalEntity.findMany({ where: { organizationId: org, archivedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
       ]);
       const scopeName = await this.scopeNames(tx, org, assignments.map((a) => ({ type: a.scopeType, id: a.scopeId })));
@@ -182,7 +183,8 @@ export class TimeSetupService {
             }),
           ),
         ),
-        statutory: statutory.map((s) => ({ statute: s.statute, jurisdiction: s.jurisdiction, version: s.version, validFrom: dateOf(s.validFrom), values: s.values, source: s.source, verify: s.verify })),
+        // Ordered newest first per statute and state: only the row in force today (older published rows stay for history).
+        statutory: statutory.filter((s, i, all) => all.findIndex((x) => x.statute === s.statute && x.jurisdiction === s.jurisdiction) === i).map((s) => ({ statute: s.statute, jurisdiction: s.jurisdiction, version: s.version, validFrom: dateOf(s.validFrom), values: s.values, source: s.source, verify: s.verify, lastCheckedOn: s.lastCheckedOn ? dateOf(s.lastCheckedOn) : null })),
       };
     });
   }
@@ -352,6 +354,8 @@ export class TimeSetupService {
     // YX-LV-14: an unpaid type carries no balance, so it has nothing to go below zero.
     if (dto.kind === 'lop' && rules.negativeLimit) throw new BadRequestException('Leave without pay has no balance, so it cannot go below zero.');
     if (!dto.paid && rules.paySteps) throw new BadRequestException('Only paid leave has pay steps.');
+    if ((rules.quarterDays || rules.inHours) && !dto.paid) throw new BadRequestException('Quarter days and hours are for paid leave only.');
+    if (rules.carryExpiryMonths !== null && CARRY_PROTECTED_KINDS.includes(dto.kind)) throw new BadRequestException('The law protects carried-forward days of this kind of leave, so they cannot lapse.');
     // TIM-27 Year end: cash-in limits and the payout only mean something for a type that can be cashed in.
     if (!rules.encashable && (rules.encashMaxDays !== null || rules.encashMinLeft !== null || rules.encashDivisor !== null)) throw new BadRequestException('Turn on "Can be cashed in" before setting cash-in limits or the payout.');
     // TIM-27 Statutory: a kind the law sets can't be made shorter or less paid than the law (a company may give more).

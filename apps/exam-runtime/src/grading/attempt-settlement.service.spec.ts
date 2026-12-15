@@ -747,7 +747,7 @@ describe('AttemptSettlementService', () => {
         question: {
           findMany: jest.fn().mockResolvedValue([
             { id: 'q1', type: 'single_mcq', marks: 5, negativeMarks: 0, options: [{ id: 'opt-a', isCorrect: true }, { id: 'opt-b', isCorrect: false }] },
-            { id: 'q2', type: 'essay', marks: 10, negativeMarks: 0, options: [] },
+            { id: 'q2', type: 'essay', marks: 10, negativeMarks: 0, version: 2, options: [] },
           ]),
         },
         answer: {
@@ -767,6 +767,8 @@ describe('AttemptSettlementService', () => {
       expect(tx.answer.create).toHaveBeenCalledWith({
         data: {
           attemptId: 'attempt-1', questionId: 'q2', selectedOptionIdsJson: '[]', answerText: null, answerFilesJson: null,
+          // Answer 2122: the version shown, even though it was left unanswered.
+          questionVersion: 2,
           marksAwarded: 0, isCorrect: false, gradingFeedback: 'Not attempted.',
         },
       });

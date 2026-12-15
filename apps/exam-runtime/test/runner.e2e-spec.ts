@@ -11,6 +11,7 @@ import { RUNNER_SETTINGS } from '../src/attempts/runner-settings';
 import { IntegrityNarrativeClient } from '../src/integrity/integrity-narrative.client';
 import { ProctoringRiskClient } from '../src/proctoring-analysis/proctoring-risk.client';
 import { asApproved } from '../../api/test/fixtures/approved-question';
+import { consentBody } from '../../api/test/fixtures/consent';
 
 // Assessments AS-4a (PRC-26, PRC-27), against the real database on a throwaway company: the version each answer saw
 // (answer 2122), answers kept on the device (an older copy never wins), time given back for a lost connection (capped by
@@ -79,7 +80,7 @@ describe('Designed runner (AS-4a)', () => {
     const c = (await request(adminHttp).post('/api/v1/candidates').set('Authorization', `Bearer ${recruiter}`).send({ email: `${name}-${run}@runner.test`, name }).expect(201)).body;
     const inv = (await request(adminHttp).post(`/api/v1/exams/${examId}/invitations`).set('Authorization', `Bearer ${recruiter}`).send({ candidateIds: [c.id] }).expect(201)).body;
     const token = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: inv.created[0].token }).expect(200)).body.accessToken as string;
-    const attemptId = (await as(token, 'post', '/attempt/start').send({ consent: true }).expect(201)).body.id as string;
+    const attemptId = (await as(token, 'post', '/attempt/start').send({ ...(await consentBody(runtimeHttp, token)) }).expect(201)).body.id as string;
     return { token, attemptId };
   }
 
@@ -88,6 +89,14 @@ describe('Designed runner (AS-4a)', () => {
       const reg = SETTINGS[key as keyof typeof SETTINGS] as { values: readonly string[]; default: string };
       expect([key, reg.values, reg.default]).toEqual([key, def.values, def.default]);
     }
+  });
+
+  it('negative: there is no leaderboard (founder): a candidate asking for the old path gets 404, before and after answering', async () => {
+    const { token } = await startCandidate('rank');
+    await as(token, 'get', '/attempt/leaderboard').expect(404);
+    await as(token, 'post', '/attempt/answer').send({ questionId, selectedOptionIds: [options[1]] }).expect(201);
+    const res = await as(token, 'get', '/attempt/leaderboard').expect(404);
+    expect(JSON.stringify(res.body)).not.toMatch(/rank|top/);
   });
 
   it('answer 2122 and answers kept on the device: the version answered is stored; an older device copy never wins', async () => {
@@ -105,6 +114,22 @@ describe('Designed runner (AS-4a)', () => {
     expect(b.clientSavedAt!.getTime()).toBeLessThanOrEqual(Date.now());
     // Negative: a device time that is not a date is refused.
     await as(token, 'post', '/attempt/answer').send({ questionId, selectedOptionIds: [options[0]], clientSavedAt: 'yesterday' }).expect(400);
+  });
+
+  it('answer 2122: the version stays as saved after submit, even when the question gets a new version', async () => {
+    const { token, attemptId } = await startCandidate('kept');
+    const version = (await org((tx) => tx.question.findUniqueOrThrow({ where: { id: questionId }, select: { version: true } }))).version;
+    await as(token, 'post', '/attempt/answer').send({ questionId, selectedOptionIds: [options[0]] }).expect(201);
+    await as(token, 'post', '/attempt/submit').expect(201);
+    await org((tx) => tx.question.update({ where: { id: questionId }, data: { version: version + 1 } }));
+    try {
+      // Negative: no save after submit, so nothing can restamp it.
+      await as(token, 'post', '/attempt/answer').send({ questionId, selectedOptionIds: [options[1]] }).expect(400);
+      const a = await org((tx) => tx.answer.findFirstOrThrow({ where: { attemptId, questionId } }));
+      expect([a.questionVersion, JSON.parse(a.selectedOptionIdsJson)]).toEqual([version, [options[0]]]);
+    } finally {
+      await org((tx) => tx.question.update({ where: { id: questionId }, data: { version } }));
+    }
   });
 
   // AS-4a part 2 (answer 2161): the writer's alt text (2126) reaches the runner, matched to options by their written order

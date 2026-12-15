@@ -2262,6 +2262,31 @@ describe('ExamsService', () => {
   });
 
   describe('getPendingGrading', () => {
+    let recordIn: jest.SpyInstance;
+    beforeEach(() => {
+      recordIn = jest.spyOn(AuditService, 'recordIn').mockResolvedValue(undefined);
+    });
+    afterEach(() => recordIn.mockRestore());
+
+    // Security review (8 Dec 2026): the grading queue hands out signed pictures and screenshots; each opening is audited.
+    it('writes one evidence-viewed audit row per opening, naming the exam and no evidence', async () => {
+      const tx = {
+        exam: { findFirst: jest.fn().mockResolvedValue({ id: 'exam-1' }) },
+        attempt: { findMany: jest.fn().mockResolvedValue([]) },
+        proctoringEvent: { findMany: jest.fn().mockResolvedValue([]) },
+      };
+      tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
+      await service.getPendingGrading({ ...context, userId: 'user-9' }, 'exam-1');
+      expect(recordIn).toHaveBeenCalledTimes(1);
+      expect(recordIn).toHaveBeenCalledWith(tx, expect.anything(), { actorUserId: 'user-9', action: 'asmt.evidence.viewed', entityType: 'exam', entityId: 'exam-1', metadata: { view: 'pending_grading' } });
+    });
+
+    it('negative: an unknown exam is 404 and nothing is recorded', async () => {
+      tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn({ exam: { findFirst: jest.fn().mockResolvedValue(null) } }));
+      await expect(service.getPendingGrading(context, 'exam-x')).rejects.toThrow('not found');
+      expect(recordIn).not.toHaveBeenCalled();
+    });
+
     it("reports the candidate's chosen codeLanguage from the Answer row, not the Question", async () => {
       const attempt = {
         id: 'attempt-1',

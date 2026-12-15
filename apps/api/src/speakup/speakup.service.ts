@@ -34,6 +34,8 @@ const TRIES_PER_HOUR = 5;
 const iso = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 const day = (s: string) => new Date(`${s}T00:00:00Z`);
 const lines = (v: string) => v.split('\n').map((x) => x.trim()).filter(Boolean);
+/** POSH Act s.4(1): a workplace with 10 or more workers constitutes its own Internal Committee (statute, not a company choice). */
+const POSH_WORKPLACE_MIN = 10;
 const KIND_WORDS: Record<SpeakupKind, string> = { grievance: 'grievance', whistleblower: 'fraud or ethics report', posh: 'sexual harassment complaint' };
 const TEAM_WORDS: Record<SpeakupTeam, string> = { grievance: 'the Grievance Redressal Committee', ethics: 'the ethics team', ic: 'the Internal Committee', escalation: 'the escalation list (for example the audit committee chair)', safety: 'the safety team', ir: 'the industrial relations team' };
 
@@ -629,9 +631,27 @@ export class SpeakupService {
       const users = await tx.user.findMany({ where: { organizationId: org, status: 'active' }, select: { id: true, name: true, email: true }, orderBy: { name: 'asc' }, take: 1000 });
       const name = (id: string) => users.find((u) => u.id === id)?.name ?? users.find((u) => u.id === id)?.email ?? 'Former user';
       const s = await this.settings(tx, c);
+      const locations = await tx.location.findMany({ where: { organizationId: org, archivedAt: null }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
+      // Answer check 3108 (POSH Act s.4(1)): every workplace with 10 or more people needs its own Internal Committee.
+      // Until it has one, its complaints go to the company's committee (answer 2592); Settings warns about it.
+      const today = todayIst();
+      const heads = await tx.$queryRaw<{ id: string; n: number }[]>`
+        SELECT a.location_id::text AS id, count(DISTINCT em.id)::int AS n
+        FROM employments em
+        JOIN employee_assignments a ON a.organization_id = em.organization_id AND a.employment_id = em.id AND a.superseded_at IS NULL
+          AND a.valid_from <= ${today}::date AND (a.valid_to IS NULL OR a.valid_to >= ${today}::date)
+        WHERE em.organization_id = ${org}::uuid AND em.joined_on <= ${today}::date AND (em.exited_on IS NULL OR em.exited_on > ${today}::date)
+          AND a.location_id IS NOT NULL
+        GROUP BY a.location_id`;
+      const own = new Set(rows.filter((r) => r.team === 'ic' && r.locationId && (!r.termEndsOn || r.termEndsOn.toISOString().slice(0, 10) >= today)).map((r) => r.locationId));
+      const noCommittee = locations.flatMap((l) => {
+        const n = heads.find((h) => h.id === l.id)?.n ?? 0;
+        return n >= POSH_WORKPLACE_MIN && !own.has(l.id) ? [{ id: l.id, name: l.name, people: n }] : [];
+      });
       return {
         members: rows.map((r) => ({ id: r.id, team: r.team, userId: r.userId, name: name(r.userId), role: r.role, addedAt: r.addedAt.toISOString(), woman: r.woman, termEndsOn: r.termEndsOn ? r.termEndsOn.toISOString().slice(0, 10) : null, locationId: r.locationId })),
-        locations: await tx.location.findMany({ where: { organizationId: org, archivedAt: null }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+        locations,
+        noCommittee,
         users: users.map((u) => ({ id: u.id, name: u.name ?? u.email, email: u.email })),
         settings: { anonymous: s.anonymous, ackDays: s.ackDays, grievance: s.grievance, whistleblower: s.ethics },
       };

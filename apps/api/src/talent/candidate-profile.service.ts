@@ -137,6 +137,7 @@ async function reachesEver(tx: Tx, c: CompanyContext, v: Viewer, key: string, em
  * lifecycle/exits/:id/hr) needs exit manage too. Never while acting for someone else (P02 YX-SEC-20). A current
  * employee is not an ex-employee (their move is a job change).
  */
+// YX-LC-10: the rehire flag is HR-only (exit keys) and shows when the person reappears in hiring.
 export async function exEmployeeFor(tx: Tx, c: CompanyContext, v: Viewer, email: string | null) {
   if (!email || v.actingForOther) return null;
   const m = await personByEmail(tx, c.organizationId, email);

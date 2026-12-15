@@ -6,7 +6,7 @@ import { ContactsDrawer, FamilyDrawer } from './family';
 import { CancelDialog, ChangeDialog, PERSONAL_REQUIRED_DEFAULT, PersonalDialog } from '../access';
 import { PROFILE_SELF, REQUESTS } from '../access/data';
 import { fails, ok, pick, play, press, type } from './popup-play';
-import { AboutMeDialog, AskDocumentDialog, ClearAboutMeDialog, PersonTagsDialog, SendBackDialog, UploadForPersonDialog, WorkPhoneDialog } from './record-dialogs';
+import { AboutMeDialog, AskDocumentDialog, ClearAboutMeDialog, PersonTagsDialog, SendBackDialog, UploadForPersonDialog, WorkPhoneDialog, SignInMobileDialog, SignInMobileValue } from './record-dialogs';
 
 const meta: Meta = { title: 'Screens/People/PPL-03 · Person record', parameters: { layout: 'fullscreen' } };
 export default meta;
@@ -98,6 +98,10 @@ export const WithdrawChangeFailed: S = { name: 'Withdraw a waiting change · the
 const DOC_TYPES = [{ key: 'pan_card', name: 'PAN card' }, { key: 'passport', name: 'Passport', expiryTracked: true }, { key: 'degree', name: 'Degree certificate' }];
 const workPhone = (onSave: (p: string | null) => Promise<void> = ok) => <WorkPhoneDialog name="Arjun Kulkarni" initial="+91 80 4012 3142" onSave={onSave} onClose={() => undefined} />;
 export const WorkPhone: S = { name: 'Work phone · open (HR)', render: () => workPhone() };
+// Answer 3227 (D-082): HR sets a field worker's mobile for sign-in; it works only after the person confirms its code.
+export const SignInMobileAdd: S = { name: 'Mobile for sign-in · add (HR)', render: () => <SignInMobileDialog name="Arjun" state={{ confirmed: null, pending: null }} onSave={ok} onClose={() => undefined} /> };
+export const SignInMobileChange: S = { name: 'Mobile for sign-in · change, new number waiting for the code', render: () => <SignInMobileDialog name="Arjun" state={{ confirmed: '+91 98450 12345', pending: '+91 98860 67890' }} onSave={ok} onClose={() => undefined} /> };
+export const SignInMobileValues: S = { name: 'Mobile for sign-in · value on the record (confirmed, waiting)', render: () => <div style={{ display: 'grid', gap: 16 }}><SignInMobileValue name="Arjun" state={{ confirmed: '+91 98450 12345', pending: null }} onChange={() => undefined} /><SignInMobileValue name="Arjun" state={{ confirmed: null, pending: '+91 98860 67890' }} onChange={() => undefined} /></div> };
 // T2-G 2903: HR's tags on the person (Job tab card; the person never edits them).
 const TAG_OPTIONS = [{ value: 'tg-fa', label: 'First aider' }, { value: 'tg-fw', label: 'Fire warden' }, { value: 'tg-ks', label: 'Kannada speaker' }];
 const tagsDialog = (onSave: (ids: string[]) => Promise<void> = ok) => <PersonTagsDialog name="Arjun Kulkarni" initial={['tg-fa', 'tg-ks']} options={TAG_OPTIONS} onSave={onSave} onClose={() => undefined} />;

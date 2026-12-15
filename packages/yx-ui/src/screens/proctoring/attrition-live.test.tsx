@@ -31,6 +31,15 @@ describe('Headcount and attrition (T2-G 47)', () => {
     expect(screen.getByText('16.7 %')).toBeInTheDocument();
   });
 
+  // Answer check 3103: the company's own minimum; a company under it sees its totals and no split.
+  it("a company under its minimum sees its totals and no split", async () => {
+    show(live({ data: { ...VIEW, minGroup: 8, total: { ...VIEW.total, avgHeadcount: 6 }, groups: [] } }));
+    expect(screen.getByText('6')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Table' }));
+    expect(screen.getByText('Your company has fewer than 8 people on average, so it is not split.')).toBeInTheDocument();
+    expect(screen.queryByText('Operations')).toBeNull();
+  });
+
   it('changing the split asks for it; Download CSV says when done or why not', async () => {
     const l = live({ onExport: vi.fn().mockRejectedValueOnce(new Error('Headcount and attrition need the people analytics key for the whole company.')).mockResolvedValue(undefined) });
     show(l);

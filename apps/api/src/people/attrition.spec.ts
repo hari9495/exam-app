@@ -1,4 +1,4 @@
-import { MIN_GROUP, figures, monthEnds, splitBy, type ExitRow, type HeadRow } from './attrition';
+import { figures, monthEnds, splitBy, type ExitRow, type HeadRow } from './attrition';
 import { period } from './attrition.service';
 
 jest.mock('../org-structure/org-validation', () => ({ ...jest.requireActual('../org-structure/org-validation'), todayIst: () => '2026-11-27' }));
@@ -20,10 +20,10 @@ describe('headcount and attrition (T2-G 47)', () => {
     expect(figures(days, [], []).rate).toBeNull();
   });
 
-  it(`a group with an average under ${MIN_GROUP} people shows no numbers`, () => {
+  it('a group with an average under the minimum (5) shows no numbers', () => {
     const days = ['2026-01-31'];
     const heads = [...head(days[0]!, 'ops', 12), ...head(days[0]!, 'hr', 4), ...head(days[0]!, 'fin', 3)];
-    const out = splitBy('department', days, heads, [exit('hr', 'employee'), exit('ops', 'company')]);
+    const out = splitBy('department', days, heads, [exit('hr', 'employee'), exit('ops', 'company')], 5);
     expect(out.find((g) => g.id === 'hr')).toEqual({ id: 'hr', hidden: true });
     expect(out.find((g) => g.id === 'ops')).toEqual(expect.objectContaining({ hidden: false, avgHeadcount: 12, exits: 1, involuntary: 1 }));
     expect(JSON.stringify(out.find((g) => g.id === 'hr'))).not.toMatch(/exits|avg/);
@@ -33,10 +33,10 @@ describe('headcount and attrition (T2-G 47)', () => {
   it('one small group also hides the next smallest; two or more small groups hide only themselves', () => {
     const days = ['2026-01-31'];
     const one = [...head(days[0]!, 'ops', 40), ...head(days[0]!, 'qa', 9), ...head(days[0]!, 'it', 12), ...head(days[0]!, 'hr', 3)];
-    const out = splitBy('department', days, one, [exit('hr', 'employee'), exit('qa', 'company'), exit('ops', null)]);
+    const out = splitBy('department', days, one, [exit('hr', 'employee'), exit('qa', 'company'), exit('ops', null)], 5);
     expect(out.filter((g) => g.hidden).map((g) => g.id).sort()).toEqual(['hr', 'qa']);
     const two = [...head(days[0]!, 'ops', 40), ...head(days[0]!, 'hr', 3), ...head(days[0]!, 'fin', 2)];
-    expect(splitBy('department', days, two, []).filter((g) => g.hidden).map((g) => g.id).sort()).toEqual(['fin', 'hr']);
+    expect(splitBy('department', days, two, [], 5).filter((g) => g.hidden).map((g) => g.id).sort()).toEqual(['fin', 'hr']);
   });
 
   it('no split can be derived from the total minus the shown groups (any number hidden is 0 or 2+)', () => {
@@ -44,11 +44,23 @@ describe('headcount and attrition (T2-G 47)', () => {
     for (const sizes of [[40, 4], [40, 9, 4], [30, 20, 6, 1], [8, 7, 6], [5, 4, 4], [50, 6, 4, 3]]) {
       const heads = sizes.flatMap((n, i) => days.flatMap((d) => head(d, `d${i}`, n)));
       const exits = sizes.map((_, i) => exit(`d${i}`, i % 2 ? 'employee' : 'company'));
-      const out = splitBy('department', days, heads, exits);
+      const out = splitBy('department', days, heads, exits, 5);
       const hidden = out.filter((g) => g.hidden);
       expect([sizes, hidden.length === 1]).toEqual([sizes, false]);
       if (hidden.length) expect(hidden.length).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  // Answer check 3103: the company's own minimum (analytics.min_group); a company under it gets no split.
+  it('a raised minimum hides more groups; a company under the minimum gets no split, positive and negative', () => {
+    const days = ['2026-01-31'];
+    const heads = [...head(days[0]!, 'ops', 20), ...head(days[0]!, 'qa', 7), ...head(days[0]!, 'it', 6)];
+    expect(splitBy('department', days, heads, [], 5).filter((g) => g.hidden)).toEqual([]);
+    expect(splitBy('department', days, heads, [], 8).filter((g) => g.hidden).map((g) => g.id).sort()).toEqual(['it', 'qa']);
+    const small = [...head(days[0]!, 'ops', 4), ...head(days[0]!, 'qa', 3)];
+    expect(splitBy('department', days, small, [exit('ops', 'employee')], 8)).toEqual([]);
+    expect(figures(days, small, [exit('ops', 'employee')])).toMatchObject({ avgHeadcount: 7, exits: 1 });
+    expect(splitBy('department', days, small, [], 5).length).toBe(2);
   });
 
   it('the period: the last 12 complete months by default; never ahead, backwards or longer than 24 months', () => {

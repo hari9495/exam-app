@@ -25,7 +25,8 @@ import { TODAY } from '../_kit/data';
 import { DiffTable, ListPage, Tile, Workspace, settingsPanel, toneFor } from './platform-kit';
 import { at } from './platform-data';
 import { LiveRequestTypeBuilder, LiveRequestTypesScreen, type LiveRequestType, type LiveRequestTypes, type RequestTypeRow } from './request-types-live';
-import { LiveObjectBuilderBody, LiveObjectRecordsBody, type LiveObjectBuilder, type LiveObjectRecords } from './custom-objects-live';
+import { LivePackagesBody, type LivePackages } from './packages-live';
+import { LiveLayoutBuilderBody, LiveObjectBuilderBody, LiveObjectRecordsBody, type LiveLayoutBuilder, type LiveObjectBuilder, type LiveObjectRecords } from './custom-objects-live';
 
 const custPanel = () => settingsPanel('1.7 Customisation');
 
@@ -279,7 +280,17 @@ const LAYOUT_SCHEMA: RuleSchema = {
   recipients: [],
 };
 
-export function LayoutBuilderScreen({ preview = 'desk', role = 'hr', ruleOpen, hideLockedTried }: { preview?: 'desk' | 'mobile'; role?: string; ruleOpen?: boolean; hideLockedTried?: boolean }) {
+export function LayoutBuilderScreen(props: { preview?: 'desk' | 'mobile'; role?: string; ruleOpen?: boolean; hideLockedTried?: boolean; /** Item 103 part 2: a custom object's layouts from the API. */ live?: LiveLayoutBuilder }) {
+  if (props.live)
+    return (
+      <DesktopFrame area="settings" panelTitle="Settings" panel={custPanel()} panelCollapsed>
+        <LiveLayoutBuilderBody live={props.live} />
+      </DesktopFrame>
+    );
+  return <LayoutBuilderDesign {...props} />;
+}
+
+function LayoutBuilderDesign({ preview = 'desk', role = 'hr', ruleOpen, hideLockedTried }: { preview?: 'desk' | 'mobile'; role?: string; ruleOpen?: boolean; hideLockedTried?: boolean }) {
   const [sections, setSections] = useState(EMPLOYEE_LAYOUT);
   const [mode, setMode] = useState(preview);
   const [asRole, setAsRole] = useState<string | null>(role);
@@ -543,7 +554,17 @@ export interface PackageRow {
   approver?: string;
 }
 
-export function PackagesScreen({ rows, openId, promoteId, state = 'ready' }: { rows: PackageRow[]; openId?: string; promoteId?: string; state?: 'ready' | 'loading' | 'error' }) {
+export function PackagesScreen({ rows, openId, promoteId, state = 'ready', live }: { rows: PackageRow[]; openId?: string; promoteId?: string; state?: 'ready' | 'loading' | 'error'; /** Item 103 part 6: packages from the API. */ live?: LivePackages }) {
+  if (live)
+    return (
+      <DesktopFrame area="settings" panelTitle="Settings" panel={custPanel()}>
+        <LivePackagesBody live={live} />
+      </DesktopFrame>
+    );
+  return <PackagesDesign rows={rows} openId={openId} promoteId={promoteId} state={state} />;
+}
+
+function PackagesDesign({ rows, openId, promoteId, state = 'ready' }: { rows: PackageRow[]; openId?: string; promoteId?: string; state?: 'ready' | 'loading' | 'error' }) {
   const [open, setOpen] = useState<string | null>(openId ?? null);
   const [promote, setPromote] = useState<string | null>(promoteId ?? null);
   const current = rows.find((r) => r.id === open);
@@ -661,6 +682,7 @@ function UniformRecordBody({ r }: { r: UniformRecord }) {
 }
 
 export function CustomObjectScreen({ view, rows, importOpen, state = 'ready', live }: { view: 'list' | 'record'; rows: UniformRecord[]; importOpen?: boolean; state?: 'ready' | 'loading' | 'error'; /** Item 103 part 1: an object's records from the API. */ live?: LiveObjectRecords }) {
+  if (live?.phone) return <LiveObjectRecordsBody live={live} />;
   if (live)
     return (
       <DesktopFrame area="people" panelTitle="People" panel={[{ items: [{ label: 'Directory' }, { label: 'Org chart' }] }, { label: 'More', items: [{ label: live.object?.pluralLabel ?? 'Records', active: true }] }]}>
@@ -725,7 +747,8 @@ function CustomObjectDesign({ view, rows, importOpen, state = 'ready' }: { view:
   );
 }
 
-export function CustomObjectPhone({ view, rows }: { view: 'list' | 'record'; rows: UniformRecord[] }) {
+export function CustomObjectPhone({ view, rows, live }: { view: 'list' | 'record'; rows: UniformRecord[]; /** Item 103 part 2: the phone list and record from the API. */ live?: LiveObjectRecords }) {
+  if (live) return <LiveObjectRecordsBody live={{ ...live, phone: true }} />;
   const r = rows[0];
   return (
     <PhoneFrame tab="me" title={view === 'list' ? 'Uniform & PPE' : r.ref} back={view === 'record' ? <IconButton icon={ArrowLeft} label="Back to list" /> : undefined}>

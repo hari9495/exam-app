@@ -100,7 +100,8 @@ export function planUndo(steps: RunStep[]) {
 }
 
 /** P22 YX-WFS-18 / P10 YX-AI-13: actions an agent or workflow never runs on its own. */
-export const ALWAYS_CONFIRM = ['money', 'filing', 'approve-others', 'candidate-rejection', 'termination', 'pay-change'] as const;
+// 'no-undo' (Ask YukthiX part 4, copilot-design 3.3): a step its module cannot take back is confirmed on its own screen.
+export const ALWAYS_CONFIRM = ['money', 'filing', 'approve-others', 'candidate-rejection', 'termination', 'pay-change', 'no-undo'] as const;
 export type AlwaysConfirm = (typeof ALWAYS_CONFIRM)[number];
 export const ALWAYS_CONFIRM_LABEL: Record<AlwaysConfirm, string> = {
   money: 'Money: payroll release, payouts, bank files',
@@ -109,6 +110,7 @@ export const ALWAYS_CONFIRM_LABEL: Record<AlwaysConfirm, string> = {
   'candidate-rejection': 'Candidate rejection',
   termination: 'Dismissal or termination',
   'pay-change': 'Pay change',
+  'no-undo': "Can't be taken back here, so you confirm it on its own screen",
 };
 
 export type TrialExtension = { allowed: true; automatic: boolean; days: 14 } | { allowed: false; reason: string };
@@ -364,10 +366,12 @@ export interface AgentPlanCardProps {
   blocked?: string;
   credits?: string;
   compact?: boolean;
+  /** Live: the approval is being sent (an error leaves the plan to approve again). */
+  busy?: boolean;
 }
 
 /** P22 do mode plan card: steps, records, APIs, irreversible and always-confirm markers; progress, summary, Undo. */
-export function AgentPlanCard({ request, steps, phase, actingAs, onApprove, onEdit, onCancel, onStop, onUndo, onOpenScreen, summary, blocked, credits, compact }: AgentPlanCardProps) {
+export function AgentPlanCard({ request, steps, phase, actingAs, onApprove, onEdit, onCancel, onStop, onUndo, onOpenScreen, summary, blocked, credits, compact, busy }: AgentPlanCardProps) {
   const [approving, setApproving] = useState(false);
   const done = steps.filter((s) => s.state === 'done').length;
   const handed = steps.filter((s) => s.state === 'handed-off');
@@ -449,11 +453,11 @@ export function AgentPlanCard({ request, steps, phase, actingAs, onApprove, onEd
           )}
           <footer className="yxp-plan__foot">
             <Button onClick={onCancel}>Cancel</Button>
-            <Button onClick={onEdit}>Edit plan</Button>
+            {onEdit && <Button onClick={onEdit}>Edit plan</Button>}
             <Button
               variant="primary"
               disabled={Boolean(blocked)}
-              loading={approving}
+              loading={busy ?? approving}
               onClick={() => {
                 setApproving(true);
                 onApprove?.();
@@ -464,13 +468,14 @@ export function AgentPlanCard({ request, steps, phase, actingAs, onApprove, onEd
           </footer>
         </>
       )}
-      {phase === 'progress' && (
+      {phase === 'progress' && onStop && (
         <footer className="yxp-plan__foot">
           <Button variant="danger" onClick={onStop}>
             Stop
           </Button>
         </footer>
       )}
+      {phase === 'cancelled' && summary && <p className="yxp-plan__summary">{summary}</p>}
       {phase === 'summary' && (
         <>
           {summary && <p className="yxp-plan__summary">{summary}</p>}

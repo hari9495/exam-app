@@ -1,22 +1,21 @@
 import Link from 'next/link';
-import { legalUrl, SIGN_IN_URL } from '../lib/content';
+import { legalUrl, PRODUCTS, SIGN_IN_URL } from '../lib/content';
 import { SWITCH_PAGES } from '../lib/switch';
+import { Logo } from './Logo';
 
 export function Footer() {
   return (
     <footer className="footer">
-      <div className="wrap">
+      <div className="inner">
+        <div>
+          <p className="brand" role="img" aria-label="YukthiX"><Logo height={24} /></p>
+          <p className="about">HR, hiring and assessment products on one employee record. Built in India.</p>
+        </div>
         <div className="cols">
-          <div>
-            <p className="wordmark" style={{ fontSize: '1.25rem' }}>Yukthi<span>X</span></p>
-            <p className="muted" style={{ marginTop: 8, maxWidth: '22em' }}>HR, hiring and assessment on one platform. Built in India for companies everywhere.</p>
-          </div>
           <div>
             <h2>Products</h2>
             <ul>
-              <li><Link href="/hr/">YukthiX HR</Link></li>
-              <li><Link href="/hire/">YukthiX Hire</Link></li>
-              <li><Link href="/assess/">YukthiX Assess</Link></li>
+              {PRODUCTS.map((p) => <li key={p.slug}><Link href={`/${p.slug}/`}>{p.name}</Link></li>)}
               <li><Link href="/pricing/">Pricing</Link></li>
             </ul>
           </div>
@@ -32,8 +31,8 @@ export function Footer() {
             <h2>Company</h2>
             <ul>
               <li><Link href="/about/">About</Link></li>
-              <li><Link href="/security/">Security</Link></li>
-              <li><Link href="/contact/">Contact</Link></li>
+              <li><Link href="/security/">Security and privacy</Link></li>
+              <li><Link href="/contact/">Book a demo</Link></li>
               <li><a href={SIGN_IN_URL}>Sign in</a></li>
             </ul>
           </div>
@@ -47,10 +46,10 @@ export function Footer() {
             </ul>
           </div>
         </div>
-        <div className="base">
-          <span>© {new Date().getFullYear()} YukthiX</span>
-          <span>Everything. Included.</span>
-        </div>
+      </div>
+      <div className="inner base">
+        <span>© {new Date().getFullYear()} YukthiX</span>
+        <span>Everything. Included.</span>
       </div>
     </footer>
   );

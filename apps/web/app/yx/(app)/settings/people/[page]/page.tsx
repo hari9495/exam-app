@@ -6,6 +6,7 @@ import { PEOPLE_SETTINGS, SETTINGS_GROUPS, withApprovalPolicies } from '@yukthix
 import { AssetCategoryDrawer, assetSettingsPage, type AssetCategoryRow } from '@yukthix/ui/frame';
 import { useLife, useLifeWrite } from '../../../../../../lib/yx-lifecycle';
 import { APPROVAL_POLICIES, useApprovalPolicies } from '../../../../../../lib/yx-approval-policies';
+import { DATA_REQUESTS } from '../../../../../../lib/yx-nav';
 import { useQuery } from '@tanstack/react-query';
 import { ErasureCard, type ErasureReport } from '@yukthix/ui/org';
 import { apiFetch } from '../../../../../../lib/api-client';
@@ -19,7 +20,7 @@ import { RegistrySettingsPage } from '../../../../../../lib/yx-registry-settings
 const PAGES = Object.keys(PEOPLE_SETTINGS);
 const SCREENS: Record<string, string> = { 'PLT-04': '/yx/approvals' };
 // S-6 (answer 1330): 2.4's drawn link opens the approval policy editor.
-const LINKS: Record<string, string> = { 'approval.policy_editor': APPROVAL_POLICIES };
+const LINKS: Record<string, string> = { 'approval.policy_editor': APPROVAL_POLICIES, 'privacy.dsar.requests': DATA_REQUESTS };
 const canEdit = (has: (k: string) => boolean) => has('org.settings.manage');
 const ASSETS = SETTINGS_GROUPS.flatMap((g) => g.pages).find((p) => p.id === '2.8')!;
 

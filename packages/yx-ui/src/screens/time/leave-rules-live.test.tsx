@@ -205,3 +205,66 @@ describe('TIM-29 pay-outs, posted, and the leave-year change, live', () => {
     expect(await screen.findByText('Shwetha Gowda')).toBeInTheDocument();
   });
 });
+
+// Answers 3253 / 3257 / 3258 (14 Dec 2026): per-type sandwich threshold, carried-forward expiry, age limits.
+describe('leave answers 3253 / 3257 / 3258, live', () => {
+  it('sandwich only above N days and an age range are saved; a youngest age over the oldest is refused', async () => {
+    const live = editor('el');
+    wrap(<LeaveTypeEditorScreen live={live} />);
+    await ue.click(screen.getByRole('tab', { name: 'Counting' }));
+    await ue.type(screen.getByLabelText(/^Only for requests of more than/), '3');
+    await ue.click(screen.getByRole('tab', { name: 'Absence & notice' }));
+    await ue.type(screen.getByLabelText(/^Youngest age/), '60');
+    await ue.type(screen.getByLabelText(/^Oldest age/), '40');
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getAllByText('More than the oldest age of 40.').length).toBeGreaterThan(0);
+    expect(live.onSaveType).not.toHaveBeenCalled();
+    await ue.clear(screen.getByLabelText(/^Youngest age/));
+    await ue.type(screen.getByLabelText(/^Youngest age/), '18');
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(live.onSaveType).toHaveBeenCalledWith('el', expect.objectContaining({ rules: expect.objectContaining({ sandwichAboveDays: 3, minAge: 18, maxAge: 40 }) })));
+  });
+
+  it('carried-forward expiry: casual leave can lapse N months in; earned leave says the law protects it and offers no choice', async () => {
+    const live = editor('cl');
+    const { unmount } = wrap(<LeaveTypeEditorScreen live={live} />);
+    await ue.click(screen.getByRole('tab', { name: 'Year end' }));
+    await ue.click(screen.getByRole('combobox', { name: /Carried-forward days lapse/ }));
+    await ue.click(screen.getByRole('option', { name: /^3 months into the leave year/ }));
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(live.onSaveType).toHaveBeenCalledWith('cl', expect.objectContaining({ rules: expect.objectContaining({ carryExpiryMonths: 3 }) })));
+    unmount();
+    wrap(<LeaveTypeEditorScreen live={editor('el')} />);
+    await ue.click(screen.getByRole('tab', { name: 'Year end' }));
+    expect(screen.getByText('Carried-forward days of this kind of leave never lapse: the law protects them.')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /Carried-forward days lapse/ })).toBeNull();
+  });
+});
+
+// Answer 3299 (b) / (c) / (d): quarter days, hours and requests a week, all off until HR turns them on.
+describe('leave answer 3299, live', () => {
+  it('quarter days, hours (a 9-hour day) and one request a week are saved', async () => {
+    const live = editor('cl');
+    wrap(<LeaveTypeEditorScreen live={live} />);
+    await ue.click(screen.getByRole('tab', { name: 'Counting' }));
+    expect(screen.queryByLabelText(/^Hours in a day of this leave/)).toBeNull();
+    await ue.click(screen.getByRole('switch', { name: /^Quarter days/ }));
+    await ue.click(screen.getByRole('switch', { name: /^In hours/ }));
+    await ue.clear(screen.getByLabelText(/^Hours in a day of this leave/));
+    await ue.type(screen.getByLabelText(/^Hours in a day of this leave/), '9');
+    await ue.click(screen.getByRole('tab', { name: 'Rules' }));
+    await ue.type(screen.getByLabelText(/^Most requests in a week/), '1');
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(live.onSaveType).toHaveBeenCalledWith('cl', expect.objectContaining({ rules: expect.objectContaining({ quarterDays: true, inHours: true, hoursPerDay: 9, maxRequestsPerWeek: 1 }) })));
+  });
+
+  it('unpaid leave in quarter days is refused on save (negative)', async () => {
+    const live = editor('lop');
+    wrap(<LeaveTypeEditorScreen live={live} />);
+    await ue.click(screen.getByRole('tab', { name: 'Counting' }));
+    await ue.click(screen.getByRole('switch', { name: /^Quarter days/ }));
+    await ue.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getAllByText('Quarter days and hours are for paid leave only.').length).toBeGreaterThan(0);
+    expect(live.onSaveType).not.toHaveBeenCalled();
+  });
+});

@@ -359,8 +359,26 @@ export function QuestionCard({
 /* Proctoring notice                                                   */
 /* ------------------------------------------------------------------ */
 
+/** What a proctored test turns on. */
+export interface Watched {
+  camera: boolean;
+  screen: boolean;
+  activity: boolean;
+}
+
+/**
+ * The header line, naming only what this test turns on: "Camera on · Screen shared", or "This test is proctored"
+ * when only activity is watched; null when nothing is.
+ */
+export function proctoringLine(w: Watched | undefined): string | null {
+  if (!w) return null;
+  const parts = [w.camera ? 'Camera on' : null, w.screen ? 'Screen shared' : null].filter((x): x is string => x !== null);
+  if (parts.length) return parts.join(' · ');
+  return w.activity ? 'This test is proctored' : null;
+}
+
 /** Calm, factual strip. Not an alert: no red, no warning icon. */
-export function ProctoringNotice({ children = 'Camera on · This test is proctored' }: { children?: ReactNode }) {
+export function ProctoringNotice({ children }: { children: ReactNode }) {
   return (
     <p className="yx-proctor-notice">
       <Icon icon={Video} />
@@ -389,8 +407,8 @@ export interface ExamShellProps {
   children: ReactNode;
   /** Tenant logo slot (§38: candidate surfaces carry the tenant brand). */
   logo?: ReactNode;
-  /** Shows the proctoring strip under the header. */
-  proctored?: boolean;
+  /** What this test turns on; the strip under the header names only those, and is left out when nothing is on. */
+  proctoring?: Watched;
   whiteLabel?: boolean;
   /** Finish confirmation open state (controlled), for docs and tests. */
   finishOpen?: boolean;
@@ -421,7 +439,7 @@ export function ExamShell({
   onFinish,
   children,
   logo,
-  proctored,
+  proctoring,
   whiteLabel,
   finishOpen,
   defaultFinishOpen = false,
@@ -441,6 +459,7 @@ export function ExamShell({
     onFinishOpenChange?.(o);
   };
   const counts = countQuestions(questions);
+  const watchedLine = proctoringLine(proctoring);
 
   return (
     <div className="yx-exam" data-compact={compact || undefined}>
@@ -466,7 +485,7 @@ export function ExamShell({
           </Button>
         </div>
       </header>
-      {proctored && <ProctoringNotice />}
+      {watchedLine && <ProctoringNotice>{watchedLine}</ProctoringNotice>}
       <div className="yx-exam__body">
         <main className="yx-exam__main">
           {banner}

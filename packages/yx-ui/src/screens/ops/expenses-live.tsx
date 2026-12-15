@@ -17,7 +17,7 @@ import { Checkbox, RadioGroup } from '../../components/choice';
 import { Select } from '../../components/select';
 import { DatePicker } from '../../components/date';
 import { DataTable } from '../../components/table';
-import { Card, DescriptionList, ObjectHeader, PageHeader } from '../../components/shell';
+import { Card, DescriptionList, FillBody, FillPage, ObjectHeader, PageHeader } from '../../components/shell';
 import { BottomSheet, ConfirmDialog } from '../../components/overlay';
 import { ApprovalTimeline } from '../../components/timeline';
 import { NeedsActionList, type ActionItem } from '../../components/dashboard';
@@ -88,6 +88,8 @@ export interface LiveHome {
   cardLines?: number | null;
   /** Opens the new-claim dialog at once (the "New expense claim" action, Ctrl K, N E). */
   startNew?: boolean;
+  /** Copilot part 2 Edit: the new-claim dialog opens with the card's title; the person starts the claim. */
+  startTitle?: string | null;
   /** Keka ideas (2026-11): expenses saved first, claimed later (absent on an older API: the card is hidden). */
   saved?: LiveSavedExpenses;
   /** Batch E A7 (2553): my claims filtered and paged (absent: the home's own list, no filters). */
@@ -150,8 +152,8 @@ export function CardLinesCard({ count, onOpen }: { count: number; onOpen?: () =>
   );
 }
 
-export function NewClaimDialog({ open, onClose, onStart }: { open: boolean; onClose: () => void; onStart: (title: string) => Promise<unknown> }) {
-  const [title, setTitle] = useState('');
+export function NewClaimDialog({ open, onClose, onStart, initialTitle = '' }: { open: boolean; onClose: () => void; onStart: (title: string) => Promise<unknown>; initialTitle?: string }) {
+  const [title, setTitle] = useState(initialTitle);
   const early = useTooEarly(title.trim().length < 2 ? [{ fieldId: 'nc-title', message: 'Say what the claim is for, in at least 2 characters.' }] : []);
   return (
     <ConfirmDialog
@@ -239,11 +241,11 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
   const [view, setView] = useState<View>('emp');
   const [naming, setNaming] = useState<{ then?: AddKind } | null>(live.startNew ? {} : null);
   useEffect(() => {
-    if (live.startNew) setNaming({});
-  }, [live.startNew]);
+    if (live.startNew || live.startTitle) setNaming({});
+  }, [live.startNew, live.startTitle]);
   const shown = views.some((v) => v.value === view) ? view : 'emp';
   const switcher = views.length > 1 ? <Segment label="Show" value={shown} onChange={setView} options={views} /> : null;
-  const dialog = <NewClaimDialog open={naming !== null} onClose={() => setNaming(null)} onStart={async (t) => {
+  const dialog = <NewClaimDialog key={live.startTitle ?? ''} initialTitle={live.startTitle ?? ''} open={naming !== null} onClose={() => setNaming(null)} onStart={async (t) => {
     await live.onNew(t, naming?.then);
     setNaming(null);
   }} />;
@@ -299,8 +301,10 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
     const t = h.team;
     return (
       <OpsDesk area="expenses" active="Expenses home">
+        <FillPage>
         <PageHeader title="Expenses" description="Claims and trips waiting for you, and your team's spend." />
         {switcher}
+        <FillBody label="Expenses">
         <NeedsActionList title="Waiting for you" today={day(live.today)} viewAllHref={EXP_LINKS.approvals} total={items.length} loading={live.state === 'loading'} items={items} onReview={open} />
         {t && (
           <CardGrid min="sm">
@@ -308,6 +312,8 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
             <StatCard label="Over-limit lines" value={t.overLimit} {...(t.overLimitPrevious !== null ? { previous: t.overLimitPrevious, previousLabel: monthName(prevMonthOf(t.month)) } : {})} drill={{ label: 'View over-limit lines', href: EXP_LINKS.teamOver, onClick: (e) => (e.preventDefault(), live.onGo(EXP_LINKS.teamOver)) }} />
           </CardGrid>
         )}
+        </FillBody>
+        </FillPage>
         {dialog}
       </OpsDesk>
     );
@@ -320,8 +326,10 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
     const go = (href: string) => ({ href, onClick: (e: { preventDefault: () => void }) => (e.preventDefault(), live.onGo(href)) });
     return (
       <OpsDesk area="expenses" active="Expenses home" counts={{ 'To pay': unpaid.length }}>
+        <FillPage>
         <PageHeader title="Expenses" description="What to pay, flagged claims and advances past their settlement window." actions={f.toPay ? <Button variant="primary" onClick={() => live.onGo(EXP_LINKS.toPay)}>Open to-pay queue</Button> : undefined} />
         {switcher}
+        <FillBody label="Expenses">
         <CardGrid min="sm">
           {f.toPay && <StatCard label="To pay" value={amount(sumMoney(unpaid.map((c) => c.netPayable)))} money drill={{ label: `View ${unpaid.length} claims`, ...go(EXP_LINKS.toPay) }} />}
           {f.toPay && <StatCard label="Payment failed" value={unpaid.filter((c) => c.paymentStatus === 'payment_failed').length} drill={{ label: 'Re-route failed payments', ...go(EXP_LINKS.toPay) }} />}
@@ -355,6 +363,8 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
             </Card>
           </div>
         )}
+        </FillBody>
+        </FillPage>
         {dialog}
       </OpsDesk>
     );
@@ -363,6 +373,8 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
   const adv = live.openAdvance;
   return (
     <OpsDesk area="expenses" active="Expenses home">
+      {/* Rule 1278 x 635: header and switcher stay put, the body scrolls inside the page. */}
+      <FillPage>
       <PageHeader
         title="Expenses"
         description="Your claims, trips and advances."
@@ -376,6 +388,7 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
         }
       />
       {switcher}
+      <FillBody label="Expenses">
       <Workspace
         main={
           live.saved ? (
@@ -399,6 +412,8 @@ export function LiveExpensesHome({ live }: { live: LiveHome }) {
           </>
         }
       />
+      </FillBody>
+      </FillPage>
       {dialog}
     </OpsDesk>
   );

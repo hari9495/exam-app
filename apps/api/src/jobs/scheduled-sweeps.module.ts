@@ -26,6 +26,7 @@ import { VisitorsModule } from '../visitors/visitors.module';
 import { AccessModule } from '../access/access.module';
 import { HelpModule } from '../help/help.module';
 import { AssistantModule } from '../help/assistant/assistant.module';
+import { CopilotModule } from '../copilot/copilot.module';
 import { PlatformModule } from '../platform/platform.module';
 import { AssetAlertsService } from '../lifecycle/asset-alerts.service';
 import { UserGroupsModule } from '../user-groups/user-groups.module';
@@ -38,6 +39,8 @@ import { ProjectsModule } from '../projects/projects.module';
 import { QuestionsModule } from '../questions/questions.module';
 import { InternalApplicationsModule } from '../internal-applications/internal-applications.module';
 import { AccountModule } from '../account/account.module';
+import { CustomObjectsModule } from '../custom-objects/custom-objects.module';
+import { MetricsModule } from '../metrics/metrics.module';
 
 @Module({
   imports: [
@@ -71,6 +74,9 @@ import { AccountModule } from '../account/account.module';
     InternalApplicationsModule,
     AccountModule,
     UserGroupsModule,
+    CustomObjectsModule,
+    CopilotModule,
+    MetricsModule,
   ],
   providers: [
     { provide: REDIS_CONNECTION, useFactory: createRedisConnection },

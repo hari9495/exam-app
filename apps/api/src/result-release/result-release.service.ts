@@ -1,7 +1,8 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { TenantPrismaService, TenantContext, AuditService, BlobStorageService } from '@exam-platform/shared';
 import { EmailService } from '../email/email.service';
 import { buildCandidateEmailHtml } from '../candidate-emails/candidate-email-render';
+import { integrityPending } from '../assessments/asmt-rules';
 
 const LOGO_SIGN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -20,16 +21,23 @@ export class ResultReleaseService {
   ) {}
 
   // Release every not-yet-released settled result for an exam at once.
-  async releaseExam(context: TenantContext, actorUserId: string | null, examId: string, notify: boolean): Promise<{ released: number }> {
+  // A hold must hold (coordinator, 9 Dec 2026): a result held by hand, or whose integrity outcome is not final, is passed by
+  // and counted in `held`.
+  async releaseExam(context: TenantContext, actorUserId: string | null, examId: string, notify: boolean): Promise<{ released: number; held: number }> {
     const orgId = context.organizationId as string;
+    let held = 0;
     const rows = await this.tenantPrisma.forTenant(context, async (tx) => {
       const exam = await tx.exam.findFirst({ where: { id: examId, organizationId: orgId }, select: { id: true } });
       if (!exam) throw new NotFoundException(`Exam ${examId} not found`);
       // examId is proven org-owned by the check above; attempts carry examId directly.
-      const targets = await tx.result.findMany({
-        where: { attempt: { examId }, releaseOverride: { not: 'released' } },
-        select: { id: true, attemptId: true },
+      const now = new Date();
+      const pending = await tx.result.findMany({
+        where: { attempt: { examId }, OR: [{ releaseOverride: null }, { releaseOverride: { not: 'released' } }] },
+        select: { id: true, attemptId: true, releaseOverride: true, attempt: { select: { integrityIncident: { select: { status: true, appealClosesAt: true, appeal: { select: { status: true } } } } } } },
       });
+      const isHeld = (r: (typeof pending)[number]) => r.releaseOverride === 'held' || integrityPending(r.attempt.integrityIncident, now);
+      const targets = pending.filter((r) => !isHeld(r));
+      held = pending.length - targets.length;
       if (targets.length > 0) {
         await tx.result.updateMany({
           where: { id: { in: targets.map((t) => t.id) } },
@@ -44,7 +52,7 @@ export class ResultReleaseService {
       action: 'results.released',
       entityType: 'exam',
       entityId: examId,
-      metadata: { released: rows.length },
+      metadata: { released: rows.length, held },
     });
 
     if (notify && rows.length > 0) {
@@ -55,7 +63,7 @@ export class ResultReleaseService {
         this.logger.error('bulk result-release notify failed', e as Error),
       );
     }
-    return { released: rows.length };
+    return { released: rows.length, held };
   }
 
   // Release or hold a single attempt's result (per-attempt override, either direction).
@@ -70,9 +78,13 @@ export class ResultReleaseService {
     await this.tenantPrisma.forTenant(context, async (tx) => {
       const result = await tx.result.findFirst({
         where: { attemptId, attempt: { invitation: { exam: { organizationId: orgId } } } },
-        select: { id: true },
+        select: { id: true, attempt: { select: { integrityIncident: { select: { status: true, appealClosesAt: true, appeal: { select: { status: true } } } } } } },
       });
       if (!result) throw new NotFoundException(`No settled result for attempt ${attemptId}`);
+      // A hold must hold (coordinator, 9 Dec 2026): no release while the integrity outcome is not final; a hold stays allowed.
+      if (state === 'released' && integrityPending(result.attempt.integrityIncident, new Date())) {
+        throw new ConflictException('This result is under integrity review; settle the review first.');
+      }
       await tx.result.update({
         where: { id: result.id },
         data: { releaseOverride: state, ...(state === 'released' ? { releasedAt: new Date() } : {}) },

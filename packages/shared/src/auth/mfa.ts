@@ -35,6 +35,8 @@ export const MFA_SENSITIVE_PERMISSIONS: readonly string[] = [
   'employee.identity.manage',
   'employee.identity.approve',
   'employee.aadhaar.view',
+  // Question 3080: the company's own Special employee fields.
+  'employee.special_fields.view',
   'access.role.manage',
   // M03 batch 5a: payroll periods, documents and files, the audit log (P12 Q1: MFA mandatory for payroll roles).
   // M01 lifecycle batch 6a: joiners, checklists and person documents (Personal / Confidential / Special data).

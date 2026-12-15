@@ -9,6 +9,7 @@ import { IntegrityNarrativeClient } from '../src/integrity/integrity-narrative.c
 import { ProctoringRiskClient } from '../src/proctoring-analysis/proctoring-risk.client';
 import { PistonClient } from '../src/code-execution/piston-client';
 import { asApproved } from '../../api/test/fixtures/approved-question';
+import { consentBody } from '../../api/test/fixtures/consent';
 
 // Settlement (grading) and the integrity/proctoring analyses it kicks off are fire-and-forget
 // (see attempt-settlement.service.ts), so assertions on integrity_analyses must poll rather than
@@ -195,7 +196,7 @@ describe('Integrity analysis e2e', () => {
     const startResponse = await request(runtimeHttp)
       .post('/api/v1/attempt/start')
       .set('Authorization', `Bearer ${accessToken}`)
-      .send({ consent: true })
+      .send({ ...(await consentBody(runtimeHttp, accessToken)) })
       .expect(201);
     const attemptId = startResponse.body.id;
 
@@ -210,7 +211,7 @@ describe('Integrity analysis e2e', () => {
     const bobStart = await request(runtimeHttp)
       .post('/api/v1/attempt/start')
       .set('Authorization', `Bearer ${bobAccessToken}`)
-      .send({ consent: true })
+      .send({ ...(await consentBody(runtimeHttp, bobAccessToken)) })
       .expect(201);
     const bobAttemptId = bobStart.body.id;
 
@@ -245,7 +246,7 @@ describe('Integrity analysis e2e', () => {
     const carolStart = await request(runtimeHttp)
       .post('/api/v1/attempt/start')
       .set('Authorization', `Bearer ${carolAccessToken}`)
-      .send({ consent: true })
+      .send({ ...(await consentBody(runtimeHttp, carolAccessToken)) })
       .expect(201);
     const carolAttemptId = carolStart.body.id;
 

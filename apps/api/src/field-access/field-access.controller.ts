@@ -23,7 +23,7 @@ export class FieldAccessPreviewDto {
   field!: string;
 
   @IsString()
-  @Matches(/^(self|manager|admin|role:[0-9a-f-]{36})$/, { message: 'audience is self, manager, admin or role:<id>' })
+  @Matches(/^(self|manager|admin|(role|apikey):[0-9a-f-]{36})$/, { message: 'audience is self, manager, admin, role:<id> or apikey:<id>' })
   audience!: string;
 
   @IsIn(LEVELS as unknown as string[])

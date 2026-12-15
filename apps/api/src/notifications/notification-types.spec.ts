@@ -137,6 +137,10 @@ describe('notification catalog', () => {
       'clra.licence.expiring',
       'clra.alert.new',
       // Visitors slice 2 (604).
+      'library.report.recipient_skipped',
+      'library.report.schedule_paused',
+      'analytics.metric.approval',
+      'analytics.metric.decided',
       'visitor.walkin.approval.host',
       // Settings (1522, 1523).
       'settings.change.waiting',
@@ -156,6 +160,7 @@ describe('notification catalog', () => {
       'account.export.failed',
       'time.timesheet.lines',
       'time.timesheet.line',
+      'security.bank_change.applied',
     ];
     for (const k of expected) expect(keys).toContain(k);
     expect(NOTIFICATION_TYPES.length).toBe(expected.length);

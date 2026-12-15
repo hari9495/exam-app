@@ -4,7 +4,6 @@ import { MonitoringGateway, ROSTER_TICK_MS } from './monitoring.gateway';
 import { PrismaService } from '@exam-platform/shared';
 import { DEFAULT_SECURITY_POLICY, TenantPrismaService, invalidateTenantSecurityPolicy } from '@exam-platform/shared';
 import { MonitoringService } from './monitoring.service';
-import { LeaderboardService } from '../leaderboard/leaderboard.service';
 
 describe('MonitoringGateway', () => {
   let gateway: MonitoringGateway;
@@ -14,7 +13,6 @@ describe('MonitoringGateway', () => {
   // The session's MFA state as touchStaffSession returns it: AAL2.
   const ASSURANCE = { assuranceLevel: 'aal2', mfaVerifiedAt: new Date(), mfaMethod: 'passkey', mfaEnrolmentDueAt: new Date(0) };
   let monitoring: { getRosterSnapshot: jest.Mock; getRecentAlerts: jest.Mock };
-  let leaderboardService: { computeRecruiterView: jest.Mock };
 
   function makeSocket(overrides: Record<string, unknown> = {}) {
     return {
@@ -33,7 +31,6 @@ describe('MonitoringGateway', () => {
     tenantPrisma = { forTenant: jest.fn() };
     invalidateTenantSecurityPolicy('org-1');
     monitoring = { getRosterSnapshot: jest.fn(), getRecentAlerts: jest.fn().mockResolvedValue([]) };
-    leaderboardService = { computeRecruiterView: jest.fn() };
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -42,7 +39,6 @@ describe('MonitoringGateway', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: TenantPrismaService, useValue: tenantPrisma },
         { provide: MonitoringService, useValue: monitoring },
-        { provide: LeaderboardService, useValue: leaderboardService },
       ],
     }).compile();
 
@@ -234,7 +230,6 @@ describe('MonitoringGateway', () => {
       const socket = makeSocket({ data: { user: { session: inGrace, userId: 'user-1', organizationId: 'org-1', role: 'recruiter' } } });
       prisma.rolePermission.findMany.mockResolvedValue([{ permission: { key: 'exam:manage' } }]);
       monitoring.getRosterSnapshot.mockResolvedValue([]);
-      leaderboardService.computeRecruiterView.mockResolvedValue([]);
 
       await gateway.handleJoinExam(socket, { examId: 'exam-1' });
 
@@ -261,9 +256,6 @@ describe('MonitoringGateway', () => {
         { attemptId: 'attempt-1', candidateId: 'cand-1', eventType: 'tab_switch', severity: 'high', occurredAt: new Date('2026-07-25T10:00:00Z') },
       ];
       monitoring.getRecentAlerts.mockResolvedValue(recentAlerts);
-      leaderboardService.computeRecruiterView.mockResolvedValue([
-        { rank: 1, candidateId: 'cand-1', candidateName: 'Alice', correctCount: 2 },
-      ]);
 
       await gateway.handleJoinExam(socket, { examId: 'exam-1' });
 
@@ -272,9 +264,8 @@ describe('MonitoringGateway', () => {
       expect(monitoring.getRosterSnapshot).toHaveBeenCalledWith({ organizationId: 'org-1', isSuperAdmin: false }, 'exam-1');
       expect(monitoring.getRecentAlerts).toHaveBeenCalledWith({ organizationId: 'org-1', isSuperAdmin: false }, 'exam-1');
       expect(socket.emit).toHaveBeenCalledWith('proctoring:recent', recentAlerts);
-      expect(socket.emit).toHaveBeenCalledWith('leaderboard:snapshot', [
-        { rank: 1, candidateId: 'cand-1', candidateName: 'Alice', correctCount: 2 },
-      ]);
+      // The founder wants no leaderboard: joining sends no ranking of candidates.
+      expect(socket.emit).not.toHaveBeenCalledWith('leaderboard:snapshot', expect.anything());
     });
 
     it('emits proctoring:recent before joining the room, so no live flag can be wiped by the replay', async () => {
@@ -285,7 +276,6 @@ describe('MonitoringGateway', () => {
       prisma.rolePermission.findMany.mockResolvedValue([{ permission: { key: 'exam:manage' } }]);
       monitoring.getRosterSnapshot.mockResolvedValue([]);
       monitoring.getRecentAlerts.mockResolvedValue([]);
-      leaderboardService.computeRecruiterView.mockResolvedValue([]);
 
       await gateway.handleJoinExam(socket, { examId: 'exam-1' });
 
@@ -294,24 +284,17 @@ describe('MonitoringGateway', () => {
       expect(socket.emit.mock.invocationCallOrder[replayOrder]).toBeLessThan(socket.join.mock.invocationCallOrder[0]);
     });
 
-    it('does not throw and still emits the leaderboard snapshot when recent-alerts lookup fails', async () => {
+    it('does not throw and still joins when the recent-alerts lookup fails', async () => {
       const socket = makeSocket({ data: { user: { session: ASSURANCE, userId: 'user-1', organizationId: 'org-1', role: 'recruiter' } } });
       prisma.rolePermission.findMany.mockResolvedValue([{ permission: { key: 'exam:manage' } }]);
-      const roster = [{ candidateId: 'cand-1' }];
-      monitoring.getRosterSnapshot.mockResolvedValue(roster);
+      monitoring.getRosterSnapshot.mockResolvedValue([{ candidateId: 'cand-1' }]);
       monitoring.getRecentAlerts.mockRejectedValue(new Error('db hiccup'));
-      const leaderboardSnapshot = [{
-        rank: 1, candidateId: 'cand-1', candidateName: 'Alice', correctCount: 2,
-        totalAutoGradableQuestions: 3, status: 'submitted', timeTakenSeconds: 120, remainingSeconds: null,
-        score: 8, maxScore: 10, percentage: 80, passFail: 'pass', percentile: 90,
-      }];
-      leaderboardService.computeRecruiterView.mockResolvedValue(leaderboardSnapshot);
 
       await expect(gateway.handleJoinExam(socket, { examId: 'exam-1' })).resolves.not.toThrow();
 
       expect(socket.emit).not.toHaveBeenCalledWith('proctoring:recent', expect.anything());
       expect(socket.emit).not.toHaveBeenCalledWith('error', expect.anything());
-      expect(socket.emit).toHaveBeenCalledWith('leaderboard:snapshot', leaderboardSnapshot);
+      expect(socket.join).toHaveBeenCalledWith('exam:exam-1');
     });
   });
 
@@ -394,22 +377,6 @@ describe('MonitoringGateway', () => {
       (gateway as any).server = { adapter: { rooms: new Map() } };
       await (gateway as any).tickRoster();
       expect(spy).toHaveBeenCalled();
-    });
-  });
-
-  describe('emitLeaderboardUpdate', () => {
-    it('emits leaderboard:update to the exam room', () => {
-      (gateway as any).server = { to: jest.fn().mockReturnThis(), emit: jest.fn() };
-
-      const row = {
-        rank: 1, candidateId: 'cand-1', candidateName: 'Alice', correctCount: 3,
-        totalAutoGradableQuestions: 5, status: 'submitted', timeTakenSeconds: 300, remainingSeconds: null,
-        score: 9, maxScore: 10, percentage: 90, passFail: 'pass', percentile: 95,
-      };
-      gateway.emitLeaderboardUpdate('exam-1', [row]);
-
-      expect((gateway as any).server.to).toHaveBeenCalledWith('exam:exam-1');
-      expect((gateway as any).server.emit).toHaveBeenCalledWith('leaderboard:update', [row]);
     });
   });
 

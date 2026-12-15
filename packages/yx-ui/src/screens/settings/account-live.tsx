@@ -236,7 +236,7 @@ export function StorageDrawer({ current, onClose, onSave, onRemove }: { current:
 export function dataPage(design: SettingsPageDef, d: AccountData, canAct: boolean, scheduled?: ScheduledExport | null): SettingsPageDef {
   const last = d.exports[0];
   const exp: SettingDef[] = [
-    { key: 'export.run', label: 'Export all data', kind: 'link', linkScreenId: 'ACC-EXPORT', linkLabel: 'Start full export', helper: `Every company record as one file (JSON). Sign-in details, secrets and encrypted fields are left out. Needs your security key; the download link works for ${d.linkHours} hours.` },
+    { key: 'export.run', label: 'Export all data', kind: 'link', linkScreenId: 'ACC-EXPORT', linkLabel: 'Start full export', helper: `Every company record as one file (JSON). It includes people's personal details as the company's own data, so only a System Admin can start it. Sign-in details, secrets and encrypted fields are left out. Needs your security key; the download link works for ${d.linkHours} hours.` },
     ...(last
       ? [
           info('export.last', 'Last full export', `${when(last.at)} by ${last.by} · ${size(last.sizeBytes)} · ${num(last.rows)} records`, last.open ? `The link works until ${when(last.expiresAt)}.` : 'The link has expired. Start a new export.'),

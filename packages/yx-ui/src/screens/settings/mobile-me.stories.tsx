@@ -1,8 +1,6 @@
 // Mobile tab map (APX-D §5): Requests tab, Me tab, Me › More and MOB-03 settings & security.
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
-  MobileCustomRequestScreen,
-  MobileDocumentsScreen,
   MobileGrowthScreen,
   MobileHelpTicketsScreen,
   MobileLearningScreen,
@@ -20,7 +18,6 @@ import {
   MobileRequestsTabScreen,
   MobileRewardsScreen,
   MobileSettingsScreen,
-  MobileTimesheetApprovalsScreen,
   MobileVisitorsScreen,
 } from './mobile-me';
 import './settings.css';
@@ -52,20 +49,15 @@ export const RequestsMineHindi: S = {
   ),
 };
 export const TypePicker: S = { name: 'Requests · type picker with custom types', render: () => <MobileRequestTypePickerScreen /> };
-export const CustomRequest: S = { name: 'Requests · custom request type form', render: () => <MobileCustomRequestScreen /> };
-export const CustomRequestSent: S = { name: 'Requests · custom request sent', render: () => <MobileCustomRequestScreen sent /> };
 export const Probation: S = { name: 'Requests · probation review (confirm)', render: () => <MobileProbationReviewScreen /> };
 export const ProbationExtend: S = { name: 'Requests · probation review (extend)', render: () => <MobileProbationReviewScreen decision="extend" /> };
 export const ProbationError: S = { name: 'Requests · probation review · missing reason', render: () => <MobileProbationReviewScreen decision="terminate" errors /> };
-export const Timesheets: S = { name: 'Requests · timesheet approvals (project manager)', render: () => <MobileTimesheetApprovalsScreen /> };
-export const TimesheetsEmpty: S = { name: 'Requests · timesheet approvals · empty', render: () => <MobileTimesheetApprovalsScreen empty /> };
 
 export const MeTab: S = { name: 'Me tab · landing', render: () => <MobileMeTabScreen /> };
 export const MeTabNotice: S = { name: 'Me tab · serving notice', render: () => <MobileMeTabScreen servingNotice /> };
 export const More: S = { name: 'Me · More', render: () => <MobileMoreScreen /> };
 export const Profile: S = { name: 'Me · profile and change requests', render: () => <MobileProfileScreen /> };
 export const ProfileNoPending: S = { name: 'Me · profile · no pending change', render: () => <MobileProfileScreen pending={false} /> };
-export const Documents: S = { name: 'Me · documents, letters, certificates', render: () => <MobileDocumentsScreen /> };
 export const Policy: S = { name: 'Me · policy acknowledgement (click)', render: () => <MobilePolicyAckScreen /> };
 export const PolicyOtp: S = { name: 'Me · policy acknowledgement (OTP)', render: () => <MobilePolicyAckScreen method="otp" /> };
 export const PolicyDone: S = { name: 'Me · policy acknowledged', render: () => <MobilePolicyAckScreen done /> };

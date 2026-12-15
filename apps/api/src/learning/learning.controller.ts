@@ -329,6 +329,7 @@ export class LearningController {
     return this.reports.team(ctx);
   }
 
+  // YX-SEC-26: training results for the person, their manager chain and L&D in scope; anyone else 404.
   @Get('people/:employeeId')
   person(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('employeeId', ParseUUIDPipe) employeeId: string) {
     return this.reports.person(ctx, this.user(req), employeeId);

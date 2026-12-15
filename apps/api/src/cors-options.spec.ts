@@ -25,7 +25,7 @@ describe('corsOptionsFor', () => {
 
   it('without SITE_ORIGIN behaves exactly as before', () => {
     const o = corsOptionsFor('/api/v1/leads', 'https://www.example.test', { WEB_ORIGIN: 'https://app.example.test' } as NodeJS.ProcessEnv);
-    expect(o).toEqual({ origin: 'https://app.example.test', credentials: true, exposedHeaders: ['Content-Disposition'] });
+    expect(o).toEqual({ origin: 'https://app.example.test', credentials: true, exposedHeaders: ['Content-Disposition', 'Retry-After'] });
   });
 
   it('adds company subdomains when a base domain is set', () => {

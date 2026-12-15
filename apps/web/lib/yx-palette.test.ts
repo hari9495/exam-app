@@ -16,6 +16,8 @@ describe('buildPalette', () => {
     const p = buildPalette(input({ recent: [{ label: 'My leave', type: 'page', href: '/yx/time/leave' }, { label: 'Arjun Mehta', type: 'person', href: '/yx/people/directory?q=Arjun' }], waiting: 2 }));
     expect(headings(p)).toEqual(['Recent', 'Actions']);
     expect(labels(p, 'Actions')).toEqual(['Apply leave', 'Regularise a day', 'Request work from home', 'Approve requests', 'New expense claim', 'Add an expense', 'Raise a ticket']);
+    // Founder 8 Dec 2026: no /yx/copilot page; Ask YukthiX is the floating window.
+    expect(p.targets.get('act:copilot')).toBeUndefined();
     const recent = p.groups[0].items;
     expect(recent.map((i) => [i.label, i.secondary])).toEqual([['My leave', 'Time › My time'], ['Arjun Mehta', 'Person']]);
     expect(recent.every((i) => i.icon)).toBe(true);
@@ -61,6 +63,14 @@ describe('buildPalette', () => {
     expect(labels(p, 'Requests and tickets')).toEqual(['0A1B2C3D', 'IT-12']);
     expect(p.targets.get('request:r1')?.recent).toEqual({ label: '0A1B2C3D · Leave', type: 'request', href: '/yx/approvals' });
     expect(p.targets.get('person:p1')?.recent).toEqual({ label: 'Arjun Mehta', type: 'person', href: '/yx/people/directory?q=Arjun' });
+  });
+
+  it('item 103 part 2: custom object records (as the server sent them) under #, remembered as a record', () => {
+    const search = { people: [], candidates: [], requests: [], tickets: [], records: [{ id: 'v1', label: 'KA01', secondary: 'Van', href: '/yx/objects/van?id=v1' }] };
+    const p = buildPalette(input({ typed: 'ka01', search }));
+    expect(labels(p, 'Requests and tickets')).toEqual(['KA01']);
+    expect(p.targets.get('record:v1')?.recent).toEqual({ label: 'KA01', type: 'record', href: '/yx/objects/van?id=v1' });
+    expect(labels(buildPalette(input({ typed: 'ka01', search: { people: [], candidates: [], requests: [], tickets: [] } })), 'Requests and tickets')).toEqual([]);
   });
 
   it('a recent page the person can no longer open is dropped', () => {

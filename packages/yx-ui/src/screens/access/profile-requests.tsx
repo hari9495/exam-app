@@ -134,7 +134,7 @@ export function ProfileRequestsScreen({ state, onRetry, rows, canDecide, onAppro
   ];
   return (
     <div className="yx-auth__page">
-      <PageHeader breadcrumbs={<Breadcrumbs items={[{ label: 'People' }, { label: 'Identity and bank changes' }]} />} title="Identity and bank changes" description="PAN, Aadhaar, UAN, ESIC, legal name and bank account changes waiting for a second person." />
+      <PageHeader breadcrumbs={<Breadcrumbs items={[{ label: 'People', href: '/yx/people/directory' }, { label: 'Identity and bank changes' }]} />} title="Identity and bank changes" description="PAN, Aadhaar, UAN, ESIC, legal name and bank account changes waiting for a second person." />
       {state === 'loading' && <Skeleton height={240} />}
       {state === 'error' && <ErrorState title="We couldn't load the changes." description="Check your connection and try again." onRetry={onRetry} />}
       {state === 'no-access' && <NoAccessState grantedBy="HR or payroll" what="identity and bank changes" />}

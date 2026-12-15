@@ -56,11 +56,13 @@ export class AttemptsAdminController {
   @RequireAnyPermission('exam:manage', 'asmt.proctor')
   @SensitiveRoleAction()
   @RequireStepUp()
-  unblock(@CurrentTenant() tenant: TenantContext, @CurrentUserId() userId: string, @Param('id') id: string) {
-    return this.attemptsAdminService.unblock(tenant, id, userId);
+  unblock(@CurrentTenant() tenant: TenantContext, @CurrentUserId() userId: string, @Param('id') id: string, @Body() dto: ResumeAttemptDto) {
+    // W-022b: a reason the record keeps, as for pause and resume.
+    return this.attemptsAdminService.unblock(tenant, id, userId, dto.reason.trim());
   }
 
-  // AS-0: excusing a candidate from proctoring overturns its verdict too.
+  // AS-0: excusing a candidate from proctoring overturns its verdict too. W-022b: who may is a company setting
+  // (asmt.bypass_who); the service refuses (403) anyone the setting leaves out.
   @Post(':id/proctoring-bypass')
   @RequireAnyPermission('exam:manage', 'asmt.proctor')
   @SensitiveRoleAction()

@@ -26,6 +26,10 @@ export const STORED_FILE_COLUMNS: readonly { table: string; column: string; via?
   { table: 'organizations', column: 'logo_path', via: 'WHERE x.id = $1::uuid' },
   { table: 'organizations', column: 'careers_banner_path', via: 'WHERE x.id = $1::uuid' },
   { table: 'pay_documents', column: 'file_ref' },
+  { table: 'phone_checkins', column: 'id_back_path' },
+  { table: 'phone_checkins', column: 'id_front_path' },
+  { table: 'phone_checkins', column: 'room_paths' },
+  { table: 'phone_checkins', column: 'selfie_path' },
   { table: 'pay_documents', column: 'signature_ref' },
   { table: 'questions', column: 'image_url' },
   { table: 'sd_attachments', column: 'blob_key' },
@@ -99,6 +103,8 @@ export const NOT_STORED_FILES: Readonly<Record<string, string>> = {
   'organizations.hris_target_url': 'web address',
   'organizations.webhook_url': 'web address',
   'overpayment_recoveries.origin_ref': 'record id',
+  'copilot_proposals.result_ref': 'reference text',
+  'copilot_proposals.signature': 'keyed hash',
   'pay_documents.signature': 'signature text',
   'perquisites.source_ref': 'record id',
   'payslip_lines.source_ref': 'record id',
@@ -123,7 +129,7 @@ export const NOT_STORED_FILES: Readonly<Record<string, string>> = {
 };
 
 /** The catalogue pattern the e2e test uses to find columns that look like files. */
-export const FILE_LIKE_COLUMN = '(blob|storage|file_ref|_ref$|_url$|url$|_path$|evidence|snapshot|resume|photo|avatar|logo|attachment|image|pdf|recording|audio|video|signature)';
+export const FILE_LIKE_COLUMN = '(blob|storage|file_ref|_ref$|_url$|url$|_path$|_paths$|evidence|snapshot|resume|photo|avatar|logo|attachment|image|pdf|recording|audio|video|signature)';
 
 /** Kept tables' files stay with their records, except the pictures cleared from the kept company and user rows. */
 const CLEARED_EVEN_IF_KEPT = new Set(['organizations.logo_path', 'organizations.careers_banner_path', 'users.avatar_path']);
@@ -137,8 +143,12 @@ export async function companyStoredFiles(tx: Tx, organizationId: string): Promis
   const kept = new Set<string>();
   for (const { table, column, via } of STORED_FILE_COLUMNS) {
     // Names come from the fixed list above, never from input.
-    const rows = await tx.$queryRawUnsafe<{ v: string | null }[]>(`SELECT x.${column} AS v FROM ${table} x ${via ?? 'WHERE x.organization_id = $1::uuid'} AND x.${column} IS NOT NULL`, organizationId);
-    const values = column === 'metadata_json' ? rows.flatMap((r) => pictures(r.v)) : rows.map((r) => r.v!).filter(Boolean);
+    const rows = await tx.$queryRawUnsafe<{ v: string | string[] | null }[]>(`SELECT x.${column} AS v FROM ${table} x ${via ?? 'WHERE x.organization_id = $1::uuid'} AND x.${column} IS NOT NULL`, organizationId);
+    // room_paths is an array of photo paths (up to 4 room photos of a phone check-in).
+    const values =
+      column === 'metadata_json'
+        ? rows.flatMap((r) => pictures(r.v as string | null))
+        : rows.flatMap((r) => (Array.isArray(r.v) ? (r.v as string[]) : [r.v])).filter((v): v is string => Boolean(v));
     const keep = retained.has(table) && !CLEARED_EVEN_IF_KEPT.has(`${table}.${column}`);
     for (const v of values) (keep ? kept : drop).add(v);
   }

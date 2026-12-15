@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { hashRefreshToken } from '@exam-platform/shared';
 import { CandidateAuthService } from './candidate-auth.service';
+import { hashInvitationToken, sebStartToken } from './invitation-token';
 import { PrismaService } from '@exam-platform/shared';
 import { TenantPrismaService } from '@exam-platform/shared';
 import { AuditService } from '@exam-platform/shared';
@@ -62,6 +63,32 @@ describe('CandidateAuthService', () => {
       prisma.invitation.findUnique.mockResolvedValue(null);
 
       await expect(service.redeem('bad-token', '')).rejects.toThrow(NotFoundException);
+    });
+
+    // Answer 3201: only the SHA-256 of a link token is stored; the sign-in looks the link up by that hash.
+    it('looks the link up by the SHA-256 of the token it carries, never the raw value', async () => {
+      prisma.invitation.findUnique.mockResolvedValue(null);
+
+      await expect(service.redeem('raw-link-token', '')).rejects.toThrow(NotFoundException);
+      expect(prisma.invitation.findUnique).toHaveBeenCalledWith({ where: { token: hashInvitationToken('raw-link-token') } });
+      expect(prisma.invitation.findUnique).not.toHaveBeenCalledWith({ where: { token: 'raw-link-token' } });
+    });
+
+    it('opens a Safe Exam Browser start link signed for the current link, by invitation id', async () => {
+      const id = '11111111-2222-3333-4444-555555555555';
+      prisma.invitation.findUnique.mockResolvedValue({ id, status: 'revoked', resendCount: 2, expiresAt: new Date(Date.now() + 86_400_000), examId: 'exam-1' });
+
+      // Revoked: the lookup found it by id (the MAC matched), and the usual checks then apply.
+      await expect(service.redeem(sebStartToken({ id, resendCount: 2 }), '')).rejects.toThrow('This invitation was revoked');
+      expect(prisma.invitation.findUnique).toHaveBeenCalledWith({ where: { id } });
+    });
+
+    it('refuses a Safe Exam Browser link from before a resend, or with a forged signature', async () => {
+      const id = '11111111-2222-3333-4444-555555555555';
+      prisma.invitation.findUnique.mockResolvedValue({ id, status: 'invited', resendCount: 2, expiresAt: new Date(Date.now() + 86_400_000), examId: 'exam-1' });
+
+      await expect(service.redeem(sebStartToken({ id, resendCount: 1 }), '')).rejects.toThrow(NotFoundException);
+      await expect(service.redeem(`seb.${id}.${'0'.repeat(64)}`, '')).rejects.toThrow(NotFoundException);
     });
 
     it('throws BadRequestException when the invitation was revoked', async () => {

@@ -111,10 +111,18 @@ describe('Hiring › Recruiting costs (HIR-11)', () => {
     expect(await within(d).findByText('That job is not in your organisation.')).toBeInTheDocument();
   });
 
-  it('no key (403) shows the error state, not a blank page', async () => {
+  it('negative: no key (403) says who gives access, never a load error', async () => {
     api.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
     wrap(<YxHiringCostsPage />);
+    expect(await screen.findByText("You don't have access to recruiting costs")).toBeInTheDocument();
+    expect(screen.queryByText(/couldn.t load/i)).toBeNull();
+  });
+
+  it('negative: a server failure (500) still offers Try again', async () => {
+    api.mockRejectedValue(Object.assign(new Error('Boom'), { status: 500 }));
+    wrap(<YxHiringCostsPage />);
     expect(await screen.findByRole('button', { name: /Try again|Retry/ })).toBeInTheDocument();
+    expect(screen.queryByText(/don't have access/)).toBeNull();
   });
 });
 
@@ -181,6 +189,13 @@ describe('Hiring › All referrals (HIR-12, HR)', () => {
     await ue.click(within(d).getByRole('button', { name: 'Mark paid' }));
     await waitFor(() => expect(patched).toEqual([['/referrals/r1/reward', { rewardStatus: 'paid', paidVia: 'payroll' }]]));
     expect((await screen.findAllByText('Bonus sent to payroll')).length).toBeGreaterThan(0);
+  });
+
+  it('negative: without the referral or candidate key (403) it says who gives access, never a load error', async () => {
+    api.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
+    wrap(<YxAllReferralsPage />);
+    expect(await screen.findByText("You don't have access to all referrals")).toBeInTheDocument();
+    expect(screen.queryByText(/couldn.t load/i)).toBeNull();
   });
 
   it('undo paid (283) sends the bonus back to approved; paid outside payroll (285) is sent as such', async () => {

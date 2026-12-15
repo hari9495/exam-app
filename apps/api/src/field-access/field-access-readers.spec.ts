@@ -18,7 +18,7 @@ const READS = new RegExp(
     // Documents (answer 3067): a PAN card, an Aadhaar copy, bank proof, a passport or address proof proves a field.
     '|\\b(document|documentVersion)\\.find\\w*\\(|\\bdocument_versions\\b' +
     // Custom object records (item 103): read only through the repository; every caller gates the values.
-    '|\\b(listRecords|getRecord)\\(',
+    '|\\b(listRecords|getRecord|recordsByIds|linkingRecords|searchTitles|exportRecords)\\(',
 );
 // A method or function declaration (class methods are indented two spaces).
 const DECL = /^ {2}(?:(?:private|public|protected|static|readonly)\s+)*(?:async\s+)?([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(|^(?:export\s+)?(?:async\s+)?function\s+(\w+)|^(?:export\s+)?const\s+(\w+)\s*=/;
@@ -60,6 +60,17 @@ const GATED: Record<string, string | RegExp> = {
   'custom-objects/custom-objects.service.ts#records': '',
   'custom-objects/custom-objects.service.ts#record': '',
   'custom-objects/custom-objects.service.ts#updateRecord': '',
+  // Analytics (item 105): governed values are read only after every person behind the figures or rows passed the gate.
+  'metrics/metrics.service.ts#governedValues': 'metrics/metrics.service.ts#mayUse',
+  'metrics/reports.service.ts#governedValues': 'metrics/reports.service.ts#execute',
+  // Part 2 review: link titles, related lists and search show titles only, through titlesOf (recordGates) or levels.
+  // target's lines hold decorate's too (its generic signature is not read as a declaration here).
+  'custom-objects/custom-objects.service.ts#target': 'custom-objects/custom-objects.service.ts#titlesOf',
+  'custom-objects/custom-objects.service.ts#related': '',
+  'custom-objects/custom-objects.service.ts#openFile': '',
+  'custom-objects/custom-objects.service.ts#exportCsv': '',
+  'custom-objects/custom-objects.service.ts#search': 'custom-objects/custom-objects.service.ts#titlesOf',
+  'custom-objects/custom-objects.service.ts#pickOptions': 'custom-objects/custom-objects.service.ts#titlesOf',
 };
 
 const JOINER = "a joiner before day one: not an employee record (field access governs employee records); the joining flow's own keys apply";
@@ -173,13 +184,25 @@ const NOT_A_VIEW: Record<string, string> = {
   'documents/documents.service.ts#personName': NAME,
   'custom-objects/records.repository.ts#listRecords': 'the repository: adds the scope predicate; its callers gate the values',
   'custom-objects/records.repository.ts#getRecord': 'the repository: adds the scope predicate; its callers gate the values',
+  'custom-objects/records.repository.ts#recordsByIds': 'the repository: adds the scope predicate; its callers gate the values',
+  'custom-objects/records.repository.ts#linkingRecords': 'the repository: adds the scope predicate; its callers gate the values',
+  'custom-objects/records.repository.ts#searchTitles': 'the repository: adds the scope predicate; its callers gate the values',
+  'custom-objects/records.repository.ts#exportRecords': "the repository: the whole-company export's rows; exportRows redacts them",
+  'custom-objects/custom-objects.service.ts#removeRecord': 'checks the record is in the delete scope; ' + NONE,
+  'custom-objects/custom-objects.service.ts#apiRecords': "the public API (design §5): values through redactRecord with the Internal ceiling and the key's own caps (apiLevels); Personal and above, statutory and files never go out",
+  'custom-objects/custom-objects.service.ts#apiRecord': "the public API (design §5): values through redactRecord with the Internal ceiling and the key's own caps (apiLevels); Personal and above, statutory and files never go out",
+  'custom-objects/custom-objects.service.ts#apiUpdate': 'the public API: reads the stored record to merge a change (only fields the key may edit change); returns the id',
+  'custom-objects/custom-objects.service.ts#apiCheckLinks': 'checks a link the key may make; ' + NONE,
+  'custom-objects/custom-objects.service.ts#checkLinks': 'checks a link or file the writer may attach; ' + NONE,
+  'custom-objects/custom-objects.service.ts#exportRows': "the whole-company export: every value through redactRecord with the System Admin audience's caps (adminGate); Confidential and Special never leave",
   'documents/documents.service.ts#expirySweep': 'expiry reminders to the person and HR (the type and the day, never the file)',
   'documents/documents.service.ts#fileOf': 'loads the file row for forPerson, queue and verify, which check field access first',
   'documents/documents.service.ts#request': 'asks people to upload a document; returns who was asked',
   'documents/documents.service.ts#statusesFor': 'statuses for joining and payroll checks; ' + NONE,
   'documents/documents.service.ts#storeVersion': 'stores an upload; returns the document id',
   'documents/documents.service.ts#uploaderName': NAME,
-  'documents/reverification.service.ts#dueRows': 'which documents are due for re-verification (the type and the day, never the file; question 3082)',
+  'documents/reverification.service.ts#dueRows': 'which documents are due for re-verification (the type and the day, never the file); due() and ask() leave out a type whose field the viewer has Hidden, through documents.service.ts#provesLevels (answer 3082)',
+  'custom-fields/custom-fields.service.ts#update': 'seals the values a field already has when it becomes Special (question 3080); returns the definition, never a value',
   'documents/reverification.service.ts#remindSweep': 'reminders to re-verify; ' + NONE,
   'lifecycle/exit-extras.service.ts#death': 'a death certificate on an exit (not a governed field)',
   'lifecycle/exit-extras.service.ts#setPayees': 'a succession certificate on an exit (not a governed field)',
@@ -234,7 +257,15 @@ const NOT_A_VIEW: Record<string, string> = {
   'service-desk/me.service.ts#duplicates': DESK,
   'service-desk/me.service.ts#linkDuplicate': DESK,
   'service-desk/portal.service.ts#me': "the requester's own portal",
-  'service-desk/privacy.service.ts#exportOf': "a requester's own data export (DPDP)",
+  'service-desk/privacy.service.ts#deskExportOf': "a requester's own data export (DPDP); also the help desk part of a data request answer",
+  // Data requests (DPDP, DSAR parts 1-2): the person's own answer, under the privacy.dsar keys.
+  'people/data-requests.service.ts#principal': JOINER + '; finds the legal entity and status only',
+  'people/data-requests.service.ts#subject': JOINER + '; finds the person id only',
+  'people/data-requests.service.ts#names': JOINER + '; names only, for the request list',
+  'people/data-requests.service.ts#people': JOINER + '; names only, to pick whom a request is about',
+  'people/data-requests.service.ts#contactOf': "answer 3208: the email or phone on record, used only to send the person's own one-time code; the handler sees it masked",
+  // desk() is the last declaration before the module readers (READERS has a type, so it is not read as one here).
+  'people/data-request-modules.ts#desk': "the data principal's answer to their own data request (DPDP): downloaded by the person, or by the privacy officer to hand over when they cannot sign in",
   'service-desk/privacy.service.ts#list': DESK,
   'service-desk/reports.service.ts#monthlyCustomerReports': DESK,
   'service-desk/surveys.service.ts#askRatings': DESK,

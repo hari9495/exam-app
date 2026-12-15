@@ -215,6 +215,7 @@
 .yx-table__bulk { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--yx-space-2); min-height: var(--yx-control-sm); }
 .yx-table__bulk-count { font-weight: var(--yx-weight-semibold); margin-right: var(--yx-space-2); }
 .yx-table__scroll { overflow: auto; position: relative; scrollbar-width: thin; }
+.yx-table__scroll:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: calc(var(--yx-focus-width) * -1); }
 .yx-table table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
 .yx-table th {
   position: sticky;
@@ -395,8 +396,10 @@ td .yx-badge, .yx-table td[data-type="date"] { white-space: nowrap; }
 .yx-table[data-card-summary] td { padding: 0; text-align: left; font-size: var(--yx-text-sm); color: var(--yx-color-text-secondary); }
 .yx-table[data-card-summary] td[data-frozen] { flex-basis: 100%; padding-bottom: var(--yx-space-1); font-size: var(--yx-text-body); color: var(--yx-color-text); }
 .yx-table[data-card-summary] td::before { content: none; }
-/* Separators only between cells that show something, and at the end of a cell, so a wrapped line never starts with "·". */
-.yx-table[data-card-summary] tbody td:not([data-frozen]):not(.yx-table__actions):not(:empty):has(~ td:not([data-frozen]):not(.yx-table__actions):not(:empty))::after { content: '·'; margin-left: var(--yx-space-1); color: var(--yx-color-text-muted); }
+/* Separators only between cells that show text, and at the end of a cell, so a wrapped line never starts with "·".
+   A cell with no text of its own (a column that only renders a button) takes its own line and is never joined. */
+.yx-table[data-card-summary] tbody td:not([data-frozen]):not(.yx-table__actions):not(:empty):not([data-no-text]):has(~ td:not([data-frozen]):not(.yx-table__actions):not(:empty):not([data-no-text]))::after { content: '·'; margin-left: var(--yx-space-1); color: var(--yx-color-text-muted); }
+.yx-table[data-card-summary] tbody td[data-no-text]:not([data-frozen]):not(:empty) { flex-basis: 100%; padding-top: var(--yx-space-2); }
 /* Amounts carry their column name ("Liability ₹1,94,296"), so a line of figures is never unlabelled. */
 .yx-table[data-card-summary] tbody td[data-type="money"]:not(:empty)::before { content: attr(data-label) ' '; white-space: pre; color: var(--yx-color-text-muted); }
 /* Footer totals in summary cards: each total with its column name. */

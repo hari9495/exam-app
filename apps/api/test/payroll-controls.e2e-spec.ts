@@ -50,6 +50,9 @@ describe('Enterprise E5 payroll controls', () => {
   const month = today.slice(0, 7);
   const first = `${month}-01`;
   const { to: last } = monthRange(month);
+  const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  // Payslips held until three days after the month ends: still ahead today, and before pay day (the 5th, answer 3101).
+  const held = plusDays(last, 3);
   const short = () => `E5-${run}`.toUpperCase();
   const waitFor = async (id: string, status: string) => {
     for (let i = 0; i < 120; i++) {
@@ -122,8 +125,12 @@ describe('Enterprise E5 payroll controls', () => {
       await inA((tx) => tx.employeeBankAccount.create({ data: { organizationId: org.id, employeeId: emp, purpose: 'salary', holderName: 'Holder', ifsc: 'HDFC0001234', accountEnc: sealValue(crypto, org.id, emp, number), accountHash: hashValue(crypto, org.id, 'bank', `HDFC0001234:${number}`), accountLast4: number.slice(-4), validFrom: new Date(Date.now() - 86_400_000), usableFrom: new Date(Date.now() - 86_400_000) } }));
     await api('payAdmin', 'post', '/payroll/components/starter').expect(201);
     const version = ((await api('payAdmin', 'get', '/payroll/templates').expect(200)).body as { versions: { id: string }[] }[])[0].versions[0].id;
-    // The pay group shows payslips three days after the month ends (answer 2657).
-    ids.group = (await api('payAdmin', 'post', '/payroll/pay-groups').send({ legalEntityId: ids.entity, name: 'Monthly', cutOffDay: 25, payDay: 0, releaseDay: 3 }).expect(201)).body.id;
+    // The pay group pays on the 5th of the next month and shows payslips three days after the month ends (answers 2657, 3101).
+    // Answer 3101: a release on or after pay day is refused (positive above, negatives here).
+    await api('payAdmin', 'post', '/payroll/pay-groups').send({ legalEntityId: ids.entity, name: 'Late slips', cutOffDay: 25, payDay: 0, releaseDay: 3 }).expect(400);
+    await api('payAdmin', 'post', '/payroll/pay-groups').send({ legalEntityId: ids.entity, name: 'Late slips', cutOffDay: 25, payDay: 5, releaseDay: 5 }).expect(400);
+    ids.group = (await api('payAdmin', 'post', '/payroll/pay-groups').send({ legalEntityId: ids.entity, name: 'Monthly', cutOffDay: 25, payDay: 5, releaseDay: 3 }).expect(201)).body.id;
+    expect((await api('payAdmin', 'patch', `/payroll/pay-groups/${ids.group}`).send({ legalEntityId: ids.entity, name: 'Monthly', cutOffDay: 25, payDay: 3, releaseDay: 3, version: 1 }).expect(400)).body.message).toMatch(/by the day before pay day/);
     await api('payAdmin', 'post', `/payroll/pay-groups/${ids.group}/members`).send({ employeeIds: [ids.emp1, ids.emp2], from: first }).expect(201);
     for (const emp of [ids.emp1, ids.emp2]) {
       const ch = (await api('payAdmin', 'post', `/payroll/employees/${emp}/compensation-changes`).send({ employeeId: emp, effectiveDate: first, templateVersionId: version, entryMode: 'ctc', annualCtc: '480000', reason: 'Joining salary' }).expect(201)).body;
@@ -157,12 +164,15 @@ describe('Enterprise E5 payroll controls', () => {
     await dates('payAdmin', { cutOffOn: '2001-01-01', releaseOn: null, reason: 'Inputs stay open all month' }).expect(400);
     await dates('payAdmin', { cutOffOn: last, releaseOn: first, reason: 'Inputs stay open all month' }).expect(400);
     await dates('viewer', { cutOffOn: last, releaseOn: null, reason: 'Inputs stay open all month' }).expect(403);
+    // Answer 3101: one month's release may not be on or after its pay day (the 5th of the next month).
+    expect((await dates('payAdmin', { cutOffOn: last, releaseOn: plusDays(last, 5), reason: 'Inputs stay open all month' }).expect(400)).body.message).toMatch(/by the day before pay day/);
+    expect((await dates('payAdmin', { cutOffOn: last, releaseOn: plusDays(last, 9), reason: 'Inputs stay open all month' }).expect(400)).body.message).toMatch(/by the day before pay day/);
     await api('payAdmin', 'put', `/payroll/pay-groups/${ids.group}/periods/2026-13/dates`).send({ cutOffOn: last, reason: 'Inputs stay open all month' }).expect(400);
     // Open all month for now (the items below belong to this month); the release date stays far ahead.
-    const saved = (await dates('payAdmin', { cutOffOn: last, releaseOn: '2099-01-03', reason: 'Inputs stay open all month' }).expect(200)).body;
-    expect(saved).toMatchObject({ month, cutOff: last, release: '2099-01-03', changed: { reason: 'Inputs stay open all month', version: 1 } });
+    const saved = (await dates('payAdmin', { cutOffOn: last, releaseOn: held, reason: 'Inputs stay open all month' }).expect(200)).body;
+    expect(saved).toMatchObject({ month, cutOff: last, release: held, changed: { reason: 'Inputs stay open all month', version: 1 } });
     const cal = (await api('payAdmin', 'get', `/payroll/pay-groups/${ids.group}/calendar?year=${month.slice(0, 4)}`).expect(200)).body as { month: string; cutOff: string; release: string | null }[];
-    expect(cal.find((m) => m.month === month)).toMatchObject({ cutOff: last, release: '2099-01-03' });
+    expect(cal.find((m) => m.month === month)).toMatchObject({ cutOff: last, release: held });
     // Another month keeps the group's days: cut-off on the 25th, release three days after the month ends.
     const other = cal.find((m) => m.month !== month)!;
     expect(other.cutOff.slice(8)).toBe('25');
@@ -186,20 +196,20 @@ describe('Enterprise E5 payroll controls', () => {
 
   it('after the cut-off an item rolls to next month, the answer says so, and the run lists it (positive)', async () => {
     if (today === first) return; // shortcut: on the 1st no cut-off can be in the past this month.
-    await api('payAdmin', 'put', `/payroll/pay-groups/${ids.group}/periods/${month}/dates`).send({ cutOffOn: first, releaseOn: '2099-01-03', reason: 'Inputs closed on the first', version: 1 }).expect(200);
+    await api('payAdmin', 'put', `/payroll/pay-groups/${ids.group}/periods/${month}/dates`).send({ cutOffOn: first, releaseOn: held, reason: 'Inputs closed on the first', version: 1 }).expect(200);
     const late = (await oneTime({ employeeId: ids.emp2, amount: '2000', reason: 'Late incentive' }).expect(201)).body;
     expect(late.rolledTo).toBe(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1)).toISOString().slice(0, 7));
     const row = await scoped((tx) => tx.oneTimePay.findFirstOrThrow({ where: { id: late.id } }));
     expect(row.rolledFrom?.toISOString().slice(0, 10)).toBe(first);
     ids.late = late.id;
     // Back to open all month, so the run below pays this month's items.
-    await api('payAdmin', 'put', `/payroll/pay-groups/${ids.group}/periods/${month}/dates`).send({ cutOffOn: last, releaseOn: '2099-01-03', reason: 'Inputs stay open all month', version: 2 }).expect(200);
+    await api('payAdmin', 'put', `/payroll/pay-groups/${ids.group}/periods/${month}/dates`).send({ cutOffOn: last, releaseOn: held, reason: 'Inputs stay open all month', version: 2 }).expect(200);
   });
 
   it('the run: readiness shows the dates and the late item; the grossed-up bonus is paid in full on its own bank line', async () => {
     ids.run = (await api('payAdmin', 'post', '/payroll/runs').send({ payGroupId: ids.group, month }).expect(201)).body.id;
     const ready = (await api('payAdmin', 'get', `/payroll/runs/${ids.run}/readiness`).expect(200)).body;
-    expect(ready.dates).toMatchObject({ payGroup: { id: ids.group }, cutOff: last, release: '2099-01-03', canChange: true });
+    expect(ready.dates).toMatchObject({ payGroup: { id: ids.group }, cutOff: last, release: held, canChange: true });
     if (ids.late) expect(ready.late).toEqual([expect.objectContaining({ id: ids.late, direction: 'out', from: month })]);
     await api('payAdmin', 'post', `/payroll/runs/${ids.run}/calculate`).expect(202);
     await waitFor(ids.run, 'calculated');
@@ -244,7 +254,7 @@ describe('Enterprise E5 payroll controls', () => {
     const publish = (body: Record<string, unknown>) => api('payAdmin', 'post', `/payroll/runs/${ids.run}/publish`).send({ confirmation: { phrase: `PUBLISH ${n}`, impact: [] }, selfApprovalReason: 'Only payroll admin here', ...body });
     expect((await publish({ releaseNow: true }).expect(400)).body.code).toBe('RELEASE_REASON');
     await publish({ releaseNow: true, releaseReason: 'short' }).expect(400);
-    expect((await publish({}).expect(200)).body).toMatchObject({ releaseOn: '2099-01-03', emailed: null });
+    expect((await publish({}).expect(200)).body).toMatchObject({ releaseOn: held, emailed: null });
     expect((await api('emp1', 'get', '/payroll/me/payslips').expect(200)).body).toEqual([]);
     // The release day comes: the job tells the employees once, and the payslip shows.
     await scoped((tx) => tx.payrollRun.update({ where: { id: ids.run }, data: { releaseAt: new Date(Date.now() - 1000) } }));

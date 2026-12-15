@@ -1,6 +1,6 @@
 'use client';
 
-import { toCsv } from '@yukthix/ui';
+import { NoAccessState, toCsv } from '@yukthix/ui';
 import { RecruitingCostsScreen, type CostEntry } from '@yukthix/ui/hiring';
 import { loadState } from '../../../../../lib/yx-org';
 import { useHiring, useHiringWrite } from '../../../../../lib/yx-hiring';
@@ -16,6 +16,8 @@ export default function YxHiringCostsPage() {
   const overview = useHiring<Overview>('/costs/overview');
   const write = useHiringWrite();
   const state = loadState(costs, overview);
+  // Without the costs key the API answers 403: say who gives access, not a load error.
+  if (state === 'no-access') return <NoAccessState what="recruiting costs" grantedBy="HR" />;
   const quarter = overview.data ? quarterOf(overview.data.from, overview.data.to) : { label: '', months: [] };
   return (
     <RecruitingCostsScreen

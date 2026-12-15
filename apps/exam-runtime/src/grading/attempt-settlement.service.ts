@@ -255,7 +255,8 @@ export class AttemptSettlementService {
             await tx.answer.update({ where: { id: existing.id }, data: scored });
           } else {
             await tx.answer.create({
-              data: { attemptId: attempt.id, questionId: question.id, selectedOptionIdsJson: '[]', answerText: null, answerFilesJson: null, ...scored },
+              // Answer 2122: the version the candidate was shown and left unanswered.
+              data: { attemptId: attempt.id, questionId: question.id, selectedOptionIdsJson: '[]', answerText: null, answerFilesJson: null, questionVersion: question.version, ...scored },
             });
           }
           gradedAnswers.push({ questionId: question.id, marksAwarded: 0 });

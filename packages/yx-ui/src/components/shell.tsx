@@ -44,7 +44,6 @@ import {
   Menu as MenuIcon,
   MoreHorizontal,
   PanelLeftClose,
-  Plus,
   Search,
   Settings,
   SlidersHorizontal,
@@ -531,8 +530,6 @@ export interface TopBarProps {
    * one that keeps the choices in this browser: a company can never turn it off (answer 2330).
    */
   accessibility?: ReactNode;
-  /** T2-F 81 (answer 2886): "+ New" opens the request type picker (PLT-05). Left out when there is nothing to raise. */
-  onNew?: () => void;
 }
 
 export function TopBar({
@@ -547,7 +544,6 @@ export function TopBar({
   helpUnread,
   profile,
   accessibility,
-  onNew,
 }: TopBarProps) {
   // T2-G 2915: the top bar in the reader's language (desk and phone share it).
   const tw = useYxT('shell');
@@ -568,11 +564,6 @@ export function TopBar({
         </button>
       )}
       <div className="yx-topbar__end">
-        {onNew && (
-          <Button size="sm" variant="primary" icon={Plus} onClick={onNew} aria-haspopup="dialog" aria-label={tw('new')} className="yx-topbar__new">
-            {tw('new')}
-          </Button>
-        )}
         {entity && <div className="yx-topbar__entity">{entity}</div>}
         {/* Ask AI sits in the bar with the other tools, never floating over the page (R8). */}
         {onAsk && <IconButton icon={MessageCircleQuestionMark} label={tw('ask')} variant="secondary" className="yx-ask-fab" onClick={onAsk} />}
@@ -974,9 +965,14 @@ export function Breadcrumbs({ items, max = 4 }: { items: Crumb[]; max?: number }
   const current = items[items.length - 1];
   const link = (c: Crumb) => (
     <li key={`${c.label}-${c.href}`} className="yx-crumbs__item">
-      <a className="yx-crumbs__link" href={c.href} onClick={c.onClick && ((e) => (e.preventDefault(), c.onClick!()))}>
-        {c.label}
-      </a>
+      {c.href || c.onClick ? (
+        <a className="yx-crumbs__link" href={c.href} onClick={c.onClick && ((e) => (e.preventDefault(), c.onClick!()))}>
+          {c.label}
+        </a>
+      ) : (
+        // No page to go to: plain text, never a link that does nothing (W-007).
+        <span className="yx-crumbs__text">{c.label}</span>
+      )}
       <Icon icon={ChevronRight} className="yx-crumbs__sep" />
     </li>
   );
@@ -1321,6 +1317,70 @@ export function Card({ title, actions, footer, children, className, ...rest }: C
       <div className="yx-card__body">{children}</div>
       {footer && <div className="yx-card__foot">{footer}</div>}
     </section>
+  );
+}
+
+/**
+ * A screen that fits the content area on a laptop with no page scroll: header and toolbar stay put, and the child
+ * with className "yx-fill__body" (or a DataTable placed directly inside) scrolls inside. Builders and long lists.
+ */
+export function FillPage({ children }: { children: ReactNode }) {
+  return <div className="yx-fill">{children}</div>;
+}
+
+/**
+ * In a FillPage, everything under the header when the designed screen is taller than the laptop: it scrolls inside,
+ * in the designed order, and the header with its actions stays put. It can take focus so the keyboard can scroll it.
+ */
+/** `id` lets a tab row above (tabs with no panels of their own) point its aria-controls at this body. */
+export function FillBody({ label, children, id }: { label: string; children: ReactNode; id?: string }) {
+  return (
+    <section id={id} className="yx-fill__body yx-fill__scroll" aria-label={label} tabIndex={0}>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * In a FillPage, the body of a dashboard taller than the screen: side-by-side panes (FillPane) that each scroll on
+ * their own, so the header and the strip above stay put and nothing is dropped. Below 1024 x 480 the panes stack and
+ * the page scrolls as usual.
+ */
+export function FillColumns({ children }: { children: ReactNode }) {
+  return <div className="yx-fill__body yx-fill__cols">{children}</div>;
+}
+
+export interface FillPaneProps {
+  /** Names the pane for screen readers; it can take focus so the keyboard can scroll it (WCAG 2.1.1). */
+  label: string;
+  /** Columns of 12 (default 12). */
+  span?: number;
+  children: ReactNode;
+}
+
+/** One scrolling column of FillColumns. */
+export function FillPane({ label, span = 12, children }: FillPaneProps) {
+  return (
+    <section className="yx-fill__pane" aria-label={label} tabIndex={0} style={{ gridColumn: `span ${span}` }}>
+      {children}
+    </section>
+  );
+}
+
+export interface ListRowProps {
+  title: ReactNode;
+  /** One muted line under the title. */
+  detail?: ReactNode;
+  onClick: () => void;
+}
+
+/** A whole list row that opens something: title plus a muted detail line, full-width hit area. */
+export function ListRow({ title, detail, onClick }: ListRowProps) {
+  return (
+    <button type="button" className="yx-list-row" onClick={onClick}>
+      <strong>{title}</strong>
+      {detail ? <span className="yx-list-row__detail">{detail}</span> : null}
+    </button>
   );
 }
 

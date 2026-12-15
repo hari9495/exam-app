@@ -6,6 +6,7 @@ import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-struc
 import { todayIst } from '../org-structure/org-validation';
 import type { ScopeUser, Viewer } from '../access/scope';
 import { NotificationsService } from '../notifications/notifications.service';
+import { EmailService } from '../email/email.service';
 import { StatutoryRulesService } from '../statutory/statutory.service';
 import { inForce } from '../statutory/evaluator';
 import { writeBankFile, type BankLayout, type BankRow } from '../statutory/bank-format';
@@ -49,6 +50,7 @@ export class PayoutService implements OnModuleInit {
     private readonly files: ExchangeFilesService,
     private readonly crypto: OrgSecretsCryptoService,
     private readonly notifications: NotificationsService,
+    private readonly email: EmailService,
   ) {}
 
   onModuleInit() {
@@ -543,12 +545,13 @@ export class PayoutService implements OnModuleInit {
   }
 
   /**
-   * D11 expedited bank fix: after a failed or returned payment, a checker (not the employee) confirms the new account by a
-   * penny-drop and lets it be used before its cooling period ends; it goes in the next bank file. Step-up by the route.
+   * D11 expedited bank fix (YX-SEC-25): after a failed or returned payment, a checker (not the employee) confirms the new
+   * account by a penny-drop and lets it be used before its cooling period ends; it goes in the next bank file. Step-up by
+   * the route. The employee (a mandatory, urgent notice) and the contacts on file when the change was raised are still told.
    */
   async expedite(ctx: TenantContext, user: ScopeUser, payslipId: string, dto: ExpediteBankDto) {
     const v = await this.viewer(user);
-    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+    const out = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       await payScope(tx, await entitiesFor(tx, c, v, 'payroll.bankfile.release'));
       const s = await tx.payslip.findFirst({ where: { organizationId: org, id: payslipId } });
@@ -562,9 +565,16 @@ export class PayoutService implements OnModuleInit {
       // Founder decision 5d-D2 (9 Oct 2026): for the pilot a second person records the penny-drop reference from the company's bank.
       // Provider seam: an automatic penny-drop provider, chosen later, supplies and checks this reference here; none is wired.
       await tx.$queryRaw`SELECT bank_account_use_now(${org}::uuid, ${a.id}::uuid)`;
-      await audit(tx, c, 'payroll.bank.expedited', 'payslip', s.id, { employeeId: s.employeeId, account: `•••• ${a.accountLast4}`, pennyDropReference: dto.pennyDropReference, reason: dto.reason });
-      return { payslipId: s.id, account: `•••• ${a.accountLast4}`, usableNow: true };
+      await audit(tx, c, 'payroll.bank.expedited', 'payslip', s.id, { employeeId: s.employeeId, account: `•••• ${a.accountLast4}`, pennyDropReference: dto.pennyDropReference, reason: dto.reason, coolingWaived: true });
+      const userId = (await tx.employee.findFirst({ where: { organizationId: org, id: s.employeeId }, select: { userId: true } }))?.userId ?? null;
+      // YX-SEC-25 / YX-SEC-13: the previous contacts saved on the approved bank change (a later edit cannot redirect them).
+      const change = await tx.employeeProfileRequest.findFirst({ where: { organizationId: org, employeeId: s.employeeId, kind: 'bank_salary', status: 'approved' }, orderBy: { decidedAt: 'desc' }, select: { notifyContacts: true } });
+      return { view: { payslipId: s.id, account: `•••• ${a.accountLast4}`, usableNow: true }, userId, contacts: change?.notifyContacts ?? [], last4: a.accountLast4 };
     });
+    const text = `Your new bank account ending ${out.last4} will be used for your pay now, without the usual waiting period, because a payment to you came back. If you did not change your bank account, contact HR at once.`;
+    if (out.userId) await this.send(ctx.organizationId!, [{ to: [out.userId], type: 'security.bank_change.applied', entityId: out.view.payslipId, text, link: '/yx/me/profile', subject: 'Your new bank account is used for pay now' }]);
+    await Promise.allSettled(out.contacts.map((to) => this.email.send({ to, subject: 'Your new bank account is used for pay now', html: `<p>${text}</p>`, organizationId: ctx.organizationId! })));
+    return out.view;
   }
 
   /**

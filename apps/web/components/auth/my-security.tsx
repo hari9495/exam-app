@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useToastIfAny } from '@yukthix/ui';
 import { MeSecurityScreen, type HistoryFilter, type LoginEventRow, type MfaStatus, type Page, type SessionRow } from '@yukthix/ui/auth';
 import { useAuth } from '../../lib/auth-context';
 import { apiFetch } from '../../lib/api-client';
@@ -16,6 +17,7 @@ export function MySecurity({ staffRoles = null }: { staffRoles?: { label: string
   const { accessToken } = useAuth();
   const token = accessToken ?? undefined;
   const queryClient = useQueryClient();
+  const toaster = useToastIfAny(); // works where a page has no toast area too
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [page, setPage] = useState(1);
   const load = <T,>(key: unknown[], path: string) => ({ queryKey: ['yx', ...key], queryFn: (): Promise<T> => apiFetch(path, {}, token), enabled: Boolean(token) });
@@ -55,6 +57,15 @@ export function MySecurity({ staffRoles = null }: { staffRoles?: { label: string
       onSendMobileCode={async (mobileNumber) => (await post('/auth/otp/mobile', token, { mobileNumber })).mobileNumber}
       onVerifyMobile={(code) => after(post('/auth/otp/mobile/verify', token, { code }))}
       onRemoveMobile={() => after(apiFetch('/auth/otp/mobile', { method: 'DELETE' }, token))}
+      // Answer 3227: the number HR set waits for this code.
+      onConfirmPendingMobile={async (code) => {
+        await after(post('/auth/otp/mobile/pending/verify', token, { code }));
+        toaster?.toast({ tone: 'success', title: 'Mobile number confirmed for sign-in' });
+      }}
+      onResendPendingMobile={async () => {
+        await post('/auth/otp/mobile/pending/resend', token, {});
+        toaster?.toast({ tone: 'success', title: 'A new code is on its way' });
+      }}
       onSignOutSession={(s) => after(apiFetch(`/auth/sessions/${encodeURIComponent(s.id)}`, { method: 'DELETE' }, token))}
       onSignOutOthers={() => after(post('/auth/sessions/revoke-others', token))}
       onChangePassword={(currentPassword, newPassword) => after(post('/users/me/change-password', token, { currentPassword, newPassword }))}

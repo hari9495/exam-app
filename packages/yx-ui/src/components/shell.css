@@ -29,6 +29,36 @@
 .yx-shell__content:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: calc(var(--yx-focus-width) * -1); }
 .yx-shell__tabs { display: none; }
 
+/* FillPage: a screen that fits the content area on a laptop (no page scroll, rule: 1278 x 635). Its header and
+   toolbar stay put; the one child marked .yx-fill__body (or a DataTable) scrolls inside. Every wrapper between the content area and
+   the screen becomes a flex column so the height reaches it; siblings such as breadcrumbs keep their own height. */
+@media (min-width: 1024px) and (min-height: 480px) {
+  .yx-shell__content:has(.yx-fill), .yx-shell__content :has(.yx-fill) { display: flex; flex-direction: column; }
+  .yx-shell__content :has(.yx-fill), .yx-fill { flex: 1 1 auto; min-height: 0; }
+  .yx-shell__content:has(.yx-fill) > :not(.yx-fill):not(:has(.yx-fill)), .yx-shell__content :has(.yx-fill) > :not(.yx-fill):not(:has(.yx-fill)) { flex-shrink: 0; }
+  .yx-fill { display: flex; flex-direction: column; }
+  .yx-fill > * { flex-shrink: 0; }
+  .yx-fill > :is(.yx-fill__body, .yx-table) { flex: 0 1 auto; min-height: 0; overflow: auto; }
+  /* A table (the list's own card) or tabs: the bar stays, the rows or the open panel scroll. */
+  .yx-fill > :is(.yx-table, .yx-tabs.yx-fill__body) { display: flex; flex-direction: column; overflow: hidden; }
+  .yx-fill > .yx-table > .yx-table__scroll, .yx-fill > .yx-tabs.yx-fill__body > [role="tabpanel"]:not([hidden]) { flex: 0 1 auto; min-height: 0; overflow: auto; }
+  /* FillColumns: the panes share the height left and each scrolls on its own. */
+  .yx-fill > .yx-fill__cols { overflow: hidden; grid-template-rows: minmax(0, 1fr); }
+  .yx-fill__pane { min-height: 0; overflow: auto; }
+}
+/* FillPage keeps the screen's own stack (.yx-screen): the same gap, and the header's margin left to the gap. */
+.yx-fill { display: flex; flex-direction: column; gap: var(--yx-space-6); min-width: 0; }
+.yx-fill > :is(.yx-page-header, .yx-object-header) { margin-bottom: 0; }
+@media (max-width: 767px) { .yx-fill { gap: var(--yx-space-4); } }
+/* FillBody: the designed stack (the screen's own gap), a hair of room so focus rings are not clipped, edges kept. */
+.yx-fill__scroll { display: flex; flex-direction: column; gap: var(--yx-space-6); min-width: 0; padding: var(--yx-space-half); margin: calc(var(--yx-space-half) * -1); }
+.yx-fill__scroll:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: calc(var(--yx-focus-width) * -1); }
+@media (max-width: 767px) { .yx-fill__scroll { gap: var(--yx-space-4); } }
+.yx-fill__cols { display: grid; gap: var(--yx-space-4); grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.yx-fill__pane { display: flex; flex-direction: column; gap: var(--yx-space-4); min-width: 0; }
+.yx-fill__pane:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: var(--yx-focus-width); }
+@media (max-width: 1023px) { .yx-fill__pane { grid-column: span 12 !important; } }
+
 .yx-shell__skip {
   position: absolute; left: var(--yx-space-2); top: var(--yx-space-2); z-index: var(--yx-z-toast);
   transform: translateY(-200%);
@@ -232,6 +262,7 @@
 .yx-crumbs__item { display: inline-flex; align-items: center; gap: var(--yx-space-1); min-width: 0; }
 .yx-crumbs__link { color: var(--yx-color-text-secondary); text-decoration: none; min-height: var(--yx-target-min); display: inline-flex; align-items: center; }
 .yx-crumbs__link:hover { color: var(--yx-color-link); text-decoration: underline; text-underline-offset: var(--yx-space-half); }
+.yx-crumbs__text { color: var(--yx-color-text-secondary); min-height: var(--yx-target-min); display: inline-flex; align-items: center; }
 .yx-crumbs__sep { color: var(--yx-color-text-muted); }
 .yx-crumbs__current { color: var(--yx-color-text); font-weight: var(--yx-weight-medium); }
 /* Phone: a short crumb ("Me") is still a 44 px target (T2-H walk, 2 Dec 2026). */
@@ -325,6 +356,16 @@
   font-size: var(--yx-text-xs); line-height: var(--yx-space-4); font-weight: var(--yx-weight-medium); font-variant-numeric: tabular-nums;
 }
 
+/* ---------- ListRow: a list row that opens something ---------- */
+.yx-list-row {
+  flex: 1; min-width: 0; min-height: var(--yx-control-lg); display: flex; flex-direction: column; align-items: flex-start; gap: var(--yx-space-half);
+  padding: var(--yx-space-1) var(--yx-space-2); margin: 0; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: none; border: var(--yx-border-width) solid transparent; border-radius: var(--yx-radius-control);
+}
+.yx-list-row:hover { background: var(--yx-color-bg-subtle); border-color: var(--yx-color-border); }
+.yx-list-row:focus-visible { outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: 2px; }
+.yx-list-row__detail { color: var(--yx-color-text-secondary); font-size: var(--yx-text-sm); }
+
 /* ---------- Card, DescriptionList ---------- */
 .yx-card {
   display: flex; flex-direction: column; min-width: 0;
@@ -387,8 +428,6 @@
 @media (max-width: 599px) {
   .yx-topbar__search { flex: none; width: var(--yx-target-min); padding: 0; justify-content: center; }
   .yx-topbar__search-text { display: none; }
-  /* T2-F 81: "+ New" keeps only its icon, so the bar fits a 390 px phone. */
-  .yx-topbar__new .yx-button__label { display: none; }
 }
 
 /* Panel resize handle: a thin strip on the panel's right edge (founder review 30 Sep 2026). */

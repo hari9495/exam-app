@@ -49,6 +49,16 @@ export function namesNoSwitch(dto: Partial<Record<keyof ProctorSwitches | 'webca
   return ['enableAntiCheating', 'webcamProctoringEnabled', 'webcamAiAnalysisEnabled', 'screenCaptureEnabled', 'webcamRecordOnly', 'lockdownRequired', 'disabledProctoringSignals'].every((k) => dto[k as keyof typeof dto] === undefined);
 }
 
+/* ------------------------------------------------------------------ excusing a candidate from proctoring (W-022b) */
+
+export const BYPASS_WHO_KEY = 'asmt.bypass_who';
+
+/** Answer 3219: whether a test added to a drive is listed on the public walk-in page straight away. */
+export const WALKIN_AUTO_LIST_KEY = 'asmt.walkin_auto_list';
+
+/** People who manage tests may always excuse a candidate; proctors only when the company's setting says so. */
+export const mayBypass = (who: string, keys: Set<string>) => keys.has('exam:manage') || (who === 'proctors' && keys.has('asmt.proctor'));
+
 /* ------------------------------------------------------------------ retention (answer 2008) */
 
 export const RETENTION_KEY = 'asmt.retention';
@@ -93,11 +103,14 @@ export function testFingerprint(exam: {
  * Answer 2008 (legal hold), AS-5: evidence of an attempt is kept while its integrity incident is open, while a verdict
  * other than "cleared" may still be appealed, and while an appeal is open. A Prisma filter on rows that belong to an
  * attempt, used inside AND, written as what may go: no incident, or one decided whose appeal is decided or whose window
- * has closed. (AS-2's stand-in, a result held by hand, is not a legal hold: a bulk release lifted it.)
+ * has closed, and never while the candidate is under legal hold. (AS-2's stand-in, a result held by hand, is not a
+ * legal hold: a bulk release lifted it.)
  */
 export function notOnHold(now: Date) {
   return {
     attempt: {
+      // Answer 3197: nothing of a candidate under legal hold (candidates.legal_hold_at) is deleted.
+      invitation: { candidate: { legalHoldAt: null } },
       OR: [
         { integrityIncident: { is: null } },
         {
@@ -115,6 +128,18 @@ export function notOnHold(now: Date) {
       ],
     },
   };
+}
+
+/**
+ * Coordinator, 9 Dec 2026 (a hold must hold): an attempt's integrity outcome is not final while its incident is open or in
+ * second review, while an appeal is open, or while a verdict's appeal window has not closed (the same rule as notOnHold,
+ * read on one row). A whole-test release passes such a result by.
+ */
+export function integrityPending(incident: { status: string; appealClosesAt: Date | null; appeal: { status: string } | null } | null, now: Date): boolean {
+  if (!incident) return false;
+  if (incident.status !== 'decided') return true;
+  if (incident.appeal) return incident.appeal.status === 'open';
+  return incident.appealClosesAt !== null && incident.appealClosesAt > now;
 }
 
 /** Each company's retention in days (companies that never set it keep the default, 30). */

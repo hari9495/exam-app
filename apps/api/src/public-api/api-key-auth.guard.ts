@@ -71,6 +71,8 @@ export class ApiKeyAuthGuard implements CanActivate {
       await this.tenantPrisma.forTenant(SUPER, (tx) => tx.apiKey.update({ where: { id: named.id }, data: { lastUsedAt: now } })).catch(() => undefined);
     }
     request.apiKeyOrg = { organizationId: organization.id };
+    // Custom objects part 3: routes whose scope depends on the object read the key's id and scopes (older key: no objects).
+    request.apiKey = { id: named?.id ?? null, name: named?.name ?? null, scopes };
     return true;
   }
 }

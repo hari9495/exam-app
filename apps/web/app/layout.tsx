@@ -12,16 +12,15 @@ import { THEME_SCRIPT } from '../lib/theme-script';
 
 // Without this the browser tab fell back to showing the raw hostname, and with
 // no icon file it showed the generic globe. `template` lets an individual page
-// set its own title and still carry the product name, e.g. "Settings | Prudent
-// Hire"; nothing does yet, so `default` is what renders everywhere today.
+// set its own title and still carry the product name, e.g. "Settings | YukthiX".
 //
 // The favicon comes from app/icon.png, which the App Router picks up by
-// filename and links automatically -- no <head> markup needed. It is the mark
-// from public/logo.png cropped square to its ink bounds, because that source is
-// a wide 3508x2481 banner that would be squashed illegibly into a 16px tab.
+// filename and links automatically -- no <head> markup needed. It (and public/logo.png, the candidate header's
+// fallback, and the install icon in manifest.ts) is the YukthiX icon, docs/yukthix/brand/logo/yukthix-icon-azure.svg
+// exported at 512 x 512 (answer 3211).
 export const metadata: Metadata = {
-  title: { default: 'Prudent Hire', template: '%s | Prudent Hire' },
-  description: 'Automate early screens. Focus human judgment on what matters.',
+  title: { default: 'YukthiX', template: '%s | YukthiX' },
+  description: 'YukthiX: people, hiring and assessments in one place.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

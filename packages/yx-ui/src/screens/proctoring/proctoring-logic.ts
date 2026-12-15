@@ -53,6 +53,10 @@ export interface LiveTileData {
   accommodation?: string;
   /** Answer 2268: the latest camera frame (a short-lived link); without it the camera placeholder shows. */
   thumbUrl?: string;
+  /** W-022b: stopped after repeated flags; a person must unblock it (status stays 'paused'). */
+  blocked?: boolean;
+  /** W-022b: excused from proctoring for the rest of this attempt. */
+  bypassed?: boolean;
 }
 
 /**
@@ -111,7 +115,7 @@ export function slotState(capacity: number, booked: number): 'open' | 'filling' 
 /** Reschedule allowed up to 2 times and until 24 h before the slot. */
 export function canReschedule(count: number, hoursToSlot: number, maxCount = 2, cutoffHours = 24): { ok: boolean; reason?: string } {
   if (count >= maxCount) return { ok: false, reason: `You have already rescheduled ${maxCount} times, the most this test allows.` };
-  if (hoursToSlot < cutoffHours) return { ok: false, reason: `Rescheduling closes ${cutoffHours} hours before your slot.` };
+  if (hoursToSlot < cutoffHours) return { ok: false, reason: `Rescheduling closed ${cutoffHours} hours before your slot, so it can no longer change.` };
   return { ok: true };
 }
 

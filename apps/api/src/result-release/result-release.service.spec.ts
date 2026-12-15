@@ -14,9 +14,9 @@ describe('ResultReleaseService', () => {
     tx = {
       exam: { findFirst: jest.fn().mockResolvedValue({ id: 'exam-1' }) },
       result: {
-        findMany: jest.fn().mockResolvedValue([{ id: 'r1', attemptId: 'a1' }, { id: 'r2', attemptId: 'a2' }]),
+        findMany: jest.fn().mockResolvedValue([{ id: 'r1', attemptId: 'a1', attempt: { integrityIncident: null } }, { id: 'r2', attemptId: 'a2', attempt: { integrityIncident: null } }]),
         updateMany: jest.fn(),
-        findFirst: jest.fn().mockResolvedValue({ id: 'r1' }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'r1', attempt: { integrityIncident: null } }),
         update: jest.fn(),
       },
       attempt: {
@@ -40,11 +40,11 @@ describe('ResultReleaseService', () => {
   describe('releaseExam', () => {
     it('releases all not-yet-released results and audits the count', async () => {
       const res = await service.releaseExam(context, 'u1', 'exam-1', false);
-      expect(res).toEqual({ released: 2 });
+      expect(res).toEqual({ released: 2, held: 0 });
       expect(tx.result.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: { in: ['r1', 'r2'] } }, data: expect.objectContaining({ releaseOverride: 'released' }) }),
       );
-      expect(audit.record).toHaveBeenCalledWith(context, expect.objectContaining({ action: 'results.released', metadata: { released: 2 } }));
+      expect(audit.record).toHaveBeenCalledWith(context, expect.objectContaining({ action: 'results.released', metadata: { released: 2, held: 0 } }));
       expect(email.send).not.toHaveBeenCalled(); // notify=false
     });
 

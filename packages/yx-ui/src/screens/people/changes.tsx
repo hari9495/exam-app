@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FilterToggle } from '../../components/filter-toggle';
 import { Download, Eye, EyeOff, FileSpreadsheet, FileText, Pencil, Plus, XCircle } from 'lucide-react';
 import { Button } from '../../components/button';
-import { Card, PageHeader } from '../../components/shell';
+import { Card, FillPage, PageHeader } from '../../components/shell';
 import { Drawer } from '../../components/drawer';
 import { Badge } from '../../components/display';
 import { EmptyState, ErrorState, NoAccessState, InlineAlert } from '../../components/feedback';
@@ -862,6 +862,8 @@ export function ScheduledChangesScreen({ rows, today, defaultWindow = 30, defaul
   const [cancelError, setCancelError] = useState<string | null>(null);
   return (
     <PeopleFrame active="Scheduled">
+      {/* Rule 1278 x 635: header and filters stay put; the table's rows scroll inside the page. */}
+      <FillPage>
       <PageHeader
         title="Scheduled changes"
         description="Future-dated changes apply on their date. Editing a date, amount or grade sends the change back for approval."
@@ -934,6 +936,7 @@ Only pending approval ({pending.length})
           {...(live ? {} : { onExport: () => {} })}
         />
       )}
+      </FillPage>
       <ConfirmDialog
         open={!!cancelRow}
         onOpenChange={(o) => !o && setCancelId(null)}

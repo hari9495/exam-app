@@ -75,6 +75,21 @@ export class DocumentsService {
     return (t) => (t.governedField ? gates.reduce<Level>((lo, g) => lower(lo, g(t.governedField!, 'view')), 'view') : 'view');
   }
 
+  /** The field a document proves, as said in a sentence ("PAN" stays as it is, "Home address" goes lower case). */
+  private fieldName(key: string) {
+    const name = fieldOf(key)?.label ?? key;
+    return /^[A-Z]{2}/.test(name) ? name : name.toLowerCase();
+  }
+
+  /** Answer 3082: the level a viewer has on the field each of a person's document types proves (re-verification). */
+  async provesLevels(tx: Tx, c: CompanyContext, v: Viewer, personId: string): Promise<(typeKey: string) => Level> {
+    const [types, level] = await Promise.all([this.types(tx, c.organizationId), this.docLevels(tx, c, v, personId)]);
+    return (key) => {
+      const t = types.find((x) => x.key === key);
+      return t ? level(t) : 'view';
+    };
+  }
+
   private viewer(user: ScopeUser) {
     return buildViewer(this.prisma, this.tenantPrisma, user, KEYS);
   }
@@ -366,6 +381,8 @@ export class DocumentsService {
       for (const personId of [...new Set(dto.personIds)]) {
         const r = await this.may(tx, c, v, 'manage', t, personId);
         if (r.self) throw new ForbiddenException('You cannot ask yourself for a document.');
+        // 3082 (security review): checked before looking for the document, so the answer never shows whether it exists.
+        if (t.governedField && (await this.docLevels(tx, c, v, personId))(t) === 'hidden') throw new ForbiddenException(`Your company's field access does not show you this person's ${this.fieldName(t.governedField)}, so you cannot ask for it.`);
         const exists = await tx.document.findFirst({ where: { organizationId: c.organizationId, personId, typeKey: t.key } });
         if (exists && exists.status !== 'rejected' && exists.status !== 'expired') continue;
         if (exists) await tx.document.update({ where: { id: exists.id }, data: { status: 'requested', requestedBy: c.userId ?? null, version: { increment: 1 } } });
@@ -391,6 +408,10 @@ export class DocumentsService {
       const self = own.personId === personId;
       if (self ? !t.uploadBy.includes('person') : !(t.uploadBy.includes('hr') && (await reachesDocument(tx, c, v, 'document.manage', t.sensitivity, personId, own)))) {
         throw new ForbiddenException(self ? 'HR uploads this document for you.' : 'You cannot upload this document for this person.');
+      }
+      // Answer 3083: a new copy of a document that proves a field needs at least View on that field (no blind replace).
+      if (!self && t.governedField && (await this.docLevels(tx, c, v, personId))(t) !== 'view') {
+        throw new ForbiddenException(`Your company's field access does not show you this person's ${this.fieldName(t.governedField)}, so you cannot upload a copy of it.`);
       }
       return this.storeVersion(tx, c, personId, t, file, expiresOn, self ? 'self' : 'staff');
     });
@@ -488,8 +509,7 @@ export class DocumentsService {
       // Answer 3067: the file of a document that proves a capped field stays closed, saying why.
       if (!r.self && t.governedField) {
         const level = (await this.docLevels(tx, c, v, d.personId))(t);
-        const name = fieldOf(t.governedField)?.label ?? t.governedField;
-        const label = /^[A-Z]{2}/.test(name) ? name : name.toLowerCase();
+        const label = this.fieldName(t.governedField);
         if (level === 'hidden') throw new ForbiddenException(`Your company's field access does not show you this person's ${label}, so this document stays closed.`);
         if (level === 'masked') throw new ForbiddenException(`Your company's field access shows you this person's ${label} masked, so the document's file stays closed.`);
       }

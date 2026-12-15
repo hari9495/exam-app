@@ -170,7 +170,7 @@ describe('Inter-entity transfer of one person (PPL-04 on the PPL-09 engine, PPL-
     expect((await bad('adminB', move('rahul', today)).expect(400)).body.message).toBe('Choose a legal entity of this company to move people from.');
   });
 
-  it('moves only that person today: the old employment ends yesterday, the new one keeps code, service and pay', async () => {
+  it('YX-ORG-11: moves only that person today: the old employment ends yesterday, the new one keeps code, service and pay', async () => {
     const check = await preview(move('rahul', today));
     expect(check.people).toEqual([expect.objectContaining({ employeeId: ids.rahul, status: 'ready', to: expect.objectContaining({ entity: 'Entity TN', code: 'KF0088', location: 'Site TN' }), service: { from: joined, kept: true }, pay: 'kept' })]);
     // Nobody approves their own move.
@@ -193,7 +193,7 @@ describe('Inter-entity transfer of one person (PPL-04 on the PPL-09 engine, PPL-
     expect((await employments(ids.selvi)).map((e) => e.exitedOn)).toEqual([null]);
   });
 
-  it('opens the continuity checklist: carried items done, the rest open until payroll ticks them off', async () => {
+  it('YX-EMP-08: opens the continuity checklist: carried items done, the rest open until payroll ticks them off', async () => {
     const list = await items(ids.rahulMove, 'rahul');
     const status = Object.fromEntries(list.map((i) => [i.key, i.status]));
     expect(status).toMatchObject({ uan: 'open', esi: 'open', form12b: 'open', declarations: 'open', leave: 'done', gratuity: 'done', pay: 'done' });

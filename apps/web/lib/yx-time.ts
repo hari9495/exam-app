@@ -22,7 +22,7 @@ export function useTimeWrite() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   return async <T = unknown>(path: string, method: 'POST' | 'PUT' = 'POST', body?: unknown, refresh = true, done?: string): Promise<T> => {
-    const result = await apiFetch(`/time${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, accessToken ?? undefined);
+    const result = await apiFetch(`/time${path}`, { method, ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }) }, accessToken ?? undefined);
     if (refresh) {
       await queryClient.invalidateQueries({ queryKey: ['time'] });
       await queryClient.invalidateQueries({ queryKey: ['workflow'] });

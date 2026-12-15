@@ -9,7 +9,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { settingFor } from './probation';
 import type { PreclearanceDto, TradeReportDto, TradingWindowDto } from './person-panels.dto';
 
-// PPL-44 Trading pre-clearance (SEBI PIT Regulations 2015, Sch. B; Confidential). A designated person asks before
+// PPL-44 (YX-EMP-18) Trading pre-clearance (SEBI PIT Regulations 2015, Sch. B; Confidential). A designated person asks before
 // trading; the compliance officer (compliance.declaration.manage in scope, never on their own request) approves or
 // rejects. An approval is valid for the company's number of trading days (weekdays; exchange holidays are not known
 // here), then the person reports the trade with its contract note. Unreported approvals show as expired to both.

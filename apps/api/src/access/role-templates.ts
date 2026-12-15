@@ -81,7 +81,7 @@ const TEMPLATES: readonly RoleTemplate[] = [
     // Answer 2456: HR Admin keeps the company's flexible benefit list (Settings 4.11). Answer 2681: HR Admin asks for and approves seat changes.
     // Answer 2500: HR Admin sees everyone's pending approvals in scope and moves them (workflow.approvals.oversee).
     // T2-G 42 (answer 2745): HR keeps the company's groups (hand-picked or worked out from rules); T2-G 47: headcount and attrition.
-    permissions: [...HR_VIEW, 'org.settings.manage', 'org.position.manage', 'employee.change.manage', 'employee.change.approve', 'employee.change.retro', 'employee.pay_access.approve', 'employee.personal.view', 'employee.profile.edit', 'employee.identity.view', 'employee.identity.manage', 'employee.identity.approve', 'employee.aadhaar.view', 'request.raise_on_behalf', ...TIME_HR_ADMIN, ...LIFE_HR_ADMIN, 'expense.claim.view', 'expense.policy.view', 'perf.goal.view', 'perf.review.view', 'perf.report.view', 'perf.pip.manage', 'policy.manage', 'policy.publish', 'case.disciplinary.raise', 'ats.costs.manage', 'ats.referral.manage', 'visitors.rollcall.view', 'benefits.settings.manage', 'workflow.approvals.oversee', 'engage.announce', 'engage.moderate', 'engage.survey.manage', 'learning.manage', 'learning.report.view', 'company.documents.manage', 'people.group.manage', 'people.analytics.view'],
+    permissions: [...HR_VIEW, 'org.settings.manage', 'org.position.manage', 'employee.change.manage', 'employee.change.approve', 'employee.change.retro', 'employee.pay_access.approve', 'employee.personal.view', 'employee.profile.edit', 'employee.identity.view', 'employee.identity.manage', 'employee.identity.approve', 'employee.aadhaar.view', 'request.raise_on_behalf', ...TIME_HR_ADMIN, ...LIFE_HR_ADMIN, 'expense.claim.view', 'expense.policy.view', 'perf.goal.view', 'perf.review.view', 'perf.report.view', 'perf.pip.manage', 'policy.manage', 'policy.publish', 'case.disciplinary.raise', 'ats.costs.manage', 'ats.referral.manage', 'visitors.rollcall.view', 'benefits.settings.manage', 'workflow.approvals.oversee', 'engage.announce', 'engage.moderate', 'engage.survey.manage', 'learning.manage', 'learning.report.view', 'company.documents.manage', 'people.group.manage', 'people.analytics.view', 'analytics.reports.build', 'analytics.reports.share', 'analytics.metrics.manage'],
   },
   {
     // Founder 28 Oct 2026 (option B): HR Admin cannot see pay, so pay changes are approved by HR people given this role.
@@ -338,6 +338,23 @@ const TEMPLATES: readonly RoleTemplate[] = [
     summary: 'Sets up the desks where they hold an admin seat: groups, categories, statuses, saved replies, calendars, mailboxes, portals, catalogue items and automation rules.',
     cannot: 'Answer tickets, see private and sensitive tickets, or set up webhooks.',
     permissions: ['desk.ticket.view', 'desk.settings.manage', 'desk.member.manage', 'desk.sla.manage', 'desk.mailbox.manage', 'desk.portal.manage', 'desk.kb.view_internal', 'desk.report.view', 'desk.catalog.manage', 'desk.rule.manage', 'desk.lifecycle.manage', 'desk.channel.manage'],
+  },
+  {
+    // Answer 3168: the company names its privacy officer by giving this template (only the System Admin has the keys otherwise).
+    key: 'privacy_officer',
+    name: 'Privacy Officer',
+    typicalScope: 'tenant',
+    summary: 'Logs and works the data requests (DSAR) of the people in scope: checks identity, sets due dates and extensions, collects each module and answers.',
+    cannot: 'Refuse a request alone (a second person approves), or see a request while acting for someone else.',
+    permissions: ['privacy.request.handle'],
+  },
+  {
+    key: 'privacy_approver',
+    name: 'Privacy Approver',
+    typicalScope: 'tenant',
+    summary: 'The second person for data requests: approves refusing a request, never one they handle themselves.',
+    cannot: 'Work a request.',
+    permissions: ['privacy.request.approve'],
   },
   {
     key: 'desk_agent',

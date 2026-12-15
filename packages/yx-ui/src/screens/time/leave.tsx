@@ -1,4 +1,5 @@
 // Leave for employees and managers. TIM-17 … TIM-25.
+import { OpeningBalanceImportDialog, type OpeningImportResult } from './opening-import';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { CalendarPlus, ChevronLeft, ChevronRight, Download, Minus, Plus } from 'lucide-react';
 import { PhoneFrame } from '../_kit/frames';
@@ -8,7 +9,7 @@ import { Badge, DayDate, PersonLabel, Tag } from '../../components/display';
 import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, InlineAlert, Meter, NoAccessState } from '../../components/feedback';
 import { BottomSheet, ConfirmDialog, Dialog } from '../../components/overlay';
-import { Card, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, FillBody, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { NumberField, TextArea } from '../../components/inputs';
@@ -2514,6 +2515,10 @@ export interface LiveLeaveHome {
   onFindPeople: (q: string) => Promise<LivePersonOption[]>;
   /** Opens Apply leave at once (a link from Home, Ctrl K › N L). */
   startApplying?: boolean;
+  /** Copilot part 2 Edit: Apply leave opens filled in with the card's values; the person sends it themselves. */
+  startDraft?: { leaveTypeId: string; from: string; to: string; reason?: string } | null;
+  /** Copilot part 2 Edit (withdraw): opens this request of mine with Withdraw. */
+  startOpen?: string | null;
   /** TIM-22: comp-off claims (shown when the company has a comp-off type). */
   compOff?: LiveCompOff;
   /** TIM-24: encashment (the button shows while the window is open or a request waits). */
@@ -2632,6 +2637,8 @@ export interface LiveLeaveCard {
   /** Opens on the grid (the page keeps it in the address, ?view=grid). */
   view?: 'card' | 'grid';
   onView?: (v: 'card' | 'grid') => void;
+  /** Answer 3234: check (commit false) or import (commit true) a file of opening balances; absent: no import. */
+  onImportOpening?: (file: File, commit: boolean) => Promise<OpeningImportResult>;
 }
 
 const isoDate = (s: string) => {
@@ -2716,6 +2723,15 @@ function LiveLeaveHomeScreen({ live, phone }: { live: LiveLeaveHome; phone?: boo
     if (live.startApplying) setApply(true);
   }, [live.startApplying]);
   const [open, setOpen] = useState<{ r: LiveRequest; action?: 'withdraw' | 'cancel' } | null>(null);
+  // Copilot Edit (withdraw): the request opens with Withdraw asked; the person confirms it themselves.
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  useEffect(() => {
+    const r = live.startOpen && live.startOpen !== openedFor ? d?.requests.find((x) => x.id === live.startOpen) : undefined;
+    if (r) {
+      setOpenedFor(r.id);
+      setOpen({ r, action: 'withdraw' });
+    }
+  }, [live.startOpen, d, openedFor]);
   const [history, setHistory] = useState(false);
   // Sent back for changes: Apply leave starts from that request and sends it again.
   const [resend, setResend] = useState<LiveRequest | null>(null);
@@ -2848,69 +2864,74 @@ function LiveLeaveHomeScreen({ live, phone }: { live: LiveLeaveHome; phone?: boo
     );
   return (
     <TimePage active="My leave">
-      <PageHeader
-        title={t('title')}
-        description={d ? `${t('year', { from: fd(d.year.start), to: fd(d.year.end) })}${d.holidays.calendar ? ` · ${d.holidays.calendar.name}` : ''}` : undefined}
-        actions={live.state === 'ready' ? (
-          <div className="yx-tim-row">
-            {live.onOpenCard && <Button onClick={live.onOpenCard}>{t('card')}</Button>}
-            {co?.enabled && <Button onClick={() => setSheet('comp-off')}>{t('claimCompOff')}</Button>}
-            {en && (en.open || en.waiting) && <Button onClick={() => setSheet('encash')}>{t('encash')}</Button>}
-            <Button variant="primary" icon={CalendarPlus} onClick={() => setApply(true)}>{t('apply')}</Button>
-          </div>
-        ) : undefined}
-      />
-      <LiveStates state={live.state} onRetry={live.onRetry} what={t('what')}>
-        {d && (
-          <>
-            {ab && (
-              <Card title={t('until', { what: ABSENCE_TITLE[ab.kind], date: fd(ab.to) })} actions={<Button size="sm" onClick={() => setSheet('absence')}>{t('openStatus')}</Button>}>
-                <div className="yx-tim-row"><span className="yx-tim-muted">{t('backOn', { date: fd(isoAdd(ab.to, 1)) })}</span><DueBadge date={isoDate(isoAdd(ab.to, 1))} today={today} /></div>
-              </Card>
-            )}
-            {(waitingClaims.length > 0 || en?.waiting) && (
-              <Card title={t('waiting', { n: waitingClaims.length + (en?.waiting ? 1 : 0) })}>
-                <ul className="yx-tim-list">
-                  {waitingClaims.map((x) => (
-                    <li key={x.id}>
-                      <span className="yx-tim-list__main" style={MAIN}><strong>Comp-off · {x.days === 0.5 ? 'half day' : daysWord(x.days)} · worked {fd(x.on)}</strong><span className="yx-tim-muted">{x.useBy ? `Use by ${fd(x.useBy)}` : 'No expiry'}</span></span>
-                      <Button size="sm" onClick={() => setWithdraw({ kind: 'claim', id: x.id, text: `Comp-off for ${fd(x.on)}` })}>{t('withdraw')}</Button>
-                    </li>
-                  ))}
-                  {en?.waiting && (
-                    <li>
-                      <span className="yx-tim-list__main" style={MAIN}><strong>Encash · {daysWord(en.waiting.days)} {en.types.find((t) => t.leaveTypeId === en.waiting!.leaveTypeId)?.name ?? ''}</strong><span className="yx-tim-muted">Sent {formatDate(new Date(en.waiting.createdAt))} · its days are held until it is decided</span></span>
-                      <Button size="sm" onClick={() => setWithdraw({ kind: 'encash', id: en.waiting!.id, text: 'This encashment request' })}>{t('withdraw')}</Button>
-                    </li>
-                  )}
-                </ul>
-              </Card>
-            )}
-            <BalanceCards
-              live={{
-                balances: d.balances,
-                onViewPending: (typeId) => {
-                  const r = d.requests.find((x) => x.status === 'pending' && x.type?.id === typeId);
-                  if (r) setOpen({ r });
-                },
-              }}
-            />
-            {live.insights?.data?.compare && <MeVsTeamStrip kind="leave" data={live.insights.data.compare.leaveDays} />}
-            <div className="yx-tim-grid">
-              <div data-span="7">
-                {requestsCard}
-              </div>
-              <div data-span="5" className="yx-tim-stack">
-                {live.peers?.data && <PeersAwayCard data={live.peers.data} />}
-                {holidaysCard}
-              </div>
+      {/* Rule 1278 x 635: designed taller than the laptop, so the header stays and the rest scrolls inside. */}
+      <FillPage>
+        <PageHeader
+          title={t('title')}
+          description={d ? `${t('year', { from: fd(d.year.start), to: fd(d.year.end) })}${d.holidays.calendar ? ` · ${d.holidays.calendar.name}` : ''}` : undefined}
+          actions={live.state === 'ready' ? (
+            <div className="yx-tim-row">
+              {live.onOpenCard && <Button onClick={live.onOpenCard}>{t('card')}</Button>}
+              {co?.enabled && <Button onClick={() => setSheet('comp-off')}>{t('claimCompOff')}</Button>}
+              {en && (en.open || en.waiting) && <Button onClick={() => setSheet('encash')}>{t('encash')}</Button>}
+              <Button variant="primary" icon={CalendarPlus} onClick={() => setApply(true)}>{t('apply')}</Button>
             </div>
-            {live.insights?.data && <LeaveUsageChart data={live.insights.data} />}
-            {sheets}
+          ) : undefined}
+        />
+        <FillBody label={t('title')}>
+          <LiveStates state={live.state} onRetry={live.onRetry} what={t('what')}>
+            {d && (
+              <>
+                {ab && (
+                  <Card title={t('until', { what: ABSENCE_TITLE[ab.kind], date: fd(ab.to) })} actions={<Button size="sm" onClick={() => setSheet('absence')}>{t('openStatus')}</Button>}>
+                    <div className="yx-tim-row"><span className="yx-tim-muted">{t('backOn', { date: fd(isoAdd(ab.to, 1)) })}</span><DueBadge date={isoDate(isoAdd(ab.to, 1))} today={today} /></div>
+                  </Card>
+                )}
+                {(waitingClaims.length > 0 || en?.waiting) && (
+                  <Card title={t('waiting', { n: waitingClaims.length + (en?.waiting ? 1 : 0) })}>
+                    <ul className="yx-tim-list">
+                      {waitingClaims.map((x) => (
+                        <li key={x.id}>
+                          <span className="yx-tim-list__main" style={MAIN}><strong>Comp-off · {x.days === 0.5 ? 'half day' : daysWord(x.days)} · worked {fd(x.on)}</strong><span className="yx-tim-muted">{x.useBy ? `Use by ${fd(x.useBy)}` : 'No expiry'}</span></span>
+                          <Button size="sm" onClick={() => setWithdraw({ kind: 'claim', id: x.id, text: `Comp-off for ${fd(x.on)}` })}>{t('withdraw')}</Button>
+                        </li>
+                      ))}
+                      {en?.waiting && (
+                        <li>
+                          <span className="yx-tim-list__main" style={MAIN}><strong>Encash · {daysWord(en.waiting.days)} {en.types.find((t) => t.leaveTypeId === en.waiting!.leaveTypeId)?.name ?? ''}</strong><span className="yx-tim-muted">Sent {formatDate(new Date(en.waiting.createdAt))} · its days are held until it is decided</span></span>
+                          <Button size="sm" onClick={() => setWithdraw({ kind: 'encash', id: en.waiting!.id, text: 'This encashment request' })}>{t('withdraw')}</Button>
+                        </li>
+                      )}
+                    </ul>
+                  </Card>
+                )}
+                <BalanceCards
+                  live={{
+                    balances: d.balances,
+                    onViewPending: (typeId) => {
+                      const r = d.requests.find((x) => x.status === 'pending' && x.type?.id === typeId);
+                      if (r) setOpen({ r });
+                    },
+                  }}
+                />
+                {live.insights?.data?.compare && <MeVsTeamStrip kind="leave" data={live.insights.data.compare.leaveDays} />}
+                <div className="yx-tim-grid">
+                  <div data-span="7">
+                    {requestsCard}
+                  </div>
+                  <div data-span="5" className="yx-tim-stack">
+                    {live.peers?.data && <PeersAwayCard data={live.peers.data} />}
+                    {holidaysCard}
+                  </div>
+                </div>
+                {live.insights?.data && <LeaveUsageChart data={live.insights.data} />}
+                {sheets}
 
-          </>
-        )}
-      </LiveStates>
+              </>
+            )}
+          </LiveStates>
+        </FillBody>
+      </FillPage>
     </TimePage>
   );
 }
@@ -3021,12 +3042,17 @@ function LiveApplyLeavePanel({ data, live, forSomeone, resend, startOn, onClose 
   const [loadError, setLoadError] = useState<string | null>(null);
   const types = forSomeone ? (target?.balances ?? []) : data!.balances;
   const today = forSomeone ? target?.today : data!.today;
-  const [typeId, setTypeId] = useState<string | null>(resend?.type?.id ?? types[0]?.leaveTypeId ?? null);
-  const [from, setFrom] = useState<Date | null>(resend ? isoDate(resend.from) : startOn ? isoDate(startOn) : null);
-  const [to, setTo] = useState<Date | null>(resend && resend.to !== resend.from ? isoDate(resend.to) : null);
+  // A copilot card sent to the app (Edit) starts the form from its values (my own leave only).
+  const draft = !resend && !forSomeone && live?.startDraft && types.some((x) => x.leaveTypeId === live.startDraft!.leaveTypeId) ? live.startDraft : null;
+  const [typeId, setTypeId] = useState<string | null>(resend?.type?.id ?? draft?.leaveTypeId ?? types[0]?.leaveTypeId ?? null);
+  const [from, setFrom] = useState<Date | null>(resend ? isoDate(resend.from) : draft ? isoDate(draft.from) : startOn ? isoDate(startOn) : null);
+  const [to, setTo] = useState<Date | null>(resend && resend.to !== resend.from ? isoDate(resend.to) : draft && draft.to !== draft.from ? isoDate(draft.to) : null);
   const [fromHalf, setFromHalf] = useState<'full' | 'second'>(resend?.fromHalf ?? 'full');
   const [toHalf, setToHalf] = useState<'full' | 'first'>(resend?.toHalf ?? 'full');
-  const [reason, setReason] = useState(resend?.reason ?? '');
+  // Answer 3299 (b) / (c): one day as a quarter, three quarters or some hours, when the type allows it.
+  const [dayPortion, setDayPortion] = useState<0.25 | 0.75 | null>(null);
+  const [hours, setHours] = useState<number | null>(null);
+  const [reason, setReason] = useState(resend?.reason ?? draft?.reason ?? '');
   // Maternity (YX-LV-10): the expected date and the case decide the weeks and the eligibility window.
   const [expectedOn, setExpectedOn] = useState<Date | null>(null);
   const [mCase, setMCase] = useState<MaternityCase>('birth');
@@ -3061,7 +3087,7 @@ function LiveApplyLeavePanel({ data, live, forSomeone, resend, startOn, onClose 
   const f = from ? isoOf(from) : '';
   const end = to ? isoOf(to) : f;
   const oneDay = f !== '' && end === f;
-  const extra = maternity ? { expectedOn: expectedOn ? isoOf(expectedOn) : undefined, maternityCase: mCase } : {};
+  const extra = { ...(maternity ? { expectedOn: expectedOn ? isoOf(expectedOn) : undefined, maternityCase: mCase } : {}), ...(oneDay && hours ? { hours } : oneDay && dayPortion ? { dayPortion } : {}) };
 
   // The live summary comes from the server once the dates make sense; no error while typing.
   useEffect(() => {
@@ -3078,7 +3104,7 @@ function LiveApplyLeavePanel({ data, live, forSomeone, resend, startOn, onClose 
       on = false;
       clearTimeout(h);
     };
-  }, [typeId, f, end, fromHalf, toHalf, expectedOn, mCase, target]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [typeId, f, end, fromHalf, toHalf, expectedOn, mCase, target, dayPortion, hours]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const errors = useMemo(() => {
     const e: { fieldId: string; message: string }[] = [];
@@ -3110,6 +3136,7 @@ function LiveApplyLeavePanel({ data, live, forSomeone, resend, startOn, onClose 
   };
   const their = (mine: string, theirs: string) => (forSomeone ? theirs : mine);
   const halves = plan?.type.rules.halfDays !== false && f !== '';
+  const quarters = Boolean(plan?.type.rules.quarterDays) && f !== '';
   return (
     <Drawer
       open
@@ -3153,23 +3180,29 @@ function LiveApplyLeavePanel({ data, live, forSomeone, resend, startOn, onClose 
               <DatePicker value={to} onChange={setTo} min={from ?? undefined} />
             </FormField>
           </FieldRow>
-          {halves && (oneDay ? (
+          {(halves || quarters) && (oneDay ? (
             <FormField label={tl('part')}>
               <Select
-                value={fromHalf === 'second' ? 'second' : toHalf === 'first' ? 'first' : 'full'}
+                value={dayPortion === 0.25 ? 'q1' : dayPortion === 0.75 ? 'q3' : fromHalf === 'second' ? 'second' : toHalf === 'first' ? 'first' : 'full'}
                 onChange={(v) => {
                   setFromHalf(v === 'second' ? 'second' : 'full');
                   setToHalf(v === 'first' ? 'first' : 'full');
+                  setDayPortion(v === 'q1' ? 0.25 : v === 'q3' ? 0.75 : null);
                 }}
-                options={[{ value: 'full', label: tl('full') }, { value: 'first', label: tl('firstHalf') }, { value: 'second', label: tl('secondHalf') }]}
+                options={[{ value: 'full', label: tl('full') }, ...(halves ? [{ value: 'first', label: tl('firstHalf') }, { value: 'second', label: tl('secondHalf') }] : []), ...(quarters ? [{ value: 'q1', label: tl('quarter') }, { value: 'q3', label: tl('threeQuarters') }] : [])]}
               />
             </FormField>
-          ) : end > f ? (
+          ) : halves && end > f ? (
             <FieldRow>
               <FormField label={tl('firstDay')}><Select value={fromHalf} onChange={(v) => v && setFromHalf(v as 'full' | 'second')} options={[{ value: 'full', label: tl('full') }, { value: 'second', label: tl('secondHalf') }]} /></FormField>
               <FormField label={tl('lastDay')}><Select value={toHalf} onChange={(v) => v && setToHalf(v as 'full' | 'first')} options={[{ value: 'full', label: tl('full') }, { value: 'first', label: tl('firstHalf') }]} /></FormField>
             </FieldRow>
           ) : null)}
+          {oneDay && plan?.type.rules.inHours && (
+            <FormField id="lv-hours" label={tl('hours')} optional helper={tl('hoursHelp')}>
+              <NumberField value={hours} onChange={setHours} decimals min={0.5} max={(plan.type.rules.hoursPerDay ?? 8) - 0.5} />
+            </FormField>
+          )}
           <FormField id="lv-reason" label={tl('reason')} optional helper={plan?.type.rules.medical ? their(tl('reasonMedical'), tl('reasonMedicalThem')) : their(tl('reasonSeen'), tl('reasonSeenThem'))}>
             <TextArea rows={2} value={reason} onChange={setReason} maxLength={1000} />
           </FormField>
@@ -3335,6 +3368,8 @@ function LiveTeamLeaveCalendar({ live }: { live: LiveTeamLeave }) {
   );
   return (
     <TimePage active="Leave calendar">
+      {/* Rule 1278 x 635: header and view tabs stay put; the open view scrolls inside the page. */}
+      <FillPage>
       <PageHeader
         title="Leave calendar"
         description={d ? `${SCOPE_TEXT[d.scope]} · ${plural(d.people.length, 'person', 'people')}` : undefined}
@@ -3345,6 +3380,7 @@ function LiveTeamLeaveCalendar({ live }: { live: LiveTeamLeave }) {
           <EmptyState title="No one to show" description="People you manage, or look after in HR, appear here." />
         ) : (
           <Tabs
+            className="yx-fill__body"
             value={tab}
             onValueChange={(t) => {
               setTab(t);
@@ -3388,6 +3424,7 @@ function LiveTeamLeaveCalendar({ live }: { live: LiveTeamLeave }) {
           </Tabs>
         ))}
       </LiveStates>
+      </FillPage>
     </TimePage>
   );
 }
@@ -3417,16 +3454,18 @@ function LiveLeaveCardScreen({ live }: { live: LiveLeaveCard }) {
     action: `${LEDGER_TEXT[l.kind] ?? l.kind} ${l.days > 0 ? '+' : ''}${l.days} ${l.type}${l.reason ? ` · ${l.reason}` : ''}`,
   }));
   const [view0, setView0] = useState<'card' | 'grid'>(live.view ?? 'card');
+  const [importing, setImporting] = useState(false);
   const view = live.onCorrect ? (live.view ?? view0) : 'card';
   const setView = (v: 'card' | 'grid') => (live.onView ? live.onView(v) : setView0(v));
   const viewSwitch = live.onCorrect ? <Segment label="View" value={view} onChange={setView} options={[{ value: 'card', label: 'One person' }, { value: 'grid', label: 'Balance grid' }]} /> : null;
   if (view === 'grid')
     return (
       <TimePage active="Team leave">
-        <PageHeader title="Leave balances · everyone" description="Press a balance to correct it, with a reason" actions={viewSwitch} />
+        <PageHeader title="Leave balances · everyone" description="Press a balance to correct it, with a reason" actions={<div className="yx-tim-row">{viewSwitch}{live.onImportOpening && <Button onClick={() => setImporting(true)}>Import opening balances</Button>}</div>} />
         <LiveStates state={live.state} onRetry={live.onRetry} what="Leave balances">
           {d && <BalanceGrid types={d.types} people={d.people} onCorrect={live.onCorrect!} />}
         </LiveStates>
+        {live.onImportOpening && <OpeningBalanceImportDialog open={importing} onOpenChange={(o) => (setImporting(o), o || live.onRetry?.())} onCheck={live.onImportOpening} />}
       </TimePage>
     );
   return (
@@ -4057,6 +4096,7 @@ function LiveEncashment({ data, onRequest, onWithdraw, onClose }: LiveEncash & {
   ) : (
     <div className="yx-tim-form">
       {error && <InlineAlert tone="danger" title={te('notSent')}>{error}</InlineAlert>}
+      {data.byLaw && <p className="yx-tim-note">{te('byLaw')}</p>}
       {types.length > 1 ? (
         <FormField label={te('type')}><Select value={typeId} onChange={setTypeId} options={types.map((x) => ({ value: x.leaveTypeId, label: x.name, description: te('available', { days: daysWord(x.available) }) }))} /></FormField>
       ) : t && <dl className="yx-tim-effect__row"><dt>{te('type')}</dt><dd style={{ textAlign: 'end' }}>{t.name} · {te('availableShort', { n: t.available })}<br /><span className="yx-tim-note">{te('pending', { days: t.balance, pending: t.pending })}</span></dd></dl>}

@@ -14,7 +14,7 @@ export interface PlainEvent {
 // error.", "ServiceUnavailableException: ... timed out after 5000ms". Org admins are
 // who actually opens System Logs, so each known shape gets a plain-English sentence.
 //
-// Same shape as friendlyAction() in audit-display.ts -- a table of known cases plus a
+// A table of known cases plus a
 // fallback that degrades into readable prose instead of a blank.
 //
 // Matching is on the message TEXT rather than a stored code, deliberately: it applies

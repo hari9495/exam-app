@@ -43,6 +43,6 @@ describe('FaceEnrolmentStep', () => {
   it('negative: once asked, says the manual check is being decided', async () => {
     render(<FaceEnrolmentStep policy="require_enrolment" candidateName="Ada" companyName="Acme" onSettled={jest.fn()} manualCheck={{ state: 'asked', onAsk: jest.fn() }} />);
     await failAll(3);
-    expect(screen.getByText('You asked for a manual identity check')).toBeInTheDocument();
+    expect(screen.getByText('A proctor is checking your identity')).toBeInTheDocument();
   });
 });

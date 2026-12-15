@@ -16,7 +16,7 @@ import { useToastIfAny } from '../../components/notify';
 import { ConfirmDialog } from '../../components/overlay';
 import { Segment } from '../../components/segment';
 import { Select } from '../../components/select';
-import { Card, DescriptionList, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, DescriptionList, FillBody, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
 import { CandidateDialog, EmailDialog, PickDialog, STAGE, StageBadge, UploadInviteDialog, istDay } from './candidate-dialogs';
 import { HireFrame, SummaryTiles } from './hiring-kit';
@@ -146,6 +146,8 @@ export function CandidateListScreen({ rows: given, duplicates, canManage = true,
     );
   return (
     <HireFrame active="Candidates & talent CRM">
+      {/* Rule 1278 x 635: header and tabs stay put; the open list scrolls inside the page, whatever the data. */}
+      <FillPage>
       <PageHeader
         title="Candidates"
         description="Everyone who applied or was added, across all jobs. Candidate details are personal data: only people with a candidate key see them."
@@ -162,7 +164,7 @@ export function CandidateListScreen({ rows: given, duplicates, canManage = true,
           ) : undefined
         }
       />
-      <Tabs value={tab} onValueChange={(t) => (live ? live.onTab : set('tab'))(t as CandidateListTab)}>
+      <Tabs value={tab} onValueChange={(t) => (live ? live.onTab : set('tab'))(t as CandidateListTab)} className="yx-fill__body">
         <TabsList aria-label="Candidate lists">
           <TabsTrigger value="candidates" count={live ? live.total : rows.length}>
             Candidates
@@ -240,6 +242,7 @@ export function CandidateListScreen({ rows: given, duplicates, canManage = true,
           </TabsContent>
         )}
       </Tabs>
+      </FillPage>
 
       {(dialog?.kind === 'add' || dialog?.kind === 'edit') && (
         <CandidateDialog
@@ -408,10 +411,12 @@ export function CandidateRetentionScreen({ months, monthsOptions, canChange = tr
     );
   return (
     <HireFrame active="Candidates & talent CRM">
+      <FillPage>
       <PageHeader
         title="Candidate data retention"
         description="Candidates who were not hired are emailed 30 days before the end of the period, then anonymised (DPDP Act). Applications and scores stay without the name. Anyone on legal hold, hired, or with an open application or offer is never touched."
       />
+      <FillBody label="Candidate data retention">
       <SummaryTiles
         label="Retention"
         tiles={[
@@ -488,6 +493,8 @@ export function CandidateRetentionScreen({ months, monthsOptions, canChange = tr
           <DataTable label="Retention runs" columns={runCols} rows={runs} getRowId={(r) => r.id} empty={<EmptyState compact title="No runs yet. It runs every night." />} />
         </div>
       </Card>
+      </FillBody>
+      </FillPage>
       {running && (
         <ConfirmDialog
           open

@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { Button, ButtonGroup } from '../../components/button';
 import { DataTable } from '../../components/table';
-import { ErrorState, NoAccessState, Skeleton } from '../../components/feedback';
+import { EmptyState, ErrorState, NoAccessState, Skeleton } from '../../components/feedback';
 import { Card, DescriptionList, PageHeader } from '../../components/shell';
 import { FormField } from '../../components/field';
 import { Select } from '../../components/select';
@@ -86,6 +86,8 @@ export function LiveAttritionScreen({ live }: { live: LiveAttrition }) {
   // Each number drills to the view that explains it (§22: no number without a drill).
   const go = (v: typeof view, label: string) => ({ label, href: `#${v}`, onClick: (e: { preventDefault: () => void }) => (e.preventDefault(), setView(v)) });
   const shown = d.groups.filter((g): g is Extract<AttritionGroup, { hidden: false }> => !g.hidden);
+  // Answer check 3103: a company under its minimum sees its own totals, never a split.
+  const noSplit = `Your company has fewer than ${d.minGroup} people on average, so it is not split.`;
   return (
     <AnlFrame page="Explorer">
       {header}
@@ -121,6 +123,7 @@ export function LiveAttritionScreen({ live }: { live: LiveAttrition }) {
             stacked
             groupSizes={shown.map((g) => g.avgHeadcount)}
             minGroupSize={d.minGroup}
+            emptyText={d.groups.length ? undefined : noSplit}
           />
         ) : (
           <DataTable
@@ -135,6 +138,7 @@ export function LiveAttritionScreen({ live }: { live: LiveAttrition }) {
             ]}
             rows={d.groups}
             getRowId={(g) => g.id ?? 'none'}
+            empty={<EmptyState compact title={noSplit} />}
           />
         )}
         <Card title="Definition">

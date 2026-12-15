@@ -77,6 +77,7 @@ export function JobBoardsScreen(p: JobBoardsScreenProps) {
       onRetry={p.onRetry}
       what="job boards"
       grantedBy="your admin"
+      fill
       actions={<Button variant="primary" icon={Plus} onClick={() => { setTried(false); setCreating(true); }}>Add a board</Button>}
     >
       <DataTable label="Job boards" columns={cols} rows={p.boards} getRowId={(b) => b.id} empty={<Text tone="secondary">No boards yet. Add one, then choose it on a job.</Text>} />

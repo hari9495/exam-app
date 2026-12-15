@@ -1,7 +1,8 @@
 // G4 (item 14, ANL-06): the report library with real entries, in the designed layout. The designed ReportLibraryScreen
-// (analytics.tsx) renders this when given `live`. "New report" (the ANL-05 builder) is not built yet (question 2694).
+// (analytics.tsx) renders this when given `live`. Report builder part 2: built reports are entries too; "New report"
+// opens the ANL-05 builder for people who may build.
 import { useMemo, useState } from 'react';
-import { Search, Star } from 'lucide-react';
+import { Plus, Search, Star } from 'lucide-react';
 import { Button, IconButton } from '../../components/button';
 import { Badge } from '../../components/display';
 import { Icon } from '../../components/foundations';
@@ -28,6 +29,8 @@ export interface LiveReportLibrary {
   reports: LiveReportRow[];
   onFavourite: (id: string, on: boolean) => Promise<unknown>;
   onOpen: (href: string) => void;
+  /** The ANL-05 builder, for people with the build key. */
+  onNew?: () => void;
 }
 
 export function LiveReportLibraryScreen({ live }: { live: LiveReportLibrary }) {
@@ -45,7 +48,17 @@ export function LiveReportLibraryScreen({ live }: { live: LiveReportLibrary }) {
   };
   return (
     <AnlFrame page="Reports">
-      <PageHeader title="Report library" description="The reports you may open, grouped by the question they answer. Each opens in its own area." />
+      <PageHeader
+        title="Report library"
+        description="The reports you may open, grouped by the question they answer. Each opens in its own area."
+        actions={
+          live.onNew && (
+            <Button variant="primary" icon={Plus} onClick={live.onNew}>
+              New report
+            </Button>
+          )
+        }
+      />
       <div className="yx-prc-row">
         <TextField value={q} onChange={setQ} prefix={<Icon icon={Search} />} placeholder="Search reports" aria-label="Search reports" />
         <Switch label="Favourites only" checked={fav} onChange={setFav} />

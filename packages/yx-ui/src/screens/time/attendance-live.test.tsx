@@ -258,6 +258,18 @@ describe('Me › Attendance (live calendar)', () => {
     expect(await within(sheet).findByText('Wed 14 Oct is a holiday (Founders Day).')).toBeInTheDocument();
   });
 
+  it('copilot Edit: the fix sheet opens on the card day, filled in; the person sends it; a refusal says why', async () => {
+    const onFix = vi.fn().mockRejectedValueOnce(new Error('A fix for that day is already waiting for approval.')).mockResolvedValueOnce({});
+    render(<AttendanceCalendarScreen live={live({ onFix, defaultDraft: { on: '2026-10-06', kind: 'missed_out', outMinute: 1090, reason: 'Forgot to check out' } })} />);
+    const sheet = await screen.findByRole('dialog', { name: 'New attendance request' });
+    expect(within(sheet).getByRole('textbox', { name: /Reason/ })).toHaveValue('Forgot to check out');
+    expect(onFix).not.toHaveBeenCalled();
+    await ue.click(within(sheet).getByRole('button', { name: 'Send request' }));
+    expect(await within(sheet).findByText('A fix for that day is already waiting for approval.')).toBeInTheDocument();
+    await ue.click(within(sheet).getByRole('button', { name: 'Send request' }));
+    await waitFor(() => expect(onFix).toHaveBeenLastCalledWith({ on: '2026-10-06', kind: 'missed_out', outMinute: 1090, reason: 'Forgot to check out' }));
+  });
+
   it('the drawer title follows the chosen request type (WFH, then On duty)', async () => {
     render(<AttendanceCalendarScreen live={live({ onWfh: vi.fn(async () => ({})), onOnDuty: vi.fn(async () => ({})), defaultRequest: 'wfh' })} />);
     const sheet = screen.getByRole('dialog', { name: 'Request work from home' });

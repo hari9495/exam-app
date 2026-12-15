@@ -2,8 +2,10 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { InvitationsScreen, type BulkOutcome, type LiveDriveRow, type LiveInvitationRow } from '@yukthix/ui/assessments';
+import { InvitationsScreen, type BulkOutcome, type LiveDriveRow, type LiveInvitationRow, type UploadInviteOutcome } from '@yukthix/ui/assessments';
 import { useApi, useApiWrite } from '../../../../../../lib/yx-hiring';
+import { apiFetch, apiFetchBlob } from '../../../../../../lib/api-client';
+import { useAuth } from '../../../../../../lib/auth-context';
 import { useYxPermissions } from '../../../../../../lib/yx-org';
 import { BANK_BASE, loadState, type ExamListPage } from '../../../../../../lib/yx-assessments';
 
@@ -23,6 +25,9 @@ export default function YxInvitationsPage() {
   const tests = useApi<ExamListPage>('/exams?status=published&pageSize=100');
   const candidates = useApi<CandidatePage>(`/candidates?pageSize=20${search ? `&search=${encodeURIComponent(search)}` : ''}`);
   const write = useApiWrite();
+  const { accessToken } = useAuth();
+  // Answer 3218 (W-022e): extra time and upload-and-invite need the candidate key, as inviting does.
+  const manages = perms.has('candidate:manage');
   const bulk = (action: 'remind' | 'revoke') => (ids: string[]) => write<BulkOutcome>('POST', '/asmt/invitations/bulk', { action, ids });
   const openDrive = (id: string) => router.push(`${BANK_BASE}/drives/${id}`);
   return (
@@ -50,6 +55,31 @@ export default function YxInvitationsPage() {
         // Drives are walk-in groups: test writers make them (the older key, or its YukthiX name).
         onNewDrive: perms.has('exam:manage') || perms.has('asmt.test.manage') ? async (name) => (await write<{ id: string }>('POST', '/walk-in-groups', { name })).id : undefined,
         onOpenDrive: openDrive,
+        onExtraTime: manages
+          ? async (id, extraTimePercent) => {
+              await write('POST', `/invitations/${id}/accommodation`, { extraTimePercent });
+            }
+          : undefined,
+        onUploadInvite: manages
+          ? async (examId, file) => {
+              const body = new FormData();
+              body.append('examId', examId);
+              body.append('file', file);
+              const r = (await apiFetch('/candidates/bulk-upload-invite', { method: 'POST', body }, accessToken ?? undefined)) as Omit<UploadInviteOutcome, 'created'> & { created: unknown[] };
+              void invitations.refetch();
+              return { ...r, created: r.created.length };
+            }
+          : undefined,
+        onTemplate: manages
+          ? async () => {
+              const { blob, filename } = await apiFetchBlob('/candidates/bulk-upload-invite/template', {}, accessToken ?? undefined);
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(blob);
+              a.download = filename ?? 'candidate-invite-template.xlsx';
+              a.click();
+              URL.revokeObjectURL(a.href);
+            }
+          : undefined,
       }}
     />
   );

@@ -2,7 +2,7 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException } 
 import { BlobStorageService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import type { ScopeUser } from '../access/scope';
 import { audit, inCompany, type CompanyContext, type Tx } from '../org-structure/org-structure.service';
-import { dayBounds, localDay } from './visitor-rules';
+import { localDay } from './visitor-rules';
 import { VisitorsService } from './visitors.service';
 import { badgePdf, rollCallPdf } from './visitor-pdf';
 
@@ -113,7 +113,10 @@ export class VisitorReportsService {
     throw new ForbiddenException('The roll-call is for reception, security and HR at this location.');
   }
 
-  /** Everyone on site now at a location: visitors checked in and not out; employees whose last check-in today was here. */
+  /**
+   * Everyone on site now at a location: visitors checked in and not out; employees whose latest punch is a check-in here,
+   * across midnight (night shifts), within the company's roll-call window (attendance.rollcall_hours, default 24).
+   */
   async rollCall(ctx: TenantContext, user: ScopeUser, locationId?: string) {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const v = await this.visitors.viewer(user);
@@ -124,8 +127,10 @@ export class VisitorReportsService {
       const now = new Date();
       const visits = await tx.visit.findMany({ where: { organizationId: c.organizationId, locationId: loc.id, status: 'on_site' }, orderBy: { checkedInAt: 'asc' } });
       const views = await this.visitors.views(tx, c, visits);
-      const { from } = dayBounds(localDay(now, loc.timezone), loc.timezone);
-      // The last check-in or check-out of each employee today (any place): on site here when it is a check-in here.
+      // A safety list: not "today's" punches (someone in at 23:54 is still on site at 00:10), but each employee's latest
+      // check-in or check-out (any place) within the window; on site here when it is a check-in here.
+      const hours = Number(await this.visitors.setting(tx, c, 'attendance.rollcall_hours', loc.id));
+      const from = new Date(now.getTime() - hours * 3_600_000);
       const last = await tx.$queryRaw<{ id: string; kind: string; at: Date; location_id: string | null; name: string; code: string | null }[]>`
         SELECT DISTINCT ON (p.employee_id) p.employee_id::text AS id, p.kind, p.punched_at AS at, p.location_id::text AS location_id,
                concat_ws(' ', coalesce(e.preferred_name, e.given_name), e.family_name) AS name,

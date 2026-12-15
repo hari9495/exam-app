@@ -12,10 +12,10 @@ jest.mock('../../../lib/hooks/useAttempt', () => ({
 }));
 
 // AS-4a: the designed submitted step (PRC-26) with the survey, and the result page (PRC-27).
-const state = (feedback: unknown, surveyDone = false) => ({
+const state = (feedback: unknown, surveyDone = false, proctoring: Record<string, boolean> = { enableAntiCheating: false }) => ({
   data: {
     candidateName: 'Arjun', status: 'submitted', remainingSeconds: 0, sections: [], answers: [], messages: [],
-    exam: { title: 'Java L2', proctoring: { enableAntiCheating: false } }, feedback,
+    exam: { title: 'Java L2', proctoring }, feedback,
     runner: { surveyDone },
   },
 });
@@ -39,6 +39,19 @@ describe('CandidateSubmittedPage', () => {
     await userEvent.click(screen.getByRole('radio', { name: '4' }));
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(sendSurvey).toHaveBeenCalledWith({ rating: 4 });
+  });
+
+  it('names only what the test turned on: camera off, screen on', () => {
+    (useAttemptQuery as jest.Mock).mockReturnValue(state(null, true, { enableAntiCheating: true, webcamEnabled: false, screenCaptureEnabled: true }));
+    render(<CandidateSubmittedPage />);
+    expect(screen.getByText(/Your screen recording and activity monitoring have stopped\./)).toBeInTheDocument();
+    expect(screen.queryByText(/camera/i)).not.toBeInTheDocument();
+  });
+
+  it('negative: an unmonitored test says nothing stopped', () => {
+    (useAttemptQuery as jest.Mock).mockReturnValue(state(null, true));
+    render(<CandidateSubmittedPage />);
+    expect(screen.queryByText(/stopped/)).not.toBeInTheDocument();
   });
 
   it('negative: a held result says it is under review, no link; an answered survey is not offered again', () => {

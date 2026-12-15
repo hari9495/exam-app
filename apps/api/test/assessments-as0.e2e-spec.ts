@@ -8,6 +8,7 @@ import { EmailService } from '../src/email/email.service';
 import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { markSteppedUp } from './fixtures/step-up';
 import { asApproved } from './fixtures/approved-question';
+import { consentBody } from './fixtures/consent';
 
 // Assessments AS-0 (founder answers 2003 to 2006), end to end against the real database (forced RLS, the app role):
 //   2005  every exam table is company data under forced RLS: another company reads and writes nothing of it;
@@ -83,7 +84,7 @@ describe('Assessments AS-0: company isolation, keys, own-job results, acting and
       const inv = (await api('recruiter', 'post', `/exams/${ids.exam}/invitations`).send({ candidateIds: [ids[c]] }).expect(201)).body.created[0];
       ids[`${c}inv`] = inv.id;
       const ct = (await request(runtimeHttp).post('/api/v1/candidate-auth/redeem').send({ token: inv.token }).expect(200)).body.accessToken;
-      await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${ct}`).send({ consent: true }).expect(201);
+      await request(runtimeHttp).post('/api/v1/attempt/start').set('Authorization', `Bearer ${ct}`).send({ ...(await consentBody(runtimeHttp, ct)) }).expect(201);
       await request(runtimeHttp).post('/api/v1/attempt/answer').set('Authorization', `Bearer ${ct}`).send({ questionId: ids.question, selectedOptionIds: [ids.right] }).expect(201);
       // C3 stays in the test (ended by a proctor below).
       if (c !== 'C3') await request(runtimeHttp).post('/api/v1/attempt/submit').set('Authorization', `Bearer ${ct}`).expect(201);

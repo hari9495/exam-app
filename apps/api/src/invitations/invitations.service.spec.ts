@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { InvitationsService, EMAIL_LOGO_SAS_TTL_MS } from './invitations.service';
+import { InvitationsService, EMAIL_LOGO_SAS_TTL_MS, hashInvitationToken } from './invitations.service';
 import { TenantPrismaService, AuditService, BlobStorageService } from '@exam-platform/shared';
 import { EmailService } from '../email/email.service';
 import { IntegrationEventsService } from '../integrations/integration-events.service';
@@ -352,7 +352,7 @@ describe('InvitationsService', () => {
     };
     tenantPrisma.forTenant.mockImplementation((_ctx, fn) => fn(tx));
 
-    await service.bulkInvite(context, 'exam-1', ['cand-1']);
+    const result = await service.bulkInvite(context, 'exam-1', ['cand-1']);
 
     expect(tx.invitation.create).toHaveBeenCalledWith({
       data: {
@@ -362,6 +362,11 @@ describe('InvitationsService', () => {
         expiresAt: new Date('2026-07-27T18:00:00.000Z'),
       },
     });
+    // Answer 3201: the response carries the raw token once; the database row only its SHA-256.
+    const raw = result.created[0].token;
+    expect(raw).toMatch(/^[0-9a-f]{64}$/);
+    expect(tx.invitation.create.mock.calls[0][0].data.token).toBe(hashInvitationToken(raw));
+    expect(tx.invitation.create.mock.calls[0][0].data.token).not.toBe(raw);
   });
 
   it('sets expiresAt to a 7-day default for a non-scheduled exam', async () => {
@@ -566,16 +571,19 @@ describe('InvitationsService', () => {
 
     const result = await service.resend(context, 'user-1', 'inv-1');
 
-    expect(result).toEqual(updated);
+    // Answer 3201: a new raw token goes in the email (and this response) once; the database keeps only its hash.
+    expect(result).toEqual({ ...updated, token: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(resendTx.invitation.update).toHaveBeenCalledWith({
       where: { id: 'inv-1' },
-      data: { token: expect.any(String), expiresAt: expect.any(Date), emailStatus: 'pending', resendCount: { increment: 1 } },
+      data: { token: hashInvitationToken(result.token), expiresAt: expect.any(Date), emailStatus: 'pending', resendCount: { increment: 1 }, linkSentAt: expect.any(Date) },
     });
+    expect(result.token).not.toBe('new-token');
 
     // Email dispatch is fire-and-forget -- flush the microtask queue before asserting.
     await new Promise((resolve) => setImmediate(resolve));
 
-    expect(emailService.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'a@test.com' }));
+    expect(emailService.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'a@test.com', html: expect.stringContaining(`token=${result.token}`) }));
+    expect(emailService.send.mock.calls[0][0].html).not.toContain(hashInvitationToken(result.token));
   });
 
   it('resend() also uses the scheduled window end, not the 7-day default, for a scheduled exam', async () => {
@@ -598,7 +606,7 @@ describe('InvitationsService', () => {
 
     expect(tx.invitation.update).toHaveBeenCalledWith({
       where: { id: 'inv-1' },
-      data: { token: expect.any(String), expiresAt: new Date('2026-08-01T00:00:00.000Z'), emailStatus: 'pending', resendCount: { increment: 1 } },
+      data: { token: expect.any(String), expiresAt: new Date('2026-08-01T00:00:00.000Z'), emailStatus: 'pending', resendCount: { increment: 1 }, linkSentAt: expect.any(Date) },
     });
   });
 

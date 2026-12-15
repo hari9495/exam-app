@@ -12,8 +12,9 @@ import KNOWN from './design-live-guard.known.json';
 const UI = join(__dirname, '..');
 // app/staff: the YukthiX staff console (console C-1 makes YX-01 to YX-03 live there; founder answer 1059).
 // app/(candidate): the candidate's test pages (AS-4a makes PRC-26 and PRC-27 live there).
+// app/phone-check-in: the candidate's phone after scanning the QR (answers 3221, 3222 make PRC-25 live there).
 // app/campus: the college coordinator's read-only view by emailed link (AS-3 part 2 makes PRC-29's coordinator live).
-const WEB = [join(UI, '../../apps/web/app/yx'), join(UI, '../../apps/web/app/staff'), join(UI, '../../apps/web/app/(candidate)'), join(UI, '../../apps/web/app/campus'), join(UI, '../../apps/web/lib'), join(UI, '../../apps/web/components/auth')]; // components/auth: the step-up dialog is mounted once in the root layout
+const WEB = [join(UI, '../../apps/web/app/yx'), join(UI, '../../apps/web/app/staff'), join(UI, '../../apps/web/app/(candidate)'), join(UI, '../../apps/web/app/campus'), join(UI, '../../apps/web/app/invigilate'), join(UI, '../../apps/web/app/phone-check-in'), join(UI, '../../apps/web/lib'), join(UI, '../../apps/web/components/auth')]; // components/auth: the step-up dialog is mounted once in the root layout
 const SCREENS = join(UI, 'src/screens');
 
 const files = (dir: string, ok: (f: string) => boolean): string[] =>
@@ -102,6 +103,7 @@ const SAMPLE_WRAPPERS: Record<string, string> = {
   PreboardingActionSheet: 'PPL-15: the live journey record with its pre-boarding drawer open, filled with sample people',
   CommandPaletteScreen: 'PLT-20: the kit CommandPalette over a sample Home; the live app frame (app/yx/(app)/layout.tsx) renders that same CommandPalette with the live groups (useYxPalette)',
   PrefillScreen: 'TIM-43: the timesheet with the pre-fill drawer open, sample data; /yx/time/timesheet renders TimesheetScreen whose PrefillDrawer takes the live tools and suggestions',
+  HomeClockScreen: 'TIM-01: the Home with the ClockCard; the live Home renders RoleHomeScreen with HomeClockCard, the same card',
 };
 const reached = (n: string) => (LIVE.has(n) && getsDesign(n)) || n in SAMPLE_WRAPPERS;
 /** Only screen-level parts: a story's own top components, not the primitives inside them. */

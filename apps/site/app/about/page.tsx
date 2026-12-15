@@ -5,7 +5,7 @@ import { Cta } from '../../components/Cta';
 export const metadata: Metadata = {
   title: 'About',
   alternates: { canonical: '/about/' },
-  description: 'YukthiX gives companies of any size the HR, hiring and assessment tools that only large companies could afford.',
+  description: 'YukthiX builds HR, hiring and assessment products for Indian companies, on one employee record, with one public price list.',
 };
 
 export default function About() {
@@ -13,11 +13,11 @@ export default function About() {
     <>
       <section className="hero">
         <div className="wrap split" style={{ alignItems: 'start' }}>
-          <h1>Every company deserves good HR tools.</h1>
+          <h1>HR software for companies of every size, at one public price.</h1>
           <div style={{ display: 'grid', gap: 20 }}>
-            <p className="lede" style={{ margin: 0 }}>YukthiX gives companies of any size the HR, hiring and assessment tools that only large companies could afford.</p>
-            <p>YukthiX HR, YukthiX Hire and YukthiX Assess run on one platform, with every feature included at $1 a person a month. Companies set their own rules, keep their data, and can leave with everything at any time.</p>
-            <p>We are building it in India, for Indian companies first and then for companies everywhere.</p>
+            <p className="lede" style={{ margin: 0 }}>YukthiX is a software company. We build HR, hiring and assessment products that share one employee record.</p>
+            <p>Today that is YukthiX HR, YukthiX Hire and YukthiX Assess. Every feature of a product is included in its price: ₹96 a month for each employee in India, $1 outside India. Each company sets its own policies, and its data is kept apart from every other company’s.</p>
+            <p>We build in India, for Indian companies first. More products will join on the same record.</p>
           </div>
         </div>
       </section>
@@ -28,7 +28,7 @@ export default function About() {
             <p className="muted" style={{ marginTop: 12 }}>Said YOOK-thee-eks.</p>
           </div>
           <p className="lede" style={{ color: 'var(--ink)' }}>
-            YukthiX comes from <i>yukti</i>, the Sanskrit word for reason, strategy and skill, and X, the unknown that stands for every product still to come and for the multiplier we want to be for the companies that use us. Smart strategy, for every company.
+            YukthiX comes from <i>yukti</i>, the Sanskrit word for reason, strategy and skill, and X, for the products still to come.
           </p>
         </div>
       </section>

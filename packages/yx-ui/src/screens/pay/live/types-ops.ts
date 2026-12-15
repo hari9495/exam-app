@@ -131,6 +131,8 @@ export interface DeclarationLine {
   rentFrom: string | null;
   rentTo: string | null;
   metro: boolean | null;
+  /** Answer 3276: the rented house's city (the 50% share is worked out from it); null on lines from before. */
+  rentCity?: string | null;
   proofStatus: string;
   approvedAmount: string | null;
   comment: string | null;
@@ -158,6 +160,7 @@ export interface DeclarationInput {
   rentFrom?: string;
   rentTo?: string;
   metro?: boolean;
+  rentCity?: string;
 }
 
 /** GET tax/proofs. */

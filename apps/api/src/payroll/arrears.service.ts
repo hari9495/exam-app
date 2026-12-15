@@ -17,6 +17,7 @@ import { FNF_COMPONENTS } from './starter';
 import { PayKey, entitiesFor, payScope, payViewer, requireSelf } from './pay-access';
 import type { ConfirmBaseDto, OffcycleItemDto, OverpaymentDto, WorksheetApproveDto, WorksheetCreateDto } from './dto-5g';
 
+// YX-HIS-08: an approved payslip never changes (payroll 5c trigger); a difference is paid or recovered in a later run.
 // Batch 5g (M03-BUILD-DESIGN §5.8, PAY-7.01 … 7.03, 7.07):
 //   off-cycle items   what a bonus, arrears, correction or payment run pays (the run's approval is the usual one);
 //   arrears           per month and component, corrected − as-paid: the corrected pay is worked out again by the same

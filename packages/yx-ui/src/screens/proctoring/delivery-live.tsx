@@ -3,7 +3,7 @@
 // and ResultReuseScreen (candidate.tsx) render these when the page passes `live`. Same layout, kit parts and words as the
 // designs; only what the server holds is shown, and the server checks every action again.
 import { useMemo, useRef, useState } from 'react';
-import { Plus, RefreshCw, Send, Upload } from 'lucide-react';
+import { CalendarClock, Download, Plus, RefreshCw, Send, Upload } from 'lucide-react';
 import { Button } from '../../components/button';
 import { Badge } from '../../components/display';
 import { FileUpload } from '../../components/upload';
@@ -11,7 +11,7 @@ import { DataTable, type TableColumn } from '../../components/table';
 import { FilterBar, type FilterFieldDef } from '../../components/filters';
 import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, InlineAlert } from '../../components/feedback';
-import { Card, DescriptionList, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, DescriptionList, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
 import { Segment } from '../../components/segment';
 import { BarChart } from '../../components/charts';
 import { FormField } from '../../components/field';
@@ -25,8 +25,9 @@ import { matchesFilter, type FilterValue } from '../../lib/table';
 import { useRun } from '../org/org-kit';
 import { useSay } from '../ops/ops-kit';
 import { CandidateFrame, PrcFrame, type CandidateBrand } from './proctoring-shared';
-import { withExtraTime } from './proctoring-logic';
+import { canReschedule, withExtraTime } from './proctoring-logic';
 import type { BankLoad } from './bank-live';
+import { DrivePlan, type LiveDrivePlan } from './drive-plan-live';
 
 const opt = (xs: string[]) => xs.map((x) => ({ value: x, label: x }));
 const day = (iso: string | null) => (iso ? formatDate(new Date(iso)) : '');
@@ -88,7 +89,22 @@ export interface LiveInvitations {
   onNewDrive?: (name: string) => Promise<string>;
   /** Open a drive's campus kit (PRC-29). */
   onOpenDrive?: (id: string) => void;
+  /** Answer 3218 (W-022e): staff set extra time on one invitation not yet started (0 to 300 %, audited). Absent: not allowed. */
+  onExtraTime?: (id: string, percent: number) => Promise<void>;
+  /** Answer 3218 (W-022e): invite everyone on a CSV or Excel list to one test; new people are added as candidates. */
+  onUploadInvite?: (examId: string, file: File) => Promise<UploadInviteOutcome>;
+  /** The Excel template with the columns the list needs. */
+  onTemplate?: () => Promise<void>;
 }
+
+/** POST candidates/bulk-upload-invite: how many were invited, who was skipped, and the rows that could not be read. */
+export interface UploadInviteOutcome {
+  created: number;
+  skipped: { email: string; reason: string }[];
+  errors: { row: number; message: string }[];
+}
+
+const LIST_COLUMNS = 'Columns: Email, First Name, Last Name; Middle Name and Phone are optional. Up to 500 rows and 5 MB. People not yet in Hire are added as candidates.';
 
 /** POST /asmt/invitations/bulk. */
 export interface BulkOutcome {
@@ -129,6 +145,11 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
   const [reason, setReason] = useState('');
   const [revokeIds, setRevokeIds] = useState<string[] | null>(null);
   const [newDrive, setNewDrive] = useState<string | null>(null);
+  const [mode, setMode] = useState<'pick' | 'file'>('pick');
+  const [file, setFile] = useState<File | null>(null);
+  const [outcome, setOutcome] = useState<UploadInviteOutcome | null>(null);
+  const [extra, setExtra] = useState<{ id: string; value: number | null } | null>(null);
+  const [extraTried, setExtraTried] = useState(false);
   const { busy, run, error, clearError } = useRun();
   const { done, say } = useSay();
   const fields: FilterFieldDef[] = useMemo(
@@ -140,6 +161,10 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
   );
   const rows = useMemo(() => live.invitations.filter((r) => (!q || `${r.name} ${r.email}`.toLowerCase().includes(q.toLowerCase())) && filters.every((f) => matchesFilter((r as unknown as Record<string, unknown>)[f.key], f))), [live.invitations, filters, q]);
   const open = live.invitations.find((x) => x.id === openId);
+  // Extra time can change only until the candidate starts (the API refuses after that).
+  const canExtra = Boolean(open && open.status === 'Invited' && live.onExtraTime);
+  const extraValue = open ? (extra?.id === open.id ? extra.value : open.extraTimePercent) : null;
+  const extraOk = extraValue != null && Number.isInteger(extraValue) && extraValue >= 0 && extraValue <= 300;
   // Candidates picked earlier stay named while the search shows others.
   const known = useRef(new Map<string, { id: string; name: string; email: string }>());
   for (const c of live.candidates) known.current.set(c.id, c);
@@ -178,6 +203,23 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
 
   const sendInvites = async () => {
     setTried(true);
+    if (mode === 'file' && live.onUploadInvite) {
+      if (!examId || !file) return;
+      let res: UploadInviteOutcome | null = null;
+      if (await run('invite', async () => void (res = await live.onUploadInvite!(examId, file)))) {
+        const r = res as UploadInviteOutcome | null;
+        if (!r) return;
+        done(`${r.created} invited${r.skipped.length ? `; ${r.skipped.length} skipped` : ''}${r.errors.length ? `; ${r.errors.length} ${r.errors.length === 1 ? 'row' : 'rows'} not read` : ''}`);
+        // Anything skipped or unread stays on screen so it can be fixed; a clean list closes the drawer.
+        if (r.skipped.length || r.errors.length) setOutcome(r);
+        else {
+          setInvite(false);
+          setFile(null);
+          setTried(false);
+        }
+      }
+      return;
+    }
     if (!examId || !picked.length) return;
     let res = { created: 0, skipped: 0 };
     if (
@@ -194,6 +236,8 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
 
   return (
     <PrcFrame page="Invitations & drives">
+      {/* Fits 1278 x 635: the header and tab list stay, the active tab scrolls inside (walk-through 9 Dec 2026). */}
+      <FillPage>
       <PageHeader
         title="Invitations and drives"
         description="Every invitation of the company and its state. The window closes at the end of the day shown."
@@ -222,7 +266,7 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
           {error}
         </InlineAlert>
       )}
-      <Tabs defaultValue="invitations">
+      <Tabs defaultValue="invitations" className="yx-fill__body">
         <TabsList aria-label="Delivery">
           <TabsTrigger value="invitations" count={live.invitations.length}>
             Invitations
@@ -294,16 +338,23 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
           />
         </TabsContent>
       </Tabs>
+      </FillPage>
       <Drawer
         open={invite}
-        onOpenChange={setInvite}
+        onOpenChange={(o) => {
+          setInvite(o);
+          if (!o) {
+            setFile(null);
+            setOutcome(null);
+          }
+        }}
         title="Invite candidates"
         subtitle="Each candidate gets an email with their own link."
         footer={
           <>
             <Button onClick={() => setInvite(false)}>Cancel</Button>
             <Button variant="primary" loading={busy === 'invite'} onClick={() => void sendInvites()}>
-              {picked.length ? `Send ${picked.length} invitation${picked.length === 1 ? '' : 's'}` : 'Send invitations'}
+              {mode === 'file' && live.onUploadInvite ? 'Upload and invite' : picked.length ? `Send ${picked.length} invitation${picked.length === 1 ? '' : 's'}` : 'Send invitations'}
             </Button>
           </>
         }
@@ -317,9 +368,65 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
           <FormField label="Test" required error={tried && !examId ? 'Choose a test.' : undefined} helper={live.tests.length ? undefined : 'No published tests yet. Publish a test first.'}>
             <Select aria-label="Test" value={examId} onChange={setExamId} options={live.tests.map((t) => ({ value: t.id, label: t.title }))} placeholder="Choose a published test" />
           </FormField>
-          <FormField label="Candidates" required error={tried && !picked.length ? 'Choose at least one candidate.' : undefined} helper="Search by name or email. Anyone with an open invitation to this test not yet taken is skipped.">
-            <MultiSelect aria-label="Candidates" value={picked} onChange={setPicked} options={candidateOptions} onSearchChange={live.onCandidateSearch} searchable placeholder="Search candidates" />
-          </FormField>
+          {live.onUploadInvite && (
+            <Segment
+              label="Who to invite"
+              value={mode}
+              onChange={(m) => {
+                setMode(m);
+                setTried(false);
+                setOutcome(null);
+              }}
+              options={[
+                { value: 'pick', label: 'Choose candidates' },
+                { value: 'file', label: 'Upload a list' },
+              ]}
+            />
+          )}
+          {mode === 'file' && live.onUploadInvite ? (
+            <FormField id="invite-list" label="List of candidates" required error={tried && !file ? 'Choose a CSV or Excel file.' : undefined} helper={LIST_COLUMNS}>
+              <FileUpload
+                id="invite-list"
+                upload={async (f) => {
+                  setFile(f);
+                  setOutcome(null);
+                }}
+                onItemsChange={(items) => !items.length && setFile(null)}
+                accept={['.csv', '.xlsx']}
+                multiple={false}
+                maxSize={5 * 1024 * 1024}
+              />
+            </FormField>
+          ) : (
+            <FormField label="Candidates" required error={tried && !picked.length ? 'Choose at least one candidate.' : undefined} helper="Search by name or email. Anyone with an open invitation to this test not yet taken is skipped.">
+              <MultiSelect aria-label="Candidates" value={picked} onChange={setPicked} options={candidateOptions} onSearchChange={live.onCandidateSearch} searchable placeholder="Search candidates" />
+            </FormField>
+          )}
+          {mode === 'file' && live.onUploadInvite && live.onTemplate && (
+            <span>
+              <Button size="sm" icon={Download} loading={busy === 'template'} onClick={() => void run('template', live.onTemplate!)}>
+                Download the template
+              </Button>
+            </span>
+          )}
+          {outcome && (
+            <Card title={`${outcome.created} invited · ${outcome.skipped.length + outcome.errors.length} not invited`}>
+              <ul className="yx-prc-plain" aria-label="Not invited">
+                {outcome.errors.map((e) => (
+                  <li key={`r${e.row}`}>
+                    <span>{`Person ${e.row} on the list: ${e.message}`}</span>
+                    <Badge tone="danger">Not read</Badge>
+                  </li>
+                ))}
+                {outcome.skipped.map((s) => (
+                  <li key={`s${s.email}`}>
+                    <span>{`${s.email}: ${s.reason}`}</span>
+                    <Badge>Skipped</Badge>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
         </div>
       </Drawer>
       {open && (
@@ -379,11 +486,34 @@ export function LiveInvitationsScreen({ live }: { live: LiveInvitations }) {
                 { label: 'Invited on', value: day(open.invitedAt) },
                 { label: 'Open until', value: day(open.expiresAt) },
                 { label: 'Drive', value: open.drive ?? 'None' },
-                { label: 'Extra time', value: open.extraTimePercent ? `${open.extraTimePercent} %` : 'None' },
+                ...(canExtra ? [] : [{ label: 'Extra time', value: open.extraTimePercent ? `${open.extraTimePercent} %` : 'None' }]),
                 { label: 'Reminders sent', value: String(open.resendCount) },
                 ...(open.reinviteReason ? [{ label: 'Re-invite reason', value: open.reinviteReason }] : []),
               ]}
             />
+            {canExtra && (
+              <FormField label="Extra time" required error={extraTried && !extraOk ? 'Enter a value between 0 and 300' : undefined} helper="Added to the test time for this candidate only, until they start. Recorded in the audit log.">
+                <span className="yx-prc-row">
+                  <NumberField value={extraValue} onChange={(v) => setExtra({ id: open.id, value: v })} min={0} max={300} />
+                  <span className="yx-prc-muted">%</span>
+                  <Button
+                    loading={busy === 'extra'}
+                    onClick={() => {
+                      setExtraTried(true);
+                      if (!extraOk) return;
+                      void run('extra', () => live.onExtraTime!(open.id, extraValue!)).then((ok) => {
+                        if (ok) {
+                          done('Extra time saved');
+                          setExtraTried(false);
+                        }
+                      });
+                    }}
+                  >
+                    Save
+                  </Button>
+                </span>
+              </FormField>
+            )}
             {reinvite && (
               <FormField label="Why re-invite" required error={tried && reason.trim().length < 10 ? 'Give a reason of at least 10 characters.' : undefined} helper="Kept with the invitation. The candidate gets a new link and a new window.">
                 <TextArea value={reason} onChange={setReason} rows={3} maxLength={500} />
@@ -475,6 +605,83 @@ export interface LivePortal {
   onResult: () => void;
   /** Another of the candidate's tests at this company. */
   onOpen: (invitationId: string) => Promise<void>;
+  /** Proctoring part 4 (PRC-21): the open test has slots; null or absent when it does not. */
+  booking?: LiveBooking | null;
+}
+
+/** GET /attempt/slots, for a test with slots. */
+export interface LiveBooking {
+  booked: { slotId: string; startsAt: string; endsAt: string; place: string | null } | null;
+  /** Slots still to come; left 0 is full. */
+  slots: { id: string; startsAt: string; endsAt: string; place: string | null; left: number }[];
+  changesLeft: number;
+  maxChanges: number;
+  cutoffHours: number;
+  onBook: (slotId: string) => Promise<void>;
+}
+
+/** "Thu 1 Oct, 2:00 pm" in the candidate's own time zone. */
+export const slotWhen = (iso: string) => {
+  const d = new Date(iso);
+  const date = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).format(d);
+  const time = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).format(d).toLowerCase().replace(/\u202f/g, ' ');
+  return `${date}, ${time}`;
+};
+
+/** The booking rule in plain words. */
+export const changeRule = (b: Pick<LiveBooking, 'maxChanges' | 'cutoffHours'>) =>
+  b.maxChanges === 0 ? 'Once booked, the slot cannot be changed.' : `You can change your slot up to ${b.maxChanges} ${b.maxChanges === 1 ? 'time' : 'times'}, until ${b.cutoffHours} hours before it starts.`;
+
+function BookSlotCard({ title, booking, onDone }: { title: string; booking: LiveBooking; onDone: () => void }) {
+  const [slot, setSlot] = useState<string | undefined>(undefined);
+  const [tried, setTried] = useState(false);
+  const { busy, run, error } = useRun();
+  const { done } = useSay();
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const choices = booking.slots.filter((s) => s.id !== booking.booked?.slotId);
+  return (
+    <Card title={`${booking.booked ? 'Change your slot' : 'Book a slot'} · ${title}`}>
+      <div className="yx-prc-stack">
+        {error && (
+          <InlineAlert tone="danger" title="That did not work">
+            {error}
+          </InlineAlert>
+        )}
+        <p className="yx-prc-p">Times are in your time zone ({zone}).</p>
+        {choices.length ? (
+          <RadioGroup
+            aria-label="Available slots"
+            value={slot}
+            onChange={setSlot}
+            options={choices.map((s) => ({ value: s.id, label: slotWhen(s.startsAt), description: `${s.place ?? 'Online'} · ${s.left ? `${s.left} ${s.left === 1 ? 'place' : 'places'} left` : 'Full'}`, disabled: !s.left }))}
+          />
+        ) : (
+          <InlineAlert tone="info">No other slots are open right now. Contact the recruiter.</InlineAlert>
+        )}
+        {tried && !slot && <InlineAlert tone="danger">Choose a slot first.</InlineAlert>}
+        <p className="yx-prc-muted yx-prc-small">{changeRule(booking)}</p>
+        <div className="yx-prc-row">
+          <Button
+            variant="primary"
+            loading={busy === 'book'}
+            onClick={() => {
+              setTried(true);
+              if (slot)
+                void run('book', () => booking.onBook(slot)).then((ok) => {
+                  if (ok) {
+                    done(booking.booked ? 'Slot changed' : 'Slot booked');
+                    onDone();
+                  }
+                });
+            }}
+          >
+            Book this slot
+          </Button>
+          {booking.booked && <Button onClick={onDone}>Keep my slot</Button>}
+        </div>
+      </div>
+    </Card>
+  );
 }
 
 export const MY_TEST_BADGE: Record<LiveCandidateTestStatus, { label: string; tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger' }> = {
@@ -491,6 +698,12 @@ const Title = ({ children }: { children: string }) => <Heading level={1}>{childr
 
 export function LivePortalHomeScreen({ live }: { live: LivePortal }) {
   const { busy, run, error } = useRun();
+  const [changing, setChanging] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const booking = live.booking ?? null;
+  const booked = booking?.booked ?? null;
+  const rule = booking && booked ? canReschedule(booking.maxChanges - booking.changesLeft, (Date.parse(booked.startsAt) - Date.now()) / 3_600_000, booking.maxChanges, booking.cutoffHours) : null;
+  const notYet = booked ? Date.now() < Date.parse(booked.startsAt) : false;
   if (live.state === 'error')
     return (
       <CandidateFrame page="My tests" brand={live.brand}>
@@ -512,14 +725,21 @@ export function LivePortalHomeScreen({ live }: { live: LivePortal }) {
         <EmptyState title="No tests for you right now." description={`When ${live.brand.company} invites you to a test, it appears here and we email you.`} />
       ) : (
         <div className="yx-prc-stack">
+          {live.tests
+            .filter((t) => t.current && t.status === 'invited' && booking && (!booked || changing))
+            .map((t) => (
+              <BookSlotCard key="book" title={t.testTitle} booking={booking!} onDone={() => setChanging(false)} />
+            ))}
           {live.tests.map((t) => {
+            // While its booking card shows, the current test's own card adds nothing to act on (no Start before a slot).
+            if (t.current && t.status === 'invited' && booking && (!booked || changing) && !live.reuseOffer) return null;
             const b = MY_TEST_BADGE[t.status];
             const openable = (t.status === 'invited' || t.status === 'started') && !t.current;
             return (
               <Card key={t.invitationId} title={t.testTitle} actions={<Badge tone={b.tone}>{b.label}</Badge>}>
                 <div className="yx-prc-stack">
                   {t.status === 'invited' || t.status === 'started' ? (
-                    <DescriptionList items={[{ label: 'Open until', value: day(t.expiresAt) }, { label: 'Length', value: length(t) }]} />
+                    <DescriptionList items={[...(t.current && booked ? [{ label: 'When', value: `${slotWhen(booked.startsAt)} (your time) · ${booked.place ?? 'Online'}` }] : []), { label: 'Open until', value: day(t.expiresAt) }, { label: 'Length', value: length(t) }]} />
                   ) : (
                     <p className="yx-prc-p">
                       {t.status === 'missed'
@@ -534,11 +754,20 @@ export function LivePortalHomeScreen({ live }: { live: LivePortal }) {
                     </p>
                   )}
                   {t.current && t.status === 'invited' && live.reuseOffer && <InlineAlert tone="info">You took this test recently. You can use that result instead of taking it again.</InlineAlert>}
+                  {t.current && t.status === 'invited' && booked && notYet && <InlineAlert tone="info">You can start the test from {slotWhen(booked.startsAt)}, your booked slot.</InlineAlert>}
                   {t.current && (t.status === 'invited' || t.status === 'started') && (
                     <div className="yx-prc-row">
-                      <Button variant="primary" onClick={live.onStart}>
-                        {t.status === 'started' ? 'Carry on with the test' : 'Start the test'}
-                      </Button>
+                      {(t.status === 'started' || !booking || (booked && !notYet)) && (
+                        <Button variant="primary" onClick={live.onStart}>
+                          {t.status === 'started' ? 'Carry on with the test' : 'Start the test'}
+                        </Button>
+                      )}
+                      {t.status === 'invited' && booked && !changing && rule?.ok && (
+                        <Button icon={CalendarClock} onClick={() => setAsking(true)}>
+                          Change slot
+                        </Button>
+                      )}
+                      {t.status === 'invited' && booked && rule && !rule.ok && <p className="yx-prc-muted">{rule.reason}</p>}
                       {t.status === 'invited' && live.reuseOffer && <Button onClick={live.onReuse}>Use my earlier result</Button>}
                     </div>
                   )}
@@ -564,6 +793,19 @@ export function LivePortalHomeScreen({ live }: { live: LivePortal }) {
             );
           })}
         </div>
+      )}
+      {rule?.ok && booking && (
+        <ConfirmDialog
+          open={asking}
+          onOpenChange={setAsking}
+          title="Change your slot?"
+          consequence={`You have ${booking.changesLeft} ${booking.changesLeft === 1 ? 'change' : 'changes'} left.`}
+          confirmLabel="Choose a new slot"
+          onConfirm={() => {
+            setAsking(false);
+            setChanging(true);
+          }}
+        />
       )}
     </CandidateFrame>
   );
@@ -767,6 +1009,10 @@ export interface LiveCampusKit {
   /** Answer 2242: opens a candidate's record in Hire, where candidate records are merged. */
   onOpenCandidate: (candidateId: string) => void;
   onCopyLink: (url: string) => Promise<void>;
+  /** W-022a: the drive's tests and sessions (a new drive starts here, so it is never a dead end). */
+  plan?: LiveDrivePlan;
+  /** Proctoring part 6: opens the drive's capacity plan (waves and reserved capacity). */
+  onCapacityPlan?: () => void;
 }
 
 const VISIBILITY_WORDS: Record<CampusResultsVisibility, string> = { none: 'None', aggregate: 'Counts and pass rate', per_candidate: 'Each student’s result' };
@@ -787,9 +1033,11 @@ export function campusProblem(s: LiveCampusSettings): string | null {
   return null;
 }
 
-type RegistrantTab = 'form' | 'registrants' | 'institutions' | 'report';
+type RegistrantTab = 'plan' | 'form' | 'registrants' | 'institutions' | 'report';
 
-export function LiveCampusKitScreen({ live, tab = 'registrants' }: { live: LiveCampusKit; tab?: RegistrantTab }) {
+export function LiveCampusKitScreen({ live, tab: asked }: { live: LiveCampusKit; tab?: RegistrantTab }) {
+  const tab = asked ?? (live.plan && !live.registrants.length ? 'plan' : 'registrants');
+  const [picked, setPicked] = useState<string | null>(null);
   const [form, setForm] = useState<LiveCampusSettings | null>(live.settings);
   const [formFor, setFormFor] = useState(live.settings);
   const [branchText, setBranchText] = useState((live.settings?.branches ?? []).join(', '));
@@ -856,9 +1104,12 @@ export function LiveCampusKitScreen({ live, tab = 'registrants' }: { live: LiveC
         description={`${live.drive.tests.length ? `Test: ${live.drive.tests.join(', ')}` : 'No test in this drive yet'} · public page ${live.registrationUrl}`}
         status={<Badge tone={live.drive.status === 'Live' ? 'success' : live.drive.status === 'Closed' ? 'neutral' : 'info'}>{live.drive.status}</Badge>}
         actions={
-          <Button loading={busy === 'copy'} onClick={() => void run('copy', () => live.onCopyLink(live.registrationUrl)).then((ok) => ok && done('Registration link copied'))}>
-            Copy registration link
-          </Button>
+          <>
+            {live.onCapacityPlan && <Button onClick={live.onCapacityPlan}>Capacity plan</Button>}
+            <Button loading={busy === 'copy'} onClick={() => void run('copy', () => live.onCopyLink(live.registrationUrl)).then((ok) => ok && done('Registration link copied'))}>
+              Copy registration link
+            </Button>
+          </>
         }
       />
       {error && !inst && !reg && (
@@ -866,8 +1117,14 @@ export function LiveCampusKitScreen({ live, tab = 'registrants' }: { live: LiveC
           {error}
         </InlineAlert>
       )}
-      <Tabs defaultValue={tab}>
+      {/* Until the person picks a tab, the opening one follows the drive's data, so it is right once that has loaded. */}
+      <Tabs value={picked ?? tab} onValueChange={setPicked}>
         <TabsList aria-label="Campus kit">
+          {live.plan && (
+            <TabsTrigger value="plan" count={live.plan.tests.length}>
+              Tests and sessions
+            </TabsTrigger>
+          )}
           <TabsTrigger value="form">Registration form</TabsTrigger>
           <TabsTrigger value="registrants" count={counted.length}>
             Registrants
@@ -877,6 +1134,11 @@ export function LiveCampusKitScreen({ live, tab = 'registrants' }: { live: LiveC
           </TabsTrigger>
           <TabsTrigger value="report">College-wise report</TabsTrigger>
         </TabsList>
+        {live.plan && (
+          <TabsContent value="plan">
+            <DrivePlan plan={live.plan} />
+          </TabsContent>
+        )}
         <TabsContent value="form">
           {!form ? (
             <EmptyState

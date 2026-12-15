@@ -21,7 +21,6 @@ import {
   touchStaffSession,
 } from '@exam-platform/shared';
 import { MonitoringService, RosterRow } from './monitoring.service';
-import { LeaderboardService, RecruiterLeaderboardRow } from '../leaderboard/leaderboard.service';
 
 interface StaffSocketUser {
   userId: string;
@@ -57,7 +56,6 @@ export class MonitoringGateway implements OnGatewayConnection, OnGatewayInit, On
     private readonly prisma: PrismaService,
     private readonly tenantPrisma: TenantPrismaService,
     private readonly monitoring: MonitoringService,
-    private readonly leaderboard: LeaderboardService,
   ) {}
 
   afterInit(server?: Namespace): void {
@@ -174,13 +172,9 @@ export class MonitoringGateway implements OnGatewayConnection, OnGatewayInit, On
     // Join right after proctoring:recent rather than after every snapshot. proctoring:recent
     // *replaces* the client's alert list, so a proctoring:flag broadcast landing before the
     // join is delivered and then wiped by the replay -- joining here shrinks that window to
-    // the gap between two synchronous emits instead of spanning the leaderboard round-trip
-    // below too. This narrows but does not eliminate the window; fully closing it needs
+    // the gap between two synchronous emits. This narrows but does not eliminate the window; fully closing it needs
     // join-first plus merge-instead-of-replace on the client, which is deliberately not done here.
     await client.join(`${EXAM_ROOM_PREFIX}${body.examId}`);
-
-    const leaderboard = await this.leaderboard.computeRecruiterView(context, body.examId);
-    client.emit('leaderboard:snapshot', leaderboard);
   }
 
   emitAttemptStatus(examId: string, payload: { attemptId: string; candidateId: string; status: string }): void {
@@ -204,13 +198,9 @@ export class MonitoringGateway implements OnGatewayConnection, OnGatewayInit, On
     this.server?.to(`${EXAM_ROOM_PREFIX}${examId}`).emit('message:sent', payload);
   }
 
-  emitLeaderboardUpdate(examId: string, rows: RecruiterLeaderboardRow[]): void {
-    this.server?.to(`${EXAM_ROOM_PREFIX}${examId}`).emit('leaderboard:update', rows);
-  }
-
   // Same resolution as the HTTP PermissionsGuard (profile > per-org role override > role default).
   // Checking only the global role default let a user whose profile or org override removed
-  // exam:manage still watch the live roster, proctoring flags and leaderboard.
+  // exam:manage still watch the live roster and proctoring flags.
   private async hasExamManagePermission(user: StaffSocketUser): Promise<boolean> {
     const granted = await resolvePermissionGrants(this.prisma, this.tenantPrisma, user, ['exam:manage']);
     return granted.has('exam:manage');

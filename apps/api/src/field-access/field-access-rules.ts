@@ -49,12 +49,14 @@ export const fieldOf = (key: string) => GOVERNED_FIELDS.find((f) => f.key === ke
 /** Custom fields are named `custom:<definition id>` in caps, changes and the gate. */
 export const CUSTOM = 'custom:';
 export const isCustomKey = (key: string) => key.startsWith(CUSTOM);
-const CUSTOM_KEYS: Record<string, string[]> = { public: ['employee.profile.view'], internal: ['employee.profile.view'], personal: ['employee.personal.view'], confidential: ['employee.identity.view'] };
+/** Question 3080: the key that opens the company's own Special employee fields (Aadhaar keeps its own). */
+export const SPECIAL_FIELDS_KEY = 'employee.special_fields.view';
+const CUSTOM_KEYS: Record<string, string[]> = { public: ['employee.profile.view'], internal: ['employee.profile.view'], personal: ['employee.personal.view'], confidential: ['employee.identity.view'], special: [SPECIAL_FIELDS_KEY] };
 
 /**
  * A company's own employee field (answer 3061) as a governed field. Its data class gives the keys that open it and the
- * floor: a Confidential field (read only with the identity key, and then masked) is floored like statutory identity.
- * PPL-03 has no Special class for company fields (question 3080). Dates and choices mask to a fixed mark.
+ * floor: a Confidential field (read only with the identity key, and then masked) is floored like statutory identity;
+ * a Special field (question 3080) by its own key, like Aadhaar. Dates and choices mask to a fixed mark.
  */
 export function customField(def: { id: string; label: string; dataClass: string; fieldType: string }): GovernedField {
   const cls = def.dataClass as FieldClass;
@@ -66,7 +68,7 @@ export function customField(def: { id: string; label: string; dataClass: string;
     custom: true,
     baseKeys: CUSTOM_KEYS[cls] ?? ['employee.profile.view'],
     fixedMask: def.fieldType === 'date' || def.fieldType === 'select',
-    ...(cls === 'confidential' ? { statutory: true, floorKey: 'employee.identity.view' } : {}),
+    ...(cls === 'confidential' ? { statutory: true, floorKey: 'employee.identity.view' } : cls === 'special' ? { floorKey: SPECIAL_FIELDS_KEY } : {}),
   };
 }
 
@@ -80,7 +82,7 @@ export const higher = (a: Level, b: Level): Level => (RANK[a] >= RANK[b] ? a : b
 export const above = (a: Level, b: Level) => RANK[a] > RANK[b];
 
 /** 'admin': System Admins with no role (their keys come from the base role only; answer 3070 suggested). */
-export type Audience = 'self' | 'manager' | 'admin' | `role:${string}`;
+export type Audience = 'self' | 'manager' | 'admin' | `role:${string}` | `apikey:${string}`;
 export interface Cap {
   level: Level;
   reach: Reach;
@@ -139,7 +141,8 @@ export const roleCounts = (baseKeys: readonly string[], keys: readonly string[])
  */
 export function capFor(field: string, r: Relation, rules: ReadonlyMap<string, Cap>, baseKeys: readonly string[] = [], roleKeys: RoleKeys = new Map()): Level {
   const at = (aud: string) => rules.get(`${field}|${aud}`);
-  const counts = (aud: string) => !aud.startsWith('role:') || roleCounts(baseKeys, roleKeys.get(aud.slice(5)) ?? []);
+  // An API key's caps are for that integration only (security review, part 3): never a person's.
+  const counts = (aud: string) => !aud.startsWith('apikey:') && (!aud.startsWith('role:') || roleCounts(baseKeys, roleKeys.get(aud.slice(5)) ?? []));
   const strictest = (acting: boolean): Level => {
     let lo: Level | null = null;
     for (const [k, c] of rules) {

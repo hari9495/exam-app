@@ -1073,6 +1073,7 @@ describe('CandidatesService', () => {
         candidateProfile?: { resumePath: string | null } | null;
         offers?: { pdfPath: string | null }[];
         interview?: { updateMany?: jest.Mock };
+        binned?: { id: string; data: unknown }[];
       } = {},
     ) {
       return {
@@ -1080,6 +1081,9 @@ describe('CandidatesService', () => {
         scorecardComment: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         interviewTranscript: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         interviewScorecardDraft: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        // Answer check 3107: their survey answers, and the copies kept in the recycle bin with a deleted survey.
+        surveyResponse: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        recycleBinItem: { findMany: jest.fn().mockResolvedValue(overrides.binned ?? []), update: jest.fn() },
         scorecard: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
         scorecardRating: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         // HIR-05 answer 276: a requested erase first checks for an accepted offer or an open process (none here).
@@ -1138,6 +1142,19 @@ describe('CandidatesService', () => {
       tenantPrisma.forTenant.mockImplementation((_ctx: unknown, fn: (tx: unknown) => unknown) => fn(tx));
       return tx;
     };
+
+    it('answer check 3107: deletes their survey answers and drops them from binned surveys; answers of others stay', async () => {
+      const tx = mockEraseTx({
+        binned: [
+          { id: 'bin-1', data: { name: 'Pulse', __children: { surveyResponse: [{ candidateId: 'cand-1', a: 1 }, { candidateId: 'cand-9', a: 2 }] } } },
+          { id: 'bin-2', data: { name: 'Other', __children: { surveyResponse: [{ candidateId: 'cand-9', a: 3 }] } } },
+        ],
+      });
+      await service.erase(context, 'user-1', 'cand-1');
+      expect(tx.surveyResponse.deleteMany).toHaveBeenCalledWith({ where: { organizationId: 'org-1', candidateId: 'cand-1' } });
+      expect(tx.recycleBinItem.update).toHaveBeenCalledTimes(1);
+      expect(tx.recycleBinItem.update).toHaveBeenCalledWith({ where: { id: 'bin-1' }, data: { data: { name: 'Pulse', __children: { surveyResponse: [{ candidateId: 'cand-9', a: 2 }] } } } });
+    });
 
     it('scrubs every PII-bearing field, deletes session tokens, and revokes live invitations atomically', async () => {
       const tx = makeEraseTx();

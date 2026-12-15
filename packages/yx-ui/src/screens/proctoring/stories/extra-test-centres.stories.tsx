@@ -5,6 +5,7 @@ const meta: Meta<typeof TestCentresScreen> = { title: 'Screens/Proctoring/Extra 
 export default meta;
 type S = StoryObj<typeof TestCentresScreen>;
 
-export const Syncing: S = { name: 'Session running, syncing' };
-export const Offline: S = { name: 'Centre offline, sealed locally', args: { syncState: 'offline' } };
-export const Verified: S = { name: 'Full sync verified', args: { syncState: 'verified' } };
+export const Board: S = { name: 'Check-in board' };
+export const NoCentres: S = { name: 'No centres yet', args: { state: 'empty' } };
+export const Loading: S = { name: 'Loading', args: { state: 'loading' } };
+export const LoadFailed: S = { name: 'Could not load', args: { state: 'error' } };

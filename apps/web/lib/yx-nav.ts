@@ -69,6 +69,8 @@ export interface NavInput {
   moduleOrder?: readonly string[];
   /** Runs learning sessions as an internal trainer. */
   trainer?: boolean;
+  /** Item 103 part 2 (answer 3086): the custom objects whose records this person may open (GET /objects/available). */
+  objects?: readonly { key: string; label: string; pluralLabel: string }[];
 }
 
 /** Possible same person is in the menu when the server sends its count: company-wide HR while a pair waits or for 90 days after any merge, even at 0. */
@@ -151,6 +153,9 @@ export const GROUPS_PAGE = `${SETTINGS_HOME}/groups`;
 /** Answer 1563: the company audit log. */
 export const AUDIT_LOG = `${SETTINGS_HOME}/audit-log`;
 
+/** DSAR part 1 (PLT-27): the privacy officer's data requests. */
+export const DATA_REQUESTS = `${SETTINGS_HOME}/data-requests`;
+
 export const SETTINGS_PAGE_EDITORS: Record<string, string[]> = {
   '1.1': [...morePage('1.1'), '/yx/settings/countries', '/yx/settings/translations', '/yx/settings/emails'],
   '1.2': ['/yx/settings/legal-entities'],
@@ -160,7 +165,7 @@ export const SETTINGS_PAGE_EDITORS: Record<string, string[]> = {
   '1.6': ['/yx/settings/setup-hub', ...morePage('1.6'), `${SETTINGS_HOME}/modules`],
   '1.8': [...morePage('1.8'), '/yx/settings/automations', '/yx/settings/workflows'],
   '2.1': ['/yx/settings/access', ...peoplePage('2.1')],
-  '2.2': peoplePage('2.2'),
+  '2.2': [...peoplePage('2.2'), DATA_REQUESTS],
   '2.3': ['/yx/settings/security', ...peoplePage('2.3'), '/yx/settings/identity-providers', '/yx/settings/support-access'],
   '2.4': [...peoplePage('2.4'), '/yx/settings/approval-policies', '/yx/settings/approval-limits'],
   '2.5': [...peoplePage('2.5'), '/yx/settings/checklists'],
@@ -237,10 +242,13 @@ export function panelOf(area: NavArea, linkId: string | undefined): { title: str
 
 /** Keys that open at least one report in the library (apps/api/src/library/report-catalogue.ts). */
 const REPORT_KEYS = ['payroll.reports.view', 'statutory.filing.view', 'expense.report.view', 'attendance.view', 'perf.report.view', 'learning.report.view', 'desk.report.view', 'visitors.log.view', 'visitors.desk.manage', 'ats.costs.manage'];
+/** Report builder part 1: the keys that open a governed metric (the API checks each metric's own key and scope). */
+const METRIC_KEYS = ['people.analytics.view', 'leave.view', 'attendance.view', 'expense.report.view', 'learning.report.view', 'perf.report.view', 'payroll.reports.view', 'desk.report.view'];
 
 export function buildNav(n: NavInput): NavArea[] {
   const { has, support, employee, manager } = n;
   const any = (...keys: string[]) => keys.some(has);
+  const objectReports = (n.objects ?? []).some((o) => has(`obj.${o.key}.view`));
   const self = employee && !support;
   const settingsAdmin = has('org.settings.manage');
   const hr = support || any('employee.profile.view', 'employee.change.manage', 'employee.change.approve');
@@ -327,7 +335,10 @@ export function buildNav(n: NavInput): NavArea[] {
       ...when(has('succession.manage'), L('succession', 'Succession', '/yx/people/succession')),
     ]),
     // Founder decision 8 Oct 2026: HR checks people the Service Desk made for logins with no person.
+    // Answer 3086 and PLT-22 ("placed under People › More"): the company's objects the person may open (the server
+    // decides), never in a support session.
     ...sec('More', [
+      ...(support ? [] : (n.objects ?? []).map((o) => L(`object-${o.key}`, o.pluralLabel, `/yx/objects/${encodeURIComponent(o.key)}`))),
       ...when(!support && Boolean(n.samePerson), L('same-person', 'Possible same person', '/yx/people/same-person', 'possibleSamePerson')),
       ...when(has('lifecycle.exit.manage'), L('unions', 'Union register', '/yx/people/unions'), L('retrenchment', 'VRS schemes', '/yx/people/retrenchment')),
       ...when(has('document.manage'), L('reverification', 'Re-verification', '/yx/people/reverification')),
@@ -494,11 +505,23 @@ export function buildNav(n: NavInput): NavArea[] {
             ...when(Boolean(n.assessments) && any('asmt.bank.manage', 'question_bank:manage'), L('asmt-reviews', 'Question review', '/yx/hiring/assessments/reviews'), L('asmt-items', 'Item analysis', '/yx/hiring/assessments/item-analysis')),
             // AS-3 (PRC-07): invitations and drives for the people who invite candidates.
             ...when(Boolean(n.assessments) && any('ats.candidate.manage', 'candidate:manage'), L('asmt-invitations', 'Invitations & drives', '/yx/hiring/assessments/invitations')),
+            // Proctoring part 4 (PRC-08): the slot calendar, for the people who manage tests.
+            ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage'), L('asmt-slots', 'Slot calendar', '/yx/hiring/assessments/slots')),
+            // Part 5 (C5): test centres, their invigilators and the check-in board, for the people who manage tests.
+            ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage'), L('asmt-centres', 'Test centres', '/yx/hiring/assessments/centres')),
+            // Part 6 (PRC-14): the company's own proctors on shift against its online slots; proctors may look.
+            ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage', 'asmt.proctor'), L('asmt-proctor-planner', 'Proctor planner', '/yx/hiring/assessments/proctor-planner')),
             // AS-5 (answers 2006, 2012): integrity review and appeals, for the people who proctor, evaluate or own tests.
             ...when(Boolean(n.assessments) && any('asmt.proctor', 'asmt.evaluate', 'exam:manage'), L('asmt-integrity', 'Integrity review', '/yx/hiring/assessments/integrity'), L('asmt-appeals', 'Appeals', '/yx/hiring/assessments/appeals'), L('asmt-integrity-reports', 'Integrity reports', '/yx/hiring/assessments/integrity-reports')),
             // AS-6 (PRC-19, answer 2019): marking for markers; fairness for test writers and results readers.
             ...when(Boolean(n.assessments) && any('asmt.evaluate', 'exam:manage'), L('asmt-marking', 'Marking', '/yx/hiring/assessments/marking')),
             ...when(Boolean(n.assessments) && any('asmt.test.manage', 'exam:manage', 'asmt.results.view'), L('asmt-fairness', 'Fairness', '/yx/hiring/assessments/fairness')),
+            // Proctoring part 2 (PRC-12, PRC-15; answers 3189-3203): the company's proctoring defaults for the settings keys,
+            // and the company's proctoring activity for the audit key.
+            // Proctoring part 3 (answer 3195): manual identity checks, for the people who proctor.
+            ...when(Boolean(n.assessments) && any('asmt.proctor', 'exam:manage'), L('asmt-id-review', 'ID review', '/yx/hiring/assessments/id-review')),
+            ...when(Boolean(n.assessments) && any('assessments.settings.manage', 'org.settings.manage'), L('asmt-proctoring-settings', 'Proctoring settings', '/yx/hiring/assessments/proctoring-settings')),
+            ...when(Boolean(n.assessments) && has('audit.view'), L('asmt-proctoring-activity', 'Proctoring activity', '/yx/hiring/assessments/proctoring-activity')),
           ]),
           // Staffing desk slice 1 (HIR-14, HIR-15): its own group, only for a company that turned the desk on.
           // Slice 2 (HIR-16, HIR-17): submissions, placements and the bench.
@@ -695,6 +718,8 @@ export function buildNav(n: NavInput): NavArea[] {
         // Platform tools group 1 (Settings 1.7 Customisation): the company's own request types, System admins.
         ...when(settingsAdmin && !support, L('request-types', 'Request types', '/yx/settings/request-types')),
         ...when(settingsAdmin && !support, L('custom-objects', 'Custom objects', '/yx/settings/objects')),
+        // Item 103 part 6 (PLT-25): packages of object definitions, promoted by a second System Admin.
+        ...when(settingsAdmin && !support, L('object-packages', 'Packages & promotion', '/yx/settings/objects/packages')),
         // S-4 (answer 1323): the People & Access settings pages; HR's settings key changes them.
         ...when(settingsView, ...PEOPLE_SETTINGS_PAGES.map(([id, label, slug]) => L(`people-settings-${id}`, label, `${SETTINGS_HOME}/people/${slug}`))),
         // S-6 (answer 1330): the approval policy editor, beside 2.4 Approvals.
@@ -713,6 +738,11 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(settingsAdmin && !support, L('validation-rules', 'Validation rules', '/yx/settings/validation-rules')),
         // Answer 1563: the company audit log.
         ...when(has('audit.view') && !support, L('audit-log', 'Audit log', AUDIT_LOG)),
+        // DSAR (PLT-27): data requests, for privacy.request.handle (the Privacy Officer template) and the second person
+        // who decides refusals and erasures (privacy.request.approve).
+        ...when((has('privacy.request.handle') || has('privacy.request.approve')) && !support, L('data-requests', 'Data requests', DATA_REQUESTS)),
+        // Copilot part 2 (PLT-48): every action the copilot prepared and what the person did with it.
+        ...when(has('audit.view') && !support, L('agent-actions', 'Agent actions', '/yx/settings/agent-actions')),
         // Batch B item 3 (admin B2): deleted records across YukthiX, restorable until the company's keep days pass.
         ...when((settingsAdmin || has('org:manage_settings')) && !support, L('recycle-bin', 'Recycle bin', '/yx/settings/recycle-bin')),
         ...when(has('lifecycle.journey.template.manage'), L('checklists', 'Onboarding checklists', '/yx/settings/checklists')),
@@ -770,7 +800,14 @@ export function buildNav(n: NavInput): NavArea[] {
     id: 'analytics',
     title: 'Analytics',
     sections: sec(undefined, [
-      ...when(!support && (manager || REPORT_KEYS.some(has)), L('report-library', 'Report library', '/yx/analytics/reports')),
+      // Report builder part 1 (ANL-04): governed metrics for holders of a metric's key, never in a support session.
+      ...when(!support && METRIC_KEYS.some(has), L('metric-explorer', 'Metric explorer', '/yx/analytics/explorer')),
+      // Report builder part 2 (ANL-05): build with the build key; reports shared with a role open from the library.
+      // Part 5: a custom object's view key opens its own report source too.
+      ...when(!support && has('analytics.reports.build') && (METRIC_KEYS.some(has) || objectReports), L('report-builder', 'Report builder', '/yx/analytics/builder')),
+      // Report builder part 4 (ANL-07): the metric catalogue for holders of a metric key (calculated metrics: the manage key).
+      ...when(!support && METRIC_KEYS.some(has), L('metric-catalogue', 'Metric catalogue', '/yx/analytics/metrics')),
+      ...when(!support && (manager || REPORT_KEYS.some(has) || METRIC_KEYS.some(has) || objectReports), L('report-library', 'Report library', '/yx/analytics/reports')),
       // Answers 2690-2692: scheduled report emails (report keys) and the export log (exports.log.view).
       ...when(!support && (REPORT_KEYS.some(has) || has('exports.log.view')), L('report-schedules', 'Schedules and exports', '/yx/analytics/schedules')),
     ]),

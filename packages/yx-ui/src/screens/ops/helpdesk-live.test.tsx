@@ -340,4 +340,19 @@ describe('HLP-01 Help centre (live)', () => {
     await ue.click(screen.getByRole('button', { name: 'Raise a ticket' }));
     expect((await screen.findAllByText(/No team takes tickets here yet/))[0]).toBeInTheDocument();
   });
+
+  it('copilot Edit: the form opens with the card desk, subject and details; the person raises it; an unknown desk is not picked', async () => {
+    const onRaise = vi.fn().mockResolvedValue({ id: 'n9', number: 'FAC-1099' });
+    const desk = { ...RAISE_DESKS[0], categories: [] };
+    const { unmount } = render(<HelpCentreScreen live={liveHelp({ onRaise, desks: [desk, { ...RAISE_DESKS[0], id: 'd-other', name: 'Other desk', categories: [] }], startDraft: { deskId: desk.id, subject: 'Chair broken', description: 'The chair at desk 4' } })} />);
+    expect(await screen.findByRole('textbox', { name: /Subject/ })).toHaveValue('Chair broken');
+    expect(screen.getByRole('textbox', { name: /Details/ })).toHaveValue('The chair at desk 4');
+    expect(onRaise).not.toHaveBeenCalled();
+    await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
+    await waitFor(() => expect(onRaise).toHaveBeenCalledWith(expect.objectContaining({ deskId: desk.id, subject: 'Chair broken' })));
+    unmount();
+    render(<HelpCentreScreen live={liveHelp({ onRaise, desks: [desk, { ...RAISE_DESKS[0], id: 'd-other', name: 'Other desk', categories: [] }], startDraft: { deskId: 'gone', subject: 'S', description: 'D' } })} />);
+    await ue.click(await screen.findByRole('button', { name: 'Raise ticket' }));
+    expect(onRaise).toHaveBeenCalledTimes(1);
+  });
 });

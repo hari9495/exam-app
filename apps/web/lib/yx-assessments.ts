@@ -55,9 +55,10 @@ export function testRows(page: ExamListPage | undefined): import('@yukthix/ui/as
   return (page?.data ?? []).map((e) => ({ id: e.id, title: e.title, status: e.status, invited: e.invitationCount ?? 0, createdAt: e.createdAt }));
 }
 
-/** GET /reports/:examId/candidates/:candidateId/report, as the score report needs it. */
+/** GET /exams/:examId/candidates/:candidateId/report, as the score report needs it. */
 export interface CandidateDetailResponse {
   candidateName: string;
+  attemptId: string | null;
   status: string;
   score: number | null;
   maxScore: number | null;
@@ -67,6 +68,8 @@ export interface CandidateDetailResponse {
   released: boolean;
   submittedAt: string | null;
   integrityAnalysis: { status: string; level: string | null } | null;
+  /** The integrity incident still to be settled (null when none, or when an older API leaves it out). */
+  integrityReviewId?: string | null;
   sections: { title: string; score: number; maxScore: number; cutoffPercent?: number | null; cutoffMissed?: boolean }[];
 }
 
@@ -83,8 +86,10 @@ export function scoreReport(d: CandidateDetailResponse): NonNullable<import('@yu
     passFail: d.passFail,
     releaseOverride: d.releaseOverride,
     released: d.released,
+    underReview: Boolean(d.integrityReviewId),
     submittedAt: d.submittedAt,
-    integrity: d.integrityAnalysis?.status === 'completed' && level ? (INTEGRITY[level] ?? level) : d.integrityAnalysis ? 'Under review' : 'Not checked',
+    // An open incident review outranks the automated level, so the summary never says clear beside the review banner.
+    integrity: d.integrityReviewId ? 'Under review' : d.integrityAnalysis?.status === 'completed' && level ? (INTEGRITY[level] ?? level) : d.integrityAnalysis ? 'Under review' : 'Not checked',
     sections: d.sections.map((s) => ({ title: s.title, percentage: s.maxScore > 0 ? (s.score / s.maxScore) * 100 : null, cutoffPercent: s.cutoffPercent ?? null, cutoffMissed: Boolean(s.cutoffMissed) })),
   };
 }

@@ -6,6 +6,7 @@ import { entityTimeZone, localDate, todayIst } from '../../org-structure/org-val
 import { ScopeUser, Viewer, buildViewer, tenantWide } from '../../access/scope';
 import { ApprovalsEngine, type Notice } from '../../workflow/approvals-engine.service';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { EmailService } from '../../email/email.service';
 import { AutomationService } from '../../rules-engine/automation.service';
 import { OtpService } from '../../auth/otp.service';
 import { FilesService } from '../files.service';
@@ -112,6 +113,7 @@ export class LettersService implements OnModuleInit {
     private readonly fieldAccess: FieldAccessService,
     @Inject(DSC_ROOTS) private readonly roots: TrustedRoots,
     @Inject(DSC_REVOCATION) private readonly revocation: RevocationChecker,
+    private readonly email: EmailService,
   ) {}
 
   onModuleInit() {
@@ -948,9 +950,25 @@ export class LettersService implements OnModuleInit {
   }
 
   private async afterIssue(ctx: CompanyContext, id: string) {
+    type Family = { caseId: string; contact: string | null; payee: { name: string; email: string | null } | null; org: { name: string; slug: string }; title: string };
+    // Set inside the transaction below (a death in service); `as` keeps TypeScript from narrowing it to null.
+    let family = null as Family | null;
     const users = await this.tenantPrisma.forTenant(ctx, async (tx) => {
       const l = await tx.letterIssue.findFirstOrThrow({ where: { organizationId: ctx.organizationId, id } });
       if (!l.personId) return []; // a candidate's offer letter goes out with the offer email
+      // Answer 3307: a death in service: the notice goes to the family's contact (HR) and to the first payee (nominee or
+      // legal heir) with an email, who reads it in the alumni portal; never to the deceased's own login.
+      const death = await tx.exitCase.findFirst({ where: { organizationId: ctx.organizationId, personId: l.personId, exitType: 'death', status: { not: 'withdrawn' } }, orderBy: { createdAt: 'desc' }, select: { id: true, familyContactUserId: true } });
+      if (death) {
+        family = {
+          caseId: death.id,
+          contact: death.familyContactUserId,
+          payee: await tx.exitPayee.findFirst({ where: { organizationId: ctx.organizationId, exitCaseId: death.id, removedAt: null, email: { not: null } }, orderBy: [{ sharePercent: 'desc' }, { createdAt: 'asc' }], select: { name: true, email: true } }),
+          org: await tx.organization.findUniqueOrThrow({ where: { id: ctx.organizationId! }, select: { name: true, slug: true } }),
+          title: l.title.split(':')[0],
+        };
+        return [];
+      }
       const emp = await tx.employee.findFirst({ where: { organizationId: ctx.organizationId, personId: l.personId, userId: { not: null } }, select: { userId: true } });
       const u = emp?.userId ? await tx.user.findFirst({ where: { organizationId: ctx.organizationId, id: emp.userId }, select: { id: true, email: true } }) : null;
       const company = (await tx.organization.findUnique({ where: { id: ctx.organizationId! }, select: { name: true } }))?.name ?? null;
@@ -960,6 +978,17 @@ export class LettersService implements OnModuleInit {
     for (const u of users) {
       const mail = await noticeEmail({ to: u.email, company: u.company, subject: `Your ${u.title.toLowerCase()} is ready`, heading: `Your ${u.title.toLowerCase()} is ready`, blocks: [text('Open YukthiX to read and download it. It is also kept in My documents and letters.'), button('Open my documents and letters', appUrl('/yx/me/documents'))] });
       await this.notifications.notifySystem(ctx, [u.id], 'letter.ready', { entityType: 'letter_issue', entityId: id, contextText: `Your ${u.title.toLowerCase()} is ready in YukthiX`, linkPath: '/yx/me/documents' }, { subject: mail.subject, html: mail.html }).catch(() => undefined);
+    }
+    const f = family as Family | null;
+    if (!f) return;
+    const what = f.title.toLowerCase();
+    if (f.contact) {
+      const mail = (to: string) => noticeEmail({ to, company: f.org.name, subject: `The family's ${what} is ready`, heading: `The family's ${what} is ready`, blocks: [text('Open the exit in YukthiX to send it to the family.'), button('Open the exit', appUrl(`/yx/people/exits/${f.caseId}`))] });
+      await this.notifications.notifySystem(ctx, [f.contact], 'letter.ready', { entityType: 'exit_case', entityId: f.caseId, contextText: `The family's ${what} is ready in YukthiX`, linkPath: `/yx/people/exits/${f.caseId}` }, mail).catch(() => undefined);
+    }
+    if (f.payee?.email) {
+      const mail = await noticeEmail({ to: f.payee.email, company: f.org.name, subject: `${f.org.name}: a letter for you`, heading: `Dear ${f.payee.name}, a letter is ready for you`, blocks: [text(`${f.org.name} has issued the ${what}. Sign in with this email address to read and download it.`), button('Open your documents', appUrl(`/yx/alumni/${encodeURIComponent(f.org.slug)}`))] });
+      await this.email.send({ to: f.payee.email, organizationId: ctx.organizationId!, subject: mail.subject, html: mail.html }).catch(() => undefined);
     }
   }
 

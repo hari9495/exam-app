@@ -3,10 +3,9 @@ import { JwtModule } from '@nestjs/jwt';
 import { MonitoringGateway } from './monitoring.gateway';
 import { MonitoringService } from './monitoring.service';
 import { MonitoringEventBusBridge } from './monitoring-event-bus-bridge';
-import { LeaderboardModule } from '../leaderboard/leaderboard.module';
 
 @Module({
-  imports: [JwtModule.register({}), LeaderboardModule],
+  imports: [JwtModule.register({})],
   providers: [MonitoringGateway, MonitoringService, MonitoringEventBusBridge],
   exports: [MonitoringGateway],
 })

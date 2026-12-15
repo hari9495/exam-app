@@ -12,7 +12,7 @@ import { useRun } from '../org/org-kit';
 import { useSay } from '../ops/ops-kit';
 import { DashboardGrid, type DashboardWidget } from '../../components/dashboard';
 import { Select } from '../../components/select';
-import { PageHeader } from '../../components/shell';
+import { FillBody, FillPage, PageHeader } from '../../components/shell';
 import { formatINR } from '../../lib/format';
 import { AnlFrame } from './proctoring-shared';
 
@@ -114,6 +114,7 @@ export function HiringDashboardScreen({ live }: { live: LiveHiringDashboard }) {
   ];
   return (
     <AnlFrame page="Dashboards">
+      <FillPage>
       <PageHeader
         title="Hiring dashboard"
         description={live.costPerHire === undefined ? 'Your hiring at a glance.' : `Your hiring at a glance. Cost per hire is this quarter's spend ÷ this quarter's hires (${formatINR(live.costPerHire?.spend ?? 0)} spent).`}
@@ -124,7 +125,10 @@ export function HiringDashboardScreen({ live }: { live: LiveHiringDashboard }) {
           </>
         }
       />
-      <DashboardGrid label="Hiring dashboard" widgets={widgets} customisable={false} />
+      <FillBody label="Hiring dashboard widgets">
+        <DashboardGrid label="Hiring dashboard" widgets={widgets} customisable={false} />
+      </FillBody>
+      </FillPage>
     </AnlFrame>
   );
 }

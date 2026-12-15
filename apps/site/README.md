@@ -28,25 +28,29 @@ Demo requests are stored by the API and emailed to `LEADS_NOTIFICATION_EMAIL`.
 
 - Copy: `lib/content.ts`, written to BRAND-GUIDELINES §2 (plain words, sentence case, never "users", "tiers" or "free").
 - Prices: `lib/price.ts` (₹96 / $1 per unit; minimums ₹499 / ₹999 / ₹999, spec D18 and YX-BILL-14).
-- Look: `app/globals.css`, tokens from BRAND-GUIDELINES §3.2 and the DESIGN-SYSTEM §0 banned list.
+- Look: `app/globals.css`. The marketing pages follow the Juice launch design (`docs/yukthix/marketing/launch/juice.html`, generation ids in that folder's README) with the brand font IBM Plex Sans and brand azure `#3b5fe3`; BRAND-GUIDELINES §3.11 allows this look on marketing pages only, never in the app.
+- Illustrations: `public/art/*.jpg`, made by Juice (8 Dec 2026). New ones come from Juice with `reference_ids` set to the launch page, not drawn by hand.
+- Privacy cards: `components/Privacy.tsx` with the text in `PRIVACY` (`lib/content.ts`), shown on the home and security pages.
 - Screens: `public/screens/*.webp`, captured from the yx-ui Storybook design screens (Kaveri Foods demo company, made-up names) at 1440×900, 2× scale, resized to 1600 px wide. Stories: plt-02 HR home, pay-03 variance, hir-04 recruiter pipeline, prc-17 integrity review. Recapture them when those screens change, and swap in live-app shots once the live screens match the design.
 
 ## To confirm before launch
 
 - Competitor prices in `lib/compare.ts` (greytHR, HROne), checked 4 Dec 2026 on their own pricing pages. Recheck each figure and update `CHECKED_ON` before launch and after any change on their side; comparison claims must be true and dated. `npm test` fails if YukthiX stops being cheaper in any row shown.
 
-These lines are on the site. Each is designed, and most are built, but please confirm each one before the site goes public:
+**Launch blocker (founder, 8 Dec 2026: "we will do it later"). The site must not go public until every item below is done.**
 
-- Assess: "Two reviewers before a result is cancelled", "Scheduled windows or slot booking", "Coding questions in 8 languages".
-- HR: "Check-in on phone, kiosk or biometric device".
-- Security: "you can see who looked" was left out until the access log is live; the support-session and data-separation lines match the built code.
-- Contact: "reply within one working day" and "we will set it up while you watch" are service promises.
-- Pricing: support hours, "billing starts from the day you go live", and the e-NACH / bank-transfer wording.
+These lines are on the site and were checked against the code on 8 Dec 2026. Please confirm the service promises yourself:
+
+- Assess: "Coding questions in 8 languages" and "Two reviewers before a result is cancelled" match the built code; slot booking is not claimed.
+- Privacy cards: "Every look at evidence is logged" and "AI only with agreement" are true since the proctoring privacy merge (732f145fa); they must be deployed before launch.
+- Contact: "reply within one working day" and "we will set it up with you on the call" are service promises.
+- Left off the site until you give them: company legal name and city, founder name, year, a support and a security email, a phone number, a card fee, fair-use limits for AI, and payroll-day support hours.
+- Ask YukthiX: the site says it answers from your own records only. Update the home section when Copilot part 2 (prepare and confirm actions) merges.
+- Legal pages (privacy notice, terms, grievance officer, accessibility) are stubs; a grievance officer must be named before launch.
 
 ## Not in v1
 
-- Logo: a text wordmark stands in until the commissioned logo arrives.
-- Product screenshots: to add from the demo company, taken with headless Playwright.
-- Comparison pages (Keka, greytHR, Zoho People), blog, help centre, Hindi / Tamil / Telugu pages.
+- Logo: `components/Mark.tsx` (a simple smile mark) stands in until the commissioned logo arrives (LOGO-DESIGN-BRIEF.md).
+- Blog, help centre, Hindi / Tamil / Telugu pages.
 - Bundle pricing ("YukthiX One"): parked by the founder until the build is finished.
 - Analytics and cookie banner: none yet; the site sets no cookies.

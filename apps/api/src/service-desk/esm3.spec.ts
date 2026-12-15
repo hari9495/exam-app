@@ -5,7 +5,7 @@ import { PERMISSIONS_ANY_KEY, PERMISSIONS_KEY } from '../rbac/permissions.decora
 import { STEP_UP_REQUIRED } from '../auth/step-up.decorator';
 import { needWords, routeAgent, RouteCandidate, isAvailable } from './assignment';
 import { forecast, perHour, presenceMinutes } from './forecast';
-import { agentCommand, e164, fresh, inWindow, keyword, outgoing, parseInbound, signYukthix, verifySignature } from './messaging';
+import { HANDOFF, agentCommand, e164, fresh, inWindow, keyword, outgoing, parseInbound, signYukthix, verifySignature, wantsPerson } from './messaging';
 import { DeskEsm3Controller, InboundMsgController, MyMessagingController, ReplyLinkController, WidgetPublicController } from './esm3.controller';
 import { detectLanguage } from './language';
 import { cleanOrigin } from './widget.service';
@@ -241,5 +241,22 @@ describe('every batch-3 staff route declares its key (YX-SEC-01)', () => {
     expect(routes(InboundMsgController).sort()).toEqual(['company', 'shared', 'verify']);
     expect(routes(WidgetPublicController).sort()).toEqual(['config', 'session']);
     expect(routes(ReplyLinkController).sort()).toEqual(['info', 'open']);
+  });
+});
+
+describe('answer 3220: a person please, and the tapped hand-off', () => {
+  it('asking for a human is seen; an ordinary question is not', () => {
+    for (const t of ['I want to talk to a person', 'can I speak with someone', 'raise a ticket please', 'connect me to support', 'agent', 'I need the help desk', 'a real human please']) expect(wantsPerson(t)).toBe(true);
+    for (const t of ['How many leave days do I have?', 'Apply leave on Friday', 'who is my manager', 'the agent on my laptop crashed']) expect(wantsPerson(t)).toBe(false);
+  });
+
+  it('a tapped button comes in with its id (WhatsApp, Slack, our own shape); a bad id is dropped', () => {
+    const ts = Math.floor(Date.now() / 1000);
+    const meta = { entry: [{ changes: [{ value: { messages: [{ id: 'wamid.1', from: '919812345678', timestamp: String(ts), type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: `${HANDOFF}:abc_DEF-1`, title: 'Raise a request' } } }] } }] }] };
+    expect(parseInbound('whatsapp', 'meta', meta).messages[0]).toMatchObject({ from: '+919812345678', text: 'Raise a request', action: `${HANDOFF}:abc_DEF-1` });
+    const slack = { type: 'block_actions', trigger_id: 't1', team: { id: 'T1' }, user: { id: 'U1' }, actions: [{ action_id: HANDOFF, value: `${HANDOFF}:abc`, action_ts: `${ts}.1` }] };
+    expect(parseInbound('slack', 'slack', slack).messages[0]).toMatchObject({ id: 'tap:t1', from: 'T1:U1', action: `${HANDOFF}:abc` });
+    expect(parseInbound('teams', 'yukthix', { id: 'm1', from: 'aad-1', text: 'Raise', at: Date.now(), action: `${HANDOFF}:x` }).messages[0].action).toBe(`${HANDOFF}:x`);
+    expect(parseInbound('teams', 'yukthix', { id: 'm1', from: 'aad-1', text: 'Raise', at: Date.now(), action: 'bad id <script>' }).messages[0].action).toBeUndefined();
   });
 });

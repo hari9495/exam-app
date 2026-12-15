@@ -6,7 +6,7 @@ import { AlumniPortalScreen, NomineePortalScreen, PortalSignInScreen, type Alumn
 import type { PayDocument } from '@yukthix/ui/pay';
 import { apiFetch, apiFetchBlob } from '../../../../lib/api-client';
 import { saveBlob } from '../../../../lib/yx-pay';
-import { otpSignIn } from '../../../../lib/yx-portal';
+import { otpSignIn, usePortalTenant } from '../../../../lib/yx-portal';
 import { payPortalDocs } from '../../../../lib/yx-portal-docs';
 
 // The alumni login (T9-02, LIFE-4.04): someone who left signs in with a one-time code to their personal email and
@@ -15,6 +15,7 @@ import { payPortalDocs } from '../../../../lib/yx-portal-docs';
 // The pages are the designed T9 sign-in and T9-02 portal (the nominee page for a payee) with their live paths.
 export default function YxAlumniPage() {
   const { org } = useParams<{ org: string }>();
+  const tenant = usePortalTenant(org);
   const base = `/portal/alumni/${encodeURIComponent(org)}`;
   const [token, setToken] = useState<string | null>(null);
   const [email, setEmail] = useState('');
@@ -37,7 +38,7 @@ export default function YxAlumniPage() {
   if (!token || !me)
     return (
       <PortalSignInScreen
-        tenant={org}
+        tenant={tenant}
         portal="Former employee documents"
         footer={{ privacy: 'Privacy notice for former employees (G-09)' }}
         signIn={{

@@ -134,7 +134,7 @@ export function SupportAccessScreen(props: SupportAccessScreenProps) {
   return (
     <div className="yx-auth__page">
       <PageHeader
-        breadcrumbs={<Breadcrumbs items={[{ label: 'Settings' }, { label: 'Security' }, { label: 'Support access' }]} />}
+        breadcrumbs={<Breadcrumbs items={[{ label: 'Settings', href: '/yx/settings' }, { label: 'Security', href: '/yx/settings/people-and-access' }, { label: 'Support access' }]} />}
         title="Support access"
         description="YukthiX support can see your data only when you approve a session, for a fixed time. They can look but not change anything, and pay, identity, bank and restricted records stay hidden."
       />

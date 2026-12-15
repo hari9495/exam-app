@@ -25,6 +25,18 @@ export function defaultDates(g: Pick<Group, 'cutOffDay' | 'releaseDay'>, month: 
   return { month, cutOff: `${month}-${String(day).padStart(2, '0')}`, release: g.releaseDay ? addDays(to, g.releaseDay) : null };
 }
 
+/**
+ * Answer 3101 (wage-slip rules): payslips are released no later than the day before pay day. Pay day and the release
+ * are both days after the period ends (pay day 0 = the last day; release 0 = when published, always allowed).
+ */
+export const RELEASE_AFTER_PAY = 'Payslips must be shown by the day before pay day.';
+export const releaseTooLate = (releaseDay: number, payDay: number) => releaseDay > 0 && releaseDay >= payDay;
+/** A month's pay date: pay day 0 is the period's last day, otherwise that many days after it (pure). */
+export function payDateOf(payDay: number, month: string): string {
+  const { to } = monthRange(month);
+  return payDay === 0 ? to : addDays(to, payDay);
+}
+
 /** The dates in force for a month: the month's own, else the group's. */
 export async function periodDates(tx: Tx, org: string, g: Group, month: string): Promise<PeriodDates> {
   const own = await tx.payGroupPeriodDate.findFirst({ where: { organizationId: org, payGroupId: g.id, periodStart: asDate(`${month}-01`) } });

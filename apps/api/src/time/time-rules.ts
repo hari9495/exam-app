@@ -262,6 +262,23 @@ export const mondayOf = (on: string) => addDays(on, 1 - DateTime.fromISO(on, { z
  */
 export const lateMarkDays = (marks: number, free: number, perMark: number) => Math.max(0, marks - free) * perMark;
 
+/**
+ * Answers 3251 / 3252: days of a late penalty or of absence taken from leave before pay, casual or earned leave first
+ * (leave.deduct_order), in half days, never below zero; what is left stays loss of pay.
+ */
+export function takeFromLeave(need: number, balances: readonly { id: string; kind: string; balance: number }[], order: 'casual_first' | 'earned_first'): { id: string; days: number }[] {
+  const kinds = order === 'earned_first' ? ['earned', 'casual'] : ['casual', 'earned'];
+  const out: { id: string; days: number }[] = [];
+  let left = Math.floor(need * 2) / 2;
+  for (const k of kinds)
+    for (const b of balances.filter((x) => x.kind === k)) {
+      const days = Math.min(left, Math.floor(Math.max(0, b.balance) * 2) / 2);
+      if (days > 0) out.push({ id: b.id, days });
+      left -= days;
+    }
+  return out;
+}
+
 export type IndustrialKind = 'strike' | 'lockout' | 'layoff';
 export type Legality = 'legal' | 'illegal' | 'undetermined';
 
@@ -366,3 +383,39 @@ export function dayBreaks(punches: readonly { at: Date; kind: string }[]): { cou
 
 /** Answer 2508: frequent breaks is more breaks than the company's number, or breaks adding up to its minutes or more. */
 export const frequentBreaks = (b: { count: number; minutes: number }, limit: { count: number; minutes: number }) => b.count > limit.count || b.minutes >= limit.minutes;
+
+/**
+ * Answer 3299 (b) / (c): a one-day request as a quarter day or in hours. null: a whole or half day as usual; a string:
+ * why it is refused; else the share of the day. Paid types only (checked at save), so pay does not change.
+ */
+export function partDay(rules: { quarterDays?: boolean; inHours?: boolean; hoursPerDay?: number }, name: string, dto: { dayPortion?: number; hours?: number }, days: readonly { portion: number }[], fromHalf: string, toHalf: string): string | { portion: number } | null {
+  if (dto.dayPortion === undefined && dto.hours === undefined) return null;
+  if (dto.dayPortion !== undefined && dto.hours !== undefined) return 'Give hours or a part of the day, not both.';
+  if (dto.hours !== undefined && !rules.inHours) return `${name} is taken in days, not hours.`;
+  if (dto.dayPortion !== undefined && !rules.quarterDays) return `${name} is not taken in quarter days.`;
+  if (days.length !== 1 || days[0].portion !== 1 || fromHalf !== 'full' || toHalf !== 'full') return 'A part of a day is for one full working day.';
+  if (dto.hours === undefined) return { portion: dto.dayPortion! };
+  const per = rules.hoursPerDay ?? 8;
+  if ((dto.hours * 2) % 1 !== 0 || dto.hours < 0.5 || dto.hours >= per) return `Give 0.5 to ${per - 0.5} hours, in half hours. A whole day is ${per} hours.`;
+  return { portion: Math.round((dto.hours / per) * 100) / 100 };
+}
+
+/**
+ * Answer 3299 (a): the Bradford absence score, spells x spells x days, from the absence dates (ISO, any order).
+ * shortcut: a spell is a run of calendar-consecutive dates, so Friday and the next Monday are two spells; join runs over
+ * weekly offs and holidays if HR finds the score too harsh.
+ */
+export function bradfordScore(dates: readonly string[]): { spells: number; days: number; score: number } {
+  const all = [...new Set(dates)].sort();
+  let spells = 0;
+  all.forEach((d, i) => {
+    if (i === 0 || new Date(`${all[i - 1]}T00:00:00Z`).getTime() + 86_400_000 !== new Date(`${d}T00:00:00Z`).getTime()) spells++;
+  });
+  return { spells, days: all.length, score: spells * spells * all.length };
+}
+
+/**
+ * Answer 3233 / A3: under the OSH Code 2020 s.32(1)(vii) a worker covered by it may cash in earned leave at the end of the
+ * calendar year, even when the company does not open a window: December, for earned leave only.
+ */
+export const encashByLaw = (law: string, covered: boolean, month: number): boolean => law === 'osh' && covered && month === 12;

@@ -51,7 +51,8 @@ export function DemoForm() {
         <div className="field"><label htmlFor="workEmail">Work email</label><input id="workEmail" name="workEmail" type="email" required maxLength={320} autoComplete="email" /></div>
         <div className="field">
           <label htmlFor="teamSize">Number of employees</label>
-          <select id="teamSize" name="teamSize" defaultValue={SIZES[1]}>
+          <select id="teamSize" name="teamSize" required defaultValue="">
+            <option value="" disabled>Select</option>
             {SIZES.map((s) => <option key={s}>{s}</option>)}
           </select>
         </div>

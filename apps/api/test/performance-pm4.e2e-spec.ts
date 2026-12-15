@@ -317,7 +317,7 @@ describe('Performance batch PM4', () => {
     await api('arjun', 'post', `/reviews/${ids.halfArjun}/disagree`).send({ text: 'Too late, but I disagree all the same.' }).expect(409);
   });
 
-  it('a manager change moves the open review to the new manager, keeps the old draft hidden, flags aligned goals (PM-4.07, D7)', async () => {
+  it('YX-SEC-24: a manager change moves the open review to the new manager, keeps the old draft hidden, flags aligned goals (PM-4.07, D7)', async () => {
     const rid = (await api('meena', 'get', `/reviews?view=mine&cycle=${ids.half}`).expect(200)).body[0].id;
     let m = (await api('priya', 'get', `/reviews/${rid}`).expect(200)).body as Review;
     await api('priya', 'put', `/reviews/${rid}/entries/manager`).send({ answers: answers(m, 'manager', { Goals: 2 }) }).expect(200);

@@ -28,8 +28,10 @@ function twoWorkdays(): [string, string] {
 }
 
 async function earnedAvailable(page: Page): Promise<number> {
-  // My leave (redesigned): each leave type is a region with its heading and "n days available" (held days are taken off).
-  const card = page.getByRole('region').filter({ has: page.getByRole('heading', { name: 'Earned leave', level: 3 }) });
+  // My leave (redesigned): each leave type is a region named by its heading, with "n days available" (held days are taken
+  // off). By name: the page's scrolling body (FillBody) is a region too and holds every card, so "has the heading" found
+  // it first and read the first card's figure (CI 4dfbb41f6: 11, another type's, against Earned leave's 24).
+  const card = page.getByRole('region', { name: 'Earned leave', exact: true });
   const text = (await card.getByRole('paragraph').filter({ hasText: /days? available/ }).first().textContent()) ?? '';
   return parseFloat(text.trim());
 }
@@ -86,7 +88,7 @@ test('Arjun applies for 2 days of earned leave → Divya approves → the balanc
   await expect(arjun.getByRole('heading', { name: 'Earned leave' })).toBeVisible();
   await expect.poll(() => earnedAvailable(arjun)).toBe(before - 2);
   // The ledger balance itself is now 2 lower too (while it waited only the available days were held).
-  await expect(arjun.getByRole('region').filter({ has: arjun.getByRole('heading', { name: 'Earned leave', level: 3 }) }).getByText(/^Balance /)).toHaveText(`Balance ${before - 2}`);
+  await expect(arjun.getByRole('region', { name: 'Earned leave', exact: true }).getByText(/^Balance /)).toHaveText(`Balance ${before - 2}`);
   const long = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const row = arjun.getByRole('list', { name: 'My leave requests' }).getByRole('listitem').filter({ hasText: `Earned leave · ${long(from)} – ${long(to)}` });
   await expect(row).toContainText('Approved');

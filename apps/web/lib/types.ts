@@ -1488,6 +1488,12 @@ export interface AttemptPreview {
     proctoring: ExamProctoringConfig;
     /** AS-2 (answer 2008): how long the company keeps recordings, clips and face data (30 to 365 days). */
     evidenceRetentionDays?: number;
+    /** Answer 3193: what the candidate agrees to, row by row (built by the server and stored with the agreement). */
+    consentRows: { what: string; how: string; on: boolean }[];
+    /** The consent box's sentence (part of the hashed text): names only what this test turns on. */
+    consentAgreement: string;
+    /** sha256 of the rows' text, sent back with the agreement (Start refuses with 409 when it changed). */
+    consentHash?: string;
   };
   schedulingWindowState: 'not_open' | 'open' | 'closed' | null;
   sections: AttemptSectionSummary[];
@@ -1804,38 +1810,6 @@ export interface ProctoringFlag {
   eventType: string;
   severity: string;
   occurredAt: string;
-}
-
-export interface RecruiterLeaderboardRow {
-  rank: number;
-  candidateId: string;
-  candidateName: string;
-  correctCount: number;
-  totalAutoGradableQuestions: number;
-  status: string;
-  timeTakenSeconds: number;
-  /** Null once the attempt has finished -- there is no "time left" for it anymore. */
-  remainingSeconds: number | null;
-  /** Null until a Result exists (still in progress, or awaiting manual grading of a
-   *  code question). */
-  score: number | null;
-  maxScore: number | null;
-  percentage: number | null;
-  passFail: 'pass' | 'fail' | null;
-  /** "Scored better than N% of participants", 0-100. */
-  percentile: number;
-}
-
-export interface CandidateLeaderboardRow {
-  rank: number;
-  correctCount: number;
-  label: string;
-  isYou: boolean;
-}
-
-export interface CandidateLeaderboardResponse {
-  you: { rank: number; correctCount: number } | null;
-  top: CandidateLeaderboardRow[];
 }
 
 export interface PendingGradingCodeQuestion {

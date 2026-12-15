@@ -17,7 +17,7 @@ import { DeskAccessService, DeskActor, activeOn, audit, canWork, deskSystem, req
 import { forAcknowledgement } from './kb-search';
 import { detectLanguage } from './language';
 import { MailOutService } from './mail-out.service';
-import { AGENT_HELP, Headers, InboundMessage, MsgKind, Outgoing, REQUESTER_HELP, Scheme, Template, agentCommand, fresh, keyword, maskPhone, outgoing, parseInbound, signYukthix, verifySignature } from './messaging';
+import { AGENT_HELP, HANDOFF, HANDOFF_TITLE, HANDOFF_TITLE_SHORT, Headers, InboundMessage, MsgKind, Outgoing, REQUESTER_HELP, Scheme, Template, agentCommand, fresh, keyword, maskPhone, outgoing, parseInbound, signYukthix, verifySignature, wantsPerson } from './messaging';
 import { Requester, RequesterService } from './requester.service';
 import { textToHtml } from './rich-text';
 import { OPEN_STATES, TicketsService, asDeskJob } from './tickets.service';
@@ -46,6 +46,21 @@ const SEEN_SECONDS = 7 * 86_400;
 const ORG_PER_MINUTE = 600;
 const SENDER_PER_MINUTE = 20;
 const THREAD_DAYS = 7;
+/** Answer 3220: how long the "Raise a help desk request" button works. */
+const HANDOFF_SECONDS = 86_400;
+const HANDOFF_FAILED = 'Ask YukthiX could not help with that. Tap the button to raise a help desk request with your message.';
+const HANDOFF_ASKED = 'Tap the button to raise a help desk request with your message, and the desk will reply here.';
+const HANDOFF_GONE = 'That request was already raised, or the button has expired. Write your question again if you still need help.';
+
+/**
+ * Answer 3220: Ask YukthiX answers a linked person in Teams, Slack and WhatsApp first. The copilot registers itself
+ * here (it uses the desk's services, so the desk cannot import it).
+ */
+export interface ChatAsk {
+  /** Whether Ask YukthiX answers for this company now (switched on, with a working key). */
+  chatOn(link: { organizationId: string; userId: string }): Promise<boolean>;
+  askInChat(link: { organizationId: string; userId: string }, channel: 'teams' | 'slack' | 'whatsapp', question: string): Promise<{ text: string; helped: boolean }>;
+}
 /** Founder decision 9 Oct 2026: agent actions from Teams / Slack need a YukthiX second factor this recent. */
 export const CHAT_MFA_HOURS = 12;
 /** Founder decision 9 Oct 2026: an SMS reply is a link to read it, working once and for this long. */
@@ -59,6 +74,8 @@ export interface OutboundMsg {
   to: string;
   text: string;
   template?: { name?: string; language?: string; dltTemplateId?: string | null; params: string[] };
+  /** One tap-to-answer button (answer 3220), on WhatsApp and Slack; Teams goes live with its Bot registration. */
+  button?: { id: string; title: string };
   account: { provider: string; config: Record<string, unknown>; sender: string | null; dltEntityId: string | null } | null;
 }
 export interface MsgTransport {
@@ -69,11 +86,11 @@ export interface MsgTransport {
 /** Development only: keeps what would be sent (tests and the local demo read it), never leaves the server. */
 export class FakeMsgTransport implements MsgTransport {
   readonly name = 'dev-fake';
-  readonly sent: { kind: MsgKind; to: string; text: string; template: string | null; at: Date }[] = [];
+  readonly sent: { kind: MsgKind; to: string; text: string; template: string | null; button: { id: string; title: string } | null; at: Date }[] = [];
   private readonly logger = new Logger('DeskMessages');
   private n = 0;
   async send(m: OutboundMsg) {
-    this.sent.push({ kind: m.kind, to: m.to, text: m.text, template: m.template?.name ?? m.template?.dltTemplateId ?? null, at: new Date() });
+    this.sent.push({ kind: m.kind, to: m.to, text: m.text, template: m.template?.name ?? m.template?.dltTemplateId ?? null, button: m.button ?? null, at: new Date() });
     if (this.sent.length > 500) this.sent.shift();
     this.logger.log(`[dev-fake] ${m.kind} to ${m.kind === 'whatsapp' || m.kind === 'sms' ? maskPhone(m.to) : m.to.slice(0, 40)}${m.template ? ' (template)' : ''}`);
     return { ok: true, providerMsgId: `dev-${++this.n}` };
@@ -95,7 +112,9 @@ export class LiveMsgTransport implements MsgTransport {
         if (!/^\d{5,30}$/.test(phoneId) || !token) return { ok: false, error: 'WhatsApp number not connected' };
         const body = m.template
           ? { messaging_product: 'whatsapp', to: m.to.slice(1), type: 'template', template: { name: m.template.name, language: { code: m.template.language ?? 'en' }, components: [{ type: 'body', parameters: m.template.params.map((p) => ({ type: 'text', text: p })) }] } }
-          : { messaging_product: 'whatsapp', to: m.to.slice(1), type: 'text', text: { body: m.text, preview_url: false } };
+          : m.button
+            ? { messaging_product: 'whatsapp', to: m.to.slice(1), type: 'interactive', interactive: { type: 'button', body: { text: m.text.slice(0, 1024) }, action: { buttons: [{ type: 'reply', reply: { id: m.button.id, title: m.button.title.slice(0, 20) } }] } } }
+            : { messaging_product: 'whatsapp', to: m.to.slice(1), type: 'text', text: { body: m.text, preview_url: false } };
         const res = await publicHttpsFetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
         const json = (await res.json().catch(() => ({}))) as { messages?: { id?: string }[] };
         return res.ok ? { ok: true, providerMsgId: json.messages?.[0]?.id } : { ok: false, error: `Meta answered ${res.status}` };
@@ -110,7 +129,7 @@ export class LiveMsgTransport implements MsgTransport {
         const token = process.env.YX_SLACK_BOT_TOKEN;
         const user = m.to.split(':')[1];
         if (!token || !user) return { ok: false, error: 'Slack app not installed' };
-        const res = await publicHttpsFetch('https://slack.com/api/chat.postMessage', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify({ channel: user, text: m.text, unfurl_links: false, unfurl_media: false }) });
+        const res = await publicHttpsFetch('https://slack.com/api/chat.postMessage', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify({ channel: user, text: m.text, unfurl_links: false, unfurl_media: false, ...(m.button ? { blocks: [{ type: 'section', text: { type: 'plain_text', text: m.text.slice(0, 3000) } }, { type: 'actions', elements: [{ type: 'button', action_id: HANDOFF, value: m.button.id, text: { type: 'plain_text', text: m.button.title } }] }] } : {}) }) });
         const json = (await res.json().catch(() => ({}))) as { ok?: boolean; ts?: string; error?: string };
         return json.ok ? { ok: true, providerMsgId: json.ts } : { ok: false, error: `Slack: ${json.error ?? res.status}` };
       }
@@ -127,6 +146,8 @@ const devTransport = () => process.env.DESK_CHANNELS === 'dev-fake' && process.e
 export class MessagingService implements OnModuleInit {
   private readonly logger = new Logger(MessagingService.name);
   readonly transport: MsgTransport = devTransport() ? new FakeMsgTransport() : new LiveMsgTransport();
+  /** Set by the copilot when it starts (answer 3220); none: every message goes to the desk as before. */
+  chatAsk: ChatAsk | null = null;
 
   constructor(
     @Inject(REDIS_CONNECTION) private readonly redis: Redis,
@@ -367,7 +388,9 @@ export class MessagingService implements OnModuleInit {
     if (!verifySignature(scheme, secret, raw, headers)) throw refuse();
     let body: unknown;
     try {
-      body = JSON.parse(raw.toString('utf8'));
+      const s = raw.toString('utf8');
+      // Slack posts a tapped button as a form with one JSON field (answer 3220); the signature covers the raw body.
+      body = kind === 'slack' && s.startsWith('payload=') ? JSON.parse(new URLSearchParams(s).get('payload') ?? '') : JSON.parse(s);
     } catch {
       throw new BadRequestException('The body is not JSON.');
     }
@@ -391,6 +414,11 @@ export class MessagingService implements OnModuleInit {
   private async limit(key: string, max: number, seconds: number) {
     const [[, n]] = (await this.redis.multi().incr(key).expire(key, seconds, 'NX').exec()) as [[null, number], unknown];
     return n <= max;
+  }
+
+  /** The waiting hand-off (answer 3220): this person's, in this company, one token. */
+  private handoffKey(org: string, userId: string, token: string) {
+    return `sd:msg:handoff:${org}:${userId}:${sha256(token)}`;
   }
 
   /** One message from a sender. Returns whether it was taken (false: unknown sender, a limit, a paused line). */
@@ -465,8 +493,32 @@ export class MessagingService implements OnModuleInit {
       }
     }
     const r: Requester = { ctx, userId, acting: false, user: { role: user.role, permissionProfileId: user.permissionProfileId, organizationId: org, userId } };
-    const forceNew = word?.kind === 'new';
-    const body = forceNew ? word.text : m.text;
+    let forceNew = word?.kind === 'new';
+    let body = word?.kind === 'new' ? word.text : m.text;
+    // Answer 3220: a tapped "Raise a help desk request" makes the request from the message it was offered for, once.
+    if (m.action?.startsWith(`${HANDOFF}:`)) {
+      const original = await this.redis.getdel(this.handoffKey(org, userId, m.action.slice(HANDOFF.length + 1)));
+      if (!original) {
+        await this.send(ch, to, { mode: 'text', text: HANDOFF_GONE }, `tap:${m.id}`, 'desk_notice', userId);
+        return true;
+      }
+      body = original;
+      forceNew = true;
+    } else if (!forceNew && (kind === 'teams' || kind === 'slack' || kind === 'whatsapp') && this.chatAsk && (await this.chatAsk.chatOn({ organizationId: org, userId }))) {
+      // Answer 3220: a linked person's message goes to Ask YukthiX first; the desk only when they ask for it.
+      const asked = wantsPerson(body);
+      const res = asked ? null : await this.chatAsk.askInChat({ organizationId: org, userId }, kind, body);
+      if (res?.helped) {
+        await this.send(ch, to, { mode: 'text', text: res.text }, `ask:${m.id}`, 'desk_notice', userId);
+        return true;
+      }
+      const token = randomBytes(12).toString('base64url');
+      await this.redis.set(this.handoffKey(org, userId, token), body, 'EX', HANDOFF_SECONDS);
+      const text = asked ? HANDOFF_ASKED : `${res?.text ? `${res.text}\n\n` : ''}${HANDOFF_FAILED}`;
+      await this.send(ch, to, { mode: 'text', text, button: { id: `${HANDOFF}:${token}`, title: kind === 'whatsapp' ? HANDOFF_TITLE_SHORT : HANDOFF_TITLE } }, `ask:${m.id}`, 'desk_notice', userId);
+      await deskSystem(this.tenantPrisma, ctx, (tx) => audit(tx, { ctx, userId }, 'desk.msg.handoff_offered', 'sd_msg_channel', ch.id, { kind, asked }));
+      return true;
+    }
     const out = await this.tenantPrisma.forTenant(ctx, async (tx) => {
       const personId = (await this.requesters.personOf(tx, r, true))!;
       const since = new Date(Date.now() - THREAD_DAYS * 86_400_000);
@@ -686,7 +738,7 @@ export class MessagingService implements OnModuleInit {
       }
     }
     const account = ch.accountId ? await this.account(org, ch.accountId) : channel === 'sms' && !this.isDev ? await this.sharedSms() : null;
-    const res = await this.transport.send({ kind: channel, to, text: msg.text, template: msg.mode === 'template' ? { ...msg.template, params: msg.params } : undefined, account });
+    const res = await this.transport.send({ kind: channel, to, text: msg.text, template: msg.mode === 'template' ? { ...msg.template, params: msg.params } : undefined, button: msg.mode === 'text' ? msg.button : undefined, account });
     await finish(res.ok ? { status: 'sent', attempts: 1, provider: this.transport.name.slice(0, 16), providerMsgId: res.providerMsgId?.slice(0, 200) ?? null, sentAt: new Date() } : { status: 'failed', attempts: 1, error: (res.error ?? 'failed').slice(0, 500) });
     if (!res.ok) this.logger.warn(`${channel} message not sent: ${res.error}`);
     return res.ok ? 'sent' : 'failed';

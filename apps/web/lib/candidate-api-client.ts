@@ -14,6 +14,8 @@ export class CandidateApiError extends Error {
     message: string,
     readonly status: number,
     readonly retryAfterSeconds?: number,
+    /** The server's machine-readable reason, when it sends one (e.g. ID_CHECK_REQUIRED). */
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'CandidateApiError';
@@ -69,6 +71,7 @@ export async function candidateApiFetch(path: string, options: RequestInit = {},
       humanizeHttpError(response.status, body.message),
       response.status,
       parseRetryAfter(response.headers.get('Retry-After')),
+      typeof body.code === 'string' ? body.code : undefined,
     );
   }
   return response.json();

@@ -28,7 +28,6 @@ import { AuthModule } from './auth/auth.module';
 import { SetupModule } from './setup/setup.module';
 import { LeadsModule } from './leads/leads.module';
 import { OrganizationsModule } from './organizations/organizations.module';
-import { StaticUploadsModule } from './organizations/static-uploads.module';
 import { UsersModule } from './users/users.module';
 import { UserGroupsModule } from './user-groups/user-groups.module';
 import { QuestionsModule } from './questions/questions.module';
@@ -89,7 +88,9 @@ import { GlobalModule } from './global/global.module';
 import { AccessModule } from './access/access.module';
 import { HelpModule } from './help/help.module';
 import { AssistantModule } from './help/assistant/assistant.module';
+import { CopilotModule } from './copilot/copilot.module';
 import { PeopleModule } from './people/people.module';
+import { MetricsModule } from './metrics/metrics.module';
 import { PositionsModule } from './positions/positions.module';
 import { WorkspaceModule } from './workspace/workspace.module';
 import { FieldPermissionsModule } from './field-permissions/field-permissions.module';
@@ -147,7 +148,6 @@ import { SentryShutdownFlush } from './sentry-shutdown.provider';
         return { throttlers: [{ name: 'default', ttl: seconds(60), limit: DEFAULT_THROTTLE_LIMIT }], storage };
       },
     }),
-    StaticUploadsModule,
     PrismaModule,
     RbacModule,
     AuditModule,
@@ -214,11 +214,13 @@ import { SentryShutdownFlush } from './sentry-shutdown.provider';
     EmployeeHistoryModule,
     GlobalModule,
     PeopleModule,
+    MetricsModule,
     PositionsModule,
     ServiceDeskModule,
     AccessModule,
     HelpModule,
     AssistantModule,
+    CopilotModule,
     FieldPermissionsModule,
     RecycleBinModule,
     RemindersModule,

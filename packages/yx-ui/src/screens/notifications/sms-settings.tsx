@@ -452,7 +452,7 @@ export function SmsSettingsScreen(props: SmsSettingsScreenProps) {
   return (
     <div className="yx-auth__page">
       <PageHeader
-        breadcrumbs={<Breadcrumbs items={platform ? [{ label: 'Console' }, { label: 'Shared SMS account' }] : [{ label: 'Security' }, { label: 'Text messages (SMS)' }]} />}
+        breadcrumbs={<Breadcrumbs items={platform ? [{ label: 'Console' }, { label: 'Shared SMS account' }] : [{ label: 'Security', href: '/yx/settings/people-and-access' }, { label: 'Text messages (SMS)' }]} />}
         title={platform ? 'YukthiX shared SMS account' : 'Text messages (SMS)'}
         description={platform ? 'The account companies use unless they add their own.' : 'One-time codes by text: which account sends them, your monthly limit and what was sent.'}
       />

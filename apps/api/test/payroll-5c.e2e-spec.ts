@@ -440,7 +440,7 @@ describe('Payroll batch 5c', () => {
       .expect(409);
   });
 
-  it('after approval: payslips never change and one per person and month; recoveries settled; reproduce matches; journal and cost rates', async () => {
+  it('YX-HIS-08 / YX-HIS-09: after approval: payslips never change and one per person and month; recoveries settled; reproduce matches; journal and cost rates', async () => {
     const scoped = <T>(fn: (tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0]) => Promise<T>) =>
       inA(async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.pay_entities', ${`{${ids.entity}}`}, true)`;

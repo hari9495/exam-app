@@ -39,6 +39,32 @@ describe('ANL-08 schedules (live)', () => {
     expect(live.onCreate).toHaveBeenCalledWith({ reportId: 'perf.completion', frequency: 'weekly', recipientIds: ['u1'] });
   });
 
+  // Report builder part 3: a built report can be scheduled; before saving, each recipient's delivery is shown with why.
+  it('a built report shows who gets what before saving (attachment, link or nothing, with the reason)', async () => {
+    const onPreview = vi.fn().mockResolvedValue({ recipients: [
+      { id: 'u1', name: 'Lakshmi Venkatesan', gets: 'attachment', why: 'Their own copy, built with their access when it is sent' },
+      { id: 'u2', name: 'Arjun Kumar', gets: 'nothing', why: 'Does not open this report (not shared with them, or no key for its source)' },
+    ] });
+    const live = base({ onPreview, reports: [{ id: 'built:r1', name: 'Weekly headcount', sensitivity: 'Internal' }], people: [{ id: 'u1', name: 'Lakshmi Venkatesan' }, { id: 'u2', name: 'Arjun Kumar' }] });
+    show(<SchedulesScreen library={live} />);
+    await ue.click(screen.getByRole('button', { name: 'New schedule' }));
+    const d = await screen.findByRole('dialog');
+    // Negative: nothing to preview until a report and a recipient are chosen.
+    expect(within(d).queryByRole('region', { name: 'Who gets what' })).toBeNull();
+    await ue.click(within(d).getByRole('combobox', { name: /Report/ }));
+    await ue.click(await screen.findByRole('option', { name: 'Weekly headcount' }));
+    expect(onPreview).not.toHaveBeenCalled();
+    await ue.click(within(d).getByRole('combobox', { name: /Recipients/ }));
+    await ue.click(await screen.findByRole('option', { name: 'Lakshmi Venkatesan' }));
+    await ue.click(await screen.findByRole('option', { name: 'Arjun Kumar' }));
+    await ue.keyboard('{Escape}');
+    const who = await within(d).findByRole('region', { name: 'Who gets what' });
+    expect(onPreview).toHaveBeenLastCalledWith({ reportId: 'built:r1', recipientIds: ['u1', 'u2'] });
+    expect(within(who).getByText('CSV attached')).toBeInTheDocument();
+    expect(within(who).getByText('Nothing')).toBeInTheDocument();
+    expect(within(who).getByText(/Does not open this report/)).toBeInTheDocument();
+  });
+
   it('the export log tab shows only with the key; an auditor without reports sees only the log', async () => {
     const { unmount } = show(<SchedulesScreen library={base()} />);
     expect(screen.queryByRole('tab', { name: /Export log/ })).toBeNull();
