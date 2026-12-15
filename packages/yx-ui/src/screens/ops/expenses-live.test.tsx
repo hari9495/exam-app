@@ -265,6 +265,33 @@ describe('EXP-02 composer', () => {
     show(<ClaimComposerScreen live={claim({ claim: { ...DRAFT, lines: [{ ...LINES[2]!, fx: { ...fx, markupPct: null } }] } })} />);
     expect(screen.queryByText(/forex mark-up/)).toBeNull();
   });
+  it('answer 3303 (3): a trip claim offers the per diem from the trip when the company allows it; otherwise not', async () => {
+    const p = claim({ claim: { ...DRAFT, tripId: 't1', can: { ...DRAFT.can, perDiemFromTrip: true } }, onPerDiemFromTrip: vi.fn(async () => ({})) });
+    const { unmount } = show(<ClaimComposerScreen live={p} />);
+    await ue.click(screen.getByRole('button', { name: 'Add per diem from the trip' }));
+    expect(p.onPerDiemFromTrip).toHaveBeenCalled();
+    expect(await screen.findByText('Per diem added from the trip. You can lower the days on a line, not raise them.')).toBeInTheDocument();
+    unmount();
+    show(<ClaimComposerScreen live={claim({ claim: { ...DRAFT, tripId: 't1', can: { ...DRAFT.can, perDiemFromTrip: false } }, onPerDiemFromTrip: vi.fn(async () => ({})) })} />);
+    expect(screen.queryByRole('button', { name: 'Add per diem from the trip' })).toBeNull();
+  });
+  it('answer 3303 (3): a per diem line from the trip can be lowered, not raised', async () => {
+    const PD = { ...LINES[0]!, id: 'pd1', categoryCode: 'PERDIEM', hasReceipt: false, ocr: null, gst: null, origin: 'trip' as const, perDiem: { fullDays: 3, partialDays: 0, meals: {}, ratePerDay: '1500.00', maxDays: 3 } };
+    const p = claim({ claim: { ...DRAFT, lines: [PD] } });
+    show(<ClaimComposerScreen live={p} />);
+    expect(screen.getByText('From the trip')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Edit line' }));
+    const days = screen.getByRole('textbox', { name: /Full days/ });
+    await ue.clear(days);
+    await ue.type(days, '4');
+    await ue.click(screen.getByRole('button', { name: 'Save line' }));
+    expect((await screen.findAllByText('The per diem from the trip covers 3 days here; you can lower it, not raise it.')).length).toBeGreaterThan(0);
+    expect(p.onSaveLine).not.toHaveBeenCalled();
+    await ue.clear(days);
+    await ue.type(days, '2');
+    await ue.click(screen.getByRole('button', { name: 'Save line' }));
+    await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith('pd1', expect.objectContaining({ perDiem: { fullDays: 2, partialDays: 0 } })));
+  });
   it('answer 3303 (9): without the category asking, the description stays optional', async () => {
     const p = claim({ categories: [CATEGORIES[2]!] });
     show(<ClaimComposerScreen live={{ ...p, startAdd: 'bill' }} />);

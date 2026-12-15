@@ -19,6 +19,7 @@ import { ExpensePaymentsService } from './payments.service';
 import { closeTripIfDone, settleAdvanceByClaim } from './trips.service';
 import { TEAM_LIST_STATUSES, isOverLimit, istMonthRange, lastMonths, payMonthFor, teamFigures, waitingOnText, type WaitingStep } from './home-rules';
 import { LOOK_ALIKE_BITS, toPay, variancePct, withMarkup } from './fx';
+import { perDiemSegments } from './travel';
 import { fxRateFor } from './setup.service';
 
 // Expenses batch E2 (M05-BUILD-DESIGN §8, §9, §13, §15; XP-2.01 … XP-2.08): claims and lines, snap-first receipts
@@ -407,6 +408,9 @@ export class ExpenseClaimsService implements OnModuleInit {
     // E3 (U62): where the money comes from, and when.
     const pay = await tx.expensePayment.findFirst({ where: { organizationId: org, claimId: claim.id }, orderBy: { createdAt: 'desc' }, select: { payMonth: true } });
     const locked = await this.withdrawLocked(tx, c, claim);
+    const canEdit = a.own && (claim.status === 'draft' || claim.status === 'sent_back');
+    // Answer 3303 (3): the per diem can come from the trip once, when the company turned it on.
+    const tripPerDiem = canEdit && Boolean(claim.tripId) && !lines.some((l) => l.origin === 'trip') && (await settingFor(tx, c, 'expense.trip.per_diem_auto', { legalEntityId: claim.legalEntityId })) === 'on';
     const route = claim.wfRequestId ? await tx.wfRequest.findFirst({ where: { organizationId: org, id: claim.wfRequestId }, select: { status: true, currentStep: true, steps: true } }) : null;
     return {
       ...this.summary(claim, person),
@@ -423,7 +427,8 @@ export class ExpenseClaimsService implements OnModuleInit {
       route: route ? { status: route.status, currentStep: route.currentStep, steps: await this.routeSteps(tx, org, claim.wfRequestId!, route.steps as { name: string; state: string }[]) } : null,
       can: {
         own: a.own,
-        edit: a.own && (claim.status === 'draft' || claim.status === 'sent_back'),
+        edit: canEdit,
+        perDiemFromTrip: tripPerDiem,
         withdraw: a.own && claim.status === 'submitted' && !locked,
         withdrawLocked: a.own && locked,
         decide: Boolean(a.openTaskId),
@@ -677,131 +682,166 @@ export class ExpenseClaimsService implements OnModuleInit {
     return this.saveLine(ctx, user, id, null, dto);
   }
 
+  /**
+   * Answer 3303 (3): the per diem lines of a trip claim, made from the trip's legs and city tiers (company setting, off by
+   * default). One line per place, in one go; the employee may lower the days, not raise them. The taxable part above the
+   * category's limit goes through the existing category rule (taxable 'above_limit') to payroll, as for a typed per diem.
+   */
+  async perDiemFromTrip(ctx: TenantContext, user: ScopeUser, id: string) {
+    const v = await this.viewer(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const { claim, a } = await this.claimOr404(tx, c, v, id);
+      this.editable(claim, a);
+      if (!claim.tripId) throw new BadRequestException('Only a claim for a trip gets its per diem from the trip.');
+      if ((await settingFor(tx, c, 'expense.trip.per_diem_auto', { legalEntityId: claim.legalEntityId })) !== 'on') throw new ConflictException('Your company has not turned on per diem from trips. Add the per diem as a line.');
+      if (await tx.expenseLine.count({ where: { organizationId: org, claimId: id, origin: 'trip', removedAt: null } })) throw new ConflictException('The per diem from this trip is already on the claim.');
+      const cat = await tx.expenseCategory.findFirst({ where: { organizationId: org, kind: 'per_diem', active: true }, orderBy: { code: 'asc' } });
+      if (!cat) throw new BadRequestException('Your company has no per diem category in use. Ask HR to add one.');
+      const trip = await tx.trip.findFirstOrThrow({ where: { organizationId: org, id: claim.tripId } });
+      const legs = await tx.tripLeg.findMany({ where: { organizationId: org, tripId: trip.id }, orderBy: { seq: 'asc' } });
+      const segments = perDiemSegments(iso(trip.fromOn), iso(trip.toOn), legs.map((l) => ({ fromCity: l.fromCity, toCity: l.toCity, country: l.country, departOn: iso(l.departOn) })));
+      if (!segments.length) throw new BadRequestException('The trip has no legs to work the per diem out from.');
+      let out: Awaited<ReturnType<ExpenseClaimsService['saveLineIn']>> | null = null;
+      for (const [i, s] of segments.entries())
+        out = await this.saveLineIn(tx, c, v, id, null, { categoryCode: cat.code, spentOn: s.from, city: s.city, country: s.country, payMode: 'personal', perDiem: { fullDays: s.days, partialDays: 0 } } as LineDto, { ref: `${trip.id}:${i + 1}`, maxDays: s.days });
+      await audit(tx, c, 'expense.claim.per_diem_from_trip', 'expense_claim', id, { tripId: trip.id, lines: segments.length });
+      return out;
+    });
+  }
+
   async updateLine(ctx: TenantContext, user: ScopeUser, id: string, lineId: string, dto: LineDto) {
     return this.saveLine(ctx, user, id, lineId, dto);
   }
 
   private async saveLine(ctx: TenantContext, user: ScopeUser, id: string, lineId: string | null, dto: LineDto) {
     const v = await this.viewer(user);
-    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      const org = c.organizationId;
-      const { claim, a } = await this.claimOr404(tx, c, v, id);
-      this.editable(claim, a);
-      const cat = await tx.expenseCategory.findFirst({ where: { organizationId: org, code: dto.categoryCode, active: true } });
-      if (!cat) throw new BadRequestException('Choose an expense category in use.');
-      if (dto.spentOn > todayIst()) throw new BadRequestException('A bill cannot be dated in the future.');
-      const cur = lineId ? await tx.expenseLine.findFirst({ where: { organizationId: org, id: lineId, claimId: id, removedAt: null } }) : null;
-      if (lineId && !cur) throw new NotFoundException('No such line.');
-      if (cur && dto.version !== undefined && cur.version !== dto.version) throw new ConflictException('Someone else changed this line. Reload it.');
-      // EXP-08: a line matched to the card statement was paid by the company card, so it is never paid to the employee.
-      if (cur && cur.payMode === 'company_card' && dto.payMode !== 'company_card' && (await tx.expenseCardLine.count({ where: { organizationId: org, matchedLineId: cur.id } })))
-        throw new BadRequestException('This line is on the company card statement, so it stays a company card line.');
-      const tiers = await tx.cityTier.findMany({ where: { organizationId: org } });
-      const country = dto.country ?? 'IN';
-      const tier = tierFor(tiers, dto.city ?? null, country);
-      // YX-EXP-03: mileage and per diem are worked out, never typed.
-      let amount: string;
-      let mileage: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
-      let perDiem: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
-      let fx: Awaited<ReturnType<ExpenseClaimsService['fxFor']>> | null = null;
-      let fxMarkupPct: string | null = null;
-      if (cat.kind === 'mileage') {
-        if (!dto.mileage) throw new BadRequestException('Enter the vehicle and the distance.');
-        if (dto.amount !== undefined) throw new BadRequestException('Mileage is worked out from the distance; it cannot be typed.');
-        const rate = await tx.mileageRate.findFirst({ where: { organizationId: org, vehicle: dto.mileage.vehicle, validFrom: { lte: asDate(dto.spentOn) }, OR: [{ validTo: null }, { validTo: { gte: asDate(dto.spentOn) } }] } });
-        if (!rate) throw new BadRequestException('There is no mileage rate for that vehicle on that day.');
-        const kmThisMonth = await this.kmInMonth(tx, org, claim.employeeId, dto.spentOn, lineId);
-        const m = mileageAmount(dto.mileage.km, rate.ratePerKm.toFixed(2), rate.monthlyKmCap, kmThisMonth);
-        if ('problem' in m) throw new BadRequestException(m.problem);
-        amount = m.amount;
-        mileage = { vehicle: dto.mileage.vehicle, km: dto.mileage.km, from: dto.mileage.from ?? null, to: dto.mileage.to ?? null, ratePerKm: rate.ratePerKm.toFixed(2) };
-      } else if (cat.kind === 'per_diem') {
-        if (!dto.perDiem) throw new BadRequestException('Enter the days away.');
-        if (dto.amount !== undefined) throw new BadRequestException('Per diem is worked out from the days; it cannot be typed.');
-        if (dto.perDiem.fullDays + dto.perDiem.partialDays === 0) throw new BadRequestException('Enter at least one day.');
-        const on = asDate(dto.spentOn);
-        const inForce = { validFrom: { lte: on }, OR: [{ validTo: null }, { validTo: { gte: on } }] };
-        const rate = (tier ? await tx.perDiemRate.findFirst({ where: { organizationId: org, tierId: tier.id, ...inForce } }) : null) ?? (await tx.perDiemRate.findFirst({ where: { organizationId: org, country, ...inForce } }));
-        if (!rate) throw new BadRequestException('There is no per-diem rate for that place on that day.');
-        const meals = dto.perDiem.meals ?? {};
-        amount = perDiemAmount(rate.ratePerDay.toFixed(2), { full: dto.perDiem.fullDays, partial: dto.perDiem.partialDays }, rate.partialDayRule as 'full' | 'half_after_hours', meals, rate.mealsDeduction as Record<string, number>);
-        perDiem = { fullDays: dto.perDiem.fullDays, partialDays: dto.perDiem.partialDays, meals, ratePerDay: rate.ratePerDay.toFixed(2), currency: rate.currency, from: dto.spentOn, to: addDays(dto.spentOn, dto.perDiem.fullDays + dto.perDiem.partialDays - 1) } as unknown as Prisma.InputJsonValue;
-      } else if (dto.fx && dto.fx.currency !== claim.currency) {
-        if (dto.amount !== undefined) throw new BadRequestException('A bill in another currency is converted from its own amount; the amount in your pay currency cannot be typed.');
-        fx = await this.fxFor(tx, org, claim, dto.fx, dto.spentOn);
-        amount = toPay(dto.fx.amount, fx.fxRate);
-        // Answer 3303 (11): at the company rate, the employee's card also charged the bank's mark-up (an entered or advance rate already has it).
-        const markup = fx.fxSource === 'company_table' && dto.payMode === 'personal' ? await settingFor(tx, c, 'expense.fx.markup_pct', { legalEntityId: claim.legalEntityId }) : 'off';
-        if (markup !== 'off') {
-          amount = withMarkup(amount, markup);
-          fxMarkupPct = markup;
-        }
-      } else {
-        if (dto.amount === undefined) throw new BadRequestException('Enter the amount on the bill.');
-        amount = D(dto.amount).toFixed(2);
+    return inCompany(this.tenantPrisma, ctx, (tx, c) => this.saveLineIn(tx, c, v, id, lineId, dto));
+  }
+
+  /** One line saved inside the caller's transaction. fromTrip (answer 3303 (3)): a per diem line made from the trip's legs. */
+  private async saveLineIn(tx: Tx, c: CompanyContext, v: Viewer, id: string, lineId: string | null, dto: LineDto, fromTrip?: { ref: string; maxDays: number }) {
+    const org = c.organizationId;
+    const { claim, a } = await this.claimOr404(tx, c, v, id);
+    this.editable(claim, a);
+    const cat = await tx.expenseCategory.findFirst({ where: { organizationId: org, code: dto.categoryCode, active: true } });
+    if (!cat) throw new BadRequestException('Choose an expense category in use.');
+    if (dto.spentOn > todayIst()) throw new BadRequestException('A bill cannot be dated in the future.');
+    const cur = lineId ? await tx.expenseLine.findFirst({ where: { organizationId: org, id: lineId, claimId: id, removedAt: null } }) : null;
+    if (lineId && !cur) throw new NotFoundException('No such line.');
+    if (cur && dto.version !== undefined && cur.version !== dto.version) throw new ConflictException('Someone else changed this line. Reload it.');
+    // EXP-08: a line matched to the card statement was paid by the company card, so it is never paid to the employee.
+    if (cur && cur.payMode === 'company_card' && dto.payMode !== 'company_card' && (await tx.expenseCardLine.count({ where: { organizationId: org, matchedLineId: cur.id } })))
+      throw new BadRequestException('This line is on the company card statement, so it stays a company card line.');
+    const tiers = await tx.cityTier.findMany({ where: { organizationId: org } });
+    const country = dto.country ?? 'IN';
+    const tier = tierFor(tiers, dto.city ?? null, country);
+    // YX-EXP-03: mileage and per diem are worked out, never typed.
+    let amount: string;
+    let mileage: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
+    let perDiem: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
+    let fx: Awaited<ReturnType<ExpenseClaimsService['fxFor']>> | null = null;
+    let fxMarkupPct: string | null = null;
+    if (cat.kind === 'mileage') {
+      if (!dto.mileage) throw new BadRequestException('Enter the vehicle and the distance.');
+      if (dto.amount !== undefined) throw new BadRequestException('Mileage is worked out from the distance; it cannot be typed.');
+      const rate = await tx.mileageRate.findFirst({ where: { organizationId: org, vehicle: dto.mileage.vehicle, validFrom: { lte: asDate(dto.spentOn) }, OR: [{ validTo: null }, { validTo: { gte: asDate(dto.spentOn) } }] } });
+      if (!rate) throw new BadRequestException('There is no mileage rate for that vehicle on that day.');
+      const kmThisMonth = await this.kmInMonth(tx, org, claim.employeeId, dto.spentOn, lineId);
+      const m = mileageAmount(dto.mileage.km, rate.ratePerKm.toFixed(2), rate.monthlyKmCap, kmThisMonth);
+      if ('problem' in m) throw new BadRequestException(m.problem);
+      amount = m.amount;
+      mileage = { vehicle: dto.mileage.vehicle, km: dto.mileage.km, from: dto.mileage.from ?? null, to: dto.mileage.to ?? null, ratePerKm: rate.ratePerKm.toFixed(2) };
+    } else if (cat.kind === 'per_diem') {
+      if (!dto.perDiem) throw new BadRequestException('Enter the days away.');
+      if (dto.amount !== undefined) throw new BadRequestException('Per diem is worked out from the days; it cannot be typed.');
+      if (dto.perDiem.fullDays + dto.perDiem.partialDays === 0) throw new BadRequestException('Enter at least one day.');
+      // Answer 3303 (3): a per diem made from the trip can be lowered by the employee, never raised.
+      const maxDays = fromTrip?.maxDays ?? (cur?.perDiem as { maxDays?: number } | null)?.maxDays;
+      if (maxDays !== undefined && dto.perDiem.fullDays + dto.perDiem.partialDays > maxDays) throw new BadRequestException(`The per diem from the trip covers ${maxDays} days here; you can lower it, not raise it.`);
+      const on = asDate(dto.spentOn);
+      const inForce = { validFrom: { lte: on }, OR: [{ validTo: null }, { validTo: { gte: on } }] };
+      const rate = (tier ? await tx.perDiemRate.findFirst({ where: { organizationId: org, tierId: tier.id, ...inForce } }) : null) ?? (await tx.perDiemRate.findFirst({ where: { organizationId: org, country, ...inForce } }));
+      if (!rate) throw new BadRequestException('There is no per-diem rate for that place on that day.');
+      const meals = dto.perDiem.meals ?? {};
+      amount = perDiemAmount(rate.ratePerDay.toFixed(2), { full: dto.perDiem.fullDays, partial: dto.perDiem.partialDays }, rate.partialDayRule as 'full' | 'half_after_hours', meals, rate.mealsDeduction as Record<string, number>);
+      perDiem = { fullDays: dto.perDiem.fullDays, partialDays: dto.perDiem.partialDays, meals, ratePerDay: rate.ratePerDay.toFixed(2), currency: rate.currency, from: dto.spentOn, to: addDays(dto.spentOn, dto.perDiem.fullDays + dto.perDiem.partialDays - 1), ...(maxDays !== undefined ? { maxDays } : {}) } as unknown as Prisma.InputJsonValue;
+    } else if (dto.fx && dto.fx.currency !== claim.currency) {
+      if (dto.amount !== undefined) throw new BadRequestException('A bill in another currency is converted from its own amount; the amount in your pay currency cannot be typed.');
+      fx = await this.fxFor(tx, org, claim, dto.fx, dto.spentOn);
+      amount = toPay(dto.fx.amount, fx.fxRate);
+      // Answer 3303 (11): at the company rate, the employee's card also charged the bank's mark-up (an entered or advance rate already has it).
+      const markup = fx.fxSource === 'company_table' && dto.payMode === 'personal' ? await settingFor(tx, c, 'expense.fx.markup_pct', { legalEntityId: claim.legalEntityId }) : 'off';
+      if (markup !== 'off') {
+        amount = withMarkup(amount, markup);
+        fxMarkupPct = markup;
       }
-      // Answer 3303 (8): names of who attended, only on a category that asks.
-      // Left out, the line keeps its names (a reason saved alone does not drop them).
-      const attendees = dto.attendees === undefined ? (cur?.attendees ?? []) : dto.attendees.map((x) => x.trim()).filter(Boolean);
-      if (dto.attendees !== undefined && attendees.length && !cat.askAttendees) throw new BadRequestException(`${cat.name} does not take attendees.`);
-      const gstOn = (await settingFor(tx, c, 'expense.gst.capture', { legalEntityId: claim.legalEntityId })) === 'on';
-      const g = gstOn && cat.gstEligible ? (dto.gst ?? {}) : {};
-      const ours = (await tx.entityGstRegistration.findMany({ where: { organizationId: org, legalEntityId: claim.legalEntityId }, select: { gstin: true } })).map((x) => x.gstin);
-      const itc = itcStatusOf({ gstOn, gstEligible: cat.gstEligible, blocked: Boolean(cat.itcBlockedReason), supplierGstin: g.supplierGstin ?? null, invoiceNo: g.invoiceNo ?? null, billedTo: g.billedToGstin ?? null, placeOfSupply: g.placeOfSupply ?? null, ourGstins: ours });
-      const prevOcr = (cur?.ocr ?? null) as Record<string, unknown> | null;
-      // Projects P-5 (answer 1419): a line may name a project only when the company switched it on.
-      const project = dto.projectId ? await this.projectFor(tx, c, dto.projectId) : null;
-      if (dto.rebill && !project?.clientId) throw new BadRequestException('Re-billing needs a project with a client.');
-      const data = {
-        projectId: project?.id ?? null,
-        rebill: Boolean(project && dto.rebill),
-        categoryCode: cat.code,
-        spentOn: asDate(dto.spentOn),
-        merchant: dto.merchant ?? null,
-        city: dto.city ?? null,
-        country,
-        tierId: tier?.id ?? null,
-        payMode: dto.payMode,
-        description: dto.description ?? null,
-        attendees,
-        selfDeclared: Boolean(dto.selfDeclared) && !cur?.receiptFileId,
-        claimed: amount,
-        justification: dto.justification ?? null,
-        mileage,
-        perDiem,
-        dupKey: dupKey(claim.employeeId, dto.spentOn, amount),
-        supplierGstin: g.supplierGstin ?? null,
-        invoiceNo: g.invoiceNo ?? null,
-        invoiceDate: g.invoiceDate ? asDate(g.invoiceDate) : null,
-        placeOfSupply: g.placeOfSupply ?? null,
-        taxableValue: g.taxableValue ?? null,
-        cgst: g.cgst ?? null,
-        sgst: g.sgst ?? null,
-        igst: g.igst ?? null,
-        cess: g.cess ?? null,
-        billedToGstin: g.billedToGstin ?? null,
-        itcStatus: itc,
-        receiptCurrency: fx ? dto.fx!.currency : null,
-        receiptAmount: fx ? dto.fx!.amount : null,
-        fxRate: fx?.fxRate ?? null,
-        fxSource: fx?.fxSource ?? null,
-        fxRateDate: fx?.fxRateDate ? asDate(fx.fxRateDate) : null,
-        fxVariancePct: fx?.fxVariancePct ?? null,
-        fxMarkupPct,
-        ...(fx ? {} : { fxProofFileId: null }),
-        // Saving the line is the employee confirming it (a field-day draft is paid only once confirmed, YX-EXP-16).
-        confirmed: true,
-        // Saving a read line is the employee confirming its values (nothing from OCR is used unconfirmed, Q4).
-        ...(prevOcr ? { ocr: { ...prevOcr, confirmed: true } as Prisma.InputJsonValue } : {}),
-      };
-      const line = cur
-        ? await tx.expenseLine.update({ where: { id: cur.id }, data: { ...data, version: { increment: 1 } } })
-        : await tx.expenseLine.create({ data: { organizationId: org, claimId: id, lineNo: await this.nextLineNo(tx, org, id), ...data } });
-      const policy = await this.policyCheck(tx, c, claim, line, cat);
-      await tx.expenseLine.update({ where: { id: line.id }, data: { policyResult: policy as Prisma.InputJsonValue } });
-      await this.retotal(tx, org, id);
-      return this.view(tx, c, await tx.expenseClaim.findFirstOrThrow({ where: { id } }), a);
-    });
+    } else {
+      if (dto.amount === undefined) throw new BadRequestException('Enter the amount on the bill.');
+      amount = D(dto.amount).toFixed(2);
+    }
+    // Answer 3303 (8): names of who attended, only on a category that asks.
+    // Left out, the line keeps its names (a reason saved alone does not drop them).
+    const attendees = dto.attendees === undefined ? (cur?.attendees ?? []) : dto.attendees.map((x) => x.trim()).filter(Boolean);
+    if (dto.attendees !== undefined && attendees.length && !cat.askAttendees) throw new BadRequestException(`${cat.name} does not take attendees.`);
+    const gstOn = (await settingFor(tx, c, 'expense.gst.capture', { legalEntityId: claim.legalEntityId })) === 'on';
+    const g = gstOn && cat.gstEligible ? (dto.gst ?? {}) : {};
+    const ours = (await tx.entityGstRegistration.findMany({ where: { organizationId: org, legalEntityId: claim.legalEntityId }, select: { gstin: true } })).map((x) => x.gstin);
+    const itc = itcStatusOf({ gstOn, gstEligible: cat.gstEligible, blocked: Boolean(cat.itcBlockedReason), supplierGstin: g.supplierGstin ?? null, invoiceNo: g.invoiceNo ?? null, billedTo: g.billedToGstin ?? null, placeOfSupply: g.placeOfSupply ?? null, ourGstins: ours });
+    const prevOcr = (cur?.ocr ?? null) as Record<string, unknown> | null;
+    // Projects P-5 (answer 1419): a line may name a project only when the company switched it on.
+    const project = dto.projectId ? await this.projectFor(tx, c, dto.projectId) : null;
+    if (dto.rebill && !project?.clientId) throw new BadRequestException('Re-billing needs a project with a client.');
+    const data = {
+      projectId: project?.id ?? null,
+      rebill: Boolean(project && dto.rebill),
+      categoryCode: cat.code,
+      spentOn: asDate(dto.spentOn),
+      merchant: dto.merchant ?? null,
+      city: dto.city ?? null,
+      country,
+      tierId: tier?.id ?? null,
+      payMode: dto.payMode,
+      description: dto.description ?? null,
+      attendees,
+      selfDeclared: Boolean(dto.selfDeclared) && !cur?.receiptFileId,
+      claimed: amount,
+      justification: dto.justification ?? null,
+      mileage,
+      perDiem,
+      dupKey: dupKey(claim.employeeId, dto.spentOn, amount),
+      supplierGstin: g.supplierGstin ?? null,
+      invoiceNo: g.invoiceNo ?? null,
+      invoiceDate: g.invoiceDate ? asDate(g.invoiceDate) : null,
+      placeOfSupply: g.placeOfSupply ?? null,
+      taxableValue: g.taxableValue ?? null,
+      cgst: g.cgst ?? null,
+      sgst: g.sgst ?? null,
+      igst: g.igst ?? null,
+      cess: g.cess ?? null,
+      billedToGstin: g.billedToGstin ?? null,
+      itcStatus: itc,
+      receiptCurrency: fx ? dto.fx!.currency : null,
+      receiptAmount: fx ? dto.fx!.amount : null,
+      fxRate: fx?.fxRate ?? null,
+      fxSource: fx?.fxSource ?? null,
+      fxRateDate: fx?.fxRateDate ? asDate(fx.fxRateDate) : null,
+      fxVariancePct: fx?.fxVariancePct ?? null,
+      fxMarkupPct,
+      ...(fx ? {} : { fxProofFileId: null }),
+      // Saving the line is the employee confirming it (a field-day draft is paid only once confirmed, YX-EXP-16).
+      confirmed: true,
+      ...(fromTrip ? { origin: 'trip', originRef: fromTrip.ref } : {}),
+      // Saving a read line is the employee confirming its values (nothing from OCR is used unconfirmed, Q4).
+      ...(prevOcr ? { ocr: { ...prevOcr, confirmed: true } as Prisma.InputJsonValue } : {}),
+    };
+    const line = cur
+      ? await tx.expenseLine.update({ where: { id: cur.id }, data: { ...data, version: { increment: 1 } } })
+      : await tx.expenseLine.create({ data: { organizationId: org, claimId: id, lineNo: await this.nextLineNo(tx, org, id), ...data } });
+    const policy = await this.policyCheck(tx, c, claim, line, cat);
+    await tx.expenseLine.update({ where: { id: line.id }, data: { policyResult: policy as Prisma.InputJsonValue } });
+    await this.retotal(tx, org, id);
+    return this.view(tx, c, await tx.expenseClaim.findFirstOrThrow({ where: { id } }), a);
   }
 
   async removeLine(ctx: TenantContext, user: ScopeUser, id: string, lineId: string) {

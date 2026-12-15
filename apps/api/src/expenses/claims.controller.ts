@@ -146,6 +146,13 @@ export class ExpenseClaimsController {
     return new StreamableFile(out.file);
   }
 
+  /** Answer 3303 (3): the per diem lines from the trip's legs (when the company turned it on). */
+  @Post('claims/:id/per-diem-from-trip')
+  @HttpCode(200)
+  perDiemFromTrip(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.claims.perDiemFromTrip(ctx, this.user(req), id);
+  }
+
   @Post('claims/:id/check')
   @HttpCode(200)
   check(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {

@@ -214,14 +214,15 @@ export interface ClaimLine {
   policy: { outcome: 'ok' | 'over_justify' | 'blocked' | 'not_allowed'; overBy: string; limit: { kind: string; amount: string } | null; receipt: 'required' | 'declaration' | 'none'; policy: string | null; reason?: string } | null;
   flags: string[];
   mileage: { vehicle: string; km: number; from: string | null; to: string | null; ratePerKm: string } | null;
-  perDiem: { fullDays: number; partialDays: number; meals: Record<string, number>; ratePerDay: string } | null;
+  /** maxDays (answer 3303 (3)): a per diem made from the trip can be lowered to it, not raised. */
+  perDiem: { fullDays: number; partialDays: number; meals: Record<string, number>; ratePerDay: string; maxDays?: number } | null;
   ocr: { adapter: string | null; fields: Partial<Record<'amount' | 'date' | 'merchant' | 'gstin' | 'invoiceNo' | 'taxableValue' | 'cgst' | 'sgst' | 'igst', Suggested>>; lowConfidence: string[]; confirmed: boolean; einvoice: string | null } | null;
   gst: { supplierGstin: string | null; invoiceNo: string | null; invoiceDate: string | null; placeOfSupply: string | null; taxableValue: string | null; cgst: string | null; sgst: string | null; igst: string | null; cess: string | null; billedToGstin: string | null; itcStatus: string | null; einvoiceVerified: boolean } | null;
   /** E5: a bill in another currency, and how it became the pay-currency amount. */
   /** markupPct (answer 3303 (11)): the company's forex mark-up added on top of the company rate. */
   fx?: { currency: string; amount: string | null; rate: string; source: string | null; rateDate: string | null; variancePct: string | null; markupPct?: string | null; hasProof: boolean } | null;
   /** E5: 'field_day' lines are drafts from a field-force duty day, paid only once confirmed. */
-  origin?: 'employee' | 'field_day';
+  origin?: 'employee' | 'field_day' | 'trip';
   confirmed?: boolean;
   version: number;
 }
@@ -248,7 +249,7 @@ export interface ClaimDetail extends ClaimSummary {
   /** E3: how and when an approved claim is paid. */
   payment?: { route: 'payroll' | 'payout'; month: string | null; paidOn: string | null } | null;
   /** Answer 3303 (1): withdrawLocked: an approver has approved and the company stops withdrawing after that. */
-  can: { own?: boolean; edit: boolean; withdraw: boolean; withdrawLocked?: boolean; decide: boolean; changeAmounts: boolean; review: boolean };
+  can: { own?: boolean; edit: boolean; perDiemFromTrip?: boolean; withdraw: boolean; withdrawLocked?: boolean; decide: boolean; changeAmounts: boolean; review: boolean };
 }
 
 /** What a line save sends (the API works out mileage and per diem). */

@@ -316,6 +316,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'expense.trip.notice_days_domestic': { label: 'Expenses: days of notice asked for a domestic trip (a later trip is flagged, not blocked)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '3', '7', '14', '21', '30'], labels: { off: 'Not checked' }, default: 'off' },
   // Answer 3303 (6): trips sent with less notice are flagged to the approver (off: not checked).
   'expense.trip.notice_days_international': { label: 'Expenses: days of notice asked for an international trip (a later trip is flagged, not blocked)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '3', '7', '14', '21', '30'], labels: { off: 'Not checked' }, default: 'off' },
+  // Answer 3303 (3): a trip claim gets its per diem lines from the trip's legs and city tiers (off: typed by hand).
+  'expense.trip.per_diem_auto': { label: 'Expenses: add the per diem to a trip claim from the trip legs and city tiers', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
   // Expenses round 2 (founder 3 Nov 2026): a rate the employee typed is flagged for the approver when it is further than
   // this from the company rate (was FX_TOLERANCE_PCT = 3 in code).
   'expense.fx_tolerance_pct': { label: 'Expenses: flag a typed exchange rate this far (%) from the company rate', scopes: ['tenant', 'legal_entity'], dated: false, values: ['1', '2', '3', '5', '10'], default: '3' },

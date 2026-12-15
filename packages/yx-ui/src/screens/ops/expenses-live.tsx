@@ -510,6 +510,8 @@ export interface LiveClaim {
   onRemoveLine: (lineId: string) => Promise<unknown>;
   onSubmit: () => Promise<unknown>;
   onWithdraw: () => Promise<unknown>;
+  /** Answer 3303 (3): add the per diem lines from the trip's legs (when the company turned it on). */
+  onPerDiemFromTrip?: () => Promise<unknown>;
   onOpenReceipt: (lineId: string) => Promise<unknown>;
   /** Round 2: the stored receipt photo as an object URL for the thumbnail (streamed through the API's checks). */
   onReceiptUrl?: (lineId: string) => Promise<string>;
@@ -546,6 +548,7 @@ function LiveLineCard({ line: l, claim, categories, editable, act, busy, onEdit,
         <span className="yx-ops-row">
           {l.ocr && <Badge tone="ai">Read from receipt</Badge>}
           {l.origin === 'field_day' && <Badge tone="info">From field visits</Badge>}
+          {l.origin === 'trip' && <Badge tone="info">From the trip</Badge>}
           <strong>{money(cur, l.claimed)}</strong>
           {editable && <IconButton icon={Trash2} label={`Remove line ${l.lineNo}`} onClick={onRemove} />}
         </span>
@@ -699,6 +702,7 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
         ...((ck === 'spend' || ck === 'company_paid_only') && moneyInput(amt) === null ? [{ fieldId: 'ln-amount', message: 'Enter the amount on the bill, e.g. 640 or 640.50.' }] : []),
         ...(ck === 'mileage' && !(km && km > 0) ? [{ fieldId: 'ln-km', message: 'Enter the distance in km.' }] : []),
         ...(ck === 'per_diem' && !((full ?? 0) + (part ?? 0) > 0) ? [{ fieldId: 'ln-full', message: 'Enter at least one day.' }] : []),
+        ...(ck === 'per_diem' && line?.perDiem?.maxDays !== undefined && (full ?? 0) + (part ?? 0) > line.perDiem.maxDays ? [{ fieldId: 'ln-full', message: `The per diem from the trip covers ${line.perDiem.maxDays} days here; you can lower it, not raise it.` }] : []),
         ...([taxable, cgst, sgst, igst].every(okMoney) ? [] : [{ fieldId: 'ln-gstin', message: 'GST amounts are numbers, e.g. 450.00.' }]),
         ...(/^[A-Z]{3}$/.test(billCur) ? [] : [{ fieldId: 'ln-cur', message: 'The currency is a 3-letter code, e.g. AED.' }]),
         ...(foreign && rate !== '' && !/^\d{1,10}(\.\d{1,8})?$/.test(rate) ? [{ fieldId: 'ln-rate', message: 'The rate is a number, e.g. 22.75.' }] : []),
@@ -1009,6 +1013,11 @@ export function LiveClaimComposer({ live }: { live: LiveClaim }) {
       {phone && lead}
       {c.addedBy && <InlineAlert tone="info" title="Added for this person">{c.addedBy} added this claim for {c.person}, who has no login. Their manager approves it.</InlineAlert>}
       {c.can.withdrawLocked && <InlineAlert tone="info" title="Already approved by one approver">Your company does not let you withdraw a claim after an approver has approved it. Ask your next approver to send it back if something needs changing.</InlineAlert>}
+      {c.can.perDiemFromTrip && live.onPerDiemFromTrip && (
+        <InlineAlert tone="info" title="Per diem from the trip" actions={<Button size="sm" loading={busy === 'perdiem'} onClick={() => void act('perdiem', live.onPerDiemFromTrip!, 'Per diem added from the trip. You can lower the days on a line, not raise them.')}>Add per diem from the trip</Button>}>
+          Your company works the per diem out from the trip's legs and city tiers.
+        </InlineAlert>
+      )}
       {c.decisionNote && (c.status === 'sent_back' || c.status === 'rejected') && <InlineAlert tone={c.status === 'rejected' ? 'danger' : 'warning'} title={c.status === 'rejected' ? 'Rejected' : 'Sent back to you'}>{c.decisionNote}</InlineAlert>}
       {blockers.length > 0 && (
         <InlineAlert tone="danger" title="Fix these to submit the claim">

@@ -190,6 +190,19 @@ describe('Expenses claims (EXP-01 … 03, the designed screens with live data)',
     expect(screen.queryByText(/forex mark-up/)).toBeNull();
   });
 
+  it('answer 3303 (3): "Add per diem from the trip" posts to the claim; a refusal shows its reason', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const posted: string[] = [];
+    let refuse = false;
+    route({ 'GET /expenses/claims/c1': { ...CLAIM, tripId: 't1', can: { ...CLAIM.can, perDiemFromTrip: true } }, 'GET /expenses/categories': [], 'POST /expenses/claims/c1/per-diem-from-trip': (p: string) => { if (refuse) throw new Error('The per diem from this trip is already on the claim.'); posted.push(p); return CLAIM; } });
+    wrap(<YxClaimPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add per diem from the trip' }));
+    await waitFor(() => expect(posted).toEqual(['/expenses/claims/c1/per-diem-from-trip']));
+    refuse = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Add per diem from the trip' }));
+    expect((await screen.findAllByText('The per diem from this trip is already on the claim.')).length).toBeGreaterThan(0);
+  });
+
   it('answer 3303 (2): the approver sees a line outside the trip dates; a line inside shows no such check', async () => {
     (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
     const LINE = { id: 'l1', lineNo: 1, categoryCode: 'meals', spentOn: '2026-10-01', merchant: 'Cafe', city: 'Pune', country: 'IN', tierId: null, payMode: 'personal', description: null, hasReceipt: false, selfDeclared: true, claimed: '300.00', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: null, ocr: null, gst: null, version: 1 };

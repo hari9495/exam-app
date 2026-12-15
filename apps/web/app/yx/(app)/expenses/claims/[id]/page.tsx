@@ -42,6 +42,7 @@ function Claim() {
     onRemoveLine: (lineId) => write('DELETE', `${base}/lines/${encodeURIComponent(lineId)}`),
     onSubmit: () => write('POST', `${base}/submit`, { version: claim.data!.version }),
     onWithdraw: () => write('POST', `${base}/withdraw`),
+    onPerDiemFromTrip: () => write('POST', `${base}/per-diem-from-trip`),
     onOpenReceipt: (lineId) => open(`${base}/lines/${encodeURIComponent(lineId)}/receipt`),
     onReceiptUrl: (lineId) => thumb(`${base}/lines/${encodeURIComponent(lineId)}/receipt`),
     onUploadFxProof: (lineId, f) => write('POST', `${base}/lines/${encodeURIComponent(lineId)}/fx-proof`, file(f)),

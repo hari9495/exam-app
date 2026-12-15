@@ -314,4 +314,46 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
       await setting('expense.saved_items.reminder', 'off').expect(200);
     }
   });
+
+  it('answer 3303 (3): the per diem comes from the trip legs and city tiers when turned on; once; days can go down, not up', async () => {
+    const job = await inA((tx) => tx.employment.findFirstOrThrow({ where: { employeeId: emp.ravi }, select: { id: true, legalEntityId: true } }));
+    const trip = await inA(async (tx) => {
+      const t = await tx.trip.create({ data: { organizationId: org.A.id, employeeId: emp.ravi, employmentId: job.id, legalEntityId: job.legalEntityId, purpose: 'Pune and Delhi', fromOn: new Date(`${d(-9)}T00:00:00Z`), toOn: new Date(`${d(-4)}T00:00:00Z`), currency: 'INR', status: 'approved' } });
+      await tx.tripLeg.createMany({ data: [
+        { organizationId: org.A.id, tripId: t.id, seq: 1, fromCity: 'Mumbai', toCity: 'Pune', country: 'IN', departOn: new Date(`${d(-9)}T00:00:00Z`), mode: 'road' },
+        { organizationId: org.A.id, tripId: t.id, seq: 2, fromCity: 'Pune', toCity: 'Delhi', country: 'IN', departOn: new Date(`${d(-7)}T00:00:00Z`), mode: 'air' },
+        { organizationId: org.A.id, tripId: t.id, seq: 3, fromCity: 'Delhi', toCity: 'Mumbai', country: 'IN', departOn: new Date(`${d(-4)}T00:00:00Z`), mode: 'air' },
+      ] });
+      return t;
+    });
+    type PdClaim = Claim & { can: { perDiemFromTrip: boolean }; lines: { id: string; city: string; origin: string; spentOn: string; claimed: string; version: number; perDiem: { fullDays: number; maxDays: number } }[] };
+    const c = (await api('ravi', 'post', '/claims').send({ title: 'Pune and Delhi', tripId: trip.id }).expect(201)).body as PdClaim;
+    // Off by default: not offered, and refused.
+    expect(c.can.perDiemFromTrip).toBe(false);
+    expect((await api('ravi', 'post', `/claims/${c.id}/per-diem-from-trip`).expect(409)).body.message).toMatch(/not turned on per diem from trips/);
+    try {
+      await setting('expense.trip.per_diem_auto', 'on').expect(200);
+      expect(((await api('ravi', 'get', `/claims/${c.id}`).expect(200)).body as PdClaim).can.perDiemFromTrip).toBe(true);
+      // Someone else's claim: not theirs to change.
+      await api('sita', 'post', `/claims/${c.id}/per-diem-from-trip`).expect(404);
+      const made = (await api('ravi', 'post', `/claims/${c.id}/per-diem-from-trip`).expect(200)).body as PdClaim;
+      expect(made.lines.map((l) => [l.city, l.origin, l.spentOn, l.perDiem.fullDays, l.perDiem.maxDays])).toEqual([
+        ['Pune', 'trip', d(-9), 2, 2],
+        ['Delhi', 'trip', d(-7), 4, 4],
+      ]);
+      expect(made.can.perDiemFromTrip).toBe(false);
+      await api('ravi', 'post', `/claims/${c.id}/per-diem-from-trip`).expect(409);
+      // Lower the Delhi days: allowed; raise them: refused.
+      const delhi = made.lines[1];
+      const put = (days: number, version: number) => api('ravi', 'put', `/claims/${c.id}/lines/${delhi.id}`).send({ categoryCode: 'per_diem', spentOn: delhi.spentOn, city: 'Delhi', country: 'IN', payMode: 'personal', perDiem: { fullDays: days, partialDays: 0 }, version });
+      expect((await put(5, delhi.version).expect(400)).body.message).toBe('The per diem from the trip covers 4 days here; you can lower it, not raise it.');
+      const lowered = (await put(3, delhi.version).expect(200)).body as PdClaim;
+      expect(lowered.lines[1].perDiem).toMatchObject({ fullDays: 3, maxDays: 4 });
+      // A claim with no trip is refused.
+      const plain = (await api('ravi', 'post', '/claims').send({ title: 'No trip' }).expect(201)).body as Claim;
+      await api('ravi', 'post', `/claims/${plain.id}/per-diem-from-trip`).expect(400);
+    } finally {
+      await setting('expense.trip.per_diem_auto', 'off').expect(200);
+    }
+  });
 });
