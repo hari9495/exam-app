@@ -915,6 +915,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'payroll.reports_access.days': { label: 'Payroll reports access given on request lasts (days)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['7', '30', '60', '90', '180', '365'], default: '90' },
   'payroll.protected_net_percent': { label: 'Recoveries leave at least this share of gross pay (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['0', '10', '20', '25', '30', '40', '50'], default: '0' },
   // Answer 3300 (7): people may be paid in another currency (pay is always worked out in rupees; the payslip adds the net in that currency).
+  // Answer 3300 (10): a private locker for each person's own files (HR sees only the count), and its size cap.
+  'documents.locker.enabled': { label: 'Private locker for personal files', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off', labels: { off: 'Off', on: 'On' } },
+  'documents.locker.max_mb': { label: 'Private locker: space for each person (MB)', scopes: ['tenant'], dated: false, values: ['10', '25', '50', '100'], default: '25' },
   'payroll.pay_currency.enabled': { label: 'Pay some people in another currency', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
   // Answer 3300 (8): the kinds of pay change HR picks from (a comma list; HR edits it).
   'payroll.revision.reasons': { label: 'Kinds of pay change (comma list)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 600 }, default: 'Annual hike,Promotion,Mid-year revision,Adjustment,Correction' },

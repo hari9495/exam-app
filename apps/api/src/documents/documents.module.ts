@@ -10,6 +10,7 @@ import { DocumentsService } from './documents.service';
 import { FileStore } from './file-store';
 import { FilesService } from './files.service';
 import { DocumentSharesService } from './shares.service';
+import { LockerService } from './locker.service';
 import { LettersController } from './letters/letters.controller';
 import { LettersService } from './letters/letters.service';
 import { FieldAccessModule } from '../field-access/field-access.module';
@@ -24,7 +25,7 @@ import { DSC_REVOCATION, DSC_ROOTS, OnlineRevocationChecker } from './signed-pdf
 @Module({
   imports: [CryptoModule, StorageModule, EmailModule, NotificationsModule, WorkflowModule, RulesEngineModule, AuthModule, FieldAccessModule],
   controllers: [ReverificationController, DocumentsController, PublicSharesController, LettersController, TextFilesController],
-  providers: [{ provide: DSC_ROOTS, useClass: PublishedCcaRoots }, { provide: DSC_REVOCATION, useClass: OnlineRevocationChecker }, FileStore, FilesService, DocumentsService, DocumentSharesService, ReverificationService, LettersService],
+  providers: [{ provide: DSC_ROOTS, useClass: PublishedCcaRoots }, { provide: DSC_REVOCATION, useClass: OnlineRevocationChecker }, FileStore, FilesService, DocumentsService, DocumentSharesService, LockerService, ReverificationService, LettersService],
   exports: [FileStore, FilesService, DocumentsService, ReverificationService, LettersService],
 })
 export class DocumentsModule {}

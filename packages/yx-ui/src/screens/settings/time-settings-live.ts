@@ -554,6 +554,9 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Privacy', key: 'privacy.retention.personal_years' },
       { section: 'Privacy', key: 'privacy.retention.special_years' },
       { section: 'Privacy', key: 'privacy.erasure.enabled', synonyms: ['erasure', 'delete special data'] },
+      // Answer 3300 (10): each person's private locker (HR sees the count only) and its space.
+      { section: 'Private locker', key: 'documents.locker.enabled', synonyms: ['locker', 'personal files', 'private documents'] },
+      { section: 'Private locker', key: 'documents.locker.max_mb', synonyms: ['locker size', 'storage'] },
       // DSAR part 1 (answers 3164-3173): off until the System Admin switches it on; the clock starts at identity.
       { section: 'Data requests', key: 'privacy.dsar.enabled', synonyms: ['DSAR', 'data subject request', 'right to access'] },
       { section: 'Data requests', key: 'privacy.dsar.due_days', synonyms: ['DSAR due', 'response time'] },

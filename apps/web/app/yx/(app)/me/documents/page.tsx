@@ -5,7 +5,7 @@ import { usePhone } from '../../../../../lib/yx-phone';
 import type { MyDocuments as MyUploads } from '@yukthix/ui/lifecycle';
 import { API_BASE } from '../../../../../lib/api-client';
 import { loadState } from '../../../../../lib/yx-org';
-import { useDocumentDownload, useLetterDownload, useLife, useLifeWrite } from '../../../../../lib/yx-lifecycle';
+import { useDocumentDownload, useLetterDownload, useLife, useLifeWrite, useLockerDownload } from '../../../../../lib/yx-lifecycle';
 import { usePay, usePayDownload, verifyUrl } from '../../../../../lib/yx-pay';
 
 interface DocType {
@@ -23,6 +23,9 @@ export default function YxMyDocumentsPage() {
   const pay = usePay<MyPayDocument[]>('/me/documents');
   const types = useLife<DocType[]>('/documents/types');
   const shares = useLife<{ id: string; source: string; sourceId: string }[]>('/documents/shares');
+  // Answer 3300 (10): my private locker (refused while someone acts for me: then not offered).
+  const locker = useLife<Omit<NonNullable<LiveMyDocuments['locker']>, 'onAdd' | 'onDownload' | 'onRemove'>>('/documents/me/locker');
+  const downloadLocker = useLockerDownload();
   const downloadUpload = useDocumentDownload();
   const downloadLetter = useLetterDownload();
   const downloadPay = usePayDownload();
@@ -59,6 +62,18 @@ export default function YxMyDocumentsPage() {
     onSignCode: (l) => write('POST', `/letters/${encodeURIComponent(l.id)}/sign/code`),
     onSign: (l, x) => write('POST', `/letters/${encodeURIComponent(l.id)}/sign`, x),
     verifyUrl,
+    locker: locker.data
+      ? {
+          ...locker.data,
+          onAdd: (file) => {
+            const form = new FormData();
+            form.append('file', file);
+            return write('POST', '/documents/me/locker', form);
+          },
+          onDownload: downloadLocker,
+          onRemove: (id) => write('POST', `/documents/me/locker/${encodeURIComponent(id)}/remove`),
+        }
+      : undefined,
   };
   // T2-H: on a phone, the designed phone list with camera upload (item 97), the same calls.
   return phone ? <MyDocumentsPhone rows={[]} live={live} /> : <MyDocuments rows={[]} live={live} />;

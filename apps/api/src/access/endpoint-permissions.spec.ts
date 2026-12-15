@@ -88,7 +88,8 @@ const IMPLICIT: Record<string, string[]> = {
   ReverificationController: ['forPerson'], // PPL-42: the person, HR in scope or the manager (decided by the service)
   // PPL-03: a manager's read-only view of the team's Public and Internal documents.
   // PPL-30: share links to my own issued letters and pay documents (the service refuses anyone else's).
-  DocumentsController: ['types', 'mine', 'upload', 'file', 'forTeam', 'myShares', 'share', 'revokeShare'],
+  // Answer 3300 (10): my own private locker (the service refuses anyone else, and anyone acting for me).
+  DocumentsController: ['types', 'mine', 'upload', 'file', 'forTeam', 'myShares', 'share', 'revokeShare', 'myLocker', 'addToLocker', 'lockerFile', 'removeFromLocker'],
   // Batch 6b: my letters and my acceptance; the file route decides per letter (self, or HR in scope).
   LettersController: ['mine', 'file', 'signCode', 'sign', 'certificate', 'certificates'], // 6d / PPL-31: my own certificates
   // Batches 6c / 6d: my resignation, interview, assets and clearance items, and my team's probation reviews and exits.

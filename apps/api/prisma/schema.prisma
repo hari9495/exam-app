@@ -8766,6 +8766,18 @@ model ExitInterview {
   @@map("exit_interviews")
 }
 
+/// Answer 3300 (10): a person's private locker item (their own file; HR sees only the count).
+model LockerItem {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  personId       String   @map("person_id") @db.Uuid
+  fileId         String   @unique(map: "locker_items_file_key") @map("file_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, personId], map: "locker_items_person_idx")
+  @@map("locker_items")
+}
+
 /// Answer 3308 (3): a company's published exit interview form versions (version 1 is the starter in the code).
 model ExitInterviewForm {
   organizationId String   @map("organization_id") @db.Uuid
