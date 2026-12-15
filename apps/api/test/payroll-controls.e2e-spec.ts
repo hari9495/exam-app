@@ -131,7 +131,8 @@ describe('Enterprise E5 payroll controls', () => {
     // Answer 3101: a release on or after pay day is refused (positive above, negatives here).
     await api('payAdmin', 'post', '/payroll/pay-groups').send({ legalEntityId: ids.entity, name: 'Late slips', cutOffDay: 25, payDay: 0, releaseDay: 3 }).expect(400);
     await api('payAdmin', 'post', '/payroll/pay-groups').send({ legalEntityId: ids.entity, name: 'Late slips', cutOffDay: 25, payDay: 5, releaseDay: 5 }).expect(400);
-    ids.group = (await api('payAdmin', 'post', '/payroll/pay-groups').send({ legalEntityId: ids.entity, name: 'Monthly', cutOffDay: 25, payDay: 5, releaseDay: 3 }).expect(201)).body.id;
+    // No weekend or holiday move here, so the pay date below is always the 5th (answer 3305 (1) is tested at the end).
+    ids.group = (await api('payAdmin', 'post', '/payroll/pay-groups').send({ legalEntityId: ids.entity, name: 'Monthly', cutOffDay: 25, payDay: 5, releaseDay: 3, payDayHoliday: 'none' }).expect(201)).body.id;
     expect((await api('payAdmin', 'patch', `/payroll/pay-groups/${ids.group}`).send({ legalEntityId: ids.entity, name: 'Monthly', cutOffDay: 25, payDay: 3, releaseDay: 3, version: 1 }).expect(400)).body.message).toMatch(/by the day before pay day/);
     await api('payAdmin', 'post', `/payroll/pay-groups/${ids.group}/members`).send({ employeeIds: [ids.emp1, ids.emp2], from: first }).expect(201);
     for (const emp of [ids.emp1, ids.emp2]) {
@@ -281,5 +282,22 @@ describe('Enterprise E5 payroll controls', () => {
     expect((await api('emp1', 'get', '/payroll/me/payslips').expect(200)).body).toHaveLength(1);
     const again = await scoped((tx) => tx.payrollRun.findFirstOrThrow({ where: { id: ids.run } }));
     expect(again.releaseNoticedAt).not.toBeNull();
+  });
+
+  it('answer 3305 (1): a pay date on a weekend moves to the working day before (default) or after; a bad rule is refused', async () => {
+    const year = month.slice(0, 4);
+    const groupNow = async () => ((await api('payAdmin', 'get', '/payroll/pay-groups').expect(200)).body as { id: string; version: number; payDayHoliday: string }[]).find((g) => g.id === ids.group)!;
+    const save = async (payDayHoliday: string) => api('payAdmin', 'patch', `/payroll/pay-groups/${ids.group}`).send({ legalEntityId: ids.entity, name: 'Monthly', cutOffDay: 25, payDay: 5, releaseDay: 3, payDayHoliday, version: (await groupNow()).version });
+    const calendar = async () => (await api('payAdmin', 'get', `/payroll/pay-groups/${ids.group}/calendar?year=${year}`).expect(200)).body as { month: string; periodEnd: string; payDate: string }[];
+    expect((await groupNow()).payDayHoliday).toBe('none');
+    // A month whose pay date (the 5th after it) falls on a Saturday or Sunday.
+    const weekend = (await calendar()).find((m) => [0, 6].includes(new Date(`${m.payDate}T00:00:00Z`).getUTCDay()))!;
+    const dow = new Date(`${weekend.payDate}T00:00:00Z`).getUTCDay();
+    await (await save('previous')).expect(200);
+    expect((await calendar()).find((m) => m.month === weekend.month)!.payDate).toBe(plusDays(weekend.payDate, dow === 6 ? -1 : -2));
+    await (await save('next')).expect(200);
+    expect((await calendar()).find((m) => m.month === weekend.month)!.payDate).toBe(plusDays(weekend.payDate, dow === 6 ? 2 : 1));
+    await (await save('sometimes')).expect(400);
+    expect((await groupNow()).payDayHoliday).toBe('next');
   });
 });

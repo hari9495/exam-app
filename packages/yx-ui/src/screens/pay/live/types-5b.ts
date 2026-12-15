@@ -81,6 +81,8 @@ export interface PayGroup {
   dayBasis: 'calendar' | '30' | '26';
   cutOffDay: number;
   payDay: number;
+  /** Answer 3305 (1): a pay date on a weekend or holiday moves to the working day before (default) or after, or stays. */
+  payDayHoliday?: 'previous' | 'next' | 'none';
   /** Enterprise E5 (O17): payslips are shown this many days after the period ends (0: when published). */
   releaseDay?: number;
   bankFormat: string | null;

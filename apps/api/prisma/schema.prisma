@@ -9176,6 +9176,8 @@ model PayGroup {
   dayBasis       String    @default("calendar") @map("day_basis") @db.VarChar(8)
   cutOffDay      Int       @default(25) @map("cut_off_day") @db.SmallInt
   payDay         Int       @default(0) @map("pay_day") @db.SmallInt
+  /// Answer 3305 (1): a pay date on a weekend or holiday moves to the working day before ('previous'), after ('next'), or stays ('none').
+  payDayHoliday  String    @default("previous") @map("pay_day_holiday") @db.VarChar(8)
   /// Enterprise E5 (O17): payslips are shown to employees from this day of the month after the period (0: when published).
   releaseDay     Int       @default(0) @map("release_day") @db.SmallInt
   membershipRule Json?     @map("membership_rule")

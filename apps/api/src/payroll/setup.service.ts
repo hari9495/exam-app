@@ -10,7 +10,7 @@ import { addDays } from '../time/time-maths';
 import { StatutoryRulesService } from '../statutory/statutory.service';
 import { coverage, inForce, noPt } from '../statutory/evaluator';
 import { BudgetDto, LayoutDto, LegalOptionDto, MemberDto, PayGroupDto, PeriodDatesDto, RegistrationsDto } from './dto-5b';
-import { RELEASE_AFTER_PAY, payDateOf, periodDates, releaseTooLate } from './pay-dates';
+import { RELEASE_AFTER_PAY, payDateIn, payDateOf, periodDates, releaseTooLate } from './pay-dates';
 import { entitiesFor, payScope, payViewer, requireEntity, requireSelf } from './pay-access';
 import { SAMPLE_VALUES, renderPayslipPdf } from './payslip-pdf';
 
@@ -281,7 +281,7 @@ export class PaySetupService {
   // ------------------------------------------------------------------------------------------ pay groups (PAY-2.05)
 
   private groupView(g: Prisma.PayGroupGetPayload<object>) {
-    return { id: g.id, legalEntityId: g.legalEntityId, name: g.name, frequency: g.frequency, anchorDate: g.anchorDate ? g.anchorDate.toISOString().slice(0, 10) : null, currency: g.currency, dayBasis: g.dayBasis, cutOffDay: g.cutOffDay, payDay: g.payDay, releaseDay: g.releaseDay, bankFormat: g.bankFormat, status: g.status, version: g.version };
+    return { id: g.id, legalEntityId: g.legalEntityId, name: g.name, frequency: g.frequency, anchorDate: g.anchorDate ? g.anchorDate.toISOString().slice(0, 10) : null, currency: g.currency, dayBasis: g.dayBasis, cutOffDay: g.cutOffDay, payDay: g.payDay, payDayHoliday: g.payDayHoliday, releaseDay: g.releaseDay, bankFormat: g.bankFormat, status: g.status, version: g.version };
   }
 
   payGroups(ctx: TenantContext, user: ScopeUser) {
@@ -297,7 +297,7 @@ export class PaySetupService {
       await requireEntity(tx, c, v, 'payroll.setup.manage', dto.legalEntityId);
       if ((dto.frequency ?? 'monthly') !== 'monthly' && !dto.anchorDate) throw new BadRequestException('A weekly or fortnightly group needs the first day of one of its pay periods.');
       if (releaseTooLate(dto.releaseDay ?? 0, dto.payDay)) throw new BadRequestException(RELEASE_AFTER_PAY);
-      const g = await tx.payGroup.create({ data: { organizationId: c.organizationId, legalEntityId: dto.legalEntityId, name: dto.name, dayBasis: dto.dayBasis ?? 'calendar', cutOffDay: dto.cutOffDay, payDay: dto.payDay, releaseDay: dto.releaseDay ?? 0, bankFormat: dto.bankFormat ?? null, frequency: dto.frequency ?? 'monthly', anchorDate: dto.frequency && dto.frequency !== 'monthly' ? new Date(`${dto.anchorDate}T00:00:00Z`) : null, createdBy: c.userId } });
+      const g = await tx.payGroup.create({ data: { organizationId: c.organizationId, legalEntityId: dto.legalEntityId, name: dto.name, dayBasis: dto.dayBasis ?? 'calendar', cutOffDay: dto.cutOffDay, payDay: dto.payDay, payDayHoliday: dto.payDayHoliday ?? 'previous', releaseDay: dto.releaseDay ?? 0, bankFormat: dto.bankFormat ?? null, frequency: dto.frequency ?? 'monthly', anchorDate: dto.frequency && dto.frequency !== 'monthly' ? new Date(`${dto.anchorDate}T00:00:00Z`) : null, createdBy: c.userId } });
       await audit(tx, c, 'payroll.pay_group.created', 'pay_group', g.id, { name: g.name, legalEntityId: g.legalEntityId });
       return this.groupView(g);
     });
@@ -315,9 +315,9 @@ export class PaySetupService {
       const g = await this.groupIn(tx, c, v, id);
       if (dto.legalEntityId !== g.legalEntityId) throw new BadRequestException('A pay group stays in its legal entity.');
       if (releaseTooLate(dto.releaseDay ?? g.releaseDay, dto.payDay)) throw new BadRequestException(RELEASE_AFTER_PAY);
-      const n = await tx.payGroup.updateMany({ where: { id, version: dto.version ?? g.version }, data: { name: dto.name, dayBasis: dto.dayBasis ?? g.dayBasis, cutOffDay: dto.cutOffDay, payDay: dto.payDay, releaseDay: dto.releaseDay ?? g.releaseDay, bankFormat: dto.bankFormat ?? null, version: { increment: 1 } } });
+      const n = await tx.payGroup.updateMany({ where: { id, version: dto.version ?? g.version }, data: { name: dto.name, dayBasis: dto.dayBasis ?? g.dayBasis, cutOffDay: dto.cutOffDay, payDay: dto.payDay, payDayHoliday: dto.payDayHoliday ?? g.payDayHoliday, releaseDay: dto.releaseDay ?? g.releaseDay, bankFormat: dto.bankFormat ?? null, version: { increment: 1 } } });
       if (!n.count) throw new ConflictException('Someone else changed this pay group. Reload and try again.');
-      await audit(tx, c, 'payroll.pay_group.updated', 'pay_group', id, { name: dto.name });
+      await audit(tx, c, 'payroll.pay_group.updated', 'pay_group', id, { name: dto.name, ...(dto.payDayHoliday && dto.payDayHoliday !== g.payDayHoliday ? { payDayHoliday: { from: g.payDayHoliday, to: dto.payDayHoliday } } : {}) });
       return this.groupView(await tx.payGroup.findFirstOrThrow({ where: { id } }));
     });
   }
@@ -369,7 +369,7 @@ export class PaySetupService {
         Array.from({ length: 12 }, async (_, i) => {
           const month = `${year}-${String(i + 1).padStart(2, '0')}`;
           const end = addDays(new Date(Date.UTC(Number(year), i + 1, 1)).toISOString().slice(0, 10), -1);
-          const pay = payDateOf(g.payDay, month);
+          const pay = await payDateIn(tx, c.organizationId, g, end);
           const d = await periodDates(tx, c.organizationId, g, month);
           return { month, periodStart: `${month}-01`, periodEnd: end, cutOff: d.cutOff, release: d.release, changed: d.changed, payDate: pay };
         }),

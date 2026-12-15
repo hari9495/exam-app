@@ -100,6 +100,11 @@ export class PayGroupDto {
   @Max(28)
   payDay!: number;
 
+  /** Answer 3305 (1): a pay date on a weekend or holiday: the working day before (default), after, or no change. */
+  @IsOptional()
+  @IsIn(['previous', 'next', 'none'])
+  payDayHoliday?: 'previous' | 'next' | 'none';
+
   /** Enterprise E5 (O17): payslips are shown this many days after the period ends (0: when published). */
   @IsOptional()
   @IsInt()
