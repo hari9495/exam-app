@@ -92,6 +92,11 @@ export class PerDiemDto {
   @ValidateNested()
   @Type(() => MealsDto)
   meals?: MealsDto;
+
+  /** Answer 3303 (12): add the rate's supplement. */
+  @IsOptional()
+  @IsBoolean()
+  supplement?: boolean;
 }
 
 export class GstDto {

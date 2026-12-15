@@ -381,6 +381,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Advances, travel and cards', key: 'expense.trip.notice_days_domestic', synonyms: ['notice', 'late trip'] },
       { section: 'Advances, travel and cards', key: 'expense.trip.notice_days_international', synonyms: ['notice', 'late trip'] },
       { section: 'Advances, travel and cards', key: 'expense.trip.per_diem_auto', synonyms: ['per diem', 'daily allowance', 'trip allowance'] },
+      { section: 'Advances, travel and cards', key: 'expense.trip.per_diem_or_actuals', synonyms: ['per diem or actuals', 'meals on trips'] },
       { section: 'Advances, travel and cards', key: 'expense.advance.recovery_instalments' },
       { section: 'Advances, travel and cards', key: 'expense.card.match_amount_within', synonyms: ['corporate card', 'card statement'] },
       { section: 'Advances, travel and cards', key: 'expense.card.match_days' },

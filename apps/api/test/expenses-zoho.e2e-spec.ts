@@ -356,4 +356,50 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
       await setting('expense.trip.per_diem_auto', 'off').expect(200);
     }
   });
+
+  it('answer 3303 (12): a rate supplement adds to the per diem; covered categories are per diem only on trips, or either per day', async () => {
+    const tiers = (await api('adminA', 'get', '/tiers').expect(200)).body as { id: string; cities: string[]; country: string | null }[];
+    const other = tiers.find((t) => t.country === 'IN' && !t.cities.length)!;
+    // A supplement with a name but no amount is refused; then 50 % of the day rate.
+    await api('adminA', 'post', '/per-diem-rates').send({ tierId: other.id, ratePerDay: '800.00', currency: 'INR', partialDayRule: 'half_after_hours', supplement: { label: 'Own stay' }, validFrom: d(-30) }).expect(400);
+    await api('adminA', 'post', '/per-diem-rates').send({ tierId: other.id, ratePerDay: '800.00', currency: 'INR', partialDayRule: 'half_after_hours', supplement: { label: 'Own stay', pct: 50 }, validFrom: d(-30) }).expect(201);
+    const job = await inA((tx) => tx.employment.findFirstOrThrow({ where: { employeeId: emp.ravi }, select: { id: true, legalEntityId: true } }));
+    const trip = await inA((tx) => tx.trip.create({ data: { organizationId: org.A.id, employeeId: emp.ravi, employmentId: job.id, legalEntityId: job.legalEntityId, purpose: 'Nashik', fromOn: new Date(`${d(-6)}T00:00:00Z`), toOn: new Date(`${d(-5)}T00:00:00Z`), currency: 'INR', status: 'approved' } }));
+    const c = (await api('ravi', 'post', '/claims').send({ title: 'Nashik', tripId: trip.id }).expect(201)).body as Claim & { perDiemSupplements: string[]; lines: { claimed: string; perDiem: { supplement?: { label: string; amount: string } } }[] };
+    expect(c.perDiemSupplements).toEqual(['Own stay']);
+    const pd = (await api('ravi', 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'per_diem', spentOn: d(-6), city: 'Nashik', country: 'IN', payMode: 'personal', perDiem: { fullDays: 2, partialDays: 0, supplement: true } }).expect(201)).body as typeof c;
+    expect(pd.lines[0]).toMatchObject({ claimed: '2400.00', perDiem: { supplement: { label: 'Own stay', amount: '800.00' } } });
+    // Without asking for it, no supplement; and a place without one refuses it.
+    const plain = (await api('ravi', 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'per_diem', spentOn: d(-6), city: 'Nashik', country: 'IN', payMode: 'personal', perDiem: { fullDays: 1, partialDays: 0 } }).expect(201)).body as typeof c;
+    expect(plain.lines[1].claimed).toBe('800.00');
+    await api('ravi', 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'per_diem', spentOn: d(-6), city: 'Mumbai', country: 'IN', payMode: 'personal', perDiem: { fullDays: 1, partialDays: 0, supplement: true } }).expect(400);
+    // Meals covered by the per diem.
+    const cats = (await api('adminA', 'get', '/categories').expect(200)).body as ({ id: string; code: string; version: number } & Record<string, unknown>)[];
+    const meals = cats.find((x) => x.code === 'meals')!;
+    const { id: mealsId, starterKey: _s, shownName: _n, ...rest } = meals;
+    const covered = (await api('adminA', 'put', `/categories/${mealsId}`).send({ ...rest, perDiemCovers: true, version: meals.version }).expect(200)).body as { version: number };
+    try {
+      await api('ravi', 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'meals', spentOn: d(-5), merchant: 'Cafe', amount: '300.00', payMode: 'personal', selfDeclared: true }).expect(201);
+      // Per diem only (default): the meals bill on the trip claim is refused.
+      let r = (await api('ravi', 'post', `/claims/${c.id}/check`).expect(200)).body as { blockers: { text: string }[] };
+      expect(r.blockers.map((b) => b.text)).toContain('Line 3: Meals on a trip is covered by the per diem. Claim the per diem instead.');
+      // A meals bill on a claim without a trip is fine.
+      const own = await meal('ravi', 'Lunch');
+      expect(((await api('ravi', 'post', `/claims/${own.id}/check`).expect(200)).body.blockers as unknown[]).length).toBe(0);
+      // Either, per day: the per diem covers that day, so the bill is refused; on a day it does not cover, the bill goes.
+      await setting('expense.trip.per_diem_or_actuals', 'either').expect(200);
+      r = (await api('ravi', 'post', `/claims/${c.id}/check`).expect(200)).body;
+      expect(r.blockers.map((b) => b.text)).toContain(`Line 3: the per diem already covers ${d(-5)}. Claim either the per diem or the Meals bills for that day.`);
+      // The per diem on another claim counts too; a day no per diem covers is fine.
+      const later = (await api('ravi', 'post', '/claims').send({ title: 'Nashik meals', tripId: trip.id }).expect(201)).body as Claim;
+      await api('ravi', 'post', `/claims/${later.id}/lines`).send({ categoryCode: 'meals', spentOn: d(-5), merchant: 'Cafe', amount: '300.00', payMode: 'personal', selfDeclared: true }).expect(201);
+      expect(((await api('ravi', 'post', `/claims/${later.id}/check`).expect(200)).body.blockers as { text: string }[]).map((b) => b.text)).toEqual([`Line 1: the per diem already covers ${d(-5)}. Claim either the per diem or the Meals bills for that day.`]);
+      const free = (await api('ravi', 'post', '/claims').send({ title: 'Nashik meals 2', tripId: trip.id }).expect(201)).body as Claim;
+      await api('ravi', 'post', `/claims/${free.id}/lines`).send({ categoryCode: 'meals', spentOn: d(-3), merchant: 'Cafe', amount: '300.00', payMode: 'personal', selfDeclared: true }).expect(201);
+      expect(((await api('ravi', 'post', `/claims/${free.id}/check`).expect(200)).body.blockers as unknown[]).length).toBe(0);
+    } finally {
+      await setting('expense.trip.per_diem_or_actuals', 'per_diem_only').expect(200);
+      await api('adminA', 'put', `/categories/${mealsId}`).send({ ...rest, perDiemCovers: false, version: covered.version }).expect(200);
+    }
+  });
 });

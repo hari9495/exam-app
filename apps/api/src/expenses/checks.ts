@@ -111,6 +111,13 @@ export function perDiemAmount(ratePerDay: string, days: { full: number; partial:
   return r2(Prisma.Decimal.max(total, 0)).toFixed(2);
 }
 
+/** Answer 3303 (12): a rate's supplement for the days (a percent of the day rate, or a fixed amount per day), counted like the per diem days. */
+export function perDiemSupplement(ratePerDay: string, days: { full: number; partial: number }, rule: 'full' | 'half_after_hours', sup: { pct?: number; amount?: string }): string {
+  const dayCount = D(days.full).add(D(days.partial).mul(rule === 'full' ? 1 : 0.5));
+  const perDay = sup.amount !== undefined ? D(sup.amount) : D(ratePerDay).mul(D(sup.pct ?? 0)).div(100);
+  return r2(perDay.mul(dayCount)).toFixed(2);
+}
+
 // ------------------------------------------------------------------------------------------ GSTIN (§13.4)
 
 /** GST state codes (two digits) as published for GST registration: the states and union territories, and 97. */

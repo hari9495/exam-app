@@ -47,6 +47,11 @@ export class CategoryDto {
   @IsBoolean()
   descriptionRequired?: boolean;
 
+  /** Answer 3303 (12): the per diem covers this category on trips (default off). */
+  @IsOptional()
+  @IsBoolean()
+  perDiemCovers?: boolean;
+
   /** Answer 3303 (8): lines may name who attended (default off). */
   @IsOptional()
   @IsBoolean()
@@ -198,6 +203,11 @@ export class PerDiemRateDto {
   @IsOptional()
   @IsObject()
   mealsDeduction?: Record<string, number>;
+
+  /** Answer 3303 (12): an optional supplement, a percent of the day rate or a fixed amount per day. */
+  @IsOptional()
+  @IsObject()
+  supplement?: { label: string; pct?: number; amount?: string } | null;
 
   @Matches(ISO)
   validFrom!: string;

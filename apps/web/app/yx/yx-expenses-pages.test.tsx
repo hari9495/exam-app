@@ -203,6 +203,17 @@ describe('Expenses claims (EXP-01 … 03, the designed screens with live data)',
     expect((await screen.findAllByText('The per diem from this trip is already on the claim.')).length).toBeGreaterThan(0);
   });
 
+  it('answer 3303 (12): a per diem line shows its supplement; a meals bill the per diem covers is refused with the reason', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const PD = { id: 'l1', lineNo: 1, categoryCode: 'per_diem', spentOn: '2026-10-01', merchant: null, city: 'Pune', country: 'IN', tierId: null, payMode: 'personal', description: null, hasReceipt: false, selfDeclared: false, claimed: '1800.00', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: { fullDays: 1, partialDays: 0, meals: {}, ratePerDay: '1200.00', supplement: { label: 'Own stay', amount: '600.00' } }, ocr: null, gst: null, version: 1 };
+    const text = 'Line 2: Meals on a trip is covered by the per diem. Claim the per diem instead.';
+    route({ 'GET /expenses/claims/c1': { ...CLAIM, tripId: 't1', lines: [PD, { ...PD, id: 'l2', lineNo: 2, categoryCode: 'meals', perDiem: null, claimed: '300.00' }] }, 'GET /expenses/categories': [], 'POST /expenses/claims/c1/submit': () => { throw Object.assign(new Error(text), { status: 400, body: { blockers: [{ lineId: 'l2', text }] } }); } });
+    wrap(<YxClaimPage />);
+    expect(await screen.findByText(/plus Own stay ₹600.00/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Submit claim' }));
+    expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+  });
+
   it('answer 3303 (2): the approver sees a line outside the trip dates; a line inside shows no such check', async () => {
     (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
     const LINE = { id: 'l1', lineNo: 1, categoryCode: 'meals', spentOn: '2026-10-01', merchant: 'Cafe', city: 'Pune', country: 'IN', tierId: null, payMode: 'personal', description: null, hasReceipt: false, selfDeclared: true, claimed: '300.00', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: null, ocr: null, gst: null, version: 1 };

@@ -10501,6 +10501,8 @@ model ExpenseCategory {
   descriptionRequired Boolean @default(false) @map("description_required")
   /// Answer 3303 (8): lines in this category may name who attended (meals, entertainment).
   askAttendees     Boolean  @default(false) @map("ask_attendees")
+  /// Answer 3303 (12): the per diem covers this category on trips (e.g. meals); default not covered.
+  perDiemCovers    Boolean  @default(false) @map("per_diem_covers")
   starterKey       String?  @map("starter_key") @db.VarChar(40)
   version          Int      @default(1)
   createdBy        String?  @map("created_by") @db.Uuid
@@ -10587,6 +10589,8 @@ model PerDiemRate {
   currency       String    @db.Char(3)
   partialDayRule String    @default("full") @map("partial_day_rule") @db.VarChar(18)
   mealsDeduction Json      @default("{}") @map("meals_deduction")
+  /// Answer 3303 (12): { label, pct } (percent of the day rate) or { label, amount } (per day); null: none.
+  supplement     Json?
   validFrom      DateTime  @map("valid_from") @db.Date
   validTo        DateTime? @map("valid_to") @db.Date
   createdBy      String?   @map("created_by") @db.Uuid

@@ -46,7 +46,7 @@ export class ExpenseSetupService {
   // ------------------------------------------------------------------------------------------ categories and tiers
 
   private categoryView(c: Prisma.ExpenseCategoryGetPayload<object>) {
-    return { id: c.id, code: c.code, name: c.name, kind: c.kind, receiptAbove: money(c.receiptAbove), gstEligible: c.gstEligible, itcBlockedReason: c.itcBlockedReason, taxable: c.taxable, ledgerCode: c.ledgerCode, active: c.active, descriptionRequired: c.descriptionRequired, askAttendees: c.askAttendees, starterKey: c.starterKey, version: c.version };
+    return { id: c.id, code: c.code, name: c.name, kind: c.kind, receiptAbove: money(c.receiptAbove), gstEligible: c.gstEligible, itcBlockedReason: c.itcBlockedReason, taxable: c.taxable, ledgerCode: c.ledgerCode, active: c.active, descriptionRequired: c.descriptionRequired, askAttendees: c.askAttendees, perDiemCovers: c.perDiemCovers, starterKey: c.starterKey, version: c.version };
   }
 
   private tierView(t: Prisma.CityTierGetPayload<object>) {
@@ -67,7 +67,7 @@ export class ExpenseSetupService {
     if (dto.kind !== 'spend' && dto.kind !== 'company_paid_only' && dto.receiptAbove) throw new BadRequestException('Mileage and per diem are worked out, so they take no receipt threshold.');
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
-      const data = { name: dto.name, kind: dto.kind, receiptAbove: dto.receiptAbove ?? null, gstEligible: dto.gstEligible, itcBlockedReason: dto.itcBlockedReason ?? null, taxable: dto.taxable, ledgerCode: dto.ledgerCode || null, active: dto.active, ...(dto.descriptionRequired !== undefined && { descriptionRequired: dto.descriptionRequired }), ...(dto.askAttendees !== undefined && { askAttendees: dto.askAttendees }) };
+      const data = { name: dto.name, kind: dto.kind, receiptAbove: dto.receiptAbove ?? null, gstEligible: dto.gstEligible, itcBlockedReason: dto.itcBlockedReason ?? null, taxable: dto.taxable, ledgerCode: dto.ledgerCode || null, active: dto.active, ...(dto.descriptionRequired !== undefined && { descriptionRequired: dto.descriptionRequired }), ...(dto.askAttendees !== undefined && { askAttendees: dto.askAttendees }), ...(dto.perDiemCovers !== undefined && { perDiemCovers: dto.perDiemCovers }) };
       let row;
       if (id) {
         const cur = await tx.expenseCategory.findFirst({ where: { organizationId: org, id } });
@@ -251,7 +251,7 @@ export class ExpenseSetupService {
       const perDiem = await tx.perDiemRate.findMany({ where: { organizationId: org }, orderBy: [{ validFrom: 'desc' }] });
       return {
         mileage: mileage.map((m) => ({ id: m.id, vehicle: m.vehicle, ratePerKm: m.ratePerKm.toFixed(2), currency: m.currency, monthlyKmCap: m.monthlyKmCap, validFrom: iso(m.validFrom), validTo: m.validTo ? iso(m.validTo) : null })),
-        perDiem: perDiem.map((p) => ({ id: p.id, tierId: p.tierId, country: p.country, ratePerDay: p.ratePerDay.toFixed(2), currency: p.currency, partialDayRule: p.partialDayRule, mealsDeduction: p.mealsDeduction, validFrom: iso(p.validFrom), validTo: p.validTo ? iso(p.validTo) : null })),
+        perDiem: perDiem.map((p) => ({ id: p.id, tierId: p.tierId, country: p.country, ratePerDay: p.ratePerDay.toFixed(2), currency: p.currency, partialDayRule: p.partialDayRule, mealsDeduction: p.mealsDeduction, supplement: p.supplement, validFrom: iso(p.validFrom), validTo: p.validTo ? iso(p.validTo) : null })),
       };
     });
   }
@@ -273,6 +273,9 @@ export class ExpenseSetupService {
     if (Boolean(dto.tierId) === Boolean(dto.country)) throw new BadRequestException('A per-diem rate is for a city tier or for a country.');
     const meals = dto.mealsDeduction ?? STARTER_MEALS_DEDUCTION;
     if (!Object.entries(meals).every(([k, v]) => ['breakfast', 'lunch', 'dinner'].includes(k) && typeof v === 'number' && v >= 0 && v <= 1)) throw new BadRequestException('Meal deductions are shares of the day rate between 0 and 1.');
+    const sup = dto.supplement ?? null;
+    if (sup && !(typeof sup.label === 'string' && sup.label.trim().length >= 2 && sup.label.length <= 60 && (sup.pct === undefined) !== (sup.amount === undefined) && (sup.pct === undefined || (Number.isInteger(sup.pct) && sup.pct > 0 && sup.pct <= 300)) && (sup.amount === undefined || /^\d{1,10}(\.\d{1,2})?$/.test(sup.amount))))
+      throw new BadRequestException('A supplement has a name and either a percent of the day rate (1 to 300) or an amount per day.');
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       const place = dto.tierId ? { tierId: dto.tierId } : { country: dto.country! };
@@ -280,7 +283,7 @@ export class ExpenseSetupService {
       const later = await tx.perDiemRate.findFirst({ where: { organizationId: org, ...place, validFrom: { gte: asDate(dto.validFrom) } } });
       if (later) throw new ConflictException(`There is already a rate for that place from ${iso(later.validFrom)}.`);
       await tx.perDiemRate.updateMany({ where: { organizationId: org, ...place, validTo: null }, data: { validTo: asDate(dayBefore(dto.validFrom)) } });
-      const r = await tx.perDiemRate.create({ data: { organizationId: org, ...place, ratePerDay: dto.ratePerDay, currency: dto.currency, partialDayRule: dto.partialDayRule, mealsDeduction: meals, validFrom: asDate(dto.validFrom), createdBy: c.userId ?? null } });
+      const r = await tx.perDiemRate.create({ data: { organizationId: org, ...place, ratePerDay: dto.ratePerDay, currency: dto.currency, partialDayRule: dto.partialDayRule, mealsDeduction: meals, supplement: sup ? { label: sup.label.trim(), ...(sup.pct !== undefined ? { pct: sup.pct } : { amount: sup.amount }) } : Prisma.DbNull, validFrom: asDate(dto.validFrom), createdBy: c.userId ?? null } });
       await audit(tx, c, 'expense.rate.per_diem', 'per_diem_rate', r.id, { ...place, validFrom: dto.validFrom });
       return { id: r.id };
     });

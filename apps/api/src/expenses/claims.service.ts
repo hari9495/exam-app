@@ -9,7 +9,7 @@ import { ApprovalsEngine, type StepSpec } from '../workflow/approvals-engine.ser
 import { FilesService } from '../documents/files.service';
 import { holdersOf, hrApprovers } from '../time/time-core';
 import { flexClaimBlockers } from '../payroll/flex.service';
-import { COMPANY_PAID, checkLimit, dupKey, gstMathsProblem, gstinProblem, itcStatusOf, merchantsAlike, mileageAmount, perDiemAmount, receiptNeed, riskOf, ruleFor, taxablePart, tierFor } from './checks';
+import { COMPANY_PAID, checkLimit, dupKey, gstMathsProblem, gstinProblem, itcStatusOf, merchantsAlike, mileageAmount, perDiemAmount, perDiemSupplement, receiptNeed, riskOf, ruleFor, taxablePart, tierFor } from './checks';
 import type { ApproveAmountDto, ClaimDto, LineDto } from './claims-dto';
 import { checkEinvoiceQr, keysFromPem } from './einvoice';
 import { RECEIPT_READER, type ReceiptReader } from './ocr';
@@ -409,6 +409,8 @@ export class ExpenseClaimsService implements OnModuleInit {
     const pay = await tx.expensePayment.findFirst({ where: { organizationId: org, claimId: claim.id }, orderBy: { createdAt: 'desc' }, select: { payMonth: true } });
     const locked = await this.withdrawLocked(tx, c, claim);
     const canEdit = a.own && (claim.status === 'draft' || claim.status === 'sent_back');
+    // Answer 3303 (12): the supplements the employee may add to a per diem (rates in force today).
+    const sups = canEdit ? await tx.perDiemRate.findMany({ where: { organizationId: org, supplement: { not: Prisma.DbNull }, OR: [{ validTo: null }, { validTo: { gte: asDate(todayIst()) } }] }, select: { supplement: true } }) : [];
     // Answer 3303 (3): the per diem can come from the trip once, when the company turned it on.
     const tripPerDiem = canEdit && Boolean(claim.tripId) && !lines.some((l) => l.origin === 'trip') && (await settingFor(tx, c, 'expense.trip.per_diem_auto', { legalEntityId: claim.legalEntityId })) === 'on';
     const route = claim.wfRequestId ? await tx.wfRequest.findFirst({ where: { organizationId: org, id: claim.wfRequestId }, select: { status: true, currentStep: true, steps: true } }) : null;
@@ -425,6 +427,7 @@ export class ExpenseClaimsService implements OnModuleInit {
       payment: claim.route ? { route: claim.route, month: pay?.payMonth ? iso(pay.payMonth).slice(0, 7) : null, paidOn: claim.paidAt ? iso(claim.paidAt) : null } : null,
       // EXP-03 design: who holds each step and when it was decided, for the approval timeline.
       route: route ? { status: route.status, currentStep: route.currentStep, steps: await this.routeSteps(tx, org, claim.wfRequestId!, route.steps as { name: string; state: string }[]) } : null,
+      perDiemSupplements: [...new Set(sups.map((x) => (x.supplement as { label: string }).label))],
       can: {
         own: a.own,
         edit: canEdit,
@@ -765,7 +768,12 @@ export class ExpenseClaimsService implements OnModuleInit {
       if (!rate) throw new BadRequestException('There is no per-diem rate for that place on that day.');
       const meals = dto.perDiem.meals ?? {};
       amount = perDiemAmount(rate.ratePerDay.toFixed(2), { full: dto.perDiem.fullDays, partial: dto.perDiem.partialDays }, rate.partialDayRule as 'full' | 'half_after_hours', meals, rate.mealsDeduction as Record<string, number>);
-      perDiem = { fullDays: dto.perDiem.fullDays, partialDays: dto.perDiem.partialDays, meals, ratePerDay: rate.ratePerDay.toFixed(2), currency: rate.currency, from: dto.spentOn, to: addDays(dto.spentOn, dto.perDiem.fullDays + dto.perDiem.partialDays - 1), ...(maxDays !== undefined ? { maxDays } : {}) } as unknown as Prisma.InputJsonValue;
+      // Answer 3303 (12): the rate's supplement, when the employee claims it.
+      const sup = rate.supplement as { label: string; pct?: number; amount?: string } | null;
+      if (dto.perDiem.supplement && !sup) throw new BadRequestException('There is no per diem supplement for that place.');
+      const supAmount = dto.perDiem.supplement && sup ? perDiemSupplement(rate.ratePerDay.toFixed(2), { full: dto.perDiem.fullDays, partial: dto.perDiem.partialDays }, rate.partialDayRule as 'full' | 'half_after_hours', sup) : null;
+      if (supAmount) amount = D(amount).add(supAmount).toFixed(2);
+      perDiem = { fullDays: dto.perDiem.fullDays, partialDays: dto.perDiem.partialDays, meals, ratePerDay: rate.ratePerDay.toFixed(2), currency: rate.currency, from: dto.spentOn, to: addDays(dto.spentOn, dto.perDiem.fullDays + dto.perDiem.partialDays - 1), ...(maxDays !== undefined ? { maxDays } : {}), ...(supAmount ? { supplement: { label: sup!.label, amount: supAmount } } : {}) } as unknown as Prisma.InputJsonValue;
     } else if (dto.fx && dto.fx.currency !== claim.currency) {
       if (dto.amount !== undefined) throw new BadRequestException('A bill in another currency is converted from its own amount; the amount in your pay currency cannot be typed.');
       fx = await this.fxFor(tx, org, claim, dto.fx, dto.spentOn);
@@ -1010,6 +1018,11 @@ export class ExpenseClaimsService implements OnModuleInit {
     const today = todayIst();
     // Answer 3303 (2): the trip's dates with the company's grace days either side (off: not checked).
     const grace = claim.tripId ? await settingFor(tx, c, 'expense.trip.date_grace_days', { legalEntityId: claim.legalEntityId }) : 'off';
+    // Answer 3303 (12): categories the per diem covers: 'per_diem_only' refuses their bills on a trip claim; 'either' refuses a bill on a day a per diem line covers.
+    const coverRule = [...cats.values()].some((x) => x.perDiemCovers) ? await settingFor(tx, c, 'expense.trip.per_diem_or_actuals', { legalEntityId: claim.legalEntityId }) : null;
+    const pdDays = coverRule === 'either'
+      ? (await tx.expenseLine.findMany({ where: { organizationId: org, removedAt: null, perDiem: { not: Prisma.DbNull }, claimId: { in: (await tx.expenseClaim.findMany({ where: { organizationId: org, employeeId: claim.employeeId, status: { notIn: ['rejected', 'withdrawn'] } }, select: { id: true } })).map((x) => x.id) } }, select: { perDiem: true } })).map((x) => x.perDiem as { from: string; to: string })
+      : [];
     const trip = grace !== 'off' ? await tx.trip.findFirst({ where: { organizationId: org, id: claim.tripId! }, select: { fromOn: true, toOn: true } }) : null;
     for (const l of lines) {
       const cat = cats.get(l.categoryCode)!;
@@ -1032,6 +1045,10 @@ export class ExpenseClaimsService implements OnModuleInit {
         if (near[0].n) flags.push({ kind: 'look_alike_image', detail: `${name}: the receipt photo looks like another bill's receipt.`, lineId: l.id });
       }
       if (l.claimed.lte(0) && l.payMode !== 'company_paid') blockers.push({ lineId: l.id, text: `${name}: enter the amount.` });
+      if (coverRule && cat.perDiemCovers) {
+        if (coverRule === 'per_diem_only' && claim.tripId) blockers.push({ lineId: l.id, text: `${name}: ${cat.name} on a trip is covered by the per diem. Claim the per diem instead.` });
+        if (coverRule === 'either' && pdDays.some((p) => on >= p.from && on <= p.to)) blockers.push({ lineId: l.id, text: `${name}: the per diem already covers ${on}. Claim either the per diem or the ${cat.name} bills for that day.` });
+      }
       if (cat.descriptionRequired && !l.description?.trim()) blockers.push({ lineId: l.id, text: `${name}: your company asks for a description on every ${cat.name} bill. Say what it was for.` });
       const p = await this.policyCheck(tx, c, claim, l, cat);
       await tx.expenseLine.update({ where: { id: l.id }, data: { policyResult: p as Prisma.InputJsonValue } });

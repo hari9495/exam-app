@@ -24,6 +24,8 @@ export interface ExpenseCategory {
   descriptionRequired?: boolean;
   /** Answer 3303 (8): lines may name who attended. */
   askAttendees?: boolean;
+  /** Answer 3303 (12): the per diem covers this category on trips. */
+  perDiemCovers?: boolean;
   version: number;
 }
 
@@ -96,6 +98,8 @@ export interface PerDiemRate {
   ratePerDay: string;
   currency: string;
   partialDayRule: 'full' | 'half_after_hours';
+  /** Answer 3303 (12): a percent of the day rate or an amount per day, under a name. */
+  supplement?: { label: string; pct?: number; amount?: string } | null;
   validFrom: string;
   validTo: string | null;
 }
@@ -215,7 +219,7 @@ export interface ClaimLine {
   flags: string[];
   mileage: { vehicle: string; km: number; from: string | null; to: string | null; ratePerKm: string } | null;
   /** maxDays (answer 3303 (3)): a per diem made from the trip can be lowered to it, not raised. */
-  perDiem: { fullDays: number; partialDays: number; meals: Record<string, number>; ratePerDay: string; maxDays?: number } | null;
+  perDiem: { fullDays: number; partialDays: number; meals: Record<string, number>; ratePerDay: string; maxDays?: number; supplement?: { label: string; amount: string } } | null;
   ocr: { adapter: string | null; fields: Partial<Record<'amount' | 'date' | 'merchant' | 'gstin' | 'invoiceNo' | 'taxableValue' | 'cgst' | 'sgst' | 'igst', Suggested>>; lowConfidence: string[]; confirmed: boolean; einvoice: string | null } | null;
   gst: { supplierGstin: string | null; invoiceNo: string | null; invoiceDate: string | null; placeOfSupply: string | null; taxableValue: string | null; cgst: string | null; sgst: string | null; igst: string | null; cess: string | null; billedToGstin: string | null; itcStatus: string | null; einvoiceVerified: boolean } | null;
   /** E5: a bill in another currency, and how it became the pay-currency amount. */
@@ -241,6 +245,8 @@ export interface ClaimDetail extends ClaimSummary {
   /** Answer 3305 (6): finance who added the claim for someone without a login (null: the person's own). */
   addedBy?: string | null;
   lines: ClaimLine[];
+  /** Answer 3303 (12): the per diem supplements the employee may add (names). */
+  perDiemSupplements?: string[];
   /** Answer 1419: the projects a line can name (absent or null: the company has it off). */
   projects?: { id: string; code: string; name: string; client: boolean }[] | null;
   changes: { lineId: string; from: string; to: string; reason: string; at: string }[];
@@ -268,7 +274,7 @@ export interface LineInput {
   selfDeclared?: boolean;
   justification: string | null;
   mileage?: { vehicle: string; km: number; from?: string; to?: string };
-  perDiem?: { fullDays: number; partialDays: number; meals?: { breakfast?: number; lunch?: number; dinner?: number } };
+  perDiem?: { fullDays: number; partialDays: number; meals?: { breakfast?: number; lunch?: number; dinner?: number }; supplement?: boolean };
   gst?: { supplierGstin: string | null; invoiceNo: string | null; taxableValue: string | null; cgst: string | null; sgst: string | null; igst: string | null; billedToGstin: string | null };
   fx?: { currency: string; amount: string; rate?: string };
   version?: number;

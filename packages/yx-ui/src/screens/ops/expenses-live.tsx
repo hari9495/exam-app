@@ -573,7 +573,7 @@ function LiveLineCard({ line: l, claim, categories, editable, act, busy, onEdit,
               ...(l.city ? [{ label: 'City', value: l.city }] : []),
               { label: 'Paid by', value: PAY_MODE[l.payMode] },
               ...(l.mileage ? [{ label: 'Worked out', value: `${l.mileage.km} km × ${money(cur, l.mileage.ratePerKm)} per km (${l.mileage.vehicle.replace(/_/g, ' ')})` }] : []),
-              ...(l.perDiem ? [{ label: 'Worked out', value: `${l.perDiem.fullDays} full and ${l.perDiem.partialDays} part days × ${money(cur, l.perDiem.ratePerDay)} per day` }] : []),
+              ...(l.perDiem ? [{ label: 'Worked out', value: `${l.perDiem.fullDays} full and ${l.perDiem.partialDays} part days × ${money(cur, l.perDiem.ratePerDay)} per day${l.perDiem.supplement ? `, plus ${l.perDiem.supplement.label} ${money(cur, l.perDiem.supplement.amount)}` : ''}` }] : []),
               ...(l.policy?.limit ? [{ label: 'Policy limit', value: `${money(cur, l.policy.limit.amount)} (${l.policy.limit.kind.replace(/_/g, ' ')})` }] : []),
             ]}
           />
@@ -673,6 +673,8 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
   const [km, setKm] = useState<number | null>(line?.mileage?.km ?? null);
   const [full, setFull] = useState<number | null>(line?.perDiem?.fullDays ?? 1);
   const [part, setPart] = useState<number | null>(line?.perDiem?.partialDays ?? 0);
+  const [supplement, setSupplement] = useState(Boolean(line?.perDiem?.supplement));
+  const supplements = live.claim?.perDiemSupplements ?? [];
   const [declared, setDeclared] = useState(line?.selfDeclared ?? kind === 'bill');
   const [companyPaid, setCompanyPaid] = useState(line?.payMode === 'company_paid');
   // Projects P-5 (answer 1419): the project the spend is for, when the company lets lines name one.
@@ -731,7 +733,7 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
         ...(cat?.askAttendees ? { attendees: who.split(',').map((x) => x.trim()).filter(Boolean) } : {}),
         justification: line?.justification ?? null,
         ...(projects ? { projectId, rebill: withClient && rebill } : {}),
-        ...(ck === 'mileage' ? { mileage: { vehicle: vehicle ?? 'car', km: km! } } : ck === 'per_diem' ? { perDiem: { fullDays: full ?? 0, partialDays: part ?? 0 } } : foreign ? { fx: { currency: billCur, amount: moneyInput(amt)!, ...(rate ? { rate } : {}) } } : { amount: moneyInput(amt)! }),
+        ...(ck === 'mileage' ? { mileage: { vehicle: vehicle ?? 'car', km: km! } } : ck === 'per_diem' ? { perDiem: { fullDays: full ?? 0, partialDays: part ?? 0, ...(supplement ? { supplement: true } : {}) } } : foreign ? { fx: { currency: billCur, amount: moneyInput(amt)!, ...(rate ? { rate } : {}) } } : { amount: moneyInput(amt)! }),
         ...(line?.hasReceipt || ck === 'mileage' || ck === 'per_diem' ? {} : { selfDeclared: declared }),
         ...(cat?.gstEligible ? { gst: { supplierGstin: n(gstin.toUpperCase()), invoiceNo: n(invoice.toUpperCase()), taxableValue: n(taxable), cgst: n(cgst), sgst: n(sgst), igst: n(igst), billedToGstin: line?.gst?.billedToGstin ?? null } } : {}),
         ...(line ? { version: line.version } : {}),
@@ -807,6 +809,7 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
               </FormField>
             </FieldRow>
           ) : ck === 'per_diem' ? (
+            <>
             <FieldRow>
               <FormField id="ln-full" label="Full days" error={v.errorOf('ln-full')} helper="The amount is worked out from the rate for the city.">
                 <NumberField value={full} onChange={setFull} min={0} max={60} />
@@ -815,6 +818,8 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
                 <NumberField value={part} onChange={setPart} min={0} max={2} />
               </FormField>
             </FieldRow>
+            {supplements.length > 0 && <Checkbox checked={supplement} onChange={setSupplement} label={`Add the supplement: ${supplements.join(' / ')}`} description="Only where the rate for the place has one." />}
+            </>
           ) : (
             <>
               <FieldRow>

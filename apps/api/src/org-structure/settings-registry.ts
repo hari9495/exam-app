@@ -318,6 +318,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'expense.trip.notice_days_international': { label: 'Expenses: days of notice asked for an international trip (a later trip is flagged, not blocked)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '3', '7', '14', '21', '30'], labels: { off: 'Not checked' }, default: 'off' },
   // Answer 3303 (3): a trip claim gets its per diem lines from the trip's legs and city tiers (off: typed by hand).
   'expense.trip.per_diem_auto': { label: 'Expenses: add the per diem to a trip claim from the trip legs and city tiers', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
+  // Answer 3303 (12): for categories the per diem covers (e.g. meals): per diem only on trip claims (default), or either the per diem or the bills, day by day.
+  'expense.trip.per_diem_or_actuals': { label: 'Expenses: for categories the per diem covers, allow per diem only, or either per diem or actual bills for a day', scopes: ['tenant', 'legal_entity'], dated: false, values: ['per_diem_only', 'either'], labels: { per_diem_only: 'Per diem only', either: 'Per diem or the bills, per day' }, default: 'per_diem_only' },
   // Expenses round 2 (founder 3 Nov 2026): a rate the employee typed is flagged for the approver when it is further than
   // this from the company rate (was FX_TOLERANCE_PCT = 3 in code).
   'expense.fx_tolerance_pct': { label: 'Expenses: flag a typed exchange rate this far (%) from the company rate', scopes: ['tenant', 'legal_entity'], dated: false, values: ['1', '2', '3', '5', '10'], default: '3' },

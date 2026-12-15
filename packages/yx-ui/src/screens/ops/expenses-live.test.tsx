@@ -292,6 +292,19 @@ describe('EXP-02 composer', () => {
     await ue.click(screen.getByRole('button', { name: 'Save line' }));
     await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith('pd1', expect.objectContaining({ perDiem: { fullDays: 2, partialDays: 0 } })));
   });
+  it('answer 3303 (12): a per diem line can add the supplement when the company has one; without one there is no such box', async () => {
+    const p = claim({ claim: { ...DRAFT, perDiemSupplements: ['Own stay'] } });
+    const { unmount } = show(<ClaimComposerScreen live={{ ...p, startAdd: 'perdiem' }} />);
+    await ue.click(screen.getByRole('checkbox', { name: /Add the supplement: Own stay/ }));
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith(null, expect.objectContaining({ perDiem: { fullDays: 1, partialDays: 0, supplement: true } })));
+    unmount();
+    const q = claim({ claim: { ...DRAFT, perDiemSupplements: [] } });
+    show(<ClaimComposerScreen live={{ ...q, startAdd: 'perdiem' }} />);
+    expect(screen.queryByRole('checkbox', { name: /Add the supplement/ })).toBeNull();
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(q.onSaveLine).toHaveBeenCalledWith(null, expect.objectContaining({ perDiem: { fullDays: 1, partialDays: 0 } })));
+  });
   it('answer 3303 (9): without the category asking, the description stays optional', async () => {
     const p = claim({ categories: [CATEGORIES[2]!] });
     show(<ClaimComposerScreen live={{ ...p, startAdd: 'bill' }} />);
