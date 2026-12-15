@@ -341,8 +341,11 @@ export interface RichTextEditorProps {
   mergeFields?: MergeField[];
   /** Buttons this place can't keep, e.g. letters hide 'code' and RICH_TOOLS. */
   hide?: EditorTool[];
-  /** @mention: the same people (and scope) this screen's PersonPicker offers. Without it there is no @mention. */
-  people?: PersonOption[];
+  /**
+   * @mention: the same people (and scope) this screen's PersonPicker offers, as a list or as a search the server
+   * answers as the person types (a large directory). Without it there is no @mention.
+   */
+  people?: PersonOption[] | ((query: string) => Promise<PersonOption[]>);
   /**
    * Pasted, dropped or chosen pictures and files go through the screen's file upload. Resolve only once the file is stored
    * and virus-scanned clean, with its id and its YukthiX link (/api/v1/…/files/<id>, origin optional); reject with an Error
@@ -442,7 +445,11 @@ export function RichTextEditor({
         HTMLAttributes: { class: 'yx-mention' },
         suggestion: {
           allow: () => Boolean(peopleRef.current),
-          items: ({ query }) => (peopleRef.current ?? []).filter((p) => !p.disabled && matches(p, query)).slice(0, 8),
+          items: async ({ query }) => {
+            const from = peopleRef.current;
+            const list = typeof from === 'function' ? await from(query).catch(() => []) : (from ?? []).filter((p) => matches(p, query));
+            return list.filter((p) => !p.disabled).slice(0, 8);
+          },
           render: () => {
             const show = (p: { items: PersonOption[]; query: string; command: (a: { id: string; label: string }) => void; clientRect?: (() => DOMRect | null) | null }) =>
               setMention((was) => ({ items: p.items, query: p.query, index: was && was.query === p.query ? was.index : 0, rect: p.clientRect?.() ?? null, pick: (o) => p.command({ id: o.id, label: o.name }) }));
@@ -476,7 +483,7 @@ export function RichTextEditor({
     onUpdate: ({ editor: e }) => onChangeRef.current?.(e.getHTML()),
     onBlur: ({ event }) => {
       // Clicking the toolbar of the same box is not leaving it.
-      const to = (event as FocusEvent).relatedTarget as Node | null;
+      const to = (event as FocusEvent).relatedTarget as HTMLElement | null;
       if (to && rootRef.current?.contains(to)) return;
       onBlurRef.current?.();
     },

@@ -250,8 +250,11 @@ export class PerformanceGoalsService implements OnModuleInit {
   /** A picture or file in a goal's details or a recent check-in note: for whoever may see the goal, only if the text points at it. */
   async file(ctx: TenantContext, user: ScopeUser, id: string, fileId: string) {
     const g = await this.get(ctx, user, id);
-    // shortcut: only the 20 latest check-ins are read (as the goal page shows); older notes' files stop opening.
-    return this.run(ctx, (tx, c) => textFileOf(tx, c, [g.description, ...g.checkins.map((k) => k.note)], fileId));
+    return this.run(ctx, async (tx, c) => {
+      // Any check-in of the goal, however old: only notes that name the file are read (textFileOf checks the exact link).
+      const notes = await tx.goalCheckin.findMany({ where: { organizationId: c.organizationId, goalId: id, note: { contains: fileId.toLowerCase() } }, select: { note: true } });
+      return textFileOf(tx, c, [g.description, ...notes.map((k) => k.note)], fileId);
+    });
   }
 
   async get(ctx: TenantContext, user: ScopeUser, id: string) {

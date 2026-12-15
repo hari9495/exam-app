@@ -4,7 +4,6 @@ import { useMemo, useRef } from 'react';
 import type { PersonOption, RichTextSupport } from '@yukthix/ui';
 import { API_BASE, apiFetch } from './api-client';
 import { useAuth } from './auth-context';
-import { usePeople } from './yx-people';
 
 // Answer 3328: what a screen hands its rich text boxes. A picture or file goes up as the writer's own upload
 // (POST /text-files, virus-checked) and is saved as the record's link /api/v1<recordPath>/files/<id>; the record's route
@@ -15,20 +14,35 @@ const PREFIX = '/api/v1';
 
 type Directory = { people: { id: string; name: string; workEmail: string | null; designation: string | null; department: string | null }[] };
 
-/** Colleagues who may be @mentioned (the company directory; a mention carries the employee id, as the API expects). */
-export function useColleagues(enabled = true): PersonOption[] | undefined {
-  // shortcut: the first 200 people of the directory; past that, search the directory as the person types.
-  const dir = usePeople<Directory>(enabled ? '/directory?limit=200' : null);
-  return useMemo(() => dir.data?.people.map((p) => ({ id: p.id, name: p.name, role: p.designation ?? undefined, department: p.department ?? undefined, email: p.workEmail ?? undefined })), [dir.data]);
+type People = RichTextSupport['people'];
+
+/**
+ * Colleagues who may be @mentioned: the company directory searched on the server as the person types (the viewer's
+ * scope applies there), so anyone in it can be mentioned. A mention carries the employee id, as the API expects.
+ */
+export function useColleagues(enabled = true): People {
+  const { accessToken } = useAuth();
+  const token = useRef(accessToken);
+  token.current = accessToken;
+  return useMemo(
+    () =>
+      enabled
+        ? async (q: string): Promise<PersonOption[]> => {
+            const dir = (await apiFetch(`/people/directory?limit=8${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`, {}, token.current ?? undefined)) as Directory;
+            return dir.people.map((p) => ({ id: p.id, name: p.name, role: p.designation ?? undefined, department: p.department ?? undefined, email: p.workEmail ?? undefined }));
+          }
+        : undefined,
+    [enabled],
+  );
 }
 
-export function useRichText(recordPath: string | null, people?: PersonOption[]): RichTextSupport {
+export function useRichText(recordPath: string | null, people?: People): RichTextSupport {
   const forRecord = useRichTextFor(people);
   return useMemo(() => forRecord(recordPath), [forRecord, recordPath]);
 }
 
 /** The same for a screen with several records (a goal list: each goal's own link), one record path per call. */
-export function useRichTextFor(people?: PersonOption[]): (recordPath: string | null) => RichTextSupport {
+export function useRichTextFor(people?: People): (recordPath: string | null) => RichTextSupport {
   const { accessToken } = useAuth();
   const token = useRef(accessToken);
   token.current = accessToken;

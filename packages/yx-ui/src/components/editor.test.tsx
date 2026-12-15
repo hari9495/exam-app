@@ -117,6 +117,26 @@ describe('RichTextEditor: @mention', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  it('asks the server as the person types when people is a search; a failed search shows no one', async () => {
+    const u = userEvent.setup();
+    const onChange = vi.fn();
+    const far = { id: '7f3c2a10-0000-4000-8000-000000000301', name: 'Zubin Irani', role: 'Driver' };
+    const search = vi.fn(async (q: string) => (q.toLowerCase().startsWith('zu') ? [far] : q === 'boom' ? Promise.reject(new Error('down')) : []));
+    render(<RichTextEditor aria-label="Text" defaultValue="<p>x</p>" onChange={onChange} mergeFields={[]} people={search} />);
+    const { editor } = await box();
+    await u.click(screen.getByRole('button', { name: 'Mention someone' }));
+    act(() => {
+      editor.commands.insertContent('zu');
+    });
+    await u.click(await screen.findByRole('option', { name: /Zubin Irani/ }));
+    expect(search).toHaveBeenCalledWith('zu');
+    await waitFor(() => expect(html(onChange)).toContain(`data-id="${far.id}"`));
+    act(() => {
+      editor.commands.insertContent(' @boom');
+    });
+    expect(await screen.findByText('No one in your list matches “boom”.')).toBeInTheDocument();
+  });
+
   it('finds no one outside the list, and has no @mention when no people are given', async () => {
     const u = userEvent.setup();
     const { unmount } = render(<RichTextEditor aria-label="Text" defaultValue="<p>x</p>" mergeFields={[]} people={PEOPLE} />);

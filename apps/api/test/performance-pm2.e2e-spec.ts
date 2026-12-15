@@ -338,6 +338,24 @@ describe('Performance batch PM2', () => {
     await file('sita', his).expect(404);
     await file('sita', randomUUID()).expect(404);
     await api('adminB', 'get', `/goals/${g.id}/files/${mine}`).expect(404);
+
+    // A check-in note: the tags do not count against the 1,000 characters (the column holds the HTML).
+    const a = await goal('arjun', ids.arjunGoal);
+    const bold = `<p>${'<strong>ok</strong> '.repeat(150)}</p>`;
+    await api('arjun', 'post', `/goals/${a.id}/checkins`).send({ values: [{ keyResultId: a.keyResults[0].id, value: 2 }], confidence: 'on_track', note: bold }).expect(201);
+    const kept = await inA((tx) => tx.goalCheckin.findFirst({ where: { goalId: a.id }, orderBy: { createdAt: 'desc' } }));
+    expect(kept!.note!.length).toBeGreaterThan(1000);
+    // A picture in an old check-in still opens after 21 newer ones.
+    const old = await upload('arjun');
+    await inA(async (tx) => {
+      const base = { organizationId: org.A.id, goalId: a.id, values: [], progress: 10, confidence: 'on_track' };
+      await tx.goalCheckin.create({ data: { ...base, on: new Date('2026-01-02'), createdAt: new Date('2026-01-02'), note: `<p>${img(a.id, old)}</p>` } });
+      await tx.goalCheckin.createMany({ data: Array.from({ length: 21 }, (_, i) => ({ ...base, on: new Date(Date.UTC(2026, 1, i + 1)), note: 'later' })) });
+    });
+    expect((await api('arjun', 'get', `/goals/${a.id}/files/${old}`).expect(200)).body).toEqual(PNG);
+    await api('priya', 'get', `/goals/${a.id}/files/${old}`).expect(200);
+    await api('sita', 'get', `/goals/${a.id}/files/${old}`).expect(404);
+    await api('arjun', 'get', `/goals/${g.id}/files/${old}`).expect(404);
   });
 
   it('two companies stay apart', async () => {

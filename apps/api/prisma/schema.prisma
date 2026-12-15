@@ -11337,7 +11337,7 @@ model Goal {
   parentGoalId      String?   @map("parent_goal_id") @db.Uuid
   kind              String    @db.VarChar(4)
   title             String    @db.VarChar(200)
-  description       String?   @db.VarChar(1000)
+  description       String?   @db.Text
   weight            Decimal   @default(0) @db.Decimal(5, 2)
   status            String    @default("draft") @db.VarChar(10)
   progress          Decimal   @default(0) @db.Decimal(5, 2)
@@ -11359,7 +11359,7 @@ model GoalTemplate {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid
   title          String   @db.VarChar(200)
-  description    String?  @db.VarChar(1000)
+  description    String?  @db.Text
   kind           String   @db.VarChar(4)
   keyResults     String[] @default([]) @map("key_results")
   departmentId   String?  @map("department_id") @db.Uuid
@@ -11411,7 +11411,7 @@ model GoalCheckin {
   values         Json
   progress       Decimal  @db.Decimal(5, 2)
   confidence     String   @db.VarChar(10)
-  note           String?  @db.VarChar(1000)
+  note           String?  @db.Text
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("goal_checkins")
@@ -11440,7 +11440,7 @@ model FeedbackItem {
   fromEmployeeId String    @map("from_employee_id") @db.Uuid
   toEmployeeId   String    @map("to_employee_id") @db.Uuid
   kind           String    @db.VarChar(10)
-  text           String    @db.VarChar(2000)
+  text           String    @db.Text
   visibility     String    @default("private") @db.VarChar(14)
   goalId         String?   @map("goal_id") @db.Uuid
   requestId      String?   @map("request_id") @db.Uuid
@@ -11460,7 +11460,7 @@ model OneOnOne {
   managerEmployeeId String    @map("manager_employee_id") @db.Uuid
   on                DateTime  @db.Date
   status            String    @default("planned") @db.VarChar(10)
-  sharedNotes       String?   @map("shared_notes") @db.VarChar(10000)
+  sharedNotes       String?   @map("shared_notes") @db.Text
   remindedOn        DateTime? @map("reminded_on") @db.Date
   /// PRF-11: 7, 14 or 30 days; null = one-off.
   cadenceDays       Int?      @map("cadence_days") @db.SmallInt
@@ -11504,7 +11504,7 @@ model OneOnOnePrivateNote {
   organizationId String   @map("organization_id") @db.Uuid
   oneOnOneId     String   @map("one_on_one_id") @db.Uuid
   authorUserId   String   @map("author_user_id") @db.Uuid
-  text           String   @db.VarChar(10000)
+  text           String   @db.Text
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([oneOnOneId, authorUserId])
@@ -11596,7 +11596,7 @@ model Review {
   nominationsSentAt    DateTime? @map("nominations_sent_at") @db.Timestamptz(3)
   releasedAt           DateTime? @map("released_at") @db.Timestamptz(3)
   acknowledgedAt       DateTime? @map("acknowledged_at") @db.Timestamptz(3)
-  acknowledgeComment   String?   @map("acknowledge_comment") @db.VarChar(2000)
+  acknowledgeComment   String?   @map("acknowledge_comment") @db.Text
   disagreement         Boolean   @default(false)
   reopenedReason       String?   @map("reopened_reason") @db.VarChar(500)
   calibrationSessionId String?   @map("calibration_session_id") @db.Uuid
@@ -11622,7 +11622,7 @@ model ReviewEntry {
   relationship     String    @db.VarChar(8)
   answers          Json      @default("{}")
   overallRating    Decimal?  @map("overall_rating") @db.Decimal(4, 1)
-  comment          String?   @db.VarChar(5000)
+  comment          String?   @db.Text
   status           String    @default("draft") @db.VarChar(10)
   submittedAt      DateTime? @map("submitted_at") @db.Timestamptz(3)
   anonymous        Boolean   @default(false)
@@ -11656,9 +11656,9 @@ model ReviewDisagreement {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String    @map("organization_id") @db.Uuid
   reviewId       String    @map("review_id") @db.Uuid
-  text           String    @db.VarChar(2000)
+  text           String    @db.Text
   status         String    @default("open") @db.VarChar(12)
-  hrNote         String?   @map("hr_note") @db.VarChar(2000)
+  hrNote         String?   @map("hr_note") @db.Text
   decidedBy      String?   @map("decided_by") @db.Uuid
   decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -12741,15 +12741,15 @@ model Pip {
   employmentId      String    @map("employment_id") @db.Uuid
   managerEmployeeId String    @map("manager_employee_id") @db.Uuid
   reason            String    @db.VarChar(2000)
-  expectations      String    @db.VarChar(4000)
-  support           String    @db.VarChar(2000)
+  expectations      String    @db.Text
+  support           String    @db.Text
   startsOn          DateTime  @map("starts_on") @db.Date
   endsOn            DateTime  @map("ends_on") @db.Date
   checkinEveryDays  Int       @map("checkin_every_days")
   status            String    @default("proposed") @db.VarChar(12)
   wfRequestId       String?   @map("wf_request_id") @db.Uuid
   acknowledgedAt    DateTime? @map("acknowledged_at") @db.Timestamptz(3)
-  employeeComment   String?   @map("employee_comment") @db.VarChar(2000)
+  employeeComment   String?   @map("employee_comment") @db.Text
   employeeToldOn    DateTime? @map("employee_told_on") @db.Date
   extendedFrom      DateTime? @map("extended_from") @db.Date
   extendReason      String?   @map("extend_reason") @db.VarChar(1000)
