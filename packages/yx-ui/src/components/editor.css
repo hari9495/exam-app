@@ -119,7 +119,7 @@
 .yx-align-left { text-align: left; }
 .yx-align-center { text-align: center; }
 .yx-align-right { text-align: right; }
-.yx-font-noto { font-family: "Noto Sans", var(--yx-font-sans); }
+.yx-font-noto { font-family: "Noto Sans", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Bengali", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", var(--yx-font-sans); }
 .yx-font-serif { font-family: Cambria, "Times New Roman", Times, serif; }
 .yx-font-mono { font-family: var(--yx-font-mono); }
 .yx-font-arial { font-family: Arial, Helvetica, sans-serif; }

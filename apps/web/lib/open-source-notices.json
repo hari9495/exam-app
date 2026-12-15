@@ -42,6 +42,54 @@
   "url": "https://fontsource.org/fonts/noto-sans"
  },
  {
+  "name": "@fontsource/noto-sans-bengali",
+  "version": "5.3.1",
+  "licence": "OFL-1.1",
+  "url": "https://fontsource.org/fonts/noto-sans-bengali"
+ },
+ {
+  "name": "@fontsource/noto-sans-gujarati",
+  "version": "5.3.1",
+  "licence": "OFL-1.1",
+  "url": "https://fontsource.org/fonts/noto-sans-gujarati"
+ },
+ {
+  "name": "@fontsource/noto-sans-gurmukhi",
+  "version": "5.3.1",
+  "licence": "OFL-1.1",
+  "url": "https://fontsource.org/fonts/noto-sans-gurmukhi"
+ },
+ {
+  "name": "@fontsource/noto-sans-kannada",
+  "version": "5.3.1",
+  "licence": "OFL-1.1",
+  "url": "https://fontsource.org/fonts/noto-sans-kannada"
+ },
+ {
+  "name": "@fontsource/noto-sans-malayalam",
+  "version": "5.3.1",
+  "licence": "OFL-1.1",
+  "url": "https://fontsource.org/fonts/noto-sans-malayalam"
+ },
+ {
+  "name": "@fontsource/noto-sans-oriya",
+  "version": "5.3.1",
+  "licence": "OFL-1.1",
+  "url": "https://fontsource.org/fonts/noto-sans-oriya"
+ },
+ {
+  "name": "@fontsource/noto-sans-tamil",
+  "version": "5.3.1",
+  "licence": "OFL-1.1",
+  "url": "https://fontsource.org/fonts/noto-sans-tamil"
+ },
+ {
+  "name": "@fontsource/noto-sans-telugu",
+  "version": "5.3.1",
+  "licence": "OFL-1.1",
+  "url": "https://fontsource.org/fonts/noto-sans-telugu"
+ },
+ {
   "name": "@googleapis/gmail",
   "version": "22.0.0",
   "licence": "Apache-2.0",

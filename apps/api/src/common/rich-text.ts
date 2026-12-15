@@ -39,7 +39,7 @@ const cell = (attribs: sanitizeHtml.Attributes): sanitizeHtml.Attributes => {
 
 const ALLOW: sanitizeHtml.IOptions = {
   allowedTags: [
-    'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'a', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre', 'h3', 'h4', 'hr',
+    'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'a', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre', 'h2', 'h3', 'h4', 'hr',
     'span', 'img', 'table', 'colgroup', 'col', 'thead', 'tbody', 'tr', 'th', 'td',
   ],
   allowedAttributes: {
@@ -51,6 +51,7 @@ const ALLOW: sanitizeHtml.IOptions = {
   },
   allowedClasses: {
     p: [...ALIGN_CLASSES],
+    h2: [...ALIGN_CLASSES],
     h3: [...ALIGN_CLASSES],
     h4: [...ALIGN_CLASSES],
     span: [...FONT_CLASSES, 'yx-mention'],
@@ -110,7 +111,7 @@ function tableText(inner: string): string {
       r
         .split(/<t[hd]\b[^>]*>/i)
         .slice(1)
-        .map((c) => sanitizeHtml(c.replace(/<br\s*\/?>|<\/(p|li|h3|h4)>/gi, ' '), TEXT_ONLY).replace(/\s+/g, ' ').trim())
+        .map((c) => sanitizeHtml(c.replace(/<br\s*\/?>|<\/(p|li|h2|h3|h4)>/gi, ' '), TEXT_ONLY).replace(/\s+/g, ' ').trim())
         .join(' | '),
     )
     .join('<br>');
@@ -128,7 +129,7 @@ export function htmlToText(html: string): string {
   s = s
     .replace(/<a\b[^>]*data-type="file"[^>]*>[\s\S]*?<\/a>/gi, (tag) => `[File: ${attr(tag, 'data-name')}]`)
     .replace(/<img\b[^>]*data-file-id="[^"]*"[^>]*>/gi, (tag) => (attr(tag, 'alt') ? `[Image: ${attr(tag, 'alt')}]` : '[Image]'));
-  const withBreaks = s.replace(/<br\s*\/?>|<\/(p|li|h3|h4|blockquote|pre)>/gi, '$&\n');
+  const withBreaks = s.replace(/<br\s*\/?>|<\/(p|li|h2|h3|h4|blockquote|pre)>/gi, '$&\n');
   return sanitizeHtml(withBreaks, TEXT_ONLY)
     .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (e) => ENTITIES[e])
     .replace(/\n{3,}/g, '\n\n')

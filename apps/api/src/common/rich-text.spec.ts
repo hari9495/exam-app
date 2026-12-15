@@ -96,7 +96,7 @@ describe('rich text editor forms', () => {
 
   it('drops style injection and other tags', () => {
     expect(cleanHtml('<style>p{background:url(https://t.test)}</style><p>a</p><link rel="stylesheet" href="https://t.test/x.css"><meta http-equiv="refresh" content="0;url=https://t.test">')).toBe('<p>a</p>');
-    expect(cleanHtml('<h2 class="yx-align-center">t</h2><form action="https://t.test"><input name="p"></form>')).toBe('t');
+    expect(cleanHtml('<h1>big</h1><form action="https://t.test"><input name="p"></form>')).toBe('big');
   });
 
   it('writes tables, mentions, images and chips as plain text for exports, search, SMS and email', () => {
@@ -107,6 +107,12 @@ describe('rich text editor forms', () => {
     );
     expect(htmlToText(html)).toBe('See @Divya Rao\nItem | Owner\nFish & chips two | Ravi\n[Image: Plan] [File: Offer & terms.pdf]');
     expect(htmlToText('<table><tbody><tr><td><table><tbody><tr><td>a</td><td>b</td></tr></tbody></table></td><td>c</td></tr></tbody></table>')).toBe('a | b | c');
+  });
+
+  it("keeps the editor's Heading 2, aligned or not, and writes it as its own line", () => {
+    expect(cleanHtml('<h2 class="yx-align-center" style="color:red" onclick="x">Terms</h2><h2>Pay</h2>')).toBe('<h2 class="yx-align-center">Terms</h2><h2>Pay</h2>');
+    expect(cleanHtml('<h2 class="yx-font-serif">x</h2>')).toBe('<h2>x</h2>');
+    expect(htmlToText('<h2>Terms</h2><p>One</p><table><tbody><tr><td><h2>A</h2><p>b</p></td></tr></tbody></table>')).toBe('Terms\nOne\nA b');
   });
 
   it('lists mentioned people and files, and drops the ones out of scope', () => {
