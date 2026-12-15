@@ -330,9 +330,21 @@ describe('Payroll batch 5b', () => {
     await api('payAdmin', 'post', `/payroll/compensation-changes/${ch.changeId}/letter`).send({ signatory: 'Asha Rao', confirmation: { phrase: 'ISSUE', impact: [] } }).expect(400);
     await stepUp('payAdmin');
     await api('payAdmin', 'post', `/payroll/compensation-changes/${ch.changeId}/letter`).send({ signatory: 'Asha Rao' }).expect(400);
-    const letter = (await api('payAdmin', 'post', `/payroll/compensation-changes/${ch.changeId}/letter`).send({ signatory: 'Asha Rao', confirmation: { phrase: 'ISSUE RL', impact: [] } }).expect(201)).body;
-    expect(letter.referenceNo).toMatch(/RL/);
+    // Answer 3305 (7): approved changes still without their letter, issued many at once; the count is in the phrase.
+    const due = (await api('payAdmin', 'get', '/payroll/compensation-changes/letters-due').expect(200)).body as { changeId: string; employeeId: string; newAnnualCtc: string }[];
+    expect(due).toEqual(expect.arrayContaining([expect.objectContaining({ changeId: ch.changeId, employeeId: ids.empEmp, newAnnualCtc: '726000.00' })]));
+    await api('emp', 'get', '/payroll/compensation-changes/letters-due').expect(403);
+    expect(((await api('payAdminB', 'get', '/payroll/compensation-changes/letters-due').expect(200)).body as { changeId: string }[]).some((x) => x.changeId === ch.changeId)).toBe(false);
+    const gone = randomUUID();
+    const bulk = { signatory: 'Asha Rao', changeIds: [ch.changeId, gone] };
+    await api('payAdmin', 'post', '/payroll/compensation-changes/letters').send({ ...bulk, confirmation: { phrase: 'ISSUE RL', impact: [] } }).expect(400);
+    await api('payAdmin', 'post', '/payroll/compensation-changes/letters').send({ ...bulk, changeIds: [], confirmation: { phrase: 'ISSUE 0 RL', impact: [] } }).expect(400);
+    await api('emp', 'post', '/payroll/compensation-changes/letters').send({ ...bulk, confirmation: { phrase: 'ISSUE 2 RL', impact: [] } }).expect(403);
+    expect((await api('payAdmin', 'post', '/payroll/compensation-changes/letters').send({ ...bulk, confirmation: { phrase: 'ISSUE 2 RL', impact: [] } }).expect(200)).body).toEqual({ issued: 1, failed: [{ changeId: gone, message: 'Not found' }] });
+    expect(((await api('payAdmin', 'get', '/payroll/compensation-changes/letters-due').expect(200)).body as { changeId: string }[]).some((x) => x.changeId === ch.changeId)).toBe(false);
+    // Once: the single letter and a second bulk both refuse it now.
     await api('payAdmin', 'post', `/payroll/compensation-changes/${ch.changeId}/letter`).send({ signatory: 'Asha Rao', confirmation: { phrase: 'ISSUE RL', impact: [] } }).expect(409);
+    expect((await api('payAdmin', 'post', '/payroll/compensation-changes/letters').send({ signatory: 'Asha Rao', changeIds: [ch.changeId], confirmation: { phrase: 'ISSUE 1 RL', impact: [] } }).expect(200)).body.failed[0].message).toMatch(/already has its letter/);
   });
 
   it('compensation history (PAY-12): the approved salary with who asked and approved; self and payroll read it, others cannot; audited', async () => {

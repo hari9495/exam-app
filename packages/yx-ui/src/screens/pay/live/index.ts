@@ -37,7 +37,7 @@ export { PaymentModesPanel, type LivePayments, type LiveRunPayments, type LivePa
 export { PayrollSetupScreen } from '../comp-setup';
 export type { LivePayrollSetup, SetupStep, SetupLink, GroupInput, GoLiveReadiness, ReadinessItem, ParallelRunView } from '../setup-live';
 export { CompensationScreen, TemplateBuilderScreen, ComponentLibraryScreen, PayslipLayoutScreen } from '../comp-setup';
-export { type LiveCompensation, type LiveTemplates, type LiveComponentLibrary, type LivePayslipLayout, type SplitSuggestion, type CompensationHistoryItem, type SplitFreshness } from '../comp-setup-live';
+export { type LiveCompensation, type LiveTemplates, type LiveComponentLibrary, type LivePayslipLayout, type SplitSuggestion, type CompensationHistoryItem, type SplitFreshness, type LetterDue } from '../comp-setup-live';
 export { ArrearsBaseScreen, ActuarialScreen, BonusComputationScreen } from '../offcycle';
 export type { LiveArrears, LiveActuarial, LiveArrearsChanges, RuleProposal, ArrearsJobRow } from '../offcycle-live';
 // PAY-25 payroll reports (design with `live`).

@@ -367,6 +367,15 @@ export class LetterDto {
   confirmation!: ConfirmationDto;
 }
 
+/** Answer 3305 (7): revision letters for these approved changes at once ("ISSUE 12 RL"). */
+export class BulkLetterDto extends LetterDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @IsUUID('all', { each: true })
+  changeIds!: string[];
+}
+
 export class AsOnDto {
   @IsOptional()
   @IsDateString(DATE)

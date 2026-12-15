@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
@@ -533,19 +533,63 @@ export class PayStructuresService {
   letter(ctx: TenantContext, user: ScopeUser, changeId: string, dto: LetterDto) {
     return this.run(ctx, user, async (tx, c, v) => {
       if (dto.confirmation.phrase !== 'ISSUE RL') throw new BadRequestException('Type ISSUE RL to confirm.');
-      await payScope(tx, await entitiesFor(tx, c, v, 'payroll.document.issue'));
-      const pkg = await tx.compensationPackage.findFirst({ where: { organizationId: c.organizationId, changeId } });
-      if (!pkg) throw new NotFoundException('Not found');
-      if (pkg.letterDocumentId) throw new ConflictException('This change already has its letter; correct it from the documents list.');
-      const ch = await tx.employeeChange.findFirstOrThrow({ where: { organizationId: c.organizationId, id: changeId } });
-      if (!['scheduled', 'effective'].includes(ch.status)) throw new ConflictException('The letter is issued once the change is approved.');
-      const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: c.organizationId, id: pkg.employeeId }, select: { userId: true, givenName: true, familyName: true, preferredName: true } });
-      if (emp.userId === v.userId) throw new ForbiddenException('Someone else must issue your own pay documents.');
-      const fields = { employeeName: [emp.preferredName ?? emp.givenName, emp.familyName].filter(Boolean).join(' '), effectiveFrom: dateOf(ch.effectiveDate), newAnnualCtc: pkg.annualCtc.toFixed(2), signatory: dto.signatory };
-      const d = await this.documents.issueIn(tx, c, { employeeId: pkg.employeeId, legalEntityId: pkg.legalEntityId, kind: 'revision_letter', month: null, fields, supersedes: null, by: v.userId!, confirmation: dto.confirmation });
-      await tx.compensationPackage.update({ where: { id: pkg.id }, data: { letterDocumentId: d.id } });
-      return { documentId: d.id, referenceNo: d.referenceNo, status: d.status };
+      return this.issueLetter(tx, c, v, changeId, dto);
     });
+  }
+
+  /** Answer 3305 (7): approved pay changes with no revision letter yet, in the entities one may issue in (never one's own). */
+  lettersDue(ctx: TenantContext, user: ScopeUser) {
+    return this.run(ctx, user, async (tx, c, v) => {
+      const org = c.organizationId;
+      await payScope(tx, await entitiesFor(tx, c, v, 'payroll.document.issue'));
+      const pkgs = await tx.compensationPackage.findMany({ where: { organizationId: org, letterDocumentId: null }, select: { changeId: true, employeeId: true, annualCtc: true }, take: 2000 });
+      const changes = await tx.employeeChange.findMany({ where: { organizationId: org, id: { in: pkgs.map((p) => p.changeId) }, status: { in: ['scheduled', 'effective'] } }, select: { id: true, effectiveDate: true } });
+      const emps = await tx.employee.findMany({ where: { organizationId: org, id: { in: pkgs.map((p) => p.employeeId) } }, select: { id: true, userId: true, givenName: true, familyName: true, preferredName: true, employeeCode: true } });
+      return pkgs
+        .flatMap((p) => {
+          const ch = changes.find((x) => x.id === p.changeId);
+          const e = emps.find((x) => x.id === p.employeeId);
+          if (!ch || !e || (v.userId && e.userId === v.userId)) return [];
+          return [{ changeId: ch.id, employeeId: e.id, name: [e.preferredName ?? e.givenName, e.familyName].filter(Boolean).join(' '), code: e.employeeCode, effectiveFrom: dateOf(ch.effectiveDate), newAnnualCtc: p.annualCtc.toFixed(2) }];
+        })
+        .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom) || a.name.localeCompare(b.name))
+        .slice(0, 500);
+    });
+  }
+
+  /**
+   * Answer 3305 (7): revision letters for many approved changes at once, one transaction each like the bulk letters;
+   * the typed phrase carries the count ("ISSUE 12 RL"). Each failure is reported; the others stand.
+   */
+  async lettersBulk(ctx: TenantContext, user: ScopeUser, dto: LetterDto & { changeIds: string[] }) {
+    const ids = [...new Set(dto.changeIds)];
+    const phrase = `ISSUE ${ids.length} RL`;
+    if (dto.confirmation.phrase !== phrase) throw new BadRequestException(`Type ${phrase} to confirm.`);
+    const out = { issued: 0, failed: [] as { changeId: string; message: string }[] };
+    for (const id of ids) {
+      try {
+        await this.run(ctx, user, (tx, c, v) => this.issueLetter(tx, c, v, id, dto));
+        out.issued++;
+      } catch (e) {
+        out.failed.push({ changeId: id, message: e instanceof HttpException ? e.message : 'The letter could not be made.' });
+      }
+    }
+    return out;
+  }
+
+  private async issueLetter(tx: Tx, c: CompanyContext, v: Viewer, changeId: string, dto: LetterDto) {
+    await payScope(tx, await entitiesFor(tx, c, v, 'payroll.document.issue'));
+    const pkg = await tx.compensationPackage.findFirst({ where: { organizationId: c.organizationId, changeId } });
+    if (!pkg) throw new NotFoundException('Not found');
+    if (pkg.letterDocumentId) throw new ConflictException('This change already has its letter; correct it from the documents list.');
+    const ch = await tx.employeeChange.findFirstOrThrow({ where: { organizationId: c.organizationId, id: changeId } });
+    if (!['scheduled', 'effective'].includes(ch.status)) throw new ConflictException('The letter is issued once the change is approved.');
+    const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: c.organizationId, id: pkg.employeeId }, select: { userId: true, givenName: true, familyName: true, preferredName: true } });
+    if (emp.userId === v.userId) throw new ForbiddenException('Someone else must issue your own pay documents.');
+    const fields = { employeeName: [emp.preferredName ?? emp.givenName, emp.familyName].filter(Boolean).join(' '), effectiveFrom: dateOf(ch.effectiveDate), newAnnualCtc: pkg.annualCtc.toFixed(2), signatory: dto.signatory };
+    const d = await this.documents.issueIn(tx, c, { employeeId: pkg.employeeId, legalEntityId: pkg.legalEntityId, kind: 'revision_letter', month: null, fields, supersedes: null, by: v.userId!, confirmation: dto.confirmation });
+    await tx.compensationPackage.update({ where: { id: pkg.id }, data: { letterDocumentId: d.id } });
+    return { documentId: d.id, referenceNo: d.referenceNo, status: d.status };
   }
 
   // ------------------------------------------------------------------------------------------ statutory profile (PAY-2.10)
