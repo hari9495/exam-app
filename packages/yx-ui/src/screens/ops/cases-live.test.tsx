@@ -30,17 +30,22 @@ describe('HLP-07 My cases (live)', () => {
     ...over,
   });
   it('questions from my team: answer pressed empty says why; then sends, or sends and marks solved, with a toast', async () => {
-    const a = asked({ openId: 'q1', detail: { id: 'q1', number: 'IT-12', subject: 'Laptop home?', done: false, messages: [{ id: 'm1', fromMe: false, text: 'For the weekend.', at: '2026-09-28T04:30:00Z' }] } });
+    const a = asked({ openId: 'q1', detail: { id: 'q1', number: 'IT-12', subject: 'Laptop home?', done: false, messages: [{ id: 'm1', fromMe: false, text: 'For the weekend.', html: '<p>For the <strong>weekend</strong>.</p>', at: '2026-09-28T04:30:00Z' }] } });
     show(<MyCasesScreen live={liveMyCases({ asked: a })} />);
     expect(screen.getByText('Questions from your team (1 open)')).toBeInTheDocument();
     const d = screen.getByRole('dialog');
-    expect(within(d).getByText('For the weekend.')).toBeInTheDocument();
+    expect(within(d).getByText('weekend', { selector: 'strong' })).toBeInTheDocument(); // the question shows as formatted
     await ue.click(within(d).getByRole('button', { name: 'Answer and mark solved' }));
     expect(await within(d).findByText('Write your answer first.')).toBeInTheDocument();
     expect(a.onAnswer).not.toHaveBeenCalled();
-    await ue.type(within(d).getByRole('textbox', { name: /Your answer/ }), 'Yes, lock it in the boot.');
+    const answer = within(d).getByRole('textbox', { name: /Your answer/ });
+    await typeRich(answer, 'x'.repeat(20001));
     await ue.click(within(d).getByRole('button', { name: 'Answer and mark solved' }));
-    expect(a.onAnswer).toHaveBeenCalledWith('q1', 'Yes, lock it in the boot.', true);
+    expect(await within(d).findByText('Keep your answer within 20,000 characters (now 20,001).')).toBeInTheDocument();
+    expect(a.onAnswer).not.toHaveBeenCalled();
+    await typeRich(answer, 'Yes, lock it in the <strong>boot</strong>.');
+    await ue.click(within(d).getByRole('button', { name: 'Answer and mark solved' }));
+    expect(a.onAnswer).toHaveBeenCalledWith('q1', '<p>Yes, lock it in the <strong>boot</strong>.</p>', true);
     expect((await screen.findAllByText('Answer sent and marked solved.')).length).toBeGreaterThan(0);
     expect(a.onOpen).toHaveBeenCalledWith(null);
   });

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
@@ -18,6 +18,12 @@ import { ACCOUNT, ACCOUNT_ROWS, BANNERS, BOUNCES, CS_DESK, INBOUND, MAILBOXES, M
 
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
 const ok = () => vi.fn().mockResolvedValue(undefined);
+
+// Answer 3328: these boxes are the rich text editor (jsdom cannot type into it); set its content directly.
+const setRich = async (el: HTMLElement, html: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
 
 describe('Service Desk helpers', () => {
   it('fills saved-reply variables and never lets a name become markup', () => {
@@ -383,9 +389,15 @@ describe('batch 3 (SD-1.18 … SD-1.23, SD-1.28)', () => {
     render(<HelpDrawer open onOpenChange={() => {}} desks={[RAISE_DESKS[0]]} tickets={MY_ROWS} banners={[]} onMeToo={ok()} onRaise={onRaise} ticketHref={(id) => `/yx/desk/help/${id}`} />);
     expect(screen.getByRole('link', { name: 'VPN keeps disconnecting from home' })).toHaveAttribute('href', '/yx/desk/help/t1');
     await ue.type(screen.getByRole('textbox', { name: /Subject/ }), 'Payslip page is blank');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Since this morning');
+    const details = screen.getByRole('textbox', { name: /Details/ });
+    // Over 20,000 characters of words is refused before anything is sent; formatting goes as HTML.
+    await setRich(details, `<p>${'a'.repeat(20001)}</p>`);
     await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
-    await waitFor(() => expect(onRaise).toHaveBeenCalledWith(expect.objectContaining({ deskId: 'd-it', subject: 'Payslip page is blank' })));
+    expect((await screen.findAllByText('Keep the details within 20,000 characters (now 20,001).')).length).toBeGreaterThan(0);
+    expect(onRaise).not.toHaveBeenCalled();
+    await setRich(details, '<p>Since <strong>this morning</strong></p>');
+    await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
+    await waitFor(() => expect(onRaise).toHaveBeenCalledWith(expect.objectContaining({ deskId: 'd-it', subject: 'Payslip page is blank', description: '<p>Since <strong>this morning</strong></p>' })));
     expect((await screen.findAllByText(/Your ticket number is IT-1010/))[0]).toBeInTheDocument();
   });
 
@@ -396,7 +408,7 @@ describe('batch 3 (SD-1.18 … SD-1.23, SD-1.28)', () => {
     await ue.click(screen.getByRole('combobox', { name: /Office/ }));
     await ue.click(await screen.findByRole('option', { name: 'Bengaluru' }));
     await ue.type(screen.getByRole('textbox', { name: /Subject/ }), 'Printer jam');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Floor 2');
+    await setRich(screen.getByRole('textbox', { name: /Details/ }), '<p>Floor 2</p>');
     await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
     await waitFor(() => expect(onRaise).toHaveBeenCalledWith(expect.objectContaining({ fields: { office: 'blr' } })));
     await ue.click(screen.getByRole('combobox', { name: /Kind of ticket/ }));

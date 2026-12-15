@@ -613,8 +613,10 @@ describe('Service Desk 3b-2 batch 1: catalogue, approvals, automation', () => {
       expect(desks.find((d) => d.id === ids.it)!.categories.find((c) => c.id === cat)!.answeredBy).toBe('manager');
       const send = app.get(EmailService).send as jest.Mock;
       send.mockClear();
-      const t = (await api('emp', 'post', '/desk/my/tickets').send({ deskId: ids.it, categoryId: cat, subject: `Can I take my laptop home? ${run}`, description: 'For the weekend.' }).expect(201)).body;
+      const t = (await api('emp', 'post', '/desk/my/tickets').send({ deskId: ids.it, categoryId: cat, subject: `Can I take my laptop home? ${run}`, description: '<p>For the <strong>weekend</strong>, said <span data-type="mention" data-id="x" data-label="Mgr">@Mgr</span>.</p><img src="/api/v1/x"><script>alert(1)</script>' }).expect(201)).body;
       expect(t.answeredBy).toBe('manager');
+      // Answer 3328: formatted details; the limit counts the words; a plain-text client is still escaped.
+      await api('emp', 'post', '/desk/my/tickets').send({ deskId: ids.it, categoryId: cat, subject: 'Too long', description: `<p>${'a'.repeat(20001)}</p>` }).expect(400);
       // Answer 2596: the manager gets an email with no details (no number, subject or name), only to the manager.
       const toMgr = () => send.mock.calls.map((c) => c[0] as { to: string; subject: string; html: string }).filter((m) => m.to === `mgr@esm-${run}.test`);
       for (let i = 0; i < 50 && !toMgr().length; i++) await new Promise((r) => setTimeout(r, 100));
@@ -630,13 +632,18 @@ describe('Service Desk 3b-2 batch 1: catalogue, approvals, automation', () => {
         await api(who, 'get', `/desk/my/asked/${t.id}`).expect(404);
         await api(who, 'post', `/desk/my/asked/${t.id}/answer`).send({ text: 'Yes' }).expect(404);
       }
-      expect((await api('mgr', 'get', `/desk/my/asked/${t.id}`).expect(200)).body).toMatchObject({ number: t.number, done: false, messages: [{ fromMe: false, text: expect.stringContaining('For the weekend') }] });
+      expect((await api('mgr', 'get', `/desk/my/asked/${t.id}`).expect(200)).body).toMatchObject({ number: t.number, done: false, messages: [{ fromMe: false, text: expect.stringContaining('For the weekend, said @Mgr.'), html: expect.stringContaining('For the <strong>weekend</strong>, said @Mgr.') }] });
+      expect(JSON.stringify((await api('mgr', 'get', `/desk/my/asked/${t.id}`).expect(200)).body)).not.toMatch(/data-type=\\"mention|<img|script/);
+      await api('mgr', 'post', `/desk/my/asked/${t.id}/answer`).send({ text: '<p><strong> </strong></p>' }).expect(400);
       await api('mgr', 'post', `/desk/my/asked/${t.id}/answer`).send({ text: '' }).expect(400);
-      await api('mgr', 'post', `/desk/my/asked/${t.id}/answer`).send({ text: 'Yes, keep it locked in the boot.', solve: true }).expect(200);
+      await api('mgr', 'post', `/desk/my/asked/${t.id}/answer`).send({ text: '<p>Yes, keep it <strong>locked in the boot</strong>. a < b</p>', solve: true }).expect(200);
+      expect((await api('mgr', 'get', `/desk/my/asked/${t.id}`).expect(200)).body.messages[1]).toMatchObject({ fromMe: true, html: '<p>Yes, keep it <strong>locked in the boot</strong>. a &lt; b</p>' });
       const after = await system((tx) => tx.sdTicket.findFirstOrThrow({ where: { id: t.id } }));
       expect(after.systemState).toBe('solved');
       expect(after.firstResponseAt).not.toBeNull();
       await api('mgr', 'post', `/desk/my/asked/${t.id}/answer`).send({ text: 'Again' }).expect(409);
+      const plain = (await api('emp', 'post', '/desk/my/tickets').send({ deskId: ids.it, categoryId: cat, subject: `Plain ${run}`, description: 'Line one\n\nIs 2 < 3? & more' }).expect(201)).body;
+      expect((await api('mgr', 'get', `/desk/my/asked/${plain.id}`).expect(200)).body.messages[0].html).toBe('<p>Line one</p><p>Is 2 &lt; 3? &amp; more</p>');
       // The person sees the manager's answer as a reply.
       expect(JSON.stringify((await api('emp', 'get', `/desk/my/tickets/${t.id}`).expect(200)).body)).toContain('locked in the boot');
       expect(await system((tx) => tx.auditLog.count({ where: { entityId: t.id, action: { in: ['desk.ticket.routed_to_manager', 'desk.ticket.manager_answered'] } } }))).toBe(2);

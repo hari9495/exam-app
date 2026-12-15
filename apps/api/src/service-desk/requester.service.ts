@@ -15,6 +15,13 @@ import { fieldsFor, raiseFieldsOf, shownFields } from './ticket-fields';
 import { checkPlace } from './facilities.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { escapeHtml } from '../notifications/notification-email-render';
+import { formatOnly } from '../common/rich-text-scope';
+
+/** Answer 3328: the YukthiX boxes send formatted text (formatting only: a mention becomes words, pictures go); other clients send plain text, kept escaped as before. Limits count the words. */
+const deskHtml = (value: string, label: string) => {
+  const f = formatOnly(value, { label, min: 1, max: 20_000 })!;
+  return /<[a-z][^>]*>/i.test(value) ? f.html! : textToHtml(value);
+};
 
 // The requester's side (M14 §6.1 implicit role, YX-SD-16): raise, follow, reply and add watchers. No permission key:
 // every route works only on the person's own records (requester, requested-for or watcher) and never returns internal
@@ -169,7 +176,7 @@ export class RequesterService {
         typeId: dto.typeId,
         categoryId: dto.categoryId,
         subject: dto.subject,
-        bodyHtml: textToHtml(dto.description),
+        bodyHtml: deskHtml(dto.description, 'the details'),
         impact: dto.impact,
         urgency: dto.urgency,
         requesterPersonId: personId,
@@ -282,8 +289,8 @@ export class RequesterService {
     const org = r.ctx.organizationId;
     return this.tx(r, async (tx) => {
       const t = await this.askedTicket(tx, r, id);
-      const messages = await tx.sdTicketMessage.findMany({ where: { organizationId: org, ticketId: t.id, kind: 'reply' }, orderBy: { createdAt: 'asc' }, select: { id: true, side: true, bodyText: true, createdAt: true } });
-      return { id: t.id, number: t.number, subject: t.subject, done: ['solved', 'closed'].includes(t.systemState), messages: messages.map((m) => ({ id: m.id, fromMe: m.side === 'agent', text: m.bodyText, at: m.createdAt })) };
+      const messages = await tx.sdTicketMessage.findMany({ where: { organizationId: org, ticketId: t.id, kind: 'reply' }, orderBy: { createdAt: 'asc' }, select: { id: true, side: true, bodyText: true, bodyHtml: true, createdAt: true } });
+      return { id: t.id, number: t.number, subject: t.subject, done: ['solved', 'closed'].includes(t.systemState), messages: messages.map((m) => ({ id: m.id, fromMe: m.side === 'agent', text: m.bodyText, html: m.bodyHtml, at: m.createdAt })) };
     });
   }
 
@@ -295,7 +302,7 @@ export class RequesterService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sd-answer:${id}`}))`;
       const t = await this.askedTicket(tx, r, id);
       if (['solved', 'closed'].includes(t.systemState)) throw new ConflictException('This question is already solved. The person can reply to reopen it.');
-      const bodyHtml = textToHtml(text);
+      const bodyHtml = deskHtml(text, 'your answer');
       await tx.sdTicketMessage.create({ data: { organizationId: org, deskId: t.deskId, ticketId: t.id, kind: 'reply', side: 'agent', authorUserId: r.userId, bodyHtml, bodyText: htmlToText(bodyHtml), channel: 'agent' } });
       let after = await tx.sdTicket.update({ where: { id: t.id }, data: { firstResponseAt: t.firstResponseAt ?? new Date(), version: { increment: 1 }, updatedAt: new Date() } });
       if (solve) {
