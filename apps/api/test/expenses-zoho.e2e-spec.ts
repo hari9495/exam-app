@@ -529,6 +529,10 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
       await fire();
       expect(sent).not.toHaveBeenCalled();
       expect(((await api('ravi', 'put', '/me/whatsapp').send({ optedIn: true }).expect(200)).body as Status).optedIn).toBe(true);
+      // Only ever the caller's own choice (no id in the route): Ravi's yes is not Sita's.
+      expect(((await api('sita', 'get', '/me/whatsapp').expect(200)).body as Status).optedIn).toBe(false);
+      await api('sita', 'put', '/me/whatsapp').send({ optedIn: false }).expect(200);
+      expect(((await api('ravi', 'get', '/me/whatsapp').expect(200)).body as Status).optedIn).toBe(true);
       await api('ravi', 'put', '/me/whatsapp').send({ optedIn: 'yes' }).expect(400);
       // Said yes but no verified mobile: nothing.
       await fire();
