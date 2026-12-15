@@ -13,7 +13,7 @@ import { day, designState, usePerf, usePerfRead, usePerfWrite, refused } from '.
 const CONCERN_HREF = '/yx/desk/help';
 
 type Item = FeedbackItem & { goal?: string | null };
-type List = { items: Item[]; defaultVisibility?: keyof typeof FEEDBACK_VISIBILITY; kinds?: string[] };
+type List = { items: Item[]; defaultVisibility?: keyof typeof FEEDBACK_VISIBILITY; kinds?: string[]; anonymousAllowed?: boolean };
 
 const row = (kinds?: string[]) => (x: Item): QuickFeedbackItem => ({
   id: x.id,
@@ -27,6 +27,7 @@ const row = (kinds?: string[]) => (x: Item): QuickFeedbackItem => ({
   canWithdraw: x.can.withdraw,
   canSeal: x.can.seal,
   sealed: x.sealed,
+  anonymous: x.anonymous,
 });
 
 export default function YxFeedbackPage() {
@@ -65,6 +66,7 @@ export default function YxFeedbackPage() {
         onRetry: () => void Promise.all([received.refetch(), given.refetch(), requests.refetch()]),
         defaultVisibility: FEEDBACK_VISIBILITY[received.data?.defaultVisibility ?? 'private'],
         kinds,
+        anonymous: received.data?.anonymousAllowed ?? false,
         onPeopleSearch: setSearch,
         onRecipient: setTo,
         team: reports.length > 0 ? (teamItems.data?.items ?? []).map(asRow) : null,

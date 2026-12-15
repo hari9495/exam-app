@@ -126,6 +126,29 @@ describe('PRF-08 Quick feedback, live', () => {
     await waitFor(() => expect(live.onGive).toHaveBeenCalledWith(expect.objectContaining({ kind: 'customer focus' })));
   });
 
+  it('3306 (2): with the company switch on, feedback can go anonymously; an anonymous item names no one and shows the week', async () => {
+    const live = feedback({ anonymous: true });
+    const anon = { ...RECEIVED[0]!, id: 'a1', from: '', anonymous: true, at: new Date('2026-12-14T00:00:00') };
+    render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[anon]} given={[]} requests={[{ ...REQUESTS[0]!, aboutId: 't2', question: 'How was the audit?' }]} live={live} />);
+    expect(screen.getByText('Anonymous colleague')).toBeInTheDocument();
+    expect(screen.getByText(/Week of 14 Dec 2026/)).toBeInTheDocument();
+    expect(screen.queryByText('Meera Iyer')).toBeNull();
+    // Negative: an answer to a request is never anonymous, so the switch is not offered there.
+    fireEvent.click(screen.getByRole('tab', { name: /Requests/ }));
+    fireEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Give feedback' }));
+    expect(within(screen.getByRole('dialog')).queryByRole('checkbox', { name: /anonymously/ })).toBeNull();
+  });
+  it('3306 (2): the anonymous switch says nobody is told now; without the company switch it is not offered', async () => {
+    const live = feedback({ anonymous: true });
+    const { unmount } = render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[]} given={[]} composerOpen live={live} />);
+    const drawer = screen.getByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('checkbox', { name: /anonymously/ }));
+    expect(within(drawer).getByText(/Nobody is notified now/)).toBeInTheDocument();
+    unmount();
+    render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[]} given={[]} composerOpen live={feedback()} />);
+    expect(within(screen.getByRole('dialog')).queryByRole('checkbox', { name: /anonymously/ })).toBeNull();
+  });
+
   it('sealed feedback shows as removed by HR; a manager sees the My team tab only with team data', () => {
     render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[{ ...RECEIVED[0]!, text: null, sealed: true }]} given={[]} live={feedback({ team: [] })} />);
     expect(screen.getByText('Removed by HR')).toBeInTheDocument();

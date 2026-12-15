@@ -466,6 +466,11 @@ export class FeedbackDto {
   @IsOptional()
   @IsUUID()
   requestId?: string | null;
+
+  /** 3306 (2): given anonymously, when the company allows it. */
+  @IsOptional()
+  @IsBoolean()
+  anonymous?: boolean;
 }
 
 export class FeedbackListDto {

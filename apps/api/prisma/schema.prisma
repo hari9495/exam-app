@@ -11573,6 +11573,8 @@ model FeedbackItem {
   sealedAt       DateTime? @map("sealed_at") @db.Timestamptz(3)
   sealedBy       String?   @map("sealed_by") @db.Uuid
   sealReason     String?   @map("seal_reason") @db.VarChar(500)
+  /// 3306 (2): the author is kept only for the audited reveal; no view shows it.
+  anonymous      Boolean   @default(false)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("feedback_items")

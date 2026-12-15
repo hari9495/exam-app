@@ -175,7 +175,9 @@ export interface GoalMap {
 export interface FeedbackItem {
   id: string;
   from: string;
-  fromEmployeeId: string;
+  /** 3306 (2): null on an anonymous item for anyone but its author. */
+  fromEmployeeId: string | null;
+  anonymous?: boolean;
   to: string;
   toEmployeeId: string;
   kind: string;
@@ -208,6 +210,7 @@ export interface FeedbackInput {
   visibility: 'private' | 'recipient_only' | 'with_hr';
   requestId?: string;
   goalId?: string | null;
+  anonymous?: boolean;
 }
 
 export interface OneOnOneSummary {
