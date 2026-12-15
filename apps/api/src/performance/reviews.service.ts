@@ -603,6 +603,9 @@ export class PerformanceReviewsService {
       const kudos = kudosForReview(await this.periodKudos(tx, c, r, cycle), r.hiddenKudos, lines(await settingFor(tx, c, 'engage.values', { legalEntityId: '' })), a.own);
       const canHideKudos = a.own && !v.actingForOther && r.status === 'open' && mgr?.status !== 'submitted';
       const open = r.status === 'open';
+      // 3306 (6): the released rating's calibration change, with its reason; the person sees it only when the company tells them.
+      const tellPerson = released && a.own && (await settingFor(tx, c, 'perf.calibration.tell_employee', { legalEntityId: r.legalEntityId })) === 'on';
+      const change = showManager && (tellPerson || (!a.own && !onlyOther)) ? await tx.calibrationChange.findFirst({ where: { organizationId: org, reviewId: id }, orderBy: { at: 'desc' } }) : null;
       return {
         id: r.id,
         cycle: { id: cycle.id, name: cycle.name, periodFrom: iso(cycle.periodFrom), periodTo: iso(cycle.periodTo), stages: cycle.stages as StageIn[] },
@@ -625,6 +628,7 @@ export class PerformanceReviewsService {
         // After calibration the released score is the calibrated one (YX-PERF-08); the manager's stays visible to them.
         finalScore: showManager ? (num(r.calibratedScore) ?? num(r.finalScore)) : null,
         managerScore: showManager && !a.own ? num(r.finalScore) : null,
+        calibration: change ? { fromScore: num(change.fromScore), toScore: num(change.toScore), fromBand: change.fromBand, toBand: change.toBand, reason: change.reason, at: change.at.toISOString() } : null,
         // The manager's proposed 9-box potential: never shown to the employee.
         proposedPotential: showManager && !a.own ? r.proposedPotential : null,
         band: showManager ? r.band : null,
@@ -869,10 +873,15 @@ export class PerformanceReviewsService {
       await tx.reviewCycle.update({ where: { id: cycleId }, data: { status: 'released', releasedAt: x.releasedAt ?? now, version: { increment: 1 } } });
       const notReady = await tx.review.count({ where: { organizationId: org, cycleId, status: 'open' } });
       await audit(tx, c, 'perf.cycle.released', 'review_cycle', cycleId, { released: ready.length, notReady });
-      const users = (await tx.employee.findMany({ where: { organizationId: org, id: { in: ready.map((r) => r.employeeId) } }, select: { userId: true } })).map((e) => e.userId);
-      return { released: ready.length, notReady, users };
+      // 3306 (6): people whose rating calibration changed are told so, when the company chose to (the reason is on the review).
+      const tellChanged = (await settingFor(tx, c, 'perf.calibration.tell_employee', { legalEntityId: '' })) === 'on';
+      const changed = new Set(tellChanged ? (await tx.calibrationChange.findMany({ where: { organizationId: org, reviewId: { in: ready.map((r) => r.id) } }, select: { reviewId: true } })).map((k) => k.reviewId) : []);
+      const people = await tx.employee.findMany({ where: { organizationId: org, id: { in: ready.map((r) => r.employeeId) } }, select: { id: true, userId: true } });
+      const changedEmp = new Set(ready.filter((r) => changed.has(r.id)).map((r) => r.employeeId));
+      return { released: ready.length, notReady, users: people.filter((e) => !changedEmp.has(e.id)).map((e) => e.userId), changedUsers: people.filter((e) => changedEmp.has(e.id)).map((e) => e.userId) };
     });
     void this.tell(ctx.organizationId!, out.users, 'perf.review.released', 'Your review is ready to read', '/yx/performance');
+    if (out.changedUsers.length) void this.tell(ctx.organizationId!, out.changedUsers, 'perf.review.released', 'Your review is ready to read: calibration changed your rating, and the review says why', '/yx/performance');
     return { released: out.released, notReady: out.notReady };
   }
 

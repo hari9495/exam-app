@@ -192,6 +192,14 @@ describe('PRF-05 workspace and PRF-06 acknowledgement', () => {
     await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send back' }));
     await waitFor(() => expect(skip).toHaveBeenCalledWith(false, 'Goal 2 needs evidence'));
   });
+  it('3306 (6): a rating changed in calibration shows the change and the reason; none shows without one', () => {
+    const { unmount } = show(<ReviewAcknowledgeScreen live={{ review: { ...RELEASED, calibration: { fromScore: 3.4, toScore: 3, fromBand: 'Exceeds', toBand: 'Meets', reason: 'Matched against the team distribution', at: '2026-12-01T10:00:00.000Z' } }, onAcknowledge: vi.fn(), onDisagree: vi.fn() }} />);
+    expect(screen.getByText('Changed in calibration')).toBeInTheDocument();
+    expect(screen.getByText(/from Exceeds to Meets\. Reason: Matched against the team distribution/)).toBeInTheDocument();
+    unmount();
+    show(<ReviewAcknowledgeScreen live={{ review: RELEASED, onAcknowledge: vi.fn(), onDisagree: vi.fn() }} />);
+    expect(screen.queryByText('Changed in calibration')).toBeNull();
+  });
   it('acknowledging with a disagreement needs 20 characters; both go in one call', async () => {
     const ack = vi.fn(async () => ({}));
     show(<ReviewAcknowledgeScreen defaultDisagree live={{ review: RELEASED, onAcknowledge: ack, onDisagree: vi.fn() }} />);

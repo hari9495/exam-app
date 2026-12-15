@@ -392,6 +392,8 @@ export interface ReviewDetail {
   /** Former managers HR can add as other reviewers. */
   formerManagers?: Choice[];
   released?: { at: string; acknowledgedAt: string | null; acknowledgeComment: string | null; disagreeBy: string | null } | null;
+  /** 3306 (6): the calibration change to the rating, with its reason (the person sees it when the company tells them). */
+  calibration?: { fromScore: number | null; toScore: number; fromBand: string | null; toBand: string | null; reason: string; at: string } | null;
   disagreements?: { id: string; text: string; status: 'open' | 'answered' | 'upheld' | 'not_upheld'; hrNote: string | null }[];
   /** T2-C 2661 (answer 2846): the period's kudos by value; context only, never scored; reviewers never get hidden ones. */
   kudos?: { value: string; items: { id: string; message: string; from: string; on: string; badge: string | null; hidden: boolean }[] }[];

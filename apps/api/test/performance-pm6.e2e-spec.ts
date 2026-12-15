@@ -197,9 +197,21 @@ describe('Performance batch PM6', () => {
     expect((await api('arjun', 'get', `/reviews/${ids.r_arjun}`).expect(200)).body.finalScore).toBeNull();
     expect((await api('fac', 'post', `/calibrations/${ids.session}/sign-off`).expect(200)).body).toEqual({ signedOff: true, people: 5 });
     await api('fac', 'post', `/calibrations/${ids.session}/changes`).send({ reviewId: ids.r_arjun, toScore: 2, reason: 'Late change' }).expect(409);
+    // 3306 (6): with the company setting on, the person sees the calibration change and its reason; off, they do not.
+    const tell = (value: string) => inA(async (tx) => {
+      const n = await tx.setting.updateMany({ where: { organizationId: org.A.id, scopeType: 'tenant', key: 'perf.calibration.tell_employee' }, data: { value } });
+      if (!n.count) await tx.setting.create({ data: { organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key: 'perf.calibration.tell_employee', value } });
+    });
+    await tell('on');
     await api('adminA', 'post', `/cycles/${ids.cycle}/release`).expect(200);
     const own = (await api('arjun', 'get', `/reviews/${ids.r_arjun}`).expect(200)).body;
     expect(own.finalScore).toBe(3);
+    expect(own.calibration).toMatchObject({ fromScore: 4, toScore: 3, reason: 'Compared with the plant leads' });
+    expect(own.can.disagree).toBe(true);
+    expect((await api('sita', 'get', `/reviews/${(await inA((tx) => tx.review.findFirstOrThrow({ where: { cycleId: ids.cycle, employeeId: emp.sita } }))).id}`).expect(200)).body.calibration).toBeNull();
+    await tell('off');
+    expect((await api('arjun', 'get', `/reviews/${ids.r_arjun}`).expect(200)).body.calibration).toBeNull();
+    expect((await api('priya', 'get', `/reviews/${ids.r_arjun}`).expect(200)).body.calibration).toMatchObject({ reason: 'Compared with the plant leads' });
     expect((await api('arjun', 'get', '/reviews?view=mine').expect(200)).body[0].finalScore).toBe(3);
   });
 

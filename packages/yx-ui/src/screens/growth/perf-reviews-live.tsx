@@ -1159,6 +1159,11 @@ export function LiveReviewAcknowledgeScreen({ live, defaultDisagree }: { live: L
           Released {formatDate(new Date(r.released.at))} by HR{r.excludedSections.length ? `. Not scored: ${r.excludedSections.join(', ')}` : ''}.
         </Text>
       )}
+      {r.calibration && (
+        <InlineAlert tone="info" title="Changed in calibration">
+          {`Your rating went from ${r.calibration.fromBand ?? r.calibration.fromScore ?? 'none'} to ${r.calibration.toBand ?? r.calibration.toScore}. Reason: ${r.calibration.reason}${r.can.disagree ? ' If you disagree, use I disagree with this rating.' : ''}`}
+        </InlineAlert>
+      )}
     </Card>
   );
   const managerSummary = r.managerEntry?.comment ? (
