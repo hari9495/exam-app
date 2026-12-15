@@ -307,6 +307,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'expense.advance.enabled': { label: 'Expenses: employees can ask for advances', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on', labels: { on: 'Allowed', off: 'Switched off' } },
   'expense.advance.cap': { label: 'Expenses: the most one advance can be', scopes: ['tenant', 'legal_entity', 'grade'], dated: false, values: ['off', '5000', '10000', '25000', '50000', '100000', '200000'], default: 'off', labels: { off: 'No limit' } },
   'expense.advance.settle_days': { label: 'Expenses: a trip advance is settled within this many days of the trip ending', scopes: ['tenant', 'legal_entity'], dated: false, values: ['7', '15', '30', '45'], default: '15' },
+  // Answer 3303 (2): flag a trip claim's line dated outside the trip by more than these days (off: not checked).
+  'expense.trip.date_grace_days': { label: 'Expenses: flag trip claim lines dated outside the trip, allowing this many days either side', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '0', '1', '2', '3', '7'], labels: { off: 'Not checked' }, default: 'off' },
   // Expenses round 2 (founder 3 Nov 2026): a rate the employee typed is flagged for the approver when it is further than
   // this from the company rate (was FX_TOLERANCE_PCT = 3 in code).
   'expense.fx_tolerance_pct': { label: 'Expenses: flag a typed exchange rate this far (%) from the company rate', scopes: ['tenant', 'legal_entity'], dated: false, values: ['1', '2', '3', '5', '10'], default: '3' },

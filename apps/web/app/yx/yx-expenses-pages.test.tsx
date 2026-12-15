@@ -139,6 +139,20 @@ describe('Expenses claims (EXP-01 … 03, the designed screens with live data)',
     await waitFor(() => expect(sent).toEqual([{ decision: 'approve' }]));
   });
 
+  it('answer 3303 (2): the approver sees a line outside the trip dates; a line inside shows no such check', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const LINE = { id: 'l1', lineNo: 1, categoryCode: 'meals', spentOn: '2026-10-01', merchant: 'Cafe', city: 'Pune', country: 'IN', tierId: null, payMode: 'personal', description: null, hasReceipt: false, selfDeclared: true, claimed: '300.00', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: null, ocr: null, gst: null, version: 1 };
+    const REVIEW = { ...CLAIM, status: 'submitted', submittedAt: '2026-10-10T05:00:00Z', tripId: 't1', lines: [LINE], can: { own: false, edit: false, withdraw: false, decide: true, changeAmounts: true, review: false } };
+    route({ 'GET /expenses/claims/c1': { ...REVIEW, flags: [{ id: 'f1', lineId: 'l1', kind: 'outside_trip', detail: 'Line 1 is dated 2026-10-01, outside the trip (2026-10-05 to 2026-10-08).', status: 'open', note: null }] }, 'GET /expenses/categories': [] });
+    const { unmount } = wrap(<YxClaimPage />);
+    expect((await screen.findAllByText(/Outside the trip dates/)).length).toBeGreaterThan(0);
+    unmount();
+    route({ 'GET /expenses/claims/c1': REVIEW, 'GET /expenses/categories': [] });
+    wrap(<YxClaimPage />);
+    await screen.findByRole('button', { name: 'Approve all' });
+    expect(screen.queryByText(/Outside the trip dates/)).toBeNull();
+  });
+
   it('a person who pays claims sees the finance view with what is to pay', async () => {
     route({
       ...LISTS,

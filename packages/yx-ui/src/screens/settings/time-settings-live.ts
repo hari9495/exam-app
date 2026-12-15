@@ -375,6 +375,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Advances, travel and cards', key: 'expense.advance.enabled', synonyms: ['advances on', 'advances off', 'imprest'] },
       { section: 'Advances, travel and cards', key: 'expense.advance.cap', synonyms: ['advance limit', 'advance cap', 'grade'] },
       { section: 'Advances, travel and cards', key: 'expense.advance.settle_days', synonyms: ['advance settlement', 'imprest'] },
+      { section: 'Advances, travel and cards', key: 'expense.trip.date_grace_days', synonyms: ['trip dates', 'outside the trip'] },
       { section: 'Advances, travel and cards', key: 'expense.advance.recovery_instalments' },
       { section: 'Advances, travel and cards', key: 'expense.card.match_amount_within', synonyms: ['corporate card', 'card statement'] },
       { section: 'Advances, travel and cards', key: 'expense.card.match_days' },

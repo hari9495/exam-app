@@ -41,6 +41,11 @@ describe('live data rules', () => {
     expect(lineChecks({ ...LINES[2]!, selfDeclared: true }, 'INR')).toEqual([]);
     expect(lineChecks(LINES[2]!, 'INR', FINANCE.flags).map((c) => c.short)).toEqual(['No receipt', 'Looks like another bill']);
   });
+  it('answer 3303 (2): a line outside the trip dates reads so; a closed flag says nothing', () => {
+    const flag = { id: 'f9', lineId: LINES[0]!.id, kind: 'outside_trip', detail: 'Line 1 is dated 2026-09-01, outside the trip (2026-09-05 to 2026-09-08).', status: 'open' as const, note: null };
+    expect(lineChecks(LINES[0]!, 'INR', [flag]).map((c) => c.text)).toContain('Outside the trip dates: Line 1 is dated 2026-09-01, outside the trip (2026-09-05 to 2026-09-08).');
+    expect(lineChecks(LINES[0]!, 'INR', [{ ...flag, status: 'cleared' as const }]).map((c) => c.short)).not.toContain('Outside the trip dates');
+  });
   it('a reduced line reads "approved X of Y"; nothing cut reads nothing', () => {
     expect(cutText('INR', '7500.00', '9200.00', 'hotel cap')).toBe('Approved ₹7,500.00 of ₹9,200.00 — hotel cap');
     expect(cutText('INR', '9200.00', '9200.00', null)).toBeNull();

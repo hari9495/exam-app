@@ -153,4 +153,25 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
       await setting('expense.claim.withdraw_after_approval', 'allowed').expect(200);
     }
   });
+
+  it('answer 3303 (2): a trip claim line outside the trip dates is flagged only when the company turned it on, with its grace days', async () => {
+    const job = await inA((tx) => tx.employment.findFirstOrThrow({ where: { employeeId: emp.ravi }, select: { id: true, legalEntityId: true } }));
+    const trip = await inA((tx) => tx.trip.create({ data: { organizationId: org.A.id, employeeId: emp.ravi, employmentId: job.id, legalEntityId: job.legalEntityId, purpose: 'Pune plant visit', fromOn: new Date(`${d(-10)}T00:00:00Z`), toOn: new Date(`${d(-6)}T00:00:00Z`), currency: 'INR', status: 'approved' } }));
+    ids.trip = trip.id;
+    const c = await meal('ravi', 'Pune', { tripId: trip.id });
+    const kinds = async () => ((await api('ravi', 'post', `/claims/${c.id}/check`).expect(200)).body.flags as { kind: string }[]).map((f) => f.kind);
+    // Off by default: the line four days after the trip is not flagged.
+    expect(await kinds()).not.toContain('outside_trip');
+    try {
+      await setting('expense.trip.date_grace_days', '1').expect(200);
+      const flags = (await api('ravi', 'post', `/claims/${c.id}/check`).expect(200)).body.flags as { kind: string; detail: string }[];
+      expect(flags.find((f) => f.kind === 'outside_trip')?.detail).toBe(`Line 1 is dated ${d(-2)}, outside the trip (${d(-10)} to ${d(-6)}, 1 day either side allowed).`);
+      // Seven grace days cover it: no flag.
+      await setting('expense.trip.date_grace_days', '7').expect(200);
+      expect(await kinds()).not.toContain('outside_trip');
+      await setting('expense.trip.date_grace_days', '5').expect(400);
+    } finally {
+      await setting('expense.trip.date_grace_days', 'off').expect(200);
+    }
+  });
 });

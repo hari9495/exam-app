@@ -951,6 +951,9 @@ export class ExpenseClaimsService implements OnModuleInit {
     const windowDays = Number(await settingFor(tx, c, 'expense.claim_window_days', { legalEntityId: claim.legalEntityId }));
     const fxTolerance = Number(await settingFor(tx, c, 'expense.fx_tolerance_pct', { legalEntityId: claim.legalEntityId }));
     const today = todayIst();
+    // Answer 3303 (2): the trip's dates with the company's grace days either side (off: not checked).
+    const grace = claim.tripId ? await settingFor(tx, c, 'expense.trip.date_grace_days', { legalEntityId: claim.legalEntityId }) : 'off';
+    const trip = grace !== 'off' ? await tx.trip.findFirst({ where: { organizationId: org, id: claim.tripId! }, select: { fromOn: true, toOn: true } }) : null;
     for (const l of lines) {
       const cat = cats.get(l.categoryCode)!;
       const on = iso(l.spentOn);
@@ -990,6 +993,8 @@ export class ExpenseClaimsService implements OnModuleInit {
       // F7 dates.
       if (on > today) blockers.push({ lineId: l.id, text: `${name}: a bill cannot be dated in the future.` });
       if (on < iso(employment.joinedOn) || (employment.exitedOn && on > iso(employment.exitedOn))) blockers.push({ lineId: l.id, text: `${name}: the bill is dated outside your employment.` });
+      if (trip && (on < addDays(iso(trip.fromOn), -Number(grace)) || on > addDays(iso(trip.toOn), Number(grace))))
+        flags.push({ kind: 'outside_trip', detail: `${name} is dated ${on}, outside the trip (${iso(trip.fromOn)} to ${iso(trip.toOn)}${grace === '0' ? '' : `, ${grace} day${grace === '1' ? '' : 's'} either side allowed`}).`, lineId: l.id });
       if (on < addDays(today, -windowDays)) flags.push({ kind: 'old_receipt', detail: `${name} is more than ${windowDays} days old.`, lineId: l.id });
       if (['local_conveyance', 'meals'].includes(cat.code)) {
         const leave = await tx.leaveRequestDay.findFirst({ where: { organizationId: org, employeeId: claim.employeeId, leaveOn: l.spentOn, active: true, part: 'full' }, select: { leaveOn: true } });

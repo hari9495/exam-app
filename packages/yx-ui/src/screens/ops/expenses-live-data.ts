@@ -93,6 +93,7 @@ export const FLAG_TEXT: Record<string, string> = {
   einvoice_invalid: 'E-invoice signature mismatch',
   over_limit: 'Over the limit',
   fx_rate: 'Rate far from the company rate',
+  outside_trip: 'Outside the trip dates',
 };
 export const PAY_MODE: Record<ClaimLine['payMode'], string> = { personal: 'Personal', company_card: 'Company card', company_paid: 'Company paid' };
 
