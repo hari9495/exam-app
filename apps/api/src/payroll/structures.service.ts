@@ -574,7 +574,7 @@ export class PayStructuresService {
   }
 
   private profileView(r: Prisma.EmployeeStatutoryGetPayload<object>) {
-    return { id: r.id, validFrom: iso(r.validFrom), validTo: iso(r.validTo), pf: r.pf, eps: r.eps, pre2014Member: r.pre2014Member, higherPension: r.higherPension, vpfPercent: r.vpfPercent.toFixed(2), pfOnActualWage: r.pfOnActualWage, internationalWorker: r.internationalWorker, esi: r.esi, pwdCeilingConsent: r.pwdCeilingConsent, ptState: r.ptState, lwfState: r.lwfState, reason: r.reason };
+    return { id: r.id, validFrom: iso(r.validFrom), validTo: iso(r.validTo), pf: r.pf, eps: r.eps, pre2014Member: r.pre2014Member, higherPension: r.higherPension, vpfPercent: r.vpfPercent.toFixed(2), pfOnActualWage: r.pfOnActualWage, internationalWorker: r.internationalWorker, esi: r.esi, pwdCeilingConsent: r.pwdCeilingConsent, ptState: r.ptState, ptOff: r.ptOff, lwfState: r.lwfState, reason: r.reason };
   }
 
   statutoryProfile(ctx: TenantContext, user: ScopeUser, employeeId: string) {
@@ -608,9 +608,9 @@ export class PayStructuresService {
           await tx.employeeStatutory.update({ where: { id: open.id }, data: { validTo: asDate(addDays(dto.validFrom, -1)) } });
         }
         const row = await tx.employeeStatutory.create({
-          data: { organizationId: c.organizationId, legalEntityId: e.legalEntityId, employeeId, employmentId: e.id, validFrom: asDate(dto.validFrom), pf: dto.pf, eps: dto.eps ?? dto.pf === 'yes', pre2014Member: !!dto.pre2014Member, higherPension: !!dto.higherPension, vpfPercent: dto.vpfPercent ?? '0', pfOnActualWage: dto.pfOnActualWage ?? null, internationalWorker: !!dto.internationalWorker, esi: dto.esi, pwdCeilingConsent: !!dto.pwdCeilingConsent, ptState: dto.ptState ?? null, lwfState: dto.lwfState ?? null, reason: dto.reason, createdBy: c.userId },
+          data: { organizationId: c.organizationId, legalEntityId: e.legalEntityId, employeeId, employmentId: e.id, validFrom: asDate(dto.validFrom), pf: dto.pf, eps: dto.eps ?? dto.pf === 'yes', pre2014Member: !!dto.pre2014Member, higherPension: !!dto.higherPension, vpfPercent: dto.vpfPercent ?? '0', pfOnActualWage: dto.pfOnActualWage ?? null, internationalWorker: !!dto.internationalWorker, esi: dto.esi, pwdCeilingConsent: !!dto.pwdCeilingConsent, ptState: dto.ptState ?? null, ptOff: !!dto.ptOff, lwfState: dto.lwfState ?? null, reason: dto.reason, createdBy: c.userId },
         });
-        await audit(tx, c, 'payroll.statutory_profile.saved', 'employee', employeeId, { validFrom: dto.validFrom, pf: dto.pf, esi: dto.esi });
+        await audit(tx, c, 'payroll.statutory_profile.saved', 'employee', employeeId, { validFrom: dto.validFrom, pf: dto.pf, esi: dto.esi, ...(dto.ptOff ? { ptOff: true, reason: dto.reason } : {}) });
         return this.profileView(row);
       }),
     );

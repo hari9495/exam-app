@@ -28,6 +28,16 @@ describe('calculatePayslip', () => {
     expect(r.minWage).toMatchObject({ below: false });
   });
 
+  it('answer 3305 (17): professional tax off for one person: no PT, an info line says why; even in a state with no PT rule', () => {
+    const base = snapshot();
+    const off = calculatePayslip(snapshot({ profile: { ...base.profile, ptOff: true } }), RULES);
+    expect(amount(off, 'pt')).toBe('0.00');
+    expect(off.lines.find((l) => l.code === 'pt_off')).toMatchObject({ kind: 'info', amount: '0.00' });
+    expect(Number(off.deductions)).toBe(Number(calculatePayslip(base, RULES).deductions) - 200);
+    expect(() => calculatePayslip(snapshot({ profile: { ...base.profile, ptState: 'IN-XX' } }), RULES)).toThrow(/no professional tax rule/);
+    expect(amount(calculatePayslip(snapshot({ profile: { ...base.profile, ptState: 'IN-XX', ptOff: true } }), RULES), 'pt')).toBe('0.00');
+  });
+
   it('E3 review item 8: worksheet arrears pay their earnings but no PF again (the worksheet carries it); other one-time pay does', () => {
     const plain = calculatePayslip(snapshot(), RULES);
     const arrears = (settled: boolean) => calculatePayslip(snapshot({ oneTime: [{ id: 'a1', code: 'basic', amount: '4000', days: null, label: 'Arrears for 2026-09.', ...(settled ? { settled } : {}) }] }), RULES);

@@ -178,7 +178,7 @@ export interface LiveCompensation {
   onSubmit?: (c: CompensationInput & { reason: string }) => Promise<{ changeId: string; status: string }>;
   onLetter: (changeId: string, signatory: string) => Promise<{ referenceNo: string }>;
   profile: StatutoryProfile | null;
-  onSaveProfile: (p: { validFrom: string; pf: 'yes' | 'no'; esi: 'yes' | 'no' | 'by_wage'; vpfPercent?: string; reason: string }) => Promise<unknown>;
+  onSaveProfile: (p: { validFrom: string; pf: 'yes' | 'no'; esi: 'yes' | 'no' | 'by_wage'; vpfPercent?: string; ptOff?: boolean; reason: string }) => Promise<unknown>;
   /** PAY-42: the same CTC worked out with every template the person can use (nothing is kept). */
   onSuggest?: (annualCtc: string, effectiveDate: string) => Promise<SplitSuggestion[]>;
   /** PAY-42: whether a law changed after the options were made (checked before an option is used). */
@@ -300,7 +300,7 @@ export function LiveSuggestSplitDrawer({
   );
 }
 
-type ProfileForm = { validFrom: string; pf: 'yes' | 'no'; esi: 'yes' | 'no' | 'by_wage'; vpfPercent: string; reason: string };
+type ProfileForm = { validFrom: string; pf: 'yes' | 'no'; esi: 'yes' | 'no' | 'by_wage'; vpfPercent: string; ptOff?: boolean; reason: string };
 
 export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) {
   const { toast } = useToast();
@@ -501,6 +501,7 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
                         { label: 'PF', value: profileNow.pf === 'yes' ? 'Member' : 'Not a member' },
                         { label: 'Voluntary PF', value: `${profileNow.vpfPercent}%` },
                         { label: 'ESI', value: profileNow.esi === 'by_wage' ? 'By the wage limit' : profileNow.esi === 'yes' ? 'Yes' : 'No' },
+                        ...(profileNow.ptOff ? [{ label: 'Professional tax', value: 'Off' }] : []),
                       ]}
                     />
                   )}
@@ -517,6 +518,10 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
                   </FormField>
                   <FormField id="sp-esi" label="ESI">
                     <Segment label="ESI" value={prof.esi} onChange={(v) => setProf({ ...prof, esi: v })} options={[{ value: 'by_wage', label: 'By wage limit' }, { value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
+                  </FormField>
+                  {/* Answer 3305 (17): professional tax off for this one person, with the reason below (audited). */}
+                  <FormField id="sp-pt" label="Professional tax" helper={prof.ptOff ? 'None is deducted from this date. Say why below, for example an exempt category.' : undefined}>
+                    <Segment label="Professional tax" value={prof.ptOff ? 'off' : 'on'} onChange={(v) => setProf({ ...prof, ptOff: v === 'off' })} options={[{ value: 'on', label: "By the state's rule" }, { value: 'off', label: 'Off for this person' }]} />
                   </FormField>
                   <FormField id="sp-reason" label="Reason" required error={profileEarly.errorOf('sp-reason')}>
                     <TextField value={prof.reason} onChange={(v) => setProf({ ...prof, reason: v })} />

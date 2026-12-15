@@ -172,6 +172,21 @@ describe('Compensation (PAY-12 live)', () => {
     await toastSays('Statutory profile saved.');
   });
 
+  it('answer 3305 (17): professional tax off for one person needs the reason, then saves with ptOff; by default it stays on', async () => {
+    const live = compLive();
+    render(<CompensationScreen live={live} />);
+    await ue.click(screen.getByRole('tab', { name: 'Statutory profile' }));
+    const pt = screen.getByRole('radiogroup', { name: 'Professional tax' });
+    expect(within(pt).getByRole('radio', { name: "By the state's rule" })).toBeChecked();
+    await ue.click(within(pt).getByRole('radio', { name: 'Off for this person' }));
+    await ue.click(screen.getByRole('button', { name: 'Save statutory profile' }));
+    expect(screen.getByText('Say why (at least 5 letters).')).toBeInTheDocument();
+    expect(live.onSaveProfile).not.toHaveBeenCalled();
+    await ue.type(screen.getByRole('textbox', { name: /Reason/ }), 'Exempt: person with a disability');
+    await ue.click(screen.getByRole('button', { name: 'Save statutory profile' }));
+    await waitFor(() => expect(live.onSaveProfile).toHaveBeenCalledWith(expect.objectContaining({ ptOff: true, reason: 'Exempt: person with a disability' })));
+  });
+
   it('someone who can see pay but not change it gets no Revise button', () => {
     render(<CompensationScreen live={compLive({ onSubmit: undefined, onSuggest: undefined })} />);
     expect(screen.queryByRole('button', { name: 'Revise compensation' })).toBeNull();

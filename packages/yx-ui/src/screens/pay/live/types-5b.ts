@@ -253,6 +253,8 @@ export interface StatutoryProfileRow {
   pfOnActualWage: boolean | null;
   esi: 'yes' | 'no' | 'by_wage';
   ptState: string | null;
+  /** Answer 3305 (17): professional tax off for this person. */
+  ptOff?: boolean;
   reason: string | null;
 }
 export interface StatutoryProfile {

@@ -400,6 +400,12 @@ describe('Payroll batch 5b', () => {
     await api('payAdmin', 'put', path).send({ ...base, esi: 'no' }).expect(400);
     await api('payAdmin', 'put', path).send({ ...base, higherPension: true }).expect(400);
     await api('payAdmin', 'put', path).send({ ...base, vpfPercent: '5' }).expect(200);
+    // Answer 3305 (17): professional tax off for this person, from the next day, with the reason; a bad flag is refused.
+    const nextDay = new Date(Date.parse(`${base.validFrom}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    await api('payAdmin', 'put', path).send({ ...base, validFrom: nextDay, ptOff: 'yes' }).expect(400);
+    expect((await api('payAdmin', 'put', path).send({ ...base, validFrom: nextDay, ptOff: true, reason: 'Exempt category: disability' }).expect(200)).body).toMatchObject({ ptOff: true, reason: 'Exempt category: disability' });
+    const history = (await api('payAdmin', 'get', path).expect(200)).body.history as { validFrom: string; ptOff: boolean }[];
+    expect(history.map((h) => [h.validFrom, h.ptOff])).toEqual([[nextDay, true], [base.validFrom, false]]);
     await api('payAdmin', 'put', path).send({ ...base, validFrom: hired }).expect(409);
     await api('hrAdmin', 'put', path).send(base).expect(403);
     expect(await inA((tx) => tx.employeeStatutory.count())).toBe(0);

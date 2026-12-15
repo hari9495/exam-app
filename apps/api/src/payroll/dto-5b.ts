@@ -404,6 +404,9 @@ export class StatutoryProfileDto {
   @Matches(STATE)
   lwfState?: string;
 
+  /** Answer 3305 (17): professional tax off for this person; the reason below says why. */
+  @IsOptional() @IsBoolean() ptOff?: boolean;
+
   @trim()
   @IsString()
   @MinLength(5)

@@ -1088,6 +1088,7 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
         esiCoveredThisPeriod: covered,
         pwd: prof?.pwdCeilingConsent ?? false,
         ptState: prof?.ptState ?? lastState,
+        ...(prof?.ptOff ? { ptOff: true } : {}),
         lwfState: prof?.lwfState ?? lastState,
         gender: personal?.gender ?? null,
         age,

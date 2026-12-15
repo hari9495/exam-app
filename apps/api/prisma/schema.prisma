@@ -9342,6 +9342,8 @@ model EmployeeStatutory {
   esi                 String    @db.VarChar(8)
   pwdCeilingConsent   Boolean   @default(false) @map("pwd_ceiling_consent")
   ptState             String?   @map("pt_state") @db.VarChar(6)
+  /// Answer 3305 (17): no professional tax for this person (the profile's reason says why).
+  ptOff               Boolean   @default(false) @map("pt_off")
   lwfState            String?   @map("lwf_state") @db.VarChar(6)
   reason              String?   @db.VarChar(500)
   createdBy           String?   @map("created_by") @db.Uuid
