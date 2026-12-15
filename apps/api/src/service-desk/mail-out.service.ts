@@ -12,7 +12,7 @@ import { Tx } from '../org-structure/org-structure.service';
 import { DeskActor, audit, deskSystem, has } from './desk-access';
 import { DnsResolver, replyToken, resolverFromEnv, withToken } from './mail-auth';
 import { REPLY_MARKER } from './mail-parse';
-import { htmlToText } from './rich-text';
+import { htmlToText } from '../common/rich-text';
 import { isInternal } from './customers.service';
 
 export const MAIL_OUT_QUEUE = 'sd-mail-out';

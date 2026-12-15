@@ -6,7 +6,7 @@ import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platfor
 import { buildViewer, covers, grantPeriods, inScopeSql } from '../access/scope';
 import { CompanyContext, Tx } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
-import { cleanHtml, htmlToText, textToHtml } from './rich-text';
+import { cleanHtml, htmlToText, textToHtml } from '../common/rich-text';
 import { DeskActor, audit, companyOf, emit } from './desk-access';
 import { ITSM_KINDS, RaiseTicketDto, RequesterReplyDto, WatcherDto } from './dto';
 import { Ticket, TicketsService } from './tickets.service';

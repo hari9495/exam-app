@@ -3,6 +3,9 @@
 @import "@fontsource/ibm-plex-sans/600.css";
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
+/* Answer 3329: the editor's Noto Sans font (Latin and Devanagari), self-hosted; nothing is fetched from a font service. */
+@import "@fontsource/noto-sans/400.css";
+@import "@fontsource/noto-sans/600.css";
 
 .yx-root,
 :where(body.yx-body) {

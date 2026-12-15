@@ -4,11 +4,21 @@ import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import Highlight from '@tiptap/extension-highlight';
 import { Color, FontSize, TextStyle } from '@tiptap/extension-text-style';
-import { Extension } from '@tiptap/core';
+import { TableKit } from '@tiptap/extension-table';
+import TextAlign from '@tiptap/extension-text-align';
+import Mention from '@tiptap/extension-mention';
+import Image from '@tiptap/extension-image';
+import FileHandler from '@tiptap/extension-file-handler';
+import { Extension, Node, mergeAttributes } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import {
   ALargeSmall,
+  AlertCircle,
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  AtSign,
   Baseline,
   Bold,
   Braces,
@@ -17,25 +27,35 @@ import {
   Heading2,
   Heading3,
   Highlighter,
+  ImagePlus,
   Italic,
   Link2,
   List,
   ListOrdered,
   MoreHorizontal,
+  Paperclip,
   Quote,
   Redo2,
+  ShieldCheck,
+  Smile,
   Strikethrough,
+  Table,
+  Type,
   Underline,
   Undo2,
 } from 'lucide-react';
 import { cx } from '../lib/cx';
+import { formatBytes } from '../lib/format';
 import { Button, IconButton } from './button';
+import { PersonLabel } from './display';
 import { FormField, useFieldControl } from './field';
 import { Icon, type IconComponent } from './foundations';
 import { TextField } from './inputs';
 import { Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from './menu';
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from './popover';
 import { Segment } from './segment';
+import type { PersonOption } from './select';
+import { typesLabel } from './upload';
 
 export interface MergeField {
   /** Path inserted as {{value}}, e.g. "employee.name". */
@@ -69,11 +89,185 @@ export type EditorTool =
   | 'quote'
   | 'link'
   | 'code'
+  | 'align'
+  | 'font'
+  | 'table'
+  | 'emoji'
+  | 'mention'
+  | 'image'
+  | 'file'
   | 'undo'
   | 'redo';
 
 /** For editors whose server keeps no inline styles (the service desk's HTML allow-list). */
 export const STYLE_TOOLS: EditorTool[] = ['highlight', 'color', 'fontSize'];
+/** Answers 3328-3329: the document tools. A place whose server can't keep them (letters, made into Word and PDF) hides them. */
+export const RICH_TOOLS: EditorTool[] = ['align', 'font', 'table', 'emoji', 'mention', 'image', 'file'];
+
+// Fixed lists only, never free input: the server keeps exactly these classes (apps/api/src/common/rich-text.ts).
+export const EDITOR_ALIGNMENTS = [
+  { value: 'left', label: 'Left' },
+  { value: 'center', label: 'Centre' },
+  { value: 'right', label: 'Right' },
+];
+/** '' is the default font. Noto Sans is self-hosted (Indian scripts); the rest are on every computer, nothing downloaded. */
+export const EDITOR_FONTS = [
+  { value: '', label: 'Default' },
+  { value: 'noto', label: 'Noto Sans' },
+  { value: 'serif', label: 'Serif' },
+  { value: 'mono', label: 'Monospace' },
+  { value: 'arial', label: 'Arial' },
+  { value: 'georgia', label: 'Georgia' },
+  { value: 'verdana', label: 'Verdana' },
+];
+export const EDITOR_EMOJI = [
+  ['😀', 'Grinning face'], ['😊', 'Smiling face'], ['😂', 'Tears of joy'], ['🙂', 'Slight smile'], ['😉', 'Wink'], ['😍', 'Heart eyes'],
+  ['🤔', 'Thinking'], ['😮', 'Surprised'], ['😢', 'Crying'], ['🙏', 'Folded hands'], ['👍', 'Thumbs up'], ['👎', 'Thumbs down'],
+  ['👏', 'Clapping'], ['🙌', 'Raised hands'], ['👋', 'Waving hand'], ['💪', 'Flexed arm'], ['🤝', 'Handshake'], ['✅', 'Check mark'],
+  ['❌', 'Cross mark'], ['⚠️', 'Warning'], ['❗', 'Exclamation'], ['❓', 'Question'], ['⭐', 'Star'], ['🌟', 'Glowing star'],
+  ['🎉', 'Party popper'], ['🎂', 'Birthday cake'], ['🎁', 'Gift'], ['🏆', 'Trophy'], ['🔥', 'Fire'], ['💡', 'Light bulb'],
+  ['📌', 'Pin'], ['📅', 'Calendar'], ['⏰', 'Alarm clock'], ['📎', 'Paper clip'], ['📝', 'Memo'], ['📢', 'Loudspeaker'],
+  ['❤️', 'Red heart'], ['🪔', 'Diya lamp'], ['🌸', 'Blossom'], ['☕', 'Hot drink'], ['🚀', 'Rocket'], ['✨', 'Sparkles'],
+].map(([value, label]) => ({ value, label }));
+
+/** The attachment types an editor takes by default: pictures go inline, a PDF becomes a file chip. */
+export const EDITOR_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+export const EDITOR_ATTACH_TYPES = [...EDITOR_IMAGE_TYPES, 'application/pdf'];
+
+// A YukthiX file: /api/v1/<record route>/files/<id>. Anything else (a remote link, data:) never becomes an image or chip.
+const FILE_PATH = /^\/api\/v1(?:\/[A-Za-z0-9_-]+)+\/files\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+// The saved HTML keeps the path only; the server drops any origin in front too.
+const pathOf = (url: string | null) => (url ?? '').replace(/^https?:\/\/[^/?#\s]+(?=\/)/i, '');
+const isFile = (url: string | null, id: string | null) => Boolean(id) && FILE_PATH.exec(pathOf(url))?.[1]?.toLowerCase() === id?.toLowerCase();
+type FileUrl = (path: string) => string;
+const same: FileUrl = (p) => p;
+
+/** Alignment as a fixed class (yx-align-*), never an inline style. */
+const AlignClass = TextAlign.extend({
+  addGlobalAttributes() {
+    return [
+      {
+        types: this.options.types,
+        attributes: {
+          textAlign: {
+            default: null,
+            parseHTML: (el: HTMLElement) => EDITOR_ALIGNMENTS.find((a) => el.classList.contains(`yx-align-${a.value}`))?.value ?? null,
+            renderHTML: (a: Record<string, unknown>) => (EDITOR_ALIGNMENTS.some((x) => x.value === a.textAlign) ? { class: `yx-align-${a.textAlign as string}` } : {}),
+          },
+        },
+      },
+    ];
+  },
+});
+
+/** The font as a fixed class (yx-font-*) on the text style, never a free font name. */
+const FontClass = Extension.create({
+  name: 'yxFontClass',
+  addGlobalAttributes() {
+    return [
+      {
+        types: ['textStyle'],
+        attributes: {
+          fontClass: {
+            default: null,
+            parseHTML: (el: HTMLElement) => EDITOR_FONTS.find((f) => f.value && el.classList.contains(`yx-font-${f.value}`))?.value ?? null,
+            renderHTML: (a: Record<string, unknown>) => (EDITOR_FONTS.some((f) => f.value && f.value === a.fontClass) ? { class: `yx-font-${a.fontClass as string}` } : {}),
+          },
+        },
+      },
+    ];
+  },
+});
+// A font span has a class and no style, which TextStyle alone doesn't read back.
+const TextStyleWithFont = TextStyle.extend({
+  parseHTML() {
+    return [...(this.parent?.() ?? []), { tag: 'span[class*="yx-font-"]', consuming: false }];
+  },
+});
+
+/** A picture is a YukthiX file only: pasted or loaded <img> pointing anywhere else is dropped (tracking pixels). */
+// The saved HTML keeps /api/v1/…/files/<id>; on screen the picture loads from fileUrl(path) (the screen's API origin).
+const FileImage = Image.extend<{ fileUrl: FileUrl } & Record<string, unknown>>({
+  addOptions() {
+    return { ...this.parent?.(), fileUrl: same } as never;
+  },
+  addAttributes() {
+    return {
+      src: { default: null, parseHTML: (el: HTMLElement) => pathOf(el.getAttribute('src')) },
+      fileId: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute('data-file-id'), renderHTML: (a: Record<string, unknown>) => ({ 'data-file-id': a.fileId }) },
+      alt: { default: '' },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'img[data-file-id]', getAttrs: (el: HTMLElement) => (isFile(el.getAttribute('src'), el.getAttribute('data-file-id')) ? null : false) }];
+  },
+  addNodeView() {
+    const fileUrl = (this.options as { fileUrl: FileUrl }).fileUrl;
+    return ({ node, HTMLAttributes }) => {
+      const img = document.createElement('img');
+      for (const [k, v] of Object.entries(HTMLAttributes)) if (v != null) img.setAttribute(k, String(v));
+      img.setAttribute('src', fileUrl(node.attrs.src as string));
+      return { dom: img };
+    };
+  },
+});
+
+/** A file inside the text: name, type and size, linking to the YukthiX file (opened with the record's access rules). */
+const FileChip = Node.create<{ fileUrl: FileUrl }>({
+  name: 'fileChip',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: true,
+  addOptions: () => ({ fileUrl: same }),
+  addAttributes() {
+    const data = (attr: string, k: string) => ({ default: null, parseHTML: (el: HTMLElement) => el.getAttribute(`data-${k}`), renderHTML: (a: Record<string, unknown>) => (a[attr] ? { [`data-${k}`]: a[attr] } : {}) });
+    return {
+      fileId: data('fileId', 'file-id'),
+      name: data('name', 'name'),
+      mime: data('mime', 'mime'),
+      size: data('size', 'size'),
+      href: { default: null, parseHTML: (el: HTMLElement) => pathOf(el.getAttribute('href')) },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'a[data-type="file"]', priority: 1100, getAttrs: (el: HTMLElement) => (isFile(el.getAttribute('href'), el.getAttribute('data-file-id')) ? null : false) }];
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    return ['a', mergeAttributes({ 'data-type': 'file', class: 'yx-file-chip', target: '_blank', rel: 'noopener noreferrer nofollow' }, HTMLAttributes), chipText(node.attrs)];
+  },
+  addNodeView() {
+    const fileUrl = this.options.fileUrl;
+    return ({ node, HTMLAttributes }) => {
+      const a = document.createElement('a');
+      const attrs = mergeAttributes({ 'data-type': 'file', class: 'yx-file-chip', target: '_blank', rel: 'noopener noreferrer nofollow' }, HTMLAttributes);
+      for (const [k, v] of Object.entries(attrs)) if (v != null) a.setAttribute(k, String(v));
+      a.setAttribute('href', fileUrl(node.attrs.href as string));
+      a.textContent = chipText(node.attrs);
+      return { dom: a };
+    };
+  },
+  renderText: ({ node }) => `[File: ${node.attrs.name as string}]`,
+});
+
+function chipText(a: Record<string, unknown>): string {
+  const type = a.mime ? typesLabel([a.mime as string]) : '';
+  const size = Number(a.size);
+  return [a.name as string, type, Number.isFinite(size) && size > 0 ? formatBytes(size) : ''].filter(Boolean).join(' · ');
+}
+
+/** Old plain text (no tags) is shown as paragraphs, never rewritten in bulk (answer 3328). */
+export function textAsHtml(value: string): string {
+  if (!value || /<[a-z][^>]*>/i.test(value)) return value;
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return value
+    .trim()
+    .split(/\n{2,}/)
+    .map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`)
+    .join('');
+}
+
+const matches = (p: PersonOption, q: string) => [p.name, p.email, p.role, p.department].some((s) => s?.toLowerCase().includes(q.toLowerCase()));
 
 // Preset lists only, never free input: the letters API accepts exactly these (apps/api documents/letters/dto.ts).
 // Highlights are Word's own highlight colours, so a letter looks the same in the editor, in Word and in the PDF.
@@ -137,8 +331,22 @@ export interface RichTextEditorProps {
   required?: boolean;
   /** Fields offered by "Insert field". Pass [] to hide the button. */
   mergeFields?: MergeField[];
-  /** Buttons this place can't keep, e.g. letters hide 'code'. */
+  /** Buttons this place can't keep, e.g. letters hide 'code' and RICH_TOOLS. */
   hide?: EditorTool[];
+  /** @mention: the same people (and scope) this screen's PersonPicker offers. Without it there is no @mention. */
+  people?: PersonOption[];
+  /**
+   * Pasted, dropped or chosen pictures and files go through the screen's file upload. Resolve only once the file is stored
+   * and virus-scanned clean, with its id and its YukthiX link (/api/v1/…/files/<id>, origin optional); reject with an Error
+   * whose message says what to do. Without it pictures and files can't be added.
+   */
+  upload?: (file: File) => Promise<{ id: string; url: string }>;
+  /** Attachment types (MIME). Pictures go inline, anything else becomes a file chip. Default: pictures and PDF. */
+  accept?: string[];
+  /** Bytes. Default 10 MB, as FileUpload. */
+  maxSize?: number;
+  /** Where a saved /api/v1/…/files/<id> loads from on this screen, e.g. (p) => apiOrigin + p. The saved HTML keeps the path. */
+  fileUrl?: (path: string) => string;
   id?: string;
   /** Needed only outside a FormField. */
   'aria-label'?: string;
@@ -156,6 +364,11 @@ export function RichTextEditor({
   required,
   mergeFields = DEFAULT_MERGE_FIELDS,
   hide,
+  people,
+  upload,
+  accept = EDITOR_ATTACH_TYPES,
+  maxSize = 10 * 1024 * 1024,
+  fileUrl = same,
   id,
   'aria-label': ariaLabel,
   className,
@@ -164,18 +377,64 @@ export function RichTextEditor({
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const [labelId, setLabelId] = useState<string | undefined>();
+  const peopleRef = useRef(people);
+  peopleRef.current = people;
+  const [mention, setMention] = useState<MentionState | null>(null);
+  const mentionRef = useRef(mention);
+  mentionRef.current = mention;
+  const [busy, setBusy] = useState<{ key: number; name: string }[]>([]);
+  const [problems, setProblems] = useState<string[]>([]);
+  const addRef = useRef<(files: File[], pos?: number) => void>(() => undefined);
 
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [2, 3] }, link: { openOnClick: false, autolink: true } }),
-      TextStyle,
+      TextStyleWithFont,
       Color,
       FontSize,
+      FontClass,
       Highlight.configure({ multicolor: true }),
       Placeholder.configure({ placeholder }),
       MergeFieldHighlight,
+      AlignClass.configure({ types: ['heading', 'paragraph'], alignments: EDITOR_ALIGNMENTS.map((a) => a.value) }),
+      TableKit.configure({ table: { resizable: false } }),
+      FileImage.configure({ fileUrl }),
+      FileChip.configure({ fileUrl }),
+      FileHandler.configure({ onPaste: (_e, files) => addRef.current(files), onDrop: (_e, files, pos) => addRef.current(files, pos) }),
+      Mention.configure({
+        HTMLAttributes: { class: 'yx-mention' },
+        suggestion: {
+          allow: () => Boolean(peopleRef.current),
+          items: ({ query }) => (peopleRef.current ?? []).filter((p) => !p.disabled && matches(p, query)).slice(0, 8),
+          render: () => {
+            const show = (p: { items: PersonOption[]; query: string; command: (a: { id: string; label: string }) => void; clientRect?: (() => DOMRect | null) | null }) =>
+              setMention((was) => ({ items: p.items, query: p.query, index: was && was.query === p.query ? was.index : 0, rect: p.clientRect?.() ?? null, pick: (o) => p.command({ id: o.id, label: o.name }) }));
+            return {
+              onStart: show,
+              onUpdate: show,
+              onExit: () => setMention(null),
+              onKeyDown: ({ event }) => {
+                const m = mentionRef.current;
+                if (!m) return false;
+                if (event.key === 'Escape') return setMention(null), true;
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  const n = m.items.length || 1;
+                  setMention({ ...m, index: (m.index + (event.key === 'ArrowDown' ? 1 : n - 1)) % n });
+                  return true;
+                }
+                if (event.key === 'Enter' || event.key === 'Tab') {
+                  const o = m.items[m.index];
+                  if (o) m.pick(o);
+                  return Boolean(o);
+                }
+                return false;
+              },
+            };
+          },
+        },
+      }),
     ],
-    content: value ?? defaultValue,
+    content: textAsHtml(value ?? defaultValue),
     editable: !readOnly && !disabled,
     onUpdate: ({ editor: e }) => onChangeRef.current?.(e.getHTML()),
   });
@@ -210,8 +469,50 @@ export function RichTextEditor({
 
   // Controlled value from outside (e.g. switching templates).
   useEffect(() => {
-    if (editor && value != null && value !== editor.getHTML()) editor.commands.setContent(value, { emitUpdate: false });
+    if (editor && value != null && value !== editor.getHTML()) editor.commands.setContent(textAsHtml(value), { emitUpdate: false });
   }, [editor, value]);
+
+  // Pasted, dropped or chosen files: checked here for type and size, then stored and scanned by the screen before they show.
+  addRef.current = (files, pos) => {
+    if (!editor) return;
+    setProblems([]);
+    for (const f of files) {
+      const say = (msg: string) => setProblems((p) => [...p, msg]);
+      if (!upload || readOnly || disabled) {
+        say(`${f.name} can't be added here.`);
+        continue;
+      }
+      if (!accept.includes(f.type)) {
+        say(`${f.name} can't be added. Use ${typesLabel(accept)}.`);
+        continue;
+      }
+      if (f.size > maxSize) {
+        say(`${f.name} is larger than ${formatBytes(maxSize)}. Make it smaller and add it again.`);
+        continue;
+      }
+      const key = ++uploads;
+      setBusy((b) => [...b, { key, name: f.name }]);
+      upload(f)
+        .then((r) => {
+          if (!isFile(r.url, r.id)) throw new Error('it did not come back as a YukthiX file.');
+          const path = pathOf(r.url);
+          const node = EDITOR_IMAGE_TYPES.includes(f.type)
+            ? { type: 'image', attrs: { src: path, fileId: r.id, alt: f.name } }
+            : { type: 'fileChip', attrs: { fileId: r.id, name: f.name, mime: f.type, size: String(f.size), href: path } };
+          if (pos != null) editor.chain().insertContentAt(pos, node).run();
+          else editor.chain().focus().insertContent(node).run();
+        })
+        .catch((e: unknown) => say(`${f.name} was not added: ${e instanceof Error ? e.message : 'try again.'}`))
+        .finally(() => setBusy((b) => b.filter((x) => x.key !== key)));
+    }
+  };
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [picking, setPicking] = useState<string[]>(accept);
+  const pick = (kind: 'image' | 'file') => {
+    setPicking(kind === 'image' ? accept.filter((t) => EDITOR_IMAGE_TYPES.includes(t)) : accept);
+    // The input's accept is set before the dialog opens.
+    setTimeout(() => fileInput.current?.click(), 0);
+  };
 
   return (
     <div
@@ -220,8 +521,74 @@ export function RichTextEditor({
       data-readonly={readOnly || undefined}
       data-disabled={disabled || undefined}
     >
-      {editor && !readOnly && <Toolbar editor={editor} mergeFields={mergeFields} hide={hide} disabled={disabled} />}
+      {editor && !readOnly && (
+        <Toolbar
+          editor={editor}
+          mergeFields={mergeFields}
+          hide={[...(hide ?? []), ...(people ? [] : (['mention'] as const)), ...(upload ? [] : (['image', 'file'] as const))]}
+          disabled={disabled}
+          pick={pick}
+          canPictures={accept.some((t) => EDITOR_IMAGE_TYPES.includes(t))}
+        />
+      )}
       <EditorContent editor={editor} className="yx-editor__area" />
+      {upload && !readOnly && (
+        <input ref={fileInput} type="file" hidden multiple accept={picking.join(',')} onChange={(e) => (addRef.current([...(e.target.files ?? [])]), (e.target.value = ''))} />
+      )}
+      {(busy.length > 0 || problems.length > 0) && (
+        <div className="yx-editor__status" aria-live="polite">
+          {busy.map((b) => (
+            <p key={b.key} className="yx-editor__status-line">
+              <Icon icon={ShieldCheck} size="sm" />
+              Uploading {b.name} and checking it for viruses
+            </p>
+          ))}
+          {problems.map((p) => (
+            <p key={p} className="yx-editor__status-line yx-editor__status-line--error" role="alert">
+              <Icon icon={AlertCircle} size="sm" />
+              {p}
+            </p>
+          ))}
+        </div>
+      )}
+      {mention && <MentionList state={mention} onHover={(index) => setMention({ ...mention, index })} />}
+    </div>
+  );
+}
+
+let uploads = 0;
+
+interface MentionState {
+  items: PersonOption[];
+  query: string;
+  index: number;
+  rect: DOMRect | null;
+  pick: (p: PersonOption) => void;
+}
+
+/** The @mention list, under the caret: only the people this screen's picker offers. */
+function MentionList({ state, onHover }: { state: MentionState; onHover: (i: number) => void }) {
+  const r = state.rect;
+  return (
+    <div className="yx-editor__mentions" role="listbox" aria-label="People to mention" style={r ? { top: r.bottom, left: r.left } : undefined}>
+      {state.items.length === 0 ? (
+        <p className="yx-editor__mentions-empty">No one in your list matches “{state.query}”.</p>
+      ) : (
+        state.items.map((p, i) => (
+          <div
+            key={p.id}
+            role="option"
+            aria-selected={i === state.index}
+            className="yx-editor__mention-option"
+            onMouseEnter={() => onHover(i)}
+            // Keep the caret in the text while choosing.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => state.pick(p)}
+          >
+            <PersonLabel name={p.name} src={p.photoUrl} secondary={[p.role, p.department].filter(Boolean).join(' · ') || undefined} />
+          </div>
+        ))
+      )}
     </div>
   );
 }
@@ -235,12 +602,28 @@ interface Tool {
   active?: boolean;
   disabled?: boolean;
   apply?: (c: Chain) => Chain;
+  /** Something other than an editor command, e.g. opening the file chooser. */
+  act?: () => void;
   /** A picker: its panel opens in a popover. */
   panel?: (close: () => void) => ReactNode;
 }
 type Slot = Tool | 'divider';
 
-function Toolbar({ editor, mergeFields, hide = [], disabled }: { editor: Editor; mergeFields: MergeField[]; hide?: EditorTool[]; disabled?: boolean }) {
+function Toolbar({
+  editor,
+  mergeFields,
+  hide = [],
+  disabled,
+  pick,
+  canPictures,
+}: {
+  editor: Editor;
+  mergeFields: MergeField[];
+  hide?: readonly EditorTool[];
+  disabled?: boolean;
+  pick: (kind: 'image' | 'file') => void;
+  canPictures: boolean;
+}) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -255,6 +638,9 @@ function Toolbar({ editor, mergeFields, hide = [], disabled }: { editor: Editor;
       highlight: (e.getAttributes('highlight').color as string | undefined) ?? '',
       color: (e.getAttributes('textStyle').color as string | undefined) ?? '',
       fontSize: (e.getAttributes('textStyle').fontSize as string | undefined) ?? '',
+      align: (['center', 'right', 'left'].find((a) => e.isActive({ textAlign: a })) ?? '') as string,
+      font: (e.getAttributes('textStyle').fontClass as string | undefined) ?? '',
+      table: e.isActive('table'),
       quote: e.isActive('blockquote'),
       code: e.isActive('code'),
       link: e.isActive('link'),
@@ -324,6 +710,47 @@ function Toolbar({ editor, mergeFields, hide = [], disabled }: { editor: Editor;
           </div>
         ),
       },
+    ],
+    [
+      {
+        key: 'align',
+        label: 'Alignment',
+        icon: s.align === 'center' ? AlignCenter : s.align === 'right' ? AlignRight : AlignLeft,
+        active: Boolean(s.align && s.align !== 'left'),
+        panel: () => (
+          <div className="yx-editor__panel">
+            <Segment label="Alignment" options={EDITOR_ALIGNMENTS} value={s.align || 'left'} onChange={(v) => editor.chain().focus().setTextAlign(v).run()} />
+          </div>
+        ),
+      },
+      {
+        key: 'font',
+        label: 'Font',
+        icon: Type,
+        active: Boolean(s.font),
+        panel: () => (
+          <div className="yx-editor__panel">
+            <Segment label="Font" orientation="vertical" options={EDITOR_FONTS} value={s.font} onChange={(v) => editor.chain().focus().setMark('textStyle', { fontClass: v || null }).removeEmptyTextStyle().run()} />
+          </div>
+        ),
+      },
+      { key: 'table', label: 'Table', icon: Table, active: s.table, panel: (done) => <TablePanel editor={editor} run={run} done={done} /> },
+      { key: 'emoji', label: 'Emoji', icon: Smile, panel: (done) => <EmojiPanel onPick={(e) => (run((c) => c.insertContent(e)), done())} /> },
+    ],
+    [
+      {
+        key: 'mention',
+        label: 'Mention someone',
+        icon: AtSign,
+        // The list opens after "@" typed at the start of a word.
+        apply: (c) => {
+          const at = editor.state.selection.from;
+          const before = editor.state.doc.textBetween(Math.max(0, at - 1), at);
+          return c.insertContent(before && !/\s/.test(before) ? ' @' : '@');
+        },
+      },
+      ...(canPictures ? [{ key: 'image' as const, label: 'Add picture', icon: ImagePlus, act: () => pick('image') }] : []),
+      { key: 'file', label: 'Attach file', icon: Paperclip, act: () => pick('file') },
     ],
     [
       { key: 'quote', label: 'Quote', icon: Quote, active: s.quote, apply: (c) => c.toggleBlockquote() },
@@ -411,7 +838,7 @@ function Toolbar({ editor, mergeFields, hide = [], disabled }: { editor: Editor;
               </PopoverContent>
             </Popover>
           ) : (
-            <IconButton key={t.key} icon={t.icon} label={t.label} aria-pressed={t.active} disabled={disabled || t.disabled} onClick={() => run(t.apply!)} />
+            <IconButton key={t.key} icon={t.icon} label={t.label} aria-pressed={t.active} disabled={disabled || t.disabled} onClick={() => (t.act ? t.act() : run(t.apply!))} />
           ),
         )}
         {extra.length > 0 && (
@@ -432,7 +859,7 @@ function Toolbar({ editor, mergeFields, hide = [], disabled }: { editor: Editor;
                       {t.label}
                     </MenuItem>
                   ) : t.active === undefined ? (
-                    <MenuItem key={t.key} icon={t.icon} disabled={t.disabled} onSelect={() => run(t.apply!)}>
+                    <MenuItem key={t.key} icon={t.icon} disabled={t.disabled} onSelect={() => (t.act ? t.act() : run(t.apply!))}>
                       {t.label}
                     </MenuItem>
                   ) : (
@@ -465,6 +892,49 @@ function Toolbar({ editor, mergeFields, hide = [], disabled }: { editor: Editor;
           </MenuContent>
         </Menu>
       )}
+    </div>
+  );
+}
+
+/** Table actions: only the ones that apply where the cursor is (merge needs two or more cells selected). */
+function TablePanel({ editor, run, done }: { editor: Editor; run: (fn: (c: Chain) => Chain) => boolean; done: () => void }) {
+  const actions: [string, (c: Chain) => Chain][] = editor.isActive('table')
+    ? [
+        ['Add row above', (c) => c.addRowBefore()],
+        ['Add row below', (c) => c.addRowAfter()],
+        ['Delete row', (c) => c.deleteRow()],
+        ['Add column left', (c) => c.addColumnBefore()],
+        ['Add column right', (c) => c.addColumnAfter()],
+        ['Delete column', (c) => c.deleteColumn()],
+        ['Merge cells', (c) => c.mergeCells()],
+        ['Split cell', (c) => c.splitCell()],
+        ['Header row on or off', (c) => c.toggleHeaderRow()],
+        ['Delete table', (c) => c.deleteTable()],
+      ]
+    : [['Insert table', (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true })]];
+  return (
+    <div className="yx-editor__panel yx-editor__actions" role="group" aria-label="Table">
+      {actions
+        .filter(([, f]) => f(editor.can().chain()).run())
+        .map(([label, f]) => (
+          <Button key={label} size="sm" onClick={() => (run(f), done())}>
+            {label}
+          </Button>
+        ))}
+    </div>
+  );
+}
+
+function EmojiPanel({ onPick }: { onPick: (e: string) => void }) {
+  return (
+    <div className="yx-editor__panel" role="group" aria-label="Emoji">
+      <div className="yx-editor__emoji">
+        {EDITOR_EMOJI.map((e) => (
+          <button key={e.value} type="button" className="yx-editor__swatch yx-editor__emoji-button" aria-label={e.label} title={e.label} onClick={() => onPick(e.value)}>
+            {e.value}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

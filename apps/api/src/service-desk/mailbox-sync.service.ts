@@ -10,7 +10,7 @@ import { GmailPoller, GraphPoller, MailboxPoller, PollResult } from './mail-adap
 import { DnsResolver, checkSender, readReplyToken, senderVerdict } from './mail-auth';
 import { MailOutService, SD_DNS_RESOLVER } from './mail-out.service';
 import { parseEmail } from './mail-parse';
-import { textToHtml } from './rich-text';
+import { textToHtml } from '../common/rich-text';
 import { TicketsService } from './tickets.service';
 
 // SD-2.24 (US-E-283, YX-INT-06): an agent's own mailbox (Microsoft 365 or Gmail) is read for threads that belong to a

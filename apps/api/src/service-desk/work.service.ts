@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { OrgSecretsCryptoService, TenantPrismaService } from '@exam-platform/shared';
 import { Tx } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
-import { textToHtml } from './rich-text';
+import { textToHtml } from '../common/rich-text';
 import { DeskActor, SEAT_REQUIRED, activeOn, audit, canLead, canWork, deskSystem, emit, has, isAgentOn, isLead, requireSetUp, requireWork } from './desk-access';
 import { EscalateDto, LinkDto, MergeDto, ResolutionCodeDto, ResolveDto, SideConversationDto, SplitDto, StandaloneTaskDto, TaskDto, TemplateDto, UpdateTaskDto } from './dto';
 import { OPEN_STATES, Ticket, TicketsService } from './tickets.service';

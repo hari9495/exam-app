@@ -1,8 +1,8 @@
 [
  {
   "name": "@anthropic-ai/sdk",
-  "version": "0.32.1",
-  "licence": "MIT",
+  "version": "1.3.0",
+  "licence": "Apache-2.0",
   "url": null
  },
  {
@@ -13,7 +13,7 @@
  },
  {
   "name": "@azure/msal-node",
-  "version": "6.0.1",
+  "version": "7.1.2",
   "licence": "MIT",
   "url": "https://github.com/AzureAD/microsoft-authentication-library-for-js"
  },
@@ -34,6 +34,12 @@
   "version": "5.3.0",
   "licence": "OFL-1.1",
   "url": "https://fontsource.org/fonts/ibm-plex-sans"
+ },
+ {
+  "name": "@fontsource/noto-sans",
+  "version": "5.3.1",
+  "licence": "OFL-1.1",
+  "url": "https://fontsource.org/fonts/noto-sans"
  },
  {
   "name": "@googleapis/gmail",
@@ -97,7 +103,7 @@
  },
  {
   "name": "@nestjs/platform-express",
-  "version": "11.2.7",
+  "version": "11.2.8",
   "licence": "MIT",
   "url": "https://nestjs.com"
  },
@@ -229,13 +235,13 @@
  },
  {
   "name": "@sentry/nextjs",
-  "version": "10.70.0",
+  "version": "10.77.1",
   "licence": "MIT",
   "url": "https://github.com/getsentry/sentry-javascript/tree/master/packages/nextjs"
  },
  {
   "name": "@sentry/node",
-  "version": "10.70.0",
+  "version": "10.77.1",
   "licence": "MIT",
   "url": "https://github.com/getsentry/sentry-javascript/tree/master/packages/node"
  },
@@ -276,7 +282,49 @@
   "url": "https://tiptap.dev"
  },
  {
+  "name": "@tiptap/extension-file-handler",
+  "version": "3.31.4",
+  "licence": "MIT",
+  "url": "https://tiptap.dev/docs/editor/extensions/functionality/filehandler"
+ },
+ {
+  "name": "@tiptap/extension-highlight",
+  "version": "3.31.4",
+  "licence": "MIT",
+  "url": "https://tiptap.dev"
+ },
+ {
+  "name": "@tiptap/extension-image",
+  "version": "3.31.4",
+  "licence": "MIT",
+  "url": "https://tiptap.dev"
+ },
+ {
+  "name": "@tiptap/extension-mention",
+  "version": "3.31.4",
+  "licence": "MIT",
+  "url": "https://tiptap.dev"
+ },
+ {
   "name": "@tiptap/extension-placeholder",
+  "version": "3.31.4",
+  "licence": "MIT",
+  "url": "https://tiptap.dev"
+ },
+ {
+  "name": "@tiptap/extension-table",
+  "version": "3.31.4",
+  "licence": "MIT",
+  "url": "https://tiptap.dev"
+ },
+ {
+  "name": "@tiptap/extension-text-align",
+  "version": "3.31.4",
+  "licence": "MIT",
+  "url": "https://tiptap.dev"
+ },
+ {
+  "name": "@tiptap/extension-text-style",
   "version": "3.31.4",
   "licence": "MIT",
   "url": "https://tiptap.dev"
@@ -300,8 +348,26 @@
   "url": "https://tiptap.dev"
  },
  {
+  "name": "@tiptap/suggestion",
+  "version": "3.31.4",
+  "licence": "MIT",
+  "url": "https://tiptap.dev"
+ },
+ {
+  "name": "@xmldom/xmldom",
+  "version": "0.8.15",
+  "licence": "MIT",
+  "url": "https://github.com/xmldom/xmldom"
+ },
+ {
+  "name": "@zip.js/zip.js",
+  "version": "2.24.0",
+  "licence": "BSD-3-Clause",
+  "url": "https://gildas-lormeau.github.io/zip.js"
+ },
+ {
   "name": "argon2",
-  "version": "0.31.2",
+  "version": "0.45.2",
   "licence": "MIT",
   "url": "https://github.com/ranisalt/node-argon2#readme"
  },
@@ -391,7 +457,7 @@
  },
  {
   "name": "file-type",
-  "version": "16.5.4",
+  "version": "22.2.0",
   "licence": "MIT",
   "url": null
  },
@@ -412,6 +478,12 @@
   "version": "1.12.20",
   "licence": "MIT",
   "url": "https://github.com/Kikobeats/free-email-domains"
+ },
+ {
+  "name": "google-auth-library",
+  "version": "11.2.0",
+  "licence": "Apache-2.0",
+  "url": "https://github.com/googleapis/google-cloud-node/tree/main/core/packages/google-auth-library-nodejs"
  },
  {
   "name": "handlebars",
@@ -481,13 +553,13 @@
  },
  {
   "name": "mailauth",
-  "version": "7.1.1",
+  "version": "8.1.0",
   "licence": "MIT",
   "url": "https://github.com/postalsys/mailauth"
  },
  {
   "name": "mailparser",
-  "version": "3.9.28",
+  "version": "3.12.4",
   "licence": "MIT",
   "url": "https://github.com/nodemailer/mailparser"
  },
@@ -505,19 +577,25 @@
  },
  {
   "name": "multer",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "licence": "MIT",
   "url": "https://github.com/expressjs/multer"
  },
  {
   "name": "next",
-  "version": "16.3.8",
+  "version": "16.4.6",
   "licence": "MIT",
   "url": "https://nextjs.org"
  },
  {
+  "name": "next-intl",
+  "version": "4.14.10",
+  "licence": "MIT",
+  "url": "https://next-intl.dev"
+ },
+ {
   "name": "nodemailer",
-  "version": "10.0.15",
+  "version": "10.2.1",
   "licence": "MIT-0",
   "url": "https://nodemailer.com/"
  },
@@ -556,6 +634,12 @@
   "version": "1.1.1",
   "licence": "MIT",
   "url": "https://gitlab.com/autokent/pdf-parse"
+ },
+ {
+  "name": "pdfjs-dist",
+  "version": "6.4.299",
+  "licence": "Apache-2.0",
+  "url": "https://mozilla.github.io/pdf.js/"
  },
  {
   "name": "pdfkit",
@@ -625,9 +709,15 @@
  },
  {
   "name": "sanitize-html",
-  "version": "2.17.5",
+  "version": "2.18.1",
   "licence": "MIT",
   "url": "https://github.com/apostrophecms/apostrophe/tree/main/packages/sanitize-html#readme"
+ },
+ {
+  "name": "scorm-again",
+  "version": "3.5.0",
+  "licence": "MIT",
+  "url": "https://github.com/jcputney/scorm-again"
  },
  {
   "name": "socket.io",
@@ -637,7 +727,7 @@
  },
  {
   "name": "socket.io-client",
-  "version": "4.8.3",
+  "version": "4.8.4",
   "licence": "MIT",
   "url": "https://github.com/socketio/socket.io/tree/main/packages/socket.io-client#readme"
  },
@@ -648,9 +738,21 @@
   "url": "https://github.com/dcastil/tailwind-merge"
  },
  {
+  "name": "use-intl",
+  "version": "4.15.1",
+  "licence": "MIT",
+  "url": "https://next-intl.dev"
+ },
+ {
   "name": "uuid",
-  "version": "9.0.1",
+  "version": "11.1.1",
   "licence": "MIT",
   "url": "https://github.com/uuidjs/uuid"
+ },
+ {
+  "name": "web-push",
+  "version": "3.6.7",
+  "licence": "MPL-2.0",
+  "url": "https://github.com/web-push-libs/web-push#readme"
  }
 ]

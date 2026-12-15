@@ -6,7 +6,7 @@ import { deskRobot } from './catalog.service';
 import { DeskActor, SEAT_REQUIRED, activeOn, audit, deskSystem, emit, requireDesk, requireSetUp, requireWork } from './desk-access';
 import { ScheduleError, dueBetween, nextRun, preview } from './recurrence';
 import { RequesterService } from './requester.service';
-import { cleanHtml, htmlToText } from './rich-text';
+import { cleanHtml, htmlToText } from '../common/rich-text';
 import { OPEN_STATES, TicketsService } from './tickets.service';
 import { ChangesService, Owner } from './changes.service';
 import { NotificationsService } from '../notifications/notifications.service';

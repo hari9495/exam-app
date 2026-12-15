@@ -3,7 +3,7 @@
 // numbers with the dated law tables (statutory_rule_sets). The AI (or a YukthiX starter) writes only the prose clauses,
 // which are cleaned to plain text and may not state numbers. Only the questionnaire answers ever reach the AI.
 import { IN_STATES } from '../org-structure/org-validation';
-import { cleanHtml, htmlToText, textToHtml } from '../service-desk/rich-text';
+import { cleanHtml, htmlToText, textToHtml } from '../common/rich-text';
 
 export const POLICY_TYPES = ['leave', 'work_from_home', 'notice', 'conduct', 'posh'] as const;
 export type PolicyType = (typeof POLICY_TYPES)[number];

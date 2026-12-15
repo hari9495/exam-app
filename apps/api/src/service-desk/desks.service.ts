@@ -5,7 +5,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { Tx } from '../org-structure/org-structure.service';
 import { addDays, todayIst } from '../org-structure/org-validation';
 import { isValidZone } from './business-time';
-import { cleanHtml, htmlToText } from './rich-text';
+import { cleanHtml, htmlToText } from '../common/rich-text';
 import { logPresence } from './team.service';
 import { PRIVATE_BY_DEFAULT, STARTER_HOURS, STARTER_PACKS, starterFor, starterPriority } from './starter';
 import { EMPTY_FORM } from '../rules-engine/forms';
