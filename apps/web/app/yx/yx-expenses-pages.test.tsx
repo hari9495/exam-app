@@ -17,6 +17,8 @@ import YxTeamClaimsPage from './(app)/expenses/team/page';
 import YxExpenseToPayPage from './(app)/expenses/to-pay/page';
 import YxCardStatementsPage from './(app)/expenses/cards/page';
 import YxCardLinesPage from './(app)/expenses/card-lines/page';
+import YxPettyCashPage from './(app)/expenses/petty-cash/page';
+import YxBudgetsPage from './(app)/expenses/budgets/page';
 
 jest.mock('next/navigation', () => ({ useRouter: jest.fn(), usePathname: jest.fn(), useSearchParams: jest.fn(), useParams: jest.fn() }));
 jest.mock('../../lib/api-client', () => ({ apiFetch: jest.fn() }));
@@ -101,6 +103,15 @@ describe('Expenses claims (EXP-01 … 03, the designed screens with live data)',
     await userEvent.click(screen.getByRole('button', { name: 'Start claim' }));
     await waitFor(() => expect(push).toHaveBeenCalledWith('/yx/expenses/claims/c1'));
     expect(posted).toEqual([{ title: 'Mumbai client visit' }]);
+  });
+
+  it('answer 3303 (13): the home offers WhatsApp updates once the company turned them on; the yes is saved', async () => {
+    const put = jest.fn(async () => ({ enabled: true, connected: true, mobile: true, optedIn: true }));
+    route({ ...LISTS, 'GET /expenses/me/home': { claims: [], waitingForMe: 0, toReview: null, toReceive: '0.00', team: null, payroll: { cutoffDay: 23, month: '2026-10' } }, 'GET /expenses/me/whatsapp': { enabled: true, connected: true, mobile: true, optedIn: false }, 'PUT /expenses/me/whatsapp': put });
+    wrap(<YxExpensesPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Get WhatsApp updates' }));
+    await waitFor(() => expect(put).toHaveBeenCalled());
+    expect(JSON.parse((put.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({ optedIn: true });
   });
 
   it('a claim page loads the claim and its categories, and sends it with its version', async () => {
@@ -421,3 +432,66 @@ describe('Card statements (EXP-08, the designed screen with live data)', () => {
     await waitFor(() => expect(posted).toEqual([{ choice: 'personal', version: 2 }]));
   });
 });
+
+describe('Expenses › Petty cash (answer 3303 (7))', () => {
+  const BOX = { id: 'b1', name: 'Pune office', holder: { id: 'e1', name: 'Meera Joshi' }, currency: 'INR', status: 'open', balance: '2000.00', reconcile: { period: '2026-11', expected: '2000.00' }, can: { topUp: true, spend: false, reconcile: true }, entries: [{ id: 't1', kind: 'top_up', status: 'pending', amount: '500.00', onDate: '2026-11-20', categoryCode: null, description: null, hasBill: false, period: null, expected: null, difference: null, reason: null, requestedBy: 'Meera Joshi', decidedBy: null, canDecide: true }] };
+  it('finance sees the boxes, opens one and approves a waiting top-up', async () => {
+    const push = jest.fn();
+    (useRouter as jest.Mock).mockReturnValue({ push, replace: jest.fn() });
+    const decide = jest.fn(async () => BOX);
+    route({ 'GET /expenses/petty-cash': { enabled: true, finance: true, boxes: [{ ...BOX, topUpsWaiting: 1, lastReconciled: null }] } });
+    const { unmount } = wrap(<YxPettyCashPage />);
+    expect(await screen.findByText('Pune office')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+    expect(push).toHaveBeenCalledWith('/yx/expenses/petty-cash?id=b1');
+    unmount();
+    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('id=b1'));
+    route({ 'GET /expenses/petty-cash': { enabled: true, finance: true, boxes: [] }, 'GET /expenses/petty-cash/b1': BOX, 'POST /expenses/petty-cash/b1/top-ups/t1/decide': decide });
+    wrap(<YxPettyCashPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(decide).toHaveBeenCalled());
+    expect(JSON.parse((decide.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({ decision: 'approve' });
+  });
+
+  it('the holder is refused approving their own top-up: the server says why, nothing changes', async () => {
+    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('id=b1'));
+    const text = 'You hold this box, so you can’t approve its top-up. Another finance person decides.';
+    route({ 'GET /expenses/petty-cash': { enabled: true, finance: true, boxes: [] }, 'GET /expenses/petty-cash/b1': BOX, 'POST /expenses/petty-cash/b1/top-ups/t1/decide': () => { throw Object.assign(new Error(text), { status: 403 }); } });
+    wrap(<YxPettyCashPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+  });
+
+  it('off: the page says so', async () => {
+    route({ 'GET /expenses/petty-cash': { enabled: false, finance: false, boxes: [] } });
+    wrap(<YxPettyCashPage />);
+    expect(await screen.findByText('Petty cash is off.')).toBeInTheDocument();
+  });
+});
+
+describe('Expenses › Budgets (answer 3313 (1))', () => {
+  const ROW = { id: 'g1', scopeType: 'category', scopeKey: 'meals', label: 'Meals', fromOn: '2026-11-01', toOn: '2026-11-30', amount: '50000.00', currency: 'INR', used: '41000.00', left: '9000.00', pct: 82, version: 3 };
+  const LIST = { mode: 'warn', warnPct: 80, canEdit: true, options: { category: [{ value: 'meals', label: 'Meals' }], department: [], cost_centre: [] }, budgets: [ROW] };
+
+  it('finance sees budget against actual and changes a budget with its version', async () => {
+    const patch = jest.fn(async () => LIST);
+    route({ 'GET /expenses/budgets': LIST, 'PATCH /expenses/budgets/g1': patch });
+    wrap(<YxBudgetsPage />);
+    expect(await screen.findByRole('meter', { name: 'Meals used' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }));
+    const box = screen.getByRole('textbox', { name: /Budget/ });
+    await userEvent.clear(box);
+    await userEvent.type(box, '60000');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patch).toHaveBeenCalled());
+    expect(JSON.parse((patch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({ amount: '60000', version: 3 });
+  });
+
+  it('someone who is neither finance nor a manager is told so', async () => {
+    route({ 'GET /expenses/budgets': () => { throw Object.assign(new Error('Budgets are for finance and managers.'), { status: 403 }); } });
+    wrap(<YxBudgetsPage />);
+    expect(await screen.findByText(/budgets/i, { selector: 'h2, h3, p' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Set a budget' })).toBeNull();
+  });
+});
+

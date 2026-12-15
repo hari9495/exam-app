@@ -10,8 +10,9 @@ import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequirePermissions } from '../rbac/permissions.decorator';
 import { MODERATE_UPLOAD_THROTTLE } from '../rate-limit-tiers';
 import type { ScopeUser } from '../access/scope';
-import { ApproveAmountDto, ClaimDto, ClaimItemsDto, DecideDto, ExpenseItemDto, FlagDto, LineDto, ListQueryDto, MyClaimsQueryDto, ReceiptQueryDto, SubmitDto } from './claims-dto';
+import { ApproveAmountDto, ClaimDto, ClaimItemsDto, DecideDto, ExpenseItemDto, FlagDto, LineDto, ListQueryDto, MyClaimsQueryDto, ReceiptQueryDto, SubmitDto, WhatsappOptInDto, ItemizeDto, BulkLinesDto } from './claims-dto';
 import { ExpenseClaimsService } from './claims.service';
+import { ExpenseClaimWhatsapp } from './claim-whatsapp';
 
 // Expenses batch E2 (M05-BUILD-DESIGN §18 "Claims"). Every route is open to the implicit grants: the service decides
 // per claim (the claimant; the approver whose task it is; expense.claim.view in scope; expense.finance.review for the
@@ -21,7 +22,10 @@ const RECEIPT = FileInterceptor('file', { storage: memoryStorage(), limits: { fi
 @Controller('expenses')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ExpenseClaimsController {
-  constructor(private readonly claims: ExpenseClaimsService) {}
+  constructor(
+    private readonly claims: ExpenseClaimsService,
+    private readonly whatsapp: ExpenseClaimWhatsapp,
+  ) {}
 
   private user(req: Request) {
     return req.user as ScopeUser;
@@ -74,6 +78,17 @@ export class ExpenseClaimsController {
   }
 
   // Keka ideas (2026-11): expenses saved first, claimed later (my own only).
+  // Answer 3303 (13): the person's own WhatsApp updates for their claims (approved, rejected, paid).
+  @Get('me/whatsapp')
+  whatsappStatus(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.whatsapp.status(ctx, this.user(req));
+  }
+
+  @Put('me/whatsapp')
+  whatsappOptIn(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: WhatsappOptInDto) {
+    return this.whatsapp.setOptIn(ctx, this.user(req), dto.optedIn);
+  }
+
   @Get('me/items')
   myItems(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
     return this.claims.myItems(ctx, this.user(req));
@@ -103,6 +118,18 @@ export class ExpenseClaimsController {
     return this.claims.addLine(ctx, this.user(req), id, dto);
   }
 
+  // Answer 3313 (3): several lines from a grid; each row is checked as if added alone.
+  @Post('claims/:id/lines/bulk')
+  addLines(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: BulkLinesDto) {
+    return this.claims.addLines(ctx, this.user(req), id, dto.lines);
+  }
+
+  // Answer 3313 (2): split one bill into parts across categories.
+  @Post('claims/:id/lines/:lineId/itemize')
+  itemize(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Param('lineId', ParseUUIDPipe) lineId: string, @Body() dto: ItemizeDto) {
+    return this.claims.itemize(ctx, this.user(req), id, lineId, dto);
+  }
+
   @Put('claims/:id/lines/:lineId')
   updateLine(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Param('lineId', ParseUUIDPipe) lineId: string, @Body() dto: LineDto) {
     return this.claims.updateLine(ctx, this.user(req), id, lineId, dto);
@@ -123,6 +150,14 @@ export class ExpenseClaimsController {
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; sandbox",
     });
+    return new StreamableFile(out.file);
+  }
+
+  // Answer 3303 (10): the claim as one PDF (the person claiming, the approvers, finance).
+  @Get('claims/:id/pdf')
+  async claimPdf(@Req() req: Request, @Res({ passthrough: true }) res: Response, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    const out = await this.claims.claimPdfFile(ctx, this.user(req), id);
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${out.name}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     return new StreamableFile(out.file);
   }
 

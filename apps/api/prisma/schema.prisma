@@ -1126,6 +1126,8 @@ model UserNotificationPreference {
   emailEnabled   Boolean  @map("email_enabled")
   /// T2-E 52 (2877): push for this kind; null = the kind's default (on for approvals, off for the rest).
   pushEnabled    Boolean? @map("push_enabled")
+  /// Answer 3303 (13): WhatsApp for this kind, only when the person said yes (null: not chosen, not sent).
+  whatsappEnabled Boolean? @map("whatsapp_enabled")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -10672,6 +10674,9 @@ model ExpenseLine {
   /// Projects P-5 (answer 1419): the project the spend is for, and whether it is re-billed to the client.
   projectId        String?   @map("project_id") @db.Uuid
   rebill           Boolean   @default(false)
+  /// Answer 3313 (2): lines of one itemized bill share the first line's id and the bill's total.
+  billGroupId      String?   @map("bill_group_id") @db.Uuid
+  billTotal        Decimal?  @map("bill_total") @db.Decimal(14, 2)
   claimed          Decimal   @db.Decimal(14, 2)
   approved         Decimal?  @db.Decimal(14, 2)
   reduceReason     String?   @map("reduce_reason") @db.VarChar(300)
@@ -10989,6 +10994,71 @@ model ExpenseCardStatement {
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("expense_card_statements")
+}
+
+/// Answer 3303 (7): a petty cash box, its named holder and its currency.
+model PettyCashBox {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  legalEntityId    String   @map("legal_entity_id") @db.Uuid
+  name             String   @db.VarChar(80)
+  holderEmployeeId String   @map("holder_employee_id") @db.Uuid
+  currency         String   @db.Char(3)
+  status           String   @default("open") @db.VarChar(8)
+  createdBy        String?  @map("created_by") @db.Uuid
+  version          Int      @default(1)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, holderEmployeeId], map: "petty_cash_boxes_holder_idx")
+  @@map("petty_cash_boxes")
+}
+
+/// A top-up (asked for, then approved or rejected), a spend with its bill, or a month's reconcile.
+model PettyCashEntry {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  boxId          String    @map("box_id") @db.Uuid
+  kind           String    @db.VarChar(10)
+  status         String    @db.VarChar(10)
+  amount         Decimal   @db.Decimal(14, 2)
+  onDate         DateTime  @map("on_date") @db.Date
+  categoryCode   String?   @map("category_code") @db.VarChar(40)
+  description    String?   @db.VarChar(300)
+  billFileId     String?   @map("bill_file_id") @db.Uuid
+  period         String?   @db.Char(7)
+  expected       Decimal?  @db.Decimal(14, 2)
+  difference     Decimal?  @db.Decimal(14, 2)
+  reason         String?   @db.VarChar(500)
+  requestedBy    String?   @map("requested_by") @db.Uuid
+  decidedBy      String?   @map("decided_by") @db.Uuid
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, boxId, onDate], map: "petty_cash_entries_box_idx")
+  @@map("petty_cash_entries")
+}
+
+/// Answer 3313 (1): an expense budget for a category, department, cost centre or person over a period.
+model ExpenseBudget {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  scopeType      String    @map("scope_type") @db.VarChar(12)
+  scopeKey       String    @map("scope_key") @db.VarChar(80)
+  label          String    @db.VarChar(160)
+  fromOn         DateTime  @map("from_on") @db.Date
+  toOn           DateTime  @map("to_on") @db.Date
+  amount         Decimal   @db.Decimal(14, 2)
+  currency       String    @db.Char(3)
+  createdBy      String?   @map("created_by") @db.Uuid
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+  endedBy        String?   @map("ended_by") @db.Uuid
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, toOn], map: "expense_budgets_org_idx")
+  @@map("expense_budgets")
 }
 
 model ExpenseCardLine {

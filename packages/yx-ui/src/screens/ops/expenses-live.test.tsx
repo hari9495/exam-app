@@ -4,6 +4,8 @@ import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { ClaimComposerScreen, ClaimReviewScreen, ExpensesHomeScreen } from './expenses';
+import { partsText } from './expenses-itemize';
+import { rowInput } from './expenses-bulk';
 import { claimQuery, parseClaimQuery, type LiveClaim, type LiveHome, type LiveMyClaims } from './expenses-live';
 import { approvalSteps, cutText, lineChecks, money, moneyInput, paise, sumMoney, toLineInput } from './expenses-live-data';
 import { CATEGORIES, DRAFT, FINANCE, HOME, LINES, OPEN_ADVANCE, READ_LINE, SUBMITTED, TO_PAY_DATA, TRIP_WAITING } from './expenses-live-samples';
@@ -452,3 +454,110 @@ describe('add saved expenses from the claim', () => {
     expect(screen.queryByRole('button', { name: 'Add saved expenses' })).toBeNull();
   });
 });
+
+describe('answers 3303 (10) and (13)', () => {
+  it('(10) the claim PDF button shows only when the API allows it, and downloads', async () => {
+    const onPdf = vi.fn(async () => ({}));
+    const { unmount } = show(<ClaimComposerScreen live={claim({ claim: { ...SUBMITTED, can: { ...SUBMITTED.can, pdf: true } }, onPdf })} />);
+    await ue.click(screen.getByRole('button', { name: 'Download claim PDF' }));
+    expect(onPdf).toHaveBeenCalled();
+    unmount();
+    show(<ClaimComposerScreen live={claim({ claim: { ...SUBMITTED, can: { ...SUBMITTED.can, pdf: false } }, onPdf })} />);
+    expect(screen.queryByRole('button', { name: 'Download claim PDF' })).toBeNull();
+  });
+
+  it('(10) the approver sees the PDF button on the review too', () => {
+    show(<ClaimReviewScreen live={claim({ claim: { ...SUBMITTED, can: { ...SUBMITTED.can, own: false, pdf: true } }, onPdf: vi.fn(async () => ({})) })} />);
+    expect(screen.getByRole('button', { name: 'Download claim PDF' })).toBeInTheDocument();
+  });
+
+  it('(13) WhatsApp: the person says yes or no; no verified number and no channel are said plainly; off: no card', async () => {
+    const onChange = vi.fn(async () => ({}));
+    const { unmount } = show(<ExpensesHomeScreen live={home({ whatsapp: { status: { enabled: true, connected: false, mobile: false, optedIn: false }, onChange } })} />);
+    expect(screen.getByText('No verified mobile number')).toBeInTheDocument();
+    expect(screen.getByText('Not set up yet')).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Get WhatsApp updates' }));
+    expect(onChange).toHaveBeenCalledWith(true);
+    unmount();
+    const second = show(<ExpensesHomeScreen live={home({ whatsapp: { status: { enabled: true, connected: true, mobile: true, optedIn: true }, onChange } })} />);
+    expect(screen.queryByText('No verified mobile number')).toBeNull();
+    await ue.click(screen.getByRole('button', { name: 'Stop WhatsApp updates' }));
+    expect(onChange).toHaveBeenLastCalledWith(false);
+    second.unmount();
+    show(<ExpensesHomeScreen live={home({ whatsapp: { status: { enabled: false, connected: false, mobile: false, optedIn: false }, onChange } })} />);
+    expect(screen.queryByText('WhatsApp updates')).toBeNull();
+  });
+});
+
+describe('answer 3313 (2): split one bill into parts', () => {
+  it('the parts against the bill, in words', () => {
+    expect(partsText('INR', '9200.00', ['6000', '3200.00'])).toEqual({ ok: true, text: 'The parts add up to the bill (₹9,200.00).' });
+    expect(partsText('INR', '9200.00', ['6000', '3000'])).toEqual({ ok: false, text: 'The parts add up to ₹9,000.00; ₹200.00 still to split.' });
+    expect(partsText('INR', '9200.00', ['6000', '3500', 'x'])).toEqual({ ok: false, text: 'The parts add up to ₹9,500.00; ₹300.00 more than the bill.' });
+  });
+
+  it('no split button unless the company allows it; a part already split shows its bill', () => {
+    const parted = { ...LINES[1]!, billGroupId: 'l2', billTotal: '9200.00' };
+    show(<ClaimComposerScreen live={claim({ onItemize: vi.fn(async () => ({})), claim: { ...DRAFT, lines: [LINES[0]!, parted] } })} />);
+    expect(screen.queryByRole('button', { name: 'Split this bill' })).toBeNull();
+    expect(screen.getByText('Part of a ₹9,200.00 bill')).toBeInTheDocument();
+  });
+
+  it('parts that do not add up are not sent; once they do, the bill is split', async () => {
+    const onItemize = vi.fn(async () => ({}));
+    show(<ClaimComposerScreen live={claim({ onItemize, claim: { ...DRAFT, lines: [LINES[1]!], can: { ...DRAFT.can, itemize: true } } })} />);
+    await ue.click(screen.getByRole('button', { name: 'Split this bill' }));
+    const sheet = screen.getByRole('dialog');
+    const amt0 = within(sheet).getAllByRole('textbox', { name: /^Amount/ })[0]!;
+    await ue.clear(amt0);
+    await ue.type(amt0, '7000');
+    await ue.click(within(sheet).getByRole('button', { name: 'Split the bill' }));
+    expect(within(sheet).getByText('Choose a category.')).toBeInTheDocument();
+    expect(onItemize).not.toHaveBeenCalled();
+    await ue.click(within(sheet).getAllByRole('combobox', { name: /Category/ })[1]!);
+    await ue.click(await screen.findByRole('option', { name: 'Local cab' }));
+    const amts = within(sheet).getAllByRole('textbox', { name: /^Amount/ });
+    await ue.type(amts[1]!, '2000');
+    await ue.click(within(sheet).getByRole('button', { name: 'Split the bill' }));
+    expect(within(sheet).getAllByText('The parts add up to ₹9,000.00; ₹200.00 still to split.').length).toBeGreaterThan(0);
+    expect(onItemize).not.toHaveBeenCalled();
+    await ue.clear(amts[1]!);
+    await ue.type(amts[1]!, '2200');
+    await ue.click(within(sheet).getByRole('button', { name: 'Split the bill' }));
+    await waitFor(() => expect(onItemize).toHaveBeenCalledWith('l2', '9200.00', [{ categoryCode: 'HOTEL', amount: '7000' }, { categoryCode: 'CAB', amount: '2200' }], LINES[1]!.version));
+  });
+});
+
+describe('answer 3313 (3): several bills from a grid', () => {
+  it('a row as the line body', () => {
+    expect(rowInput({ spentOn: new Date('2026-09-18T00:00:00Z'), categoryCode: 'CAB', merchant: ' CityRide ', amount: '640', description: '' })).toEqual({ categoryCode: 'CAB', spentOn: '2026-09-18', merchant: 'CityRide', city: null, payMode: 'personal', description: null, amount: '640', justification: null });
+  });
+
+  it('no grid unless the company allows it', () => {
+    show(<ClaimComposerScreen live={claim({ onAddLines: vi.fn() })} />);
+    expect(screen.queryByRole('button', { name: 'Add several' })).toBeNull();
+  });
+
+  it('empty rows are not sent; a refused row stays with its reason while the good one is added', async () => {
+    const onAddLines = vi.fn().mockResolvedValueOnce({ added: 1, failed: [{ row: 2, message: 'A bill cannot be dated in the future.' }] });
+    show(<ClaimComposerScreen live={claim({ onAddLines, claim: { ...DRAFT, can: { ...DRAFT.can, bulk: true } } })} />);
+    await ue.click(screen.getByRole('button', { name: 'Add several' }));
+    const sheet = screen.getByRole('dialog');
+    await ue.click(within(sheet).getByRole('button', { name: 'Remove row 3' }));
+    await ue.click(within(sheet).getByRole('button', { name: 'Add 2 lines' }));
+    expect(within(sheet).getAllByText('Choose a category.').length).toBe(2);
+    expect(onAddLines).not.toHaveBeenCalled();
+    for (const [i, amt] of [[0, '640'], [1, '300']] as const) {
+      await ue.click(within(sheet).getAllByRole('combobox', { name: /Category/ })[i]!);
+      await ue.click(await screen.findByRole('option', { name: 'Local cab' }));
+      await ue.type(within(sheet).getAllByRole('textbox', { name: /^Amount/ })[i]!, amt);
+    }
+    await ue.click(within(sheet).getByRole('button', { name: 'Add 2 lines' }));
+    await waitFor(() => expect(onAddLines).toHaveBeenCalledTimes(1));
+    expect((onAddLines.mock.calls[0]![0] as { amount: string }[]).map((r) => r.amount)).toEqual(['640', '300']);
+    expect(await within(sheet).findByText('A bill cannot be dated in the future.')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Add 1 line' })).toBeInTheDocument();
+    expect((await screen.findAllByText('1 line added')).length).toBeGreaterThan(0);
+  });
+});
+

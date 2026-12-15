@@ -1,4 +1,4 @@
-import { render as rtl, screen, within } from '@testing-library/react';
+import { render as rtl, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { ToastProvider } from '../../components/notify';
 import userEvent from '@testing-library/user-event';
@@ -159,7 +159,7 @@ describe('Settings › Expenses', () => {
 
   it('answer 3303 (12): a per-diem rate can carry a supplement; a half-filled one says what is missing; none sends null', async () => {
     const onAddPerDiem = vi.fn(async () => ({}));
-    render(<ExpenseSetupScreen {...props({ onAddPerDiem, rates: { mileage: [], perDiem: [{ id: 'p1', tierId: 't1', country: null, ratePerDay: '1200.00', currency: 'INR', partialDayRule: 'half_after_hours', mealsDeduction: {}, supplement: { label: 'Own stay', pct: 50 }, validFrom: '2026-04-01', validTo: null }] } })} />);
+    render(<ExpenseSetupScreen {...props({ onAddPerDiem, rates: { mileage: [], perDiem: [{ id: 'p1', tierId: 't1', country: null, ratePerDay: '1200.00', currency: 'INR', partialDayRule: 'half_after_hours', supplement: { label: 'Own stay', pct: 50 }, validFrom: '2026-04-01', validTo: null }] } })} />);
     await ue.click(screen.getByRole('tab', { name: 'Mileage & per diem' }));
     expect(screen.getByText('Own stay: 50 % of the rate a day')).toBeInTheDocument();
     await ue.click(screen.getAllByRole('button', { name: 'Add a rate' })[1]!);

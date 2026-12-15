@@ -10,7 +10,11 @@ import { FilesService } from '../documents/files.service';
 import { holdersOf, hrApprovers } from '../time/time-core';
 import { flexClaimBlockers } from '../payroll/flex.service';
 import { COMPANY_PAID, checkLimit, dupKey, gstMathsProblem, gstinProblem, itcStatusOf, merchantsAlike, mileageAmount, perDiemAmount, perDiemSupplement, receiptNeed, riskOf, ruleFor, taxablePart, tierFor } from './checks';
-import type { ApproveAmountDto, ClaimDto, LineDto } from './claims-dto';
+import { claimPdf } from './claim-pdf';
+import { budgetCheck } from './budgets';
+import { LineDto, type ApproveAmountDto, type ClaimDto, type ItemizeDto } from './claims-dto';
+import { issueEach } from '../documents/letters/bulk-issue';
+import { checked } from '../copilot/copilot-actions';
 import { checkEinvoiceQr, keysFromPem } from './einvoice';
 import { RECEIPT_READER, type ReceiptReader } from './ocr';
 import { lowConfidence, type OcrFields } from './ocr-parse';
@@ -357,6 +361,8 @@ export class ExpenseClaimsService implements OnModuleInit {
       payMode: l.payMode,
       description: l.description,
       attendees: l.attendees,
+      billGroupId: l.billGroupId,
+      billTotal: l.billTotal ? l.billTotal.toFixed(2) : null,
       hasReceipt: Boolean(l.receiptFileId),
       // Round 2: what the receipt thumbnail shows (a photo, or a PDF tile); the file itself comes from the receipt route.
       receiptType: l.receiptFileId ? (receiptMime === 'application/pdf' ? 'pdf' : 'image') : null,
@@ -432,6 +438,9 @@ export class ExpenseClaimsService implements OnModuleInit {
         own: a.own,
         edit: canEdit,
         perDiemFromTrip: tripPerDiem,
+        pdf: (a.own || a.approver || a.finance) && (await settingFor(tx, c, 'expense.claim.pdf', { legalEntityId: claim.legalEntityId })) === 'on',
+        itemize: canEdit && (await settingFor(tx, c, 'expense.itemize', { legalEntityId: claim.legalEntityId })) === 'on',
+        bulk: canEdit && (await settingFor(tx, c, 'expense.bulk_add', { legalEntityId: claim.legalEntityId })) === 'on',
         withdraw: a.own && claim.status === 'submitted' && !locked,
         withdrawLocked: a.own && locked,
         decide: Boolean(a.openTaskId),
@@ -528,6 +537,67 @@ export class ExpenseClaimsService implements OnModuleInit {
     // The virus check runs after the commit; a receipt is served only once it is clean.
     void this.files.scan(ctx.organizationId!, res.fileId).catch(() => undefined);
     return this.get(ctx, user, id);
+  }
+
+  /**
+   * Answer 3303 (10): the claim as one PDF for the audit file (lines with the GST split, the decisions, every clean
+   * bill). Off by default (expense.claim.pdf). Only the person claiming, the approvers and finance; never someone who
+   * only may view the claim (a manager's or HR's view). Made on each download, never stored; every download is audited.
+   */
+  async claimPdfFile(ctx: TenantContext, user: ScopeUser, id: string) {
+    const v = await this.viewer(user);
+    const data = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const { claim, a } = await this.claimOr404(tx, c, v, id);
+      if ((await settingFor(tx, c, 'expense.claim.pdf', { legalEntityId: claim.legalEntityId })) !== 'on') throw new ConflictException('Your company has not turned on the claim PDF.');
+      if (!a.own && !a.approver && !a.finance) throw new ForbiddenException('The claim PDF is for the person claiming, the approvers and finance.');
+      const lines = await tx.expenseLine.findMany({ where: { organizationId: org, claimId: id, removedAt: null }, orderBy: { lineNo: 'asc' } });
+      const cats = new Map((await tx.expenseCategory.findMany({ where: { organizationId: org } })).map((x) => [x.code, x.name]));
+      const files = new Map((await tx.file.findMany({ where: { organizationId: org, id: { in: lines.map((l) => l.receiptFileId).filter((x): x is string => Boolean(x)) }, scanStatus: 'clean' } })).map((f) => [f.id, f]));
+      const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: org, id: claim.employeeId }, select: { givenName: true, familyName: true, preferredName: true } });
+      const job = await tx.employment.findFirst({ where: { organizationId: org, id: claim.employmentId }, select: { employeeCode: true } });
+      const company = (await tx.organization.findFirstOrThrow({ where: { id: org }, select: { name: true } })).name;
+      const entity = (await tx.legalEntity.findFirstOrThrow({ where: { organizationId: org, id: claim.legalEntityId }, select: { name: true } })).name;
+      const acts = claim.wfRequestId ? await tx.wfAction.findMany({ where: { organizationId: org, requestId: claim.wfRequestId, action: { in: ['approve', 'reject', 'send_back'] } }, orderBy: { createdAt: 'asc' } }) : [];
+      const people = new Map((await tx.user.findMany({ where: { id: { in: [...acts.map((x) => x.actorUserId), v.userId].filter((x): x is string => Boolean(x)) } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+      await audit(tx, c, 'expense.claim.pdf_downloaded', 'expense_claim', id, { lines: lines.length });
+      return {
+        company,
+        entity,
+        title: claim.title,
+        employee: [emp.preferredName || emp.givenName, emp.familyName].filter(Boolean).join(' '),
+        employeeCode: job?.employeeCode ?? null,
+        currency: claim.currency,
+        status: claim.status.replace(/_/g, ' '),
+        submittedOn: claim.submittedAt ? iso(claim.submittedAt) : null,
+        claimedTotal: claim.claimedTotal.toFixed(2),
+        approvedTotal: claim.approvedTotal?.toFixed(2) ?? null,
+        decisions: acts.map((x) => ({ step: `Step ${x.step ?? ''}`.trim(), by: people.get(x.actorUserId ?? '') ?? 'YukthiX', decision: { approve: 'approved', reject: 'rejected', send_back: 'sent back' }[x.action] ?? x.action, on: iso(x.createdAt) })),
+        lines: lines.map((l) => ({ l, f: l.receiptFileId ? files.get(l.receiptFileId) : undefined })),
+        cats,
+        madeBy: people.get(v.userId ?? '') ?? '',
+      };
+    });
+    const lines = await Promise.all(
+      data.lines.map(async ({ l, f }) => ({
+        lineNo: l.lineNo,
+        spentOn: iso(l.spentOn),
+        category: data.cats.get(l.categoryCode) ?? l.categoryCode,
+        merchant: l.merchant,
+        description: l.description,
+        claimed: l.claimed.toFixed(2),
+        approved: money(l.approved),
+        supplierGstin: l.supplierGstin,
+        invoiceNo: l.invoiceNo,
+        taxable: money(l.taxableValue),
+        cgst: money(l.cgst),
+        sgst: money(l.sgst),
+        igst: money(l.igst),
+        bill: f ? { mime: f.mime, bytes: await this.files.bytes(f) } : null,
+      })),
+    );
+    const file = await claimPdf({ ...data, lines, madeAt: new Date() });
+    return { file, name: `claim-${data.title.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40)}.pdf` };
   }
 
   async receipt(ctx: TenantContext, user: ScopeUser, id: string, lineId: string, which: 'receipt' | 'fx' = 'receipt') {
@@ -711,6 +781,69 @@ export class ExpenseClaimsService implements OnModuleInit {
       await audit(tx, c, 'expense.claim.per_diem_from_trip', 'expense_claim', id, { tripId: trip.id, lines: segments.length });
       return out;
     });
+  }
+
+  /**
+   * Answer 3313 (2): one bill split across categories (company setting, off by default). The line becomes the first
+   * part; each other part is a new line with the same bill (receipt, date, merchant, supplier and invoice). Every part is
+   * saved like a line of its own, so it gets its own GST and policy check; the parts must add up to the bill, here and
+   * again at submit (a part edited or removed later stops the claim until they add up).
+   */
+  async itemize(ctx: TenantContext, user: ScopeUser, id: string, lineId: string, dto: ItemizeDto) {
+    const v = await this.viewer(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const { claim, a } = await this.claimOr404(tx, c, v, id);
+      this.editable(claim, a);
+      if ((await settingFor(tx, c, 'expense.itemize', { legalEntityId: claim.legalEntityId })) !== 'on') throw new ConflictException('Your company has not turned on splitting a bill. Add each part as its own line.');
+      const l = await tx.expenseLine.findFirst({ where: { organizationId: org, id: lineId, claimId: id, removedAt: null } });
+      if (!l) throw new NotFoundException('No such line.');
+      if (dto.version !== undefined && l.version !== dto.version) throw new ConflictException('Someone else changed this line. Reload it.');
+      if (l.billGroupId) throw new ConflictException('This bill is already split. Change its parts instead.');
+      if (l.mileage || l.perDiem || l.receiptCurrency) throw new BadRequestException('Only a bill in your pay currency can be split (not mileage, a per diem or a foreign bill).');
+      const sum = dto.items.reduce((t, x) => t.add(D(x.amount)), D(0));
+      if (!sum.eq(D(dto.billTotal)))
+        throw new BadRequestException({ statusCode: 400, message: `The parts add up to ${sum.toFixed(2)}; the bill is ${D(dto.billTotal).toFixed(2)}. Make them match.`, fieldErrors: { items: 'The parts must add up to the bill.' } });
+      if (dto.items.some((x) => D(x.amount).lte(0))) throw new BadRequestException('Every part needs an amount above zero.');
+      const bill = { spentOn: iso(l.spentOn), merchant: l.merchant, city: l.city, country: l.country, payMode: l.payMode as LineDto['payMode'] };
+      const shared = { supplierGstin: l.supplierGstin, invoiceNo: l.invoiceNo, invoiceDate: l.invoiceDate ? iso(l.invoiceDate) : null, placeOfSupply: l.placeOfSupply, billedToGstin: l.billedToGstin };
+      const group = { billGroupId: l.id, billTotal: D(dto.billTotal) };
+      let out: Awaited<ReturnType<ExpenseClaimsService['saveLineIn']>> | null = null;
+      for (const [i, x] of dto.items.entries()) {
+        const part = { ...bill, categoryCode: x.categoryCode, amount: x.amount, description: x.description ?? null, justification: x.justification ?? null, attendees: x.attendees, selfDeclared: l.selfDeclared, gst: { ...shared, ...(x.gst ?? {}) } } as LineDto;
+        if (i === 0) {
+          out = await this.saveLineIn(tx, c, v, id, l.id, part);
+          await tx.expenseLine.update({ where: { id: l.id }, data: group });
+          continue;
+        }
+        out = await this.saveLineIn(tx, c, v, id, null, part);
+        const made = await tx.expenseLine.findFirstOrThrow({ where: { organizationId: org, claimId: id, removedAt: null }, orderBy: { lineNo: 'desc' }, select: { id: true } });
+        await tx.expenseLine.update({ where: { id: made.id }, data: { ...group, receiptFileId: l.receiptFileId, receiptSha256: l.receiptSha256, receiptPhash: l.receiptPhash, selfDeclared: l.selfDeclared } });
+      }
+      await audit(tx, c, 'expense.line.itemized', 'expense_claim', id, { lineId, parts: dto.items.length, billTotal: D(dto.billTotal).toFixed(2) });
+      return { ...out!, lines: (await this.view(tx, c, await tx.expenseClaim.findFirstOrThrow({ where: { id } }), a)).lines };
+    });
+  }
+
+  /**
+   * Answer 3313 (3): several lines added from a grid (company setting, off by default). Each row is checked and saved
+   * exactly as if added alone (its own transaction, the same validation and policy check); a refused row keeps its
+   * message and never stops the good rows.
+   */
+  async addLines(ctx: TenantContext, user: ScopeUser, id: string, rows: Record<string, unknown>[]) {
+    const v = await this.viewer(user);
+    await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const { claim, a } = await this.claimOr404(tx, c, v, id);
+      this.editable(claim, a);
+      if ((await settingFor(tx, c, 'expense.bulk_add', { legalEntityId: claim.legalEntityId })) !== 'on') throw new ConflictException('Your company has not turned on adding several lines at once. Add them one by one.');
+    });
+    const r = await issueEach(rows.map((row, i) => ({ row: i + 1, body: row })), async (x) => this.addLine(ctx, user, id, await checked(LineDto, x.body)), undefined, 'This line could not be added. Try it on its own.');
+    const claim = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const { claim: fresh, a } = await this.claimOr404(tx, c, v, id);
+      if (r.issued) await audit(tx, c, 'expense.lines.bulk_added', 'expense_claim', id, { added: r.issued, refused: r.failed.length });
+      return this.view(tx, c, fresh, a);
+    });
+    return { added: r.issued, failed: r.failed.map((f) => ({ row: f.item.row, message: f.message })), claim };
   }
 
   async updateLine(ctx: TenantContext, user: ScopeUser, id: string, lineId: string, dto: LineDto) {
@@ -1079,9 +1212,11 @@ export class ExpenseClaimsService implements OnModuleInit {
         if (leave) flags.push({ kind: 'on_leave', detail: `${name} is dated on a full day of leave.`, lineId: l.id });
       }
       // F1 the same file; F2 the same GST invoice; F3 look-alike.
-      if (l.receiptSha256 && (await this.liveLineWith(tx, org, { receiptSha256: l.receiptSha256 }, l.id))) blockers.push({ lineId: l.id, text: `${name}: this receipt is already on another claim.` });
+      // Answer 3313 (2): the other parts of the same itemized bill share its receipt and invoice.
+      const notSameBill: Prisma.ExpenseLineWhereInput = l.billGroupId ? { OR: [{ billGroupId: null }, { billGroupId: { not: l.billGroupId } }] } : {};
+      if (l.receiptSha256 && (await this.liveLineWith(tx, org, { receiptSha256: l.receiptSha256, ...notSameBill }, l.id))) blockers.push({ lineId: l.id, text: `${name}: this receipt is already on another claim.` });
       if (l.supplierGstin && l.invoiceNo) {
-        const other = await this.liveLineWith(tx, org, { supplierGstin: l.supplierGstin, invoiceNo: l.invoiceNo }, l.id);
+        const other = await this.liveLineWith(tx, org, { supplierGstin: l.supplierGstin, invoiceNo: l.invoiceNo, ...notSameBill }, l.id);
         if (other) {
           const oc = await tx.expenseClaim.findFirstOrThrow({ where: { organizationId: org, id: other.claimId }, select: { status: true, employeeId: true } });
           if (oc.status !== 'draft') blockers.push({ lineId: l.id, text: `${name}: invoice ${l.invoiceNo} from ${l.supplierGstin} is already claimed.` });
@@ -1092,7 +1227,8 @@ export class ExpenseClaimsService implements OnModuleInit {
       if (alike.some((x) => merchantsAlike(x.merchant, l.merchant) || (!x.merchant && !l.merchant))) flags.push({ kind: 'look_alike', detail: `${name} looks like another bill of the same day and amount.`, lineId: l.id });
       // F10 OCR read against the confirmed values.
       const fa = ocr?.fields?.amount?.value;
-      if (fa && Math.abs(Number(fa) - Number(l.claimed)) > Math.max(1, Number(fa) * 0.01)) flags.push({ kind: 'ocr_mismatch', detail: `${name}: the receipt reads ${fa}, the line says ${l.claimed.toFixed(2)}.`, lineId: l.id });
+      const lineTotal = Number(l.billTotal ?? l.claimed);
+      if (fa && Math.abs(Number(fa) - lineTotal) > Math.max(1, Number(fa) * 0.01)) flags.push({ kind: 'ocr_mismatch', detail: `${name}: the receipt reads ${fa}, the line says ${l.claimed.toFixed(2)}.`, lineId: l.id });
       const fd = ocr?.fields?.date?.value;
       if (fd && fd !== on && (ocr?.fields?.date?.confidence ?? 0) >= 0.8) flags.push({ kind: 'ocr_mismatch', detail: `${name}: the receipt is dated ${fd}, the line ${on}.`, lineId: l.id });
       // F11 GST.
@@ -1100,6 +1236,13 @@ export class ExpenseClaimsService implements OnModuleInit {
       const maths = gstMathsProblem({ taxableValue: money(l.taxableValue), cgst: money(l.cgst), sgst: money(l.sgst), igst: money(l.igst) });
       if (maths) flags.push({ kind: 'gst_maths', detail: `${name}: ${maths}`, lineId: l.id });
       if (ocr?.einvoice?.startsWith('unverified') && ocr.einvoice.includes('altered')) flags.push({ kind: 'einvoice_invalid', detail: `${name}: the e-invoice QR signature does not match.`, lineId: l.id });
+    }
+    // Answer 3313 (2): the parts of an itemized bill still add up to the bill.
+    const bills = new Map<string, Line[]>();
+    for (const l of lines) if (l.billGroupId) bills.set(l.billGroupId, [...(bills.get(l.billGroupId) ?? []), l]);
+    for (const parts of bills.values()) {
+      const sum = parts.reduce((t, l) => t.add(l.claimed), D(0));
+      if (!sum.eq(parts[0].billTotal!)) blockers.push({ lineId: parts[0].id, text: `${parts.length === 1 ? 'Line' : 'Lines'} ${parts.map((p) => p.lineNo).join(', ')}: the parts of this bill add up to ${sum.toFixed(2)}; the bill is ${parts[0].billTotal!.toFixed(2)}. Make them match.` });
     }
     // F5 splitting: same category and day, each within the line limit, together over it.
     const groups = new Map<string, Line[]>();
@@ -1119,6 +1262,10 @@ export class ExpenseClaimsService implements OnModuleInit {
       }
     // B8/E5 (answer 2407): a flexible-benefit category may not take the person's balance below zero.
     blockers.push(...(await flexClaimBlockers(tx, org, claim, lines)));
+    // Answer 3313 (1): budgets this claim brings to the warning percent (a flag) or over (a flag, or a blocker).
+    const bud = await budgetCheck(tx, c, claim, lines);
+    blockers.push(...bud.blockers);
+    flags.push(...bud.flags);
     return { lines, blockers, flags };
   }
 

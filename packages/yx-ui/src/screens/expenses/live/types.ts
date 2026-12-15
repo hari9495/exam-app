@@ -195,6 +195,9 @@ export interface ClaimLine {
   id: string;
   lineNo: number;
   categoryCode: string;
+  /** Answer 3313 (2): the parts of one itemized bill share the first line's id and the bill's total. */
+  billGroupId?: string | null;
+  billTotal?: string | null;
   /** Projects P-5 (answer 1419): the project the spend is for, and whether it is re-billed to the client. */
   projectId?: string | null;
   rebill?: boolean;
@@ -255,7 +258,7 @@ export interface ClaimDetail extends ClaimSummary {
   /** E3: how and when an approved claim is paid. */
   payment?: { route: 'payroll' | 'payout'; month: string | null; paidOn: string | null } | null;
   /** Answer 3303 (1): withdrawLocked: an approver has approved and the company stops withdrawing after that. */
-  can: { own?: boolean; edit: boolean; perDiemFromTrip?: boolean; withdraw: boolean; withdrawLocked?: boolean; decide: boolean; changeAmounts: boolean; review: boolean };
+  can: { own?: boolean; edit: boolean; perDiemFromTrip?: boolean; /** Answer 3303 (10): may download the claim PDF. */ pdf?: boolean; /** Answer 3313 (2): may split a bill into parts. */ itemize?: boolean; /** Answer 3313 (3): may add several lines from a grid. */ bulk?: boolean; withdraw: boolean; withdrawLocked?: boolean; decide: boolean; changeAmounts: boolean; review: boolean };
 }
 
 /** What a line save sends (the API works out mileage and per diem). */
@@ -567,3 +570,99 @@ export interface MyCardLines {
   lines: MyCardLine[];
   recoveryInstalments: number;
 }
+
+/* ---------------- Answer 3303 (7): petty cash ---------------- */
+export interface PettyCashBoxSummary {
+  id: string;
+  name: string;
+  holder: { id: string; name: string };
+  currency: string;
+  status: 'open' | 'closed';
+  balance: string;
+  topUpsWaiting: number;
+  /** The last month counted, YYYY-MM. */
+  lastReconciled: string | null;
+}
+export interface PettyCashList {
+  enabled: boolean;
+  /** Finance (expense.payout.manage company-wide): sees every box and opens new ones. */
+  finance: boolean;
+  boxes: PettyCashBoxSummary[];
+}
+export interface PettyCashEntry {
+  id: string;
+  kind: 'top_up' | 'spend' | 'reconcile';
+  status: 'pending' | 'approved' | 'rejected' | 'recorded';
+  amount: string;
+  onDate: string;
+  categoryCode: string | null;
+  description: string | null;
+  hasBill: boolean;
+  period: string | null;
+  expected: string | null;
+  difference: string | null;
+  reason: string | null;
+  requestedBy: string | null;
+  decidedBy: string | null;
+  /** Finance, not the holder and not the one who asked. */
+  canDecide: boolean;
+}
+export interface PettyCashBox extends Omit<PettyCashBoxSummary, 'topUpsWaiting' | 'lastReconciled'> {
+  /** The month to count next and what the box should hold at its end. */
+  reconcile: { period: string; expected: string } | null;
+  entries: PettyCashEntry[];
+  can: { topUp: boolean; spend: boolean; reconcile: boolean };
+}
+export interface PettySpendInput {
+  amount: string;
+  onDate: string;
+  categoryCode: string;
+  description: string;
+}
+
+/** Answer 3313 (1): one budget against actual. */
+export interface ExpenseBudgetRow {
+  id: string;
+  scopeType: 'category' | 'department' | 'cost_centre' | 'employee';
+  scopeKey: string;
+  label: string;
+  fromOn: string;
+  toOn: string;
+  amount: string;
+  currency: string;
+  used: string;
+  left: string;
+  pct: number;
+  version: number;
+}
+
+export interface ExpenseBudgetList {
+  mode: 'off' | 'warn' | 'block';
+  warnPct: number;
+  canEdit: boolean;
+  options: { category: { value: string; label: string }[]; department: { value: string; label: string }[]; cost_centre: { value: string; label: string }[] } | null;
+  budgets: ExpenseBudgetRow[];
+}
+
+export interface ExpenseBudgetInput {
+  scopeType: ExpenseBudgetRow['scopeType'];
+  scopeKey: string;
+  fromOn: string;
+  toOn: string;
+  amount: string;
+}
+
+/** Answer 3313 (2): one part of an itemized bill. */
+export interface BillItemInput {
+  categoryCode: string;
+  amount: string;
+  description?: string;
+  gst?: { taxableValue?: string; cgst?: string; sgst?: string; igst?: string };
+}
+
+/** Answer 3313 (3): what the grid added, and the rows refused with their reason (row numbers from 1). */
+export interface BulkResult {
+  added: number;
+  failed: { row: number; message: string }[];
+}
+

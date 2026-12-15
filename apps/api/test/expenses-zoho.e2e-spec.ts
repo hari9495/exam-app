@@ -5,6 +5,8 @@ import * as argon2 from 'argon2';
 import cookieParser from 'cookie-parser';
 import { randomUUID } from 'crypto';
 import { ExpenseSavedReminders } from '../src/expenses/saved-reminders';
+import { ExpenseClaimWhatsapp } from '../src/expenses/claim-whatsapp';
+import { WhatsappService } from '../src/whatsapp/whatsapp.service';
 import type Redis from 'ioredis';
 import { BlobStorageService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { AppModule } from '../src/app.module';
@@ -124,12 +126,17 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
     await app.close();
   });
 
-  /** A draft claim with one self-declared meal (no receipt needed under 500). */
-  const meal = async (who: Who, title: string, body: Record<string, unknown> = {}) => {
+  /** A draft claim with one self-declared meal (no receipt needed under 500), each on its own day by default (the meals limit is per day across claims). */
+  let mealDay = 0;
+  const meal = async (who: Who, title: string, body: Record<string, unknown> = {}, on = d(-(20 + (mealDay++ % 35)))) => {
     const c = (await api(who, 'post', '/claims').send({ title: `${title} ${randomUUID().slice(0, 4)}`, ...body }).expect(201)).body as Claim;
-    return (await api(who, 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'meals', spentOn: d(-2), merchant: 'Cafe', amount: '300.00', payMode: 'personal', selfDeclared: true }).expect(201)).body as Claim;
+    return (await api(who, 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'meals', spentOn: on, merchant: 'Cafe', amount: '300.00', payMode: 'personal', selfDeclared: true }).expect(201)).body as Claim;
   };
-  const send = async (who: Who, c: Claim) => (await api(who, 'post', `/claims/${c.id}/submit`).send({ version: c.version }).expect(200)).body as Claim;
+  const send = async (who: Who, c: Claim) => {
+    const r = await api(who, 'post', `/claims/${c.id}/submit`).send({ version: c.version });
+    expect([r.status, r.status === 200 ? null : r.body]).toEqual([200, null]);
+    return r.body as Claim;
+  };
 
   it('answer 3303 (1): withdraw after the first approval: allowed by default; blocked once the company says so', async () => {
     const twoSteps = async () => {
@@ -159,7 +166,7 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
     const job = await inA((tx) => tx.employment.findFirstOrThrow({ where: { employeeId: emp.ravi }, select: { id: true, legalEntityId: true } }));
     const trip = await inA((tx) => tx.trip.create({ data: { organizationId: org.A.id, employeeId: emp.ravi, employmentId: job.id, legalEntityId: job.legalEntityId, purpose: 'Pune plant visit', fromOn: new Date(`${d(-10)}T00:00:00Z`), toOn: new Date(`${d(-6)}T00:00:00Z`), currency: 'INR', status: 'approved' } }));
     ids.trip = trip.id;
-    const c = await meal('ravi', 'Pune', { tripId: trip.id });
+    const c = await meal('ravi', 'Pune', { tripId: trip.id }, d(-2));
     const kinds = async () => ((await api('ravi', 'post', `/claims/${c.id}/check`).expect(200)).body.flags as { kind: string }[]).map((f) => f.kind);
     // Off by default: the line four days after the trip is not flagged.
     expect(await kinds()).not.toContain('outside_trip');
@@ -400,6 +407,307 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
     } finally {
       await setting('expense.trip.per_diem_or_actuals', 'per_diem_only').expect(200);
       await api('adminA', 'put', `/categories/${mealsId}`).send({ ...rest, perDiemCovers: false, version: covered.version }).expect(200);
+    }
+  });
+
+  it('answer 3303 (7): petty cash: a named holder, top-ups never approved by the holder, spends with bills, a monthly count with a reason for any difference', async () => {
+    type Entry = { id: string; kind: string; status: string; amount: string; hasBill: boolean; canDecide: boolean; difference: string | null; reason: string | null };
+    type Box = { id: string; balance: string; currency: string; holder: { id: string }; reconcile: { period: string; expected: string } | null; entries: Entry[]; can: Record<string, boolean> };
+    // Off (the default): nothing shows and nothing opens.
+    expect((await api('fin', 'get', '/petty-cash').expect(200)).body).toEqual({ enabled: false, finance: false, boxes: [] });
+    await api('fin', 'post', '/petty-cash').send({ name: `Off ${run}`, holderEmployeeId: emp.ravi }).expect(409);
+    await setting('expense.petty_cash', 'on').expect(200);
+    try {
+      await api('ravi', 'post', '/petty-cash').send({ name: `Ravi ${run}`, holderEmployeeId: emp.ravi }).expect(403);
+      const box = (await api('fin', 'post', '/petty-cash').send({ name: `Site ${run}`, holderEmployeeId: emp.ravi }).expect(201)).body as Box;
+      expect(box).toMatchObject({ holder: { id: emp.ravi }, currency: 'INR', balance: '0.00', can: { topUp: true, spend: false, reconcile: true } });
+      await api('fin', 'post', '/petty-cash').send({ name: `SITE ${run}`, holderEmployeeId: emp.sita }).expect(409);
+      const own = (await api('fin', 'post', '/petty-cash').send({ name: `Finance desk ${run}`, holderEmployeeId: emp.fin }).expect(201)).body as Box;
+      // Nobody else sees a box: not listed, not found.
+      expect((await api('sita', 'get', '/petty-cash').expect(200)).body.boxes).toEqual([]);
+      await api('sita', 'get', `/petty-cash/${box.id}`).expect(404);
+      expect(((await api('ravi', 'get', '/petty-cash').expect(200)).body.boxes as { id: string }[]).map((b) => b.id)).toEqual([box.id]);
+
+      // The holder asks for a top-up; they cannot decide it, and nothing can be spent before it is approved.
+      let b = (await api('ravi', 'post', `/petty-cash/${box.id}/top-ups`).send({ amount: '2000' }).expect(201)).body as Box;
+      const asked = b.entries[0]!;
+      expect(asked).toMatchObject({ kind: 'top_up', status: 'pending', canDecide: false });
+      await api('ravi', 'post', `/petty-cash/${box.id}/top-ups/${asked.id}/decide`).send({ decision: 'approve' }).expect(403);
+      const spend = (who: Who, body: Record<string, string>, withBill = true) => {
+        const r = api(who, 'post', `/petty-cash/${box.id}/spends`).field({ amount: '750', onDate: today, categoryCode: 'meals', description: 'Tea for the site visit', ...body });
+        return withBill ? r.attach('file', png(), { filename: 'bill.png', contentType: 'image/png' }) : r;
+      };
+      expect((await spend('ravi', {}).expect(400)).body.message).toBe('The box holds INR 0.00; ask for a top-up first.');
+      expect(((await api('fin', 'get', `/petty-cash/${box.id}`).expect(200)).body as Box).entries[0]!.canDecide).toBe(true);
+      b = (await api('fin', 'post', `/petty-cash/${box.id}/top-ups/${asked.id}/decide`).send({ decision: 'approve' }).expect(200)).body as Box;
+      expect(b.balance).toBe('2000.00');
+      await api('adminA', 'post', `/petty-cash/${box.id}/top-ups/${asked.id}/decide`).send({ decision: 'reject' }).expect(409);
+
+      // Finance holding a box cannot approve its own top-up; another finance person can.
+      const o = (await api('fin', 'post', `/petty-cash/${own.id}/top-ups`).send({ amount: '500' }).expect(201)).body as Box;
+      expect(o.entries[0]!.canDecide).toBe(false);
+      expect((await api('fin', 'post', `/petty-cash/${own.id}/top-ups/${o.entries[0]!.id}/decide`).send({ decision: 'approve' }).expect(403)).body.message).toMatch(/^You hold this box/);
+      expect(((await api('adminA', 'post', `/petty-cash/${own.id}/top-ups/${o.entries[0]!.id}/decide`).send({ decision: 'approve' }).expect(200)).body as Box).balance).toBe('500.00');
+
+      // Spends: the holder only, with a bill, not in the future, not above what the box holds.
+      expect((await spend('ravi', {}, false).expect(400)).body.message).toBe('Add the bill for this spend.');
+      expect((await spend('ravi', { onDate: d(1) }).expect(400)).body.message).toBe('The bill date can’t be in the future.');
+      expect((await spend('ravi', { amount: '2500' }).expect(400)).body.message).toBe('The box holds INR 2000.00; ask for a top-up first.');
+      await spend('fin', {}).expect(403);
+      b = (await spend('ravi', {}).expect(201)).body as Box;
+      expect(b.balance).toBe('1250.00');
+      const spent = b.entries.find((e) => e.kind === 'spend')!;
+      expect(spent).toMatchObject({ amount: '750.00', hasBill: true, status: 'recorded' });
+      await clean();
+      await api('fin', 'get', `/petty-cash/${box.id}/entries/${spent.id}/bill`).expect(200);
+      await api('sita', 'get', `/petty-cash/${box.id}/entries/${spent.id}/bill`).expect(404);
+
+      // The count: a difference needs a reason before the month closes; a closed month takes no more spends.
+      expect(b.reconcile).toEqual({ period: today.slice(0, 7), expected: '1250.00' });
+      const short = (await api('ravi', 'post', `/petty-cash/${box.id}/reconcile`).send({ period: today.slice(0, 7), counted: '1200' }).expect(400)).body;
+      expect(short).toMatchObject({ message: 'The count is INR 50.00 short of what the box should hold (INR 1250.00). Give the reason before you close the month.', expected: '1250.00', difference: '-50.00' });
+      b = (await api('ravi', 'post', `/petty-cash/${box.id}/reconcile`).send({ period: today.slice(0, 7), counted: '1200', reason: 'Auto fare paid without a bill' }).expect(201)).body as Box;
+      expect(b.entries.find((e) => e.kind === 'reconcile')).toMatchObject({ amount: '1200.00', difference: '-50.00', reason: 'Auto fare paid without a bill' });
+      expect(b).toMatchObject({ balance: '1200.00', reconcile: null });
+      await api('ravi', 'post', `/petty-cash/${box.id}/reconcile`).send({ period: today.slice(0, 7), counted: '1200' }).expect(409);
+      expect((await spend('ravi', { amount: '10' }).expect(400)).body.message).toBe(`${today.slice(0, 7)} is already reconciled; it takes no more spends.`);
+      // A matching count needs no reason.
+      expect(((await api('fin', 'post', `/petty-cash/${own.id}/reconcile`).send({ period: today.slice(0, 7), counted: '500' }).expect(201)).body as Box).entries[0]).toMatchObject({ kind: 'reconcile', difference: '0.00', reason: null });
+    } finally {
+      await setting('expense.petty_cash', 'off').expect(200);
+    }
+  });
+
+  it('answer 3303 (10): the claim PDF (lines, GST split, bills) for the person claiming, the approvers and finance only; off by default', async () => {
+    const pdfOf = (who: Who, id: string) => api(who, 'get', `/claims/${id}/pdf`).buffer(true).parse((res, cb) => {
+      const parts: Buffer[] = [];
+      res.on('data', (b: Buffer) => parts.push(b));
+      res.on('end', () => cb(null, Buffer.concat(parts)));
+    });
+    const c = await bill('ravi', (await api('ravi', 'post', '/claims').send({ title: `Audit ${run}` }).expect(201)).body.id, 'taxi.png', { categoryCode: 'local_conveyance', spentOn: d(-2), merchant: 'City Cabs', amount: '400.00', description: 'Client visit' });
+    await clean();
+    // Off (the default): refused, and the view offers nothing.
+    expect(((await api('ravi', 'get', `/claims/${c.id}`).expect(200)).body as { can: { pdf: boolean } }).can.pdf).toBe(false);
+    await pdfOf('ravi', c.id).expect(409);
+    expect((await setting('expense.claim.pdf', 'on')).status).toBe(200);
+    try {
+      expect(((await api('ravi', 'get', `/claims/${c.id}`).expect(200)).body as { can: { pdf: boolean } }).can.pdf).toBe(true);
+      const own = await pdfOf('ravi', c.id).expect(200);
+      expect(own.headers['content-type']).toBe('application/pdf');
+      const body = own.body as Buffer;
+      expect(body.subarray(0, 5).toString()).toBe('%PDF-');
+      const { PDFDocument } = await import('pdf-lib');
+      // The claim page, then the bill (a photo) on its own page.
+      expect((await PDFDocument.load(body)).getPageCount()).toBe(2);
+      const sent = await send('ravi', (await api('ravi', 'get', `/claims/${c.id}`).expect(200)).body as Claim);
+      await pdfOf('mgr', sent.id).expect(200);
+      await pdfOf('fin', sent.id).expect(200);
+      // Nobody else: not found (they may not even see it).
+      await pdfOf('sita', sent.id).expect(404);
+      expect(await inA((tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'expense.claim.pdf_downloaded', entityId: sent.id } }))).toBe(3);
+    } finally {
+      expect((await setting('expense.claim.pdf', 'off')).status).toBe(200);
+    }
+  });
+
+  it('answer 3303 (13): WhatsApp on approve, reject and paid: company on, the person said yes, a verified mobile, the channel set up; each event once', async () => {
+    type Status = { enabled: boolean; connected: boolean; mobile: boolean; optedIn: boolean };
+    const wa = app.get(WhatsappService);
+    const sent = jest.spyOn(wa, 'send').mockResolvedValue({ success: true });
+    const connected = jest.spyOn(wa, 'connected');
+    const svc = app.get(ExpenseClaimWhatsapp);
+    const c = await send('ravi', await meal('ravi', 'Lunch'));
+    const fire = (type = 'expense.claim.approved', id: string = randomUUID()) => svc.onEvent({ id, organizationId: org.A.id, type, payload: { claimId: c.id } });
+    try {
+      // Off (the default): no card, no opt-in, nothing sent.
+      expect((await api('ravi', 'get', '/me/whatsapp').expect(200)).body).toEqual({ enabled: false, connected: false, mobile: false, optedIn: false });
+      await api('ravi', 'put', '/me/whatsapp').send({ optedIn: true }).expect(409);
+      expect((await setting('expense.whatsapp', 'on')).status).toBe(200);
+      connected.mockResolvedValue(false);
+      expect((await api('ravi', 'get', '/me/whatsapp').expect(200)).body).toEqual({ enabled: true, connected: false, mobile: false, optedIn: false });
+      // Not said yes yet: nothing.
+      await fire();
+      expect(sent).not.toHaveBeenCalled();
+      expect(((await api('ravi', 'put', '/me/whatsapp').send({ optedIn: true }).expect(200)).body as Status).optedIn).toBe(true);
+      await api('ravi', 'put', '/me/whatsapp').send({ optedIn: 'yes' }).expect(400);
+      // Said yes but no verified mobile: nothing.
+      await fire();
+      expect(sent).not.toHaveBeenCalled();
+      await inA((tx) => tx.user.update({ where: { id: users.ravi }, data: { mobileNumber: '+919800000001', mobileVerifiedAt: new Date() } }));
+      // No provider set up: nothing sent (logged as not sent).
+      await fire();
+      expect(sent).not.toHaveBeenCalled();
+      // Everything in place: one message per event, never twice for the same event.
+      connected.mockResolvedValue(true);
+      const once = randomUUID();
+      await fire('expense.claim.approved', once);
+      await fire('expense.claim.approved', once);
+      expect(sent).toHaveBeenCalledTimes(1);
+      expect(sent.mock.calls[0]![0]).toMatchObject({ organizationId: org.A.id, to: '+919800000001' });
+      expect(sent.mock.calls[0]![0].body).toMatch(/^YukthiX: your expense claim "Lunch .{4}" was approved/);
+      await fire('expense.claim.rejected');
+      expect(sent.mock.calls[1]![0].body).toMatch(/was rejected\. Open YukthiX to see the approver's note\.$/);
+      await fire('expense.claim.paid');
+      expect(sent).toHaveBeenCalledTimes(3);
+      // Other events are not WhatsApp's business.
+      await fire('expense.claim.submitted');
+      expect(sent).toHaveBeenCalledTimes(3);
+      // The person says no: nothing more.
+      expect(((await api('ravi', 'put', '/me/whatsapp').send({ optedIn: false }).expect(200)).body as Status).optedIn).toBe(false);
+      await fire('expense.claim.paid');
+      expect(sent).toHaveBeenCalledTimes(3);
+    } finally {
+      sent.mockRestore();
+      connected.mockRestore();
+      expect((await setting('expense.whatsapp', 'off')).status).toBe(200);
+      await inA((tx) => tx.user.update({ where: { id: users.ravi }, data: { mobileNumber: null, mobileVerifiedAt: null } }));
+    }
+  });
+
+  it('answer 3313 (1): budgets: warn at the percent by default, refuse over the budget when the company says so; finance and the manager see budget against actual', async () => {
+    type Row = { id: string; scopeType: string; scopeKey: string; label: string; amount: string; used: string; left: string; pct: number; version: number };
+    type List = { mode: string; warnPct: number; canEdit: boolean; budgets: Row[] };
+    const on = d(-60);
+    const body = { scopeType: 'employee', scopeKey: emp.ravi, fromOn: on, toOn: on, amount: '500' };
+    const made: string[] = [];
+    try {
+      // Who may set budgets: expense.policy.manage only; the inputs are checked.
+      await api('fin', 'post', '/budgets').send(body).expect(403);
+      await api('adminA', 'post', '/budgets').send({ ...body, toOn: d(-61) }).expect(400);
+      await api('adminA', 'post', '/budgets').send({ ...body, scopeKey: randomUUID() }).expect(400);
+      await api('adminA', 'post', '/budgets').send({ ...body, scopeType: 'project' }).expect(400);
+      await api('adminA', 'post', '/budgets').send({ ...body, amount: '0' }).expect(400);
+      const list = (await api('adminA', 'post', '/budgets').send(body).expect(201)).body as List;
+      const mine = list.budgets.find((b) => b.scopeKey === emp.ravi && b.scopeType === 'employee')!;
+      made.push(mine.id);
+      expect(mine).toMatchObject({ amount: '500.00', used: '0.00', left: '500.00', pct: 0 });
+      await api('adminA', 'post', '/budgets').send(body).expect(409);
+      made.push(...((await api('adminA', 'post', '/budgets').send({ ...body, scopeType: 'category', scopeKey: 'meals' }).expect(201)).body as List).budgets.filter((b) => b.scopeType === 'category' && b.scopeKey === 'meals').map((b) => b.id));
+      // One claim at 60 %: under the warning (80 %), no flag. Sent, it counts as used.
+      const first = await send('ravi', await meal('ravi', 'Budget one', {}, on));
+      const second = await meal('ravi', 'Budget two', {}, on);
+      const check = async () => (await api('ravi', 'post', `/claims/${second.id}/check`).expect(200)).body as { blockers: { text: string }[]; flags: { kind: string; detail: string }[] };
+      expect(first.status).toBe('submitted');
+      // A second claim takes it to 120 %: flagged for the approver (warn is the default), never stopped.
+      let r = await check();
+      expect(r.blockers).toEqual([]);
+      expect(r.flags.filter((f) => f.kind === 'budget').map((f) => f.detail)).toEqual(expect.arrayContaining([expect.stringMatching(/^Over the .* budget .*: INR 600\.00 of INR 500\.00 with this claim \(120 %\)\.$/)]));
+      // The company refuses over the budget: the claim can't be sent; the reason says which budget.
+      await setting('expense.budget.check', 'block').expect(200);
+      r = await check();
+      expect(r.blockers.map((b) => b.text)).toEqual(expect.arrayContaining([expect.stringMatching(/^This claim goes over the .* budget/)]));
+      await api('ravi', 'post', `/claims/${second.id}/submit`).send({ version: second.version }).expect(400);
+      // Off: not checked.
+      await setting('expense.budget.check', 'off').expect(200);
+      r = await check();
+      expect(r.flags.filter((f) => f.kind === 'budget')).toEqual([]);
+      // Budget against actual: finance sees every budget, read only; the manager sees their report's, not the category's;
+      // someone with no reports and no finance key is refused.
+      const fin = (await api('fin', 'get', '/budgets').expect(200)).body as List;
+      expect(fin.canEdit).toBe(false);
+      expect(fin.budgets.find((b) => b.id === mine.id)).toMatchObject({ used: '300.00', left: '200.00', pct: 60 });
+      const mgr = (await api('mgr', 'get', '/budgets').expect(200)).body as List;
+      expect(mgr.budgets.map((b) => b.id)).toContain(mine.id);
+      expect(mgr.budgets.some((b) => b.scopeType === 'category')).toBe(false);
+      await api('sita', 'get', '/budgets').expect(403);
+      // Change with the version; a stale version is refused; ending it takes it off the list.
+      await api('adminA', 'patch', `/budgets/${mine.id}`).send({ amount: '1000', version: mine.version }).expect(200);
+      await api('adminA', 'patch', `/budgets/${mine.id}`).send({ amount: '900', version: mine.version }).expect(409);
+      await api('fin', 'patch', `/budgets/${mine.id}`).send({ amount: '900', version: mine.version + 1 }).expect(403);
+      const ended = (await api('adminA', 'patch', `/budgets/${mine.id}`).send({ amount: '1000', version: mine.version + 1, action: 'end' }).expect(200)).body as List;
+      expect(ended.budgets.map((b) => b.id)).not.toContain(mine.id);
+      expect(await inA((tx) => tx.auditLog.count({ where: { entityType: 'expense_budget', entityId: mine.id } }))).toBe(3);
+    } finally {
+      await setting('expense.budget.check', 'warn').expect(200);
+      await inA((tx) => tx.expenseBudget.updateMany({ where: { id: { in: made } }, data: { endedAt: new Date() } }));
+    }
+  });
+
+  it('answer 3313 (2): one bill split across categories: the parts add up to the bill, each with its own GST and policy check, the shared receipt and invoice are not duplicates', async () => {
+    type Part = Line & { lineNo: number; categoryCode: string; claimed: string; billGroupId: string | null; billTotal: string | null };
+    const gst = { supplierGstin: '27AAPFU0939F1ZV', invoiceNo: `INV-${randomUUID().slice(0, 6).toUpperCase()}`, invoiceDate: d(-3) };
+    try {
+      await setting('expense.gst.capture', 'on').expect(200);
+      const draft = (await api('ravi', 'post', '/claims').send({ title: `Hotel ${randomUUID().slice(0, 4)}` }).expect(201)).body as Claim;
+      const c = await bill('ravi', draft.id, 'hotel.png', { categoryCode: 'lodging', spentOn: d(-3), merchant: 'Hotel Pune', amount: '1200.00', description: 'Two nights', gst });
+      const l = c.lines[0]!;
+      const items = [
+        { categoryCode: 'lodging', amount: '1000.00', description: 'Room', gst: { taxableValue: '900.00', cgst: '50.00', sgst: '50.00' } },
+        { categoryCode: 'meals', amount: '200.00', description: 'Dinner' },
+      ];
+      // Off by default: refused, and the claim does not offer it.
+      expect(((await api('ravi', 'get', `/claims/${c.id}`).expect(200)).body as { can: { itemize: boolean } }).can.itemize).toBe(false);
+      await api('ravi', 'post', `/claims/${c.id}/lines/${l.id}/itemize`).send({ billTotal: '1200', items }).expect(409);
+      await setting('expense.itemize', 'on').expect(200);
+      expect(((await api('ravi', 'get', `/claims/${c.id}`).expect(200)).body as { can: { itemize: boolean } }).can.itemize).toBe(true);
+      // Negative: the parts don't add up; one part only; a part of zero; a category not in use; someone else's claim.
+      const short = await api('ravi', 'post', `/claims/${c.id}/lines/${l.id}/itemize`).send({ billTotal: '1200', items: [items[0], { ...items[1], amount: '150.00' }] }).expect(400);
+      expect(short.body.message).toBe('The parts add up to 1150.00; the bill is 1200.00. Make them match.');
+      await api('ravi', 'post', `/claims/${c.id}/lines/${l.id}/itemize`).send({ billTotal: '1200', items: [items[0]] }).expect(400);
+      await api('ravi', 'post', `/claims/${c.id}/lines/${l.id}/itemize`).send({ billTotal: '1000', items: [items[0], { ...items[1], amount: '0' }] }).expect(400);
+      await api('ravi', 'post', `/claims/${c.id}/lines/${l.id}/itemize`).send({ billTotal: '1200', items: [items[0], { ...items[1], categoryCode: 'nope' }] }).expect(400);
+      await api('sita', 'post', `/claims/${c.id}/lines/${l.id}/itemize`).send({ billTotal: '1200', items }).expect(404);
+      expect(((await api('ravi', 'get', `/claims/${c.id}`).expect(200)).body as Claim).lines).toHaveLength(1);
+      // Positive: two lines, same bill, each with its own category, amount and GST; the receipt goes with both.
+      const split = (await api('ravi', 'post', `/claims/${c.id}/lines/${l.id}/itemize`).send({ billTotal: '1200', items, version: l.version }).expect(201)).body as { lines: Part[] };
+      expect(split.lines.map((x) => [x.categoryCode, x.claimed, x.billGroupId, x.billTotal, x.hasReceipt])).toEqual([
+        ['lodging', '1000.00', l.id, '1200.00', true],
+        ['meals', '200.00', l.id, '1200.00', true],
+      ]);
+      const rows = await inA((tx) => tx.expenseLine.findMany({ where: { claimId: c.id, removedAt: null }, orderBy: { lineNo: 'asc' } }));
+      expect(rows.map((r) => [r.invoiceNo, r.taxableValue?.toFixed(2) ?? null, r.cgst?.toFixed(2) ?? null, r.policyResult !== null])).toEqual([
+        [gst.invoiceNo, '900.00', '50.00', true],
+        [gst.invoiceNo, null, null, true],
+      ]);
+      // The shared receipt and invoice are not taken for a second claim of the same bill.
+      const check = async () => (await api('ravi', 'post', `/claims/${c.id}/check`).expect(200)).body as { blockers: { text: string }[]; flags: { kind: string }[] };
+      let r = await check();
+      expect(r.blockers.map((b) => b.text).filter((t) => /already on another claim|already claimed|add up/.test(t))).toEqual([]);
+      expect(r.flags.map((f) => f.kind)).not.toContain('same_invoice');
+      // Already split: refused. A part removed later: the claim stops until the parts add up again.
+      await api('ravi', 'post', `/claims/${c.id}/lines/${l.id}/itemize`).send({ billTotal: '1200', items }).expect(409);
+      await api('ravi', 'delete', `/claims/${c.id}/lines/${split.lines[1]!.id}`).expect(200);
+      r = await check();
+      expect(r.blockers.map((b) => b.text)).toContain('Line 1: the parts of this bill add up to 1000.00; the bill is 1200.00. Make them match.');
+      expect(await inA((tx) => tx.auditLog.count({ where: { action: 'expense.line.itemized', entityId: c.id } }))).toBe(1);
+    } finally {
+      await setting('expense.itemize', 'off').expect(200);
+      await setting('expense.gst.capture', 'off').expect(200);
+    }
+  });
+
+  it('answer 3313 (3): several lines from a grid: each row checked as if added alone; a bad row is shown and never blocks the good ones', async () => {
+    type Bulk = { added: number; failed: { row: number; message: string }[]; claim: Claim & { can: { bulk: boolean } } };
+    const c = (await api('ravi', 'post', '/claims').send({ title: `Grid ${randomUUID().slice(0, 4)}` }).expect(201)).body as Claim;
+    const good = { categoryCode: 'meals', spentOn: d(-70), merchant: 'Cafe', amount: '250.00', payMode: 'personal', selfDeclared: true };
+    const rows = [good, { ...good, spentOn: d(3) }, { ...good, amount: '12,00' }, { ...good, categoryCode: 'nope' }, { ...good, spentOn: d(-71), amount: '180.00' }];
+    try {
+      // Off by default: refused, nothing added, the claim does not offer it.
+      expect(((await api('ravi', 'get', `/claims/${c.id}`).expect(200)).body as { can: { bulk: boolean } }).can.bulk).toBe(false);
+      await api('ravi', 'post', `/claims/${c.id}/lines/bulk`).send({ lines: rows }).expect(409);
+      await setting('expense.bulk_add', 'on').expect(200);
+      // The request itself: at least one row, at most 50, each an object; someone else's claim is not found.
+      await api('ravi', 'post', `/claims/${c.id}/lines/bulk`).send({ lines: [] }).expect(400);
+      await api('ravi', 'post', `/claims/${c.id}/lines/bulk`).send({ lines: Array.from({ length: 51 }, () => good) }).expect(400);
+      await api('ravi', 'post', `/claims/${c.id}/lines/bulk`).send({ lines: ['x'] }).expect(400);
+      await api('sita', 'post', `/claims/${c.id}/lines/bulk`).send({ lines: rows }).expect(404);
+      const r = (await api('ravi', 'post', `/claims/${c.id}/lines/bulk`).send({ lines: rows }).expect(201)).body as Bulk;
+      // Rows 1 and 5 added; 2 (future), 3 (amount), 4 (category) refused with the same words as a line added alone.
+      expect(r.added).toBe(2);
+      expect(r.claim.can.bulk).toBe(true);
+      expect(r.failed.map((f) => f.row)).toEqual([2, 3, 4]);
+      const alone = async (body: Record<string, unknown>) => (await api('ravi', 'post', `/claims/${c.id}/lines`).send(body).expect(400)).body.message as string | string[];
+      const words = (m: string | string[]) => (Array.isArray(m) ? m[0] : m);
+      expect(r.failed.map((f) => f.message)).toEqual([words(await alone(rows[1]!)), words(await alone(rows[2]!)), words(await alone(rows[3]!))]);
+      const lines = await inA((tx) => tx.expenseLine.findMany({ where: { claimId: c.id, removedAt: null }, orderBy: { lineNo: 'asc' } }));
+      expect(lines.map((l) => [l.claimed.toFixed(2), l.policyResult !== null, l.selfDeclared])).toEqual([['250.00', true, true], ['180.00', true, true]]);
+      expect(await inA((tx) => tx.auditLog.count({ where: { action: 'expense.lines.bulk_added', entityId: c.id } }))).toBe(1);
+      // All rows refused: nothing added, each says why, and no audit of an empty add.
+      const none = (await api('ravi', 'post', `/claims/${c.id}/lines/bulk`).send({ lines: [rows[1], rows[3]] }).expect(201)).body as Bulk;
+      expect([none.added, none.failed.map((f) => f.row)]).toEqual([0, [1, 2]]);
+      expect(await inA((tx) => tx.auditLog.count({ where: { action: 'expense.lines.bulk_added', entityId: c.id } }))).toBe(1);
+    } finally {
+      await setting('expense.bulk_add', 'off').expect(200);
     }
   });
 });
