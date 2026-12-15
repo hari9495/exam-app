@@ -249,6 +249,7 @@ describe('Flexible benefits (B8/E5)', () => {
       expect((await decide('adminA').expect(403)).body.message).toMatch(/You added this claim/);
       await inA((tx) => tx.wfTask.update({ where: { id: tasks[0].id }, data: { assigneeUserId: users.emp1 } }));
       await decide('emp1').expect(200);
+      ids.ramu = noLogin;
       expect((await inA((tx) => tx.wfTask.findFirstOrThrow({ where: { id: tasks[0].id }, select: { status: true } }))).status).not.toBe('open');
       const sent = await inA((tx) => tx.auditLog.findFirst({ where: { action: 'expense.claim.submitted', entityId: c.id }, select: { actorUserId: true, metadataJson: true } }));
       expect(sent?.actorUserId).toBe(users.adminA);
@@ -365,7 +366,9 @@ describe('Flexible benefits (B8/E5)', () => {
     await api('payAdmin', 'post', '/benefits/flex/settlements').send({ kind: 'later', taxYear: year }).expect(400);
     expect((await api('payAdmin', 'post', '/benefits/flex/settlements').send({ kind: 'exit', taxYear: year, employeeId: ids.emp1 }).expect(409)).body.message).toBe('This person has no exit date in that tax year. Settle them at year end instead.');
     const r = (await api('payAdmin', 'post', '/benefits/flex/settlements').send({ kind: 'year_end', taxYear: year }).expect(201)).body;
-    expect(r.settled).toEqual([{ employeeId: ids.emp1, component: 'phone', paidTaxable: '18000.00', carriedOut: '0.00', lapsed: '0.00' }]);
+    // Ramu's claim added by finance and approved by his manager (answer 3305 (6)) counts against his own balance.
+    expect(r.settled).toEqual(expect.arrayContaining([{ employeeId: ids.emp1, component: 'phone', paidTaxable: '18000.00', carriedOut: '0.00', lapsed: '0.00' }, { employeeId: ids.ramu, component: 'phone', paidTaxable: '17900.00', carriedOut: '0.00', lapsed: '0.00' }]));
+    expect(r.settled).toHaveLength(2);
     const pay = await inA(async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.pay_entities', ${`{${ids.entity}}`}, true)`;
       return tx.oneTimePay.findMany({ where: { employeeId: ids.emp1, source: 'm11' } });
