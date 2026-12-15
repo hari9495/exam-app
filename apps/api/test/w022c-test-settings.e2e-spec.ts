@@ -106,7 +106,7 @@ describe('W-022c per-test settings in the new builder', () => {
     const end = new Date(Date.now() + 2 * 86_400_000).toISOString();
     const { id } = await exam({ schedulingEnabled: true, availabilityWindowStart: start_, availabilityWindowEnd: end, randomizeOrder: true, resultsReleaseMode: 'manual', feedbackVisibility: 'score', certificatesEnabled: true, allowedIpRange: '203.0.113.0/24', lockdownRequired: true, faceVerificationEnabled: true, faceEnrolmentPolicy: 'require_enrolment', proctoringStrikeLimit: 2 }, 1, false);
     const view = (await A.get(`/asmt/tests/${id}`).expect(200)).body;
-    expect(view.settings).toEqual({ window: { start: start_, end }, shuffle: true, releaseMode: 'manual', feedback: 'score', certificate: true, ipRange: '203.0.113.0/24', safeExamBrowser: true, faceCheck: true, facePolicy: 'require_enrolment', strikeLimit: 2, timeZone: 'Asia/Kolkata' });
+    expect(view.settings).toEqual({ window: { start: start_, end }, shuffle: true, releaseMode: 'manual', feedback: 'score', certificate: true, ipRange: '203.0.113.0/24', safeExamBrowser: true, faceCheck: true, facePolicy: 'require_enrolment', idCheck: null, strikeLimit: 2, timeZone: 'Asia/Kolkata' });
     expect(view.canUnpublish).toBe(false);
     // Negative: the API's own checks still hold (a strike limit out of range, an end before the start, a bad range).
     const title = view.title;

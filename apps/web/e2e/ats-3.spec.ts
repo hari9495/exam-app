@@ -21,6 +21,8 @@ test('careers site, consent versions and job boards on YukthiX Hiring', async ({
   const job = await (await request.post(`${API}/jobs`, { headers, data: { title: `Line Cook ${tag}`, location: 'Mysuru', description: 'Prepare <b>meals</b> for the canteen.' } })).json();
   expect(job.slug).toMatch(/^line-cook-/);
   expect((await request.patch(`${API}/jobs/${job.id}`, { headers, data: { publicApplyEnabled: true, listOnCareers: true } })).ok()).toBe(true);
+  // YX-SEC-29: a privacy notice is published only after the company names its privacy officer.
+  expect((await request.put(`${API}/org/settings`, { headers, data: { key: 'privacy.dsar.officer_contact', scopeType: 'tenant', value: 'privacy@demo-org.test' } })).ok()).toBe(true);
 
   const admin = await (await browser.newContext()).newPage();
   await signIn(admin, 'admin@demo-org.test', 'DevAdmin123!');

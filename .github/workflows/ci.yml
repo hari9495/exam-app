@@ -6,13 +6,17 @@ name: CI
 on:
   push:
     branches: [main, test/yukthix-main]
+    # 15 Dec 2026: notes-only pushes (decisions, reviews) started a full hour-long run each and queued behind
+    # each other; they change no code, so they skip CI.
+    paths-ignore: ['docs/**', '**/*.md']
   pull_request:
   workflow_dispatch:
 
-# A newer push to a pull request cancels its older run; main runs are never cancelled.
+# A newer push to a pull request or to the test branch cancels its older run (only the newest commit matters);
+# main runs are never cancelled.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || (github.ref == 'refs/heads/test/yukthix-main' && 'test-branch') || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/test/yukthix-main' }}
 
 # Private-repo runners have about 7 GB, so Node's default heap is about 2 GB; the jest, Next and Storybook steps ran
 # out of it (18 Nov 2026, PR #221). 6 GB still leaves room for Postgres and Redis on the runner.
