@@ -12,6 +12,7 @@ import { LettersService } from '../documents/letters/letters.service';
 import { ExitsService } from '../lifecycle/exits.service';
 import { checkinDates, extendAgainEnd, extendAgainProblem, extensionProblem, isMissed, onLeave, pausedEnd, planProblem, type Span } from './pip-rules';
 import type { PipCheckinDto, PipDecideDto, PipExitDto, PipExtendAgainDto, PipOutcomeDto, PipProposeDto } from './review-dto';
+import { formatOnly } from '../common/rich-text-scope';
 
 // Performance batch PM8 (M06-BUILD-DESIGN §13; PM-8.01 … 8.03): performance improvement plans.
 //   propose     the manager (or the chain above) proposes for a report: reason, expectations with measures, support,
@@ -289,7 +290,7 @@ export class PerformancePipsService implements OnModuleInit {
       let hr = (await holdersOf(tx, org, 'perf.pip.manage', dto.employeeId, today)).filter(skip);
       if (!hr.length) hr = (await tx.user.findMany({ where: { organizationId: org, role: 'org_admin', status: 'active' }, select: { id: true }, take: 25 })).map((u) => u.id).filter(skip);
       if (!hr.length) throw new ConflictException('No one in HR can approve plans for this person yet. Ask an admin to grant perf.pip.manage.');
-      const p = await tx.pip.create({ data: { organizationId: org, employeeId: dto.employeeId, employmentId: job.employment_id, managerEmployeeId: owner, reason: dto.reason, expectations: dto.expectations, support: dto.support, startsOn: asDate(dto.startsOn), endsOn: asDate(endsOn), checkinEveryDays: dto.checkinEveryDays, createdBy: v.userId } });
+      const p = await tx.pip.create({ data: { organizationId: org, employeeId: dto.employeeId, employmentId: job.employment_id, managerEmployeeId: owner, reason: dto.reason, expectations: formatOnly(dto.expectations, { max: 4000, min: 10, label: 'what good looks like' })!.html!, support: formatOnly(dto.support, { max: 2000, min: 3, label: 'the support you will give' })!.html!, startsOn: asDate(dto.startsOn), endsOn: asDate(endsOn), checkinEveryDays: dto.checkinEveryDays, createdBy: v.userId } });
       await tx.pipGoal.createMany({ data: dto.goals.map((g, i) => ({ organizationId: org, pipId: p.id, seq: i + 1, goalId: g.goalId ?? null, text: g.text, measure: g.measure })) });
       const name = [emp.preferredName || emp.givenName, emp.familyName].filter(Boolean).join(' ');
       const sub = await this.engine.submit(tx, c, {
@@ -352,7 +353,7 @@ export class PerformancePipsService implements OnModuleInit {
       if (!a.own) throw new ForbiddenException('Only the person on the plan acknowledges it.');
       if (!(LIVE as readonly string[]).includes(p.status) || p.acknowledgedAt) throw new ConflictException('This plan is not waiting for your acknowledgement.');
       this.versioned(p, version);
-      const next = await tx.pip.update({ where: { id }, data: { acknowledgedAt: new Date(), employeeComment: comment?.trim() || null, version: { increment: 1 } } });
+      const next = await tx.pip.update({ where: { id }, data: { acknowledgedAt: new Date(), employeeComment: formatOnly(comment ?? null, { max: 2000, label: 'your comment' })!.html, version: { increment: 1 } } });
       await audit(tx, c, 'perf.pip.acknowledged', 'pip', id, { comment: Boolean(comment?.trim()) });
       return this.view(tx, c, v, next, a);
     });

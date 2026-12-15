@@ -28,6 +28,7 @@ import { SPLITS, ARJUN, ARJUN_ASSETS, ARJUN_SEATS, ARJUN_DOCS, ARJUN_HISTORY, AR
 import { ClassBadge, FactRail, FieldList, ListSkeleton, MeFrame, PeopleFrame, SplitLayout, StatusBadge, useSay } from './people-kit';
 import { FamilyCards, type RecordFamily } from './family';
 import { PayAccessDialog, PayAccessNote, type PayAccessRow } from './pay-access';
+import { richTextPlain } from '../../components/editor';
 
 export type RecordTab = 'overview' | 'job' | 'pay' | 'time' | 'documents' | 'performance' | 'learning' | 'assets' | 'history' | 'work-auth';
 export type RecordPanel = 'activity' | 'identity' | 'roles';
@@ -138,7 +139,7 @@ function SharedFeedbackCard({ items }: { items: SharedFeedback[] }) {
               <span>
                 <Text as="span" weight="medium">{f.from}</Text> · {formatDate(f.at)}
                 {f.goal ? ` · goal: ${f.goal}` : ''}
-                <Text as="p" size="sm">{f.text}</Text>
+                <Text as="p" size="sm">{richTextPlain(f.text)}</Text>
               </span>
               <Badge tone={f.kind === 'Praise' ? 'success' : 'info'}>{f.kind}</Badge>
             </li>

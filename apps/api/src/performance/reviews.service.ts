@@ -12,7 +12,14 @@ import { bandFor, bandsProblem, templateProblem, type SectionIn } from './perf-r
 import { DEFAULT_RULES, STAGE_ORDER, eligibilityFor, kudosForReview, scoreReview, stagesProblem, type EligibilityRules, type KudosRow, type StageIn, type StageKey } from './review-rules';
 import { holdersOf } from '../time/time-core';
 import type { CycleDto, DecideDisagreementDto, EntryDto, OverrideDto } from './review-dto';
+import { DISAGREEMENT_MIN } from './review-dto';
 import { reviewPdf } from './review-pdf';
+import { formatOnly } from '../common/rich-text-scope';
+
+/** Founder 3 Nov 2026 with answer 3328: a disagreement is rich text (formatting only) and its words say what and why. */
+function disagreementText(raw: string): string {
+  return formatOnly(raw, { max: 2000, label: 'the disagreement', min: DISAGREEMENT_MIN })!.html ?? '';
+}
 
 // Performance batch PM4 (M06-BUILD-DESIGN §9; PM-4.01 … 4.04): review cycles and the reviews in them.
 //   cycles     HR with perf.cycle.manage (company-wide) set the period, an active template version (its scale comes
@@ -730,9 +737,11 @@ export class PerformanceReviewsService {
       const q = byId.get(a.questionId);
       if (!q) throw new BadRequestException('An answer is for a question this stage does not answer.');
       if (a.rating !== null && a.rating !== undefined && (q.answer === 'text' || !values.has(a.rating))) throw new BadRequestException(`"${q.text}" takes a rating on the scale.`);
-      const text = a.text?.trim() || null;
+      // Answer 3328: a written answer is rich text, formatting only (a review is confidential); its words count.
+      const f = formatOnly(a.text ?? null, { max: Number.MAX_SAFE_INTEGER, label: `"${q.text}"` });
+      const text = f?.html ?? null;
       if (text && q.answer === 'rating') throw new BadRequestException(`"${q.text}" takes a rating only.`);
-      if (text && text.length > q.maxChars) throw new BadRequestException(`"${q.text}" is limited to ${q.maxChars} characters.`);
+      if (f && f.text.length > q.maxChars) throw new BadRequestException(`"${q.text}" is limited to ${q.maxChars} characters.`);
       answers[q.id] = { rating: a.rating ?? null, text };
     }
     if (dto.overallRating !== null && dto.overallRating !== undefined && !values.has(dto.overallRating)) throw new BadRequestException('The overall rating is not on the scale.');
@@ -773,7 +782,7 @@ export class PerformanceReviewsService {
         // The manager waits for the self review unless it is optional or its deadline has passed.
         if (!s.optional && todayIst() <= s.dueOn) throw new ConflictException(`Wait for the self review, due ${s.dueOn}, before you submit.`);
       }
-      const data = { answers: asJson(answers), overallRating: dto.overallRating ?? null, comment: dto.comment?.trim() || null, ...(submit ? { status: 'submitted', submittedAt: new Date() } : {}) };
+      const data = { answers: asJson(answers), overallRating: dto.overallRating ?? null, comment: formatOnly(dto.comment ?? null, { max: 5000, label: 'the summary' })!.html, ...(submit ? { status: 'submitted', submittedAt: new Date() } : {}) };
       if (cur) await tx.reviewEntry.update({ where: { id: cur.id }, data: { ...data, version: { increment: 1 } } });
       else await tx.reviewEntry.create({ data: { organizationId: org, reviewId: id, stage, authorUserId: v.userId!, authorEmployeeId: a.me, relationship: stage, ...data } });
       // PRF-05 (founder 3 Nov 2026): the manager proposes 9-box potential; calibration starts from it.
@@ -815,7 +824,8 @@ export class PerformanceReviewsService {
   // ------------------------------------------------------------------------------------------ skip-level (PM-4.05)
 
   /** The manager's manager agrees, with an optional comment, or sends the review back to the manager with a reason. */
-  async skipDecide(ctx: TenantContext, user: ScopeUser, id: string, agree: boolean, text: string | null) {
+  async skipDecide(ctx: TenantContext, user: ScopeUser, id: string, agree: boolean, raw: string | null) {
+    const text = agree ? formatOnly(raw, { max: 2000, label: 'the comment' })!.html : raw;
     const v = await this.viewer(user);
     const out = await this.run(ctx, async (tx, c) => {
       const org = c.organizationId;
@@ -876,7 +886,9 @@ export class PerformanceReviewsService {
    * The employee acknowledges; the rating does not change. PRF-06: a disagreement may go with it, in the same step
    * (both or neither).
    */
-  async acknowledge(ctx: TenantContext, user: ScopeUser, id: string, comment: string | null, disagreement?: string | null) {
+  async acknowledge(ctx: TenantContext, user: ScopeUser, id: string, rawComment: string | null, rawDisagreement?: string | null) {
+    const comment = formatOnly(rawComment, { max: 2000, label: 'your comment' })!.html;
+    const disagreement = rawDisagreement ? disagreementText(rawDisagreement) : rawDisagreement;
     const v = await this.viewer(user);
     const hr = await this.run(ctx, async (tx, c) => {
       const r = await tx.review.findFirst({ where: { organizationId: c.organizationId, id } });
@@ -907,7 +919,8 @@ export class PerformanceReviewsService {
   }
 
   /** PRF-15: within perf.disagreement.days of release the employee may disagree; HR answers. */
-  async disagree(ctx: TenantContext, user: ScopeUser, id: string, text: string) {
+  async disagree(ctx: TenantContext, user: ScopeUser, id: string, raw: string) {
+    const text = disagreementText(raw);
     const v = await this.viewer(user);
     const hr = await this.run(ctx, async (tx, c) => {
       const r = await tx.review.findFirst({ where: { organizationId: c.organizationId, id } });
@@ -935,7 +948,7 @@ export class PerformanceReviewsService {
     const v = await this.viewer(user);
     this.manager(v);
     return this.run(ctx, async (tx, c) => {
-      const n = await tx.reviewDisagreement.updateMany({ where: { organizationId: c.organizationId, id, status: 'open' }, data: { status: dto.status, hrNote: dto.hrNote, decidedBy: v.userId, decidedAt: new Date() } });
+      const n = await tx.reviewDisagreement.updateMany({ where: { organizationId: c.organizationId, id, status: 'open' }, data: { status: dto.status, hrNote: formatOnly(dto.hrNote, { max: 2000, label: 'the note', min: 3 })!.html, decidedBy: v.userId, decidedAt: new Date() } });
       if (!n.count) throw new ConflictException('This disagreement is already answered, or does not exist.');
       await audit(tx, c, 'perf.disagreement.decided', 'review_disagreement', id, { status: dto.status });
       return { id, status: dto.status };
@@ -1067,7 +1080,7 @@ export class PerformanceReviewsService {
       if (r.status !== 'open') throw new ConflictException('This review is no longer open.');
       const cycle = await tx.reviewCycle.findFirstOrThrow({ where: { id: r.cycleId } });
       const answers = this.checkAnswers('manager', await this.template(tx, org, cycle), { ...dto, overallRating: null }, false);
-      await tx.reviewEntry.update({ where: { id: e.id }, data: { answers: asJson(answers), comment: dto.comment?.trim() || null, ...(submit ? { status: 'submitted', submittedAt: new Date() } : {}), version: { increment: 1 } } });
+      await tx.reviewEntry.update({ where: { id: e.id }, data: { answers: asJson(answers), comment: formatOnly(dto.comment ?? null, { max: 5000, label: 'the summary' })!.html, ...(submit ? { status: 'submitted', submittedAt: new Date() } : {}), version: { increment: 1 } } });
       if (submit) await audit(tx, c, 'perf.review.other_submitted', 'review', id, {});
     });
     return this.get(ctx, user, id);

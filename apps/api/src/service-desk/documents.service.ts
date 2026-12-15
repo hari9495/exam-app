@@ -11,7 +11,7 @@ import { AttachmentsService } from './attachments.service';
 import { DeskActor, SEAT_REQUIRED, audit, emit, requireDesk, requireSetUp, requireWork } from './desk-access';
 import { DeskOrgService } from './desk-org.service';
 import { Requester, RequesterService } from './requester.service';
-import { textToHtml } from './rich-text';
+import { textToHtml } from '../common/rich-text';
 import { TicketsService } from './tickets.service';
 
 // SD-2.07 (US-G-045) on the P05 seam: a desk keeps document templates (plain text with {{fields}}); an agent makes a

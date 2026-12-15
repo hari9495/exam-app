@@ -21,7 +21,7 @@ import { MailOutService, SD_DNS_RESOLVER } from './mail-out.service';
 import { ParsedEmail, parseEmail } from './mail-parse';
 import { COMMAND_HELP, EmailCommand, readCommands, runRules } from './mail-rules';
 import { RequesterService } from './requester.service';
-import { textToHtml } from './rich-text';
+import { textToHtml } from '../common/rich-text';
 import { maskPii } from './pii';
 import { OPEN_STATES, Ticket, TicketsService } from './tickets.service';
 

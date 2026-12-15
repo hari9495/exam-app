@@ -11,6 +11,11 @@ import { holdersOf } from '../time/time-core';
 import { SpeakupService } from '../speakup/speakup.service';
 import { LettersService } from '../documents/letters/letters.service';
 import { caseNumber } from '../speakup/speakup-rules';
+import { formatOnly, plainOf } from '../common/rich-text-scope';
+
+// Answer 3328: case texts are formatted text only (no @mention, no pictures): a case is confidential and its papers
+// are the case files. Lengths are checked on the words.
+const words = (value: string, label: string, min: number, max: number) => formatOnly(value, { label, min, max })!.html!;
 import type { SpeakupKind } from '../speakup/dto';
 import { addDays, canDecide, conflictWith, fold, isoDay, majority, severityOf, type Folded, type Severity, type Step } from './case-rules';
 import type { AddMemberDto, DelayDto, IcReportDto, MisconductReportDto, MoreTimeDecisionDto, NoticeDto, ProposeDto, RaiseDto, ReliefDto, ReplyDto, SendBackDto, VoteDto } from './dto';
@@ -187,7 +192,7 @@ export class CasesService {
   }
 
   private subject(row: Case) {
-    const s = row.summary.replace(/\s+/g, ' ').trim();
+    const s = (plainOf(row.summary) ?? '').replace(/\s+/g, ' ').trim();
     return (row.category ? `${row.category}: ` : '') + (s.length > 70 ? `${s.slice(0, 69)}…` : s);
   }
 
@@ -355,7 +360,7 @@ export class CasesService {
       const today = todayIst();
       const r = await this.replyDays(tx, c, l.row, today);
       const replyBy = addDays(today, r.days);
-      await this.step(tx, c, l.row, 'notice_sent', { respondentUserId: respondent, allegations: dto.allegations, fileIds: dto.fileIds ?? [], replyBy, source: r.source }, undefined, { respondentUserId: respondent, status: 'investigation' });
+      await this.step(tx, c, l.row, 'notice_sent', { respondentUserId: respondent, allegations: words(dto.allegations, 'the allegations', 10, 5000), fileIds: dto.fileIds ?? [], replyBy, source: r.source }, undefined, { respondentUserId: respondent, status: 'investigation' });
       return { row: l.row, respondent, replyBy };
     });
     await this.notify(out.row.organizationId, [out.respondent], 'helpdesk.case.update', out.row.id, `You have a notice on ${this.ref(out.row)}. Reply by ${out.replyBy}.`, '/yx/desk/my-cases');
@@ -469,8 +474,10 @@ export class CasesService {
       this.poshCase(l);
       const d = canDecide(l.row.kind, l.f, todayIst());
       if (!d.ok) throw new ConflictException({ statusCode: 409, code: 'CASE_TOO_EARLY', message: d.reason });
-      if (dto.finding === 'false-or-malicious' && dto.findings.length < 50) throw new BadRequestException('“False or malicious” needs fuller findings (50 letters or more): not proving a complaint is not enough (POSH Act s.14).');
-      await this.step(tx, c, l.row, 'ic_draft', { finding: dto.finding, findings: dto.findings, recommendation: dto.recommendation }, dto.version);
+      const findings = formatOnly(dto.findings, { label: 'the findings', min: 20, max: 5000 })!;
+      const recommendation = words(dto.recommendation, 'the recommendation', 3, 2000);
+      if (dto.finding === 'false-or-malicious' && findings.text.length < 50) throw new BadRequestException('“False or malicious” needs fuller findings (50 letters or more): not proving a complaint is not enough (POSH Act s.14).');
+      await this.step(tx, c, l.row, 'ic_draft', { finding: dto.finding, findings: findings.html!, recommendation }, dto.version);
       return { saved: true };
     });
   }
@@ -656,7 +663,7 @@ export class CasesService {
           identity: 'named',
           reporterUserId: c.userId,
           category: dto.misconduct,
-          summary: dto.facts,
+          summary: words(dto.facts, 'the facts', 10, 5000),
           ruleClause: dto.rule || null,
           respondentUserId: dto.employeeUserId,
           legalEntityId: asg?.legalEntityId ?? null,
@@ -706,7 +713,7 @@ export class CasesService {
       const asg = await tx.employeeAssignment.findFirst({ where: { organizationId: org, employeeId: emp.id, supersededAt: null, validFrom: { lte: dayOf(today) }, OR: [{ validTo: null }, { validTo: { gte: dayOf(today) } }] }, orderBy: { validFrom: 'desc' }, select: { legalEntityId: true } });
       const last = await tx.speakupCase.aggregate({ where: { organizationId: org, kind: 'disciplinary' }, _max: { number: true } });
       const row = await tx.speakupCase.create({
-        data: { organizationId: org, kind: 'disciplinary', source: 'manager', status: 'draft', number: (last._max.number ?? 0) + 1, identity: 'named', reporterUserId: c.userId!, category: dto.misconduct, summary: dto.facts, happenedOn: dto.happenedOn ? dayOf(dto.happenedOn) : null, respondentUserId: dto.employeeUserId, legalEntityId: asg?.legalEntityId ?? null, routedTo: 'hr', ackDueOn: dayOf(today) },
+        data: { organizationId: org, kind: 'disciplinary', source: 'manager', status: 'draft', number: (last._max.number ?? 0) + 1, identity: 'named', reporterUserId: c.userId!, category: dto.misconduct, summary: words(dto.facts, 'the facts', 10, 5000), happenedOn: dto.happenedOn ? dayOf(dto.happenedOn) : null, respondentUserId: dto.employeeUserId, legalEntityId: asg?.legalEntityId ?? null, routedTo: 'hr', ackDueOn: dayOf(today) },
       }).catch((e: unknown) => {
         if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException('Another case was numbered at the same moment. Press Send to HR again.');
         throw e;

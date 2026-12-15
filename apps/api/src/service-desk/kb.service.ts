@@ -12,7 +12,7 @@ import { KbSource, STARTER_SYNONYMS, SYNONYMS_KEY, countKb, forAcknowledgement, 
 export { prefixQuery, type KbSource };
 import { PortalSession } from './portal.service';
 import { Requester } from './requester.service';
-import { cleanHtml, htmlToText, textToHtml } from './rich-text';
+import { cleanHtml, htmlToText, textToHtml } from '../common/rich-text';
 import { Ticket, TicketsService } from './tickets.service';
 
 // SD-1.24 / SD-1.25 knowledge (US-B-104 … US-B-107, US-G-023 … US-G-025, US-G-215 … US-G-217, US-G-222).

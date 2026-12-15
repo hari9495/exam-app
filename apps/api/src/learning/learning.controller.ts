@@ -25,7 +25,8 @@ export class CourseDto {
   @IsOptional() @IsInt() @Min(1) @Max(100) attendancePct?: number;
   /** Answer 2624: completions count in the Internal Committee annual report. */
   @IsOptional() @IsBoolean() poshAwareness?: boolean;
-  @IsOptional() @IsString() @MaxLength(2000) description?: string | null;
+  /** Answer 3328: formatted (cleaned HTML); the 2,000 characters are counted on the words in the service. */
+  @IsOptional() @IsString() @MaxLength(100_000) description?: string | null;
   @IsIn(['company', 'provider', 'partner']) source!: 'company' | 'provider' | 'partner';
   @IsOptional() @IsString() @MaxLength(120) provider?: string | null;
   @IsInt() @Min(0) @Max(100_000) durationMinutes!: number;

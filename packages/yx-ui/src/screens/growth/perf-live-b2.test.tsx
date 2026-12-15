@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { OneOnOneScreen, PipRecordScreen, QuickFeedbackScreen, type LiveOneOnOnes, type LivePip, type LiveQuickFeedback } from './perf-people';
 import { ONE_ON_ONES, PEOPLE, PIP, PIP_PROPOSED, PIP_TO_ACK, RECEIVED, REQUESTS } from './perf-data-2';
@@ -54,6 +54,12 @@ function feedback(over: Partial<LiveQuickFeedback> = {}): LiveQuickFeedback {
   };
 }
 
+// Answer 3328: these boxes are the rich text editor; put text in through the editor itself.
+const typeRich = (el: HTMLElement, html: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
+
 describe('PRF-11 1:1s, live', () => {
   it('adds an agenda item and marks the 1:1 as held', async () => {
     const live = oneOnOnes();
@@ -95,7 +101,7 @@ describe('PRF-08 Quick feedback, live', () => {
     const live = feedback();
     render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={RECEIVED} given={[]} composerOpen live={live} />);
     const drawer = screen.getByRole('dialog');
-    fireEvent.change(within(drawer).getByRole('textbox', { name: /Feedback/ }), { target: { value: 'Your line-3 checklist saved us two hours on Friday.' } });
+    typeRich(within(drawer).getByRole('textbox', { name: /Feedback/ }), '<p>Your line-3 checklist saved us two hours on Friday.</p>');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Send feedback' }));
     expect(within(drawer).getByText('Choose who the feedback is for.')).toBeInTheDocument();
     expect(live.onGive).not.toHaveBeenCalled();
@@ -108,9 +114,9 @@ describe('PRF-08 Quick feedback, live', () => {
     await waitFor(() => expect(live.onDecline).toHaveBeenCalledWith('q1'));
     fireEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Give feedback' }));
     const drawer = screen.getByRole('dialog');
-    fireEvent.change(within(drawer).getByRole('textbox', { name: /Feedback/ }), { target: { value: 'The audit checklist was clear and thorough.' } });
+    typeRich(within(drawer).getByRole('textbox', { name: /Feedback/ }), '<p>The audit checklist was <em>clear</em> and thorough.</p>');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Send feedback' }));
-    await waitFor(() => expect(live.onGive).toHaveBeenCalledWith(expect.objectContaining({ toEmployeeId: 't2', requestId: 'q1', visibility: 'recipient_only', kind: 'praise' })));
+    await waitFor(() => expect(live.onGive).toHaveBeenCalledWith(expect.objectContaining({ toEmployeeId: 't2', requestId: 'q1', visibility: 'recipient_only', kind: 'praise', text: '<p>The audit checklist was <em>clear</em> and thorough.</p>' })));
   });
 
   it('sealed feedback shows as removed by HR; a manager sees the My team tab only with team data', () => {
@@ -163,9 +169,9 @@ describe('PRF-12 PIP record, live', () => {
     const live = pipLive({ can: { ...pipLive().can, acknowledge: true } });
     render(<PipRecordScreen persona="emp" pip={PIP_TO_ACK} tab="ack" live={live} />);
     expect(screen.queryByRole('button', { name: 'Approve and start' })).toBeNull();
-    fireEvent.change(screen.getByRole('textbox', { name: /Your comment/ }), { target: { value: 'Please confirm dates early.' } });
+    typeRich(screen.getByRole('textbox', { name: /Your comment/ }), '<p>Please confirm <strong>dates</strong> early.</p>');
     fireEvent.click(screen.getByRole('button', { name: 'Acknowledge plan' }));
-    await waitFor(() => expect(live.onAcknowledge).toHaveBeenCalledWith('Please confirm dates early.'));
+    await waitFor(() => expect(live.onAcknowledge).toHaveBeenCalledWith('<p>Please confirm <strong>dates</strong> early.</p>'));
   });
 
   it('a check-in needs a rating and a note before it is recorded', async () => {

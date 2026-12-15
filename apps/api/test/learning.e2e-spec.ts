@@ -144,6 +144,25 @@ describe('Learning: courses, rules, completion, certificates, reminders, complia
     expect(await audits('learning.course.published')).toHaveLength(1);
   });
 
+  it('answer 3328: a course description is formatted text only; the 2,000 characters count the words, not the tags', async () => {
+    const saved = async (id: string) => (await tenantPrisma.forTenant(SUPER, (tx) => tx.learningCourse.findUniqueOrThrow({ where: { id } }))).description;
+    const html = '<p><strong>Who:</strong> every <span data-type="mention" data-id="7f3c2a10-0000-4000-8000-000000000001" data-label="Divya">@Divya</span></p><img src="/api/v1/x" data-file-id="7f3c2a10-0000-4000-8000-000000000002"><script>alert(1)</script>';
+    const id = (await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: 'Ladder safety', description: html }).expect(201)).body.id as string;
+    const d = await saved(id);
+    expect(d).toContain('<strong>Who:</strong>');
+    expect(d).toContain('@Divya');
+    expect(d).not.toMatch(/data-type="mention"|<img|script/);
+    // 300 bold words: over 2,000 characters of HTML, under 2,000 of words.
+    const bold = `<p>${'<strong>ladder</strong> '.repeat(250)}</p>`;
+    await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: 'Ladder safety 2', description: bold }).expect(201);
+    await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: 'Ladder safety 3', description: `<p>${'a'.repeat(2001)}</p>` }).expect(400);
+    // Older plain text stays as written; an empty box clears it.
+    const plain = (await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: 'Ladder safety 4', description: 'Steps < 3 & rungs' }).expect(201)).body.id as string;
+    expect(await saved(plain)).toBe('Steps < 3 & rungs');
+    const empty = (await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: 'Ladder safety 5', description: '<p></p>' }).expect(201)).body.id as string;
+    expect(await saved(empty)).toBeNull();
+  });
+
   it('an assignment rule enrols who it covers, with the due date; preview first; never twice', async () => {
     const rule = { name: 'Fire safety for KF plant', courseId: ids.course, legalEntityIds: [ids.leKF], locationIds: [ids.locKF], departmentIds: [], designation: 'operator', dueDays: 30, repeatMonths: 12, active: true };
     await api('hrTn', 'post', '/learning/rules/preview').send(rule).expect(403);

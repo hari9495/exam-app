@@ -81,9 +81,10 @@ export class ScorecardDto {
   @IsIn(RECOMMENDATIONS as unknown as string[])
   recommendation?: (typeof RECOMMENDATIONS)[number] | null;
 
+  // Rich text (answer 3328): the HTML may be longer; its words are capped at 8,000 characters on save.
   @IsOptional()
   @IsString()
-  @MaxLength(8000)
+  @MaxLength(100000)
   summary?: string | null;
 }
 

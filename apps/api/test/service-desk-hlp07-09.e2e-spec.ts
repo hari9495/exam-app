@@ -137,12 +137,16 @@ describe('HLP-07/08/09 cases', () => {
     await call('eth1', 'post', `/cases/${ids.eth}/notice`).send({ respondentUserId: users.divya, allegations: 'You accepted a paid holiday from a vendor in August.' }).expect(400);
     await call('eth1', 'post', `/cases/${ids.eth}/notice`).send({ respondentUserId: users.resp, allegations: 'You accepted a paid holiday from a vendor in August.', fileIds: [randomUUID()] }).expect(400);
     expect((await call('resp', 'get', '/my/cases').expect(200)).body).toEqual([]);
-    const r = (await call('eth1', 'post', `/cases/${ids.eth}/notice`).send({ respondentUserId: users.resp, allegations: 'You accepted a paid holiday from a vendor in August.' }).expect(201)).body;
+    // Answer 3328: formatted text only; the length is the words (tags alone are too short); a mention, a picture and a script go.
+    await call('eth1', 'post', `/cases/${ids.eth}/notice`).send({ respondentUserId: users.resp, allegations: '<p><strong><em>Too</em></strong> short</p>' }).expect(400);
+    const html = `<p>You accepted a <strong>paid holiday</strong> from a vendor in August, said <span data-type="mention" data-id="${users.divya}" data-label="Divya">@Divya</span>.</p><img src="/api/v1/x" data-file-id="${randomUUID()}"><script>alert(1)</script>`;
+    const r = (await call('eth1', 'post', `/cases/${ids.eth}/notice`).send({ respondentUserId: users.resp, allegations: html }).expect(201)).body;
     expect(r.replyBy).toBe(shift(7));
     await call('eth1', 'post', `/cases/${ids.eth}/notice/delay`).send({ reason: 'Too late now', reviewOn: shift(2) }).expect(409);
     expect((await call('resp', 'get', '/my/cases').expect(200)).body).toEqual([expect.objectContaining({ role: 'respondent', status: 'action', next: { label: 'Your reply due', on: shift(7) } })]);
     const mine = (await call('resp', 'get', `/my/cases/${ids.eth}`).expect(200)).body;
-    expect(mine).toMatchObject({ role: 'respondent', messages: [], notice: { allegations: 'You accepted a paid holiday from a vendor in August.', replyBy: shift(7), replySource: 'Company setting: 7 days to reply' } });
+    expect(mine).toMatchObject({ role: 'respondent', messages: [], notice: { allegations: expect.stringContaining('You accepted a <strong>paid holiday</strong> from a vendor in August, said @Divya.'), replyBy: shift(7), replySource: 'Company setting: 7 days to reply' } });
+    expect(mine.notice.allegations).not.toMatch(/data-type="mention"|<img|script/);
     expect(JSON.stringify(mine)).not.toContain('I have the hotel bill too.');
     expect(JSON.stringify(mine)).not.toContain(`divya ${run}`);
     await call('resp', 'post', `/my/cases/${ids.eth}/messages`).send({ body: 'Hello there' }).expect(403);

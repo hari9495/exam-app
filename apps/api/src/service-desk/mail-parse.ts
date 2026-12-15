@@ -1,5 +1,5 @@
 import { AddressObject, simpleParser } from 'mailparser';
-import { cleanHtml, htmlToText } from './rich-text';
+import { cleanHtml, htmlToText } from '../common/rich-text';
 
 // email-reply-parser 1.x is CommonJS without type declarations.
 // eslint-disable-next-line @typescript-eslint/no-require-imports

@@ -28,7 +28,8 @@ export class ReportDto {
   @Opt(80)
   category?: string;
 
-  @Text(10, 10_000)
+  /** Answer 3328: formatted text (cleaned HTML); the 10,000 characters are checked on the words in the service. */
+  @Text(10, 100_000)
   summary!: string;
 
   @IsOptional()

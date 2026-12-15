@@ -7,6 +7,7 @@ import { ScopeUser, Viewer, buildViewer, covers, grantPeriods, implicitPeriods, 
 import { NotificationsService } from '../notifications/notifications.service';
 import { settingFor } from '../people/probation';
 import type { ActionDto, AgendaDto, AgendaTemplateDto, FeedbackDto, FeedbackRequestDto, OneOnOneDto, OneOnOneUpdateDto } from './dto';
+import { formatOnly } from '../common/rich-text-scope';
 
 // Performance batch PM3 (M06-BUILD-DESIGN §8, §15.3; PM-3.01 … 3.03): anytime feedback and requests for it, 1:1s, and
 // HR sealing of a feedback item that reports a concern.
@@ -153,7 +154,7 @@ export class PerformanceFeedbackService {
         if (!n.count) throw new BadRequestException('That request is not open for you.');
       }
       const visibility = dto.visibility ?? (await settingFor(tx, c, 'perf.feedback.default_visibility', { legalEntityId: '' }));
-      const x = await tx.feedbackItem.create({ data: { organizationId: org, fromEmployeeId: me, toEmployeeId: dto.toEmployeeId, kind: dto.kind, text: dto.text, visibility, goalId: dto.goalId ?? null, requestId: dto.requestId ?? null } });
+      const x = await tx.feedbackItem.create({ data: { organizationId: org, fromEmployeeId: me, toEmployeeId: dto.toEmployeeId, kind: dto.kind, text: formatOnly(dto.text, { max: 2000, min: 3, label: 'the feedback' })!.html!, visibility, goalId: dto.goalId ?? null, requestId: dto.requestId ?? null } });
       await audit(tx, c, 'perf.feedback.given', 'feedback_item', x.id, { to: dto.toEmployeeId, kind: dto.kind, visibility });
       const people = await this.names(tx, org, [me, dto.toEmployeeId]);
       return { view: this.itemView(x, people, me, false), to: await this.userOf(tx, org, dto.toEmployeeId) };
@@ -435,7 +436,7 @@ export class PerformanceFeedbackService {
       const { m: before, me } = await this.meetingOr404(tx, org, v, id);
       if (dto.on && dto.on !== iso(before.on) && dto.on < todayIst()) throw new BadRequestException('Choose today or a later date.');
       if (dto.status === 'held' && before.status !== 'planned') throw new ConflictException('Only a planned 1:1 can be marked as held.');
-      const n = await tx.oneOnOne.updateMany({ where: { organizationId: org, id, version: dto.version }, data: { ...(dto.sharedNotes !== undefined ? { sharedNotes: dto.sharedNotes } : {}), ...(dto.status ? { status: dto.status } : {}), ...(dto.on ? { on: asDate(dto.on), remindedOn: null } : {}), version: { increment: 1 } } });
+      const n = await tx.oneOnOne.updateMany({ where: { organizationId: org, id, version: dto.version }, data: { ...(dto.sharedNotes !== undefined ? { sharedNotes: formatOnly(dto.sharedNotes, { max: 10000, label: 'the shared notes' })!.html } : {}), ...(dto.status ? { status: dto.status } : {}), ...(dto.on ? { on: asDate(dto.on), remindedOn: null } : {}), version: { increment: 1 } } });
       if (!n.count) throw new ConflictException('Someone else changed this 1:1. Reload it.');
       if (dto.status || dto.on) await audit(tx, c, dto.status ? `perf.one_on_one.${dto.status}` : 'perf.one_on_one.rescheduled', 'one_on_one', id, { before: { status: before.status, on: iso(before.on) }, after: { status: dto.status ?? before.status, on: dto.on ?? iso(before.on) } });
       // PRF-11: held and it repeats: plan the next one on its rhythm (never in the past) unless one is already planned.
@@ -560,7 +561,8 @@ export class PerformanceFeedbackService {
     });
   }
 
-  async privateNote(ctx: TenantContext, user: ScopeUser, id: string, text: string) {
+  async privateNote(ctx: TenantContext, user: ScopeUser, id: string, raw: string) {
+    const text = formatOnly(raw, { max: 10000, label: 'your private notes' })!.html ?? '';
     const v = await this.viewer(user);
     return this.run(ctx, async (tx, c) => {
       const { m, me } = await this.meetingOr404(tx, c.organizationId, v, id);

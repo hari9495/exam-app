@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ResignationPhone, ResignationSheet, type LiveResignation } from './exits';
@@ -7,6 +7,12 @@ import type { MyResignation } from './live/types';
 // PPL-18 live: Me › Resign is the designed sheet with the API's notice, my resignation and its withdrawal.
 
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
+
+// Answer 3328: these boxes are the rich text editor (jsdom cannot type into it); set its content directly.
+const setRich = async (el: HTMLElement, html: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
 const DATA: MyResignation = { today: '2026-10-09', notice: { period: '30d', label: '30 days', standardLwd: '2026-11-08', onProbation: false }, reasons: ['better_opportunity', 'family'], current: null, last: null };
 const CURRENT: NonNullable<MyResignation['current']> = { id: 'k', employeeId: 'e', exitType: 'resignation', typeLabel: 'Resignation', initiatedBy: 'employee', reasonCode: 'family', reasonText: 'x', submittedOn: '2026-10-01', requestedLwd: null, noticePeriod: '30d', noticeLabel: '30 days', standardLwd: '2026-10-31', approvedLwd: '2026-10-31', lastDay: '2026-10-31', noticeArrangement: null, status: 'accepted', pendingChange: null, lettersHeld: false, version: 2, interview: null };
 
@@ -28,11 +34,17 @@ describe('Me › Resign (PPL-18)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await ue.click(screen.getByRole('combobox', { name: 'Reason' }));
     await ue.click(screen.getByRole('option', { name: 'Family reasons' }));
-    await ue.type(screen.getByRole('textbox', { name: /Anything you want your manager and HR to know/ }), 'Moving home');
+    const box = screen.getByRole('textbox', { name: /Anything you want your manager and HR to know/ });
+    // Over 1,000 characters of words is refused before anything is sent (tags do not count).
+    await setRich(box, `<p><strong>${'a'.repeat(1001)}</strong></p>`);
+    await ue.click(screen.getByRole('button', { name: 'Send resignation' }));
+    expect(screen.getByText('Keep it within 1,000 characters (now 1,001).')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await setRich(box, '<p>Moving <strong>home</strong></p>');
     await ue.click(screen.getByRole('button', { name: 'Send resignation' }));
     expect(dialog().getByText(/Your last working day would be 8 Nov 2026/)).toBeInTheDocument();
     await ue.click(dialog().getByRole('button', { name: 'Send resignation' }));
-    expect(live.onResign).toHaveBeenCalledWith({ reasonCode: 'family', reasonText: 'Moving home', requestedLwd: null });
+    expect(live.onResign).toHaveBeenCalledWith({ reasonCode: 'family', reasonText: '<p>Moving <strong>home</strong></p>', requestedLwd: null });
   });
 
   it('an earlier day shows the shortfall; Cancel clears the form', async () => {

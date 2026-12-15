@@ -19,6 +19,8 @@ describe('notification catalog', () => {
       // Console C-2 (answer 1048).
       'yukthix.admin_message',
       'helpdesk.note.mention',
+      // Answer 3328: @mentions in any rich text box.
+      'text.mention',
       'helpdesk.ticket.assigned',
       'helpdesk.seat.granted',
       'helpdesk.ticket.sla_warning',

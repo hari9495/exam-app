@@ -17,7 +17,8 @@ import { Drawer } from '../../components/drawer';
 import { ConfirmDialog, Dialog } from '../../components/overlay';
 import { MilestoneMoment } from '../../components/notify';
 import { FieldRow, FormField } from '../../components/field';
-import { CurrencyField, NumberField, TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextLength } from '../../components/editor';
+import { CurrencyField, NumberField, TextField } from '../../components/inputs';
 import { Checkbox, RadioGroup, Switch } from '../../components/choice';
 import { Select, type SelectOption } from '../../components/select';
 import { FileUpload } from '../../components/upload';
@@ -517,8 +518,8 @@ export function CourseDetailsFields({ value, onChange, showErrors }: { value: Co
       <FormField label="Course name" required error={showErrors && value.title.trim().length < 2 ? 'Give the course a name.' : null}>
         <TextField value={value.title} onChange={(v) => set({ title: v })} />
       </FormField>
-      <FormField label="What it covers">
-        <TextArea value={value.description} onChange={(v) => set({ description: v })} rows={2} />
+      <FormField label="What it covers" optional helper="Up to 2,000 characters. Bold, lists and links help learners scan it; the videos and PDFs go in the content." error={richTextLength(value.description) > 2000 ? 'Keep the description to 2,000 characters.' : null}>
+        <RichTextEditor value={value.description} onChange={(v) => set({ description: v })} mergeFields={[]} />
       </FormField>
       <FormField label="Made by">
         <RadioGroup aria-label="Made by" orientation="horizontal" value={value.source} onChange={(v) => set({ source: v as CourseDetails['source'] })} options={[{ value: 'company', label: 'Our company' }, { value: 'provider', label: 'A training provider' }, { value: 'partner', label: 'Partner pack' }]} />
@@ -574,7 +575,7 @@ export function CoursesListScreen({ rows: sample, live }: { rows?: CourseRow[]; 
   const [draft, setDraft] = useState<CourseDetails>(NEW_COURSE);
   const [errors, setErrors] = useState(false);
   const rows = live ? (live.rows ?? []) : (sample ?? []);
-  const valid = draft.title.trim().length >= 2 && (draft.source === 'company' || draft.provider.trim().length > 0);
+  const valid = draft.title.trim().length >= 2 && (draft.source === 'company' || draft.provider.trim().length > 0) && richTextLength(draft.description) <= 2000;
   const table = (
     <DataTable
       label="Courses"
@@ -684,7 +685,7 @@ export function LiveCourseBuilderScreen({ live }: { live: LiveBuilder }) {
   const saveBar = changed && details && (
     <div className="yx-growth-row">
       <Button onClick={() => d && setDetails(detailsOf(d.course))}>Cancel</Button>
-      <Button variant="primary" onClick={() => void live.onSave({ ...details, ...cleanSkills(details) })}>
+      <Button variant="primary" disabled={richTextLength(details.description) > 2000} onClick={() => void live.onSave({ ...details, ...cleanSkills(details) })}>
         Save changes
       </Button>
     </div>

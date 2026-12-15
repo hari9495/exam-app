@@ -12,6 +12,8 @@ import { HrisModule } from '../hris/hris.module';
 import { DripModule } from '../drip/drip.module';
 import { SurveysModule } from '../surveys/surveys.module';
 import { PipelineController } from './pipeline.controller';
+import { PipelineFilesController } from './pipeline-files.controller';
+import { DocumentsModule } from '../documents/documents.module';
 import { PipelinesConfigController } from './pipelines-config.controller';
 import { PipelineService } from './pipeline.service';
 import { PipelinesService } from './pipelines.service';
@@ -25,8 +27,8 @@ import { PipelinesService } from './pipelines.service';
   // circular import, each only imports its own provider module.
   // JobBoardsModule -> JobBoardPosterService, to push a job to the org's paid boards when it goes
   // live and retract it when it closes (no circular import; JobBoardsModule imports only CryptoModule).
-  imports: [CandidateEmailsModule, CandidateSmsModule, CandidateWhatsappModule, JobsModule, NotificationsModule, ApprovalsModule, FieldPermissionsModule, JobBoardsModule, HrisModule, DripModule, SurveysModule, HiringModule],
-  controllers: [PipelineController, PipelinesConfigController],
+  imports: [CandidateEmailsModule, CandidateSmsModule, CandidateWhatsappModule, JobsModule, NotificationsModule, ApprovalsModule, FieldPermissionsModule, JobBoardsModule, HrisModule, DripModule, SurveysModule, HiringModule, DocumentsModule],
+  controllers: [PipelineController, PipelinesConfigController, PipelineFilesController],
   providers: [PipelineService, PipelinesService],
   exports: [PipelineService, PipelinesService],
 })

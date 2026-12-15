@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '@yukthix/ui';
@@ -30,6 +30,12 @@ beforeEach(() => {
   (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams());
   (useAuth as jest.Mock).mockReturnValue({ accessToken: 'tok' });
 });
+
+// Answer 3328: these boxes are the rich text editor (jsdom cannot type into it); set its content as a paragraph.
+const typeRich = async (el: HTMLElement, text: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(`<p>${text}</p>`, { emitUpdate: true });
+  });
 
 describe('Helpdesk › My cases (HLP-07 live)', () => {
   it('lists my part of each case; a row opens it; acting for someone else shows no access', async () => {
@@ -76,11 +82,11 @@ describe('Helpdesk › Cases · disciplinary (HLP-08, answer 34)', () => {
     await userEvent.click(screen.getByRole('combobox', { name: /Employee/ }));
     await userEvent.click(await screen.findByRole('option', { name: /Manoj Kumar/ }));
     await userEvent.type(screen.getByRole('textbox', { name: /^Misconduct/ }), 'Absence without leave');
-    await userEvent.type(screen.getByRole('textbox', { name: /Facts relied on/ }), 'Absent five working days without leave.');
+    await typeRich(screen.getByRole('textbox', { name: /Facts relied on/ }), 'Absent five working days without leave.');
     await userEvent.click(screen.getByRole('button', { name: 'Open the case' }));
     expect(await screen.findByText('Case opened')).toBeInTheDocument();
     const call = api.mock.calls.find(([p, o]) => p === '/desk/cases/disciplinary' && o?.method === 'POST')!;
-    expect(JSON.parse(call[1].body)).toEqual({ employeeUserId: 'u-manoj', misconduct: 'Absence without leave', facts: 'Absent five working days without leave.' });
+    expect(JSON.parse(call[1].body)).toEqual({ employeeUserId: 'u-manoj', misconduct: 'Absence without leave', facts: '<p>Absent five working days without leave.</p>' });
     expect(push).toHaveBeenCalledWith('/yx/desk/cases/k9');
     unmount();
     api.mockImplementation(async (path: string) => {
@@ -105,13 +111,13 @@ describe('Helpdesk › Report misconduct and reports from managers (HLP-08, answ
     await userEvent.click(screen.getByRole('combobox', { name: /About/ }));
     await userEvent.click(await screen.findByRole('option', { name: /Manoj Kumar/ }));
     await userEvent.type(screen.getByRole('textbox', { name: /What happened, in short/ }), 'Rude to a customer');
-    await userEvent.type(screen.getByRole('textbox', { name: /^Facts/ }), 'Shouted at a customer on 2 Nov.');
+    await typeRich(screen.getByRole('textbox', { name: /^Facts/ }), 'Shouted at a customer on 2 Nov.');
     await userEvent.click(screen.getByRole('button', { name: 'Send to HR' }));
     const call = await (async () => {
       for (let i = 0; i < 20 && !api.mock.calls.some(([p, o]) => p === '/desk/my/misconduct-reports' && o?.method === 'POST'); i++) await new Promise((r) => setTimeout(r, 25));
       return api.mock.calls.find(([p, o]) => p === '/desk/my/misconduct-reports' && o?.method === 'POST')!;
     })();
-    expect(JSON.parse(call[1].body)).toEqual({ employeeUserId: 'u-manoj', misconduct: 'Rude to a customer', facts: 'Shouted at a customer on 2 Nov.' });
+    expect(JSON.parse(call[1].body)).toEqual({ employeeUserId: 'u-manoj', misconduct: 'Rude to a customer', facts: '<p>Shouted at a customer on 2 Nov.</p>' });
   });
 
   it('HR with the key sees the reports from managers and declines one with a reason', async () => {

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -34,6 +34,12 @@ beforeEach(() => {
 
 const CYCLE = { id: 'c1', name: 'FY annual', kind: 'annual', periodFrom: '2025-04-01', periodTo: '2026-03-31', templateId: 't1', scaleId: 's1', population: null, stages: [{ key: 'self', dueOn: '2026-11-10' }, { key: 'manager', dueOn: '2026-11-20' }], eligibilityRules: { cutoffMonths: 3, rateLeavers: false }, status: 'launched', launchedAt: '2026-11-01T09:00:00.000Z', version: 2 };
 const REVIEW = { id: 'r1', cycle: { id: 'c1', name: 'FY annual', periodFrom: '2025-04-01', periodTo: '2026-03-31', stages: [{ key: 'self', dueOn: '2026-11-10' }, { key: 'manager', dueOn: '2026-11-20' }] }, employee: 'Arjun', employeeId: 'e1', manager: 'Priya', role: 'employee', status: 'open', next: { stage: 'self', label: 'Self review', owner: 'Arjun', dueOn: '2026-11-10' }, template: { name: 'Annual', scoring: 'weighted', levels: [{ value: 3, label: 'Meets' }, { value: 4, label: 'Exceeds' }], sections: [{ id: 'g', kind: 'goals', title: 'Goals', weight: 100, rated: true, whoAnswers: ['self', 'manager'], questions: [{ id: 'g', text: 'Goals', answer: 'both', required: false, maxChars: 2000, wholeSection: true }] }] }, goals: [], self: null, selfSubmitted: false, managerEntry: null, finalScore: null, band: null, excludedSections: [], trail: [], can: { self: true, manager: false }, version: 1 };
+
+// Answer 3328: these boxes are the rich text editor (jsdom has no layout for typing into it); set its content directly.
+const typeRich = (el: HTMLElement, html: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
 
 describe('PRF-04 … 06 live (performance builder 1)', () => {
   it('the control room shows the names behind a stage and reminds overdue owners', async () => {
@@ -147,13 +153,13 @@ describe('PRF-04 … 06 live (performance builder 1)', () => {
     wrap(<YxReviewPage />);
     expect(await screen.findByText('Strong year.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('checkbox', { name: /I disagree with this rating/ }));
-    await userEvent.type(screen.getByRole('textbox', { name: /What do you disagree with/ }), 'Too short');
+    typeRich(screen.getByRole('textbox', { name: /What do you disagree with/ }), '<p>Too short</p>');
     await userEvent.click(screen.getByRole('button', { name: 'Acknowledge and send disagreement' }));
     expect(screen.getByText(/at least 20 characters/)).toBeInTheDocument();
     expect(posted).toEqual([]);
-    await userEvent.type(screen.getByRole('textbox', { name: /What do you disagree with/ }), ' and it misses the vendor delay.');
+    typeRich(screen.getByRole('textbox', { name: /What do you disagree with/ }), '<p>Too short and it misses the <strong>vendor delay</strong>.</p>');
     await userEvent.click(screen.getByRole('button', { name: 'Acknowledge and send disagreement' }));
-    await waitFor(() => expect(posted).toEqual([{ comment: null, disagreement: 'Too short and it misses the vendor delay.' }]));
+    await waitFor(() => expect(posted).toEqual([{ comment: null, disagreement: '<p>Too short and it misses the <strong>vendor delay</strong>.</p>' }]));
     expect(await screen.findByText('Review acknowledged')).toBeInTheDocument();
   });
 });

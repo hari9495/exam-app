@@ -8,7 +8,7 @@ import { mayHoldKeys } from '../../questions/bank/review-nudges.service';
 import { AiInvocationService } from '../../ai/ai-invocation.service';
 import { JdSkillsClient, matchSkills, planSections, type Level, type ProposedSkill } from './jd-test';
 import { ExamsService, type PublishCheck } from '../../exams/exams.service';
-import { htmlToText } from '../../service-desk/rich-text';
+import { htmlToText } from '../../common/rich-text';
 import type { UpdateExamDto } from '../../exams/dto/update-exam.dto';
 import { HIGH_STAKES_KEY, companySetting, modeOf, needsApproval, presetOf, type ProctorMode } from '../asmt-rules';
 

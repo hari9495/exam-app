@@ -11,6 +11,8 @@ import { useAuth } from './auth-context';
 import { useApi, useApiWrite, useHiring } from './yx-hiring';
 import { collectChecklistItems } from './blueprintChecklist';
 import { useTeammates } from './hooks/useUserDirectory';
+import { useRichText } from './yx-rich-text';
+import { useMemo } from 'react';
 import type { BoardEntryRow, CandidateEmail, CandidateSms, CandidateWhatsappMessage, FeedbackRow, Offer, PipelineStageConfig, SurveyDefinition } from './types';
 
 // One application, for the designed HIR-05 ApplicationDrawer on the candidate record (founder answer 261: a card on the
@@ -55,6 +57,9 @@ export function useApplicationDrawer(entryId: string | null, jobId: string | nul
   const waTemplates = useApi<{ id: string | null; name: string; body: string; enabled: boolean }[]>(cid && p.canManage ? '/candidate-whatsapp-templates' : null);
   const surveys = useApi<SurveyDefinition[]>(cid && p.canManage ? '/surveys' : null);
   const people = useTeammates();
+  // Answer 3328: notes are rich text; @mention a teammate (the API notifies them), pictures and files on this application.
+  const mentionable = useMemo(() => (people.data ?? []).map((t) => ({ id: t.id, name: t.name ?? t.email, email: t.email })), [people.data]);
+  const richText = useRichText(found && p.canManage ? `/entries/${r.entryId}` : null, mentionable);
   const v = profile.data;
   const stage = p.stages.find((s) => s.id === r.stageId);
   const text = (list: { id: string | null; name: string; body: string; enabled?: boolean }[] | undefined): EmailTemplateChoice[] => (list ?? []).filter((t) => t.enabled !== false).map((t, i) => ({ value: t.id ?? `default-${i}`, label: t.name, subject: '', body: t.body }));
@@ -87,6 +92,7 @@ export function useApplicationDrawer(entryId: string | null, jobId: string | nul
     canManage: p.canManage,
     statuses: p.stages.filter((s) => s.category !== 'rejected').flatMap((s) => s.statuses.map((x) => ({ value: x.id, label: s.statuses.length > 1 ? `${s.name} · ${x.name}` : s.name }))),
     people: (people.data ?? []).map((t) => ({ value: t.id, label: t.name ?? t.email })),
+    text: richText,
     templates: p.templates,
     senders: p.senders,
     smsTemplates: text(smsTemplates.data),

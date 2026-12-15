@@ -6,7 +6,7 @@ import { displayName } from '../employee-history/employee-history.service';
 import { Tx } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
 import { DeskActor, SEAT_REQUIRED, audit, deskSystem, emit, has, isAgentOn, requireDesk, requireSetUp } from './desk-access';
-import { textToHtml } from './rich-text';
+import { textToHtml } from '../common/rich-text';
 import { CreateInput, OPEN_STATES, Ticket, TicketsService } from './tickets.service';
 
 // SD-2.10 (US-G-046, US-G-047, US-G-048, US-G-050): the HR summary beside a ticket (P02-scoped), moving a ticket to

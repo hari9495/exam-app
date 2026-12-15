@@ -7,6 +7,7 @@ import type { TeamMember } from '@yukthix/ui/workforce';
 import { loadState, useYxPermissions } from '../../../../../lib/yx-org';
 import { usePeople } from '../../../../../lib/yx-people';
 import { perfState, usePerf, usePerfWrite, refused } from '../../../../../lib/yx-performance';
+import { useColleagues, useRichTextFor } from '../../../../../lib/yx-rich-text';
 
 type List = { goals: GoalItem[]; totalWeight: number | null; canDecide: boolean };
 
@@ -41,10 +42,14 @@ export default function YxMyGoalsPage() {
     else next.delete('goal');
     router.replace(`/yx/performance/goals${next.toString() ? `?${next.toString()}` : ''}`);
   };
+  // Answer 3328: goal details and check-in notes are rich text; files belong to the goal they are written in.
+  const forGoal = useRichTextFor(useColleagues());
+  const goalText = (id: string | null) => forGoal(id ? `/performance/goals/${encodeURIComponent(id)}` : null);
   if (refused(periods)) return <PerfNoAccessScreen title="Goals" what="goals" grantedBy="HR" active="Goals" persona="emp" />;
   return (
     <MyGoalsScreen
       live={{
+        text: goalText,
         state: perfState(loadState(periods, ...(periodId ? [list, company] : []))),
         onRetry: () => void Promise.all([periods.refetch(), list.refetch(), company.refetch()]),
         persona: employeeId ? 'mgr' : 'emp',
