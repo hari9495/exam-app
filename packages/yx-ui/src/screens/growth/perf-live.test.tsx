@@ -9,7 +9,7 @@ import { SupportingFiles, goalMapCsv } from './perf-goals-live';
 import { CycleControlRoomScreen, CycleSetupScreen, ReviewAcknowledgeScreen, ReviewWorkspaceScreen } from './perf-reviews';
 import { scoreSoFar } from './perf-reviews-live';
 import { toGoal } from './perf-live-data';
-import { CONTROL, MANAGER_GOALS, MAP, MINE, MY_GOALS, RELEASED, REVIEW, SETUP, WORKSPACE } from './perf-live-samples';
+import { CONTROL, CYCLE, MANAGER_GOALS, MAP, MINE, MY_GOALS, RELEASED, REVIEW, SETUP, WORKSPACE } from './perf-live-samples';
 
 // PRF-01 … 06 live (performance builder 1): the designed screens with `live`, positive and negative paths.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
