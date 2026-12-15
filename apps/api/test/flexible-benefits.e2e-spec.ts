@@ -205,6 +205,40 @@ describe('Flexible benefits (B8/E5)', () => {
     await api('adminA', 'put', '/org/settings').send({ key: 'benefits.fbp.unclaimed', scopeType: 'tenant', value: 'pay' }).expect(200);
   });
 
+  it('answer 3305 (6): finance adds a claim for someone without a login when the company turned it on; refusals', async () => {
+    const noLogin = (
+      await api('adminA', 'post', '/people/employees')
+        .send({ legalEntityId: ids.entity, status: 'confirmed', reason: 'Joined', givenName: 'Ramu', familyName: run, employeeCode: 'FLX-009', joinedOn: joined, assignment: { locationId: ids.loc, departmentId: ids.dept, designationId: ids.desig, employmentTypeId: ids.perm, managerEmployeeId: null } })
+        .expect(201)
+    ).body.id;
+    // Off by default: no one to pick, and a claim for someone else is refused.
+    expect((await api('adminA', 'get', '/expenses/claim-for').expect(200)).body.people).toEqual([]);
+    await api('adminA', 'post', '/expenses/claims').send({ title: 'Fuel', employeeId: noLogin }).expect(403);
+    await api('adminA', 'put', '/org/settings').send({ key: 'expense.claim.on_behalf', scopeType: 'tenant', value: 'no_login' }).expect(200);
+    try {
+      const people = (await api('adminA', 'get', '/expenses/claim-for').expect(200)).body.people;
+      expect(people).toEqual([{ id: noLogin, name: `Ramu ${run}` }]);
+      // Negative: someone with a login claims for themselves; without the finance key, refused; another company: no such person.
+      await api('adminA', 'post', '/expenses/claims').send({ title: 'Fuel', employeeId: ids.emp1 }).expect(400);
+      await api('hrNoKey', 'get', '/expenses/claim-for').expect(403);
+      await api('hrNoKey', 'post', '/expenses/claims').send({ title: 'Fuel', employeeId: noLogin }).expect(403);
+      await api('adminB', 'post', '/expenses/claims').send({ title: 'Fuel', employeeId: noLogin }).expect(404);
+      await api('adminA', 'post', '/expenses/claims').send({ title: 'Fuel', employeeId: 'x' }).expect(400);
+      const c = (await api('adminA', 'post', '/expenses/claims').send({ title: 'Fuel, October', employeeId: noLogin }).expect(201)).body;
+      expect(c).toMatchObject({ title: 'Fuel, October', person: `Ramu ${run}`, status: 'draft' });
+      // Finance fills it in like the person would; it shows in their list with the name; the employee never sees it.
+      const spentOn = new Date(Date.now() + 330 * 60_000 - 2 * 86_400_000).toISOString().slice(0, 10);
+      await api('adminA', 'post', `/expenses/claims/${c.id}/lines`).send({ payMode: 'personal', spentOn, categoryCode: 'phone_internet', merchant: 'Telco', amount: '100.00', selfDeclared: true }).expect(201);
+      expect((await api('adminA', 'get', '/expenses/me/claims').expect(200)).body.claims).toEqual(expect.arrayContaining([expect.objectContaining({ id: c.id, person: `Ramu ${run}` })]));
+      await api('emp1', 'get', `/expenses/claims/${c.id}`).expect(404);
+      const trail = await inA((tx) => tx.auditLog.findFirst({ where: { action: 'expense.claim.created', entityId: c.id }, select: { actorUserId: true, metadataJson: true } }));
+      expect(trail?.actorUserId).toBe(users.adminA);
+      expect(trail?.metadataJson).toContain(noLogin);
+    } finally {
+      await api('adminA', 'put', '/org/settings').send({ key: 'expense.claim.on_behalf', scopeType: 'tenant', value: 'off' }).expect(200);
+    }
+  });
+
   it('the person’s own ledger: 1,500 a month for each month employed so far; a switched-off component is left out', async () => {
     const me = (await api('emp1', 'get', '/benefits/flex/me').expect(200)).body;
     expect(me.taxYear).toBe(year);

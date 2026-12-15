@@ -15,6 +15,11 @@ export class ClaimDto {
   @Length(2, 150)
   title!: string;
 
+  /** Answer 3305 (6): on create, finance claims for this person, who has no login (company setting expense.claim.on_behalf). */
+  @IsOptional()
+  @IsUUID()
+  employeeId?: string;
+
   /** E4: the approved trip the claim belongs to (its advance settles the claim first). null unlinks it. */
   @IsOptional()
   @IsUUID()
