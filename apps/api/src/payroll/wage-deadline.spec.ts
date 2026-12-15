@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { checkShape, inForce, wageDue, type RuleSet } from '../statutory/evaluator';
+import { checkShape, dueDayAfter, inForce, wageDue, type RuleSet } from '../statutory/evaluator';
 import { stricterDue, wageLate } from './wage-deadline';
 
 const sets = (JSON.parse(readFileSync(join(__dirname, '..', 'statutory', 'packs', 'in-run.json'), 'utf8')) as { ruleSets: RuleSet[] }).ruleSets;
@@ -14,6 +14,11 @@ describe('answer 3314: the wage-payment deadline', () => {
     expect(wageDue(rs, { month: '2026-12', workers: 999 }).due).toBe('2027-01-07');
     expect(wageDue(rs, { month: '2026-12', workers: 1000 }).due).toBe('2027-01-10');
     expect(inForce(sets, 'IN.WAGEDUE', ['IN'], '2025-10-31')).toBeNull();
+  });
+
+  it('uses the statutory calendar\'s one due-day rule: a day past the month\'s end is its last day', () => {
+    expect(dueDayAfter('2027-01', { dueDay: 31, monthOffset: 1 })).toBe('2027-02-28');
+    expect(dueDayAfter('2026-12', { dueDay: 7, monthOffset: 1 })).toBe('2027-01-07');
   });
 
   it('a company day replaces the law only when it is earlier', () => {

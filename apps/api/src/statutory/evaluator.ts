@@ -503,11 +503,16 @@ export function due(rs: RuleSet, i: { key: string; month: string }) {
   if (fixed) return { due: fixed, citation: cite(rs) };
   // byMonth (H9): a wage month's own date, for amounts paid once a half-year (Punjab LWF: April-September by 15 October).
   const rule = item.byMonth?.[String(Number(i.month.slice(5)))] ?? (item.march && i.month.endsWith('-03') ? item.march : item);
-  const d = new Date(`${i.month}-01T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + rule.monthOffset);
+  return { due: dueDayAfter(i.month, rule), citation: cite(rs) };
+}
+
+/** The one place for a statutory due day: day `dueDay` of the month `monthOffset` after `month`; past its end, its last day. */
+export function dueDayAfter(month: string, r: { dueDay: number; monthOffset: number }): string {
+  const d = new Date(`${month}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + r.monthOffset);
   // A due day past the month's end (31 for "the last day") is that month's last day.
-  d.setUTCDate(Math.min(rule.dueDay, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
-  return { due: d.toISOString().slice(0, 10), citation: cite(rs) };
+  d.setUTCDate(Math.min(r.dueDay, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
+  return d.toISOString().slice(0, 10);
 }
 
 /**
@@ -520,10 +525,7 @@ export function wageDue(rs: RuleSet, i: { month: string; workers: number }) {
   const bands = (v.bands as { fromWorkers: number; dueDay: number; monthOffset: number }[]).filter((b) => b.fromWorkers <= i.workers).sort((a, b) => b.fromWorkers - a.fromWorkers);
   const band = bands[0];
   if (!band) throw new StatutoryError(`No wage due date for ${i.workers} workers in ${rs.statute} ${rs.version}`);
-  const d = new Date(`${i.month}-01T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + band.monthOffset);
-  d.setUTCDate(Math.min(band.dueDay, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
-  return { due: d.toISOString().slice(0, 10), dueDay: band.dueDay, citation: cite(rs) };
+  return { due: dueDayAfter(i.month, band), dueDay: band.dueDay, citation: cite(rs) };
 }
 
 /** Coverage: not covered, approaching, covered (sticky once covered where the law says so). */
