@@ -10,7 +10,7 @@ import { addDays } from '../time/time-maths';
 import { StatutoryRulesService } from '../statutory/statutory.service';
 import { coverage, inForce, noPt } from '../statutory/evaluator';
 import { BudgetDto, LayoutDto, LegalOptionDto, MemberDto, PayGroupDto, PeriodDatesDto, RegistrationsDto } from './dto-5b';
-import { RELEASE_AFTER_PAY, payDateIn, payDateOf, periodDates, releaseTooLate } from './pay-dates';
+import { RELEASE_AFTER_PAY, payDateIn, periodDates, releaseTooLate } from './pay-dates';
 import { entitiesFor, payScope, payViewer, requireEntity, requireSelf } from './pay-access';
 import { SAMPLE_VALUES, renderPayslipPdf } from './payslip-pdf';
 
@@ -390,7 +390,7 @@ export class PaySetupService {
       if (locked) throw new ConflictException(`${month} is locked: its dates no longer change.`);
       if (dto.cutOffOn < from || dto.cutOffOn > to) throw new BadRequestException(`The cut-off is a day in ${month}.`);
       if (dto.releaseOn && dto.releaseOn < dto.cutOffOn) throw new BadRequestException('Payslips are released on or after the cut-off.');
-      if (dto.releaseOn && dto.releaseOn >= payDateOf(g.payDay, month)) throw new BadRequestException(RELEASE_AFTER_PAY);
+      if (dto.releaseOn && dto.releaseOn >= (await payDateIn(tx, org, g, to))) throw new BadRequestException(RELEASE_AFTER_PAY);
       const at = asDate(from);
       const was = await periodDates(tx, org, g, month);
       const own = await tx.payGroupPeriodDate.findFirst({ where: { organizationId: org, payGroupId: id, periodStart: at } });

@@ -299,6 +299,36 @@ describe('Enterprise E5 payroll controls', () => {
     expect((await calendar()).find((m) => m.month === weekend.month)!.payDate).toBe(plusDays(weekend.payDate, dow === 6 ? 2 : 1));
     await (await save('sometimes')).expect(400);
     expect((await groupNow()).payDayHoliday).toBe('next');
+    // A new group with no rule given gets the working day before.
+    const fresh = (await api('payAdmin', 'post', '/payroll/pay-groups').send({ legalEntityId: ids.entity, name: 'Weekly default', cutOffDay: 25, payDay: 5, releaseDay: 3 }).expect(201)).body.id as string;
+    expect(((await api('payAdmin', 'get', '/payroll/pay-groups').expect(200)).body as { id: string; payDayHoliday: string }[]).find((g) => g.id === fresh)!.payDayHoliday).toBe('previous');
+    // The migration: groups that exist already keep 'no change'; a group added after it gets 'previous' (run on a temp copy).
+    const sql = readFileSync(join(__dirname, '..', 'prisma', 'migrations', '202617z0001057_pay_day_holiday', 'migration.sql'), 'utf8').replace(/^--.*$/gm, '');
+    const migrated = await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe('CREATE TEMP TABLE "pay_groups" (id int) ON COMMIT DROP');
+      await tx.$executeRawUnsafe('INSERT INTO "pay_groups" (id) VALUES (1)');
+      for (const st of sql.split(';').map((x) => x.trim()).filter(Boolean)) await tx.$executeRawUnsafe(st);
+      await tx.$executeRawUnsafe('INSERT INTO "pay_groups" (id) VALUES (2)');
+      return tx.$queryRawUnsafe<{ id: number; pay_day_holiday: string }[]>('SELECT id, pay_day_holiday FROM pg_temp."pay_groups" ORDER BY id');
+    });
+    expect(migrated).toEqual([{ id: 1, pay_day_holiday: 'none' }, { id: 2, pay_day_holiday: 'previous' }]);
+  });
+
+  it('answer 3305 (1): a month’s release is checked against the moved pay date (pay day on a Sunday, positive and negative)', async () => {
+    const groupNow = async () => ((await api('payAdmin', 'get', '/payroll/pay-groups').expect(200)).body as { id: string; version: number }[]).find((g) => g.id === ids.group)!;
+    await api('payAdmin', 'patch', `/payroll/pay-groups/${ids.group}`).send({ legalEntityId: ids.entity, name: 'Monthly', cutOffDay: 25, payDay: 5, releaseDay: 3, payDayHoliday: 'previous', version: (await groupNow()).version }).expect(200);
+    // A future month whose unmoved pay date (the 5th after it) is a Sunday: it moves to the Friday before.
+    let sunday: { month: string; periodEnd: string } | undefined;
+    for (let y = Number(month.slice(0, 4)) + 1; !sunday && y < Number(month.slice(0, 4)) + 4; y++) {
+      const cal = (await api('payAdmin', 'get', `/payroll/pay-groups/${ids.group}/calendar?year=${y}`).expect(200)).body as { month: string; periodEnd: string }[];
+      sunday = cal.find((m) => new Date(`${plusDays(m.periodEnd, 5)}T00:00:00Z`).getUTCDay() === 0);
+    }
+    const friday = plusDays(sunday!.periodEnd, 3);
+    const dates = (releaseOn: string) => api('payAdmin', 'put', `/payroll/pay-groups/${ids.group}/periods/${sunday!.month}/dates`).send({ cutOffOn: sunday!.periodEnd, releaseOn, reason: 'Pay day moved off the Sunday' });
+    // The Saturday and the Friday are on or after the moved pay date: refused. The Thursday before is fine.
+    expect((await dates(plusDays(friday, 1)).expect(400)).body.message).toMatch(/by the day before pay day/);
+    expect((await dates(friday).expect(400)).body.message).toMatch(/by the day before pay day/);
+    expect((await dates(plusDays(friday, -1)).expect(200)).body).toMatchObject({ month: sunday!.month, release: plusDays(friday, -1) });
   });
 
   it('answer 3305 (8): a notice on the employee pay pages until its end day; ended early it goes; refusals', async () => {
