@@ -64,7 +64,7 @@ describe('long-text boxes: rich or plain (answer 3328)', () => {
 
   // Each area is added here when it is switched (3331 order: hiring, performance, learning, cases, exit, surveys, help).
   it('keeps finished areas finished: no document-like box left in them', () => {
-    const DONE: string[] = ['hiring', 'performance'];
+    const DONE: string[] = ['hiring', 'performance', 'learning'];
     expect(Object.entries(LONG_TEXT).filter(([, v]) => v.kind === 'later' && DONE.includes(v.area ?? '')).map(([k]) => k)).toEqual([]);
   });
 });

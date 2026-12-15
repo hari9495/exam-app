@@ -16343,7 +16343,7 @@ model LearningCourse {
   id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId    String   @map("organization_id") @db.Uuid
   title             String   @db.VarChar(200)
-  description       String?  @db.VarChar(2000)
+  description       String?  @db.Text
   /// self_paced · classroom · virtual · scorm · assessment
   type              String   @default("self_paced") @db.VarChar(20)
   /// company · provider · partner
