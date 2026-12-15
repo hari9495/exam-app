@@ -44,9 +44,9 @@ Every item is a company setting with a default unless it is a bug fix. "Items" =
 | 3325 | Recall a sent letter, extend accept-by, upload paper-signed copy | 3 | Letters |
 | 3327 | Up to 2 more signers in order after the person accepts (guarantor, witness, second signatory), off by default per template | 1 | Letters |
 | 3328 | Full text editor in every long text box (about 199 screens checked); editor gains tables, alignment, @mention, emoji, pasted images | 2 | Design kit, all areas |
-| 3329 | Editor also gets font choice (fixed list incl. Indian scripts), merged table cells, embedded video (uploaded or YouTube/Vimeo), files inside text | 4 | Design kit, all areas |
+| 3329 | Editor also gets font choice (fixed list incl. Indian scripts), merged table cells, files inside text (video dropped, 3330) | 3 | Design kit, all areas |
 | 3326 | Plans: features outside the plan shown locked with an upgrade note (parked plans work) | 1 | Plans |
 
 ## Not taken, on purpose
-Points and leaderboards (2667), team chat and forums, full custom domain (3285: careers widget now),
+Points and leaderboards (2667), team chat and forums, video inside the editor (3330), full custom domain (3285: careers widget now),
 visual flow builder.
