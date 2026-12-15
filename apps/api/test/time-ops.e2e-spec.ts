@@ -389,6 +389,8 @@ describe('Time ops: attendance, overtime, periods', () => {
       // Free 1 late mark, then a full day of pay each (the company settings).
       await setting('attendance.late_marks_free', '1');
       await setting('attendance.late_mark_penalty', '1');
+      // This test is about pay; answer 3251's leave-first default is tested below.
+      await setting('attendance.late_penalty_takes', 'pay');
       const q = `/time/periods/late-marks?legalEntityId=${ids.entityA}&month=${lockMonth}`;
       await api('mgr', 'get', q).expect(403);
       await api('hrExec', 'get', q).expect(403);
@@ -423,7 +425,40 @@ describe('Time ops: attendance, overtime, periods', () => {
       expect(await feedLop(ids.empEmp)).toBe(before);
       // Waived again for the lock below (kept after the lock).
       await api('hrAdmin', 'post', '/time/periods/late-marks/waive').send({ ...body, items: [{ employeeId: ids.empEmp, on: L(6) }], reason: 'Heavy rain closed the gate' }).expect(200);
-      await inA((tx) => tx.setting.deleteMany({ where: { organizationId: org.A.id, key: { in: ['attendance.late_marks_free', 'attendance.late_mark_penalty'] } } }));
+      await inA((tx) => tx.setting.deleteMany({ where: { organizationId: org.A.id, key: { in: ['attendance.late_marks_free', 'attendance.late_mark_penalty', 'attendance.late_penalty_takes'] } } }));
+    });
+
+    // Answers 3251 / 3252: the late penalty takes leave first by default (HR may choose pay); absent days stay loss of pay
+    // unless HR turns on "leave first"; only casual and earned leave, never more than the balance.
+    it('3251 / 3252: late penalty from leave first by default, pay when HR says so; absent days to leave only when turned on', async () => {
+      const casual = await inA((tx) => tx.leaveType.create({ data: { organizationId: org.A.id, code: 'CLP', name: 'Casual (penalty test)', kind: 'casual' } }));
+      await inA((tx) => tx.leaveLedgerEntry.create({ data: { organizationId: org.A.id, employeeId: ids.empEmp, leaveTypeId: casual.id, entryOn: new Date(`${L(1)}T00:00:00Z`), kind: 'opening', days: 1.5, periodKey: 'opening:penalty-test', reason: 'Opening balance (test)' } }));
+      await upsertLate(ids.empEmp, L(9), 25);
+      await inA((tx) => tx.attendanceDay.upsert({ where: { organizationId_employeeId_workOn: { organizationId: org.A.id, employeeId: ids.empEmp, workOn: new Date(`${L(10)}T00:00:00Z`) } }, create: { organizationId: org.A.id, employeeId: ids.empEmp, workOn: new Date(`${L(10)}T00:00:00Z`), mode: 'punch', status: 'absent', workedMinutes: 0 }, update: { status: 'absent' } }));
+      // Two late marks this month (one from the test above), one free: one day of penalty.
+      await setting('attendance.late_marks_free', '1');
+      await setting('attendance.late_mark_penalty', '1');
+      const feed = async () => ((await api('hrAdmin', 'get', `/time/payroll-feed?legalEntityId=${ids.entityA}&month=${lockMonth}`).expect(200)).body.rows as { employeeId: string; lopDays: number; lateLopDays: number }[]).find((r) => r.employeeId === ids.empEmp)!;
+      // Default: leave first. The late mark's day comes from casual leave; the absent day stays loss of pay.
+      const leaveFirst = await feed();
+      await setting('attendance.late_penalty_takes', 'pay');
+      const payOnly = await feed();
+      expect(payOnly.lateLopDays - leaveFirst.lateLopDays).toBe(1);
+      expect(payOnly.lopDays - leaveFirst.lopDays).toBe(1);
+      // HR turns on absent days to leave: the 0.5 left covers half of the absent day (half days, never below zero).
+      // Back to the default (leave first) for the late penalty.
+      await inA((tx) => tx.setting.deleteMany({ where: { organizationId: org.A.id, key: 'attendance.late_penalty_takes' } }));
+      await setting('leave.absent_to_leave', 'leave_first');
+      expect(leaveFirst.lopDays - (await feed()).lopDays).toBe(0.5);
+      // A value outside the list is refused through the settings API.
+      await api('adminA', 'put', '/org/settings').send({ key: 'leave.absent_to_leave', scopeType: 'tenant', value: 'always' }).expect(400);
+      await inA(async (tx) => {
+        await tx.setting.deleteMany({ where: { organizationId: org.A.id, key: { in: ['attendance.late_marks_free', 'attendance.late_mark_penalty', 'attendance.late_penalty_takes', 'leave.absent_to_leave'] } } });
+        // Attendance days cannot be deleted (audit): the two test days go back to plain present days.
+        await tx.attendanceDay.updateMany({ where: { organizationId: org.A.id, employeeId: ids.empEmp, workOn: { in: [new Date(`${L(9)}T00:00:00Z`), new Date(`${L(10)}T00:00:00Z`)] } }, data: { status: 'present', lateMinutes: 0 } });
+        // The ledger is append-only: the test type is set inactive instead.
+        await tx.leaveType.update({ where: { id: casual.id }, data: { active: false } });
+      });
     });
 
     // Founder answer 2527: a manager asks HR to waive their own team's late marks; HR waives or declines from the same list.

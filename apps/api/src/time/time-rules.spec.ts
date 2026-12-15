@@ -1,5 +1,5 @@
 import { DayRule, evaluateDay, instantAt } from './time-maths';
-import { compOffDays, daysWorked, eligibilityWindow, maternityChecks, mondayOf, overlapsNight, otSettlement, overtimeFor, patternCell, payOfDay, quarterOf, resolveDay, restConflicts, scheduledMinutes, teamDot, shortBand, dayBreaks, frequentBreaks, workOnForPunch, type ShiftTimes } from './time-rules';
+import { bradfordScore, compOffDays, encashByLaw, partDay, takeFromLeave, daysWorked, eligibilityWindow, maternityChecks, mondayOf, overlapsNight, otSettlement, overtimeFor, patternCell, payOfDay, quarterOf, resolveDay, restConflicts, scheduledMinutes, teamDot, shortBand, dayBreaks, frequentBreaks, workOnForPunch, type ShiftTimes } from './time-rules';
 
 const Z = 'Asia/Kolkata';
 const rule = (start: number, end: number): DayRule => ({ shiftStart: start, shiftEnd: end, graceMinutes: 10, halfDayMinutes: 240, fullDayMinutes: 480, breakMinutes: 30, breakAboveMinutes: 300 });
@@ -230,5 +230,61 @@ describe('short hours and breaks', () => {
     expect(frequentBreaks({ count: 3, minutes: 59 }, limit)).toBe(false);
     expect(frequentBreaks({ count: 4, minutes: 20 }, limit)).toBe(true);
     expect(frequentBreaks({ count: 1, minutes: 60 }, limit)).toBe(true);
+  });
+});
+
+// Answers 3251 / 3252: late penalty and absent days taken from leave first.
+describe('takeFromLeave', () => {
+  const bal = [{ id: 'el', kind: 'earned', balance: 4 }, { id: 'cl', kind: 'casual', balance: 1.75 }, { id: 'sl', kind: 'sick', balance: 9 }];
+  it('casual first in half days, then earned; never sick, never below zero', () => {
+    expect(takeFromLeave(3, bal, 'casual_first')).toEqual([{ id: 'cl', days: 1.5 }, { id: 'el', days: 1.5 }]);
+    expect(takeFromLeave(2, bal, 'earned_first')).toEqual([{ id: 'el', days: 2 }]);
+    expect(takeFromLeave(20, bal, 'casual_first')).toEqual([{ id: 'cl', days: 1.5 }, { id: 'el', days: 4 }]);
+  });
+  it('nothing to take: no balance, a negative balance, or nothing needed', () => {
+    expect(takeFromLeave(2, [{ id: 'cl', kind: 'casual', balance: -1 }], 'casual_first')).toEqual([]);
+    expect(takeFromLeave(0, bal, 'casual_first')).toEqual([]);
+    expect(takeFromLeave(0.4, bal, 'casual_first')).toEqual([]);
+  });
+});
+
+// Answer 3299 (b) / (c): quarter days and hours on one working day.
+describe('partDay', () => {
+  const one = [{ portion: 1 }];
+  it('a quarter day or hours become the share of the day; nothing asked keeps the usual day', () => {
+    expect(partDay({ quarterDays: true }, 'CL', { dayPortion: 0.25 }, one, 'full', 'full')).toEqual({ portion: 0.25 });
+    expect(partDay({ inHours: true, hoursPerDay: 8 }, 'CL', { hours: 3 }, one, 'full', 'full')).toEqual({ portion: 0.38 });
+    expect(partDay({}, 'CL', {}, one, 'full', 'full')).toBeNull();
+  });
+  it('refused: the type does not allow it, both given, more than a day, a half day, a whole day of hours, odd hours', () => {
+    expect(partDay({}, 'CL', { dayPortion: 0.75 }, one, 'full', 'full')).toBe('CL is not taken in quarter days.');
+    expect(partDay({ quarterDays: true }, 'CL', { hours: 2 }, one, 'full', 'full')).toBe('CL is taken in days, not hours.');
+    expect(partDay({ quarterDays: true, inHours: true }, 'CL', { hours: 2, dayPortion: 0.25 }, one, 'full', 'full')).toBe('Give hours or a part of the day, not both.');
+    expect(partDay({ quarterDays: true }, 'CL', { dayPortion: 0.25 }, [{ portion: 1 }, { portion: 1 }], 'full', 'full')).toMatch(/one full working day/);
+    expect(partDay({ quarterDays: true }, 'CL', { dayPortion: 0.25 }, one, 'second', 'full')).toMatch(/one full working day/);
+    expect(partDay({ inHours: true, hoursPerDay: 8 }, 'CL', { hours: 8 }, one, 'full', 'full')).toMatch(/0.5 to 7.5 hours/);
+    expect(partDay({ inHours: true, hoursPerDay: 8 }, 'CL', { hours: 1.25 }, one, 'full', 'full')).toMatch(/in half hours/);
+  });
+});
+
+// Answer 3299 (a): spells x spells x days.
+describe('bradfordScore', () => {
+  it('counts runs of days as spells: 3 one-day spells score 27, one 3-day spell scores 3', () => {
+    expect(bradfordScore(['2026-03-02', '2026-05-11', '2026-08-20'])).toEqual({ spells: 3, days: 3, score: 27 });
+    expect(bradfordScore(['2026-03-04', '2026-03-02', '2026-03-03'])).toEqual({ spells: 1, days: 3, score: 3 });
+  });
+  it('no absence scores 0; a repeated date counts once', () => {
+    expect(bradfordScore([])).toEqual({ spells: 0, days: 0, score: 0 });
+    expect(bradfordScore(['2026-03-02', '2026-03-02'])).toEqual({ spells: 1, days: 1, score: 1 });
+  });
+});
+
+// Answer 3233 / A3: earned leave cashed in on request at the end of the calendar year under the OSH Code.
+describe('encashByLaw', () => {
+  it('open in December for a worker the OSH Code covers', () => expect(encashByLaw('osh', true, 12)).toBe(true));
+  it('closed in other months, under the old Factories Act rule, or when not covered (negative)', () => {
+    expect(encashByLaw('osh', true, 11)).toBe(false);
+    expect(encashByLaw('factories', true, 12)).toBe(false);
+    expect(encashByLaw('osh', false, 12)).toBe(false);
   });
 });

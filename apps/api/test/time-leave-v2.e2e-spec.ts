@@ -241,14 +241,162 @@ describe('Leave v2', () => {
       expect((await preview('emp', ids.EL, work(5))).body.notice).toBeNull();
     });
 
-    it('in a factory, earned leave needs 240 days worked the year before (Factories Act)', async () => {
+    it('in a factory, earned leave needs 180 days worked the year before (OSH Code), or 240 under the old Factories Act rule HR may choose (answer 3233)', async () => {
       await api('adminA', 'put', '/org/settings').send({ key: 'attendance.factories_act', scopeType: 'location', scopeId: ids.locA, value: 'covered', validFrom: '2025-01-01' }).expect(200);
+      // Default: the OSH Code 2020 s.32, 180 days worked in the calendar year before.
+      expect((await preview('emp', ids.EL, work(5))).body.blocks.join(' ')).toMatch(/needs 180 days worked in \d{4} \(OSH Code\)/);
+      // Negative: only the two laws are accepted.
+      await api('adminA', 'put', '/org/settings').send({ key: 'leave.earned_law', scopeType: 'tenant', value: 'shops_act' }).expect(400);
+      await setting('leave.earned_law', 'factories');
       // 240 days, or two thirds of the days from joining (s.79(1)): in late December work(5) is next year, and the year before
       // is the joining year (fake 28 Dec: "needs 184 days worked in 2026").
       expect((await preview('emp', ids.EL, work(5))).body.blocks.join(' ')).toMatch(/needs \d+ days worked in \d{4} \(Factories Act\)/);
+      await setting('leave.earned_law', 'osh');
       expect((await preview('emp', ids.CL, work(5))).body.blocks).toEqual([]);
+      // A3: under the OSH Code a covered worker may cash in earned leave on request at the end of the calendar year
+      // (December), with the company's window off; not under the old rule (negative).
+      const me = (await api('emp', 'get', '/time/me/encashment').expect(200)).body;
+      const december = me.today.slice(5, 7) === '12';
+      expect(me).toMatchObject({ window: 'off', open: december, byLaw: december });
+      if (december) expect(me.types.map((t: { leaveTypeId: string }) => t.leaveTypeId)).toContain(ids.EL);
+      await setting('leave.earned_law', 'factories');
+      expect((await api('emp', 'get', '/time/me/encashment').expect(200)).body).toMatchObject({ open: false, byLaw: false });
+      await setting('leave.earned_law', 'osh');
       await api('adminA', 'put', '/org/settings').send({ key: 'attendance.factories_act', scopeType: 'location', scopeId: ids.locA, value: 'not_covered', validFrom: today }).expect(200);
       expect((await preview('emp', ids.EL, work(5))).body.blocks).toEqual([]);
+      expect((await api('emp', 'get', '/time/me/encashment').expect(200)).body).toMatchObject({ open: false, byLaw: false });
+    });
+
+    // Answer 3254: how far back a request may start is HR's setting, 7 to 90 days, default 30 (was a fixed 60).
+    it('3254: leave more than 30 days back needs HR by default; HR may allow up to 90; other values are refused', async () => {
+      const back = async (n: number) => (await preview('emp', ids.SL, d(-n))).body.blocks.join(' ');
+      expect(await back(40)).toMatch(/Leave more than 30 days back needs HR/);
+      expect(await back(20)).not.toMatch(/days back needs HR/);
+      await setting('leave.backdated_days', '60');
+      expect(await back(40)).not.toMatch(/days back needs HR/);
+      expect(await back(70)).toMatch(/Leave more than 60 days back needs HR/);
+      await api('adminA', 'put', '/org/settings').send({ key: 'leave.backdated_days', scopeType: 'tenant', value: '120' }).expect(400);
+      await setting('leave.backdated_days', '30');
+    });
+
+    // Answer 3258: optional age limits on a type, on the first day of leave, from the date of birth.
+    it('3258: an age range refuses people outside it and says so when no date of birth is recorded', async () => {
+      const ag = (await api('hrAdmin', 'post', '/time/setup/types').send({ code: 'AG', name: 'Young carers leave', kind: 'casual', paid: true, rules: { noticeDays: 0, minAge: 18, maxAge: 30 } }).expect(201)).body.id;
+      await api('hrAdmin', 'post', '/time/setup/types').send({ code: 'AH', name: 'Bad ages', kind: 'casual', paid: true, rules: { minAge: 40, maxAge: 30 } }).expect(400);
+      const blocks = async () => (await preview('emp', ag, work(5))).body.blocks.join(' ');
+      const dob = (on: string | null) => inA((tx) => tx.employeePersonalDetails.upsert({ where: { organizationId_employeeId: { organizationId: org.A.id, employeeId: ids.empEmp } }, create: { organizationId: org.A.id, employeeId: ids.empEmp, dateOfBirth: on ? new Date(`${on}T00:00:00Z`) : null }, update: { dateOfBirth: on ? new Date(`${on}T00:00:00Z`) : null } }));
+      await dob('1980-05-01');
+      expect(await blocks()).toMatch(/Young carers leave is for people aged 18 to 30 on the first day of leave/);
+      await dob('2000-05-01');
+      expect(await blocks()).not.toMatch(/aged|date of birth/);
+      await dob(null);
+      expect(await blocks()).toMatch(/has an age limit and no date of birth is recorded/);
+      // Types without limits never read the date of birth.
+      expect((await preview('emp', ids.SL, work(5))).body.blocks).toEqual([]);
+      await inA((tx) => tx.leaveType.update({ where: { id: ag }, data: { active: false } }));
+    });
+
+    // Answer 3259: HR can turn approving from the email off; the email then only links to YukthiX. A used link is refused.
+    it('3259: with the setting off the email has no decide link; on, the link decides once and is refused after', async () => {
+      const send = app.get(EmailService).send as jest.Mock;
+      const mailFor = async (from: string) => {
+        await new Promise((r) => setTimeout(r, 300));
+        return send.mock.calls.map((c) => c[0] as { subject: string; html: string }).reverse().find((m) => m.subject.includes('asks for Leave without pay') && m.html.includes(new Date(`${from}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })));
+      };
+      await setting('leave.approve_from_email', 'off');
+      const off = (await api('emp', 'post', '/time/me/leave').send({ leaveTypeId: ids.LOP, from: work(60), to: work(60) }).expect(201)).body.id;
+      const offMail = await mailFor(work(60));
+      expect(offMail?.html).toContain('Review in YukthiX');
+      expect(offMail?.html).not.toContain('/yx/act/');
+      await api('emp', 'post', `/time/me/leave/${off}/withdraw`).expect(200);
+      await setting('leave.approve_from_email', 'on');
+      const on = (await api('emp', 'post', '/time/me/leave').send({ leaveTypeId: ids.LOP, from: work(62), to: work(62) }).expect(201)).body.id;
+      const token = /\/yx\/act\/([\w.-]+)/.exec((await mailFor(work(62)))?.html ?? '')?.[1];
+      expect(token).toBeTruthy();
+      await request(server()).post(`/api/v1/workflow/act/${token}`).send({ decision: 'reject' }).expect(409);
+      await request(server()).post(`/api/v1/workflow/act/${token}`).send({ decision: 'reject', reason: 'Team offsite that week' }).expect(200);
+      await request(server()).post(`/api/v1/workflow/act/${token}`).send({ decision: 'approve' }).expect(410);
+      expect((await inA((tx) => tx.leaveRequest.findFirstOrThrow({ where: { id: on } }))).status).toBe('rejected');
+    });
+
+    // Answers 3253 / 3255 / 3257: the type and policy rules are checked at save.
+    it('3253 / 3255 / 3257: a sandwich threshold and carry expiry save on casual leave; expiry on earned leave and bad values are refused; quarterly credit saves', async () => {
+      const body = { code: 'QX', name: 'Quarterly casual', kind: 'casual', paid: true };
+      await api('hrAdmin', 'post', '/time/setup/types').send({ ...body, rules: { sandwich: 'sandwich', sandwichAboveDays: 0 } }).expect(400);
+      await api('hrAdmin', 'post', '/time/setup/types').send({ ...body, code: 'QY', kind: 'earned', rules: { carryExpiryMonths: 3 } }).expect(400);
+      expect((await api('hrAdmin', 'post', '/time/setup/types').send({ ...body, code: 'QY', kind: 'earned', rules: { carryExpiryMonths: 3 } })).body.message).toMatch(/law protects carried-forward days/);
+      const id = (await api('hrAdmin', 'post', '/time/setup/types').send({ ...body, rules: { sandwich: 'sandwich', sandwichAboveDays: 3, carryExpiryMonths: 3 } }).expect(201)).body.id;
+      expect((await inA((tx) => tx.leaveType.findFirstOrThrow({ where: { id } }))).rules).toMatchObject({ sandwichAboveDays: 3, carryExpiryMonths: 3 });
+      const line = { leaveTypeId: id, annualDays: 12, proRata: true, rounding: 0.5, carryForwardMax: 6 };
+      const pol = (await api('hrAdmin', 'post', '/time/setup/policies').send({ name: 'Quarterly test' }).expect(201)).body.id;
+      expect((await api('hrAdmin', 'post', `/time/setup/policies/${pol}/versions`).send({ validFrom: today, lines: [{ ...line, frequency: 'weekly' }] }).expect(400)).body.message).toMatch(/quarterly, half-yearly/);
+      await api('hrAdmin', 'post', `/time/setup/policies/${pol}/versions`).send({ validFrom: today, lines: [{ ...line, frequency: 'quarterly' }] }).expect(201);
+      await api('emp', 'post', '/time/setup/types').send({ ...body, code: 'QZ' }).expect(403);
+      await inA((tx) => tx.leaveType.update({ where: { id }, data: { active: false } }));
+    });
+
+    // Answer 3299 (b) / (c) / (d): off by default; a type may allow quarter days, hours and a weekly request limit.
+    it('3299 (b)-(d): a quarter day or hours of one day; refused on other types, longer requests and whole-day hours; one request a week', async () => {
+      await api('hrAdmin', 'post', '/time/setup/types').send({ code: 'PU', name: 'Unpaid parts', kind: 'lop', paid: false, rules: { quarterDays: true } }).expect(400);
+      await api('hrAdmin', 'post', '/time/setup/types').send({ code: 'PU', name: 'Bad hours', kind: 'casual', paid: true, rules: { inHours: true, hoursPerDay: 2 } }).expect(400);
+      const pt = (await api('hrAdmin', 'post', '/time/setup/types').send({ code: 'PT', name: 'Part-day leave', kind: 'casual', paid: true, rules: { noticeDays: 0, negativeLimit: 5, quarterDays: true, inHours: true, hoursPerDay: 8, maxRequestsPerWeek: 1 } }).expect(201)).body.id;
+      const line = (id: string, annualDays: number, rounding = 0.5) => ({ leaveTypeId: id, annualDays, frequency: 'yearly', proRata: false, rounding, carryForwardMax: id === ids.EL ? 30 : 0 });
+      await api('hrAdmin', 'post', `/time/setup/policies/${ids.policy}/versions`).send({ validFrom: today, lines: [line(ids.EL, 18), line(ids.CL, 12), line(ids.SL, 12), line(ids.LOP, 0, 0), line(pt, 6)] }).expect(201);
+      const pv = (body: Record<string, unknown>, type = pt) => api('emp', 'post', '/time/me/leave/preview').send({ leaveTypeId: type, ...body });
+      const X = work(90);
+      expect((await pv({ from: X, to: X, dayPortion: 0.25 }).expect(200)).body).toMatchObject({ total: 0.25, blocks: [] });
+      expect((await pv({ from: X, to: X, hours: 3 }).expect(200)).body).toMatchObject({ total: 0.38, blocks: [] });
+      expect((await pv({ from: X, to: d(96), dayPortion: 0.75 }).expect(200)).body.blocks.join(' ')).toMatch(/one full working day/);
+      expect((await pv({ from: X, to: X, hours: 8 }).expect(200)).body.blocks.join(' ')).toMatch(/Give 0.5 to 7.5 hours/);
+      expect((await pv({ from: X, to: X, hours: 2 }, ids.SL).expect(200)).body.blocks.join(' ')).toMatch(/Sick leave is taken in days, not hours/);
+      expect((await pv({ from: X, to: X, dayPortion: 0.25 }, ids.SL).expect(200)).body.blocks.join(' ')).toMatch(/not taken in quarter days/);
+      await pv({ from: X, to: X, dayPortion: 0.5 }).expect(400);
+      const id = (await api('emp', 'post', '/time/me/leave').send({ leaveTypeId: pt, from: X, to: X, hours: 3 }).expect(201)).body.id;
+      const row = await inA((tx) => tx.leaveRequest.findFirstOrThrow({ where: { id } }));
+      expect([Number(row.days), Number(row.hours)]).toEqual([0.38, 3]);
+      // (d): one request a week of this type; the next week is fine.
+      expect((await pv({ from: X, to: X, dayPortion: 0.75 }).expect(200)).body.blocks.join(' ')).toMatch(/at most once a week/);
+      expect((await pv({ from: work(104), to: work(104), dayPortion: 0.75 }).expect(200)).body.blocks.join(' ')).not.toMatch(/a week/);
+      await api('hrAdmin', 'post', '/time/setup/types').send({ code: 'PW', name: 'Bad week', kind: 'casual', paid: true, rules: { maxRequestsPerWeek: 8 } }).expect(400);
+      await api('emp', 'post', `/time/me/leave/${id}/withdraw`).expect(200);
+    });
+
+    // Answer 3299 (a): the Bradford score, a report and an approver warning only; off by default.
+    it('3299 (a): off by default; on, the report lists scores from absent, sick and unpaid days and approvers see the warning', async () => {
+      const q = '/time/hr/leave-report?report=bradford&page=1&pageSize=50';
+      expect((await api('hrAdmin', 'get', q).expect(409)).body.message).toMatch(/absence score is off/);
+      expect((await api('hrAdmin', 'get', '/time/hr/leave-report?report=balances&page=1&pageSize=50').expect(200)).body.bradfordOn).toBe(false);
+      await setting('leave.bradford', 'on');
+      await setting('leave.bradford.warn_at', '125');
+      // Six one-day absences, each its own spell: 6 x 6 x 6 = 216 at least.
+      for (const n of [10, 20, 30, 40, 50, 60]) {
+        const on = new Date(`${d(-n)}T00:00:00Z`);
+        await inA((tx) => tx.attendanceDay.upsert({ where: { organizationId_employeeId_workOn: { organizationId: org.A.id, employeeId: ids.empEmp, workOn: on } }, create: { organizationId: org.A.id, employeeId: ids.empEmp, workOn: on, mode: 'punch', status: 'absent', workedMinutes: 0 }, update: { status: 'absent' } }));
+      }
+      const body = (await api('hrAdmin', 'get', q).expect(200)).body;
+      const mine = body.rows.find((r: { employeeId: string }) => r.employeeId === ids.empEmp);
+      expect(mine.spells).toBeGreaterThanOrEqual(6);
+      expect(mine).toMatchObject({ over: true });
+      expect(mine.score).toBe(mine.spells * mine.spells * mine.days);
+      expect(body.warnAt).toBe(125);
+      // Answer 3311 (2): the absences behind the score come with it, within the period (12 months by default).
+      expect(body.periodDays).toBe(365);
+      expect(mine.dates).toHaveLength(mine.days);
+      expect(mine.dates).toEqual(expect.arrayContaining([10, 20, 30, 40, 50, 60].map((n) => d(-n))));
+      await setting('leave.bradford.period_days', '90');
+      expect((await api('hrAdmin', 'get', q).expect(200)).body.periodDays).toBe(90);
+      await api('adminA', 'put', '/org/settings').send({ key: 'leave.bradford.period_days', scopeType: 'tenant', value: '45' }).expect(400);
+      await api('emp', 'get', q).expect(403);
+      // The approver sees the score on the request; the employee's own preview does not.
+      const id = (await api('emp', 'post', '/time/me/leave').send({ leaveTypeId: ids.LOP, from: work(120), to: work(120) }).expect(201)).body.id;
+      const task = (await inbox('mgr')).find((t) => t.summary.some((x) => x.label === 'Absence score'));
+      expect(task?.summary.find((x) => x.label === 'Absence score')?.value).toMatch(/not a penalty/);
+      expect(JSON.stringify((await preview('emp', ids.LOP, work(121))).body)).not.toMatch(/Absence score/);
+      await api('emp', 'post', `/time/me/leave/${id}/withdraw`).expect(200);
+      expect((await api('hrAdmin', 'get', '/time/hr/leave-report/export?report=bradford&page=1&pageSize=50').expect(200)).text).toMatch(/Absence score/);
+      await setting('leave.bradford', 'off');
+      await api('hrAdmin', 'get', q).expect(409);
+      await inA((tx) => tx.attendanceDay.updateMany({ where: { organizationId: org.A.id, employeeId: ids.empEmp, workOn: { in: [10, 20, 30, 40, 50, 60].map((n) => new Date(`${d(-n)}T00:00:00Z`)) } }, data: { status: 'present' } }));
     });
   });
 
@@ -470,7 +618,7 @@ describe('Leave v2', () => {
       expect(res.text).toContain('"Employee","Code","Location","Department"');
       expect(res.text).toContain(`"emp ${run}"`);
       await api('emp', 'get', '/time/hr/leave-report/export?report=balances').expect(403);
-      expect(await inA((tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'leave.report.exported' } }))).toBe(1);
+      expect(await inA((tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'leave.report.exported' } }))).toBe(2); // the other: the absence-score export (answer 3299)
     });
   });
 

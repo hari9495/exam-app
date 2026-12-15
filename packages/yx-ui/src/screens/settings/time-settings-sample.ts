@@ -442,6 +442,110 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "off"
   },
+  // Answer 3233: the earned-leave law.
+  "attendance.late_penalty_takes": {
+    "label": "The late-mark penalty is taken from",
+    "values": [
+      "leave_first",
+      "pay"
+    ],
+    "labels": {
+      "leave_first": "Leave balance first, then pay",
+      "pay": "Pay only"
+    },
+    "default": "leave_first"
+  },
+  "leave.backdated_days": {
+    "label": "People can apply for leave up to this many days back (more needs HR)",
+    "values": [
+      "7",
+      "15",
+      "30",
+      "45",
+      "60",
+      "90"
+    ],
+    "default": "30"
+  },
+  "leave.joiner_cutoff_day": {
+    "label": "Joiners after this day of the month get no credit for that month",
+    "values": [
+      "off",
+      "10",
+      "15",
+      "20",
+      "25"
+    ],
+    "labels": {
+      "off": "Off: share by days worked"
+    },
+    "default": "off"
+  },
+  "leave.absent_to_leave": {
+    "label": "Absent days at the month lock",
+    "values": [
+      "lop",
+      "leave_first"
+    ],
+    "labels": {
+      "lop": "Stay loss of pay",
+      "leave_first": "Taken from leave balance first, then loss of pay"
+    },
+    "default": "lop"
+  },
+  "leave.deduct_order": {
+    "label": "When leave is taken for absent days or late marks, take it from",
+    "values": [
+      "casual_first",
+      "earned_first"
+    ],
+    "labels": {
+      "casual_first": "Casual leave first, then earned leave",
+      "earned_first": "Earned leave first, then casual leave"
+    },
+    "default": "casual_first"
+  },
+  "leave.approve_from_email": {
+    "label": "Approvers can approve leave from the email (single-use link)",
+    "values": [
+      "on",
+      "off"
+    ],
+    "default": "on"
+  },
+  "leave.bradford": {
+    "label": "Absence score (Bradford) in leave reports and to approvers",
+    "values": [
+      "off",
+      "on"
+    ],
+    "default": "off"
+  },
+  "leave.bradford.warn_at": {
+    "label": "Warn approvers when the absence score reaches",
+    "values": [
+      "125",
+      "250",
+      "400",
+      "650"
+    ],
+    "default": "250"
+  },
+  "leave.bradford.period_days": {
+    "label": "Absence score looks back over",
+    "values": [
+      "90",
+      "180",
+      "365"
+    ],
+    "labels": {
+      "90": "The last 3 months",
+      "180": "The last 6 months",
+      "365": "The last 12 months"
+    },
+    "default": "365"
+  },
+  "leave.earned_law": { "label": "Earned leave follows", "values": ["osh", "factories"], "labels": { "osh": "OSH Code 2020 (180 days worked)", "factories": "Factories Act 1948 (240 days worked, old rule)" }, "default": "osh", "scopes": ["tenant"] },
   "leave.year_end.encash_excess": {
     "label": "At year end, pay out cash-in leave over the carry-forward limit",
     "values": [

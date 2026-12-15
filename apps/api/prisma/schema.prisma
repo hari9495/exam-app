@@ -6285,6 +6285,8 @@ model StatutoryRuleSet {
   reviewNote      String?   @map("review_note") @db.VarChar(500)
   reviewNoteBy    String?   @map("review_note_by") @db.Uuid
   reviewNoteAt    DateTime? @map("review_note_at") @db.Timestamptz(3)
+  /// Leave job step 2: when we last checked the figures against the official text.
+  lastCheckedOn   DateTime? @map("last_checked_on") @db.Date
 
   @@map("statutory_rule_sets")
 }
@@ -6537,6 +6539,8 @@ model LeaveRequest {
   fromHalf          String    @default("full") @map("from_half") @db.VarChar(6)
   toHalf            String    @default("full") @map("to_half") @db.VarChar(6)
   days              Decimal   @db.Decimal(6, 2)
+  /// Answer 3299 (c): a one-day request given in hours.
+  hours             Decimal?  @db.Decimal(4, 1)
   status            String    @default("pending") @db.VarChar(14)
   /// Answer 2477: taken during the notice period as unpaid; the payroll feed pays none of its days.
   unpaidInNotice    Boolean   @default(false) @map("unpaid_in_notice")

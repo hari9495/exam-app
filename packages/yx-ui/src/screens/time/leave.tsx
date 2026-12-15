@@ -1,4 +1,5 @@
 // Leave for employees and managers. TIM-17 … TIM-25.
+import { OpeningBalanceImportDialog, type OpeningImportResult } from './opening-import';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { CalendarPlus, ChevronLeft, ChevronRight, Download, Minus, Plus } from 'lucide-react';
 import { PhoneFrame } from '../_kit/frames';
@@ -2636,6 +2637,8 @@ export interface LiveLeaveCard {
   /** Opens on the grid (the page keeps it in the address, ?view=grid). */
   view?: 'card' | 'grid';
   onView?: (v: 'card' | 'grid') => void;
+  /** Answer 3234: check (commit false) or import (commit true) a file of opening balances; absent: no import. */
+  onImportOpening?: (file: File, commit: boolean) => Promise<OpeningImportResult>;
 }
 
 const isoDate = (s: string) => {
@@ -3046,6 +3049,9 @@ function LiveApplyLeavePanel({ data, live, forSomeone, resend, startOn, onClose 
   const [to, setTo] = useState<Date | null>(resend && resend.to !== resend.from ? isoDate(resend.to) : draft && draft.to !== draft.from ? isoDate(draft.to) : null);
   const [fromHalf, setFromHalf] = useState<'full' | 'second'>(resend?.fromHalf ?? 'full');
   const [toHalf, setToHalf] = useState<'full' | 'first'>(resend?.toHalf ?? 'full');
+  // Answer 3299 (b) / (c): one day as a quarter, three quarters or some hours, when the type allows it.
+  const [dayPortion, setDayPortion] = useState<0.25 | 0.75 | null>(null);
+  const [hours, setHours] = useState<number | null>(null);
   const [reason, setReason] = useState(resend?.reason ?? draft?.reason ?? '');
   // Maternity (YX-LV-10): the expected date and the case decide the weeks and the eligibility window.
   const [expectedOn, setExpectedOn] = useState<Date | null>(null);
@@ -3081,7 +3087,7 @@ function LiveApplyLeavePanel({ data, live, forSomeone, resend, startOn, onClose 
   const f = from ? isoOf(from) : '';
   const end = to ? isoOf(to) : f;
   const oneDay = f !== '' && end === f;
-  const extra = maternity ? { expectedOn: expectedOn ? isoOf(expectedOn) : undefined, maternityCase: mCase } : {};
+  const extra = { ...(maternity ? { expectedOn: expectedOn ? isoOf(expectedOn) : undefined, maternityCase: mCase } : {}), ...(oneDay && hours ? { hours } : oneDay && dayPortion ? { dayPortion } : {}) };
 
   // The live summary comes from the server once the dates make sense; no error while typing.
   useEffect(() => {
@@ -3098,7 +3104,7 @@ function LiveApplyLeavePanel({ data, live, forSomeone, resend, startOn, onClose 
       on = false;
       clearTimeout(h);
     };
-  }, [typeId, f, end, fromHalf, toHalf, expectedOn, mCase, target]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [typeId, f, end, fromHalf, toHalf, expectedOn, mCase, target, dayPortion, hours]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const errors = useMemo(() => {
     const e: { fieldId: string; message: string }[] = [];
@@ -3130,6 +3136,7 @@ function LiveApplyLeavePanel({ data, live, forSomeone, resend, startOn, onClose 
   };
   const their = (mine: string, theirs: string) => (forSomeone ? theirs : mine);
   const halves = plan?.type.rules.halfDays !== false && f !== '';
+  const quarters = Boolean(plan?.type.rules.quarterDays) && f !== '';
   return (
     <Drawer
       open
@@ -3173,23 +3180,29 @@ function LiveApplyLeavePanel({ data, live, forSomeone, resend, startOn, onClose 
               <DatePicker value={to} onChange={setTo} min={from ?? undefined} />
             </FormField>
           </FieldRow>
-          {halves && (oneDay ? (
+          {(halves || quarters) && (oneDay ? (
             <FormField label={tl('part')}>
               <Select
-                value={fromHalf === 'second' ? 'second' : toHalf === 'first' ? 'first' : 'full'}
+                value={dayPortion === 0.25 ? 'q1' : dayPortion === 0.75 ? 'q3' : fromHalf === 'second' ? 'second' : toHalf === 'first' ? 'first' : 'full'}
                 onChange={(v) => {
                   setFromHalf(v === 'second' ? 'second' : 'full');
                   setToHalf(v === 'first' ? 'first' : 'full');
+                  setDayPortion(v === 'q1' ? 0.25 : v === 'q3' ? 0.75 : null);
                 }}
-                options={[{ value: 'full', label: tl('full') }, { value: 'first', label: tl('firstHalf') }, { value: 'second', label: tl('secondHalf') }]}
+                options={[{ value: 'full', label: tl('full') }, ...(halves ? [{ value: 'first', label: tl('firstHalf') }, { value: 'second', label: tl('secondHalf') }] : []), ...(quarters ? [{ value: 'q1', label: tl('quarter') }, { value: 'q3', label: tl('threeQuarters') }] : [])]}
               />
             </FormField>
-          ) : end > f ? (
+          ) : halves && end > f ? (
             <FieldRow>
               <FormField label={tl('firstDay')}><Select value={fromHalf} onChange={(v) => v && setFromHalf(v as 'full' | 'second')} options={[{ value: 'full', label: tl('full') }, { value: 'second', label: tl('secondHalf') }]} /></FormField>
               <FormField label={tl('lastDay')}><Select value={toHalf} onChange={(v) => v && setToHalf(v as 'full' | 'first')} options={[{ value: 'full', label: tl('full') }, { value: 'first', label: tl('firstHalf') }]} /></FormField>
             </FieldRow>
           ) : null)}
+          {oneDay && plan?.type.rules.inHours && (
+            <FormField id="lv-hours" label={tl('hours')} optional helper={tl('hoursHelp')}>
+              <NumberField value={hours} onChange={setHours} decimals min={0.5} max={(plan.type.rules.hoursPerDay ?? 8) - 0.5} />
+            </FormField>
+          )}
           <FormField id="lv-reason" label={tl('reason')} optional helper={plan?.type.rules.medical ? their(tl('reasonMedical'), tl('reasonMedicalThem')) : their(tl('reasonSeen'), tl('reasonSeenThem'))}>
             <TextArea rows={2} value={reason} onChange={setReason} maxLength={1000} />
           </FormField>
@@ -3441,16 +3454,18 @@ function LiveLeaveCardScreen({ live }: { live: LiveLeaveCard }) {
     action: `${LEDGER_TEXT[l.kind] ?? l.kind} ${l.days > 0 ? '+' : ''}${l.days} ${l.type}${l.reason ? ` · ${l.reason}` : ''}`,
   }));
   const [view0, setView0] = useState<'card' | 'grid'>(live.view ?? 'card');
+  const [importing, setImporting] = useState(false);
   const view = live.onCorrect ? (live.view ?? view0) : 'card';
   const setView = (v: 'card' | 'grid') => (live.onView ? live.onView(v) : setView0(v));
   const viewSwitch = live.onCorrect ? <Segment label="View" value={view} onChange={setView} options={[{ value: 'card', label: 'One person' }, { value: 'grid', label: 'Balance grid' }]} /> : null;
   if (view === 'grid')
     return (
       <TimePage active="Team leave">
-        <PageHeader title="Leave balances · everyone" description="Press a balance to correct it, with a reason" actions={viewSwitch} />
+        <PageHeader title="Leave balances · everyone" description="Press a balance to correct it, with a reason" actions={<div className="yx-tim-row">{viewSwitch}{live.onImportOpening && <Button onClick={() => setImporting(true)}>Import opening balances</Button>}</div>} />
         <LiveStates state={live.state} onRetry={live.onRetry} what="Leave balances">
           {d && <BalanceGrid types={d.types} people={d.people} onCorrect={live.onCorrect!} />}
         </LiveStates>
+        {live.onImportOpening && <OpeningBalanceImportDialog open={importing} onOpenChange={(o) => (setImporting(o), o || live.onRetry?.())} onCheck={live.onImportOpening} />}
       </TimePage>
     );
   return (
@@ -4081,6 +4096,7 @@ function LiveEncashment({ data, onRequest, onWithdraw, onClose }: LiveEncash & {
   ) : (
     <div className="yx-tim-form">
       {error && <InlineAlert tone="danger" title={te('notSent')}>{error}</InlineAlert>}
+      {data.byLaw && <p className="yx-tim-note">{te('byLaw')}</p>}
       {types.length > 1 ? (
         <FormField label={te('type')}><Select value={typeId} onChange={setTypeId} options={types.map((x) => ({ value: x.leaveTypeId, label: x.name, description: te('available', { days: daysWord(x.available) }) }))} /></FormField>
       ) : t && <dl className="yx-tim-effect__row"><dt>{te('type')}</dt><dd style={{ textAlign: 'end' }}>{t.name} · {te('availableShort', { n: t.available })}<br /><span className="yx-tim-note">{te('pending', { days: t.balance, pending: t.pending })}</span></dd></dl>}
