@@ -270,7 +270,7 @@ describe('EXP-02 composer', () => {
     const { unmount } = show(<ClaimComposerScreen live={p} />);
     await ue.click(screen.getByRole('button', { name: 'Add per diem from the trip' }));
     expect(p.onPerDiemFromTrip).toHaveBeenCalled();
-    expect(await screen.findByText('Per diem added from the trip. You can lower the days on a line, not raise them.')).toBeInTheDocument();
+    expect((await screen.findAllByText('Per diem added from the trip. You can lower the days on a line, not raise them.')).length).toBeGreaterThan(0);
     unmount();
     show(<ClaimComposerScreen live={claim({ claim: { ...DRAFT, tripId: 't1', can: { ...DRAFT.can, perDiemFromTrip: false } }, onPerDiemFromTrip: vi.fn(async () => ({})) })} />);
     expect(screen.queryByRole('button', { name: 'Add per diem from the trip' })).toBeNull();

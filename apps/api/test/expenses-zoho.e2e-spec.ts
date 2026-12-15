@@ -135,7 +135,7 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
     const twoSteps = async () => {
       const c = await send('ravi', await meal('ravi', 'Lunch'));
       await api('mgr', 'post', `/claims/${c.id}/decide`).send({ decision: 'approve' }).expect(200);
-      return (await api('ravi', 'get', `/claims/${c.id}`).expect(200)).body as Claim & { can: { withdraw: boolean; withdrawLocked: boolean } };
+      return (await api('ravi', 'get', `/claims/${c.id}`).expect(200)).body as Omit<Claim, 'lines'> & { can: { withdraw: boolean; withdrawLocked: boolean } };
     };
     // Default (allowed): still with finance after the manager's approval, the employee withdraws it.
     const a = await twoSteps();
@@ -233,7 +233,7 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
     expect(saved.askAttendees).toBe(true);
     try {
       const c = (await api('ravi', 'post', '/claims').send({ title: 'Client dinner' }).expect(201)).body as Claim;
-      const withNames = (await api('ravi', 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'client_entertainment', spentOn: d(-2), merchant: 'Grill', amount: '1800.00', payMode: 'personal', selfDeclared: true, attendees: [' Asha Rao ', 'Vikram (Acme Foods)', ''] }).expect(201)).body as Claim & { lines: { id: string; attendees: string[]; version: number }[] };
+      const withNames = (await api('ravi', 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'client_entertainment', spentOn: d(-2), merchant: 'Grill', amount: '1800.00', payMode: 'personal', selfDeclared: true, attendees: [' Asha Rao ', 'Vikram (Acme Foods)', ''] }).expect(201)).body as Omit<Claim, 'lines'> & { lines: { id: string; attendees: string[]; version: number }[] };
       expect(withNames.lines[0].attendees).toEqual(['Asha Rao', 'Vikram (Acme Foods)']);
       // A save that leaves the names out keeps them.
       const again = (await api('ravi', 'put', `/claims/${c.id}/lines/${withNames.lines[0].id}`).send({ categoryCode: 'client_entertainment', spentOn: d(-2), merchant: 'Grill', amount: '1800.00', payMode: 'personal', selfDeclared: true, justification: 'Signing dinner', version: withNames.lines[0].version }).expect(200)).body as typeof withNames;
@@ -326,7 +326,7 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
       ] });
       return t;
     });
-    type PdClaim = Claim & { can: { perDiemFromTrip: boolean }; lines: { id: string; city: string; origin: string; spentOn: string; claimed: string; version: number; perDiem: { fullDays: number; maxDays: number } }[] };
+    type PdClaim = Omit<Claim, 'lines'> & { can: { perDiemFromTrip: boolean }; lines: { id: string; city: string; origin: string; spentOn: string; claimed: string; version: number; perDiem: { fullDays: number; maxDays: number } }[] };
     const c = (await api('ravi', 'post', '/claims').send({ title: 'Pune and Delhi', tripId: trip.id }).expect(201)).body as PdClaim;
     // Off by default: not offered, and refused.
     expect(c.can.perDiemFromTrip).toBe(false);
@@ -365,7 +365,7 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
     await api('adminA', 'post', '/per-diem-rates').send({ tierId: other.id, ratePerDay: '800.00', currency: 'INR', partialDayRule: 'half_after_hours', supplement: { label: 'Own stay', pct: 50 }, validFrom: d(-30) }).expect(201);
     const job = await inA((tx) => tx.employment.findFirstOrThrow({ where: { employeeId: emp.ravi }, select: { id: true, legalEntityId: true } }));
     const trip = await inA((tx) => tx.trip.create({ data: { organizationId: org.A.id, employeeId: emp.ravi, employmentId: job.id, legalEntityId: job.legalEntityId, purpose: 'Nashik', fromOn: new Date(`${d(-6)}T00:00:00Z`), toOn: new Date(`${d(-5)}T00:00:00Z`), currency: 'INR', status: 'approved' } }));
-    const c = (await api('ravi', 'post', '/claims').send({ title: 'Nashik', tripId: trip.id }).expect(201)).body as Claim & { perDiemSupplements: string[]; lines: { claimed: string; perDiem: { supplement?: { label: string; amount: string } } }[] };
+    const c = (await api('ravi', 'post', '/claims').send({ title: 'Nashik', tripId: trip.id }).expect(201)).body as Omit<Claim, 'lines'> & { perDiemSupplements: string[]; lines: { claimed: string; perDiem: { supplement?: { label: string; amount: string } } }[] };
     expect(c.perDiemSupplements).toEqual(['Own stay']);
     const pd = (await api('ravi', 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'per_diem', spentOn: d(-6), city: 'Nashik', country: 'IN', payMode: 'personal', perDiem: { fullDays: 2, partialDays: 0, supplement: true } }).expect(201)).body as typeof c;
     expect(pd.lines[0]).toMatchObject({ claimed: '2400.00', perDiem: { supplement: { label: 'Own stay', amount: '800.00' } } });
