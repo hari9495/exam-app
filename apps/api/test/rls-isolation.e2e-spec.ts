@@ -107,6 +107,8 @@ const LATER_SUPPORT_EXCLUDED = [
   'proctor_shifts', 'drive_capacity_plans',
   // Attendance and roster (answers 3320 (2), (3)): staff availability and shift giveaways.
   'staff_unavailability', 'shift_giveaways',
+  // Payroll (answer 3305 (13)): bonus rates kept for a bonus year.
+  'bonus_rate_locks',
   // T2-G 45 (answer 2744): where the company's scheduled export goes (its secret encrypted).
   'company_export_destinations',
   // T2-G 2903: the company's person tags and the tags on each person.

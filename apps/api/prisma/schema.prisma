@@ -17565,3 +17565,19 @@ model DriveCapacityPlan {
   @@index([organizationId], map: "drive_capacity_plans_organization_id_idx")
   @@map("drive_capacity_plans")
 }
+
+/// Answer 3305 (13): a bonus rate kept for one bonus year after it was changed during that year (the change applies next year).
+model BonusRateLock {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  scopeType      String   @map("scope_type") @db.VarChar(20)
+  scopeId        String   @map("scope_id") @db.Uuid
+  key            String   @db.VarChar(100)
+  yearStart      DateTime @map("year_start") @db.Date
+  value          String   @db.VarChar(10)
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, scopeType, scopeId, key, yearStart], map: "bonus_rate_locks_one_key")
+  @@map("bonus_rate_locks")
+}

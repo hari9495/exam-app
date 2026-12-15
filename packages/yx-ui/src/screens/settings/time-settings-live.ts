@@ -233,6 +233,8 @@ export const PAY_SETTINGS: Record<string, { links: string[]; settings: Place[] }
       { section: 'Statutory bonus', key: 'payroll.bonus.calculation_ceiling' },
       { section: 'Statutory bonus', key: 'payroll.bonus.min_rate' },
       { section: 'Statutory bonus', key: 'payroll.bonus.max_rate' },
+      // Answer 3305 (13): a change to the bonus rates applies at once (default), or from the next bonus year (the year's rates are kept).
+      { section: 'Statutory bonus', key: 'payroll.bonus.rate_lock', synonyms: ['bonus rate lock', 'bonus year', 'rate change'] },
       { section: 'Statutory bonus', key: 'payroll.bonus.min_working_days' },
       { section: 'Statutory bonus', key: 'payroll.bonus.min_amount' },
       { section: 'Statutory bonus', key: 'payroll.bonus.allocable_percent' },

@@ -292,6 +292,28 @@ describe('Payroll statutory bonus (PAY-24)', () => {
     await put('payroll.bonus.min_rate', '8.33').expect(200);
   });
 
+  it("answer 3305 (13): with the year lock a rate change keeps this bonus year's rate and applies next year; by default it applies at once", async () => {
+    const put = (key: string, value: string) => api('adminA', 'put', '/org/settings').send({ key, value, scopeType: 'tenant' });
+    const rulesOf = async (start?: string) => (await api('payAdmin', 'get', `/payroll/bonus?legalEntityId=${ids.entity}${start ? `&yearStart=${start}` : ''}`).expect(200)).body;
+    const current = ((await rulesOf()).years as { start: string }[])[0].start;
+    // Default ('now'): the change applies at once and nothing is kept.
+    await put('payroll.bonus.max_rate', '15').expect(200);
+    expect((await rulesOf(current)).rules.maxRate).toBe('15');
+    expect(await inA((tx) => tx.bonusRateLock.count())).toBe(0);
+    // Locked for the year: this year keeps 15 through two changes; the ended year (no rate kept) reads today's value.
+    const lock = (await put('payroll.bonus.rate_lock', 'year').expect(200)).body;
+    await put('payroll.bonus.max_rate', '12').expect(200);
+    await put('payroll.bonus.max_rate', '10').expect(200);
+    expect((await rulesOf(current)).rules.maxRate).toBe('15');
+    expect((await rulesOf(yearStart)).rules.maxRate).toBe('10');
+    expect((await inA((tx) => tx.bonusRateLock.findMany())).map((k) => [k.key, k.value, k.yearStart.toISOString().slice(0, 10)])).toEqual([['payroll.bonus.max_rate', '15', current]]);
+    // Negative: a value outside the setting's list is refused and keeps nothing more.
+    await put('payroll.bonus.rate_lock', 'month').expect(400);
+    await put('payroll.bonus.max_rate', '20').expect(200);
+    await api('adminA', 'delete', `/org/settings/${lock.id}`).expect(204);
+    expect(await inA((tx) => tx.bonusRateLock.count())).toBe(1);
+  });
+
   it('the eligibility rate rule (founder last 10, item 1): a company or entity setting, the default last day, read into the rules', async () => {
     expect((await api('payAdmin', 'get', `/payroll/bonus?legalEntityId=${ids.entity}`).expect(200)).body.rules.eligibilityRateOn).toBe('last_day');
     // HR changes payroll rules (Settings › Payroll & Statutory › Payroll rules) per legal entity; payroll only reads them.

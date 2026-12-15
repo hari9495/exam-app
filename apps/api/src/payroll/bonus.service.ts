@@ -6,6 +6,7 @@ import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platfor
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
 import { settingFor } from '../people/probation';
+import { bonusRateFor } from './bonus-rate-lock';
 import type { ScopeUser, Viewer } from '../access/scope';
 import { StatutoryRulesService } from '../statutory/statutory.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -84,11 +85,16 @@ export class BonusService {
   }
 
   /** The company's bonus settings for a legal entity (the Act's values unless HR changed them). */
-  async rulesFor(tx: Tx, c: CompanyContext, legalEntityId: string): Promise<BonusRules> {
+  async rulesFor(tx: Tx, c: CompanyContext, legalEntityId: string, yearStart?: string): Promise<BonusRules> {
     const out: Record<string, string | number> = {};
     for (const [k, key] of Object.entries(SETTING_KEYS)) {
       const value = await settingFor(tx, c, key, { legalEntityId });
       out[k] = NUMERIC.includes(k as keyof BonusRules) ? Number(value) : value;
+    }
+    // Answer 3305 (13): a bonus year's rates as kept for it when they changed during the year.
+    if (yearStart) {
+      out.minRate = await bonusRateFor(tx, c, 'payroll.bonus.min_rate', legalEntityId, yearStart);
+      out.maxRate = await bonusRateFor(tx, c, 'payroll.bonus.max_rate', legalEntityId, yearStart);
     }
     return out as unknown as BonusRules;
   }
@@ -142,7 +148,8 @@ export class BonusService {
       const year = yearStart ? years.find((y) => y.start === yearStart) : (years.find((y) => y.ended) ?? years[0]);
       if (!year) throw new BadRequestException(`Choose one of the last five accounting years (they start on ${years.map((y) => y.start).join(', ')}).`);
       const comp = await tx.bonusComputation.findFirst({ where: { organizationId: c.organizationId, legalEntityId, yearStart: asDate(year.start) } });
-      return { years, year, rules, can: { manage: s.manage.includes(legalEntityId), approve: s.approve.includes(legalEntityId) }, computation: comp ? await this.view(tx, c, comp, v) : null };
+      // Answer 3305 (13): the chosen year's rules (its rates as kept for it).
+      return { years, year, rules: await this.rulesFor(tx, c, legalEntityId, year.start), can: { manage: s.manage.includes(legalEntityId), approve: s.approve.includes(legalEntityId) }, computation: comp ? await this.view(tx, c, comp, v) : null };
     });
   }
 
@@ -241,7 +248,7 @@ export class BonusService {
       if (!s.manage.includes(dto.legalEntityId)) throw new NotFoundException('Not found');
       const entity = await tx.legalEntity.findFirstOrThrow({ where: { organizationId: org, id: dto.legalEntityId }, select: { country: true } });
       if (entity.country !== 'IN') throw new ConflictException('The Payment of Bonus Act applies to legal entities in India only.');
-      const rules = await this.rulesFor(tx, c, dto.legalEntityId);
+      const rules = await this.rulesFor(tx, c, dto.legalEntityId, dto.yearStart);
       const year = yearOf(dto.yearStart, rules);
       if (year.start !== dto.yearStart) throw new BadRequestException(`This legal entity's accounting year starts in month ${rules.yearStartMonth}; choose a year that starts on ${year.start}.`);
       if (year.end >= todayIst()) throw new ConflictException(`The ${year.label} accounting year ends on ${year.end}. Work out its bonus after that day.`);
@@ -266,7 +273,7 @@ export class BonusService {
   private async build(tx: Tx, c: CompanyContext, v: Viewer, comp: Comp, change: { availableSurplus?: string | null; openingSetOn?: string; openingSetOff?: string; rate?: string | null }): Promise<Comp> {
     const org = c.organizationId;
     const entity = comp.legalEntityId;
-    const rules = await this.rulesFor(tx, c, entity);
+    const rules = await this.rulesFor(tx, c, entity, dateOf(comp.yearStart));
     const problem = rateProblem(rules.minRate, rules);
     if (problem) throw new ConflictException(problem);
     const start = dateOf(comp.yearStart);

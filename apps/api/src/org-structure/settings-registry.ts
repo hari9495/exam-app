@@ -79,7 +79,7 @@ export const PAYROLL_APPROVAL_KEYS: ReadonlySet<string> = new Set([
   'payroll.bonus.min_working_days', 'payroll.bonus.min_amount', 'payroll.bonus.allocable_percent', 'payroll.bonus.carry_years', 'payroll.bonus.year_start_month',
   'payroll.bonus.due_months', 'payroll.loan.max_gross_months', 'payroll.loan.after_probation', 'payroll.loan.interest_rate.advance', 'payroll.loan.interest_rate.loan',
   'payroll.reports_access.days',
-  'payroll.wage_deadline_day',
+  'payroll.wage_deadline_day', 'payroll.bonus.rate_lock',
 ]);
 
 export const SETTINGS: Readonly<Record<string, SettingDef>> = {
@@ -864,6 +864,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'payroll.bonus.calculation_ceiling': { label: 'Bonus is worked out on the wage up to (₹ a month, or the minimum wage if higher)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['7000', '10000', '15000', '21000'], default: '7000' },
   'payroll.bonus.min_rate': { label: 'Lowest bonus rate (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['8.33', '10', '12', '15', '20'], default: '8.33' },
   'payroll.bonus.max_rate': { label: 'Highest bonus rate (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['8.33', '10', '12', '15', '20'], default: '20' },
+  // Answer 3305 (13): a change to the bonus rates applies at once (default), or from the next bonus year (the year's rates are kept).
+  'payroll.bonus.rate_lock': { label: 'A change to the bonus rates applies', scopes: ['tenant', 'legal_entity'], dated: false, values: ['now', 'year'], labels: { now: 'At once, to bonuses not yet approved', year: 'From the next bonus year' }, default: 'now' },
   'payroll.bonus.min_working_days': { label: 'Working days in the year needed for bonus', scopes: ['tenant', 'legal_entity'], dated: false, values: ['1', '15', '30'], default: '30' },
   'payroll.bonus.min_amount': { label: 'Least bonus for a whole year (₹)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['100', '500', '1000'], default: '100' },
   'payroll.bonus.allocable_percent': { label: 'Allocable surplus is this share of the available surplus (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['60', '67'], default: '60' },

@@ -1059,4 +1059,6 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   "attendance.absence_alert_days": {"label": "Tell the manager and HR when someone is absent this many working days in a row", "values": ["off", "2", "3", "5", "7"], "labels": {"off": "Off", "2": "2 days", "3": "3 days", "5": "5 days", "7": "7 days"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
   // Answer 3314: a stricter wage-payment day than the law's (rule set IN.WAGEDUE); the run and the payroll home warn past it, never block.
   "payroll.wage_deadline_day": {"label": "Warn when a month's wages are not paid by", "values": ["law", "1", "3", "5"], "labels": {"law": "The law's day", "1": "The 1st of the next month", "3": "The 3rd of the next month", "5": "The 5th of the next month"}, "default": "law", "scopes": ["tenant", "legal_entity"]},
+  // Answer 3305 (13): a change to the bonus rates applies at once (default), or from the next bonus year (the year's rates are kept).
+  "payroll.bonus.rate_lock": {"label": "A change to the bonus rates applies", "values": ["now", "year"], "labels": {"now": "At once, to bonuses not yet approved", "year": "From the next bonus year"}, "default": "now", "scopes": ["tenant", "legal_entity"]},
 };
