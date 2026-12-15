@@ -221,7 +221,7 @@ export class PerformanceCoachService {
         WHERE g.organization_id = ${org}::uuid AND g.owner_type = 'person' AND g.owner_employee_id = ${r.employeeId}::uuid AND g.status IN ('active', 'done')
           AND p.from_on <= ${to} AND p.to_on >= ${from} ORDER BY g.weight DESC LIMIT 15`;
       // Only feedback the manager may already read ("private": the person and their manager chain), never sealed.
-      const feedback = await tx.feedbackItem.findMany({ where: { organizationId: org, toEmployeeId: r.employeeId, visibility: 'private', withdrawnAt: null, sealedAt: null, createdAt: { gte: from, lte: new Date(to.getTime() + DAY) } }, orderBy: { createdAt: 'desc' }, take: 15, select: { kind: true, text: true } });
+      const feedback = await tx.feedbackItem.findMany({ where: { organizationId: org, toEmployeeId: r.employeeId, visibility: 'private', withdrawnAt: null, sealedAt: null, anonymous: false, createdAt: { gte: from, lte: new Date(to.getTime() + DAY) } }, orderBy: { createdAt: 'desc' }, take: 15, select: { kind: true, text: true } });
       const notes = await tx.oneOnOne.findMany({ where: { organizationId: org, employeeId: r.employeeId, managerEmployeeId: r.managerEmployeeId, on: { gte: from, lte: to }, sharedNotes: { not: null } }, orderBy: { on: 'desc' }, take: 5, select: { sharedNotes: true } });
       await audit(tx, c, 'perf.review.draft_requested', 'review', reviewId, { goals: goals.length, feedback: feedback.length, notes: notes.length });
       return {

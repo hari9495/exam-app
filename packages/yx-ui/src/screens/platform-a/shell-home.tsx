@@ -31,6 +31,7 @@ import { GENERAL_SHIFT, NOW_MIN, TODAY_PUNCHES } from '../time/time-data';
 import '../time/time.css';
 import { ListPage, homePanel, parseQuery } from './platform-kit';
 import { formatDateIn, useYxLocale, useYxT } from '../../i18n';
+import { DEFAULT_TERMS, useTerm } from '../../lib/terms';
 import { SETTINGS_GROUPS as SETTINGS_MAP } from '../settings/settings-groups';
 import { SettingsHomeScreen as SettingsMapHome } from '../settings/settings-screens';
 import { NOTIFICATIONS } from './platform-data';
@@ -896,6 +897,9 @@ function LiveHomeBody({ persona, data, loading, live }: { persona: RoleHomeScree
   // T2-G 84b: the Home words in the reader's language (Hindi or English).
   const t = useYxT('home');
   const locale = useYxLocale();
+  // 3306 (11): the company's word for goals (KRA) in either language; YukthiX's own word in the reader's language.
+  const { terms } = useTerm();
+  const goalWord = terms.goal.many !== DEFAULT_TERMS.goal.many ? { goals: terms.goal.many, goalsLower: terms.goal.many } : { goals: t('goalsWord'), goalsLower: t('goalsWordLower') };
   const m = (v: number) => (hide ? HIDDEN : formatINR(v));
   const outTotal = (live.moneyOut ?? []).reduce((t, r) => t + (r.amount ?? 0), 0);
   const hiring = live.hiring ? hiringWidgets(live.hiring, loading) : [];
@@ -1078,9 +1082,9 @@ function LiveHomeBody({ persona, data, loading, live }: { persona: RoleHomeScree
     ...(live.goals
       ? [{
           id: 'goals',
-          title: t('goals'),
+          title: t('goals', goalWord),
           size: 4 as const,
-          empty: live.goals.length ? undefined : t('goalsEmpty'),
+          empty: live.goals.length ? undefined : t('goalsEmpty', goalWord),
           content: <Bullets items={live.goals.map((g) => <Link href={g.href}>{g.text}</Link>)} />,
         }]
       : []),

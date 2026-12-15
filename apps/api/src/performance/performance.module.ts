@@ -35,6 +35,7 @@ import { PerformanceB3Controller } from './b3.controller';
 import { PerformanceHandoversService } from './handovers.service';
 import { PerformanceDisputesService } from './disputes.service';
 import { PerformanceCoachService } from './coach.service';
+import { PerformanceSupportingFilesService } from './supporting-files.service';
 import { ReviewDraftClient } from './review-draft.client';
 import { PerformanceFilesController } from './files.controller';
 
@@ -52,7 +53,7 @@ import { PerformanceFilesController } from './files.controller';
 @Module({
   imports: [AuthModule, WorkflowModule, NotificationsModule, PayrollModule, EmployeeHistoryModule, DocumentsModule, LifecycleModule, AiModule, CryptoModule],
   controllers: [PerformanceHomeController, PerformanceSetupController, PerformanceGoalsController, PerformanceFeedbackController, PerformanceReviewsController, PerformancePeerController, PerformanceCalibrationController, PerformanceCompController, PerformancePipsController, PerformanceB3Controller, PerformanceFilesController],
-  providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, PerformanceSetupService, PerformanceGoalsService, PerformanceFeedbackService, PerformancePersonNotesService, PerformanceReviewsService, PerformancePeerService, PerformanceCalibrationService, PerformanceReportsService, PerformanceCompService, PerformancePipsService, PerformanceJobs, PerformanceHandoversService, PerformanceDisputesService, PerformanceCoachService, ReviewDraftClient, PerformanceHomeService, PerformanceExpectationsService],
+  providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, PerformanceSetupService, PerformanceGoalsService, PerformanceFeedbackService, PerformancePersonNotesService, PerformanceReviewsService, PerformancePeerService, PerformanceCalibrationService, PerformanceReportsService, PerformanceCompService, PerformancePipsService, PerformanceJobs, PerformanceHandoversService, PerformanceDisputesService, PerformanceCoachService, PerformanceSupportingFilesService, ReviewDraftClient, PerformanceHomeService, PerformanceExpectationsService],
   exports: [PerformanceSetupService, PerformanceGoalsService],
 })
 export class PerformanceModule {}

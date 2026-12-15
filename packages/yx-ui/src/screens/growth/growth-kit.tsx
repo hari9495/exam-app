@@ -358,10 +358,12 @@ export interface NineBoxProps {
   readOnly?: boolean;
   /** Stories: open the reason dialog for a pending move. */
   defaultPending?: { id: string; performance: number; potential: number };
+  /** 3306 (10): the company's box names (default: today's). */
+  labels?: Record<string, string>;
 }
 
 /** Performance × potential grid (M06 Q5, wave 6). Drag or use "Move to"; every move asks for a reason (YX-PERF-08). */
-export function NineBox({ people: initial, onMove, readOnly, defaultPending }: NineBoxProps) {
+export function NineBox({ people: initial, onMove, readOnly, defaultPending, labels }: NineBoxProps) {
   const [people, setPeople] = useState(initial);
   const [pending, setPending] = useState<{ id: string; performance: number; potential: number } | null>(defaultPending ?? null);
   const [reason, setReason] = useState('');
@@ -391,12 +393,12 @@ export function NineBox({ people: initial, onMove, readOnly, defaultPending }: N
                   className="yx-nine-box__cell"
                   data-perf={perf}
                   data-pot={pot}
-                  aria-label={`${nineBoxLabel(perf, pot)}: ${inCell.length} people`}
+                  aria-label={`${nineBoxLabel(perf, pot, labels)}: ${inCell.length} people`}
                   onDragOver={readOnly ? undefined : (e) => e.preventDefault()}
                   onDrop={readOnly ? undefined : (e) => drop(e, perf, pot)}
                 >
                   <div className="yx-nine-box__cell-head">
-                    <span className="yx-nine-box__cell-label">{nineBoxLabel(perf, pot)}</span>
+                    <span className="yx-nine-box__cell-label">{nineBoxLabel(perf, pot, labels)}</span>
                     <span className="yx-nine-box__count">{inCell.length}</span>
                   </div>
                   <ul className="yx-nine-box__people">
@@ -422,7 +424,7 @@ export function NineBox({ people: initial, onMove, readOnly, defaultPending }: N
                                 .filter(([a, b]) => !(a === p.performance && b === p.potential))
                                 .map(([a, b]) => (
                                   <MenuItem key={`${a}-${b}`} icon={MoveRight} onSelect={() => setPending({ id: p.id, performance: a, potential: b })}>
-                                    {nineBoxLabel(a, b)}
+                                    {nineBoxLabel(a, b, labels)}
                                   </MenuItem>
                                 ))}
                             </MenuContent>
@@ -449,7 +451,7 @@ export function NineBox({ people: initial, onMove, readOnly, defaultPending }: N
             setTried(false);
           }
         }}
-        title={who && pending ? `Move ${who.name} to ${nineBoxLabel(pending.performance, pending.potential)}?` : 'Move person'}
+        title={who && pending ? `Move ${who.name} to ${nineBoxLabel(pending.performance, pending.potential, labels)}?` : 'Move person'}
         consequence="The change is recorded with the before and after position, your reason and your name."
         confirmLabel="Move with reason"
         onConfirm={() => {

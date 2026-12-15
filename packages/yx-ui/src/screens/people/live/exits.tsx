@@ -13,6 +13,8 @@ import { Segment } from '../../../components/segment';
 import { Select } from '../../../components/select';
 import { Card } from '../../../components/shell';
 import { DataTable, type TableColumn } from '../../../components/table';
+import { FileUpload } from '../../../components/upload';
+import { RichTextEditor, richTextLength } from '../../../components/editor';
 import { dayKey } from '../../../lib/dates';
 import { LivePage, dateText } from '../../time/live/kit';
 import type { ExitStep, Handoff } from './types';
@@ -135,7 +137,7 @@ export interface ExitCasesScreenProps {
   onOpen: (id: string) => void;
 }
 
-export function StartExitDialog({ people, permissions, today, onClose, onStart }: { people: Choice[]; permissions: Choice[]; today: string; onClose: () => void; onStart: ExitCasesScreenProps['onStart'] }) {
+export function StartExitDialog({ people, permissions, today, onClose, onStart, deathConfirm }: { people: Choice[]; permissions: Choice[]; today: string; onClose: () => void; onStart: ExitCasesScreenProps['onStart']; /** Answer 3308 (1): another HR person confirms a death. */ deathConfirm?: boolean }) {
   const [who, setWho] = useState<string | null>(null);
   const [type, setType] = useState<Exclude<ExitType, 'resignation' | 'vrs'> | null>(null);
   const [basis, setBasis] = useState('');
@@ -152,7 +154,7 @@ export function StartExitDialog({ people, permissions, today, onClose, onStart }
       onOpenChange={(o) => !o && onClose()}
       size="md"
       title="Start an exit"
-      consequence={type === 'termination' || type === 'probation_termination' ? 'Another HR person approves this before it starts. It is refused while the person is on maternity leave.' : 'The exit starts at once: the offboarding checklist and clearance open.'}
+      consequence={type === 'termination' || type === 'probation_termination' ? 'Another HR person approves this before it starts. It is refused while the person is on maternity leave.' : type === 'death' && deathConfirm ? 'Another HR person confirms the death before the login closes and the nominees become payees.' : 'The exit starts at once: the offboarding checklist and clearance open.'}
       confirmLabel="Start exit"
       onConfirm={async () => {
         setTried(true);
@@ -190,6 +192,64 @@ export function StartExitDialog({ people, permissions, today, onClose, onStart }
   );
 }
 
+/** Answer 3308 (6): what HR records for a resignation received by email or on paper; the letter goes with it. */
+export type RecordResignationInput = { employeeId: string; receivedVia: 'email' | 'paper'; receivedOn: string; reasonCode: string; reasonText: string };
+
+/** Answer 3308 (6): HR records a resignation that came by email or on paper, with the letter; the employee can dispute it. */
+export function RecordResignationDialog({ people, reasons, today, onClose, onRecord }: { people: Choice[]; reasons: string[]; today: string; onClose: () => void; onRecord: (input: RecordResignationInput, letter: File) => Promise<unknown> }) {
+  const [who, setWho] = useState<string | null>(null);
+  const [via, setVia] = useState<'email' | 'paper'>('email');
+  const [on, setOn] = useState<Date | null>(null);
+  const [reason, setReason] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [letter, setLetter] = useState<File | null>(null);
+  const [tried, setTried] = useState(false);
+  const problems = {
+    who: who ? null : 'Choose the person.',
+    on: on ? null : 'Choose the day it was received.',
+    reason: reason ? null : 'Choose the reason they gave.',
+    text: richTextLength(text) < 3 ? 'Write what they said, at least 3 characters.' : richTextLength(text) > 1000 ? 'Keep it within 1,000 characters.' : null,
+    letter: letter ? null : 'Attach the email or letter.',
+  };
+  const shown = (k: keyof typeof problems) => (tried ? problems[k] : null);
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      size="md"
+      title="Record a resignation"
+      consequence="It goes to the manager and then another HR person, as if the employee had resigned here. The employee is told and can dispute it before it is accepted."
+      confirmLabel="Record resignation"
+      onConfirm={async () => {
+        setTried(true);
+        if (Object.values(problems).some(Boolean)) return false;
+        await onRecord({ employeeId: who!, receivedVia: via, receivedOn: dayKey(on!), reasonCode: reason!, reasonText: text }, letter!);
+        onClose();
+      }}
+    >
+      <FormField id="rr-who" label="Person" required error={shown('who')}>
+        <Select aria-label="Person" value={who} onChange={setWho} options={people} searchable />
+      </FormField>
+      <FormField id="rr-via" label="Received by">
+        <Segment label="Received by" value={via} onChange={(v) => setVia(v as 'email' | 'paper')} options={[{ value: 'email', label: 'Email' }, { value: 'paper', label: 'Letter on paper' }]} />
+      </FormField>
+      <FormField id="rr-on" label="Received on" required helper="The notice period runs from this day. Up to 60 days back." error={shown('on')}>
+        <DatePicker value={on} onChange={setOn} max={fromKey(today)} aria-label="Received on" />
+      </FormField>
+      <FormField id="rr-reason" label="Reason" required error={shown('reason')}>
+        <Select aria-label="Reason" value={reason} onChange={setReason} options={reasons.map((r) => ({ value: r, label: r }))} />
+      </FormField>
+      {/* Answer 3328: the same formatting-only note as the employee's own resignation; no @mention or pictures. */}
+      <FormField id="rr-text" label="What they said" required error={shown('text')}>
+        <RichTextEditor value={text} onChange={setText} mergeFields={[]} />
+      </FormField>
+      <FormField id="rr-letter" label="The email or letter" required helper="Kept as the person's confidential document." error={shown('letter')}>
+        <FileUpload id="rr-letter" multiple={false} accept={['.pdf', '.jpg', '.png']} upload={async (f) => setLetter(f)} onItemsChange={(items) => setLetter(items.find((i) => i.status === 'done')?.file ?? null)} />
+      </FormField>
+    </ConfirmDialog>
+  );
+}
+
 // ------------------------------------------------------------------------------------------ HR: one exit (PPL-19 workspace)
 
 export interface ExitCaseScreenProps {
@@ -212,6 +272,8 @@ export interface ExitCaseScreenProps {
   onSettledOutside?: (input: { settledOn: string; reason: string }) => Promise<unknown>;
   /** HR undoes an exit HR started, before the last working day (founder 28 Oct 2026). */
   onWithdraw?: (reason: string) => Promise<unknown>;
+  /** Answer 3308 (4): HR reopens a signed-off clearance item, with the reason. */
+  onReopen?: (item: ClearanceItem, reason: string) => Promise<unknown>;
 }
 export type SignOffHandler = (item: ClearanceItem, input: { action: 'clear' | 'waive'; note: string | null; recoveryAmount: string | null; recoveryReason: string | null }) => Promise<unknown>;
 

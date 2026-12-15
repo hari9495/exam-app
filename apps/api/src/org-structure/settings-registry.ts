@@ -271,6 +271,18 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // uses the policy in force on the day it is submitted (YX-LC-04). Starter values: probation 15 days, confirmed 30.
   'exit.notice.probation': { label: 'Notice period during probation', scopes: ['tenant', 'legal_entity', 'employment_type', 'grade'], dated: true, values: ['0d', '7d', '15d', '30d', '45d', '60d', '90d', '1m', '2m', '3m'], default: '15d' },
   'exit.notice.confirmed': { label: 'Notice period once confirmed', scopes: ['tenant', 'legal_entity', 'employment_type', 'grade'], dated: true, values: ['0d', '7d', '15d', '30d', '45d', '60d', '90d', '1m', '2m', '3m'], default: '30d' },
+  // Answer 3308 (1): a second HR person confirms a death record before the login closes and dues go to the nominees.
+  'exit.death.confirm': { label: 'Another HR person confirms a death in service', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off' },
+  // Answer 3308 (6): HR records a resignation received by email or on paper (the letter attached); the employee can dispute it.
+  'exit.resignation.hr_recorded': { label: 'HR can record a resignation received by email or on paper', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off' },
+  // Answer 3308 (4): the company clearance list: item, owner team, due day from the last working day.
+  'exit.clearance.items': { label: 'Clearance items (item, owner team, due days from the last working day)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 3000 }, default: 'Work and files handed over:Manager:0,Accounts closed; devices and data handed back:IT:0,Access card; keys and seat handed back:Admin:0,Advances; loans and expense claims settled:Finance:0,Documents and exit formalities done:HR:0' },
+  // Answer 3308 (7): "clearance complete" to the leaver, manager and HR, and the last-day alumni sign-in notice.
+  'exit.notices': { label: 'Exit notices (clearance complete; staff login closes, use the alumni sign-in)', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
+  // Answer 3308 (2): the company's exit reasons, each voluntary or involuntary (attrition splits by it); order as listed.
+  'exit.reasons': { label: 'Exit reasons (reason and voluntary or involuntary)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 1500 }, default: 'A better opportunity:voluntary,Higher studies:voluntary,Moving to another city:voluntary,Family reasons:voluntary,Health:voluntary,A change of career:voluntary,My manager:voluntary,The work or the team:voluntary,Pay and benefits:voluntary,Something else:voluntary' },
+  // Answer 3323 (2): a standard last working day on a weekend or holiday (the person's calendar) moves; HR can still edit it.
+  'exit.lwd.non_working': { label: 'If the last working day by notice falls on a weekend or holiday (HR can still edit the date)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['keep', 'previous', 'next'], labels: { keep: 'Keep as is', previous: 'Previous working day', next: 'Next working day' }, default: 'previous' },
   // IT assets part 1 (answer 2712, Settings 2.8): how a person confirms an asset they receive ("E-sign" waits for the
   // e-sign partner), and the F&F recovery of an asset not returned. "Written-down value" is the net book value on the
   // leaver's last working day (answers 2713, 2820, from the category's depreciation; without one HR decides).
@@ -350,6 +362,12 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Batch F item 30 (answer 2575): a goal with no check-in for this many days shows as "not updated" to the manager.
   'perf.goal.stale_days': { label: 'Performance: a goal shows as not updated after this many days without a check-in', scopes: ['tenant'], dated: false, values: ['14', '30', '45', '60'], default: '30' },
   'perf.goal.approval': { label: 'Performance: the manager approves a person’s goals', scopes: ['tenant'], dated: false, values: ['manager', 'none'], default: 'manager' },
+  // 3306 (1): goal weight rule, checked when goals go to the manager
+  'perf.goal.weight_rule': { label: 'Performance: goal weights when goals go to the manager', scopes: ['tenant'], dated: false, values: ['none', 'max_100', 'exact_100'], labels: { none: 'No rule', max_100: 'At most 100', exact_100: 'Exactly 100' }, default: 'none' },
+  // 3306 (7): supporting files on goal check-ins and self-review answers
+  'perf.review.attachments': { label: 'Performance: supporting files on check-ins and self reviews', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'No', on: 'Yes, up to 5 per check-in or answer' }, default: 'off' },
+  // 3306 (8): one daily email per reviewer listing the reviews waiting
+  'perf.notify.reviewer_digest': { label: 'Performance: a daily email to each reviewer with every review waiting for them', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'No', on: 'Yes, one email a day' }, default: 'off' },
   'perf.self_review.visible_to_manager': { label: 'Performance: the manager reads the self review', scopes: ['tenant'], dated: false, values: ['after_manager_draft', 'immediately'], default: 'after_manager_draft' },
   'perf.disagreement.days': { label: 'Performance: days after release to disagree with a review', scopes: ['tenant'], dated: false, values: ['7', '15', '30'], default: '15' },
   'perf.anonymity.min_responses': { label: 'Performance: fewest answers before anonymous feedback is shown (never below 3)', scopes: ['tenant'], dated: false, values: ['3', '4', '5'], default: '3' },
@@ -360,11 +378,25 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'perf.calibration.guide_shares': { label: 'Performance: the company calibration guide (rating and share)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 400 }, default: 'Outstanding:10,Exceeds:20,Meets:55,Partly meets:10,Needs improvement:5' },
   'perf.calibration.guide_tolerance': { label: 'Performance: the company guide allows a band to differ by (points)', scopes: ['tenant'], dated: false, values: ['5', '10', '15', '20'], default: '10' },
   'perf.comp.budget_overrun': { label: 'Performance: a comp proposal over budget', scopes: ['tenant', 'legal_entity'], dated: false, values: ['extra_approval', 'block'], default: 'extra_approval' },
+  // 3306 (9): a hike entered as an amount, turned into a %
+  'perf.comp.entry': { label: 'Performance: how a merit increase is entered', scopes: ['tenant'], dated: false, values: ['pct', 'pct_or_amount'], labels: { pct: 'As a % only', pct_or_amount: 'As a % or an amount' }, default: 'pct' },
   'perf.pay_band.visible': { label: 'Performance: employees see their own pay band', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on' },
   'perf.pay_equity.flag_pct': { label: 'Performance: flag pay below the grade-and-role median by more than (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['5', '10', '15'], default: '10' },
   // PRF-08 / PRF-11 / PRF-12 (performance designs, builder 2): the choice each form starts with.
   'perf.feedback.default_visibility': { label: 'Performance: new feedback is shown to', scopes: ['tenant'], dated: false, values: ['private', 'recipient_only', 'with_hr'], default: 'private' },
+  // 3306 (3): company feedback categories
+  'perf.feedback.kinds': { label: 'Performance: feedback categories (comma list)', scopes: ['tenant'], dated: false, values: [], default: 'Praise,Suggestion', text: { maxLength: 400 } },
+  // 3306 (2): anonymous quick feedback
+  'perf.feedback.anonymous': { label: 'Performance: people may give quick feedback anonymously', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'Off', on: 'On' }, default: 'off' },
+  // 3306 (2): anonymous items show only once enough different people gave within this many days of each other
+  'perf.feedback.anonymous_window_days': { label: 'Performance: anonymous feedback shows once enough people gave within (days)', scopes: ['tenant'], dated: false, values: ['30', '60', '90', '180', '365'], default: '90' },
   'perf.one_on_one.cadence_days': { label: 'Performance: a new 1:1 repeats every (days)', scopes: ['tenant'], dated: false, values: ['7', '14', '30'], default: '14' },
+  // 3306 (5): reason and file for a skill level raise
+  'perf.skill.raise_evidence': { label: 'Performance: a higher skill level needs', scopes: ['tenant'], dated: false, values: ['off', 'reason', 'reason_file'], labels: { off: 'Nothing extra', reason: 'A reason', reason_file: 'A reason and a file' }, default: 'off' },
+  // 3306 (6): tell the person when calibration changed their rating
+  'perf.calibration.tell_employee': { label: 'Performance: tell the person when calibration changes their rating', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'No', on: 'Yes, with the reason' }, default: 'off' },
+  // 3306 (10): the company names of the 9 boxes
+  'perf.nine_box.labels': { label: 'Performance: the names of the 9 boxes (nine, high performance first)', scopes: ['tenant'], dated: false, values: [], default: 'Future leader,High performer,Trusted professional,Growth talent,Core player,Effective,Rough diamond,Inconsistent,Under-performer', text: { maxLength: 400 } },
   // PRF-10 market data (founder answer 12): a salary survey older than this shows as stale on the comp sheet.
   'perf.comp.market_stale_months': { label: 'Performance: market data is out of date after (months)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['6', '12', '18', '24'], default: '12' },
   'perf.pip.extend_days': { label: 'Performance: an improvement plan is extended by (days)', scopes: ['tenant'], dated: false, values: ['15', '30', '45', '60'], default: '30' },

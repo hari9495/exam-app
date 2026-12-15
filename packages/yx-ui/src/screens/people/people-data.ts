@@ -457,7 +457,7 @@ export const MEERA_FNF: FnfLine[] = [
 ];
 
 /** `flagTone`: warning for real risks, neutral for information (founder review 1 Oct 2026). */
-export const EXIT_CASES: { id: string; name: string; code: string; type: string; lwd: Date; stage: string; manager: string; flags: string; flagTone?: 'warning' | 'neutral' }[] = [
+export const EXIT_CASES: { id: string; name: string; code: string; type: string; lwd: Date; stage: string; manager: string; flags: string; flagTone?: 'warning' | 'neutral'; /** Answer 3308 (8): Open · Left · Withdrawn · Not accepted (Open when left out). */ status?: string }[] = [
   { id: 'x1', name: 'Meera Iyer', code: 'KF-0118', type: 'Resignation', lwd: d(2026, 10, 19), stage: 'Clearance', manager: 'Divya Raghunathan', flags: '' },
   { id: 'x2', name: 'Joseph Mathew', code: 'KF-0071', type: 'Resignation', lwd: d(2026, 11, 28), stage: 'Approval and notice', manager: 'Priya Nair', flags: '' },
   { id: 'x3', name: 'Manoj Patil', code: 'KF-0054', type: 'Retirement', lwd: d(2026, 10, 31), stage: 'Clearance', manager: 'Prakash Menon', flags: '' },

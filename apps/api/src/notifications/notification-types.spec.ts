@@ -99,6 +99,7 @@ describe('notification catalog', () => {
       'perf.one_on_one.reminder',
       'perf.cycle.launched',
       'perf.review.stage_due',
+      'perf.review.digest',
       'perf.review.released',
       'perf.review.disagreed',
       'perf.nomination.proposed',

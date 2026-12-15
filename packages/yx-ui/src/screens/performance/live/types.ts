@@ -137,7 +137,8 @@ export interface GoalDetail extends GoalSummary {
   keyResults: KeyResult[];
   parent: { id: string; title: string; progress: number } | null;
   children: { id: string; title: string; progress: number; owner: string }[];
-  checkins: { id: string; on: string; progress: number; confidence: 'on_track' | 'at_risk' | 'off_track'; note: string | null }[];
+  /** 3306 (7): files on a check-in; canAttach for its author while the company takes them. */
+  checkins: { id: string; on: string; progress: number; confidence: 'on_track' | 'at_risk' | 'off_track'; note: string | null; files?: { id: string; name: string; canRemove?: boolean }[]; canAttach?: boolean }[];
   pendingChange: unknown;
   decisionNote: string | null;
   can: { edit: boolean; checkIn: boolean; drop: boolean; cascade: boolean };
@@ -175,10 +176,14 @@ export interface GoalMap {
 export interface FeedbackItem {
   id: string;
   from: string;
-  fromEmployeeId: string;
+  /** 3306 (2): null on an anonymous item for anyone but its author. */
+  fromEmployeeId: string | null;
+  anonymous?: boolean;
+  /** 3306 (2): the author's own anonymous item that nobody else sees yet. */
+  held?: boolean;
   to: string;
   toEmployeeId: string;
-  kind: 'praise' | 'suggestion';
+  kind: string;
   /** Null when HR sealed it: the people see that HR removed it. */
   text: string | null;
   visibility: 'private' | 'recipient_only' | 'with_hr';
@@ -203,11 +208,12 @@ export interface FeedbackRequest {
 
 export interface FeedbackInput {
   toEmployeeId: string;
-  kind: 'praise' | 'suggestion';
+  kind: string;
   text: string;
   visibility: 'private' | 'recipient_only' | 'with_hr';
   requestId?: string;
   goalId?: string | null;
+  anonymous?: boolean;
 }
 
 export interface OneOnOneSummary {
@@ -274,7 +280,7 @@ export interface ReviewCycle {
   /** A P19 condition group; null = everyone in the company. */
   population: unknown;
   stages: CycleStage[];
-  eligibilityRules: { cutoffMonths: number; rateLeavers: boolean };
+  eligibilityRules: { cutoffMonths: number; rateLeavers: boolean; notice?: 'skip' | 'include'; probation?: 'skip' | 'include' };
   /** PM5: feedback from colleagues; null = off. */
   peerFeedback?: PeerConfig | null;
   /** PRF-04: calibration sessions planned in the wizard (made at launch). */
@@ -292,7 +298,7 @@ export interface CycleInput {
   templateId: string;
   population: unknown;
   stages: CycleStage[];
-  eligibilityRules: { cutoffMonths: number; rateLeavers: boolean };
+  eligibilityRules: { cutoffMonths: number; rateLeavers: boolean; notice?: 'skip' | 'include'; probation?: 'skip' | 'include' };
   /** PRF-04: calibration sessions planned in the wizard. */
   calibration?: { name: string; facilitatorUserId: string; departmentIds: string[] }[];
   version?: number;
@@ -304,13 +310,17 @@ export interface Preflight {
   excluded: number;
   protectedLeave: number;
   leavers: number;
+  /** 3323 (1): left out while serving notice. */
+  notice?: number;
+  /** 3306 (4): left out while on probation. */
+  probation?: number;
 }
 
 export interface EligibilityRow {
   id: string;
   employeeId: string;
   name: string;
-  rule: 'included' | 'excluded_cutoff' | 'leaver' | 'transfer_split' | 'protected_leave' | 'override';
+  rule: 'included' | 'excluded_cutoff' | 'leaver' | 'transfer_split' | 'protected_leave' | 'override' | 'notice' | 'probation';
   eligibleMonths: number;
   proration: number;
   reviewed: boolean;
@@ -385,6 +395,11 @@ export interface ReviewDetail {
   /** Former managers HR can add as other reviewers. */
   formerManagers?: Choice[];
   released?: { at: string; acknowledgedAt: string | null; acknowledgeComment: string | null; disagreeBy: string | null } | null;
+  /** 3306 (6): the calibration change to the rating, with its reason (the person sees it when the company tells them). */
+  /** 3306 (7): I may add files to my self review's goal answers; the files, wherever the self review shows. */
+  attachSelf?: boolean;
+  selfFiles?: { id: string; itemId: string | null; name: string; canRemove?: boolean }[];
+  calibration?: { fromScore: number | null; toScore: number; fromBand: string | null; toBand: string | null; reason: string; at: string } | null;
   disagreements?: { id: string; text: string; status: 'open' | 'answered' | 'upheld' | 'not_upheld'; hrNote: string | null }[];
   /** T2-C 2661 (answer 2846): the period's kudos by value; context only, never scored; reviewers never get hidden ones. */
   kudos?: { value: string; items: { id: string; message: string; from: string; on: string; badge: string | null; hidden: boolean }[] }[];
@@ -518,6 +533,8 @@ export interface CalibrationRow {
 }
 
 export interface CalibrationBoard {
+  /** 3306 (10): the company's names for the 9 boxes, keyed performance-potential ('3-3' … '1-1'). */
+  boxLabels?: Record<string, string>;
   id: string;
   name: string;
   cycle: string;
@@ -580,6 +597,8 @@ export interface CompProposal {
   cell: { band: string; minPct: number; targetPct: number; maxPct: number } | null;
   meritPct: number | null;
   meritAmount: number | null;
+  /** 3306 (9): this viewer may enter the hike as an amount (company allows it and they see this person's pay). */
+  amountEntry?: boolean;
   promotionToGradeId: string | null;
   promotionToDesignationId: string | null;
   promotionAmount: number | null;

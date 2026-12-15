@@ -27,7 +27,7 @@ import { dayKey } from '../../lib/dates';
 import type { Choice, CycleInput, CycleStage, Disagreement, EligibilityRow, EntryInput, PeerConfig, PeerGroups, Preflight, ReviewCycle, ReviewDetail, ReviewEntry, TemplateKind } from '../performance/live/types';
 import { CalibrationPlan, ConfidentialTag, PotentialChoice, GrowthFrame, RatingScale, ScoreBand, SplitLayout, StageTrack, type PlannedSession } from './growth-kit';
 import { reviewStages, reviewScore } from './growth-logic';
-import { PerfReasonDialog, PERF_LINKS } from './perf-goals-live';
+import { PerfReasonDialog, PERF_LINKS, SupportingFiles } from './perf-goals-live';
 import { day, type LoadState } from './perf-live-data';
 import { ReviewAssistantPanel, type LiveReviewAssistant } from './perf-assistant';
 import { ReviewKudosPanel } from './review-kudos';
@@ -92,6 +92,8 @@ export function LiveCycleSetupScreen({ live, defaultStep }: { live: LiveCycleSet
   const [depts, setDepts] = useState<string[]>(departmentsOf(x?.population));
   const [cutoff, setCutoff] = useState<number | null>(x?.eligibilityRules.cutoffMonths ?? 3);
   const [rateLeavers, setRateLeavers] = useState(x?.eligibilityRules.rateLeavers ?? false);
+  const [notice, setNotice] = useState<'skip' | 'include'>(x?.eligibilityRules.notice ?? 'skip');
+  const [probation, setProbation] = useState<'skip' | 'include'>(x?.eligibilityRules.probation ?? 'include');
   const [templateId, setTemplateId] = useState<string | null>(x?.templateId ?? null);
   const [withSelf, setWithSelf] = useState(x ? Boolean(stage('self')) : true);
   const [selfDue, setSelfDue] = useState<Date | null>(fromDay(stage('self')?.dueOn));
@@ -137,7 +139,7 @@ export function LiveCycleSetupScreen({ live, defaultStep }: { live: LiveCycleSet
     templateId: templateId!,
     population: depts.length ? { id: 'root', join: 'and', items: [{ id: 'dept', field: 'department_id', operator: 'one_of', value: depts }] } : null,
     stages: [...(withSelf ? [{ key: 'self' as const, dueOn: toDay(selfDue)! }] : []), { key: 'manager' as const, dueOn: toDay(mgrDue)! }, ...(withSkip ? [{ key: 'skip' as const, dueOn: toDay(skipDue)! }] : [])],
-    eligibilityRules: { cutoffMonths: cutoff ?? 0, rateLeavers },
+    eligibilityRules: { cutoffMonths: cutoff ?? 0, rateLeavers, notice, probation },
     calibration: withCal ? sessions : [],
     ...(version !== null ? { version } : {}),
   });
@@ -264,6 +266,10 @@ export function LiveCycleSetupScreen({ live, defaultStep }: { live: LiveCycleSet
                 <FormField label="Leavers">
                   <RadioGroup aria-label="Leavers" value={rateLeavers ? 'rate' : 'close'} onChange={(v) => setRateLeavers(v === 'rate')} options={[{ value: 'close', label: 'Closed without a rating' }, { value: 'rate', label: 'Rated like everyone else' }]} />
                 </FormField>
+                <FieldRow>
+                  <Segment<'skip' | 'include'> label="People serving notice" value={notice} onChange={setNotice} options={[{ value: 'skip', label: 'Skip' }, { value: 'include', label: 'Include' }]} />
+                  <Segment<'skip' | 'include'> label="People on probation" value={probation} onChange={setProbation} options={[{ value: 'include', label: 'Include' }, { value: 'skip', label: 'Skip' }]} />
+                </FieldRow>
                 <Text size="sm" tone="secondary">
                   Mid-cycle joiners are reviewed for the months they served, and the increment is prorated. A person who moves team is reviewed by their manager on the day the review starts; the earlier manager can be asked for input.
                 </Text>
@@ -275,9 +281,11 @@ export function LiveCycleSetupScreen({ live, defaultStep }: { live: LiveCycleSet
                   {preflight ? (
                     <ul>
                       <li>{preflight.reviewed} people reviewed</li>
-                      <li>{preflight.excluded} left out (served fewer than {cutoff} months, or left)</li>
+                      <li>{preflight.excluded} left out (served fewer than {cutoff} months, left, or skipped below)</li>
                       <li>{preflight.protectedLeave} on protected leave (counted as served)</li>
                       <li>{preflight.leavers} leavers {rateLeavers ? 'rated' : 'closed without a rating'}</li>
+                      {preflight.notice ? <li>{preflight.notice} left out while serving notice</li> : null}
+                      {preflight.probation ? <li>{preflight.probation} left out while on probation</li> : null}
                     </ul>
                   ) : (
                     <Text size="sm">Count them once the steps are filled in. The draft is saved to count.</Text>
@@ -401,7 +409,7 @@ export interface LiveControlRoom {
   calibration?: ReactNode;
 }
 
-const RULE: Record<EligibilityRow['rule'], string> = { included: 'Included', excluded_cutoff: 'Joined after the cut-off', leaver: 'Left', transfer_split: 'Moved team', protected_leave: 'Protected leave (counted as served)', override: 'Changed by HR' };
+const RULE: Record<EligibilityRow['rule'], string> = { included: 'Included', excluded_cutoff: 'Joined after the cut-off', leaver: 'Left', transfer_split: 'Moved team', protected_leave: 'Protected leave (counted as served)', override: 'Changed by HR', notice: 'Serving notice', probation: 'On probation' };
 const DISAGREEMENT: Record<Disagreement['status'], { label: string; tone: 'warning' | 'info' | 'success' | 'neutral' }> = { open: { label: 'Waiting for HR', tone: 'warning' }, answered: { label: 'Answered', tone: 'info' }, upheld: { label: 'Upheld', tone: 'success' }, not_upheld: { label: 'Not upheld', tone: 'neutral' } };
 const STAGE_NAME: Record<string, string> = { self: 'Self review', manager: 'Manager review', skip: 'Skip-level review' };
 
@@ -742,6 +750,11 @@ export interface LiveReviewWorkspace {
   onDownload?: () => Promise<unknown>;
   /** T2-C 2661: the person hides one kudos from the review (or shows it again) until the manager submits. */
   onHideKudos?: (kudosId: string, hidden: boolean) => Promise<unknown>;
+  /** 3306 (7): a supporting file on an answer of my self review (a goal or a question), and opening one. */
+  onSelfFile?: (itemId: string, file: File) => Promise<unknown>;
+  onOpenFile?: (id: string) => Promise<unknown>;
+  /** 3306 (7): the uploader removes their own file while it is still open. */
+  onRemoveFile?: (id: string) => Promise<unknown>;
 }
 
 type Answers = Record<string, { rating: number | null; text: string | null }>;
@@ -957,6 +970,7 @@ function ReviewBody({ live, r }: { live: LiveReviewWorkspace; r: ReviewDetail })
                           <span className="yx-growth-meta">
                             Weight {g.weight}% · progress {Math.round(g.progress)}%
                           </span>
+                          <SupportingFiles label={`Evidence for ${g.title}`} files={(r.selfFiles ?? []).filter((f) => f.itemId === g.id)} canAdd={Boolean(r.attachSelf)} onAdd={live.onSelfFile ? (f) => live.onSelfFile!(g.id, f) : undefined} onOpen={live.onOpenFile} onRemove={live.onRemoveFile} />
                         </li>
                       ))}
                     </ul>
@@ -967,6 +981,7 @@ function ReviewBody({ live, r }: { live: LiveReviewWorkspace; r: ReviewDetail })
                         <div className="yx-growth-stack yx-growth-grow" data-gap="sm">
                           {!q.wholeSection && <span className="yx-growth-list__title">{q.text}</span>}
                           {selfLine(q.id)}
+                          {s.kind === 'goals' && <SupportingFiles label={`Evidence for ${q.wholeSection ? s.title : q.text}`} files={(r.selfFiles ?? []).filter((f) => f.itemId === q.id)} canAdd={Boolean(r.attachSelf)} onAdd={live.onSelfFile ? (f) => live.onSelfFile!(q.id, f) : undefined} onOpen={live.onOpenFile} onRemove={live.onRemoveFile} />}
                           {q.answer !== 'text' && <RatingScale label={q.wholeSection ? `Rating for ${s.title}` : `Rating for ${q.text}`} value={answers[q.id]?.rating ?? null} onChange={(v) => set(q.id, { rating: v })} disabled={!editable} levels={levels} />}
                           {q.answer !== 'rating' && <RichTextEditor aria-label={q.answer === 'text' ? q.text : `Comment on ${q.wholeSection ? s.title : q.text}`} value={answers[q.id]?.text ?? ''} onChange={(t) => set(q.id, { text: t })} mergeFields={[]} readOnly={!editable} />}
                           {editable && richTextLength(answers[q.id]?.text ?? '') > q.maxChars && <Text size="sm" tone="danger">{`Keep this answer to ${q.maxChars.toLocaleString('en-IN')} characters.`}</Text>}
@@ -1153,6 +1168,11 @@ export function LiveReviewAcknowledgeScreen({ live, defaultDisagree }: { live: L
         <Text size="sm" tone="secondary">
           Released {formatDate(new Date(r.released.at))} by HR{r.excludedSections.length ? `. Not scored: ${r.excludedSections.join(', ')}` : ''}.
         </Text>
+      )}
+      {r.calibration && (
+        <InlineAlert tone="info" title="Changed in calibration">
+          {`Your rating went from ${r.calibration.fromBand ?? r.calibration.fromScore ?? 'none'} to ${r.calibration.toBand ?? r.calibration.toScore}. Reason: ${r.calibration.reason}${r.can.disagree ? ' If you disagree, use I disagree with this rating.' : ''}`}
+        </InlineAlert>
       )}
     </Card>
   );

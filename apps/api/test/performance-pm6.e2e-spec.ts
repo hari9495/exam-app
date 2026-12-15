@@ -193,13 +193,33 @@ describe('Performance batch PM6', () => {
     expect(await inA((tx) => tx.auditLog.findFirst({ where: { action: 'perf.calibration.potential', entityId: ids.r_arjun } }))).toBeTruthy();
   });
 
+  it('3306 (10): the 9-box names come from the company setting; a list that is not nine names is refused', async () => {
+    const settings = (value: string) => request(server()).put('/api/v1/org/settings').set('Authorization', `Bearer ${token.adminA}`).send({ key: 'perf.nine_box.labels', scopeType: 'tenant', value });
+    expect((await api('fac', 'get', `/calibrations/${ids.session}`).expect(200)).body.boxLabels).toMatchObject({ '3-3': 'Future leader', '1-1': 'Under-performer' });
+    expect((await settings('Star,Solid,Steady').expect(400)).body.message).toMatch(/9 boxes/);
+    await settings('Star,Rising,Anchor,Grower,Core,Steady,Puzzle,Drifting,Concern').expect(200);
+    expect((await api('fac', 'get', `/calibrations/${ids.session}`).expect(200)).body.boxLabels).toMatchObject({ '3-3': 'Star', '2-2': 'Core', '1-1': 'Concern' });
+  });
+
   it('sign-off is never blocked by the guide; the employee sees only the released 3 (Q5, YX-PERF-08)', async () => {
     expect((await api('arjun', 'get', `/reviews/${ids.r_arjun}`).expect(200)).body.finalScore).toBeNull();
     expect((await api('fac', 'post', `/calibrations/${ids.session}/sign-off`).expect(200)).body).toEqual({ signedOff: true, people: 5 });
     await api('fac', 'post', `/calibrations/${ids.session}/changes`).send({ reviewId: ids.r_arjun, toScore: 2, reason: 'Late change' }).expect(409);
+    // 3306 (6): with the company setting on, the person sees the calibration change and its reason; off, they do not.
+    const tell = (value: string) => inA(async (tx) => {
+      const n = await tx.setting.updateMany({ where: { organizationId: org.A.id, scopeType: 'tenant', key: 'perf.calibration.tell_employee' }, data: { value } });
+      if (!n.count) await tx.setting.create({ data: { organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key: 'perf.calibration.tell_employee', value } });
+    });
+    await tell('on');
     await api('adminA', 'post', `/cycles/${ids.cycle}/release`).expect(200);
     const own = (await api('arjun', 'get', `/reviews/${ids.r_arjun}`).expect(200)).body;
     expect(own.finalScore).toBe(3);
+    expect(own.calibration).toMatchObject({ fromScore: 4, toScore: 3, reason: 'Compared with the plant leads' });
+    expect(own.can.disagree).toBe(true);
+    expect((await api('sita', 'get', `/reviews/${(await inA((tx) => tx.review.findFirstOrThrow({ where: { cycleId: ids.cycle, employeeId: emp.sita } }))).id}`).expect(200)).body.calibration).toBeNull();
+    await tell('off');
+    expect((await api('arjun', 'get', `/reviews/${ids.r_arjun}`).expect(200)).body.calibration).toBeNull();
+    expect((await api('priya', 'get', `/reviews/${ids.r_arjun}`).expect(200)).body.calibration).toMatchObject({ reason: 'Compared with the plant leads' });
     expect((await api('arjun', 'get', '/reviews?view=mine').expect(200)).body[0].finalScore).toBe(3);
   });
 

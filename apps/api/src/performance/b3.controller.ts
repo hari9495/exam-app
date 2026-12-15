@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
@@ -13,6 +13,7 @@ import { BiasCheckDto, BiasDecisionDto, CoachDismissDto, CoachOptOutDto, Dispute
 import { PerformanceHandoversService } from './handovers.service';
 import { PerformanceDisputesService } from './disputes.service';
 import { PerformanceCoachService } from './coach.service';
+import { PerformanceSupportingFilesService } from './supporting-files.service';
 
 // PRF-13 … PRF-17 (performance builder 3). Routes with a key need it at the guard; the self-service routes (the new
 // manager's hand-overs, my dispute, my coach card, my review's assistant) are open to signed-in staff and the service
@@ -37,6 +38,7 @@ export class PerformanceB3Controller {
     private readonly handovers: PerformanceHandoversService,
     private readonly disputes: PerformanceDisputesService,
     private readonly coachSvc: PerformanceCoachService,
+    private readonly supporting: PerformanceSupportingFilesService,
   ) {}
 
   private user(req: Request) {
@@ -100,6 +102,34 @@ export class PerformanceB3Controller {
   @UseInterceptors(ATTACHMENT)
   addFile(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @UploadedFile() file: Express.Multer.File | undefined) {
     return this.disputes.addFile(ctx, this.user(req), id, file);
+  }
+
+  // 3306 (7): supporting files on my check-in and my self review's answers; read by whoever may read those.
+  @Post('goals/:id/checkins/:checkinId/files')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @UseInterceptors(ATTACHMENT)
+  addCheckinFile(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Param('checkinId', ParseUUIDPipe) checkinId: string, @UploadedFile() file: Express.Multer.File | undefined) {
+    return this.supporting.addToCheckin(ctx, this.user(req), id, checkinId, file);
+  }
+
+  @Post('reviews/:id/self-files')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @UseInterceptors(ATTACHMENT)
+  addSelfFile(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body('itemId') itemId: string | undefined, @UploadedFile() file: Express.Multer.File | undefined) {
+    if (typeof itemId !== 'string' || !itemId || itemId.length > 60) throw new BadRequestException('Choose a goal or question of this review.');
+    return this.supporting.addToSelfReview(ctx, this.user(req), id, itemId, file);
+  }
+
+  @Get('supporting-files/:id')
+  async supportingFile(@Req() req: Request, @Res({ passthrough: true }) res: Response, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return send(res, await this.supporting.download(ctx, this.user(req), id), 'inline');
+  }
+
+  // 3306 (7): the uploader removes their own file while the check-in or self review is open.
+  @Delete('supporting-files/:id')
+  @HttpCode(204)
+  async removeSupportingFile(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    await this.supporting.remove(ctx, this.user(req), id);
   }
 
   // ------------------------------------------------------------------------------------------ PRF-15 disputes (perf.dispute.manage)

@@ -69,7 +69,7 @@ export const SETUP: LiveCycleSetup = {
   disagreeDays: 15,
   onSave: async () => CYCLE,
   onPeer: ok,
-  onCheck: async () => ({ problems: [{ text: 'Ravi Kumar has no manager.', fix: null }], reviewed: 212, excluded: 9, protectedLeave: 3, leavers: 6 }),
+  onCheck: async () => ({ problems: [{ text: 'Ravi Kumar has no manager.', fix: null }], reviewed: 212, excluded: 9, protectedLeave: 3, leavers: 6, notice: 2, probation: 0 }),
   onLaunch: ok,
   onDone: noop,
 };
@@ -91,6 +91,7 @@ export const CONTROL: LiveControlRoom = {
     { id: 'x1', employeeId: 'e1', name: 'Divya Raghunathan', rule: 'included', eligibleMonths: 6, proration: 1, reviewed: true, overrideReason: null },
     { id: 'x2', employeeId: 'e2', name: 'Meena Iyer', rule: 'protected_leave', eligibleMonths: 6, proration: 1, reviewed: true, overrideReason: null },
     { id: 'x3', employeeId: 'e3', name: 'Sita Iyer', rule: 'excluded_cutoff', eligibleMonths: 1.5, proration: 0.25, reviewed: false, overrideReason: null },
+    { id: 'x4', employeeId: 'e4', name: 'Kiran Das', rule: 'notice', eligibleMonths: 6, proration: 1, reviewed: false, overrideReason: null },
   ],
   disagreements: [{ id: 'd1', reviewId: 'r1', employee: 'Arjun Rao', text: 'Goal 2 rating does not account for the vendor delay agreed in my 1:1 on 19 Aug.', status: 'open', hrNote: null, at: '2026-11-22T09:00:00.000Z' }],
   stagePeople: async () => [{ reviewId: 'r1', employee: 'Divya Raghunathan', owner: 'Karthik Subramanian', dueOn: '2027-04-20', overdue: false }],

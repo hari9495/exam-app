@@ -12,6 +12,7 @@ import { DataTable, type TableColumn } from '../../components/table';
 import { PlainTable } from '../../components/plain-table';
 import { Drawer } from '../../components/drawer';
 import { Dialog } from '../../components/overlay';
+import { FileUpload } from '../../components/upload';
 import { useToast } from '../../components/notify';
 import { FieldRow, FormField, useTooEarly } from '../../components/field';
 import { CurrencyField, TextField } from '../../components/inputs';
@@ -44,15 +45,19 @@ export interface LiveSkillProfileData {
   /** Answer 2673: `canDecide` false on a skill the person added (their manager decides it). */
   suggestions: { id: string; skillId: string; skill: string; level: number; from: string; evidence: string; canDecide?: boolean }[];
   library: { id: string; name: string }[];
+  /** 3306 (5): what a higher level needs by the company rule (default nothing extra). */
+  raiseEvidence?: RaiseEvidence;
 }
+export type RaiseEvidence = 'off' | 'reason' | 'reason_file';
 export interface LiveSkillsProfile {
   state: State;
   onRetry?: () => void;
   data: LiveSkillProfileData | null;
   onSuggestions: () => void;
-  onAssess: (skillId: string, level: number) => Promise<unknown>;
+  /** 3306 (5): with the reason and the file when the company asks for them. */
+  onAssess: (skillId: string, level: number, reason?: string, file?: File | null) => Promise<unknown>;
   /** Answer 2673: the person adds a library skill to their own profile; their manager confirms it. */
-  onAddOwn?: (skillId: string, level: number, note: string) => Promise<unknown>;
+  onAddOwn?: (skillId: string, level: number, note: string, file?: File | null) => Promise<unknown>;
 }
 
 export function LiveSkillsProfileScreen({ live }: { live: LiveSkillsProfile }) {
@@ -133,8 +138,8 @@ export function LiveSkillsProfileScreen({ live }: { live: LiveSkillsProfile }) {
                   </Card>
                 </aside>
               </div>
-              {assessing && <AssessDialog person={p.person} library={p.library} onClose={() => setAssessing(false)} onSave={live.onAssess} />}
-              {adding && live.onAddOwn && <AddOwnDialog library={p.library} onClose={() => setAdding(false)} onSave={live.onAddOwn} />}
+              {assessing && <AssessDialog person={p.person} library={p.library} rule={p.raiseEvidence ?? 'off'} onClose={() => setAssessing(false)} onSave={live.onAssess} />}
+              {adding && live.onAddOwn && <AddOwnDialog library={p.library} rule={p.raiseEvidence ?? 'off'} onClose={() => setAdding(false)} onSave={live.onAddOwn} />}
             </>
           );
         }}
@@ -143,19 +148,45 @@ export function LiveSkillsProfileScreen({ live }: { live: LiveSkillsProfile }) {
   );
 }
 
-function AssessDialog({ person, library, onClose, onSave }: { person: string; library: { id: string; name: string }[]; onClose: () => void; onSave: LiveSkillsProfile['onAssess'] }) {
+/** 3306 (5): the reason and file fields a higher level needs, and their too-early checks. */
+function useRaiseEvidence(rule: RaiseEvidence, prefix: string) {
+  const [reason, setReason] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const checks = [
+    ...(rule !== 'off' && reason.trim().length < 10 ? [{ fieldId: `${prefix}-reason`, message: 'Give the reason for the higher level (at least 10 characters).' }] : []),
+    ...(rule === 'reason_file' && !file ? [{ fieldId: `${prefix}-file`, message: 'Attach a certificate or a document.' }] : []),
+  ];
+  return { reason, setReason, file, setFile, checks };
+}
+
+function EvidenceFields({ rule, prefix, ev, errorOf, reasonLabel }: { rule: RaiseEvidence; prefix: string; ev: ReturnType<typeof useRaiseEvidence>; errorOf: (id: string) => string | null | undefined; reasonLabel: string }) {
+  if (rule === 'off') return null;
+  return (
+    <>
+      <FormField id={`${prefix}-reason`} label={reasonLabel} required helper="Needed for a higher level. It is recorded with the change." error={errorOf(`${prefix}-reason`)}>
+        <TextField value={ev.reason} onChange={ev.setReason} maxLength={200} />
+      </FormField>
+      <FormField id={`${prefix}-file`} label="Evidence" required={rule === 'reason_file'} optional={rule !== 'reason_file'} helper="A certificate or a document: PDF, JPG or PNG, up to 10 MB." error={errorOf(`${prefix}-file`)}>
+        <FileUpload upload={async () => undefined} accept={['.pdf', '.jpg', '.jpeg', '.png']} multiple={false} onItemsChange={(xs) => ev.setFile(xs.find((x) => x.status === 'done')?.file ?? null)} />
+      </FormField>
+    </>
+  );
+}
+
+function AssessDialog({ person, library, rule, onClose, onSave }: { person: string; library: { id: string; name: string }[]; rule: RaiseEvidence; onClose: () => void; onSave: LiveSkillsProfile['onAssess'] }) {
   const { toast } = useToast();
   const [skill, setSkill] = useState<string | null>(null);
   const [level, setLevel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const early = useTooEarly([...(skill ? [] : [{ fieldId: 'as-skill', message: 'Choose the skill.' }]), ...(level ? [] : [{ fieldId: 'as-level', message: 'Choose the level.' }])]);
+  const ev = useRaiseEvidence(rule, 'as');
+  const early = useTooEarly([...(skill ? [] : [{ fieldId: 'as-skill', message: 'Choose the skill.' }]), ...(level ? [] : [{ fieldId: 'as-level', message: 'Choose the level.' }]), ...ev.checks]);
   const save = async () => {
     if (early.stop()) return;
     setBusy(true);
     setFailed(null);
     try {
-      await onSave(skill!, Number(level));
+      await onSave(skill!, Number(level), rule === 'off' ? undefined : ev.reason.trim(), ev.file);
       toast({ tone: 'success', title: `Level saved for ${person}.` });
       onClose();
     } catch (e) {
@@ -186,26 +217,28 @@ function AssessDialog({ person, library, onClose, onSave }: { person: string; li
         <FormField id="as-level" label="Level" required error={early.errorOf('as-level')} helper="1 is a beginner, 5 an expert who teaches others.">
           <Select value={level} onChange={setLevel} options={LEVELS} />
         </FormField>
+        <EvidenceFields rule={rule} prefix="as" ev={ev} errorOf={early.errorOf} reasonLabel="Why this level" />
       </div>
     </Dialog>
   );
 }
 
 /** Answer 2673: add a skill to my own profile, with the level and how I know it; my manager confirms it. */
-function AddOwnDialog({ library, onClose, onSave }: { library: { id: string; name: string }[]; onClose: () => void; onSave: NonNullable<LiveSkillsProfile['onAddOwn']> }) {
+function AddOwnDialog({ library, rule, onClose, onSave }: { library: { id: string; name: string }[]; rule: RaiseEvidence; onClose: () => void; onSave: NonNullable<LiveSkillsProfile['onAddOwn']> }) {
   const { toast } = useToast();
   const [skill, setSkill] = useState<string | null>(null);
   const [level, setLevel] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const early = useTooEarly([...(skill ? [] : [{ fieldId: 'ao-skill', message: 'Choose the skill.' }]), ...(level ? [] : [{ fieldId: 'ao-level', message: 'Choose the level.' }])]);
+  const ev = useRaiseEvidence(rule, 'ao');
+  const early = useTooEarly([...(skill ? [] : [{ fieldId: 'ao-skill', message: 'Choose the skill.' }]), ...(level ? [] : [{ fieldId: 'ao-level', message: 'Choose the level.' }]), ...ev.checks]);
   const save = async () => {
     if (early.stop()) return;
     setBusy(true);
     setFailed(null);
     try {
-      await onSave(skill!, Number(level), note.trim());
+      await onSave(skill!, Number(level), rule === 'off' ? note.trim() : ev.reason.trim(), ev.file);
       toast({ tone: 'success', title: 'Sent to your manager to confirm.' });
       onClose();
     } catch (e) {
@@ -236,9 +269,13 @@ function AddOwnDialog({ library, onClose, onSave }: { library: { id: string; nam
         <FormField id="ao-level" label="Level" required error={early.errorOf('ao-level')} helper="1 is a beginner, 5 an expert who teaches others.">
           <Select value={level} onChange={setLevel} options={LEVELS} />
         </FormField>
-        <FormField label="How you know it" helper="Optional. Your manager sees this.">
-          <TextField value={note} onChange={setNote} maxLength={200} />
-        </FormField>
+        {rule === 'off' ? (
+          <FormField label="How you know it" helper="Optional. Your manager sees this.">
+            <TextField value={note} onChange={setNote} maxLength={200} />
+          </FormField>
+        ) : (
+          <EvidenceFields rule={rule} prefix="ao" ev={ev} errorOf={early.errorOf} reasonLabel="How you know it" />
+        )}
       </div>
     </Dialog>
   );

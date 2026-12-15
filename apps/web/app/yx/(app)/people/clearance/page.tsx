@@ -23,6 +23,7 @@ export default function YxClearancePage() {
     state: hr ? loadState(data, byLeaver) : loadState(data),
     onRetry: () => void Promise.all([data.refetch(), hr ? byLeaver.refetch() : null]),
     rows: data.data?.rows ?? [],
+    today: data.data?.today,
     ...(hr ? { hrRows: byLeaver.data?.rows ?? [], onOpenExit: (exitCaseId: string) => router.push(`/yx/people/exits/${encodeURIComponent(exitCaseId)}`) } : {}),
     onBlock: async (item, reason) => {
       await write('POST', `/lifecycle/clearance/${encodeURIComponent(item.id)}/block`, { reason, version: item.version });

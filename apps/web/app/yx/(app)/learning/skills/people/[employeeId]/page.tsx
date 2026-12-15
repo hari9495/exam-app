@@ -3,7 +3,7 @@
 import { useParams, useRouter } from 'next/navigation';
 import { SkillsProfileScreen, type LiveSkillProfileData } from '@yukthix/ui/frame';
 import { loadState } from '../../../../../../../lib/yx-org';
-import { useLearning, useLearningWrite } from '../../../../../../../lib/yx-learning';
+import { skillBody, useLearning, useLearningWrite } from '../../../../../../../lib/yx-learning';
 import { learnState } from '../../../my-learning';
 
 // Learning › a person's skills: the designed LRN-10 skills profile with `live` (G3d). The person, their manager chain or L&D
@@ -21,7 +21,7 @@ export default function YxPersonSkillsPage() {
         onRetry: () => void data.refetch(),
         data: data.data ?? null,
         onSuggestions: () => router.push(`/yx/learning/skills/people/${encodeURIComponent(employeeId)}/suggestions`),
-        onAssess: (skillId, level) => write('POST', `/skills/people/${encodeURIComponent(data.data!.employeeId)}/assess`, { skillId, level }),
+        onAssess: (skillId, level, reason, file) => write('POST', `/skills/people/${encodeURIComponent(data.data!.employeeId)}/assess`, skillBody({ skillId, level, ...(reason ? { reason } : {}) }, file)),
       }}
     />
   );

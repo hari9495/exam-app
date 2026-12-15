@@ -424,6 +424,8 @@ export interface ExitCase {
   reasonText: string | null;
   /** Why HR or the employee withdrew it (HR and the leaver only). */
   withdrawalReason?: string | null;
+  /** Answer 3308 (6): HR recorded it from an email or letter (received on submittedOn); the employee's dispute. */
+  recorded?: { via: 'email' | 'paper'; receivedOn: string; disputedAt: string | null; disputeReason: string | null } | null;
   submittedOn: string;
   requestedLwd: string | null;
   noticePeriod: string;
@@ -458,6 +460,9 @@ export interface ClearanceItem {
   signedOffAt: string | null;
   /** PPL-20: an open item its owner marked blocked (the reason); absent or null when not blocked. */
   blockedReason?: string | null;
+  /** Answer 3308 (4): due this many days after the last working day (null: no due day); why HR reopened it. */
+  dueDays?: number | null;
+  reopenReason?: string | null;
   version: number;
 }
 export interface MyClearanceItem extends ClearanceItem {
@@ -492,6 +497,10 @@ export interface MyResignation {
 }
 export interface InterviewForm {
   form: FormDef;
+  /** Answer 3308 (3): the company's introduction and thank-you text, and the form version. */
+  intro?: string;
+  thanks?: string;
+  formVersion?: number;
   status: 'sent' | 'submitted' | 'skipped' | null;
   lastDay: string | null;
 }

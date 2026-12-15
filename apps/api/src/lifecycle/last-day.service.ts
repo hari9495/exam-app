@@ -1,9 +1,10 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { PrismaService, TenantContext, TenantPrismaService, revokeStaffSessions } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
+import { settingFor } from '../people/probation';
 import { todayIst } from '../org-structure/org-validation';
 import { ScopeUser, buildViewer } from '../access/scope';
-import { EmployeeHistoryService } from '../employee-history/employee-history.service';
+import { EmployeeHistoryService, displayName } from '../employee-history/employee-history.service';
 import { LettersService } from '../documents/letters/letters.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AutomationService } from '../rules-engine/automation.service';
@@ -115,7 +116,34 @@ export class LastDayService implements OnModuleInit {
     // Death in service (YX-LC-16): the letter goes to the family (the first payee), never to the deceased.
     'letters.condolence': { timing: 't0', label: 'Letter to the family', run: (x) => this.letter(x, 'condolence', false), when: (t) => t === 'death' },
     'letters.no_dues': { timing: 'cleared', label: 'No-dues certificate', run: (x) => this.letter(x, 'no_dues', false) },
+    // Answer 3308 (7), setting exit.notices (on): "clearance complete" to the leaver, manager and HR; on the last day, the
+    // leaver is told the staff login closes and the alumni sign-in takes over. Not sent for a death or absconding.
+    'notice.cleared': { timing: 'cleared', label: 'Clearance complete notice', run: (x) => this.clearedNotice(x), when: (t) => t !== 'death' && t !== 'absconding' },
+    'notice.login': { timing: 'at_lwd', label: 'Alumni sign-in notice', run: (x) => this.loginNotice(x), when: (t) => t !== 'death' && t !== 'absconding' },
   };
+
+  private async clearedNotice(x: Leaver) {
+    const to = await this.inOrg(x.org, async (tx) => {
+      const k = await tx.exitCase.findFirstOrThrow({ where: { organizationId: x.org, id: x.caseId }, select: { employmentId: true } });
+      const a = await tx.employeeAssignment.findFirst({ where: { organizationId: x.org, employmentId: k.employmentId, supersededAt: null }, orderBy: { validFrom: 'desc' }, select: { managerEmployeeId: true } });
+      const mgr = a?.managerEmployeeId ? (await tx.employee.findFirst({ where: { organizationId: x.org, id: a.managerEmployeeId }, select: { userId: true } }))?.userId : null;
+      const hr = await holdersOf(tx, x.org, 'lifecycle.exit.manage', x.employeeId, todayIst());
+      const name = displayName(await tx.employee.findFirstOrThrow({ where: { organizationId: x.org, id: x.employeeId } }));
+      return { others: [...new Set([mgr, ...hr].filter((u): u is string => Boolean(u) && u !== x.userId))], name };
+    });
+    const ctx = { organizationId: x.org, isSuperAdmin: false, userId: null };
+    if (x.userId) await this.notifications.notifySystem(ctx, [x.userId], 'exit.case.update', { entityType: 'exit_case', entityId: x.caseId, contextText: 'Your exit clearance is complete', linkPath: '/yx/me/resign' }, { subject: 'Your exit clearance is complete', html: '<p>Every clearance item for your exit is signed off. Your full and final settlement comes next.</p>' });
+    await this.notifications.notifySystem(ctx, to.others, 'exit.case.update', { entityType: 'exit_case', entityId: x.caseId, contextText: `Clearance complete for ${to.name}`, linkPath: `/yx/people/exits/${x.caseId}` }, { subject: `Clearance complete for ${to.name}`, html: '<p>Every clearance item for this exit is signed off. The full and final settlement comes next.</p>' }, x.userId);
+    return 'done' as const;
+  }
+
+  private async loginNotice(x: Leaver) {
+    if (!x.userId) return 'done' as const;
+    const slug = (await this.prisma.organization.findUniqueOrThrow({ where: { id: x.org }, select: { slug: true } })).slug;
+    const ctx = { organizationId: x.org, isSuperAdmin: false, userId: null };
+    await this.notifications.notifySystem(ctx, [x.userId], 'exit.case.update', { entityType: 'exit_case', entityId: x.caseId, contextText: 'Your staff login closes after today', linkPath: `/yx/alumni/${slug}` }, { subject: 'Your staff login closes after your last day', html: `<p>Your staff login closes after your last working day. To see your payslips, Form 16 and letters after that, use the alumni sign-in at /yx/alumni/${slug} with your personal email.</p>` });
+    return 'done' as const;
+  }
 
   private inOrg<T>(org: string, fn: (tx: Tx, c: CompanyContext) => Promise<T>) {
     const c: CompanyContext = { organizationId: org, isSuperAdmin: false, userId: null };
@@ -165,7 +193,8 @@ export class LastDayService implements OnModuleInit {
 
   private async schedule(tx: Tx, org: string, caseId: string, timing: Timing) {
     const k = await tx.exitCase.findFirstOrThrow({ where: { organizationId: org, id: caseId }, select: { exitType: true } });
-    return tx.exitDeprovisioning.createMany({ data: Object.entries(this.steps).filter(([, s]) => s.timing === timing && (!s.when || s.when(k.exitType))).map(([handler]) => ({ organizationId: org, exitCaseId: caseId, handler, timing })), skipDuplicates: true });
+    const notices = (await settingFor(tx, { organizationId: org, isSuperAdmin: false, userId: null }, 'exit.notices', { legalEntityId: '' })) !== 'off';
+    return tx.exitDeprovisioning.createMany({ data: Object.entries(this.steps).filter(([h, s]) => s.timing === timing && (!s.when || s.when(k.exitType)) && (notices || !h.startsWith('notice.'))).map(([handler]) => ({ organizationId: org, exitCaseId: caseId, handler, timing })), skipDuplicates: true });
   }
 
   /** Runs every pending (or failed, under its limit) step of these timings; each in its own transaction. */

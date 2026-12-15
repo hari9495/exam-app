@@ -7,6 +7,8 @@ import { PlainTable } from '../../components/plain-table';
 import { Button, IconButton } from '../../components/button';
 import { Card, FillBody, FillPage, ObjectHeader, PageHeader } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
+import { FilterBar, type FilterFieldDef } from '../../components/filters';
+import { matchesFilter, type FilterValue } from '../../lib/table';
 import { Badge, type BadgeTone } from '../../components/display';
 import { EmptyState, ErrorState, NoAccessState, InlineAlert } from '../../components/feedback';
 import { FieldRow, FormField, useTooEarly } from '../../components/field';
@@ -67,6 +69,8 @@ export interface LiveResignation {
   data: MyResignation | null;
   onResign: (input: { reasonCode: string; reasonText: string; requestedLwd: string | null }) => Promise<unknown>;
   onWithdraw: (reason: string) => Promise<unknown>;
+  /** Answer 3308 (6): dispute a resignation HR recorded for me, before it is accepted. */
+  onDispute?: (reason: string) => Promise<unknown>;
   interviewHref: string;
   /** Voluntary retirement schemes open to me (6e). */
   vrs?: { schemes: MyVrsScheme[]; onApply: (s: MyVrsScheme, input: { requestedLwd: string; reasonText: string | null }) => Promise<unknown> };
@@ -243,14 +247,49 @@ function WithdrawResignationDialog({ accepted, onClose, onWithdraw }: { accepted
   );
 }
 
+/** Answer 3308 (6): the employee says they did not resign; the recorded resignation is withdrawn with the reason. */
+export function DisputeResignationDialog({ via, onClose, onDispute }: { via: 'email' | 'paper'; onClose: () => void; onDispute: (reason: string) => Promise<unknown> }) {
+  const [reason, setReason] = useState('');
+  const early = useTooEarly(reason.trim().length < 3 ? [{ fieldId: 'rd-why', message: 'Say what is wrong, at least 3 characters.' }] : []);
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Dispute this resignation?"
+      consequence={`It is withdrawn now, and the HR person who recorded it from the ${via === 'email' ? 'email' : 'letter'} is told your reason.`}
+      confirmLabel="Dispute resignation"
+      cancelLabel="Keep it"
+      onConfirm={async () => {
+        if (early.stop()) return false;
+        await onDispute(reason.trim());
+        onClose();
+      }}
+    >
+      <FormField id="rd-why" label="What is wrong" required error={early.errorOf('rd-why')}>
+        <TextArea value={reason} onChange={setReason} rows={2} maxLength={500} />
+      </FormField>
+    </ConfirmDialog>
+  );
+}
+
 function ResignationStatus({ k, today, live, phone }: { k: MyExit; today: string; live: LiveResignation; phone?: boolean }) {
   const [withdrawing, setWithdrawing] = useState(false);
+  const [disputing, setDisputing] = useState(false);
   const s = RESIGN_STATUS[k.status];
   const canWithdraw = (k.status === 'submitted' || k.status === 'accepted') && !k.pendingChange && k.initiatedBy === 'employee';
   const day = (iso: string) => formatDate(isoDay(iso));
   const facts = [`Submitted ${day(k.submittedOn)}`, `notice ${k.noticeLabel}`, `last working day ${day(k.lastDay)}${k.status === 'submitted' ? ' (by notice)' : ''}`, ...(k.requestedLwd ? [`you asked to leave on ${day(k.requestedLwd)}`] : [])];
   return (
     <MePageFrame phone={phone} active="My exit" title="Your resignation" status={<Badge tone={s.tone}>{s.label}</Badge>} description={facts.join(' · ')} actions={canWithdraw ? <Button fullWidth={phone} onClick={() => setWithdrawing(true)}>Withdraw resignation</Button> : undefined}>
+      {k.recorded && k.status === 'submitted' && (
+        <InlineAlert
+          tone="warning"
+          title={`HR recorded this from your ${k.recorded.via === 'email' ? 'email' : 'letter'} of ${formatDate(isoDay(k.recorded.receivedOn))}`}
+          actions={live.onDispute ? <Button size="sm" onClick={() => setDisputing(true)}>Dispute resignation</Button> : undefined}
+        >
+          If you did not resign, dispute it before it is accepted.
+        </InlineAlert>
+      )}
       {k.pendingChange?.kind === 'withdrawal' && (
         <InlineAlert tone="info" title="Withdrawal asked for">
           Your manager and HR decide on it.
@@ -286,6 +325,7 @@ function ResignationStatus({ k, today, live, phone }: { k: MyExit; today: string
       </Card>
       {live.exitSteps && <ExitStepsCard steps={live.exitSteps} />}
       {withdrawing && <WithdrawResignationDialog accepted={k.status === 'accepted'} onClose={() => setWithdrawing(false)} onWithdraw={live.onWithdraw} />}
+      {disputing && k.recorded && live.onDispute && <DisputeResignationDialog via={k.recorded.via} onClose={() => setDisputing(false)} onDispute={live.onDispute} />}
     </MePageFrame>
   );
 }
@@ -411,13 +451,25 @@ export interface LiveExits {
   onRetry: () => void;
   onOpen: (id: string) => void;
   onStart?: () => void;
+  /** Answer 3308 (6): HR records a resignation received by email or on paper (when the company turned it on). */
+  onRecord?: () => void;
   children?: ReactNode;
 }
 
 export function ExitCasesList({ rows, persona = 'hr', state: ownState = 'ready', today = TODAY, live }: { rows: ExitRow[]; persona?: Persona; state?: 'ready' | 'loading'; today?: Date; live?: LiveExits }) {
   const hr = persona === 'hr';
+  // Answer 3308 (8): open cases by default; Left, Withdrawn and Not accepted on asking; by exit type and year of the last day.
+  const [filters, setFilters] = useState<FilterValue[]>([{ key: 'status', type: 'multi', values: ['Open'] }]);
+  const facts = (r: ExitRow): Record<string, string> => ({ status: r.status ?? 'Open', type: r.type, year: String(r.lwd.getFullYear()) });
+  const of = (k: string) => [...new Set(rows.map((r) => facts(r)[k]!))].sort().map((v) => ({ value: v, label: v }));
+  const fields: FilterFieldDef[] = [
+    { key: 'status', label: 'Status', type: 'multi', options: ['Open', 'Left', 'Withdrawn', 'Not accepted'].map((v) => ({ value: v, label: v })) },
+    { key: 'type', label: 'Exit type', type: 'multi', options: of('type') },
+    { key: 'year', label: 'Year', type: 'multi', options: of('year').reverse() },
+  ];
   // Live: the API already limits the list to the cases the viewer may see.
-  const shown = hr || live ? rows : rows.filter((r) => r.manager === ME.name);
+  const mine = hr || live ? rows : rows.filter((r) => r.manager === ME.name);
+  const shown = mine.filter((r) => filters.every((f) => matchesFilter(facts(r)[f.key], f)));
   const state = live ? (live.state === 'error' ? 'ready' : live.state) : ownState;
   const narrow = useNarrow();
   const flag = (r: ExitRow) => (r.flags ? <Badge tone={r.flagTone ?? 'warning'}>{r.flags}</Badge> : null);
@@ -434,18 +486,23 @@ export function ExitCasesList({ rows, persona = 'hr', state: ownState = 'ready',
     ...(hr ? [{ key: 'manager', header: 'Manager', value: (r: ExitRow) => r.manager, width: 160, optional: true } as TableColumn<ExitRow>] : []),
     ...(hr ? [{ key: 'flags', header: 'Flags', value: (r: ExitRow) => r.flags, render: flag, width: 170 } as TableColumn<ExitRow>] : []),
   ];
-  const empty = <EmptyState title="No open exits" description="Resignations and other exits appear here once raised." />;
+  // Cases exist but the filters (even the default Open) hide them: say so, so withdrawn or rejected ones can be found.
+  const filtered = mine.length > 0 || filters.some((f) => f.key !== 'status' || f.type !== 'multi' || f.values.join() !== 'Open');
+  const empty = filtered ? <EmptyState title="No results for these filters" description="Try removing a filter, for example Status, to see withdrawn or not accepted exits." /> : <EmptyState title="No open exits" description="Resignations and other exits appear here once raised." />;
+  const bar = <FilterBar fields={fields} value={filters} onChange={setFilters} />;
   return (
     <PeopleFrame active="Exit cases" persona={persona}>
-      <PageHeader title="Exit cases" description="From approval and notice to clearance, exit interview, F&F and documents." actions={live ? (live.onStart ? <Button variant="primary" onClick={live.onStart}>Start exit</Button> : undefined) : hr ? <Button variant="primary">Start exit</Button> : undefined} />
+      <PageHeader title="Exit cases" description="From approval and notice to clearance, exit interview, F&F and documents." actions={live ? (live.onStart || live.onRecord ? <>{live.onRecord && <Button onClick={live.onRecord}>Record resignation</Button>}{live.onStart && <Button variant="primary" onClick={live.onStart}>Start exit</Button>}</> : undefined) : hr ? <Button variant="primary">Start exit</Button> : undefined} />
       {live?.state === 'no-access' ? (
         <NoAccessState what="the exit cases" grantedBy="your HR admin" />
       ) : live?.state === 'error' ? (
         <ErrorState title="We couldn't load the exit cases" description="Check your connection and try again." onRetry={live.onRetry} />
       ) : narrow && state === 'ready' ? (
-        shown.length === 0 ? (
-          empty
-        ) : (
+        <>
+          {bar}
+          {shown.length === 0 ? (
+            empty
+          ) : (
           <ul className="yx-ppl__cards" aria-label="Exit cases">
             {shown.map((r) => (
               <li key={r.id} className="yx-ppl__rcard">
@@ -460,7 +517,8 @@ export function ExitCasesList({ rows, persona = 'hr', state: ownState = 'ready',
               </li>
             ))}
           </ul>
-        )
+          )}
+        </>
       ) : (
         <DataTable
           label="Exit cases"
@@ -474,6 +532,9 @@ export function ExitCasesList({ rows, persona = 'hr', state: ownState = 'ready',
           // Live: F&F opens inside the case.
           rowActions={live ? undefined : () => <MenuItem>Open F&F</MenuItem>}
           {...(live && hr ? { onExport: exportCsv('exit-cases', shown, cols) } : {})}
+          toolbar={bar}
+          filtered={filtered}
+          onClearFilters={() => setFilters([])}
           empty={empty}
           onExport={hr && !live ? () => {} : undefined}
         />
@@ -521,6 +582,7 @@ function LiveExitCaseWorkspace({ live: p, persona }: { live: ExitCaseScreenProps
   const d = p.data;
   const [ask, setAsk] = useState<'notice' | 'hr' | 'withdraw' | null>(null);
   const [signing, setSigning] = useState<ClearanceItem | null>(null);
+  const [reopening, setReopening] = useState<ClearanceItem | null>(null);
   const [manual, setManual] = useState<ExitStep | null>(null);
   const [note, setNote] = useState('');
   const [tried, setTried] = useState(false);
@@ -547,6 +609,8 @@ function LiveExitCaseWorkspace({ live: p, persona }: { live: ExitCaseScreenProps
   const fnfDue = p.handoff?.current ? isoDay(p.handoff.current.wagesDueBy) : addWorkingDays(lwd, 2, []);
   const fnfLate = daysBetween(fnfDue, today) > 0 && !p.handoff?.settledOutside;
   const canSign = d.can.manage && ['accepted', 'cleared'].includes(d.status);
+  // Answer 3308 (4): HR reopens a signed-off item (also after the last day, until the F&F is final; the API checks that).
+  const canReopen = Boolean(p.onReopen) && d.can.manage && ['accepted', 'cleared', 'exited'].includes(d.status);
   // HR undoes an exit HR started, up to and on the last working day like an employee's resignation (the server also refuses once the F&F is finalised).
   const canWithdraw = Boolean(p.onWithdraw) && d.can.manage && d.initiatedBy === 'company' && ['submitted', 'accepted', 'cleared'].includes(d.status) && lwd >= today;
   // A withdrawn exit: the steps after approval did not finish and never will.
@@ -678,8 +742,8 @@ function LiveExitCaseWorkspace({ live: p, persona }: { live: ExitCaseScreenProps
                     title: `${LIVE_DEPT[c.department]}: ${c.title}`,
                     owner: c.owner,
                     status: c.status === 'cleared' ? 'Done' : c.status === 'waived' ? 'Skipped' : 'Pending',
-                    note: c.recoveryAmount ? `Recovery ${formatINR(Number(c.recoveryAmount))} to F&F${c.recoveryReason ? ` · ${c.recoveryReason}` : ''}` : (c.note ?? undefined),
-                    action: canSign && c.status === 'open' ? <Button size="sm" onClick={() => setSigning(c)}>Sign off</Button> : undefined,
+                    note: c.recoveryAmount ? `Recovery ${formatINR(Number(c.recoveryAmount))} to F&F${c.recoveryReason ? ` · ${c.recoveryReason}` : ''}` : ([clearanceDue(c, d.lastDay, today)?.text, c.status === 'open' && c.reopenReason ? `Reopened: ${c.reopenReason}` : c.note].filter(Boolean).join(' · ') || undefined),
+                    action: canSign && c.status === 'open' ? <Button size="sm" onClick={() => setSigning(c)}>Sign off</Button> : canReopen && c.status !== 'open' ? <Button size="sm" onClick={() => setReopening(c)}>Reopen</Button> : undefined,
                   }),
                 )}
               />
@@ -780,6 +844,7 @@ function LiveExitCaseWorkspace({ live: p, persona }: { live: ExitCaseScreenProps
       )}
       {ask === 'hr' && d.hr && <HrFactsDialog d={d} onClose={() => setAsk(null)} onSave={p.onHrFacts} />}
       {signing && <SignOffDialog item={signing} onClose={() => setSigning(null)} onSignOff={p.onSignOff} />}
+      {reopening && p.onReopen && <ReopenItemDialog item={reopening} onClose={() => setReopening(null)} onReopen={(reason) => p.onReopen!(reopening, reason)} />}
       {manual && p.onStepDone && (
         <ConfirmDialog
           open
@@ -947,9 +1012,40 @@ export interface LiveClearance {
   onOpenExit?: (exitCaseId: string) => void;
   /** PPL-20: mark an open item blocked with the reason (owner or HR). */
   onBlock?: (item: MyClearanceItem, reason: string) => Promise<void>;
+  /** Answer 3308 (4): today, for the due and overdue days. */
+  today?: string;
 }
 
-const CLEAR_STATUS = (r: MyClearanceItem) => (r.status === 'cleared' ? 'Done' : r.status === 'waived' ? 'Waived' : r.blockedReason ? 'Blocked' : 'Pending');
+/** Answer 3308 (4): an open item's due day (the last working day plus its days) and whether it is past. */
+export function clearanceDue(item: { status: string; dueDays?: number | null }, lastDay: string, today: Date): { text: string; late: boolean } | null {
+  if (item.status !== 'open' || item.dueDays == null) return null;
+  const due = new Date(isoDay(lastDay).getTime() + item.dueDays * 86_400_000);
+  return due < today ? { text: `Overdue since ${formatDate(due)}`, late: true } : { text: `Due ${formatDate(due)}`, late: false };
+}
+const CLEAR_STATUS = (r: MyClearanceItem, today: Date) => (r.status === 'cleared' ? 'Done' : r.status === 'waived' ? 'Waived' : r.blockedReason ? 'Blocked' : clearanceDue(r, r.lastDay, today)?.late ? 'Overdue' : 'Pending');
+
+/** Answer 3308 (4): HR reopens a signed-off item; the reason is kept and audited, and the sign-off and its recovery go. */
+export function ReopenItemDialog({ item, onReopen, onClose }: { item: { title: string; recoveryAmount?: string | null }; onReopen: (reason: string) => Promise<unknown>; onClose: () => void }) {
+  const [reason, setReason] = useState('');
+  const early = useTooEarly(reason.trim().length < 3 ? [{ fieldId: 'cl-reopen', message: 'Say why it is reopened, at least 3 characters.' }] : []);
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`Reopen ${item.title.toLowerCase()}?`}
+      consequence={`The sign-off${item.recoveryAmount ? ` and its recovery of ${formatINR(Number(item.recoveryAmount))}` : ''} go, and the item holds the F&F again until it is signed off. The reason is kept in the audit log.`}
+      confirmLabel="Reopen item"
+      onConfirm={async () => {
+        if (early.stop()) return false;
+        await onReopen(reason.trim());
+      }}
+    >
+      <FormField id="cl-reopen" label="Why it is reopened" required error={early.errorOf('cl-reopen')}>
+        <TextArea value={reason} onChange={setReason} rows={2} maxLength={300} />
+      </FormField>
+    </ConfirmDialog>
+  );
+}
 
 /** PPL-20: the owner says why an item can't be signed off yet; it stays open and holds F&F. */
 export function BlockItemDialog({ item, onBlock, onClose }: { item: { title: string; person?: string }; onBlock: (reason: string) => Promise<void>; onClose: () => void }) {
@@ -988,7 +1084,8 @@ export function ClearanceSignoffs({ owner, live }: { owner?: string; live?: Live
   const leaver = leavers.find((r) => r.exitCaseId === leaverPick) ?? leavers[0] ?? null;
   const hrItems = (live?.hrRows ?? []).filter((r) => r.exitCaseId === leaver?.exitCaseId);
   const source = hrView ? hrItems : (live?.rows ?? []).filter((r) => all || r.status === 'open');
-  const liveRows: Row[] = source.map((r) => ({ id: r.id, dept: LIVE_DEPT[r.department], owner: r.owner, item: r.blockedReason ? `${r.title} · blocked: ${r.blockedReason}` : r.title, status: CLEAR_STATUS(r), recovery: r.recoveryAmount ? Number(r.recoveryAmount) : 0, person: r.person, lastDay: isoDay(r.lastDay) }));
+  const now = live?.today ? isoDay(live.today) : TODAY;
+  const liveRows: Row[] = source.map((r) => ({ id: r.id, dept: LIVE_DEPT[r.department], owner: r.owner, item: [r.title, r.blockedReason ? `blocked: ${r.blockedReason}` : clearanceDue(r, r.lastDay, now)?.text, r.status === 'open' && r.reopenReason ? `reopened: ${r.reopenReason}` : null].filter(Boolean).join(' · '), status: CLEAR_STATUS(r, now), recovery: r.recoveryAmount ? Number(r.recoveryAmount) : 0, person: r.person, lastDay: isoDay(r.lastDay) }));
   const rows: Row[] = live ? liveRows : owner ? CLEARANCE.filter((c) => c.owner === owner) : CLEARANCE;
   // The design's HR table (department, items, owner) for the sample and the live HR view; owners see the leaver column.
   const leaverCol = live && !hrView;
@@ -999,7 +1096,7 @@ export function ClearanceSignoffs({ owner, live }: { owner?: string; live?: Live
     // Owners: the owner is you or your team, shown under the item instead of its own column.
     ...(leaverCol ? [] : [{ key: 'owner', header: 'Owner', type: 'person', value: (r: Row) => r.owner, person: (r: Row) => ({ name: r.owner }), width: 200 } as TableColumn<Row>]),
     { key: 'recovery', header: 'Recovery', type: 'money', value: (r) => r.recovery, total: 'sum', width: 130 },
-    { key: 'status', header: 'Status', type: 'status', value: (r) => r.status, statusTone: (v) => (v === 'Done' ? 'success' : v === 'Blocked' ? 'danger' : v === 'Waived' ? 'neutral' : 'warning'), width: 120 },
+    { key: 'status', header: 'Status', type: 'status', value: (r) => r.status, statusTone: (v) => (v === 'Done' ? 'success' : v === 'Blocked' || v === 'Overdue' ? 'danger' : v === 'Waived' ? 'neutral' : 'warning'), width: 120 },
   ];
   const open = CLEARANCE.filter((c) => c.status !== 'Done').length;
   const liveOpen = (live?.rows ?? []).filter((r) => r.status === 'open').length;
@@ -1046,7 +1143,7 @@ export function ClearanceSignoffs({ owner, live }: { owner?: string; live?: Live
           rows={rows}
           getRowId={(r) => r.id}
           state={live?.state === 'loading' ? 'loading' : 'ready'}
-          rowButtons={(r) => (r.status !== 'Pending' && r.status !== 'Blocked' ? null : <Button size="sm" onClick={live ? () => setSigning(pool.find((x) => x.id === r.id) ?? null) : undefined}>Sign off</Button>)}
+          rowButtons={(r) => (r.status !== 'Pending' && r.status !== 'Blocked' && r.status !== 'Overdue' ? null : <Button size="sm" onClick={live ? () => setSigning(pool.find((x) => x.id === r.id) ?? null) : undefined}>Sign off</Button>)}
           // Live: a recovery and a note are part of the sign-off.
           rowActions={
             live
@@ -1184,7 +1281,7 @@ function MyExitInterview({ live, initial, phone }: { live: Extract<LiveExitInter
     }
   };
   return (
-    <MePageFrame phone={phone} active="My exit" title="Exit interview" description="About 5 minutes. Only HR reads your answers; your manager only learns that you answered.">
+    <MePageFrame phone={phone} active="My exit" title="Exit interview" description={d?.intro || 'About 5 minutes. Only HR reads your answers; your manager only learns that you answered.'}>
       {live.state !== 'ready' || !d ? (
         live.state === 'error' ? (
           <ErrorState title="We couldn't load your exit interview" description="Check your connection and try again." onRetry={live.onRetry} />
@@ -1194,7 +1291,7 @@ function MyExitInterview({ live, initial, phone }: { live: Extract<LiveExitInter
           <ListSkeleton label="Loading your exit interview" />
         )
       ) : d.status !== 'sent' ? (
-        <EmptyState title={d.status === 'submitted' ? 'Your answers are in. Thank you.' : 'You have no exit interview to answer.'} />
+        <EmptyState title={d.status === 'submitted' ? d.thanks || 'Your answers are in. Thank you.' : 'You have no exit interview to answer.'} />
       ) : (
         <>
           {failed && (

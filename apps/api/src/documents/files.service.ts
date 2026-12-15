@@ -93,6 +93,11 @@ export class FilesService {
     return n;
   }
 
+  /** Purge stored bytes whose files row the caller has already removed (after its commit). */
+  async drop(storageRef: string): Promise<void> {
+    await this.store.drop(storageRef).catch((e: Error) => this.logger.warn(`Stored file not purged: ${e.message}`));
+  }
+
   /** The bytes of a clean file (callers check permission first). */
   async bytes(row: FileRow): Promise<Buffer> {
     if (row.scanStatus !== 'clean') throw new BadRequestException(row.scanStatus === 'infected' ? 'This file failed the virus check and cannot be opened.' : 'This file is still being checked for viruses. Try again in a minute.');
