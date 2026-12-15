@@ -83,6 +83,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       // Answer 3300 (3): a night shift counts for the shift allowance only after this many hours worked.
       { section: 'Overtime policy', key: 'attendance.shift_allowance.min_hours', synonyms: ['shift allowance', 'night shift allowance', 'minimum hours'] },
       { section: 'Patterns and roster', key: 'roster.change_notice_hours' },
+      // Answer 3300 (4): the day's first check-in picks the nearest shift, that day only (a published roster day stays).
+      { section: 'Patterns and roster', key: 'attendance.auto_shift', synonyms: ['automatic shift', 'auto shift', 'shift from check-in'] },
       { section: 'Patterns and roster', key: 'roster.open_shift_rule' },
       // Answer 3320 (2): staff availability; people change the days they cannot work at least this many days ahead (off: not used).
       { section: 'Patterns and roster', key: 'roster.availability_notice_days', synonyms: ['availability', 'unavailable', 'cannot work'] },

@@ -697,3 +697,16 @@ function splitDay(i: DayInput, r: DayRule, o: { offHalf: 'first' | 'second' | nu
   const status: DayStatus = attended.length === expected.length ? byHours : !dayOver ? 'not_started' : attended.length ? 'half_day' : 'absent';
   return { ...base, status, workedMinutes: worked, lateMinutes: late };
 }
+
+/**
+ * Answer 3300 (4): the shift whose start is nearest a check-in (around the clock), when within `window` minutes; the
+ * earlier start wins a tie. Null when none is near.
+ */
+export function nearestShift(inMinute: number, shifts: { id: string; start: number }[], window: number): string | null {
+  const gap = (s: number) => {
+    const d = Math.abs((((inMinute - s) % 1440) + 1440) % 1440);
+    return Math.min(d, 1440 - d);
+  };
+  const near = shifts.filter((s) => gap(s.start) <= window).sort((a, b) => gap(a.start) - gap(b.start) || a.start - b.start);
+  return near[0]?.id ?? null;
+}
