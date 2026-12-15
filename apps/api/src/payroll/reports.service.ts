@@ -9,7 +9,7 @@ import { settingFor } from '../people/probation';
 import type { ScopeUser } from '../access/scope';
 import { toCsv } from '../expenses/reports.service';
 import { StatutoryRulesService } from '../statutory/statutory.service';
-import { inForce, serviceYears } from '../statutory/evaluator';
+import { inForce, loanPerquisite, serviceYears } from '../statutory/evaluator';
 import { ApprovalsEngine, type Notice } from '../workflow/approvals-engine.service';
 import { entitiesFor, payScope, payViewer, requireSelf, roleGranters, systemAdmins } from './pay-access';
 
@@ -29,8 +29,10 @@ import { entitiesFor, payScope, payViewer, requireSelf, roleGranters, systemAdmi
 //   holds      salaries held today, by age and by reason
 //   gratuity   per person paid in the month: service, the month's provision and the provision to date
 //   loans      per loan: opening balance, recovered in the months and closing balance, from the system's own balance
+//   liability  answer 3305 (4): per month and legal entity, net pay, PF, ESI, PT, LWF and TDS owed, paid and still due
+//   perquisites answer 3305 (5): per person with a loan, the loan perquisite in the months and a projection to March
 
-export const PAY_REPORTS = ['register', 'recon', 'variance', 'ctc', 'arrears', 'ytd', 'bank', 'holds', 'gratuity', 'loans'] as const;
+export const PAY_REPORTS = ['register', 'recon', 'variance', 'ctc', 'arrears', 'ytd', 'bank', 'holds', 'gratuity', 'loans', 'liability', 'perquisites'] as const;
 export type PayReportKind = (typeof PAY_REPORTS)[number];
 const KEY = 'payroll.reports.view';
 /** PAY-25: the approvals-engine type of a request for payroll reports access. */
@@ -357,6 +359,10 @@ export class PayReportsService implements OnModuleInit {
         return this.gratuity(tx, f, p);
       case 'loans':
         return this.loans(tx, f, p);
+      case 'liability':
+        return this.liability(tx, f);
+      case 'perquisites':
+        return this.perquisites(tx, f, p);
     }
   }
 
@@ -772,6 +778,119 @@ export class PayReportsService implements OnModuleInit {
         { key: 'recovered', label: 'Recovered' },
         { key: 'closing', label: 'Closing balance' },
         { key: 'status', label: 'Status' },
+      ],
+      rows: out,
+    };
+  }
+
+  /**
+   * Answer 3305 (4): what payroll owes, has paid and still owes per month and legal entity. Owed: the approved payslips'
+   * net pay and statutory lines (employee and employer); paid: payslips paid (or paid in cash), filings marked filed with
+   * their amount, salary TDS challans deposited.
+   * shortcut: a filing's amount may include charges (PF admin) the payslips do not carry; "due" is never below zero.
+   */
+  private async liability(tx: Tx, f: Filters) {
+    const s = this.slips(f, f.from, f.to);
+    const owed = await tx.$queryRaw<{ entity: string; m: string; item: string; owed: string; paid: string }[]>`
+      WITH ${s},
+      lines AS (
+        SELECT s.legal_entity_id, s.period_start, CASE
+            WHEN lower(l.component_code) IN ${this.codesOf(f, 'pf_employee')} OR lower(l.component_code) IN ${this.codesOf(f, 'pf_employer')} THEN 'pf'
+            WHEN lower(l.component_code) IN ${this.codesOf(f, 'esi_employee')} OR lower(l.component_code) IN ${this.codesOf(f, 'esi_employer')} THEN 'esi'
+            WHEN lower(l.component_code) IN ${this.codesOf(f, 'pt')} THEN 'pt'
+            WHEN lower(l.component_code) IN ${this.codesOf(f, 'lwf_employee')} OR lower(l.component_code) IN ${this.codesOf(f, 'lwf_employer')} THEN 'lwf'
+            WHEN lower(l.component_code) IN ${this.codesOf(f, 'tds')} THEN 'tds' END AS item, l.amount
+        FROM s JOIN payslip_lines l ON l.organization_id = ${f.org}::uuid AND l.payslip_id = s.id AND l.kind IN ('deduction', 'employer'))
+      SELECT legal_entity_id::text AS entity, to_char(period_start, 'YYYY-MM') AS m, item, sum(amount)::text AS owed, '0' AS paid FROM lines WHERE item IS NOT NULL GROUP BY 1, 2, 3
+      UNION ALL
+      SELECT legal_entity_id::text, to_char(period_start, 'YYYY-MM'), 'net', sum(net)::text, coalesce(sum(net) FILTER (WHERE payment_status IN ('paid', 'cash')), 0)::text FROM s GROUP BY 1, 2`;
+    const filed = await tx.$queryRaw<{ entity: string; m: string; item: string; paid: string }[]>`
+      SELECT legal_entity_id::text AS entity, to_char(period_start, 'YYYY-MM') AS m, lower(substr(statute, 4)) AS item, sum(amount)::text AS paid
+      FROM statutory_filings WHERE organization_id = ${f.org}::uuid AND legal_entity_id = ANY(${f.entities}::uuid[]) AND status = 'filed' AND amount IS NOT NULL
+        AND statute IN ('IN.PF', 'IN.ESI', 'IN.PT', 'IN.LWF') AND period_start >= ${day(f.from)}::date AND period_start <= ${day(f.to)}::date
+      GROUP BY 1, 2, 3
+      UNION ALL
+      SELECT legal_entity_id::text, to_char(deposit_month, 'YYYY-MM'), 'tds', sum(tds)::text FROM tds_challans
+      WHERE organization_id = ${f.org}::uuid AND legal_entity_id = ANY(${f.entities}::uuid[]) AND subject_key = 'salary_tds' AND status = 'deposited'
+        AND deposit_month >= ${day(f.from)}::date AND deposit_month <= ${day(f.to)}::date
+      GROUP BY 1, 2`;
+    const names = new Map((await tx.legalEntity.findMany({ where: { organizationId: f.org, id: { in: f.entities } }, select: { id: true, name: true } })).map((e) => [e.id, e.name]));
+    const ORDER = ['net', 'pf', 'esi', 'pt', 'lwf', 'tds'];
+    const key = (x: { entity: string; m: string; item: string }) => `${x.entity}|${x.m}|${x.item}`;
+    const rowsBy = new Map<string, { entity: string; m: string; item: string; owed: Prisma.Decimal; paid: Prisma.Decimal }>();
+    for (const o of owed) rowsBy.set(key(o), { entity: o.entity, m: o.m, item: o.item, owed: D(o.owed), paid: D(o.paid) });
+    for (const p of filed) {
+      const r = rowsBy.get(key(p)) ?? { entity: p.entity, m: p.m, item: p.item, owed: D(0), paid: D(0) };
+      rowsBy.set(key(p), { ...r, paid: r.paid.add(D(p.paid)) });
+    }
+    const out = [...rowsBy.values()]
+      .sort((a, b) => a.m.localeCompare(b.m) || (names.get(a.entity) ?? '').localeCompare(names.get(b.entity) ?? '') || ORDER.indexOf(a.item) - ORDER.indexOf(b.item))
+      .map((r) => ({ id: key(r), legalEntityId: r.entity, entity: names.get(r.entity) ?? '', month: r.m, item: r.item, owed: r.owed.toFixed(2), paid: r.paid.toFixed(2), due: Prisma.Decimal.max(D(0), r.owed.sub(r.paid)).toFixed(2) }));
+    const total = (k: 'owed' | 'paid' | 'due') => out.reduce((t, r) => t.add(D(r[k])), D(0)).toFixed(2);
+    return {
+      data: { kind: 'liability', rows: out, totals: { owed: total('owed'), paid: total('paid'), due: total('due') } },
+      columns: [
+        { key: 'month', label: 'Month' },
+        { key: 'entity', label: 'Legal entity' },
+        { key: 'item', label: 'Item' },
+        { key: 'owed', label: 'Owed' },
+        { key: 'paid', label: 'Paid' },
+        { key: 'due', label: 'Still due' },
+      ],
+      rows: out,
+    };
+  }
+
+  /**
+   * Answer 3305 (5): per person with a loan or advance, the loan perquisite on approved payslips in the months, and a
+   * projection to the end of the tax year (March) from each open loan's balance falling by its instalment each month, on
+   * the perquisite rule in force today. shortcut: the projection keeps today's rates and the loans as they stand.
+   */
+  private async perquisites(tx: Tx, f: Filters, p: Paging) {
+    const m = Number(f.to.slice(5, 7));
+    const monthsLeft = m >= 4 ? 15 - m : 3 - m;
+    const base = Prisma.sql`ln AS (SELECT l.* FROM loans l
+        ${this.asg(f, Prisma.sql`l.employment_id`, Prisma.sql`${monthEnd(f.to)}::date`)}
+        WHERE l.organization_id = ${f.org}::uuid AND l.legal_entity_id = ANY(${f.entities}::uuid[]) AND l.loan_type IN ('loan', 'advance')
+          AND l.status IN ('active', 'paused', 'closed') AND l.first_month <= ${day(f.to)}::date ${this.where(f)}),
+      who AS (SELECT DISTINCT employment_id, employee_id FROM ln),
+      so AS (SELECT p.employment_id, sum(pl.amount) AS amount FROM payslips p
+        JOIN payslip_lines pl ON pl.organization_id = p.organization_id AND pl.payslip_id = p.id AND pl.component_code = 'loan_perquisite'
+        WHERE p.organization_id = ${f.org}::uuid AND p.legal_entity_id = ANY(${f.entities}::uuid[]) AND p.status = 'approved'
+          AND p.period_start >= ${day(f.from)}::date AND p.period_start <= ${day(f.to)}::date AND p.employment_id IN (SELECT employment_id FROM who)
+        GROUP BY 1)`;
+    const [[sum], rows, rules] = await Promise.all([
+      tx.$queryRaw<{ n: number; so_far: string }[]>`WITH ${base} SELECT (SELECT count(*) FROM who)::int AS n, coalesce((SELECT sum(amount) FROM so), 0)::text AS so_far`,
+      tx.$queryRaw<{ id: string; employee_id: string; name: string; code: string; so_far: string | null }[]>`
+        WITH ${base} SELECT who.employment_id::text AS id, who.employee_id::text, ${NAME} AS name, em.employee_code::text AS code, so.amount::text AS so_far
+        FROM who JOIN employments em ON em.organization_id = ${f.org}::uuid AND em.id = who.employment_id
+        JOIN employees e ON e.organization_id = ${f.org}::uuid AND e.id = who.employee_id
+        LEFT JOIN so ON so.employment_id = who.employment_id
+        ORDER BY name, em.employee_code ${this.page(p)}`,
+      this.statutory.published(),
+    ]);
+    const rs = inForce(rules, 'IN.PERQ-LOAN', ['IN'], todayIst());
+    const loans = rows.length ? await tx.loan.findMany({ where: { organizationId: f.org, employmentId: { in: rows.map((r) => r.id) }, status: { in: ['active', 'paused'] }, loanType: { in: ['loan', 'advance'] }, outstanding: { gt: 0 } } }) : [];
+    const out = rows.map((r) => {
+      const mine = loans.filter((l) => l.employmentId === r.id);
+      let projected = D(0);
+      for (let k = 1; rs && k <= monthsLeft; k++) {
+        const open = mine.map((l) => ({ id: l.id, purpose: l.perqPurpose, ratePct: l.interestRate.toFixed(2), maxOutstanding: Prisma.Decimal.max(D(0), l.outstanding.sub(l.emi.mul(k - 1))).toFixed(2), exempt: l.perqExempt })).filter((l) => D(l.maxOutstanding).gt(0));
+        if (open.length) projected = projected.add(loanPerquisite(rs, { loans: open }).total);
+      }
+      const soFar = D(r.so_far ?? 0);
+      return { id: r.id, employeeId: r.employee_id, name: r.name, code: r.code, loans: mine.length, outstanding: mine.reduce((t, l) => t.add(l.outstanding), D(0)).toFixed(2), soFar: soFar.toFixed(2), projected: projected.toFixed(2), yearTotal: soFar.add(projected).toFixed(2) };
+    });
+    return {
+      data: { kind: 'perquisites', to: f.to, monthsLeft, ruleLoaded: Boolean(rs), rows: out, totals: { soFar: money(sum.so_far) }, ...this.paged(p, sum.n) },
+      columns: [
+        { key: 'name', label: 'Employee' },
+        { key: 'code', label: 'Code' },
+        { key: 'loans', label: 'Open loans' },
+        { key: 'outstanding', label: 'Owed now' },
+        { key: 'soFar', label: 'Perquisite in the months' },
+        { key: 'projected', label: 'Projected to March' },
+        { key: 'yearTotal', label: 'Total' },
       ],
       rows: out,
     };

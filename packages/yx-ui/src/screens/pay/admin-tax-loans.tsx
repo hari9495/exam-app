@@ -1355,6 +1355,23 @@ function sampleReport(kind: ReportId, f: ReportFilters): PayReport {
       const tot = (k: 'principal' | 'opening' | 'recovered' | 'closing') => s2(sumBy(rows, (r) => Number(r[k])));
       return { kind, rows, totals: { principal: tot('principal'), opening: tot('opening'), recovered: tot('recovered'), closing: tot('closing') }, ...SAMPLE_PAGE(rows.length) };
     }
+    case 'liability': {
+      // Answer 3305 (4): September's net pay is paid; PF and ESI are filed; PT and TDS are still due.
+      const items: [string, number, boolean][] = [['net', sumBy(lines, (l) => l.net), true], ['pf', sumBy(lines, (l) => l.pf) * 2, true], ['esi', sumBy(lines, (l) => l.esi) * 4.33, true], ['pt', sumBy(lines, (l) => l.pt), false], ['tds', sumBy(lines, (l) => l.tds), false]];
+      const rows = lines.length ? items.map(([item, owed, paid]) => ({ id: item, legalEntityId: f.legalEntityId ?? ENTITY_KA.id, entity: (f.legalEntityId === ENTITY_TN.id ? ENTITY_TN : ENTITY_KA).name, month: SEP, item, owed: s2(owed), paid: s2(paid ? owed : 0), due: s2(paid ? 0 : owed) })) : [];
+      const tot = (k: 'owed' | 'paid' | 'due') => s2(sumBy(rows, (r) => Number(r[k])));
+      return { kind, rows, totals: { owed: tot('owed'), paid: tot('paid'), due: tot('due') } };
+    }
+    case 'perquisites': {
+      // Answer 3305 (5): a sample perquisite at 1.5% below the reference rate on each Karnataka loan.
+      const rows = (ka ? LEDGER_LOANS : [])
+        .filter((l) => l.status !== 'Waiting for approval' && deptOk(deptOfCode(l.code)))
+        .map((l) => {
+          const month = Math.round((l.outstanding * 1.5) / 1200);
+          return { id: l.id, employeeId: l.id, name: l.employee, code: l.code, loans: 1, outstanding: s2(l.outstanding), soFar: s2(month), projected: s2(month * 6), yearTotal: s2(month * 7) };
+        });
+      return { kind, to: SEP, monthsLeft: 6, ruleLoaded: true, rows, totals: { soFar: s2(sumBy(rows, (r) => Number(r.soFar))) }, ...SAMPLE_PAGE(rows.length) };
+    }
   }
 }
 
