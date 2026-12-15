@@ -332,7 +332,7 @@ describe('Payroll reports (PAY-25)', () => {
     expect(row(before, 'tds')).toMatchObject({ owed: reg.totals.lines.tds, paid: '0.00', due: reg.totals.lines.tds });
     expect(row(before, 'pf').owed).toBe(D(reg.totals.lines.pf_employee).add(D(reg.totals.lines.pf_employer)).toFixed(2));
     // The month's salary TDS deposited, more than the payslips hold: paid shows it, nothing is still due.
-    await payScoped((tx) => tx.tdsChallan.create({ data: { organizationId: org.A.id, legalEntityId: ids.ka, depositMonth: new Date(`${M}-01T00:00:00Z`), lawVersion: 'OLD-ACT', tds: D(reg.totals.lines.tds).add(100), status: 'deposited', updatedBy: users.payAdmin } }));
+    await payScoped((tx) => tx.tdsChallan.create({ data: { organizationId: org.A.id, legalEntityId: ids.ka, depositMonth: new Date(`${M}-01T00:00:00Z`), lawVersion: 'OLD-ACT', tds: D(reg.totals.lines.tds).add(100), status: 'deposited', challanNo: '00042', bsrCode: '0510308', depositDate: new Date(), updatedBy: users.payAdmin } }));
     const after = await get();
     expect(row(after, 'tds')).toMatchObject({ paid: D(reg.totals.lines.tds).add(100).toFixed(2), due: '0.00' });
     // Negative: another entity's view never shows Karnataka's rows; no key, no report.
