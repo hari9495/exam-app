@@ -14,6 +14,7 @@ import { Select } from '../../../components/select';
 import { Card } from '../../../components/shell';
 import { DataTable, type TableColumn } from '../../../components/table';
 import { FileUpload } from '../../../components/upload';
+import { RichTextEditor, richTextLength } from '../../../components/editor';
 import { dayKey } from '../../../lib/dates';
 import { LivePage, dateText } from '../../time/live/kit';
 import type { ExitStep, Handoff } from './types';
@@ -207,7 +208,7 @@ export function RecordResignationDialog({ people, reasons, today, onClose, onRec
     who: who ? null : 'Choose the person.',
     on: on ? null : 'Choose the day it was received.',
     reason: reason ? null : 'Choose the reason they gave.',
-    text: text.trim().length >= 3 ? null : 'Write what they said, at least 3 characters.',
+    text: richTextLength(text) < 3 ? 'Write what they said, at least 3 characters.' : richTextLength(text) > 1000 ? 'Keep it within 1,000 characters.' : null,
     letter: letter ? null : 'Attach the email or letter.',
   };
   const shown = (k: keyof typeof problems) => (tried ? problems[k] : null);
@@ -222,7 +223,7 @@ export function RecordResignationDialog({ people, reasons, today, onClose, onRec
       onConfirm={async () => {
         setTried(true);
         if (Object.values(problems).some(Boolean)) return false;
-        await onRecord({ employeeId: who!, receivedVia: via, receivedOn: dayKey(on!), reasonCode: reason!, reasonText: text.trim() }, letter!);
+        await onRecord({ employeeId: who!, receivedVia: via, receivedOn: dayKey(on!), reasonCode: reason!, reasonText: text }, letter!);
         onClose();
       }}
     >
@@ -238,8 +239,9 @@ export function RecordResignationDialog({ people, reasons, today, onClose, onRec
       <FormField id="rr-reason" label="Reason" required error={shown('reason')}>
         <Select aria-label="Reason" value={reason} onChange={setReason} options={reasons.map((r) => ({ value: r, label: r }))} />
       </FormField>
+      {/* Answer 3328: the same formatting-only note as the employee's own resignation; no @mention or pictures. */}
       <FormField id="rr-text" label="What they said" required error={shown('text')}>
-        <TextArea value={text} onChange={setText} rows={2} maxLength={1000} />
+        <RichTextEditor value={text} onChange={setText} mergeFields={[]} />
       </FormField>
       <FormField id="rr-letter" label="The email or letter" required helper="Kept as the person's confidential document." error={shown('letter')}>
         <FileUpload id="rr-letter" multiple={false} accept={['.pdf', '.jpg', '.png']} upload={async (f) => setLetter(f)} onItemsChange={(items) => setLetter(items.find((i) => i.status === 'done')?.file ?? null)} />

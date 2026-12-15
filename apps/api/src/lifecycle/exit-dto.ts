@@ -695,9 +695,10 @@ export class RecordResignationDto {
   @Length(2, 40)
   reasonCode!: string;
 
+  // Answer 3328: formatted text, as the employee's own note; the service checks 3..1,000 on the words.
   @trim()
   @IsString()
-  @Length(3, 1000)
+  @Length(3, 100_000)
   reasonText!: string;
 
   @IsOptional()
