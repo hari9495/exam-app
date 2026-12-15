@@ -84,7 +84,7 @@ export interface LeaveInput {
 export type MaternityCase = 'birth' | 'third_child' | 'adoption' | 'miscarriage' | 'tubectomy';
 
 export interface LeavePlan {
-  type: { id: string; code: string; name: string; kind: string; rules: { certificateAfterDays: number | null; medical: boolean; halfDays: boolean } };
+  type: { id: string; code: string; name: string; kind: string; rules: { certificateAfterDays: number | null; medical: boolean; halfDays: boolean; quarterDays?: boolean; inHours?: boolean; hoursPerDay?: number } };
   days: { on: string; part: Half; portion: number; countedAs: 'leave' | 'sandwich' | 'holiday' | 'weekly_off' }[];
   total: number;
   holidaysExcluded: number;
@@ -429,6 +429,16 @@ export interface LeaveRules {
   eligibleEmploymentTypes?: string[] | null;
   minMonthsWorked?: number | null;
   probation?: 'allowed' | 'blocked' | null;
+  /** Answers 3253 / 3257 / 3258: sandwich only above N days; carried days lapse N months in; age limits (null: none). */
+  sandwichAboveDays?: number | null;
+  carryExpiryMonths?: number | null;
+  minAge?: number | null;
+  maxAge?: number | null;
+  /** Answer 3299 (b) / (c) / (d): quarter days, hours (a day of hoursPerDay), the most requests in a week. */
+  quarterDays?: boolean;
+  inHours?: boolean;
+  hoursPerDay?: number;
+  maxRequestsPerWeek?: number | null;
 }
 
 /** TIM-27 Statutory: what the law fixes for the type's kind. */
@@ -469,7 +479,7 @@ export interface LeaveStarter {
 export interface PolicyLine {
   leaveTypeId: string;
   annualDays: number;
-  frequency: 'monthly' | 'yearly';
+  frequency: 'monthly' | 'quarterly' | 'half_yearly' | 'yearly';
   proRata: boolean;
   rounding: number;
   carryForwardMax: number | null;
@@ -538,7 +548,7 @@ export interface TimeSetup {
   /** The Maternity Benefit Act values in force (P07 IN.LEAVE). */
   maternity?: { maternityWeeks: number; maternityWeeksThirdChild: number; beforeDeliveryWeeks: number; eligibilityDaysWorked: number; miscarriageWeeks?: number; tubectomyWeeks?: number };
   /** statute: IN.SE (a state's minimums) or IN.FACTORIES.LEAVE (registered factories, HLP-14 answer 131). */
-  statutory: { statute?: string; jurisdiction: string; version: string; validFrom: string; values: { floors?: { kinds: string[]; days: number }[]; carry?: Record<string, number> }; source: string; verify: boolean }[];
+  statutory: { statute?: string; jurisdiction: string; version: string; validFrom: string; values: { floors?: { kinds: string[]; days: number }[]; carry?: Record<string, number>; minWorkers?: number }; source: string; verify: boolean; lastCheckedOn?: string | null }[];
 }
 
 export interface YearEndPreview {
@@ -899,6 +909,8 @@ export interface MyEncashment {
   monthly: number | null;
   dailyRate: number | null;
   year: { start: string; end: string };
+  /** A3: open in December by the OSH Code 2020 for earned leave, whatever the company's window. */
+  byLaw?: boolean;
   types: { leaveTypeId: string; name: string; balance: number; pending: number; available: number; encashedThisYear: number; max: number }[];
   taxNote: string;
   waiting: EncashmentRow | null;
@@ -969,7 +981,7 @@ export interface LeaveRequestDetailView extends LeaveRequestRow {
   team: { others: { name: string; type: string }[]; balanceAfter: number | null; taskId: string | null; /** False when the company turned send back off. */ canSendBack?: boolean } | null;
 }
 
-export type LeaveReportKind = 'balances' | 'taken' | 'ledger' | 'lop' | 'negative' | 'liability';
+export type LeaveReportKind = 'balances' | 'taken' | 'ledger' | 'lop' | 'negative' | 'liability' | 'bradford';
 export interface LeaveReportQuery {
   report: LeaveReportKind;
   entityId?: string;
@@ -996,6 +1008,11 @@ export interface LeaveReport {
   totalDays?: number;
   /** Liability, pay viewers only: daily pay = monthly pay on this basis ÷ this divisor (company settings). */
   dailyPayRule?: { basis: string; divisor: string };
+  /** Answer 3299 (a): the company turned the absence score on (the report is offered only then), and its warning number. */
+  bradfordOn?: boolean;
+  warnAt?: number;
+  /** Answer 3311 (2): the days the score looks back over (90, 180 or 365). */
+  periodDays?: number;
 }
 export interface LeaveReportRow {
   employeeId: string;
@@ -1016,6 +1033,12 @@ export interface LeaveReportRow {
   dailyPay?: number | null;
   amount?: number | null;
   noPay?: boolean;
+  /** Answer 3299 (a): the absence score (spells x spells x days, last 12 months) and whether it reached the warning. */
+  spells?: number;
+  score?: number;
+  /** Answer 3311 (2): the absence dates behind the score (ISO). */
+  dates?: string[];
+  over?: boolean;
 }
 
 /** Founder decision 1: GET /time/hr/long-absences/check (before Record long absence). */

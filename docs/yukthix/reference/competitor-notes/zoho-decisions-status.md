@@ -51,3 +51,22 @@ Every item is a company setting with a default unless it is a bug fix. "Items" =
 ## Not taken, on purpose
 Points and leaderboards (2667), team chat and forums, video inside the editor (3330), full custom domain (3285: careers widget now),
 visual flow builder.
+
+## Build queue (answer 3334, 15 Dec 2026): every item, one by one, merged before the next starts
+Builder 1 (platform, kit, letters, reports, engage, hiring):
+1. Rich text editor, kit part (3328-3331), then long-text boxes switched area by area
+2. Custom buttons and web forms (3332)
+3. Letters: reminders and accept-by, SMS code, recall, extend, paper copy, extra signers (3318, 3325, 3327)
+4. Reports: workforce metrics, last year, bands, alerts, findings, exit and hiring insight (3315, 3316, 3317)
+5. Learning and Engage (3310, 3324, 3319)
+6. Help desk bad-rating reopen (3321), interview booking rules (3322), Hiring (3302)
+
+Builder 2 (HR core: leave, time, pay, money, performance, exit):
+1. Leave (3299 a-d), now on feat/yukthix-leave-osh
+2. Attendance and roster (3299 e-f, 3301, 3311, 3320)
+3. Payroll: pay-by-7th warning (3314), then 3305 (CA-marked items wait for the CA)
+4. Expenses (3303, 3313)
+5. Performance (3306, 3323 part 1)
+6. Exit (3308, 3323 part 2)
+7. Remaining general items (3300)
+Plans and apps locked view (3326) stays parked to the end with the plans work.

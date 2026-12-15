@@ -51,7 +51,7 @@ describe('HLP-14 Write policies with AI', () => {
     { title: 'How to apply', text: 'Apply in YukthiX before you take leave. <img src=x onerror=alert(1)>' },
     { title: 'Records', text: 'YukthiX keeps every request.' },
   ];
-  const ANSWERS = { mode: 'ai', type: 'leave', industry: 'it_services', states: ['IN-KA', 'IN-TN'], headcount: 248, workPattern: 'shift', earned: 15, sick: 12, casual: 12, carry: 45, notes: 'Plant staff work Sundays in season.' };
+  const ANSWERS = { mode: 'ai', type: 'leave', industry: 'it_services', states: ['IN-ML', 'IN-TN'], headcount: 248, workPattern: 'shift', earned: 15, sick: 12, casual: 12, carry: 45, notes: 'Plant staff work Sundays in season.' };
   type View = { id: string; status: string; version: number; discardReason?: string | null; discardedBy?: string | null; counselNote?: string | null; mode: string; values: Record<string, number>; clauses: { id: string; title: string; text: string; source: string; ref?: string; editable: boolean; finding?: string }[]; findings: { id: string; status: string; text: string; state?: string; fix?: { key: string; value: number } }[]; openFindings: number; target: { title: string; policyId: string | null; number: number }; approvedByMe: boolean };
   // Platform data (industries, law tables) is written with the schema owner, never the app role (which only reads it).
   const owner = new PrismaClient({ datasources: { db: { url: process.env.MIGRATION_DATABASE_URL } } });
@@ -187,10 +187,10 @@ describe('HLP-14 Write policies with AI', () => {
     const ai = v.clauses.filter((c) => c.source === 'ai');
     expect(ai.map((c) => c.text)).toEqual(['This policy explains leave.', 'Apply in YukthiX before you take leave.', 'YukthiX keeps every request.']);
     expect(JSON.stringify(v.clauses)).not.toMatch(/script|onerror|<img/);
-    expect(v.clauses.find((c) => c.id === 'v-earned')).toMatchObject({ source: 'company', editable: false, text: 'Employees earn 15 days of earned leave a year.', finding: 'f-IN-KA-earned' });
-    expect(v.clauses.filter((c) => c.source === 'law').map((c) => c.ref)).toEqual(expect.arrayContaining([expect.stringMatching(/^IN\.SE KA /), expect.stringMatching(/^IN\.SE TN /)]));
-    // Karnataka's 18 earned days: one open finding with its fix.
-    expect(v.findings.filter((f) => f.status === 'open')).toEqual([expect.objectContaining({ id: 'f-IN-KA-earned', fix: { key: 'earned', value: 18 } })]);
+    expect(v.clauses.find((c) => c.id === 'v-earned')).toMatchObject({ source: 'company', editable: false, text: 'Employees earn 15 days of earned leave a year.', finding: 'f-IN-ML-earned' });
+    expect(v.clauses.filter((c) => c.source === 'law').map((c) => c.ref)).toEqual(expect.arrayContaining([expect.stringMatching(/^IN\.SE ML /), expect.stringMatching(/^IN\.SE TN /)]));
+    // Meghalaya's 16 earned days (leave job step 2: Karnataka's Act gives a rate, not fixed days): one open finding with its fix.
+    expect(v.findings.filter((f) => f.status === 'open')).toEqual([expect.objectContaining({ id: 'f-IN-ML-earned', fix: { key: 'earned', value: 16 } })]);
     const logs = await inA((tx) => tx.auditLog.findMany({ where: { organizationId: org.A.id, action: 'policy.ai_draft_generated' } }));
     expect(logs).toHaveLength(1);
     expect(logs[0].actorUserId).toBe(users.manager);
@@ -239,12 +239,12 @@ describe('HLP-14 Write policies with AI', () => {
     let v = await view(ids.draft);
     expect((await w('manager', 'post', `/drafts/${ids.draft}/approve`).send({ version: v.version }).expect(409)).body.code).toBe('POLICY_LAW_FINDINGS');
     // Use the legal minimum.
-    const saved = (await w('manager', 'put', `/drafts/${ids.draft}`).send({ version: v.version, earned: 18 }).expect(200)).body;
-    await w('manager', 'put', `/drafts/${ids.draft}`).send({ version: v.version, earned: 18 }).expect(409); // stale
+    const saved = (await w('manager', 'put', `/drafts/${ids.draft}`).send({ version: v.version, earned: 16 }).expect(200)).body;
+    await w('manager', 'put', `/drafts/${ids.draft}`).send({ version: v.version, earned: 16 }).expect(409); // stale
     v = await view(ids.draft);
     expect(v.version).toBe(saved.version);
     expect(v.openFindings).toBe(0);
-    expect(v.clauses.find((c) => c.id === 'v-earned')!.text).toBe('Employees earn 18 days of earned leave a year.');
+    expect(v.clauses.find((c) => c.id === 'v-earned')!.text).toBe('Employees earn 16 days of earned leave a year.');
     // A number slipped into a prose clause (and markup) is cleaned and found.
     await w('manager', 'put', `/drafts/${ids.draft}`).send({ version: v.version, clauses: [{ id: 'p2', text: 'Apply 2 days ahead.<script>x()</script>' }] }).expect(200);
     v = await view(ids.draft);
@@ -287,7 +287,7 @@ describe('HLP-14 Write policies with AI', () => {
 
     const d = (await desk('manager', 'get', `/policies/${ids.pol}`).expect(200)).body;
     expect(d.open).toMatchObject({ number: 1, status: 'waiting', needsSecondPerson: true, writtenByMe: true });
-    expect(d.open.bodyHtml).toContain('<h3>Earned leave</h3><p>Employees earn 18 days of earned leave a year.</p>');
+    expect(d.open.bodyHtml).toContain('<h3>Earned leave</h3><p>Employees earn 16 days of earned leave a year.</p>');
     expect(d.open.bodyHtml).not.toMatch(/script|onerror/);
     // Even with the company's second-person setting off, the approver cannot publish (API and database).
     await setting('policy.publish.second_person', 'off');
@@ -316,7 +316,7 @@ describe('HLP-14 Write policies with AI', () => {
   });
 
   it('a second AI draft of the same policy becomes its next version, with a change summary', async () => {
-    const r = (await w('manager', 'post', '/drafts').send({ ...ANSWERS, earned: 18 }).expect(201)).body;
+    const r = (await w('manager', 'post', '/drafts').send({ ...ANSWERS, earned: 16 }).expect(201)).body;
     const v = await view(r.id);
     expect(v.openFindings).toBe(0);
     expect(v.target).toMatchObject({ policyId: ids.pol, number: 2 });
@@ -328,7 +328,7 @@ describe('HLP-14 Write policies with AI', () => {
     await desk('manager', 'post', `/policies/${ids.pol}/publish`).send({ version: d.open.version, counselSeen: true }).expect(201);
     // While a version is being written, a new draft cannot be approved into the same policy.
     await desk('manager', 'put', `/policies/${ids.pol}/draft`).send({ bodyHtml: '<p>Manual change.</p>', changeSummary: 'Manual.' }).expect(200);
-    const third = (await w('manager', 'post', '/drafts').send({ ...ANSWERS, earned: 18 }).expect(201)).body;
+    const third = (await w('manager', 'post', '/drafts').send({ ...ANSWERS, earned: 16 }).expect(201)).body;
     const t = await view(third.id);
     expect((await w('manager', 'post', `/drafts/${third.id}/approve`).send({ version: t.version }).expect(409)).body.code).toBe('POLICY_VERSION_OPEN');
   });
@@ -415,7 +415,10 @@ describe('HLP-14 Write policies with AI', () => {
     expect(by('f-IN-TS-casual')).toMatchObject({ status: 'open', fix: { key: 'casual', value: 12 } });
     expect(by('f-IN-DL-earned')).toMatchObject({ status: 'open', fix: { key: 'earned', value: 15 } });
     expect(by('f-IN-DL-casual-sick')).toMatchObject({ status: 'resolved' });
-    expect(v.clauses.filter((c) => c.source === 'law' && c.ref?.startsWith('IN.SE')).every((c) => c.ref!.endsWith('(verify)'))).toBe(true);
+    // Leave job step 2: Telangana was read in the statute (checked), Maharashtra and Delhi are still being confirmed.
+    const se = v.clauses.filter((c) => c.source === 'law' && c.ref?.startsWith('IN.SE')).map((c) => c.ref);
+    expect(se.filter((x) => x!.includes('IN-TS') || x!.includes(' TS ')).every((x) => !x!.endsWith('(verify)'))).toBe(true);
+    expect(se.filter((x) => !(x!.includes('IN-TS') || x!.includes(' TS '))).every((x) => x!.endsWith('(verify)'))).toBe(true);
   });
 
   it('a new industry needs no deploy; with its own leave table it is checked and carries no counsel note; an inactive or unknown one is refused', async () => {
@@ -425,7 +428,7 @@ describe('HLP-14 Write policies with AI', () => {
       await tx.$executeRaw`INSERT INTO policy_industries (code, label, law_statutes, sort) VALUES (${IND}, ${`Mines ${run}`}, ARRAY[${STATUTE}]::varchar[], 5)`;
     });
     expect((await w('manager', 'get').expect(200)).body.options.industries[0]).toEqual({ value: IND, label: `Mines ${run}` });
-    const r = (await w('manager', 'post', '/drafts').send({ ...ANSWERS, mode: 'starter', industry: IND, earned: 18 }).expect(201)).body;
+    const r = (await w('manager', 'post', '/drafts').send({ ...ANSWERS, mode: 'starter', industry: IND, earned: 16 }).expect(201)).body;
     let v = await view(r.id);
     expect(v.findings.find((f) => f.id === `f-ind-${STATUTE}-IN-earned`)).toMatchObject({ status: 'open', fix: { key: 'earned', value: 21 } });
     expect((v as unknown as { counselNote: string | null }).counselNote).toBeNull();
@@ -461,8 +464,8 @@ describe('HLP-14 Write policies with AI', () => {
       const line = v.clauses.find((c) => c.id === 'law-ind-IN.FACTORIES.LEAVE-IN')!;
       expect(line).toMatchObject({ source: 'law', ref: 'IN.FACTORIES.LEAVE IN 2020-v1 (verify)', title: `${label} rules` });
       expect(line.text).toBe(`The ${label.toLowerCase()} rules give at least 30 days of unused earned leave to carry forward. Where this policy gives more, the policy applies.`);
-      // Karnataka's own carry forward (30) is open too; raising it to 30 clears both.
-      await w('manager', 'put', `/drafts/${r.id}`).send({ version: v.version, carry: 30, earned: 18 }).expect(200);
+      // The states' own carry forward (Meghalaya 30, Tamil Nadu 45) is open too; raising it to 45 clears all.
+      await w('manager', 'put', `/drafts/${r.id}`).send({ version: v.version, carry: 45, earned: 16 }).expect(200);
       v = await view(r.id);
       expect(v.openFindings).toBe(0);
     }
@@ -565,11 +568,17 @@ describe('HLP-14 Write policies with AI', () => {
       expect((await at('2025-06-30', true)).rules).toEqual(['IN.FACTORIES.LEAVE IN 1948-v1']);
       expect((await at('2025-11-20', true)).rules).toEqual(['IN.FACTORIES.LEAVE IN 1948-v1']);
       expect((await at('2025-11-21', true)).rules).toEqual(['IN.FACTORIES.LEAVE IN 2020-v1']);
-      expect((await at('2026-06-30', true)).carry).toEqual({ earned: 30 });
+      expect((await at('2025-12-31', true)).carry).toEqual({ earned: 30 });
       expect(await at('1940-12-31', true)).toMatchObject({ carry: {}, rules: [] });
-      expect(await at('2026-06-30', false)).toMatchObject({ carry: {}, rules: [] });
+      expect(await at('2025-12-31', false)).toMatchObject({ carry: {}, rules: [] });
+      // From 2026 Gujarat has its own table (leave job step 2): its carry-forward minimum of 63 beats the factory's 30.
+      expect(await at('2026-06-30', true)).toMatchObject({ carry: { earned: 63 }, rules: ['IN.SE IN-GJ 2026-v1', 'IN.FACTORIES.LEAVE IN 2020-v1'], minWorkers: 20, lastCheckedOn: '2026-12-14' });
+      // The Gujarat Act applies from 20 workers: a place with fewer gets no state minimum (the factory one still applies).
+      const small = await inA((tx) => statutoryOn(tx, 'IN-GJ', '2026-06-30', true, ids.factory));
+      expect(small).toMatchObject({ belowThreshold: true, carry: { earned: 30 }, rules: ['IN.FACTORIES.LEAVE IN 2020-v1'] });
+      expect(await inA((tx) => statutoryOn(tx, 'IN-KA', '2026-06-30', false, ids.factory))).toMatchObject({ belowThreshold: false, minWorkers: null, carry: { earned: 45 }, floors: [{ kinds: ['sick'], days: 12 }] });
       // A state table and the factory table together: the higher carry forward wins, both named.
-      const tn = await inA((tx) => statutoryOn(tx, 'IN-TN', '2026-06-30', true));
+      const tn = await inA((tx) => statutoryOn(tx, 'IN-TN', '2025-12-31', true));
       expect(tn.carry.earned).toBe(30);
       expect(tn.rules).toEqual([expect.stringMatching(/^IN\.SE IN-TN /), 'IN.FACTORIES.LEAVE IN 2020-v1']);
     });

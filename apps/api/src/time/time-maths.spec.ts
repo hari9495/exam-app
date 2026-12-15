@@ -336,3 +336,37 @@ describe('answer 2477: clocking in again and office Wi-Fi', () => {
     expect(checkInVerdict({ fences: office, pin: null, ip: null, mode: 'restricted' }).accepted).toBe(false);
   });
 });
+
+// Answers 3253, 3255, 3256 (14 Dec 2026).
+describe('leave answers 3253 / 3255 / 3256', () => {
+  const sum = (xs: { days: number }[]) => Math.round(xs.reduce((s, x) => s + x.days, 0) * 100) / 100;
+  const sandwich: CountRules = { sandwich: 'sandwich', sandwichOn: 'both', sandwichHalfDays: false };
+  // Fri 13 Nov to Mon 16 Nov 2026: 2 leave days with a weekend between.
+  it('3253: the sandwich rule applies only above the threshold; at or below it the weekend is free', () => {
+    expect(count('2026-11-13', '2026-11-16', sandwich).total).toBe(4);
+    expect(count('2026-11-13', '2026-11-16', { ...sandwich, sandwichAboveDays: 2 }).total).toBe(2);
+    expect(count('2026-11-12', '2026-11-16', { ...sandwich, sandwichAboveDays: 2 }).total).toBe(5);
+  });
+
+  it('3255: quarterly and half-yearly credits come in 4 and 2 steps that add up to the year', () => {
+    const q = accrualsDue({ annualDays: 12, frequency: 'quarterly', proRata: true, rounding: 0.5 }, { yearStart: '2026-01-01', joinedOn: '2020-01-01', upTo: '2026-12-31' });
+    expect(q.map((d) => [d.periodKey, d.days])).toEqual([['accrual:2026-01', 3], ['accrual:2026-04', 3], ['accrual:2026-07', 3], ['accrual:2026-10', 3]]);
+    const h = accrualsDue({ annualDays: 15, frequency: 'half_yearly', proRata: true, rounding: 0.5 }, { yearStart: '2026-04-01', joinedOn: '2020-01-01', upTo: '2027-03-31' });
+    expect(h.map((d) => d.periodKey)).toEqual(['accrual:2026-04', 'accrual:2026-10']);
+    expect(sum(h)).toBe(15);
+    // Not yet due: only the steps up to today.
+    expect(accrualsDue({ annualDays: 12, frequency: 'quarterly', proRata: true, rounding: 0.5 }, { yearStart: '2026-01-01', joinedOn: '2020-01-01', upTo: '2026-05-01' })).toHaveLength(2);
+  });
+
+  it('3256: after the cut-off day the joining month earns nothing; on or before it, the whole month; off keeps day by day', () => {
+    const line = { annualDays: 12, frequency: 'monthly' as const, proRata: true, rounding: 0.5 };
+    const base = { yearStart: '2026-01-01', upTo: '2026-12-31' };
+    expect(accrualsDue(line, { ...base, joinedOn: '2026-07-16', joinerCutoffDay: 15 })[0].periodKey).toBe('accrual:2026-08');
+    const early = accrualsDue(line, { ...base, joinedOn: '2026-07-10', joinerCutoffDay: 15 });
+    expect([early[0].periodKey, early[0].days]).toEqual(['accrual:2026-07', 1]);
+    expect(accrualsDue(line, { ...base, joinedOn: '2026-07-16', joinerCutoffDay: null })[0].days).toBe(0.5);
+    // A quarter: joined 20 May after the 15th, so June only of Apr-Jun counts.
+    const q = accrualsDue({ ...line, frequency: 'quarterly' }, { ...base, joinedOn: '2026-05-20', joinerCutoffDay: 15 });
+    expect([q[0].periodKey, q[0].days]).toEqual(['accrual:2026-04', 1]);
+  });
+});

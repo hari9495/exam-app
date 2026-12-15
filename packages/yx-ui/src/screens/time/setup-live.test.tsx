@@ -509,6 +509,26 @@ describe('answer 2755: service bands on a policy line', () => {
   });
 });
 
+describe('answer 3255: quarterly and half-yearly credit on a policy line', () => {
+  it('a line credited every quarter saves with that frequency; monthly stays the starter', async () => {
+    const live = policies({ data: { ...TIME_SETUP, policies: [] } });
+    wrap(<LeavePoliciesScreen live={live} />);
+    await userEvent.click(screen.getAllByRole('button', { name: 'New policy' })[0]);
+    const drawer = screen.getByRole('dialog');
+    await userEvent.type(within(drawer).getByLabelText(/^Policy name/), 'Maharashtra shops');
+    await userEvent.click(within(drawer).getAllByRole('button', { name: 'Edit' })[0]);
+    const days = within(drawer).getByLabelText(/Earned leave: days a year/);
+    await userEvent.clear(days);
+    await userEvent.type(days, '12');
+    const credited = within(drawer).getByRole('radiogroup', { name: 'Earned leave credited' });
+    expect(within(credited).getByRole('radio', { name: 'Every month' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(credited).getByRole('radio', { name: 'Every half year' })).toBeInTheDocument();
+    await userEvent.click(within(credited).getByRole('radio', { name: 'Every quarter' }));
+    await userEvent.click(within(drawer).getByRole('button', { name: /^Save from/ }));
+    await waitFor(() => expect(live.onAddVersion).toHaveBeenCalledWith('pol-new', expect.objectContaining({ lines: [expect.objectContaining({ leaveTypeId: 'el', frequency: 'quarterly' })] })));
+  });
+});
+
 // Founder answer 141: the location editor says where Factories Act coverage comes from.
 describe('TIM-31 Locations: Factories Act coverage (answer 141)', () => {
   const withFa = (factoriesAct: NonNullable<(typeof base.data.locations)[number]['factoriesAct']>) => ({ ...base.data, locations: base.data.locations.map((l, i) => (i === 0 ? { ...l, factoriesAct } : l)) });

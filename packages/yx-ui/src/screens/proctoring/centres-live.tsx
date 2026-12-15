@@ -8,7 +8,7 @@ import { Download, Plus } from 'lucide-react';
 import { Badge } from '../../components/display';
 import { Button, ButtonGroup } from '../../components/button';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
-import { Card, FillBody, FillPage, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { Card, FillBody, FillPage, PageHeader, Tabs, TabsList, TabsTrigger } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
 import { Drawer } from '../../components/drawer';
 import { FormField } from '../../components/field';
@@ -165,11 +165,11 @@ export function LiveTestCentresScreen({ live }: { live: LiveTestCentres }) {
         />
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList aria-label="Test centres">
-            <TabsTrigger value="board">Check-in board</TabsTrigger>
-            <TabsTrigger value="centres">{`Centres (${live.centres.length})`}</TabsTrigger>
+            <TabsTrigger value="board" aria-controls="yx-centres-body">Check-in board</TabsTrigger>
+            <TabsTrigger value="centres" aria-controls="yx-centres-body">{`Centres (${live.centres.length})`}</TabsTrigger>
           </TabsList>
         </Tabs>
-        <FillBody label={tab === 'board' ? 'Check-in board' : 'Centres'}>
+        <FillBody id="yx-centres-body" label={tab === 'board' ? 'Check-in board' : 'Centres'}>
           {error && <InlineAlert tone="danger">{error}</InlineAlert>}
           {live.state === 'loading' ? (
             <Skeleton />

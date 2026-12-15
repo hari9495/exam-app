@@ -241,7 +241,7 @@ describe('Drive capacity plan page (part 6)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Save plan' }));
     await waitFor(() => expect(api).toHaveBeenCalledWith('/asmt/drives/g1/capacity', { method: 'PUT', body: JSON.stringify({ expected: 3600, perWave: 1200, gapMinutes: 90, firstWaveAt: '2030-12-20T09:00:00+05:30' }) }, 'tok'));
     await userEvent.click(screen.getByRole('button', { name: 'Create sessions from waves' }));
-    expect(await screen.findByText('3 sessions created')).toBeTruthy();
+    expect((await screen.findAllByText('3 sessions created')).length).toBeGreaterThan(0);
   });
 
   it("negative: another company's drive (404) is not found; acting for someone has no Save", async () => {

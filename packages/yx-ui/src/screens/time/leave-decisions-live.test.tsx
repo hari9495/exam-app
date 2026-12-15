@@ -210,4 +210,12 @@ describe('Minimums set by law: registered factories', () => {
     render(<ToastProvider><LeavePoliciesScreen live={policiesWith(TIME_SETUP.statutory)} /></ToastProvider>);
     expect(screen.queryByText(/Registered factories/)).toBeNull();
   });
+  // Leave job step 2: every state is named, with its worker threshold and the date we last checked it.
+  it('names the state, its worker threshold and the last-checked date; a state with no fixed days says so', () => {
+    const gj = { statute: 'IN.SE', jurisdiction: 'IN-GJ', version: '2026-v1', validFrom: '2026-01-01', values: { floors: [{ kinds: ['casual'], days: 7 }], carry: { earned: 63 }, minWorkers: 20 }, source: 'Gujarat Act', verify: true, lastCheckedOn: '2026-12-14' };
+    const br = { statute: 'IN.SE', jurisdiction: 'IN-BR', version: '2026-v1', validFrom: '2026-01-01', values: { floors: [], carry: {} }, source: 'none', verify: true, lastCheckedOn: null };
+    render(<ToastProvider><LeavePoliciesScreen live={policiesWith([gj, br])} /></ToastProvider>);
+    expect(screen.getByText(/Gujarat \(from 20 workers at a place\): .*7 days a year; earned leave carries forward up to at least 63 days\. Last checked 14 Dec 2026\./)).toBeInTheDocument();
+    expect(screen.getByText(/Bihar: no fixed days in the law\. Being confirmed/)).toBeInTheDocument();
+  });
 });

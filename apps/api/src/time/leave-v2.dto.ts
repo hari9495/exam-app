@@ -132,8 +132,8 @@ export class FeedDecideDto {
 }
 
 export class ReportQueryDto {
-  @IsIn(['balances', 'taken', 'ledger', 'lop', 'negative', 'liability'])
-  report!: 'balances' | 'taken' | 'ledger' | 'lop' | 'negative' | 'liability';
+  @IsIn(['balances', 'taken', 'ledger', 'lop', 'negative', 'liability', 'bradford'])
+  report!: 'balances' | 'taken' | 'ledger' | 'lop' | 'negative' | 'liability' | 'bradford';
 
   @IsOptional()
   @IsUUID()

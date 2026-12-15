@@ -477,3 +477,33 @@ describe('3013: me vs my team on the phone My leave', () => {
     expect(screen.queryByLabelText('Leave taken this year')).not.toBeInTheDocument();
   });
 });
+
+// Answer 3299 (b) / (c): a quarter day or hours of one day, only when the type allows it.
+describe('My leave: quarter days and hours (answer 3299)', () => {
+  const PART: LeavePlan = { ...PLAN, type: { ...PLAN.type, rules: { ...PLAN.type.rules, quarterDays: true, inHours: true, hoursPerDay: 8 } } };
+  it('a quarter of the day and 3 hours are sent with the one-day request', async () => {
+    const live = home({ startApplying: true, onPreview: vi.fn(async () => PART) });
+    render(<LeaveHomeScreen live={live} />);
+    const sheet = screen.getByRole('dialog', { name: 'Apply leave' });
+    await typeDate(within(sheet).getByLabelText(/^From/), '20 Oct 2026');
+    await typeDate(within(sheet).getByLabelText(/^To/), '20 Oct 2026');
+    await ue.click(await within(sheet).findByRole('combobox', { name: 'Part of the day' }));
+    await ue.click(await screen.findByRole('option', { name: 'A quarter of the day' }));
+    await waitFor(() => expect(live.onPreview).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-10-20', to: '2026-10-20', dayPortion: 0.25 })));
+    await ue.type(within(sheet).getByLabelText(/^Hours/), '3');
+    await waitFor(() => expect(live.onPreview).toHaveBeenCalledWith(expect.objectContaining({ hours: 3 })));
+    expect(live.onPreview).not.toHaveBeenCalledWith(expect.objectContaining({ hours: 3, dayPortion: 0.25 }));
+  });
+
+  it('a type without them offers no quarter day and no hours (negative)', async () => {
+    const live = home({ startApplying: true });
+    render(<LeaveHomeScreen live={live} />);
+    const sheet = screen.getByRole('dialog', { name: 'Apply leave' });
+    await typeDate(within(sheet).getByLabelText(/^From/), '20 Oct 2026');
+    await typeDate(within(sheet).getByLabelText(/^To/), '20 Oct 2026');
+    await ue.click(await within(sheet).findByRole('combobox', { name: 'Part of the day' }));
+    expect(await screen.findByRole('option', { name: 'First half only' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'A quarter of the day' })).toBeNull();
+    expect(within(sheet).queryByLabelText(/^Hours/)).toBeNull();
+  });
+});

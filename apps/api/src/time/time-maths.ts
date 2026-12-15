@@ -49,12 +49,15 @@ export interface CountRules {
   sandwich: 'none' | 'sandwich' | 'always';
   sandwichOn: 'weekly_offs' | 'holidays' | 'both';
   sandwichHalfDays: boolean;
+  /** Answer 3253: the sandwich rule applies only to a request of more than this many leave days (null: always). */
+  sandwichAboveDays?: number | null;
 }
 
 export interface CountedDay {
   on: string;
   part: Half;
-  portion: 0 | 0.5 | 1;
+  /** 0, 0.5 or 1; answer 3299: 0.25, 0.75 or a share of a day in hours for one-day requests. */
+  portion: number;
   countedAs: 'leave' | 'sandwich' | 'holiday' | 'weekly_off';
 }
 
@@ -92,7 +95,8 @@ export function countLeaveDays(i: CountInput): { days: CountedDay[]; total: numb
   const applies = (d: CountedDay) =>
     d.portion === 0 && ((d.countedAs === 'weekly_off' && i.rules.sandwichOn !== 'holidays') || (d.countedAs === 'holiday' && i.rules.sandwichOn !== 'weekly_offs'));
   const bound = (d: CountedDay | undefined) => Boolean(d && d.portion > 0 && (i.rules.sandwichHalfDays || d.portion === 1));
-  if (i.rules.sandwich !== 'none') {
+  const leaveDays = days.reduce((s, d) => s + d.portion, 0);
+  if (i.rules.sandwich !== 'none' && !(i.rules.sandwichAboveDays && leaveDays <= i.rules.sandwichAboveDays)) {
     for (let k = 0; k < days.length; k++) {
       if (!applies(days[k])) continue;
       let ok = i.rules.sandwich === 'always';
@@ -125,9 +129,13 @@ export function roundTo(x: number, unit: number): number {
   return Math.round(Math.floor(x / u + 0.5 + 1e-9) * u * 100) / 100;
 }
 
+/** Answer 3255: quarterly and half-yearly credits (Maharashtra credits casual leave quarterly). */
+export type Frequency = 'yearly' | 'monthly' | 'quarterly' | 'half_yearly';
+const STEP_MONTHS: Record<Exclude<Frequency, 'yearly'>, number> = { monthly: 1, quarterly: 3, half_yearly: 6 };
+
 export interface AccrualLine {
   annualDays: number;
-  frequency: 'yearly' | 'monthly';
+  frequency: Frequency;
   proRata: boolean;
   rounding: number;
   /** Answer 2755: service bands (years from joining, ascending); a band changes the yearly days and the ceiling only. */
@@ -197,7 +205,7 @@ export function ceilingLapses(dues: readonly AccrualDue[], balance: number, ceil
   return out;
 }
 
-export function accrualsDue(line: AccrualLine, o: { yearStart: string; joinedOn: string; exitedOn?: string | null; upTo: string; /** TIM-25: long absences that earn no leave (monthly credits only). */ notEarning?: readonly { from: string; to: string }[]; /** TIM-29: a short year ends early (a leave-year change); its yearly credit is for its months only. */ yearEnd?: string }): AccrualDue[] {
+export function accrualsDue(line: AccrualLine, o: { yearStart: string; joinedOn: string; exitedOn?: string | null; upTo: string; /** TIM-25: long absences that earn no leave (monthly credits only). */ notEarning?: readonly { from: string; to: string }[]; /** TIM-29: a short year ends early (a leave-year change); its yearly credit is for its months only. */ yearEnd?: string; /** Answer 3256: a joiner after this day of the month gets no credit for that month (null: day by day). */ joinerCutoffDay?: number | null }): AccrualDue[] {
   if (line.annualDays <= 0 && !line.bands?.some((b) => b.annualDays > 0)) return [];
   const start = day(o.yearStart);
   const yearEnd = o.yearEnd ?? start.plus({ years: 1 }).minus({ days: 1 }).toISODate()!;
@@ -217,6 +225,14 @@ export function accrualsDue(line: AccrualLine, o: { yearStart: string; joinedOn:
     // Days of a long absence that earns no leave come off the month's share.
     const away = (o.notEarning ?? []).reduce((n, x) => { const p = x.from < a ? a : x.from; const q = x.to > b ? b : x.to; return q < p ? n : n + daysBetween(p, q) + 1; }, 0);
     const kept = daysBetween(a, b) + 1 - away;
+    // Answer 3256: whole months from the joining month (or the next one, after the cut-off day) instead of days.
+    if (o.joinerCutoffDay && line.proRata && !away && line.frequency !== 'yearly' && o.joinedOn > from && o.joinedOn <= to) {
+      const j = day(o.joinedOn);
+      const first = j.day > o.joinerCutoffDay ? j.plus({ months: 1 }).startOf('month') : j.startOf('month');
+      const months = (day(to).year - first.year) * 12 + day(to).month - first.month + 1;
+      const all = (day(to).year - day(from).year) * 12 + day(to).month - day(from).month + 1;
+      return Math.max(0, months) / all;
+    }
     return line.proRata || away ? kept / (daysBetween(from, to) + 1) : 1;
   };
   if (line.frequency === 'yearly') {
@@ -228,15 +244,17 @@ export function accrualsDue(line: AccrualLine, o: { yearStart: string; joinedOn:
   const out: AccrualDue[] = [];
   let exact = 0;
   let given = 0;
-  for (let m = 0; m < 12; m++) {
-    const from = start.plus({ months: m });
-    const to = from.endOf('month').toISODate()!;
+  const step = STEP_MONTHS[line.frequency];
+  const periods = 12 / step;
+  for (let m = 0; m < periods; m++) {
+    const from = start.plus({ months: m * step });
+    const to = from.plus({ months: step }).minus({ days: 1 }).toISODate()!;
     const f = from.toISODate()!;
     const s = share(f, to);
     if (s === 0) continue;
     const on = f < o.joinedOn ? o.joinedOn : f;
-    exact += (annualOn(on) / 12) * s;
-    const final = m === 11 || to >= last;
+    exact += (annualOn(on) / periods) * s;
+    const final = m === periods - 1 || to >= last;
     const target = final ? Math.round(exact * 100) / 100 : roundTo(exact, line.rounding);
     if (on > o.upTo) break;
     const days = Math.round((target - given) * 100) / 100;

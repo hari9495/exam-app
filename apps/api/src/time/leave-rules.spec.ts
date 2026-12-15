@@ -1,5 +1,5 @@
 import { accrualsDue } from './time-maths';
-import { blockWindowProblem, pickPolicy, compOffExpiries, compOffUseBy, encashAmount, encashMax, encashWindowOpen, factoriesElEligible, lastDayAfterLeave, longestRun, optionalLimitAfterMove, probationAllows, toCsv } from './leave-rules';
+import { blockWindowProblem, pickPolicy, compOffExpiries, compOffUseBy, encashAmount, encashMax, encashWindowOpen, factoriesElEligible, earnedLeaveEligible, carryCapWithRefused, lastDayAfterLeave, longestRun, optionalLimitAfterMove, probationAllows, toCsv } from './leave-rules';
 
 describe('leave v2 rules', () => {
   describe('comp-off expiry (oldest first)', () => {
@@ -89,6 +89,25 @@ describe('leave v2 rules', () => {
     });
     it('a joiner this year is not yet eligible', () => {
       expect(factoriesElEligible({ ...y, worked: 0, joinedOn: '2026-02-01' }).ok).toBe(false);
+    });
+  });
+
+  describe('earned-leave law (answer 3233)', () => {
+    const y = { prevYearStart: '2025-01-01', prevYearEnd: '2025-12-31' };
+    it('OSH Code: 180 days worked the year before; 179 is not enough; a joiner this year waits', () => {
+      expect(earnedLeaveEligible('osh', { ...y, worked: 180, joinedOn: '2020-01-01' })).toEqual({ ok: true, needed: 180 });
+      expect(earnedLeaveEligible('osh', { ...y, worked: 179, joinedOn: '2020-01-01' })).toEqual({ ok: false, needed: 180 });
+      expect(earnedLeaveEligible('osh', { ...y, worked: 0, joinedOn: '2026-02-01' }).ok).toBe(false);
+    });
+    it('the old Factories Act rule still needs 240 when HR chooses it', () => {
+      expect(earnedLeaveEligible('factories', { ...y, worked: 200, joinedOn: '2020-01-01' })).toEqual({ ok: false, needed: 240 });
+    });
+    it('OSH: refused earned leave carries over the cap; not under the old rule, not for other kinds, not without a cap', () => {
+      expect(carryCapWithRefused(30, 6, 'osh', 'earned')).toBe(36);
+      expect(carryCapWithRefused(30, 6, 'factories', 'earned')).toBe(30);
+      expect(carryCapWithRefused(30, 6, 'osh', 'casual')).toBe(30);
+      expect(carryCapWithRefused(null, 6, 'osh', 'earned')).toBeNull();
+      expect(carryCapWithRefused(30, -2, 'osh', 'earned')).toBe(30);
     });
   });
 

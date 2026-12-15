@@ -1,4 +1,6 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { resolveClientMeta } from '../auth/sessions.service';
@@ -268,6 +270,16 @@ export class TimeController {
   @RequirePermissions('leave.balance.adjust')
   adjust(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('employeeId', ParseUUIDPipe) employeeId: string, @Body() dto: AdjustDto) {
     return this.leave.adjust(ctx, this.user(req), employeeId, dto);
+  }
+
+  /** Answer 3234: opening balances from a CSV or Excel file; commit=false checks, commit=true adds all rows or none. */
+  @Post('hr/opening-balances')
+  @HttpCode(200)
+  @RequirePermissions('leave.balance.adjust')
+  @Throttle(MODERATE_UPLOAD_THROTTLE)
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 1024 * 1024, files: 1, fields: 2 } }))
+  importOpening(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query('commit') commit: string | undefined, @UploadedFile() file?: Express.Multer.File) {
+    return this.leave.importOpening(ctx, this.user(req), file, commit === 'true');
   }
 
   /** Batch A D10 (answer 2314): the balance grid's correction of one cell: a reason, audited, a ledger adjustment. */

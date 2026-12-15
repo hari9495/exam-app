@@ -46,7 +46,7 @@ export interface TimeSettingsData {
  * `list` (answer 2123): a comma-list setting shown as a table, one row a value (the first column), with the drawn column
  * names; the page saves the rows back as the comma list (timeSettingsListChanges).
  */
-type Place = { section: string; key: string; synonyms?: string[]; list?: { columns: string[]; addLabel: string; helper?: string } };
+type Place = { section: string; key: string; synonyms?: string[]; list?: { columns: string[]; addLabel: string; helper?: string }; /** A warning shown while the setting has this value (answer 3233). */ warn?: Record<string, string> };
 /** Drawn page → the settings on it, in the drawn section they belong to (a section not drawn is added after). */
 export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] }> = {
   '3.2': {
@@ -97,6 +97,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
     links: [],
     settings: [
       { section: 'Late penalty', key: 'attendance.late_mark_penalty', synonyms: ['late coming', 'late marks'] },
+      // Answer 3251: leave first by default, pay only when HR chooses.
+      { section: 'Late penalty', key: 'attendance.late_penalty_takes', synonyms: ['late penalty leave', 'deduct leave'] },
       // Batch C item 16: the Short hours and Breaks reports.
       { section: 'Short hours and breaks', key: 'attendance.short_hours.band1', synonyms: ['short hours', 'negligence', 'under hours'] },
       { section: 'Short hours and breaks', key: 'attendance.short_hours.band2' },
@@ -118,9 +120,23 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
   '3.6': {
     links: ['leave.type_editor', 'leave.year_end_wizard'],
     settings: [
+      // Answer 3233: the earned-leave law; the old Factories Act rule shows a warning.
+      { section: 'Leave law', key: 'leave.earned_law', synonyms: ['osh code', 'factories act', 'earned leave law', '180 days', '240 days'], warn: { factories: 'The Factories Act 1948 was replaced by the OSH Code 2020 on 21 Nov 2025. The 240-day rule may not meet current law: under the OSH Code, 180 days worked earns leave and refused leave carries forward.' } },
       { section: 'Request rules', key: 'leave.notice_days.default', synonyms: ['notice', 'apply ahead'] },
       { section: 'Request rules', key: 'leave.on_behalf.approval' },
       { section: 'Request rules', key: 'leave.send_back' },
+      // Answers 3254 and 3259.
+      { section: 'Request rules', key: 'leave.backdated_days', synonyms: ['backdated', 'past leave', 'apply back'] },
+      { section: 'Request rules', key: 'leave.approve_from_email', synonyms: ['email approval', 'approve by email'] },
+      // Answers 3256 and 3252.
+      { section: 'Crediting and absence', key: 'leave.joiner_cutoff_day', synonyms: ['joiner', 'new joiner', 'pro-rata', 'pro rata'] },
+      { section: 'Crediting and absence', key: 'leave.absent_to_leave', synonyms: ['absent', 'loss of pay', 'lop', 'auto deduct'] },
+      { section: 'Crediting and absence', key: 'leave.deduct_order', synonyms: ['deduct order'] },
+      // Answer 3299 (a): off by default; a report and a warning, never a penalty.
+      { section: 'Absence score', key: 'leave.bradford', synonyms: ['bradford', 'absence score', 'absenteeism'] },
+      { section: 'Absence score', key: 'leave.bradford.warn_at', synonyms: ['bradford'] },
+      // Answer 3311 (2).
+      { section: 'Absence score', key: 'leave.bradford.period_days', synonyms: ['bradford', 'absence period'] },
       // Tier 3 item 88: the team's average beside one's own on My attendance and My leave.
       { section: 'What people see', key: 'leave.team_compare', synonyms: ['team average', 'me vs team', 'compare'] },
       { section: 'Year end', key: 'leave.encashment.window', synonyms: ['encashment', 'cash in'] },
@@ -586,6 +602,7 @@ export function timeSettingsPage(design: SettingsPageDef, data: TimeSettingsData
       ...(d.dated ? { helper: 'A change applies from today. Earlier days keep the value they had.' } : {}),
     };
     const labels = Object.fromEntries(d.values.map((o) => [o, d.labels?.[o] ?? pretty(p.key, o)]));
+    if (p.warn?.[value]) Object.assign(base, { warning: p.warn[value], starter: false });
     // S-7 (answer 1484): the values of its own below the company, and where one may be set, on this page.
     const conv = (v: string): SettingValue => (isToggle(d) ? v === truthy(d) : d.multi ? (v ? v.split(',') : []) : v);
     const own = data.byScope?.[p.key];

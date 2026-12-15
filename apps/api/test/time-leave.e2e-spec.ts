@@ -160,8 +160,9 @@ describe('Time and leave batch 1', () => {
       expect((await api('adminB', 'get', '/time/setup').expect(200)).body.types).toEqual([]);
 
       ids.policy = (await api('hrAdmin', 'post', '/time/setup/policies').send({ name: 'Karnataka staff' }).expect(201)).body.id;
-      // Below the Karnataka floor (EL 18, CL 12, SL 12): accepted, and the floor is applied when crediting (P07).
-      await api('hrAdmin', 'post', `/time/setup/policies/${ids.policy}/versions`).send({ validFrom: '2026-01-01', lines: [{ leaveTypeId: ids.EL, annualDays: 12, frequency: 'monthly', proRata: true, rounding: 0.5, carryForwardMax: 10 }, { leaveTypeId: ids.CL, annualDays: 6, frequency: 'yearly', proRata: false, rounding: 0.5, carryForwardMax: 0 }, { leaveTypeId: ids.SL, annualDays: 12, frequency: 'yearly', proRata: false, rounding: 0.5, carryForwardMax: 0 }] }).expect(201);
+      // Below the Karnataka floor (sick 12 a year; the KSCE Act gives no casual leave, checked 14 Dec 2026): accepted, and
+      // the floor is applied when crediting (P07).
+      await api('hrAdmin', 'post', `/time/setup/policies/${ids.policy}/versions`).send({ validFrom: '2026-01-01', lines: [{ leaveTypeId: ids.EL, annualDays: 12, frequency: 'monthly', proRata: true, rounding: 0.5, carryForwardMax: 10 }, { leaveTypeId: ids.CL, annualDays: 6, frequency: 'yearly', proRata: false, rounding: 0.5, carryForwardMax: 0 }, { leaveTypeId: ids.SL, annualDays: 6, frequency: 'yearly', proRata: false, rounding: 0.5, carryForwardMax: 0 }] }).expect(201);
       await api('hrAdmin', 'post', `/time/setup/policies/${ids.policy}/versions`).send({ validFrom: '2026-02-01', lines: [{ leaveTypeId: randomUUID(), annualDays: 1, frequency: 'monthly', proRata: true, rounding: 0.5, carryForwardMax: null }] }).expect(400);
       await api('hrAdmin', 'post', `/time/setup/policies/${ids.policy}/assign`).send({ scopeType: 'legal_entity', scopeId: ids.entityA, validFrom: '2026-01-01' }).expect(201);
       await api('hrAdmin', 'post', `/time/setup/policies/${ids.policy}/assign`).send({ scopeType: 'legal_entity', scopeId: ids.entityB, validFrom: '2026-01-01' }).expect(404);
@@ -174,15 +175,19 @@ describe('Time and leave batch 1', () => {
       // The same rule for the last month (set-up only adds future rows; the test needs past days evaluated alike).
       await inA((tx) => tx.locationAttendanceRule.create({ data: { organizationId: org.A.id, locationId: ids.locA, validFrom: new Date(`${d(-30)}T00:00:00Z`), shiftStart: 570, shiftEnd: 1110, weeklyOffs: [{ weekday: offWeekday }] } }));
       const setup = (await api('hrAdmin', 'get', '/time/setup').expect(200)).body;
-      expect(setup.statutory.map((s: { jurisdiction: string }) => s.jurisdiction)).toEqual(expect.arrayContaining(['IN-KA', 'IN-TN']));
+      // Leave job step 2: only the states the company has a location in (Karnataka), with the date the figures were checked.
+      expect(setup.statutory.map((s: { jurisdiction: string }) => s.jurisdiction)).toEqual(['IN-KA']);
+      expect(setup.statutory[0]).toMatchObject({ version: '2026-v1', lastCheckedOn: '2026-12-14', values: { carry: { earned: 45 } } });
     });
 
     it('accruals follow the policy with the state floor, idempotently; HR adjusts with a reason, never their own', async () => {
       const first = await leave.accrue(org.A.id);
       expect(first).toBeGreaterThan(0);
       expect(await leave.accrue(org.A.id)).toBe(0);
-      // Karnataka CL floor 12 a year (the policy said 6), credited once a year in full (proRata off).
-      expect((await balance('emp', 'CL')).balance).toBe(12);
+      // Karnataka sick leave floor 12 a year (the policy said 6), credited once a year in full (proRata off); casual leave
+      // has no Karnataka floor, so it stays the policy's 6.
+      expect((await balance('emp', 'SL')).balance).toBe(12);
+      expect((await balance('emp', 'CL')).balance).toBe(6);
       await api('emp', 'post', `/time/people/${ids.empEmp}/adjust`).send({ leaveTypeId: ids.EL, days: 5, reason: 'Try' }).expect(403);
       await api('hrAdmin', 'post', `/time/people/${ids.empEmp}/adjust`).send({ leaveTypeId: ids.EL, days: 10, reason: '' }).expect(400);
       await api('hrAdmin', 'post', `/time/people/${ids.hrEmp}/adjust`).send({ leaveTypeId: ids.EL, days: 10, reason: 'Opening balance' }).expect(403);
@@ -190,6 +195,53 @@ describe('Time and leave batch 1', () => {
       for (const e of ['empEmp', 'mgrEmp', 'peerEmp']) await api('hrAdmin', 'post', `/time/people/${ids[e]}/adjust`).send({ leaveTypeId: ids.EL, days: 10, reason: 'Opening balance' }).expect(201);
       const audit = await inA((tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'leave.balance.adjusted' } }));
       expect(audit).toBe(3);
+    });
+  });
+
+  describe('opening balances from a file (answer 3234)', () => {
+    const upload = (who: Who, body: string, commit: boolean, name = 'opening.csv') =>
+      api(who, 'post', `/time/hr/opening-balances?commit=${commit}`).attach('file', Buffer.from(body), { filename: name, contentType: name.endsWith('.csv') ? 'text/csv' : 'text/plain' });
+    const codeOf = (employeeId: string) => inA(async (tx) => (await tx.employment.findFirstOrThrow({ where: { employeeId }, select: { employeeCode: true } })).employeeCode);
+
+    it('checks first, then adds every row or none, each audited; a second import of the same rows is refused', async () => {
+      const [peer, other] = [await codeOf(ids.peerEmp), await codeOf(ids.otherEmp)];
+      const file = `employee_code,leave_type,days,reason\n${peer},EL,7.5,From the old HR system\n${other},cl,2,\n`;
+      const before = await inA((tx) => tx.leaveLedgerEntry.count({ where: { organizationId: org.A.id, kind: 'opening' } }));
+      const check = (await upload('hrAdmin', file, false).expect(200)).body;
+      expect(check).toMatchObject({ committed: false, problems: [], rows: [expect.objectContaining({ line: 2, employeeCode: peer, days: 7.5 }), expect.objectContaining({ line: 3, employeeCode: other, days: 2 })] });
+      expect(await inA((tx) => tx.leaveLedgerEntry.count({ where: { organizationId: org.A.id, kind: 'opening' } }))).toBe(before);
+      expect((await upload('hrAdmin', file, true).expect(200)).body).toMatchObject({ committed: true, problems: [] });
+      const added = await inA((tx) => tx.leaveLedgerEntry.findMany({ where: { organizationId: org.A.id, kind: 'opening' }, orderBy: { days: 'desc' } }));
+      expect(added.slice(0, 2).map((e) => [e.employeeId, Number(e.days), e.reason])).toEqual([[ids.peerEmp, 7.5, 'From the old HR system'], [ids.otherEmp, 2, 'Opening balance (import)']]);
+      expect(await inA((tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'leave.balance.opening_imported' } }))).toBe(2);
+      expect(await inA((tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'leave.opening_balances.imported' } }))).toBe(1);
+      const again = (await upload('hrAdmin', file, true).expect(200)).body;
+      expect(again.committed).toBe(false);
+      expect(again.problems.map((p: { problems: string[] }) => p.problems[0])).toEqual(['An opening balance for this person, leave type and date is already in the ledger.', 'An opening balance for this person, leave type and date is already in the ledger.']);
+    });
+
+    it('negative: bad rows are listed and nothing is added; own record, other company, no key and bad files are refused', async () => {
+      const [peer, mine] = [await codeOf(ids.peerEmp), await codeOf(ids.hrEmp)];
+      const file = `employee_code,leave_type,days,as_of\n${peer},XX,1,\n${mine},EL,1,\nNOPE-1,EL,1,\n${peer},EL,abc,2099-01-01\n${peer},LOP,1,\n`;
+      const before = await inA((tx) => tx.leaveLedgerEntry.count({ where: { organizationId: org.A.id } }));
+      const out = (await upload('hrAdmin', file, true).expect(200)).body;
+      expect(out.committed).toBe(false);
+      expect(out.problems.map((p: { line: number; problems: string[] }) => [p.line, p.problems.join(' ')])).toEqual([
+        [2, 'No leave type with the code XX.'],
+        [3, 'You cannot import your own balance. Ask another HR admin.'],
+        [4, 'No employee with the code NOPE-1 in your scope.'],
+        [5, expect.stringMatching(/^Days must be more than 0.*As of cannot be in the future\./)],
+        [6, expect.stringMatching(/has no balance to import\.$/)],
+      ]);
+      expect(await inA((tx) => tx.leaveLedgerEntry.count({ where: { organizationId: org.A.id } }))).toBe(before);
+      // Company B's admin cannot reach A's people (refused, nothing added).
+      await upload('adminB', `employee_code,leave_type,days\n${peer},EL,1\n`, true).expect(403);
+      expect(await inA((tx) => tx.leaveLedgerEntry.count({ where: { organizationId: org.A.id } }))).toBe(before);
+      await upload('emp', `employee_code,leave_type,days\n${peer},EL,1\n`, false).expect(403);
+      expect((await upload('hrAdmin', 'name,days\nx,1\n', false).expect(400)).body.message).toMatch(/Unknown column: name/);
+      await upload('hrAdmin', 'employee_code,leave_type,days\n', false).expect(400);
+      await upload('hrAdmin', 'employee_code,leave_type,days\nA,EL,1\n', false, 'opening.txt').expect(400);
+      await api('hrAdmin', 'post', '/time/hr/opening-balances?commit=false').expect(400);
     });
   });
 
@@ -218,7 +270,11 @@ describe('Time and leave batch 1', () => {
       await new Promise((r) => setTimeout(r, 300));
       const mail = send.mock.calls.map((c) => c[0] as { subject: string; html: string }).find((m) => / asks for Earned leave/.test(m.subject));
       expect(mail?.subject).not.toMatch(/Leave: /);
-      expect(mail?.html).toContain('Review in YukthiX');
+      // Answer 3259 (default on): the email carries a single-use link to decide; opening it decides nothing.
+      expect(mail?.html).toContain('Approve or not approve');
+      const link = /\/yx\/act\/([\w.-]+)/.exec(mail?.html ?? '')?.[1];
+      expect(link).toBeTruthy();
+      expect((await request(server()).get(`/api/v1/workflow/act/${link}`).expect(200)).body).toMatchObject({ state: 'open', title: expect.stringMatching(/Earned leave/) });
       expect(mail?.html).toContain('Sent to');
       expect((await balance('emp', 'EL')).available).toBe(before.available - 2);
       // Overlap is refused, and so is more than the balance.

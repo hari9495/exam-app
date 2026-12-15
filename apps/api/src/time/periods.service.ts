@@ -14,7 +14,7 @@ import { TIME_KEYS, asDate, dateOf, factsOn, holdersOf, monthRange, num, setting
 import { NotificationsService } from '../notifications/notifications.service';
 import { escapeHtml } from '../notifications/notification-email-render';
 import { addDays, daysBetween } from './time-maths';
-import { industrialPay, lateMarkDays, payOfDay, type IndustrialKind, type Legality } from './time-rules';
+import { industrialPay, lateMarkDays, payOfDay, takeFromLeave, type IndustrialKind, type Legality } from './time-rules';
 import { PayPeriodsService } from '../payroll/periods.service';
 import { settingFor } from '../people/probation';
 
@@ -52,6 +52,8 @@ export interface FeedRow {
   heldDays: number;
   /** Late marks over the free number turned into unpaid days (already inside lopDays). */
   lateLopDays: number;
+  /** Answers 3251 / 3252: days of the late penalty and of absence taken from leave instead of pay (not stored). */
+  leaveTakenDays?: number;
 }
 
 interface RegisterFormat {
@@ -259,7 +261,13 @@ export class PeriodsService {
       ? await tx.payPeriod.update({ where: { id: current.id }, data: { stage: 'locked', changedBy: c.userId ?? null, changedAt: new Date(), reason: null, lockedAt: new Date(), lockedBy: c.userId ?? null, version: { increment: 1 } } })
       : await tx.payPeriod.create({ data: { organizationId: org, legalEntityId: entityId, periodStart: asDate(from), periodEnd: asDate(to), stage: 'locked', changedBy: c.userId ?? null, lockedAt: new Date(), lockedBy: c.userId ?? null } });
     await tx.periodLockEvent.create({ data: { organizationId: org, payPeriodId: lock.id, fromStage: current?.stage ?? 'open', toStage: 'locked', byUser: c.userId ?? null, reason: approver ? 'Lock approved by payroll' : null } });
-    const rows = await this.feedRows(tx, c, entityId, month);
+    const rows = await this.feedRows(tx, c, entityId, month, undefined, true);
+    // Answers 3251 / 3252: tell each person whose leave covered late marks or absent days.
+    const covered = rows.filter((r) => r.leaveTakenDays);
+    if (covered.length) {
+      const users = new Map((await tx.employee.findMany({ where: { organizationId: org, id: { in: covered.map((r) => r.employeeId) } }, select: { id: true, userId: true } })).map((e) => [e.id, e.userId]));
+      this.tell(c, covered.map((r) => ({ userIds: [users.get(r.employeeId)].filter((u): u is string => Boolean(u)), entityId: lock.id, link: '/yx/time/leave', subject: `Leave used for ${monthText(month)}`, text: `${r.leaveTakenDays} ${r.leaveTakenDays === 1 ? 'day' : 'days'} of leave covered late marks or absent days in ${monthText(month)} instead of a pay cut. See your leave balance.` })));
+    }
     if (rows.length)
       await tx.payrollFeedRow.createMany({
         data: rows.map((r) => ({ organizationId: org, payPeriodId: lock.id, legalEntityId: entityId, periodStart: asDate(from), employeeId: r.employeeId, mode: r.mode, calendarDays: r.calendarDays, paidDays: r.paidDays, lopDays: r.lopDays, otNormalMinutes: r.otNormalMinutes, otWeeklyOffMinutes: r.otWeeklyOffMinutes, otHolidayMinutes: r.otHolidayMinutes, nightShifts: r.nightShifts, compOffDays: r.compOffDays, timesheetMinutes: r.timesheetMinutes, layoffDays: r.layoffDays, heldDays: r.heldDays, lateLopDays: r.lateLopDays })),
@@ -641,7 +649,7 @@ export class PeriodsService {
   // ------------------------------------------------------------------------------------------ the payroll feed (§B6)
 
   /** Live figures per person for an entity and month (frozen at lock). Approved OT and comp-off only (YX-AT-04). */
-  async feedRows(tx: Tx, c: CompanyContext, entityId: string, month: string, only?: Set<string>): Promise<FeedRow[]> {
+  async feedRows(tx: Tx, c: CompanyContext, entityId: string, month: string, only?: Set<string>, post = false): Promise<FeedRow[]> {
     const org = c.organizationId;
     const { from, to } = monthRange(month);
     const people = (await this.employeesOf(tx, org, entityId, from, to)).filter((p) => !only || only.has(p.id));
@@ -673,6 +681,7 @@ export class PeriodsService {
       const mine = new Map(days.filter((d) => d.employeeId === p.id).map((d) => [dateOf(d.workOn), d]));
       let paid = 0;
       let lop = 0;
+      let absent = 0;
       let nights = 0;
       let unevaluated = 0;
       for (let on = from; on <= to; on = addDays(on, 1)) {
@@ -701,12 +710,18 @@ export class PeriodsService {
         const pay = payOfDay({ status: d.status, leavePart: d.leavePart as 'full' | 'first' | 'second' | null, leavePaid: lp ? lp.paid : null });
         paid += pay.paid;
         lop += pay.lop;
+        if (d.status === 'absent') absent += pay.lop;
         if (d.shiftId && night.has(d.shiftId) && (d.status === 'present' || d.status === 'half_day')) nights++;
       }
       // Late marks over the free number cost unpaid days (company settings; default: no deduction). Never below zero paid.
       const lateLop = lastFacts ? Math.min(paid, lateMarkDays(lateMarks, Number(await settingOn(tx, c, 'attendance.late_marks_free', lastFacts, to)), Number(await settingOn(tx, c, 'attendance.late_mark_penalty', lastFacts, to)))) : 0;
       paid -= lateLop;
       lop += lateLop;
+      // Answers 3251 / 3252: the late penalty (default) and absent days (when HR turns it on) come from leave first.
+      const cover = lastFacts ? await this.leaveCover(tx, c, p.id, lastFacts, month, { late: lateLop, absent }, post) : { late: 0, absent: 0 };
+      paid += cover.late + cover.absent;
+      lop -= cover.late + cover.absent;
+      const lateLopLeft = Math.round((lateLop - cover.late) * 100) / 100;
       const myOt = ot.filter((x) => x.employeeId === p.id);
       const otOf = (cat: string) => myOt.filter((x) => x.category === cat && x.settle === 'pay').reduce((s, x) => s + x.payableMinutes + (x.overrideReason ? x.overCapMinutes : 0), 0);
       let tsMinutes = 0;
@@ -735,8 +750,41 @@ export class PeriodsService {
         unevaluatedDays: unevaluated,
         layoffDays: layoff,
         heldDays: held,
-        lateLopDays: lateLop,
+        lateLopDays: lateLopLeft,
+        leaveTakenDays: cover.late + cover.absent,
       });
+    }
+    return out;
+  }
+
+  /**
+   * Answers 3251 / 3252: how many of the month's late-penalty and absent days leave covers. Once the month is locked the
+   * ledger lines (late-leave:<month>, absent-leave:<month>) are the answer; before, a preview from today's balances.
+   */
+  private async leaveCover(tx: Tx, c: CompanyContext, employeeId: string, f: NonNullable<Awaited<ReturnType<typeof factsOn>>>, month: string, need: { late: number; absent: number }, post: boolean) {
+    const org = c.organizationId;
+    const { to } = monthRange(month);
+    const keys = { late: `late-leave:${month}`, absent: `absent-leave:${month}` } as const;
+    const done = await tx.leaveLedgerEntry.findMany({ where: { organizationId: org, employeeId, periodKey: { in: Object.values(keys) } }, select: { periodKey: true, days: true } });
+    const out = { late: 0, absent: 0 };
+    const types = await tx.leaveType.findMany({ where: { organizationId: org, active: true, kind: { in: ['casual', 'earned'] } }, select: { id: true, kind: true, name: true } });
+    const sums = new Map((await tx.leaveLedgerEntry.groupBy({ by: ['leaveTypeId'], where: { organizationId: org, employeeId, leaveTypeId: { in: types.map((t) => t.id) } }, _sum: { days: true } })).map((g) => [g.leaveTypeId, num(g._sum.days)]));
+    const order = (await settingOn(tx, c, 'leave.deduct_order', f, to)) as 'casual_first' | 'earned_first';
+    for (const which of ['late', 'absent'] as const) {
+      const mine = done.filter((x) => x.periodKey === keys[which]);
+      if (mine.length) {
+        out[which] = -mine.reduce((s, x) => s + num(x.days), 0);
+        continue;
+      }
+      const key = which === 'late' ? 'attendance.late_penalty_takes' : 'leave.absent_to_leave';
+      if (need[which] <= 0 || (await settingOn(tx, c, key, f, to)) !== 'leave_first') continue;
+      const takes = takeFromLeave(need[which], types.map((t) => ({ id: t.id, kind: t.kind, balance: sums.get(t.id) ?? 0 })), order);
+      for (const x of takes) sums.set(x.id, (sums.get(x.id) ?? 0) - x.days);
+      out[which] = takes.reduce((s, x) => s + x.days, 0);
+      if (post && takes.length)
+        await tx.leaveLedgerEntry.createMany({
+          data: takes.map((x) => ({ organizationId: org, employeeId, leaveTypeId: x.id, entryOn: asDate(to), kind: 'adjustment', days: -x.days, periodKey: keys[which], reason: `${which === 'late' ? 'Late-mark penalty' : 'Absent days'} for ${monthText(month)}, taken from ${types.find((t) => t.id === x.id)!.name} instead of pay`, createdBy: c.userId ?? null })),
+        });
     }
     return out;
   }
