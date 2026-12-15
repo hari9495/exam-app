@@ -23,3 +23,16 @@ Founder's demo Zoho login. Nothing sent, approved, paid or emailed.
 
 ## Sign
 - Not started: the demo login has no Sign organisation yet; Sign asks to create one (14-day trial or free plan) first.
+
+## Sign (done after the founder set up the demo Sign trial)
+- Made a one-page test PDF in the page itself ("YX test document - delete me"; no file from the computer), one signer = the founder only,
+  one signature field. Unticked "sign right after sending", so nothing was signed on anyone's behalf. Sent, then recalled
+  (reason "Test only"), then moved to trash. It sits in Sign's trash, status Recalled; trash was not emptied.
+- Seen: recipient roles (needs to sign, in-person signer, signs with witness, manages recipients, approver, receives a copy);
+  send in order; email or SMS delivery; per-signer private note, authentication (none, email OTP, SMS OTP, offline code) and language;
+  brand, days to complete (15), agreement valid until, document type, folder, recipient comments, automatic reminders every N days;
+  fields: signature, initial, stamp, image, company, name, email, sign date, date, text, split text, job title, checkbox, dropdown,
+  radio, checkbox group, payment, attachment, formula, plus "prefill by you"; tracking Mailed, Viewed, Signed.
+- After sending: edit, correct document, extend, send reminder, reminder settings, recall (with reason, makes it void),
+  upload signed document, email, download, edit as new, save as template, change ownership, activity history, legal disclosure, delete.
+- Decision: answer 3325 (recall a sent letter, extend accept-by date, upload paper-signed copy).
