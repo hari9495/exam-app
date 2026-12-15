@@ -527,6 +527,7 @@ function CategoryDrawer({ value, onClose, onSave }: { value: CategoryInput; onCl
       <FormField id="cat-ledger" label="Ledger code" optional helper="The expense account in your books. Without it, journal lines wait in Unmapped.">
         <TextField value={c.ledgerCode ?? ''} onChange={(x) => set({ ledgerCode: x })} maxLength={40} />
       </FormField>
+      <Checkbox checked={Boolean(c.descriptionRequired)} onChange={(x) => set({ descriptionRequired: x })} label="Ask for a description on every bill" />
       <Checkbox checked={c.active} onChange={(x) => set({ active: x })} label="In use" />
     </Drawer>
   );

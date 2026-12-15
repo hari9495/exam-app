@@ -20,6 +20,8 @@ export interface ExpenseCategory {
   taxable: Taxable;
   ledgerCode: string | null;
   active: boolean;
+  /** Answer 3303 (9): every bill in the category needs a description. */
+  descriptionRequired?: boolean;
   version: number;
 }
 

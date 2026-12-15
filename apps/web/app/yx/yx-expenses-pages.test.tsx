@@ -61,6 +61,21 @@ describe('Settings › Expenses', () => {
     expect(screen.queryByRole('button', { name: 'Use the starters' })).toBeNull();
   });
 
+  it('answer 3303 (9): ticking "Ask for a description on every bill" saves it on the category; unticked it saves false', async () => {
+    const MEALS = { id: 'k1', code: 'meals', name: 'Meals', kind: 'spend', receiptAbove: '500', gstEligible: false, itcBlockedReason: null, taxable: 'never', ledgerCode: '6100', active: true, descriptionRequired: false, version: 1 };
+    const sent: Record<string, unknown>[] = [];
+    route({ ...EMPTY, 'GET /expenses/setup-check': { ready: true, problems: [] }, 'GET /expenses/categories': [MEALS], 'GET /rbac/me/permissions': ['expense.policy.manage'], 'GET /expenses/fx-rates': [], 'PUT /expenses/categories/k1': (_p: string, init: RequestInit) => (sent.push(JSON.parse(String(init.body))), MEALS) });
+    wrap(<YxExpenseSetupPage />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Receipts & over-limit' }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save category' }));
+    await waitFor(() => expect(sent[0]).toMatchObject({ code: 'meals', descriptionRequired: false }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: 'Ask for a description on every bill' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save category' }));
+    await waitFor(() => expect(sent[1]).toMatchObject({ code: 'meals', descriptionRequired: true }));
+  });
+
   it('a new company copies the YukthiX starters', async () => {
     const posted: string[] = [];
     route({ ...EMPTY, 'GET /rbac/me/permissions': ['expense.policy.manage'], 'GET /expenses/fx-rates': [], 'POST /expenses/setup/from-starter': (p: string) => (posted.push(p), { categories: 11, tiers: 4, policies: 1, rates: 5 }) });

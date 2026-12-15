@@ -141,6 +141,22 @@ describe('Settings › Expenses', () => {
     expect(onSaveCategory).toHaveBeenCalledWith(expect.objectContaining({ ledgerCode: '6100', version: 1 }));
   });
 
+  it('answer 3303 (9): a category can ask for a description on every bill; left alone it does not', async () => {
+    const onSaveCategory = vi.fn(async () => ({}));
+    render(<ExpenseSetupScreen {...props({ onSaveCategory })} />);
+    await ue.click(screen.getByRole('tab', { name: 'Receipts & over-limit' }));
+    await ue.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    let sheet = screen.getByRole('dialog');
+    expect(within(sheet).getByRole('checkbox', { name: 'Ask for a description on every bill' })).not.toBeChecked();
+    await ue.click(within(sheet).getByRole('button', { name: 'Save category' }));
+    expect(onSaveCategory).toHaveBeenLastCalledWith(expect.not.objectContaining({ descriptionRequired: true }));
+    await ue.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    sheet = screen.getByRole('dialog');
+    await ue.click(within(sheet).getByRole('checkbox', { name: 'Ask for a description on every bill' }));
+    await ue.click(within(sheet).getByRole('button', { name: 'Save category' }));
+    expect(onSaveCategory).toHaveBeenLastCalledWith(expect.objectContaining({ descriptionRequired: true }));
+  });
+
   it('a GSTIN with the wrong shape is caught after Save, before any call', async () => {
     const onAddGst = vi.fn(async () => ({}));
     render(<ExpenseSetupScreen {...props({ onAddGst })} />);

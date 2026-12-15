@@ -10497,6 +10497,8 @@ model ExpenseCategory {
   taxable          String   @default("never") @db.VarChar(12)
   ledgerCode       String?  @map("ledger_code") @db.VarChar(40)
   active           Boolean  @default(true)
+  /// Answer 3303 (9): every bill in this category needs a description.
+  descriptionRequired Boolean @default(false) @map("description_required")
   starterKey       String?  @map("starter_key") @db.VarChar(40)
   version          Int      @default(1)
   createdBy        String?  @map("created_by") @db.Uuid

@@ -42,6 +42,11 @@ export class CategoryDto {
   @IsBoolean()
   active!: boolean;
 
+  /** Answer 3303 (9): every bill in the category needs a description (default off). */
+  @IsOptional()
+  @IsBoolean()
+  descriptionRequired?: boolean;
+
   @IsOptional()
   @IsInt()
   version?: number;

@@ -198,4 +198,28 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
       await setting('expense.claim_window_days', '60').expect(200);
     }
   });
+
+  it('answer 3303 (9): a category that asks for a description blocks a bill without one; with one it goes; other categories are not asked', async () => {
+    const cats = (await api('adminA', 'get', '/categories').expect(200)).body as { id: string; code: string; descriptionRequired: boolean; version: number }[];
+    const meals = cats.find((x) => x.code === 'meals')!;
+    expect(meals.descriptionRequired).toBe(false);
+    const { id, descriptionRequired: _d, ...rest } = meals as typeof meals & Record<string, unknown>;
+    const put = (on: boolean, version: number) => api('adminA', 'put', `/categories/${id}`).send({ ...rest, starterKey: undefined, shownName: undefined, descriptionRequired: on, version }).expect(200);
+    const saved = (await put(true, meals.version)).body as { version: number; descriptionRequired: boolean };
+    expect(saved.descriptionRequired).toBe(true);
+    try {
+      const c = await meal('ravi', 'Lunch');
+      const res = await api('ravi', 'post', `/claims/${c.id}/submit`).send({ version: c.version }).expect(400);
+      expect(res.body.blockers[0].text).toBe('Line 1: your company asks for a description on every Meals bill. Say what it was for.');
+      const withWords = (await api('ravi', 'post', '/claims').send({ title: 'Lunch with words' }).expect(201)).body as Claim;
+      const w = (await api('ravi', 'post', `/claims/${withWords.id}/lines`).send({ categoryCode: 'meals', spentOn: d(-2), merchant: 'Cafe', amount: '300.00', payMode: 'personal', selfDeclared: true, description: 'Team lunch after the audit' }).expect(201)).body as Claim;
+      expect((await send('ravi', w)).status).toBe('submitted');
+      // Another category is not asked.
+      const other = (await api('ravi', 'post', '/claims').send({ title: 'Cab' }).expect(201)).body as Claim;
+      const o = (await api('ravi', 'post', `/claims/${other.id}/lines`).send({ categoryCode: 'local_conveyance', spentOn: d(-2), merchant: 'Cab', amount: '200.00', payMode: 'personal', selfDeclared: true }).expect(201)).body as Claim;
+      expect((await send('ravi', o)).status).toBe('submitted');
+    } finally {
+      await put(false, saved.version);
+    }
+  });
 });

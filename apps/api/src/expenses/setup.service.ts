@@ -46,7 +46,7 @@ export class ExpenseSetupService {
   // ------------------------------------------------------------------------------------------ categories and tiers
 
   private categoryView(c: Prisma.ExpenseCategoryGetPayload<object>) {
-    return { id: c.id, code: c.code, name: c.name, kind: c.kind, receiptAbove: money(c.receiptAbove), gstEligible: c.gstEligible, itcBlockedReason: c.itcBlockedReason, taxable: c.taxable, ledgerCode: c.ledgerCode, active: c.active, starterKey: c.starterKey, version: c.version };
+    return { id: c.id, code: c.code, name: c.name, kind: c.kind, receiptAbove: money(c.receiptAbove), gstEligible: c.gstEligible, itcBlockedReason: c.itcBlockedReason, taxable: c.taxable, ledgerCode: c.ledgerCode, active: c.active, descriptionRequired: c.descriptionRequired, starterKey: c.starterKey, version: c.version };
   }
 
   private tierView(t: Prisma.CityTierGetPayload<object>) {
@@ -67,7 +67,7 @@ export class ExpenseSetupService {
     if (dto.kind !== 'spend' && dto.kind !== 'company_paid_only' && dto.receiptAbove) throw new BadRequestException('Mileage and per diem are worked out, so they take no receipt threshold.');
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
-      const data = { name: dto.name, kind: dto.kind, receiptAbove: dto.receiptAbove ?? null, gstEligible: dto.gstEligible, itcBlockedReason: dto.itcBlockedReason ?? null, taxable: dto.taxable, ledgerCode: dto.ledgerCode || null, active: dto.active };
+      const data = { name: dto.name, kind: dto.kind, receiptAbove: dto.receiptAbove ?? null, gstEligible: dto.gstEligible, itcBlockedReason: dto.itcBlockedReason ?? null, taxable: dto.taxable, ledgerCode: dto.ledgerCode || null, active: dto.active, ...(dto.descriptionRequired !== undefined && { descriptionRequired: dto.descriptionRequired }) };
       let row;
       if (id) {
         const cur = await tx.expenseCategory.findFirst({ where: { organizationId: org, id } });

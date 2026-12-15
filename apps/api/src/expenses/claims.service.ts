@@ -978,6 +978,7 @@ export class ExpenseClaimsService implements OnModuleInit {
         if (near[0].n) flags.push({ kind: 'look_alike_image', detail: `${name}: the receipt photo looks like another bill's receipt.`, lineId: l.id });
       }
       if (l.claimed.lte(0) && l.payMode !== 'company_paid') blockers.push({ lineId: l.id, text: `${name}: enter the amount.` });
+      if (cat.descriptionRequired && !l.description?.trim()) blockers.push({ lineId: l.id, text: `${name}: your company asks for a description on every ${cat.name} bill. Say what it was for.` });
       const p = await this.policyCheck(tx, c, claim, l, cat);
       await tx.expenseLine.update({ where: { id: l.id }, data: { policyResult: p as Prisma.InputJsonValue } });
       if (p.outcome === 'not_allowed') blockers.push({ lineId: l.id, text: `${name}: ${p.reason ?? `${cat.name} is not allowed for you in that city.`}` });
