@@ -263,4 +263,46 @@ describe('Exit: Zoho follow-ups (3308, 3323 (2))', () => {
     await setting('exit.clearance.items', 'Work and files handed over:Manager:0,Accounts closed; devices and data handed back:IT:0,Access card; keys and seat handed back:Admin:0,Advances; loans and expense claims settled:Finance:0,Documents and exit formalities done:HR:0');
     ids.raviCase = caseId;
   });
+
+  it('3308 (3): HR publishes a company exit interview form as version 2; new exits get it with its intro and thank-you; earlier ones keep version 1; answers stay HR-only', async () => {
+    const forms = async () => (await api('hr', 'get', '/lifecycle/exit-interview-forms').expect(200)).body;
+    const start = await forms();
+    expect(start.current.version).toBe(1);
+    expect(start.versions.map((x: { version: number }) => x.version)).toEqual([1]);
+    const form = { sections: [{ id: 'q', fields: [{ key: 'why', type: 'textarea', label: 'Why are you leaving?', required: true }, { key: 'again', type: 'choice', label: 'Would you come back?', options: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] }] }], rules: [] };
+    const body = { form, intro: 'Tell us honestly. Only HR reads this.', thanks: 'Thank you for telling us.', basedOn: 1 };
+    // Negative: no key, no questions, a form the engine refuses, a stale base version.
+    await api('mgr', 'get', '/lifecycle/exit-interview-forms').expect(403);
+    await api('mgr', 'post', '/lifecycle/exit-interview-forms').send(body).expect(403);
+    await api('hr', 'post', '/lifecycle/exit-interview-forms').send({ ...body, form: { sections: [{ id: 'q', fields: [] }], rules: [] } }).expect(400);
+    await api('hr', 'post', '/lifecycle/exit-interview-forms').send({ ...body, form: { sections: 'nope' } }).expect(400);
+    await api('hr', 'post', '/lifecycle/exit-interview-forms').send({ ...body, intro: ' ' }).expect(400);
+    await api('hr', 'post', '/lifecycle/exit-interview-forms').send({ ...body, basedOn: 4 }).expect(409);
+    expect((await api('hr', 'post', '/lifecycle/exit-interview-forms').send(body).expect(201)).body).toEqual({ version: 2 });
+    await api('hr', 'post', '/lifecycle/exit-interview-forms').send(body).expect(409);
+    const after = await forms();
+    expect(after.current).toMatchObject({ version: 2, intro: body.intro, thanks: body.thanks });
+    expect(after.versions.map((x: { version: number; questions: number }) => [x.version, x.questions])).toEqual([[2, 2], [1, 5]]);
+    // Kiran's resignation (waiting since the notices test) is accepted now: version 2.
+    await decide('mgr');
+    const hrTask = await inA((tx) => tx.wfTask.findFirstOrThrow({ where: { status: 'open', assigneeUserId: { in: [users.hr, users.hr2] } }, orderBy: { createdAt: 'desc' } }));
+    await api(hrTask.assigneeUserId === users.hr ? 'hr' : 'hr2', 'post', `/workflow/approvals/tasks/${hrTask.id}/decide`).send({ decision: 'approve' }).expect(200);
+    const mine = (await api('kiran', 'get', '/lifecycle/me/exit-interview').expect(200)).body;
+    expect(mine).toMatchObject({ formVersion: 2, intro: body.intro, thanks: body.thanks, status: 'sent' });
+    expect(mine.form.sections[0].fields.map((f: { key: string }) => f.key)).toEqual(['why', 'again']);
+    // Ravi's interview was sent before: it stays on the starter form.
+    expect((await api('ravi', 'get', '/lifecycle/me/exit-interview').expect(200)).body.formVersion).toBe(1);
+    await api('kiran', 'put', '/lifecycle/me/exit-interview').send({ answers: { again: 'yes' } }).expect(400);
+    await api('kiran', 'put', '/lifecycle/me/exit-interview').send({ answers: { why: 'Starting my own shop.', again: 'yes' } }).expect(200);
+    const kCase = await inA((tx) => tx.exitCase.findFirstOrThrow({ where: { employeeId: emp.kiran }, orderBy: { createdAt: 'desc' } }));
+    const hrView = (await api('hr', 'get', `/lifecycle/exits/${kCase.id}/interview`).expect(200)).body;
+    expect(hrView).toMatchObject({ formVersion: 2, answers: { why: 'Starting my own shop.', again: 'yes' } });
+    await api('mgr', 'get', `/lifecycle/exits/${kCase.id}/interview`).expect(403);
+    // Stored encrypted: the raw column never holds the words.
+    const raw = await tenantPrisma.forTenant(SUPER, async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.lifecycle_confidential', 'on', true)`;
+      return tx.exitInterviewAnswers.findMany({ where: { organizationId: org.A.id } });
+    });
+    expect(raw.every((r) => !r.answersEnc.includes('own shop'))).toBe(true);
+  });
 });

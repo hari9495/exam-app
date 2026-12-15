@@ -1237,7 +1237,7 @@ function MyExitInterview({ live, initial, phone }: { live: Extract<LiveExitInter
     }
   };
   return (
-    <MePageFrame phone={phone} active="My exit" title="Exit interview" description="About 5 minutes. Only HR reads your answers; your manager only learns that you answered.">
+    <MePageFrame phone={phone} active="My exit" title="Exit interview" description={d?.intro || 'About 5 minutes. Only HR reads your answers; your manager only learns that you answered.'}>
       {live.state !== 'ready' || !d ? (
         live.state === 'error' ? (
           <ErrorState title="We couldn't load your exit interview" description="Check your connection and try again." onRetry={live.onRetry} />
@@ -1247,7 +1247,7 @@ function MyExitInterview({ live, initial, phone }: { live: Extract<LiveExitInter
           <ListSkeleton label="Loading your exit interview" />
         )
       ) : d.status !== 'sent' ? (
-        <EmptyState title={d.status === 'submitted' ? 'Your answers are in. Thank you.' : 'You have no exit interview to answer.'} />
+        <EmptyState title={d.status === 'submitted' ? d.thanks || 'Your answers are in. Thank you.' : 'You have no exit interview to answer.'} />
       ) : (
         <>
           {failed && (

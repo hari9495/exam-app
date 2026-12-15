@@ -8755,6 +8755,20 @@ model ExitInterview {
   @@map("exit_interviews")
 }
 
+/// Answer 3308 (3): a company's published exit interview form versions (version 1 is the starter in the code).
+model ExitInterviewForm {
+  organizationId String   @map("organization_id") @db.Uuid
+  version        Int
+  form           Json
+  intro          String   @db.VarChar(1000)
+  thanks         String   @db.VarChar(1000)
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([organizationId, version])
+  @@map("exit_interview_forms")
+}
+
 model ExitInterviewAnswers {
   exitInterviewId String   @id @map("exit_interview_id") @db.Uuid
   organizationId  String   @map("organization_id") @db.Uuid

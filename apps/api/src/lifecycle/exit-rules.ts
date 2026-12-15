@@ -121,8 +121,10 @@ export function parseClearanceItems(value: string): { items: ClearanceListItem[]
   return { items };
 }
 
-/** The starter exit-interview form (setting exit.interview.form). Answers are HR-only (YX-LC-09). */
+/** The starter exit-interview form (version 1; a company publishes its own as versions 2 on, answer 3308 (3)). Answers are HR-only (YX-LC-09). */
 export const EXIT_INTERVIEW_FORM_VERSION = 1;
+export const EXIT_INTERVIEW_INTRO = 'Thank you for your time with us. This short form helps us get better. Only HR reads your answers; your manager never sees them.';
+export const EXIT_INTERVIEW_THANKS = 'Thank you. Your answers are with HR only.';
 export const EXIT_INTERVIEW_FORM: FormDef = {
   sections: [
     {

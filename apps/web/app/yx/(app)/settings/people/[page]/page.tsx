@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useParams } from 'next/navigation';
 import { PEOPLE_SETTINGS, SETTINGS_GROUPS, withApprovalPolicies } from '@yukthix/ui/hiring';
-import { AssetCategoryDrawer, assetSettingsPage, type AssetCategoryRow } from '@yukthix/ui/frame';
+import { AssetCategoryDrawer, assetSettingsPage, type AssetCategoryRow, ExitInterviewFormDrawer, exitInterviewFormPage, EXIT_INTERVIEW_FORM_KEY, type ExitInterviewForms } from '@yukthix/ui/frame';
 import { useLife, useLifeWrite } from '../../../../../../lib/yx-lifecycle';
 import { APPROVAL_POLICIES, useApprovalPolicies } from '../../../../../../lib/yx-approval-policies';
 import { DATA_REQUESTS } from '../../../../../../lib/yx-nav';
@@ -22,6 +22,7 @@ const SCREENS: Record<string, string> = { 'PLT-04': '/yx/approvals' };
 // S-6 (answer 1330): 2.4's drawn link opens the approval policy editor.
 const LINKS: Record<string, string> = { 'approval.policy_editor': APPROVAL_POLICIES, 'privacy.dsar.requests': DATA_REQUESTS };
 const canEdit = (has: (k: string) => boolean) => has('org.settings.manage');
+const EXIT_PAGE = 'exit-and-lifecycle-policies';
 const ASSETS = SETTINGS_GROUPS.flatMap((g) => g.pages).find((p) => p.id === '2.8')!;
 
 export default function YxPeopleSettingsPage() {
@@ -34,6 +35,10 @@ export default function YxPeopleSettingsPage() {
   const cats = useLife<{ canEdit: boolean; rows: AssetCategoryRow[] }>(page === 'assets' ? '/lifecycle/asset-categories' : null);
   const write = useLifeWrite();
   const [open, setOpen] = useState<number | 'new' | null>(null);
+  // Answer 3308 (3): 2.7 lists the exit interview form's versions; company-wide HR (lifecycle.exit.manage) publishes the next.
+  const exitHr = perms.has('lifecycle.exit.manage');
+  const forms = useLife<ExitInterviewForms>(page === EXIT_PAGE && exitHr ? '/lifecycle/exit-interview-forms' : null);
+  const [editingForm, setEditingForm] = useState(false);
   const editCats = Boolean(cats.data?.canEdit);
   const current = typeof open === 'number' ? (cats.data?.rows[open] ?? null) : null;
   const erasure = useQuery<ErasureReport>({ queryKey: ['yx', 'org', 'people-privacy-erasure'], queryFn: () => apiFetch('/people/privacy-erasure', {}, accessToken ?? undefined), enabled: Boolean(accessToken) && page === 'directory-and-privacy' && perms.has('org.settings.manage'), retry: false });
@@ -45,10 +50,20 @@ export default function YxPeopleSettingsPage() {
         links={LINKS}
         screens={SCREENS}
         canEdit={canEdit}
-        decorate={page === 'approvals' && policies.data ? (p) => withApprovalPolicies(p, policies.data!) : page === 'assets' && cats.data ? (p) => assetSettingsPage(p, ASSETS, cats.data!.rows, editCats) : undefined}
+        decorate={page === 'approvals' && policies.data ? (p) => withApprovalPolicies(p, policies.data!) : page === 'assets' && cats.data ? (p) => assetSettingsPage(p, ASSETS, cats.data!.rows, editCats) : page === EXIT_PAGE && forms.data ? (p) => exitInterviewFormPage(p, forms.data!, true) : undefined}
         extra={page === 'directory-and-privacy' && erasure.data ? <ErasureCard report={erasure.data} /> : undefined}
-        listEditors={page === 'assets' && editCats ? { 'asset.categories': setOpen } : undefined}
+        listEditors={page === 'assets' && editCats ? { 'asset.categories': setOpen } : page === EXIT_PAGE && forms.data ? { [EXIT_INTERVIEW_FORM_KEY]: () => setEditingForm(true) } : undefined}
       />
+      {editingForm && forms.data && (
+        <ExitInterviewFormDrawer
+          data={forms.data}
+          onClose={() => setEditingForm(false)}
+          onPublish={async (x) => {
+            await write('POST', '/lifecycle/exit-interview-forms', x);
+            await forms.refetch();
+          }}
+        />
+      )}
       {open !== null && (
         <AssetCategoryDrawer
           key={current?.id ?? 'new'}

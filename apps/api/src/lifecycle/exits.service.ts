@@ -583,7 +583,7 @@ export class ExitsService implements OnModuleInit {
         await tx.exitPayee.createMany({ data: noms.map((n) => ({ organizationId: org, exitCaseId: id, kind: 'nominee', name: n.name, relation: n.relation, sharePercent: n.sharePercent })) });
       }
     }
-    if (k.exitType !== 'death' && k.exitType !== 'absconding') await tx.exitInterview.create({ data: { organizationId: org, exitCaseId: id, formVersion: EXIT_INTERVIEW_FORM_VERSION } });
+    if (k.exitType !== 'death' && k.exitType !== 'absconding') await tx.exitInterview.create({ data: { organizationId: org, exitCaseId: id, formVersion: (await tx.exitInterviewForm.findFirst({ where: { organizationId: org }, orderBy: { version: 'desc' }, select: { version: true } }))?.version ?? EXIT_INTERVIEW_FORM_VERSION } });
     // LIFE-4.05: the first payroll hand-off revision (wages due two working days after the last day).
     await freezeSettlementIn(tx, c, id, 'accepted');
     await audit(tx, c, 'exit.case.accepted', 'exit_case', id, { lwd, journeyId });

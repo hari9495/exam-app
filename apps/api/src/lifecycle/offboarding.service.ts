@@ -5,10 +5,11 @@ import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-struc
 import { todayIst } from '../org-structure/org-validation';
 import { ScopeUser, Viewer, buildViewer, covers, implicitPeriods, tenantWide } from '../access/scope';
 import { NotificationsService } from '../notifications/notifications.service';
-import { checkAnswers } from '../rules-engine/forms';
+import { checkAnswers, parseForm, type FormDef } from '../rules-engine/forms';
+import { RuleError } from '../rules-engine/conditions';
 import { displayName } from '../employee-history/employee-history.service';
 import { ownOf, reachesPerson } from '../documents/person-access';
-import { EXIT_INTERVIEW_FORM, addDaysIso } from './exit-rules';
+import { EXIT_INTERVIEW_FORM, EXIT_INTERVIEW_FORM_VERSION, EXIT_INTERVIEW_INTRO, EXIT_INTERVIEW_THANKS, addDaysIso } from './exit-rules';
 import { ExitsService } from './exits.service';
 import { fnfStateOf, freezeSettlementIn } from './settlement';
 import { settingFor } from '../people/probation';
@@ -352,12 +353,64 @@ export class OffboardingService {
     });
   }
 
+  /** Answer 3308 (3): one version of the company's exit interview form (1, or none published: the starter). */
+  async formIn(tx: Tx, org: string, version?: number): Promise<{ version: number; form: FormDef; intro: string; thanks: string }> {
+    const row = version === EXIT_INTERVIEW_FORM_VERSION ? null : await tx.exitInterviewForm.findFirst({ where: { organizationId: org, ...(version ? { version } : {}) }, orderBy: { version: 'desc' } });
+    return row ? { version: row.version, form: row.form as unknown as FormDef, intro: row.intro, thanks: row.thanks } : { version: EXIT_INTERVIEW_FORM_VERSION, form: EXIT_INTERVIEW_FORM, intro: EXIT_INTERVIEW_INTRO, thanks: EXIT_INTERVIEW_THANKS };
+  }
+
+  /** Answer 3308 (3), HR (lifecycle.exit.manage, company-wide): the current form and every published version. */
+  async interviewForms(ctx: TenantContext, user: ScopeUser) {
+    const v = await this.viewer(user);
+    if (v.actingForOther || !tenantWide(v, 'lifecycle.exit.manage')) throw new ForbiddenException('Company-wide HR edits the exit interview form.');
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const rows = await tx.exitInterviewForm.findMany({ where: { organizationId: c.organizationId }, orderBy: { version: 'desc' } });
+      const names = await this.exits.userNames(tx, c.organizationId, rows.map((r) => r.createdBy));
+      const count = (f: FormDef) => f.sections.reduce((n, s) => n + s.fields.length, 0);
+      return {
+        current: await this.formIn(tx, c.organizationId),
+        versions: [
+          ...rows.map((r) => ({ version: r.version, publishedAt: r.createdAt.toISOString(), by: (r.createdBy && names.get(r.createdBy)) || null, questions: count(r.form as unknown as FormDef) })),
+          { version: EXIT_INTERVIEW_FORM_VERSION, publishedAt: null, by: null, questions: count(EXIT_INTERVIEW_FORM) },
+        ],
+      };
+    });
+  }
+
+  /** Answer 3308 (3): publish the next version. Interviews already sent keep theirs; new ones get this one. */
+  async publishInterviewForm(ctx: TenantContext, user: ScopeUser, dto: { form: unknown; intro: string; thanks: string; basedOn: number }) {
+    const v = await this.viewer(user);
+    if (v.actingForOther || !tenantWide(v, 'lifecycle.exit.manage')) throw new ForbiddenException('Company-wide HR edits the exit interview form.');
+    let form: FormDef;
+    try {
+      form = parseForm(dto.form);
+    } catch (e) {
+      if (e instanceof RuleError) throw new BadRequestException(e.message);
+      throw e;
+    }
+    if (!form.sections.some((s) => s.fields.length)) throw new BadRequestException('Add at least one question.');
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const now = (await this.formIn(tx, org)).version;
+      if (dto.basedOn !== now) throw new ConflictException(`Version ${now} was published meanwhile. Reload the form.`);
+      try {
+        await tx.exitInterviewForm.create({ data: { organizationId: org, version: now + 1, form: form as unknown as Prisma.InputJsonValue, intro: dto.intro.trim(), thanks: dto.thanks.trim(), createdBy: c.userId ?? null } });
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException('Another version was published meanwhile. Reload the form.');
+        throw e;
+      }
+      await audit(tx, c, 'exit.interview.form.published', 'exit_interview_form', String(now + 1), { questions: form.sections.reduce((n, s) => n + s.fields.length, 0) });
+      return { version: now + 1 };
+    });
+  }
+
   async myInterview(ctx: TenantContext, user: ScopeUser) {
     const v = await this.viewer(user);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const k = await this.myCase(tx, c, v);
       const iv = k ? await tx.exitInterview.findFirst({ where: { organizationId: c.organizationId, exitCaseId: k.id } }) : null;
-      return { form: EXIT_INTERVIEW_FORM, status: iv?.status ?? null, lastDay: k ? iso(k.approvedLwd ?? k.standardLwd) : null };
+      const f = await this.formIn(tx, c.organizationId, iv?.formVersion);
+      return { form: f.form, intro: f.intro, thanks: f.thanks, formVersion: f.version, status: iv?.status ?? null, lastDay: k ? iso(k.approvedLwd ?? k.standardLwd) : null };
     });
   }
 
@@ -370,7 +423,7 @@ export class OffboardingService {
       const iv = k ? await tx.exitInterview.findFirst({ where: { organizationId: org, exitCaseId: k.id } }) : null;
       if (!k || !iv) throw new NotFoundException('You have no exit interview.');
       if (iv.status !== 'sent') throw new ConflictException('Your exit interview is already in. Thank you.');
-      const { values, errors } = checkAnswers(EXIT_INTERVIEW_FORM, answers);
+      const { values, errors } = checkAnswers((await this.formIn(tx, org, iv.formVersion)).form, answers);
       if (Object.keys(errors).length) throw new BadRequestException({ statusCode: 400, message: 'Some answers need another look.', fieldErrors: errors });
       const n = await tx.exitInterview.updateMany({ where: { organizationId: org, id: iv.id, status: 'sent' }, data: { status: 'submitted', submittedAt: new Date() } });
       if (!n.count) throw new ConflictException('Your exit interview is already in. Thank you.');
@@ -409,7 +462,7 @@ export class OffboardingService {
       }
       const a = await tx.exitInterviewAnswers.findUnique({ where: { exitInterviewId: iv.id } });
       await audit(tx, c, 'exit.interview.viewed', 'exit_case', exitCaseId, {});
-      return { form: EXIT_INTERVIEW_FORM, status: iv.status, submittedAt: iv.submittedAt?.toISOString() ?? null, answers: a ? (JSON.parse(this.crypto.decrypt(a.answersEnc)) as Record<string, unknown>) : null, hrNotes: a?.hrNotes ?? null };
+      return { form: (await this.formIn(tx, org, iv.formVersion)).form, formVersion: iv.formVersion, status: iv.status, submittedAt: iv.submittedAt?.toISOString() ?? null, answers: a ? (JSON.parse(this.crypto.decrypt(a.answersEnc)) as Record<string, unknown>) : null, hrNotes: a?.hrNotes ?? null };
     });
   }
 

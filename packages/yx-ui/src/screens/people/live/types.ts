@@ -495,6 +495,10 @@ export interface MyResignation {
 }
 export interface InterviewForm {
   form: FormDef;
+  /** Answer 3308 (3): the company's introduction and thank-you text, and the form version. */
+  intro?: string;
+  thanks?: string;
+  formVersion?: number;
   status: 'sent' | 'submitted' | 'skipped' | null;
   lastDay: string | null;
 }

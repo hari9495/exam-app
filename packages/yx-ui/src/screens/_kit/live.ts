@@ -82,6 +82,7 @@ export { AssetLicencesScreen, type LicenceInput, type LicenceRow, type LiveLicen
 // Answer 2715: asset bookings (mine, and IT's list).
 export { AssetBookingsScreen, MyAssetBookingsScreen, type BookingInput, type FreeAssets, type ItBookingRow, type LiveItBookings, type LiveMyBookings, type MyBookingRow, type TakeBackInput } from '../people/asset-bookings';
 // IT assets part 1 (answer 2712): Settings 2.8 Assets, the company's asset categories.
+export { ExitInterviewFormDrawer, exitInterviewFormPage, EXIT_INTERVIEW_FORM_KEY, type ExitInterviewForms, type ExitInterviewFormInput } from '../settings/exit-interview-form-live';
 export { AssetCategoryDrawer, assetSettingsPage, type AssetCategoryInput, type AssetCategoryRow } from '../settings/asset-settings-live';
 // People › Import (PPL-07), Buddies (PPL-41), Succession (PPL-26) and Union register (PPL-39) with live data.
 export { EmployeeImportWizard } from '../people/changes';

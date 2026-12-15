@@ -6,7 +6,7 @@ import { CurrentTenant } from '../auth/current-tenant.decorator';
 import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequireAnyPermission, RequirePermissions } from '../rbac/permissions.decorator';
 import type { ScopeUser } from '../access/scope';
-import { AssetCategoryDto, AssetDto, CompanyExitDto, ManualStepDto, SettledOutsideDto, HrFactsDto, InterviewDto, InterviewNotesDto, IssueAssetDto, NoticeChangeDto, ProbationReviewDto, ReasonDto, ResignDto, ReturnAssetDto, BlockItemDto, SignOffDto, VersionDto, ExitListDto } from './exit-dto';
+import { AssetCategoryDto, AssetDto, CompanyExitDto, ManualStepDto, SettledOutsideDto, HrFactsDto, InterviewDto, InterviewNotesDto, IssueAssetDto, NoticeChangeDto, ProbationReviewDto, ReasonDto, ResignDto, ReturnAssetDto, BlockItemDto, SignOffDto, VersionDto, ExitListDto, InterviewFormDto } from './exit-dto';
 import { ExitsService } from './exits.service';
 import { OffboardingService } from './offboarding.service';
 import { LastDayService } from './last-day.service';
@@ -215,6 +215,19 @@ export class ExitsController {
   @HttpCode(200)
   block(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: BlockItemDto) {
     return this.offboarding.block(ctx, this.user(req), id, dto);
+  }
+
+  /** Answer 3308 (3): the company's exit interview form and its versions; publish the next one (company-wide HR). */
+  @Get('exit-interview-forms')
+  @RequirePermissions('lifecycle.exit.manage')
+  interviewForms(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.offboarding.interviewForms(ctx, this.user(req));
+  }
+
+  @Post('exit-interview-forms')
+  @RequirePermissions('lifecycle.exit.manage')
+  publishInterviewForm(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: InterviewFormDto) {
+    return this.offboarding.publishInterviewForm(ctx, this.user(req), dto);
   }
 
   /** Answer 3308 (4): HR reopens a signed-off item with the reason (audited); checked per leaver by the service. */

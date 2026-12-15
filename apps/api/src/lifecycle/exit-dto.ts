@@ -654,3 +654,23 @@ export class ExitListDto extends EntityFilterDto {
   @Max(2100)
   year?: number;
 }
+
+/** Answer 3308 (3): the next exit interview form version (the form is checked by the shared forms engine). */
+export class InterviewFormDto {
+  @IsObject()
+  form!: Record<string, unknown>;
+
+  @trim()
+  @IsString()
+  @Length(1, 1000)
+  intro!: string;
+
+  @trim()
+  @IsString()
+  @Length(1, 1000)
+  thanks!: string;
+
+  @IsInt()
+  @Min(1)
+  basedOn!: number;
+}
