@@ -2304,9 +2304,9 @@ function SampleAbscondingTimeline({ today, stopped = false, stopOpen = false }: 
 /* ---- PPL-24 dialogs: start a timeline, stop it, record the dispatch proof of a notice (the live dialogs) ---- */
 
 /** HR starts a timeline: the person and the last day they were present (before today). */
-export function StartAbscondingDialog({ people, today, onStart, onClose }: { people: { value: string; label: string }[]; today: Date; onStart: (employeeId: string, lastPresentOn: string) => Promise<void>; onClose: () => void }) {
-  const [who, setWho] = useState<string | null>(null);
-  const [last, setLast] = useState<Date | null>(null);
+export function StartAbscondingDialog({ people, today, onStart, onClose, initial }: { people: { value: string; label: string }[]; today: Date; onStart: (employeeId: string, lastPresentOn: string) => Promise<void>; onClose: () => void; /** Answer 3311 (1): opened from the absent-days alert, with the person and their last day present filled in. */ initial?: { employeeId: string; lastPresentOn: Date } }) {
+  const [who, setWho] = useState<string | null>(initial?.employeeId ?? null);
+  const [last, setLast] = useState<Date | null>(initial?.lastPresentOn ?? null);
   const early = useTooEarly([
     ...(who ? [] : [{ fieldId: 'ab-who', message: 'Choose the person.' }]),
     ...(!last ? [{ fieldId: 'ab-last', message: 'Choose the last day present.' }] : dayKey(last) >= dayKey(today) ? [{ fieldId: 'ab-last', message: 'The last day present must be before today.' }] : []),

@@ -6942,6 +6942,43 @@ model ShiftSwapRequest {
   @@map("shift_swap_requests")
 }
 
+/// Answer 3320 (2): a day a person cannot work, every week (ISO weekday) or one date, in force from valid_from.
+model StaffUnavailability {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  employeeId     String    @map("employee_id") @db.Uuid
+  weekday        Int?      @db.SmallInt
+  onDate         DateTime? @map("on_date") @db.Date
+  validFrom      DateTime  @map("valid_from") @db.Date
+  validTo        DateTime? @map("valid_to") @db.Date
+  note           String?   @db.VarChar(200)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+
+  @@map("staff_unavailability")
+}
+
+/// Answer 3320 (3): a shift given to a colleague (taker) or dropped (no taker), approved like a swap.
+model ShiftGiveaway {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  employeeId      String    @map("employee_id") @db.Uuid
+  takerEmployeeId String?   @map("taker_employee_id") @db.Uuid
+  workOn          DateTime  @map("work_on") @db.Date
+  shiftId         String?   @map("shift_id") @db.Uuid
+  reason          String    @db.VarChar(500)
+  status          String    @default("pending") @db.VarChar(10)
+  wfRequestId     String?   @map("wf_request_id") @db.Uuid
+  raisedBy        String?   @map("raised_by") @db.Uuid
+  decidedAt       DateTime? @map("decided_at") @db.Timestamptz(3)
+  version         Int       @default(1)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("shift_giveaways")
+}
+
 model NightWorkConsent {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String    @map("organization_id") @db.Uuid
@@ -7630,6 +7667,8 @@ model PayrollFeedRow {
   otWeeklyOffMinutes Int       @default(0) @map("ot_weekly_off_minutes")
   otHolidayMinutes   Int       @default(0) @map("ot_holiday_minutes")
   nightShifts        Int       @default(0) @map("night_shifts") @db.SmallInt
+  /// Answer 3299 (f): worked minutes inside the location's late-night window.
+  nightMinutes       Int       @default(0) @map("night_minutes")
   compOffDays        Decimal   @default(0) @map("comp_off_days") @db.Decimal(4, 1)
   timesheetMinutes   Int       @default(0) @map("timesheet_minutes")
   layoffDays         Decimal   @default(0) @map("layoff_days") @db.Decimal(5, 2)

@@ -461,7 +461,39 @@ export class TimesheetService implements OnModuleInit {
   }
 
   /** Submits the week (YX-AT-09): to the project managers of its lines (D4), else the manager; through P03. */
-  async submit(ctx: TenantContext, user: ScopeUser, weekIn: string) {
+  /**
+   * Answer 3301 (3): hourly, for one company with timesheet.auto_submit on: from the reminder time on the due day, each
+   * week of this week still in draft with hours is sent for approval as if the person pressed Submit (the same rules:
+   * a week whose comments are short stays a draft). Returns how many went.
+   */
+  async autoSubmit(org: string, now = new Date()) {
+    const ctx = { organizationId: org, isSuperAdmin: false };
+    const due = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      if ((await settingFor(tx, c, 'timesheet.auto_submit', { legalEntityId: '' })) !== 'on') return [];
+      const cutoff = await settingFor(tx, c, 'timesheet.reminder.cutoff_day', { legalEntityId: '' });
+      const at = await settingFor(tx, c, 'timesheet.reminder.time', { legalEntityId: '' });
+      const today = todayIst(now);
+      const hhmm = new Date(now.getTime() + 330 * 60_000).toISOString().slice(11, 16);
+      const names = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+      if (names[(new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7] !== cutoff || hhmm < at) return [];
+      const sheets = await tx.timesheet.findMany({ where: { organizationId: org, weekStart: asDate(mondayOf(today)), status: 'draft', totalMinutes: { gt: 0 } }, select: { employeeId: true } });
+      const out: { userId: string; week: string }[] = [];
+      for (const s of sheets) {
+        const f = await factsOn(tx, org, s.employeeId, today);
+        if (f?.userId) out.push({ userId: f.userId, week: mondayOf(today) });
+      }
+      return out;
+    });
+    let n = 0;
+    for (const d of due) {
+      // As the person (their own week, their own approver chain); a refusal (short comments, left) keeps the draft.
+      const sent = await this.submit({ ...ctx, userId: d.userId }, {} as ScopeUser, d.week, true).catch(() => null);
+      if (sent) n++;
+    }
+    return n;
+  }
+
+  async submit(ctx: TenantContext, user: ScopeUser, weekIn: string, auto = false) {
     if (user.impersonatorUserId || user.actingSuperAdmin) throw new ForbiddenException('Not available while acting for someone else.');
     const week = mondayOf(weekIn);
     const notices: Notice[] = [];
@@ -488,7 +520,7 @@ export class TimesheetService implements OnModuleInit {
       // Projects P-2 (1406): with Projects on, each line goes to its own approver on PRJ-02, never the whole week.
       if (await LineApprovalsService.on(tx, c)) {
         const approvers = await this.lineApprovals.startLines(tx, c, sheet, f);
-        await audit(tx, c, 'time.timesheet.submitted', 'timesheet', sheet.id, { week, totalMinutes: sheet.totalMinutes, byLines: true });
+        await audit(tx, c, 'time.timesheet.submitted', 'timesheet', sheet.id, { week, totalMinutes: sheet.totalMinutes, byLines: true, ...(auto ? { auto: true } : {}) });
         return { id: sheet.id, status: 'pending', approvers, name: f.name };
       }
       const sub = await this.engine.submit(tx, c, {
@@ -513,7 +545,7 @@ export class TimesheetService implements OnModuleInit {
       });
       notices.push(...sub.notices);
       await tx.timesheet.update({ where: { id: sheet.id }, data: { wfRequestId: sub.id } });
-      await audit(tx, c, 'time.timesheet.submitted', 'timesheet', sheet.id, { week, totalMinutes: sheet.totalMinutes });
+      await audit(tx, c, 'time.timesheet.submitted', 'timesheet', sheet.id, { week, totalMinutes: sheet.totalMinutes, ...(auto ? { auto: true } : {}) });
       return { id: sheet.id, status: (await tx.timesheet.findFirstOrThrow({ where: { id: sheet.id } })).status, approvers: [] as string[], name: f.name };
     });
     await this.engine.send(ctx, notices);

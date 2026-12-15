@@ -30,7 +30,7 @@ import { relativeDue } from './time-logic';
 import { balancesFor, CLAIM, HR_ADMIN, ME, myReports, NEGATIVE_BALANCES, PAYROLL_ADMIN, TEAM, TODAY, type TimeUser } from './time-data';
 import type { ViewState } from './attendance';
 import { ApplyLeavePanel, type LiveLeaveHome } from './leave';
-import type { AttendanceReport, LeaveReport as LiveLeaveReport, LeaveReportKind, LeaveReportQuery, LeaveReportRow, LoadState, MyLeave, MyProject, MyTimesheet, SheetFile, TimesheetActivity, HoursReport, NightRegister, PayrollFeed, Registers, TimesheetLineInput } from './live/types';
+import type { AbsentRuns, AttendanceReport, LeaveReport as LiveLeaveReport, LeaveReportKind, LeaveReportQuery, LeaveReportRow, LoadState, MyLeave, MyProject, MyTimesheet, SheetFile, TimesheetActivity, HoursReport, NightRegister, PayrollFeed, Registers, TimesheetLineInput } from './live/types';
 import { useRun } from '../org/org-kit';
 import { LiveDevicesScreen, RevokeKioskDialog, RevokedKiosksTable, ShowRevoked, type RevokedKiosk, WebApprovalDialog, computerWords, type LiveDevices, type WebApproval } from './devices-live';
 import { TrainingTab, type TrainingRow, type TrainingTabProps } from './training-tab';
@@ -1525,7 +1525,7 @@ export interface LivePayrollFeed extends LiveReportBase {
   entityId: string | null;
   onEntity: (id: string) => void;
 }
-export type LiveReports = LiveRegisters | LivePayrollFeed | LiveAttendanceReport | LiveNightRegister | LiveHoursReport;
+export type LiveReports = LiveRegisters | LivePayrollFeed | LiveAttendanceReport | LiveNightRegister | LiveHoursReport | LiveAbsentRuns;
 
 const STATE_TEXT: Record<string, string> = { 'IN-KA': 'Karnataka', 'IN-TN': 'Tamil Nadu' };
 const MODE_LABEL: Record<string, string> = { punch: 'Check in and out', assumed_present: 'Present unless on leave', timesheet: 'Timesheet' };
@@ -1553,6 +1553,8 @@ function LiveReportsScreen({ live }: { live: LiveRegisters | LivePayrollFeed }) 
     { key: 'otW', header: 'OT weekly off (h)', type: 'number', value: (r) => hoursOf(r.otWeeklyOffMinutes), total: 'sum', optional: true },
     { key: 'otH', header: 'OT holiday (h)', type: 'number', value: (r) => hoursOf(r.otHolidayMinutes), total: 'sum', optional: true },
     { key: 'night', header: 'Night shifts', type: 'number', value: (r) => r.nightShifts, total: 'sum', optional: true },
+    // Answer 3299 (f): late-night hours, where the location tracks them.
+    { key: 'nightH', header: 'Late-night (h)', type: 'number', value: (r) => hoursOf(r.nightMinutes ?? 0), total: 'sum', optional: true },
     { key: 'comp', header: 'Comp-off', type: 'number', value: (r) => r.compOffDays, total: 'sum', optional: true },
     { key: 'ts', header: 'Timesheet (h)', type: 'number', value: (r) => hoursOf(r.timesheetMinutes), total: 'sum', optional: true },
   ];
@@ -1644,19 +1646,28 @@ function LiveReportsScreen({ live }: { live: LiveRegisters | LivePayrollFeed }) 
 export interface LiveAttendanceReport extends LiveReportBase {
   report: 'late' | 'ot';
   data: AttendanceReport | null;
-  onReport: (report: 'late' | 'ot' | 'night' | 'hours') => void;
+  onReport: (report: ReportKind) => void;
 }
 /** Batch C item 16: Short hours and Breaks (a manager's team by person; HR's scope by person too). */
 export interface LiveHoursReport extends LiveReportBase {
   report: 'hours';
   data: HoursReport | null;
-  onReport: (report: 'late' | 'ot' | 'night' | 'hours') => void;
+  onReport: (report: ReportKind) => void;
 }
+/** Answer 3311 (1): absent working days in a row, as of today (the month picker does not apply). */
+export interface LiveAbsentRuns extends LiveReportBase {
+  report: 'absent';
+  data: AbsentRuns | null;
+  onReport: (report: ReportKind) => void;
+  /** HR opens the absconding start form for the person (answer 3335: never started by the system). */
+  onStart?: (row: AbsentRuns['rows'][number]) => void;
+}
+export type ReportKind = 'late' | 'ot' | 'night' | 'hours' | 'absent';
 /** HR only: women who worked a night shift in the month, with their consent on file (OSH Code / Factories Act). */
 export interface LiveNightRegister extends LiveReportBase {
   report: 'night';
   data: NightRegister | null;
-  onReport: (report: 'late' | 'ot' | 'night' | 'hours') => void;
+  onReport: (report: ReportKind) => void;
 }
 type ReportRow = { id: string; label: string; loc: string; late: number; early: number; ot: number; lop: number };
 
@@ -1706,13 +1717,42 @@ export function HoursReportCard({ data, month, state, onRetry, onExport }: { dat
   );
 }
 
-function LiveTimeReportsScreen({ live }: { live: LiveAttendanceReport | LiveNightRegister | LiveHoursReport }) {
+/**
+ * Answer 3311 (1): people absent working days in a row with no leave or fix, longest first. The manager and HR get the
+ * same list as an alert. Answer 3335: HR decides whether to start the absconding process; the system never starts it.
+ */
+export function AbsentRunsCard({ data, state, onRetry, onStart }: { data: AbsentRuns | null; state: ReturnType<typeof liveTable>; onRetry?: () => void; onStart?: (row: AbsentRuns['rows'][number]) => void }) {
+  type Row = AbsentRuns['rows'][number];
+  const cols: TableColumn<Row>[] = [
+    { key: 'name', header: 'Employee', type: 'person', width: 220, value: (x) => x.name, person: (x) => ({ name: x.name, secondary: [x.code, x.dept, x.location].filter(Boolean).join(' · ') }) },
+    { key: 'days', header: 'Working days absent', type: 'number', value: (x) => x.days },
+    { key: 'from', header: 'Absent since', type: 'date', value: (x) => new Date(`${x.from}T00:00:00`), render: (x) => isoDate(x.from) },
+    { key: 'last', header: 'Last day present', type: 'date', value: (x) => new Date(`${x.lastPresentOn}T00:00:00`), render: (x) => isoDate(x.lastPresentOn), optional: true },
+    ...(data?.canStart && onStart ? [{ key: 'act', header: '', value: () => '', render: (x: Row) => <Button size="sm" onClick={() => onStart(x)}>Start absconding</Button> } as TableColumn<Row>] : []),
+  ];
+  return (
+    <Card title={`Absent days in a row · as of ${data ? isoDate(data.today) : 'today'}`}>
+      <div className="yx-tim-stack">
+        {data && !data.alertsOn && (
+          <InlineAlert tone="info" title="The absent-days alert is off">
+            Turn it on in Settings › Time › Attendance to choose after how many days the manager and HR hear. Until then this list stays empty.
+          </InlineAlert>
+        )}
+        <p className="yx-tim-muted">Working days marked absent in a row, with no leave or attendance fix approved or waiting. Weekly offs and holidays are skipped. HR decides whether to start the absconding process; YukthiX never starts it by itself.</p>
+        <DataTable label="Absent days in a row" columns={cols} rows={data?.rows ?? []} getRowId={(x) => x.id} state={state} onRetry={onRetry} empty={<EmptyState compact title="No one is absent days in a row" description="People absent the company's number of working days in a row appear here." />} />
+      </div>
+    </Card>
+  );
+}
+
+function LiveTimeReportsScreen({ live }: { live: LiveAttendanceReport | LiveNightRegister | LiveHoursReport | LiveAbsentRuns }) {
   const { toast } = useToast();
   const [filters, setFilters] = useState<FilterValue[]>([]);
   const night = live.report === 'night';
   const hours = live.report === 'hours' ? live : null;
+  const absent = live.report === 'absent' ? live : null;
   const rep = live.report === 'late' || live.report === 'ot' ? live : null;
-  const mgr = (rep?.data ?? hours?.data)?.scope === 'team';
+  const mgr = (rep?.data ?? hours?.data ?? absent?.data)?.scope === 'team';
   const isOt = live.report === 'ot';
   // HR adds people up by department and site; a manager sees each person.
   const rows: ReportRow[] = !rep?.data
@@ -1762,10 +1802,11 @@ function LiveTimeReportsScreen({ live }: { live: LiveAttendanceReport | LiveNigh
   ];
   const stage = (live.data as { stage?: string | null } | null)?.stage;
   const draft = stage !== 'locked' && stage !== 'filed';
-  const reportName = night ? 'Register of women night-shift workers' : hours ? 'Short hours and breaks' : isOt ? 'Overtime' : 'Late and early';
+  const reportName = night ? 'Register of women night-shift workers' : absent ? 'Absent days in a row' : hours ? 'Short hours and breaks' : isOt ? 'Overtime' : 'Late and early';
   const exportRows = (fmt: 'csv' | 'xlsx') => {
     const file = `${reportName} · ${monthText(live.month)}.csv`;
     if (night) saveCsv(file, [['Worker', 'Code', 'Night shifts', 'Night hours', 'Consent', 'Given', 'Withdrawn'], ...nightRows.map((x) => [x.name, x.code ?? '', x.shifts, hoursOf(x.nightMinutes), x.consent?.reference ?? 'None', x.consent?.givenOn ?? '', x.consent?.withdrawnOn ?? ''])]);
+    else if (absent) saveCsv(`Absent days in a row · ${absent.data?.today ?? ''}.csv`, [['Employee', 'Code', 'Department', 'Location', 'Absent from', 'Absent to', 'Working days', 'Last day present'], ...(absent.data?.rows ?? []).map((x) => [x.name, x.code ?? '', x.dept, x.location, x.from, x.to, x.days, x.lastPresentOn])]);
     else if (hours) saveCsv(file, [['Employee', 'Code', 'Department', 'Location', 'Short band 1', 'Short band 2', 'Short band 3', 'Frequent-break days', 'Breaks', 'Break minutes'], ...(hours.data?.rows ?? []).map((x) => [x.name, x.code ?? '', x.dept, x.location, x.short.b1, x.short.b2, x.short.b3, x.breaksRecorded ? x.frequentBreakDays ?? 0 : 'Not recorded', x.breaksRecorded ? x.breaks ?? 0 : 'Not recorded', x.breaksRecorded ? x.breakMinutes ?? 0 : 'Not recorded'])]);
     else saveCsv(file, [[mgr ? 'Employee' : 'Department', 'Location', 'Late marks', 'Early exits', 'Overtime hours', 'Unpaid days'], ...shown.map((x) => [x.label, x.loc, x.late, x.early, x.ot, x.lop])]);
     toast({ tone: 'success', title: `${file} downloaded.${draft ? ' Draft: the month is not locked yet.' : ''}${fmt === 'xlsx' ? ' Saved as CSV, which Excel opens.' : ''}` });
@@ -1779,13 +1820,15 @@ function LiveTimeReportsScreen({ live }: { live: LiveAttendanceReport | LiveNigh
         facts={<span className="yx-tim-row"><span>{monthText(live.month)}{rep?.data && draft ? ` · up to ${isoDate(rep.data.upTo)}` : ''}</span>{stage ? <Badge tone={draft ? 'warning' : 'neutral'}>{draft ? 'Not locked' : 'Locked'}</Badge> : null}</span>}
         actions={
           <div className="yx-tim-row">
-            <div className="yx-tim-picker"><Select aria-label="Report" value={live.report} onChange={(v) => v && live.onReport(v as 'late' | 'ot' | 'night' | 'hours')} options={[{ value: 'late', label: 'Late and early' }, { value: 'ot', label: 'Overtime' }, { value: 'hours', label: 'Short hours and breaks' }, ...(mgr ? [] : [{ value: 'night', label: 'Register of women night-shift workers' }])]} /></div>
-            <div className="yx-tim-picker"><Select aria-label="Month" value={live.month} onChange={(v) => v && live.onMonth(v)} options={monthOptions(live.month)} /></div>
+            <div className="yx-tim-picker"><Select aria-label="Report" value={live.report} onChange={(v) => v && live.onReport(v as ReportKind)} options={[{ value: 'late', label: 'Late and early' }, { value: 'ot', label: 'Overtime' }, { value: 'hours', label: 'Short hours and breaks' }, { value: 'absent', label: 'Absent days in a row' }, ...(mgr ? [] : [{ value: 'night', label: 'Register of women night-shift workers' }])]} /></div>
+            {!absent && <div className="yx-tim-picker"><Select aria-label="Month" value={live.month} onChange={(v) => v && live.onMonth(v)} options={monthOptions(live.month)} /></div>}
           </div>
         }
       />
       {live.state === 'no-access' ? (
         <LiveGate state="no-access" what={night ? 'the night-shift register' : 'attendance reports'} />
+      ) : absent ? (
+        <AbsentRunsCard data={absent.data} state={tableState} onRetry={live.onRetry} onStart={absent.onStart} />
       ) : hours ? (
         <HoursReportCard data={hours.data} month={live.month} state={tableState} onRetry={live.onRetry} onExport={() => exportRows('csv')} />
       ) : night ? (

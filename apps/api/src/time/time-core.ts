@@ -324,8 +324,14 @@ const scopeContext = (c: CompanyContext, f: Facts): ScopeContext => ({
   legal_entity: f.legalEntityId,
 });
 
+/** Answer 3301 (2): the employee codes in a comma or line list, upper-cased. */
+export const namedCodes = (list: string) => new Set(list.split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter(Boolean));
+
 /** A registered setting for the employee on a date (YX-ORG-18: most specific scope, dated keys as of that date). */
 export async function settingOn(tx: Tx, c: CompanyContext, key: string, f: Facts, on: string): Promise<string> {
+  // Answer 3301 (2): people HR names by employee code are paid as present whatever their group's attendance mode
+  // (here, so every reader of the mode agrees).
+  if (key === 'attendance.mode' && f.code && namedCodes(await settingOn(tx, c, 'attendance.assumed_present_people', f, on)).has(f.code.toUpperCase())) return 'assumed_present';
   const def = SETTINGS[key];
   const rows = await tx.setting.findMany({ where: { organizationId: c.organizationId, key } });
   return String(resolveSetting(def, rows.map((r) => ({ id: r.id, scopeType: r.scopeType, scopeId: r.scopeId, value: r.value, validFrom: r.validFrom ? iso(r.validFrom) : null })), scopeContext(c, f), on).value);

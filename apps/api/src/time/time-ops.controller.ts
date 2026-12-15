@@ -11,13 +11,14 @@ import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequireAnyPermission, RequirePermissions } from '../rbac/permissions.decorator';
 import { MODERATE_UPLOAD_THROTTLE, STRICT_AUTH_THROTTLE } from '../rate-limit-tiers';
 import type { ScopeUser } from '../access/scope';
-import { ActiveDto, OptionalYearQueryDto, ConsentDto, EligibilityOverrideDto, MonthQueryDto, NightConfirmDto, NightOptInDto, OtClaimDto, OtPlanDto, OtRuleDto, OverrideDto, PatternAssignDto, PatternDto, PeriodDto, RegisterQueryDto, RosterBulkDto, RosterCellsDto, RosterCopyDto, SafeguardDto, ShiftDetailsDto, ShiftDto, ShiftTimesDto, SwapDto, TimesheetDto, UnlockDto, WeekQueryDto, WithdrawConsentDto, YearQueryDto, MonthEntityQueryDto, YearEntityQueryDto, NotSentQueryDto } from './dto';
+import { ActiveDto, OptionalYearQueryDto, ConsentDto, EligibilityOverrideDto, MonthQueryDto, NightConfirmDto, NightOptInDto, OtClaimDto, OtPlanDto, OtRuleDto, OverrideDto, PatternAssignDto, PatternDto, PeriodDto, RegisterQueryDto, RosterBulkDto, RosterCellsDto, RosterCopyDto, SafeguardDto, ShiftDetailsDto, ShiftDto, ShiftTimesDto, SwapDto, AvailabilityDto, GiveawayDto, TimesheetDto, UnlockDto, WeekQueryDto, WithdrawConsentDto, YearQueryDto, MonthEntityQueryDto, YearEntityQueryDto, NotSentQueryDto } from './dto';
 import { LeaveService } from './leave.service';
 import { RosterPublishDto } from './roster-ops.dto';
 import { NightWorkService } from './night-work.service';
 import { OvertimeService } from './overtime.service';
 import { PeriodsService } from './periods.service';
 import { RosterService } from './roster.service';
+import { AvailabilityService } from './availability.service';
 import { TimesheetService } from './timesheet.service';
 import { TimesheetFilesService } from './timesheet-files.service';
 import { TimeInsightsService } from './insights.service';
@@ -44,6 +45,7 @@ const sendFile = (res: Response, out: { file: Buffer; name: string; contentType:
 export class TimeOpsController {
   constructor(
     private readonly roster: RosterService,
+    private readonly availability: AvailabilityService,
     private readonly overtime: OvertimeService,
     private readonly timesheets: TimesheetService,
     private readonly sheetFiles: TimesheetFilesService,
@@ -231,6 +233,32 @@ export class TimeOpsController {
   @HttpCode(200)
   withdrawSwap(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.roster.withdrawSwap(ctx, this.user(req), id);
+  }
+
+  // Answer 3320 (2): the days I cannot work.
+  @Post('me/availability')
+  @Throttle(MODERATE_UPLOAD_THROTTLE)
+  addAvailability(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: AvailabilityDto) {
+    return this.availability.add(ctx, this.user(req), dto);
+  }
+
+  @Post('me/availability/:id/end')
+  @HttpCode(200)
+  endAvailability(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.availability.end(ctx, this.user(req), id);
+  }
+
+  // Answer 3320 (3): give a shift to a teammate, or drop it.
+  @Post('me/giveaways')
+  @Throttle(MODERATE_UPLOAD_THROTTLE)
+  giveaway(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: GiveawayDto) {
+    return this.roster.requestGiveaway(ctx, this.user(req), dto);
+  }
+
+  @Post('me/giveaways/:id/withdraw')
+  @HttpCode(200)
+  withdrawGiveaway(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.roster.withdrawGiveaway(ctx, this.user(req), id);
   }
 
   @Get('me/overtime')

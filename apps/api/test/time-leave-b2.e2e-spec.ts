@@ -323,6 +323,20 @@ describe('Time and leave batch 2', () => {
       expect(await inA((tx) => tx.leaveLedgerEntry.count({ where: { organizationId: org.A.id, employeeId: ids.empEmp, kind: 'comp_off' } }))).toBe(0);
       expect((await api('hrAdmin', 'get', `/time/payroll-feed?legalEntityId=${ids.entityA}&month=${today.slice(0, 7)}`).expect(200)).body.rows.find((r: { employeeId: string }) => r.employeeId === ids.empEmp).otNormalMinutes).toBe(60);
     });
+
+    it('answer 3299 (f): late-night hours reach the pay feed only where the location tracks them', async () => {
+      const feedRow = async () => (await api('hrAdmin', 'get', `/time/payroll-feed?legalEntityId=${ids.entityA}&month=${today.slice(0, 7)}`).expect(200)).body.rows.find((r: { employeeId: string }) => r.employeeId === ids.empEmp);
+      await work('emp', today, 1230, 1350); // 20:30 to 22:30 India time
+      // Negative: off by default, so no late-night minutes; a bad window and the wrong role are refused.
+      expect((await feedRow()).nightMinutes).toBe(0);
+      await api('adminA', 'put', '/org/settings').send({ key: 'attendance.night_hours', scopeType: 'location', scopeId: ids.locA, value: '20-04' }).expect(400);
+      await api('emp', 'put', '/org/settings').send({ key: 'attendance.night_hours', scopeType: 'location', scopeId: ids.locA, value: '21-06' }).expect(403);
+      // Positive: 9 pm to 6 am at the location counts 21:00-22:30.
+      await api('adminA', 'put', '/org/settings').send({ key: 'attendance.night_hours', scopeType: 'location', scopeId: ids.locA, value: '21-06' }).expect(200);
+      expect((await feedRow()).nightMinutes).toBeGreaterThanOrEqual(90);
+      await api('adminA', 'put', '/org/settings').send({ key: 'attendance.night_hours', scopeType: 'location', scopeId: ids.locA, value: 'off' }).expect(200);
+      expect((await feedRow()).nightMinutes).toBe(0);
+    });
   });
 
   describe('timesheets (§B7)', () => {

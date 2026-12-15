@@ -7,6 +7,7 @@ import { AttendanceService } from './attendance.service';
 import { LeaveService } from './leave.service';
 import { LeaveV2Service } from './leave-v2.service';
 import { TimesheetService } from './timesheet.service';
+import { AttendanceAlertsService } from './attendance-alerts.service';
 
 const QUEUE = 'time-jobs';
 
@@ -27,6 +28,7 @@ export class TimeJobs implements OnModuleInit, OnModuleDestroy {
     private readonly attendance: AttendanceService,
     private readonly leaveV2: LeaveV2Service,
     private readonly timesheets: TimesheetService,
+    private readonly alerts: AttendanceAlertsService,
   ) {
     this.queue = logBullErrors(new Queue(QUEUE, bullOpts(connection)), QUEUE);
   }
@@ -35,6 +37,8 @@ export class TimeJobs implements OnModuleInit, OnModuleDestroy {
     this.worker = logBullErrors(new Worker(QUEUE, (job) => this.handle(job.name, job.data as Record<string, string>), bullOpts(this.connection)), QUEUE);
     await this.queue.upsertJobScheduler('time-accrue', { every: 6 * 3_600_000 }, { name: 'accrue', data: {} });
     await this.queue.upsertJobScheduler('time-evaluate', { every: 3_600_000 }, { name: 'evaluate', data: {} });
+    // Answers 3301 (1), 3320 (1) and (4): punch reminders and the automatic clock-out.
+    await this.queue.upsertJobScheduler('time-punch-watch', { every: 5 * 60_000 }, { name: 'punch-watch', data: {} });
   }
 
   async onModuleDestroy() {
@@ -60,7 +64,8 @@ export class TimeJobs implements OnModuleInit, OnModuleDestroy {
       try {
         // Comp-off expiry and the holiday-on-a-weekly-off credit run with the accruals (all idempotent by period key).
         // TIM-39: block-leave access pauses start and end with the hourly day run.
-        n += name === 'accrue' ? (await this.leave.refreshTypeCopies(org)) + (await this.leave.accrue(org)) + (await this.leaveV2.expireCompOff(org)) + (await this.leaveV2.creditHolidayOnWeeklyOff(org)) + (await this.leaveV2.creditRosteredCompOff(org)) : (await this.attendance.evaluateCompany(org)) + (await this.leaveV2.applyAccessPauses(org)) + (await this.timesheets.cutoffReminders(org));
+        if (name === 'punch-watch') n += await this.alerts.punchWatch(org);
+        else n += name === 'accrue' ? (await this.leave.refreshTypeCopies(org)) + (await this.leave.accrue(org)) + (await this.leaveV2.expireCompOff(org)) + (await this.leaveV2.creditHolidayOnWeeklyOff(org)) + (await this.leaveV2.creditRosteredCompOff(org)) : (await this.attendance.evaluateCompany(org)) + (await this.leaveV2.applyAccessPauses(org)) + (await this.timesheets.cutoffReminders(org)) + (await this.timesheets.autoSubmit(org)) + (await this.alerts.absenceAlerts(org));
       } catch (e) {
         this.logger.warn(`${name} ${org}: ${(e as Error).message}`);
       }

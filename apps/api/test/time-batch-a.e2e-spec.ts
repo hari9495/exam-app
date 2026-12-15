@@ -586,6 +586,16 @@ describe('Time batch A', () => {
       expect((await card()).place).toBe('remote');
       await setRule('adminA', 'first_punch').expect(200);
       expect((await card()).place).toBe('remote');
+      // Answer 3299 (e): the last punch; office hours reaching N (no closed office span yet, so remote); most hours (a tie is office).
+      await setRule('adminA', 'last_punch').expect(200);
+      expect((await card()).place).toBe('office');
+      await setRule('adminA', 'office_hours').expect(200);
+      await api('adminA', 'put', '/org/settings').send({ key: 'attendance.day_place_office_hours', value: '2', scopeType: 'tenant' }).expect(200);
+      expect((await card()).place).toBe('remote');
+      await api('adminA', 'put', '/org/settings').send({ key: 'attendance.day_place_office_hours', value: '7', scopeType: 'tenant' }).expect(400);
+      await setRule('adminA', 'most_hours').expect(200);
+      expect((await card()).place).toBe('office');
+      await setRule('adminA', 'first_punch').expect(200);
       // My month's list rows carry the day's place too.
       const mine = (await api('emp', 'get', `/time/me/attendance?month=${on.slice(0, 7)}`).expect(200)).body;
       expect(mine.days.find((x: { on: string }) => x.on === on)?.place).toBe('remote');

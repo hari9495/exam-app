@@ -53,6 +53,12 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
     links: ['checkin.geofence', 'checkin.devices'],
     settings: [
       { section: 'Check-in methods', key: 'attendance.check_in_opens_minutes', synonyms: ['early check-in'] },
+      // Answers 3301 (1) / 3320 (1): a reminder this long after the shift starts with no check-in, or ends with no check-out (in-app and push, once a shift).
+      { section: 'Check-in methods', key: 'attendance.punch_reminder_minutes', synonyms: ['punch reminder', 'missed punch', 'forgot to check in'] },
+      // Answers 3301 (1) / 3320 (1): the manager hears this much later if the person still has not punched.
+      { section: 'Check-in methods', key: 'attendance.punch_reminder_manager_minutes', synonyms: ['manager alert'] },
+      // Answer 3320 (4): no check-out this many hours after the shift ends clocks the person out at the shift end, flagged to the manager (never overtime by itself).
+      { section: 'Check-in methods', key: 'attendance.auto_clock_out_hours', synonyms: ['auto clock-out', 'forgot to check out'] },
       { section: 'Device binding', key: 'attendance.phone_binding', synonyms: ['device binding', 'buddy punching'] },
       { section: 'Shared kiosk', key: 'kiosk.methods' },
       { section: 'Shared kiosk', key: 'kiosk.training_opens_minutes' },
@@ -72,8 +78,16 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Working-hour limits', key: 'attendance.min_rest_hours', synonyms: ['rest between shifts'] },
       { section: 'Overtime policy', key: 'attendance.overtime.pre_approval', synonyms: ['ot'] },
       { section: 'Overtime policy', key: 'standby.call_out_minimum_hours', synonyms: ['on call', 'standby'] },
+      // Answer 3299 (f).
+      { section: 'Overtime policy', key: 'attendance.night_hours', synonyms: ['night', 'late-night', 'night allowance'] },
       { section: 'Patterns and roster', key: 'roster.change_notice_hours' },
       { section: 'Patterns and roster', key: 'roster.open_shift_rule' },
+      // Answer 3320 (2): staff availability; people change the days they cannot work at least this many days ahead (off: not used).
+      { section: 'Patterns and roster', key: 'roster.availability_notice_days', synonyms: ['availability', 'unavailable', 'cannot work'] },
+      // Answer 3320 (3): people may give a shift to a teammate (who agrees) or drop it, the manager approving like a swap.
+      { section: 'Patterns and roster', key: 'roster.giveaway', synonyms: ['give away', 'drop shift', 'shift pool'] },
+      // Answer 3320 (3): a shift is dropped (with no teammate taking it) at least this many hours before it starts.
+      { section: 'Patterns and roster', key: 'roster.giveaway_notice_hours', synonyms: ['drop notice'] },
       // S-7 (answer 1321): from Company rules.
       { section: 'Flexi and split shifts', key: 'attendance.shift_types.flexi', synonyms: ['flexi'] },
       { section: 'Flexi and split shifts', key: 'attendance.shift_types.split', synonyms: ['split shift'] },
@@ -87,6 +101,10 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
     links: [],
     settings: [
       { section: 'Attendance', key: 'attendance.mode', synonyms: ['attendance mode'] },
+      // Answer 3301 (2).
+      { section: 'Attendance', key: 'attendance.assumed_present_people', synonyms: ['assumed present', 'named people', 'no punch'], list: { columns: ['Employee code'], addLabel: 'Add person', helper: 'These people are paid as present without punches, whatever the attendance mode of their group. HR enters their unpaid days.' } },
+      // Answer 3311 (1) / 3335: absent this many working days in a row (no leave or fix) alerts the manager and HR, who may start the absconding process; the system never starts it.
+      { section: 'Attendance', key: 'attendance.absence_alert_days', synonyms: ['absent in a row', 'consecutive absence', 'absconding alert'] },
       { section: 'Attendance', key: 'attendance.missing_punch_effect', synonyms: ['missing punch'] },
       { section: 'Attendance', key: 'attendance.factories_act', synonyms: ['factories act'] },
       { section: 'Attendance', key: 'attendance.rollcall_hours', synonyms: ['roll-call', 'fire', 'evacuation', 'on site'] },
@@ -109,6 +127,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'WFH and on-duty', key: 'attendance.wfh_monthly_limit', synonyms: ['work from home'] },
       { section: 'WFH and on-duty', key: 'attendance.wfh_same_day' },
       { section: 'WFH and on-duty', key: 'attendance.day_place_rule', synonyms: ['office or remote', 'hybrid', 'remote'] },
+      // Answer 3299 (e).
+      { section: 'WFH and on-duty', key: 'attendance.day_place_office_hours', synonyms: ['office hours', 'office or remote'] },
       { section: 'WFH and on-duty', key: 'attendance.presence' },
       { section: 'WFH and on-duty', key: 'attendance.on_duty.ahead_days', synonyms: ['od'] },
       { section: 'WFH and on-duty', key: 'attendance.on_duty.back_days' },

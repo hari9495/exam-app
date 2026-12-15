@@ -630,11 +630,14 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // P01 §4.6 / D1 (M02): attendance mode and the missing-punch effect, both dated.
   'attendance.mode': {
     label: 'Attendance mode',
-    scopes: ['tenant', 'legal_entity', 'location', 'department', 'employment_type'],
+    // Answer 3301 (2): a grade may differ too; named people are attendance.assumed_present_people.
+    scopes: ['tenant', 'legal_entity', 'location', 'department', 'employment_type', 'grade'],
     dated: true,
     values: ['punch', 'assumed_present', 'timesheet'],
     default: 'punch',
   },
+  // Answer 3301 (2): named people paid as present (no punches needed) whatever their group's mode, by employee code.
+  'attendance.assumed_present_people': { label: 'People always paid as present (employee codes)', scopes: ['tenant', 'legal_entity'], dated: false, values: [], text: { maxLength: 2000 }, default: '' },
   // M02 L1: the leave year starts in this month (1 = calendar year, 4 = financial year), per company or legal entity.
   // Answer 3233: the earned-leave law. OSH Code 2020 s.32 (180 days worked, refused leave carries over uncapped) by
   // default; the old Factories Act 1948 s.79 (240 days) only when HR chooses it, with a warning on the settings page.
@@ -724,10 +727,22 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // day; the request goes to their manager as usual, and if it is not approved those punches no longer count.
   // Batch A A9 (answer 2312): each punch is office, remote or unknown; a day with both counts as office (default), remote,
   // or whichever came first.
-  'attendance.day_place_rule': { label: 'A day with both office and remote punches counts as', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['office_wins', 'remote_wins', 'first_punch'], default: 'office_wins' },
+  'attendance.day_place_rule': { label: 'A day with both office and remote punches counts as', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['office_wins', 'remote_wins', 'first_punch', 'last_punch', 'most_hours', 'office_hours'], labels: { office_wins: 'Office (any office punch)', remote_wins: 'Remote (any remote punch)', first_punch: 'Where the first punch was', last_punch: 'Where the last punch was', most_hours: 'Where most hours were worked', office_hours: 'Office once its hours reach the number below' }, default: 'office_wins' },
+  // Answer 3299 (e): with the rule "office hours reach", a mixed day is office when its office hours reach this many.
+  'attendance.day_place_office_hours': { label: 'With "office hours reach", a mixed day is office from (hours)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['2', '3', '4', '5', '6'], default: '4' },
+  // Answer 3299 (f): late-night hours tracked separately for pay, per location (off: not tracked).
+  'attendance.night_hours': { label: 'Late-night hours tracked for pay', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', '21-06', '22-06', '22-05', '23-06'], labels: { off: 'Not tracked', '21-06': '9 pm to 6 am', '22-06': '10 pm to 6 am', '22-05': '10 pm to 5 am', '23-06': '11 pm to 6 am' }, default: 'off' },
   'attendance.wfh_same_day': { label: 'Clock in as work from home on the day (sent for approval)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on' },
   // Extra · My attendance today, ShiftNotStarted: check-in opens this long before the shift starts (any: no limit).
   'attendance.check_in_opens_minutes': { label: 'Check-in opens before the shift starts (minutes)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['any', '15', '30', '60', '90', '120', '180'], default: 'any' },
+  // Answers 3301 (1) / 3320 (1): a reminder this long after the shift starts with no check-in, or ends with no check-out (in-app and push, once a shift).
+  'attendance.punch_reminder_minutes': { label: 'Remind people who have not checked in or out (minutes after the shift starts or ends)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', '10', '15', '30', '60'], labels: { off: 'Off', '10': '10 minutes', '15': '15 minutes', '30': '30 minutes', '60': '1 hour' }, default: 'off' },
+  // Answers 3301 (1) / 3320 (1): the manager hears this much later if the person still has not punched.
+  'attendance.punch_reminder_manager_minutes': { label: 'Then tell the manager after a further (minutes)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['15', '30', '60', '120'], default: '30' },
+  // Answer 3320 (4): no check-out this many hours after the shift ends clocks the person out at the shift end, flagged to the manager (never overtime by itself).
+  'attendance.auto_clock_out_hours': { label: 'Clock people out automatically if they have not, hours after the shift ends', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', '2', '4', '6', '8'], labels: { off: 'Off', '2': '2 hours', '4': '4 hours', '6': '6 hours', '8': '8 hours' }, default: 'off' },
+  // Answer 3311 (1) / 3335: absent this many working days in a row (no leave or fix) alerts the manager and HR, who may start the absconding process; the system never starts it.
+  'attendance.absence_alert_days': { label: 'Tell the manager and HR when someone is absent this many working days in a row', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', '2', '3', '5', '7'], labels: { off: 'Off', '2': '2 days', '3': '3 days', '5': '5 days', '7': '7 days' }, default: 'off' },
   // M02 §B2 / YX-AT-07: the least rest between two shifts of one person; the roster flags anything shorter. Founder
   // decision 9 Oct 2026: 11 hours by default, company-configurable.
   'attendance.min_rest_hours': { label: 'Least rest between shifts (hours)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['0', '8', '9', '10', '11', '12'], default: '11' },
@@ -750,6 +765,12 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'roster.change_notice_hours': { label: 'Notice before a published shift changes (hours)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['0', '12', '24', '48', '72'], default: '24' },
   // TIM-35: how an open shift is given: the manager picks from the bids (fair order suggested), or the first eligible claim wins.
   'roster.open_shift_rule': { label: 'Open shifts go to', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['manager_picks', 'first_come'], default: 'manager_picks' },
+  // Answer 3320 (2): staff availability; people change the days they cannot work at least this many days ahead (off: not used).
+  'roster.availability_notice_days': { label: 'Staff availability: people change the days they cannot work at least (days ahead)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', '0', '3', '7', '14'], labels: { off: 'Not used', '0': 'Any time', '3': '3 days ahead', '7': '7 days ahead', '14': '14 days ahead' }, default: 'off' },
+  // Answer 3320 (3): people may give a shift to a teammate (who agrees) or drop it, the manager approving like a swap.
+  'roster.giveaway': { label: 'Let people give away a shift (to a teammate, or drop it)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', 'on'], default: 'off' },
+  // Answer 3320 (3): a shift is dropped (with no teammate taking it) at least this many hours before it starts.
+  'roster.giveaway_notice_hours': { label: 'A shift can be dropped up to (hours before it starts)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['12', '24', '48', '72'], default: '24' },
   // TIM-38: a call-out is paid at least this long, however short the work.
   'standby.call_out_minimum_hours': { label: 'A call-out is paid for at least (hours)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['0', '1', '2', '3', '4'], default: '2' },
   // TIM-41: office days a week (0: no hybrid rule), the days everyone is in, and what counts as being in the office.
@@ -783,6 +804,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'timesheet.nudge.daily_from': { label: 'Timesheet: Home nudge when today has no hours, from (off: none)', scopes: ['tenant'], dated: false, values: ['off', '14:00', '15:00', '16:00', '17:00', '18:00'], default: '16:00' },
   'timesheet.reminder.cutoff_day': { label: 'Timesheet: the week is due on (a reminder goes the day before; off: none)', scopes: ['tenant'], dated: false, values: ['off', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], default: 'fri' },
   'timesheet.reminder.time': { label: 'Timesheet: the reminder before the cut-off goes at', scopes: ['tenant'], dated: false, values: ['08:00', '09:00', '10:00', '11:00', '12:00'], default: '10:00' },
+  // Answer 3301 (3): at the cut-off (the due day, at the reminder time) a week still in draft with hours is sent for approval.
+  'timesheet.auto_submit': { label: 'Timesheet: send a draft week with hours automatically at the cut-off', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
   'timesheet.tool_suggestions': { label: 'People may connect calendars and work tools for timesheet suggestions', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
   // Founder decision 9 Oct 2026: where the Factories Act / OSH Code covers the place (a factory), approved overtime of the
   // employment categories P07 IN.FACTORIES counts as workers is always paid at the legal rate, never comp-off. Dated.

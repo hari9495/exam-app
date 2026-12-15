@@ -186,7 +186,7 @@
   7. **Letters** (P05) addressed to the **next of kin** (condolence, dues statement, claim guidance), never to the deceased.
   8. **Nominee access:** each nominee / legal heir gets a **limited alumni-style login** (OTP) to view and download the deceased's F&F statement, Form 16 and claim documents only.
   - **Company support policy** (optional, **starter template**, company edits): **ex-gratia** amount (fixed / × monthly salary), **salary continuation for N months** to the nominees, **insurance claim hand-off** (group term / medical, M11 later; until then a manual task), a named **compassionate contact person** for the family, and dependant support items (e.g. education assistance, job for dependant). Starter template ships every item **off / blank** with guidance text. YX-LC-16.
-- **Absconding** (E4, E-Q3 = A): a company-configurable **absconding timeline** that starts automatically from unauthorised absence (attendance with no leave, M02) or manually by HR. **Starter template** (all day counts and steps editable, steps may be removed or added):
+- **Absconding** (E4, E-Q3 = A): a company-configurable **absconding timeline** that HR starts (founder answer 3335, 15 Dec 2026: never the system; unauthorised absence in a row alerts the manager and HR with a link to the start form, answer 3311 (1)). **Starter template** (all day counts and steps editable, steps may be removed or added):
 
   | Day of unauthorised absence | Step |
   |---|---|
