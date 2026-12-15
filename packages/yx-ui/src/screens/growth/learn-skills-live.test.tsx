@@ -33,6 +33,22 @@ describe('LRN-10 and LRN-15 skills (live)', () => {
     expect(onAssess).not.toHaveBeenCalled();
   });
 
+  it('3306 (5): with the company rule, a level needs a reason and a file; without it neither field shows', async () => {
+    const onAssess = vi.fn().mockResolvedValue({ ok: true });
+    const { unmount } = show(<SkillsProfileScreen live={liveSkillsProfile({ onAssess, data: { ...SKILL_PROFILE, self: false, canAssess: true, raiseEvidence: 'reason_file' } })} />);
+    await ue.click(screen.getByRole('button', { name: 'Set a level' }));
+    const d = await screen.findByRole('dialog');
+    await ue.type(within(d).getByRole('textbox', { name: /Why this level/ }), 'short');
+    await ue.click(within(d).getByRole('button', { name: 'Save level' }));
+    expect(await within(d).findByText('Give the reason for the higher level (at least 10 characters).')).toBeInTheDocument();
+    expect(within(d).getByText('Attach a certificate or a document.')).toBeInTheDocument();
+    expect(onAssess).not.toHaveBeenCalled();
+    unmount();
+    show(<SkillsProfileScreen live={liveSkillsProfile({ onAssess, data: { ...SKILL_PROFILE, self: false, canAssess: true } })} />);
+    await ue.click(screen.getByRole('button', { name: 'Set a level' }));
+    expect(within(await screen.findByRole('dialog')).queryByRole('textbox', { name: /Why this level/ })).toBeNull();
+  });
+
   it('suggestions: confirm or reject; a refusal shows; no buttons for someone who may not decide', async () => {
     const onDecide = vi.fn().mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error('This suggestion was decided already.'));
     const { unmount } = show(<SkillSuggestionsScreen live={liveSkillSuggestions({ onDecide })} />);

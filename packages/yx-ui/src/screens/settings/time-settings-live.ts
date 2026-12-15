@@ -426,6 +426,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Compensation review and PIP', key: 'perf.pip.extend_days' },
       { section: 'Compensation review and PIP', key: 'perf.pip.after_not_met_days' },
       { section: 'Competencies and 1:1s', key: 'perf.one_on_one.cadence_days', synonyms: ['one on one'] },
+      { section: 'Competencies and 1:1s', key: 'perf.skill.raise_evidence', synonyms: ['skill upgrade', 'skill evidence'] },
       { section: 'Manager assistants', key: 'perf.coach.frequency', synonyms: ['manager coach', 'nudges'] },
       { section: 'Manager assistants', key: 'perf.ai.review_assistant', synonyms: ['help me draft'] },
     ],

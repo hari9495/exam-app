@@ -231,4 +231,36 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
     expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'perf.feedback.author_revealed', entityId: third.id } }))).toBe(1);
     await setting('perf.feedback.anonymous', 'off');
   });
+
+  it('3306 (5): a higher skill level needs a reason, or a reason and a file, by the company rule; audited; the file is for the person and their managers', async () => {
+    const lapi = (who: Who, method: 'get' | 'post', path: string) => request(server())[method](`/api/v1/learning${path}`).set('Authorization', `Bearer ${token[who]}`);
+    const skill = await inA(async (tx) => {
+      const domain = await tx.companySkill.create({ data: { organizationId: org.A.id, name: `Selling ${run}`, kind: 'domain' } });
+      return (await tx.companySkill.create({ data: { organizationId: org.A.id, name: `Negotiation ${run}`, kind: 'skill', parentId: domain.id } })).id;
+    });
+    const assess = (o: Record<string, unknown>) => lapi('priya', 'post', `/skills/people/${emp.meena}/assess`).send({ skillId: skill, ...o });
+    // Off (default): as today.
+    await assess({ level: 2 }).expect(200);
+    await setting('perf.skill.raise_evidence', 'reason');
+    expect((await lapi('meena', 'get', '/skills/me').expect(200)).body.raiseEvidence).toBe('reason');
+    expect((await assess({ level: 3 }).expect(400)).body.message).toMatch(/reason for the higher level/);
+    await assess({ level: 2 }).expect(200); // not a raise: no reason needed
+    await assess({ level: 3, reason: 'Closed the Pune renewal alone' }).expect(200);
+    await setting('perf.skill.raise_evidence', 'reason_file');
+    expect((await assess({ level: 4, reason: 'Passed the negotiation course' }).expect(400)).body.message).toMatch(/Attach the evidence/);
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n');
+    await lapi('priya', 'post', `/skills/people/${emp.meena}/assess`).field('skillId', skill).field('level', '4').field('reason', 'Passed the negotiation course').attach('file', pdf, 'certificate.pdf').expect(200);
+    const audit = await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.findFirstOrThrow({ where: { organizationId: org.A.id, action: 'learning.skill.assessed', entityId: emp.meena }, orderBy: { createdAt: 'desc' } }));
+    expect(JSON.parse(audit.metadataJson!)).toMatchObject({ level: 4, from: 3, reason: 'Passed the negotiation course', fileId: expect.any(String) });
+    // The person asking for a raise: the same rule.
+    expect((await lapi('meena', 'post', '/skills/me').send({ skillId: skill, level: 5, note: 'Trained two juniors' }).expect(400)).body.message).toMatch(/Attach the evidence/);
+    // The file: the person and their manager chain; anyone else 404 (after the scan clears it).
+    let got = 0;
+    for (let i = 0; i < 60 && got !== 200; i++) got = (await lapi('meena', 'get', `/skills/people/${emp.meena}/evidence/${skill}`)).status;
+    expect(got).toBe(200);
+    await lapi('priya', 'get', `/skills/people/${emp.meena}/evidence/${skill}`).expect(200);
+    await lapi('sita', 'get', `/skills/people/${emp.meena}/evidence/${skill}`).expect(404);
+    await lapi('ravi', 'get', `/skills/people/${emp.meena}/evidence/${skill}`).expect(404);
+    await setting('perf.skill.raise_evidence', 'off');
+  });
 });

@@ -43,3 +43,12 @@ export function useLearningFiles() {
     },
   };
 }
+
+/** 3306 (5): a skill level as JSON, or as a form when a file goes with it (the evidence for a higher level). */
+export function skillBody(fields: Record<string, string | number>, file?: File | null): Record<string, string | number> | FormData {
+  if (!file) return fields;
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.append(k, String(v));
+  form.append('file', file);
+  return form;
+}

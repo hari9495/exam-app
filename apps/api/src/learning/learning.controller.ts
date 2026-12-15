@@ -169,14 +169,16 @@ export class DecideSkillDto {
   @IsBoolean() confirm!: boolean;
 }
 
+// 3306 (5): both also come as a form with the evidence file, so the level arrives as text.
 export class AssessDto {
   @IsUUID() skillId!: string;
-  @IsInt() @Min(1) @Max(5) level!: number;
+  @Type(() => Number) @IsInt() @Min(1) @Max(5) level!: number;
+  @IsOptional() @IsString() @MaxLength(200) reason?: string;
 }
 
 export class OwnSkillDto {
   @IsUUID() skillId!: string;
-  @IsInt() @Min(1) @Max(5) level!: number;
+  @Type(() => Number) @IsInt() @Min(1) @Max(5) level!: number;
   @IsOptional() @IsString() @MaxLength(200) note?: string;
 }
 
@@ -237,6 +239,7 @@ export class EntityQueryDto {
 }
 
 // Items: PDFs (20 MB), videos (100 MB) and SCORM zips (the company's limit, at most MAX_ZIP_MB); the service checks each.
+const EVIDENCE = FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 const UPLOAD = FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_ZIP_MB * 1024 * 1024, files: 1 } });
 const download = (res: Response, mime: string, name: string, inline = false) =>
   res.set({
@@ -525,9 +528,10 @@ export class LearningController {
 
   // Answer 2673: add a skill to my own profile; my manager confirms it.
   @Post('skills/me')
-  addOwnSkill(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: OwnSkillDto) {
+  @UseInterceptors(EVIDENCE)
+  addOwnSkill(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: OwnSkillDto, @UploadedFile() file?: Express.Multer.File) {
     ownSession(req);
-    return this.skills.addOwn(ctx, this.user(req), dto);
+    return this.skills.addOwn(ctx, this.user(req), dto, file);
   }
 
   // Answer 2675: a manager raises a training need for someone in their team (checked per person: 404 or 403 otherwise).
@@ -544,9 +548,18 @@ export class LearningController {
 
   @Post('skills/people/:employeeId/assess')
   @HttpCode(200)
-  assessSkill(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('employeeId', ParseUUIDPipe) employeeId: string, @Body() dto: AssessDto) {
+  @UseInterceptors(EVIDENCE)
+  assessSkill(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('employeeId', ParseUUIDPipe) employeeId: string, @Body() dto: AssessDto, @UploadedFile() file?: Express.Multer.File) {
     ownSession(req);
-    return this.skills.assess(ctx, this.user(req), employeeId, dto);
+    return this.skills.assess(ctx, this.user(req), employeeId, dto, file);
+  }
+
+  // 3306 (5): the evidence file of a level, for the person and their manager chain (anyone else: 404).
+  @Get('skills/people/:employeeId/evidence/:skillId')
+  async skillEvidence(@Req() req: Request, @Res({ passthrough: true }) res: Response, @CurrentTenant() ctx: TenantContext, @Param('employeeId', ParseUUIDPipe) employeeId: string, @Param('skillId', ParseUUIDPipe) skillId: string) {
+    const out = await this.skills.evidenceFile(ctx, this.user(req), employeeId, skillId);
+    res.set({ 'Content-Type': out.contentType, 'Content-Disposition': `inline; filename="${out.name.replace(/[^A-Za-z0-9._-]/g, '_')}"` });
+    return new StreamableFile(out.file);
   }
 
   @Post('skills/suggestions/:id')

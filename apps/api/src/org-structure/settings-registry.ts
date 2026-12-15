@@ -371,6 +371,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // 3306 (2): anonymous quick feedback
   'perf.feedback.anonymous': { label: 'Performance: people may give quick feedback anonymously', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'Off', on: 'On' }, default: 'off' },
   'perf.one_on_one.cadence_days': { label: 'Performance: a new 1:1 repeats every (days)', scopes: ['tenant'], dated: false, values: ['7', '14', '30'], default: '14' },
+  // 3306 (5): reason and file for a skill level raise
+  'perf.skill.raise_evidence': { label: 'Performance: a higher skill level needs', scopes: ['tenant'], dated: false, values: ['off', 'reason', 'reason_file'], labels: { off: 'Nothing extra', reason: 'A reason', reason_file: 'A reason and a file' }, default: 'off' },
   // PRF-10 market data (founder answer 12): a salary survey older than this shows as stale on the comp sheet.
   'perf.comp.market_stale_months': { label: 'Performance: market data is out of date after (months)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['6', '12', '18', '24'], default: '12' },
   'perf.pip.extend_days': { label: 'Performance: an improvement plan is extended by (days)', scopes: ['tenant'], dated: false, values: ['15', '30', '45', '60'], default: '30' },
