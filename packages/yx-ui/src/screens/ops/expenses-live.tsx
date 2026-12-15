@@ -658,6 +658,7 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
   const ck = cat?.kind ?? (kind === 'mileage' ? 'mileage' : kind === 'perdiem' ? 'per_diem' : 'spend');
   const [on, setOn] = useState<Date | null>(day(line?.spentOn ?? today));
   const [merchant, setMerchant] = useState(line?.merchant ?? '');
+  const [about, setAbout] = useState(line?.description ?? '');
   const [city, setCity] = useState(line?.city ?? '');
   const [amt, setAmt] = useState(line?.fx?.amount ? String(amount(line.fx.amount)) : line && paise(line.claimed) > 0 ? line.claimed : '');
   const [billCur, setBillCur] = useState(line?.fx?.currency ?? currency);
@@ -699,6 +700,7 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
         ...([taxable, cgst, sgst, igst].every(okMoney) ? [] : [{ fieldId: 'ln-gstin', message: 'GST amounts are numbers, e.g. 450.00.' }]),
         ...(/^[A-Z]{3}$/.test(billCur) ? [] : [{ fieldId: 'ln-cur', message: 'The currency is a 3-letter code, e.g. AED.' }]),
         ...(foreign && rate !== '' && !/^\d{1,10}(\.\d{1,8})?$/.test(rate) ? [{ fieldId: 'ln-rate', message: 'The rate is a number, e.g. 22.75.' }] : []),
+        ...(cat?.descriptionRequired && !about.trim() ? [{ fieldId: 'ln-about', message: `Your company asks for a description on every ${cat.shownName ?? cat.name} bill. Say what it was for.` }] : []),
       ];
   const v = useSaveErrors(errors);
   const n = (x: string) => (x.trim() ? x.trim() : null);
@@ -719,7 +721,7 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
         city: n(city),
         // EXP-08: a line paid by the company card (from the card statement) stays a company-card line.
         payMode: companyPaid ? 'company_paid' : line?.payMode === 'company_card' ? 'company_card' : 'personal',
-        description: line?.description ?? null,
+        description: n(about),
         justification: line?.justification ?? null,
         ...(projects ? { projectId, rebill: withClient && rebill } : {}),
         ...(ck === 'mileage' ? { mileage: { vehicle: vehicle ?? 'car', km: km! } } : ck === 'per_diem' ? { perDiem: { fullDays: full ?? 0, partialDays: part ?? 0 } } : foreign ? { fx: { currency: billCur, amount: moneyInput(amt)!, ...(rate ? { rate } : {}) } } : { amount: moneyInput(amt)! }),
@@ -831,6 +833,10 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
               <TextField value={city} onChange={setCity} maxLength={60} />
             </FormField>
           </FieldRow>
+          {/* Answer 3303 (9): required when the category asks for a description on every bill. */}
+          <FormField id="ln-about" label="Description" required={Boolean(cat?.descriptionRequired)} optional={!cat?.descriptionRequired} error={v.errorOf('ln-about')} helper="What the spend was for.">
+            <TextField value={about} onChange={setAbout} maxLength={500} />
+          </FormField>
           {projects && (
             <>
               <FormField id="ln-project" label="Project" optional helper="The project this spend is for. Its cost includes it.">

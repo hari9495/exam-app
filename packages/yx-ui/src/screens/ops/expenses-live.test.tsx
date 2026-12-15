@@ -230,6 +230,25 @@ describe('EXP-02 composer', () => {
     await ue.click(screen.getByRole('button', { name: 'Add line' }));
     await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith(null, expect.objectContaining({ categoryCode: 'MILEAGE', mileage: { vehicle: 'car', km: 42 } })));
   });
+  it('answer 3303 (9): a category that asks for a description stops the line without one; with one it saves', async () => {
+    const CAB = { ...CATEGORIES[2]!, descriptionRequired: true };
+    const p = claim({ categories: [CAB] });
+    show(<ClaimComposerScreen live={{ ...p, startAdd: 'bill' }} />);
+    await ue.type(screen.getByRole('textbox', { name: /Amount/ }), '300');
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    expect((await screen.findAllByText('Your company asks for a description on every Local cab bill. Say what it was for.')).length).toBeGreaterThan(0);
+    expect(p.onSaveLine).not.toHaveBeenCalled();
+    await ue.type(screen.getByRole('textbox', { name: /Description/ }), 'Airport drop for the audit team');
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith(null, expect.objectContaining({ categoryCode: 'CAB', description: 'Airport drop for the audit team' })));
+  });
+  it('answer 3303 (9): without the category asking, the description stays optional', async () => {
+    const p = claim({ categories: [CATEGORIES[2]!] });
+    show(<ClaimComposerScreen live={{ ...p, startAdd: 'bill' }} />);
+    await ue.type(screen.getByRole('textbox', { name: /Amount/ }), '300');
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith(null, expect.objectContaining({ categoryCode: 'CAB', description: null })));
+  });
   it('T2-B 66: Save and add another saves the line and opens a fresh form of the same kind', async () => {
     const p = claim();
     show(<ClaimComposerScreen live={{ ...p, startAdd: 'mileage' }} />);
