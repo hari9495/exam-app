@@ -297,6 +297,13 @@ describe('EXP-03 review', () => {
     await ue.click(screen.getByRole('button', { name: 'Save reduction' }));
     await waitFor(() => expect(p.onApproveAmount).toHaveBeenCalledWith('l2', '7500.00', 'Hotel cap Tier 1'));
   });
+  it('answer 3305 (6): a claim added for someone without a login names who added it; the person\'s own claim does not', () => {
+    const { unmount } = show(<ClaimReviewScreen live={claim({ claim: { ...SUBMITTED, addedBy: 'Meera Finance' } })} />);
+    expect(screen.getByText(/Meera Finance added this claim for .+, who has no login/)).toBeInTheDocument();
+    unmount();
+    show(<ClaimReviewScreen live={claim({ claim: SUBMITTED })} />);
+    expect(screen.queryByText(/added this claim for/)).not.toBeInTheDocument();
+  });
   it('approve all, and reject needs a reason', async () => {
     const p = claim({ claim: SUBMITTED });
     show(<ClaimReviewScreen live={p} />);

@@ -208,7 +208,7 @@ describe('Flexible benefits (B8/E5)', () => {
   it('answer 3305 (6): finance adds a claim for someone without a login when the company turned it on; refusals', async () => {
     const noLogin = (
       await api('adminA', 'post', '/people/employees')
-        .send({ legalEntityId: ids.entity, status: 'confirmed', reason: 'Joined', givenName: 'Ramu', familyName: run, employeeCode: 'FLX-009', joinedOn: joined, assignment: { locationId: ids.loc, departmentId: ids.dept, designationId: ids.desig, employmentTypeId: ids.perm, managerEmployeeId: null } })
+        .send({ legalEntityId: ids.entity, status: 'confirmed', reason: 'Joined', givenName: 'Ramu', familyName: run, employeeCode: 'FLX-009', joinedOn: joined, assignment: { locationId: ids.loc, departmentId: ids.dept, designationId: ids.desig, employmentTypeId: ids.perm, managerEmployeeId: ids.emp1 } })
         .expect(201)
     ).body.id;
     // Off by default: no one to pick, and a claim for someone else is refused.
@@ -234,6 +234,25 @@ describe('Flexible benefits (B8/E5)', () => {
       const trail = await inA((tx) => tx.auditLog.findFirst({ where: { action: 'expense.claim.created', entityId: c.id }, select: { actorUserId: true, metadataJson: true } }));
       expect(trail?.actorUserId).toBe(users.adminA);
       expect(trail?.metadataJson).toContain(noLogin);
+      // The claim is Ramu's: finance shows as 'added by'; his manager (emp1) approves; the one who added it cannot.
+      const draft = (await api('adminA', 'get', `/expenses/claims/${c.id}`).expect(200)).body;
+      expect(draft.addedBy).toBe(`adminA ${run}`);
+      await api('adminA', 'post', `/expenses/claims/${c.id}/submit`).send({ version: draft.version }).expect(200);
+      const req = await inA((tx) => tx.wfRequest.findFirstOrThrow({ where: { subjectId: c.id }, select: { id: true, requesterUserId: true, raisedByUserId: true } }));
+      expect(req).toMatchObject({ requesterUserId: null, raisedByUserId: users.adminA });
+      const tasks = await inA((tx) => tx.wfTask.findMany({ where: { requestId: req.id, status: 'open' }, select: { id: true, assigneeUserId: true } }));
+      expect(tasks.map((t) => t.assigneeUserId)).toEqual([users.emp1]);
+      const decide = (who: Who) => api(who, 'post', `/expenses/claims/${c.id}/decide`).send({ decision: 'approve' });
+      expect((await decide('adminA').expect(403)).body.message).toMatch(/not waiting for you/);
+      // Negative: even holding the step (handed over to them), the person who added it is refused.
+      await inA((tx) => tx.wfTask.update({ where: { id: tasks[0].id }, data: { assigneeUserId: users.adminA } }));
+      expect((await decide('adminA').expect(403)).body.message).toMatch(/You added this claim/);
+      await inA((tx) => tx.wfTask.update({ where: { id: tasks[0].id }, data: { assigneeUserId: users.emp1 } }));
+      await decide('emp1').expect(200);
+      expect((await inA((tx) => tx.wfTask.findFirstOrThrow({ where: { id: tasks[0].id }, select: { status: true } }))).status).not.toBe('open');
+      const sent = await inA((tx) => tx.auditLog.findFirst({ where: { action: 'expense.claim.submitted', entityId: c.id }, select: { actorUserId: true, metadataJson: true } }));
+      expect(sent?.actorUserId).toBe(users.adminA);
+      expect(sent?.metadataJson).toContain(noLogin);
     } finally {
       await api('adminA', 'put', '/org/settings').send({ key: 'expense.claim.on_behalf', scopeType: 'tenant', value: 'off' }).expect(200);
     }

@@ -131,6 +131,12 @@ export class ExpenseClaimsService implements OnModuleInit {
     return { claim, a };
   }
 
+  /** Answer 3305 (6): the viewer added this claim for someone else (never true for the person's own claim). */
+  private async addedByMe(tx: Tx, c: CompanyContext, v: Viewer, claim: Claim) {
+    if (!v.userId || claim.createdBy !== v.userId) return false;
+    return (await this.myEmployee(tx, c.organizationId, v))?.id !== claim.employeeId;
+  }
+
   private editable(claim: Claim, a: Access) {
     if (!a.own) throw new ForbiddenException('Only the person claiming can change the claim.');
     if (claim.status !== 'draft' && claim.status !== 'sent_back') throw new ConflictException('This claim is with the approvers; withdraw it first to change it.');
@@ -387,12 +393,16 @@ export class ExpenseClaimsService implements OnModuleInit {
     const changes = await tx.expenseLineChange.findMany({ where: { organizationId: org, claimId: claim.id }, orderBy: { createdAt: 'asc' } });
     const flags = await tx.expenseFlag.findMany({ where: { organizationId: org, claimId: claim.id }, orderBy: { createdAt: 'asc' } });
     const person = (await this.names(tx, org, [claim.employeeId])).get(claim.employeeId) ?? '';
+    // Answer 3305 (6): who added the claim, when it is not the person's own.
+    const owner = await tx.employee.findFirst({ where: { organizationId: org, id: claim.employeeId }, select: { userId: true } });
+    const addedBy = claim.createdBy && claim.createdBy !== owner?.userId ? ((await tx.user.findFirst({ where: { id: claim.createdBy }, select: { name: true } }))?.name ?? '') : null;
     // E3 (U62): where the money comes from, and when.
     const pay = await tx.expensePayment.findFirst({ where: { organizationId: org, claimId: claim.id }, orderBy: { createdAt: 'desc' }, select: { payMonth: true } });
     const route = claim.wfRequestId ? await tx.wfRequest.findFirst({ where: { organizationId: org, id: claim.wfRequestId }, select: { status: true, currentStep: true, steps: true } }) : null;
     return {
       ...this.summary(claim, person),
       decisionNote: claim.decisionNote,
+      addedBy,
       lines: lines.map((l) => this.lineView(l, true, mimes.get(l.receiptFileId ?? ''))),
       // Answer 1419: the projects a line can name (null: the company has it off).
       projects: await this.projectChoices(tx, c),
@@ -1036,7 +1046,10 @@ export class ExpenseClaimsService implements OnModuleInit {
       const fresh = await tx.expenseClaim.findFirstOrThrow({ where: { id } });
       const risk = riskOf(r.flags.filter((f) => f.kind !== 'over_limit').map((f) => f.kind));
       const steps = await this.stepsFor(tx, c, fresh, risk, r.flags.some((f) => f.kind === 'over_limit') || r.flags.some((f) => f.kind === 'old_receipt'));
-      const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: org, id: claim.employeeId }, select: { personId: true } });
+      const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: org, id: claim.employeeId }, select: { personId: true, userId: true } });
+      // Answer 3305 (6): the claim is the employee's (their manager approves); finance who added it is only 'raised by',
+      // so the engine never gives them a step and refuses their decision.
+      const addedFor = emp.userId !== v.userId;
       const fallback = await hrApprovers(tx, org, claim.employeeId, todayIst(), v.userId);
       const sub = await this.engine.submit(tx, c, {
         type: CLAIM_TYPE,
@@ -1049,7 +1062,7 @@ export class ExpenseClaimsService implements OnModuleInit {
           ...(r.flags.length ? [{ label: 'Flags', value: String(r.flags.length) }] : []),
         ],
         subjectPersonId: emp.personId,
-        requesterUserId: v.userId,
+        requesterUserId: emp.userId,
         raisedByUserId: v.userId,
         steps,
         payload: { amount: Number(fresh.claimedTotal), claimed_total: Number(fresh.claimedTotal), cost_centre_id: (await this.costCentreOf(tx, org, claim.employeeId)) ?? '' },
@@ -1063,7 +1076,7 @@ export class ExpenseClaimsService implements OnModuleInit {
       if (claim.status === 'sent_back') await audit(tx, c, 'expense.claim.resent', 'expense_claim', id, { employeeId: claim.employeeId, previousRequestId: claim.wfRequestId, newRequestId: sub.id });
       await tx.eventOutbox.create({ data: { organizationId: org, eventType: 'expense.claim.submitted', payload: { claimId: id, lines: r.lines.length, flags: r.flags.length } } });
       if (r.flags.length) await tx.eventOutbox.create({ data: { organizationId: org, eventType: 'expense.claim.flagged', payload: { claimId: id, kinds: [...new Set(r.flags.map((f) => f.kind))] } } });
-      await audit(tx, c, 'expense.claim.submitted', 'expense_claim', id, { lines: r.lines.length, risk, steps: steps.map((s) => s.name) });
+      await audit(tx, c, 'expense.claim.submitted', 'expense_claim', id, { lines: r.lines.length, risk, steps: steps.map((s) => s.name), ...(addedFor ? { onBehalfOf: claim.employeeId } : {}) });
       return sub.notices;
     });
     await this.engine.send(ctx, out);
@@ -1118,6 +1131,7 @@ export class ExpenseClaimsService implements OnModuleInit {
       const org = c.organizationId;
       const { claim, a } = await this.claimOr404(tx, c, v, id);
       if (!a.openTaskId || claim.status !== 'submitted') throw new ForbiddenException('Only the approver whose turn it is can change amounts.');
+      if (await this.addedByMe(tx, c, v, claim)) throw new ForbiddenException('You added this claim for the person; someone else approves it.');
       const l = await tx.expenseLine.findFirst({ where: { organizationId: org, id: lineId, claimId: id, removedAt: null } });
       if (!l) throw new NotFoundException('No such line.');
       const amount = D(dto.amount);
@@ -1139,6 +1153,7 @@ export class ExpenseClaimsService implements OnModuleInit {
     const taskId = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const { claim, a } = await this.claimOr404(tx, c, v, id);
       if (!a.openTaskId || claim.status !== 'submitted') throw new ForbiddenException('This claim is not waiting for you.');
+      if (await this.addedByMe(tx, c, v, claim)) throw new ForbiddenException('You added this claim for the person; someone else approves it.');
       if (decision !== 'approve' && (reason?.trim().length ?? 0) < 3) throw new BadRequestException(decision === 'send_back' ? 'Say what the employee should change.' : 'Say why you are not approving it.');
       return a.openTaskId;
     });
