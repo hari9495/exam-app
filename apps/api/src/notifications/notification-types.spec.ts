@@ -86,6 +86,7 @@ describe('notification catalog', () => {
       'expense.advance.update',
       'expense.payment.update',
       'expense.card.update',
+      'expense.saved.reminder',
       'time.web_device.requested',
       'nudge.reminder',
       'attendance.exceptions.reminder',

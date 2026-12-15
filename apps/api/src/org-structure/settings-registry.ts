@@ -298,6 +298,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'expense.claim.on_behalf': { label: 'Expenses: finance adds claims for people without a login', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'no_login'], default: 'off' },
   // Answer 3303 (1): whether the employee may still withdraw a claim once an approver has approved it (allowed: today's behaviour).
   'expense.claim.withdraw_after_approval': { label: 'Expenses: an employee may withdraw a claim after an approver has approved it', scopes: ['tenant', 'legal_entity'], dated: false, values: ['allowed', 'blocked'], labels: { allowed: 'Allowed', blocked: 'Not after the first approval' }, default: 'allowed' },
+  // Answer 3303 (5): remind people weekly of saved spends not yet on a claim (off by default).
+  'expense.saved_items.reminder': { label: 'Expenses: remind people of saved spends not yet on a claim', scopes: ['tenant'], dated: false, values: ['off', 'weekly'], labels: { off: 'Off', weekly: 'Every week' }, default: 'off' },
   'expense.cc_owner_above': { label: 'Expenses: the cost-centre owner also approves claims above', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '10000', '25000', '50000', '100000'], default: 'off' },
   // Batch E3 (M05 §10.1 – §10.2, §11.3): how approved claims are paid, the payroll cut-off, and recovering overdue advances.
   'expense.route.default': { label: 'Expenses: approved claims are paid', scopes: ['tenant', 'legal_entity'], dated: false, values: ['payroll', 'payout'], default: 'payroll' },

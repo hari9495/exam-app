@@ -4,6 +4,7 @@ import request from 'supertest';
 import * as argon2 from 'argon2';
 import cookieParser from 'cookie-parser';
 import { randomUUID } from 'crypto';
+import { ExpenseSavedReminders } from '../src/expenses/saved-reminders';
 import type Redis from 'ioredis';
 import { BlobStorageService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { AppModule } from '../src/app.module';
@@ -291,6 +292,26 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
       await setting('expense.fx.markup_pct', '7').expect(400);
     } finally {
       await setting('expense.fx.markup_pct', 'off').expect(200);
+    }
+  });
+
+  it('answer 3303 (5): saved spends not yet claimed get a weekly reminder only when the company turns it on; once a week', async () => {
+    const reminders = app.get(ExpenseSavedReminders);
+    await api('sita', 'post', '/me/items').field('spentOn', d(-3)).field('amount', '250.00').field('merchant', 'Stationery').expect(201);
+    const now = new Date();
+    // Off by default: nobody is reminded.
+    expect(await reminders.remindOrg(org.A.id, now)).toBe(0);
+    try {
+      await setting('expense.saved_items.reminder', 'weekly').expect(200);
+      expect(await reminders.remindOrg(org.A.id, now)).toBe(1);
+      const note = await inA((tx) => tx.userNotification.findFirst({ where: { type: 'expense.saved.reminder' }, orderBy: { createdAt: 'desc' }, select: { recipientUserId: true, linkPath: true } }));
+      expect(note).toEqual({ recipientUserId: users.sita, linkPath: '/yx/expenses' });
+      // Again the same week: nothing; a week later: again.
+      expect(await reminders.remindOrg(org.A.id, new Date(now.getTime() + 2 * 86_400_000))).toBe(0);
+      expect(await reminders.remindOrg(org.A.id, new Date(now.getTime() + 8 * 86_400_000))).toBe(1);
+      await setting('expense.saved_items.reminder', 'daily').expect(400);
+    } finally {
+      await setting('expense.saved_items.reminder', 'off').expect(200);
     }
   });
 });

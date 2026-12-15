@@ -12,6 +12,7 @@ import { ExpenseCardsService } from './cards.service';
 import { ExpenseClaimsController } from './claims.controller';
 import { ExpenseClaimsService } from './claims.service';
 import { ExpensesController } from './expenses.controller';
+import { ExpenseSavedReminders } from './saved-reminders';
 import { ExpensesJobs } from './expenses-jobs';
 import { ExpenseReportsController } from './reports.controller';
 import { ExpenseReportsService } from './reports.service';
@@ -39,6 +40,7 @@ import { ExpenseTripsService } from './trips.service';
     ExpenseReportsService,
     ExpensePaymentsService,
     ExpenseCardsService,
+    ExpenseSavedReminders,
     ExpensesJobs,
     { provide: RECEIPT_READER, useFactory: () => readerFromEnv() },
     { provide: TRAVEL_BOOKING, useFactory: () => travelPartnerFromEnv() },
