@@ -35,7 +35,8 @@ import { Checkbox, RadioGroup } from '../../components/choice';
 import { EmptyState, ErrorState, InlineAlert, Meter, Skeleton } from '../../components/feedback';
 import { useToast } from '../../components/notify';
 import { FormField } from '../../components/field';
-import { TextArea, TextField } from '../../components/inputs';
+import { TextField } from '../../components/inputs';
+import { RichTextEditor } from '../../components/editor';
 import { Select } from '../../components/select';
 import { TimesheetApprovalCard } from '../../components/notify';
 import { ConfirmDialog } from '../../components/overlay';
@@ -235,7 +236,7 @@ function SampleProbationReview({ decision = 'confirm', errors }: { decision?: 'c
         </FormField>
       )}
       <FormField label="Comments for HR" required={value !== 'confirm'} error={errors ? 'Add a reason. HR needs it before the decision can go ahead.' : undefined}>
-        <TextArea rows={3} defaultValue={errors ? '' : 'Consistent inspection quality; ready for line audits.'} />
+        <RichTextEditor defaultValue={errors ? '' : '<p>Consistent inspection quality; ready for line audits.</p>'} mergeFields={[]} />
       </FormField>
       <MPin>
         <Button variant="primary" fullWidth>

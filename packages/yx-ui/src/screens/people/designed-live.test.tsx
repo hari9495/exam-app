@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
@@ -241,6 +241,14 @@ describe('Ready to onboard (PPL-12)', () => {
   });
 });
 
+// Answer 3328: the probation review boxes are the rich text editor (jsdom cannot type into it); set its content directly.
+const setRich = async (el: HTMLElement, html: string) => {
+  await waitFor(() => expect((el as unknown as { editor?: unknown }).editor).toBeTruthy());
+  await act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
+};
+
 describe('Probation (PPL-16 / PPL-17)', () => {
   const r: ProbRow = { id: 'e', name: 'Arun', role: 'Machine Operator', manager: 'Divya Raghunathan', start: day('2026-08-10'), end: day('2026-10-25'), extended: 0, reviewDone: false, live: { stage: 'review due', reviewDueOn: day('2026-10-10'), canReview: true, maxMonthsLeft: 6 } };
   it('the direct manager reviews: extending sends the months and the comments', async () => {
@@ -250,9 +258,18 @@ describe('Probation (PPL-16 / PPL-17)', () => {
     const sheet = screen.getByRole('dialog');
     await ue.click(within(sheet).getByRole('radio', { name: /Extend/ }));
     await ue.type(within(sheet).getByRole('textbox', { name: /Extend by/ }), '3');
-    await ue.type(within(sheet).getByRole('textbox', { name: /Comments/ }), 'More time on the line');
+    await setRich(within(sheet).getByRole('textbox', { name: /Comments/ }), `<p>${'x'.repeat(2001)}</p>`);
+    await setRich(within(sheet).getByRole('textbox', { name: /What needs to improve/ }), `<p>${'y'.repeat(1001)}</p>`);
     await ue.click(within(sheet).getByRole('button', { name: 'Extend probation' }));
-    expect(onReview).toHaveBeenCalledWith('e', 'extend', 3, expect.objectContaining({ comments: 'More time on the line' }));
+    expect(onReview).not.toHaveBeenCalled(); // the words over the limit are refused
+    expect(within(sheet).getByText('Keep your comments to 2,000 characters.')).toBeInTheDocument();
+    await setRich(within(sheet).getByRole('textbox', { name: /Comments/ }), '<p>More time <strong>on the line</strong></p>');
+    await ue.click(within(sheet).getByRole('button', { name: 'Extend probation' }));
+    expect(onReview).not.toHaveBeenCalled();
+    expect(within(sheet).getByText('Keep it to 1,000 characters.')).toBeInTheDocument();
+    await setRich(within(sheet).getByRole('textbox', { name: /What needs to improve/ }), '<ul><li>Line audits</li></ul>');
+    await ue.click(within(sheet).getByRole('button', { name: 'Extend probation' }));
+    expect(onReview).toHaveBeenCalledWith('e', 'extend', 3, expect.objectContaining({ comments: '<p>More time <strong>on the line</strong></p>', improve: '<ul><li><p>Line audits</p></li></ul><p></p>' }));
   });
 
   it('HR decides an escalated review with the designed form (recommend ending included); a waiting confirmation opens the change list', async () => {
@@ -266,9 +283,12 @@ describe('Probation (PPL-16 / PPL-17)', () => {
     expect(within(sheet).getByRole('radio', { name: /Recommend ending/ })).toBeInTheDocument();
     await ue.click(within(sheet).getByRole('button', { name: /^Confirm/ }));
     expect(onReview).not.toHaveBeenCalled();
-    await ue.type(within(sheet).getByRole('textbox', { name: /Comments/ }), 'Did well');
+    await setRich(within(sheet).getByRole('textbox', { name: /Comments/ }), '<p><em> </em></p>');
     await ue.click(within(sheet).getByRole('button', { name: /^Confirm/ }));
-    expect(onReview).toHaveBeenCalledWith('e', 'confirm', null, expect.objectContaining({ comments: 'Did well' }));
+    expect(onReview).not.toHaveBeenCalled(); // formatting with no words is still empty
+    await setRich(within(sheet).getByRole('textbox', { name: /Comments/ }), 'Did well');
+    await ue.click(within(sheet).getByRole('button', { name: /^Confirm/ }));
+    expect(onReview).toHaveBeenCalledWith('e', 'confirm', null, expect.objectContaining({ comments: '<p>Did well</p>' }));
   });
 });
 

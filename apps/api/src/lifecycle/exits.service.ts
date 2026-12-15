@@ -1016,6 +1016,8 @@ export class ExitsService implements OnModuleInit {
   async reviewProbation(ctx: TenantContext, user: ScopeUser, employeeId: string, dto: ProbationReviewDto) {
     const v = await this.viewer(user);
     if (v.actingForOther) throw new ForbiddenException('Reviews are made by the manager, signed in as themselves.');
+    // Answer 3328: the review is kept formatted (cleaned, confidential: formatting only); reasons and the audit take its words.
+    const cf = formatOnly(dto.comments, { label: 'your comments', min: 3, max: 2000 }) as { html: string; text: string };
     let notices: Notice[] = [];
     let confirmation: Parameters<EmployeeHistoryService['tellApprovers']>[1] | null = null;
     const res = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
@@ -1042,21 +1044,21 @@ export class ExitsService implements OnModuleInit {
       let exitCaseId: string | null = null;
       if (dto.outcome === 'confirm') {
         const from = iso(new Date(p.plannedEndOn.getTime() + 86_400_000));
-        const ch = await tx.employeeChange.create({ data: { organizationId: org, employeeId, employmentId: e.id, changeType: 'confirmation', effectiveDate: asDate(from < today ? today : from), status: 'pending', payload: { status: 'confirmed' }, reason: `Probation review: ${dto.comments.trim()}`.slice(0, 1000), requestedBy: c.userId ?? null } });
+        const ch = await tx.employeeChange.create({ data: { organizationId: org, employeeId, employmentId: e.id, changeType: 'confirmation', effectiveDate: asDate(from < today ? today : from), status: 'pending', payload: { status: 'confirmed' }, reason: `Probation review: ${cf.text}`.slice(0, 1000), requestedBy: c.userId ?? null } });
         await audit(tx, c, 'employee.change.requested', 'employee', employeeId, { changeId: ch.id, changeType: 'confirmation', effectiveDate: from, via: 'probation_review' });
         changeId = ch.id;
         confirmation = ch;
       } else if (dto.outcome === 'extend') {
         if (!dto.months) throw new BadRequestException('Say by how many months.');
-        await this.people.extendIn(tx, c, e, p, dto.months, dto.comments);
+        await this.people.extendIn(tx, c, e, p, dto.months, cf.text);
       } else {
         const n = await this.noticeOn(tx, c, e, today);
-        const k = await this.openCompanyCase(tx, c, emp, { employeeId, exitType: 'probation_termination', lwd: standardLwd(today, n.period), reasonCode: 'probation_review', reasonText: dto.comments });
+        const k = await this.openCompanyCase(tx, c, emp, { employeeId, exitType: 'probation_termination', lwd: standardLwd(today, n.period), reasonCode: 'probation_review', reasonText: cf.html });
         notices = await this.submitCompany(tx, c, k, emp, [c.userId]);
         exitCaseId = k.id;
         await tx.eventOutbox.create({ data: { organizationId: org, eventType: 'employee.probation.terminated', payload: { employeeId, employmentId: e.id, exitCaseId } } });
       }
-      await tx.probationReview.create({ data: { organizationId: org, employmentId: e.id, reviewerUserId: c.userId!, outcome: dto.outcome, months: dto.outcome === 'extend' ? dto.months! : null, comments: dto.comments.trim(), rating: dto.rating ?? null, changeId, exitCaseId } });
+      await tx.probationReview.create({ data: { organizationId: org, employmentId: e.id, reviewerUserId: c.userId!, outcome: dto.outcome, months: dto.outcome === 'extend' ? dto.months! : null, comments: cf.html, rating: dto.rating ?? null, changeId, exitCaseId } });
       await audit(tx, c, 'employee.probation.reviewed', 'employee', employeeId, { outcome: dto.outcome, by: isManager ? 'manager' : 'hr' });
       return { org, employeeId, name: displayName(emp), outcome: dto.outcome, hr: await this.hrDeciders(tx, org, employeeId, [c.userId]) };
     });

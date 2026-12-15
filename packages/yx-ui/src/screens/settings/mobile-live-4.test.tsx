@@ -1,8 +1,16 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import { ToastProvider } from '../../components/notify';
+
+// Answer 3328: the probation review boxes are the rich text editor (jsdom cannot type into it); set its content directly.
+const setRich = async (el: HTMLElement, html: string) => {
+  await waitFor(() => expect((el as unknown as { editor?: unknown }).editor).toBeTruthy());
+  await act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
+};
 import { liveGiveKudos } from '../growth/engage-live-samples';
 import type { LiveEnrolment } from '../growth/learn-live';
 import type { ProbRow } from '../people/onboarding';
@@ -127,9 +135,9 @@ describe('probation review', () => {
     expect(onReview).not.toHaveBeenCalled();
     await ue.click(screen.getByRole('radio', { name: /Extend/ }));
     await ue.type(screen.getByRole('textbox', { name: /Extend by/ }), '3');
-    await ue.type(screen.getByRole('textbox', { name: /Comments/ }), 'More time on the line');
+    await setRich(screen.getByRole('textbox', { name: /Comments/ }), 'More time on the line');
     await ue.click(screen.getByRole('button', { name: 'Extend probation' }));
-    expect(onReview).toHaveBeenCalledWith('e', 'extend', 3, expect.objectContaining({ comments: 'More time on the line' }));
+    expect(onReview).toHaveBeenCalledWith('e', 'extend', 3, expect.objectContaining({ comments: '<p>More time on the line</p>' }));
   });
 
   it('Back returns to the cards; a review not yet open offers no review; a failed load retries', async () => {

@@ -342,9 +342,16 @@ describe('Lifecycle batch 6c', () => {
     await api('ravi', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 2, comments: 'Needs more time' }).expect(404);
     await api('arun', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'confirm', comments: 'I am great' }).expect(403);
     expect((await api('mgr', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 12, comments: 'Too long' }).expect(400)).body.message).toMatch(/at most 12 months/);
-    await api('mgr', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 2, comments: 'Needs more time on the line', rating: 3 }).expect(200);
+    // Answer 3328: the review is written in the editor: tags with no words or over 2,000 characters of words are refused;
+    // it is kept formatted and cleaned (no mention, picture or script); plain text stays as written.
+    await api('mgr', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 2, comments: '<p><strong> </strong></p>' }).expect(400).expect((r) => expect(String(r.body.message)).toMatch(/at least 3 characters/));
+    await api('mgr', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 2, comments: `<p>${'x'.repeat(2001)}</p>` }).expect(400).expect((r) => expect(String(r.body.message)).toMatch(/2,000 characters/));
+    await api('mgr', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 2, comments: '<p>Needs more time <strong>on the line</strong></p><p><strong>To improve:</strong></p><ul><li>Line audits</li></ul><img src="/x.png"><script>x()</script>', rating: 3 }).expect(200);
+    const firstReview = await inA((tx) => tx.probationReview.findFirstOrThrow({ where: { reviewerUserId: users.mgr }, orderBy: { createdAt: 'desc' } }));
+    expect(firstReview.comments).toBe('<p>Needs more time <strong>on the line</strong></p><p><strong>To improve:</strong></p><ul><li>Line audits</li></ul>');
     // PPL-16: HR decides with the same review (its job-change grant reaches Arun); payroll's keys do not.
     await api('hr', 'post', `/lifecycle/probations/${emp.arun}/review`).send({ outcome: 'extend', months: 1, comments: 'One more month on the line', rating: 3 }).expect(200);
+    expect((await inA((tx) => tx.probationReview.findFirstOrThrow({ where: { reviewerUserId: users.hr }, orderBy: { createdAt: 'desc' } }))).comments).toBe('One more month on the line');
     const arunJob = await inA((tx) => tx.employment.findFirstOrThrow({ where: { employeeId: emp.arun } }));
     expect((await inA((tx) => tx.probation.findFirstOrThrow({ where: { employmentId: arunJob.id } }))).extendedMonths).toBe(3);
     // A missed review went to HR (escalated on the end date): the manager no longer reviews, HR does (founder 23 Oct 2026).
