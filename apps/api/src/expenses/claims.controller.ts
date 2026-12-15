@@ -47,6 +47,7 @@ export class ExpenseClaimsController {
 
   /** Answer 3305 (6): whom finance may add a claim for (people without a login). */
   @Get('claim-for')
+  @RequirePermissions('expense.finance.review')
   claimFor(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
     return this.claims.claimForPeople(ctx, this.user(req));
   }
