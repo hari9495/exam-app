@@ -7,6 +7,7 @@ import { apiFetch } from '../../../../../../lib/api-client';
 import { useAuth } from '../../../../../../lib/auth-context';
 import { useApiWrite, useHiring, useHiringWrite } from '../../../../../../lib/yx-hiring';
 import { usePhone } from '../../../../../../lib/yx-phone';
+import { useRichText } from '../../../../../../lib/yx-rich-text';
 
 // Hiring › one interview (HIR-07): the designed ScorecardScreen with `live`. A panellist fills their own scorecard (a
 // draft only they see; submitted = read-only, audited); recruiters and the job's hiring manager read every submitted
@@ -41,6 +42,8 @@ export default function YxInterviewPage() {
   const v = view.data;
   // T2-H: on a phone, the designed HIR-07 phone screen with the same data and calls.
   const Screen = usePhone() ? ScorecardPhone : ScorecardScreen;
+  // Answer 3328: scorecard summaries are rich text; their pictures and files belong to this interview.
+  const text = useRichText(`/interviews/${encodeURIComponent(id)}`);
   return (
     <Screen
       live={{
@@ -62,6 +65,7 @@ export default function YxInterviewPage() {
         onCancelInterview: () => apiWrite('POST', `/interviews/${id}/cancel`),
         // Answer 322: append-only comments under a submitted scorecard; one key per Post press (a retry is the same comment).
         onComment: (scorecardId, body) => write('POST', `/interviews/${id}/scorecards/${encodeURIComponent(scorecardId)}/comments`, { body, requestId: crypto.randomUUID() }),
+        text,
         notetaker:
           n?.enabled && !n.cancelled
             ? {

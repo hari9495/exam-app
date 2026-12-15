@@ -192,6 +192,21 @@ describe('RichTextEditor: pictures and files', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent("plan.png can't be added here.");
   });
 
+  it('waits for a signed-in link when fileUrl answers later, and marks a picture that cannot load', async () => {
+    let done: (u: string) => void = () => {};
+    const later = new Promise<string>((r) => (done = r));
+    const fileUrl = vi.fn((p: string) => (p.endsWith(FILE) ? later : Promise.reject(new Error('gone'))));
+    const other = '5abe016d-7c8f-4a01-9234-5e6f708192a3';
+    const { container } = render(<RichTextEditor aria-label="Text" mergeFields={[]} fileUrl={fileUrl} defaultValue={`<p><img src="${path()}" data-file-id="${FILE}" alt="plan"><img src="${path(other)}" data-file-id="${other}" alt="old"></p>`} />);
+    await box();
+    const [img, bad] = Array.from(container.querySelectorAll('img'));
+    expect(img.getAttribute('src')).toBeNull();
+    done('blob:yx/1');
+    await waitFor(() => expect(img.getAttribute('src')).toBe('blob:yx/1'));
+    await waitFor(() => expect(bad.getAttribute('aria-invalid')).toBe('true'));
+    expect(bad.getAttribute('src')).toBeNull();
+  });
+
   it('keeps only YukthiX pictures and files: remote, data: and mismatched ones are dropped, and there is no video', async () => {
     const other = '5abe016d-7c8f-4a01-9234-5e6f708192a3';
     render(

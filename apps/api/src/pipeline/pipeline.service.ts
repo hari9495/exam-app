@@ -43,6 +43,20 @@ import { DripService } from '../drip/drip.service';
 import { SurveysService } from '../surveys/surveys.service';
 import { HiringRequisitionsService } from '../hiring/requisitions.service';
 import { jobSlug } from '../hiring/careers-rules';
+import { prepareRichText, richField, TEXT_MENTION } from '../common/rich-text-scope';
+
+/**
+ * Answer 3328: a job description from the editor is HTML: cleaned (no mentions, no files: it is shown on the public careers
+ * page) into description_html, with its plain words in description for the AI, fit scoring, job boards and search.
+ * Plain text (older screens, the API) stays as it was. undefined leaves both unchanged; '' clears both.
+ */
+export async function jobDescription(tx: Tx, c: { organizationId: string; userId: string }, value: string | undefined): Promise<{ description?: string | null; descriptionHtml?: string | null }> {
+  if (value === undefined) return {};
+  if (!/<[a-z][^>]*>/i.test(value)) return { description: value.trim() ? value : null, descriptionHtml: null };
+  const rich = await prepareRichText(tx, { ...c, isSuperAdmin: false }, value, { mentions: 'none', noFiles: true });
+  if (rich.text.length > 5000) throw new BadRequestException('Keep the job description to 5,000 characters.');
+  return rich.text.trim() ? { description: rich.text, descriptionHtml: rich.html } : { description: null, descriptionHtml: null };
+}
 
 export interface FeedbackRow {
   id: string;
@@ -314,7 +328,7 @@ export class PipelineService {
           ...(dto.salaryPeriod ? { salaryPeriod: dto.salaryPeriod } : {}),
           organizationId,
           title: dto.title,
-          description: dto.description,
+          ...(await jobDescription(tx, { organizationId, userId: actorUserId }, dto.description)),
           location,
           employmentType: dto.employmentType,
           department: dto.department ?? m.departmentName,
@@ -654,7 +668,8 @@ export class PipelineService {
 
       const data: {
         title?: string;
-        description?: string;
+        description?: string | null;
+        descriptionHtml?: string | null;
         status?: string;
         closedAt?: Date | null;
         publicApplyEnabled?: boolean;
@@ -679,7 +694,6 @@ export class PipelineService {
         salaryCurrency?: string;
       } = {
         title: dto.title,
-        description: dto.description,
         location: dto.location,
         employmentType: dto.employmentType,
         department: dto.department,
@@ -688,6 +702,7 @@ export class PipelineService {
         salaryMin: dto.salaryMin,
         salaryMax: dto.salaryMax,
         salaryCurrency: dto.salaryCurrency,
+        ...(await jobDescription(tx, { organizationId: context.organizationId as string, userId: actorUserId }, dto.description)),
       };
       if (dto.status) {
         data.status = dto.status;
@@ -1551,15 +1566,24 @@ export class PipelineService {
 
   async addFeedback(context: TenantContext, userId: string, entryId: string, dto: AddFeedbackDto): Promise<PipelineFeedback> {
     if (!dto.note?.trim() && dto.rating == null) throw new BadRequestException('note or rating required');
-    const { created, candidateId, candidateName } = await this.tenantPrisma.forTenant(context, async (tx) => {
+    const { created, candidateId, candidateName, mentioned } = await this.tenantPrisma.forTenant(context, async (tx) => {
       const entry = await tx.pipelineEntry.findFirst({
         where: { id: entryId, organizationId: context.organizationId as string },
         select: { id: true, candidateId: true, candidate: { select: { name: true } } },
       });
       if (!entry) throw new NotFoundException(`Pipeline entry ${entryId} not found`);
 
+      // Answer 3328: the note is rich text. Mentions resolve only for teammates; a picture or file must already be on this
+      // candidate's notes or be the writer's own upload. A note that is empty once cleaned counts as no note.
+      const c = { organizationId: context.organizationId as string, isSuperAdmin: false, userId };
+      // Plain text (the older screens) is kept as it was.
+      const onEntry = (await tx.pipelineFeedback.findMany({ where: { entryId }, select: { note: true } })).map((f: { note: string | null }) => f.note);
+      const rich = await richField(tx, c, dto.note ?? null, { max: 5000, label: 'the note', mentions: 'teammates', old: onEntry });
+      const note = rich?.html ?? null;
+      if (!note && dto.rating == null) throw new BadRequestException('note or rating required');
+
       const created = await tx.pipelineFeedback.create({
-        data: { organizationId: context.organizationId as string, entryId, authorUserId: userId, note: dto.note ?? null, rating: dto.rating ?? null },
+        data: { organizationId: context.organizationId as string, entryId, authorUserId: userId, note, rating: dto.rating ?? null },
       });
       await this.audit.record(context, {
         actorUserId: userId,
@@ -1568,13 +1592,22 @@ export class PipelineService {
         entityId: entryId,
         metadata: { rating: dto.rating ?? null },
       });
-      return { created, candidateId: entry.candidateId, candidateName: entry.candidate?.name ?? null };
+      return { created, candidateId: entry.candidateId, candidateName: entry.candidate?.name ?? null, mentioned: (rich?.mentionedUserIds ?? []).filter((u) => u !== userId) };
     });
 
     // Notify @mentioned teammates -- post-commit, own tx, never breaks the feedback write.
-    if (dto.mentionedUserIds?.length) {
+    if (mentioned.length) {
       try {
-        await this.notifications.createMentions(context, userId, dto.mentionedUserIds, {
+        await this.notifications.notify(context, userId, mentioned, TEXT_MENTION, { entityType: 'pipeline_entry', entityId: entryId, contextText: candidateName, linkPath: `/candidates/${candidateId}` });
+      } catch (e) {
+        this.logger.error(`mention notification failed for entry ${entryId}`, e as Error);
+      }
+    }
+    // Older screens pass picked ids instead of mentions in the text.
+    const picked = (dto.mentionedUserIds ?? []).filter((u) => !mentioned.includes(u));
+    if (picked.length) {
+      try {
+        await this.notifications.createMentions(context, userId, picked, {
           entityType: 'pipeline_entry',
           entityId: entryId,
           contextText: candidateName,

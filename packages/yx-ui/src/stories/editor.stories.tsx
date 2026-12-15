@@ -116,6 +116,26 @@ function Tool({ label, initial, people, upload, help, width = 760 }: { label: st
 
 const TABLE = `<p>Shift rota for the week of 12 Oct:</p><table><tbody><tr><th colspan="1" rowspan="1"><p>Shift</p></th><th colspan="1" rowspan="1"><p>Mon to Wed</p></th><th colspan="1" rowspan="1"><p>Thu to Sat</p></th></tr><tr><td colspan="1" rowspan="1"><p>Morning</p></td><td colspan="2" rowspan="1"><p>Ravi Kumar (merged across the week)</p></td></tr><tr><td colspan="1" rowspan="1"><p>Night</p></td><td colspan="1" rowspan="1"><p>Meera Iyer</p></td><td colspan="1" rowspan="1"><p>Arjun Nair</p></td></tr></tbody></table>`;
 export const Tables: S = { name: 'Tool: table (rows, columns, merge and split)', render: () => <Tool label="Job description" initial={TABLE} help="Click in the table, then Table for rows, columns, merge and split." /> };
+/** Answer 3331 (3): with two or more cells selected (a drag across them), the Table menu offers Merge cells. */
+export const TablesMergeCells: S = {
+  name: 'Tool: table, two cells selected (Merge cells shown)',
+  render: () => <Tool label="Job description" initial={TABLE} help="Two cells of the last row are selected; Table offers Merge cells." />,
+  play: async ({ canvasElement }) => {
+    type Ed = { state: { doc: { descendants: (f: (n: { type: { name: string } }, pos: number) => void) => void } }; commands: { setCellSelection: (s: { anchorCell: number; headCell: number }) => boolean } };
+    let editor: Ed | undefined;
+    for (let i = 0; i < 50 && !editor; i++) {
+      editor = (canvasElement.querySelector('.ProseMirror') as unknown as { editor?: Ed } | null)?.editor;
+      if (!editor) await new Promise((r) => setTimeout(r, 100));
+    }
+    if (!editor) return;
+    const cells: number[] = [];
+    editor.state.doc.descendants((n, pos) => {
+      if (n.type.name === 'tableCell') cells.push(pos);
+    });
+    editor.commands.setCellSelection({ anchorCell: cells.at(-2)!, headCell: cells.at(-1)! });
+    (canvasElement.querySelector('button[aria-label="Table"]') as HTMLButtonElement | null)?.click();
+  },
+};
 export const Alignment: S = {
   name: 'Tool: alignment',
   render: () => <Tool label="Policy text" initial={'<h3 class="yx-align-center">Canteen hygiene policy</h3><p class="yx-align-left">Left: hairnets and gloves at the serving counter.</p><p class="yx-align-center">Centre: effective 1 October 2026</p><p class="yx-align-right">Right: Head of People</p>'} />,

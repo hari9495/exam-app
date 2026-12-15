@@ -1539,6 +1539,8 @@ model Job {
   organizationId          String                @map("organization_id") @db.Uuid
   title                   String                @db.VarChar(1000)
   description             String?               @db.Text
+  /// Answer 3328: the cleaned rich text of the description (no mentions, no files); description keeps its plain words.
+  descriptionHtml         String?               @map("description_html") @db.Text
   status                  String                @default("open") @db.VarChar(1000)
   createdById             String                @map("created_by_id") @db.Uuid
   createdAt               DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)

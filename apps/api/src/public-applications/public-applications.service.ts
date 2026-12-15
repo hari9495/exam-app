@@ -157,6 +157,7 @@ export class PublicApplicationsService {
             publicApplyEnabled: true,
             title: true,
             description: true,
+            descriptionHtml: true,
             location: true,
             employmentType: true,
             createdAt: true,
@@ -276,6 +277,8 @@ export class PublicApplicationsService {
     return {
       jobTitle: job.title,
       jobDescription: job.description,
+      // Answer 3328: the formatted description, cleaned on save (no mentions, no files); null for older plain text.
+      jobDescriptionHtml: job.descriptionHtml,
       location: job.location,
       employmentType: job.employmentType,
       postedAt: (job.publishedAt ?? job.createdAt).toISOString(),
@@ -1001,7 +1004,7 @@ If you did not apply, ignore this email.`,
     return this.tenantPrisma.forTenant({ organizationId: orgId, isSuperAdmin: true }, async (tx) => {
       const jobs = await tx.job.findMany({
         where: { organizationId: orgId, ...this.LISTED, ...where },
-        select: { id: true, slug: true, applyToken: true, title: true, description: true, location: true, employmentType: true, department: true, salaryMin: true, salaryMax: true, salaryCurrency: true, salaryPeriod: true, showSalary: true, createdAt: true, publishedAt: true, closedAt: true, legalEntityId: true },
+        select: { id: true, slug: true, applyToken: true, title: true, description: true, descriptionHtml: true, location: true, employmentType: true, department: true, salaryMin: true, salaryMax: true, salaryCurrency: true, salaryPeriod: true, showSalary: true, createdAt: true, publishedAt: true, closedAt: true, legalEntityId: true },
         orderBy: { createdAt: 'desc' },
       });
       const pages = await tx.careersEntityPage.findMany({ where: { organizationId: orgId } });
@@ -1073,6 +1076,7 @@ If you did not apply, ignore this email.`,
     return {
       ...this.publicJob(j, company),
       description: j.description,
+      descriptionHtml: j.descriptionHtml,
       orgName: org.name,
       logoUrl: org.logoPath ? ((await this.blobStorage.signIfOurs(org.logoPath)) as string | null) : null,
       primaryColor: safeColor(org.primaryColor),

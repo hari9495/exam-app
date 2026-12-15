@@ -139,8 +139,13 @@ const FILE_PATH = /^\/api\/v1(?:\/[A-Za-z0-9_-]+)+\/files\/([0-9a-f]{8}-[0-9a-f]
 // The saved HTML keeps the path only; the server drops any origin in front too.
 const pathOf = (url: string | null) => (url ?? '').replace(/^https?:\/\/[^/?#\s]+(?=\/)/i, '');
 const isFile = (url: string | null, id: string | null) => Boolean(id) && FILE_PATH.exec(pathOf(url))?.[1]?.toLowerCase() === id?.toLowerCase();
-type FileUrl = (path: string) => string;
+// A promise when the screen must fetch the file with its sign-in first (e.g. into a blob: link); the element waits for it.
+type FileUrl = (path: string) => string | Promise<string>;
 const same: FileUrl = (p) => p;
+function setUrl(el: HTMLElement, attr: 'src' | 'href', url: string | Promise<string>) {
+  if (typeof url === 'string') el.setAttribute(attr, url);
+  else void url.then((u) => el.setAttribute(attr, u)).catch(() => el.setAttribute('aria-invalid', 'true'));
+}
 
 /** Alignment as a fixed class (yx-align-*), never an inline style. */
 const AlignClass = TextAlign.extend({
@@ -205,8 +210,9 @@ const FileImage = Image.extend<{ fileUrl: FileUrl } & Record<string, unknown>>({
     const fileUrl = (this.options as { fileUrl: FileUrl }).fileUrl;
     return ({ node, HTMLAttributes }) => {
       const img = document.createElement('img');
-      for (const [k, v] of Object.entries(HTMLAttributes)) if (v != null) img.setAttribute(k, String(v));
-      img.setAttribute('src', fileUrl(node.attrs.src as string));
+      // The saved path is not loadable as it is (the sign-in goes as a header): only the link fileUrl gives is set.
+      for (const [k, v] of Object.entries(HTMLAttributes)) if (v != null && k !== 'src') img.setAttribute(k, String(v));
+      setUrl(img, 'src', fileUrl(node.attrs.src as string));
       return { dom: img };
     };
   },
@@ -241,8 +247,8 @@ const FileChip = Node.create<{ fileUrl: FileUrl }>({
     return ({ node, HTMLAttributes }) => {
       const a = document.createElement('a');
       const attrs = mergeAttributes({ 'data-type': 'file', class: 'yx-file-chip', target: '_blank', rel: 'noopener noreferrer nofollow' }, HTMLAttributes);
-      for (const [k, v] of Object.entries(attrs)) if (v != null) a.setAttribute(k, String(v));
-      a.setAttribute('href', fileUrl(node.attrs.href as string));
+      for (const [k, v] of Object.entries(attrs)) if (v != null && k !== 'href') a.setAttribute(k, String(v));
+      setUrl(a, 'href', fileUrl(node.attrs.href as string));
       a.textContent = chipText(node.attrs);
       return { dom: a };
     };
@@ -324,6 +330,8 @@ export interface RichTextEditorProps {
   value?: string;
   defaultValue?: string;
   onChange?: (html: string) => void;
+  /** When focus leaves the text (a box that saves itself, e.g. 1:1 notes). Not called for the toolbar's own buttons. */
+  onBlur?: () => void;
   placeholder?: string;
   /** Shows the formatted content without the toolbar. */
   readOnly?: boolean;
@@ -346,18 +354,44 @@ export interface RichTextEditorProps {
   /** Bytes. Default 10 MB, as FileUpload. */
   maxSize?: number;
   /** Where a saved /api/v1/…/files/<id> loads from on this screen, e.g. (p) => apiOrigin + p. The saved HTML keeps the path. */
-  fileUrl?: (path: string) => string;
+  fileUrl?: (path: string) => string | Promise<string>;
   id?: string;
   /** Needed only outside a FormField. */
   'aria-label'?: string;
   className?: string;
 }
 
+/** True when the editor's HTML has no words, picture or file (an emptied box still holds <p></p>). */
+export function richTextIsEmpty(html: string): boolean {
+  if (/<img\b|data-type="(?:file|mention)"/.test(html)) return false;
+  return !html.replace(/<[^>]*>/g, '').replace(/&nbsp;|\u00a0/g, ' ').trim();
+}
+
+/** The words of rich text, for a one-line place (a list row, a quote); plain text as it is. */
+export function richTextPlain(html: string): string {
+  if (!/<[a-z][^>]*>/i.test(html)) return html.trim();
+  const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' };
+  return html
+    .replace(/<(?:br|\/p|\/li|\/h[1-6])\b[^>]*>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, e: string) => ENT[e]!)
+    .trim();
+}
+
+/** How many characters of words the HTML holds (the server counts the same for its limits). */
+export function richTextLength(html: string): number {
+  return richTextPlain(html).length;
+}
+
+/** What a screen hands its rich text boxes (answer 3328): who may be @mentioned, how files go up and how they load. */
+export type RichTextSupport = Pick<RichTextEditorProps, 'people' | 'upload' | 'fileUrl'>;
+
 /** Letter and message editor (TipTap). Put it inside <FormField> for label, help and error. */
 export function RichTextEditor({
   value,
   defaultValue = '',
   onChange,
+  onBlur,
   placeholder = 'Start typing',
   readOnly,
   disabled,
@@ -376,6 +410,9 @@ export function RichTextEditor({
   const { controlProps } = useFieldControl({ id, required, disabled });
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onBlurRef = useRef(onBlur);
+  onBlurRef.current = onBlur;
+  const rootRef = useRef<HTMLDivElement>(null);
   const [labelId, setLabelId] = useState<string | undefined>();
   const peopleRef = useRef(people);
   peopleRef.current = people;
@@ -437,6 +474,12 @@ export function RichTextEditor({
     content: textAsHtml(value ?? defaultValue),
     editable: !readOnly && !disabled,
     onUpdate: ({ editor: e }) => onChangeRef.current?.(e.getHTML()),
+    onBlur: ({ event }) => {
+      // Clicking the toolbar of the same box is not leaving it.
+      const to = (event as FocusEvent).relatedTarget as Node | null;
+      if (to && rootRef.current?.contains(to)) return;
+      onBlurRef.current?.();
+    },
   });
 
   // A <label for> can't name a contenteditable, so point aria-labelledby at the FormField label.
@@ -516,6 +559,7 @@ export function RichTextEditor({
 
   return (
     <div
+      ref={rootRef}
       className={cx('yx-editor', className)}
       data-invalid={invalid}
       data-readonly={readOnly || undefined}
