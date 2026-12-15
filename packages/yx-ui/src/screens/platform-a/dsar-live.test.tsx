@@ -1,8 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LiveDsarScreen, type LiveDsar, type LiveDsarRecord } from './dsar-live';
 import { MyDataScreen, type LiveMyData } from '../people/selfservice';
+
+// Answer 3328: the grievance answer is the rich text editor (jsdom cannot type into it); set its content directly.
+const setRich = async (el: HTMLElement, html: string) => {
+  await waitFor(() => expect((el as unknown as { editor?: unknown }).editor).toBeTruthy());
+  await act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
+};
 
 const ROW = { id: 'r1', ref: 'DSR-26-0001', kind: 'access', principal: 'Arjun Kulkarni', channel: 'me_privacy', receivedAt: '2026-11-02T05:00:00Z', dueOn: '2026-11-17', status: 'collecting', outcome: null, assignee: null, principalKind: 'employee' };
 const REC: LiveDsarRecord = { ...ROW, version: 1, note: 'Please send my data.', identity: { method: 'signed_in', by: null, at: '2026-11-02T05:00:00Z' }, extendedTo: null, refusalReason: null, canRefuse: false, items: [{ id: 'i1', module: 'people', action: 'include', state: 'todo', keptReason: null, records: 1, corrected: null }], activity: [], canDownloadAnswer: false };
@@ -235,13 +243,28 @@ describe('DSAR part 4 (PLT-27) live', () => {
     await u.click(within(dialog).getByRole('button', { name: 'Send answer' }));
     expect(onReady).not.toHaveBeenCalled();
     expect(within(dialog).getByText('Write the answer (at least 10 characters).')).toBeInTheDocument();
-    await u.type(within(dialog).getByRole('textbox'), 'We checked and fixed it.');
+    await setRich(within(dialog).getByRole('textbox', { name: /^Answer/ }), '<p><strong> </strong></p>');
     await u.click(within(dialog).getByRole('button', { name: 'Send answer' }));
-    expect(onReady).toHaveBeenCalledWith('We checked and fixed it.');
+    expect(onReady).not.toHaveBeenCalled(); // formatting with no words is still empty
+    await setRich(within(dialog).getByRole('textbox', { name: /^Answer/ }), `<p>${'x'.repeat(4001)}</p>`);
+    await u.click(within(dialog).getByRole('button', { name: 'Send answer' }));
+    expect(onReady).not.toHaveBeenCalled();
+    expect(within(dialog).getByText('Keep the answer to 4,000 characters.')).toBeInTheDocument();
+    await setRich(within(dialog).getByRole('textbox', { name: /^Answer/ }), '<p>We checked and <strong>fixed</strong> it.</p>');
+    await u.click(within(dialog).getByRole('button', { name: 'Send answer' }));
+    expect(onReady).toHaveBeenCalledWith('<p>We checked and <strong>fixed</strong> it.</p>');
     unmount();
     render(<LiveDsarScreen view="record" live={live({ record: { ...REC, principalKind: 'candidate', candidateId: 'c1' }, hireHref: (id) => `/yx/hiring/candidates/${id}` })} />);
     expect(screen.getByRole('link', { name: 'Open in Hire' })).toHaveAttribute('href', '/yx/hiring/candidates/c1');
     expect(screen.getByText('Carried out in Hire')).toBeInTheDocument();
+  });
+
+  it('the answer to the complaint shows formatted on the record, a script never runs', async () => {
+    render(<LiveDsarScreen view="record" live={live({ record: { ...REC, kind: 'grievance', reply: { text: '<p>Fixed <strong>now</strong></p><script>window.hit = 1</script>', board: 'You may complain to the Data Protection Board of India.' } } })} />);
+    const box = await screen.findByRole('textbox', { name: 'The answer to the complaint' });
+    await waitFor(() => expect(box.querySelector('strong')?.textContent).toBe('now'));
+    expect(box.querySelector('script')).toBeNull();
+    expect((window as unknown as { hit?: number }).hit).toBeUndefined();
   });
 
   it('Me › Privacy: a grievance answer is read with the Data Protection Board line', async () => {
@@ -251,7 +274,7 @@ describe('DSAR part 4 (PLT-27) live', () => {
     render(<MyDataScreen tab="requests" live={{ ...base, requests }} />);
     await u.click(screen.getByRole('button', { name: 'Read answer' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Only your manager saw it.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Only your manager saw it.')).toBeInTheDocument(); // plain text saved before reads as written
     expect(within(dialog).getByText(/Data Protection Board of India/)).toBeInTheDocument();
   });
 });

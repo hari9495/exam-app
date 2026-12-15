@@ -7,6 +7,7 @@ import { RequesterService } from '../service-desk/requester.service';
 import { deskRobot } from '../service-desk/catalog.service';
 import { DeskAccessService, canWork } from '../service-desk/desk-access';
 import { textToHtml } from '../common/rich-text';
+import { ticketHtml } from '../common/rich-text-scope';
 import { ClientPortalService } from './client-portal.service';
 import type { PortalTicketDto, PortalTicketReplyDto } from './staffing-dto';
 
@@ -99,7 +100,8 @@ export class ClientTicketsService {
       let t = await this.tickets.createIn(tx, { ctx, userId: null }, {
         deskId: to.deskId,
         subject,
-        bodyHtml: textToHtml(dto.details?.trim() || subject),
+        // Answer 3328: the details come from the formatting-only editor (cleaned); plain text becomes paragraphs as before.
+        bodyHtml: (dto.details?.trim() && ticketHtml(dto.details, { label: 'the details', max: 4000 })) || textToHtml(subject),
         requesterPersonId: personId,
         openedByUserId: null,
         channel: 'portal',

@@ -282,7 +282,8 @@ export class PortalRaiseDto {
   @Text(1, 200)
   subject!: string;
 
-  @Text(1, 20000)
+  /** Plain text, or formatted text from the YukthiX box (answer 3328); the service checks 20,000 on the words. */
+  @Text(1, 100_000)
   description!: string;
 
   /** Answer 1647: the help article the person was reading when they raised it. */

@@ -16,6 +16,7 @@ import { ItsmService, ItsmSettings, companyWindow, itsmSettingsOf, noticeTarget 
 import { ProblemsService } from './problems.service';
 import { RequesterService } from './requester.service';
 import { textToHtml } from '../common/rich-text';
+import { formatOnly } from '../common/rich-text-scope';
 import { escapeHtml } from '../notifications/notification-email-render';
 import { OPEN_STATES, Ticket, TicketsService } from './tickets.service';
 
@@ -128,7 +129,8 @@ export class ChangesService implements OnModuleInit {
     const problem = dto.problemId ? await tx.sdProblem.findFirst({ where: { organizationId: org, deskId: desk.id, id: dto.problemId, state: { not: 'closed' } } }) : null;
     if (dto.problemId && !problem) throw new BadRequestException('Choose an open problem of this desk.');
     const personId = (await this.requesters.personOf(tx, { ctx: a.ctx, userId: a.userId, acting: false, user: { role: '' } }, true))!;
-    const body = [`Service: ${service}`, `Window: ${ist(from)} to ${ist(to)} (India time)`, dto.plan?.trim() ? `Plan: ${dto.plan.trim()}` : '', `Way back: ${dto.backout.trim()}`].filter(Boolean).join('\n\n');
+    const planF = formatOnly(dto.plan, { label: 'the plan', max: 4000 }); // answer 3328: kept formatted; the ticket body takes its words
+    const body = [`Service: ${service}`, `Window: ${ist(from)} to ${ist(to)} (India time)`, planF?.text ? `Plan: ${planF.text}` : '', `Way back: ${dto.backout.trim()}`].filter(Boolean).join('\n\n');
     // A schedule raises it for the person who set the schedule up (who may hold no agent seat): written as theirs, by the API.
     const t = await this.tickets.createIn(tx, a, { deskId: desk.id, typeId: type.id, itsm: true, subject: dto.title.trim(), bodyHtml: textToHtml(body), requesterPersonId: personId, ...(scheduled ? { openedByUserId: null, channel: 'api' as const, side: 'requester' as const, authorPersonId: personId, tags: ['recurring'] } : { openedByUserId: a.userId, channel: 'agent' as const, side: 'agent' as const }) });
     const tasks: Task[] = (tpl?.checklist ?? dto.tasks ?? []).map((x) => x.trim()).filter(Boolean).slice(0, 30).map((title) => ({ title, done: false }));
@@ -147,7 +149,7 @@ export class ChangesService implements OnModuleInit {
         windowFrom: from,
         windowTo: to,
         freezeReason: dto.freezeReason?.trim() || null,
-        plan: dto.plan?.trim() || null,
+        plan: planF?.html ?? null,
         backout: dto.backout.trim(),
         banner: dto.banner ?? true,
         noticeLocationId: notice.locationId,
@@ -560,6 +562,7 @@ export class ChangesService implements OnModuleInit {
   }
 
   async saveReview(a: DeskActor, id: string, dto: ChangeReviewDto) {
+    const rf = formatOnly(dto.review, { label: 'the review', min: 10, max: 4000 }) as { html: string; text: string }; // answer 3328: kept formatted
     return this.tx(a, async (tx) => {
       const org = a.ctx.organizationId;
       const { c } = await this.load(tx, a, id);
@@ -569,11 +572,11 @@ export class ChangesService implements OnModuleInit {
       if (c.stage !== 'review') throw new BadRequestException('This change is not waiting for a review.');
       const t = await tx.sdTicket.findFirstOrThrow({ where: { organizationId: org, id: c.ticketId } });
       const stage = c.outcome === 'backed_out' ? 'backed_out' : 'closed';
-      const after = await tx.sdChange.update({ where: { id: c.id }, data: { stage, review: dto.review.trim(), reviewedBy: a.userId, reviewedAt: new Date(), version: { increment: 1 }, updatedAt: new Date() } });
-      await this.tickets.event(tx, t, 'change_reviewed', 'review', stage, { by: a.userId, reason: dto.review.trim().slice(0, 1000) });
+      const after = await tx.sdChange.update({ where: { id: c.id }, data: { stage, review: rf.html, reviewedBy: a.userId, reviewedAt: new Date(), version: { increment: 1 }, updatedAt: new Date() } });
+      await this.tickets.event(tx, t, 'change_reviewed', 'review', stage, { by: a.userId, reason: rf.text.slice(0, 1000) });
       await audit(tx, a, 'desk.change.reviewed', 'sd_change', c.id, { number: t.number, late: Boolean(c.reviewDue && c.reviewDue < new Date()) });
-      if (stage === 'closed') await this.finished(tx, a, t, c.outcome ?? 'done', `Reviewed: ${dto.review.trim()}`);
-      else await this.settle(tx, org, t, 'solved', `Reviewed: ${dto.review.trim()}`);
+      if (stage === 'closed') await this.finished(tx, a, t, c.outcome ?? 'done', `Reviewed: ${rf.text}`);
+      else await this.settle(tx, org, t, 'solved', `Reviewed: ${rf.text}`);
       return { version: after.version, stage };
     });
   }

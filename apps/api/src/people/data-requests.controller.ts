@@ -37,7 +37,7 @@ export class VersionDto {
 }
 export class ReadyDataRequestDto extends VersionDto {
   /** Part 4: a grievance's answer (required for a grievance). */
-  @IsOptional() @IsString() @Length(0, 4000) reply?: string;
+  @IsOptional() @IsString() @Length(0, 100_000) reply?: string; // words are counted after cleaning (4,000)
 }
 export class PortalCodeDto {
   @Matches(/^[0-9]{6}$/, { message: 'Enter the 6-digit code.' }) code!: string;

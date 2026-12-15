@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { ToastProvider } from '@yukthix/ui';
 import { apiFetch } from '../../lib/api-client';
 import { useAuth } from '../../lib/auth-context';
+import { typeRich } from '../../lib/test-utils/rich-text';
 import YxDirectoryPage from './(app)/people/directory/page';
 import { ScopeProvider } from '../../lib/yx-shell';
 import YxTeamPage from './(app)/people/team/page';
@@ -196,9 +197,11 @@ describe('/yx/people/probation', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('radio', { name: /Extend/ }));
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Extend by/ }), '3');
-    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason|Comments/ }), 'More time on audits');
+    // Answer 3328: both boxes are the editor; the improvement points follow the comments under their own heading.
+    await typeRich(within(dialog).getByRole('textbox', { name: /Comments/ }), 'More time on audits');
+    await typeRich(within(dialog).getByRole('textbox', { name: /What needs to improve/ }), '<ul><li><p>Line audits</p></li></ul>');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Extend probation' }));
-    await waitFor(() => expect(posted).toEqual([{ outcome: 'extend', months: 3, comments: 'More time on audits' }]));
+    await waitFor(() => expect(posted).toEqual([{ outcome: 'extend', months: 3, comments: '<p>More time on audits</p><p><strong>To improve:</strong></p><ul><li><p>Line audits</p></li></ul><p></p>' }]));
   });
 });
 

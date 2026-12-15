@@ -16,6 +16,7 @@ import { ApprovalTimeline, type ApprovalStep } from '../../components/timeline';
 import { Drawer } from '../../components/drawer';
 import { FieldRow, FormField, useTooEarly } from '../../components/field';
 import { TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, richTextLength } from '../../components/editor';
 import { Select } from '../../components/select';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { Segment } from '../../components/segment';
@@ -380,6 +381,7 @@ export function NewChangeDrawer({ onClose, defaultKind = 'normal', live }: { onC
     ...(kind !== 'standard' && lowered && riskReason.trim().length < 10 ? [{ fieldId: 'chg-risk-why', message: 'Say why the risk is lower than the answers give.' }] : []),
     ...(!on ? [{ fieldId: 'chg-on', message: 'Choose the day.' }] : []),
     ...(!backout.trim() ? [{ fieldId: 'chg-backout', message: 'Say how to undo it if it goes wrong.' }] : []),
+    ...(richTextLength(plan) > 4000 ? [{ fieldId: 'chg-plan', message: 'Keep the plan to 4,000 characters.' }] : []),
     ...(banner && setup.bannerHours != null && setup.noticeScope === 'location' && !noticeLocation ? [{ fieldId: 'chg-notice-loc', message: 'Choose the location the notice is for.' }] : []),
     ...(banner && setup.bannerHours != null && setup.noticeScope === 'application' && noApps ? [{ fieldId: 'chg-service', message: 'Notices here reach an application\'s users: choose the application.' }] : []),
   ]);
@@ -399,7 +401,7 @@ export function NewChangeDrawer({ onClose, defaultKind = 'normal', live }: { onC
       from: start.toISOString(),
       to: end.toISOString(),
       ...(kind === 'emergency' && freezeReason.trim() ? { freezeReason: freezeReason.trim() } : {}),
-      ...(plan.trim() ? { plan: plan.trim() } : {}),
+      ...(!richTextIsEmpty(plan) ? { plan } : {}),
       backout: backout.trim(),
       banner,
       ...(banner && setup.noticeScope === 'location' && noticeLocation ? { noticeLocationId: noticeLocation } : {}),
@@ -496,8 +498,8 @@ export function NewChangeDrawer({ onClose, defaultKind = 'normal', live }: { onC
           <TextArea value={freezeReason} onChange={setFreezeReason} rows={2} maxLength={500} />
         </FormField>
       )}
-      <FormField id="chg-plan" label="Plan and test" optional>
-        <TextArea value={plan} onChange={setPlan} rows={3} placeholder="The steps, and how you will check it worked." />
+      <FormField id="chg-plan" label="Plan and test" optional error={early.errorOf('chg-plan')}>
+        <RichTextEditor value={plan} onChange={setPlan} mergeFields={[]} placeholder="The steps, and how you will check it worked." />
       </FormField>
       <FormField id="chg-backout" label="Way back" required error={early.errorOf('chg-backout')}>
         <TextArea value={backout} onChange={setBackout} rows={2} placeholder="How to undo it if it goes wrong, and how long that takes." />
@@ -558,7 +560,7 @@ export function ChangeRecordScreen({ change, stage, approvals, tasks, causedInci
   const [why, setWhy] = useState('');
   const whyEarly = useTooEarly(why.trim().length < 10 ? [{ fieldId: 'chg-cancel', message: 'Say why it is cancelled (at least 10 characters).' }] : []);
   const { busy, error, run } = useRun();
-  const reviewEarly = useTooEarly(review.trim().length < 10 ? [{ fieldId: 'chg-review', message: 'Say what happened and what to do differently (at least a sentence).' }] : []);
+  const reviewEarly = useTooEarly(richTextLength(review) < 10 ? [{ fieldId: 'chg-review', message: 'Say what happened and what to do differently (at least a sentence).' }] : richTextLength(review) > 4000 ? [{ fieldId: 'chg-review', message: 'Keep the review to 4,000 characters.' }] : []);
   const noteEarly = useTooEarly(note.trim().length < 10 ? [{ fieldId: 'chg-note', message: 'Say what went wrong (at least 10 characters).' }] : []);
   const working = live ? live.can.work : stage === 'in_progress';
   const tick = (id: string, on: boolean) => {
@@ -632,7 +634,7 @@ export function ChangeRecordScreen({ change, stage, approvals, tasks, causedInci
             items={[
               { label: 'Window', value: live?.freezeReason ? `${windowText(change)} · in a freeze: ${live.freezeReason}` : `${windowText(change)} · inside the change window` },
               { label: 'People told', value: live ? live.bannerText : 'Known-issue banner for Hosur plant from 24 hours before; email to the service owner' },
-              ...(live?.plan ? [{ label: 'Plan and test', value: live.plan }] : []),
+              ...(live?.plan ? [{ label: 'Plan and test', value: <RichTextEditor readOnly value={live.plan} aria-label="Plan and test" /> }] : []),
               { label: 'Way back', value: live ? live.backout : 'Re-flash firmware 4.1 from the saved image (20 minutes a device)' },
             ]}
           />
@@ -681,13 +683,13 @@ export function ChangeRecordScreen({ change, stage, approvals, tasks, causedInci
               </InlineAlert>
             )}
             {live?.review ? (
-              <DescriptionList items={[{ label: `${live.review.by}, ${formatDate(live.review.at)}`, value: live.review.text }]} />
+              <DescriptionList items={[{ label: `${live.review.by}, ${formatDate(live.review.at)}`, value: <RichTextEditor readOnly value={live.review.text} aria-label="Review" /> }]} />
             ) : !live || live.can.review ? (
               <>
                 <FormField id="chg-review" label="What happened, and what to do differently" required error={reviewEarly.errorOf('chg-review')}>
-                  <TextArea value={review} onChange={setReview} rows={3} />
+                  <RichTextEditor value={review} onChange={setReview} mergeFields={[]} />
                 </FormField>
-                <Button variant="primary" loading={busy === 'review'} onClick={() => !reviewEarly.stop() && (live ? void run('review', async () => (await live.onReview(review.trim()), toast({ tone: 'success', title: `${change.number}: review saved and closed` }))) : toast({ tone: 'success', title: `${change.number}: review saved and closed` }))}>
+                <Button variant="primary" loading={busy === 'review'} onClick={() => !reviewEarly.stop() && (live ? void run('review', async () => (await live.onReview(review), toast({ tone: 'success', title: `${change.number}: review saved and closed` }))) : toast({ tone: 'success', title: `${change.number}: review saved and closed` }))}>
                   Save review and close
                 </Button>
               </>
@@ -802,7 +804,7 @@ function NewProblemDrawer({ from, onClose, onCreate, onOpen }: { from: ProblemSu
             onClick={() =>
               !early.stop() &&
               void run('save', async () => {
-                const res = await onCreate?.({ title: title.trim(), ...(description.trim() ? { description: description.trim() } : {}), ...(from ? { ...(from.categoryId ? { categoryId: from.categoryId } : {}), ...(from.appId ? { appId: from.appId } : {}), incidentIds: from.incidentIds } : {}) });
+                const res = await onCreate?.({ title: title.trim(), ...(!richTextIsEmpty(description) ? { description } : {}), ...(from ? { ...(from.categoryId ? { categoryId: from.categoryId } : {}), ...(from.appId ? { appId: from.appId } : {}), incidentIds: from.incidentIds } : {}) });
                 toast({ tone: 'success', title: res ? `${res.number} opened` : 'Problem opened' });
                 onClose();
                 if (res) onOpen?.(res.id);
@@ -819,7 +821,7 @@ function NewProblemDrawer({ from, onClose, onCreate, onOpen }: { from: ProblemSu
         <TextField value={title} onChange={setTitle} maxLength={200} placeholder="Attendance devices at Hosur stop syncing overnight" />
       </FormField>
       <FormField id="prb-desc" label="What is known so far" optional>
-        <TextArea value={description} onChange={setDescription} rows={4} />
+        <RichTextEditor value={description} onChange={setDescription} mergeFields={[]} />
       </FormField>
     </Drawer>
   );
@@ -875,7 +877,7 @@ export function ProblemRecordScreen({ problem, incidents, workaround: initial, k
   const can = live ? live.can.work : true;
   const done = (title: string) => () => toast({ tone: 'success', title });
   const linkEarly = useTooEarly(numbers.split(/[\s,]+/).filter(Boolean).length ? [] : [{ fieldId: 'prb-numbers', message: 'Give at least one incident number.' }]);
-  const workEarly = useTooEarly(workaround.trim().length < 10 ? [{ fieldId: 'prb-workaround', message: 'Say what people can do until it is fixed (at least 10 characters).' }] : []);
+  const workEarly = useTooEarly(richTextLength(workaround) < 10 ? [{ fieldId: 'prb-workaround', message: 'Say what people can do until it is fixed (at least 10 characters).' }] : richTextLength(workaround) > 4000 ? [{ fieldId: 'prb-workaround', message: 'Keep the workaround to 4,000 characters.' }] : []);
   return (
     <OpsDesk area="helpdesk" active="Problems">
       <PageHeader
@@ -950,7 +952,7 @@ export function ProblemRecordScreen({ problem, incidents, workaround: initial, k
           <div className="yx-ops-stack">
         <Card title={knownError ? 'Known error · workaround' : 'Workaround'} actions={knownError ? <Badge tone="warning"><AlertTriangle aria-hidden size={14} /> Known error</Badge> : undefined}>
           <FormField id="prb-workaround" label="What people can do until it is fixed" error={workEarly.errorOf('prb-workaround')}>
-            <TextArea value={workaround} onChange={setWorkaround} rows={3} disabled={!can} />
+            <RichTextEditor value={workaround} onChange={setWorkaround} mergeFields={[]} disabled={!can} />
           </FormField>
           {live ? (
             can && (
@@ -978,7 +980,7 @@ export function ProblemRecordScreen({ problem, incidents, workaround: initial, k
                     variant="primary"
                     icon={BookOpen}
                     loading={busy === 'known'}
-                    onClick={() => !workEarly.stop() && void run('known', async () => (await live.onKnownError({ workaround: workaround.trim(), article: !live.article && article, ...(spaceId && article ? { spaceId } : {}), banner: !live.banner && banner, ...(noticeLoc && live.noticeScope === 'location' ? { noticeLocationId: noticeLoc } : {}), ...(noticeApp && live.noticeScope === 'application' ? { noticeAppId: noticeApp } : {}) }), toast({ tone: 'success', title: `${problem.number} is a known error` })))}
+                    onClick={() => !workEarly.stop() && void run('known', async () => (await live.onKnownError({ workaround, article: !live.article && article, ...(spaceId && article ? { spaceId } : {}), banner: !live.banner && banner, ...(noticeLoc && live.noticeScope === 'location' ? { noticeLocationId: noticeLoc } : {}), ...(noticeApp && live.noticeScope === 'application' ? { noticeAppId: noticeApp } : {}) }), toast({ tone: 'success', title: `${problem.number} is a known error` })))}
                   >
                     {knownError ? 'Save the workaround' : 'Mark as known error'}
                   </Button>

@@ -16,6 +16,7 @@ import { MenuItem } from '../../components/menu';
 import { Select } from '../../components/select';
 import { DatePicker } from '../../components/date';
 import { CurrencyField, NumberField, TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor } from '../../components/editor';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { FileUpload } from '../../components/upload';
 import { ApprovalTimeline } from '../../components/timeline';
@@ -373,7 +374,7 @@ export function GrievanceReplyDialog({ refNo, reply, onOpenChange }: { refNo: st
   return (
     <Dialog open onOpenChange={onOpenChange} title={`Answer to ${refNo}`} size="md" footer={<Button variant="primary" onClick={() => onOpenChange(false)}>Close</Button>}>
       <div className="yx-ppl__stack">
-        <Text as="p">{reply.text}</Text>
+        <RichTextEditor readOnly value={reply.text} aria-label="The answer" />
         <InlineAlert tone="info" title="Not satisfied?">
           {reply.board}
         </InlineAlert>

@@ -11,6 +11,7 @@ import { DeskActor, audit, deskSystem, emit, has, requireWork } from './desk-acc
 import { BannerDto, OpenRequestDto, PortalDto, PortalEmailDto, PortalRaiseDto, PortalVerifyDto } from './dto-channels';
 import { Requester, RequesterService } from './requester.service';
 import { textToHtml } from '../common/rich-text';
+import { ticketHtml } from '../common/rich-text-scope';
 import { TicketsService } from './tickets.service';
 import { fieldsFor, raiseFieldsOf, shownFields } from './ticket-fields';
 
@@ -511,7 +512,7 @@ export class PortalService {
     const usedUp = await this.usedUp(s.organizationId, dto.deskId, s.personId);
     const t = await this.asPortal(s, async (tx) => {
       await this.checkRaise(tx, s.organizationId, deskIds, dto);
-      return this.tickets.createIn(tx, { ctx: { organizationId: s.organizationId, isSuperAdmin: false }, userId: null }, { deskId: dto.deskId, categoryId: dto.categoryId, productId: dto.productId, subject: dto.subject, bodyHtml: textToHtml(dto.description), requesterPersonId: s.personId, openedByUserId: null, channel: 'portal', side: 'requester', authorPersonId: s.personId, usedUp, originArticleId: dto.originArticleId, originQuery: dto.originQuery, fields: dto.fields });
+      return this.tickets.createIn(tx, { ctx: { organizationId: s.organizationId, isSuperAdmin: false }, userId: null }, { deskId: dto.deskId, categoryId: dto.categoryId, productId: dto.productId, subject: dto.subject, bodyHtml: ticketHtml(dto.description, { label: 'the details', min: 1, max: 20_000 }), requesterPersonId: s.personId, openedByUserId: null, channel: 'portal', side: 'requester', authorPersonId: s.personId, usedUp, originArticleId: dto.originArticleId, originQuery: dto.originQuery, fields: dto.fields });
     });
     return { id: t.id, number: t.number };
   }
@@ -545,7 +546,7 @@ export class PortalService {
       if (dto.fields && Object.keys(dto.fields).length) await this.tickets.checkRaiseFields(tx, org.id, dto.deskId, dto.fields);
       if (!(await this.eligible(tx, org.id, portal, dto.email)).ok) return false;
       await tx.sdPortalRequest.create({
-        data: { organizationId: org.id, portalId: portal.id, deskId: dto.deskId, email: dto.email, name: dto.name, payload: { subject: dto.subject, description: dto.description, ...(dto.fields ? { fields: dto.fields as Prisma.InputJsonValue } : {}), categoryId: dto.categoryId ?? null, productId: dto.productId ?? null, originArticleId: dto.originArticleId ?? null, originQuery: dto.originQuery ?? null }, tokenHash: sha256(token), ip: ip?.slice(0, 45) ?? null, expiresAt: new Date(Date.now() + REQUEST_HOURS * 3_600_000) },
+        data: { organizationId: org.id, portalId: portal.id, deskId: dto.deskId, email: dto.email, name: dto.name, payload: { subject: dto.subject, description: ticketHtml(dto.description, { label: 'the details', min: 1, max: 20_000 }), ...(dto.fields ? { fields: dto.fields as Prisma.InputJsonValue } : {}), categoryId: dto.categoryId ?? null, productId: dto.productId ?? null, originArticleId: dto.originArticleId ?? null, originQuery: dto.originQuery ?? null }, tokenHash: sha256(token), ip: ip?.slice(0, 45) ?? null, expiresAt: new Date(Date.now() + REQUEST_HOURS * 3_600_000) },
       });
       return true;
     });
@@ -578,7 +579,7 @@ export class PortalService {
     const t = await this.asPortal(s, async (tx) => {
       const won = await tx.sdPortalRequest.updateMany({ where: { id: req.id, confirmedAt: null }, data: { confirmedAt: new Date() } });
       if (!won.count) throw new ConflictException('This request was already confirmed. Sign in to follow it.');
-      const n = await this.tickets.createIn(tx, { ctx, userId: null }, { deskId: req.deskId, categoryId: p.categoryId ?? undefined, productId: p.productId, subject: p.subject, bodyHtml: textToHtml(p.description), requesterPersonId: req.personId, openedByUserId: null, channel: 'portal', side: 'requester', authorPersonId: req.personId, usedUp, originArticleId: p.originArticleId ?? undefined, originQuery: p.originQuery ?? undefined, fields: p.fields });
+      const n = await this.tickets.createIn(tx, { ctx, userId: null }, { deskId: req.deskId, categoryId: p.categoryId ?? undefined, productId: p.productId, subject: p.subject, bodyHtml: ticketHtml(p.description, { label: 'the details', max: 20_000 }) || textToHtml(p.description), requesterPersonId: req.personId, openedByUserId: null, channel: 'portal', side: 'requester', authorPersonId: req.personId, usedUp, originArticleId: p.originArticleId ?? undefined, originQuery: p.originQuery ?? undefined, fields: p.fields });
       await tx.sdPortalRequest.update({ where: { id: req.id }, data: { ticketId: n.id } });
       return n;
     });

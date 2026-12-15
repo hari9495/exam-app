@@ -298,9 +298,12 @@ describe('Helpdesk ITSM: changes and problems', () => {
     await api('agent', 'post', '/desk/changes').send({ ...base, kind: 'standard', templateId: ids.tpl, title: 'Monthly laptop patching again', from: at(weekday, '22:00'), to: at(weekday, '23:00') }).expect(400);
     // Answer 1938: someone other than the one who raised it reviews (an IT lead here).
     await api('agent', 'post', `/desk/changes/${std.id}/review`).send({ version: out.version, review: 'The driver for two old models was missing.' }).expect(403);
-    const rv = (await api('lead', 'post', `/desk/changes/${std.id}/review`).send({ version: out.version, review: 'The driver for two old models was missing.' }).expect(200)).body;
+    // Answer 3328: the review is kept formatted (cleaned); tags with no words are refused; the history takes the words.
+    await api('lead', 'post', `/desk/changes/${std.id}/review`).send({ version: out.version, review: '<p><strong> </strong></p>' }).expect(400);
+    const rv = (await api('lead', 'post', `/desk/changes/${std.id}/review`).send({ version: out.version, review: '<p>The driver for <strong>two old models</strong> was missing.</p><img src="/x.png"><script>alert(1)</script>' }).expect(200)).body;
     expect(rv.stage).toBe('backed_out');
     const row = await change(std.id);
+    expect(row.review).toBe('<p>The driver for <strong>two old models</strong> was missing.</p>');
     const t = await tenantPrisma.forTenant(SUPER, (tx) => tx.sdTicket.findFirstOrThrow({ where: { id: row.ticketId } }));
     expect(t.systemState).toBe('solved');
     expect((await tenantPrisma.forTenant(SUPER, (tx) => tx.sdBanner.findFirstOrThrow({ where: { id: row.bannerId! } }))).endedAt).toBeTruthy();
@@ -646,6 +649,33 @@ describe('Helpdesk ITSM: changes and problems', () => {
     expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.userNotification.count({ where: { recipientUserId: users.lead2, type: 'helpdesk.recurring.skipped' } }))).toBe(1);
     expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.userNotification.count({ where: { recipientUserId: users.agent, type: 'helpdesk.recurring.skipped' } }))).toBe(0);
   });
+  it('answer 3328: a change plan, a problem description and a workaround keep their formatting, cleaned; limits count the words; plain stays plain', async () => {
+    const day = sat();
+    const base = { kind: 'normal', deskId: ids.it, appId: ids.tally, answers: LOW, from: at(day, '15:00'), to: at(day, '16:00'), backout: 'Undo the patch.' };
+    await api('lead', 'post', '/desk/changes').send({ ...base, title: 'Too long plan', plan: `<p>${'x'.repeat(4001)}</p>` }).expect(400).expect((r) => expect(String(r.body.message)).toMatch(/Keep the plan to 4,000 characters/));
+    const ch = (await api('lead', 'post', '/desk/changes').send({ ...base, title: 'Rich plan patch', plan: `<ol><li>Stop <strong>Tally</strong></li><li>Patch</li></ol><span data-type="mention" data-id="${users.agent}" data-label="Agent">@Agent</span>` }).expect(201)).body;
+    const c = await change(ch.id);
+    expect(c.plan).toContain('<strong>Tally</strong>');
+    expect(c.plan).not.toContain('data-type="mention"');
+    const first = await tenantPrisma.forTenant(SUPER, (tx) => tx.sdTicketMessage.findFirstOrThrow({ where: { ticketId: c.ticketId }, orderBy: { createdAt: 'asc' } }));
+    expect(first.bodyHtml).not.toContain('&lt;strong&gt;'); // the ticket body takes the plan's words, not its tags
+    const plain = (await api('lead', 'post', '/desk/changes').send({ ...base, title: 'Plain plan patch', from: at(day, '17:00'), to: at(day, '18:00'), plan: 'Stop Tally, then patch.' }).expect(201)).body;
+    expect((await change(plain.id)).plan).toBe('Stop Tally, then patch.');
+
+    const p = (await api('agent', 'post', '/desk/problems').send({ deskId: ids.it, title: 'Rich problem on floor 3', description: '<p>Drops <em>every</em> hour.</p><script>x()</script>' }).expect(201)).body;
+    const pr = await tenantPrisma.forTenant(SUPER, (tx) => tx.sdProblem.findFirstOrThrow({ where: { id: p.id } }));
+    const pm = await tenantPrisma.forTenant(SUPER, (tx) => tx.sdTicketMessage.findFirstOrThrow({ where: { ticketId: pr.ticketId }, orderBy: { createdAt: 'asc' } }));
+    expect(pm.bodyHtml).toContain('<p>Drops <em>every</em> hour.</p>');
+    expect(pm.bodyHtml).not.toContain('script');
+    let d = (await api('agent', 'get', `/desk/problems/${p.id}`).expect(200)).body;
+    await api('agent', 'post', `/desk/problems/${p.id}/known-error`).send({ version: d.version, workaround: '<p><strong>Short</strong></p>' }).expect(400).expect((r) => expect(String(r.body.message)).toMatch(/at least 10 characters/));
+    const ke = (await api('agent', 'post', `/desk/problems/${p.id}/known-error`).send({ version: d.version, workaround: '<p>Use the <strong>wired</strong> port until the fix.</p>', banner: true }).expect(200)).body;
+    expect((await tenantPrisma.forTenant(SUPER, (tx) => tx.sdProblem.findFirstOrThrow({ where: { id: p.id } }))).workaround).toBe('<p>Use the <strong>wired</strong> port until the fix.</p>');
+    expect((await tenantPrisma.forTenant(SUPER, (tx) => tx.sdBanner.findFirstOrThrow({ where: { id: ke.bannerId } }))).text).toBe('Rich problem on floor 3. Until it is fixed: Use the wired port until the fix.');
+    d = (await api('agent', 'get', `/desk/problems/${p.id}`).expect(200)).body;
+    expect(d.workaround).toBe('<p>Use the <strong>wired</strong> port until the fix.</p>');
+  });
+
   it('a desk whose only IT lead raised a change falls back to the desk admins; a setting, on by default; nobody approves their own change (answer 2071)', async () => {
     // A second IT desk with one lead (lead) and one admin (deskAdmin). On the first desk, lead2 approves lead's changes.
     const it2 = (await api('adminA', 'post', '/desk/desks').send({ name: 'Plant IT desk', key: 'PIT', kind: 'it' }).expect(201)).body.id as string;

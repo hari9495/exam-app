@@ -156,6 +156,19 @@ describe('HIR-04 pipeline board', () => {
     expect(mail.html).not.toMatch(/<script|\{\{candidateName\}\}/);
     const logged = await inA((tx) => tx.candidateEmail.findFirstOrThrow({ where: { pipelineEntryId: ravi } }));
     expect(logged.renderedBody.startsWith('Dear Ravi Shah, thank you.')).toBe(true); // the history keeps the words
+    expect(logged.renderedHtml).toMatch(/^<p>Dear <strong>Ravi Shah<\/strong>, thank you\./);
+    // Resend sends the same formatted email; an older row with no HTML resends its words, as before.
+    send.mockClear();
+    await api('rec', 'post', `/candidate-emails/${logged.id}/resend`).expect(201);
+    expect(candidateMails().map(([m]) => (m as { html: string }).html)[0]).toContain('<p>Dear <strong>Ravi Shah</strong>, thank you.');
+    await inA((tx) => tx.candidateEmail.update({ where: { id: logged.id }, data: { renderedHtml: null, renderedBody: 'Old <plain> words' } }));
+    send.mockClear();
+    await api('rec', 'post', `/candidate-emails/${logged.id}/resend`).expect(201);
+    const old = candidateMails().map(([m]) => (m as { html: string }).html)[0]!;
+    expect(old).toContain('Old &lt;plain&gt; words');
+    expect(old).not.toContain('<strong>');
+    const last = await inA((tx) => tx.candidateEmail.findFirstOrThrow({ where: { pipelineEntryId: ravi }, orderBy: { createdAt: 'desc' } }));
+    expect(last).toMatchObject({ renderedBody: 'Old <plain> words', renderedHtml: null });
   });
 
   it('with the company setting on, the Rejected template waits 24 hours; moving them back cancels it', async () => {

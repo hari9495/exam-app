@@ -15,13 +15,10 @@ import { fieldsFor, raiseFieldsOf, shownFields } from './ticket-fields';
 import { checkPlace } from './facilities.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { escapeHtml } from '../notifications/notification-email-render';
-import { formatOnly } from '../common/rich-text-scope';
+import { ticketHtml } from '../common/rich-text-scope';
 
 /** Answer 3328: the YukthiX boxes send formatted text (formatting only: a mention becomes words, pictures go); other clients send plain text, kept escaped as before. Limits count the words. */
-const deskHtml = (value: string, label: string) => {
-  const f = formatOnly(value, { label, min: 1, max: 20_000 })!;
-  return /<[a-z][^>]*>/i.test(value) ? f.html! : textToHtml(value);
-};
+const deskHtml = (value: string, label: string) => ticketHtml(value, { label, min: 1, max: 20_000 });
 
 // The requester's side (M14 §6.1 implicit role, YX-SD-16): raise, follow, reply and add watchers. No permission key:
 // every route works only on the person's own records (requester, requested-for or watcher) and never returns internal

@@ -8,6 +8,7 @@ import { CodeField, TextArea, TextField } from '../../components/inputs';
 import { Select } from '../../components/select';
 import { Segment } from '../../components/segment';
 import { Card } from '../../components/shell';
+import { RichTextEditor, richTextIsEmpty, richTextLength, richTextPlain } from '../../components/editor';
 import { useRun } from '../org/org-kit';
 import { DeskPage, MessageBody, StatusBadge, browserTimeZone, when } from './desk-kit';
 import { BannerList } from './help';
@@ -152,12 +153,13 @@ function usePortalRaiseForm(desks: PortalHome['desks'], onSuggest: ((q: string) 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const desk = desks.find((d) => d.id === deskId);
   const origin = useContext(OriginCtx);
-  const suggestions = useSuggestions(`${subject} ${details.slice(0, 200)}`, onSuggest);
+  const suggestions = useSuggestions(`${subject} ${richTextPlain(details).slice(0, 200)}`, onSuggest);
   const early = useTooEarly([
     ...before,
     ...(deskId ? [] : [{ fieldId: `${idp}-team`, message: 'Choose a team.' }]),
     ...(subject.trim() ? [] : [{ fieldId: `${idp}-subject`, message: 'Write a subject.' }]),
-    ...(details.trim() ? [] : [{ fieldId: `${idp}-details`, message: 'Say what you need help with.' }]),
+    ...(richTextIsEmpty(details) ? [{ fieldId: `${idp}-details`, message: 'Say what you need help with.' }] : []),
+    ...(richTextLength(details) > 20000 ? [{ fieldId: `${idp}-details`, message: 'Keep the details to 20,000 characters.' }] : []),
   ]);
   return {
     /** True when something is missing (now shown, focus on the first); the caller stops there. */
@@ -165,7 +167,7 @@ function usePortalRaiseForm(desks: PortalHome['desks'], onSuggest: ((q: string) 
     errorOf: early.errorOf,
     input: (): PortalRaiseInput => {
       const fields = raiseFieldValues(desk?.fields, fieldValues);
-      return { deskId: deskId!, ...(categoryId ? { categoryId } : {}), ...(productId ? { productId } : {}), subject: subject.trim(), description: details.trim(), ...origin, ...(fields ? { fields } : {}) };
+      return { deskId: deskId!, ...(categoryId ? { categoryId } : {}), ...(productId ? { productId } : {}), subject: subject.trim(), description: details, ...origin, ...(fields ? { fields } : {}) };
     },
     /** Shows the server's per-field messages of a refused raise (400 FIELD_ERRORS). */
     refused: (e: unknown) => setFieldErrors(fieldErrorsOf(e) ?? {}),
@@ -211,7 +213,7 @@ function usePortalRaiseForm(desks: PortalHome['desks'], onSuggest: ((q: string) 
         <SuggestList items={suggestions} />
         <RaiseFields key={deskId ?? ''} fields={desk?.fields} values={fieldValues} onChange={setFieldValues} errors={fieldErrors} />
         <FormField id={`${idp}-details`} label="Details" required error={early.errorOf(`${idp}-details`)} helper="Dates, error messages and steps help us answer faster.">
-          <TextArea value={details} onChange={setDetails} rows={5} maxLength={20000} />
+          <RichTextEditor value={details} onChange={setDetails} mergeFields={[]} />
         </FormField>
       </>
     ),

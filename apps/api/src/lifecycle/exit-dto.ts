@@ -136,9 +136,10 @@ export class ProbationReviewDto {
   @Max(12)
   months?: number | null;
 
+  /** Formatted or plain (answer 3328); the service checks 3 to 2,000 on the words. */
   @trim()
   @IsString()
-  @Length(3, 2000)
+  @Length(1, 100_000)
   comments!: string;
 
   @IsOptional()

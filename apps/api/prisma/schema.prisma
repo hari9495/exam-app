@@ -2024,6 +2024,7 @@ model CandidateEmail {
   toEmail         String                  @map("to_email") @db.VarChar(1000)
   subject         String                  @db.Text
   renderedBody    String                  @map("rendered_body") @db.Text
+  renderedHtml    String?                 @map("rendered_html") @db.Text // cleaned HTML of an editor email; null for plain
   status          String                  @db.VarChar(1000) // 'sent' | 'failed'
   source          String                  @db.VarChar(1000) // 'manual' | 'stage_prompt' | 'stage_auto'
   sentByUserId    String?                 @map("sent_by_user_id") @db.Uuid
@@ -8766,7 +8767,7 @@ model ProbationReview {
   reviewerUserId String   @map("reviewer_user_id") @db.Uuid
   outcome        String   @db.VarChar(10)
   months         Int?
-  comments       String   @db.VarChar(2000)
+  comments       String   @db.Text
   rating         Int?
   changeId       String?  @map("change_id") @db.Uuid
   exitCaseId     String?  @map("exit_case_id") @db.Uuid
@@ -15875,7 +15876,7 @@ model SdChange {
   windowFrom        DateTime  @map("window_from") @db.Timestamptz(3)
   windowTo          DateTime  @map("window_to") @db.Timestamptz(3)
   freezeReason      String?   @map("freeze_reason") @db.VarChar(500)
-  plan              String?   @db.VarChar(4000)
+  plan              String?   @db.Text
   backout           String    @db.VarChar(2000)
   banner            Boolean   @default(true)
   /// Answer 2056: the location its notice is limited to (desks that limit notices by location).
@@ -15892,7 +15893,7 @@ model SdChange {
   outcomeBy         String?   @map("outcome_by") @db.Uuid
   outcomeAt         DateTime? @map("outcome_at") @db.Timestamptz(3)
   reviewDue         DateTime? @map("review_due") @db.Timestamptz(3)
-  review            String?   @db.VarChar(4000)
+  review            String?   @db.Text
   reviewedBy        String?   @map("reviewed_by") @db.Uuid
   reviewedAt        DateTime? @map("reviewed_at") @db.Timestamptz(3)
   /// Answer 1951: cancelled or withdrawn before it started.
@@ -16113,7 +16114,7 @@ model SdProblem {
   /// Answer 2057: the application the repeat suggestion came from.
   appId          String?   @map("app_id") @db.Uuid
   rootCause      String?   @map("root_cause") @db.VarChar(4000)
-  workaround     String?   @db.VarChar(4000)
+  workaround     String?   @db.Text
   kbArticleId    String?   @map("kb_article_id") @db.Uuid
   bannerId       String?   @map("banner_id") @db.Uuid
   closingReply   String?   @map("closing_reply") @db.VarChar(2000)

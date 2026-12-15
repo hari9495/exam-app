@@ -16,6 +16,7 @@ import { FormField, useTooEarly } from '../../components/field';
 import { Select } from '../../components/select';
 import { DatePicker } from '../../components/date';
 import { NumberField, TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextLength } from '../../components/editor';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { PersonPicker } from '../../components/select';
 import { MenuItem } from '../../components/menu';
@@ -1354,9 +1355,13 @@ export function ProbationQueue({ rows, today, persona = 'hr', defaultOpenId, liv
     ? null
     : outcome === 'extend' && (!months || months < 1 || months > maxMonths)
         ? 'months'
-        : draft.comments.trim().length < 3
+        : richTextLength(draft.comments) < 3
             ? 'comments'
-            : null;
+            : richTextLength(draft.comments) > 2000
+              ? 'comments-long'
+              : outcome === 'extend' && richTextLength(draft.improve) > 1000
+                ? 'improve-long'
+                : null;
   const submit = async () => {
     if (!open) return;
     setTried(true);
@@ -1528,7 +1533,7 @@ const OUTCOME_TEXT: Record<ProbationOutcome, { label: string; description: (firs
   terminate: { label: 'Recommend ending employment', description: (first) => `HR reviews it and decides. Nothing is shared with ${first} until then.` },
 };
 
-function ProbationFields({ outcome, setOutcome, months, setMonths, first, end, draft, setDraft, maxMonths, errors }: { outcome: ProbationOutcome; setOutcome: (o: ProbationOutcome) => void; months: number | null; setMonths: (m: number | null) => void; first: string; end: Date; draft: ProbationDraft; setDraft: (d: ProbationDraft) => void; maxMonths: number; errors: 'months' | 'comments' | null }) {
+function ProbationFields({ outcome, setOutcome, months, setMonths, first, end, draft, setDraft, maxMonths, errors }: { outcome: ProbationOutcome; setOutcome: (o: ProbationOutcome) => void; months: number | null; setMonths: (m: number | null) => void; first: string; end: Date; draft: ProbationDraft; setDraft: (d: ProbationDraft) => void; maxMonths: number; errors: 'months' | 'comments' | 'comments-long' | 'improve-long' | null }) {
   const [raised, setRaised] = useState<string | null>(null);
   const [raisedOn, setRaisedOn] = useState<Date | null>(null);
   const set = (patch: Partial<ProbationDraft>) => setDraft({ ...draft, ...patch });
@@ -1547,8 +1552,8 @@ function ProbationFields({ outcome, setOutcome, months, setMonths, first, end, d
           >
             <NumberField value={months} onChange={setMonths} />
           </FormField>
-          <FormField label="What needs to improve" optional helper={`${first} sees this, so they know what to work on.`}>
-            <TextArea rows={3} value={draft.improve} onChange={(v) => set({ improve: v })} maxLength={1000} />
+          <FormField label="What needs to improve" optional helper={`${first} sees this, so they know what to work on.`} error={errors === 'improve-long' ? 'Keep it to 1,000 characters.' : null}>
+            <RichTextEditor value={draft.improve} onChange={(v) => set({ improve: v })} mergeFields={[]} />
           </FormField>
         </>
       )}
@@ -1572,8 +1577,8 @@ function ProbationFields({ outcome, setOutcome, months, setMonths, first, end, d
       <FormField label="Rating" optional>
         <Select options={['Exceeds', 'Meets', 'Below'].map((x) => ({ value: x, label: x }))} value={draft.rating} onChange={(v) => set({ rating: v })} placeholder="Choose a rating" />
       </FormField>
-      <FormField label="Comments" required helper={`Shared with HR. ${first} sees the outcome and the letter.`} error={errors === 'comments' ? 'Enter your comments.' : null}>
-        <TextArea rows={3} value={draft.comments} onChange={(v) => set({ comments: v })} maxLength={2000} />
+      <FormField label="Comments" required helper={`Shared with HR. ${first} sees the outcome and the letter.`} error={errors === 'comments' ? 'Enter your comments.' : errors === 'comments-long' ? 'Keep your comments to 2,000 characters.' : null}>
+        <RichTextEditor value={draft.comments} onChange={(v) => set({ comments: v })} mergeFields={[]} />
       </FormField>
     </div>
   );

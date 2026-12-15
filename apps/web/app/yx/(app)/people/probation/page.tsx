@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useToast } from '@yukthix/ui';
+import { richTextIsEmpty, useToast } from '@yukthix/ui';
 import { MobileProbationReviewScreen, ProbationQueue, type LiveProbation } from '@yukthix/ui/frame';
 import type { ProbationRow } from '@yukthix/ui/workforce';
 import { todayIst, useYxPermissions, loadState } from '../../../../../lib/yx-org';
@@ -34,7 +34,9 @@ export default function YxProbationPage() {
     onRetry: () => void list.refetch(),
     canDecide: perms.has('employee.change.manage'),
     onReview: async (employeeId, outcome, months, draft) => {
-      const comments = [draft.comments.trim(), outcome === 'extend' && draft.improve.trim() ? `To improve: ${draft.improve.trim()}` : ''].filter(Boolean).join('\n');
+      // Answer 3328: both boxes are the editor (HTML); the improvement points follow the comments under their own heading.
+      const improve = outcome === 'extend' && !richTextIsEmpty(draft.improve) ? draft.improve : '';
+      const comments = improve ? `${draft.comments}<p><strong>To improve:</strong></p>${improve}` : draft.comments;
       await lifeWrite('POST', `/lifecycle/probations/${id(employeeId)}/review`, { outcome, comments, ...(months ? { months } : {}), ...(draft.rating ? { rating: RATING_SCORE[draft.rating] } : {}) });
       await list.refetch();
       const name = nameOf(employeeId);
