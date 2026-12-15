@@ -1151,6 +1151,17 @@ export interface AttendanceReport {
   rows: { id: string; name: string; code: string | null; dept: string; location: string; late: number; early: number; otMinutes: number; lop: number }[];
 }
 /** Batch C item 16 (answers 2507, 2508): GET /time/reports/hours. Breaks are null where clock-in-again is off. */
+/** Answer 3311 (1): people absent working days in a row up to yesterday, with no leave or fix (GET /time/reports/absent-runs). */
+export interface AbsentRuns {
+  today: string;
+  scope: Scope;
+  /** The company turned the alert on (Settings › Time › Attendance). */
+  alertsOn: boolean;
+  /** HR (lifecycle.exit.manage) may start the absconding process; the system never does (answer 3335). */
+  canStart: boolean;
+  rows: { id: string; name: string; code: string | null; dept: string; location: string; from: string; to: string; days: number; lastPresentOn: string }[];
+}
+
 export interface HoursReport {
   month: string;
   upTo: string;

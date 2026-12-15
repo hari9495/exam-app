@@ -1055,4 +1055,6 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   "roster.giveaway": {"label": "Let people give away a shift (to a teammate, or drop it)", "values": ["off", "on"], "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
   // Answer 3320 (3): a shift is dropped (with no teammate taking it) at least this many hours before it starts.
   "roster.giveaway_notice_hours": {"label": "A shift can be dropped up to (hours before it starts)", "values": ["12", "24", "48", "72"], "default": "24", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3311 (1) / 3335: absent this many working days in a row (no leave or fix) alerts the manager and HR, who may start the absconding process; the system never starts it.
+  "attendance.absence_alert_days": {"label": "Tell the manager and HR when someone is absent this many working days in a row", "values": ["off", "2", "3", "5", "7"], "labels": {"off": "Off", "2": "2 days", "3": "3 days", "5": "5 days", "7": "7 days"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
 };

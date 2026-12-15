@@ -22,8 +22,8 @@ import { contractLimitProblem } from './contract-limit';
 //   death         (LIFE-5.04, YX-LC-16) the payees: the nominations, else legal heirs with a succession certificate;
 //                 shares make 100 %; the payroll hand-off carries them; the exit cannot close without them;
 //   absconding    (LIFE-5.05, YX-LC-17) the company's timeline (starter day 3 hold + alert, day 7 and 14 notices, day 21
-//                 deemed abandonment with LWD = last day present), started by HR or from the attendance engine's
-//                 unauthorised absence; HR stops or resumes it at any step; every step audited;
+//                 deemed abandonment with LWD = last day present), started by HR only (answer 3335: the attendance
+//                 side alerts the manager and HR to absent days in a row); HR stops or resumes it; every step audited;
 //   retirement /  (LIFE-5.06, YX-LC-19 / 20) the retirement exit opens N months ahead (age per type / grade, last day =
 //   contract end  end of that month); a fixed-term contract reminds HR and the manager 30 and 7 days ahead and, where the
 //                 policy says auto-exit, opens the end-of-contract exit; HR extends or converts instead;
@@ -217,7 +217,7 @@ export class ExitExtrasService {
   }
 
 
-  private async startAbscondingIn(tx: Tx, c: CompanyContext, e: Prisma.EmploymentGetPayload<object>, lastPresentOn: string, by: 'hr' | 'attendance') {
+  private async startAbscondingIn(tx: Tx, c: CompanyContext, e: Prisma.EmploymentGetPayload<object>, lastPresentOn: string, by: 'hr') {
     const org = c.organizationId;
     if (lastPresentOn >= todayIst()) throw new BadRequestException('The last day present must be before today.');
     if (lastPresentOn < iso(e.joinedOn)) throw new BadRequestException('The last day present is before they joined.');
@@ -383,38 +383,14 @@ export class ExitExtrasService {
   }
 
   /**
-   * The daily part: open timelines run their due steps; and the attendance engine's unauthorised absence (M02 days
-   * marked absent, with no leave, since the last day present) starts a timeline once the first step is due.
+   * The daily part: open timelines run their due steps. Answer 3335 (founder): HR starts the absconding process, never
+   * the system; the attendance side only alerts the manager and HR to absent days in a row (answer 3311 (1)), with a
+   * link to the start form.
    */
   async abscondingSweep(today = todayIst()) {
     const SUPER = { organizationId: null, isSuperAdmin: true };
     const running = await this.tenantPrisma.forTenant(SUPER, (tx) => tx.abscondingTimeline.findMany({ where: { status: 'running' }, select: { id: true, organizationId: true } }));
     for (const r of running) await this.runTimeline(r.organizationId, r.id, today).catch((e) => this.logger.warn(`absconding ${r.id}: ${(e as Error).message}`));
-    const absent = await this.tenantPrisma.forTenant(SUPER, (tx) =>
-      tx.$queryRaw<{ organization_id: string; employee_id: string; last_present: Date }[]>`
-        WITH last AS (
-          SELECT organization_id, employee_id, max(work_on) FILTER (WHERE status IN ('present', 'half_day', 'leave')) AS last_present
-          FROM attendance_days WHERE work_on >= ${today}::date - 60 GROUP BY organization_id, employee_id)
-        SELECT l.organization_id::text, l.employee_id::text, l.last_present FROM last l
-        WHERE l.last_present IS NOT NULL
-          AND EXISTS (SELECT 1 FROM attendance_days d WHERE d.organization_id = l.organization_id AND d.employee_id = l.employee_id AND d.work_on > l.last_present AND d.status = 'absent')
-          AND NOT EXISTS (SELECT 1 FROM absconding_timelines t JOIN employments m ON m.id = t.employment_id WHERE m.employee_id = l.employee_id AND t.last_present_on >= l.last_present)`,
-    );
-    for (const a of absent) {
-      try {
-        const c: CompanyContext = { organizationId: a.organization_id, isSuperAdmin: false, userId: null };
-        const started = await this.tenantPrisma.forTenant(c, async (tx) => {
-          const e = await tx.employment.findFirst({ where: { organizationId: c.organizationId, employeeId: a.employee_id, exitedOn: null } });
-          if (!e) return null;
-          const first = (await this.timelineSteps(tx, c, e.legalEntityId, iso(a.last_present)))[0];
-          if (first.dueOn > today) return null;
-          return this.startAbscondingIn(tx, c, e, iso(a.last_present), 'attendance').catch(() => null);
-        });
-        if (started) await this.runTimeline(c.organizationId, started.id, today);
-      } catch (e) {
-        this.logger.warn(`absconding start ${a.employee_id}: ${(e as Error).message}`);
-      }
-    }
   }
 
   // ------------------------------------------------------------------------------------------ retirement and contract end (LIFE-5.06)

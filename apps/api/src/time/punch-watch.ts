@@ -42,3 +42,26 @@ export function punchWatch(i: WatchInput): WatchAction[] {
 
 /** The shift's end as minutes since the day's midnight (past 1440 for a night shift). */
 export const shiftEndMinute = (s: Pick<DayRule, 'shiftStart' | 'shiftEnd'>) => (s.shiftEnd > s.shiftStart ? s.shiftEnd : s.shiftEnd + 1440);
+
+/**
+ * Answer 3311 (1): the run of absent days that ends on the latest worked-out day, from the days in date order. Weekly
+ * offs, holidays and days not started neither count nor break it; a day on leave, present, a fix, or an absent day with
+ * leave or a fix waiting (`covered`) ends it. `lastPresentOn` is the day that ended it (null: none in the days given).
+ */
+export function absenceRun(days: readonly { on: string; status: string }[], covered: ReadonlySet<string>): { from: string; to: string; days: number; lastPresentOn: string | null } | null {
+  let n = 0;
+  let from = '';
+  let to = '';
+  for (let i = days.length - 1; i >= 0; i--) {
+    const d = days[i]!;
+    if (['weekly_off', 'holiday', 'not_started'].includes(d.status)) continue;
+    if (d.status === 'absent' && !covered.has(d.on)) {
+      n++;
+      from = d.on;
+      to ||= d.on;
+      continue;
+    }
+    return n ? { from, to, days: n, lastPresentOn: d.on } : null;
+  }
+  return n ? { from, to, days: n, lastPresentOn: null } : null;
+}

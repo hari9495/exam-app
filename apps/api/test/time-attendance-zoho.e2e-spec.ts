@@ -13,6 +13,7 @@ import { AttendanceService } from '../src/time/attendance.service';
 import { TimesheetService } from '../src/time/timesheet.service';
 import { mondayOf } from '../src/time/time-rules';
 import { AttendanceAlertsService } from '../src/time/attendance-alerts.service';
+import { ExitExtrasService } from '../src/lifecycle/exit-extras.service';
 import { ScheduleBook } from '../src/time/schedule';
 import { factsOn } from '../src/time/time-core';
 import { instantAt } from '../src/time/time-maths';
@@ -344,6 +345,79 @@ describe('Time attendance (Zoho answers)', () => {
       expect(await inA((tx) => tx.shiftGiveaway.findUnique({ where: { id: again.id } }).then((x) => x?.status))).toBe('rejected');
       expect(await entry(ids.empEmp, x2)).toBeNull();
       expect(await tenantPrisma.forTenant({ organizationId: org.B.id, isSuperAdmin: false }, (tx) => tx.shiftGiveaway.count())).toBe(0);
+    });
+  });
+
+  // ------------------------------------------------------------------ answers 3311 (1) and 3335: absent days in a row; HR starts absconding
+  describe('3311 (1) absent days in a row, and 3335: HR starts the absconding process, never the system', () => {
+    const put = (employeeId: string, on: string, status: string) =>
+      inA((tx) => tx.attendanceDay.upsert({ where: { organizationId_employeeId_workOn: { organizationId: org.A.id, employeeId, workOn: new Date(`${on}T00:00:00Z`) } }, create: { organizationId: org.A.id, employeeId, workOn: new Date(`${on}T00:00:00Z`), mode: 'punch', status }, update: { status } }));
+    const bells = (who: Who) => inA((tx) => tx.userNotification.findMany({ where: { recipientUserId: users[who], type: 'time.absence_run' }, select: { linkPath: true, entityId: true } }));
+    const timelines = (employeeId: string) => inA((tx) => tx.abscondingTimeline.findMany({ where: { employeeId } }));
+
+    beforeAll(async () => {
+      // emp: present, then absent two working days. peer: a fix waiting on one absent day. mgr: on leave after an absent day.
+      await put(ids.empEmp, d(-3), 'present');
+      await put(ids.empEmp, d(-2), 'absent');
+      await put(ids.empEmp, d(-1), 'absent');
+      await put(ids.peerEmp, d(-3), 'present');
+      await put(ids.peerEmp, d(-2), 'absent');
+      await put(ids.peerEmp, d(-1), 'absent');
+      await inA((tx) => tx.attendanceRequest.create({ data: { organizationId: org.A.id, employeeId: ids.peerEmp, workOn: new Date(`${d(-2)}T00:00:00Z`), kind: 'regularise', reason: 'Was at the client site all day', status: 'pending' } }));
+      await put(ids.mgrEmp, d(-2), 'absent');
+      await put(ids.mgrEmp, d(-1), 'leave');
+    });
+
+    it('negative: off by default, no alert and an empty report saying the alert is off', async () => {
+      expect(await alerts.absenceAlerts(org.A.id)).toBe(0);
+      const r = (await api('hrAdmin', 'get', '/time/reports/absent-runs').expect(200)).body;
+      expect(r).toMatchObject({ alertsOn: false, canStart: true, rows: [] });
+    });
+
+    it('positive: after 2 absent days the manager and HR hear once, with a link to the start form; leave and a waiting fix break the run', async () => {
+      await setting('adminA', 'attendance.absence_alert_days', '2').expect(200);
+      expect(await alerts.absenceAlerts(org.A.id)).toBeGreaterThan(0);
+      const toMgr = await bells('mgr');
+      expect(toMgr.filter((x) => x.entityId === ids.empEmp)).toEqual([{ linkPath: `/yx/people/absconding?start=${ids.empEmp}&last=${d(-3)}`, entityId: ids.empEmp }]);
+      const toHr = (await bells('hrAdmin')).map((x) => x.entityId);
+      expect(toHr).toContain(ids.empEmp);
+      // A waiting fix (peer) and a leave day (mgr) break the run.
+      expect([...toHr, ...toMgr.map((x) => x.entityId)]).not.toEqual(expect.arrayContaining([ids.peerEmp]));
+      expect(toHr).not.toContain(ids.mgrEmp);
+      expect(await bells('emp')).toEqual([]);
+      // Once per run.
+      expect(await alerts.absenceAlerts(org.A.id)).toBe(0);
+      const hr = (await api('hrAdmin', 'get', '/time/reports/absent-runs').expect(200)).body;
+      expect(hr.rows.find((x: { id: string }) => x.id === ids.empEmp)).toMatchObject({ days: 2, from: d(-2), to: d(-1), lastPresentOn: d(-3) });
+      expect(hr.rows.map((x: { id: string }) => x.id)).not.toEqual(expect.arrayContaining([ids.peerEmp]));
+      expect(hr.rows.map((x: { id: string }) => x.id)).not.toContain(ids.mgrEmp);
+      const mgr = (await api('mgr', 'get', '/time/reports/absent-runs').expect(200)).body;
+      expect(mgr).toMatchObject({ scope: 'team', canStart: false });
+      expect(mgr.rows.map((x: { id: string }) => x.id)).toContain(ids.empEmp);
+      expect(mgr.rows.map((x: { id: string }) => x.id)).not.toContain(ids.hrEmp);
+      // Another company sees none of it.
+      expect((await api('empB', 'get', '/time/reports/absent-runs').expect(200)).body.rows).toEqual([]);
+    });
+
+    it('negative (3335): the daily sweep never starts a timeline from absences', async () => {
+      const extras = app.get(ExitExtrasService);
+      await extras.abscondingSweep(today);
+      expect(await timelines(ids.empEmp)).toHaveLength(0);
+      expect(await timelines(ids.peerEmp)).toHaveLength(0);
+    });
+
+    it('positive (3335): HR starts it from the alert; the sweep then runs its due steps', async () => {
+      const extras = app.get(ExitExtrasService);
+      await api('mgr', 'post', '/lifecycle/absconding').send({ employeeId: ids.empEmp, lastPresentOn: d(-3) }).expect((r) => expect([403, 404]).toContain(r.status));
+      const t = (await api('hrAdmin', 'post', '/lifecycle/absconding').send({ employeeId: ids.empEmp, lastPresentOn: d(-3) }).expect(201)).body;
+      await extras.abscondingSweep(today);
+      const [row] = await timelines(ids.empEmp);
+      expect(row!.id).toBe(t.id);
+      // The first step (salary hold, day 3 after the last day present) is due today and runs; later ones wait.
+      const steps = row!.steps as { day: number; doneAt: string | null }[];
+      expect(steps[0]).toMatchObject({ day: 3, doneAt: expect.any(String) });
+      expect(steps.slice(1).every((s) => !s.doneAt)).toBe(true);
+      expect(await inA((tx) => tx.auditLog.count({ where: { entityId: ids.empEmp, action: 'absconding.started', metadataJson: { contains: '"by":"hr"' } } }))).toBe(1);
     });
   });
 });

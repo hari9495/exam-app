@@ -5,6 +5,7 @@ import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platfor
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
 import { Viewer, buildViewer, has, inEntitySql, tenantWide, type ScopeUser } from '../access/scope';
+import { AttendanceAlertsService } from './attendance-alerts.service';
 import { DayEngine } from './day-engine.service';
 import { ResolveDto, MarkPresentDto } from './ops-dto';
 import { ScheduleBook, lockedDates } from './schedule';
@@ -375,6 +376,24 @@ export class AttendanceOpsService {
         rows.push({ id: p.id, name: p.name, code: p.code, dept: p.dept, location: p.location, short, breaksRecorded: recorded, breaks: recorded ? breaks : null, breakMinutes: recorded ? breakMinutes : null, frequentBreakDays: recorded ? frequent : null, bands, limit });
       }
       return { month, upTo, scope: this.scope(v), rows };
+    });
+  }
+
+  /**
+   * Answer 3311 (1): people in scope absent N working days in a row up to yesterday, with no leave or fix (the alert's
+   * list). Answer 3335: HR (absconding holders) gets a start link; the system never starts the process itself.
+   */
+  async absentRunsReport(ctx: TenantContext, user: ScopeUser, entityId?: string | null) {
+    const v = await this.viewer(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const today = todayIst();
+      const own = await this.own(tx, c, v);
+      const people = await this.people(tx, c, v, own, today, entityId);
+      const runs = people.length ? await AttendanceAlertsService.absenceRuns(tx, c, people.map((p) => p.id), today) : [];
+      const by = new Map(people.map((p) => [p.id, p]));
+      const rows = runs.map((r) => ({ id: r.employeeId, name: r.name, code: r.code, dept: by.get(r.employeeId)?.dept ?? '', location: by.get(r.employeeId)?.location ?? '', from: r.from, to: r.to, days: r.days, lastPresentOn: r.lastPresentOn }));
+      const on = !!(await tx.setting.count({ where: { organizationId: c.organizationId, key: 'attendance.absence_alert_days', NOT: { value: 'off' } } }));
+      return { today, scope: this.scope(v), alertsOn: on, canStart: has(v, 'lifecycle.exit.manage') && !v.actingForOther, rows: rows.sort((a, b) => b.days - a.days || a.name.localeCompare(b.name)) };
     });
   }
 

@@ -1,5 +1,5 @@
 import { namedCodes } from './time-core';
-import { punchWatch, shiftEndMinute } from './punch-watch';
+import { absenceRun, punchWatch, shiftEndMinute } from './punch-watch';
 import { unavailableOn, unavailableText, type Unavailable } from './availability-rules';
 
 // Attendance and roster (Zoho comparison answers): the pure rules of the build.
@@ -59,5 +59,19 @@ describe('answer 3320 (2): staff availability', () => {
     expect(unavailableOn(rows, '2026-12-15')).toBeNull(); // a Tuesday before the weekly row starts
     expect(unavailableOn(rows, '2026-12-24')).toBeNull(); // a Thursday after the row ended
     expect(unavailableOn(rows, '2026-12-30')).toBeNull();
+  });
+});
+
+describe('answer 3311 (1): absent days in a row', () => {
+  const day = (on: string, status: string) => ({ on, status });
+  it('counts the absent days back from the latest, skipping weekly offs and holidays', () => {
+    const days = [day('2026-12-07', 'present'), day('2026-12-08', 'absent'), day('2026-12-09', 'absent'), day('2026-12-12', 'weekly_off'), day('2026-12-13', 'holiday'), day('2026-12-14', 'absent')];
+    expect(absenceRun(days, new Set())).toEqual({ from: '2026-12-08', to: '2026-12-14', days: 3, lastPresentOn: '2026-12-07' });
+  });
+  it('negative: leave, a waiting leave or fix, or a present latest day break the run', () => {
+    expect(absenceRun([day('2026-12-08', 'absent'), day('2026-12-09', 'leave'), day('2026-12-10', 'absent')], new Set())).toEqual({ from: '2026-12-10', to: '2026-12-10', days: 1, lastPresentOn: '2026-12-09' });
+    expect(absenceRun([day('2026-12-08', 'absent'), day('2026-12-09', 'absent'), day('2026-12-10', 'absent')], new Set(['2026-12-09']))).toMatchObject({ days: 1, lastPresentOn: '2026-12-09' });
+    expect(absenceRun([day('2026-12-08', 'absent'), day('2026-12-09', 'present')], new Set())).toBeNull();
+    expect(absenceRun([], new Set())).toBeNull();
   });
 });

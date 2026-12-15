@@ -741,6 +741,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'attendance.punch_reminder_manager_minutes': { label: 'Then tell the manager after a further (minutes)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['15', '30', '60', '120'], default: '30' },
   // Answer 3320 (4): no check-out this many hours after the shift ends clocks the person out at the shift end, flagged to the manager (never overtime by itself).
   'attendance.auto_clock_out_hours': { label: 'Clock people out automatically if they have not, hours after the shift ends', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', '2', '4', '6', '8'], labels: { off: 'Off', '2': '2 hours', '4': '4 hours', '6': '6 hours', '8': '8 hours' }, default: 'off' },
+  // Answer 3311 (1) / 3335: absent this many working days in a row (no leave or fix) alerts the manager and HR, who may start the absconding process; the system never starts it.
+  'attendance.absence_alert_days': { label: 'Tell the manager and HR when someone is absent this many working days in a row', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', '2', '3', '5', '7'], labels: { off: 'Off', '2': '2 days', '3': '3 days', '5': '5 days', '7': '7 days' }, default: 'off' },
   // M02 §B2 / YX-AT-07: the least rest between two shifts of one person; the roster flags anything shorter. Founder
   // decision 9 Oct 2026: 11 hours by default, company-configurable.
   'attendance.min_rest_hours': { label: 'Least rest between shifts (hours)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['0', '8', '9', '10', '11', '12'], default: '11' },
