@@ -70,6 +70,8 @@ export interface LiveCalibration {
   notes: string[];
   open: boolean;
   can: { change: boolean; signOff: boolean; potential: boolean };
+  /** 3306 (10): the company's 9-box names. */
+  boxLabels?: Record<string, string>;
   onMove: (personId: string, level: number, reason: string) => Promise<unknown>;
   onPotential: (personId: string, potential: 1 | 2 | 3, reason: string) => Promise<unknown>;
   onSignOff: () => Promise<unknown>;
@@ -229,6 +231,7 @@ export function CalibrationScreen({ persona, session, people: initial, guide, ch
               <NineBox
                 key={live ? nine.map((x) => `${x.id}${x.performance}${x.potential}`).join() : 'sample'}
                 people={nine}
+                labels={live?.boxLabels}
                 readOnly={live ? !live.can.potential : persona === 'mgr'}
                 onMove={
                   live

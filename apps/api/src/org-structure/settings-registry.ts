@@ -381,6 +381,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'perf.skill.raise_evidence': { label: 'Performance: a higher skill level needs', scopes: ['tenant'], dated: false, values: ['off', 'reason', 'reason_file'], labels: { off: 'Nothing extra', reason: 'A reason', reason_file: 'A reason and a file' }, default: 'off' },
   // 3306 (6): tell the person when calibration changed their rating
   'perf.calibration.tell_employee': { label: 'Performance: tell the person when calibration changes their rating', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'No', on: 'Yes, with the reason' }, default: 'off' },
+  // 3306 (10): the company names of the 9 boxes
+  'perf.nine_box.labels': { label: 'Performance: the names of the 9 boxes (nine, high performance first)', scopes: ['tenant'], dated: false, values: [], default: 'Future leader,High performer,Trusted professional,Growth talent,Core player,Effective,Rough diamond,Inconsistent,Under-performer', text: { maxLength: 400 } },
   // PRF-10 market data (founder answer 12): a salary survey older than this shows as stale on the comp sheet.
   'perf.comp.market_stale_months': { label: 'Performance: market data is out of date after (months)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['6', '12', '18', '24'], default: '12' },
   'perf.pip.extend_days': { label: 'Performance: an improvement plan is extended by (days)', scopes: ['tenant'], dated: false, values: ['15', '30', '45', '60'], default: '30' },

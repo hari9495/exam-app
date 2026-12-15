@@ -421,6 +421,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: '360° and calibration', key: 'perf.calibration.guide_shares', synonyms: ['bell curve', 'calibration guide'], list: { columns: ['Rating', 'Guide share'], addLabel: 'Add rating', helper: 'A guide only: it fills a new calibration session, which can change it, and never blocks sign-off. Use the rating names of your scale.' } },
       { section: '360° and calibration', key: 'perf.calibration.guide_tolerance', synonyms: ['bell curve tolerance'] },
       { section: '360° and calibration', key: 'perf.calibration.tell_employee', synonyms: ['calibration notice', 'calibrated rating'] },
+      { section: '360° and calibration', key: 'perf.nine_box.labels', synonyms: ['9-box', 'nine box', 'talent grid'], list: { columns: ['Box name'], addLabel: 'Add box name', helper: 'Nine names, in this order: high performance with high, medium and low potential; then medium performance; then low. They show on the calibration 9-box.' } },
       { section: 'Compensation review and PIP', key: 'perf.comp.budget_overrun', synonyms: ['comp budget', 'increment budget'] },
       { section: 'Compensation review and PIP', key: 'perf.comp.entry', synonyms: ['hike amount', 'increment amount'] },
       { section: 'Compensation review and PIP', key: 'perf.pay_band.visible', synonyms: ['pay band'] },

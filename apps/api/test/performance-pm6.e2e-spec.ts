@@ -193,6 +193,14 @@ describe('Performance batch PM6', () => {
     expect(await inA((tx) => tx.auditLog.findFirst({ where: { action: 'perf.calibration.potential', entityId: ids.r_arjun } }))).toBeTruthy();
   });
 
+  it('3306 (10): the 9-box names come from the company setting; a list that is not nine names is refused', async () => {
+    const settings = (value: string) => request(server()).put('/api/v1/org/settings').set('Authorization', `Bearer ${token.adminA}`).send({ key: 'perf.nine_box.labels', scopeType: 'tenant', value });
+    expect((await api('fac', 'get', `/calibrations/${ids.session}`).expect(200)).body.boxLabels).toMatchObject({ '3-3': 'Future leader', '1-1': 'Under-performer' });
+    expect((await settings('Star,Solid,Steady').expect(400)).body.message).toMatch(/9 boxes/);
+    await settings('Star,Rising,Anchor,Grower,Core,Steady,Puzzle,Drifting,Concern').expect(200);
+    expect((await api('fac', 'get', `/calibrations/${ids.session}`).expect(200)).body.boxLabels).toMatchObject({ '3-3': 'Star', '2-2': 'Core', '1-1': 'Concern' });
+  });
+
   it('sign-off is never blocked by the guide; the employee sees only the released 3 (Q5, YX-PERF-08)', async () => {
     expect((await api('arjun', 'get', `/reviews/${ids.r_arjun}`).expect(200)).body.finalScore).toBeNull();
     expect((await api('fac', 'post', `/calibrations/${ids.session}/sign-off`).expect(200)).body).toEqual({ signedOff: true, people: 5 });

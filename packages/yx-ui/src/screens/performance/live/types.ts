@@ -531,6 +531,8 @@ export interface CalibrationRow {
 }
 
 export interface CalibrationBoard {
+  /** 3306 (10): the company's names for the 9 boxes, keyed performance-potential ('3-3' … '1-1'). */
+  boxLabels?: Record<string, string>;
   id: string;
   name: string;
   cycle: string;

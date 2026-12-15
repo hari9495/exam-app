@@ -92,3 +92,16 @@ export function csvCell(v: unknown): string {
 }
 
 export const toCsv = (header: readonly string[], rows: readonly unknown[][]) => [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+
+/** 3306 (10): the 9 boxes in the order the company names them (performance-potential, 3 high … 1 low). */
+export const NINE_BOX_KEYS = ['3-3', '3-2', '3-1', '2-3', '2-2', '2-1', '1-3', '1-2', '1-1'] as const;
+export const NINE_BOX_DEFAULT = 'Future leader,High performer,Trusted professional,Growth talent,Core player,Effective,Rough diamond,Inconsistent,Under-performer';
+
+/** The company's 9-box names (a comma list of nine, in NINE_BOX_KEYS order), or the problem in plain words. */
+export function parseNineBoxLabels(value: string): { labels: Record<string, string> } | { problem: string } {
+  const names = value.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+  if (names.length !== 9) return { problem: `Give a name for each of the 9 boxes (you gave ${names.length}).` };
+  if (names.some((n) => n.length < 2 || n.length > 40)) return { problem: 'Each box name is 2 to 40 characters.' };
+  if (new Set(names.map((n) => n.toLowerCase())).size !== 9) return { problem: 'Give each box a different name.' };
+  return { labels: Object.fromEntries(NINE_BOX_KEYS.map((k, i) => [k, names[i]!])) };
+}

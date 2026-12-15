@@ -204,7 +204,8 @@ export const NINE_BOX_LABELS: Record<string, string> = {
   '1-2': 'Inconsistent',
   '1-1': 'Under-performer',
 };
-export const nineBoxLabel = (performance: number, potential: number) => NINE_BOX_LABELS[`${performance}-${potential}`];
+/** 3306 (10): the company's names when given (from perf.nine_box.labels), else these. */
+export const nineBoxLabel = (performance: number, potential: number, labels?: Record<string, string>) => labels?.[`${performance}-${potential}`] ?? NINE_BOX_LABELS[`${performance}-${potential}`];
 
 /** Calibration distribution vs the guide (guidance only in wave 5; no forced curve). */
 export function distribution(ratings: number[]): number[] {

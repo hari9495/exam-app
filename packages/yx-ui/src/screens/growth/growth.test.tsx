@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NineBox } from './growth-kit';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import {
   actionPlanDue,
@@ -120,6 +121,9 @@ describe('M06 performance rules', () => {
 
   it('9-box labels, distribution, PIP schedule and skill gaps', () => {
     expect(nineBoxLabel(3, 3)).toBe('Future leader');
+    // 3306 (10): the company's names win; a box it did not name keeps today's.
+    expect(nineBoxLabel(3, 3, { '3-3': 'Star' })).toBe('Star');
+    expect(nineBoxLabel(2, 2, { '3-3': 'Star' })).toBe('Core player');
     expect(distribution([3, 3, 4, 5])).toEqual([0, 0, 50, 25, 25]);
     const p = pipSchedule(new Date(2026, 7, 1), 60, 14);
     expect(p.end).toEqual(new Date(2026, 8, 30));
@@ -308,4 +312,11 @@ describe('every growth story renders', () => {
       });
     }
   }
+
+it('3306 (10): the 9-box shows the company names', () => {
+  render(<NineBox people={[{ id: 'a', name: 'Asha', performance: 3, potential: 3 }]} labels={{ '3-3': 'Star of the year' }} readOnly />);
+  expect(screen.getAllByText('Star of the year').length).toBeGreaterThan(0);
+  expect(screen.queryByText('Future leader')).toBeNull();
+  expect(screen.getAllByText('Core player').length).toBeGreaterThan(0);
+});
 });
