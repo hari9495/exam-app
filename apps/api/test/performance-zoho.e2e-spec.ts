@@ -316,6 +316,12 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
     const got = await digests();
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ recipientUserId: users.priya, contextText: '1 review is waiting for you', linkPath: '/yx/performance/reviews' });
+    // Negative: a second run the same day, or two servers at once, send nothing more.
+    expect(await svc.digestOrg(org.A.id)).toBe(0);
+    expect(await svc.sweepOrg(org.A.id)).toMatchObject({ digests: 0 });
+    const tomorrow = new Date(Date.now() + 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 10);
+    expect((await Promise.all([svc.digestOrg(org.A.id, tomorrow), svc.digestOrg(org.A.id, tomorrow)])).sort()).toEqual([0, 1]);
+    expect(await digests()).toHaveLength(2);
     await setting('perf.notify.reviewer_digest', 'off');
   });
 

@@ -11886,6 +11886,18 @@ model PerfSupportingFile {
   @@map("perf_supporting_files")
 }
 
+/// Answer 3306 (8): one reviewer digest per person per day (the row is the claim; a re-run finds it taken).
+model PerfReviewDigest {
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  sentOn         DateTime @map("sent_on") @db.Date
+  reviews        Int
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([organizationId, userId, sentOn])
+  @@map("perf_review_digests")
+}
+
 model PerfDisputeExport {
   id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId  String   @map("organization_id") @db.Uuid

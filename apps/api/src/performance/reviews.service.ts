@@ -1155,8 +1155,8 @@ export class PerformanceReviewsService {
   /**
    * 3306 (8): when the company turns perf.notify.reviewer_digest on, each reviewer gets one message a day listing every
    * review waiting for them: as the manager, the skip-level manager, or a named other reviewer. Returns how many went.
-   * shortcut: sent by the daily job, so a re-run of that job on the same day sends a second one; keep a sent-on date if
-   * that ever happens in practice.
+   * Once a day for real: each send is claimed as a perf_review_digests row (company, user, day) in the transaction that
+   * builds the list, so a re-run or a second server finds the claim taken and sends nothing.
    */
   async digestOrg(org: string, today = todayIst()) {
     const c: CompanyContext = { organizationId: org, isSuperAdmin: false, userId: null };
@@ -1179,7 +1179,16 @@ export class PerformanceReviewsService {
       if (!waiting.size) return [];
       const people = await this.names(tx, org, [...[...waiting.values()].flat().map((w) => w.employeeId)]);
       const users = new Map((await tx.employee.findMany({ where: { organizationId: org, id: { in: [...waiting.keys()] } }, select: { id: true, userId: true } })).map((e) => [e.id, e.userId]));
-      return [...waiting.entries()].flatMap(([reviewer, items]) => (users.get(reviewer) ? [{ userId: users.get(reviewer)!, items: items.map((w) => ({ ...w, name: people.get(w.employeeId) ?? '' })) }] : []));
+      const due = [...waiting.entries()].flatMap(([reviewer, items]) => (users.get(reviewer) ? [{ userId: users.get(reviewer)!, items: items.map((w) => ({ ...w, name: people.get(w.employeeId) ?? '' })) }] : []));
+      if (!due.length) return [];
+      const claimed = new Set(
+        (
+          await tx.$queryRaw<{ user_id: string }[]>`INSERT INTO perf_review_digests (organization_id, user_id, sent_on, reviews)
+            SELECT ${org}::uuid, u, ${today}::date, n FROM unnest(${due.map((d) => d.userId)}::uuid[], ${due.map((d) => d.items.length)}::int[]) AS t(u, n)
+            ON CONFLICT DO NOTHING RETURNING user_id::text`
+        ).map((x) => x.user_id),
+      );
+      return due.filter((d) => claimed.has(d.userId));
     });
     for (const d of lists) {
       const text = `${d.items.length} ${d.items.length === 1 ? 'review is' : 'reviews are'} waiting for you`;
