@@ -318,6 +318,7 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   "timesheet.week_hours.check": { "label": "Timesheet: a week under the minimum or over the maximum hours", "values": ["off", "warn", "block"], "default": "off", "labels": { "off": "Not checked", "warn": "Allow, and tell the approver", "block": "Refuse the week" }, "scopes": ["tenant", "legal_entity", "location"] },
   "timesheet.week_hours.min": { "label": "Timesheet: minimum hours a week (a fifth less for each weekday on holiday or leave)", "values": ["none", "20", "25", "30", "35", "37.5", "40", "45"], "default": "none", "labels": { "none": "No minimum" }, "scopes": ["tenant", "legal_entity", "location"] },
   "timesheet.week_hours.max": { "label": "Timesheet: maximum hours a week", "values": ["none", "40", "45", "48", "50", "55", "60", "70"], "default": "none", "labels": { "none": "No maximum" }, "scopes": ["tenant", "legal_entity", "location"] },
+  "attendance.shift_allowance.min_hours": { "label": "Shift allowance: counted only after this many hours worked on the shift", "values": ["off", "4", "5", "6", "7", "8"], "default": "off", "labels": { "off": "Any day worked" }, "scopes": ["tenant", "legal_entity", "location", "department"] },
   "attendance.rollcall_hours": { "label": "Fire roll-call: a check-in with no check-out counts as on site for (hours)", "values": ["8", "12", "16", "24", "36", "48"], "default": "24", "scopes": ["tenant", "location"] },
   "attendance.presence": {
     "label": "Presence-based attendance on work-from-home days",

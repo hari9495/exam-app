@@ -800,6 +800,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Answer 3299 (e): with the rule "office hours reach", a mixed day is office when its office hours reach this many.
   'attendance.day_place_office_hours': { label: 'With "office hours reach", a mixed day is office from (hours)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['2', '3', '4', '5', '6'], default: '4' },
   // Answer 3299 (f): late-night hours tracked separately for pay, per location (off: not tracked).
+  // Answer 3300 (3): a night shift counts for the shift allowance only after this many hours worked that day (off: any present day).
+  'attendance.shift_allowance.min_hours': { label: 'Shift allowance: counted only after this many hours worked on the shift', scopes: ['tenant', 'legal_entity', 'location', 'department'], dated: false, values: ['off', '4', '5', '6', '7', '8'], labels: { off: 'Any day worked' }, default: 'off' },
   'attendance.night_hours': { label: 'Late-night hours tracked for pay', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', '21-06', '22-06', '22-05', '23-06'], labels: { off: 'Not tracked', '21-06': '9 pm to 6 am', '22-06': '10 pm to 6 am', '22-05': '10 pm to 5 am', '23-06': '11 pm to 6 am' }, default: 'off' },
   'attendance.wfh_same_day': { label: 'Clock in as work from home on the day (sent for approval)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on' },
   // Extra · My attendance today, ShiftNotStarted: check-in opens this long before the shift starts (any: no limit).

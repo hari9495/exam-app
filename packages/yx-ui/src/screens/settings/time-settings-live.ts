@@ -80,6 +80,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Overtime policy', key: 'standby.call_out_minimum_hours', synonyms: ['on call', 'standby'] },
       // Answer 3299 (f).
       { section: 'Overtime policy', key: 'attendance.night_hours', synonyms: ['night', 'late-night', 'night allowance'] },
+      // Answer 3300 (3): a night shift counts for the shift allowance only after this many hours worked.
+      { section: 'Overtime policy', key: 'attendance.shift_allowance.min_hours', synonyms: ['shift allowance', 'night shift allowance', 'minimum hours'] },
       { section: 'Patterns and roster', key: 'roster.change_notice_hours' },
       { section: 'Patterns and roster', key: 'roster.open_shift_rule' },
       // Answer 3320 (2): staff availability; people change the days they cannot work at least this many days ahead (off: not used).

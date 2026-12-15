@@ -716,7 +716,11 @@ export class PeriodsService {
         paid += pay.paid;
         lop += pay.lop;
         if (d.status === 'absent') absent += pay.lop;
-        if (d.shiftId && night.has(d.shiftId) && (d.status === 'present' || d.status === 'half_day')) nights++;
+        if (d.shiftId && night.has(d.shiftId) && (d.status === 'present' || d.status === 'half_day')) {
+          // Answer 3300 (3): only after the company's minimum hours on the shift (off by default: any day worked).
+          const minHours = await settingOn(tx, c, 'attendance.shift_allowance.min_hours', f, on);
+          if (minHours === 'off' || (d.workedMinutes ?? 0) >= Number(minHours) * 60) nights++;
+        }
         if (d.status === 'present' || d.status === 'half_day') {
           const window = await settingOn(tx, c, 'attendance.night_hours', f, on);
           if (window !== 'off') nightMin += nightMinutes(workSpans(punches.filter((x) => x.employeeId === p.id && dateOf(x.workOn) === on).map((x) => ({ kind: x.kind, at: x.punchedAt }))), window, on);
