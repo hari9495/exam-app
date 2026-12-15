@@ -13,9 +13,10 @@ export class ResignDto {
   @IsIn(RESIGNATION_REASONS)
   reasonCode!: (typeof RESIGNATION_REASONS)[number];
 
+  // Answer 3328: formatted text; the service checks 3..1,000 on the words.
   @trim()
   @IsString()
-  @Length(3, 1000)
+  @Length(3, 100_000)
   reasonText!: string;
 
   @IsOptional()
@@ -188,7 +189,7 @@ export class InterviewDto {
 export class InterviewNotesDto {
   @IsOptional()
   @IsString()
-  @MaxLength(2000)
+  @MaxLength(100_000) // Answer 3328: formatted; the service checks 2,000 on the words.
   notes?: string | null;
 }
 
