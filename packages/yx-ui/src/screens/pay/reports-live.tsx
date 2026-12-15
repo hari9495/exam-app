@@ -187,6 +187,7 @@ export function reportEmpty(r: PayReport): boolean {
   if (r.kind === 'recon') return r.rows.every((x) => x.previous === '0' && x.current === '0') || r.rows.find((x) => x.item === 'employees')?.current === '0';
   if (r.kind === 'ctc') return r.rows.length === 0;
   if (r.kind === 'variance') return r.buckets.below + r.buckets.down + r.buckets.up + r.buckets.above === 0;
+  if (r.kind === 'liability') return r.rows.length === 0;
   return r.total === 0;
 }
 

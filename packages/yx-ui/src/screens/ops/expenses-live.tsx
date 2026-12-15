@@ -199,7 +199,7 @@ export function ClaimForDialog({ open, onClose, people, onStart }: { open: boole
       }}
     >
       <FormField id="cf-who" label="Whom it is for" required error={early.errorOf('cf-who')}>
-        <Select searchable aria-label="Whom it is for" value={who} onChange={setWho} placeholder="Choose a person" options={people.map((p) => ({ value: p.id, label: p.name || 'Someone' }))} />
+        <Select searchable aria-label="Whom it is for" value={who} onChange={(v) => setWho(v ?? '')} placeholder="Choose a person" options={people.map((p) => ({ value: p.id, label: p.name || 'Someone' }))} />
       </FormField>
       <FormField id="cf-title" label="What is it for" required error={early.errorOf('cf-title')} helper="For example: Fuel, October">
         <TextField value={title} onChange={setTitle} maxLength={150} />

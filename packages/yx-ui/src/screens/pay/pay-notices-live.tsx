@@ -97,7 +97,7 @@ export function PayNoticesDrawer({ live, onClose }: { live: LivePayNotices; onCl
           <SectionTitle>New notice</SectionTitle>
           <FieldRow>
             <FormField id="pn-entity" label="For" required error={early.errorOf('pn-entity')}>
-              <Select aria-label="For" value={entity} onChange={setEntity} options={[...(live.allEntities ? [{ value: ALL, label: 'All legal entities' }] : []), ...live.entities.map((e) => ({ value: e.id, label: e.name }))]} />
+              <Select aria-label="For" value={entity} onChange={(v) => setEntity(v ?? '')} options={[...(live.allEntities ? [{ value: ALL, label: 'All legal entities' }] : []), ...live.entities.map((e) => ({ value: e.id, label: e.name }))]} />
             </FormField>
             <FormField id="pn-tone" label="Kind">
               <Segment label="Kind" value={tone} onChange={setTone} options={[{ value: 'info', label: 'Information' }, { value: 'warning', label: 'Important' }]} />
