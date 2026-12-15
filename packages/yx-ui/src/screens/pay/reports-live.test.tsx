@@ -207,13 +207,25 @@ describe('PAY-25 payroll reports (live)', () => {
       { kind: 'holds', asOn: '2026-10-30', buckets: [{ id: '0-30', count: 1, amount: '2500.00' }], reasons: [{ reason: 'investigation', count: 1, amount: '2500.00' }], rows: [], totals: { count: 1, amount: '2500.00' }, total: 1, page: 1, pageSize: 200 },
       { kind: 'gratuity', month: '2026-09', minYears: 5, rows: [{ id: 'g', employeeId: 'e', name: 'Asha', code: 'A', joined: '2019-01-01', serviceMonths: 92, eligible: true, thisMonth: '721.15', toDate: '1442.30' }], totals: { thisMonth: '721.15', toDate: '1442.30' }, total: 1, page: 1, pageSize: 200 },
       { kind: 'loans', rows: [{ id: 'l', employeeId: 'e', name: 'Asha', code: 'A', type: 'loan', principal: '12000.00', emi: '2000.00', opening: '8000.00', recovered: '2000.00', closing: '6000.00', status: 'active' }], totals: { principal: '12000.00', opening: '8000.00', recovered: '2000.00', closing: '6000.00' }, total: 1, page: 1, pageSize: 200 },
+      // Answer 3305 (4), (5).
+      { kind: 'liability', rows: [{ id: 'k', legalEntityId: 'ka', entity: 'Kaveri Foods Pvt Ltd', month: '2026-09', item: 'pt', owed: '400.00', paid: '0.00', due: '400.00' }], totals: { owed: '400.00', paid: '0.00', due: '400.00' } },
+      { kind: 'perquisites', to: '2026-09', monthsLeft: 6, ruleLoaded: true, rows: [{ id: 'q', employeeId: 'e', name: 'Asha', code: 'A', loans: 1, outstanding: '300000.00', soFar: '375.00', projected: '2100.00', yearTotal: '2475.00' }], totals: { soFar: '375.00' }, total: 1, page: 1, pageSize: 200 },
     ];
-    const expected: Record<string, string | RegExp> = { recon: /1 joiner/, variance: 'Not explained yet', ctc: '₹63,521.15', arrears: 'Late revision', ytd: '₹59,000', bank: '••••1234', holds: '0–30 days', gratuity: '7 y 8 m', loans: '₹6,000' };
+    const expected: Record<string, string | RegExp> = { recon: /1 joiner/, variance: 'Not explained yet', ctc: '₹63,521.15', arrears: 'Late revision', ytd: '₹59,000', bank: '••••1234', holds: '0–30 days', gratuity: '7 y 8 m', loans: '₹6,000', liability: 'Professional tax', perquisites: '₹2,475' };
     for (const r of reports) {
       const { unmount } = render(<PayrollReportsScreen live={live({ kind: r.kind, report: r })} />);
       expect(screen.getAllByText(expected[r.kind]).length).toBeGreaterThan(0);
       unmount();
     }
+  });
+
+  it('answer 3305 (4), (5) negative: no perquisite rule loaded says so; a liability paid in full shows nothing still due', () => {
+    const { unmount } = render(<PayrollReportsScreen live={live({ kind: 'perquisites', report: { kind: 'perquisites', to: '2026-09', monthsLeft: 6, ruleLoaded: false, rows: [{ id: 'q', employeeId: 'e', name: 'Asha', code: 'A', loans: 1, outstanding: '300000.00', soFar: '0.00', projected: '0.00', yearTotal: '0.00' }], totals: { soFar: '0.00' }, total: 1, page: 1, pageSize: 200 } })} />);
+    expect(screen.getByText('No loan perquisite rule is loaded')).toBeInTheDocument();
+    unmount();
+    render(<PayrollReportsScreen live={live({ kind: 'liability', report: { kind: 'liability', rows: [{ id: 'k', legalEntityId: 'ka', entity: 'Kaveri Foods Pvt Ltd', month: '2026-09', item: 'net', owed: '1000.00', paid: '1000.00', due: '0.00' }], totals: { owed: '1000.00', paid: '1000.00', due: '0.00' } } })} />);
+    expect(screen.getByText('Net pay')).toBeInTheDocument();
+    expect(screen.queryByText('No loan perquisite rule is loaded')).toBeNull();
   });
 
   it('loading, error (retry) and no access', async () => {

@@ -100,6 +100,11 @@ export class PayGroupDto {
   @Max(28)
   payDay!: number;
 
+  /** Answer 3305 (1): a pay date on a weekend or holiday: the working day before (default), after, or no change. */
+  @IsOptional()
+  @IsIn(['previous', 'next', 'none'])
+  payDayHoliday?: 'previous' | 'next' | 'none';
+
   /** Enterprise E5 (O17): payslips are shown this many days after the period ends (0: when published). */
   @IsOptional()
   @IsInt()
@@ -362,6 +367,15 @@ export class LetterDto {
   confirmation!: ConfirmationDto;
 }
 
+/** Answer 3305 (7): revision letters for these approved changes at once ("ISSUE 12 RL"). */
+export class BulkLetterDto extends LetterDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @IsUUID('all', { each: true })
+  changeIds!: string[];
+}
+
 export class AsOnDto {
   @IsOptional()
   @IsDateString(DATE)
@@ -398,6 +412,9 @@ export class StatutoryProfileDto {
   @IsOptional()
   @Matches(STATE)
   lwfState?: string;
+
+  /** Answer 3305 (17): professional tax off for this person; the reason below says why. */
+  @IsOptional() @IsBoolean() ptOff?: boolean;
 
   @trim()
   @IsString()

@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { EwaAdminScreen, LoansScreen, ProofQueueScreen, type Form12bRow, type LiveEwaAdmin, type LiveLoans, type LiveProofQueue, type PanLinkRow, type ResidencyRow } from './admin-tax-loans';
+import { EwaAdminScreen, LoansScreen, ProofQueueScreen, type Form12bRow, type LiveEwaAdmin, type LiveLoans, type LiveProofQueue, type MissingProofRow, type PanLinkRow, type ResidencyRow } from './admin-tax-loans';
 import type { LoanRepayments } from './live/types-ops';
 import { PEOPLE } from './live/fixtures-5j';
 import { LOANS, PROOFS } from './live/fixtures-ops';
@@ -403,6 +403,47 @@ describe('PAY-23 · Payroll › Proof checking (live)', () => {
     unmount();
     render(<ProofQueueScreen live={live({ lines: [], form12b: [] })} />);
     expect(screen.getByText('No proofs to verify yet.')).toBeInTheDocument();
+  });
+
+  // Answer 3305 (3): people with no proof sent yet, and the reminder.
+  const MISSING: MissingProofRow[] = [
+    { workspaceId: 'w1', employeeId: 'e1', employeeName: 'Asha Rao', legalEntityId: 'le1', taxYear: '2026-27', lines: 2, rejected: 1, declared: '150000.00', hasLogin: true, remindedAt: null },
+    { workspaceId: 'w2', employeeId: 'e2', employeeName: 'Bala K', legalEntityId: 'le1', taxYear: '2026-27', lines: 1, rejected: 0, declared: '50000.00', hasLogin: false, remindedAt: null },
+  ];
+  it('answer 3305 (3): "Yet to send" lists who has no proof yet; Remind and Remind all send to those with a login, with a toast', async () => {
+    const onStatus = vi.fn();
+    const onRemind = vi.fn(async (rows: MissingProofRow[]) => ({ reminded: rows.filter((r) => r.hasLogin).length, noLogin: 0 }));
+    const { unmount } = render(<ProofQueueScreen live={live({ onStatus, onRemind })} />);
+    await ue.click(screen.getByRole('radio', { name: 'Yet to send' }));
+    expect(onStatus).toHaveBeenCalledWith('missing');
+    unmount();
+    render(<ProofQueueScreen live={live({ status: 'missing', missing: MISSING, onRemind })} />);
+    expect(screen.getAllByText('2 (1 rejected)')[0]).toBeInTheDocument();
+    expect(screen.getAllByText('No login')[0]).toBeInTheDocument();
+    // Bala has no login: no Remind button for him.
+    expect(screen.queryByRole('button', { name: 'Remind Bala K' })).toBeNull();
+    await ue.click(screen.getByRole('button', { name: 'Remind Asha Rao' }));
+    expect(onRemind).toHaveBeenCalledWith([MISSING[0]]);
+    expect((await screen.findAllByText('Reminder sent to one person.'))[0]).toBeTruthy();
+    await ue.click(screen.getByRole('button', { name: 'Remind all (1)' }));
+    expect(onRemind).toHaveBeenLastCalledWith([MISSING[0]]);
+  });
+
+  it('answer 3305 (3) negative: no reminder option without the reminder; a refused reminder says why; nobody missing says so', async () => {
+    const { unmount } = render(<ProofQueueScreen live={live()} />);
+    expect(screen.queryByRole('radio', { name: 'Yet to send' })).toBeNull();
+    unmount();
+    const onRemind = vi.fn(async () => Promise.reject(new Error('You do not have access to this.')));
+    const r = render(<ProofQueueScreen live={live({ status: 'missing', missing: MISSING, onRemind })} />);
+    await ue.click(screen.getByRole('button', { name: 'Remind Asha Rao' }));
+    expect(await screen.findByText('The reminder was not sent')).toBeInTheDocument();
+    expect(screen.getByText('You do not have access to this.')).toBeInTheDocument();
+    r.unmount();
+    const none = vi.fn(async () => ({ reminded: 0, noLogin: 0 }));
+    render(<ProofQueueScreen live={live({ status: 'missing', missing: [], onRemind: none })} />);
+    expect(screen.getAllByText('Everyone has sent their proofs.')[0]).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Remind all (0)' }));
+    expect(none).not.toHaveBeenCalled();
   });
 });
 

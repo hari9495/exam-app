@@ -1,4 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { AvailabilityService } from './availability.service';
+import { unavailableOn, unavailableText, type Unavailable } from './availability-rules';
 import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
@@ -266,9 +268,9 @@ export class AutoRosterService {
     }
 
     // Per person, read once: leave (approved or waiting), holidays, locked days.
-    const facts = new Map<string, { leave: Map<string, string>; holidays: Map<string, { name: string }>; locked: Set<string> }>();
+    const facts = new Map<string, { leave: Map<string, string>; holidays: Map<string, { name: string }>; locked: Set<string>; away: Unavailable[] }>();
     const factsOf = async (id: string) => {
-      if (!facts.has(id)) facts.set(id, { leave: await leaveDays(tx, org, id, week, to, ['pending', 'approved', 'cancel_pending']), holidays: (await holidaysFor(tx, org, loc.id, week, to, id)).map, locked: await lockedDates(tx, org, id, week, to) });
+      if (!facts.has(id)) facts.set(id, { leave: await leaveDays(tx, org, id, week, to, ['pending', 'approved', 'cancel_pending']), holidays: (await holidaysFor(tx, org, loc.id, week, to, id)).map, locked: await lockedDates(tx, org, id, week, to), away: (await AvailabilityService.rowsOf(tx, org, [id], week, to)).get(id) ?? [] });
       return facts.get(id)!;
     };
     const shiftName = (id: string) => book.shifts.get(id)?.name ?? 'usual';
@@ -287,6 +289,9 @@ export class AutoRosterService {
         const hol = f.holidays.get(on);
         if (hol) return { kind: 'holiday', why: `Holiday: ${hol.name}` };
         if (f.locked.has(on)) return { kind: 'locked', why: 'The attendance month is locked' };
+        // Answer 3320 (2): never onto a day the person said they cannot work.
+        const away = unavailableOn(f.away, on);
+        if (away) return { kind: 'unavailable', why: unavailableText(away) };
         const change = new Map([[on, slot.shiftId]]);
         const added = await guard.added(cand.employeeId, change, { drafts: true });
         // Also never onto a day that already breaks a rule once the shift is there (an old rest break stays a break).

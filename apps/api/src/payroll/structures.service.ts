@@ -11,6 +11,7 @@ import { StatutoryRulesService } from '../statutory/statutory.service';
 import { StatutoryError, empDefaults, inForce, type RuleSet } from '../statutory/evaluator';
 import { asDate, dateOf } from '../time/time-core';
 import { addDays } from '../time/time-maths';
+import { issueEach } from '../documents/letters/bulk-issue';
 import { PayDocumentsService } from './documents.service';
 import { CompensationChangeDto, CompensationInputDto, ComponentDto, FormulaCheckDto, LetterDto, StatutoryProfileDto, TemplateDto, TemplateVersionDto } from './dto-5b';
 import { entitiesFor, payScope, payViewer, requireEntity, requireSelf } from './pay-access';
@@ -533,19 +534,57 @@ export class PayStructuresService {
   letter(ctx: TenantContext, user: ScopeUser, changeId: string, dto: LetterDto) {
     return this.run(ctx, user, async (tx, c, v) => {
       if (dto.confirmation.phrase !== 'ISSUE RL') throw new BadRequestException('Type ISSUE RL to confirm.');
-      await payScope(tx, await entitiesFor(tx, c, v, 'payroll.document.issue'));
-      const pkg = await tx.compensationPackage.findFirst({ where: { organizationId: c.organizationId, changeId } });
-      if (!pkg) throw new NotFoundException('Not found');
-      if (pkg.letterDocumentId) throw new ConflictException('This change already has its letter; correct it from the documents list.');
-      const ch = await tx.employeeChange.findFirstOrThrow({ where: { organizationId: c.organizationId, id: changeId } });
-      if (!['scheduled', 'effective'].includes(ch.status)) throw new ConflictException('The letter is issued once the change is approved.');
-      const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: c.organizationId, id: pkg.employeeId }, select: { userId: true, givenName: true, familyName: true, preferredName: true } });
-      if (emp.userId === v.userId) throw new ForbiddenException('Someone else must issue your own pay documents.');
-      const fields = { employeeName: [emp.preferredName ?? emp.givenName, emp.familyName].filter(Boolean).join(' '), effectiveFrom: dateOf(ch.effectiveDate), newAnnualCtc: pkg.annualCtc.toFixed(2), signatory: dto.signatory };
-      const d = await this.documents.issueIn(tx, c, { employeeId: pkg.employeeId, legalEntityId: pkg.legalEntityId, kind: 'revision_letter', month: null, fields, supersedes: null, by: v.userId!, confirmation: dto.confirmation });
-      await tx.compensationPackage.update({ where: { id: pkg.id }, data: { letterDocumentId: d.id } });
-      return { documentId: d.id, referenceNo: d.referenceNo, status: d.status };
+      return this.issueLetter(tx, c, v, changeId, dto);
     });
+  }
+
+  /** Answer 3305 (7): approved pay changes with no revision letter yet, in the entities one may issue in (never one's own). */
+  lettersDue(ctx: TenantContext, user: ScopeUser) {
+    return this.run(ctx, user, async (tx, c, v) => {
+      const org = c.organizationId;
+      await payScope(tx, await entitiesFor(tx, c, v, 'payroll.document.issue'));
+      const pkgs = await tx.compensationPackage.findMany({ where: { organizationId: org, letterDocumentId: null }, select: { changeId: true, employeeId: true, employmentId: true, annualCtc: true }, take: 2000 });
+      const changes = await tx.employeeChange.findMany({ where: { organizationId: org, id: { in: pkgs.map((p) => p.changeId) }, status: { in: ['scheduled', 'effective'] } }, select: { id: true, effectiveDate: true } });
+      const emps = await tx.employee.findMany({ where: { organizationId: org, id: { in: pkgs.map((p) => p.employeeId) } }, select: { id: true, userId: true, givenName: true, familyName: true, preferredName: true } });
+      const codes = new Map((await tx.employment.findMany({ where: { organizationId: org, id: { in: pkgs.map((p) => p.employmentId) } }, select: { id: true, employeeCode: true } })).map((x) => [x.id, x.employeeCode]));
+      return pkgs
+        .flatMap((p) => {
+          const ch = changes.find((x) => x.id === p.changeId);
+          const e = emps.find((x) => x.id === p.employeeId);
+          if (!ch || !e || (v.userId && e.userId === v.userId)) return [];
+          return [{ changeId: ch.id, employeeId: e.id, name: [e.preferredName ?? e.givenName, e.familyName].filter(Boolean).join(' '), code: codes.get(p.employmentId) ?? '', effectiveFrom: dateOf(ch.effectiveDate), newAnnualCtc: p.annualCtc.toFixed(2) }];
+        })
+        .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom) || a.name.localeCompare(b.name))
+        .slice(0, 500);
+    });
+  }
+
+  /**
+   * Answer 3305 (7): revision letters for many approved changes at once, one transaction each like the bulk letters;
+   * the typed phrase carries the count ("ISSUE 12 RL"). Each failure is reported; the others stand.
+   */
+  async lettersBulk(ctx: TenantContext, user: ScopeUser, dto: LetterDto & { changeIds: string[] }) {
+    const ids = [...new Set(dto.changeIds)];
+    const phrase = `ISSUE ${ids.length} RL`;
+    if (dto.confirmation.phrase !== phrase) throw new BadRequestException(`Type ${phrase} to confirm.`);
+    // The letters bulk loop (documents/letters/bulk-issue.ts); each letter is a DSC-signed pay document in its own transaction.
+    const out = await issueEach(ids, (id) => this.run(ctx, user, (tx, c, v) => this.issueLetter(tx, c, v, id, dto)));
+    return { issued: out.issued, failed: out.failed.map((f) => ({ changeId: f.item, message: f.message })) };
+  }
+
+  private async issueLetter(tx: Tx, c: CompanyContext, v: Viewer, changeId: string, dto: LetterDto) {
+    await payScope(tx, await entitiesFor(tx, c, v, 'payroll.document.issue'));
+    const pkg = await tx.compensationPackage.findFirst({ where: { organizationId: c.organizationId, changeId } });
+    if (!pkg) throw new NotFoundException('Not found');
+    if (pkg.letterDocumentId) throw new ConflictException('This change already has its letter; correct it from the documents list.');
+    const ch = await tx.employeeChange.findFirstOrThrow({ where: { organizationId: c.organizationId, id: changeId } });
+    if (!['scheduled', 'effective'].includes(ch.status)) throw new ConflictException('The letter is issued once the change is approved.');
+    const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: c.organizationId, id: pkg.employeeId }, select: { userId: true, givenName: true, familyName: true, preferredName: true } });
+    if (emp.userId === v.userId) throw new ForbiddenException('Someone else must issue your own pay documents.');
+    const fields = { employeeName: [emp.preferredName ?? emp.givenName, emp.familyName].filter(Boolean).join(' '), effectiveFrom: dateOf(ch.effectiveDate), newAnnualCtc: pkg.annualCtc.toFixed(2), signatory: dto.signatory };
+    const d = await this.documents.issueIn(tx, c, { employeeId: pkg.employeeId, legalEntityId: pkg.legalEntityId, kind: 'revision_letter', month: null, fields, supersedes: null, by: v.userId!, confirmation: dto.confirmation });
+    await tx.compensationPackage.update({ where: { id: pkg.id }, data: { letterDocumentId: d.id } });
+    return { documentId: d.id, referenceNo: d.referenceNo, status: d.status };
   }
 
   // ------------------------------------------------------------------------------------------ statutory profile (PAY-2.10)
@@ -574,7 +613,7 @@ export class PayStructuresService {
   }
 
   private profileView(r: Prisma.EmployeeStatutoryGetPayload<object>) {
-    return { id: r.id, validFrom: iso(r.validFrom), validTo: iso(r.validTo), pf: r.pf, eps: r.eps, pre2014Member: r.pre2014Member, higherPension: r.higherPension, vpfPercent: r.vpfPercent.toFixed(2), pfOnActualWage: r.pfOnActualWage, internationalWorker: r.internationalWorker, esi: r.esi, pwdCeilingConsent: r.pwdCeilingConsent, ptState: r.ptState, lwfState: r.lwfState, reason: r.reason };
+    return { id: r.id, validFrom: iso(r.validFrom), validTo: iso(r.validTo), pf: r.pf, eps: r.eps, pre2014Member: r.pre2014Member, higherPension: r.higherPension, vpfPercent: r.vpfPercent.toFixed(2), pfOnActualWage: r.pfOnActualWage, internationalWorker: r.internationalWorker, esi: r.esi, pwdCeilingConsent: r.pwdCeilingConsent, ptState: r.ptState, ptOff: r.ptOff, lwfState: r.lwfState, reason: r.reason };
   }
 
   statutoryProfile(ctx: TenantContext, user: ScopeUser, employeeId: string) {
@@ -608,9 +647,9 @@ export class PayStructuresService {
           await tx.employeeStatutory.update({ where: { id: open.id }, data: { validTo: asDate(addDays(dto.validFrom, -1)) } });
         }
         const row = await tx.employeeStatutory.create({
-          data: { organizationId: c.organizationId, legalEntityId: e.legalEntityId, employeeId, employmentId: e.id, validFrom: asDate(dto.validFrom), pf: dto.pf, eps: dto.eps ?? dto.pf === 'yes', pre2014Member: !!dto.pre2014Member, higherPension: !!dto.higherPension, vpfPercent: dto.vpfPercent ?? '0', pfOnActualWage: dto.pfOnActualWage ?? null, internationalWorker: !!dto.internationalWorker, esi: dto.esi, pwdCeilingConsent: !!dto.pwdCeilingConsent, ptState: dto.ptState ?? null, lwfState: dto.lwfState ?? null, reason: dto.reason, createdBy: c.userId },
+          data: { organizationId: c.organizationId, legalEntityId: e.legalEntityId, employeeId, employmentId: e.id, validFrom: asDate(dto.validFrom), pf: dto.pf, eps: dto.eps ?? dto.pf === 'yes', pre2014Member: !!dto.pre2014Member, higherPension: !!dto.higherPension, vpfPercent: dto.vpfPercent ?? '0', pfOnActualWage: dto.pfOnActualWage ?? null, internationalWorker: !!dto.internationalWorker, esi: dto.esi, pwdCeilingConsent: !!dto.pwdCeilingConsent, ptState: dto.ptState ?? null, ptOff: !!dto.ptOff, lwfState: dto.lwfState ?? null, reason: dto.reason, createdBy: c.userId },
         });
-        await audit(tx, c, 'payroll.statutory_profile.saved', 'employee', employeeId, { validFrom: dto.validFrom, pf: dto.pf, esi: dto.esi });
+        await audit(tx, c, 'payroll.statutory_profile.saved', 'employee', employeeId, { validFrom: dto.validFrom, pf: dto.pf, esi: dto.esi, ...(dto.ptOff ? { ptOff: true, reason: dto.reason } : {}) });
         return this.profileView(row);
       }),
     );

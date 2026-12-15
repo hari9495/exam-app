@@ -1,5 +1,5 @@
 import { DayRule, evaluateDay, instantAt } from './time-maths';
-import { bradfordScore, compOffDays, encashByLaw, partDay, takeFromLeave, daysWorked, eligibilityWindow, maternityChecks, mondayOf, overlapsNight, otSettlement, overtimeFor, patternCell, payOfDay, quarterOf, resolveDay, restConflicts, scheduledMinutes, teamDot, shortBand, dayBreaks, frequentBreaks, workOnForPunch, type ShiftTimes } from './time-rules';
+import { bradfordScore, compOffDays, encashByLaw, nightMinutes, workSpans, partDay, takeFromLeave, daysWorked, eligibilityWindow, maternityChecks, mondayOf, overlapsNight, otSettlement, overtimeFor, patternCell, payOfDay, quarterOf, resolveDay, restConflicts, scheduledMinutes, teamDot, shortBand, dayBreaks, frequentBreaks, workOnForPunch, type ShiftTimes } from './time-rules';
 
 const Z = 'Asia/Kolkata';
 const rule = (start: number, end: number): DayRule => ({ shiftStart: start, shiftEnd: end, graceMinutes: 10, halfDayMinutes: 240, fullDayMinutes: 480, breakMinutes: 30, breakAboveMinutes: 300 });
@@ -286,5 +286,29 @@ describe('encashByLaw', () => {
     expect(encashByLaw('osh', true, 11)).toBe(false);
     expect(encashByLaw('factories', true, 12)).toBe(false);
     expect(encashByLaw('osh', false, 12)).toBe(false);
+  });
+});
+
+// Answer 3299 (f): late-night minutes inside the location's window, India time.
+describe('nightMinutes', () => {
+  const t = (iso: string) => new Date(`${iso}+05:30`);
+  it('a night shift 20:00-04:00 has 6 hours inside 22-06; an evening till 23:30 has 1.5 hours', () => {
+    expect(nightMinutes([{ from: t('2026-12-15T20:00:00'), to: t('2026-12-16T04:00:00') }], '22-06', '2026-12-15')).toBe(360);
+    expect(nightMinutes([{ from: t('2026-12-15T14:00:00'), to: t('2026-12-15T23:30:00') }], '22-06', '2026-12-15')).toBe(90);
+  });
+  it('an early start at 05:00 counts the hour before 06:00 of the same day', () => {
+    expect(nightMinutes([{ from: t('2026-12-15T05:00:00'), to: t('2026-12-15T13:00:00') }], '22-06', '2026-12-15')).toBe(60);
+  });
+  it('a day shift, the window off, or a bad window count nothing (negative)', () => {
+    const day = [{ from: t('2026-12-15T09:00:00'), to: t('2026-12-15T18:00:00') }];
+    expect(nightMinutes(day, '22-06', '2026-12-15')).toBe(0);
+    expect(nightMinutes([{ from: t('2026-12-15T20:00:00'), to: t('2026-12-16T04:00:00') }], 'off', '2026-12-15')).toBe(0);
+    expect(nightMinutes(day, '2-6', '2026-12-15')).toBe(0);
+  });
+  it('workSpans pairs check-ins with the next check-out and drops an open check-in', () => {
+    const a = t('2026-12-15T09:00:00');
+    const b = t('2026-12-15T13:00:00');
+    const c = t('2026-12-15T14:00:00');
+    expect(workSpans([{ kind: 'in', at: a }, { kind: 'out', at: b }, { kind: 'in', at: c }])).toEqual([{ from: a, to: b }]);
   });
 });

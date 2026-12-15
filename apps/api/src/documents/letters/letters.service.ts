@@ -15,6 +15,7 @@ import { ownOf, reachesPerson } from '../person-access';
 import { dscSigner } from '../signing';
 import { DSC_REVOCATION, DSC_ROOTS, SignatureRefused, verifySignedPdf, type RevocationChecker, type TrustedRoots } from '../signed-pdf';
 import { VERIFY_CODE, referenceNo, registerVerifier, verifyCode, verifyLink } from '../verify-code';
+import { issueEach } from './bulk-issue';
 import { TemplateProblem, buildDocx, docxBlocks, fillDocx, renameFields, templateFields, type Block } from './docx';
 import { FieldAccessService } from '../../field-access/field-access.service';
 import { fieldOf } from '../../field-access/field-access-rules';
@@ -322,17 +323,8 @@ export class LettersService implements OnModuleInit {
     if (!ready.length) throw new BadRequestException('No one on this list can get the letter now. Check the preview again.');
     const phrase = `ISSUE ${ready.length} ${ready.length === 1 ? 'LETTER' : 'LETTERS'}`;
     if (dto.confirm !== phrase) throw new BadRequestException({ statusCode: 400, code: 'BULK_CONFIRM', message: `Type ${phrase} to confirm. If you typed another number, the list changed since the preview: go back and check it again.` });
-    const out = { issued: 0, failed: [] as { personId: string; name: string | null; message: string }[] };
-    for (const r of ready) {
-      try {
-        await this.issueAs(ctx, v, { letterType, personId: r.personId, templateId: dto.templateId });
-        out.issued++;
-      } catch (e) {
-        if (!(e instanceof HttpException)) this.logger.warn(`Bulk letter for ${r.personId} not issued: ${(e as Error).message}`);
-        out.failed.push({ personId: r.personId, name: r.name, message: e instanceof HttpException ? e.message : 'The letter could not be made.' });
-      }
-    }
-    return out;
+    const out = await issueEach(ready, (r) => this.issueAs(ctx, v, { letterType, personId: r.personId, templateId: dto.templateId }), this.logger);
+    return { issued: out.issued, failed: out.failed.map((f) => ({ personId: f.item.personId, name: f.item.name, message: f.message })) };
   }
 
   useStarter(ctx: TenantContext, user: ScopeUser, letterType: string) {

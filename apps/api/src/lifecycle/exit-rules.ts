@@ -118,7 +118,7 @@ export function workingDaysAfter(from: string, n: number, holidays: ReadonlySet<
 }
 
 const nextDay = (d: string, n: number) => new Date(day(d).getTime() + n * 86_400_000).toISOString().slice(0, 10);
-const workday = (d: string, holidays: ReadonlySet<string>) => day(d).getUTCDay() !== 0 && day(d).getUTCDay() !== 6 && !holidays.has(d);
+export const workday = (d: string, holidays: ReadonlySet<string>) => day(d).getUTCDay() !== 0 && day(d).getUTCDay() !== 6 && !holidays.has(d);
 
 /** Working days (the same days as wagesDueBy) from `today` to `due`: 0 on the day, negative once it has passed. */
 export function workingDaysUntil(today: string, due: string, holidays: ReadonlySet<string>): number {

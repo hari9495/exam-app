@@ -291,7 +291,7 @@ export const PAYROLL_FEED: PayrollFeed = {
   lockedAt: '2026-10-02T06:00:00Z',
   rows: [
     { employeeId: 'e-kavitha', name: 'Kavitha Sundaram', code: 'KF-0177', mode: 'punch', calendarDays: 30, paidDays: 30, lopDays: 0, otNormalMinutes: 210, otWeeklyOffMinutes: 0, otHolidayMinutes: 0, nightShifts: 0, compOffDays: 0, timesheetMinutes: 0, unevaluatedDays: 0 },
-    { employeeId: 'e-rekha', name: 'Rekha Balan', code: 'KF-0182', mode: 'punch', calendarDays: 30, paidDays: 29.5, lopDays: 0.5, otNormalMinutes: 90, otWeeklyOffMinutes: 0, otHolidayMinutes: 0, nightShifts: 7, compOffDays: 0.5, timesheetMinutes: 0, unevaluatedDays: 0 },
+    { employeeId: 'e-rekha', name: 'Rekha Balan', code: 'KF-0182', mode: 'punch', calendarDays: 30, paidDays: 29.5, lopDays: 0.5, otNormalMinutes: 90, otWeeklyOffMinutes: 0, otHolidayMinutes: 0, nightShifts: 7, nightMinutes: 450, compOffDays: 0.5, timesheetMinutes: 0, unevaluatedDays: 0 },
     { employeeId: 'e-anil', name: 'Anil Kumar', code: 'KF-0190', mode: 'punch', calendarDays: 30, paidDays: 30, lopDays: 0, otNormalMinutes: 0, otWeeklyOffMinutes: 360, otHolidayMinutes: 0, nightShifts: 9, compOffDays: 0, timesheetMinutes: 0, unevaluatedDays: 1 },
   ],
 };

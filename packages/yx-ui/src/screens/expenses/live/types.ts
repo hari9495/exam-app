@@ -230,6 +230,8 @@ export interface ClaimFlag {
 
 export interface ClaimDetail extends ClaimSummary {
   decisionNote: string | null;
+  /** Answer 3305 (6): finance who added the claim for someone without a login (null: the person's own). */
+  addedBy?: string | null;
   lines: ClaimLine[];
   /** Answer 1419: the projects a line can name (absent or null: the company has it off). */
   projects?: { id: string; code: string; name: string; client: boolean }[] | null;

@@ -156,7 +156,20 @@ describe('PAY-16 live: Pay groups (/yx/payroll/pay-groups)', () => {
     expect(l.onSaveGroup).not.toHaveBeenCalled();
     await pick(/Pay day/, 'Day 5 of the next month');
     await ue.click(within(drawer).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(l.onSaveGroup).toHaveBeenCalledWith(null, expect.objectContaining({ name: 'Staff monthly', payDay: 5, releaseDay: 3 })));
+    await waitFor(() => expect(l.onSaveGroup).toHaveBeenCalledWith(null, expect.objectContaining({ name: 'Staff monthly', payDay: 5, releaseDay: 3, payDayHoliday: 'previous' })));
+  });
+
+  it('answer 3305 (1): pay day on a weekend or holiday is one joined choice, the working day before by default; the pick saves', async () => {
+    const l = live({ page: 'group' });
+    render(<PayrollSetupScreen live={l} />);
+    await ue.click(within(shown()).getByRole('button', { name: 'Add pay group' }));
+    const drawer = screen.getByRole('dialog');
+    const group = within(drawer).getByRole('radiogroup', { name: 'When pay day is a weekend or holiday' });
+    expect(within(group).getByRole('radio', { name: 'Working day before' })).toBeChecked();
+    await ue.type(within(drawer).getByRole('textbox', { name: /Pay group name/ }), 'Staff monthly');
+    await ue.click(within(group).getByRole('radio', { name: 'Working day after' }));
+    await ue.click(within(drawer).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(l.onSaveGroup).toHaveBeenCalledWith(null, expect.objectContaining({ payDayHoliday: 'next' })));
   });
 
   it('members and calendar: Add with no one ticked names the search; ticked people are added from the date', async () => {

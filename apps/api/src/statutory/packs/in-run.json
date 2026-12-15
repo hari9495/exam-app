@@ -117,6 +117,55 @@
           }
         }
       ]
+    },
+    {
+      "statute": "IN.WAGEDUE",
+      "jurisdiction": "IN",
+      "version": "2025-v1",
+      "validFrom": "2025-11-21",
+      "validTo": null,
+      "lawVersion": "CODE",
+      "verify": true,
+      "source": "Code on Wages, 2019 s.17(1) (in force 21 Nov 2025; earlier Payment of Wages Act s.5(1)): monthly wages are paid before the end of the seventh day of the next month; the Payment of Wages Act rule of the tenth day where 1,000 or more people are employed is kept until the CA confirms it in the statutory check (answer 3314).",
+      "values": {
+        "kind": "wage_due",
+        "bands": [
+          {
+            "fromWorkers": 0,
+            "dueDay": 7,
+            "monthOffset": 1
+          },
+          {
+            "fromWorkers": 1000,
+            "dueDay": 10,
+            "monthOffset": 1
+          }
+        ]
+      },
+      "golden": [
+        {
+          "name": "October wages, 40 workers: by 7 November",
+          "fn": "wage_due",
+          "input": {
+            "month": "2026-10",
+            "workers": 40
+          },
+          "expected": {
+            "due": "2026-11-07"
+          }
+        },
+        {
+          "name": "December wages, 1,200 workers: by 10 January",
+          "fn": "wage_due",
+          "input": {
+            "month": "2026-12",
+            "workers": 1200
+          },
+          "expected": {
+            "due": "2027-01-10"
+          }
+        }
+      ]
     }
   ]
 }

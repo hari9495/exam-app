@@ -14,7 +14,7 @@ import { TIME_KEYS, asDate, dateOf, factsOn, holdersOf, monthRange, num, setting
 import { NotificationsService } from '../notifications/notifications.service';
 import { escapeHtml } from '../notifications/notification-email-render';
 import { addDays, daysBetween } from './time-maths';
-import { industrialPay, lateMarkDays, payOfDay, takeFromLeave, type IndustrialKind, type Legality } from './time-rules';
+import { industrialPay, lateMarkDays, nightMinutes, payOfDay, takeFromLeave, workSpans, type IndustrialKind, type Legality } from './time-rules';
 import { PayPeriodsService } from '../payroll/periods.service';
 import { settingFor } from '../people/probation';
 
@@ -43,6 +43,8 @@ export interface FeedRow {
   otWeeklyOffMinutes: number;
   otHolidayMinutes: number;
   nightShifts: number;
+  /** Answer 3299 (f): worked minutes inside the location's late-night window (0 when the location does not track it). */
+  nightMinutes: number;
   compOffDays: number;
   timesheetMinutes: number;
   /** Days not evaluated yet (before go-live, or not yet run): neither paid nor loss of pay. */
@@ -270,7 +272,7 @@ export class PeriodsService {
     }
     if (rows.length)
       await tx.payrollFeedRow.createMany({
-        data: rows.map((r) => ({ organizationId: org, payPeriodId: lock.id, legalEntityId: entityId, periodStart: asDate(from), employeeId: r.employeeId, mode: r.mode, calendarDays: r.calendarDays, paidDays: r.paidDays, lopDays: r.lopDays, otNormalMinutes: r.otNormalMinutes, otWeeklyOffMinutes: r.otWeeklyOffMinutes, otHolidayMinutes: r.otHolidayMinutes, nightShifts: r.nightShifts, compOffDays: r.compOffDays, timesheetMinutes: r.timesheetMinutes, layoffDays: r.layoffDays, heldDays: r.heldDays, lateLopDays: r.lateLopDays })),
+        data: rows.map((r) => ({ organizationId: org, payPeriodId: lock.id, legalEntityId: entityId, periodStart: asDate(from), employeeId: r.employeeId, mode: r.mode, calendarDays: r.calendarDays, paidDays: r.paidDays, lopDays: r.lopDays, otNormalMinutes: r.otNormalMinutes, otWeeklyOffMinutes: r.otWeeklyOffMinutes, otHolidayMinutes: r.otHolidayMinutes, nightShifts: r.nightShifts, nightMinutes: r.nightMinutes, compOffDays: r.compOffDays, timesheetMinutes: r.timesheetMinutes, layoffDays: r.layoffDays, heldDays: r.heldDays, lateLopDays: r.lateLopDays })),
       });
     // YX-AUD-09: what was seen and confirmed.
     await audit(tx, c, 'time.period.locked', 'pay_period', lock.id, { legalEntityId: entityId, month, people: rows.length, paidDays: rows.reduce((s, r) => s + r.paidDays, 0), lopDays: rows.reduce((s, r) => s + r.lopDays, 0), sentBy: current?.lockRequestedBy ?? null, approvedBy: approver });
@@ -665,6 +667,8 @@ export class PeriodsService {
       GROUP BY 1, 2`;
     const ot = await tx.overtimeRequest.findMany({ where: { organizationId: org, employeeId: { in: ids }, status: 'approved', workOn: { gte: asDate(from), lte: asDate(to) } } });
     const night = new Set((await tx.shift.findMany({ where: { organizationId: org, night: true }, select: { id: true } })).map((s) => s.id));
+    // Answer 3299 (f): the punches behind late-night minutes (a night shift's check-out lands on the next day's date).
+    const punches = await tx.punch.findMany({ where: { organizationId: org, employeeId: { in: ids }, accepted: true, kind: { in: ['in', 'out'] }, workOn: { gte: asDate(from), lte: asDate(to) } }, orderBy: { punchedAt: 'asc' }, select: { employeeId: true, workOn: true, kind: true, punchedAt: true } });
     const sheets = await tx.timesheet.findMany({ where: { organizationId: org, employeeId: { in: ids }, status: 'approved', weekStart: { gte: asDate(addDays(from, -6)), lte: asDate(to) } } });
     const lines = sheets.length ? await tx.timesheetLine.findMany({ where: { organizationId: org, timesheetId: { in: sheets.map((s) => s.id) } } }) : [];
     const events = await tx.industrialActionEvent.findMany({ where: { organizationId: org, legalEntityId: entityId, status: 'active', fromOn: { lte: asDate(to) }, toOn: { gte: asDate(from) } } });
@@ -683,6 +687,7 @@ export class PeriodsService {
       let lop = 0;
       let absent = 0;
       let nights = 0;
+      let nightMin = 0;
       let unevaluated = 0;
       for (let on = from; on <= to; on = addDays(on, 1)) {
         const f = await factsOn(tx, org, p.id, on);
@@ -712,6 +717,10 @@ export class PeriodsService {
         lop += pay.lop;
         if (d.status === 'absent') absent += pay.lop;
         if (d.shiftId && night.has(d.shiftId) && (d.status === 'present' || d.status === 'half_day')) nights++;
+        if (d.status === 'present' || d.status === 'half_day') {
+          const window = await settingOn(tx, c, 'attendance.night_hours', f, on);
+          if (window !== 'off') nightMin += nightMinutes(workSpans(punches.filter((x) => x.employeeId === p.id && dateOf(x.workOn) === on).map((x) => ({ kind: x.kind, at: x.punchedAt }))), window, on);
+        }
       }
       // Late marks over the free number cost unpaid days (company settings; default: no deduction). Never below zero paid.
       const lateLop = lastFacts ? Math.min(paid, lateMarkDays(lateMarks, Number(await settingOn(tx, c, 'attendance.late_marks_free', lastFacts, to)), Number(await settingOn(tx, c, 'attendance.late_mark_penalty', lastFacts, to)))) : 0;
@@ -745,6 +754,7 @@ export class PeriodsService {
         otWeeklyOffMinutes: otOf('weekly_off'),
         otHolidayMinutes: otOf('holiday'),
         nightShifts: nights,
+        nightMinutes: nightMin,
         compOffDays: myOt.filter((x) => x.settle === 'comp_off').reduce((s, x) => s + num(x.compOffDays), 0),
         timesheetMinutes: tsMinutes,
         unevaluatedDays: unevaluated,
@@ -814,7 +824,7 @@ export class PeriodsService {
         const people = new Map((await this.employeesOf(tx, org, entityId, from, to)).map((p) => [p.id, p]));
         rows = (await tx.payrollFeedRow.findMany({ where: { organizationId: org, payPeriodId: lock!.id, supersededAt: null }, orderBy: { frozenAt: 'desc' } }))
           .filter((r) => visible.has(r.employeeId))
-          .map((r) => ({ employeeId: r.employeeId, name: people.get(r.employeeId)?.name ?? '', code: people.get(r.employeeId)?.code ?? null, mode: r.mode, calendarDays: r.calendarDays, paidDays: num(r.paidDays), lopDays: num(r.lopDays), otNormalMinutes: r.otNormalMinutes, otWeeklyOffMinutes: r.otWeeklyOffMinutes, otHolidayMinutes: r.otHolidayMinutes, nightShifts: r.nightShifts, compOffDays: num(r.compOffDays), timesheetMinutes: r.timesheetMinutes, unevaluatedDays: 0, layoffDays: num(r.layoffDays), heldDays: num(r.heldDays), lateLopDays: num(r.lateLopDays), frozenAt: r.frozenAt }))
+          .map((r) => ({ employeeId: r.employeeId, name: people.get(r.employeeId)?.name ?? '', code: people.get(r.employeeId)?.code ?? null, mode: r.mode, calendarDays: r.calendarDays, paidDays: num(r.paidDays), lopDays: num(r.lopDays), otNormalMinutes: r.otNormalMinutes, otWeeklyOffMinutes: r.otWeeklyOffMinutes, otHolidayMinutes: r.otHolidayMinutes, nightShifts: r.nightShifts, nightMinutes: r.nightMinutes, compOffDays: num(r.compOffDays), timesheetMinutes: r.timesheetMinutes, unevaluatedDays: 0, layoffDays: num(r.layoffDays), heldDays: num(r.heldDays), lateLopDays: num(r.lateLopDays), frozenAt: r.frozenAt }))
           .sort((a, b) => a.name.localeCompare(b.name));
       } else rows = await this.feedRows(tx, c, entityId, month, visible);
       await audit(tx, c, 'time.payroll_feed.viewed', 'legal_entity', entityId, { month, rows: rows.length, frozen });

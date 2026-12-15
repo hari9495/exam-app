@@ -6,7 +6,7 @@ import { AttendanceRequestSheet, DeviceBackfillWizard, IndustrialActionScreen, O
 import { AttendanceReportsScreen } from './ops';
 import { PresenceDayScreen } from './field';
 import { OT_REVIEW, PERIODS, PREFLIGHT_READY } from './live/fixtures';
-import type { DayCard, DevicePreview, ExceptionsList, HoursReport, IndustrialEvent, LateMarks, Muster, MyAttendance, OtReview, TodayBoard } from './live/types';
+import type { AbsentRuns, DayCard, DevicePreview, ExceptionsList, HoursReport, IndustrialEvent, LateMarks, Muster, MyAttendance, OtReview, TodayBoard } from './live/types';
 
 // Time ops (29 Oct 2026): the designed TIM-01, 02, 03, 04, 07, 09, 10, 11, 16, 36 and 37 screens with live data. Each
 // state renders; pressed too early, a button says why and focuses the field; every action calls the API once.
@@ -444,6 +444,26 @@ describe('TIM-16 short hours and breaks (live)', () => {
     expect(screen.getByText('Breaks are not recorded for anyone here')).toBeInTheDocument();
     rerender(<AttendanceReportsScreen live={{ report: 'hours', state: 'ready', data: { ...data, rows: [] }, month: '2026-10', onMonth: vi.fn(), onReport: vi.fn() }} />);
     expect(screen.getByText('No short days or breaks this month')).toBeInTheDocument();
+  });
+});
+
+describe('Answer 3311 (1): absent days in a row report (live)', () => {
+  const data: AbsentRuns = { today: '2026-12-15', scope: 'company', alertsOn: true, canStart: true, rows: [{ id: 'e1', name: 'Anil Kumar', code: 'SF-030', dept: 'Stores', location: 'Bengaluru', from: '2026-12-09', to: '2026-12-14', days: 5, lastPresentOn: '2026-12-08' }] };
+  it('lists the run; HR starts the absconding form from the row, never the system', async () => {
+    const onStart = vi.fn();
+    render(<AttendanceReportsScreen live={{ report: 'absent', state: 'ready', data, month: '2026-12', onMonth: vi.fn(), onReport: vi.fn(), onStart }} />);
+    const row = screen.getByRole('row', { name: /Anil Kumar/ });
+    expect(row).toHaveTextContent('5');
+    expect(screen.queryByRole('combobox', { name: 'Month' })).not.toBeInTheDocument();
+    await ue.click(within(row).getByRole('button', { name: 'Start absconding' }));
+    expect(onStart).toHaveBeenCalledWith(data.rows[0]);
+  });
+  it('negative: a manager has no start button; the alert off says so; empty says no one', () => {
+    const { rerender } = render(<AttendanceReportsScreen live={{ report: 'absent', state: 'ready', data: { ...data, scope: 'team', canStart: false }, month: '2026-12', onMonth: vi.fn(), onReport: vi.fn(), onStart: vi.fn() }} />);
+    expect(screen.queryByRole('button', { name: 'Start absconding' })).not.toBeInTheDocument();
+    rerender(<AttendanceReportsScreen live={{ report: 'absent', state: 'ready', data: { ...data, alertsOn: false, rows: [] }, month: '2026-12', onMonth: vi.fn(), onReport: vi.fn() }} />);
+    expect(screen.getByText('The absent-days alert is off')).toBeInTheDocument();
+    expect(screen.getByText('No one is absent days in a row')).toBeInTheDocument();
   });
 });
 

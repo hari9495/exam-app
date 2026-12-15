@@ -18,7 +18,7 @@ import { PeriodsService } from './periods.service';
 import { grantCovers, inReportingLine } from './time-core';
 import { todayIst } from '../org-structure/org-validation';
 import { settingFor } from '../people/probation';
-import { dayPlace, placeOf, workOnForPunch, type DayPlaceRule, type WorkPlace } from './time-rules';
+import { dayPlace, placeOf, workOnForPunch, type DayPlaceRule, type PlacedPunch, type WorkPlace } from './time-rules';
 import { describeDevice } from '../email/account-emails';
 
 // M02 Part B basics: web punches with the geofence / allowed-network check (Q6, YX-AT-01, every refused attempt
@@ -154,10 +154,11 @@ export class AttendanceService implements OnModuleInit {
   /** A9 (answer 2312): each day's office / remote / unknown from its accepted punches, by the company's rule for mixed days. */
   private async dayPlaces(tx: Tx, c: CompanyContext, f: Facts, from: string, to: string): Promise<Map<string, WorkPlace>> {
     const rule = (await settingOn(tx, c, 'attendance.day_place_rule', f, to)) as DayPlaceRule;
-    const rows = await tx.punch.findMany({ where: { organizationId: c.organizationId, employeeId: f.employeeId, accepted: true, workOn: { gte: asDate(from), lte: asDate(to) } }, orderBy: { punchedAt: 'asc' }, select: { workOn: true, workPlace: true, source: true, verdict: true, accepted: true } });
-    const by = new Map<string, WorkPlace[]>();
-    for (const r of rows) by.set(dateOf(r.workOn), [...(by.get(dateOf(r.workOn)) ?? []), this.placeOfRow(r)]);
-    return new Map([...by].map(([on, list]) => [on, dayPlace(list, rule)]));
+    const officeHours = Number(await settingOn(tx, c, 'attendance.day_place_office_hours', f, to));
+    const rows = await tx.punch.findMany({ where: { organizationId: c.organizationId, employeeId: f.employeeId, accepted: true, workOn: { gte: asDate(from), lte: asDate(to) } }, orderBy: { punchedAt: 'asc' }, select: { workOn: true, workPlace: true, source: true, verdict: true, accepted: true, punchedAt: true, kind: true } });
+    const by = new Map<string, PlacedPunch[]>();
+    for (const r of rows) by.set(dateOf(r.workOn), [...(by.get(dateOf(r.workOn)) ?? []), { place: this.placeOfRow(r), at: r.punchedAt, kind: r.kind }]);
+    return new Map([...by].map(([on, list]) => [on, dayPlace(list.map((p) => p.place), rule, { punches: list, officeHours })]));
   }
 
   /**

@@ -81,6 +81,26 @@ describe('EXP-01 home', () => {
     await ue.click(screen.getByRole('button', { name: 'Start claim' }));
     await waitFor(() => expect(p.onNew).toHaveBeenCalledWith('Pune plant visit', undefined));
   });
+  it('answer 3305 (6): finance claims for someone without a login: person and title needed, then the claim starts for them', async () => {
+    const onStart = vi.fn(async () => ({}));
+    show(<ExpensesHomeScreen live={home({ claimFor: { people: [{ id: 'e9', name: 'Ramu Driver' }], onStart } })} />);
+    await ue.click(screen.getByRole('button', { name: 'Claim for someone' }));
+    await ue.click(screen.getByRole('button', { name: 'Start claim' }));
+    expect(await screen.findByText('Choose whom the claim is for.')).toBeInTheDocument();
+    expect(onStart).not.toHaveBeenCalled();
+    await ue.click(screen.getByRole('combobox', { name: /Whom it is for/ }));
+    await ue.click(await screen.findByRole('option', { name: 'Ramu Driver' }));
+    await ue.type(screen.getByRole('textbox', { name: /What is it for/ }), 'Fuel, October');
+    await ue.click(screen.getByRole('button', { name: 'Start claim' }));
+    await waitFor(() => expect(onStart).toHaveBeenCalledWith('Fuel, October', 'e9'));
+  });
+  it('answer 3305 (6) negative: no one without a login (or not finance): no "Claim for someone" button', () => {
+    const { unmount } = show(<ExpensesHomeScreen live={home({ claimFor: { people: [], onStart: vi.fn() } })} />);
+    expect(screen.queryByRole('button', { name: 'Claim for someone' })).toBeNull();
+    unmount();
+    show(<ExpensesHomeScreen live={home()} />);
+    expect(screen.queryByRole('button', { name: 'Claim for someone' })).toBeNull();
+  });
   it('copilot Edit: the dialog opens with the card title; the person starts the claim; emptied, it says why', async () => {
     const p = home({ startTitle: 'Client visit' });
     show(<ExpensesHomeScreen live={p} />);
@@ -276,6 +296,13 @@ describe('EXP-03 review', () => {
     await ue.type(screen.getByRole('textbox', { name: /Reason/ }), 'Hotel cap Tier 1');
     await ue.click(screen.getByRole('button', { name: 'Save reduction' }));
     await waitFor(() => expect(p.onApproveAmount).toHaveBeenCalledWith('l2', '7500.00', 'Hotel cap Tier 1'));
+  });
+  it('answer 3305 (6): a claim added for someone without a login names who added it; the person\'s own claim does not', () => {
+    const { unmount } = show(<ClaimReviewScreen live={claim({ claim: { ...SUBMITTED, addedBy: 'Meera Finance' } })} />);
+    expect(screen.getByText(/Meera Finance added this claim for .+, who has no login/)).toBeInTheDocument();
+    unmount();
+    show(<ClaimReviewScreen live={claim({ claim: SUBMITTED })} />);
+    expect(screen.queryByText(/added this claim for/)).not.toBeInTheDocument();
   });
   it('approve all, and reject needs a reason', async () => {
     const p = claim({ claim: SUBMITTED });

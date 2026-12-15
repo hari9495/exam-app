@@ -78,7 +78,7 @@ export interface Snapshot {
   components: CalcComponent[];
   /** Attendance (the frozen M02 feed) and manual LOP (assumed-present groups) as used. */
   attendance: { lopDays: string; source: 'feed' | 'manual' | 'none'; otMinutes: { normal: number; weeklyOff: number; holiday: number }; timesheetMinutes: number };
-  profile: { pf: boolean; eps: boolean; vpfPercent: string; pfOnActualWage: boolean; esi: 'yes' | 'no' | 'by_wage'; esiCoveredThisPeriod: boolean; pwd: boolean; ptState: string; lwfState: string | null; gender: string | null; age: number };
+  profile: { pf: boolean; eps: boolean; vpfPercent: string; pfOnActualWage: boolean; esi: 'yes' | 'no' | 'by_wage'; esiCoveredThisPeriod: boolean; pwd: boolean; ptState: string; ptOff?: boolean; lwfState: string | null; gender: string | null; age: number };
   /** ptWage / halfPtWage (review M5, M6): the PT wage of approved payslips earlier in the financial year / half-year. */
   ytd: { pt: string; ptWage?: string; halfPtWage?: string };
   /** Review M3: the employment's joining date (LWF coverage by days employed). */
@@ -318,8 +318,11 @@ export function calculatePayslip(s: Snapshot, rules: RuleSet[]): CalcResult {
     const place = st ? `${IN_STATES[st] ?? st} (${st})` : 'their state (none is recorded)';
     return new MissingRuleError(`YukthiX has no ${what} rule for ${place} on ${on}, so this pay was not worked out rather than leave ${what} out. Ask YukthiX support to load the state's rule, or correct the state on the person's statutory profile.`);
   };
-  const ptRs = itemsOnly || partial ? null : rule('IN.PT', [s.profile.ptState]);
-  if (!itemsOnly && !partial && !ptRs) throw missing('professional tax', s.profile.ptState);
+  // Answer 3305 (17): professional tax off for this person on their statutory profile: none charged, and said so.
+  const ptOff = !itemsOnly && !partial && !!s.profile.ptOff;
+  if (ptOff) add({ code: 'pt_off', name: 'Professional tax off', kind: 'info', segmentNo: 0, amount: ZERO, explanation: 'No professional tax: it is off for this person on their statutory profile (the reason is recorded there).' });
+  const ptRs = itemsOnly || partial || ptOff ? null : rule('IN.PT', [s.profile.ptState]);
+  if (!itemsOnly && !partial && !ptOff && !ptRs) throw missing('professional tax', s.profile.ptState);
   if (ptRs) {
     const basis = (ptRs.values as { basis?: string }).basis;
     const ptWage = earned('ptWage').add(mtd?.ptWage ?? 0);

@@ -105,6 +105,11 @@ const LATER_SUPPORT_EXCLUDED = [
   'assessment_slots', 'slot_bookings', 'test_centres', 'centre_invigilators', 'portal_sessions', 'slot_checkins',
   // Proctoring part 6: the company's own proctor shifts and drive capacity plans.
   'proctor_shifts', 'drive_capacity_plans',
+  // Attendance and roster (answers 3320 (2), (3)): staff availability and shift giveaways.
+  'staff_unavailability', 'shift_giveaways',
+  // Payroll (answer 3305 (13)): bonus rates kept for a bonus year.
+  'bonus_rate_locks',
+  'pay_notices',
   // T2-G 45 (answer 2744): where the company's scheduled export goes (its secret encrypted).
   'company_export_destinations',
   // T2-G 2903: the company's person tags and the tags on each person.

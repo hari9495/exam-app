@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ProofQueueScreen, type AdminTaxWindow, type Form12bRow, type MyDeclarations, type MyTaxWorkspace, type PanLinkRow, type ProofQueueLine, type ProofStatusFilter, type ResidencyRow } from '@yukthix/ui/pay';
+import { ProofQueueScreen, type AdminTaxWindow, type Form12bRow, type MissingProofRow, type MyDeclarations, type MyTaxWorkspace, type PanLinkRow, type ProofQueueLine, type ProofStatusFilter, type ResidencyRow } from '@yukthix/ui/pay';
 import { payState, usePayBlob, usePayDownload } from '../../../../../lib/yx-pay';
 import { useApi, useApiWrite } from '../../../../../lib/yx-pay-5j';
 
@@ -11,11 +11,15 @@ import { useApi, useApiWrite } from '../../../../../lib/yx-pay-5j';
 // one's own (the API leaves them out).
 export default function YxPayProofsPage() {
   const [status, setStatus] = useState<ProofStatusFilter>('pending');
-  const lines = useApi<ProofQueueLine[]>(`/tax/proofs?status=${status}`);
-  const form12b = useApi<Form12bRow[]>(status === 'partly' ? null : `/tax/form12b?status=${status}`);
-  const residency = useApi<ResidencyRow[]>(status === 'partly' ? null : `/tax/residency?status=${status}`);
+  // Answer 3305 (3): "Yet to send" lists people with no proof sent, with a reminder; the queues are not asked for then.
+  const queue = status === 'missing' ? null : status;
+  const only = queue === 'partly' ? null : queue;
+  const lines = useApi<ProofQueueLine[]>(queue && `/tax/proofs?status=${queue}`);
+  const form12b = useApi<Form12bRow[]>(only && `/tax/form12b?status=${only}`);
+  const residency = useApi<ResidencyRow[]>(only && `/tax/residency?status=${only}`);
   // PAY-22 NoPan: PAN-Aadhaar link confirmations, checked in the same queue.
-  const panLinks = useApi<PanLinkRow[]>(status === 'partly' ? null : `/tax/pan-links?status=${status}`);
+  const panLinks = useApi<PanLinkRow[]>(only && `/tax/pan-links?status=${only}`);
+  const missing = useApi<MissingProofRow[]>(status === 'missing' ? '/tax/proofs/missing' : null);
   // Deep links (?line=, ?form12b=, ?residency=, ?pan=) open that item. One's own never comes in the queue: the page reads it
   // from the person's own workspace and the drawer shows the designed refusal (PAY-23 OwnProof, ResidencyOwn).
   const params = useSearchParams();
@@ -42,8 +46,8 @@ export default function YxPayProofsPage() {
   return (
     <ProofQueueScreen
       live={{
-        state: payState(lines),
-        onRetry: () => void Promise.all([lines.refetch(), form12b.refetch(), residency.refetch(), panLinks.refetch()]),
+        state: payState(status === 'missing' ? missing : lines),
+        onRetry: () => void Promise.all(status === 'missing' ? [missing.refetch()] : [lines.refetch(), form12b.refetch(), residency.refetch(), panLinks.refetch()]),
         status,
         onStatus: setStatus,
         lines: lines.data ?? null,
@@ -62,6 +66,8 @@ export default function YxPayProofsPage() {
         onPanLinkDecide: (r, d) => write(`/tax/pan-links/${e(r.id)}/decision`, d),
         windows: windows.data ?? null,
         onWindow: (w, action, reason) => write('/tax/windows', { legalEntityId: w.legalEntityId, window: w.key, action, reason }).then(() => windows.refetch()),
+        missing: missing.data ?? null,
+        onRemind: (rows) => write<{ reminded: number; noLogin: number }>('/tax/proofs/remind', { workspaceIds: rows.map((x) => x.workspaceId) }),
         openId,
         own: own.line || own.residency ? own : undefined,
       }}

@@ -1,4 +1,4 @@
-import { dayPlace, placeOf } from './time-rules';
+import { dayPlace, placeMinutes, placeOf } from './time-rules';
 
 // Batch A A9 (answer 2312): office, remote or unknown per punch, and a day's place by the company's rule.
 describe('the place of a punch', () => {
@@ -33,5 +33,34 @@ describe('the place of a day', () => {
     expect(dayPlace(['office', 'remote'], 'remote_wins')).toBe('remote');
     expect(dayPlace(['unknown', 'remote', 'office'], 'first_punch')).toBe('remote');
     expect(dayPlace(['office', 'remote'], 'first_punch')).toBe('office');
+  });
+});
+
+// Answer 3299 (e): the last punch, the most hours, and office when its hours reach N.
+describe('the place of a mixed day by hours (answer 3299 (e))', () => {
+  const at = (h: number, m = 0) => new Date(Date.UTC(2026, 11, 15, h, m));
+  // Office 09:00-11:00 (2 h), remote 12:00-17:00 (5 h).
+  const day = [
+    { place: 'office' as const, at: at(9), kind: 'in' },
+    { place: 'office' as const, at: at(11), kind: 'out' },
+    { place: 'remote' as const, at: at(12), kind: 'in' },
+    { place: 'remote' as const, at: at(17), kind: 'out' },
+  ];
+  const places = day.map((p) => p.place);
+  it('counts minutes from each check-in to the next check-out by the check-in place', () => {
+    expect(placeMinutes(day)).toEqual({ office: 120, remote: 300 });
+    expect(placeMinutes([{ place: 'office', at: at(9), kind: 'in' }])).toEqual({ office: 0, remote: 0 });
+  });
+  it('last punch, most hours and office hours follow the rule', () => {
+    expect(dayPlace(places, 'last_punch')).toBe('remote');
+    expect(dayPlace(places, 'most_hours', { punches: day })).toBe('remote');
+    expect(dayPlace(places, 'office_hours', { punches: day, officeHours: 2 })).toBe('office');
+  });
+  it('office hours short of N is remote; a tie in hours is office; no punch times falls back to office wins (negative)', () => {
+    expect(dayPlace(places, 'office_hours', { punches: day, officeHours: 3 })).toBe('remote');
+    const even = [{ place: 'office' as const, at: at(9), kind: 'in' }, { place: 'office' as const, at: at(12), kind: 'out' }, { place: 'remote' as const, at: at(13), kind: 'in' }, { place: 'remote' as const, at: at(16), kind: 'out' }];
+    expect(dayPlace(even.map((p) => p.place), 'most_hours', { punches: even })).toBe('office');
+    expect(dayPlace(places, 'most_hours')).toBe('office');
+    expect(dayPlace(['remote', 'remote'], 'office_hours', { punches: day })).toBe('remote');
   });
 });

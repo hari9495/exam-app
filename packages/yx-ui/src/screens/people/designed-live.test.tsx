@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { joinerCard, JourneyRecord, OnboardingBoard, ProbationQueue, ReadyToOnboardQueue, type ProbRow, type ReadyRow } from './onboarding';
 import { MyChecklistTasks, LifeEventsList } from './checklists';
-import { AbscondingTimeline, ClearanceSignoffs, ExitCaseWorkspace } from './exits';
+import { AbscondingTimeline, ClearanceSignoffs, ExitCaseWorkspace, StartAbscondingDialog } from './exits';
 import { AssetRegister, type Asset } from './assets';
 import { DocumentVerificationQueue } from './documents';
 import { OrgChartScreen, TeamPage } from './directory';
@@ -420,6 +420,22 @@ describe('Absconding (PPL-24)', () => {
     expect(screen.getByText('On hold since 15 Oct')).toBeInTheDocument();
     expect(screen.getByText('Sent by registered post RK 4471 2291 IN')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add dispatch proof' })).toBeNull();
+  });
+
+  // Answers 3311 (1) and 3335: the absent-days alert opens the start form filled in; HR still decides and confirms.
+  it('opened from the absent-days alert: person and last day filled in, HR confirms', async () => {
+    const onStart = vi.fn(async () => undefined);
+    wrap(<StartAbscondingDialog people={[{ value: 'e1', label: 'Anil Kumar, SF-030' }]} today={day('2026-12-15')} initial={{ employeeId: 'e1', lastPresentOn: day('2026-12-08') }} onStart={onStart} onClose={vi.fn()} />);
+    expect(screen.getByRole('combobox', { name: 'Person' })).toHaveTextContent('Anil Kumar');
+    await ue.click(screen.getByRole('button', { name: 'Start timeline' }));
+    await waitFor(() => expect(onStart).toHaveBeenCalledWith('e1', '2026-12-08'));
+  });
+  it('negative: without the alert nothing is filled in and starting shows what is missing', async () => {
+    const onStart = vi.fn(async () => undefined);
+    wrap(<StartAbscondingDialog people={[{ value: 'e1', label: 'Anil Kumar, SF-030' }]} today={day('2026-12-15')} onStart={onStart} onClose={vi.fn()} />);
+    await ue.click(screen.getByRole('button', { name: 'Start timeline' }));
+    expect(await screen.findByText('Choose the person.')).toBeInTheDocument();
+    expect(onStart).not.toHaveBeenCalled();
   });
 });
 

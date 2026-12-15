@@ -7,7 +7,7 @@ import { employeeLanguage, translated } from '../global/global-data';
 import { Viewer, buildViewer, has, implicitSql, tenantWide, type ScopeUser, inEntitySql } from '../access/scope';
 import { ApprovalsEngine, Notice, StepSpec } from '../workflow/approvals-engine.service';
 import { DayEngine } from './day-engine.service';
-import { dayPlace, placeOf, teamDot, type DayPlaceRule, type TeamDot, type WorkPlace } from './time-rules';
+import { dayPlace, placeOf, teamDot, type DayPlaceRule, type PlacedPunch, type TeamDot, type WorkPlace } from './time-rules';
 import { checkUpload } from '../documents/files.service';
 import { readTable } from '../expenses/card-statement';
 import { parseOpeningTable, type OpeningRow } from './opening-import';
@@ -1405,16 +1405,18 @@ export class LeaveService implements OnModuleInit {
     if (!ids.length || to < from) return out;
     const org = c.organizationId;
     const days = await tx.attendanceDay.findMany({ where: { organizationId: org, employeeId: { in: ids }, workOn: { gte: asDate(from), lte: asDate(to) } }, select: { employeeId: true, workOn: true, status: true, lateMinutes: true } });
-    const punches = await tx.punch.findMany({ where: { organizationId: org, employeeId: { in: ids }, accepted: true, workOn: { gte: asDate(from), lte: asDate(to) } }, orderBy: { punchedAt: 'asc' }, select: { employeeId: true, workOn: true, workPlace: true, source: true, verdict: true, accepted: true } });
+    const punches = await tx.punch.findMany({ where: { organizationId: org, employeeId: { in: ids }, accepted: true, workOn: { gte: asDate(from), lte: asDate(to) } }, orderBy: { punchedAt: 'asc' }, select: { employeeId: true, workOn: true, workPlace: true, source: true, verdict: true, accepted: true, punchedAt: true, kind: true } });
     for (const id of ids) {
       const f = await factsOn(tx, org, id, to);
       const rule = (f ? await settingOn(tx, c, 'attendance.day_place_rule', f, to) : 'office_wins') as DayPlaceRule;
-      const places = new Map<string, WorkPlace[]>();
-      for (const p of punches.filter((x) => x.employeeId === id)) places.set(dateOf(p.workOn), [...(places.get(dateOf(p.workOn)) ?? []), (p.workPlace as WorkPlace | null) ?? placeOf(p)]);
+      const officeHours = f ? Number(await settingOn(tx, c, 'attendance.day_place_office_hours', f, to)) : 4;
+      const placed = new Map<string, PlacedPunch[]>();
+      for (const p of punches.filter((x) => x.employeeId === id)) placed.set(dateOf(p.workOn), [...(placed.get(dateOf(p.workOn)) ?? []), { place: (p.workPlace as WorkPlace | null) ?? placeOf(p), at: p.punchedAt, kind: p.kind }]);
+      const places = new Map([...placed].map(([on, list]) => [on, list.map((x) => x.place)]));
       const list: { on: string; dot: TeamDot }[] = [];
       for (const d of days.filter((x) => x.employeeId === id)) {
         const on = dateOf(d.workOn);
-        const dot = teamDot(d.status, d.lateMinutes, places.has(on) ? dayPlace(places.get(on)!, rule) : 'unknown');
+        const dot = teamDot(d.status, d.lateMinutes, places.has(on) ? dayPlace(places.get(on)!, rule, { punches: placed.get(on), officeHours }) : 'unknown');
         if (dot) list.push({ on, dot });
       }
       out.set(id, list.sort((a, b) => a.on.localeCompare(b.on)));

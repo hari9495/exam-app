@@ -284,6 +284,23 @@ describe('Payroll batch 5e (income tax)', () => {
     ids.line80c = d.lines.find((l: { subjectKey: string }) => l.subjectKey === 'sec80c').id;
   });
 
+  it('answer 3305 (3): who has not sent proofs yet, and a reminder to them (bell, audited); never to oneself', async () => {
+    const list = (await api('payAdmin', 'get', '/tax/proofs/missing').expect(200)).body;
+    const mine = list.find((r: { employeeId: string }) => r.employeeId === ids.emp1);
+    expect(mine).toMatchObject({ workspaceId: ids.ws1, taxYear: ty, lines: 2, rejected: 0, declared: '180000.00', hasLogin: true, remindedAt: null });
+    expect(mine).not.toHaveProperty('userId');
+    expect((await api('payAdmin', 'post', '/tax/proofs/remind').send({ workspaceIds: [ids.ws1, randomUUID()] }).expect(200)).body).toEqual({ reminded: 1, noLogin: 0 });
+    const told = await inA((tx) => tx.userNotification.findMany({ where: { type: 'payroll.tax.proof_reminder', entityId: ids.ws1 }, select: { recipientUserId: true, linkPath: true } }));
+    expect(told).toEqual([{ recipientUserId: users.emp1, linkPath: '/yx/me/tax-declarations' }]);
+    expect((await api('payAdmin', 'get', '/tax/proofs/missing').expect(200)).body.find((r: { employeeId: string }) => r.employeeId === ids.emp1).remindedAt).not.toBeNull();
+    // Negative: the employee has no key; nothing chosen or a bad id is refused; another company's admin reaches no one.
+    await api('emp1', 'get', '/tax/proofs/missing').expect(403);
+    await api('emp1', 'post', '/tax/proofs/remind').send({ workspaceIds: [ids.ws1] }).expect(403);
+    await api('payAdmin', 'post', '/tax/proofs/remind').send({ workspaceIds: [] }).expect(400);
+    await api('payAdmin', 'post', '/tax/proofs/remind').send({ workspaceIds: ['x'] }).expect(400);
+    expect((await api('payAdminB', 'post', '/tax/proofs/remind').send({ workspaceIds: [ids.ws1] }).expect(200)).body).toEqual({ reminded: 0, noLogin: 0 });
+  });
+
   it('proofs: only in the window; verified line by line by someone else (the database refuses the employee)', async () => {
     const closed = await api('emp1', 'post', `/tax/me/proofs/${ids.line80c}`).attach('file', PDF, 'ppf.pdf');
     if (closed.status === 409) await setting('tax.proof_window_opens', '10-01');

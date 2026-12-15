@@ -114,6 +114,8 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   { type: 'payroll.fnf.due', group: 'reminders', label: 'A full and final settlement is due' },
   { type: 'payroll.overpayment.consent', group: 'approvals', label: 'Payroll asks you to agree to a repayment plan' },
   { type: 'payroll.bonus.submitted', group: 'approvals', label: 'A statutory bonus waits for your approval' },
+  // Answer 3305 (3): payroll asks for tax proofs not sent yet.
+  { type: 'payroll.tax.proof_reminder', group: 'reminders', label: 'Payroll asks you to send your tax proofs' },
   { type: 'letter.signed', group: 'reminders', label: 'A joiner or employee accepted a letter' },
   { type: 'preboarding.completed', group: 'reminders', label: 'A joiner finished their pre-boarding forms' },
   { type: 'preboarding.declined', group: 'reminders', label: 'A joiner declined the offer in the joining portal' },

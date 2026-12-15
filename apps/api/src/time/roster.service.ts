@@ -7,11 +7,13 @@ import { todayIst } from '../org-structure/org-validation';
 import { Viewer, buildViewer, has, tenantWide, type ScopeUser } from '../access/scope';
 import { ApprovalsEngine, Notice } from '../workflow/approvals-engine.service';
 import { DayEngine } from './day-engine.service';
-import { ConsentDto, PatternAssignDto, PatternDto, RosterBulkDto, RosterCellDto, SafeguardDto, ShiftDetailsDto, ShiftDto, ShiftTimesDto, SwapDto } from './dto';
+import { ConsentDto, GiveawayDto, PatternAssignDto, PatternDto, RosterBulkDto, RosterCellDto, SafeguardDto, ShiftDetailsDto, ShiftDto, ShiftTimesDto, SwapDto } from './dto';
+import { AvailabilityService } from './availability.service';
+import { unavailableOn, unavailableText } from './availability-rules';
 import { ScheduleBook, assertOpen, lockedDates, nightGuard, oshOn } from './schedule';
 import { TimeSetupService, SCOPE_MODEL } from './setup.service';
 import { TIME_KEYS, Facts, asDate, companySetting, grantCovers, dateOf, factsOn, holidaysFor, hrApprovers, leaveDays, mustSee, myEmployeeId, settingOn, visibleSql } from './time-core';
-import { addDays, isWeeklyOff } from './time-maths';
+import { addDays, instantAt, isWeeklyOff } from './time-maths';
 import { Conflict, ShiftTimes, mondayOf } from './time-rules';
 import { RosterGuard } from './roster-guard';
 import { BLOCKING, GUARD_CODE, RuleBreak, addedBreaks, insideNotice, shiftKindProblem, timeBreaks, type Limits, type PlanDay } from './roster-rules';
@@ -23,6 +25,8 @@ import { BLOCKING, GUARD_CODE, RuleBreak, addedBreaks, insideNotice, shiftKindPr
 // held company-wide); planning reaches a manager's team (implicit, YX-SEC-04) and roster.manage holders in scope.
 
 export const SHIFT_SWAP = 'time.shift_swap';
+/** Answer 3320 (3): a shift given to a teammate or dropped, decided like a swap. */
+export const SHIFT_GIVEAWAY = 'time.shift_giveaway';
 const fmt = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -36,10 +40,12 @@ export class RosterService implements OnModuleInit {
     private readonly days: DayEngine,
     private readonly setup: TimeSetupService,
     private readonly notifications: NotificationsService,
+    private readonly availability: AvailabilityService,
   ) {}
 
   onModuleInit() {
     this.engine.register({ key: SHIFT_SWAP, label: 'Shift swap', risk: 'normal', quickApprove: true, autoActions: false, onDecided: (tx, req, outcome) => this.swapDecided(tx, req, outcome), requesterLink: () => '/yx/time/roster' });
+    this.engine.register({ key: SHIFT_GIVEAWAY, label: 'Shift given away', risk: 'normal', quickApprove: true, autoActions: false, onDecided: (tx, req, outcome) => this.giveawayDecided(tx, req, outcome), requesterLink: () => '/yx/time/shifts' });
   }
 
   private viewer(user: ScopeUser): Promise<Viewer> {
@@ -332,6 +338,8 @@ export class RosterService implements OnModuleInit {
       const entries = ids.length ? await tx.rosterEntry.findMany({ where: { organizationId: org, employeeId: { in: ids }, workOn: { gte: asDate(addDays(week, -1)), lte: asDate(to) } } }) : [];
       const today = todayIst();
       const rows = [];
+      // Answer 3320 (2): who said they cannot work which days (a warning on the roster).
+      const unavailable = await AvailabilityService.rowsOf(tx, org, ids, week, to);
       for (const p of people) {
         const leave = await leaveDays(tx, org, p.id, week, to, ['pending', 'approved', 'cancel_pending']);
         const locked = await lockedDates(tx, org, p.id, week, to);
@@ -363,6 +371,9 @@ export class RosterService implements OnModuleInit {
           const conflicts: (Conflict | RuleBreak)[] = [];
           if (plan.shift && leave.get(on)) conflicts.push({ on, kind: 'leave', message: leave.get(on) === 'full' ? 'On leave' : 'Half day on leave' });
           if (plan.shift && holidays.get(on)) conflicts.push({ on, kind: 'holiday', message: `Holiday: ${holidays.get(on)!.name}` });
+          // Answer 3320 (2): a warning, never a block.
+          const away = plan.shift ? unavailableOn(unavailable.get(p.id) ?? [], on) : null;
+          if (away) conflicts.push({ on, kind: 'unavailable', message: unavailableText(away) });
           const night = (draft === null && effective.guarded) || (await nightGuard(tx, org, f, on, plan.shift));
           if (night) conflicts.push({ on, kind: 'night', message: draft === null && effective.guarded ? `${night}: the night shift does not apply, so the usual shift does` : night });
           // Rule 8: a shift (or the person's role) that needs a licence they do not hold in date.
@@ -737,10 +748,16 @@ export class RosterService implements OnModuleInit {
         : [];
       const swaps = await tx.shiftSwapRequest.findMany({ where: { organizationId: org, OR: [{ employeeId: me }, { colleagueEmployeeId: me }] }, orderBy: { createdAt: 'desc' }, take: 30 });
       const names = new Map(mates.map((m) => [m.id, m.name]));
+      // Answers 3320 (2) and (3): my availability and the shifts I give away (or am offered), when the company uses them.
+      const giving = f && (await settingOn(tx, c, 'roster.giveaway', f, todayIst())) === 'on';
+      const gifts = giving ? await tx.shiftGiveaway.findMany({ where: { organizationId: org, OR: [{ employeeId: me }, { takerEmployeeId: me }] }, orderBy: { createdAt: 'desc' }, take: 30 }) : [];
       return {
         week,
         days,
         colleagues: mates,
+        availability: await this.availability.mineIn(tx, c, me, todayIst()),
+        giveaway: giving ? { noticeHours: Number(await settingOn(tx, c, 'roster.giveaway_notice_hours', f!, todayIst())) } : null,
+        giveaways: gifts.map((g) => ({ id: g.id, on: dateOf(g.workOn), mine: g.employeeId === me, with: g.takerEmployeeId ? (names.get(g.employeeId === me ? g.takerEmployeeId : g.employeeId) ?? 'A colleague') : null, status: g.status, reason: g.employeeId === me ? g.reason : null })),
         swaps: swaps.map((s) => ({ id: s.id, on: dateOf(s.workOn), mine: s.employeeId === me, with: names.get(s.employeeId === me ? s.colleagueEmployeeId : s.employeeId) ?? 'A colleague', status: s.status, reason: s.employeeId === me ? s.reason : null })),
       };
     });
@@ -817,6 +834,114 @@ export class RosterService implements OnModuleInit {
       await tx.shiftSwapRequest.update({ where: { id }, data: { status: 'withdrawn', decidedAt: new Date(), version: { increment: 1 }, updatedAt: new Date() } });
       return { id, status: 'withdrawn' };
     });
+  }
+
+  /**
+   * Answer 3320 (3): give my shift on a day to a teammate who meets the licence, rest and night-work rules (they agree,
+   * then the manager approves, like a swap), or drop it at least the company's notice before it starts (the manager
+   * approves). Off unless the company turns on roster.giveaway.
+   */
+  async requestGiveaway(ctx: TenantContext, user: ScopeUser, dto: GiveawayDto) {
+    if (user.impersonatorUserId || user.actingSuperAdmin) throw new ForbiddenException('Not available while acting for someone else.');
+    const notices: Notice[] = [];
+    const res = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const me = await myEmployeeId(tx, org, c.userId);
+      const mine = await factsOn(tx, org, me, dto.on);
+      if (!mine) throw new BadRequestException('You are not working here that day.');
+      if ((await settingOn(tx, c, 'roster.giveaway', mine, dto.on)) !== 'on') throw new BadRequestException('Your company does not let people give away shifts. Ask your manager or swap with a teammate.');
+      if (dto.on < todayIst()) throw new BadRequestException('Give away a shift that has not passed.');
+      await assertOpen(tx, org, me, dto.on);
+      const book = await ScheduleBook.load(tx, org);
+      const shift = (await book.day(mine, dto.on)).shift;
+      if (!shift) throw new BadRequestException('You have no shift that day.');
+      const label = `${shift.name} ${hhmm(shift.shiftStart)}–${hhmm(shift.shiftEnd)}`;
+      let theirs: Facts | null = null;
+      if (dto.colleagueEmployeeId) {
+        theirs = await factsOn(tx, org, dto.colleagueEmployeeId, dto.on);
+        if (!theirs || !mine.managerEmployeeId || mine.managerEmployeeId !== theirs.managerEmployeeId || theirs.employeeId === me) throw new NotFoundException('Choose a teammate who works for the same manager.');
+        if (!theirs.userId) throw new BadRequestException(`${theirs.name} has no YukthiX login to agree. Ask your manager to change the roster.`);
+        if (!shift.shiftId) throw new BadRequestException("Your location's usual shift can't be handed to someone; drop it instead, or ask your manager.");
+        const night = await nightGuard(tx, org, theirs, dto.on, shift);
+        if (night) throw new ConflictException({ statusCode: 409, code: 'NIGHT_GUARD', message: `${night}. ${theirs.name} can't take it.` });
+        // Rules 1, 2, 4 and 8 for the colleague: the shift may not break their rest, hours, weekly off or licence.
+        await (await RosterGuard.load(tx, c, book)).assert(theirs.employeeId, new Map([[dto.on, shift.shiftId]]), `${theirs.name} can't take this shift.`);
+      } else {
+        const hours = Number(await settingOn(tx, c, 'roster.giveaway_notice_hours', mine, dto.on));
+        if (instantAt(dto.on, mine.zone, shift.shiftStart).getTime() - Date.now() < hours * 3_600_000) throw new BadRequestException(`Drop a shift at least ${hours} hours before it starts. Ask a teammate to take it, or your manager.`);
+      }
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`giveaway:${org}:${me}:${dto.on}`}))`;
+      if (await tx.shiftGiveaway.findFirst({ where: { organizationId: org, employeeId: me, workOn: asDate(dto.on), status: 'pending' } })) throw new ConflictException('You already asked to give away that day.');
+      if (await tx.shiftSwapRequest.findFirst({ where: { organizationId: org, workOn: asDate(dto.on), status: 'pending', OR: [{ employeeId: me }, { colleagueEmployeeId: me }] } })) throw new ConflictException('A swap for that day is already waiting.');
+      const g = await tx.shiftGiveaway.create({ data: { organizationId: org, employeeId: me, takerEmployeeId: theirs?.employeeId ?? null, workOn: asDate(dto.on), shiftId: shift.shiftId, reason: dto.reason, raisedBy: c.userId ?? null } });
+      const sub = await this.engine.submit(tx, c, {
+        type: SHIFT_GIVEAWAY,
+        subjectType: 'shift_giveaway',
+        subjectId: g.id,
+        title: theirs ? `${mine.name} gives the ${label} shift on ${fmt(dto.on)} to ${theirs.name}` : `${mine.name} drops the ${label} shift on ${fmt(dto.on)}`,
+        summary: [
+          { label: 'Day', value: fmt(dto.on) },
+          { label: 'Shift', value: label },
+          { label: 'Taken by', value: theirs ? theirs.name : 'Nobody yet: the shift needs cover' },
+          { label: 'Why', value: dto.reason.slice(0, 300) },
+        ],
+        subjectPersonId: mine.personId,
+        requesterUserId: c.userId ?? null,
+        raisedByUserId: c.userId ?? null,
+        steps: [
+          ...(theirs ? [{ name: 'Colleague agrees', approvers: [{ kind: 'users' as const, userIds: [theirs.userId!] }], mode: 'any' as const, remindAfterHours: 12, required: true }] : []),
+          { name: 'Manager', approvers: [{ kind: 'manager' as const }], mode: 'any' as const, remindAfterHours: 24 },
+        ],
+        payload: {},
+        payloadFields: [],
+        fallbackUserIds: await hrApprovers(tx, org, me, todayIst(), mine.userId),
+      });
+      notices.push(...sub.notices);
+      await tx.shiftGiveaway.update({ where: { id: g.id }, data: { wfRequestId: sub.id } });
+      await audit(tx, c, 'time.giveaway.requested', 'shift_giveaway', g.id, { on: dto.on, taker: theirs?.employeeId ?? null });
+      return { id: g.id, status: 'pending' };
+    });
+    await this.engine.send(ctx, notices);
+    return res;
+  }
+
+  async withdrawGiveaway(ctx: TenantContext, user: ScopeUser, id: string) {
+    if (user.impersonatorUserId || user.actingSuperAdmin) throw new ForbiddenException('Not available while acting for someone else.');
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const me = await myEmployeeId(tx, c.organizationId, c.userId);
+      const g = await tx.shiftGiveaway.findFirst({ where: { organizationId: c.organizationId, id, employeeId: me } });
+      if (!g) throw new NotFoundException('No such request.');
+      if (g.status !== 'pending') throw new ConflictException('Only a request still waiting can be withdrawn.');
+      if (g.wfRequestId) await this.engine.withdraw(tx, c, g.wfRequestId, c.userId ?? null, 'Withdrawn by the employee');
+      await tx.shiftGiveaway.update({ where: { id }, data: { status: 'withdrawn', decidedAt: new Date(), version: { increment: 1 }, updatedAt: new Date() } });
+      return { id, status: 'withdrawn' };
+    });
+  }
+
+  /** Answer 3320 (3) effect, once: the giver is off that day, the colleague (if any) works the shift; checked again first. */
+  private async giveawayDecided(tx: Tx, wf: Prisma.WfRequestGetPayload<object>, outcome: 'approved' | 'rejected') {
+    const org = wf.organizationId;
+    const g = await tx.shiftGiveaway.findFirst({ where: { organizationId: org, id: wf.subjectId } });
+    if (!g || g.status !== 'pending') return;
+    const on = dateOf(g.workOn);
+    if (outcome === 'approved') {
+      const c = { organizationId: org, isSuperAdmin: false } as CompanyContext;
+      const book = await ScheduleBook.load(tx, org);
+      if (g.takerEmployeeId && g.shiftId) {
+        const taker = await factsOn(tx, org, g.takerEmployeeId, on);
+        const reason = taker ? await nightGuard(tx, org, taker, on, book.shiftOn(g.shiftId, on)) : 'They no longer work here';
+        if (reason) throw new ConflictException({ statusCode: 409, code: 'NIGHT_GUARD', message: `${reason}. This can't be approved.` });
+        await (await RosterGuard.load(tx, c, book)).assert(g.takerEmployeeId, new Map([[on, g.shiftId]]), "This can't be approved.");
+      }
+      const write = [[g.employeeId, null], ...(g.takerEmployeeId && g.shiftId ? [[g.takerEmployeeId, g.shiftId]] : [])] as [string, string | null][];
+      for (const [emp, sid] of write) {
+        const key = { organizationId_employeeId_workOn: { organizationId: org, employeeId: emp, workOn: g.workOn } };
+        const data = { shiftId: sid, isOff: sid === null, published: true, draft: null, source: 'giveaway', publishedAt: new Date(), updatedAt: new Date() };
+        await tx.rosterEntry.upsert({ where: key, create: { organizationId: org, employeeId: emp, workOn: g.workOn, ...data }, update: data });
+        if (on <= todayIst()) await this.days.evaluate(tx, c, emp, on, on);
+      }
+    }
+    await tx.shiftGiveaway.update({ where: { id: g.id }, data: { status: outcome, decidedAt: new Date(), version: { increment: 1 }, updatedAt: new Date() } });
   }
 
   /** P03 effect, once: both days are written to the roster as published swap entries (checked again first). */

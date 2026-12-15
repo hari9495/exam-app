@@ -594,7 +594,7 @@ export interface ShiftRef {
 }
 export interface RosterConflictRow {
   on: string;
-  kind: 'rest' | 'overlap' | 'leave' | 'holiday' | 'night' | 'hours' | 'spread' | 'week' | 'weekly_off' | 'licence';
+  kind: 'rest' | 'overlap' | 'leave' | 'holiday' | 'night' | 'hours' | 'spread' | 'week' | 'weekly_off' | 'licence' | 'unavailable';
   message: string;
 }
 export interface RosterCell {
@@ -637,6 +637,21 @@ export interface MyShifts {
   days: { on: string; shift: ShiftRef | null; off: boolean; employed: boolean }[];
   colleagues: { id: string; name: string }[];
   swaps: { id: string; on: string; mine: boolean; with: string; status: 'pending' | 'approved' | 'rejected' | 'withdrawn'; reason: string | null }[];
+  /** Answer 3320 (2): my days I cannot work (null or absent: the company does not use availability). */
+  availability?: { noticeDays: number; earliest: string; items: UnavailableRow[] } | null;
+  /** Answer 3320 (3): giving a shift away (null or absent: the company does not allow it). */
+  giveaway?: { noticeHours: number } | null;
+  giveaways?: { id: string; on: string; mine: boolean; with: string | null; status: 'pending' | 'approved' | 'rejected' | 'withdrawn'; reason: string | null }[];
+}
+
+/** Answer 3320 (2): a day I cannot work, every week (ISO weekday 1-7) or one date. */
+export interface UnavailableRow {
+  id: string;
+  weekday: number | null;
+  onDate: string | null;
+  validFrom: string;
+  validTo: string | null;
+  note: string | null;
 }
 
 export interface ShiftVersionRow {
@@ -855,6 +870,8 @@ export interface FeedRow {
   otWeeklyOffMinutes: number;
   otHolidayMinutes: number;
   nightShifts: number;
+  /** Answer 3299 (f): worked minutes in the location's late-night window (absent from older feeds). */
+  nightMinutes?: number;
   compOffDays: number;
   timesheetMinutes: number;
   unevaluatedDays: number;
@@ -1134,6 +1151,17 @@ export interface AttendanceReport {
   rows: { id: string; name: string; code: string | null; dept: string; location: string; late: number; early: number; otMinutes: number; lop: number }[];
 }
 /** Batch C item 16 (answers 2507, 2508): GET /time/reports/hours. Breaks are null where clock-in-again is off. */
+/** Answer 3311 (1): people absent working days in a row up to yesterday, with no leave or fix (GET /time/reports/absent-runs). */
+export interface AbsentRuns {
+  today: string;
+  scope: Scope;
+  /** The company turned the alert on (Settings › Time › Attendance). */
+  alertsOn: boolean;
+  /** HR (lifecycle.exit.manage) may start the absconding process; the system never does (answer 3335). */
+  canStart: boolean;
+  rows: { id: string; name: string; code: string | null; dept: string; location: string; from: string; to: string; days: number; lastPresentOn: string }[];
+}
+
 export interface HoursReport {
   month: string;
   upTo: string;

@@ -4,7 +4,7 @@
 // then id) and the first ones the check lets through are placed. Every skip keeps its reason, so an unfilled slot can
 // say why each candidate was not used. The rules themselves live in the RosterGuard; nothing here re-implements them.
 
-export type SkipKind = 'planned' | 'placed' | 'leave' | 'holiday' | 'locked' | 'rest' | 'overlap' | 'hours' | 'spread' | 'week' | 'weekly_off' | 'licence' | 'night';
+export type SkipKind = 'planned' | 'placed' | 'leave' | 'holiday' | 'locked' | 'rest' | 'overlap' | 'hours' | 'spread' | 'week' | 'weekly_off' | 'licence' | 'night' | 'unavailable';
 
 /** Plain words for each reason (the UI groups by these). */
 export const SKIP_LABEL: Record<SkipKind, string> = {
@@ -21,6 +21,7 @@ export const SKIP_LABEL: Record<SkipKind, string> = {
   weekly_off: 'Would lose the weekly off',
   licence: 'No valid licence',
   night: 'Night work not allowed',
+  unavailable: 'Said they cannot work that day',
 };
 
 /** At most this many skipped candidates are kept per unfilled slot (the counts cover everyone). */

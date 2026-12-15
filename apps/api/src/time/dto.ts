@@ -818,6 +818,41 @@ export class RosterCopyDto {
   toWeek!: string;
 }
 
+/** Answer 3320 (2): a day I cannot work, every week (ISO weekday 1-7) or one date. */
+export class AvailabilityDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(7)
+  weekday?: number;
+
+  @IsOptional()
+  @IsDateString(DATE)
+  on?: string;
+
+  @IsOptional()
+  @trim()
+  @IsString()
+  @MaxLength(200)
+  note?: string;
+}
+
+/** Answer 3320 (3): give my shift on a day to a teammate, or drop it (no colleague). */
+export class GiveawayDto {
+  @IsDateString(DATE)
+  on!: string;
+
+  @IsOptional()
+  @IsUUID()
+  colleagueEmployeeId?: string;
+
+  @trim()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  reason!: string;
+}
+
 export class SwapDto {
   @IsDateString(DATE)
   on!: string;
