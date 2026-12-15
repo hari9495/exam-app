@@ -97,8 +97,8 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
       ids.desig = (await tx.designation.create({ data: { ...x, name: 'Executive', code: 'EX' } })).id;
       ids.perm = (await tx.employmentType.create({ data: { ...x, name: 'Permanent', code: 'PERM', category: 'permanent' } })).id;
     });
-    const hire = async (who: Who, given: string, code: string, manager: string | null, dept: string, joinedOn: string) =>
-      (await request(server()).post('/api/v1/people/employees').set('Authorization', `Bearer ${token.adminA}`).send({ legalEntityId: ids.entity, status: 'confirmed', reason: 'Joined', overrideReason: 'Moving existing staff onto YukthiX', givenName: given, familyName: run, employeeCode: code, joinedOn, userId: users[who], workEmail: `${who}@pz-${run}.test`, assignment: { locationId: ids.loc, departmentId: ids[dept], designationId: ids.desig, employmentTypeId: ids.perm, managerEmployeeId: manager } }).then((r) => {
+    const hire = async (who: Who, given: string, code: string, manager: string | null, dept: string, joinedOn: string, status = 'confirmed') =>
+      (await request(server()).post('/api/v1/people/employees').set('Authorization', `Bearer ${token.adminA}`).send({ legalEntityId: ids.entity, status, reason: 'Joined', overrideReason: 'Moving existing staff onto YukthiX', givenName: given, familyName: run, employeeCode: code, joinedOn, userId: users[who], workEmail: `${who}@pz-${run}.test`, assignment: { locationId: ids.loc, departmentId: ids[dept], designationId: ids.desig, employmentTypeId: ids.perm, managerEmployeeId: manager } }).then((r) => {
         if (r.status !== 201) throw new Error(`hire ${who}: ${JSON.stringify(r.body)}`);
         return r;
       })).body.id as string;
@@ -108,7 +108,7 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
     emp.priya = await hire('priya', 'Priya', 'KF-002', emp.head, 'sales', '2022-01-03');
     emp.arjun = await hire('arjun', 'Arjun', 'KF-003', emp.priya, 'sales', '2025-07-01');
     emp.sita = await hire('sita', 'Sita', 'KF-004', emp.priya, 'sales', '2026-02-02');
-    emp.meena = await hire('meena', 'Meena', 'KF-005', emp.priya, 'sales', '2022-06-01');
+    emp.meena = await hire('meena', 'Meena', 'KF-005', emp.priya, 'sales', '2022-06-01', 'probation');
     emp.ravi = await hire('ravi', 'Ravi', 'KF-006', null, 'ops', '2021-06-01');
     emp.hr = await hire('hr', 'Lakshmi', 'KF-007', emp.head, 'ops', '2021-06-01');
     // 3323 (1): Arjun resigned; HR accepted it and his last day is next month. 3306 (4): Meena is on probation today.
@@ -117,8 +117,6 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
       const p = await tx.employee.findFirstOrThrow({ where: { organizationId: org.A.id, id: emp.arjun }, select: { personId: true } });
       const lwd = new Date(`${shift(today, 30)}T00:00:00Z`);
       await tx.exitCase.create({ data: { organizationId: org.A.id, employmentId: e.id, employeeId: emp.arjun, personId: p.personId, exitType: 'resignation', initiatedBy: 'employee', submittedOn: new Date(`${today}T00:00:00Z`), noticePeriod: '30d', standardLwd: lwd, approvedLwd: lwd, status: 'accepted', acceptedAt: new Date() } });
-      const m = await tx.employment.findFirstOrThrow({ where: { organizationId: org.A.id, employeeId: emp.meena } });
-      await tx.employmentStatusPeriod.updateMany({ where: { organizationId: org.A.id, employmentId: m.id, supersededAt: null }, data: { status: 'probation' } });
     });
     await request(server()).post('/api/v1/performance/setup/from-starter').set('Authorization', `Bearer ${token.adminA}`).expect(201);
     const templates = (await api('adminA', 'get', '/templates').expect(200)).body as { id: string; kind: string }[];
