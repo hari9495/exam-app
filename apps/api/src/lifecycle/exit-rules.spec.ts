@@ -1,7 +1,7 @@
 import { checkAnswers } from '../rules-engine/forms';
 import { capSegments } from '../employee-history/history-rules';
 import { todayIst } from '../org-structure/org-validation';
-import { EXIT_INTERVIEW_FORM, alumniUntil, lwdStage, noticeLabel, parseNotice, standardLwd, vrsBenefit, ageOn, wagesDueBy, workingDaysUntil } from './exit-rules';
+import { EXIT_INTERVIEW_FORM, alumniUntil, lwdOnWorkingDay, lwdStage, noticeLabel, parseNotice, standardLwd, vrsBenefit, ageOn, wagesDueBy, workingDaysUntil } from './exit-rules';
 
 describe('exit rules (lifecycle 6c)', () => {
   it('notice in calendar days runs from the day after the resignation', () => {
@@ -69,5 +69,22 @@ describe('exit rules (lifecycle 6c)', () => {
     expect(ageOn('1981-11-02', '2026-11-01')).toBe(44);
     expect(ageOn('1980-02-29', '2026-02-28')).toBe(45);
     expect(ageOn('1980-02-29', '2026-03-01')).toBe(46);
+  });
+});
+
+describe('answer 3323 (2): a last working day on a weekend or holiday', () => {
+  // 2027-01-02 is a Saturday, 2027-01-26 a Tuesday holiday.
+  const hol = new Set(['2027-01-26', '2027-01-01']);
+  it('moves to the previous working day by default, skipping holidays', () => {
+    expect(lwdOnWorkingDay('2027-01-02', 'previous', hol)).toBe('2026-12-31');
+    expect(lwdOnWorkingDay('2027-01-26', 'previous', hol)).toBe('2027-01-25');
+  });
+  it('moves to the next working day, or stays, as the company says', () => {
+    expect(lwdOnWorkingDay('2027-01-02', 'next', hol)).toBe('2027-01-04');
+    expect(lwdOnWorkingDay('2027-01-02', 'keep', hol)).toBe('2027-01-02');
+  });
+  it('leaves a working day alone', () => {
+    expect(lwdOnWorkingDay('2027-01-05', 'previous', hol)).toBe('2027-01-05');
+    expect(lwdOnWorkingDay('2027-01-05', 'next', hol)).toBe('2027-01-05');
   });
 });

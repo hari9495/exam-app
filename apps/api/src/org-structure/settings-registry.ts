@@ -271,6 +271,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // uses the policy in force on the day it is submitted (YX-LC-04). Starter values: probation 15 days, confirmed 30.
   'exit.notice.probation': { label: 'Notice period during probation', scopes: ['tenant', 'legal_entity', 'employment_type', 'grade'], dated: true, values: ['0d', '7d', '15d', '30d', '45d', '60d', '90d', '1m', '2m', '3m'], default: '15d' },
   'exit.notice.confirmed': { label: 'Notice period once confirmed', scopes: ['tenant', 'legal_entity', 'employment_type', 'grade'], dated: true, values: ['0d', '7d', '15d', '30d', '45d', '60d', '90d', '1m', '2m', '3m'], default: '30d' },
+  // Answer 3323 (2): a standard last working day on a weekend or holiday (the person's calendar) moves; HR can still edit it.
+  'exit.lwd.non_working': { label: 'If the last working day by notice falls on a weekend or holiday (HR can still edit the date)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['keep', 'previous', 'next'], labels: { keep: 'Keep as is', previous: 'Previous working day', next: 'Next working day' }, default: 'previous' },
   // IT assets part 1 (answer 2712, Settings 2.8): how a person confirms an asset they receive ("E-sign" waits for the
   // e-sign partner), and the F&F recovery of an asset not returned. "Written-down value" is the net book value on the
   // leaver's last working day (answers 2713, 2820, from the category's depreciation; without one HR decides).

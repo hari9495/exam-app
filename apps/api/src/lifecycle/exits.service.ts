@@ -19,8 +19,8 @@ import { JourneysService as DeskJourneysService } from '../service-desk/journeys
 import { ownOf, reachesPerson } from '../documents/person-access';
 import { LifecycleJourneysService } from './journeys.service';
 import { LastDayService } from './last-day.service';
-import { cancelFnfIn, fnfStateOf, freezeSettlementIn } from './settlement';
-import { ageOn, daysFrom, vrsBenefit, CLEARANCE_STARTER, DEATH_CLAIMS, EXIT_INTERVIEW_FORM_VERSION, IR_PERMISSION_THRESHOLD, MATERNITY_BLOCKED, NEEDS_APPROVAL, RESIGNATION_REASONS, type ExitType, noticeLabel, standardLwd } from './exit-rules';
+import { cancelFnfIn, fnfStateOf, freezeSettlementIn, holidaysNear } from './settlement';
+import { ageOn, daysFrom, vrsBenefit, CLEARANCE_STARTER, DEATH_CLAIMS, EXIT_INTERVIEW_FORM_VERSION, IR_PERMISSION_THRESHOLD, MATERNITY_BLOCKED, NEEDS_APPROVAL, RESIGNATION_REASONS, type ExitType, addDaysIso, lwdOnWorkingDay, noticeLabel, standardLwd } from './exit-rules';
 
 // Lifecycle batch 6c (design §10): probation reviews, resignations, notice changes and company-started exits.
 //   resignation   the employee gives it (Me › Resign); P03 exit.resignation: their manager, then HR; on acceptance the
@@ -192,6 +192,14 @@ export class ExitsService implements OnModuleInit {
     return { period, status, managerEmployeeId: a?.managerEmployeeId ?? null, assignment: a };
   }
 
+  /** The standard last working day by notice, moved off a weekend or holiday as the company says (answer 3323 (2)). */
+  private async lwdBy(tx: Tx, c: CompanyContext, e: Employment, n: { period: string; assignment: { locationId: string | null } | null }, from: string) {
+    const std = standardLwd(from, n.period);
+    const rule = await settingFor(tx, c, 'exit.lwd.non_working', { legalEntityId: e.legalEntityId });
+    if (rule === 'keep') return std;
+    return lwdOnWorkingDay(std, rule, await holidaysNear(tx, c.organizationId, n.assignment?.locationId ?? null, addDaysIso(std, -20), addDaysIso(std, 20)));
+  }
+
   /** Who decides the HR step: holders of lifecycle.exit.manage over the person; else the company's System Admins. */
   private async hrDeciders(tx: Tx, org: string, employeeId: string, not: (string | null | undefined)[]): Promise<string[]> {
     const skip = new Set(not.filter(Boolean));
@@ -282,7 +290,7 @@ export class ExitsService implements OnModuleInit {
       const interview = k ? await tx.exitInterview.findFirst({ where: { organizationId: c.organizationId, exitCaseId: k.id }, select: { status: true } }) : null;
       return {
         today,
-        notice: n ? { period: n.period, label: noticeLabel(n.period), standardLwd: standardLwd(today, n.period), onProbation: n.status === 'probation' } : null,
+        notice: n ? { period: n.period, label: noticeLabel(n.period), standardLwd: await this.lwdBy(tx, c, e, n, today), onProbation: n.status === 'probation' } : null,
         reasons: RESIGNATION_REASONS,
         current: k && (LIVE.includes(k.status) || k.status === 'exited') ? { ...this.caseView(k, { reasonVisible: k.initiatedBy === 'employee' }), interview: interview?.status ?? null } : null,
         last: k && !LIVE.includes(k.status) ? { status: k.status, submittedOn: iso(k.submittedOn) } : null,
@@ -303,7 +311,7 @@ export class ExitsService implements OnModuleInit {
       if (await tx.exitCase.findFirst({ where: { organizationId: org, employmentId: e.id, status: { in: LIVE } }, select: { id: true } })) throw new ConflictException('You have already resigned. Your resignation is on this page.');
       const today = todayIst();
       const n = await this.noticeOn(tx, c, e, today);
-      const std = standardLwd(today, n.period);
+      const std = await this.lwdBy(tx, c, e, n, today);
       if (dto.requestedLwd && dto.requestedLwd < today) throw new BadRequestException('The day you want to leave cannot be in the past.');
       const k = await tx.exitCase.create({
         data: { organizationId: org, employmentId: e.id, employeeId: e.employeeId, personId: own.personId, exitType: 'resignation', initiatedBy: 'employee', reasonCode: dto.reasonCode, reasonText: dto.reasonText.trim(), submittedOn: asDate(today), requestedLwd: dto.requestedLwd ? asDate(dto.requestedLwd) : null, noticePeriod: n.period, standardLwd: asDate(std), status: 'submitted', createdBy: c.userId ?? null },
@@ -1050,7 +1058,7 @@ export class ExitsService implements OnModuleInit {
         await this.people.extendIn(tx, c, e, p, dto.months, dto.comments);
       } else {
         const n = await this.noticeOn(tx, c, e, today);
-        const k = await this.openCompanyCase(tx, c, emp, { employeeId, exitType: 'probation_termination', lwd: standardLwd(today, n.period), reasonCode: 'probation_review', reasonText: dto.comments });
+        const k = await this.openCompanyCase(tx, c, emp, { employeeId, exitType: 'probation_termination', lwd: await this.lwdBy(tx, c, e, n, today), reasonCode: 'probation_review', reasonText: dto.comments });
         notices = await this.submitCompany(tx, c, k, emp, [c.userId]);
         exitCaseId = k.id;
         await tx.eventOutbox.create({ data: { organizationId: org, eventType: 'employee.probation.terminated', payload: { employeeId, employmentId: e.id, exitCaseId } } });

@@ -107,6 +107,8 @@ describe('Lifecycle batch 6c', () => {
       // The notice policy is dated (YX-LC-04): 45 days today, 2 months from tomorrow.
       await tx.setting.create({ data: { ...o, scopeType: 'tenant', scopeId: org.A.id, key: 'exit.notice.confirmed', value: '45d', validFrom: new Date('2026-01-01T00:00:00Z') } });
       await tx.setting.create({ data: { ...o, scopeType: 'tenant', scopeId: org.A.id, key: 'exit.notice.confirmed', value: '2m', validFrom: new Date(`${addDays(today, 1)}T00:00:00Z`) } });
+      // Answer 3323 (2): these tests count the plain notice; the weekend and holiday move is tested in exit-zoho.
+      await tx.setting.create({ data: { ...o, scopeType: 'tenant', scopeId: org.A.id, key: 'exit.lwd.non_working', value: 'keep' } });
     });
     const hire = async (who: Who | 'none', given: string, code: string, status: 'confirmed' | 'probation', joinedOn: string, manager: string | null) =>
       (await api('adminA', 'post', '/people/employees').send({ legalEntityId: ids.entity, status, reason: 'Joined', givenName: given, familyName: run, employeeCode: code, joinedOn, userId: who === 'none' ? undefined : users[who], workEmail: who === 'none' ? `${code.toLowerCase()}@life6c-${run}.test` : `${who}@life6c-${run}.test`, assignment: { locationId: ids.blr, departmentId: ids.dept, designationId: ids.desig, employmentTypeId: ids.perm, managerEmployeeId: manager } }).then((r) => { if (r.status !== 201) throw new Error(`hire ${code}: ${JSON.stringify(r.body)}`); return r; })).body.id as string;

@@ -31,7 +31,7 @@ describe('People settings (S-4): every hidden setting has a field', () => {
     // 2.4 (S-6) holds new approval settings, not lifecycle ones that had no screen.
     const S4 = Object.fromEntries(Object.entries(PEOPLE_SETTINGS).filter(([id]) => id !== '2.4'));
     const keys = unmoved(Object.values(S4).flatMap((p) => p.settings.map((s) => s.key)));
-    expect(keys).toHaveLength(31); // W-013 F-2: 2.10's sign-in history. DSAR part 1: 2.2's five data request settings (3164-3173). Report builder part 1: 2.2's minimum group for metrics (3074). T2-F 79: 2.2 Home page who may personalise. IT assets: 2.8's acknowledgement and recovery settings (2712), the warranty and contract alerts (2714), the licence alert (2718), bookings (2715)
+    expect(keys).toHaveLength(32); // 3323 (2) last working day on a holiday (2.7). W-013 F-2: 2.10's sign-in history. DSAR part 1: 2.2's five data request settings (3164-3173). Report builder part 1: 2.2's minimum group for metrics (3074). T2-F 79: 2.2 Home page who may personalise. IT assets: 2.8's acknowledgement and recovery settings (2712), the warranty and contract alerts (2714), the licence alert (2718), bookings (2715)
     const all = [...keys, ...Object.values(TIME_SETTINGS).flatMap((p) => p.settings.map((s) => s.key)), ...Object.values(PAY_SETTINGS).flatMap((p) => p.settings.map((s) => s.key))];
     expect(new Set(all).size).toBe(all.length);
     for (const [id, spec] of Object.entries(S4)) {
@@ -45,6 +45,7 @@ describe('People settings (S-4): every hidden setting has a field', () => {
     expect(f('exit.notice.confirmed')).toMatchObject({ value: '30d', optionLabels: expect.objectContaining({ '30d': '30 days', '1m': '1 month', '3m': '3 months' }), helper: expect.stringMatching(/applies from today/) });
     expect(f('absconding.days').optionLabels).toMatchObject({ '3,7,14,21': 'Hold after 3 days, notices at 7 and 14, abandonment at 21' });
     expect(f('retirement.age')).toMatchObject({ value: '60', starter: false, scope: 'Company · own value at 1 place (Company rules)' });
+    expect(f('exit.lwd.non_working')).toMatchObject({ value: 'previous', optionLabels: { keep: 'Keep as is', previous: 'Previous working day', next: 'Next working day' } });
     expect(page('2.7').related ?? []).toEqual([]);
     expect(allSettings(page('2.10')).find((d) => d.key === 'audit.retention_years')!.legal).toEqual({ value: 8, kind: 'min', statute: LIMITS['audit.retention_years'].act });
   });

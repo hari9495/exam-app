@@ -53,6 +53,18 @@ export function standardLwd(submittedOn: string, notice: string): string {
   return iso(new Date(Date.UTC(y, m, Math.min(d.getUTCDate(), last))));
 }
 
+/**
+ * Answer 3323 (2), 3308 (5): a standard last working day on a weekend or a holiday of the person's calendar stays, moves
+ * to the previous working day (the default: nobody serves longer), or to the next. HR can still edit the date.
+ */
+export const LWD_RULES = ['keep', 'previous', 'next'] as const;
+export function lwdOnWorkingDay(lwd: string, rule: string, holidays: ReadonlySet<string>): string {
+  if (rule !== 'previous' && rule !== 'next') return lwd;
+  let d = lwd;
+  for (let i = 0; i < 60 && !workday(d, holidays); i++) d = new Date(day(d).getTime() + (rule === 'previous' ? -1 : 1) * 86_400_000).toISOString().slice(0, 10);
+  return d;
+}
+
 /** Days from one ISO day to another (b − a). */
 export const daysFrom = (a: string, b: string) => Math.round((day(b).getTime() - day(a).getTime()) / 86_400_000);
 

@@ -1,0 +1,145 @@
+import { Test } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import request from 'supertest';
+import * as argon2 from 'argon2';
+import cookieParser from 'cookie-parser';
+import { randomUUID } from 'crypto';
+import { BlobStorageService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
+import { AppModule } from '../src/app.module';
+import { EmailService } from '../src/email/email.service';
+import { ROLE_TEMPLATES } from '../src/access/role-templates';
+import { addDays } from '../src/lifecycle/journey-rules';
+import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
+import { lwdOnWorkingDay } from '../src/lifecycle/exit-rules';
+
+// Exit follow-ups from the Zoho People hands-on (answers 3308 and 3323 (2)), end to end against the real database
+// (forced RLS, the app role). Each rule is a company setting with a default; positive and negative cases per item.
+
+describe('Exit: Zoho follow-ups (3308, 3323 (2))', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let tenantPrisma: TenantPrismaService;
+  const PASSWORD = 'Corr3ct-Horse-Battery';
+  const run = randomUUID().slice(0, 8);
+  const SUPER: TenantContext = { organizationId: null, isSuperAdmin: true };
+  const server = () => app.getHttpServer();
+  let planId: string;
+  const org = { A: { id: '', slug: '' }, B: { id: '', slug: '' } };
+  type Who = 'adminA' | 'adminB' | 'hr' | 'hr2' | 'mgr' | 'it' | 'ravi' | 'sita' | 'arun' | 'meena' | 'kiran' | 'fin' | 'agent' | 'deskAgent' | 'otherAgent';
+  const users = {} as Record<Who, string>;
+  const token = {} as Record<Who, string>;
+  const emp = {} as Record<string, string>;
+  const ids: Record<string, string> = {};
+  const api = (who: Who, method: 'get' | 'post' | 'put' | 'delete', path: string) => request(server())[method](`/api/v1${path}`).set('Authorization', `Bearer ${token[who]}`);
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const email = { send: jest.fn(async () => ({ success: true })) };
+  const inA = <T>(fn: (tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0]) => Promise<T>) => tenantPrisma.forTenant({ organizationId: org.A.id, isSuperAdmin: false }, fn);
+  const decide = async (who: Who, decision: 'approve' | 'reject' = 'approve') => {
+    const task = await inA((tx) => tx.wfTask.findFirstOrThrow({ where: { assigneeUserId: users[who], status: 'open' }, orderBy: { createdAt: 'desc' } }));
+    await api(who, 'post', `/workflow/approvals/tasks/${task.id}/decide`).send({ decision }).expect(200);
+  };
+  const statusToday = (employeeId: string) =>
+    inA(async (tx) => {
+      const e = await tx.employment.findFirstOrThrow({ where: { employeeId } });
+      return (await tx.employmentStatusPeriod.findFirstOrThrow({ where: { employmentId: e.id, supersededAt: null, validFrom: { lte: new Date(`${today}T00:00:00Z`) }, OR: [{ validTo: null }, { validTo: { gte: new Date(`${today}T00:00:00Z`) } }] } })).status;
+    });
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(EmailService).useValue(email).overrideProvider(BlobStorageService).useValue(createFakeBlobStorage()).compile();
+    app = moduleRef.createNestApplication();
+    app.use(cookieParser());
+    app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    await app.init();
+    prisma = moduleRef.get(PrismaService);
+    tenantPrisma = moduleRef.get(TenantPrismaService);
+
+    planId = (await prisma.plan.create({ data: { name: `exitz-plan-${run}`, candidateLimit: 1, aiCreditLimit: 1, proctoringMinutesLimit: 1 } })).id;
+    for (const k of ['A', 'B'] as const) {
+      const created = await prisma.organization.create({ data: { name: `ExitZ Org ${k}`, slug: `exitz-${k.toLowerCase()}-${run}`, planId } });
+      org[k] = { id: created.id, slug: created.slug };
+    }
+    const tpl = (key: string) => [...ROLE_TEMPLATES.find((t) => t.key === key)!.permissions];
+    const passwordHash = await argon2.hash(PASSWORD);
+    const roster: [Who, 'A' | 'B', string, string[] | null][] = [
+      ['adminA', 'A', 'org_admin', null],
+      ['adminB', 'B', 'org_admin', null],
+      ['hr', 'A', 'panel', [...tpl('hr_admin'), 'asset.manage']],
+      ['hr2', 'A', 'panel', tpl('hr_admin')],
+      ['it', 'A', 'panel', tpl('it_admin_coordinator')],
+      ['mgr', 'A', 'panel', []],
+      ['ravi', 'A', 'panel', []],
+      ['sita', 'A', 'panel', []],
+      ['arun', 'A', 'panel', []],
+      ['meena', 'A', 'panel', []],
+      ['kiran', 'A', 'panel', []],
+      // IT assets part 1 (answer 2711): Finance sees money on assets; an IT desk agent with asset.view only does not.
+      ['fin', 'A', 'panel', tpl('finance')],
+      ['agent', 'A', 'panel', ['asset.view']],
+      // IT assets part 2 (answer 2722): Helpdesk agents who also see assets, each on their own IT desk.
+      ['deskAgent', 'A', 'panel', [...tpl('desk_agent'), 'asset.view']],
+      ['otherAgent', 'A', 'panel', [...tpl('desk_agent'), 'asset.view']],
+    ];
+    for (const [who, k, role, keys] of roster) {
+      const o = org[k].id;
+      const permissionProfileId = keys ? (await tenantPrisma.forTenant({ organizationId: o, isSuperAdmin: false }, (tx) => tx.permissionProfile.create({ data: { organizationId: o, name: `${who}-${run}`, permissionsJson: JSON.stringify(keys) } }))).id : null;
+      users[who] = (await tenantPrisma.forTenant({ organizationId: o, isSuperAdmin: false }, (tx) => tx.user.create({ data: { organizationId: o, email: `${who}@exitz-${run}.test`, name: `${who} ${run}`, passwordHash, role, permissionProfileId } }))).id;
+      token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org[k].slug, email: `${who}@exitz-${run}.test`, password: PASSWORD }).expect(200)).body.accessToken;
+    }
+    await inA(async (tx) => {
+      const o = { organizationId: org.A.id };
+      ids.entity = (await tx.legalEntity.create({ data: { ...o, name: 'Exit Foods Pvt Ltd', shortName: `EX${run.slice(0, 4).toUpperCase()}`, isDefault: true } })).id;
+      ids.blr = (await tx.location.create({ data: { ...o, legalEntityId: ids.entity, name: 'Bengaluru', code: 'BLR', address: {}, country: 'IN', state: 'IN-KA', timezone: 'Asia/Kolkata' } })).id;
+      const deptId = randomUUID();
+      ids.dept = (await tx.department.create({ data: { ...o, id: deptId, name: 'Production', code: 'PROD', path: `/${deptId}/` } })).id;
+      ids.desig = (await tx.designation.create({ data: { ...o, name: 'Operator', code: 'OP' } })).id;
+      ids.perm = (await tx.employmentType.create({ data: { ...o, name: 'Permanent', code: 'PERM', category: 'permanent' } })).id;
+      // The notice policy is dated (YX-LC-04): 45 days today, 2 months from tomorrow.
+      await tx.setting.create({ data: { ...o, scopeType: 'tenant', scopeId: org.A.id, key: 'exit.notice.confirmed', value: '30d', validFrom: new Date('2026-01-01T00:00:00Z') } });
+      // The company calendar has a holiday on the standard last day of a resignation given today (30 days on).
+      const cal = await tx.holidayCalendar.create({ data: { ...o, name: 'Company 2026-27' } });
+      await tx.holiday.create({ data: { ...o, calendarId: cal.id, holidayOn: new Date(`${addDays(today, 30)}T00:00:00Z`), name: 'Founders day' } });
+    });
+    const hire = async (who: Who | 'none', given: string, code: string, status: 'confirmed' | 'probation', joinedOn: string, manager: string | null) =>
+      (await api('adminA', 'post', '/people/employees').send({ legalEntityId: ids.entity, status, reason: 'Joined', givenName: given, familyName: run, employeeCode: code, joinedOn, userId: who === 'none' ? undefined : users[who], workEmail: who === 'none' ? `${code.toLowerCase()}@exitz-${run}.test` : `${who}@exitz-${run}.test`, assignment: { locationId: ids.blr, departmentId: ids.dept, designationId: ids.desig, employmentTypeId: ids.perm, managerEmployeeId: manager } }).then((r) => { if (r.status !== 201) throw new Error(`hire ${code}: ${JSON.stringify(r.body)}`); return r; })).body.id as string;
+    emp.mgr = await hire('mgr', 'Divya', 'EX-001', 'confirmed', '2026-04-06', null);
+    emp.ravi = await hire('ravi', 'Ravi', 'EX-002', 'confirmed', '2026-04-06', emp.mgr);
+    emp.sita = await hire('sita', 'Sita', 'EX-003', 'confirmed', '2026-04-06', emp.mgr);
+    emp.arun = await hire('arun', 'Arun', 'EX-004', 'probation', addDays(today, -60), emp.mgr);
+    emp.meena = await hire('meena', 'Meena', 'EX-005', 'confirmed', '2026-04-06', emp.mgr);
+    emp.kiran = await hire('kiran', 'Kiran', 'EX-006', 'confirmed', '2026-04-06', emp.mgr);
+    await api('adminA', 'post', '/lifecycle/journey-templates/from-starter').send({ starterKey: 'offboarding_standard' }).expect(201);
+  }, 240_000);
+
+  afterAll(async () => {
+    await tenantPrisma
+      .forTenant(SUPER, async (tx) => {
+        const all = Object.values(users);
+        await tx.refreshToken.deleteMany({ where: { userId: { in: all } } });
+        await tx.session.deleteMany({ where: { userId: { in: all } } });
+        await tx.organization.deleteMany({ where: { id: { in: [org.A.id, org.B.id] } } });
+      })
+      .catch((e) => console.warn('cleanup', e));
+    await prisma.plan.delete({ where: { id: planId } }).catch(() => undefined);
+    await app.close();
+  });
+
+  const setting = (key: string, value: string) => api('adminA', 'put', '/org/settings').send({ key, scopeType: 'tenant', value }).expect(200);
+
+  it('3323 (2): a last working day on a holiday moves to the previous working day by default; keep and next as set', async () => {
+    const std = addDays(today, 30);
+    const lwd = async () => (await api('ravi', 'get', '/lifecycle/me/resignation').expect(200)).body.notice.standardLwd as string;
+    const hol = new Set([std]);
+    const before = await lwd();
+    expect(before).toBe(lwdOnWorkingDay(std, 'previous', hol));
+    expect(before < std).toBe(true);
+    await setting('exit.lwd.non_working', 'next');
+    expect(await lwd()).toBe(lwdOnWorkingDay(std, 'next', hol));
+    expect((await lwd()) > std).toBe(true);
+    // Negative: "keep" leaves the date on the holiday; a value outside the list is refused.
+    await setting('exit.lwd.non_working', 'keep');
+    expect(await lwd()).toBe(std);
+    await api('adminA', 'put', '/org/settings').send({ key: 'exit.lwd.non_working', scopeType: 'tenant', value: 'sunday' }).expect(400);
+    await setting('exit.lwd.non_working', 'previous');
+  });
+});

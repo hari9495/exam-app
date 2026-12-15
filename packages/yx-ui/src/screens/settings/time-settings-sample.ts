@@ -906,6 +906,8 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     "default": "30d",
     "dated": true
   },
+  // Answer 3323 (2): a last working day on a weekend or holiday.
+  "exit.lwd.non_working": { "label": "If the last working day by notice falls on a weekend or holiday (HR can still edit the date)", "values": ["keep", "previous", "next"], "labels": { "keep": "Keep as is", "previous": "Previous working day", "next": "Next working day" }, "default": "previous", "scopes": ["tenant", "legal_entity"] },
   "retirement.age": {
     "label": "Retirement age",
     "values": [
