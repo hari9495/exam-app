@@ -197,7 +197,7 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
     await setting('perf.feedback.anonymous', 'on');
     expect((await api('sita', 'get', '/feedback?view=received').expect(200)).body.anonymousAllowed).toBe(true);
     const mine = (await give('ravi').expect(201)).body;
-    expect(mine).toMatchObject({ anonymous: true, fromEmployeeId: emp.ravi }); // the author sees their own
+    expect(mine).toMatchObject({ anonymous: true, fromEmployeeId: emp.ravi, held: true }); // the author sees their own, held back
     await give('meena').expect(201);
     // Two givers: held back from the person and the manager chain.
     expect((await api('sita', 'get', '/feedback?view=received').expect(200)).body.items).toHaveLength(0);
@@ -207,6 +207,7 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
     const third = (await give('priya').expect(201)).body;
     const received = (await api('sita', 'get', '/feedback?view=received').expect(200)).body;
     expect(received.items).toHaveLength(3);
+    expect((await api('ravi', 'get', '/feedback?view=given').expect(200)).body.items.find((x: { id: string }) => x.id === mine.id)).toMatchObject({ held: false });
     for (const x of received.items) expect(x).toMatchObject({ anonymous: true, from: '', fromEmployeeId: null, at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     // The author id appears in no response, list or audit row for anyone but a revealer.
     const givers = [emp.ravi, emp.meena, emp.priya, users.ravi, users.meena, users.priya];
@@ -227,6 +228,29 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
     const r = (await api('hr', 'post', `/review-entries/${third.id}/reveal-author`).send({ reason: 'Reported as harassment by Sita' }).expect(200)).body;
     expect(r.author).toMatch(/^Priya/);
     expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'perf.feedback.author_revealed', entityId: third.id } }))).toBe(1);
+    await setting('perf.feedback.anonymous', 'off');
+  });
+
+  it('3306 (2): anonymous feedback shows only when 3 people gave within the company window (default 90 days)', async () => {
+    await setting('perf.feedback.anonymous', 'on');
+    const give = async (who: Who, daysAgo: number) => {
+      const x = (await api(who, 'post', '/feedback').send({ toEmployeeId: emp.meena, kind: 'praise', text: `Good handover notes, from ${who}.`, visibility: 'private', anonymous: true }).expect(201)).body;
+      await tenantPrisma.forTenant(SUPER, (tx) => tx.feedbackItem.update({ where: { id: x.id }, data: { createdAt: new Date(Date.now() - daysAgo * 86_400_000) } }));
+      return x;
+    };
+    const received = async () => (await api('meena', 'get', '/feedback?view=received').expect(200)).body.items.filter((x: { anonymous: boolean }) => x.anonymous);
+    // Negative: three givers spread over more than the window (200, 100 and 0 days ago) stay held back.
+    const old = await give('ravi', 200);
+    await give('sita', 100);
+    await give('priya', 0);
+    expect(await received()).toHaveLength(0);
+    const given = (await api('ravi', 'get', '/feedback?view=given').expect(200)).body.items.find((x: { id: string }) => x.id === old.id);
+    expect(given).toMatchObject({ held: true });
+    // A longer company window takes all three in.
+    await setting('perf.feedback.anonymous_window_days', '365');
+    expect(await received()).toHaveLength(3);
+    await setting('perf.feedback.anonymous_window_days', '90');
+    expect(await received()).toHaveLength(0);
     await setting('perf.feedback.anonymous', 'off');
   });
 

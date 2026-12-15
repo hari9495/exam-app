@@ -138,6 +138,11 @@ describe('PRF-08 Quick feedback, live', () => {
     fireEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Give feedback' }));
     expect(within(screen.getByRole('dialog')).queryByRole('checkbox', { name: /anonymously/ })).toBeNull();
   });
+  it('3306 (2): my anonymous feedback that nobody sees yet says more feedback is needed; once shown, it does not', () => {
+    const mine = { ...RECEIVED[0]!, id: 'g1', from: 'Divya Raghunathan', to: 'Meera Iyer', anonymous: true, held: true };
+    render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[]} given={[mine, { ...mine, id: 'g2', held: false, text: 'Shown already.' }]} live={feedback({ anonymous: true })} defaultTab="given" />);
+    expect(screen.getAllByText('More feedback is needed before this can be shown')).toHaveLength(1);
+  });
   it('3306 (2): the anonymous switch says nobody is told now; without the company switch it is not offered', async () => {
     const live = feedback({ anonymous: true });
     const { unmount } = render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[]} given={[]} composerOpen live={live} />);

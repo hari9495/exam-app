@@ -28,6 +28,7 @@ const row = (kinds?: string[]) => (x: Item): QuickFeedbackItem => ({
   canSeal: x.can.seal,
   sealed: x.sealed,
   anonymous: x.anonymous,
+  held: x.held,
 });
 
 export default function YxFeedbackPage() {

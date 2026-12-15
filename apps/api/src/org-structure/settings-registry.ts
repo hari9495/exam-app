@@ -376,6 +376,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'perf.feedback.kinds': { label: 'Performance: feedback categories (comma list)', scopes: ['tenant'], dated: false, values: [], default: 'Praise,Suggestion', text: { maxLength: 400 } },
   // 3306 (2): anonymous quick feedback
   'perf.feedback.anonymous': { label: 'Performance: people may give quick feedback anonymously', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'Off', on: 'On' }, default: 'off' },
+  // 3306 (2): anonymous items show only once enough different people gave within this many days of each other
+  'perf.feedback.anonymous_window_days': { label: 'Performance: anonymous feedback shows once enough people gave within (days)', scopes: ['tenant'], dated: false, values: ['30', '60', '90', '180', '365'], default: '90' },
   'perf.one_on_one.cadence_days': { label: 'Performance: a new 1:1 repeats every (days)', scopes: ['tenant'], dated: false, values: ['7', '14', '30'], default: '14' },
   // 3306 (5): reason and file for a skill level raise
   'perf.skill.raise_evidence': { label: 'Performance: a higher skill level needs', scopes: ['tenant'], dated: false, values: ['off', 'reason', 'reason_file'], labels: { off: 'Nothing extra', reason: 'A reason', reason_file: 'A reason and a file' }, default: 'off' },

@@ -57,6 +57,8 @@ export interface FeedbackItem {
   sealed?: boolean;
   /** 3306 (2): given anonymously; to anyone but the author `from` is empty and `at` is the week it was given. */
   anonymous?: boolean;
+  /** 3306 (2): the author's own anonymous item, held back until enough people gave anonymously around the same time. */
+  held?: boolean;
 }
 
 export interface FeedbackAsk {
@@ -142,6 +144,7 @@ function FeedbackList({ items, dir, onWithdraw, onSeal, busy }: { items: Feedbac
             <span className="yx-growth-meta">
               {f.goal ? `Linked to “${f.goal}” · ` : ''}Visible to: {f.visibility.toLowerCase()}
             </span>
+            {f.held && <Text size="sm" tone="secondary">More feedback is needed before this can be shown</Text>}
           </div>
           {f.sealed && <Badge tone="warning">Sealed</Badge>}
           {f.anonymous && <Badge tone="neutral">Anonymous</Badge>}
@@ -401,7 +404,7 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
         />
       </FormField>
       {live?.anonymous && !answering && (
-        <Checkbox checked={anon} onChange={setAnon} label="Give it anonymously" description="Nobody sees your name or the time, only the week. It shows once at least three people gave them anonymous feedback." />
+        <Checkbox checked={anon} onChange={setAnon} label="Give it anonymously" description="Nobody sees your name or the time, only the week. It shows once at least three people gave them anonymous feedback around the same time." />
       )}
       <div className="yx-growth-effect" aria-live="polite">
         <span className="yx-growth-effect__title">When you send</span>

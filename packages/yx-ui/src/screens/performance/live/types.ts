@@ -179,6 +179,8 @@ export interface FeedbackItem {
   /** 3306 (2): null on an anonymous item for anyone but its author. */
   fromEmployeeId: string | null;
   anonymous?: boolean;
+  /** 3306 (2): the author's own anonymous item that nobody else sees yet. */
+  held?: boolean;
   to: string;
   toEmployeeId: string;
   kind: string;
