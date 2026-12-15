@@ -9,7 +9,8 @@ import { poolConsented } from '../talent/pools.service';
 import { EmailService } from '../email/email.service';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
 import { getWhatsappProvider } from '../whatsapp/providers';
-import { buildCandidateEmailHtml, renderTemplate } from '../candidate-emails/candidate-email-render';
+import { buildCandidateEmailHtml, cleanEmailBody, isHtmlBody, renderTemplate } from '../candidate-emails/candidate-email-render';
+import { htmlToText } from '../common/rich-text';
 import { Channel, Skip, Step, audienceSkip, inWindow, istDayStart, validSteps } from './crm-rules';
 import { minorState } from './minor';
 
@@ -343,12 +344,14 @@ export class CampaignsService {
     if (claim.tpl) {
       const t = claim.tpl as { subject?: string; body: string };
       const r = renderTemplate(t.subject ?? '', t.body, { candidateName: claim.cand.name, jobTitle: '', orgName: claim.company?.name ?? '', recruiterName: '', statusLink: '' });
-      body = r.body;
+      const html = isHtmlBody(t.body); // answer 3328: an email template written in the editor
+      body = html && claim.channel !== 'email' ? htmlToText(r.body) : r.body;
       subject = r.subject;
       if (claim.channel === 'email') {
         const logoUrl = claim.company?.logoPath ? ((await this.blobStorage.signIfOurs(claim.company.logoPath, LOGO_SIGN_TTL_MS)) as string | null) : null;
-        const html = buildCandidateEmailHtml({ logoUrl, orgName: claim.company?.name ?? null, bodyText: body, unsubscribeUrl: `${FRONTEND()}/unsubscribe/${claim.unsubscribeToken}` });
-        ok = (await this.email.send({ to: claim.cand.email, subject, html, organizationId: org })).success;
+        const mail = buildCandidateEmailHtml({ logoUrl, orgName: claim.company?.name ?? null, bodyText: body, html, unsubscribeUrl: `${FRONTEND()}/unsubscribe/${claim.unsubscribeToken}` });
+        ok = (await this.email.send({ to: claim.cand.email, subject, html: mail, organizationId: org })).success;
+        if (html) body = htmlToText(cleanEmailBody(body)); // the message log keeps the words
       } else if (claim.cand.phone) {
         ok = (await this.whatsapp.send({ to: claim.cand.phone, body, organizationId: org })).success;
       }

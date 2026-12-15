@@ -42,6 +42,13 @@ if (typeof Element !== 'undefined') {
   if (!Element.prototype.scrollIntoView) {
     Element.prototype.scrollIntoView = () => {};
   }
+
+  // ProseMirror (the kit's rich text editor) measures ranges and asks which element is under a point when it
+  // places the caret or scrolls the selection into view; jsdom has no layout. Same polyfills as the kit's test setup.
+  const noRect = { x: 0, y: 0, top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0, toJSON() {} } as DOMRect;
+  Range.prototype.getBoundingClientRect ??= () => noRect;
+  Range.prototype.getClientRects ??= () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
+  document.elementFromPoint ??= () => null;
 }
 
 // Polyfill for ResizeObserver - needed for Radix UI RadioGroup's bubble

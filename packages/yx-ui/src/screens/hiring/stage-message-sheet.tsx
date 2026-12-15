@@ -17,6 +17,8 @@ import { ConfirmDialog } from '../../components/overlay';
 import { Segment } from '../../components/segment';
 import { Select } from '../../components/select';
 import type { Choice } from './live/types';
+import { CANDIDATE_MERGE_FIELDS, emailBodyError } from './candidate-dialogs';
+import { RichTextEditor, richTextLength, richTextPlain } from '../../components/editor';
 import './hiring.css';
 
 export type MessageChannel = 'email' | 'sms' | 'whatsapp';
@@ -89,7 +91,10 @@ export function StageMessageSheet({ open, onOpenChange, template, stages, canEdi
   const [failed, setFailed] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const max = BODY_MAX[channel];
-  const bodyBad = !body.trim() || body.length > max;
+  // Answer 3328: an email template is written in the editor (formatting, merge fields); SMS and WhatsApp stay plain text.
+  const email = channel === 'email';
+  const bodyError = email ? emailBodyError(body, max, true) : !body.trim() ? 'Enter the message.' : body.length > max ? `Keep it to ${max} characters.` : null;
+  const bodyBad = bodyError !== null;
   const staged = stage !== NO_STAGE;
 
   const save = async () => {
@@ -105,7 +110,7 @@ export function StageMessageSheet({ open, onOpenChange, template, stages, canEdi
         triggerStageId: staged ? stage : null,
         triggerMode: staged ? sending : 'manual',
         ...(channel === 'email' ? { subject: subject.trim() } : {}),
-        body: body.trim(),
+        body: email ? body : body.trim(),
         enabled,
       });
       toast?.toast({ tone: 'success', title: 'Message template saved', description: 'The hiring screens use it from now on.' });
@@ -156,6 +161,7 @@ export function StageMessageSheet({ open, onOpenChange, template, stages, canEdi
               value={channel}
               disabled={!canEdit || Boolean(template)}
               onChange={(v) => {
+                if (channel === 'email' && v !== 'email') setBody(richTextPlain(body)); // a text message carries the words only
                 setChannel(v);
                 setFailed(null);
               }}
@@ -188,10 +194,14 @@ export function StageMessageSheet({ open, onOpenChange, template, stages, canEdi
             id="sm-body"
             label="Message"
             required
-            helper={`You can use ${MERGE.join(', ')}. ${body.length} of ${max} characters.`}
-            error={tried && !body.trim() ? 'Enter the message.' : tried && body.length > max ? `Keep it to ${max} characters.` : null}
+            helper={email ? `Insert fields such as the candidate's name from the toolbar. ${richTextLength(body)} of ${max} characters.` : `You can use ${MERGE.join(', ')}. ${body.length} of ${max} characters.`}
+            error={tried ? bodyError : null}
           >
-            <TextArea value={body} onChange={setBody} rows={channel === 'email' ? 8 : 5} disabled={!canEdit} />
+            {email ? (
+              <RichTextEditor value={body} onChange={setBody} mergeFields={CANDIDATE_MERGE_FIELDS} disabled={!canEdit} />
+            ) : (
+              <TextArea value={body} onChange={setBody} rows={5} disabled={!canEdit} aria-label="Message (text)" />
+            )}
           </FormField>
           <Checkbox checked={enabled} onChange={setEnabled} disabled={!canEdit} label="Turned on" description="Off: recruiters do not see it, and it is never sent automatically." />
         </div>

@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsISO8601, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { RECOMMENDATIONS } from './scorecard-rules';
+import { EmailBody } from '../candidate-emails/candidate-email-render';
 
 // Recruitment batch AT5 request bodies (M10-BUILD-DESIGN §18.1).
 const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
@@ -100,8 +101,7 @@ export class RejectMessageDto {
   subject!: string;
 
   @IsString()
-  @MinLength(1)
-  @MaxLength(20000)
+  @EmailBody(20000)
   body!: string;
 }
 

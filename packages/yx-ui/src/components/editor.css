@@ -166,14 +166,25 @@
   margin-top: var(--yx-space-1);
   min-width: calc(var(--yx-space-16) * 4);
   max-width: calc(var(--yx-space-16) * 6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--yx-space-1); /* the bordered options never touch */
   padding: var(--yx-space-1);
   border: var(--yx-border-width) solid var(--yx-color-border);
   border-radius: var(--yx-radius-control);
   background: var(--yx-color-bg-surface);
   box-shadow: var(--yx-shadow-popover);
 }
-.yx-editor__mention-option { padding: var(--yx-space-1) var(--yx-space-2); border-radius: var(--yx-radius-control); cursor: pointer; }
-.yx-editor__mention-option[aria-selected="true"] { background: var(--yx-color-bg-selected); }
+/* A list option that looks pressable at rest (a bordered row), a fill on hover, the keyboard pick tinted and ringed. */
+.yx-editor__mention-option {
+  padding: var(--yx-space-1) var(--yx-space-2);
+  border: var(--yx-border-width) solid var(--yx-color-border);
+  border-radius: var(--yx-radius-control);
+  background: var(--yx-color-bg-surface);
+  cursor: pointer;
+}
+.yx-editor__mention-option:hover { background: var(--yx-color-bg-subtle); }
+.yx-editor__mention-option[aria-selected="true"] { border-color: var(--yx-color-action-primary); background: var(--yx-color-bg-selected); outline: var(--yx-focus-width) solid var(--yx-color-focus-ring); outline-offset: calc(-1 * var(--yx-focus-width)); }
 .yx-editor__mentions-empty { margin: 0; padding: var(--yx-space-1) var(--yx-space-2); color: var(--yx-color-text-muted); }
 
 /* Upload and scan progress, and why a file was not added. */
