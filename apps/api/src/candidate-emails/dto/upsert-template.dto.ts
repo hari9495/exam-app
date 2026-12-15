@@ -1,4 +1,5 @@
 import { IsBoolean, IsIn, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
+import { EmailBody } from '../candidate-email-render';
 
 export class UpsertTemplateDto {
   @IsOptional() @IsString() id?: string;
@@ -7,6 +8,6 @@ export class UpsertTemplateDto {
   @IsOptional() @ValidateIf((o) => o.triggerStageId !== null) @IsString() triggerStageId!: string | null;
   @IsIn(['manual', 'prompt', 'auto']) triggerMode!: string;
   @IsString() @MaxLength(300) subject!: string;
-  @IsString() @MaxLength(8000) body!: string;
+  @IsString() @EmailBody(8000) body!: string;
   @IsOptional() @IsBoolean() enabled?: boolean;
 }
