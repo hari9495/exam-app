@@ -566,6 +566,7 @@ function LiveLineCard({ line: l, claim, categories, editable, act, busy, onEdit,
             items={[
               { label: 'Date', value: formatDate(day(l.spentOn)) },
               ...(l.merchant ? [{ label: distance ? 'Trip' : 'Merchant', value: l.merchant }] : []),
+              ...(l.attendees?.length ? [{ label: 'Who attended', value: l.attendees.join(', ') }] : []),
               ...(l.city ? [{ label: 'City', value: l.city }] : []),
               { label: 'Paid by', value: PAY_MODE[l.payMode] },
               ...(l.mileage ? [{ label: 'Worked out', value: `${l.mileage.km} km × ${money(cur, l.mileage.ratePerKm)} per km (${l.mileage.vehicle.replace(/_/g, ' ')})` }] : []),
@@ -659,6 +660,7 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
   const [on, setOn] = useState<Date | null>(day(line?.spentOn ?? today));
   const [merchant, setMerchant] = useState(line?.merchant ?? '');
   const [about, setAbout] = useState(line?.description ?? '');
+  const [who, setWho] = useState((line?.attendees ?? []).join(', '));
   const [city, setCity] = useState(line?.city ?? '');
   const [amt, setAmt] = useState(line?.fx?.amount ? String(amount(line.fx.amount)) : line && paise(line.claimed) > 0 ? line.claimed : '');
   const [billCur, setBillCur] = useState(line?.fx?.currency ?? currency);
@@ -722,6 +724,7 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
         // EXP-08: a line paid by the company card (from the card statement) stays a company-card line.
         payMode: companyPaid ? 'company_paid' : line?.payMode === 'company_card' ? 'company_card' : 'personal',
         description: n(about),
+        ...(cat?.askAttendees ? { attendees: who.split(',').map((x) => x.trim()).filter(Boolean) } : {}),
         justification: line?.justification ?? null,
         ...(projects ? { projectId, rebill: withClient && rebill } : {}),
         ...(ck === 'mileage' ? { mileage: { vehicle: vehicle ?? 'car', km: km! } } : ck === 'per_diem' ? { perDiem: { fullDays: full ?? 0, partialDays: part ?? 0 } } : foreign ? { fx: { currency: billCur, amount: moneyInput(amt)!, ...(rate ? { rate } : {}) } } : { amount: moneyInput(amt)! }),
@@ -837,6 +840,11 @@ function LineSheet({ phone, line, start, categories, today, currency, onClose, o
           <FormField id="ln-about" label="Description" required={Boolean(cat?.descriptionRequired)} optional={!cat?.descriptionRequired} error={v.errorOf('ln-about')} helper="What the spend was for.">
             <TextField value={about} onChange={setAbout} maxLength={500} />
           </FormField>
+          {cat?.askAttendees && (
+            <FormField id="ln-who" label="Who attended" optional helper="Names, separated by commas.">
+              <TextField value={who} onChange={setWho} maxLength={1000} />
+            </FormField>
+          )}
           {projects && (
             <>
               <FormField id="ln-project" label="Project" optional helper="The project this spend is for. Its cost includes it.">

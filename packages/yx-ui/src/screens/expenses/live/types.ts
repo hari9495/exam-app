@@ -22,6 +22,8 @@ export interface ExpenseCategory {
   active: boolean;
   /** Answer 3303 (9): every bill in the category needs a description. */
   descriptionRequired?: boolean;
+  /** Answer 3303 (8): lines may name who attended. */
+  askAttendees?: boolean;
   version: number;
 }
 
@@ -199,6 +201,8 @@ export interface ClaimLine {
   tierId: string | null;
   payMode: 'personal' | 'company_card' | 'company_paid';
   description: string | null;
+  /** Answer 3303 (8): who attended. */
+  attendees?: string[];
   hasReceipt: boolean;
   /** Round 2: what the receipt thumbnail shows: the photo itself, or a PDF tile (no PDF page is drawn). */
   receiptType?: 'image' | 'pdf' | null;
@@ -257,6 +261,7 @@ export interface LineInput {
   city: string | null;
   payMode: 'personal' | 'company_card' | 'company_paid';
   description: string | null;
+  attendees?: string[];
   amount?: string;
   selfDeclared?: boolean;
   justification: string | null;

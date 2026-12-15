@@ -47,6 +47,11 @@ export class CategoryDto {
   @IsBoolean()
   descriptionRequired?: boolean;
 
+  /** Answer 3303 (8): lines may name who attended (default off). */
+  @IsOptional()
+  @IsBoolean()
+  askAttendees?: boolean;
+
   @IsOptional()
   @IsInt()
   version?: number;

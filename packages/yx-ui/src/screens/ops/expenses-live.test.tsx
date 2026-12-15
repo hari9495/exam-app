@@ -242,6 +242,21 @@ describe('EXP-02 composer', () => {
     await ue.click(screen.getByRole('button', { name: 'Add line' }));
     await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith(null, expect.objectContaining({ categoryCode: 'CAB', description: 'Airport drop for the audit team' })));
   });
+  it('answer 3303 (8): a category that asks shows "Who attended" and sends the names; others have no such field', async () => {
+    const p = claim({ categories: [{ ...CATEGORIES[2]!, askAttendees: true }] });
+    const { unmount } = show(<ClaimComposerScreen live={{ ...p, startAdd: 'bill' }} />);
+    await ue.type(screen.getByRole('textbox', { name: /Amount/ }), '900');
+    await ue.type(screen.getByRole('textbox', { name: /Who attended/ }), 'Asha Rao, Vikram (Acme Foods)');
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith(null, expect.objectContaining({ attendees: ['Asha Rao', 'Vikram (Acme Foods)'] })));
+    unmount();
+    const q = claim({ categories: [CATEGORIES[2]!] });
+    show(<ClaimComposerScreen live={{ ...q, startAdd: 'bill' }} />);
+    expect(screen.queryByRole('textbox', { name: /Who attended/ })).toBeNull();
+    await ue.type(screen.getByRole('textbox', { name: /Amount/ }), '900');
+    await ue.click(screen.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(q.onSaveLine).toHaveBeenCalledWith(null, expect.not.objectContaining({ attendees: expect.anything() })));
+  });
   it('answer 3303 (9): without the category asking, the description stays optional', async () => {
     const p = claim({ categories: [CATEGORIES[2]!] });
     show(<ClaimComposerScreen live={{ ...p, startAdd: 'bill' }} />);

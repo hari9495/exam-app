@@ -168,6 +168,15 @@ describe('Expenses claims (EXP-01 … 03, the designed screens with live data)',
     expect(await screen.findByText('Claim submitted')).toBeInTheDocument();
   });
 
+  it('answer 3303 (8): the claim shows who attended a meal; a line without names shows no such row', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const LINE = { id: 'l1', lineNo: 1, categoryCode: 'meals', spentOn: '2026-10-01', merchant: 'Cafe', city: 'Pune', country: 'IN', tierId: null, payMode: 'personal', description: null, attendees: ['Asha Rao', 'Vikram'], hasReceipt: false, selfDeclared: true, claimed: '900.00', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: null, ocr: null, gst: null, version: 1 };
+    route({ 'GET /expenses/claims/c1': { ...CLAIM, lines: [LINE, { ...LINE, id: 'l2', lineNo: 2, attendees: [] }] }, 'GET /expenses/categories': [] });
+    wrap(<YxClaimPage />);
+    expect(await screen.findByText('Asha Rao, Vikram')).toBeInTheDocument();
+    expect(screen.getAllByText('Who attended')).toHaveLength(1);
+  });
+
   it('answer 3303 (2): the approver sees a line outside the trip dates; a line inside shows no such check', async () => {
     (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
     const LINE = { id: 'l1', lineNo: 1, categoryCode: 'meals', spentOn: '2026-10-01', merchant: 'Cafe', city: 'Pune', country: 'IN', tierId: null, payMode: 'personal', description: null, hasReceipt: false, selfDeclared: true, claimed: '300.00', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: null, ocr: null, gst: null, version: 1 };

@@ -10499,6 +10499,8 @@ model ExpenseCategory {
   active           Boolean  @default(true)
   /// Answer 3303 (9): every bill in this category needs a description.
   descriptionRequired Boolean @default(false) @map("description_required")
+  /// Answer 3303 (8): lines in this category may name who attended (meals, entertainment).
+  askAttendees     Boolean  @default(false) @map("ask_attendees")
   starterKey       String?  @map("starter_key") @db.VarChar(40)
   version          Int      @default(1)
   createdBy        String?  @map("created_by") @db.Uuid
@@ -10651,6 +10653,8 @@ model ExpenseLine {
   spentOn          DateTime  @map("spent_on") @db.Date
   merchant         String?   @db.VarChar(120)
   city             String?   @db.VarChar(60)
+  /// Answer 3303 (8): who attended (names), when the category asks.
+  attendees        String[]  @default([])
   country          String    @default("IN") @db.Char(2)
   tierId           String?   @map("tier_id") @db.Uuid
   payMode          String    @default("personal") @map("pay_mode") @db.VarChar(14)

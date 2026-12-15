@@ -355,6 +355,7 @@ export class ExpenseClaimsService implements OnModuleInit {
       tierId: l.tierId,
       payMode: l.payMode,
       description: l.description,
+      attendees: l.attendees,
       hasReceipt: Boolean(l.receiptFileId),
       // Round 2: what the receipt thumbnail shows (a photo, or a PDF tile); the file itself comes from the receipt route.
       receiptType: l.receiptFileId ? (receiptMime === 'application/pdf' ? 'pdf' : 'image') : null,
@@ -732,6 +733,10 @@ export class ExpenseClaimsService implements OnModuleInit {
         if (dto.amount === undefined) throw new BadRequestException('Enter the amount on the bill.');
         amount = D(dto.amount).toFixed(2);
       }
+      // Answer 3303 (8): names of who attended, only on a category that asks.
+      // Left out, the line keeps its names (a reason saved alone does not drop them).
+      const attendees = dto.attendees === undefined ? (cur?.attendees ?? []) : dto.attendees.map((x) => x.trim()).filter(Boolean);
+      if (dto.attendees !== undefined && attendees.length && !cat.askAttendees) throw new BadRequestException(`${cat.name} does not take attendees.`);
       const gstOn = (await settingFor(tx, c, 'expense.gst.capture', { legalEntityId: claim.legalEntityId })) === 'on';
       const g = gstOn && cat.gstEligible ? (dto.gst ?? {}) : {};
       const ours = (await tx.entityGstRegistration.findMany({ where: { organizationId: org, legalEntityId: claim.legalEntityId }, select: { gstin: true } })).map((x) => x.gstin);
@@ -751,6 +756,7 @@ export class ExpenseClaimsService implements OnModuleInit {
         tierId: tier?.id ?? null,
         payMode: dto.payMode,
         description: dto.description ?? null,
+        attendees,
         selfDeclared: Boolean(dto.selfDeclared) && !cur?.receiptFileId,
         claimed: amount,
         justification: dto.justification ?? null,

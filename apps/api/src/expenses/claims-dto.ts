@@ -231,6 +231,14 @@ export class LineDto {
   @MaxLength(500)
   description?: string | null;
 
+  /** Answer 3303 (8): who attended, when the category asks (names, up to 20). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(80, { each: true })
+  attendees?: string[];
+
   /** Spend lines: what the bill says. Mileage and per diem are worked out and never typed (YX-EXP-03). */
   @IsOptional()
   @Matches(MONEY)

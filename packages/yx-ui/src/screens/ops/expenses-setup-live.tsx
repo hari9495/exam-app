@@ -528,6 +528,7 @@ function CategoryDrawer({ value, onClose, onSave }: { value: CategoryInput; onCl
         <TextField value={c.ledgerCode ?? ''} onChange={(x) => set({ ledgerCode: x })} maxLength={40} />
       </FormField>
       <Checkbox checked={Boolean(c.descriptionRequired)} onChange={(x) => set({ descriptionRequired: x })} label="Ask for a description on every bill" />
+      <Checkbox checked={Boolean(c.askAttendees)} onChange={(x) => set({ askAttendees: x })} label="Ask who attended (meals, entertainment)" />
       <Checkbox checked={c.active} onChange={(x) => set({ active: x })} label="In use" />
     </Drawer>
   );

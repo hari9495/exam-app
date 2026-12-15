@@ -222,4 +222,26 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
       await put(false, saved.version);
     }
   });
+
+  it('answer 3303 (8): names of who attended save on a category that asks; refused on one that does not', async () => {
+    const cats = (await api('adminA', 'get', '/categories').expect(200)).body as ({ id: string; code: string; version: number } & Record<string, unknown>)[];
+    const client = cats.find((x) => x.code === 'client_entertainment')!;
+    const { id, starterKey: _s, shownName: _n, ...rest } = client;
+    const put = (on: boolean, version: number) => api('adminA', 'put', `/categories/${id}`).send({ ...rest, askAttendees: on, version }).expect(200);
+    const saved = (await put(true, client.version)).body as { version: number; askAttendees: boolean };
+    expect(saved.askAttendees).toBe(true);
+    try {
+      const c = (await api('ravi', 'post', '/claims').send({ title: 'Client dinner' }).expect(201)).body as Claim;
+      const withNames = (await api('ravi', 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'client_entertainment', spentOn: d(-2), merchant: 'Grill', amount: '1800.00', payMode: 'personal', selfDeclared: true, attendees: [' Asha Rao ', 'Vikram (Acme Foods)', ''] }).expect(201)).body as Claim & { lines: { id: string; attendees: string[]; version: number }[] };
+      expect(withNames.lines[0].attendees).toEqual(['Asha Rao', 'Vikram (Acme Foods)']);
+      // A save that leaves the names out keeps them.
+      const again = (await api('ravi', 'put', `/claims/${c.id}/lines/${withNames.lines[0].id}`).send({ categoryCode: 'client_entertainment', spentOn: d(-2), merchant: 'Grill', amount: '1800.00', payMode: 'personal', selfDeclared: true, justification: 'Signing dinner', version: withNames.lines[0].version }).expect(200)).body as typeof withNames;
+      expect(again.lines[0].attendees).toEqual(['Asha Rao', 'Vikram (Acme Foods)']);
+      // Meals does not ask: names are refused.
+      const res = await api('ravi', 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'meals', spentOn: d(-2), merchant: 'Cafe', amount: '300.00', payMode: 'personal', selfDeclared: true, attendees: ['Asha Rao'] }).expect(400);
+      expect(res.body.message).toBe('Meals does not take attendees.');
+    } finally {
+      await put(false, saved.version);
+    }
+  });
 });
