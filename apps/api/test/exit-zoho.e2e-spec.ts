@@ -325,6 +325,13 @@ describe('Exit: Zoho follow-ups (3308, 3323 (2))', () => {
     await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send({ ...body, receivedVia: 'fax' }).expect(400);
     // Another company: its own setting is off, so it is refused before any lookup (nothing about company A shows).
     await api('adminB', 'post', '/lifecycle/exits/recorded-resignation').send(body).expect(403);
+    // Isolation: company B turns it on and asks for company A's employee and letter by id: 404, nothing of A's in reply.
+    await api('adminB', 'put', '/org/settings').send({ key: 'exit.resignation.hr_recorded', scopeType: 'tenant', value: 'on' }).expect(200);
+    const fromB = await api('adminB', 'post', '/lifecycle/exits/recorded-resignation').send(body).expect(404);
+    expect(fromB.body.message).toBe('No such employee.');
+    expect(JSON.stringify(fromB.body)).not.toMatch(new RegExp(`${emp.sita}|${doc.id}|Sita`));
+    expect(await inA((tx) => tx.exitCase.count({ where: { employeeId: emp.sita, recordedBy: { not: null } } }))).toBe(0);
+    await api('adminB', 'put', '/org/settings').send({ key: 'exit.resignation.hr_recorded', scopeType: 'tenant', value: 'off' }).expect(200);
     email.send.mockClear();
     const caseId = (await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send(body).expect(201)).body.id as string;
     const k = await inA((tx) => tx.exitCase.findFirstOrThrow({ where: { id: caseId } }));
