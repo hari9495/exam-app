@@ -316,6 +316,8 @@ export interface AdvanceSummary {
 
 export interface TripDetail extends TripSummary {
   decisionNote: string | null;
+  /** Answer 3303 (6): sent with less notice than the company asks for (flagged, never blocked). */
+  lateNotice?: { kind: 'domestic' | 'international'; needed: number; given: number } | null;
   closedAt?: string | null;
   closeReason?: string | null;
   legs: { seq: number; fromCity: string; toCity: string; country: string; departOn: string; mode: TravelMode; stayNights: number }[];

@@ -244,4 +244,32 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
       await put(false, saved.version);
     }
   });
+
+  it('answer 3303 (6): a trip with less notice than asked is flagged (domestic and international apart), never blocked', async () => {
+    const body = (country: string) => ({ purpose: `Visit ${randomUUID().slice(0, 4)}`, fromOn: d(3), toOn: d(5), estimate: '20000', advanceRequested: '0', bookingNeeded: false, legs: [{ fromCity: 'Mumbai', toCity: country === 'IN' ? 'Pune' : 'Dubai', country, departOn: d(3), mode: 'air', stayNights: 2 }] });
+    type T = { id: string; version: number; status: string; lateNotice: { kind: string; needed: number; given: number } | null; route: unknown };
+    // Off by default.
+    const off = (await api('ravi', 'post', '/trips').send(body('IN')).expect(201)).body as T;
+    expect(off.lateNotice).toBeNull();
+    try {
+      await setting('expense.trip.notice_days_domestic', '7').expect(200);
+      const t = (await api('ravi', 'post', '/trips').send(body('IN')).expect(201)).body as T;
+      expect(t.lateNotice).toEqual({ kind: 'domestic', needed: 7, given: 3 });
+      const sent = (await api('ravi', 'post', `/trips/${t.id}/submit`).send({ version: t.version }).expect(200)).body as T & { wfRequestId?: string };
+      expect(sent.status).toBe('submitted');
+      const req = await inA((tx) => tx.trip.findFirstOrThrow({ where: { id: t.id }, select: { wfRequestId: true } }).then((x) => tx.wfRequest.findFirstOrThrow({ where: { id: x.wfRequestId! }, select: { summary: true } })));
+      expect(JSON.stringify(req.summary)).toContain("3 days' notice; the company asks for 7 for domestic trips");
+      // The international number is separate: off, so a trip abroad is not flagged.
+      expect(((await api('ravi', 'post', '/trips').send(body('AE')).expect(201)).body as T).lateNotice).toBeNull();
+      await setting('expense.trip.notice_days_international', '14').expect(200);
+      expect(((await api('ravi', 'post', '/trips').send(body('AE')).expect(201)).body as T).lateNotice).toEqual({ kind: 'international', needed: 14, given: 3 });
+      // Enough notice: nothing.
+      await setting('expense.trip.notice_days_domestic', '3').expect(200);
+      expect(((await api('ravi', 'post', '/trips').send(body('IN')).expect(201)).body as T).lateNotice).toBeNull();
+      await setting('expense.trip.notice_days_domestic', '5').expect(400);
+    } finally {
+      await setting('expense.trip.notice_days_domestic', 'off').expect(200);
+      await setting('expense.trip.notice_days_international', 'off').expect(200);
+    }
+  });
 });

@@ -52,6 +52,14 @@ describe('EXP-04 trips', () => {
     expect(screen.getAllByText('Enter the estimated cost, e.g. 20000.').length).toBeGreaterThan(0);
     expect(p.onRequest).not.toHaveBeenCalled();
   });
+  it('answer 3303 (6): a trip sent late says so to the approver, and Approve is still there; on time it says nothing', () => {
+    const { unmount } = show(<TripScreen live={trip({ trip: { ...TRIP_DETAIL, status: 'submitted', lateNotice: { kind: 'international', needed: 14, given: 5 }, can: { ...TRIP_DETAIL.can, decide: 'task1' } } })} />);
+    expect(screen.getByText("5 days' notice; your company asks for 14 days for international trips. It can still be approved.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    unmount();
+    show(<TripScreen live={trip({ trip: { ...TRIP_DETAIL, lateNotice: null } })} />);
+    expect(screen.queryByText('Late notice')).toBeNull();
+  });
   it('a trip shows its settlement: what is left to return and the claims on it', async () => {
     const p = trip();
     show(<TripScreen live={p} />);

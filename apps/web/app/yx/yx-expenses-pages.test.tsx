@@ -234,6 +234,18 @@ describe('Trips and advances (M05 batch E4)', () => {
     ]);
   });
 
+  it('answer 3303 (6): a trip sent with too little notice shows the late-notice warning; without it there is none', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 't1' });
+    route({ 'GET /expenses/trips/t1': { ...TRIP, lateNotice: { kind: 'domestic', needed: 7, given: 2 } } });
+    const { unmount } = wrap(<YxTripPage />);
+    expect(await screen.findByText("2 days' notice; your company asks for 7 days for domestic trips. It can still be approved.")).toBeInTheDocument();
+    unmount();
+    route({ 'GET /expenses/trips/t1': { ...TRIP, lateNotice: null } });
+    wrap(<YxTripPage />);
+    expect(await screen.findByText('Pune distributor meetings')).toBeInTheDocument();
+    expect(screen.queryByText('Late notice')).toBeNull();
+  });
+
   it('finance records a payment with the advance version', async () => {
     (useParams as jest.Mock).mockReturnValue({ id: 'a1' });
     const posted: unknown[] = [];

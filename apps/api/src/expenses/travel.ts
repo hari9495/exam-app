@@ -66,3 +66,10 @@ export function tripBudget(estimate: Prisma.Decimal.Value, companyPaid: Prisma.D
   const used = company.add(claims);
   return { estimate: D(estimate).toFixed(2), companyPaid: company.toFixed(2), claimed: claims.toFixed(2), used: used.toFixed(2), left: D(estimate).sub(used).toFixed(2) };
 }
+
+/** Answer 3303 (6): a trip sent with less notice than the company asks for ('off': not checked). Flagged, never blocked. */
+export function lateNotice(fromOn: string, sentOn: string, international: boolean, needed: string): { kind: 'domestic' | 'international'; needed: number; given: number } | null {
+  if (needed === 'off') return null;
+  const given = Math.round((Date.parse(`${fromOn}T00:00:00Z`) - Date.parse(`${sentOn}T00:00:00Z`)) / 86_400_000);
+  return given < Number(needed) ? { kind: international ? 'international' : 'domestic', needed: Number(needed), given } : null;
+}

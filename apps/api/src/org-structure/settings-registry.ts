@@ -310,6 +310,10 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'expense.advance.settle_days': { label: 'Expenses: a trip advance is settled within this many days of the trip ending', scopes: ['tenant', 'legal_entity'], dated: false, values: ['7', '15', '30', '45'], default: '15' },
   // Answer 3303 (2): flag a trip claim's line dated outside the trip by more than these days (off: not checked).
   'expense.trip.date_grace_days': { label: 'Expenses: flag trip claim lines dated outside the trip, allowing this many days either side', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '0', '1', '2', '3', '7'], labels: { off: 'Not checked' }, default: 'off' },
+  // Answer 3303 (6): trips sent with less notice are flagged to the approver (off: not checked).
+  'expense.trip.notice_days_domestic': { label: 'Expenses: days of notice asked for a domestic trip (a later trip is flagged, not blocked)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '3', '7', '14', '21', '30'], labels: { off: 'Not checked' }, default: 'off' },
+  // Answer 3303 (6): trips sent with less notice are flagged to the approver (off: not checked).
+  'expense.trip.notice_days_international': { label: 'Expenses: days of notice asked for an international trip (a later trip is flagged, not blocked)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '3', '7', '14', '21', '30'], labels: { off: 'Not checked' }, default: 'off' },
   // Expenses round 2 (founder 3 Nov 2026): a rate the employee typed is flagged for the approver when it is further than
   // this from the company rate (was FX_TOLERANCE_PCT = 3 in code).
   'expense.fx_tolerance_pct': { label: 'Expenses: flag a typed exchange rate this far (%) from the company rate', scopes: ['tenant', 'legal_entity'], dated: false, values: ['1', '2', '3', '5', '10'], default: '3' },

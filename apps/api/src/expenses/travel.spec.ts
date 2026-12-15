@@ -1,4 +1,13 @@
-import { DevFakeTravelPartner, NoTravelPartner, openBalance, settleClaim, travelPartnerFromEnv, tripBudget } from './travel';
+import { DevFakeTravelPartner, NoTravelPartner, lateNotice, openBalance, settleClaim, travelPartnerFromEnv, tripBudget } from './travel';
+
+describe('answer 3303 (6): trip notice', () => {
+  it('flags fewer days than asked; enough days or off is fine', () => {
+    expect(lateNotice('2026-12-20', '2026-12-15', false, '7')).toEqual({ kind: 'domestic', needed: 7, given: 5 });
+    expect(lateNotice('2026-12-20', '2026-12-15', true, '14')).toEqual({ kind: 'international', needed: 14, given: 5 });
+    expect(lateNotice('2026-12-22', '2026-12-15', false, '7')).toBeNull();
+    expect(lateNotice('2026-12-16', '2026-12-15', false, 'off')).toBeNull();
+  });
+});
 
 describe('expenses E4: travel partner seam (XP-4.03)', () => {
   const leg = { fromCity: 'Bengaluru', toCity: 'Mumbai', departOn: '2026-11-02', mode: 'air', stayNights: 0 };

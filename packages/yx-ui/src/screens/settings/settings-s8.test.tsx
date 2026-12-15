@@ -12,7 +12,7 @@ const data = (registry: Record<string, RegistryDef>, company: Record<string, str
 
 describe('S-8: Expenses & travel (4.8) and Performance (6.3)', () => {
   it('the 16 expense and 18 performance choices each sit once on their page, and nowhere else', () => {
-    expect(keysOf('4.8')).toHaveLength(19); // 3303 (2) trip dates; T2-B item 67 added the advances switch and the advance limit; 3305 (6) claims for people without a login; 3303 (1) withdraw after approval
+    expect(keysOf('4.8')).toHaveLength(21); // 3303 (6) trip notice (2); 3303 (2) trip dates; T2-B item 67 added the advances switch and the advance limit; 3305 (6) claims for people without a login; 3303 (1) withdraw after approval
     expect(keysOf('4.8').every((k) => k.startsWith('expense.'))).toBe(true);
     expect(keysOf('6.3')).toHaveLength(22); // batch F item 30: perf.goal.stale_days; T2-C item 72: the company guide (3)
     expect(keysOf('6.3').every((k) => k.startsWith('perf.'))).toBe(true);
