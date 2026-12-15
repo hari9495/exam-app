@@ -244,6 +244,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'speakup.categories.ethics': { label: 'Speak-up: topics of a fraud or ethics concern (one a line)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 600 }, default: 'Fraud or theft\nBribery or corruption\nConflict of interest\nMisuse of data\nOther' },
   // YX-ORG-16: employee codes unique per legal entity (default) or across the company.
   'employee_code.scope': { label: 'Employee codes are unique', scopes: ['tenant'], dated: false, values: ['legal_entity', 'tenant'], default: 'legal_entity' },
+  // Answer 3300 (2): a new code's running number width and, when on, the work location's code after the entity's prefix (E-BLR-0001); each location then runs its own series.
+  'employee_code.number_width': { label: 'New employee codes: running number digits', scopes: ['tenant', 'legal_entity'], dated: false, values: ['3', '4', '5', '6', '7'], default: '4' },
+  'employee_code.location_code': { label: 'New employee codes: add the work location code after the prefix', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
   // YX-ORG-15: whether a new structure master starts shared or entity-only.
   'org.master.default_ownership': { label: 'New masters are', scopes: ['tenant'], dated: false, values: ['shared', 'entity_only'], default: 'shared' },
   // Enterprise E1 (answer 2341): positions are off by default; the switch-on plan turns them on (answer 2642).

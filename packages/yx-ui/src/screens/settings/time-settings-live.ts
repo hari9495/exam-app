@@ -308,6 +308,9 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
     links: [],
     settings: [
       { section: 'Employee records', key: 'employee.personal.required', synonyms: ['required fields'] },
+      // Answer 3300 (2): new codes' running number width and the location code after the entity's prefix (per legal entity).
+      { section: 'Employee codes', key: 'employee_code.number_width', synonyms: ['employee ID', 'employee number', 'code format'] },
+      { section: 'Employee codes', key: 'employee_code.location_code', synonyms: ['employee ID', 'location code', 'code format'] },
       { section: 'Work permits and visas', key: 'work_auth.reminder_days', synonyms: ['visa', 'work permit'] },
     ],
   },

@@ -320,6 +320,8 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   "timesheet.week_hours.max": { "label": "Timesheet: maximum hours a week", "values": ["none", "40", "45", "48", "50", "55", "60", "70"], "default": "none", "labels": { "none": "No maximum" }, "scopes": ["tenant", "legal_entity", "location"] },
   "attendance.shift_allowance.min_hours": { "label": "Shift allowance: counted only after this many hours worked on the shift", "values": ["off", "4", "5", "6", "7", "8"], "default": "off", "labels": { "off": "Any day worked" }, "scopes": ["tenant", "legal_entity", "location", "department"] },
   "attendance.auto_shift": { "label": "Shift picked from the check-in time (that day only)", "values": ["off", "30", "60", "90", "120"], "default": "off", "labels": { "off": "Off", "30": "Within 30 minutes of a shift start", "60": "Within 1 hour of a shift start", "90": "Within 1.5 hours of a shift start", "120": "Within 2 hours of a shift start" }, "scopes": ["tenant", "legal_entity", "location", "department"] },
+  "employee_code.number_width": { "label": "New employee codes: running number digits", "values": ["3", "4", "5", "6", "7"], "default": "4", "scopes": ["tenant", "legal_entity"] },
+  "employee_code.location_code": { "label": "New employee codes: add the work location code after the prefix", "values": ["off", "on"], "default": "off", "scopes": ["tenant", "legal_entity"] },
   "attendance.rollcall_hours": { "label": "Fire roll-call: a check-in with no check-out counts as on site for (hours)", "values": ["8", "12", "16", "24", "36", "48"], "default": "24", "scopes": ["tenant", "location"] },
   "attendance.presence": {
     "label": "Presence-based attendance on work-from-home days",

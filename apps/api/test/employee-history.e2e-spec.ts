@@ -215,6 +215,19 @@ describe('Employee history (P06; P01 §4.4; P02 YX-SEC-06/09/11; R1)', () => {
         .send(join({ givenName: 'Selvi', legalEntityId: ids.tn, joinedOn: joinOld, assignment: { ...join({}).assignment, locationId: ids.hsr, departmentId: ids.prod, managerEmployeeId: ids.divya, costCentres: [{ costCentreId: ids.ccTn, percent: '100' }] } }))
         .expect(201);
       expect(prefixed.body.employeeCode).toBe('KFT-0001');
+      // Answer 3300 (2): for this entity only, 3 digits and the location's code; that location runs its own series.
+      const entitySetting = (key: string, value: string, who: Who = 'adminA') => api(who, 'put', '/org/settings').send({ key, value, scopeType: 'legal_entity', scopeId: ids.tn });
+      await entitySetting('employee_code.number_width', '2').expect(400);
+      await entitySetting('employee_code.number_width', '3').expect(200);
+      await entitySetting('employee_code.location_code', 'on').expect(200);
+      const located = await api('adminA', 'post', '/people/employees')
+        .send(join({ givenName: 'Meena', legalEntityId: ids.tn, joinedOn: joinOld, assignment: { ...join({}).assignment, locationId: ids.hsr, departmentId: ids.prod, managerEmployeeId: ids.divya, costCentres: [{ costCentreId: ids.ccTn, percent: '100' }] } }))
+        .expect(201);
+      expect(located.body.employeeCode).toBe('KFT-HSR-001');
+      // Negative: someone without the settings right is refused.
+      await entitySetting('employee_code.location_code', 'off', 'outsiderA').expect(403);
+      await entitySetting('employee_code.location_code', 'off').expect(200);
+      await entitySetting('employee_code.number_width', '4').expect(200);
       await api('adminA', 'put', `/org/legal-entities/${ids.tn}`).send({ name: 'Kaveri TN', shortName: 'KFPL-TN', employeeCodePrefix: null }).expect(200);
     });
 
