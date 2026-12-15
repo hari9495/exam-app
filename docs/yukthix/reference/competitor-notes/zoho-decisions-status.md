@@ -55,11 +55,12 @@ visual flow builder.
 ## Build queue (answer 3334, 15 Dec 2026): every item, one by one, merged before the next starts
 Builder 1 (platform, kit, letters, reports, engage, hiring):
 1. Rich text editor, kit part (3328-3331), then long-text boxes switched area by area
-2. Custom buttons and web forms (3332)
-3. Letters: reminders and accept-by, SMS code, recall, extend, paper copy, extra signers (3318, 3325, 3327)
-4. Reports: workforce metrics, last year, bands, alerts, findings, exit and hiring insight (3315, 3316, 3317)
-5. Learning and Engage (3310, 3324, 3319)
-6. Help desk bad-rating reopen (3321), interview booking rules (3322), Hiring (3302)
+2. YukthiX Assess: the 4 not-live designed screens (analytics home, Ask analytics, dashboard builder, candidate phone app) (3336)
+3. Custom buttons and web forms (3332)
+4. Letters: reminders and accept-by, SMS code, recall, extend, paper copy, extra signers (3318, 3325, 3327)
+5. Reports: workforce metrics, last year, bands, alerts, findings, exit and hiring insight (3315, 3316, 3317)
+6. Learning and Engage (3310, 3324, 3319)
+7. Help desk bad-rating reopen (3321), interview booking rules (3322), Hiring (3302)
 
 Builder 2 (HR core: leave, time, pay, money, performance, exit):
 1. Leave (3299 a-d), now on feat/yukthix-leave-osh
@@ -69,4 +70,5 @@ Builder 2 (HR core: leave, time, pay, money, performance, exit):
 5. Performance (3306, 3323 part 1)
 6. Exit (3308, 3323 part 2)
 7. Remaining general items (3300)
-Plans and apps locked view (3326) stays parked to the end with the plans work.
+After Builder 1's list: Assess certification features without payment (exam owners and the rest, 3336). Paid booking and the YukthiX proctor service go with the plans and billing work, together with the locked view (3326), at the end.
+Checking after all building: full walks of every area as every role, Assess first (3336).
