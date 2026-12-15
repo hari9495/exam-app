@@ -3,7 +3,7 @@
 Source: the numbered answers in compare-summary.md. Status checked against git on test/yukthix-main.
 Every item is a company setting with a default unless it is a bug fix. "Items" = numbered points inside the answer.
 
-**Summary:** 30 decisions. 3 done, 1 part-built, 26 not started (builders paused for budget).
+**Summary:** 31 decisions. 3 done, 1 part-built, 27 not started (builders paused for budget).
 
 ## Done (merged)
 | No. | What | Area |
@@ -45,6 +45,7 @@ Every item is a company setting with a default unless it is a bug fix. "Items" =
 | 3327 | Up to 2 more signers in order after the person accepts (guarantor, witness, second signatory), off by default per template | 1 | Letters |
 | 3328 | Full text editor in every long text box (about 199 screens checked); editor gains tables, alignment, @mention, emoji, pasted images | 2 | Design kit, all areas |
 | 3329 | Editor also gets font choice (fixed list incl. Indian scripts), merged table cells, files inside text (video dropped, 3330) | 3 | Design kit, all areas |
+| 3332 | Custom buttons that run a workflow; public web forms that create records for HR to review | 2 | Platform |
 | 3326 | Plans: features outside the plan shown locked with an upgrade note (parked plans work) | 1 | Plans |
 
 ## Not taken, on purpose
