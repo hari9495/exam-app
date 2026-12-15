@@ -368,6 +368,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Approval and finance check', key: 'expense.finance_audit', synonyms: ['finance check', 'audit'] },
       { section: 'Approval and finance check', key: 'expense.claim_window_days', synonyms: ['old bills'] },
       { section: 'Approval and finance check', key: 'expense.claim.on_behalf', synonyms: ['no login', 'claim for someone', 'on behalf', 'reimbursement'] },
+      { section: 'Approval and finance check', key: 'expense.claim.withdraw_after_approval', synonyms: ['withdraw', 'recall'] },
       { section: 'Over-limit and payment', key: 'expense.route.default', synonyms: ['reimbursement', 'pay claims'] },
       { section: 'Over-limit and payment', key: 'expense.route.payout_above', synonyms: ['direct payout'] },
       { section: 'Over-limit and payment', key: 'expense.payroll_cutoff_day', synonyms: ['payroll cut-off'] },

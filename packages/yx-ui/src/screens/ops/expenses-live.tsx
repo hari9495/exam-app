@@ -993,7 +993,8 @@ export function LiveClaimComposer({ live }: { live: LiveClaim }) {
   const body = (
     <div className="yx-ops-stack">
       {phone && lead}
-{c.addedBy && <InlineAlert tone="info" title="Added for this person">{c.addedBy} added this claim for {c.person}, who has no login. Their manager approves it.</InlineAlert>}
+      {c.addedBy && <InlineAlert tone="info" title="Added for this person">{c.addedBy} added this claim for {c.person}, who has no login. Their manager approves it.</InlineAlert>}
+      {c.can.withdrawLocked && <InlineAlert tone="info" title="Already approved by one approver">Your company does not let you withdraw a claim after an approver has approved it. Ask your next approver to send it back if something needs changing.</InlineAlert>}
       {c.decisionNote && (c.status === 'sent_back' || c.status === 'rejected') && <InlineAlert tone={c.status === 'rejected' ? 'danger' : 'warning'} title={c.status === 'rejected' ? 'Rejected' : 'Sent back to you'}>{c.decisionNote}</InlineAlert>}
       {blockers.length > 0 && (
         <InlineAlert tone="danger" title="Fix these to submit the claim">
@@ -1202,7 +1203,8 @@ export function LiveClaimReview({ live }: { live: LiveClaim }) {
         }
       />
       {c.can.review && <InlineAlert tone="info" title="Finance audit step">This claim has flagged lines (over limit, missing receipt, duplicates). Clear or confirm each flag before it goes to payment.</InlineAlert>}
-{c.addedBy && <InlineAlert tone="info" title="Added for this person">{c.addedBy} added this claim for {c.person}, who has no login. Their manager approves it.</InlineAlert>}
+      {c.addedBy && <InlineAlert tone="info" title="Added for this person">{c.addedBy} added this claim for {c.person}, who has no login. Their manager approves it.</InlineAlert>}
+      {c.can.withdrawLocked && <InlineAlert tone="info" title="Already approved by one approver">Your company does not let you withdraw a claim after an approver has approved it. Ask your next approver to send it back if something needs changing.</InlineAlert>}
       {c.decisionNote && <InlineAlert tone={c.status === 'rejected' ? 'danger' : 'warning'} title="Approver's note">{c.decisionNote}</InlineAlert>}
       {c.can.review && claimFlags.length > 0 && (
         <Card title="Flags on the whole claim">

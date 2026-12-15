@@ -270,6 +270,11 @@ describe('EXP-02 composer', () => {
     await ue.click(screen.getByRole('button', { name: 'Save reason' }));
     await waitFor(() => expect(p.onSaveLine).toHaveBeenCalledWith('l2', expect.objectContaining({ justification: 'Conference hotel' })));
   });
+  it('answer 3303 (1): once an approver has approved and the company blocks it, there is no withdraw and the reason shows', () => {
+    show(<ClaimComposerScreen live={claim({ claim: { ...SUBMITTED, can: { own: true, edit: false, withdraw: false, withdrawLocked: true, decide: false, changeAmounts: false, review: false } } })} />);
+    expect(screen.queryByRole('button', { name: 'Withdraw to change it' })).toBeNull();
+    expect(screen.getByText(/does not let you withdraw a claim after an approver has approved it/)).toBeInTheDocument();
+  });
   it('submitted: no editing, withdraw is offered, and the approval timeline shows', async () => {
     const p = claim({ claim: { ...SUBMITTED, can: { own: true, edit: false, withdraw: true, decide: false, changeAmounts: false, review: false } } });
     show(<ClaimComposerScreen live={p} />);

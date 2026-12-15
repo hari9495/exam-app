@@ -131,6 +131,13 @@ export class ExpenseClaimsService implements OnModuleInit {
     return { claim, a };
   }
 
+  /** Answer 3303 (1): the company stops withdrawing a claim once any approver has approved it (default: allowed). */
+  private async withdrawLocked(tx: Tx, c: CompanyContext, claim: Claim) {
+    if (claim.status !== 'submitted' || !claim.wfRequestId) return false;
+    if ((await settingFor(tx, c, 'expense.claim.withdraw_after_approval', { legalEntityId: claim.legalEntityId })) !== 'blocked') return false;
+    return (await tx.wfTask.count({ where: { organizationId: c.organizationId, requestId: claim.wfRequestId, status: 'approved' } })) > 0;
+  }
+
   /** Answer 3305 (6): the viewer added this claim for someone else (never true for the person's own claim). */
   private async addedByMe(tx: Tx, c: CompanyContext, v: Viewer, claim: Claim) {
     if (!v.userId || claim.createdBy !== v.userId) return false;
@@ -398,6 +405,7 @@ export class ExpenseClaimsService implements OnModuleInit {
     const addedBy = claim.createdBy && claim.createdBy !== owner?.userId ? ((await tx.user.findFirst({ where: { id: claim.createdBy }, select: { name: true } }))?.name ?? '') : null;
     // E3 (U62): where the money comes from, and when.
     const pay = await tx.expensePayment.findFirst({ where: { organizationId: org, claimId: claim.id }, orderBy: { createdAt: 'desc' }, select: { payMonth: true } });
+    const locked = await this.withdrawLocked(tx, c, claim);
     const route = claim.wfRequestId ? await tx.wfRequest.findFirst({ where: { organizationId: org, id: claim.wfRequestId }, select: { status: true, currentStep: true, steps: true } }) : null;
     return {
       ...this.summary(claim, person),
@@ -415,7 +423,8 @@ export class ExpenseClaimsService implements OnModuleInit {
       can: {
         own: a.own,
         edit: a.own && (claim.status === 'draft' || claim.status === 'sent_back'),
-        withdraw: a.own && claim.status === 'submitted',
+        withdraw: a.own && claim.status === 'submitted' && !locked,
+        withdrawLocked: a.own && locked,
         decide: Boolean(a.openTaskId),
         changeAmounts: Boolean(a.openTaskId) && claim.status === 'submitted',
         review: a.finance && claim.status === 'submitted',
@@ -1113,6 +1122,7 @@ export class ExpenseClaimsService implements OnModuleInit {
     await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const { claim, a } = await this.claimOr404(tx, c, v, id);
       if (!a.own || claim.status !== 'submitted' || !claim.wfRequestId) throw new ConflictException('Only a claim waiting for approval can be withdrawn, by the person claiming.');
+      if (await this.withdrawLocked(tx, c, claim)) throw new ConflictException('An approver has already approved this claim, so your company does not let you withdraw it now. Ask your next approver to send it back if something needs changing.');
       await this.engine.withdraw(tx, c, claim.wfRequestId, v.userId, 'Withdrawn by the employee to change it');
       // Back to a draft the employee can change and submit again (P03 Q7: the chain starts again).
       await tx.expenseClaim.update({ where: { id }, data: { status: 'draft', wfRequestId: null, version: { increment: 1 } } });

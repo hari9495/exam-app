@@ -240,7 +240,8 @@ export interface ClaimDetail extends ClaimSummary {
   route: { status: string; currentStep: number; steps: { name: string; state: string; approvers?: string[]; decidedAt?: string | null }[] } | null;
   /** E3: how and when an approved claim is paid. */
   payment?: { route: 'payroll' | 'payout'; month: string | null; paidOn: string | null } | null;
-  can: { own?: boolean; edit: boolean; withdraw: boolean; decide: boolean; changeAmounts: boolean; review: boolean };
+  /** Answer 3303 (1): withdrawLocked: an approver has approved and the company stops withdrawing after that. */
+  can: { own?: boolean; edit: boolean; withdraw: boolean; withdrawLocked?: boolean; decide: boolean; changeAmounts: boolean; review: boolean };
 }
 
 /** What a line save sends (the API works out mileage and per diem). */

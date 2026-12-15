@@ -97,6 +97,21 @@ describe('Expenses claims (EXP-01 … 03, the designed screens with live data)',
     await waitFor(() => expect(sent).toEqual([{ version: 1 }]));
   });
 
+  it('answer 3303 (1): a sent claim withdraws while the company allows it; once blocked after an approval, the reason shows instead', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const posted: string[] = [];
+    const SENT = { ...CLAIM, status: 'submitted', can: { ...CLAIM.can, edit: false, withdraw: true } };
+    route({ 'GET /expenses/claims/c1': SENT, 'GET /expenses/categories': [], 'POST /expenses/claims/c1/withdraw': (p: string) => (posted.push(p), { ...CLAIM }) });
+    const { unmount } = wrap(<YxClaimPage />);
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Withdraw to change it' }))[0]);
+    await waitFor(() => expect(posted).toEqual(['/expenses/claims/c1/withdraw']));
+    unmount();
+    route({ 'GET /expenses/claims/c1': { ...SENT, can: { ...SENT.can, withdraw: false, withdrawLocked: true } }, 'GET /expenses/categories': [] });
+    wrap(<YxClaimPage />);
+    expect(await screen.findByText(/does not let you withdraw a claim after an approver has approved it/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Withdraw to change it' })).toBeNull();
+  });
+
   it('my draft claim offers my saved expenses when adding a line; the ticked ones go to the claim (answer 2251)', async () => {
     (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
     (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('add=bill'));

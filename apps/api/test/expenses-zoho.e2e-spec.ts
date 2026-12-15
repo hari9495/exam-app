@@ -1,0 +1,156 @@
+import { Test } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import request from 'supertest';
+import * as argon2 from 'argon2';
+import cookieParser from 'cookie-parser';
+import { randomUUID } from 'crypto';
+import type Redis from 'ioredis';
+import { BlobStorageService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
+import { AppModule } from '../src/app.module';
+import { EmailService } from '../src/email/email.service';
+import { LOGIN_PROTECTION_REDIS } from '../src/auth/login-protection.service';
+import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
+
+// Expenses from the Zoho Expense hands-on (answers 3303 and 3313) end to end against the real database (forced RLS,
+// the app role). Every item is off by default behind a company setting; each test turns its setting on and back off.
+process.env.EXPENSE_OCR_ADAPTER = 'dev-fake';
+process.env.SD_SCANNER = 'dev-fake';
+
+describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let tenantPrisma: TenantPrismaService;
+  const PASSWORD = 'Corr3ct-Horse-Battery';
+  const run = randomUUID().slice(0, 8);
+  const SUPER: TenantContext = { organizationId: null, isSuperAdmin: true };
+  const server = () => app.getHttpServer();
+  let planId: string;
+  const org = { A: { id: '', slug: '' }, B: { id: '', slug: '' } };
+  type Who = 'adminA' | 'adminB' | 'head' | 'mgr' | 'ravi' | 'sita' | 'fin';
+  const users = {} as Record<Who, string>;
+  const token = {} as Record<Who, string>;
+  const emp = {} as Record<string, string>;
+  const ids: Record<string, string> = {};
+  const api = (who: Who, method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: string) => request(server())[method](`/api/v1/expenses${path}`).set('Authorization', `Bearer ${token[who]}`);
+  const decide = (who: Who, taskId: string) => request(server()).post(`/api/v1/workflow/approvals/tasks/${taskId}/decide`).set('Authorization', `Bearer ${token[who]}`).send({ decision: 'approve' });
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const d = (n: number) => new Date(new Date(`${today}T00:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+  const lastMonth = (() => {
+    const [y, m] = today.slice(0, 7).split('-').map(Number);
+    return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+  })();
+  const inA = <T>(fn: (tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0]) => Promise<T>) => tenantPrisma.forTenant({ organizationId: org.A.id, isSuperAdmin: false }, fn);
+  const png = () => Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'), Buffer.from(randomUUID())]);
+  type Line = { id: string; version: number; hasReceipt: boolean; receiptType: 'image' | 'pdf' | null };
+  type Claim = { id: string; version: number; status: string; lines: Line[]; flags: { kind: string }[] };
+  type TeamRow = { id: string; person: string; status: string; overLimit: number; canOpen: boolean; claimedTotal: string };
+  const clean = async () => {
+    for (let i = 0; i < 60 && (await inA((tx) => tx.file.count({ where: { organizationId: org.A.id, scanStatus: 'pending' } }))); i++) await new Promise((r) => setTimeout(r, 150));
+  };
+  const bill = async (who: Who, claimId: string, name: string, body: Record<string, unknown>) => {
+    const c = (await api(who, 'post', `/claims/${claimId}/receipts`).attach('file', png(), { filename: name, contentType: 'image/png' }).expect(201)).body as Claim;
+    const l = c.lines[c.lines.length - 1];
+    return (await api(who, 'put', `/claims/${claimId}/lines/${l.id}`).send({ payMode: 'personal', ...body, version: l.version }).expect(200)).body as Claim;
+  };
+  const setting = (key: string, value: string) => request(server()).put('/api/v1/org/settings').set('Authorization', `Bearer ${token.adminA}`).send({ key, scopeType: 'tenant', value });
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(EmailService)
+      .useValue({ send: jest.fn(async () => ({ success: true })) })
+      .overrideProvider(BlobStorageService)
+      .useValue(createFakeBlobStorage())
+      .compile();
+    app = moduleRef.createNestApplication();
+    app.use(cookieParser());
+    app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    await app.init();
+    prisma = moduleRef.get(PrismaService);
+    tenantPrisma = moduleRef.get(TenantPrismaService);
+    const redis = moduleRef.get<Redis>(LOGIN_PROTECTION_REDIS);
+    const ipKeys = await redis.keys('auth:otp:ip:*');
+    if (ipKeys.length) await redis.del(...ipKeys);
+
+    planId = (await prisma.plan.create({ data: { name: `expzh-plan-${run}`, candidateLimit: 1, aiCreditLimit: 1, proctoringMinutesLimit: 1 } })).id;
+    for (const k of ['A', 'B'] as const) {
+      const created = await prisma.organization.create({ data: { name: `ExpZh Org ${k}`, slug: `expzh-${k.toLowerCase()}-${run}`, planId } });
+      org[k] = { id: created.id, slug: created.slug };
+    }
+    const passwordHash = await argon2.hash(PASSWORD);
+    const roster: [Who, 'A' | 'B', string, string[] | null][] = [
+      ['adminA', 'A', 'org_admin', null],
+      ['adminB', 'B', 'org_admin', null],
+      ['head', 'A', 'panel', []],
+      ['mgr', 'A', 'panel', []],
+      ['ravi', 'A', 'panel', []],
+      ['sita', 'A', 'panel', []],
+      ['fin', 'A', 'panel', ['expense.payout.manage', 'expense.finance.review']],
+    ];
+    for (const [who, k, role, keys] of roster) {
+      const o = org[k].id;
+      const at = <T>(fn: (tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0]) => Promise<T>) => tenantPrisma.forTenant({ organizationId: o, isSuperAdmin: false }, fn);
+      const permissionProfileId = keys ? (await at((tx) => tx.permissionProfile.create({ data: { organizationId: o, name: `${who}-${run}`, permissionsJson: JSON.stringify(keys) } }))).id : null;
+      users[who] = (await at((tx) => tx.user.create({ data: { organizationId: o, email: `${who}@expzh-${run}.test`, name: `${who} ${run}`, passwordHash, role, permissionProfileId } }))).id;
+      token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org[k].slug, email: `${who}@expzh-${run}.test`, password: PASSWORD }).expect(200)).body.accessToken;
+    }
+    await inA(async (tx) => {
+      const x = { organizationId: org.A.id };
+      ids.entity = (await tx.legalEntity.create({ data: { ...x, name: 'Sea Foods Pvt Ltd', shortName: `SF${run.slice(0, 4).toUpperCase()}`, isDefault: true } })).id;
+      ids.mum = (await tx.location.create({ data: { ...x, legalEntityId: ids.entity, name: 'Mumbai', code: 'MUM', address: {}, country: 'IN', state: 'IN-MH', timezone: 'Asia/Kolkata' } })).id;
+      const deptId = randomUUID();
+      ids.dept = (await tx.department.create({ data: { ...x, id: deptId, name: 'Sales', code: 'SAL', path: `/${deptId}/` } })).id;
+      ids.desig = (await tx.designation.create({ data: { ...x, name: 'Executive', code: 'EX' } })).id;
+      ids.perm = (await tx.employmentType.create({ data: { ...x, name: 'Permanent', code: 'PERM', category: 'permanent' } })).id;
+    });
+    const hire = async (who: Who, given: string, code: string, manager: string | null) =>
+      (await request(server()).post('/api/v1/people/employees').set('Authorization', `Bearer ${token.adminA}`).send({ legalEntityId: ids.entity, status: 'confirmed', reason: 'Joined', givenName: given, familyName: run, employeeCode: code, joinedOn: '2026-04-06', userId: users[who], workEmail: `${who}@expzh-${run}.test`, assignment: { locationId: ids.mum, departmentId: ids.dept, designationId: ids.desig, employmentTypeId: ids.perm, managerEmployeeId: manager } }).expect(201)).body.id as string;
+    emp.head = await hire('head', 'Arun', 'SF-001', null);
+    emp.mgr = await hire('mgr', 'Divya', 'SF-002', emp.head);
+    emp.ravi = await hire('ravi', 'Neha', 'SF-003', emp.mgr);
+    emp.sita = await hire('sita', 'Sita', 'SF-004', emp.mgr);
+    emp.fin = await hire('fin', 'Meena', 'SF-006', emp.head);
+    await api('adminA', 'post', '/setup/from-starter').expect(201);
+    await api('adminA', 'post', '/fx-rates').send({ rows: [{ base: 'AED', quote: 'INR', rateDate: d(-6), rate: '22.75' }] }).expect(201);
+    expect((await setting('expense.finance_audit', 'all')).status).toBe(200);
+  }, 180_000);
+
+  afterAll(async () => {
+    await tenantPrisma.forTenant(SUPER, async (tx) => {
+      for (const k of ['A', 'B'] as const) await tx.organization.delete({ where: { id: org[k].id } }).catch(() => undefined);
+    });
+    await prisma.plan.delete({ where: { id: planId } }).catch(() => undefined);
+    await app.close();
+  });
+
+  /** A draft claim with one self-declared meal (no receipt needed under 500). */
+  const meal = async (who: Who, title: string, body: Record<string, unknown> = {}) => {
+    const c = (await api(who, 'post', '/claims').send({ title: `${title} ${randomUUID().slice(0, 4)}`, ...body }).expect(201)).body as Claim;
+    return (await api(who, 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'meals', spentOn: d(-2), merchant: 'Cafe', amount: '300.00', payMode: 'personal', selfDeclared: true }).expect(201)).body as Claim;
+  };
+  const send = async (who: Who, c: Claim) => (await api(who, 'post', `/claims/${c.id}/submit`).send({ version: c.version }).expect(200)).body as Claim;
+
+  it('answer 3303 (1): withdraw after the first approval: allowed by default; blocked once the company says so', async () => {
+    const twoSteps = async () => {
+      const c = await send('ravi', await meal('ravi', 'Lunch'));
+      await api('mgr', 'post', `/claims/${c.id}/decide`).send({ decision: 'approve' }).expect(200);
+      return (await api('ravi', 'get', `/claims/${c.id}`).expect(200)).body as Claim & { can: { withdraw: boolean; withdrawLocked: boolean } };
+    };
+    // Default (allowed): still with finance after the manager's approval, the employee withdraws it.
+    const a = await twoSteps();
+    expect(a).toMatchObject({ status: 'submitted', can: { withdraw: true, withdrawLocked: false } });
+    expect((await api('ravi', 'post', `/claims/${a.id}/withdraw`).expect(200)).body.status).toBe('draft');
+    // Blocked: refused (409) with the reason, and the view says so; before any approval it still withdraws.
+    expect((await setting('expense.claim.withdraw_after_approval', 'blocked')).status).toBe(200);
+    try {
+      const b = await twoSteps();
+      expect(b.can).toMatchObject({ withdraw: false, withdrawLocked: true });
+      expect((await api('ravi', 'post', `/claims/${b.id}/withdraw`).expect(409)).body.message).toMatch(/already approved this claim/);
+      const fresh = await send('ravi', await meal('ravi', 'Lunch'));
+      expect((await api('ravi', 'post', `/claims/${fresh.id}/withdraw`).expect(200)).body.status).toBe('draft');
+      await setting('expense.claim.withdraw_after_approval', 'sometimes').expect(400);
+    } finally {
+      await setting('expense.claim.withdraw_after_approval', 'allowed').expect(200);
+    }
+  });
+});
