@@ -178,4 +178,17 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
     const c2 = (await api('adminA', 'post', '/cycles').send(cycleBody({ name: `Probation skip ${run}`, population: all, eligibilityRules: { cutoffMonths: 3, rateLeavers: false, notice: 'include', probation: 'skip' } })).expect(201)).body;
     expect((await api('adminA', 'post', `/cycles/${c2.id}/preflight`).expect(200)).body).toMatchObject({ notice: 0, probation: 1 });
   });
+
+  it('3306 (3): feedback takes one of the company categories; default praise and suggestion', async () => {
+    const give = (kind: string) => api('ravi', 'post', '/feedback').send({ toEmployeeId: emp.priya, kind, text: 'You ran the quarter review on time.', visibility: 'recipient_only' });
+    expect((await api('ravi', 'get', '/feedback?view=given').expect(200)).body.kinds).toEqual(['Praise', 'Suggestion']);
+    await give('praise').expect(201);
+    // Negative: a category the company does not have.
+    expect((await give('Customer focus').expect(400)).body.message).toMatch(/Praise, Suggestion/);
+    await setting('perf.feedback.kinds', 'Praise, Suggestion, Customer focus');
+    const x = (await give('Customer focus').expect(201)).body;
+    expect(x.kind).toBe('customer focus');
+    expect((await api('priya', 'get', '/feedback?view=received').expect(200)).body.kinds).toEqual(['Praise', 'Suggestion', 'Customer focus']);
+    await give('a'.repeat(41)).expect(400);
+  });
 });

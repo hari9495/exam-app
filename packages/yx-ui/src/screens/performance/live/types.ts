@@ -178,7 +178,7 @@ export interface FeedbackItem {
   fromEmployeeId: string;
   to: string;
   toEmployeeId: string;
-  kind: 'praise' | 'suggestion';
+  kind: string;
   /** Null when HR sealed it: the people see that HR removed it. */
   text: string | null;
   visibility: 'private' | 'recipient_only' | 'with_hr';
@@ -203,7 +203,7 @@ export interface FeedbackRequest {
 
 export interface FeedbackInput {
   toEmployeeId: string;
-  kind: 'praise' | 'suggestion';
+  kind: string;
   text: string;
   visibility: 'private' | 'recipient_only' | 'with_hr';
   requestId?: string;

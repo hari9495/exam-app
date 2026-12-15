@@ -117,7 +117,8 @@ export interface RecordPerformance {
 export interface SharedFeedback {
   id: string;
   from: string;
-  kind: 'Praise' | 'Suggestion';
+  /** 3306 (3): one of the company's feedback categories. */
+  kind: string;
   text: string;
   at: Date;
   goal?: string | null;

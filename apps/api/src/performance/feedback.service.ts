@@ -139,11 +139,20 @@ export class PerformanceFeedbackService {
     };
   }
 
+  /** 3306 (3): the company's feedback categories, as people see them (default Praise and Suggestion). */
+  private async kinds(tx: Tx, c: CompanyContext) {
+    const list = [...new Set((await settingFor(tx, c, 'perf.feedback.kinds', { legalEntityId: '' })).split(',').map((k) => k.trim()).filter((k) => k.length >= 2 && k.length <= 40))];
+    return list.length ? list : ['Praise', 'Suggestion'];
+  }
+
   async give(ctx: TenantContext, user: ScopeUser, dto: FeedbackDto) {
     const v = await this.viewer(user);
     const out = await this.run(ctx, async (tx, c) => {
       const org = c.organizationId;
       const me = await this.mustBeEmployee(tx, org, v);
+      const kinds = await this.kinds(tx, c);
+      const kind = dto.kind.toLowerCase();
+      if (!kinds.some((k) => k.toLowerCase() === kind)) throw new BadRequestException(`Choose one of the company's feedback types: ${kinds.join(', ')}.`);
       if (dto.toEmployeeId === me) throw new BadRequestException('Feedback goes to a colleague, not yourself.');
       if (!(await tx.employee.findFirst({ where: { organizationId: org, id: dto.toEmployeeId }, select: { id: true } }))) throw new BadRequestException('Choose a colleague of this company.');
       if (dto.goalId && !(await this.seesGoalsOf(tx, c, v, me, dto.toEmployeeId))) throw new BadRequestException('You can link only goals you can see.');
@@ -153,8 +162,8 @@ export class PerformanceFeedbackService {
         if (!n.count) throw new BadRequestException('That request is not open for you.');
       }
       const visibility = dto.visibility ?? (await settingFor(tx, c, 'perf.feedback.default_visibility', { legalEntityId: '' }));
-      const x = await tx.feedbackItem.create({ data: { organizationId: org, fromEmployeeId: me, toEmployeeId: dto.toEmployeeId, kind: dto.kind, text: dto.text, visibility, goalId: dto.goalId ?? null, requestId: dto.requestId ?? null } });
-      await audit(tx, c, 'perf.feedback.given', 'feedback_item', x.id, { to: dto.toEmployeeId, kind: dto.kind, visibility });
+      const x = await tx.feedbackItem.create({ data: { organizationId: org, fromEmployeeId: me, toEmployeeId: dto.toEmployeeId, kind, text: dto.text, visibility, goalId: dto.goalId ?? null, requestId: dto.requestId ?? null } });
+      await audit(tx, c, 'perf.feedback.given', 'feedback_item', x.id, { to: dto.toEmployeeId, kind, visibility });
       const people = await this.names(tx, org, [me, dto.toEmployeeId]);
       return { view: this.itemView(x, people, me, false), to: await this.userOf(tx, org, dto.toEmployeeId) };
     });
@@ -204,7 +213,7 @@ export class PerformanceFeedbackService {
       // PRF-08: a linked goal shows by its title; whoever reads the item already sees that person's goals or wrote it.
       const goals = new Map((await tx.goal.findMany({ where: { organizationId: org, id: { in: rows.map((x) => x.goalId).filter((g): g is string => Boolean(g)) } }, select: { id: true, title: true } })).map((g) => [g.id, g.title]));
       const defaultVisibility = await settingFor(tx, c, 'perf.feedback.default_visibility', { legalEntityId: '' });
-      return { items: rows.filter((x) => !x.sealedAt || view !== 'team').map((x) => ({ ...this.itemView(x, people, me, sealer && view === 'employee'), goal: x.goalId ? (goals.get(x.goalId) ?? null) : null })), defaultVisibility };
+      return { items: rows.filter((x) => !x.sealedAt || view !== 'team').map((x) => ({ ...this.itemView(x, people, me, sealer && view === 'employee'), goal: x.goalId ? (goals.get(x.goalId) ?? null) : null })), defaultVisibility, kinds: await this.kinds(tx, c) };
     });
   }
 

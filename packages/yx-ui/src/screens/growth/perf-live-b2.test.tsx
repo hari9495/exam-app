@@ -113,6 +113,19 @@ describe('PRF-08 Quick feedback, live', () => {
     await waitFor(() => expect(live.onGive).toHaveBeenCalledWith(expect.objectContaining({ toEmployeeId: 't2', requestId: 'q1', visibility: 'recipient_only', kind: 'praise' })));
   });
 
+  it('3306 (3): the company categories are offered and sent; one outside the list is not offered', async () => {
+    const live = feedback({ kinds: ['Praise', 'Customer focus', 'Safety'] });
+    render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[]} given={[]} requests={[{ ...REQUESTS[0]!, aboutId: 't2', question: 'How was the audit?' }]} defaultTab="requests" live={live} />);
+    fireEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Give feedback' }));
+    const drawer = screen.getByRole('dialog');
+    const type = within(drawer).getByRole('radiogroup', { name: 'Type' });
+    expect(within(type).queryByRole('radio', { name: 'Suggestion' })).toBeNull();
+    fireEvent.click(within(type).getByRole('radio', { name: 'Customer focus' }));
+    fireEvent.change(within(drawer).getByRole('textbox', { name: /Feedback/ }), { target: { value: 'You called the client back the same hour.' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Send feedback' }));
+    await waitFor(() => expect(live.onGive).toHaveBeenCalledWith(expect.objectContaining({ kind: 'customer focus' })));
+  });
+
   it('sealed feedback shows as removed by HR; a manager sees the My team tab only with team data', () => {
     render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[{ ...RECEIVED[0]!, text: null, sealed: true }]} given={[]} live={feedback({ team: [] })} />);
     expect(screen.getByText('Removed by HR')).toBeInTheDocument();

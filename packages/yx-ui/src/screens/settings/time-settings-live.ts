@@ -412,6 +412,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: '360° and calibration', key: 'perf.anonymity.min_responses', synonyms: ['360 anonymity'] },
       { section: '360° and calibration', key: 'perf.report.min_cell', synonyms: ['distribution'] },
       { section: '360° and calibration', key: 'perf.feedback.default_visibility', synonyms: ['feedback'] },
+      { section: '360° and calibration', key: 'perf.feedback.kinds', synonyms: ['feedback type', 'feedback category'], list: { columns: ['Category'], addLabel: 'Add category', helper: 'People choose one when they give feedback. Praise counts towards the manager coach; renaming a category leaves earlier feedback as it was.' } },
       // Batch T2-C item 72 (answer 2845): the company bell-curve guide, off by default; the drawn Rating / Guide share table.
       { section: '360° and calibration', key: 'perf.calibration.default_guide', synonyms: ['bell curve', 'normalisation'] },
       { section: '360° and calibration', key: 'perf.calibration.guide_shares', synonyms: ['bell curve', 'calibration guide'], list: { columns: ['Rating', 'Guide share'], addLabel: 'Add rating', helper: 'A guide only: it fills a new calibration session, which can change it, and never blocks sign-off. Use the rating names of your scale.' } },

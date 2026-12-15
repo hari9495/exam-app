@@ -16,6 +16,7 @@ import { useToast } from '../../components/notify';
 import { FormField, useTooEarly } from '../../components/field';
 import { DatePicker } from '../../components/date';
 import { Segment } from '../../components/segment';
+import { feedbackKindLabel } from './perf-live-data';
 import { dayKey } from '../../lib/dates';
 import { useNarrow } from '../../components/stepper';
 import { useAct } from './perf-live';
@@ -43,7 +44,8 @@ export interface FeedbackItem {
   id: string;
   from: string;
   to: string;
-  kind: 'Praise' | 'Suggestion';
+  /** 3306 (3): one of the company's categories, as shown (Praise and Suggestion by default). */
+  kind: string;
   /** Null when HR removed it (a concern): the people see that HR removed it. */
   text: string | null;
   at: Date;
@@ -86,7 +88,9 @@ export interface LiveQuickFeedback {
   askAbout: { value: string; label: string }[];
   /** Where a concern is reported confidentially. */
   concernHref: string;
-  onGive: (input: { toEmployeeId: string; kind: 'praise' | 'suggestion'; text: string; visibility: keyof typeof VISIBILITY; goalId: string | null; requestId?: string }) => Promise<unknown>;
+  /** 3306 (3): the company's feedback categories (default Praise and Suggestion). */
+  kinds?: string[];
+  onGive: (input: { toEmployeeId: string; kind: string; text: string; visibility: keyof typeof VISIBILITY; goalId: string | null; requestId?: string }) => Promise<unknown>;
   onWithdraw: (id: string) => Promise<unknown>;
   onAsk: (input: { aboutEmployeeId: string; askedEmployeeIds: string[]; question: string; dueOn: string | null }) => Promise<unknown>;
   onDecline: (id: string) => Promise<unknown>;
@@ -285,7 +289,8 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
   const device: Device = deviceProp ?? (live && narrow ? 'phone' : 'desktop');
   const [open, setOpen] = useState(!!composerOpen);
   const [to, setTo] = useState<string | null>(composerOpen && !live ? (people[1]?.id ?? null) : null);
-  const [kind, setKind] = useState<'Praise' | 'Suggestion'>('Praise');
+  const kinds = live?.kinds?.length ? live.kinds : ['Praise', 'Suggestion'];
+  const [kind, setKind] = useState<string>(kinds[0]!);
   const [text, setText] = useState(composerOpen && !live ? 'Thanks for staying back to re-run the seal-strength tests on line 3. We shipped on time because of it.' : '');
   const [goal, setGoal] = useState<string | null>(null);
   const [vis, setVis] = useState<FeedbackVisibility>(live?.defaultVisibility ?? 'Them and their manager');
@@ -319,7 +324,7 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
     setTo(null);
     setText('');
     setGoal(null);
-    setKind('Praise');
+    setKind(kinds[0]!);
     setVis(live?.defaultVisibility ?? 'Them and their manager');
     live?.onRecipient(null);
   };
@@ -335,7 +340,7 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
     }
     setError(null);
     if (!live) return close();
-    const done = await act('give', () => live.onGive({ toEmployeeId: target, kind: kind === 'Praise' ? 'praise' : 'suggestion', text: text.trim(), visibility: visibilityKey(vis), goalId: goal, ...(answering ? { requestId: answering.id } : {}) }), `Feedback sent to ${person?.name ?? 'your colleague'}`);
+    const done = await act('give', () => live.onGive({ toEmployeeId: target, kind: kind.toLowerCase(), text: text.trim(), visibility: visibilityKey(vis), goalId: goal, ...(answering ? { requestId: answering.id } : {}) }), `Feedback sent to ${person?.name ?? 'your colleague'}`);
     if (done) {
       close();
       reset();
@@ -360,7 +365,11 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
         </FormField>
       )}
       <FormField label="Type">
-        <Segment label="Type" value={kind} onChange={setKind} options={[{ value: 'Praise' as const, label: 'Praise' }, { value: 'Suggestion' as const, label: 'Suggestion' }]} />
+        {kinds.length <= 3 ? (
+          <Segment label="Type" value={kind} onChange={setKind} options={kinds.map((k) => ({ value: k, label: k }))} />
+        ) : (
+          <Select aria-label="Type" value={kind} onChange={(k) => k && setKind(k)} options={kinds.map((k) => ({ value: k, label: k }))} />
+        )}
       </FormField>
       <FormField label="Feedback" required id="fb-text" helper="Say what they did and what it led to." error={error && (to || answering) ? error : null}>
         <TextArea value={text} onChange={setText} rows={4} maxLength={2000} />

@@ -7,6 +7,7 @@ import { AboutMeDialog, AskDocumentDialog, ChangeActionDrawer, ClearAboutMeDialo
 import { CancelDialog, ChangeDialog, PersonalDialog, type ProfileRequest, type ProfileView, type RevealField } from '@yukthix/ui/access';
 import { draftForm, type AsOfView, type HistoryView, type PersonOption } from '@yukthix/ui/history';
 import type { AssetRow, QueueDocument } from '@yukthix/ui/lifecycle';
+import { feedbackKindLabel } from '@yukthix/ui/performance';
 import { todayIst, useOrg, useYxPermissions, type Reference } from '../../../../lib/yx-org';
 import { useChangeOptions, useMove, usePeople, usePeopleRead, usePeopleWrite, useRaiseChange } from '../../../../lib/yx-people';
 import { liveSplit, type PaySplitView } from '../../../../lib/yx-pay-split';
@@ -327,7 +328,7 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
     activity: activity.data ? activity.data.entries.map((e) => ({ id: e.id, kind: e.kind, actor: e.actor ? { name: e.actor } : null, at: new Date(e.at), text: e.text })) : null,
     performance:
       perfAllowed && (goals.data || reviews.data) && personId
-        ? { ...performanceData(periods.data ?? [], periodId, goals.data?.goals ?? [], reviews.data ?? [], meetings.data?.meetings ?? [], personId, name, today), feedback: feedbackCounts.data ? `${feedbackCounts.data.received} received · ${feedbackCounts.data.given} given` : null, onOpenGoals: () => router.push('/yx/performance/goals'), sharedFeedback: shared.data?.items.map((f) => ({ id: f.id, from: f.from, kind: f.kind === 'praise' ? ('Praise' as const) : ('Suggestion' as const), text: f.text, goal: f.goal, at: new Date(f.at) })) }
+        ? { ...performanceData(periods.data ?? [], periodId, goals.data?.goals ?? [], reviews.data ?? [], meetings.data?.meetings ?? [], personId, name, today), feedback: feedbackCounts.data ? `${feedbackCounts.data.received} received · ${feedbackCounts.data.given} given` : null, onOpenGoals: () => router.push('/yx/performance/goals'), sharedFeedback: shared.data?.items.map((f) => ({ id: f.id, from: f.from, kind: feedbackKindLabel(f.kind), text: f.text, goal: f.goal, at: new Date(f.at) })) }
         : null,
     workAuth: workAuth.data
       ? {

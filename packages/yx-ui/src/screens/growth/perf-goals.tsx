@@ -57,7 +57,7 @@ export interface PerformanceHomeProps {
   actions: ActionItem[];
   goals: Goal[];
   stages?: StageItem[];
-  feedback?: { id: string; from: string; text: string; at: Date; kind: 'Praise' | 'Suggestion' }[];
+  feedback?: { id: string; from: string; text: string; at: Date; kind: string }[];
   nextOneOnOne?: { with: string; at: Date; agenda: number };
   /** Links to my earlier reviews under My review. */
   earlierReviews?: { id: string; cycle: string }[];

@@ -11564,7 +11564,7 @@ model FeedbackItem {
   organizationId String    @map("organization_id") @db.Uuid
   fromEmployeeId String    @map("from_employee_id") @db.Uuid
   toEmployeeId   String    @map("to_employee_id") @db.Uuid
-  kind           String    @db.VarChar(10)
+  kind           String    @db.VarChar(40)
   text           String    @db.VarChar(2000)
   visibility     String    @default("private") @db.VarChar(14)
   goalId         String?   @map("goal_id") @db.Uuid

@@ -366,6 +366,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'perf.pay_equity.flag_pct': { label: 'Performance: flag pay below the grade-and-role median by more than (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['5', '10', '15'], default: '10' },
   // PRF-08 / PRF-11 / PRF-12 (performance designs, builder 2): the choice each form starts with.
   'perf.feedback.default_visibility': { label: 'Performance: new feedback is shown to', scopes: ['tenant'], dated: false, values: ['private', 'recipient_only', 'with_hr'], default: 'private' },
+  // 3306 (3): company feedback categories
+  'perf.feedback.kinds': { label: 'Performance: feedback categories (comma list)', scopes: ['tenant'], dated: false, values: [], default: 'Praise,Suggestion', text: { maxLength: 400 } },
   'perf.one_on_one.cadence_days': { label: 'Performance: a new 1:1 repeats every (days)', scopes: ['tenant'], dated: false, values: ['7', '14', '30'], default: '14' },
   // PRF-10 market data (founder answer 12): a salary survey older than this shows as stale on the comp sheet.
   'perf.comp.market_stale_months': { label: 'Performance: market data is out of date after (months)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['6', '12', '18', '24'], default: '12' },

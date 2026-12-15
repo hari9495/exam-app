@@ -31,7 +31,7 @@ import { GoalImportDialog, type GoalImportPreview, type GoalImportResult } from 
 import { CoachCard, GoalTree, GrowthFrame, ProgressRing, StageTrack } from './growth-kit';
 import { goalProgress, krProgress, reviewStages, weightCheck, type Goal, type GoalConfidence } from './growth-logic';
 import { GoalCheckInSheet, type LiveCoach } from './perf-goals';
-import { CONFIDENCE, day, toActions, toGoal, type GoalItem, type LoadState, type PerfHome } from './perf-live-data';
+import { CONFIDENCE, day, feedbackKindLabel, toActions, toGoal, type GoalItem, type LoadState, type PerfHome } from './perf-live-data';
 
 /** Where the live pages are (the performance menu). */
 export const PERF_LINKS = {
@@ -190,7 +190,7 @@ export function LivePerformanceHome({ live }: { live: LiveHome }) {
         {h.feedback.map((f) => (
           <li key={f.id} className="yx-growth-list__item">
             <PersonLabel name={f.from} secondary={formatDate(day(f.at))} />
-            <Badge tone={f.kind === 'praise' ? 'success' : 'info'}>{f.kind === 'praise' ? 'Praise' : 'Suggestion'}</Badge>
+            <Badge tone={f.kind === 'praise' ? 'success' : 'info'}>{feedbackKindLabel(f.kind)}</Badge>
             <p className="yx-growth-p yx-growth-grow">{f.text}</p>
           </li>
         ))}
