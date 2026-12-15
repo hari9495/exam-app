@@ -1,3 +1,4 @@
+import { fxRateFor } from '../expenses/setup.service';
 import { settingFor } from '../people/probation';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -410,6 +411,29 @@ export class PayStructuresService {
     return out;
   }
 
+  /**
+   * Answer 3300 (7): the currency a person's net pay is paid in (HR with the salary grant; never one's own). Pay stays
+   * worked out in rupees: PF, ESI, professional tax and income tax never see the other currency. Only where the company
+   * turned it on, and only a currency with a rate to rupees in the company's rate table (INR is always allowed).
+   */
+  setPayCurrency(ctx: TenantContext, user: ScopeUser, employeeId: string, currency: string, reason: string) {
+    return this.history.viewer(user).then((v) =>
+      this.history.run(ctx, async (tx, c) => {
+        requireSelf(v);
+        const today = todayIst();
+        const e = await this.employmentOn(tx, c.organizationId, employeeId, today);
+        if (!(await this.history.reachesFrom(tx, c, v, 'employee.salary.manage', e, today))) throw new NotFoundException('Not found');
+        if ((await this.history.ownEmployeeId(tx, c, v)) === employeeId) throw new ForbiddenException('Someone else changes your own pay (YX-SEC-11).');
+        if (currency !== 'INR' && (await settingFor(tx, c, 'payroll.pay_currency.enabled', { legalEntityId: e.legalEntityId })) !== 'on') throw new BadRequestException('Your company pays in rupees only. Turn on "Pay some people in another currency" in Settings › Payroll first.');
+        if (currency !== 'INR' && !(await fxRateFor(tx, c.organizationId, currency, 'INR', today)) && !(await fxRateFor(tx, c.organizationId, 'INR', currency, today))) throw new BadRequestException(`There is no ${currency} to INR rate yet. Add one in Expenses › Exchange rates first.`);
+        if (e.payCurrency === currency) return { employeeId, payCurrency: currency, changed: false };
+        await tx.employment.update({ where: { id: e.id }, data: { payCurrency: currency } });
+        await audit(tx, c, 'payroll.pay_currency.changed', 'employee', employeeId, { from: e.payCurrency, to: currency, reason });
+        return { employeeId, payCurrency: currency, changed: true };
+      }),
+    );
+  }
+
   /** Answer 3300 (8): the company's kinds of pay change (company-wide list). */
   revisionReasons(ctx: TenantContext) {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => ({ reasons: (await settingFor(tx, c, 'payroll.revision.reasons', { legalEntityId: '' })).split(',').map((x) => x.trim()).filter(Boolean) }));
@@ -472,7 +496,13 @@ export class PayStructuresService {
         const proofsPending = tax ? await tx.taxDeclarationLine.count({ where: { organizationId: c.organizationId, workspaceId: tax.id, proofStatus: 'pending' } }) : 0;
         // The next pay change already approved for a later date (a scheduled revision or promotion with pay).
         const next = (await tx.employeeChange.findMany({ where: { organizationId: c.organizationId, employeeId, status: 'scheduled', effectiveDate: { gt: asDate(asOn) } }, orderBy: { effectiveDate: 'asc' }, select: { effectiveDate: true, payload: true } })).find((x) => (x.payload as { compensation?: { annualCtc?: string } } | null)?.compensation?.annualCtc);
+        // Answer 3300 (7): the currency net pay is paid in (pay itself is always worked out in rupees).
+        const enabled = (await settingFor(tx, c, 'payroll.pay_currency.enabled', { legalEntityId: e.legalEntityId })) === 'on';
+        // The currencies with a rate to rupees in the company's table (either direction), for HR's choice.
+        const pairs = enabled && own !== employeeId ? await tx.fxRate.findMany({ where: { organizationId: c.organizationId, OR: [{ quote: 'INR' }, { base: 'INR' }] }, distinct: ['base', 'quote'], select: { base: true, quote: true } }) : [];
+        const payCurrency = { currency: e.payCurrency, enabled, choices: [...new Set(['INR', ...pairs.map((p) => (p.base === 'INR' ? p.quote : p.base))])].sort() };
         return {
+          payCurrency,
           lastNetPay: slip ? { month: slip.periodStart.toISOString().slice(0, 7), net: slip.net.toFixed(2), paid: slip.paymentStatus === 'paid', paidOn: paidOn ? iso(paidOn.recordedAt) : null } : null,
           taxRegime: tax ? { regime: tax.regime, taxYear: tax.taxYear, proofsPending } : null,
           next: next ? { annualCtc: String((next.payload as { compensation: { annualCtc: string } }).compensation.annualCtc), from: iso(next.effectiveDate) } : null,

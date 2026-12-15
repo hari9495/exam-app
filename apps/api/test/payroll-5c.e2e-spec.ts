@@ -397,6 +397,45 @@ describe('Payroll batch 5c', () => {
     await api('payAdmin', 'post', `/payroll/runs/${ids.run}/retry-failed`).expect(409);
   });
 
+  // Answer 3300 (7): pay in another currency. Off by default; HR with the salary grant sets it, never for themselves;
+  // the payslip keeps every rupee line exactly as before and adds the net in the other currency with the rate.
+  it('3300 (7): paid in USD: every rupee line (PF, ESI, PT, TDS) is the same as in rupees; the net is added in USD at the rate', async () => {
+    type Line = { code: string; amount: string };
+    const slipOf = async () => {
+      const slips = (await api('payAdmin', 'get', `/payroll/runs/${ids.run}/payslips`).expect(200)).body as { id: string; employeeId: string }[];
+      return (await api('payAdmin', 'get', `/payroll/payslips/${slips.find((x) => x.employeeId === ids.emp1)!.id}`).expect(200)).body as { gross: string; deductions: string; net: string; lines: Line[]; paidIn?: { currency: string; net: string; rupeesPerUnit: string; rateDate: string } };
+    };
+    const recalc = async () => {
+      await api('payAdmin', 'post', `/payroll/runs/${ids.run}/calculate`).expect(202);
+      await waitFor(ids.run, 'calculated');
+    };
+    const inRupees = await slipOf();
+    expect(inRupees.paidIn).toBeUndefined();
+    const set = (who: Who, currency: string, person = ids.emp1) => api(who, 'put', `/payroll/employees/${person}/pay-currency`).send({ currency, reason: 'Posted to the US office' });
+    // Off by default: refused; no rate yet: refused; a bad code, the wrong role, another company: refused.
+    expect((await set('payAdmin', 'USD').expect(400)).body.message).toMatch(/pays in rupees only/);
+    await api('adminA', 'put', '/org/settings').send({ key: 'payroll.pay_currency.enabled', scopeType: 'tenant', value: 'on' }).expect(200);
+    expect((await set('payAdmin', 'USD').expect(400)).body.message).toMatch(/no USD to INR rate/);
+    await set('payAdmin', 'usd').expect(400);
+    await set('emp1', 'USD').expect(403);
+    await set('payAdminB', 'USD').expect(404);
+    await inA((tx) => tx.fxRate.create({ data: { organizationId: org.A.id, source: 'manual', base: 'USD', quote: 'INR', rateDate: new Date(`${first}T00:00:00Z`), rate: '83.2' } }));
+    expect((await set('payAdmin', 'USD').expect(200)).body).toMatchObject({ payCurrency: 'USD', changed: true });
+    expect(await inA((tx) => tx.auditLog.count({ where: { action: 'payroll.pay_currency.changed', entityId: ids.emp1 } }))).toBe(1);
+    await recalc();
+    const inUsd = await slipOf();
+    // Negative: statutory amounts never use the foreign figure: every line, gross, deductions and net are the rupee ones.
+    expect(inUsd.lines.map((l) => [l.code, l.amount])).toEqual(inRupees.lines.map((l) => [l.code, l.amount]));
+    for (const code of ['pf_employee', 'pt', 'esi_employee', 'tds']) expect(inUsd.lines.find((l) => l.code === code)?.amount).toBe(inRupees.lines.find((l) => l.code === code)?.amount);
+    expect([inUsd.gross, inUsd.deductions, inUsd.net]).toEqual([inRupees.gross, inRupees.deductions, inRupees.net]);
+    expect(inUsd.paidIn).toEqual({ currency: 'USD', net: (Math.round((Number(inRupees.net) / 83.2) * 100) / 100).toFixed(2), rupeesPerUnit: '83.2000', rateDate: first });
+    // The company turns it off: back to rupees on the next calculation, whatever the person's currency.
+    await api('adminA', 'put', '/org/settings').send({ key: 'payroll.pay_currency.enabled', scopeType: 'tenant', value: 'off' }).expect(200);
+    await recalc();
+    expect((await slipOf()).paidIn).toBeUndefined();
+    await set('payAdmin', 'INR').expect(200);
+  });
+
   it('PAY-03 input sources: per source for the run month and people; read keys only, never another company', async () => {
     const x = (await api('approver1', 'get', `/payroll/runs/${ids.run}/input-sources`).expect(200)).body as { people: number; sources: { key: string; people: number; amount: string | null; days: string | null }[] };
     expect(x.people).toBe(2);

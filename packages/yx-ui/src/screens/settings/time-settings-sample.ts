@@ -718,6 +718,7 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "10"
   },
+  "payroll.pay_currency.enabled": { "label": "Pay some people in another currency", "values": ["off", "on"], "default": "off", "scopes": ["tenant", "legal_entity"] },
   // Answer 3300 (8): the kinds of pay change.
   "payroll.revision.reasons": { "label": "Kinds of pay change (comma list)", "values": [], "text": { "maxLength": 600 }, "default": "Annual hike,Promotion,Mid-year revision,Adjustment,Correction", "scopes": ["tenant"] },
   "payroll.net_rounding": {

@@ -147,6 +147,8 @@ export interface RunPayslip {
   paymentStatus: string;
   /** PAY-10: "ifsc" = failed for an invalid IFSC and waiting for the employee's corrected account. */
   waitingFor?: 'ifsc' | null;
+  /** Answer 3300 (7): paid in another currency: the net in it, rupees for one unit and the rate's date (rupee figures unchanged). */
+  paidIn?: { currency: string; net: string; rupeesPerUnit: string; rateDate: string };
 }
 
 export interface PayslipLine {

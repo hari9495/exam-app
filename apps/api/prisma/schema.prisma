@@ -3278,6 +3278,8 @@ model Employment {
   legalEntityId           String    @map("legal_entity_id") @db.Uuid
   employeeCode            String    @map("employee_code") @db.Citext
   codeScopeKey            String    @map("code_scope_key") @db.Uuid
+  /// Answer 3300 (7): the currency net pay is paid in (pay is always worked out in rupees).
+  payCurrency             String    @default("INR") @map("pay_currency") @db.Char(3)
   joinedOn                DateTime  @map("joined_on") @db.Date
   exitedOn                DateTime? @map("exited_on") @db.Date
   rehireOf                String?   @map("rehire_of") @db.Uuid
@@ -9613,6 +9615,11 @@ model Payslip {
   voidReason     String?   @map("void_reason") @db.VarChar(200)
   approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Answer 3300 (7): set only when the person is paid in another currency: the net in it, the rate (rupees for one unit) and its date.
+  payCurrency      String?   @map("pay_currency") @db.Char(3)
+  netInPayCurrency Decimal?  @map("net_in_pay_currency") @db.Decimal(14, 2)
+  fxRate           Decimal?  @map("fx_rate") @db.Decimal(18, 8)
+  fxRateDate       DateTime? @map("fx_rate_date") @db.Date
 
   @@map("payslips")
 }

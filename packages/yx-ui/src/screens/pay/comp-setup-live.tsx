@@ -249,6 +249,8 @@ export interface LiveCompensation {
   onPreview: (c: CompensationInput) => Promise<Breakup>;
   /** Changing pay: HR with the salary grant and the job-change right (founder 21 Oct 2026). Without it, no new salary. */
   onSubmit?: (c: CompensationInput & { reason: string; revisionReason?: string }) => Promise<{ changeId: string; status: string }>;
+  /** Answer 3300 (7): change the currency net pay is paid in (HR with the salary grant; absent: not offered). */
+  onPayCurrency?: (currency: string, reason: string) => Promise<unknown>;
   /** Answer 3300 (8): the company's kinds of pay change (Settings › Payroll); absent: none offered. */
   revisionReasons?: string[];
   onLetter: (changeId: string, signatory: string) => Promise<{ referenceNo: string }>;
@@ -391,6 +393,11 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
   const [form, setForm] = useState<CompensationInput>(blankForm);
   const [reason, setReason] = useState('');
   const [kind, setKind] = useState<string | null>(null);
+  // Answer 3300 (7): the pay currency dialog.
+  const [curOpen, setCurOpen] = useState(false);
+  const [curPick, setCurPick] = useState<string | null>(null);
+  const [curWhy, setCurWhy] = useState('');
+  const [curTried, setCurTried] = useState(false);
   const [preview, setPreview] = useState<Breakup | null>(null);
   const [signatory, setSignatory] = useState('');
   const [prof, setProf] = useState<ProfileForm>({ validFrom: p.today, pf: 'yes', esi: 'by_wage', vpfPercent: '0', reason: '' });
@@ -491,23 +498,66 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
                     { label: 'Pay basis', value: cur.package?.payBasis === 'hourly' ? `Hourly rate${cur.package.rate ? ` · ${rupees(cur.package.rate)} an hour` : ''}` : cur.package?.payBasis === 'daily' ? `Daily rate${cur.package.rate ? ` · ${rupees(cur.package.rate)} a day` : ''}` : cur.package?.entryMode === 'fixed' ? 'Fixed amounts' : 'Annual CTC' },
                     { label: 'Effective', value: dateText(cur.validFrom) },
                     ...(cur.package ? [{ label: 'Monthly gross', value: rupees(cur.package.monthlyGross) }] : []),
+                    // Answer 3300 (7): shown once the company pays in other currencies, or the person is paid in one.
+                    ...(cur.payCurrency && (cur.payCurrency.enabled || cur.payCurrency.currency !== 'INR') ? [{ label: 'Paid in', value: cur.payCurrency.currency === 'INR' ? 'Rupees (INR)' : `${cur.payCurrency.currency}, worked out in rupees` }] : []),
                   ]
                 : []
             }
             actions={
-              p.onSubmit && (
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    clearError();
-                    setRevise(true);
-                  }}
-                >
-                  {cur ? 'Revise compensation' : 'Set salary'}
-                </Button>
+              (p.onSubmit || (p.onPayCurrency && cur?.payCurrency?.enabled)) && (
+                <>
+                  {p.onPayCurrency && cur?.payCurrency?.enabled && (
+                    <Button
+                      onClick={() => {
+                        setCurPick(cur.payCurrency!.currency);
+                        setCurWhy('');
+                        setCurTried(false);
+                        setCurOpen(true);
+                      }}
+                    >
+                      Change pay currency
+                    </Button>
+                  )}
+                  {p.onSubmit && (
+                    <Button
+                      variant="primary"
+                      onClick={() => {
+                        clearError();
+                        setRevise(true);
+                      }}
+                    >
+                      {cur ? 'Revise compensation' : 'Set salary'}
+                    </Button>
+                  )}
+                </>
               )
             }
           />
+          {p.onPayCurrency && cur?.payCurrency?.enabled && (
+            <ConfirmDialog
+              open={curOpen}
+              onOpenChange={setCurOpen}
+              title="Pay currency"
+              consequence="Pay is still worked out in rupees: PF, ESI, professional tax and income tax use only the rupee figures. The payslip adds the net pay in this currency at the latest rate on or before the month's end."
+              confirmLabel="Save"
+              onConfirm={async () => {
+                setCurTried(true);
+                if (!curPick || curWhy.trim().length < 3) return false;
+                await p.onPayCurrency!(curPick, curWhy.trim());
+                toast({ tone: 'success', title: `${p.employee!.name} is paid in ${curPick} from the next calculation.` });
+                return true;
+              }}
+            >
+              <FieldRow>
+                <FormField id="pc-currency" label="Paid in" required error={curTried && !curPick ? 'Choose a currency.' : undefined}>
+                  <Select aria-label="Paid in" value={curPick} onChange={setCurPick} options={(cur.payCurrency.choices ?? ['INR']).map((x) => ({ value: x, label: x }))} />
+                </FormField>
+                <FormField id="pc-reason" label="Reason" required error={curTried && curWhy.trim().length < 3 ? 'Say why (at least 3 letters).' : undefined}>
+                  <TextField value={curWhy} onChange={setCurWhy} placeholder="Posted to the US office" />
+                </FormField>
+              </FieldRow>
+            </ConfirmDialog>
+          )}
           <Tabs defaultValue="comp">
             <TabsList aria-label="Pay">
               <TabsTrigger value="comp">Compensation</TabsTrigger>

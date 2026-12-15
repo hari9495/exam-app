@@ -362,6 +362,18 @@ export class CompensationChangeDto extends CompensationInputDto {
   overrideReason?: string;
 }
 
+/** Answer 3300 (7): the currency a person's net pay is paid in. */
+export class PayCurrencyDto {
+  @Matches(/^[A-Z]{3}$/, { message: 'currency is a three-letter code such as INR or USD' })
+  currency!: string;
+
+  @trim()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(300)
+  reason!: string;
+}
+
 export class LetterDto {
   @trim()
   @IsString()
