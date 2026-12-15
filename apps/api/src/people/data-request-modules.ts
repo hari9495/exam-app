@@ -3,6 +3,7 @@ import { isoDate } from '../org-structure/org-validation';
 import { withPayScope } from '../payroll/pay-access';
 import { deskExportOf } from '../service-desk/privacy.service';
 import { DSAR_MODULES, type DsarModule } from './data-request-rules';
+import { plainOf } from '../common/rich-text-scope';
 
 // DSAR part 2 (dsar-design.md section 4): what each module holds about one person, read with the person's own view
 // (what the module already shows them about themselves: their own requests, their published payslips, reviews released
@@ -118,7 +119,7 @@ const READERS: Record<DsarModule, Reader> = {
     read: async (tx, org, s) => {
       const rows = await tx.review.findMany({ where: { organizationId: org, employeeId: s.employeeId!, releasedAt: { not: null } }, orderBy: { releasedAt: 'asc' }, select: { cycleId: true, finalScore: true, band: true, releasedAt: true, acknowledgedAt: true, acknowledgeComment: true } });
       const cycles = new Map((await tx.reviewCycle.findMany({ where: { organizationId: org, id: { in: rows.map((r) => r.cycleId) } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]));
-      return rows.map((r) => ({ cycle: cycles.get(r.cycleId) ?? null, score: r.finalScore?.toString() ?? null, band: r.band, releasedOn: day(r.releasedAt), acknowledgedOn: day(r.acknowledgedAt), yourComment: r.acknowledgeComment }));
+      return rows.map((r) => ({ cycle: cycles.get(r.cycleId) ?? null, score: r.finalScore?.toString() ?? null, band: r.band, releasedOn: day(r.releasedAt), acknowledgedOn: day(r.acknowledgedAt), yourComment: plainOf(r.acknowledgeComment) }));
     },
   },
   learning: {

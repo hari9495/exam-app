@@ -14,7 +14,8 @@ import { DataTable, type TableColumn } from '../../components/table';
 import { Drawer } from '../../components/drawer';
 import { BottomSheet } from '../../components/overlay';
 import { FormField } from '../../components/field';
-import { NumberField, TextArea } from '../../components/inputs';
+import { NumberField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, richTextLength, type RichTextSupport } from '../../components/editor';
 import { RadioGroup } from '../../components/choice';
 import { Select } from '../../components/select';
 import { useNarrow } from '../../components/stepper';
@@ -338,10 +339,12 @@ export interface GoalCheckInSheetProps {
   /** `progress` is sent only for a goal without key results (typed by hand, 0–100). A promise keeps the sheet open
    *  with the button busy, closes it when done and shows the server's refusal inside it otherwise. */
   onSave?: (actuals: Record<string, number>, confidence: GoalConfidence, note: string, progress?: number) => void | Promise<unknown>;
+  /** Answer 3328: the note is rich text; @mention a colleague (they are told), add a picture or file to this goal. */
+  text?: RichTextSupport;
 }
 
 /** PRF-02 goal check-in (T4): new actual per key result (or how far, for a goal without them), confidence, note; live effect on progress. */
-export function GoalCheckInSheet({ goal, device = 'desktop', open, onOpenChange, onSave }: GoalCheckInSheetProps) {
+export function GoalCheckInSheet({ goal, device = 'desktop', open, onOpenChange, onSave, text }: GoalCheckInSheetProps) {
   const [actuals, setActuals] = useState<Record<string, number | null>>(Object.fromEntries(goal.keyResults.map((k) => [k.id, k.actual])));
   const [confidence, setConfidence] = useState<GoalConfidence>(goal.confidence ?? 'On track');
   const [note, setNote] = useState('');
@@ -383,8 +386,8 @@ export function GoalCheckInSheet({ goal, device = 'desktop', open, onOpenChange,
           ]}
         />
       </FormField>
-      <FormField label="What happened since the last check-in?" optional helper="Your manager sees this in the goal and in your next 1:1.">
-        <TextArea value={note} onChange={setNote} rows={3} />
+      <FormField id="ci-note" label="What happened since the last check-in?" optional helper={`Your manager sees this in the goal and in your next 1:1. Up to 1,000 characters.${text?.people ? ' Type @ to mention a colleague; they are told.' : ''}`} error={tried && richTextLength(note) > 1000 ? 'Keep the note to 1,000 characters.' : undefined}>
+        <RichTextEditor value={note} onChange={setNote} mergeFields={[]} {...text} />
       </FormField>
       <div className="yx-growth-effect" aria-live="polite">
         <span className="yx-growth-effect__title">What this check-in changes</span>
@@ -407,15 +410,15 @@ export function GoalCheckInSheet({ goal, device = 'desktop', open, onOpenChange,
     </div>
   );
   const save = async () => {
-    if (tooFar) {
+    if (tooFar || richTextLength(note) > 1000) {
       setTried(true);
-      document.getElementById('ci-progress')?.focus();
+      document.getElementById(tooFar ? 'ci-progress' : 'ci-note')?.focus();
       return;
     }
     setSaving(true);
     setFailed(null);
     try {
-      await onSave?.(Object.fromEntries(Object.entries(actuals).map(([k, v]) => [k, v ?? 0])), confidence, note, byHand ? (typed ?? 0) : undefined);
+      await onSave?.(Object.fromEntries(Object.entries(actuals).map(([k, v]) => [k, v ?? 0])), confidence, richTextIsEmpty(note) ? '' : note, byHand ? (typed ?? 0) : undefined);
       onOpenChange(false);
     } catch (e) {
       setFailed(e instanceof Error ? e.message : 'Try again.');
@@ -438,7 +441,7 @@ export function GoalCheckInSheet({ goal, device = 'desktop', open, onOpenChange,
       </BottomSheet>
     );
   return (
-    <Drawer open={open} onOpenChange={onOpenChange} title="Goal check-in" subtitle={goal.title} footer={footer} dirty={note.length > 0}>
+    <Drawer open={open} onOpenChange={onOpenChange} title="Goal check-in" subtitle={goal.title} footer={footer} dirty={!richTextIsEmpty(note)}>
       {body}
     </Drawer>
   );

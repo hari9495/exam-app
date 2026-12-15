@@ -202,9 +202,12 @@ describe('Performance builder 3 (PRF-13 … PRF-17)', () => {
     await api('divya', 'post', `/reviews/${rid}/disagree`).send({ text: 'The supplier strike caused the delay on goal 2.' }).expect(200);
     expect((await api('divya', 'post', `/reviews/${rid}/dispute`).send({ grounds, sought: 'rereview' }).expect(409)).body.message).toMatch(/not answered/);
     const [dis] = (await api('hr', 'get', `/cycles/${ids.cycle}/disagreements`).expect(200)).body as { id: string }[];
-    await api('hr', 'post', `/disagreements/${dis.id}/decide`).send({ status: 'not_upheld', hrNote: 'The rating reflects the whole year.' }).expect(200);
+    await api('hr', 'post', `/disagreements/${dis.id}/decide`).send({ status: 'not_upheld', hrNote: '<p>The rating reflects the <strong>whole</strong> year.</p>' }).expect(200);
     mine = (await api('divya', 'get', `/reviews/${rid}/dispute`).expect(200)).body;
     expect(mine).toMatchObject({ canEscalate: true, escalateBy: shift(today, 15) });
+    // Answer 3328: the HR note is saved formatted; the dispute screens show its words, never the tags.
+    expect(JSON.stringify(mine)).toContain('The rating reflects the whole year.');
+    expect(JSON.stringify(mine)).not.toContain('<strong>');
     await api('divya', 'post', `/reviews/${rid}/dispute`).send({ grounds: 'Too short', sought: 'rereview' }).expect(400);
     await api('divya', 'post', `/reviews/${rid}/dispute`).send({ grounds, sought: 'money' }).expect(400);
     await api('meena', 'post', `/reviews/${rid}/dispute`).send({ grounds, sought: 'rereview' }).expect(404);

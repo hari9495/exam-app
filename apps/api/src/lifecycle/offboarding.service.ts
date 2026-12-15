@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { formatOnly } from '../common/rich-text-scope';
 import { Prisma } from '@prisma/client';
 import { OrgSecretsCryptoService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
@@ -456,7 +457,7 @@ export class OffboardingService {
       if (!iv) throw new NotFoundException('No such exit interview.');
       await this.confidential(tx);
       if (notes !== undefined) {
-        const n = await tx.exitInterviewAnswers.updateMany({ where: { organizationId: org, exitInterviewId: iv.id }, data: { hrNotes: notes?.trim() || null } });
+        const n = await tx.exitInterviewAnswers.updateMany({ where: { organizationId: org, exitInterviewId: iv.id }, data: { hrNotes: notes == null ? null : (formatOnly(notes, { label: 'the notes', max: 2000 })?.html ?? null) } });
         if (!n.count) throw new ConflictException('There are no answers to add notes to yet.');
         await audit(tx, c, 'exit.interview.notes', 'exit_case', exitCaseId, {});
       }

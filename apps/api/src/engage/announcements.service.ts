@@ -9,7 +9,7 @@ import { escapeHtml } from '../notifications/notification-email-render';
 import { AnnouncementDto, AudienceDto } from './dto';
 import { ownGroupIds } from '../user-groups/group-rules';
 import { carriesAmount, reminderDue } from './engage-rules';
-import { cleanHtml, htmlToText } from '../service-desk/rich-text';
+import { cleanHtml, htmlToText } from '../common/rich-text';
 
 // Batch G2 item 12 (M09, ENG-03; answers 2601-2602): announcements. engage.announce (company-wide) writes, publishes and
 // tracks them; everyone in the audience reads and acknowledges them in the feed. The audience is read against people's

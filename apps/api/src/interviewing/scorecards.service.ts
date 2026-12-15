@@ -5,6 +5,7 @@ import { EmailService } from '../email/email.service';
 import { interviewResult, missingForSubmit, visibleScorecards, weightedScore } from './scorecard-rules';
 import type { ScorecardDto } from './interviewing-dto';
 import { SETTINGS } from '../org-structure/settings-registry';
+import { richField, textFileOf } from '../common/rich-text-scope';
 
 export type Viewer = { userId: string; role: string; organizationId?: string | null; permissionProfileId?: string | null };
 
@@ -178,6 +179,16 @@ export class ScorecardsService {
     });
   }
 
+  /** A picture or file in a scorecard summary: opens for whoever may read that scorecard (D7), and only if it points at it. */
+  fileOf(ctx: TenantContext, interviewId: string, v: Viewer, fileId: string) {
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const { iv } = await this.load(tx, c, interviewId);
+      const who = await this.access(iv, v);
+      const cards = await tx.scorecard.findMany({ where: { interviewId, organizationId: c.organizationId }, include: { ratings: true } });
+      return textFileOf(tx, c, visibleScorecards(cards, { userId: v.userId, ...who }).map((x) => x.summary), fileId);
+    });
+  }
+
   /** Saves the viewer's own draft; with submit, checks it is complete, scores it and makes it final. */
   save(ctx: TenantContext, interviewId: string, v: Viewer, dto: ScorecardDto, submit: boolean) {
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
@@ -190,6 +201,10 @@ export class ScorecardsService {
       if (dto.ratings.some((r) => r.rating != null && (r.rating < 1 || r.rating > template.scaleMax))) throw new BadRequestException(`Ratings are 1 to ${template.scaleMax}.`);
       const existing = await tx.scorecard.findUnique({ where: { interviewId_panelistUserId: { interviewId, panelistUserId: v.userId } } });
       if (existing?.status === 'submitted') throw new ConflictException('You already submitted this scorecard; it cannot change.');
+      // Answer 3328: the summary is rich text. No @mentions (a draft is hidden from the rest of the panel, D7); a picture or
+      // file must already be on this scorecard or be the panellist's own upload.
+      // Plain text (older screens) is kept as it was.
+      const summary = (await richField(tx, c, dto.summary ?? null, { max: 8000, label: 'the summary', mentions: 'none', old: [existing?.summary] }))?.html ?? null;
       const card = existing ?? (await tx.scorecard.create({ data: { organizationId: c.organizationId, interviewId, panelistUserId: v.userId, templateId: template.id } }));
       for (const r of dto.ratings) {
         await tx.scorecardRating.upsert({
@@ -200,13 +215,13 @@ export class ScorecardsService {
       }
       const ratings = await tx.scorecardRating.findMany({ where: { scorecardId: card.id } });
       if (!submit) {
-        await tx.scorecard.update({ where: { id: card.id }, data: { recommendation: dto.recommendation ?? null, summary: dto.summary || null } });
+        await tx.scorecard.update({ where: { id: card.id }, data: { recommendation: dto.recommendation ?? null, summary } });
         return { id: card.id, status: 'draft' };
       }
       const missing = missingForSubmit(template.items, ratings, dto.recommendation, template.scaleMax);
       if (missing.length) throw new BadRequestException(missing.join(' '));
       const score = weightedScore(template.items, ratings)!;
-      await tx.scorecard.update({ where: { id: card.id }, data: { status: 'submitted', recommendation: dto.recommendation!, summary: dto.summary || null, weightedScore: score, passes: score >= Number(template.passBar), submittedAt: new Date() } });
+      await tx.scorecard.update({ where: { id: card.id }, data: { status: 'submitted', recommendation: dto.recommendation!, summary, weightedScore: score, passes: score >= Number(template.passBar), submittedAt: new Date() } });
       // HIR-25: an AI draft is a suggestion until this submit; it goes once the panellist has submitted their own scorecard.
       const fromDraft = (await tx.interviewScorecardDraft.deleteMany({ where: { organizationId: c.organizationId, interviewId, panelistUserId: v.userId } })).count > 0;
       await audit(tx, c, 'ats.scorecard.submitted', 'interview', interviewId, { score, passes: score >= Number(template.passBar), fromDraft });

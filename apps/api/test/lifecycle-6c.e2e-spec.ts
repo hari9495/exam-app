@@ -158,13 +158,18 @@ describe('Lifecycle batch 6c', () => {
   it('resignation: notice from the policy in force today; the manager then HR accept; on notice with checklist, clearance and interview', async () => {
     const before = (await api('ravi', 'get', '/lifecycle/me/resignation').expect(200)).body;
     expect(before.notice).toMatchObject({ period: '45d', standardLwd: addDays(today, 45) });
-    const r = (await api('ravi', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'better_opportunity', reasonText: 'Moving to a role closer to home.' }).expect(201)).body;
+    // Answer 3328: formatted text only; the limits count the words (tags alone are too short; 1,001 words' characters too long).
+    await api('ravi', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'better_opportunity', reasonText: '<p><strong><em>a</em></strong></p>' }).expect(400);
+    await api('ravi', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'better_opportunity', reasonText: `<p>${'a'.repeat(1001)}</p>` }).expect(400);
+    const html = `<p>Moving to a role <strong>closer to home</strong>, said <span data-type="mention" data-id="${users.mgr}" data-label="Mgr">@Mgr</span>. ${'x'.repeat(900)}</p><img src="/api/v1/x" data-file-id="${randomUUID()}"><script>alert(1)</script>`;
+    const r = (await api('ravi', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'better_opportunity', reasonText: html }).expect(201)).body;
     ids.raviCase = r.id;
     expect(r.current).toMatchObject({ status: 'submitted', standardLwd: addDays(today, 45) });
     await api('ravi', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'other', reasonText: 'Again' }).expect(409);
     // D8: the manager reads the reason; HR-only facts are not there for them.
     const m = (await api('mgr', 'get', `/lifecycle/exits/${ids.raviCase}`).expect(200)).body;
-    expect(m.reasonText).toMatch(/closer to home/);
+    expect(m.reasonText).toContain('Moving to a role <strong>closer to home</strong>, said @Mgr.');
+    expect(m.reasonText).not.toMatch(/data-type="mention"|<img|script/);
     expect(m.hr).toBeNull();
     await decide('mgr');
     expect((await api('hr', 'get', `/lifecycle/exits/${ids.raviCase}`).expect(200)).body.status).toBe('submitted');
@@ -273,6 +278,12 @@ describe('Lifecycle batch 6c', () => {
     const hr = (await api('hr', 'get', `/lifecycle/exits/${ids.raviCase}/interview`).expect(200)).body;
     expect(hr.answers).toMatchObject({ main_reason: 'manager', rating: 2 });
     await api('hr', 'put', `/lifecycle/exits/${ids.raviCase}/interview`).send({ notes: 'Spoke to the manager' }).expect(200);
+    expect((await api('hr', 'get', `/lifecycle/exits/${ids.raviCase}/interview`).expect(200)).body.hrNotes).toBe('Spoke to the manager'); // plain text stays as written
+    await api('hr', 'put', `/lifecycle/exits/${ids.raviCase}/interview`).send({ notes: `<p>${'n'.repeat(2001)}</p>` }).expect(400);
+    const notes = `<p><strong>${'n'.repeat(1990)}</strong></p><img src="/api/v1/x" data-file-id="${randomUUID()}">`; // over 2,000 with tags, within on the words
+    const saved = (await api('hr', 'put', `/lifecycle/exits/${ids.raviCase}/interview`).send({ notes }).expect(200)).body;
+    expect(saved.hrNotes).toBe(`<p><strong>${'n'.repeat(1990)}</strong></p>`);
+    expect((await api('hr', 'put', `/lifecycle/exits/${ids.raviCase}/interview`).send({ notes: '<p></p>' }).expect(200)).body.hrNotes).toBeNull();
   });
 
   it('withdrawal: alone before acceptance; after acceptance the manager and HR decide, the notice ends and the checklist stops', async () => {

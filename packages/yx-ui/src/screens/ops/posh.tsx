@@ -9,6 +9,7 @@ import { EmptyState, InlineAlert } from '../../components/feedback';
 import { FieldRow, FormField, useTooEarly } from '../../components/field';
 import { errorText } from '../org/org-kit';
 import { NumberField, TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextLength } from '../../components/editor';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { Select } from '../../components/select';
 import { DatePicker } from '../../components/date';
@@ -623,7 +624,7 @@ export function PoshComplaintScreen({ device = 'desk', today, incidentDate = nul
     'posh-place': !place ? 'Choose the workplace.' : null,
     'posh-late': windowState === 'extension-needed' && late.trim().length < 10 ? 'Tell the committee why, in at least 10 characters.' : null,
     'posh-about': !about.trim() ? 'Say who the complaint is about.' : null,
-    'posh-what': what.trim().length < 10 ? 'Describe what happened, in at least 10 characters.' : null,
+    'posh-what': richTextLength(what) < 10 ? 'Describe what happened, in at least 10 characters.' : richTextLength(what) > 8000 ? 'Keep it to 8,000 characters.' : null,
   };
   const err = (id: string) => (tried && live ? errors[id] : null);
   const file = async () => {
@@ -637,7 +638,7 @@ export function PoshComplaintScreen({ device = 'desk', today, incidentDate = nul
     try {
       // Answer 2597: on her behalf, the late reason and conciliation go in their own fields.
       const out = await live.onFile({
-        summary: what.trim(),
+        summary: what,
         ...(who === 'behalf' ? { onBehalfName: herName.trim(), onBehalfRelation: relation.trim() } : {}),
         ...(windowState === 'extension-needed' ? { lateReason: late.trim() } : {}),
         ...(conc ? { conciliation: true } : {}),
@@ -716,7 +717,7 @@ export function PoshComplaintScreen({ device = 'desk', today, incidentDate = nul
       </FormField>
       <Checkbox checked={outside} onChange={setOutside} label={`They are not a ${live?.company ?? 'Kaveri Foods'} employee`} description="A contractor, vendor, client or visitor. The committee coordinates with their employer." />
       <FormField id="posh-what" label="What happened" required error={err('posh-what')}>
-        <TextArea value={what} onChange={setWhat} rows={6} maxLength={8000} />
+        <RichTextEditor value={what} onChange={setWhat} mergeFields={[]} />
       </FormField>
       <FormField label="Witnesses" optional>
         <TextField value={witnesses} onChange={setWitnesses} maxLength={300} />

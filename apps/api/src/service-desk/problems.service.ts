@@ -7,7 +7,7 @@ import { KnownErrorDto, ProblemCloseDto, ProblemDto, ProblemFixDto, ProblemLinkD
 import { ItsmService, itsmSettingsOf, noticeTarget } from './itsm.service';
 import { KbService } from './kb.service';
 import { RequesterService } from './requester.service';
-import { textToHtml } from './rich-text';
+import { textToHtml } from '../common/rich-text';
 import { OPEN_STATES, Ticket, TicketsService } from './tickets.service';
 
 type Problem = Prisma.SdProblemGetPayload<object>;

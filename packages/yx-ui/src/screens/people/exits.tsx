@@ -15,6 +15,7 @@ import { FieldRow, FormField, useTooEarly } from '../../components/field';
 import { Select } from '../../components/select';
 import { DatePicker } from '../../components/date';
 import { TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextLength } from '../../components/editor';
 import { ApprovalTimeline } from '../../components/timeline';
 import { Stepper, useNarrow } from '../../components/stepper';
 import { FileUpload } from '../../components/upload';
@@ -143,8 +144,9 @@ function ResignationFields({ data, draft, setDraft, tried = false }: { data: MyR
         <FormField label="Proposed last working day" optional helper={`Your notice is ${n.label}${n.onProbation ? ' (during probation)' : ''}, counted from today. Leave it empty to go by the notice.`}>
           <DatePicker value={draft.lwd} onChange={(lwd) => set({ lwd })} min={isoDay(data.today)} aria-label="Proposed last working day" />
         </FormField>
-        <FormField label="Anything you want your manager and HR to know" required error={tried && draft.text.trim().length < 3 ? 'Enter at least 3 characters.' : null}>
-          <TextArea rows={3} value={draft.text} onChange={(text) => set({ text })} maxLength={1000} />
+        {/* Answer 3328: formatting only; a resignation is a personal record, so no @mention or pictures. */}
+        <FormField label="Anything you want your manager and HR to know" required error={tried && richTextLength(draft.text) < 3 ? 'Enter at least 3 characters.' : richTextLength(draft.text) > 1000 ? `Keep it within 1,000 characters (now ${richTextLength(draft.text).toLocaleString('en-IN')}).` : null}>
+          <RichTextEditor value={draft.text} onChange={(text) => set({ text })} mergeFields={[]} />
         </FormField>
       </div>
       <Card title="What this means">
@@ -192,7 +194,7 @@ function ResignationForm({ data, live, initial, phone }: { data: MyResignation; 
               fullWidth={phone}
               onClick={() => {
                 setTried(true);
-                if (draft.reason && draft.text.trim().length >= 3) setAsking(true);
+                if (draft.reason && richTextLength(draft.text) >= 3 && richTextLength(draft.text) <= 1000) setAsking(true);
               }}
             >
               Send resignation
@@ -210,7 +212,7 @@ function ResignationForm({ data, live, initial, phone }: { data: MyResignation; 
           consequence={`Your manager, then HR, are asked to accept it. Your last working day would be ${formatDate(isoDay(wanted && wanted > n.standardLwd ? wanted : n.standardLwd))}. You can withdraw it until it is accepted.`}
           confirmLabel="Send resignation"
           onConfirm={async () => {
-            await live.onResign({ reasonCode: draft.reason!, reasonText: draft.text.trim(), requestedLwd: wanted });
+            await live.onResign({ reasonCode: draft.reason!, reasonText: draft.text, requestedLwd: wanted });
             setAsking(false);
           }}
         />
@@ -712,7 +714,7 @@ function LiveExitCaseWorkspace({ live: p, persona }: { live: ExitCaseScreenProps
                   <div className="yx-ppl__dl-row"><dt>Started</dt><dd>{formatDate(isoDay(d.submittedOn))}</dd></div>
                   {d.initiatedBy === 'employee' && <div className="yx-ppl__dl-row"><dt>Notice</dt><dd>{d.noticeLabel}</dd></div>}
                   <div className="yx-ppl__dl-row"><dt>Last working day</dt><dd>{formatDate(lwd)}</dd></div>
-                  {d.reasonText && <div className="yx-ppl__dl-row"><dt>Reason</dt><dd>{d.reasonText}</dd></div>}
+                  {d.reasonText && <div className="yx-ppl__dl-row"><dt>Reason</dt><dd><RichTextEditor readOnly value={d.reasonText} aria-label="Reason given" /></dd></div>}
                 </dl>
                 {d.noticeArrangement?.map((a, i) => (
                   <Text key={i} tone="secondary" size="sm" as="p">
@@ -1349,7 +1351,7 @@ function ExitInterviewAnswers({ live }: { live: Extract<LiveExitInterview, { kin
           </Card>
           <Card title="Interviewer notes">
             <FormField label="Notes" helper="Visible to HR roles only. Feeds attrition analytics as aggregates.">
-              <TextArea rows={6} value={notes} onChange={setNotes} maxLength={2000} />
+              <RichTextEditor value={notes} onChange={setNotes} mergeFields={[]} />
             </FormField>
             <div>
               <Button

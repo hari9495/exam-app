@@ -19,7 +19,7 @@ import { detectLanguage } from './language';
 import { MailOutService } from './mail-out.service';
 import { AGENT_HELP, HANDOFF, HANDOFF_TITLE, HANDOFF_TITLE_SHORT, Headers, InboundMessage, MsgKind, Outgoing, REQUESTER_HELP, Scheme, Template, agentCommand, fresh, keyword, maskPhone, outgoing, parseInbound, signYukthix, verifySignature, wantsPerson } from './messaging';
 import { Requester, RequesterService } from './requester.service';
-import { textToHtml } from './rich-text';
+import { textToHtml } from '../common/rich-text';
 import { OPEN_STATES, TicketsService, asDeskJob } from './tickets.service';
 
 // SD-2.21 … SD-2.23 (US-B-133, US-B-134, US-G-057, US-G-058, US-E-282; §9.4, §14.4, P04): WhatsApp, two-way SMS, and

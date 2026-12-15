@@ -9,7 +9,7 @@ import { DeskActor, DeskRole, activeOn, audit, deskSystem, visibleTickets } from
 import { csatOf, npsOf, tenantHealth } from './tenant-health';
 import { ConsoleLinkDto, ConsoleMessageDto, SupportAccessDto, SupportRaiseDto, SupportReplyDto } from './dto-ops';
 import { RequesterService } from './requester.service';
-import { textToHtml } from './rich-text';
+import { textToHtml } from '../common/rich-text';
 import { TicketsService } from './tickets.service';
 import { WorkService } from './work.service';
 

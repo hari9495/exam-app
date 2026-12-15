@@ -12,7 +12,7 @@ import { todayIst } from '../org-structure/org-validation';
 import { AdhocApprovalDto, BusinessAppDto, CatalogItemDto, CatalogSettingsDto, CheckoutDto, ItemDraftDto, OrderGuideDto, QuestionnaireDto, UpdateCatalogItemDto } from './dto-esm';
 import { Requester, RequesterService } from './requester.service';
 import { profileOf } from './people-facts';
-import { cleanHtml, htmlToText } from './rich-text';
+import { cleanHtml, htmlToText } from '../common/rich-text';
 import { OPEN_STATES, Ticket, TicketsService } from './tickets.service';
 
 // SD-2.01 … SD-2.05: the service catalogue on the shared engines. Items have a draft and immutable published versions

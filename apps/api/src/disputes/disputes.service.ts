@@ -11,6 +11,10 @@ import { payHolders, withPayScope } from '../payroll/pay-access';
 import { SpecialPayService } from '../payroll/special-pay.service';
 import { type Folded, type Step, clocks, disputeNumber, fold, late, nextMeeting, stage } from './dispute-rules';
 import type { CloseDto, DemandDto, DemandUpdateDto, DisputeDto, FiledDto, MeetingDto, SettlementDto } from './dto';
+import { formatOnly } from '../common/rich-text-scope';
+
+// Answer 3328: dispute texts are formatted text only (no @mention, no pictures; the papers are the dispute's files).
+const words = (value: string, label: string, min: number, max: number) => formatOnly(value, { label, min, max })!.html!;
 
 // HLP-13 collective disputes (rules: docs/yukthix/helpdesk-design-map.md section 4h). Company side only: the industrial
 // relations team (a speak-up list only the System Admin keeps; an outside lawyer can be on it) keeps the record: the
@@ -299,7 +303,7 @@ export class DisputesService {
       if (dto.kind === 'conciliation' && !dto.officer) throw new BadRequestException('Name the conciliation officer.');
       if (dto.nextOn && dto.nextOn <= dto.on) throw new BadRequestException('The next meeting comes after this one.');
       this.paper(l, dto.paperId);
-      const s = await this.step(tx, c, l, 'meeting', { kind: dto.kind, on: dto.on, ...(dto.officer ? { officer: dto.officer } : {}), attended: dto.attended, minutes: dto.minutes, ...(dto.paperId ? { paperId: dto.paperId } : {}), ...(dto.nextOn ? { nextOn: dto.nextOn } : {}) }, 'dispute.meeting_logged');
+      const s = await this.step(tx, c, l, 'meeting', { kind: dto.kind, on: dto.on, ...(dto.officer ? { officer: dto.officer } : {}), attended: dto.attended, minutes: words(dto.minutes, 'the minutes', 10, 5000), ...(dto.paperId ? { paperId: dto.paperId } : {}), ...(dto.nextOn ? { nextOn: dto.nextOn } : {}) }, 'dispute.meeting_logged');
       return { id: s.id };
     });
   }
@@ -347,7 +351,7 @@ export class DisputesService {
       if (new Set(dto.rates.map((r) => r.category)).size !== dto.rates.length) throw new BadRequestException('Each worker category once.');
       if (dto.kind === 'conciliation' && !l.f.meetings.some((m) => m.kind === 'conciliation')) throw new BadRequestException('Log the conciliation meeting first, or choose a bipartite settlement.');
       this.paper(l, dto.paperId);
-      const data = { kind: dto.kind, signedOn: dto.signedOn, effectiveFrom: dto.effectiveFrom, ...(dto.effectiveTo ? { effectiveTo: dto.effectiveTo } : {}), covered: dto.covered, terms: dto.terms, rates: dto.rates.map((r) => ({ category: r.category, monthlyIncrease: r.monthlyIncrease })), paperId: dto.paperId };
+      const data = { kind: dto.kind, signedOn: dto.signedOn, effectiveFrom: dto.effectiveFrom, ...(dto.effectiveTo ? { effectiveTo: dto.effectiveTo } : {}), covered: dto.covered, terms: words(dto.terms, 'the agreed terms', 10, 5000), rates: dto.rates.map((r) => ({ category: r.category, monthlyIncrease: r.monthlyIncrease })), paperId: dto.paperId };
       const s = await this.step(tx, c, l, 'settlement_proposed', data, 'dispute.settlement_proposed');
       return { id: s.id, org: c.organizationId, to: l.team.map((m) => m.userId).filter((u) => u !== c.userId), number: disputeNumber(l.row.number) };
     });
@@ -419,7 +423,7 @@ export class DisputesService {
       const l = await this.load(tx, c, id);
       this.open(l);
       if (l.f.settlement.status === 'proposed') throw new ConflictException('A settlement is waiting for approval. Approve it or send it back first.');
-      await this.step(tx, c, l, 'closed', { how: dto.how, note: dto.note }, 'dispute.closed');
+      await this.step(tx, c, l, 'closed', { how: dto.how, note: words(dto.note, 'what happened', 5, 1000) }, 'dispute.closed');
       return { ok: true };
     });
   }

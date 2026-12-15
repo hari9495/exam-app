@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { toBin } from '../recycle-bin/bin';
 import { TenantPrismaService, TenantContext, AuditService } from '@exam-platform/shared';
 import { DEFAULT_TEMPLATES } from './default-templates';
+import { cleanEmailBody } from './candidate-email-render';
 import { UpsertTemplateDto } from './dto/upsert-template.dto';
 
 export interface TemplateView {
@@ -112,7 +113,7 @@ export class CandidateEmailTemplatesService {
         triggerStageId,
         triggerMode: dto.triggerMode,
         subject: dto.subject,
-        body: dto.body,
+        body: cleanEmailBody(dto.body),
       };
 
       let row;

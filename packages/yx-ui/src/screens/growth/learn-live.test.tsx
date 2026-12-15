@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
@@ -130,6 +130,49 @@ describe('Course builder (LRN-03)', () => {
     expect(screen.getByText('Mark at least one item as required')).toBeInTheDocument();
     await ue.click(screen.getByRole('checkbox', { name: 'Required' }));
     expect(live.onItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'i1' }), { required: true });
+  });
+});
+
+describe('Answer 3328: the course description is formatted text', () => {
+  const builder = (description: string | null, onSave = vi.fn(async () => undefined)): LiveBuilder => ({
+    state: 'ready',
+    onRetry: vi.fn(),
+    data: { course: { ...course(), status: 'draft', version: 1, description, durationMinutes: 45, certificateMonths: 12 }, items: [] },
+    onSave,
+    onStatus: vi.fn(async () => undefined),
+    onAddItem: vi.fn(async () => undefined),
+    onItem: vi.fn(async () => undefined),
+    onRemove: vi.fn(async () => undefined),
+    onBack: vi.fn(),
+  });
+  const setRich = (el: HTMLElement, html: string) =>
+    act(() => {
+      (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+    });
+
+  it('shows the saved formatting, saves the HTML, and has no @mention or picture buttons', async () => {
+    const onSave = vi.fn(async () => undefined);
+    wrap(<LiveCourseBuilderScreen live={builder('<p><strong>Who:</strong> everyone on the floor</p>', onSave)} />);
+    await ue.click(screen.getByRole('tab', { name: 'Settings' }));
+    const box = await screen.findByRole('textbox', { name: /What it covers/ });
+    expect(box.querySelector('strong')).toHaveTextContent('Who:');
+    expect(screen.queryByRole('button', { name: 'Mention someone' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Picture|Image/ })).toBeNull();
+    setRich(box, '<ul><li><p>Exits</p></li></ul>');
+    await ue.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('<ul><li><p>Exits</p></li></ul>') }));
+  });
+
+  it('over 2,000 characters of words is refused before saving; tags do not count', async () => {
+    const onSave = vi.fn(async () => undefined);
+    wrap(<LiveCourseBuilderScreen live={builder(null, onSave)} />);
+    await ue.click(screen.getByRole('tab', { name: 'Settings' }));
+    const box = await screen.findByRole('textbox', { name: /What it covers/ });
+    setRich(box, `<p>${'a'.repeat(2001)}</p>`);
+    expect(await screen.findByText('Keep the description to 2,000 characters.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    setRich(box, `<p>${'<strong>ladder</strong> '.repeat(250)}</p>`);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled());
   });
 });
 

@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import { htmlToText } from '../../src/service-desk/rich-text';
+import { htmlToText } from '../../src/common/rich-text';
 
 // Demo help articles (Kaveri Foods, demo-org; founder 11 Nov 2026, answer 1035): the Help drawer's "This page" (answer
 // 942) had nothing to show. Adds three published articles in an employee knowledge-base space, linked by `pages` to

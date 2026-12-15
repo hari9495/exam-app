@@ -10,6 +10,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { FilesService } from '../documents/files.service';
 import { holdersOf } from '../time/time-core';
 import { escalateBy, evidenceHash } from './b3-rules';
+import { plainOf } from '../common/rich-text-scope';
 import type { DisputeDecisionDto, DisputeExportDto, LegalHoldDto, RaiseDisputeDto } from './b3-dto';
 
 // PRF-15 dispute escalation and evidence export. After HR answers a disagreement (PRF-06) the employee may escalate it
@@ -127,7 +128,7 @@ export class PerformanceDisputesService {
       const users = await this.userNames(tx, org, [x.d?.decidedBy ?? null, x.dispute?.decidedBy ?? null]);
       const out: { id: string; label: string; status: 'done' | 'current' | 'pending'; approver?: string; at?: string; comment?: string }[] = [];
       if (x.d) out.push({ id: 'raised', label: 'Disagreement raised', status: 'done', approver: x.employee, at: x.d.createdAt.toISOString() });
-      if (x.d) out.push({ id: 'answered', label: 'HR reply', status: x.d.decidedAt ? 'done' : 'current', approver: users.get(x.d.decidedBy ?? '') ?? undefined, at: x.d.decidedAt?.toISOString(), comment: x.d.hrNote ?? undefined });
+      if (x.d) out.push({ id: 'answered', label: 'HR reply', status: x.d.decidedAt ? 'done' : 'current', approver: users.get(x.d.decidedBy ?? '') ?? undefined, at: x.d.decidedAt?.toISOString(), comment: plainOf(x.d.hrNote) ?? undefined });
       if (x.dispute) {
         out.push({ id: 'escalated', label: 'Escalated', status: 'done', approver: x.employee, at: x.dispute.createdAt.toISOString() });
         out.push({ id: 'decision', label: 'Decision', status: x.dispute.decidedAt ? 'done' : 'current', approver: users.get(x.dispute.decidedBy ?? '') ?? undefined, at: x.dispute.decidedAt?.toISOString(), comment: x.dispute.decision ? DECISION[x.dispute.decision] : undefined });
@@ -150,7 +151,7 @@ export class PerformanceDisputesService {
         // The employee sees the released rating only (YX-PERF-09).
         score: m.r.releasedAt ? (num(m.r.calibratedScore) ?? num(m.r.finalScore)) : null,
         band: m.r.releasedAt ? m.r.band : null,
-        disagreement: m.d ? { raisedOn: iso(m.d.createdAt), answeredOn: m.d.decidedAt ? iso(m.d.decidedAt) : null, status: m.d.status, hrNote: m.d.hrNote } : null,
+        disagreement: m.d ? { raisedOn: iso(m.d.createdAt), answeredOn: m.d.decidedAt ? iso(m.d.decidedAt) : null, status: m.d.status, hrNote: plainOf(m.d.hrNote) } : null,
         escalateBy: m.by,
         canEscalate: !m.why,
         why: m.why,

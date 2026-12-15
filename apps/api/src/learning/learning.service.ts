@@ -18,6 +18,7 @@ import { placeInSession } from './session-place';
 import { COURSE_SKILL_LEVEL, courseSkills, suggestFromCourse } from './learning-skills.service';
 import { companyOriginPattern } from '../auth/company-scope';
 import { DEFAULT_LIMITS, MAX_ZIP_MB, ScormRefused, type ScormVersion, TOKEN_HOURS, bridgeScript, cleanCmi, contentHeaders, contentOrigin, injectBridge, mimeOf, readToken, scormDone, scormShown, signToken, startValues, unpackScorm } from './scorm';
+import { formatOnly } from '../common/rich-text-scope';
 
 // Learning for the learner and L&D (LRN-01 My learning and catalogue, LRN-02 course player, LRN-03 course builder):
 // published courses are the company's catalogue; a person enrols (or asks, when the course needs approval), works
@@ -611,7 +612,7 @@ export class LearningService implements OnModuleInit {
       ...(dto.type ? { type: dto.type } : {}),
       ...(dto.attendancePct ? { attendancePct: dto.attendancePct } : {}),
       poshAwareness: Boolean(dto.poshAwareness),
-      description: dto.description?.trim() || null,
+      description: formatOnly(dto.description ?? null, { max: 2000, label: 'the description' })?.html ?? null,
       source: dto.source,
       provider: dto.source === 'company' ? null : dto.provider!.trim(),
       durationMinutes: dto.durationMinutes,

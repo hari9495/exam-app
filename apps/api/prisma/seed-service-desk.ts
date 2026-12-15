@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { STARTER_HOURS, starterFor, starterPriority } from '../src/service-desk/starter';
-import { cleanHtml, htmlToText, textToHtml } from '../src/service-desk/rich-text';
+import { cleanHtml, htmlToText, textToHtml } from '../src/common/rich-text';
 
 // Service Desk demo for Kaveri Foods (M14 phase 3b-1, batch 1), fictional throughout:
 //   - an IT desk (paid, ₹999 per agent) and the free HR desk inside YukthiX HR (D4);

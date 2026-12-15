@@ -10,14 +10,15 @@ import { Drawer } from '../../components/drawer';
 import { EmptyState, InlineAlert } from '../../components/feedback';
 import { FormField } from '../../components/field';
 import { Text } from '../../components/foundations';
-import { TextArea, TextField } from '../../components/inputs';
+import { TextField } from '../../components/inputs';
 import { MenuItem } from '../../components/menu';
 import { useToastIfAny } from '../../components/notify';
 import { ConfirmDialog } from '../../components/overlay';
 import { Segment } from '../../components/segment';
 import { Select } from '../../components/select';
 import { DataTable, type TableColumn } from '../../components/table';
-import { EmailDialog, PickDialog } from './candidate-dialogs';
+import { CANDIDATE_MERGE_FIELDS, EmailDialog, PickDialog, emailBodyError } from './candidate-dialogs';
+import { RichTextEditor } from '../../components/editor';
 import type { Choice, EmailCompose, EmailTemplateChoice, RejectInput, ScorecardSummary } from './live/types';
 import './hiring.css';
 
@@ -200,7 +201,7 @@ export function RejectDialog(p: { count: number; templates: EmailTemplateChoice[
         setTried(true);
         if (!reason.trim()) return (focus('rj-reason'), false);
         if (tell && !subject.trim()) return (focus('rj-subj'), false);
-        if (tell && !body.trim()) return (focus('rj-body'), false);
+        if (tell && emailBodyError(body, 20000, true)) return (focus('rj-body'), false);
         const t = p.templates.find((x) => x.value === template);
         await p.onReject({ reason: reason.trim(), delayHours: delay === '24' ? 24 : 0, message: tell ? { templateId: t && !t.value.startsWith('default-') ? t.value : null, subject: subject.trim(), body } : null });
         p.onClose();
@@ -218,8 +219,8 @@ export function RejectDialog(p: { count: number; templates: EmailTemplateChoice[
           <FormField id="rj-subj" label="Subject" required error={tried && !subject.trim() ? 'Enter a subject.' : null}>
             <TextField value={subject} onChange={setSubject} maxLength={300} />
           </FormField>
-          <FormField id="rj-body" label="Message" required error={tried && !body.trim() ? 'Enter a message.' : null}>
-            <TextArea value={body} onChange={setBody} rows={6} maxLength={20000} />
+          <FormField id="rj-body" label="Message" required error={emailBodyError(body, 20000, tried)}>
+            <RichTextEditor value={body} onChange={setBody} mergeFields={CANDIDATE_MERGE_FIELDS} />
           </FormField>
           <FormField id="rj-when" label="Send the message">
             <Segment label="Send the message" value={delay} onChange={setDelay} options={[{ value: '24', label: 'In 24 hours (can undo)' }, { value: '0', label: 'Now' }]} />

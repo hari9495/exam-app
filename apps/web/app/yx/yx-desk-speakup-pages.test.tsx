@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '@yukthix/ui';
@@ -29,11 +29,17 @@ beforeEach(() => {
   (useAuth as jest.Mock).mockReturnValue({ accessToken: 'tok' });
 });
 
+// Answer 3328: these boxes are the rich text editor (jsdom cannot type into it); set its content as a paragraph.
+const typeRich = async (el: HTMLElement, text: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(`<p>${text}</p>`, { emitUpdate: true });
+  });
+
 describe('Helpdesk › Speak up (HLP-06 live)', () => {
   it('a named grievance goes with the sign-in', async () => {
     api.mockImplementation(async (path: string) => (path === '/desk/speakup/form' ? FORM : FILED));
     wrap(<YxSpeakUpPage />);
-    await userEvent.type(await screen.findByRole('textbox', { name: /What happened/ }), 'The cab skipped my stop three times.');
+    await typeRich(await screen.findByRole('textbox', { name: /What happened/ }), 'The cab skipped my stop three times.');
     await userEvent.click(screen.getByRole('button', { name: 'File report' }));
     expect(await screen.findByText('Grievance GRV-0001 is filed')).toBeInTheDocument();
     const call = api.mock.calls.find(([p]) => p === '/desk/speakup/reports')!;
@@ -46,7 +52,7 @@ describe('Helpdesk › Speak up (HLP-06 live)', () => {
     anon.mockResolvedValue({ ...FILED, number: 'GRV-0002', code: 'ABCD-EFGH-JKLM-NPQR' });
     wrap(<YxSpeakUpPage />);
     await userEvent.click(await screen.findByRole('radio', { name: /Anonymously/ }));
-    await userEvent.type(screen.getByRole('textbox', { name: /What happened/ }), 'The cab skipped my stop three times.');
+    await typeRich(screen.getByRole('textbox', { name: /What happened/ }), 'The cab skipped my stop three times.');
     await userEvent.click(screen.getByRole('button', { name: 'File report' }));
     expect(await screen.findByText('ABCD-EFGH-JKLM-NPQR')).toBeInTheDocument();
     expect(anon).toHaveBeenCalledWith('/desk/speakup/public/reports', expect.objectContaining({ method: 'POST' }));

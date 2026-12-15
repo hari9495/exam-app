@@ -21,6 +21,7 @@ import { dayKey } from '../../lib/dates';
 import { useNarrow } from '../../components/stepper';
 import { useAct } from './perf-live';
 import { TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, richTextLength } from '../../components/editor';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { MultiSelect, PersonPicker, Select, type PersonOption } from '../../components/select';
 import { MenuItem } from '../../components/menu';
@@ -140,7 +141,7 @@ function FeedbackList({ items, dir, onWithdraw, onSeal, busy }: { items: Feedbac
         <li key={f.id} className="yx-growth-list__item" data-top="">
           <PersonLabel name={dir === 'from' ? from(f) : f.to} secondary={dir === 'both' ? `From ${from(f)} · ${when(f)}` : when(f)} size={32} />
           <div className="yx-growth-list__main">
-            {f.text === null ? <Text tone="secondary">Removed by HR</Text> : <p className="yx-growth-p">{f.text}</p>}
+            {f.text === null ? <Text tone="secondary">Removed by HR</Text> : <RichTextEditor readOnly value={f.text} aria-label={`Feedback from ${f.from}`} />}
             <span className="yx-growth-meta">
               {f.goal ? `Linked to “${f.goal}” · ` : ''}Visible to: {f.visibility.toLowerCase()}
             </span>
@@ -348,13 +349,13 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
       setError('Choose who the feedback is for.');
       return document.getElementById('fb-to')?.focus();
     }
-    if (text.trim().length < 20) {
-      setError('Write at least 20 characters so the feedback is specific.');
+    if (richTextLength(text) < 20 || richTextLength(text) > 2000) {
+      setError(richTextLength(text) > 2000 ? 'Keep the feedback to 2,000 characters.' : 'Write at least 20 characters so the feedback is specific.');
       return document.getElementById('fb-text')?.focus();
     }
     setError(null);
     if (!live) return close();
-    const done = await act('give', () => live.onGive({ toEmployeeId: target, kind: kind.toLowerCase(), text: text.trim(), visibility: visibilityKey(vis), goalId: goal, ...(answering ? { requestId: answering.id } : {}), ...(anon && !answering ? { anonymous: true } : {}) }), `Feedback sent to ${person?.name ?? 'your colleague'}`);
+    const done = await act('give', () => live.onGive({ toEmployeeId: target, kind: kind.toLowerCase(), text, visibility: visibilityKey(vis), goalId: goal, ...(answering ? { requestId: answering.id } : {}), ...(anon && !answering ? { anonymous: true } : {}) }), `Feedback sent to ${person?.name ?? 'your colleague'}`);
     if (done) {
       close();
       reset();
@@ -385,8 +386,8 @@ export function QuickFeedbackScreen({ device: deviceProp, me, people, goals, rec
           <Select aria-label="Type" value={kind} onChange={(k) => k && setKind(k)} options={kinds.map((k) => ({ value: k, label: k }))} />
         )}
       </FormField>
-      <FormField label="Feedback" required id="fb-text" helper="Say what they did and what it led to." error={error && (to || answering) ? error : null}>
-        <TextArea value={text} onChange={setText} rows={4} maxLength={2000} />
+      <FormField label="Feedback" required id="fb-text" helper="Say what they did and what it led to. Up to 2,000 characters." error={error && (to || answering) ? error : null}>
+        <RichTextEditor value={text} onChange={setText} mergeFields={[]} />
       </FormField>
       <FormField label="Link to one of their goals" optional helper={live && person && goals.length === 0 ? 'You can link only goals you can see; none here.' : undefined}>
         <Select value={goal} onChange={setGoal} clearable placeholder="No goal" options={goals} />
@@ -872,7 +873,7 @@ function OneOnOneRecord({ o, persona, suggested, live, actionOpen }: { o: OneOnO
           <Text size="sm" tone="secondary">
             You and {other} both see these. They save when you leave the box.
           </Text>
-          <TextArea aria-label="Shared notes" value={shared} onChange={setShared} onBlur={() => live && shared !== o.shared && void act('shared', () => live.onSharedNotes(shared), 'Shared notes saved')} rows={5} />
+          <RichTextEditor aria-label="Shared notes" value={shared} onChange={setShared} mergeFields={[]} onBlur={() => live && shared !== o.shared && void act('shared', () => live.onSharedNotes(richTextIsEmpty(shared) ? '' : shared), 'Shared notes saved')} />
         </section>
         <section className="yx-growth-note" data-private="" aria-label="My private notes">
           <h3 className="yx-growth-h">
@@ -881,7 +882,7 @@ function OneOnOneRecord({ o, persona, suggested, live, actionOpen }: { o: OneOnO
           <Text size="sm" tone="secondary">
             Only you can see these. They stay with you if either of you changes role.
           </Text>
-          <TextArea aria-label="My private notes" value={mine} onChange={setMine} onBlur={() => live && mine !== o.privateNote && void act('private', () => live.onPrivateNote(mine), 'Private notes saved')} rows={5} />
+          <RichTextEditor aria-label="My private notes" value={mine} onChange={setMine} mergeFields={[]} onBlur={() => live && mine !== o.privateNote && void act('private', () => live.onPrivateNote(richTextIsEmpty(mine) ? '' : mine), 'Private notes saved')} />
         </section>
       </div>
       <section aria-label="Action items" className="yx-growth-stack" data-gap="sm">
@@ -1153,6 +1154,9 @@ export interface Pip {
   reason: string;
   goals: { id: string; text: string; measure: string; status: 'Not started' | 'In progress' | 'Met' | 'Not met' }[];
   support: string[];
+  /** Live (answer 3328): what good looks like and the support, as written (rich text); support then replaces the list. */
+  expectations?: string;
+  supportText?: string;
   checkIns: { at: Date; by: string; note: string; rating: PipRating }[];
   acknowledgement?: { at: Date; comment?: string } | null;
   approval: ApprovalStep[];
@@ -1425,14 +1429,23 @@ export function PipRecordScreen({ persona, device: deviceProp, pip, tab = 'plan'
           ))}
         </ul>
       </Card>
+      {pip.expectations && (
+        <Card title="What good looks like">
+          <RichTextEditor readOnly value={pip.expectations} aria-label="What good looks like" />
+        </Card>
+      )}
       <Card title="Support offered">
-        <ul className="yx-growth-list">
-          {pip.support.map((s) => (
-            <li key={s} className="yx-growth-list__item">
-              {s}
-            </li>
-          ))}
-        </ul>
+        {pip.supportText ? (
+          <RichTextEditor readOnly value={pip.supportText} aria-label="Support offered" />
+        ) : (
+          <ul className="yx-growth-list">
+            {pip.support.map((s) => (
+              <li key={s} className="yx-growth-list__item">
+                {s}
+              </li>
+            ))}
+          </ul>
+        )}
       </Card>
     </div>
   );
@@ -1468,16 +1481,16 @@ export function PipRecordScreen({ persona, device: deviceProp, pip, tab = 'plan'
     <div className="yx-growth-stack">
       {ack ? (
         <InlineAlert tone="success" title={`Acknowledged on ${formatDate(ack.at)}`}>
-          {ack.comment ? `Comment: “${ack.comment}”` : 'No comment added.'}
+          {ack.comment ? <RichTextEditor readOnly value={ack.comment} aria-label="Your comment" /> : 'No comment added.'}
         </InlineAlert>
       ) : canAck ? (
         <>
           <Text>Acknowledging means you have read the plan. It doesn’t mean you agree with it. You can add a comment that HR and your manager will see.</Text>
-          <FormField label="Your comment" optional>
-            <TextArea value={comment} onChange={setComment} rows={3} maxLength={2000} />
+          <FormField label="Your comment" optional helper="Up to 2,000 characters." error={richTextLength(comment) > 2000 ? 'Keep the comment to 2,000 characters.' : null}>
+            <RichTextEditor value={comment} onChange={setComment} mergeFields={[]} aria-label="Your comment" />
           </FormField>
           <div className="yx-growth-row">
-            <Button variant="primary" loading={busy === 'ack'} onClick={() => (live ? void act('ack', () => live.onAcknowledge(comment.trim() || null), 'Plan acknowledged') : setAck({ at: today, comment: comment || undefined }))}>
+            <Button variant="primary" loading={busy === 'ack'} onClick={() => (live ? void act('ack', () => live.onAcknowledge(richTextIsEmpty(comment) ? null : comment), 'Plan acknowledged') : setAck({ at: today, comment: comment || undefined }))}>
               Acknowledge plan
             </Button>
             <Button asChild={!!live}>{live ? <Link href={live.askHrHref}>Ask HR a question</Link> : 'Ask HR a question'}</Button>

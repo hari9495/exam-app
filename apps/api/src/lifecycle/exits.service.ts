@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { formatOnly } from '../common/rich-text-scope';
 import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
@@ -347,7 +348,7 @@ export class ExitsService implements OnModuleInit {
       const std = await this.lwdBy(tx, c, e, n, today);
       if (dto.requestedLwd && dto.requestedLwd < todayIst()) throw new BadRequestException('The day you want to leave cannot be in the past.');
       const k = await tx.exitCase.create({
-        data: { organizationId: org, employmentId: e.id, employeeId: e.employeeId, personId, exitType: 'resignation', initiatedBy: 'employee', reasonCode: reason.label, reasonKind: reason.kind, reasonText: dto.reasonText.trim(), submittedOn: asDate(today), requestedLwd: dto.requestedLwd ? asDate(dto.requestedLwd) : null, noticePeriod: n.period, standardLwd: asDate(std), status: 'submitted', createdBy: c.userId ?? null, ...(dto.recorded ? { recordedBy: c.userId ?? null, receivedVia: dto.recorded.via, letterDocumentId: dto.recorded.documentId } : {}) },
+        data: { organizationId: org, employmentId: e.id, employeeId: e.employeeId, personId, exitType: 'resignation', initiatedBy: 'employee', reasonCode: reason.label, reasonKind: reason.kind, reasonText: formatOnly(dto.reasonText, { label: 'what you want your manager and HR to know', min: 3, max: 1000 })!.html!, submittedOn: asDate(today), requestedLwd: dto.requestedLwd ? asDate(dto.requestedLwd) : null, noticePeriod: n.period, standardLwd: asDate(std), status: 'submitted', createdBy: c.userId ?? null, ...(dto.recorded ? { recordedBy: c.userId ?? null, receivedVia: dto.recorded.via, letterDocumentId: dto.recorded.documentId } : {}) },
       });
       await this.openHrFacts(tx, org, k.id, {});
       const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: org, id: e.employeeId } });

@@ -6,7 +6,7 @@ import { TicketsService } from '../service-desk/tickets.service';
 import { RequesterService } from '../service-desk/requester.service';
 import { deskRobot } from '../service-desk/catalog.service';
 import { DeskAccessService, canWork } from '../service-desk/desk-access';
-import { textToHtml } from '../service-desk/rich-text';
+import { textToHtml } from '../common/rich-text';
 import { ClientPortalService } from './client-portal.service';
 import type { PortalTicketDto, PortalTicketReplyDto } from './staffing-dto';
 

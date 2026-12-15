@@ -10,7 +10,7 @@ import { contactAccount, ensureContact, isInternal, planFor, planUsedUp } from '
 import { DeskActor, audit, deskSystem, emit, has, requireWork } from './desk-access';
 import { BannerDto, OpenRequestDto, PortalDto, PortalEmailDto, PortalRaiseDto, PortalVerifyDto } from './dto-channels';
 import { Requester, RequesterService } from './requester.service';
-import { textToHtml } from './rich-text';
+import { textToHtml } from '../common/rich-text';
 import { TicketsService } from './tickets.service';
 import { fieldsFor, raiseFieldsOf, shownFields } from './ticket-fields';
 

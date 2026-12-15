@@ -314,7 +314,7 @@ export class GoalDto {
   @IsOptional()
   @trim()
   @IsString()
-  @MaxLength(1000)
+  @MaxLength(100000) // rich text (answer 3328): the words are capped at 1,000 on save
   description?: string | null;
 
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -373,7 +373,7 @@ export class CheckinDto {
   @IsOptional()
   @trim()
   @IsString()
-  @MaxLength(1000)
+  @MaxLength(100000) // rich text (answer 3328): the words are capped at 1,000 on save
   note?: string | null;
 }
 
@@ -451,7 +451,7 @@ export class FeedbackDto {
 
   @trim()
   @IsString()
-  @Length(3, 2000)
+  @Length(3, 100000) // rich text (answer 3328): the words are checked (3 to 2,000) on save
   text!: string;
 
   @IsOptional()
@@ -522,7 +522,7 @@ export class OneOnOneDto {
 export class OneOnOneUpdateDto {
   @IsOptional()
   @IsString()
-  @MaxLength(10000)
+  @MaxLength(100000) // rich text (answer 3328): the words are capped at 10,000 on save
   sharedNotes?: string | null;
 
   @IsOptional()
@@ -551,7 +551,7 @@ export class DoneDto {
 
 export class PrivateNoteDto {
   @IsString()
-  @MaxLength(10000)
+  @MaxLength(100000) // rich text (answer 3328): the words are capped at 10,000 on save
   text!: string;
 }
 
@@ -631,7 +631,7 @@ export class GoalTemplateDto {
   @IsOptional()
   @trim()
   @IsString()
-  @MaxLength(1000)
+  @MaxLength(100000) // rich text (answer 3328): the words are capped at 1,000 on save
   description?: string | null;
 
   @IsIn(['okr', 'kpi'])

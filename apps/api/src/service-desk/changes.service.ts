@@ -15,7 +15,7 @@ import { RISK_ORDER, Risk, afterWorkingDays, freezeCalendar, frozenDaysIn, outsi
 import { ItsmService, ItsmSettings, companyWindow, itsmSettingsOf, noticeTarget } from './itsm.service';
 import { ProblemsService } from './problems.service';
 import { RequesterService } from './requester.service';
-import { textToHtml } from './rich-text';
+import { textToHtml } from '../common/rich-text';
 import { escapeHtml } from '../notifications/notification-email-render';
 import { OPEN_STATES, Ticket, TicketsService } from './tickets.service';
 

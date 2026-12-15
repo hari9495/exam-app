@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
 import { OrgSecretsCryptoService } from '@exam-platform/shared';
 import { starterFor, starterPriority } from '../src/service-desk/starter';
-import { htmlToText, textToHtml } from '../src/service-desk/rich-text';
+import { htmlToText, textToHtml } from '../src/common/rich-text';
 
 // Service Desk batch 3 demo for Kaveri Foods (M14 SD-1.18 … SD-1.23, SD-1.28), fictional throughout:
 //   - the IT desk's support address it-help@kaverifoods.test (hosted webhook) and a Wi-Fi banner with "me too";

@@ -6,7 +6,7 @@ import { addRole, personForEmployee } from '../src/people/persons';
 import { startProbation } from '../src/people/probation';
 import { installPack } from '../src/service-desk/desks.service';
 import { nextRun } from '../src/service-desk/recurrence';
-import { htmlToText, textToHtml } from '../src/service-desk/rich-text';
+import { htmlToText, textToHtml } from '../src/common/rich-text';
 import { PRIVATE_BY_DEFAULT, starterFor, starterPriority } from '../src/service-desk/starter';
 
 // Service Desk phase 3b-2 batch 2 demo for Kaveri Foods (fictional throughout):

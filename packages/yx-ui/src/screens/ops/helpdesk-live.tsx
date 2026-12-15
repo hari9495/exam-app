@@ -11,7 +11,8 @@ import { Badge, Tag } from '../../components/display';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
 import { Drawer } from '../../components/drawer';
 import { FormField, useTooEarly } from '../../components/field';
-import { TextArea, TextField } from '../../components/inputs';
+import { TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, richTextLength, richTextPlain } from '../../components/editor';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { Select } from '../../components/select';
 import { Segment } from '../../components/segment';
@@ -457,12 +458,12 @@ function RaiseForm(p: RaiseFormProps) {
   const askDevice = forOther ? Boolean(desksFor?.find((d) => d.id === deskId)?.askDevice) : Boolean(desk?.askDevice);
   const appChoices = desk?.apps ?? [];
   const category = desk?.categories.find((c) => c.id === categoryId);
-  const suggestions = useSuggestions(`${subject} ${details.slice(0, 200)}`, p.onSuggest);
+  const suggestions = useSuggestions(`${subject} ${richTextPlain(details).slice(0, 200)}`, p.onSuggest);
   const early = useTooEarly([
     ...(forOther && !forPerson ? [{ fieldId: fid('for'), message: tr('eFor') }] : []),
     ...(topic ? [] : [{ fieldId: fid('topic'), message: tr('eTopic') }]),
     ...(subject.trim() ? [] : [{ fieldId: fid('subject'), message: tr('eSubject') }]),
-    ...(details.trim() ? [] : [{ fieldId: fid('details'), message: tr('eDetails') }]),
+    ...(richTextIsEmpty(details) ? [{ fieldId: fid('details'), message: tr('eDetails') }] : richTextLength(details) > 20000 ? [{ fieldId: fid('details'), message: tr('eDetailsLong') }] : []),
   ]);
   const clear = () => {
     setSubject('');
@@ -480,7 +481,7 @@ function RaiseForm(p: RaiseFormProps) {
     void run('raise', async () => {
       const fields = raiseFieldValues(deskFields, fieldValues);
       try {
-        await p.onRaise({ deskId, categoryId: categoryId || undefined, subject: subject.trim(), description: details.trim(), impact: 3, urgency: 3, private: (isPrivate && !category?.sensitive) || undefined, ...(assetId && askDevice ? { assetId } : {}), ...(appId && appChoices.some((x) => x.id === appId) ? { appId } : {}), ...(whom ? { requestedForPersonId: whom } : {}), ...(fields ? { fields } : {}), ...(askPlace && building ? { locationId: building, ...(area ? { areaId: area } : {}) } : {}) }, files.map((f) => f.file));
+        await p.onRaise({ deskId, categoryId: categoryId || undefined, subject: subject.trim(), description: details, impact: 3, urgency: 3, private: (isPrivate && !category?.sensitive) || undefined, ...(assetId && askDevice ? { assetId } : {}), ...(appId && appChoices.some((x) => x.id === appId) ? { appId } : {}), ...(whom ? { requestedForPersonId: whom } : {}), ...(fields ? { fields } : {}), ...(askPlace && building ? { locationId: building, ...(area ? { areaId: area } : {}) } : {}) }, files.map((f) => f.file));
       } catch (e) {
         setFieldErrors(fieldErrorsOf(e) ?? {});
         throw e;
@@ -546,7 +547,8 @@ function RaiseForm(p: RaiseFormProps) {
       )}
       <RaiseFields key={deskId} fields={deskFields} values={fieldValues} onChange={setFieldValues} errors={fieldErrors} />
       <FormField id={fid('details')} label={tr('details')} required helper={tr('detailsHelp')} error={early.errorOf(fid('details'))}>
-        <TextArea value={details} onChange={setDetails} rows={4} maxLength={20000} />
+        {/* Answer 3328: formatting only; files go in the Attachments box below. */}
+        <RichTextEditor value={details} onChange={setDetails} mergeFields={[]} />
       </FormField>
       <FormField label={tr('attachments')} optional helper={tr('attachmentsHelp')}>
         <FileUpload key={formKey} accept={accept} maxSize={(desk?.attachmentMaxMb ?? 10) * 1024 * 1024} multiple upload={async () => undefined} onItemsChange={(items) => setFiles(items.filter((i) => i.status === 'done'))} />

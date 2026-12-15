@@ -1,10 +1,16 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { CaseListScreen, CaseWorkspaceScreen, EthicsDeskScreen, MyCasesScreen } from './cases';
 import { ReportMisconductScreen } from './cases-live';
 import { DRAFT_REPORTS, liveReportMisconduct, disciplinaryCase, ethicsCase, icReport, liveCaseList, liveEthics, liveMyCases, liveWorkspace, poshCase, reporterCase, respondentCase, showCauseCase } from './cases-live-samples';
+
+// Answer 3328: these boxes are the rich text editor (jsdom cannot type into it); set its content as a paragraph.
+const typeRich = async (el: HTMLElement, text: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(`<p>${text}</p>`, { emitUpdate: true });
+  });
 
 // HLP-07 My cases, HLP-08 Cases and HLP-09 Ethics desk, live (the designed screens with records in the server's shapes).
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
@@ -24,17 +30,22 @@ describe('HLP-07 My cases (live)', () => {
     ...over,
   });
   it('questions from my team: answer pressed empty says why; then sends, or sends and marks solved, with a toast', async () => {
-    const a = asked({ openId: 'q1', detail: { id: 'q1', number: 'IT-12', subject: 'Laptop home?', done: false, messages: [{ id: 'm1', fromMe: false, text: 'For the weekend.', at: '2026-09-28T04:30:00Z' }] } });
+    const a = asked({ openId: 'q1', detail: { id: 'q1', number: 'IT-12', subject: 'Laptop home?', done: false, messages: [{ id: 'm1', fromMe: false, text: 'For the weekend.', html: '<p>For the <strong>weekend</strong>.</p>', at: '2026-09-28T04:30:00Z' }] } });
     show(<MyCasesScreen live={liveMyCases({ asked: a })} />);
     expect(screen.getByText('Questions from your team (1 open)')).toBeInTheDocument();
     const d = screen.getByRole('dialog');
-    expect(within(d).getByText('For the weekend.')).toBeInTheDocument();
+    expect(within(d).getByText('weekend', { selector: 'strong' })).toBeInTheDocument(); // the question shows as formatted
     await ue.click(within(d).getByRole('button', { name: 'Answer and mark solved' }));
     expect(await within(d).findByText('Write your answer first.')).toBeInTheDocument();
     expect(a.onAnswer).not.toHaveBeenCalled();
-    await ue.type(within(d).getByRole('textbox', { name: /Your answer/ }), 'Yes, lock it in the boot.');
+    const answer = within(d).getByRole('textbox', { name: /Your answer/ });
+    await typeRich(answer, 'x'.repeat(20001));
     await ue.click(within(d).getByRole('button', { name: 'Answer and mark solved' }));
-    expect(a.onAnswer).toHaveBeenCalledWith('q1', 'Yes, lock it in the boot.', true);
+    expect(await within(d).findByText('Keep your answer within 20,000 characters (now 20,001).')).toBeInTheDocument();
+    expect(a.onAnswer).not.toHaveBeenCalled();
+    await typeRich(answer, 'Yes, lock it in the <strong>boot</strong>.');
+    await ue.click(within(d).getByRole('button', { name: 'Answer and mark solved' }));
+    expect(a.onAnswer).toHaveBeenCalledWith('q1', '<p>Yes, lock it in the <strong>boot</strong>.</p>', true);
     expect((await screen.findAllByText('Answer sent and marked solved.')).length).toBeGreaterThan(0);
     expect(a.onOpen).toHaveBeenCalledWith(null);
   });
@@ -325,9 +336,9 @@ describe('HLP-08 disciplinary show-cause cases (live, answer 34)', () => {
     await ue.click(within(d).getByRole('combobox', { name: /Employee/ }));
     await ue.click(await screen.findByRole('option', { name: /Manoj Kumar/ }));
     await ue.type(within(d).getByRole('textbox', { name: /^Misconduct/ }), 'Absence without leave');
-    await ue.type(within(d).getByRole('textbox', { name: /Facts relied on/ }), 'Absent five working days without leave.');
+    await typeRich(within(d).getByRole('textbox', { name: /Facts relied on/ }), 'Absent five working days without leave.');
     await ue.click(within(d).getByRole('button', { name: 'Open the case' }));
-    expect(onRaise).toHaveBeenCalledWith({ employeeUserId: 'p-manoj', misconduct: 'Absence without leave', facts: 'Absent five working days without leave.' });
+    expect(onRaise).toHaveBeenCalledWith({ employeeUserId: 'p-manoj', misconduct: 'Absence without leave', facts: '<p>Absent five working days without leave.</p>' });
     expect(onOpen).toHaveBeenCalledWith('k9');
   });
 
@@ -381,9 +392,9 @@ describe('HLP-08 answers 55 and 56 (live)', () => {
     await ue.click(screen.getByRole('combobox', { name: /About/ }));
     await ue.click(await screen.findByRole('option', { name: /Manoj Kumar/ }));
     await ue.type(screen.getByRole('textbox', { name: /What happened, in short/ }), 'Rude to a customer');
-    await ue.type(screen.getByRole('textbox', { name: /^Facts/ }), 'Shouted at a customer on 2 Nov.');
+    await typeRich(screen.getByRole('textbox', { name: /^Facts/ }), 'Shouted at a customer on 2 Nov.');
     await ue.click(screen.getByRole('button', { name: 'Send to HR' }));
-    expect(onFile).toHaveBeenCalledWith({ employeeUserId: 'p-manoj', misconduct: 'Rude to a customer', facts: 'Shouted at a customer on 2 Nov.' });
+    expect(onFile).toHaveBeenCalledWith({ employeeUserId: 'p-manoj', misconduct: 'Rude to a customer', facts: '<p>Shouted at a customer on 2 Nov.</p>' });
     expect((await screen.findAllByText('Sent to HR')).length).toBeGreaterThan(0);
   });
 

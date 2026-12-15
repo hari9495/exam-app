@@ -37,6 +37,7 @@ import { PerformanceDisputesService } from './disputes.service';
 import { PerformanceCoachService } from './coach.service';
 import { PerformanceSupportingFilesService } from './supporting-files.service';
 import { ReviewDraftClient } from './review-draft.client';
+import { PerformanceFilesController } from './files.controller';
 
 // M06 performance (M06-BUILD-DESIGN §4). PM1: set-up (rating scales, review templates, skills library, competencies).
 // PM2: goals and OKRs (periods, alignment, key results, approval, check-ins and reminders).
@@ -51,7 +52,7 @@ import { ReviewDraftClient } from './review-draft.client';
 // PRF-17 review assistant (AI drafting through AiInvocationService) and bias check.
 @Module({
   imports: [AuthModule, WorkflowModule, NotificationsModule, PayrollModule, EmployeeHistoryModule, DocumentsModule, LifecycleModule, AiModule, CryptoModule],
-  controllers: [PerformanceHomeController, PerformanceSetupController, PerformanceGoalsController, PerformanceFeedbackController, PerformanceReviewsController, PerformancePeerController, PerformanceCalibrationController, PerformanceCompController, PerformancePipsController, PerformanceB3Controller],
+  controllers: [PerformanceHomeController, PerformanceSetupController, PerformanceGoalsController, PerformanceFeedbackController, PerformanceReviewsController, PerformancePeerController, PerformanceCalibrationController, PerformanceCompController, PerformancePipsController, PerformanceB3Controller, PerformanceFilesController],
   providers: [{ provide: REDIS_CONNECTION, useFactory: createRedisConnection }, PerformanceSetupService, PerformanceGoalsService, PerformanceFeedbackService, PerformancePersonNotesService, PerformanceReviewsService, PerformancePeerService, PerformanceCalibrationService, PerformanceReportsService, PerformanceCompService, PerformancePipsService, PerformanceJobs, PerformanceHandoversService, PerformanceDisputesService, PerformanceCoachService, PerformanceSupportingFilesService, ReviewDraftClient, PerformanceHomeService, PerformanceExpectationsService],
   exports: [PerformanceSetupService, PerformanceGoalsService],
 })

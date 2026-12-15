@@ -17,7 +17,7 @@ import { TextArea, TextField } from '../../components/inputs';
 import { RadioGroup } from '../../components/choice';
 import { Segment } from '../../components/segment';
 import { DocumentViewer, PdfPages } from '../../components/document';
-import { FONT_SIZES, HIGHLIGHT_COLOURS, RichTextEditor, TEXT_COLOURS } from '../../components/editor';
+import { FONT_SIZES, HIGHLIGHT_COLOURS, RICH_TOOLS, RichTextEditor, TEXT_COLOURS } from '../../components/editor';
 import { LetterDocument, type LetterData } from '../../components/print';
 import { Stepper } from '../../components/stepper';
 import { DatePicker } from '../../components/date';
@@ -1595,7 +1595,8 @@ function TemplateWorkspace({ live, ws, onChange, onClose }: { live: LiveLetterTe
               ) : (
                 <RichTextEditor
                   aria-label="Letter body"
-                  hide={['code']}
+                  // A letter becomes Word and PDF, which keep only the formatting the letters API accepts.
+                  hide={['code', ...RICH_TOOLS]}
                   value={html}
                   onChange={setHtml}
                   // A yes / no field goes in as its section: {{#probation}} … {{/probation}}.

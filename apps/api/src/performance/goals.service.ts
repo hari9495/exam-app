@@ -13,6 +13,7 @@ import { krProblem, krProgress, weightedProgress, wouldCycle } from './perf-rule
 import type { CascadeDto, CheckinDto, GoalDto, GoalImportDto, GoalPeriodDto, GoalTemplateDto } from './dto';
 import { ImportFileProblem, type RowProblem } from './competency-import';
 import { parseGoalCsv } from './goal-import';
+import { richField, textFileOf, TEXT_MENTION } from '../common/rich-text-scope';
 
 // Performance batch PM2 (M06-BUILD-DESIGN §7; PM-2.01 … 2.03): goals owned by a person, a team or the company,
 // aligned to a parent owned by anyone, key results with worked-out progress, approval of a person's goals by their
@@ -245,6 +246,21 @@ export class PerformanceGoalsService implements OnModuleInit {
     return { id: g.id, periodId: g.periodId, ownerType: g.ownerType, ownerEmployeeId: g.ownerEmployeeId, ownerDepartmentId: g.ownerDepartmentId, owner, parentGoalId: g.parentGoalId, kind: g.kind, title: g.title, weight: num(g.weight), status: g.status, progress: num(g.progress), version: g.version };
   }
 
+  /** Answer 3328: colleagues @mentioned in a goal's details or a check-in note are told (after the save; never blocks it). */
+  private async mentioned(ctx: TenantContext, actorUserId: string | null, userIds: string[], goalId: string) {
+    if (userIds.length && actorUserId) await this.notifications.notify(ctx, actorUserId, userIds, TEXT_MENTION, { entityType: 'goal', entityId: goalId, contextText: 'A goal', linkPath: `/yx/performance/goals/${goalId}` }).catch((e) => this.logger.warn(`mention notice failed: ${(e as Error).message}`));
+  }
+
+  /** A picture or file in a goal's details or a recent check-in note: for whoever may see the goal, only if the text points at it. */
+  async file(ctx: TenantContext, user: ScopeUser, id: string, fileId: string) {
+    const g = await this.get(ctx, user, id);
+    return this.run(ctx, async (tx, c) => {
+      // Any check-in of the goal, however old: only notes that name the file are read (textFileOf checks the exact link).
+      const notes = await tx.goalCheckin.findMany({ where: { organizationId: c.organizationId, goalId: id, note: { contains: fileId.toLowerCase() } }, select: { note: true } });
+      return textFileOf(tx, c, [g.description, ...notes.map((k) => k.note)], fileId);
+    });
+  }
+
   async get(ctx: TenantContext, user: ScopeUser, id: string) {
     const v = await this.viewer(user);
     return this.run(ctx, async (tx, c) => {
@@ -445,9 +461,12 @@ export class PerformanceGoalsService implements OnModuleInit {
   async create(ctx: TenantContext, user: ScopeUser, dto: GoalDto) {
     this.checkKrs(dto.kind, dto.keyResults);
     const v = await this.viewer(user);
+    let mentioned: string[] = [];
     const id = await this.run(ctx, async (tx, c) => {
       const org = c.organizationId;
       await this.openPeriod(tx, org, dto.periodId);
+      const details = await richField(tx, c, dto.description, { max: 1000, label: 'the details' });
+      mentioned = details?.mentionedUserIds ?? [];
       let owner: { ownerEmployeeId: string | null; ownerDepartmentId: string | null } = { ownerEmployeeId: null, ownerDepartmentId: null };
       if (dto.ownerType === 'person') {
         const me = await this.me(tx, org, v);
@@ -462,11 +481,12 @@ export class PerformanceGoalsService implements OnModuleInit {
       }
       const parentGoalId = await this.checkParent(tx, org, null, dto.parentGoalId, dto.periodId);
       // Company and team goals need no approval: those who manage goals set them as active.
-      const g = await tx.goal.create({ data: { organizationId: org, periodId: dto.periodId, ownerType: dto.ownerType, ...owner, parentGoalId, kind: dto.kind, title: dto.title, description: dto.description ?? null, weight: dto.weight, status: dto.ownerType === 'person' ? 'draft' : 'active', createdBy: v.userId } });
+      const g = await tx.goal.create({ data: { organizationId: org, periodId: dto.periodId, ownerType: dto.ownerType, ...owner, parentGoalId, kind: dto.kind, title: dto.title, description: details?.html ?? null, weight: dto.weight, status: dto.ownerType === 'person' ? 'draft' : 'active', createdBy: v.userId } });
       await this.writeKrs(tx, org, g.id, dto.keyResults, false);
       await audit(tx, c, 'perf.goal.created', 'goal', g.id, { ownerType: dto.ownerType });
       return g.id;
     });
+    await this.mentioned(ctx, v.userId, mentioned, id);
     return this.get(ctx, user, id);
   }
 
@@ -506,7 +526,9 @@ export class PerformanceGoalsService implements OnModuleInit {
       if (dto.departmentId && !(await tx.department.findFirst({ where: { organizationId: org, id: dto.departmentId }, select: { id: true } }))) throw new BadRequestException('Choose a department of this company.');
       if (dto.designationId && !(await tx.designation.findFirst({ where: { organizationId: org, id: dto.designationId }, select: { id: true } }))) throw new BadRequestException('Choose a designation of this company.');
       if (id && !(await tx.goalTemplate.findFirst({ where: { organizationId: org, id }, select: { id: true } }))) throw new NotFoundException('No such template.');
-      const data = { title: dto.title, description: dto.description || null, kind: dto.kind, keyResults: dto.kind === 'okr' ? [...new Set(dto.keyResults.map((k) => k.trim()))] : [], departmentId: dto.departmentId ?? null, designationId: dto.designationId ?? null };
+      // Answer 3328: rich text, but a template is copied into many people's goals: no @mentions, pictures or files.
+      const details = await richField(tx, c, dto.description || null, { max: 1000, label: 'the description', mentions: 'none', noFiles: true });
+      const data = { title: dto.title, description: details?.html ?? null, kind: dto.kind, keyResults: dto.kind === 'okr' ? [...new Set(dto.keyResults.map((k) => k.trim()))] : [], departmentId: dto.departmentId ?? null, designationId: dto.designationId ?? null };
       const t = id ? await tx.goalTemplate.update({ where: { id }, data }) : await tx.goalTemplate.create({ data: { organizationId: org, ...data, createdBy: c.userId ?? null } });
       await audit(tx, c, id ? 'perf.goal_template.updated' : 'perf.goal_template.created', 'goal_template', t.id, { title: t.title });
       return (await this.templateNames(tx, org, [t]))(t);
@@ -578,6 +600,7 @@ export class PerformanceGoalsService implements OnModuleInit {
   async update(ctx: TenantContext, user: ScopeUser, id: string, dto: GoalDto) {
     this.checkKrs(dto.kind, dto.keyResults);
     const v = await this.viewer(user);
+    let mentioned: string[] = [];
     const notices = await this.run(ctx, async (tx, c) => {
       const org = c.organizationId;
       const { g, a } = await this.goalOr404(tx, c, v, id);
@@ -585,7 +608,9 @@ export class PerformanceGoalsService implements OnModuleInit {
       if (g.version !== dto.version) throw new ConflictException('Someone else changed this goal. Reload it.');
       if (g.pendingChange) throw new ConflictException('A change to this goal is waiting for approval.');
       const parentGoalId = await this.checkParent(tx, org, g.id, dto.parentGoalId, g.periodId);
-      const data = { title: dto.title, description: dto.description ?? null, kind: dto.kind, weight: dto.weight, parentGoalId };
+      const details = await richField(tx, c, dto.description, { max: 1000, label: 'the details', old: [g.description] });
+      mentioned = details?.mentionedUserIds ?? [];
+      const data = { title: dto.title, description: details?.html ?? null, kind: dto.kind, weight: dto.weight, parentGoalId };
       if (g.status === 'draft' || g.ownerType !== 'person' || (await settingFor(tx, c, 'perf.goal.approval', { legalEntityId: '' })) === 'none') {
         if (g.status !== 'draft' && g.status !== 'active') throw new ConflictException('Only a draft or active goal can be changed.');
         await tx.goal.update({ where: { id }, data: { ...data, version: { increment: 1 } } });
@@ -602,6 +627,7 @@ export class PerformanceGoalsService implements OnModuleInit {
       await audit(tx, c, 'perf.goal.change_requested', 'goal', id, { reason: dto.reason });
       return sub.notices;
     });
+    await this.mentioned(ctx, v.userId, mentioned, id);
     await this.engine.send(ctx, notices);
     return this.get(ctx, user, id);
   }
@@ -726,6 +752,7 @@ export class PerformanceGoalsService implements OnModuleInit {
 
   async checkIn(ctx: TenantContext, user: ScopeUser, id: string, dto: CheckinDto) {
     const v = await this.viewer(user);
+    let mentioned: string[] = [];
     await this.run(ctx, async (tx, c) => {
       const org = c.organizationId;
       const { g, a } = await this.goalOr404(tx, c, v, id);
@@ -746,9 +773,12 @@ export class PerformanceGoalsService implements OnModuleInit {
         await tx.goal.update({ where: { id }, data: { progress } });
         if (g.parentGoalId) await this.recalculate(tx, org, g.parentGoalId);
       }
-      await tx.goalCheckin.create({ data: { organizationId: org, goalId: id, byUserId: v.userId, on: asDate(todayIst()), values: dto.values as unknown as Prisma.InputJsonValue, progress, confidence: dto.confidence, note: dto.note ?? null } });
+      const note = await richField(tx, c, dto.note, { max: 1000, label: 'the note' });
+      mentioned = note?.mentionedUserIds ?? [];
+      await tx.goalCheckin.create({ data: { organizationId: org, goalId: id, byUserId: v.userId, on: asDate(todayIst()), values: dto.values as unknown as Prisma.InputJsonValue, progress, confidence: dto.confidence, note: note?.html ?? null } });
       await tx.goal.update({ where: { id }, data: { checkinRemindedOn: null, version: { increment: 1 } } });
     });
+    await this.mentioned(ctx, v.userId, mentioned, id);
     return this.get(ctx, user, id);
   }
 

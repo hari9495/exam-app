@@ -420,7 +420,7 @@ export interface AskedQuestionDetail {
   number: string;
   subject: string;
   done: boolean;
-  messages: { id: string; fromMe: boolean; text: string; at: string }[];
+  messages: { id: string; fromMe: boolean; text: string; /** The message as formatted (answer 3328); older clients read text. */ html?: string; at: string }[];
 }
 
 export interface MyTicketRow {

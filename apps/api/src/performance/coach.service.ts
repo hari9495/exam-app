@@ -7,6 +7,7 @@ import { ScopeUser, Viewer, buildViewer } from '../access/scope';
 import { AiInvocationService } from '../ai/ai-invocation.service';
 import { COACH_LOOKS_AT, coachNudges, coachWeekOf, spreadFlags, suggestedAgenda, wordingFlags, type CoachSignals } from './b3-rules';
 import { ReviewDraftClient, withoutNames } from './review-draft.client';
+import { plainOf } from '../common/rich-text-scope';
 import type { BiasCheckDto, BiasDecisionDto } from './b3-dto';
 
 // PRF-16 manager coach and suggested 1:1 agenda; PRF-17 review assistant and bias check.
@@ -227,8 +228,9 @@ export class PerformanceCoachService {
         periodFrom: iso(from),
         periodTo: iso(to),
         goals: goals.map((g) => ({ ...g, title: withoutNames(g.title, hide) })),
-        feedback: feedback.map((f) => ({ kind: f.kind, text: withoutNames(f.text, hide).slice(0, 600) })),
-        sharedNotes: notes.map((n) => withoutNames(n.sharedNotes ?? '', hide).slice(0, 1000)),
+        // Answer 3328: rich text goes to the model as its words only.
+        feedback: feedback.map((f) => ({ kind: f.kind, text: withoutNames(plainOf(f.text) ?? '', hide).slice(0, 600) })),
+        sharedNotes: notes.map((n) => withoutNames(plainOf(n.sharedNotes) ?? '', hide).slice(0, 1000)),
       };
     });
     const out = await this.ai.run(ctx, { source: 'perf_review_draft', sourceId: reviewId }, (p) => this.drafts.generate(input, p));
@@ -245,7 +247,7 @@ export class PerformanceCoachService {
       const max = levels.length ? Math.max(...levels.map((l) => Number(l.value.toString()))) : 5;
       const scores = await tx.review.findMany({ where: { organizationId: org, cycleId: r.cycleId, finalScore: { not: null } }, select: { managerEmployeeId: true, finalScore: true } });
       const mine = scores.filter((s) => s.managerEmployeeId === r.managerEmployeeId).map((s) => num(s.finalScore)!);
-      const flags = [...wordingFlags(dto.text, dto.rating ?? null, max), ...spreadFlags(mine, scores.map((s) => num(s.finalScore)!))];
+      const flags = [...wordingFlags(plainOf(dto.text) ?? '', dto.rating ?? null, max), ...spreadFlags(mine, scores.map((s) => num(s.finalScore)!))];
       await audit(tx, c, 'perf.review.bias_checked', 'review', reviewId, { flags: flags.map((f) => f.kind) });
       return flags;
     });

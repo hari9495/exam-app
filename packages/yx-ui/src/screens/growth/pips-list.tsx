@@ -7,6 +7,7 @@ import { EmptyState } from '../../components/feedback';
 import { FormField } from '../../components/field';
 import { Text } from '../../components/foundations';
 import { TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextLength } from '../../components/editor';
 import { ConfirmDialog } from '../../components/overlay';
 import { Segment } from '../../components/segment';
 import { PersonPicker, type PersonOption } from '../../components/select';
@@ -103,14 +104,18 @@ function ProposeDialog(p: PipsScreenProps & { onClose: () => void }) {
   const [every, setEvery] = useState<number>(14);
   const [on, setOn] = useState<Date | null>(null);
   const filled = goals.filter((g) => g.text.trim().length >= 3 && g.measure.trim().length >= 3);
-  const ok = who && reason.trim().length >= 10 && expectations.trim().length >= 10 && support.trim().length >= 3 && filled.length === goals.length && on;
+  const expLen = richTextLength(expectations);
+  const supLen = richTextLength(support);
+  const expError = expLen < 10 ? 'Enter at least 10 characters.' : expLen > 4000 ? 'Keep it to 4,000 characters.' : null;
+  const supError = supLen < 3 ? 'Enter at least 3 characters.' : supLen > 2000 ? 'Keep it to 2,000 characters.' : null;
+  const ok = who && reason.trim().length >= 10 && !expError && !supError && filled.length === goals.length && on;
   const setGoal = (i: number, k: 'text' | 'measure', val: string) => setGoals((gs) => gs.map((g, j) => (j === i ? { ...g, [k]: val } : g)));
   const [tried, setTried] = useState(false);
   return (
     <ConfirmDialog open onOpenChange={(o) => !o && p.onClose()} size="md" title="Propose an improvement plan" confirmLabel="Send to HR" onConfirm={async () => {
       setTried(true);
       if (!ok) return false;
-      await p.onPropose({ employeeId: who!, reason: reason.trim(), expectations: expectations.trim(), support: support.trim(), goals: goals.map((g) => ({ text: g.text.trim(), measure: g.measure.trim() })), lengthDays: length, checkinEveryDays: every, startsOn: dayKey(on!) });
+      await p.onPropose({ employeeId: who!, reason: reason.trim(), expectations, support, goals: goals.map((g) => ({ text: g.text.trim(), measure: g.measure.trim() })), lengthDays: length, checkinEveryDays: every, startsOn: dayKey(on!) });
       p.onClose();
     }}>
       <Text as="p" tone="secondary">HR approves the plan before the person sees it.</Text>
@@ -120,11 +125,11 @@ function ProposeDialog(p: PipsScreenProps & { onClose: () => void }) {
       <FormField id="pip-reason" label="Why a plan is needed" required error={tried && reason.trim().length < 10 ? 'Enter a reason of at least 10 characters.' : null} helper="Facts about the work, not the person.">
         <TextArea value={reason} onChange={setReason} rows={3} maxLength={2000} />
       </FormField>
-      <FormField id="pip-exp" label="What good looks like" required error={tried && expectations.trim().length < 10 ? 'Enter at least 10 characters.' : null}>
-        <TextArea value={expectations} onChange={setExpectations} rows={3} maxLength={4000} />
+      <FormField id="pip-exp" label="What good looks like" required error={tried ? expError : null}>
+        <RichTextEditor value={expectations} onChange={setExpectations} mergeFields={[]} />
       </FormField>
-      <FormField id="pip-support" label="Support you will give" required error={tried && support.trim().length < 3 ? 'Enter at least 3 characters.' : null}>
-        <TextArea value={support} onChange={setSupport} rows={2} maxLength={2000} />
+      <FormField id="pip-support" label="Support you will give" required error={tried ? supError : null}>
+        <RichTextEditor value={support} onChange={setSupport} mergeFields={[]} />
       </FormField>
       {goals.map((g, i) => (
         <div key={i}>

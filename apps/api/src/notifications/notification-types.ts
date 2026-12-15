@@ -22,6 +22,8 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   { type: 'yukthix.admin_message', group: 'reminders', label: 'A message from YukthiX to your System Admins' },
   // M14 §11.2 Service Desk (3b-1).
   { type: 'helpdesk.note.mention', group: 'mentions', label: 'You are mentioned in a ticket note' },
+  // Answer 3328: an @mention in any rich text box (descriptions, notes, comments).
+  { type: 'text.mention', group: 'mentions', label: 'You are @mentioned in a note or description' },
   { type: 'helpdesk.ticket.assigned', group: 'assignments', label: 'A ticket is assigned to you' },
   { type: 'helpdesk.seat.granted', group: 'assignments', label: 'Someone was given a seat on a desk' },
   { type: 'helpdesk.ticket.sla_warning', group: 'reminders', label: 'A ticket is close to missing a response target' },

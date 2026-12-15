@@ -15,6 +15,7 @@ import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '../../components/feedback';
 import { FormField, useTooEarly } from '../../components/field';
 import { TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, richTextLength, richTextPlain } from '../../components/editor';
 import { Checkbox } from '../../components/choice';
 import { Select } from '../../components/select';
 import { Segment } from '../../components/segment';
@@ -242,7 +243,7 @@ function RespondentPart({ live, c }: { live: LiveMyCases; c: Extract<MyCaseDetai
           items={[
             { label: 'Sent to you', value: day(n.sentOn) },
             { label: 'Reply by', value: `${day(n.moreTime?.status === 'granted' && n.moreTime.newDue ? n.moreTime.newDue : n.replyBy)} (${n.replySource})` },
-            { label: 'What is alleged', value: n.allegations },
+            { label: 'What is alleged', value: <RichTextEditor readOnly value={n.allegations} aria-label="What is alleged" /> },
             ...(n.rule ? [{ label: 'Rule', value: n.rule }] : []),
           ]}
         />
@@ -449,11 +450,11 @@ export function AskedQuestions({ asked }: { asked: LiveAskedQuestions }) {
   const d = asked.openId && asked.detail?.id === asked.openId ? asked.detail : null;
   const send = async (solve: boolean) => {
     setTried(true);
-    if (!text.trim()) return void setTimeout(() => document.getElementById('asked-answer')?.focus(), 0);
+    if (richTextIsEmpty(text) || richTextLength(text) > 20000) return void setTimeout(() => document.getElementById('asked-answer')?.focus(), 0);
     setBusy(solve ? 'solve' : 'send');
     setFailed(null);
     try {
-      await asked.onAnswer(d!.id, text.trim(), solve);
+      await asked.onAnswer(d!.id, text, solve);
       toast({ tone: 'success', title: solve ? 'Answer sent and marked solved.' : 'Answer sent.' });
       setText('');
       setTried(false);
@@ -506,7 +507,7 @@ export function AskedQuestions({ asked }: { asked: LiveAskedQuestions }) {
                 <li key={m.id} className="yx-ops-list__item">
                   <span className="yx-ops-list__main">
                     <span className="yx-ops-list__title">{m.fromMe ? 'You' : 'They wrote'}</span>
-                    <span className="yx-ops-list__sub">{m.text}</span>
+                    <span className="yx-ops-list__sub">{m.html ? <RichTextEditor readOnly value={m.html} aria-label={m.fromMe ? 'You' : 'They wrote'} /> : m.text}</span>
                   </span>
                   <span className="yx-ops-muted">{formatDate(new Date(m.at))}</span>
                 </li>
@@ -515,8 +516,8 @@ export function AskedQuestions({ asked }: { asked: LiveAskedQuestions }) {
             {d.done ? (
               <InlineAlert tone="info">Solved. If the person replies, it opens again for the help desk.</InlineAlert>
             ) : (
-              <FormField id="asked-answer" label="Your answer" required error={tried && !text.trim() ? 'Write your answer first.' : null}>
-                <TextArea value={text} onChange={setText} rows={4} maxLength={20000} />
+              <FormField id="asked-answer" label="Your answer" required error={tried && richTextIsEmpty(text) ? 'Write your answer first.' : richTextLength(text) > 20000 ? `Keep your answer within 20,000 characters (now ${richTextLength(text).toLocaleString('en-IN')}).` : null}>
+                <RichTextEditor value={text} onChange={setText} mergeFields={[]} />
               </FormField>
             )}
           </div>
@@ -589,7 +590,7 @@ function ManagerReports({ raise, onOpened }: { raise: NonNullable<LiveCaseList['
                 </span>
                 <span className="yx-ops-list__sub">
                   <span className="yx-ops-mono">{r.ref}</span> · reported by {r.reportedBy} on {day(r.filedOn)}
-                  {r.happenedOn ? ` · happened ${day(r.happenedOn)}` : ''} · {r.facts}
+                  {r.happenedOn ? ` · happened ${day(r.happenedOn)}` : ''} · {richTextPlain(r.facts)}
                 </span>
               </span>
               <Actions>
@@ -637,7 +638,7 @@ function RaiseDrawer({ open, onOpenChange, raise, onOpened }: { open: boolean; o
   const early = useTooEarly([
     ...(!employee ? [{ fieldId: 'dc-employee', message: 'Choose the employee.' }] : []),
     ...(misconduct.trim().length < 3 ? [{ fieldId: 'dc-misconduct', message: 'Name the misconduct, in short.' }] : []),
-    ...(facts.trim().length < 10 ? [{ fieldId: 'dc-facts', message: 'Write the facts relied on (10 letters or more).' }] : []),
+    ...(richTextLength(facts) < 10 ? [{ fieldId: 'dc-facts', message: 'Write the facts relied on (10 letters or more).' }] : richTextLength(facts) > 5000 ? [{ fieldId: 'dc-facts', message: 'Keep the facts to 5,000 characters.' }] : []),
   ]);
   const submit = async () => {
     if (early.stop()) return;
@@ -645,7 +646,7 @@ function RaiseDrawer({ open, onOpenChange, raise, onOpened }: { open: boolean; o
     const ok = await act(
       'raise',
       async () => {
-        id = (await raise.onRaise({ employeeUserId: employee!, misconduct: misconduct.trim(), facts: facts.trim(), ...(rule.trim() ? { rule: rule.trim() } : {}) })).id;
+        id = (await raise.onRaise({ employeeUserId: employee!, misconduct: misconduct.trim(), facts, ...(rule.trim() ? { rule: rule.trim() } : {}) })).id;
       },
       'Case opened',
       'Send the show-cause notice from the case when you are ready. The employee sees nothing before that.',
@@ -679,7 +680,7 @@ function RaiseDrawer({ open, onOpenChange, raise, onOpened }: { open: boolean; o
           <TextField value={rule} onChange={setRule} maxLength={200} />
         </FormField>
         <FormField id="dc-facts" label="Facts relied on" required error={early.errorOf('dc-facts')}>
-          <TextArea rows={5} value={facts} onChange={setFacts} maxLength={5000} />
+          <RichTextEditor value={facts} onChange={setFacts} mergeFields={[]} />
         </FormField>
       </div>
     </Drawer>
@@ -815,11 +816,11 @@ function NoticeTab({ live, c }: { live: LiveCaseWorkspace; c: CaseDetail }) {
   const grantEarly = useTooEarly(!newDue ? [{ fieldId: 'cw-new-due', message: 'Choose the new reply date.' }] : []);
   const sendEarly = useTooEarly([
     ...(!c.respondent && !respondent ? [{ fieldId: 'cw-respondent', message: 'Choose who the notice goes to.' }] : []),
-    ...(allegations.trim().length < 10 ? [{ fieldId: 'cw-allegations', message: 'Write what is alleged (10 letters or more).' }] : []),
+    ...(richTextLength(allegations) < 10 ? [{ fieldId: 'cw-allegations', message: 'Write what is alleged (10 letters or more).' }] : richTextLength(allegations) > 5000 ? [{ fieldId: 'cw-allegations', message: 'Keep the allegations to 5,000 characters.' }] : []),
   ]);
   const send = async () => {
     if (sendEarly.stop()) return;
-    const input: NoticeInput = { allegations: allegations.trim(), fileIds: shared, ...(c.respondent ? {} : { respondentUserId: respondent! }) };
+    const input: NoticeInput = { allegations, fileIds: shared, ...(c.respondent ? {} : { respondentUserId: respondent! }) };
     if (await act('send', () => live.onSendNotice(c.id, input), 'Notice sent', 'The respondent has the notice, the papers you shared and the reply date.')) setSending(false);
   };
   if (!n) return <EmptyState compact title="No notice is needed." description="Nobody is accused in this case." />;
@@ -900,7 +901,7 @@ function NoticeTab({ live, c }: { live: LiveCaseWorkspace; c: CaseDetail }) {
             </FormField>
           )}
           <FormField id="cw-allegations" label="What is alleged" required helper="In plain words. Leave out anything that would identify the reporter or witnesses unless the law needs it." error={sendEarly.errorOf('cw-allegations')}>
-            <TextArea rows={4} value={allegations} onChange={setAllegations} maxLength={5000} />
+            <RichTextEditor value={allegations} onChange={setAllegations} mergeFields={[]} />
           </FormField>
           {c.files.length > 0 && (
             <FormField label="Papers to share" optional>
@@ -1064,8 +1065,8 @@ function IcReportTab({ live, c }: { live: LiveCaseWorkspace; c: CaseDetail }) {
   const majority = agree * 2 > r.votes.length;
   const early = useTooEarly([
     ...(!finding ? [{ fieldId: 'ic-finding', message: 'Choose the finding.' }] : []),
-    ...(findings.trim().length < 20 ? [{ fieldId: 'ic-findings', message: 'Write the findings (at least 20 letters).' }] : []),
-    ...(rec.trim().length < 3 ? [{ fieldId: 'ic-rec', message: 'Write the recommendation to the employer.' }] : []),
+    ...(richTextLength(findings) < 20 ? [{ fieldId: 'ic-findings', message: 'Write the findings (at least 20 letters).' }] : richTextLength(findings) > 5000 ? [{ fieldId: 'ic-findings', message: 'Keep the findings to 5,000 characters.' }] : []),
+    ...(richTextLength(rec) < 3 ? [{ fieldId: 'ic-rec', message: 'Write the recommendation to the employer.' }] : richTextLength(rec) > 2000 ? [{ fieldId: 'ic-rec', message: 'Keep the recommendation to 2,000 characters.' }] : []),
   ]);
   const voteEarly = useTooEarly([...(!vote ? [{ fieldId: 'ic-vote', message: 'Choose whether you agree.' }] : []), ...(vote === 'disagree' && voteNote.trim().length < 3 ? [{ fieldId: 'ic-vote-note', message: 'Say why you don’t agree; it stays with the report.' }] : [])]);
   if (r.status === 'signed')
@@ -1074,8 +1075,8 @@ function IcReportTab({ live, c }: { live: LiveCaseWorkspace; c: CaseDetail }) {
         <DescriptionList
           items={[
             { label: 'Finding', value: r.finding ? FINDING_LABEL[r.finding] : '—' },
-            { label: 'Findings', value: r.findings ?? '—' },
-            { label: 'Recommendation', value: r.recommendation ?? '—' },
+            { label: 'Findings', value: r.findings ? <RichTextEditor readOnly value={r.findings} aria-label="Findings" /> : '—' },
+            { label: 'Recommendation', value: r.recommendation ? <RichTextEditor readOnly value={r.recommendation} aria-label="Recommendation" /> : '—' },
           ]}
         />
         <Votes votes={r.votes} />
@@ -1087,7 +1088,7 @@ function IcReportTab({ live, c }: { live: LiveCaseWorkspace; c: CaseDetail }) {
   const save = async () => {
     if (!c.canDecide.ok) return say(c.canDecide.reason ?? 'The report waits for the respondent’s reply or its date.');
     if (early.stop()) return;
-    await act('save', () => live.onSaveIcReport(c.id, { finding: finding!, findings: findings.trim(), recommendation: rec.trim(), version: c.version }), 'Draft report saved', 'Members can now record whether they agree.');
+    await act('save', () => live.onSaveIcReport(c.id, { finding: finding!, findings, recommendation: rec, version: c.version }), 'Draft report saved', 'Members can now record whether they agree.');
   };
   const recordVote = async () => {
     if (voteEarly.stop()) return;
@@ -1104,10 +1105,10 @@ function IcReportTab({ live, c }: { live: LiveCaseWorkspace; c: CaseDetail }) {
               <Segment label="Finding" options={FINDINGS} value={finding} onChange={setFinding} />
             </FormField>
             <FormField id="ic-findings" label="Findings" required error={early.errorOf('ic-findings')}>
-              <TextArea rows={4} value={findings} onChange={setFindings} maxLength={5000} />
+              <RichTextEditor value={findings} onChange={setFindings} mergeFields={[]} />
             </FormField>
             <FormField id="ic-rec" label="Recommendation to the employer" required error={early.errorOf('ic-rec')}>
-              <TextArea rows={3} value={rec} onChange={setRec} maxLength={2000} />
+              <RichTextEditor value={rec} onChange={setRec} mergeFields={[]} />
             </FormField>
             <Actions>
               <Button loading={busy === 'save'} onClick={() => void save()}>
@@ -1482,10 +1483,10 @@ export function LiveCaseWorkspace({ live }: { live: LiveCaseWorkspace }) {
                     items={c.kind === 'disciplinary' ? [
                       { label: 'Misconduct', value: c.report.category ?? '—' },
                       ...(c.rule ? [{ label: 'Standing orders', value: c.rule }] : []),
-                      { label: 'Facts', value: c.report.summary },
+                      { label: 'Facts', value: <RichTextEditor readOnly value={c.report.summary} aria-label="Facts" /> },
                       { label: 'Employee', value: c.respondent ?? '—' },
                     ] : [
-                      { label: 'What happened', value: c.report.summary },
+                      { label: 'What happened', value: <RichTextEditor readOnly value={c.report.summary} aria-label="What happened" /> },
                       ...(c.report.category ? [{ label: 'Topic', value: c.report.category }] : []),
                       ...(c.report.happenedOn ? [{ label: 'When', value: day(c.report.happenedOn) }] : []),
                       ...(c.report.involved ? [{ label: 'Who was involved', value: c.report.involved }] : []),
@@ -1786,7 +1787,7 @@ export function ReportMisconductScreen({ live }: { live: LiveReportMisconduct })
   const early = useTooEarly([
     ...(!employee ? [{ fieldId: 'rm-employee', message: 'Choose who it is about.' }] : []),
     ...(misconduct.trim().length < 3 ? [{ fieldId: 'rm-misconduct', message: 'Say what happened, in short.' }] : []),
-    ...(facts.trim().length < 10 ? [{ fieldId: 'rm-facts', message: 'Write the facts (10 letters or more): what, when, where, who saw it.' }] : []),
+    ...(richTextLength(facts) < 10 ? [{ fieldId: 'rm-facts', message: 'Write the facts (10 letters or more): what, when, where, who saw it.' }] : richTextLength(facts) > 5000 ? [{ fieldId: 'rm-facts', message: 'Keep the facts to 5,000 characters.' }] : []),
   ]);
   if (live.state === 'no-access')
     return (
@@ -1797,7 +1798,7 @@ export function ReportMisconductScreen({ live }: { live: LiveReportMisconduct })
     );
   const send = async () => {
     if (early.stop()) return;
-    if (await act('send', () => live.onFile({ employeeUserId: employee!, misconduct: misconduct.trim(), facts: facts.trim(), ...(when ? { happenedOn: isoDay(when) } : {}) }), 'Sent to HR', 'HR decides whether it becomes a case. You see here whether they opened or declined it.')) {
+    if (await act('send', () => live.onFile({ employeeUserId: employee!, misconduct: misconduct.trim(), facts, ...(when ? { happenedOn: isoDay(when) } : {}) }), 'Sent to HR', 'HR decides whether it becomes a case. You see here whether they opened or declined it.')) {
       setEmployee(null);
       setMisconduct('');
       setWhen(null);
@@ -1830,7 +1831,7 @@ export function ReportMisconductScreen({ live }: { live: LiveReportMisconduct })
                 <DatePicker value={when} onChange={setWhen} max={asDate(live.today)} />
               </FormField>
               <FormField id="rm-facts" label="Facts" required helper="What, when, where, and who saw it. Facts only; HR may share them with the employee." error={early.errorOf('rm-facts')}>
-                <TextArea rows={5} value={facts} onChange={setFacts} maxLength={5000} />
+                <RichTextEditor value={facts} onChange={setFacts} mergeFields={[]} />
               </FormField>
             </div>
           </Card>

@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { writeText } from '../documents/pdf-text';
+import { plainOf } from '../common/rich-text-scope';
 
 // PRF-05 "Download PDF" and PRF-06 "Download review": the review as the viewer sees it on the page, never more. The input
 // is the same view GET reviews/:id returns to that viewer (the service decides what each person may read), drawn with
@@ -65,7 +66,9 @@ export function reviewPdf(r: ReviewPdfInput, by: { name: string; at: Date }): Pr
         for (const [who, e] of [['Self review', r.self], ['Manager', r.managerEntry]] as const) {
           const a = ((e?.answers ?? {}) as Record<string, Answer | undefined>)[q.id];
           if (!e || !a || (a.rating === null && !a.text)) continue;
-          writeText(doc.font('Helvetica').fontSize(10), `${who}: ${q.answer === 'text' ? (a.text ?? '') : `${level(a.rating)}${a.text ? ` · ${a.text}` : ''}`}`);
+          // Answer 3328: rich answers print as their words in the PDF's safe fonts (writeText falls back to Noto per script).
+          const words = plainOf(a.text);
+          writeText(doc.font('Helvetica').fontSize(10), `${who}: ${q.answer === 'text' ? (words ?? '') : `${level(a.rating)}${words ? ` · ${words}` : ''}`}`);
         }
       }
     }
@@ -79,7 +82,7 @@ export function reviewPdf(r: ReviewPdfInput, by: { name: string; at: Date }): Pr
       if (!text) continue;
       doc.moveDown();
       writeText(doc.font('Helvetica-Bold').fontSize(11), label);
-      writeText(doc.font('Helvetica').fontSize(10), text);
+      writeText(doc.font('Helvetica').fontSize(10), plainOf(text) ?? '');
     }
     if (r.managerEntry?.overallRating !== null && r.managerEntry?.overallRating !== undefined) {
       doc.moveDown();

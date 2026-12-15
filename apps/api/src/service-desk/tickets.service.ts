@@ -6,7 +6,7 @@ import { todayIst } from '../org-structure/org-validation';
 import { approvedLeaveOfUsers } from '../time/time-core';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Route, isAvailable, needWords, onLeaveNow, routeAgent } from './assignment';
-import { cleanHtml, htmlToText } from './rich-text';
+import { cleanHtml, htmlToText } from '../common/rich-text';
 import { PiiFound, maskPii, maskPiiHtml, unmaskHealth } from './pii';
 import { SlaService } from './sla.service';
 import { assetOption, liveAsset } from './asset-pick';

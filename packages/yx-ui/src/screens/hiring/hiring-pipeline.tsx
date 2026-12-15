@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, InlineAlert, NoAccessState, Skeleton } from '..
 import { FormField, useTooEarly } from '../../components/field';
 import { FileUpload } from '../../components/upload';
 import { TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, type RichTextSupport } from '../../components/editor';
 import { DatePicker } from '../../components/date';
 import { Select } from '../../components/select';
 import { Checkbox, RadioGroup } from '../../components/choice';
@@ -1476,6 +1477,8 @@ interface ScorecardBodyProps extends ScorecardFormProps {
   defaultEvidence?: string[];
   defaultRecommendation?: string | null;
   defaultSummary?: string;
+  /** Answer 3328: the summary is rich text; pictures and files on this interview (no @mentions: a draft is private, D7). */
+  text?: RichTextSupport;
   recommendations?: { value: string; label: string }[];
   /** Live: saves the draft / submits (after the confirm); a failure shows in the form. */
   onSave?: (v: ScorecardValue) => Promise<unknown>;
@@ -1492,7 +1495,7 @@ const RECOMMENDATIONS = [
 ];
 const focusFirst = (id: string) => setTimeout(() => document.getElementById(id)?.querySelector<HTMLElement>('[role="radio"]')?.focus(), 0);
 
-function ScorecardBody({ candidate, round, skills, defaultRatings, identity, submitted, scaleMax = 5, defaultEvidence, defaultRecommendation, defaultSummary, recommendations = RECOMMENDATIONS, onSave, onSubmit, comments, onComment }: ScorecardBodyProps) {
+function ScorecardBody({ candidate, round, skills, defaultRatings, identity, submitted, scaleMax = 5, defaultEvidence, defaultRecommendation, defaultSummary, text, recommendations = RECOMMENDATIONS, onSave, onSubmit, comments, onComment }: ScorecardBodyProps) {
   const toast = useToastIfAny();
   const [ratings, setRatings] = useState<(number | null)[]>(defaultRatings ?? skills.map(() => null));
   const [evidence, setEvidence] = useState<string[]>(defaultEvidence ?? skills.map(() => ''));
@@ -1579,7 +1582,7 @@ function ScorecardBody({ candidate, round, skills, defaultRatings, identity, sub
           <Segment label="Recommendation" value={rec} onChange={setRec} options={recommendations} />
         </FormField>
         <FormField label="Summary" optional>
-          <TextArea rows={3} placeholder="Anything the panel should know." value={summary} onChange={setSummary} maxLength={8000} />
+          <RichTextEditor placeholder="Anything the panel should know." value={summary} onChange={setSummary} mergeFields={[]} readOnly={submitted} fileUrl={text?.fileUrl} upload={text?.upload} />
         </FormField>
       </fieldset>
       {!submitted && (
@@ -1667,6 +1670,8 @@ export interface LiveScorecard {
   onCancelInterview: () => Promise<unknown>;
   /** Answer 322: an append-only comment under a submitted scorecard (refused by the API while acting). */
   onComment?: (scorecardId: string, body: string) => Promise<unknown>;
+  /** Answer 3328: pictures and files in scorecard summaries (upload, and how saved ones load). */
+  text?: RichTextSupport;
   /** HIR-25: the designed notetaker card, when the company has the notetaker on (setting, off by default). */
   notetaker?: { participants: Participant[]; controls: NotetakerControls };
 }
@@ -1804,6 +1809,7 @@ function LiveScorecardView({ live, phone }: { live: LiveScorecard; phone?: boole
                 defaultEvidence={t.items.map((it) => mine?.ratings.find((r) => r.itemId === it.id)?.notes ?? '')}
                 defaultRecommendation={mine?.recommendation ?? null}
                 defaultSummary={mine?.summary ?? ''}
+                text={live.text}
                 recommendations={LIVE_RECS}
                 submitted={mine?.status === 'submitted' || cancelled}
                 comments={mine?.status === 'submitted' && live.onComment ? liveComments(mine) : undefined}
@@ -1829,7 +1835,7 @@ function LiveScorecardView({ live, phone }: { live: LiveScorecard; phone?: boole
                       const r = s.ratings.find((x) => x.itemId === it.id);
                       return { label: it.label, value: `${r?.rating ?? '—'} of ${t.scaleMax}${r?.notes ? ` · ${r.notes}` : ''}` };
                     }),
-                    ...(s.summary ? [{ label: 'Summary', value: s.summary }] : []),
+                    ...(s.summary ? [{ label: 'Summary', value: <RichTextEditor readOnly value={s.summary} fileUrl={live.text?.fileUrl} aria-label={`${s.panelistName}'s summary`} /> }] : []),
                     ...(s.submittedAt ? [{ label: 'Submitted', value: istWhen(s.submittedAt) }] : []),
                   ]}
                 />
@@ -1839,7 +1845,19 @@ function LiveScorecardView({ live, phone }: { live: LiveScorecard; phone?: boole
           )}
           {v.earlier.length > 0 && (
             <Card title="Earlier rounds">
-              <DescriptionList items={v.earlier.map((e, i) => ({ label: `${e.panelistName} (${i + 1})`, value: `${recText(e.recommendation)} · ${e.weightedScore}${e.summary ? ` · ${e.summary}` : ''}` }))} />
+              <DescriptionList
+                items={v.earlier.map((e, i) => ({
+                  label: `${e.panelistName} (${i + 1})`,
+                  value: e.summary ? (
+                    <>
+                      {`${recText(e.recommendation)} · ${e.weightedScore}`}
+                      <RichTextEditor readOnly value={e.summary} fileUrl={live.text?.fileUrl} aria-label={`${e.panelistName}'s summary`} />
+                    </>
+                  ) : (
+                    `${recText(e.recommendation)} · ${e.weightedScore}`
+                  ),
+                }))}
+              />
             </Card>
           )}
           {live.notetaker && <NotetakerConsentPanel participants={live.notetaker.participants} controls={live.notetaker.controls} />}
@@ -1884,7 +1902,7 @@ function LiveScorecardView({ live, phone }: { live: LiveScorecard; phone?: boole
 const toInput = (items: { id: string }[], x: ScorecardValue): ScorecardInput => ({
   ratings: items.map((it, i) => ({ itemId: it.id, rating: x.ratings[i] ?? null, notes: x.evidence[i]?.trim() || null })),
   recommendation: (x.recommendation as LiveRecommendation | null) ?? null,
-  summary: x.summary.trim() || null,
+  summary: richTextIsEmpty(x.summary) ? null : x.summary,
 });
 
 // HIR-07 (phone)

@@ -3,7 +3,8 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { CandidateEmail } from '@prisma/client';
 import { TenantPrismaService, TenantContext, AuditService, BlobStorageService } from '@exam-platform/shared';
 import { EmailService } from '../email/email.service';
-import { renderTemplate, templateReferencesStatusLink, buildCandidateEmailHtml } from './candidate-email-render';
+import { renderTemplate, templateReferencesStatusLink, buildCandidateEmailHtml, cleanEmailBody, escapeHtml, isHtmlBody } from './candidate-email-render';
+import { htmlToText } from '../common/rich-text';
 import { recomputeGlobalStage } from '../candidates/recompute-global-stage';
 
 const LOGO_SIGN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
@@ -108,12 +109,18 @@ export class CandidateEmailsService {
       surveyLink: input.surveyLink ?? '',
     });
     const signature = appendSignature && actorUserId ? (actorSignature ?? '').trim() : '';
-    const bodyWithSignature = signature ? `${rendered.body}\n\n--\n${signature}` : rendered.body;
+    const isHtml = isHtmlBody(input.body);
+    const bodyWithSignature = !signature
+      ? rendered.body
+      : isHtml
+        ? `${rendered.body}<p>--<br />${escapeHtml(signature).replace(/\r?\n/g, '<br />')}</p>`
+        : `${rendered.body}\n\n--\n${signature}`;
     const logoUrl = org?.logoPath ? await this.blobStorage.signIfOurs(org.logoPath, LOGO_SIGN_TTL_MS) : null;
     const html = buildCandidateEmailHtml({
       logoUrl: logoUrl as string | null,
       orgName: org?.name ?? null,
       bodyText: bodyWithSignature,
+      html: isHtml,
       unsubscribeUrl,
     });
     const result = await this.emailService.send({
@@ -136,7 +143,8 @@ export class CandidateEmailsService {
           templateId: input.templateId ?? null,
           toEmail: entry.candidate.email,
           subject: rendered.subject,
-          renderedBody: bodyWithSignature,
+          // The log keeps the words (the candidate history shows text); the email itself went formatted.
+          renderedBody: isHtml ? htmlToText(cleanEmailBody(bodyWithSignature)) : bodyWithSignature,
           status: result.success ? 'sent' : 'failed',
           source: input.source,
           sentByUserId: actorUserId,

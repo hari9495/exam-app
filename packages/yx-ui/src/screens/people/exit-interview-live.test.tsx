@@ -1,8 +1,14 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ExitInterview, ExitInterviewPhone, type LiveExitInterview } from './exits';
 import type { FormDef } from './live/types';
+
+// Answer 3328: these boxes are the rich text editor (jsdom cannot type into it); set its content directly.
+const setRich = async (el: HTMLElement, html: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
 
 // PPL-21 live: the leaver answers the designed exit interview from the API's form; HR reads the answers on the
 // designed HR page and keeps notes.
@@ -70,9 +76,11 @@ describe('HR › Exit interview (PPL-21)', () => {
     expect(screen.getByText('Answered 20 Oct 2026 · confidential')).toBeInTheDocument();
     expect(screen.getByText('No')).toBeInTheDocument();
     expect(screen.getByText('Not answered')).toBeInTheDocument();
-    await ue.type(screen.getByRole('textbox', { name: /Notes/ }), ' Rehire.');
+    const notes = screen.getByRole('textbox', { name: /Notes/ });
+    expect(notes).toHaveTextContent('Met him.'); // notes saved before as plain text still show
+    await setRich(notes, '<p>Met him. <strong>Rehire.</strong></p>');
     await ue.click(screen.getByRole('button', { name: 'Save notes' }));
-    expect(live.onNotes).toHaveBeenCalledWith('Met him. Rehire.');
+    expect(live.onNotes).toHaveBeenCalledWith('<p>Met him. <strong>Rehire.</strong></p>');
     await ue.click(screen.getByRole('button', { name: 'Back to the exit' }));
     expect(live.onBack).toHaveBeenCalled();
   });

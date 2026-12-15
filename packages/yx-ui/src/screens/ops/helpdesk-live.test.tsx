@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { HelpCentreScreen } from './helpdesk';
@@ -9,6 +9,14 @@ import { RAISE_FIELDS } from '../desk/ticket-fields-sample';
 
 // HLP-01 Help centre, live: the designed screen with real records (Helpdesk design wiring, round 1).
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
+
+// Answer 3328: Details is the rich text editor (jsdom cannot type into it); set its content as a paragraph.
+const typeRich = async (el: HTMLElement, text: string) => {
+  await waitFor(() => expect((el as unknown as { editor?: unknown }).editor).toBeTruthy());
+  await act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(`<p>${text}</p>`, { emitUpdate: true });
+  });
+};
 
 describe('HLP-01 rules', () => {
   it('topics name the team; a desk without topics is one choice', () => {
@@ -64,9 +72,14 @@ describe('HLP-01 Help centre (live)', () => {
     await ue.click(await screen.findByRole('option', { name: /Payslip and pay/ }));
     expect(screen.getByText('Private by default')).toBeInTheDocument();
     await ue.type(screen.getByRole('textbox', { name: /Subject/ }), 'LOP in October');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Two days cut, I was on leave');
+    // Over 20,000 characters of words is refused before anything is sent.
+    await typeRich(screen.getByRole('textbox', { name: /Details/ }), 'x'.repeat(20001));
     await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
-    await waitFor(() => expect(onRaise).toHaveBeenCalledWith({ deskId: 'd-hr', categoryId: 'c-pay', subject: 'LOP in October', description: 'Two days cut, I was on leave', impact: 3, urgency: 3, private: undefined }));
+    expect((await screen.findAllByText('Keep the details within 20,000 characters.')).length).toBeGreaterThan(0);
+    expect(onRaise).not.toHaveBeenCalled();
+    await typeRich(screen.getByRole('textbox', { name: /Details/ }), 'Two days cut, I was <strong>on leave</strong>');
+    await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
+    await waitFor(() => expect(onRaise).toHaveBeenCalledWith({ deskId: 'd-hr', categoryId: 'c-pay', subject: 'LOP in October', description: '<p>Two days cut, I was <strong>on leave</strong></p>', impact: 3, urgency: 3, private: undefined }));
     expect((await screen.findAllByText(/Your ticket number is HR-1009/))[0]).toBeInTheDocument();
   });
 
@@ -83,7 +96,7 @@ describe('HLP-01 Help centre (live)', () => {
     expect(screen.getByText('Closed now')).toBeInTheDocument();
     expect(screen.getByText(/^Closed for the night\. Back 13 Oct 2026, /)).toBeInTheDocument();
     await ue.type(screen.getByRole('textbox', { name: /Subject/ }), 'LOP in October');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Two days cut');
+    await typeRich(screen.getByRole('textbox', { name: /Details/ }), 'Two days cut');
     await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
     await waitFor(() => expect(onRaise).toHaveBeenCalled());
   });
@@ -96,7 +109,7 @@ describe('HLP-01 Help centre (live)', () => {
       await ue.click(await screen.findByRole('combobox', { name: /What is it about/ }));
       await ue.click(await screen.findByRole('option', { name: /Payslip and pay/ }));
       await ue.type(screen.getByRole('textbox', { name: /Subject/ }), 'LOP in October');
-      await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Two days cut');
+      await typeRich(screen.getByRole('textbox', { name: /Details/ }), 'Two days cut');
       await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
     };
     const { unmount } = render(<HelpCentreScreen live={liveHelp({ onRaise, kb: { ...base.kb, onArticle, openNumber: 12 } })} />);
@@ -120,7 +133,7 @@ describe('HLP-01 Help centre (live)', () => {
     await ue.click(await screen.findByRole('combobox', { name: 'Which device?' }));
     await ue.click(await screen.findByRole('option', { name: /KF-LT-0142/ }));
     await ue.type(screen.getByRole('textbox', { name: /Subject/ }), 'Laptop will not charge');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Since Monday');
+    await typeRich(screen.getByRole('textbox', { name: /Details/ }), 'Since Monday');
     await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
     await waitFor(() => expect(onRaise).toHaveBeenCalledWith(expect.objectContaining({ deskId: 'd-it', assetId: 'as1' })));
     unmount();
@@ -138,7 +151,7 @@ describe('HLP-01 Help centre (live)', () => {
     expect(screen.queryByRole('combobox', { name: 'Which device?' })).toBeNull();
     await ue.click(await screen.findByRole('radio', { name: 'On behalf of someone' }));
     await ue.type(screen.getByRole('textbox', { name: /Subject/ }), 'Laptop for Ravi');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'It will not start');
+    await typeRich(screen.getByRole('textbox', { name: /Details/ }), 'It will not start');
     await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
     expect((await screen.findAllByText('Choose who it is for.')).length).toBeGreaterThan(0);
     expect(onRaise).not.toHaveBeenCalled();
@@ -162,7 +175,7 @@ describe('HLP-01 Help centre (live)', () => {
     expect(screen.queryByRole('option', { name: 'Bengaluru · 1st floor' })).toBeNull();
     await ue.click(screen.getByRole('option', { name: 'Chennai · ground floor' }));
     await ue.type(screen.getByRole('textbox', { name: /Subject/ }), 'Projector broken');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Room 2');
+    await typeRich(screen.getByRole('textbox', { name: /Details/ }), 'Room 2');
     await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
     await waitFor(() => expect(onRaise).toHaveBeenCalledWith(expect.objectContaining({ fields: { office: 'che', floor: 'che_g' } })));
   });
@@ -173,7 +186,7 @@ describe('HLP-01 Help centre (live)', () => {
     await ue.click(await screen.findByRole('combobox', { name: /Office/ }));
     await ue.click(await screen.findByRole('option', { name: 'Bengaluru' }));
     await ue.type(screen.getByRole('textbox', { name: /Subject/ }), 'Projector broken');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Room 2');
+    await typeRich(screen.getByRole('textbox', { name: /Details/ }), 'Room 2');
     await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
     expect((await screen.findAllByText('Choose one of the options offered.')).length).toBeGreaterThan(0);
     expect(screen.getByRole('textbox', { name: /Subject/ })).toHaveValue('Projector broken');
@@ -181,7 +194,7 @@ describe('HLP-01 Help centre (live)', () => {
     onRaise.mockClear();
     render(<HelpCentreScreen live={liveHelp({ onRaise, startRaise: true, desks: [{ ...RAISE_DESKS[0], categories: [] }] })} />);
     await ue.type(await screen.findByRole('textbox', { name: /Subject/ }), 'Mouse');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Broken');
+    await typeRich(screen.getByRole('textbox', { name: /Details/ }), 'Broken');
     expect(screen.queryByRole('combobox', { name: /Office/ })).toBeNull();
     await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
     await waitFor(() => expect(onRaise).toHaveBeenCalled());
@@ -199,7 +212,7 @@ describe('HLP-01 Help centre (live)', () => {
     await ue.click(await screen.findByRole('option', { name: /2nd floor/ }));
     expect(onPickPlace).toHaveBeenCalledWith('areas', expect.any(String), 'l-blr');
     await ue.type(screen.getByRole('textbox', { name: /Subject/ }), 'Leak');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Near the pantry');
+    await typeRich(screen.getByRole('textbox', { name: /Details/ }), 'Near the pantry');
     await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
     await waitFor(() => expect(onRaise).toHaveBeenCalledWith(expect.objectContaining({ deskId: 'd-fac', locationId: 'l-blr', areaId: 'a-2' })));
   });
@@ -212,7 +225,7 @@ describe('HLP-01 Help centre (live)', () => {
     unmount();
     render(<HelpCentreScreen live={liveHelp({ onRaise, onPickPlace: vi.fn().mockResolvedValue([]), startRaise: true, desks: [{ ...RAISE_DESKS[0], id: 'd-fac', categories: [], askPlace: true }] })} />);
     await ue.type(await screen.findByRole('textbox', { name: /Subject/ }), 'Leak');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Somewhere');
+    await typeRich(screen.getByRole('textbox', { name: /Details/ }), 'Somewhere');
     await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
     await waitFor(() => expect(onRaise).toHaveBeenCalled());
     expect(onRaise.mock.calls[0][0]).not.toHaveProperty('locationId');
@@ -232,7 +245,7 @@ describe('HLP-01 Help centre (live)', () => {
     await ue.click(await screen.findByRole('combobox', { name: /What is it about/ }));
     await ue.click((await screen.findAllByRole('option'))[0]);
     await ue.type(screen.getByRole('textbox', { name: /Subject/ }), 'Wi-Fi');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Drops');
+    await typeRich(screen.getByRole('textbox', { name: /Details/ }), 'Drops');
     await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
     expect(await screen.findByText('The ticket was not raised')).toBeInTheDocument();
   });
@@ -346,7 +359,7 @@ describe('HLP-01 Help centre (live)', () => {
     const desk = { ...RAISE_DESKS[0], categories: [] };
     const { unmount } = render(<HelpCentreScreen live={liveHelp({ onRaise, desks: [desk, { ...RAISE_DESKS[0], id: 'd-other', name: 'Other desk', categories: [] }], startDraft: { deskId: desk.id, subject: 'Chair broken', description: 'The chair at desk 4' } })} />);
     expect(await screen.findByRole('textbox', { name: /Subject/ })).toHaveValue('Chair broken');
-    expect(screen.getByRole('textbox', { name: /Details/ })).toHaveValue('The chair at desk 4');
+    expect(screen.getByRole('textbox', { name: /Details/ })).toHaveTextContent('The chair at desk 4'); // a plain-text draft opens in the editor
     expect(onRaise).not.toHaveBeenCalled();
     await ue.click(screen.getByRole('button', { name: 'Raise ticket' }));
     await waitFor(() => expect(onRaise).toHaveBeenCalledWith(expect.objectContaining({ deskId: desk.id, subject: 'Chair broken' })));

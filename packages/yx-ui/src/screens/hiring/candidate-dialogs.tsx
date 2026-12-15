@@ -7,7 +7,8 @@ import { Button } from '../../components/button';
 import { InlineAlert } from '../../components/feedback';
 import { FormField } from '../../components/field';
 import { Text } from '../../components/foundations';
-import { TextArea, TextField } from '../../components/inputs';
+import { TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, richTextLength, type MergeField } from '../../components/editor';
 import { ConfirmDialog } from '../../components/overlay';
 import { Select } from '../../components/select';
 import { FileUpload } from '../../components/upload';
@@ -136,6 +137,22 @@ export function PickDialog(p: { title: string; label: string; options: Choice[];
 }
 
 /** Email one or many candidates from a template (they get their own name and links). */
+/** Answer 3328: the merge fields a candidate email may use; the API fills each one in per candidate (escaped). */
+export const CANDIDATE_MERGE_FIELDS: MergeField[] = [
+  { value: 'candidateName', label: 'Candidate name' },
+  { value: 'jobTitle', label: 'Job title' },
+  { value: 'orgName', label: 'Company name' },
+  { value: 'recruiterName', label: 'Your name' },
+  { value: 'statusLink', label: 'Application status link' },
+];
+
+/** The error for an email body in the editor (its words count, not its tags); null when it is fine. */
+export function emailBodyError(body: string, max: number, tried: boolean): string | null {
+  if (tried && richTextIsEmpty(body)) return 'Enter a message.';
+  const n = richTextLength(body);
+  return n > max ? `Keep the message to ${max.toLocaleString('en-IN')} characters (now ${n.toLocaleString('en-IN')}).` : null;
+}
+
 export function EmailDialog(p: { count: number; templates: EmailTemplateChoice[]; senders: Choice[]; onClose: () => void; onSend: (c: EmailCompose) => Promise<void> }) {
   const [template, setTemplate] = useState<string | null>(null);
   const [subject, setSubject] = useState('');
@@ -160,7 +177,7 @@ export function EmailDialog(p: { count: number; templates: EmailTemplateChoice[]
       onConfirm={async () => {
         setTried(true);
         if (!subject.trim()) return (focus('hc-subj'), false);
-        if (!body.trim()) return (focus('hc-body'), false);
+        if (emailBodyError(body, 20000, true)) return (focus('hc-body'), false);
         const t = p.templates.find((x) => x.value === template);
         await p.onSend({ templateId: t && !t.value.startsWith('default-') ? t.value : null, subject: subject.trim(), body, ...(sender ? { senderAddressId: sender } : {}) });
         p.onClose();
@@ -177,8 +194,8 @@ export function EmailDialog(p: { count: number; templates: EmailTemplateChoice[]
       <FormField id="hc-subj" label="Subject" required error={tried && !subject.trim() ? 'Enter a subject.' : null}>
         <TextField value={subject} onChange={setSubject} maxLength={300} />
       </FormField>
-      <FormField id="hc-body" label="Message" required helper="{{candidateName}}, {{jobTitle}}, {{orgName}} and {{statusLink}} are filled in for each candidate." error={tried && !body.trim() ? 'Enter a message.' : null}>
-        <TextArea value={body} onChange={setBody} rows={8} maxLength={20000} />
+      <FormField id="hc-body" label="Message" required helper="Insert fields such as the candidate's name from the toolbar; they are filled in for each candidate." error={emailBodyError(body, 20000, tried)}>
+        <RichTextEditor value={body} onChange={setBody} mergeFields={CANDIDATE_MERGE_FIELDS} />
       </FormField>
     </ConfirmDialog>
   );

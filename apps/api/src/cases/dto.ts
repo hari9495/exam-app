@@ -11,6 +11,8 @@ const Text = (min: number, max: number) => (target: object, key: string) => {
   MinLength(min)(target, key);
   MaxLength(max)(target, key);
 };
+/** Answer 3328: formatted text (cleaned HTML); the service checks the words against the real limit. */
+const RICH = 100_000;
 const Version = () => (target: object, key: string) => {
   Type(() => Number)(target, key);
   IsInt()(target, key);
@@ -34,7 +36,7 @@ export class NoticeDto {
   @IsUUID()
   respondentUserId?: string;
 
-  @Text(10, 5_000)
+  @Text(10, RICH)
   allegations!: string;
 
   /** Case files shared with the respondent (the copy of the complaint and papers). */
@@ -98,10 +100,10 @@ export class IcReportDto {
   @IsIn(FINDINGS)
   finding!: Finding;
 
-  @Text(20, 5_000)
+  @Text(20, RICH)
   findings!: string;
 
-  @Text(3, 2_000)
+  @Text(3, RICH)
   recommendation!: string;
 
   @Version()
@@ -139,7 +141,7 @@ export class RaiseDto {
   misconduct!: string;
 
   /** The facts relied on. */
-  @Text(10, 5_000)
+  @Text(10, RICH)
   facts!: string;
 
   /** The standing orders clause, as written in the certified standing orders. */
@@ -156,7 +158,7 @@ export class MisconductReportDto {
   @Text(3, 80)
   misconduct!: string;
 
-  @Text(10, 5_000)
+  @Text(10, RICH)
   facts!: string;
 
   @IsOptional()

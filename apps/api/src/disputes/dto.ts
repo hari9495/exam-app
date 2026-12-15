@@ -85,7 +85,8 @@ export class MeetingDto {
   @Text(2, 500)
   attended!: string;
 
-  @Text(10, 5_000)
+  /** Answer 3328: formatted text; the 5,000 characters are checked on the words in the service. */
+  @Text(10, 100_000)
   minutes!: string;
 
   /** The minutes as a paper of this dispute (uploaded first). */
@@ -127,7 +128,7 @@ export class SettlementDto {
   covered!: string;
 
   /** The agreed terms, as signed. */
-  @Text(10, 5_000)
+  @Text(10, 100_000)
   terms!: string;
 
   /** The pay terms payroll pays as arrears: a monthly increase per worker category. */
@@ -161,7 +162,7 @@ export class CloseDto {
   @IsIn(['withdrawn', 'no-settlement'])
   how!: 'withdrawn' | 'no-settlement';
 
-  @Text(5, 1_000)
+  @Text(5, 100_000)
   note!: string;
 }
 
