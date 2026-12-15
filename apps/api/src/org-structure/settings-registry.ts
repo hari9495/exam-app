@@ -630,11 +630,14 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // P01 §4.6 / D1 (M02): attendance mode and the missing-punch effect, both dated.
   'attendance.mode': {
     label: 'Attendance mode',
-    scopes: ['tenant', 'legal_entity', 'location', 'department', 'employment_type'],
+    // Answer 3301 (2): a grade may differ too; named people are attendance.assumed_present_people.
+    scopes: ['tenant', 'legal_entity', 'location', 'department', 'employment_type', 'grade'],
     dated: true,
     values: ['punch', 'assumed_present', 'timesheet'],
     default: 'punch',
   },
+  // Answer 3301 (2): named people paid as present (no punches needed) whatever their group's mode, by employee code.
+  'attendance.assumed_present_people': { label: 'People always paid as present (employee codes)', scopes: ['tenant', 'legal_entity'], dated: false, values: [], text: { maxLength: 2000 }, default: '' },
   // M02 L1: the leave year starts in this month (1 = calendar year, 4 = financial year), per company or legal entity.
   // Answer 3233: the earned-leave law. OSH Code 2020 s.32 (180 days worked, refused leave carries over uncapped) by
   // default; the old Factories Act 1948 s.79 (240 days) only when HR chooses it, with a warning on the settings page.

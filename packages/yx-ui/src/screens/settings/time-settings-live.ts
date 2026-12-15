@@ -89,6 +89,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
     links: [],
     settings: [
       { section: 'Attendance', key: 'attendance.mode', synonyms: ['attendance mode'] },
+      // Answer 3301 (2).
+      { section: 'Attendance', key: 'attendance.assumed_present_people', synonyms: ['assumed present', 'named people', 'no punch'], list: { columns: ['Employee code'], addLabel: 'Add person', helper: 'These people are paid as present without punches, whatever the attendance mode of their group. HR enters their unpaid days.' } },
       { section: 'Attendance', key: 'attendance.missing_punch_effect', synonyms: ['missing punch'] },
       { section: 'Attendance', key: 'attendance.factories_act', synonyms: ['factories act'] },
       { section: 'Attendance', key: 'attendance.rollcall_hours', synonyms: ['roll-call', 'fire', 'evacuation', 'on site'] },

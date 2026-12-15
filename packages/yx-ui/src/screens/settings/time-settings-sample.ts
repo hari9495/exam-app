@@ -1041,4 +1041,6 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   },
   // Answer 3299 (f).
   "attendance.night_hours": {"label": "Late-night hours tracked for pay", "values": ["off", "21-06", "22-06", "22-05", "23-06"], "labels": {"off": "Not tracked", "21-06": "9 pm to 6 am", "22-06": "10 pm to 6 am", "22-05": "10 pm to 5 am", "23-06": "11 pm to 6 am"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3301 (2).
+  "attendance.assumed_present_people": { "label": "People always paid as present (employee codes)", "values": [], "text": { "maxLength": 2000 }, "default": "", "scopes": ["tenant", "legal_entity"] },
 };
