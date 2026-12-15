@@ -5,7 +5,7 @@ import type { FormDef } from '../../lib/forms';
 import { ExitInterviewFormDrawer, exitInterviewFormPage, type ExitInterviewForms } from './exit-interview-form-live';
 
 // Answer 3308 (3): Settings 2.7 › Exit interview form: the versions as a list; the drawer publishes the next version.
-const FORM: FormDef = { sections: [{ id: 'why', fields: [{ key: 'would_return', type: 'choice', label: 'Would you work here again?', required: true, options: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] }] }], rules: [] };
+const FORM: FormDef = { sections: [{ id: 'why', columns: 1, fields: [{ key: 'would_return', type: 'choice', label: 'Would you work here again?', required: true, options: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] }] }], rules: [] };
 const DATA: ExitInterviewForms = {
   current: { version: 2, form: FORM, intro: 'Tell us honestly.', thanks: 'Thanks a lot.' },
   versions: [
