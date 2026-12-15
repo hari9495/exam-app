@@ -458,6 +458,9 @@ export interface ClearanceItem {
   signedOffAt: string | null;
   /** PPL-20: an open item its owner marked blocked (the reason); absent or null when not blocked. */
   blockedReason?: string | null;
+  /** Answer 3308 (4): due this many days after the last working day (null: no due day); why HR reopened it. */
+  dueDays?: number | null;
+  reopenReason?: string | null;
   version: number;
 }
 export interface MyClearanceItem extends ClearanceItem {

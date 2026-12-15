@@ -906,6 +906,8 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     "default": "30d",
     "dated": true
   },
+  // Answer 3308 (4): the clearance list.
+  "exit.clearance.items": { "label": "Clearance items (item, owner team, due days from the last working day)", "values": [], "text": { "maxLength": 3000 }, "default": "Work and files handed over:Manager:0,Accounts closed; devices and data handed back:IT:0,Access card; keys and seat handed back:Admin:0,Advances; loans and expense claims settled:Finance:0,Documents and exit formalities done:HR:0", "scopes": ["tenant"] },
   // Answer 3308 (7): exit notices.
   "exit.notices": { "label": "Exit notices (clearance complete; staff login closes, use the alumni sign-in)", "values": ["on", "off"], "default": "on", "scopes": ["tenant"] },
   // Answer 3308 (2): the company's exit reasons.

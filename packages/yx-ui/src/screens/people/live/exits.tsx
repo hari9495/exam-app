@@ -212,6 +212,8 @@ export interface ExitCaseScreenProps {
   onSettledOutside?: (input: { settledOn: string; reason: string }) => Promise<unknown>;
   /** HR undoes an exit HR started, before the last working day (founder 28 Oct 2026). */
   onWithdraw?: (reason: string) => Promise<unknown>;
+  /** Answer 3308 (4): HR reopens a signed-off clearance item, with the reason. */
+  onReopen?: (item: ClearanceItem, reason: string) => Promise<unknown>;
 }
 export type SignOffHandler = (item: ClearanceItem, input: { action: 'clear' | 'waive'; note: string | null; recoveryAmount: string | null; recoveryReason: string | null }) => Promise<unknown>;
 

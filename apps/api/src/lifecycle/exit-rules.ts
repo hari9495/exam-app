@@ -98,6 +98,29 @@ export const CLEARANCE_STARTER: { department: 'manager_handover' | 'it' | 'admin
   { department: 'hr', title: 'Documents and exit formalities done' },
 ];
 
+/** Answer 3308 (4): the company clearance list (setting exit.clearance.items), "Item:Team:Days" in order; Days from the last working day. */
+export const CLEARANCE_TEAMS: Record<string, (typeof CLEARANCE_STARTER)[number]['department']> = { manager: 'manager_handover', it: 'it', admin: 'admin', finance: 'finance', hr: 'hr' };
+export const CLEARANCE_ITEMS_DEFAULT = 'Work and files handed over:Manager:0,Accounts closed; devices and data handed back:IT:0,Access card; keys and seat handed back:Admin:0,Advances; loans and expense claims settled:Finance:0,Documents and exit formalities done:HR:0';
+export type ClearanceListItem = { title: string; department: (typeof CLEARANCE_STARTER)[number]['department']; dueDays: number };
+export function parseClearanceItems(value: string): { items: ClearanceListItem[] } | { problem: string } {
+  const items: ClearanceListItem[] = [];
+  for (const part of value.split(',').map((p) => p.trim()).filter(Boolean)) {
+    const bits = part.split(':').map((b) => b.trim());
+    if (bits.length < 3) return { problem: `Give "${bits[0]}" its owner team and due day.` };
+    const days = bits.pop()!;
+    const team = bits.pop()!;
+    const title = bits.join(' ').trim();
+    if (title.length < 2 || title.length > 150) return { problem: `Each clearance item is 2 to 150 characters ("${title}").` };
+    const department = CLEARANCE_TEAMS[team.toLowerCase()];
+    if (!department) return { problem: `The owner team of "${title}" is Manager, IT, Admin, Finance or HR.` };
+    if (!/^-?\d{1,3}$/.test(days) || Number(days) < -90 || Number(days) > 180) return { problem: `The due day of "${title}" is a whole number of days from the last working day, -90 to 180.` };
+    items.push({ title, department, dueDays: Number(days) });
+  }
+  if (!items.length) return { problem: 'Keep at least one clearance item.' };
+  if (items.length > 20) return { problem: 'Keep to 20 clearance items or fewer.' };
+  return { items };
+}
+
 /** The starter exit-interview form (setting exit.interview.form). Answers are HR-only (YX-LC-09). */
 export const EXIT_INTERVIEW_FORM_VERSION = 1;
 export const EXIT_INTERVIEW_FORM: FormDef = {

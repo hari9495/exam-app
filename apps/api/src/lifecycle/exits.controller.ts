@@ -217,6 +217,14 @@ export class ExitsController {
     return this.offboarding.block(ctx, this.user(req), id, dto);
   }
 
+  /** Answer 3308 (4): HR reopens a signed-off item with the reason (audited); checked per leaver by the service. */
+  @Post('clearance/:id/reopen')
+  @HttpCode(200)
+  @RequirePermissions('lifecycle.exit.manage')
+  reopen(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: BlockItemDto) {
+    return this.offboarding.reopen(ctx, this.user(req), id, dto);
+  }
+
   @Post('clearance/:id/sign-off')
   @HttpCode(200)
   signOff(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SignOffDto) {

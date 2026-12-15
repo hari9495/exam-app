@@ -12,6 +12,7 @@ import { addDays } from '../src/lifecycle/journey-rules';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
 import { lwdOnWorkingDay } from '../src/lifecycle/exit-rules';
 import { LastDayService } from '../src/lifecycle/last-day.service';
+import { OffboardingService } from '../src/lifecycle/offboarding.service';
 
 // Exit follow-ups from the Zoho People hands-on (answers 3308 and 3323 (2)), end to end against the real database
 // (forced RLS, the app role). Each rule is a company setting with a default; positive and negative cases per item.
@@ -126,6 +127,7 @@ describe('Exit: Zoho follow-ups (3308, 3323 (2))', () => {
   });
 
   const setting = (key: string, value: string) => api('adminA', 'put', '/org/settings').send({ key, scopeType: 'tenant', value }).expect(200);
+  const mails = (to: Who) => email.send.mock.calls.map((c) => JSON.stringify(c)).filter((c) => c.includes(`${to}@exitz-${run}.test`));
 
   it('3323 (2): a last working day on a holiday moves to the previous working day by default; keep and next as set', async () => {
     const std = addDays(today, 30);
@@ -188,7 +190,6 @@ describe('Exit: Zoho follow-ups (3308, 3323 (2))', () => {
 
   it('3308 (7): "clearance complete" goes to the leaver, manager and HR; on the last day the leaver hears the staff login closes (alumni sign-in); off sends neither', async () => {
     const lastDay = app.get(LastDayService);
-    const mails = (to: Who) => email.send.mock.calls.map((c) => JSON.stringify(c)).filter((c) => c.includes(`${to}@exitz-${run}.test`));
     const resign = async (who: Who) => (await api(who, 'post', '/lifecycle/me/resignation').send({ reasonCode: 'Own venture', reasonText: 'Moving on.' }).expect(201)).body.id as string;
     const meena = await resign('meena');
     email.send.mockClear();
@@ -211,5 +212,55 @@ describe('Exit: Zoho follow-ups (3308, 3323 (2))', () => {
     expect(handlers.filter((h) => h.startsWith('notice.'))).toEqual([]);
     await api('adminA', 'put', '/org/settings').send({ key: 'exit.notices', scopeType: 'tenant', value: 'sometimes' }).expect(400);
     await setting('exit.notices', 'on');
+  });
+
+  it('3308 (4): the company clearance list (owner team, due days); overdue items remind their owner once a week; HR reopens a signed-off item with an audited reason', async () => {
+    // Negative: a team or due day outside the rules is refused.
+    await api('adminA', 'put', '/org/settings').send({ key: 'exit.clearance.items', scopeType: 'tenant', value: 'Laptop back:Security:0' }).expect(400);
+    await api('adminA', 'put', '/org/settings').send({ key: 'exit.clearance.items', scopeType: 'tenant', value: 'Laptop back:IT:soon' }).expect(400);
+    await api('adminA', 'put', '/org/settings').send({ key: 'exit.clearance.items', scopeType: 'tenant', value: 'Laptop back:IT:400' }).expect(400);
+    await setting('exit.clearance.items', 'Laptop and charger back:IT:-2,Work handed over:Manager:0,Advance settled:Finance:5');
+    const caseId = (await api('ravi', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'Own venture', reasonText: 'Starting up.' }).expect(201)).body.id as string;
+    await decide('mgr');
+    const hrTask = await inA((tx) => tx.wfTask.findFirstOrThrow({ where: { status: 'open', assigneeUserId: { in: [users.hr, users.hr2] } } }));
+    await api(hrTask.assigneeUserId === users.hr ? 'hr' : 'hr2', 'post', `/workflow/approvals/tasks/${hrTask.id}/decide`).send({ decision: 'approve' }).expect(200);
+    const k = (await api('hr', 'get', `/lifecycle/exits/${caseId}`).expect(200)).body;
+    expect(k.status).toBe('accepted');
+    const listed = (k.clearance as { title: string; department: string; dueDays: number | null; id: string; version: number; status: string }[]).filter((i) => i.department !== 'asset');
+    expect(listed.map((i) => [i.title, i.department, i.dueDays])).toEqual([['Laptop and charger back', 'it', -2], ['Work handed over', 'manager_handover', 0], ['Advance settled', 'finance', 5]]);
+    // Overdue: nothing yet; ten days after the last day the IT and manager items remind their owners, once.
+    const sweeper = app.get(OffboardingService);
+    const at = (iso: string) => new Date(`${iso}T06:00:00Z`);
+    // The sweep covers every company; this case's items are read back to stay clear of other data in the database.
+    const reminded = async () => (await inA((tx) => tx.clearanceItem.findMany({ where: { exitCaseId: caseId, dueDays: { not: null } }, orderBy: { createdAt: 'asc' } }))).map((i) => i.remindedOn?.toISOString().slice(0, 10) ?? null);
+    await sweeper.overdueSweep(at(today));
+    expect(await reminded()).toEqual([null, null, null]);
+    email.send.mockClear();
+    const later = addDays(k.lastDay, 10);
+    await sweeper.overdueSweep(at(later));
+    expect(await reminded()).toEqual([later, later, later]);
+    expect(mails('mgr').filter((m) => m.includes('Clearance overdue for Ravi'))).toHaveLength(1);
+    await sweeper.overdueSweep(at(later));
+    await sweeper.overdueSweep(at(addDays(later, 3)));
+    expect(await reminded()).toEqual([later, later, later]);
+    expect(mails('mgr').filter((m) => m.includes('Clearance overdue for Ravi'))).toHaveLength(1);
+    await sweeper.overdueSweep(at(addDays(later, 7)));
+    expect(await reminded()).toEqual([addDays(later, 7), addDays(later, 7), addDays(later, 7)]);
+    // Reopen: the manager signs the handover off; HR reopens it with a reason.
+    const handover = listed.find((i) => i.department === 'manager_handover')!;
+    await api('mgr', 'post', `/lifecycle/clearance/${handover.id}/sign-off`).send({ action: 'clear', note: 'All files moved', version: handover.version }).expect(200);
+    // Negative: the manager cannot reopen (no key), HR needs a reason, an open item cannot be reopened, an old version is refused.
+    await api('mgr', 'post', `/lifecycle/clearance/${handover.id}/reopen`).send({ reason: 'Files missing', version: handover.version + 1 }).expect(403);
+    await api('hr', 'post', `/lifecycle/clearance/${handover.id}/reopen`).send({ reason: 'x', version: handover.version + 1 }).expect(400);
+    await api('hr', 'post', `/lifecycle/clearance/${handover.id}/reopen`).send({ reason: 'Files missing', version: handover.version }).expect(409);
+    const it = listed.find((i) => i.department === 'it')!;
+    await api('hr', 'post', `/lifecycle/clearance/${it.id}/reopen`).send({ reason: 'Not signed off yet', version: it.version }).expect(409);
+    await api('adminB', 'post', `/lifecycle/clearance/${handover.id}/reopen`).send({ reason: 'Files missing', version: handover.version + 1 }).expect(404);
+    await api('hr', 'post', `/lifecycle/clearance/${handover.id}/reopen`).send({ reason: 'Files missing from the shared drive', version: handover.version + 1 }).expect(200);
+    const again = ((await api('hr', 'get', `/lifecycle/exits/${caseId}`).expect(200)).body.clearance as { id: string; status: string; reopenReason: string | null; signedOffAt: string | null }[]).find((i) => i.id === handover.id)!;
+    expect(again).toMatchObject({ status: 'open', reopenReason: 'Files missing from the shared drive', signedOffAt: null });
+    expect(await inA((tx) => tx.auditLog.count({ where: { action: 'exit.clearance.reopened', entityId: caseId } }))).toBe(1);
+    await setting('exit.clearance.items', 'Work and files handed over:Manager:0,Accounts closed; devices and data handed back:IT:0,Access card; keys and seat handed back:Admin:0,Advances; loans and expense claims settled:Finance:0,Documents and exit formalities done:HR:0');
+    ids.raviCase = caseId;
   });
 });

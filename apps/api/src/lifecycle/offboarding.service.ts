@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { OrgSecretsCryptoService, PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
@@ -8,9 +8,9 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { checkAnswers } from '../rules-engine/forms';
 import { displayName } from '../employee-history/employee-history.service';
 import { ownOf, reachesPerson } from '../documents/person-access';
-import { EXIT_INTERVIEW_FORM } from './exit-rules';
+import { EXIT_INTERVIEW_FORM, addDaysIso } from './exit-rules';
 import { ExitsService } from './exits.service';
-import { freezeSettlementIn } from './settlement';
+import { fnfStateOf, freezeSettlementIn } from './settlement';
 import { settingFor } from '../people/probation';
 import { DeskAccessService, RequestUser, companyOf, visibleTickets } from '../service-desk/desk-access';
 import { STARTER_CATEGORIES, addMonthsIso, netBookValue, nextTag, recoveryAmount, tagHead } from './asset-categories';
@@ -89,6 +89,7 @@ const companySetting = (tx: Tx, c: CompanyContext, key: 'asset.ack_method' | 'as
 
 @Injectable()
 export class OffboardingService {
+  private readonly logger = new Logger(OffboardingService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantPrisma: TenantPrismaService,
@@ -233,6 +234,71 @@ export class OffboardingService {
       await this.maybeClearedIn(tx, c, k.id);
       return { ok: true };
     });
+  }
+
+  /**
+   * Answer 3308 (4): HR (lifecycle.exit.manage over the leaver) reopens a signed-off item with the reason, audited. The
+   * sign-off and its recovery go; a cleared case is open again. Not once the F&F is final (payroll owns it then).
+   */
+  async reopen(ctx: TenantContext, user: ScopeUser, itemId: string, dto: { reason: string; version: number }) {
+    const v = await this.viewer(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const i = await tx.clearanceItem.findFirst({ where: { organizationId: org, id: itemId } });
+      if (!i) throw new NotFoundException('No such clearance item.');
+      const k = await tx.exitCase.findFirstOrThrow({ where: { organizationId: org, id: i.exitCaseId } });
+      const own = await ownOf(tx, c, v);
+      if (own.employeeId === k.employeeId || v.actingForOther || !(await reachesPerson(tx, c, v, 'lifecycle.exit.manage', k.personId, own))) throw new NotFoundException('No such clearance item.');
+      if (i.status === 'open') throw new ConflictException('This item is still open.');
+      if (!['accepted', 'cleared', 'exited'].includes(k.status)) throw new ConflictException('This exit is closed.');
+      const e = await tx.employment.findFirstOrThrow({ where: { organizationId: org, id: k.employmentId }, select: { legalEntityId: true } });
+      if ((await fnfStateOf(tx, org, k.id, e.legalEntityId))?.finalised) throw new ConflictException('The F&F is final, so this item can no longer be reopened.');
+      const n = await tx.clearanceItem.updateMany({
+        where: { organizationId: org, id: itemId, version: dto.version, status: { not: 'open' } },
+        data: { status: 'open', note: null, recoveryAmount: null, recoveryReason: null, signedOffBy: null, signedOffAt: null, reopenedAt: new Date(), reopenedBy: c.userId ?? null, reopenReason: dto.reason.trim().slice(0, 300), remindedOn: null, version: { increment: 1 } },
+      });
+      if (!n.count) throw new ConflictException('This item changed meanwhile. Reload it.');
+      await audit(tx, c, 'exit.clearance.reopened', 'exit_case', k.id, { itemId, department: i.department, was: i.status, reason: dto.reason.trim().slice(0, 300), recovery: i.recoveryAmount?.toFixed(2) ?? null });
+      if (k.status === 'cleared') await tx.exitCase.update({ where: { id: k.id }, data: { status: 'accepted', version: { increment: 1 } } });
+      if (i.recoveryAmount) await freezeSettlementIn(tx, c, k.id, 'recovery');
+      return { ok: true };
+    });
+  }
+
+  /**
+   * Answer 3308 (4), daily: an open item past its due day (the last working day plus its days) reminds its owner, then
+   * again every 7 days until it is signed off. Returns how many reminders went.
+   */
+  async overdueSweep(now = new Date()): Promise<number> {
+    const today = todayIst(now);
+    const rows = await this.tenantPrisma.forTenant({ organizationId: null, isSuperAdmin: true }, (tx) =>
+      tx.$queryRaw<{ id: string; org: string; case_id: string; title: string; owner_user_id: string | null; owner_group_id: string | null }[]>`
+        SELECT i.id, i.organization_id::text AS org, i.exit_case_id::text AS case_id, i.title, i.owner_user_id::text, i.owner_group_id::text
+        FROM clearance_items i JOIN exit_cases k ON k.organization_id = i.organization_id AND k.id = i.exit_case_id
+        WHERE i.status = 'open' AND i.due_days IS NOT NULL AND k.status IN ('accepted', 'exited')
+          AND COALESCE(k.approved_lwd, k.standard_lwd) + i.due_days < ${today}::date
+          AND (i.reminded_on IS NULL OR i.reminded_on <= ${today}::date - 7)`,
+    );
+    let n = 0;
+    for (const r of rows) {
+      try {
+        const c: CompanyContext = { organizationId: r.org, isSuperAdmin: false, userId: null };
+        const sent = await this.tenantPrisma.forTenant(c, async (tx) => {
+          const claimed = await tx.clearanceItem.updateMany({ where: { organizationId: r.org, id: r.id, status: 'open', OR: [{ remindedOn: null }, { remindedOn: { lte: asDate(addDaysIso(today, -7)) } }] }, data: { remindedOn: asDate(today) } });
+          if (!claimed.count) return null;
+          const k = await tx.exitCase.findFirstOrThrow({ where: { organizationId: r.org, id: r.case_id }, select: { employeeId: true } });
+          const who = displayName(await tx.employee.findFirstOrThrow({ where: { organizationId: r.org, id: k.employeeId } }));
+          const to = r.owner_user_id ? [r.owner_user_id] : r.owner_group_id ? (await tx.userGroupMember.findMany({ where: { organizationId: r.org, groupId: r.owner_group_id }, select: { userId: true } })).map((m) => m.userId) : [];
+          return { to, who };
+        });
+        if (!sent?.to.length) continue;
+        await this.notifications.notifySystem(c, sent.to, 'exit.case.update', { entityType: 'exit_case', entityId: r.case_id, contextText: `Clearance overdue for ${sent.who}: ${r.title}`, linkPath: '/yx/people/clearance' }, { subject: `Clearance overdue for ${sent.who}`, html: '<p>A clearance item you look after is past its due day. Sign it off, or mark it blocked with the reason, in YukthiX under People › Clearance.</p>' });
+        n++;
+      } catch (e) {
+        this.logger.warn(`clearance overdue ${r.id}: ${(e as Error).message}`);
+      }
+    }
+    return n;
   }
 
   /** Every item cleared or waived: the case is "cleared" (the no-dues certificate can then be issued, 6d). */

@@ -3,7 +3,7 @@
 import { useParams, useRouter } from 'next/navigation';
 import { useToast } from '@yukthix/ui';
 import { DeathInServiceFlow, ExitCaseWorkspace } from '@yukthix/ui/frame';
-import { type DeathFacts, type ExitStep, type ExitWorkspace, type Handoff, type Payee, type Payees, type QueueDocument } from '@yukthix/ui/lifecycle';
+import { type ClearanceItem, type DeathFacts, type ExitStep, type ExitWorkspace, type Handoff, type Payee, type Payees, type QueueDocument } from '@yukthix/ui/lifecycle';
 import type { FnfSettlementView } from '@yukthix/ui/pay';
 import { loadState, useYxPermissions } from '../../../../../../lib/yx-org';
 import { useLife, useLifeWrite } from '../../../../../../lib/yx-lifecycle';
@@ -114,6 +114,8 @@ export default function YxExitPage() {
         handoff: handoff.data ?? null,
         onSettledOutside: said((x: { settledOn: string; reason: string }) => write('POST', `/lifecycle/exits/${id(caseId)}/settled-outside`, x), () => `${who}'s F&F marked settled outside`),
         ...(manage ? { onWithdraw: said((reason: string) => write('POST', `/lifecycle/exits/${id(caseId)}/withdraw`, { reason }), () => `The exit of ${who} is withdrawn`) } : {}),
+        // Answer 3308 (4): HR reopens a signed-off clearance item with the reason.
+        ...(manage ? { onReopen: said((item: ClearanceItem, reason: string) => write('POST', `/lifecycle/clearance/${id(item.id)}/reopen`, { reason, version: item.version }), (item) => `${item.title} reopened for ${who}`) } : {}),
       }}
     />
   );

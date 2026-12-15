@@ -369,6 +369,17 @@ export function exitReasonCheck(rows: string[][]): ListCheck[] {
   });
 }
 
+/** Answer 3308 (4): clearance items (Item, Owner team, Due days): a known team and a whole number of days. */
+export function clearanceItemCheck(rows: string[][]): ListCheck[] {
+  return rows.map((r) => {
+    const team = ['manager', 'it', 'admin', 'finance', 'hr'].includes((r[1] ?? '').trim().toLowerCase());
+    const d = (r[2] ?? '').trim();
+    const days = /^-?\d{1,3}$/.test(d) && Number(d) >= -90 && Number(d) <= 180;
+    const n = Number(d);
+    return { label: r[0] ?? '', ok: team && days, text: !team ? 'Owner team is Manager, IT, Admin, Finance or HR' : !days ? 'Due is a whole number of days, -90 to 180' : n === 0 ? 'Due on the last working day' : n > 0 ? `Due ${n} ${n === 1 ? 'day' : 'days'} after the last working day` : `Due ${-n} ${n === -1 ? 'day' : 'days'} before the last working day` };
+  });
+}
+
 const rupees = (t: string) => Number(t.replace(/[^0-9]/g, '')) || 0;
 /** Budget rows (Department, Budget, Used): flag any department that has spent more than its budget. */
 export function budgetCheck(rows: string[][]): ListCheck[] {
@@ -396,4 +407,5 @@ export const LIST_CHECKS: Record<string, (rows: string[][]) => ListCheck[]> = {
   'perf.calibration.guide_shares': shareTotalCheck,
   'lrn.budgets': budgetCheck,
   'exit.reasons': exitReasonCheck,
+  'exit.clearance.items': clearanceItemCheck,
 };

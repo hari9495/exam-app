@@ -20,7 +20,7 @@ import { ownOf, reachesPerson } from '../documents/person-access';
 import { LifecycleJourneysService } from './journeys.service';
 import { LastDayService } from './last-day.service';
 import { cancelFnfIn, fnfStateOf, freezeSettlementIn, holidaysNear } from './settlement';
-import { ageOn, daysFrom, vrsBenefit, CLEARANCE_STARTER, DEATH_CLAIMS, EXIT_INTERVIEW_FORM_VERSION, IR_PERMISSION_THRESHOLD, MATERNITY_BLOCKED, NEEDS_APPROVAL, EXIT_REASONS_DEFAULT, REASON_OF_CODE, parseExitReasons, type ExitType, addDaysIso, lwdOnWorkingDay, noticeLabel, standardLwd } from './exit-rules';
+import { ageOn, daysFrom, vrsBenefit, CLEARANCE_ITEMS_DEFAULT, parseClearanceItems, type ClearanceListItem, DEATH_CLAIMS, EXIT_INTERVIEW_FORM_VERSION, IR_PERMISSION_THRESHOLD, MATERNITY_BLOCKED, NEEDS_APPROVAL, EXIT_REASONS_DEFAULT, REASON_OF_CODE, parseExitReasons, type ExitType, addDaysIso, lwdOnWorkingDay, noticeLabel, standardLwd } from './exit-rules';
 
 // Lifecycle batch 6c (design §10): probation reviews, resignations, notice changes and company-started exits.
 //   resignation   the employee gives it (Me › Resign); P03 exit.resignation: their manager, then HR; on acceptance the
@@ -566,9 +566,11 @@ export class ExitsService implements OnModuleInit {
       const t = tasks.find((x) => x.ownerType === dep && (x.assigneeUserId || x.assigneeGroupId));
       return t ? { ownerUserId: t.assigneeUserId, ownerGroupId: t.assigneeGroupId } : { ownerUserId: owner, ownerGroupId: null };
     };
-    for (const item of CLEARANCE_STARTER) {
+    // Answer 3308 (4): the company's clearance list, each item due its days from the last working day.
+    const list = parseClearanceItems(await settingFor(tx, c, 'exit.clearance.items', { legalEntityId: '' }));
+    for (const item of 'items' in list ? list.items : (parseClearanceItems(CLEARANCE_ITEMS_DEFAULT) as { items: ClearanceListItem[] }).items) {
       const o = ownerFor(item.department);
-      if (o.ownerUserId || o.ownerGroupId) await tx.clearanceItem.create({ data: { organizationId: org, exitCaseId: id, department: item.department, title: item.title, ...o } });
+      if (o.ownerUserId || o.ownerGroupId) await tx.clearanceItem.create({ data: { organizationId: org, exitCaseId: id, department: item.department, title: item.title, dueDays: item.dueDays, ...o } });
     }
     await this.assetItemsIn(tx, org, id, k.personId, owner);
     // Death in service (YX-LC-16): the family's claim forms are tasks on the case; the nominations become the payees.
@@ -1010,6 +1012,9 @@ export class ExitsService implements OnModuleInit {
       // PPL-20: an open item its owner marked blocked, with the reason.
       blockedReason: i.blockedReason,
       blockedAt: i.blockedAt?.toISOString() ?? null,
+      // Answer 3308 (4): due days from the last working day; a reopened item's reason.
+      dueDays: i.dueDays,
+      reopenReason: i.reopenReason,
       version: i.version,
     };
   }

@@ -483,6 +483,7 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Notice and resignation', key: 'exit.notice.probation', synonyms: ['notice period', 'resignation'] },
       { section: 'Notice and resignation', key: 'exit.notice.confirmed', synonyms: ['notice period', 'resignation'] },
       { section: 'Notice and resignation', key: 'exit.reasons', synonyms: ['exit reason', 'resignation reason', 'attrition'], list: { columns: ['Reason', 'Voluntary or involuntary'], addLabel: 'Add reason', helper: 'People pick one when they resign, in this order. Voluntary or involuntary splits attrition. Removing a reason retires it; earlier exits keep theirs.' } },
+      { section: 'Notice and resignation', key: 'exit.clearance.items', synonyms: ['clearance', 'no dues', 'exit checklist'], list: { columns: ['Item', 'Owner team', 'Due (days after the last working day)'], addLabel: 'Add item', helper: 'Each exit gets these items. Owner team is Manager, IT, Admin, Finance or HR. 0 is due on the last working day, -2 two days before it. Overdue items remind their owner, then weekly.' } },
       { section: 'Notice and resignation', key: 'exit.notices', synonyms: ['clearance complete', 'alumni sign-in', 'login closes'] },
       { section: 'Notice and resignation', key: 'exit.lwd.non_working', synonyms: ['last working day', 'holiday', 'weekend'] },
       { section: 'Company lifecycle policies', key: 'retirement.age', synonyms: ['superannuation'] },
@@ -678,7 +679,9 @@ export function timeSettingsPage(design: SettingsPageDef, data: TimeSettingsData
       // Two columns (answer 2845): each value is 'name:number', shown as the name and the number with ' %'; a word pair
       // list (answer 3308 (2)) shows the word as it is.
       const second = (w: string) => (TEXT_PAIR_LISTS.has(p.key) ? w : `${w} %`);
-      const cell = (v: string) => (p.list!.columns.length === 2 ? [v.slice(0, v.lastIndexOf(':')).trim(), second(v.slice(v.lastIndexOf(':') + 1).trim())] : [v]);
+      const n = p.list.columns.length;
+      // Answer 3308 (4): three columns, 'name:word:number' (the name may not hold a colon; the last parts are the others).
+      const cell = (v: string) => (n >= 3 ? ((b) => [b.slice(0, b.length - (n - 1)).join(' ').trim(), ...b.slice(-(n - 1)).map((x) => x.trim())])(v.split(':')) : n === 2 ? [v.slice(0, v.lastIndexOf(':')).trim(), second(v.slice(v.lastIndexOf(':') + 1).trim())] : [v]);
       const rows = value ? value.split(',').map((v) => v.trim()).filter(Boolean).map(cell) : [];
       return { ...base, ...(p.list.helper ? { helper: p.list.helper } : {}), kind: 'list', columns: p.list.columns, rows, addLabel: p.list.addLabel };
     }
@@ -706,7 +709,7 @@ export function timeSettingsPage(design: SettingsPageDef, data: TimeSettingsData
 }
 
 /** Two-column lists whose second column is a word, not a share (answer 3308 (2)). */
-export const TEXT_PAIR_LISTS: ReadonlySet<string> = new Set(['exit.reasons']);
+export const TEXT_PAIR_LISTS: ReadonlySet<string> = new Set(['exit.reasons', 'exit.clearance.items']);
 
 /** The page's changes as company-wide settings, for PUT /org/settings (one each). */
 export function timeSettingsChanges(values: Record<string, SettingValue>, data: TimeSettingsData): { key: string; value: string }[] {
@@ -726,8 +729,9 @@ export function timeSettingsListChanges(rows: Record<string, string[][]>, data: 
   return Object.entries(rows).flatMap(([key, list]) => {
     if (!data.registry[key]?.text) return [];
     const name = (r: string[]) => (r[0] ?? '').replace(/[,:]/g, ' ').replace(/\s+/g, ' ').trim();
-    // Answer 3308 (2): 'name:word' pairs (the API checks the word).
-    if (TEXT_PAIR_LISTS.has(key)) return [{ key, value: list.filter((r) => name(r)).map((r) => `${name(r)}:${(r[1] ?? '').replace(/[,:]/g, ' ').trim().toLowerCase()}`).join(',') }];
+    // Answer 3308 (2) and (4): 'name:word' or 'name:word:number' (the API checks the rest).
+    const rest = (r: string[]) => r.slice(1).map((x) => (x ?? '').replace(/[,:]/g, ' ').trim());
+    if (TEXT_PAIR_LISTS.has(key)) return [{ key, value: list.filter((r) => name(r)).map((r) => [name(r), ...rest(r)].join(':')).join(',') }];
     // Two columns (answer 2845): 'name:number' pairs; the API refuses shares that do not add up to 100.
     if (list.some((r) => r.length >= 2)) return [{ key, value: list.filter((r) => name(r)).map((r) => `${name(r)}:${parseFloat((r[1] ?? '').replace(/[^0-9.]/g, '')) || 0}`).join(',') }];
     const names = [...new Set(list.map(name).filter(Boolean))];

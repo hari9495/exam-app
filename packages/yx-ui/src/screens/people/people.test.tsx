@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   abscondingState,
@@ -553,7 +553,7 @@ describe('employee import', () => {
   });
 });
 
-import { ExitCasesList, ExitCaseWorkspace } from './exits';
+import { ExitCasesList, ExitCaseWorkspace, ReopenItemDialog, clearanceDue } from './exits';
 import { EXIT_CASES } from './people-data';
 
 describe('exit cases', () => {
@@ -585,6 +585,24 @@ describe('exit cases', () => {
     render(<ExitCasesList rows={[{ ...EXIT_CASES[1]!, id: 'w', name: 'Withdrawn One', status: 'Withdrawn' }]} />);
     expect(screen.queryByText('Withdrawn One')).toBeNull();
     expect(screen.getByText('No exits match these filters')).toBeTruthy();
+  });
+  it('3308 (4): an open item shows its due day from the last working day, and Overdue once it is past', () => {
+    const today = new Date(2026, 11, 16);
+    expect(clearanceDue({ status: 'open', dueDays: 0 }, '2026-12-20', today)).toEqual({ text: expect.stringContaining('Due'), late: false });
+    expect(clearanceDue({ status: 'open', dueDays: -7 }, '2026-12-20', today)).toEqual({ text: expect.stringContaining('Overdue since'), late: true });
+    expect(clearanceDue({ status: 'cleared', dueDays: -7 }, '2026-12-20', today)).toBeNull();
+    expect(clearanceDue({ status: 'open', dueDays: null }, '2026-12-20', today)).toBeNull();
+  });
+  it('3308 (4): reopening needs a reason (negative), then sends it (positive)', async () => {
+    const onReopen = vi.fn(async (_reason: string) => undefined);
+    render(<ReopenItemDialog item={{ title: 'Laptop returned', recoveryAmount: '5000.00' }} onReopen={onReopen} onClose={() => undefined} />);
+    expect(screen.getByText(/its recovery of/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen item' }));
+    expect(await screen.findByText('Say why it is reopened, at least 3 characters.')).toBeTruthy();
+    expect(onReopen).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Why it is reopened/), { target: { value: 'Charger missing' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen item' }));
+    await waitFor(() => expect(onReopen).toHaveBeenCalledWith('Charger missing'));
   });
   it('a held termination has its own facts and cannot close', () => {
     render(<ExitCaseWorkspace today={TODAY} variant="held" current="documents" />);

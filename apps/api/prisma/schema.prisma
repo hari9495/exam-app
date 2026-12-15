@@ -8728,6 +8728,13 @@ model ClearanceItem {
   blockedReason     String?   @map("blocked_reason") @db.VarChar(300)
   blockedAt         DateTime? @map("blocked_at") @db.Timestamptz(3)
   blockedBy         String?   @map("blocked_by") @db.Uuid
+  /// Answer 3308 (4): due this many days after the last working day (null: no due day); the last overdue reminder.
+  dueDays           Int?      @map("due_days")
+  remindedOn        DateTime? @map("reminded_on") @db.Date
+  /// Answer 3308 (4): HR reopened a signed-off item, with the reason (audited).
+  reopenedAt        DateTime? @map("reopened_at") @db.Timestamptz(3)
+  reopenedBy        String?   @map("reopened_by") @db.Uuid
+  reopenReason      String?   @map("reopen_reason") @db.VarChar(300)
   version           Int       @default(1)
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 

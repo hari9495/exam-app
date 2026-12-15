@@ -538,6 +538,7 @@ function LiveExitCaseWorkspace({ live: p, persona }: { live: ExitCaseScreenProps
   const d = p.data;
   const [ask, setAsk] = useState<'notice' | 'hr' | 'withdraw' | null>(null);
   const [signing, setSigning] = useState<ClearanceItem | null>(null);
+  const [reopening, setReopening] = useState<ClearanceItem | null>(null);
   const [manual, setManual] = useState<ExitStep | null>(null);
   const [note, setNote] = useState('');
   const [tried, setTried] = useState(false);
@@ -564,6 +565,8 @@ function LiveExitCaseWorkspace({ live: p, persona }: { live: ExitCaseScreenProps
   const fnfDue = p.handoff?.current ? isoDay(p.handoff.current.wagesDueBy) : addWorkingDays(lwd, 2, []);
   const fnfLate = daysBetween(fnfDue, today) > 0 && !p.handoff?.settledOutside;
   const canSign = d.can.manage && ['accepted', 'cleared'].includes(d.status);
+  // Answer 3308 (4): HR reopens a signed-off item (also after the last day, until the F&F is final; the API checks that).
+  const canReopen = Boolean(p.onReopen) && d.can.manage && ['accepted', 'cleared', 'exited'].includes(d.status);
   // HR undoes an exit HR started, up to and on the last working day like an employee's resignation (the server also refuses once the F&F is finalised).
   const canWithdraw = Boolean(p.onWithdraw) && d.can.manage && d.initiatedBy === 'company' && ['submitted', 'accepted', 'cleared'].includes(d.status) && lwd >= today;
   // A withdrawn exit: the steps after approval did not finish and never will.
@@ -695,8 +698,8 @@ function LiveExitCaseWorkspace({ live: p, persona }: { live: ExitCaseScreenProps
                     title: `${LIVE_DEPT[c.department]}: ${c.title}`,
                     owner: c.owner,
                     status: c.status === 'cleared' ? 'Done' : c.status === 'waived' ? 'Skipped' : 'Pending',
-                    note: c.recoveryAmount ? `Recovery ${formatINR(Number(c.recoveryAmount))} to F&F${c.recoveryReason ? ` · ${c.recoveryReason}` : ''}` : (c.note ?? undefined),
-                    action: canSign && c.status === 'open' ? <Button size="sm" onClick={() => setSigning(c)}>Sign off</Button> : undefined,
+                    note: c.recoveryAmount ? `Recovery ${formatINR(Number(c.recoveryAmount))} to F&F${c.recoveryReason ? ` · ${c.recoveryReason}` : ''}` : ([clearanceDue(c, d.lastDay, today)?.text, c.status === 'open' && c.reopenReason ? `Reopened: ${c.reopenReason}` : c.note].filter(Boolean).join(' · ') || undefined),
+                    action: canSign && c.status === 'open' ? <Button size="sm" onClick={() => setSigning(c)}>Sign off</Button> : canReopen && c.status !== 'open' ? <Button size="sm" onClick={() => setReopening(c)}>Reopen</Button> : undefined,
                   }),
                 )}
               />
@@ -797,6 +800,7 @@ function LiveExitCaseWorkspace({ live: p, persona }: { live: ExitCaseScreenProps
       )}
       {ask === 'hr' && d.hr && <HrFactsDialog d={d} onClose={() => setAsk(null)} onSave={p.onHrFacts} />}
       {signing && <SignOffDialog item={signing} onClose={() => setSigning(null)} onSignOff={p.onSignOff} />}
+      {reopening && p.onReopen && <ReopenItemDialog item={reopening} onClose={() => setReopening(null)} onReopen={(reason) => p.onReopen!(reopening, reason)} />}
       {manual && p.onStepDone && (
         <ConfirmDialog
           open
@@ -964,9 +968,40 @@ export interface LiveClearance {
   onOpenExit?: (exitCaseId: string) => void;
   /** PPL-20: mark an open item blocked with the reason (owner or HR). */
   onBlock?: (item: MyClearanceItem, reason: string) => Promise<void>;
+  /** Answer 3308 (4): today, for the due and overdue days. */
+  today?: string;
 }
 
-const CLEAR_STATUS = (r: MyClearanceItem) => (r.status === 'cleared' ? 'Done' : r.status === 'waived' ? 'Waived' : r.blockedReason ? 'Blocked' : 'Pending');
+/** Answer 3308 (4): an open item's due day (the last working day plus its days) and whether it is past. */
+export function clearanceDue(item: { status: string; dueDays?: number | null }, lastDay: string, today: Date): { text: string; late: boolean } | null {
+  if (item.status !== 'open' || item.dueDays == null) return null;
+  const due = new Date(isoDay(lastDay).getTime() + item.dueDays * 86_400_000);
+  return due < today ? { text: `Overdue since ${formatDate(due)}`, late: true } : { text: `Due ${formatDate(due)}`, late: false };
+}
+const CLEAR_STATUS = (r: MyClearanceItem, today: Date) => (r.status === 'cleared' ? 'Done' : r.status === 'waived' ? 'Waived' : r.blockedReason ? 'Blocked' : clearanceDue(r, r.lastDay, today)?.late ? 'Overdue' : 'Pending');
+
+/** Answer 3308 (4): HR reopens a signed-off item; the reason is kept and audited, and the sign-off and its recovery go. */
+export function ReopenItemDialog({ item, onReopen, onClose }: { item: { title: string; recoveryAmount?: string | null }; onReopen: (reason: string) => Promise<unknown>; onClose: () => void }) {
+  const [reason, setReason] = useState('');
+  const early = useTooEarly(reason.trim().length < 3 ? [{ fieldId: 'cl-reopen', message: 'Say why it is reopened, at least 3 characters.' }] : []);
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`Reopen ${item.title.toLowerCase()}?`}
+      consequence={`The sign-off${item.recoveryAmount ? ` and its recovery of ${formatINR(Number(item.recoveryAmount))}` : ''} go, and the item holds the F&F again until it is signed off. The reason is kept in the audit log.`}
+      confirmLabel="Reopen item"
+      onConfirm={async () => {
+        if (early.stop()) return false;
+        await onReopen(reason.trim());
+      }}
+    >
+      <FormField id="cl-reopen" label="Why it is reopened" required error={early.errorOf('cl-reopen')}>
+        <TextArea value={reason} onChange={setReason} rows={2} maxLength={300} />
+      </FormField>
+    </ConfirmDialog>
+  );
+}
 
 /** PPL-20: the owner says why an item can't be signed off yet; it stays open and holds F&F. */
 export function BlockItemDialog({ item, onBlock, onClose }: { item: { title: string; person?: string }; onBlock: (reason: string) => Promise<void>; onClose: () => void }) {
@@ -1005,7 +1040,8 @@ export function ClearanceSignoffs({ owner, live }: { owner?: string; live?: Live
   const leaver = leavers.find((r) => r.exitCaseId === leaverPick) ?? leavers[0] ?? null;
   const hrItems = (live?.hrRows ?? []).filter((r) => r.exitCaseId === leaver?.exitCaseId);
   const source = hrView ? hrItems : (live?.rows ?? []).filter((r) => all || r.status === 'open');
-  const liveRows: Row[] = source.map((r) => ({ id: r.id, dept: LIVE_DEPT[r.department], owner: r.owner, item: r.blockedReason ? `${r.title} · blocked: ${r.blockedReason}` : r.title, status: CLEAR_STATUS(r), recovery: r.recoveryAmount ? Number(r.recoveryAmount) : 0, person: r.person, lastDay: isoDay(r.lastDay) }));
+  const now = live?.today ? isoDay(live.today) : TODAY;
+  const liveRows: Row[] = source.map((r) => ({ id: r.id, dept: LIVE_DEPT[r.department], owner: r.owner, item: [r.title, r.blockedReason ? `blocked: ${r.blockedReason}` : clearanceDue(r, r.lastDay, now)?.text, r.status === 'open' && r.reopenReason ? `reopened: ${r.reopenReason}` : null].filter(Boolean).join(' · '), status: CLEAR_STATUS(r, now), recovery: r.recoveryAmount ? Number(r.recoveryAmount) : 0, person: r.person, lastDay: isoDay(r.lastDay) }));
   const rows: Row[] = live ? liveRows : owner ? CLEARANCE.filter((c) => c.owner === owner) : CLEARANCE;
   // The design's HR table (department, items, owner) for the sample and the live HR view; owners see the leaver column.
   const leaverCol = live && !hrView;
@@ -1016,7 +1052,7 @@ export function ClearanceSignoffs({ owner, live }: { owner?: string; live?: Live
     // Owners: the owner is you or your team, shown under the item instead of its own column.
     ...(leaverCol ? [] : [{ key: 'owner', header: 'Owner', type: 'person', value: (r: Row) => r.owner, person: (r: Row) => ({ name: r.owner }), width: 200 } as TableColumn<Row>]),
     { key: 'recovery', header: 'Recovery', type: 'money', value: (r) => r.recovery, total: 'sum', width: 130 },
-    { key: 'status', header: 'Status', type: 'status', value: (r) => r.status, statusTone: (v) => (v === 'Done' ? 'success' : v === 'Blocked' ? 'danger' : v === 'Waived' ? 'neutral' : 'warning'), width: 120 },
+    { key: 'status', header: 'Status', type: 'status', value: (r) => r.status, statusTone: (v) => (v === 'Done' ? 'success' : v === 'Blocked' || v === 'Overdue' ? 'danger' : v === 'Waived' ? 'neutral' : 'warning'), width: 120 },
   ];
   const open = CLEARANCE.filter((c) => c.status !== 'Done').length;
   const liveOpen = (live?.rows ?? []).filter((r) => r.status === 'open').length;
@@ -1063,7 +1099,7 @@ export function ClearanceSignoffs({ owner, live }: { owner?: string; live?: Live
           rows={rows}
           getRowId={(r) => r.id}
           state={live?.state === 'loading' ? 'loading' : 'ready'}
-          rowButtons={(r) => (r.status !== 'Pending' && r.status !== 'Blocked' ? null : <Button size="sm" onClick={live ? () => setSigning(pool.find((x) => x.id === r.id) ?? null) : undefined}>Sign off</Button>)}
+          rowButtons={(r) => (r.status !== 'Pending' && r.status !== 'Blocked' && r.status !== 'Overdue' ? null : <Button size="sm" onClick={live ? () => setSigning(pool.find((x) => x.id === r.id) ?? null) : undefined}>Sign off</Button>)}
           // Live: a recovery and a note are part of the sign-off.
           rowActions={
             live
