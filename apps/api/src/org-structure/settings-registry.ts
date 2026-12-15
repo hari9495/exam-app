@@ -901,6 +901,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Founder answer 2 (2 Nov 2026): approving PAY-25 "Request access" gives read-only payroll reports for this many days.
   'payroll.reports_access.days': { label: 'Payroll reports access given on request lasts (days)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['7', '30', '60', '90', '180', '365'], default: '90' },
   'payroll.protected_net_percent': { label: 'Recoveries leave at least this share of gross pay (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['0', '10', '20', '25', '30', '40', '50'], default: '0' },
+  // Answer 3300 (8): the kinds of pay change HR picks from (a comma list; HR edits it).
+  'payroll.revision.reasons': { label: 'Kinds of pay change (comma list)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 600 }, default: 'Annual hike,Promotion,Mid-year revision,Adjustment,Correction' },
   'payroll.net_rounding': { label: 'Round net pay', scopes: ['tenant', 'legal_entity'], dated: false, values: ['none', 'rupee'], default: 'rupee' },
   // Founder decisions 5g-D4 / 5g-D5 (M03 §19.9): the daily rate leave encashment is paid at, and whether an unserved
   // resignation notice is recovered in the F&F (HR can still waive it for one person, with a reason).

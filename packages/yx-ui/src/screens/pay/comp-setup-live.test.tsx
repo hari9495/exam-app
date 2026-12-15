@@ -69,6 +69,24 @@ describe('Compensation (PAY-12 live)', () => {
     await toastSays('Sent for approval. It takes effect once someone else approves it.');
   });
 
+  it('3300 (8): the kind of change is picked from the company list and sent; without a list there is no picker', async () => {
+    const live = compLive({ revisionReasons: ['Annual hike', 'Promotion'] });
+    const { unmount } = render(<CompensationScreen live={live} />);
+    let dialog = await openRevise();
+    await pickOption(/Salary template/, /Staff standard · version 2/, dialog);
+    await ue.type(within(dialog).getByRole('textbox', { name: /New annual CTC/ }), '726000');
+    await ue.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
+    await within(dialog).findAllByText('Provident fund 2025-v1');
+    await ue.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Moved to lead');
+    await pickOption(/Kind of change/, 'Promotion', dialog);
+    await ue.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
+    await waitFor(() => expect(live.onSubmit).toHaveBeenCalledWith(expect.objectContaining({ reason: 'Moved to lead', revisionReason: 'Promotion' })));
+    unmount();
+    render(<CompensationScreen live={compLive()} />);
+    dialog = await openRevise();
+    expect(within(dialog).queryByRole('combobox', { name: /Kind of change/ })).toBeNull();
+  });
+
   it('PAY-12 Arrears: a back-dated revision shows the arrears month by month with the total, from the preview', async () => {
     const arrears = [
       { month: '2026-08', days: 17, of: 31, amount: '2741.94' },

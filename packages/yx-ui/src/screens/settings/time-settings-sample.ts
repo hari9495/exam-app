@@ -710,6 +710,8 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "10"
   },
+  // Answer 3300 (8): the kinds of pay change.
+  "payroll.revision.reasons": { "label": "Kinds of pay change (comma list)", "values": [], "text": { "maxLength": 600 }, "default": "Annual hike,Promotion,Mid-year revision,Adjustment,Correction", "scopes": ["tenant"] },
   "payroll.net_rounding": {
     "label": "Round net pay",
     "values": [

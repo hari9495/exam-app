@@ -346,6 +346,13 @@ export class CompensationChangeDto extends CompensationInputDto {
   @MaxLength(1000)
   reason!: string;
 
+  /** Answer 3300 (8): the kind of change, one of the company's list (payroll.revision.reasons). */
+  @IsOptional()
+  @trim()
+  @IsString()
+  @MaxLength(60)
+  revisionReason?: string;
+
   /** YX-HIS-12: required for a date before the company's retro limit. */
   @IsOptional()
   @trim()

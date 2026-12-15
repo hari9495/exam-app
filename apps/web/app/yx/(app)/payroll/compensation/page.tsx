@@ -26,6 +26,8 @@ export default function YxPayCompensationPage() {
   // Answer 3305 (7): approved changes still without their revision letter (payroll.document.issue; otherwise no button).
   const canIssue = perms.has('payroll.document.issue');
   const lettersDue = usePay<LetterDue[]>(canIssue ? '/compensation-changes/letters-due' : null);
+  // Answer 3300 (8): the company's kinds of pay change.
+  const kinds = usePay<{ reasons: string[] }>(changesPay ? '/compensation-changes/reasons' : null);
   const live: LiveCompensation = {
     onSearch: search,
     employee,
@@ -41,6 +43,7 @@ export default function YxPayCompensationPage() {
     // A failed history read leaves the panel out; the salary in force still shows.
     history: history.isError ? undefined : (history.data ?? null),
     onPreview: (c) => write<Breakup>('/compensations/preview', { ...c, employeeId: employee!.id }),
+    revisionReasons: kinds.data?.reasons,
     onSubmit: changesPay ? (c) => write<{ changeId: string; status: string }>(`/employees/${id}/compensation-changes`, { ...c, employeeId: employee!.id }) : undefined,
     onLetter: (changeId, signatory) =>
       write<{ referenceNo: string }>(`/compensation-changes/${encodeURIComponent(changeId)}/letter`, {

@@ -279,6 +279,13 @@ export class Payroll5bController {
     return this.structures.change(ctx, this.user(req), { ...dto, employeeId: id });
   }
 
+  /** Answer 3300 (8): the company's kinds of pay change, for the change drawer. */
+  @Get('compensation-changes/reasons')
+  @RequirePermissions('employee.salary.manage', 'employee.change.manage')
+  revisionReasons(@CurrentTenant() ctx: TenantContext) {
+    return this.structures.revisionReasons(ctx);
+  }
+
   /** Answer 3305 (7): approved pay changes still without their revision letter. */
   @Get('compensation-changes/letters-due')
   @RequirePermissions('payroll.document.issue')

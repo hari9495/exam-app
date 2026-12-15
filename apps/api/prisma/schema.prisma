@@ -9329,6 +9329,8 @@ model CompensationPackage {
   templateVersionId String?  @map("template_version_id") @db.Uuid
   entryMode         String   @map("entry_mode") @db.VarChar(5)
   payBasis          String   @default("monthly") @map("pay_basis") @db.VarChar(7)
+  /// Answer 3300 (8): the kind of pay change, from the company's list (payroll.revision.reasons).
+  revisionReason    String?  @map("revision_reason") @db.VarChar(60)
   annualCtc         Decimal  @map("annual_ctc") @db.Decimal(14, 2)
   rate              Decimal? @db.Decimal(14, 2)
   otMultiplier      Decimal? @map("ot_multiplier") @db.Decimal(5, 2)

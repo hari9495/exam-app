@@ -133,6 +133,8 @@ export interface CompensationHistoryItem {
   annualCtc: string | null;
   previousCtc: string | null;
   reason: string | null;
+  /** Answer 3300 (8): the kind of pay change from the company's list. */
+  revisionReason?: string | null;
   requestedBy: { userId: string; name: string | null } | null;
   requestedAt: string | null;
   decidedBy: { userId: string; name: string | null } | null;
@@ -152,7 +154,7 @@ export function historyItems(items: CompensationHistoryItem[]): TimelineItem[] {
     const ctc = h.annualCtc ? formatINR(Number(h.annualCtc)) : 'the salary';
     const from = h.validFrom ? ` from ${dateText(h.validFrom)}` : '';
     const pct = h.previousCtc && h.annualCtc && Number(h.previousCtc) > 0 ? Math.round(((Number(h.annualCtc) - Number(h.previousCtc)) / Number(h.previousCtc)) * 100) : null;
-    const why = [h.reason, pct != null ? `${pct >= 0 ? '+' : ''}${pct}%` : null].filter(Boolean).join(', ');
+    const why = [h.revisionReason, h.reason, pct != null ? `${pct >= 0 ? '+' : ''}${pct}%` : null].filter(Boolean).join(', ');
     const tpl = h.template?.name ? ` · ${h.template.name} v${h.template.version}` : '';
     const action =
       h.kind === 'salary'
@@ -246,7 +248,9 @@ export interface LiveCompensation {
   today: string;
   onPreview: (c: CompensationInput) => Promise<Breakup>;
   /** Changing pay: HR with the salary grant and the job-change right (founder 21 Oct 2026). Without it, no new salary. */
-  onSubmit?: (c: CompensationInput & { reason: string }) => Promise<{ changeId: string; status: string }>;
+  onSubmit?: (c: CompensationInput & { reason: string; revisionReason?: string }) => Promise<{ changeId: string; status: string }>;
+  /** Answer 3300 (8): the company's kinds of pay change (Settings › Payroll); absent: none offered. */
+  revisionReasons?: string[];
   onLetter: (changeId: string, signatory: string) => Promise<{ referenceNo: string }>;
   /** Answer 3305 (7): approved pay changes still without their revision letter (absent: no bulk issue). */
   lettersDue?: LetterDue[] | null;
@@ -386,6 +390,7 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
   const blankForm = (): CompensationInput => ({ effectiveDate: p.today, templateVersionId: '', entryMode: 'ctc', annualCtc: '' });
   const [form, setForm] = useState<CompensationInput>(blankForm);
   const [reason, setReason] = useState('');
+  const [kind, setKind] = useState<string | null>(null);
   const [preview, setPreview] = useState<Breakup | null>(null);
   const [signatory, setSignatory] = useState('');
   const [prof, setProf] = useState<ProfileForm>({ validFrom: p.today, pf: 'yes', esi: 'by_wage', vpfPercent: '0', reason: '' });
@@ -658,11 +663,12 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
                   if (!preview) return void workOut();
                   if (submitEarly.stop()) return;
                   void run('submit', async () => {
-                    await p.onSubmit!({ ...form, reason: reason.trim() });
+                    await p.onSubmit!({ ...form, reason: reason.trim(), ...(kind ? { revisionReason: kind } : {}) });
                     toast({ tone: 'success', title: 'Sent for approval. It takes effect once someone else approves it.' });
                     setRevise(false);
                     setPreview(null);
                     setReason('');
+                    setKind(null);
                     submitEarly.reset();
                   });
                 }}
@@ -686,6 +692,11 @@ export function LiveCompensationScreen({ live: p }: { live: LiveCompensation }) 
                 <FormField id="cp-reason" label="Reason" required error={submitEarly.errorOf('cp-reason')}>
                   <TextField value={reason} onChange={setReason} placeholder="Promotion, annual review" />
                 </FormField>
+                {p.revisionReasons?.length ? (
+                  <FormField id="cp-kind" label="Kind of change" optional>
+                    <Select aria-label="Kind of change" value={kind} onChange={setKind} options={p.revisionReasons.map((r) => ({ value: r, label: r }))} clearable />
+                  </FormField>
+                ) : null}
               </FieldRow>
               <FormField id="cp-basis" label="Paid by" required helper={(form.payBasis ?? 'monthly') === 'monthly' ? undefined : 'Pay follows approved timesheet hours or days; the breakup below still sets PF, ESI and the other lines.'}>
                 <Segment label="Paid by" value={form.payBasis ?? 'monthly'} onChange={(v) => change({ payBasis: v, ...(v === 'monthly' ? { rate: undefined } : {}) })} options={[{ value: 'monthly', label: 'Monthly' }, { value: 'hourly', label: 'Hourly rate' }, { value: 'daily', label: 'Daily rate' }]} />
