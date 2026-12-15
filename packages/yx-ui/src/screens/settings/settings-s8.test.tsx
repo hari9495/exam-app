@@ -11,8 +11,9 @@ const def = (values: string[], d: string): RegistryDef => ({ label: 'x', scopes:
 const data = (registry: Record<string, RegistryDef>, company: Record<string, string> = {}): TimeSettingsData => ({ registry, company, elsewhere: {}, limits: {}, canEdit: true, canGuard: false, lastChange: null });
 
 describe('S-8: Expenses & travel (4.8) and Performance (6.3)', () => {
-  it('the 16 expense and 18 performance choices each sit once on their page, and nowhere else', () => {
-    expect(keysOf('4.8')).toHaveLength(16); // T2-B item 67 added the advances switch and the advance limit
+  it('the 17 expense and 18 performance choices each sit once on their page, and nowhere else', () => {
+    expect(keysOf('4.8')).toHaveLength(17); // T2-B item 67 added the advances switch and the advance limit; answer 3305 (6) the claim on behalf
+    expect(keysOf('4.8').filter((k) => k === 'expense.claim.on_behalf')).toHaveLength(1);
     expect(keysOf('4.8').every((k) => k.startsWith('expense.'))).toBe(true);
     expect(keysOf('6.3')).toHaveLength(22); // batch F item 30: perf.goal.stale_days; T2-C item 72: the company guide (3)
     expect(keysOf('6.3').every((k) => k.startsWith('perf.'))).toBe(true);
