@@ -909,13 +909,17 @@ export class ExitsService implements OnModuleInit {
 
   // ------------------------------------------------------------------------------------------ lists and the workspace
 
-  async list(ctx: TenantContext, user: ScopeUser, entityId?: string | null) {
+  async list(ctx: TenantContext, user: ScopeUser, entityId?: string | null, f: { status?: 'open' | 'left' | 'withdrawn' | 'rejected' | 'all'; exitType?: string; year?: number } = {}) {
     const v = await this.viewer(user);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
       // The switcher: the employment the case ends belongs to the chosen legal entity.
       const inEntity = entityId ? { employmentId: { in: (await tx.employment.findMany({ where: { organizationId: org, legalEntityId: entityId }, select: { id: true } })).map((e) => e.id) } } : {};
-      const rows = await tx.exitCase.findMany({ where: { organizationId: org, status: { notIn: ['withdrawn', 'rejected'] }, ...inEntity }, orderBy: { createdAt: 'desc' }, take: 500 });
+      // Answer 3308 (8): open and left by default (as before); withdrawn and not accepted on asking; by type and year of the last day.
+      const STATUS = { open: { in: LIVE }, left: { in: ['exited', 'closed'] }, withdrawn: { in: ['withdrawn'] }, rejected: { in: ['rejected'] }, all: undefined } as const;
+      const status = f.status ? STATUS[f.status] : { notIn: ['withdrawn', 'rejected'] };
+      const year = f.year ? { OR: [{ approvedLwd: { gte: asDate(`${f.year}-01-01`), lte: asDate(`${f.year}-12-31`) } }, { approvedLwd: null, standardLwd: { gte: asDate(`${f.year}-01-01`), lte: asDate(`${f.year}-12-31`) } }] } : {};
+      const rows = await tx.exitCase.findMany({ where: { organizationId: org, ...(status ? { status } : {}), ...(f.exitType ? { exitType: f.exitType } : {}), ...year, ...inEntity }, orderBy: { createdAt: 'desc' }, take: 500 });
       // Company-wide HR sees every case without a per-case scope check; anyone else is checked case by case.
       const own = await ownOf(tx, c, v);
       const wide = !v.actingForOther && (tenantWide(v, 'lifecycle.exit.view') || tenantWide(v, 'lifecycle.exit.manage'));

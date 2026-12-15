@@ -1,7 +1,8 @@
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
-import { COMPANY_EXIT_TYPES } from './exit-rules';
+import { COMPANY_EXIT_TYPES, EXIT_TYPES } from './exit-rules';
+import { EntityFilterDto } from '../common/entity-filter.dto';
 
 // Lifecycle batch 6c request bodies (design §13).
 
@@ -634,4 +635,22 @@ export class VrsApplyDto {
   @IsString()
   @MaxLength(1000)
   reasonText?: string | null;
+}
+
+/** Answer 3308 (8): the exits list by status (open by default; withdrawn and not accepted too), exit type and year of the last day. */
+export class ExitListDto extends EntityFilterDto {
+  @IsOptional()
+  @IsIn(['open', 'left', 'withdrawn', 'rejected', 'all'])
+  status?: 'open' | 'left' | 'withdrawn' | 'rejected' | 'all';
+
+  @IsOptional()
+  @IsIn(EXIT_TYPES)
+  exitType?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2000)
+  @Max(2100)
+  year?: number;
 }

@@ -6,14 +6,13 @@ import { CurrentTenant } from '../auth/current-tenant.decorator';
 import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequireAnyPermission, RequirePermissions } from '../rbac/permissions.decorator';
 import type { ScopeUser } from '../access/scope';
-import { AssetCategoryDto, AssetDto, CompanyExitDto, ManualStepDto, SettledOutsideDto, HrFactsDto, InterviewDto, InterviewNotesDto, IssueAssetDto, NoticeChangeDto, ProbationReviewDto, ReasonDto, ResignDto, ReturnAssetDto, BlockItemDto, SignOffDto, VersionDto } from './exit-dto';
+import { AssetCategoryDto, AssetDto, CompanyExitDto, ManualStepDto, SettledOutsideDto, HrFactsDto, InterviewDto, InterviewNotesDto, IssueAssetDto, NoticeChangeDto, ProbationReviewDto, ReasonDto, ResignDto, ReturnAssetDto, BlockItemDto, SignOffDto, VersionDto, ExitListDto } from './exit-dto';
 import { ExitsService } from './exits.service';
 import { OffboardingService } from './offboarding.service';
 import { LastDayService } from './last-day.service';
 import { ItAssetsService } from './it-assets.service';
 import { BookableDto, BookingDto, BookingHandOverDto, BookingReasonDto, BookingSearchDto, ContractDto, FreeSeatDto, LicenceDto, LicenceSeatDto, SupplierDto } from './it-assets-dto';
 import { AssetBookingsService } from './asset-bookings.service';
-import { EntityFilterDto } from '../common/entity-filter.dto';
 
 // Lifecycle batch 6c (design §13). Keys (P02 YX-SEC-01), checked again per person, case, item and asset:
 //   lifecycle.exit.view                 exit cases of the people in scope (the manager sees their team's without a key)
@@ -116,8 +115,8 @@ export class ExitsController {
   // ------------------------------------------------------------------------------------------ exit cases
 
   @Get('exits')
-  list(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query() q: EntityFilterDto) {
-    return this.exits.list(ctx, this.user(req), q.legalEntityId);
+  list(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query() q: ExitListDto) {
+    return this.exits.list(ctx, this.user(req), q.legalEntityId, q);
   }
 
   @Post('exits')

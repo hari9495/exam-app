@@ -568,6 +568,24 @@ describe('exit cases', () => {
     expect(screen.getByText('Meera Iyer')).toBeTruthy();
     expect(screen.queryByText('Joseph Mathew')).toBeNull();
   });
+  it('3308 (8): open exits by default; withdrawn and not accepted ones show once the status filter is removed; type and year filter too', () => {
+    const rows = [
+      { ...EXIT_CASES[0]!, id: 'o', name: 'Open One' },
+      { ...EXIT_CASES[1]!, id: 'w', name: 'Withdrawn One', status: 'Withdrawn' },
+      { ...EXIT_CASES[2]!, id: 'r', name: 'Rejected One', status: 'Not accepted', lwd: new Date(2025, 5, 1) },
+    ];
+    render(<ExitCasesList rows={rows} />);
+    expect(screen.getByText('Open One')).toBeTruthy();
+    expect(screen.queryByText('Withdrawn One')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Status filter' }));
+    expect(screen.getByText('Withdrawn One')).toBeTruthy();
+    expect(screen.getByText('Rejected One')).toBeTruthy();
+  });
+  it('3308 (8) negative: filters that match nothing say so, not "No open exits"', () => {
+    render(<ExitCasesList rows={[{ ...EXIT_CASES[1]!, id: 'w', name: 'Withdrawn One', status: 'Withdrawn' }]} />);
+    expect(screen.queryByText('Withdrawn One')).toBeNull();
+    expect(screen.getByText('No exits match these filters')).toBeTruthy();
+  });
   it('a held termination has its own facts and cannot close', () => {
     render(<ExitCaseWorkspace today={TODAY} variant="held" current="documents" />);
     expect(screen.getByText('Paid in lieu (30 days)')).toBeTruthy();

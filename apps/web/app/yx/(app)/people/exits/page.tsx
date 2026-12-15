@@ -18,7 +18,7 @@ export default function YxExitsPage() {
   const { toast } = useToast();
   const perms = useYxPermissions();
   const canStart = perms.has('lifecycle.exit.manage');
-  const data = useLife<{ today: string; rows: ExitRow[] }>(withParams('/lifecycle/exits', sp.entity));
+  const data = useLife<{ today: string; rows: ExitRow[] }>(withParams('/lifecycle/exits?status=all', sp.entity));
   const places = useJoinerPlaces(canStart);
   const write = useLifeWrite();
   const ir = useLife<IrOverview>(canStart ? '/lifecycle/ir-permissions' : null);

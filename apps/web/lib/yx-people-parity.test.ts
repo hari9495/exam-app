@@ -20,10 +20,11 @@ describe('exit cases (PPL-19)', () => {
     expect(exitStage(row({ interview: as('sent') }))).toBe('Exit interview');
     expect(exitStage(row({ status: 'cleared' }))).toBe('F&F');
   });
-  it('lists only open cases; held letters are flagged', () => {
-    const rows = exitRows([row({ lettersHeld: true }), row({ id: 'y', status: as('exited') })]);
-    expect(rows.map((r) => r.id)).toEqual(['x']);
+  it('every case comes with its status for the list filter (3308 (8)); held letters are flagged', () => {
+    const rows = exitRows([row({ lettersHeld: true }), row({ id: 'y', status: as('exited') }), row({ id: 'w', status: as('withdrawn') }), row({ id: 'r', status: as('rejected') })]);
+    expect(rows.map((r) => r.status)).toEqual(['Open', 'Left', 'Withdrawn', 'Not accepted']);
     expect(rows[0]).toMatchObject({ flags: 'Letters held', flagTone: 'warning', manager: 'Divya' });
+    expect(rows[2]!.stage).toBe('Withdrawn');
   });
 });
 

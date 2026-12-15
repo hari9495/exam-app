@@ -7,6 +7,8 @@ import { PlainTable } from '../../components/plain-table';
 import { Button, IconButton } from '../../components/button';
 import { Card, FillBody, FillPage, ObjectHeader, PageHeader } from '../../components/shell';
 import { DataTable, type TableColumn } from '../../components/table';
+import { FilterBar, type FilterFieldDef } from '../../components/filters';
+import { matchesFilter, type FilterValue } from '../../lib/table';
 import { Badge, type BadgeTone } from '../../components/display';
 import { EmptyState, ErrorState, NoAccessState, InlineAlert } from '../../components/feedback';
 import { FieldRow, FormField, useTooEarly } from '../../components/field';
@@ -414,8 +416,17 @@ export interface LiveExits {
 
 export function ExitCasesList({ rows, persona = 'hr', state: ownState = 'ready', today = TODAY, live }: { rows: ExitRow[]; persona?: Persona; state?: 'ready' | 'loading'; today?: Date; live?: LiveExits }) {
   const hr = persona === 'hr';
+  // Answer 3308 (8): open cases by default; Left, Withdrawn and Not accepted on asking; by exit type and year of the last day.
+  const [filters, setFilters] = useState<FilterValue[]>([{ key: 'status', type: 'multi', values: ['Open'] }]);
+  const facts = (r: ExitRow): Record<string, string> => ({ status: r.status ?? 'Open', type: r.type, year: String(r.lwd.getFullYear()) });
+  const of = (k: string) => [...new Set(rows.map((r) => facts(r)[k]!))].sort().map((v) => ({ value: v, label: v }));
+  const fields: FilterFieldDef[] = [
+    { key: 'status', label: 'Status', type: 'multi', options: ['Open', 'Left', 'Withdrawn', 'Not accepted'].map((v) => ({ value: v, label: v })) },
+    { key: 'type', label: 'Exit type', type: 'multi', options: of('type') },
+    { key: 'year', label: 'Year', type: 'multi', options: of('year').reverse() },
+  ];
   // Live: the API already limits the list to the cases the viewer may see.
-  const shown = hr || live ? rows : rows.filter((r) => r.manager === ME.name);
+  const shown = (hr || live ? rows : rows.filter((r) => r.manager === ME.name)).filter((r) => filters.every((f) => matchesFilter(facts(r)[f.key], f)));
   const state = live ? (live.state === 'error' ? 'ready' : live.state) : ownState;
   const narrow = useNarrow();
   const flag = (r: ExitRow) => (r.flags ? <Badge tone={r.flagTone ?? 'warning'}>{r.flags}</Badge> : null);
@@ -432,7 +443,9 @@ export function ExitCasesList({ rows, persona = 'hr', state: ownState = 'ready',
     ...(hr ? [{ key: 'manager', header: 'Manager', value: (r: ExitRow) => r.manager, width: 160, optional: true } as TableColumn<ExitRow>] : []),
     ...(hr ? [{ key: 'flags', header: 'Flags', value: (r: ExitRow) => r.flags, render: flag, width: 170 } as TableColumn<ExitRow>] : []),
   ];
-  const empty = <EmptyState title="No open exits" description="Resignations and other exits appear here once raised." />;
+  const filtered = filters.some((f) => f.key !== 'status' || f.type !== 'multi' || f.values.join() !== 'Open');
+  const empty = filtered ? <EmptyState title="No exits match these filters" description="Change or clear the filters to see more." /> : <EmptyState title="No open exits" description="Resignations and other exits appear here once raised." />;
+  const bar = <FilterBar fields={fields} value={filters} onChange={setFilters} />;
   return (
     <PeopleFrame active="Exit cases" persona={persona}>
       <PageHeader title="Exit cases" description="From approval and notice to clearance, exit interview, F&F and documents." actions={live ? (live.onStart ? <Button variant="primary" onClick={live.onStart}>Start exit</Button> : undefined) : hr ? <Button variant="primary">Start exit</Button> : undefined} />
@@ -441,9 +454,11 @@ export function ExitCasesList({ rows, persona = 'hr', state: ownState = 'ready',
       ) : live?.state === 'error' ? (
         <ErrorState title="We couldn't load the exit cases" description="Check your connection and try again." onRetry={live.onRetry} />
       ) : narrow && state === 'ready' ? (
-        shown.length === 0 ? (
-          empty
-        ) : (
+        <>
+          {bar}
+          {shown.length === 0 ? (
+            empty
+          ) : (
           <ul className="yx-ppl__cards" aria-label="Exit cases">
             {shown.map((r) => (
               <li key={r.id} className="yx-ppl__rcard">
@@ -458,7 +473,8 @@ export function ExitCasesList({ rows, persona = 'hr', state: ownState = 'ready',
               </li>
             ))}
           </ul>
-        )
+          )}
+        </>
       ) : (
         <DataTable
           label="Exit cases"
@@ -472,6 +488,9 @@ export function ExitCasesList({ rows, persona = 'hr', state: ownState = 'ready',
           // Live: F&F opens inside the case.
           rowActions={live ? undefined : () => <MenuItem>Open F&F</MenuItem>}
           {...(live && hr ? { onExport: exportCsv('exit-cases', shown, cols) } : {})}
+          toolbar={bar}
+          filtered={filtered}
+          onClearFilters={() => setFilters([])}
           empty={empty}
           onExport={hr && !live ? () => {} : undefined}
         />

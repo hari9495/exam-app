@@ -162,4 +162,26 @@ describe('Exit: Zoho follow-ups (3308, 3323 (2))', () => {
     await setting('exit.reasons', 'Own venture:voluntary,Misconduct:involuntary');
     expect((await mine('sita')).current).toMatchObject({ reasonCode: 'Own business' });
   });
+
+  it('3308 (8): the exits list keeps withdrawn and not-accepted cases, filtered by status, exit type and year', async () => {
+    const list = async (q = '') => (await api('hr', 'get', `/lifecycle/exits${q}`).expect(200)).body.rows as { id: string; status: string }[];
+    expect((await list()).map((r) => r.id)).toContain(ids.sitaCase);
+    await api('sita', 'post', '/lifecycle/me/resignation/withdraw').send({ reason: 'Staying on after all.' }).expect(200);
+    // As before by default: open and left cases only.
+    expect((await list()).map((r) => r.id)).not.toContain(ids.sitaCase);
+    expect((await list('?status=withdrawn')).map((r) => [r.id, r.status])).toEqual([[ids.sitaCase, 'withdrawn']]);
+    expect((await list('?status=all')).map((r) => r.id)).toContain(ids.sitaCase);
+    expect((await list('?status=open')).map((r) => r.id)).not.toContain(ids.sitaCase);
+    const year = Number(today.slice(0, 4));
+    // The last day is a month or so away, so this year or next.
+    const yearOf = (await list(`?status=withdrawn&exitType=resignation&year=${year}`)).length ? year : year + 1;
+    expect((await list(`?status=withdrawn&exitType=resignation&year=${yearOf}`)).map((r) => r.id)).toEqual([ids.sitaCase]);
+    expect(await list(`?status=withdrawn&year=${yearOf - 5}`)).toEqual([]);
+    expect(await list('?status=withdrawn&exitType=termination')).toEqual([]);
+    // Negative: unknown status, exit type or year are refused; someone without exit access sees none of it.
+    await api('hr', 'get', '/lifecycle/exits?status=gone').expect(400);
+    await api('hr', 'get', '/lifecycle/exits?exitType=holiday').expect(400);
+    await api('hr', 'get', '/lifecycle/exits?year=nineteen').expect(400);
+    expect(((await api('ravi', 'get', '/lifecycle/exits?status=all').expect(200)).body.rows as unknown[]).length).toBe(0);
+  });
 });
