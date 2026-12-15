@@ -283,6 +283,13 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Our words', key: 'terms.legal_entity.many' },
       { section: 'Our words', key: 'terms.employee.one', synonyms: ['rename', 'employee'] },
       { section: 'Our words', key: 'terms.employee.many' },
+      // 3306 (11): Performance's words: Goals (KRA), 360° and Increment (hike).
+      { section: 'Our words', key: 'terms.goal.one', synonyms: ['rename', 'goal', 'KRA', 'KPI', 'objective'] },
+      { section: 'Our words', key: 'terms.goal.many' },
+      { section: 'Our words', key: 'terms.review_360.one', synonyms: ['rename', '360', 'multi-rater'] },
+      { section: 'Our words', key: 'terms.review_360.many' },
+      { section: 'Our words', key: 'terms.increment.one', synonyms: ['rename', 'hike', 'increment', 'raise'] },
+      { section: 'Our words', key: 'terms.increment.many' },
     ],
   },
   '1.5': {

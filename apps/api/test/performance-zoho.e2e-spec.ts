@@ -320,4 +320,17 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
     expect(got[0]).toMatchObject({ recipientUserId: users.priya, contextText: '1 review is waiting for you', linkPath: '/yx/performance/reviews' });
     await setting('perf.notify.reviewer_digest', 'off');
   });
+
+  it('3306 (11): the company words for goals, 360° and increment reach every screen; YukthiX words by default', async () => {
+    const display = async (who: Who) => (await request(server()).get('/api/v1/org/display').set('Authorization', `Bearer ${token[who]}`).expect(200)).body.terms;
+    expect(await display('arjun')).toMatchObject({ goal: { one: 'Goal', many: 'Goals' }, review_360: { one: '360°', many: '360°' }, increment: { one: 'Increment', many: 'Increments' } });
+    const set = (key: string, value: string) => request(server()).put('/api/v1/org/settings').set('Authorization', `Bearer ${token.adminA}`).send({ key, scopeType: 'tenant', value });
+    await set('terms.goal.one', '<b>KRA</b>').expect(400);
+    await set('terms.goal.one', 'KRA').expect(200);
+    await set('terms.goal.many', 'KRAs').expect(200);
+    await set('terms.increment.one', 'Hike').expect(200);
+    expect(await display('arjun')).toMatchObject({ goal: { one: 'KRA', many: 'KRAs' }, increment: { one: 'Hike', many: 'Increments' } });
+    // Negative: another company keeps YukthiX's words.
+    expect(await display('adminB')).toMatchObject({ goal: { one: 'Goal', many: 'Goals' } });
+  });
 });
