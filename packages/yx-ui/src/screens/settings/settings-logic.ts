@@ -360,6 +360,15 @@ export function shareTotalCheck(rows: string[][]): ListCheck[] {
   return [{ label: 'Total', ok: total === 100, text: total === 100 ? 'Total 100 %' : `Total ${total} %, must be 100 %` }];
 }
 
+/** Answer 3308 (2): exit reasons (Reason, Voluntary or involuntary): each row is marked one or the other. */
+export function exitReasonCheck(rows: string[][]): ListCheck[] {
+  return rows.map((r) => {
+    const k = (r[1] ?? '').trim().toLowerCase();
+    const ok = k === 'voluntary' || k === 'involuntary';
+    return { label: r[0] ?? '', ok, text: ok ? (k === 'voluntary' ? 'Voluntary' : 'Involuntary') : 'Write voluntary or involuntary' };
+  });
+}
+
 const rupees = (t: string) => Number(t.replace(/[^0-9]/g, '')) || 0;
 /** Budget rows (Department, Budget, Used): flag any department that has spent more than its budget. */
 export function budgetCheck(rows: string[][]): ListCheck[] {
@@ -386,4 +395,5 @@ export const LIST_CHECKS: Record<string, (rows: string[][]) => ListCheck[]> = {
   'perf.calibration_guide': shareTotalCheck,
   'perf.calibration.guide_shares': shareTotalCheck,
   'lrn.budgets': budgetCheck,
+  'exit.reasons': exitReasonCheck,
 };

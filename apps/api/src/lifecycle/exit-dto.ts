@@ -1,7 +1,7 @@
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
-import { COMPANY_EXIT_TYPES, RESIGNATION_REASONS } from './exit-rules';
+import { COMPANY_EXIT_TYPES } from './exit-rules';
 
 // Lifecycle batch 6c request bodies (design §13).
 
@@ -10,8 +10,11 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const MONEY = /^\d{1,12}(\.\d{1,2})?$/;
 
 export class ResignDto {
-  @IsIn(RESIGNATION_REASONS)
-  reasonCode!: (typeof RESIGNATION_REASONS)[number];
+  /** Answer 3308 (2): one of the company's exit reasons (setting exit.reasons), as listed. */
+  @trim()
+  @IsString()
+  @Length(2, 40)
+  reasonCode!: string;
 
   @trim()
   @IsString()
@@ -40,8 +43,11 @@ export class CompanyExitDto {
   @Matches(ISO)
   lwd!: string;
 
+  /** A code, or one of the company's exit reasons (answer 3308 (2)), whose voluntary or involuntary mark is kept. */
   @IsOptional()
-  @Matches(/^[a-z_]{1,40}$/)
+  @trim()
+  @IsString()
+  @Length(1, 40)
   reasonCode?: string | null;
 
   @trim()

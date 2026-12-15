@@ -21,6 +21,27 @@ export const DEATH_CLAIMS = ['EDLI claim (Form 5 IF): attest', 'Family or widow 
 
 export const RESIGNATION_REASONS = ['better_opportunity', 'higher_studies', 'relocation', 'family', 'health', 'career_change', 'manager', 'work_environment', 'compensation', 'other'] as const;
 
+/** Answer 3308 (2): the company's exit reasons (setting exit.reasons), "Reason:voluntary" pairs in order. Default: today's 10. */
+export const EXIT_REASONS_DEFAULT = 'A better opportunity:voluntary,Higher studies:voluntary,Moving to another city:voluntary,Family reasons:voluntary,Health:voluntary,A change of career:voluntary,My manager:voluntary,The work or the team:voluntary,Pay and benefits:voluntary,Something else:voluntary';
+export type ExitReason = { label: string; kind: 'voluntary' | 'involuntary' };
+/** The earlier fixed codes, read as the default reason they stood for (older clients and records). */
+export const REASON_OF_CODE: Record<string, string> = Object.fromEntries(RESIGNATION_REASONS.map((code, i) => [code, EXIT_REASONS_DEFAULT.split(',')[i]!.split(':')[0]!]));
+export function parseExitReasons(value: string): { reasons: ExitReason[] } | { problem: string } {
+  const reasons: ExitReason[] = [];
+  for (const part of value.split(',').map((p) => p.trim()).filter(Boolean)) {
+    const at = part.lastIndexOf(':');
+    const label = (at < 0 ? part : part.slice(0, at)).trim();
+    const kind = (at < 0 ? '' : part.slice(at + 1)).trim().toLowerCase();
+    if (label.length < 2 || label.length > 40) return { problem: `Each exit reason is 2 to 40 characters ("${label}").` };
+    if (kind !== 'voluntary' && kind !== 'involuntary') return { problem: `Mark "${label}" as voluntary or involuntary.` };
+    if (reasons.some((r) => r.label.toLowerCase() === label.toLowerCase())) return { problem: `"${label}" is in the list twice.` };
+    reasons.push({ label, kind });
+  }
+  if (!reasons.length) return { problem: 'Keep at least one exit reason.' };
+  if (reasons.length > 30) return { problem: 'Keep to 30 exit reasons or fewer.' };
+  return { reasons };
+}
+
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const iso = (d: Date) => d.toISOString().slice(0, 10);

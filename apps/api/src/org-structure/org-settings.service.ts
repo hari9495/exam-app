@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { assertDefaultRecruiter } from '../hiring/recruiter-key';
 import { parseGuideShares, parseNineBoxLabels } from '../performance/calibration-rules';
+import { parseExitReasons } from '../lifecycle/exit-rules';
 import { ResolveSettingQueryDto, SettingDto } from './dto';
 import { asDate, isoDate, todayIst } from './org-validation';
 import { audit, CompanyContext, inCompany, Tx } from './org-structure.service';
@@ -210,6 +211,10 @@ export class OrgSettingsService {
       if (termIssue) throw new BadRequestException(`${def.label}: ${termIssue}`);
       if (dto.key === 'perf.calibration.guide_shares') {
         const g = parseGuideShares(dto.value);
+        if ('problem' in g) throw new BadRequestException(g.problem);
+      }
+      if (dto.key === 'exit.reasons') {
+        const g = parseExitReasons(dto.value);
         if ('problem' in g) throw new BadRequestException(g.problem);
       }
       if (dto.key === 'perf.nine_box.labels') {

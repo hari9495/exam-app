@@ -20,7 +20,7 @@ import { ownOf, reachesPerson } from '../documents/person-access';
 import { LifecycleJourneysService } from './journeys.service';
 import { LastDayService } from './last-day.service';
 import { cancelFnfIn, fnfStateOf, freezeSettlementIn, holidaysNear } from './settlement';
-import { ageOn, daysFrom, vrsBenefit, CLEARANCE_STARTER, DEATH_CLAIMS, EXIT_INTERVIEW_FORM_VERSION, IR_PERMISSION_THRESHOLD, MATERNITY_BLOCKED, NEEDS_APPROVAL, RESIGNATION_REASONS, type ExitType, addDaysIso, lwdOnWorkingDay, noticeLabel, standardLwd } from './exit-rules';
+import { ageOn, daysFrom, vrsBenefit, CLEARANCE_STARTER, DEATH_CLAIMS, EXIT_INTERVIEW_FORM_VERSION, IR_PERMISSION_THRESHOLD, MATERNITY_BLOCKED, NEEDS_APPROVAL, EXIT_REASONS_DEFAULT, REASON_OF_CODE, parseExitReasons, type ExitType, addDaysIso, lwdOnWorkingDay, noticeLabel, standardLwd } from './exit-rules';
 
 // Lifecycle batch 6c (design §10): probation reviews, resignations, notice changes and company-started exits.
 //   resignation   the employee gives it (Me › Resign); P03 exit.resignation: their manager, then HR; on acceptance the
@@ -200,6 +200,12 @@ export class ExitsService implements OnModuleInit {
     return lwdOnWorkingDay(std, rule, await holidaysNear(tx, c.organizationId, n.assignment?.locationId ?? null, addDaysIso(std, -20), addDaysIso(std, 20)));
   }
 
+  /** Answer 3308 (2): the company's exit reasons in order, each voluntary or involuntary. */
+  private async reasons(tx: Tx, c: CompanyContext) {
+    const r = parseExitReasons(await settingFor(tx, c, 'exit.reasons', { legalEntityId: '' }));
+    return 'reasons' in r ? r.reasons : (parseExitReasons(EXIT_REASONS_DEFAULT) as { reasons: { label: string; kind: 'voluntary' | 'involuntary' }[] }).reasons;
+  }
+
   /** Who decides the HR step: holders of lifecycle.exit.manage over the person; else the company's System Admins. */
   private async hrDeciders(tx: Tx, org: string, employeeId: string, not: (string | null | undefined)[]): Promise<string[]> {
     const skip = new Set(not.filter(Boolean));
@@ -291,7 +297,7 @@ export class ExitsService implements OnModuleInit {
       return {
         today,
         notice: n ? { period: n.period, label: noticeLabel(n.period), standardLwd: await this.lwdBy(tx, c, e, n, today), onProbation: n.status === 'probation' } : null,
-        reasons: RESIGNATION_REASONS,
+        reasons: (await this.reasons(tx, c)).map((r) => r.label),
         current: k && (LIVE.includes(k.status) || k.status === 'exited') ? { ...this.caseView(k, { reasonVisible: k.initiatedBy === 'employee' }), interview: interview?.status ?? null } : null,
         last: k && !LIVE.includes(k.status) ? { status: k.status, submittedOn: iso(k.submittedOn) } : null,
       };
@@ -310,11 +316,14 @@ export class ExitsService implements OnModuleInit {
       await this.history.lockEmployment(tx, c, e.id);
       if (await tx.exitCase.findFirst({ where: { organizationId: org, employmentId: e.id, status: { in: LIVE } }, select: { id: true } })) throw new ConflictException('You have already resigned. Your resignation is on this page.');
       const today = todayIst();
+      const asked = (REASON_OF_CODE[dto.reasonCode] ?? dto.reasonCode).trim().toLowerCase();
+      const reason = (await this.reasons(tx, c)).find((r) => r.label.toLowerCase() === asked);
+      if (!reason) throw new BadRequestException('Choose one of the reasons in the list.');
       const n = await this.noticeOn(tx, c, e, today);
       const std = await this.lwdBy(tx, c, e, n, today);
       if (dto.requestedLwd && dto.requestedLwd < today) throw new BadRequestException('The day you want to leave cannot be in the past.');
       const k = await tx.exitCase.create({
-        data: { organizationId: org, employmentId: e.id, employeeId: e.employeeId, personId: own.personId, exitType: 'resignation', initiatedBy: 'employee', reasonCode: dto.reasonCode, reasonText: dto.reasonText.trim(), submittedOn: asDate(today), requestedLwd: dto.requestedLwd ? asDate(dto.requestedLwd) : null, noticePeriod: n.period, standardLwd: asDate(std), status: 'submitted', createdBy: c.userId ?? null },
+        data: { organizationId: org, employmentId: e.id, employeeId: e.employeeId, personId: own.personId, exitType: 'resignation', initiatedBy: 'employee', reasonCode: reason.label, reasonKind: reason.kind, reasonText: dto.reasonText.trim(), submittedOn: asDate(today), requestedLwd: dto.requestedLwd ? asDate(dto.requestedLwd) : null, noticePeriod: n.period, standardLwd: asDate(std), status: 'submitted', createdBy: c.userId ?? null },
       });
       await this.openHrFacts(tx, org, k.id, {});
       const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: org, id: e.employeeId } });
@@ -475,7 +484,7 @@ export class ExitsService implements OnModuleInit {
       if (dto.irPermissionId && !(await tx.irPermissionRequest.findFirst({ where: { organizationId: org, id: dto.irPermissionId, legalEntityId: e.legalEntityId, kind: { in: ['retrenchment', 'closure'] } }, select: { id: true } }))) throw new BadRequestException('That permission request is not for this legal entity.');
     }
     const k = await tx.exitCase.create({
-      data: { organizationId: org, employmentId: e.id, employeeId: emp.id, personId: emp.personId!, exitType: dto.exitType, initiatedBy: 'company', reasonCode: dto.reasonCode ?? null, reasonText: dto.reasonText.trim(), submittedOn: asDate(today), noticePeriod: '0d', standardLwd: asDate(dto.lwd), status: 'submitted', retrenchment, irPermissionId: dto.irPermissionId ?? null, createdBy: c.userId ?? null },
+      data: { organizationId: org, employmentId: e.id, employeeId: emp.id, personId: emp.personId!, exitType: dto.exitType, initiatedBy: 'company', reasonCode: dto.reasonCode ?? null, reasonKind: dto.reasonCode ? ((await this.reasons(tx, c)).find((r) => r.label.toLowerCase() === dto.reasonCode!.toLowerCase())?.kind ?? null) : null, reasonText: dto.reasonText.trim(), submittedOn: asDate(today), noticePeriod: '0d', standardLwd: asDate(dto.lwd), status: 'submitted', retrenchment, irPermissionId: dto.irPermissionId ?? null, createdBy: c.userId ?? null },
     });
     await this.openHrFacts(tx, org, k.id, dto.exitType === 'absconding' ? { rehireEligible: false, rehireReason: 'Absconded (HR may change this)' } : {});
     await audit(tx, c, 'exit.case.opened', 'exit_case', k.id, { exitType: dto.exitType, employeeId: emp.id, lwd: dto.lwd });

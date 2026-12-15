@@ -51,11 +51,13 @@ export class AttritionService {
         AND a.valid_from <= m.day AND (a.valid_to IS NULL OR a.valid_to >= m.day)
       ORDER BY m.day, em.id, a.valid_from DESC`;
     const exits = await tx.$queryRaw<{ entity: string | null; department: string | null; location: string | null; grade: string | null; initiated_by: string | null }[]>`
-      SELECT a.legal_entity_id::text AS entity, a.department_id::text AS department, a.location_id::text AS location, a.grade_id::text AS grade, ec.initiated_by
+      SELECT a.legal_entity_id::text AS entity, a.department_id::text AS department, a.location_id::text AS location, a.grade_id::text AS grade,
+        -- Answer 3308 (2): the company reason's own mark wins over who started the exit.
+        CASE ec.reason_kind WHEN 'voluntary' THEN 'employee' WHEN 'involuntary' THEN 'company' ELSE ec.initiated_by END AS initiated_by
       FROM employments em
       LEFT JOIN LATERAL (SELECT * FROM employee_assignments x WHERE x.organization_id = em.organization_id AND x.employment_id = em.id AND x.superseded_at IS NULL
         AND x.valid_from <= em.exited_on ORDER BY x.valid_from DESC LIMIT 1) a ON TRUE
-      LEFT JOIN LATERAL (SELECT c.initiated_by FROM exit_cases c WHERE c.organization_id = em.organization_id AND c.employment_id = em.id AND c.status NOT IN ('withdrawn', 'rejected') ORDER BY c.created_at DESC LIMIT 1) ec ON TRUE
+      LEFT JOIN LATERAL (SELECT c.initiated_by, c.reason_kind FROM exit_cases c WHERE c.organization_id = em.organization_id AND c.employment_id = em.id AND c.status NOT IN ('withdrawn', 'rejected') ORDER BY c.created_at DESC LIMIT 1) ec ON TRUE
       WHERE em.organization_id = ${org}::uuid AND em.exited_on BETWEEN ${first}::date AND ${last}::date`;
     return {
       heads: heads.map((h): HeadRow => ({ ...h, day: h.day.toISOString().slice(0, 10) })),

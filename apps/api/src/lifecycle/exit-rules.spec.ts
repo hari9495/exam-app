@@ -1,7 +1,8 @@
 import { checkAnswers } from '../rules-engine/forms';
 import { capSegments } from '../employee-history/history-rules';
 import { todayIst } from '../org-structure/org-validation';
-import { EXIT_INTERVIEW_FORM, alumniUntil, lwdOnWorkingDay, lwdStage, noticeLabel, parseNotice, standardLwd, vrsBenefit, ageOn, wagesDueBy, workingDaysUntil } from './exit-rules';
+import { SETTINGS } from '../org-structure/settings-registry';
+import { EXIT_INTERVIEW_FORM, EXIT_REASONS_DEFAULT, parseExitReasons, alumniUntil, lwdOnWorkingDay, lwdStage, noticeLabel, parseNotice, standardLwd, vrsBenefit, ageOn, wagesDueBy, workingDaysUntil } from './exit-rules';
 
 describe('exit rules (lifecycle 6c)', () => {
   it('notice in calendar days runs from the day after the resignation', () => {
@@ -86,5 +87,25 @@ describe('answer 3323 (2): a last working day on a weekend or holiday', () => {
   it('leaves a working day alone', () => {
     expect(lwdOnWorkingDay('2027-01-05', 'previous', hol)).toBe('2027-01-05');
     expect(lwdOnWorkingDay('2027-01-05', 'next', hol)).toBe('2027-01-05');
+  });
+});
+
+describe('answer 3308 (2): company exit reasons', () => {
+  it('the default is today\'s 10 reasons, all voluntary, and matches the registry', () => {
+    const r = parseExitReasons(EXIT_REASONS_DEFAULT);
+    expect('reasons' in r && r.reasons).toHaveLength(10);
+    expect('reasons' in r && r.reasons.every((x) => x.kind === 'voluntary')).toBe(true);
+    expect(SETTINGS['exit.reasons']!.default).toBe(EXIT_REASONS_DEFAULT);
+  });
+  it('reads reasons in order with their mark, any case', () => {
+    expect(parseExitReasons('Own business:Voluntary, Misconduct:involuntary')).toEqual({ reasons: [{ label: 'Own business', kind: 'voluntary' }, { label: 'Misconduct', kind: 'involuntary' }] });
+  });
+  it('refuses a missing or unknown mark, a duplicate, a too-long name and an empty list', () => {
+    expect(parseExitReasons('Own business')).toEqual({ problem: 'Mark "Own business" as voluntary or involuntary.' });
+    expect(parseExitReasons('Own business:sometimes')).toHaveProperty('problem');
+    expect(parseExitReasons('A:voluntary')).toHaveProperty('problem');
+    expect(parseExitReasons('Own business:voluntary,own business:involuntary')).toHaveProperty('problem');
+    expect(parseExitReasons(`${'x'.repeat(41)}:voluntary`)).toHaveProperty('problem');
+    expect(parseExitReasons(' , ')).toEqual({ problem: 'Keep at least one exit reason.' });
   });
 });

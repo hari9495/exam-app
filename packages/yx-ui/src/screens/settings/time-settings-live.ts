@@ -482,6 +482,7 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
     settings: [
       { section: 'Notice and resignation', key: 'exit.notice.probation', synonyms: ['notice period', 'resignation'] },
       { section: 'Notice and resignation', key: 'exit.notice.confirmed', synonyms: ['notice period', 'resignation'] },
+      { section: 'Notice and resignation', key: 'exit.reasons', synonyms: ['exit reason', 'resignation reason', 'attrition'], list: { columns: ['Reason', 'Voluntary or involuntary'], addLabel: 'Add reason', helper: 'People pick one when they resign, in this order. Voluntary or involuntary splits attrition. Removing a reason retires it; earlier exits keep theirs.' } },
       { section: 'Notice and resignation', key: 'exit.lwd.non_working', synonyms: ['last working day', 'holiday', 'weekend'] },
       { section: 'Company lifecycle policies', key: 'retirement.age', synonyms: ['superannuation'] },
       { section: 'Company lifecycle policies', key: 'retirement.alert_months' },
@@ -673,8 +674,10 @@ export function timeSettingsPage(design: SettingsPageDef, data: TimeSettingsData
       : {};
     // Answer 2123: a comma list shown as a table (one row a value); saved back by timeSettingsListChanges.
     if (d.text && p.list) {
-      // Two columns (answer 2845): each value is 'name:number', shown as the name and the number with ' %'.
-      const cell = (v: string) => (p.list!.columns.length === 2 ? [v.slice(0, v.lastIndexOf(':')).trim(), `${v.slice(v.lastIndexOf(':') + 1).trim()} %`] : [v]);
+      // Two columns (answer 2845): each value is 'name:number', shown as the name and the number with ' %'; a word pair
+      // list (answer 3308 (2)) shows the word as it is.
+      const second = (w: string) => (TEXT_PAIR_LISTS.has(p.key) ? w : `${w} %`);
+      const cell = (v: string) => (p.list!.columns.length === 2 ? [v.slice(0, v.lastIndexOf(':')).trim(), second(v.slice(v.lastIndexOf(':') + 1).trim())] : [v]);
       const rows = value ? value.split(',').map((v) => v.trim()).filter(Boolean).map(cell) : [];
       return { ...base, ...(p.list.helper ? { helper: p.list.helper } : {}), kind: 'list', columns: p.list.columns, rows, addLabel: p.list.addLabel };
     }
@@ -701,6 +704,9 @@ export function timeSettingsPage(design: SettingsPageDef, data: TimeSettingsData
   return { ...design, ...((spec as { summary?: string }).summary ? { summary: (spec as { summary?: string }).summary } : {}), note: undefined, related: (spec as { related?: { label: string; screenId: string }[] }).related, scopes: places.length ? ['Company', ...places] : undefined, sections: kept };
 }
 
+/** Two-column lists whose second column is a word, not a share (answer 3308 (2)). */
+export const TEXT_PAIR_LISTS: ReadonlySet<string> = new Set(['exit.reasons']);
+
 /** The page's changes as company-wide settings, for PUT /org/settings (one each). */
 export function timeSettingsChanges(values: Record<string, SettingValue>, data: TimeSettingsData): { key: string; value: string }[] {
   return Object.entries(values).flatMap(([key, v]) => {
@@ -719,6 +725,8 @@ export function timeSettingsListChanges(rows: Record<string, string[][]>, data: 
   return Object.entries(rows).flatMap(([key, list]) => {
     if (!data.registry[key]?.text) return [];
     const name = (r: string[]) => (r[0] ?? '').replace(/[,:]/g, ' ').replace(/\s+/g, ' ').trim();
+    // Answer 3308 (2): 'name:word' pairs (the API checks the word).
+    if (TEXT_PAIR_LISTS.has(key)) return [{ key, value: list.filter((r) => name(r)).map((r) => `${name(r)}:${(r[1] ?? '').replace(/[,:]/g, ' ').trim().toLowerCase()}`).join(',') }];
     // Two columns (answer 2845): 'name:number' pairs; the API refuses shares that do not add up to 100.
     if (list.some((r) => r.length >= 2)) return [{ key, value: list.filter((r) => name(r)).map((r) => `${name(r)}:${parseFloat((r[1] ?? '').replace(/[^0-9.]/g, '')) || 0}`).join(',') }];
     const names = [...new Set(list.map(name).filter(Boolean))];

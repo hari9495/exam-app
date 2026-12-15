@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { SettingsPageScreen, type LiveSettingsPage } from './settings-screens';
 import { SETTINGS_GROUPS } from './settings-groups';
-import { PAY_SETTINGS, PEOPLE_SETTINGS, TIME_SETTINGS, timeSettingsChanges, timeSettingsPage, type TimeSettingsData } from './time-settings-live';
+import { PAY_SETTINGS, PEOPLE_SETTINGS, TIME_SETTINGS, timeSettingsChanges, timeSettingsListChanges, timeSettingsPage, type TimeSettingsData } from './time-settings-live';
 import { TIME_REGISTRY_SAMPLE } from './time-settings-sample';
-import { allSettings } from './settings-logic';
+import { allSettings, exitReasonCheck } from './settings-logic';
 import { RETIRED_PAGE_KEYS } from './retired-page-keys';
 // S-7 moved the old Company rules, Access and privacy and Payroll rules settings onto drawn pages; these counts are the ones that had no screen at all.
 const MOVED = new Set(Object.values(RETIRED_PAGE_KEYS).flat());
@@ -31,13 +31,22 @@ describe('People settings (S-4): every hidden setting has a field', () => {
     // 2.4 (S-6) holds new approval settings, not lifecycle ones that had no screen.
     const S4 = Object.fromEntries(Object.entries(PEOPLE_SETTINGS).filter(([id]) => id !== '2.4'));
     const keys = unmoved(Object.values(S4).flatMap((p) => p.settings.map((s) => s.key)));
-    expect(keys).toHaveLength(32); // 3323 (2) last working day on a holiday (2.7). W-013 F-2: 2.10's sign-in history. DSAR part 1: 2.2's five data request settings (3164-3173). Report builder part 1: 2.2's minimum group for metrics (3074). T2-F 79: 2.2 Home page who may personalise. IT assets: 2.8's acknowledgement and recovery settings (2712), the warranty and contract alerts (2714), the licence alert (2718), bookings (2715)
+    expect(keys).toHaveLength(33); // 3308 (2) exit reasons, 3323 (2) last working day on a holiday (2.7). W-013 F-2: 2.10's sign-in history. DSAR part 1: 2.2's five data request settings (3164-3173). Report builder part 1: 2.2's minimum group for metrics (3074). T2-F 79: 2.2 Home page who may personalise. IT assets: 2.8's acknowledgement and recovery settings (2712), the warranty and contract alerts (2714), the licence alert (2718), bookings (2715)
     const all = [...keys, ...Object.values(TIME_SETTINGS).flatMap((p) => p.settings.map((s) => s.key)), ...Object.values(PAY_SETTINGS).flatMap((p) => p.settings.map((s) => s.key))];
     expect(new Set(all).size).toBe(all.length);
     for (const [id, spec] of Object.entries(S4)) {
       const fields = allSettings(page(id));
       for (const s of spec.settings.filter((x) => !MOVED.has(x.key))) expect([s.key, fields.find((d) => d.key === s.key)?.starter]).toEqual([s.key, DATA.company[s.key] === undefined]);
     }
+  });
+
+  it('3308 (2): exit reasons show as a table of reason and voluntary or involuntary; a row without a mark is flagged; rows save back in order', () => {
+    const f = allSettings(page('2.7')).find((d) => d.key === 'exit.reasons')!;
+    expect(f).toMatchObject({ kind: 'list', columns: ['Reason', 'Voluntary or involuntary'] });
+    expect((f as { rows: string[][] }).rows[0]).toEqual(['A better opportunity', 'voluntary']);
+    expect((f as { rows: string[][] }).rows).toHaveLength(10);
+    expect(exitReasonCheck([['Own business', 'Voluntary'], ['Misconduct', 'sometimes']]).map((c) => c.ok)).toEqual([true, false]);
+    expect(timeSettingsListChanges({ 'exit.reasons': [['Misconduct', 'Involuntary'], ['Own, business', 'voluntary'], ['', 'voluntary']] }, DATA)).toEqual([{ key: 'exit.reasons', value: 'Misconduct:involuntary,Own business:voluntary' }]);
   });
 
   it('notice periods and the absconding timeline read as words; a dated setting says it applies from today; the retired Company rules page is no longer linked (S-7)', () => {

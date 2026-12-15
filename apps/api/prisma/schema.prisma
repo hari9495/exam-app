@@ -8429,6 +8429,8 @@ model ExitCase {
   exitType             String    @map("exit_type") @db.VarChar(24)
   initiatedBy          String    @map("initiated_by") @db.VarChar(8)
   reasonCode           String?   @map("reason_code") @db.VarChar(40)
+  /// Answer 3308 (2): voluntary · involuntary, from the company reason when it was given
+  reasonKind           String?   @map("reason_kind") @db.VarChar(12)
   reasonText           String?   @map("reason_text") @db.VarChar(1000)
   submittedOn          DateTime  @map("submitted_on") @db.Date
   requestedLwd         DateTime? @map("requested_lwd") @db.Date

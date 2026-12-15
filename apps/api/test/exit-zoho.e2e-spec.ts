@@ -142,4 +142,24 @@ describe('Exit: Zoho follow-ups (3308, 3323 (2))', () => {
     await api('adminA', 'put', '/org/settings').send({ key: 'exit.lwd.non_working', scopeType: 'tenant', value: 'sunday' }).expect(400);
     await setting('exit.lwd.non_working', 'previous');
   });
+
+  it('3308 (2): company exit reasons, each voluntary or involuntary; a resignation takes one of them and keeps its mark', async () => {
+    const mine = async (who: Who) => (await api(who, 'get', '/lifecycle/me/resignation').expect(200)).body;
+    expect((await mine('sita')).reasons).toHaveLength(10);
+    // Negative: a reason without its mark, or a duplicate, is refused.
+    await api('adminA', 'put', '/org/settings').send({ key: 'exit.reasons', scopeType: 'tenant', value: 'Own business' }).expect(400);
+    await api('adminA', 'put', '/org/settings').send({ key: 'exit.reasons', scopeType: 'tenant', value: 'Own business:voluntary,own business:voluntary' }).expect(400);
+    await setting('exit.reasons', 'Own business:voluntary,Moving abroad:voluntary,Misconduct:involuntary');
+    expect((await mine('sita')).reasons).toEqual(['Own business', 'Moving abroad', 'Misconduct']);
+    // Negative: a reason the company does not list (a retired default included).
+    await api('sita', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'Higher studies', reasonText: 'Off to study.' }).expect(400);
+    await api('sita', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'better_opportunity', reasonText: 'A new role.' }).expect(400);
+    const r = (await api('sita', 'post', '/lifecycle/me/resignation').send({ reasonCode: 'own BUSINESS', reasonText: 'Starting a bakery.' }).expect(201)).body;
+    ids.sitaCase = r.id;
+    expect(r.current).toMatchObject({ reasonCode: 'Own business' });
+    expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.exitCase.findUniqueOrThrow({ where: { id: r.id } }))).toMatchObject({ reasonCode: 'Own business', reasonKind: 'voluntary' });
+    // The company's list stays even after the reason is renamed: the case keeps what it was given.
+    await setting('exit.reasons', 'Own venture:voluntary,Misconduct:involuntary');
+    expect((await mine('sita')).current).toMatchObject({ reasonCode: 'Own business' });
+  });
 });
