@@ -5,6 +5,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigat
 import { ToastProvider } from '@yukthix/ui';
 import { apiFetch, apiFetchBlob } from '../../lib/api-client';
 import { useAuth } from '../../lib/auth-context';
+import { typeRich } from '../../lib/test-utils/rich-text';
 import YxHandoversPage from './(app)/performance/handovers/page';
 import YxCompetenciesPage from './(app)/performance/competencies/page';
 import YxDisputesPage from './(app)/performance/disputes/page';
@@ -174,9 +175,10 @@ describe('hookups on the live review and 1:1 pages', () => {
     });
     wrap(<YxReviewPage />);
     expect(await screen.findByRole('link', { name: 'Nominate reviewers' })).toHaveAttribute('href', '/yx/performance/reviews/x1/nominations');
-    await userEvent.type(await screen.findByRole('textbox', { name: /Summary for the employee/ }), 'Good job');
+    // The summary is the rich text editor (answer 3328): the check gets its HTML; the server reads the words (plainOf).
+    await typeRich(await screen.findByRole('textbox', { name: /Summary for the employee/ }), 'Good job');
     await userEvent.click(await screen.findByRole('button', { name: 'Check wording' }));
-    await waitFor(() => expect(calls.find((c) => c.path.endsWith('/assistant/check'))?.body).toEqual({ text: 'Good job' }));
+    await waitFor(() => expect(calls.find((c) => c.path.endsWith('/assistant/check'))?.body).toEqual({ text: '<p>Good job</p>' }));
     expect(await screen.findByText(/Add one example/)).toBeInTheDocument();
   });
 
