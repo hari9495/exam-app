@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,12 @@ import { CONTROL, MANAGER_GOALS, MAP, MINE, MY_GOALS, RELEASED, REVIEW, SETUP, W
 // PRF-01 … 06 live (performance builder 1): the designed screens with `live`, positive and negative paths.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
 const show = (ui: ReactElement) => render(<ToastProvider>{ui}</ToastProvider>);
+
+// Answer 3328: these boxes are the rich text editor; put text in through the editor itself.
+const typeRich = (el: HTMLElement, html: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
 
 describe('live data rules', () => {
   it('a goal keeps the server’s progress and statuses read as the design’s words', () => {
@@ -164,13 +170,13 @@ describe('PRF-05 workspace and PRF-06 acknowledgement', () => {
   it('acknowledging with a disagreement needs 20 characters; both go in one call', async () => {
     const ack = vi.fn(async () => ({}));
     show(<ReviewAcknowledgeScreen defaultDisagree live={{ review: RELEASED, onAcknowledge: ack, onDisagree: vi.fn() }} />);
-    await ue.type(screen.getByRole('textbox', { name: /What do you disagree with/ }), 'Too short');
+    typeRich(screen.getByRole('textbox', { name: /What do you disagree with/ }), '<p><strong>Too</strong> short</p>');
     await ue.click(screen.getByRole('button', { name: 'Acknowledge and send disagreement' }));
     expect(screen.getByText(/at least 20 characters/)).toBeInTheDocument();
     expect(ack).not.toHaveBeenCalled();
-    await ue.type(screen.getByRole('textbox', { name: /What do you disagree with/ }), ', the vendor delay is missing');
+    typeRich(screen.getByRole('textbox', { name: /What do you disagree with/ }), '<p><strong>Too</strong> short, the vendor delay is missing</p>');
     await ue.click(screen.getByRole('button', { name: 'Acknowledge and send disagreement' }));
-    await waitFor(() => expect(ack).toHaveBeenCalledWith(null, 'Too short, the vendor delay is missing'));
+    await waitFor(() => expect(ack).toHaveBeenCalledWith(null, '<p><strong>Too</strong> short, the vendor delay is missing</p>'));
   });
 });
 

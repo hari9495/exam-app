@@ -39,6 +39,8 @@ export default function YxPipPage() {
     reason: p.reason,
     goals: p.goals.map((g) => ({ id: g.id, text: g.text, measure: g.measure, status: GOAL[g.status] ?? 'In progress' })),
     support: p.support.split('\n').map((s) => s.trim()).filter(Boolean),
+    expectations: p.expectations,
+    supportText: p.support,
     checkIns: [],
     schedule: p.checkins.map((c) => ({ id: c.id, due: day(c.dueOn), status: c.status, note: c.managerNote ? `${p.manager}: ${c.managerNote}` : null, employeeNote: c.employeeNote, rating: c.rating ? RATING[c.rating] : null })),
     acknowledgement: p.acknowledgedAt ? { at: new Date(p.acknowledgedAt), comment: p.employeeComment ?? undefined } : null,

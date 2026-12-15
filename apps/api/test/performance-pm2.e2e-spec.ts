@@ -305,6 +305,41 @@ describe('Performance batch PM2', () => {
     expect(other.message).toMatch(/open goal period/);
   });
 
+  it('answer 3328: goal details and check-in notes are rich text; a mention tells the colleague; files stay with the goal', async () => {
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const upload = async (who: Who) => {
+      const id = (await request(server()).post('/api/v1/text-files').set('Authorization', `Bearer ${token[who]}`).attach('file', PNG, { filename: 'plan.png', contentType: 'image/png' }).expect(201)).body.id as string;
+      await inA((tx) => tx.file.update({ where: { id }, data: { scanStatus: 'clean' } }));
+      return id;
+    };
+    const mention = (id: string, name: string) => `<span data-type="mention" data-id="${id}" data-label="${name}">@${name}</span>`;
+    const img = (goalId: string, id: string) => `<img src="/api/v1/performance/goals/${goalId}/files/${id}" data-file-id="${id}" alt="Plan">`;
+    // Sita writes her goal with formatting, a colleague mentioned and someone unknown; the script goes.
+    const g = (await api('sita', 'post', '/goals').send(okr('Open the Madurai market', { description: `<p><strong>Plan:</strong> with ${mention(emp.arjun, 'Arjun')} and ${mention(randomUUID(), 'Nobody')}</p><script>alert(1)</script>` })).expect(201)).body as Goal & { description: string };
+    expect(g.description).toContain('<strong>Plan:</strong>');
+    expect(g.description).toContain(`data-id="${emp.arjun}"`);
+    expect(g.description).toContain('@Nobody');
+    expect(g.description).not.toContain('script');
+    const told = await inA((tx) => tx.userNotification.findMany({ where: { recipientUserId: users.arjun, type: 'text.mention' } }));
+    expect(told.map((n) => n.linkPath)).toContain(`/yx/performance/goals/${g.id}`);
+    // Too long (words, not tags) is refused; plain text from before still saves as it is.
+    await api('sita', 'put', `/goals/${g.id}`).send({ ...okr('Open the Madurai market', { description: `<p>${'a'.repeat(1001)}</p>` }), version: g.version }).expect(400);
+    // Her own picture stays; Arjun's upload, put into her text, goes.
+    const mine = await upload('sita');
+    const his = await upload('arjun');
+    const saved = (await api('sita', 'put', `/goals/${g.id}`).send({ ...okr('Open the Madurai market', { description: `<p>Map</p><p>${img(g.id, mine)}</p><p>${img(g.id, his)}</p>` }), version: g.version }).expect(200)).body as { description: string };
+    expect(saved.description).toContain(mine);
+    expect(saved.description).not.toContain(his);
+    // The picture opens for whoever may see the goal (Sita, her manager Priya); not for a peer, nor an id the goal does not hold.
+    const file = (who: Who, id: string) => api(who, 'get', `/goals/${g.id}/files/${id}`);
+    expect((await file('sita', mine).expect(200)).body).toEqual(PNG);
+    await file('priya', mine).expect(200);
+    await file('arjun', mine).expect(404);
+    await file('sita', his).expect(404);
+    await file('sita', randomUUID()).expect(404);
+    await api('adminB', 'get', `/goals/${g.id}/files/${mine}`).expect(404);
+  });
+
   it('two companies stay apart', async () => {
     await api('adminB', 'get', `/goals/${ids.arjunGoal}`).expect(404);
     expect((await api('adminB', 'get', '/goal-periods').expect(200)).body).toEqual([]);

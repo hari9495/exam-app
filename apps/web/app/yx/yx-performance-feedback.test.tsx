@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -30,6 +30,12 @@ beforeEach(() => {
   (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams(''));
   (useAuth as jest.Mock).mockReturnValue({ accessToken: 'tok', role: 'panel', actingSuperAdmin: false, isLoading: false, logout: jest.fn() });
 });
+
+// Answer 3328: these boxes are the rich text editor (jsdom has no layout for typing into it); set its content directly.
+const typeRich = (el: HTMLElement, html: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
 
 describe('Feedback and 1:1s (M06 batch PM3)', () => {
   it('received feedback loads; a sealed item shows as removed; the form links to the concern channel', async () => {
@@ -84,9 +90,9 @@ describe('Feedback and 1:1s (M06 batch PM3)', () => {
     });
     wrap(<YxOneOnOnePage />);
     const note = await screen.findByRole('textbox', { name: 'My private notes' });
-    await userEvent.type(note, 'Ask about the course.');
+    typeRich(note, '<p>Ask about the <em>course</em>.</p>');
     fireEvent.blur(note);
-    await waitFor(() => expect(put).toEqual([{ text: 'Ask about the course.' }]));
+    await waitFor(() => expect(put).toEqual([{ text: '<p>Ask about the <em>course</em>.</p>' }]));
   });
 
   it('T2-C item 70: a planned 1:1 starts its agenda from a template; the manager saves the agenda as their own; the employee cannot', async () => {

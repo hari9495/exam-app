@@ -17,6 +17,7 @@ import { Drawer } from '../../components/drawer';
 import { ConfirmDialog } from '../../components/overlay';
 import { ErrorSummary, FormField, useSaveErrors } from '../../components/field';
 import { NumberField, TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, richTextLength, richTextPlain, type RichTextSupport } from '../../components/editor';
 import { Segment } from '../../components/segment';
 import { Select } from '../../components/select';
 import { DatePicker } from '../../components/date';
@@ -67,6 +68,8 @@ function useDone() {
 /* ================================================================== PRF-01 · Performance home (live) */
 
 export interface LiveHome {
+  /** Answer 3328: rich text support for a goal's details and check-in notes (null: a goal not saved yet, no files). */
+  text?: (goalId: string | null) => RichTextSupport;
   state: LoadState;
   onRetry: () => void;
   data: PerfHome | null;
@@ -138,6 +141,7 @@ export function LivePerformanceHome({ live }: { live: LiveHome }) {
       device={phone ? 'phone' : 'desktop'}
       open
       onOpenChange={(o) => !o && setCheckIn(null)}
+      text={live.text?.(checkIn.id)}
       onSave={async (a, c, n, p) => {
         await live.onCheckIn(checkIn.id, checkinInput(checkIn, a, c, n, p));
         done('Check-in saved', 'Your manager is notified.');
@@ -191,7 +195,7 @@ export function LivePerformanceHome({ live }: { live: LiveHome }) {
           <li key={f.id} className="yx-growth-list__item">
             <PersonLabel name={f.from} secondary={formatDate(day(f.at))} />
             <Badge tone={f.kind === 'praise' ? 'success' : 'info'}>{f.kind === 'praise' ? 'Praise' : 'Suggestion'}</Badge>
-            <p className="yx-growth-p yx-growth-grow">{f.text}</p>
+            <p className="yx-growth-p yx-growth-grow">{richTextPlain(f.text)}</p>
           </li>
         ))}
       </ul>
@@ -395,7 +399,7 @@ type KrDraft = { title: string; unit: string; direction: 'up' | 'down' | 'hit'; 
 const DIRECTION = { up: 'Increase to', down: 'Decrease to', hit: 'Reach' } as const;
 
 /** Add a goal, or change one (an approved goal of a person changes only with a reason the manager approves). */
-export function GoalFormDrawer({ goal, periodId, ownerTypes, departments, alignOptions, templates = [], onClose, onSave }: { goal: GoalDetail | null; periodId: string; ownerTypes: ('person' | 'team' | 'company')[]; departments: Choice[]; alignOptions: { id: string; title: string; owner: string }[]; templates?: GoalTemplate[]; onClose: () => void; onSave: (g: GoalInput) => Promise<unknown> }) {
+export function GoalFormDrawer({ goal, periodId, ownerTypes, departments, alignOptions, templates = [], text, onClose, onSave }: { goal: GoalDetail | null; periodId: string; ownerTypes: ('person' | 'team' | 'company')[]; departments: Choice[]; alignOptions: { id: string; title: string; owner: string }[]; templates?: GoalTemplate[]; text?: RichTextSupport; onClose: () => void; onSave: (g: GoalInput) => Promise<unknown> }) {
   const [ownerType, setOwnerType] = useState(goal?.ownerType ?? ownerTypes[0]);
   const [title, setTitle] = useState(goal?.title ?? '');
   const [description, setDescription] = useState(goal?.description ?? '');
@@ -422,6 +426,7 @@ export function GoalFormDrawer({ goal, periodId, ownerTypes, departments, alignO
   const set = (i: number, patch: Partial<KrDraft>) => setKrs((ks) => ks.map((k, j) => (j === i ? { ...k, ...patch } : k)));
   const errors = [
     ...(title.trim().length >= 3 ? [] : [{ fieldId: 'gd-title', message: 'Say what the goal is, in at least 3 characters.' }]),
+    ...(richTextLength(description) > 1000 ? [{ fieldId: 'gd-desc', message: 'Keep the details to 1,000 characters.' }] : []),
     ...(ownerType === 'team' && !deptId ? [{ fieldId: 'gd-team', message: 'Choose the team.' }] : []),
     ...(ownerType === 'person' && (weight === null || weight < 0 || weight > 100) ? [{ fieldId: 'gd-weight', message: 'Give the weight, from 0 to 100.' }] : []),
     ...(kind === 'okr' && krs.length === 0 ? [{ fieldId: 'gd-krs', message: 'An objective needs at least one key result.' }] : []),
@@ -438,7 +443,7 @@ export function GoalFormDrawer({ goal, periodId, ownerTypes, departments, alignO
     setSaving(true);
     setFailed(null);
     try {
-      await onSave({ periodId, ownerType, ...(ownerType === 'team' ? { ownerDepartmentId: deptId } : {}), parentGoalId: parentId, kind, title: title.trim(), description: description.trim() || null, weight: ownerType === 'person' ? (weight ?? 0) : 0, keyResults: krs.map((k) => ({ title: k.title.trim(), unit: k.unit.trim() || null, direction: k.direction, start: k.start!, target: k.target!, weight: k.weight ?? 1 })), ...(changingActive ? { reason: reason.trim() } : {}), ...(goal ? { version: goal.version } : {}) });
+      await onSave({ periodId, ownerType, ...(ownerType === 'team' ? { ownerDepartmentId: deptId } : {}), parentGoalId: parentId, kind, title: title.trim(), description: richTextIsEmpty(description) ? null : description, weight: ownerType === 'person' ? (weight ?? 0) : 0, keyResults: krs.map((k) => ({ title: k.title.trim(), unit: k.unit.trim() || null, direction: k.direction, start: k.start!, target: k.target!, weight: k.weight ?? 1 })), ...(changingActive ? { reason: reason.trim() } : {}), ...(goal ? { version: goal.version } : {}) });
       onClose();
     } catch (e) {
       setFailed(e instanceof Error ? e.message : 'Try again.');
@@ -482,8 +487,8 @@ export function GoalFormDrawer({ goal, periodId, ownerTypes, departments, alignO
       <FormField id="gd-title" label="Goal" required error={v.errorOf('gd-title')}>
           <TextField value={title} onChange={setTitle} maxLength={200} />
         </FormField>
-        <FormField id="gd-desc" label="Details" optional>
-          <TextArea value={description} onChange={setDescription} rows={2} maxLength={1000} />
+        <FormField id="gd-desc" label="Details" optional helper={`Up to 1,000 characters.${text?.people ? ' Type @ to mention a colleague; they are told.' : ''}`} error={v.errorOf('gd-desc')}>
+          <RichTextEditor value={description} onChange={setDescription} mergeFields={[]} {...text} />
         </FormField>
         {ownerType === 'team' && (
           <FormField id="gd-team" label="Team" required error={v.errorOf('gd-team')}>
@@ -647,6 +652,8 @@ export function GoalPeriodDialog({ onClose, onSave }: { onClose: () => void; onS
 /* ================================================================== PRF-02 · My goals and check-in (live) */
 
 export interface LiveMyGoals {
+  /** Answer 3328: rich text support for a goal's details and check-in notes (null: a goal not saved yet, no files). */
+  text?: (goalId: string | null) => RichTextSupport;
   state: LoadState;
   onRetry: () => void;
   /** emp: my goals · mgr: one person of my team (the manager approves, sends back, suggests). */
@@ -847,6 +854,7 @@ export function LiveMyGoalsScreen({ live, defaultDialog }: { live: LiveMyGoals; 
         <Skeleton height={240} />
       ) : (
         <div className="yx-growth-stack">
+          {detail.description && !richTextIsEmpty(detail.description) && <RichTextEditor readOnly value={detail.description} fileUrl={live.text?.(detail.id).fileUrl} aria-label="Details" />}
           {Boolean(detail.pendingChange) && (
             <InlineAlert tone="info" title="A change is waiting for the manager">
               The goal stays as it is until the change is approved.
@@ -922,7 +930,7 @@ export function LiveMyGoalsScreen({ live, defaultDialog }: { live: LiveMyGoals; 
             {detail.checkins.length === 0 ? (
               <Text tone="secondary">No check-ins yet.</Text>
             ) : (
-              <Timeline today={new Date()} aria-label="Check-ins" items={detail.checkins.map<TimelineItem>((c) => ({ id: c.id, actor: { name: `${Math.round(c.progress)}% · ${CONFIDENCE[c.confidence]}` }, action: c.note ?? 'Checked in', at: day(c.on) }))} />
+              <Timeline today={new Date()} aria-label="Check-ins" items={detail.checkins.map<TimelineItem>((c) => ({ id: c.id, actor: { name: `${Math.round(c.progress)}% · ${CONFIDENCE[c.confidence]}` }, action: c.note ? <RichTextEditor readOnly value={c.note} fileUrl={live.text?.(detail.id).fileUrl} aria-label="Check-in note" /> : 'Checked in', at: day(c.on) }))} />
             )}
           </section>
         </div>
@@ -941,6 +949,7 @@ export function LiveMyGoalsScreen({ live, defaultDialog }: { live: LiveMyGoals; 
           departments={[]}
           alignOptions={live.alignOptions}
           templates={live.goalTemplates}
+          text={live.text?.(null)}
           onClose={() => setDialog(null)}
           onSave={async (input) => {
             await live.onCreate(input);
@@ -955,6 +964,7 @@ export function LiveMyGoalsScreen({ live, defaultDialog }: { live: LiveMyGoals; 
           ownerTypes={[detail.ownerType]}
           departments={[]}
           alignOptions={live.alignOptions}
+          text={live.text?.(detail.id)}
           onClose={() => {
             setDialog(null);
             setEditWhenLoaded(false);
@@ -1056,6 +1066,7 @@ export function LiveMyGoalsScreen({ live, defaultDialog }: { live: LiveMyGoals; 
           device={phone ? 'phone' : 'desktop'}
           open
           onOpenChange={(o) => !o && setCheckInId(null)}
+          text={live.text?.(checking.id)}
           onSave={async (a, c, n, p) => {
             await live.onCheckIn(checking.id, checkinInput(checking, a, c, n, p));
             done('Check-in saved', live.persona === 'mgr' ? `${live.ownerName} sees it in the goal.` : 'Your manager is notified.');
@@ -1131,6 +1142,8 @@ export function LiveMyGoalsScreen({ live, defaultDialog }: { live: LiveMyGoals; 
 /* ================================================================== PRF-03 · Company goal map (live) */
 
 export interface LiveGoalMap {
+  /** Answer 3328: rich text support for a goal's details and check-in notes (null: a goal not saved yet, no files). */
+  text?: (goalId: string | null) => RichTextSupport;
   state: LoadState;
   onRetry: () => void;
   /** hr: manages goals (adds company goals, suggests parents, opens periods) · exec: reads the map. */
@@ -1280,6 +1293,7 @@ export function LiveCompanyGoalMap({ live, defaultDialog }: { live: LiveGoalMap;
           ownerTypes={['company', 'team']}
           departments={live.departments}
           alignOptions={live.alignOptions}
+          text={live.text?.(null)}
           onClose={() => setDialog(null)}
           onSave={async (input) => {
             await live.onCreate(input);

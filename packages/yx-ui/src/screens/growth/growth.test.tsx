@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import {
   actionPlanDue,
   anonymityGroups,
@@ -43,6 +43,12 @@ import { GOALS, NUDGES, d } from './perf-data';
 import { PEOPLE } from './perf-data-2';
 import { NOMINATIONS } from './perf-data-3';
 import { PULSE_QUESTIONS, RESULTS, TEAM_SMALL, VALUES, BADGES } from './engage-data';
+
+// Answer 3328: these boxes are the rich text editor; put text in through the editor itself.
+const typeRich = (el: HTMLElement, html: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
 
 const goal = (over: Partial<Goal>): Goal => ({ id: 'g', title: 'G', type: 'okr', owner: { type: 'person', name: 'A' }, weight: 50, period: 'H1', status: 'Approved', keyResults: [], ...over });
 
@@ -267,7 +273,7 @@ describe('screen flows', () => {
   it('quick feedback validates the recipient before sending', () => {
     render(<QuickFeedbackScreen me="Divya Raghunathan" people={PEOPLE} goals={[]} received={[]} given={[]} composerOpen />);
     const dialog = screen.getByRole('dialog');
-    fireEvent.change(within(dialog).getByRole('textbox', { name: /Feedback/ }), { target: { value: 'short' } });
+    typeRich(within(dialog).getByRole('textbox', { name: /Feedback/ }), '<p>short</p>');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send feedback' }));
     expect(within(dialog).getByText(/at least 20 characters/)).toBeInTheDocument();
   });
