@@ -67,4 +67,10 @@ describe('long-text boxes: rich or plain (answer 3328)', () => {
     const DONE: string[] = ['hiring', 'performance', 'learning', 'cases', 'exit', 'help', 'email'];
     expect(Object.entries(LONG_TEXT).filter(([, v]) => v.kind === 'later' && DONE.includes(v.area ?? '')).map(([k]) => k)).toEqual([]);
   });
+
+  // Every box still to switch belongs to a named area still to do: nothing is left unsorted (no "other").
+  it('sorts every later box into an area still to do', () => {
+    const TODO = ['lifecycle', 'desk', 'assessments', 'console', 'portals', 'time-pay-safety'];
+    expect(Object.entries(LONG_TEXT).filter(([, v]) => v.kind === 'later' && !TODO.includes(v.area ?? '')).map(([k, v]) => `${k} (${v.area ?? 'none'})`)).toEqual([]);
+  });
 });
