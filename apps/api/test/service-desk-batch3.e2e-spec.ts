@@ -586,8 +586,14 @@ describe('Service Desk batch 3: email, portal, banners, customers (M14 §9, §14
       ids.ashaToken = asha;
       ids.raviToken = ravi;
       expect((await asPortal(asha, 'get', '/me').expect(200)).body).toMatchObject({ account: 'Annapurna', seesAccountTickets: true });
-      const raised = (await asPortal(ravi, 'post', '/tickets').send({ deskId: ids.care, subject: 'Packets leaking', description: 'Two packets were open.' }).expect(201)).body;
+      // Answer 3328: the details box is the editor: tags with no words or over 20,000 characters of words are refused;
+      // formatting is kept, cleaned (no mention, picture or script).
+      await asPortal(ravi, 'post', '/tickets').send({ deskId: ids.care, subject: 'Packets leaking', description: '<p><strong> </strong></p>' }).expect(400);
+      await asPortal(ravi, 'post', '/tickets').send({ deskId: ids.care, subject: 'Packets leaking', description: `<p>${'x'.repeat(20_001)}</p>` }).expect(400);
+      const raised = (await asPortal(ravi, 'post', '/tickets').send({ deskId: ids.care, subject: 'Packets leaking', description: '<p>Two packets were <strong>open</strong>.</p><img src="/x.png"><script>alert(1)</script>' }).expect(201)).body;
       ids.raviTicket = raised.id;
+      const opening = await system((tx) => tx.sdTicketMessage.findFirstOrThrow({ where: { ticketId: raised.id }, orderBy: { createdAt: 'asc' } }));
+      expect(opening.bodyHtml).toBe('<p>Two packets were <strong>open</strong>.</p>');
       expect(await ticket(raised.id)).toMatchObject({ customerAccountId: ids.annapurna, planTier: 'gold', channel: 'portal' });
       // Asha (customer admin contact) sees Ravi's ticket; Ravi does not see Asha's.
       expect((await asPortal(asha, 'get', '/tickets').expect(200)).body.map((t: { id: string }) => t.id)).toContain(raised.id);

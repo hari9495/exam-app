@@ -64,13 +64,13 @@ describe('long-text boxes: rich or plain (answer 3328)', () => {
 
   // Each area is added here when it is switched (3331 order: hiring, performance, learning, cases, exit, surveys, help).
   it('keeps finished areas finished: no document-like box left in them', () => {
-    const DONE: string[] = ['hiring', 'performance', 'learning', 'cases', 'exit', 'help', 'email'];
+    const DONE: string[] = ['hiring', 'performance', 'learning', 'cases', 'exit', 'help', 'email', 'desk'];
     expect(Object.entries(LONG_TEXT).filter(([, v]) => v.kind === 'later' && DONE.includes(v.area ?? '')).map(([k]) => k)).toEqual([]);
   });
 
   // Every box still to switch belongs to a named area still to do: nothing is left unsorted (no "other").
   it('sorts every later box into an area still to do', () => {
-    const TODO = ['lifecycle', 'desk', 'assessments', 'console', 'portals', 'time-pay-safety'];
+    const TODO = ['lifecycle', 'assessments', 'console', 'portals', 'time-pay-safety'];
     expect(Object.entries(LONG_TEXT).filter(([, v]) => v.kind === 'later' && !TODO.includes(v.area ?? '')).map(([k, v]) => `${k} (${v.area ?? 'none'})`)).toEqual([]);
   });
 });

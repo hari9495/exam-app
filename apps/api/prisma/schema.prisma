@@ -15792,7 +15792,7 @@ model SdChange {
   windowFrom        DateTime  @map("window_from") @db.Timestamptz(3)
   windowTo          DateTime  @map("window_to") @db.Timestamptz(3)
   freezeReason      String?   @map("freeze_reason") @db.VarChar(500)
-  plan              String?   @db.VarChar(4000)
+  plan              String?   @db.Text
   backout           String    @db.VarChar(2000)
   banner            Boolean   @default(true)
   /// Answer 2056: the location its notice is limited to (desks that limit notices by location).
@@ -15809,7 +15809,7 @@ model SdChange {
   outcomeBy         String?   @map("outcome_by") @db.Uuid
   outcomeAt         DateTime? @map("outcome_at") @db.Timestamptz(3)
   reviewDue         DateTime? @map("review_due") @db.Timestamptz(3)
-  review            String?   @db.VarChar(4000)
+  review            String?   @db.Text
   reviewedBy        String?   @map("reviewed_by") @db.Uuid
   reviewedAt        DateTime? @map("reviewed_at") @db.Timestamptz(3)
   /// Answer 1951: cancelled or withdrawn before it started.
@@ -16030,7 +16030,7 @@ model SdProblem {
   /// Answer 2057: the application the repeat suggestion came from.
   appId          String?   @map("app_id") @db.Uuid
   rootCause      String?   @map("root_cause") @db.VarChar(4000)
-  workaround     String?   @db.VarChar(4000)
+  workaround     String?   @db.Text
   kbArticleId    String?   @map("kb_article_id") @db.Uuid
   bannerId       String?   @map("banner_id") @db.Uuid
   closingReply   String?   @map("closing_reply") @db.VarChar(2000)

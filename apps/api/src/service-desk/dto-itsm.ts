@@ -171,9 +171,10 @@ export class ChangeDto {
   @MaxLength(500)
   freezeReason?: string;
 
+  /** Plain text, or formatted text from the YukthiX box (answer 3328); the service checks 4,000 on the words. */
   @IsOptional()
   @IsString()
-  @MaxLength(4000)
+  @MaxLength(100_000)
   plan?: string;
 
   @IsString()
@@ -228,9 +229,9 @@ export class ChangeOutcomeDto extends ChangeVersionDto {
 }
 
 export class ChangeReviewDto extends ChangeVersionDto {
+  /** Formatted or plain (answer 3328); the service checks 10 to 4,000 on the words. */
   @IsString()
-  @MinLength(10)
-  @MaxLength(4000)
+  @MaxLength(100_000)
   review!: string;
 }
 
@@ -273,9 +274,10 @@ export class ProblemDto {
   @MaxLength(200)
   title!: string;
 
+  /** Formatted or plain (answer 3328); the service checks 4,000 on the words. */
   @IsOptional()
   @IsString()
-  @MaxLength(4000)
+  @MaxLength(100_000)
   description?: string;
 
   @IsOptional()
@@ -321,9 +323,9 @@ export class ProblemUpdateDto extends ChangeVersionDto {
 
 /** Answer 1940: a known error with its workaround, a draft article (agents' space by default) and a known-issue notice. */
 export class KnownErrorDto extends ChangeVersionDto {
+  /** Formatted or plain (answer 3328); the service checks 10 to 4,000 on the words. */
   @IsString()
-  @MinLength(10)
-  @MaxLength(4000)
+  @MaxLength(100_000)
   workaround!: string;
 
   @IsOptional()

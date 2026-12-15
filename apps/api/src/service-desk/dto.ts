@@ -1422,7 +1422,7 @@ export class ResolveDto {
   /** US-G-220: the message every ticket linked to this tracker gets when it is solved. */
   @IsOptional()
   @IsString()
-  @MaxLength(20000)
+  @MaxLength(100_000) // the words are checked to 20,000 by the service (answer 3328)
   linkedReplyHtml?: string;
 }
 

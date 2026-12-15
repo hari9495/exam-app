@@ -2,7 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CompanyContext, Tx } from '../org-structure/org-structure.service';
 import { todayIst } from '../org-structure/org-validation';
-import { cleanHtml, dropOutOfScope, fileIds, htmlToText, mentionIds } from './rich-text';
+import { cleanHtml, dropOutOfScope, fileIds, htmlToText, mentionIds, textToHtml } from './rich-text';
 
 /** The bell / email kind for "you were @mentioned" in any rich text box (answer 3328). */
 export const TEXT_MENTION = 'text.mention';
@@ -50,13 +50,25 @@ export async function richField(
  */
 export function formatOnly(value: string | null | undefined, o: { max: number; label: string; min?: number }): { html: string | null; text: string } | undefined {
   if (value === undefined) return undefined;
-  if (value === null || !value.trim()) return { html: null, text: '' };
+  if (value === null || !value.trim()) {
+    if (o.min) throw new BadRequestException(`Write ${o.label} in at least ${o.min} characters.`);
+    return { html: null, text: '' };
+  }
   const plain = !/<[a-z][^>]*>/i.test(value);
   const html = plain ? value : dropOutOfScope(cleanHtml(value), new Set(), new Set());
   const text = plain ? value.trim() : htmlToText(html).trim();
   if (text.length > o.max) throw new BadRequestException(`Keep ${o.label} to ${o.max.toLocaleString('en-IN')} characters.`);
   if (o.min && text.length < o.min) throw new BadRequestException(`Write ${o.label} in at least ${o.min} characters.`);
   return { html: text ? html : null, text };
+}
+
+/**
+ * A ticket or knowledge text from a formatting-only box (answer 3328): always HTML. Formatted input is cleaned
+ * (no mentions or files); plain text from older clients and the API becomes paragraphs, as before.
+ */
+export function ticketHtml(value: string, o: { max: number; label: string; min?: number }): string {
+  const f = formatOnly(value, o)!;
+  return /<[a-z][^>]*>/i.test(value) ? (f.html ?? '') : textToHtml(value);
 }
 
 /** Rich text where only plain words can go (a PDF, an email subject, a export cell): its text, else the value as it is. */

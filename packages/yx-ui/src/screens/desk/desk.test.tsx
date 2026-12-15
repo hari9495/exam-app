@@ -20,10 +20,12 @@ const ue = userEvent.setup({ pointerEventsCheck: 0 });
 const ok = () => vi.fn().mockResolvedValue(undefined);
 
 // Answer 3328: these boxes are the rich text editor (jsdom cannot type into it); set its content directly.
-const setRich = async (el: HTMLElement, html: string) =>
-  act(() => {
+const setRich = async (el: HTMLElement, html: string) => {
+  await waitFor(() => expect((el as unknown as { editor?: unknown }).editor).toBeTruthy());
+  await act(() => {
     (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
   });
+};
 
 describe('Service Desk helpers', () => {
   it('fills saved-reply variables and never lets a name become markup', () => {
@@ -113,6 +115,19 @@ describe('batch 2 panels (SD-1.09 … SD-1.17)', () => {
     await ue.type(screen.getByRole('textbox', { name: /What fixed it/ }), 'Updated the client');
     await ue.click(screen.getByRole('button', { name: 'Resolve' }));
     expect(onResolve).toHaveBeenCalledWith({ resolutionCode: 'fixed', resolutionNote: 'Updated the client' });
+  });
+
+  it('resolving a tracker: the message to linked tickets keeps its formatting; over 20,000 characters is refused', async () => {
+    const onResolve = ok();
+    render(<ResolveDialog open onOpenChange={() => {}} ticket={{ ...TICKET, tracker: true }} codes={TEMPLATES.resolutionCodes} required={false} linked={2} onResolve={onResolve} />);
+    const box = screen.getByRole('textbox', { name: /Message to the 2 linked tickets/ });
+    await setRich(box, `<p>${'x'.repeat(20001)}</p>`);
+    await ue.click(screen.getByRole('button', { name: 'Resolve' }));
+    expect(onResolve).not.toHaveBeenCalled();
+    expect(screen.getByText('Keep the message to 20,000 characters.')).toBeInTheDocument();
+    await setRich(box, '<p>Fixed: <strong>restart</strong> the app.</p>');
+    await ue.click(screen.getByRole('button', { name: 'Resolve' }));
+    await waitFor(() => expect(onResolve).toHaveBeenCalledWith({ linkedReplyHtml: '<p>Fixed: <strong>restart</strong> the app.</p>' }));
   });
 
   it('my calendar lists what is coming and makes the private iCal link once', async () => {
@@ -424,8 +439,13 @@ describe('batch 3 (SD-1.18 … SD-1.23, SD-1.28)', () => {
     await ue.click(await screen.findByRole('combobox', { name: /Office/ }));
     await ue.click(await screen.findByRole('option', { name: 'Chennai' }));
     await ue.type(screen.getByRole('textbox', { name: /Subject/ }), 'Late order');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Order 88');
+    await setRich(screen.getByRole('textbox', { name: /Details/ }), `<p>${'x'.repeat(20001)}</p>`);
     await ue.click(screen.getByRole('button', { name: 'Send' }));
+    expect(onRaise).not.toHaveBeenCalled(); // answer 3328: the words over 20,000 are refused before sending
+    expect(screen.getAllByText('Keep the details to 20,000 characters.').length).toBeGreaterThan(0);
+    await setRich(screen.getByRole('textbox', { name: /Details/ }), '<p>Order <strong>88</strong></p>');
+    await ue.click(screen.getByRole('button', { name: 'Send' }));
+    expect(onRaise).toHaveBeenLastCalledWith(expect.objectContaining({ description: '<p>Order <strong>88</strong></p>' }));
     expect((await screen.findAllByText('Choose one of the options offered.')).length).toBeGreaterThan(0);
     await ue.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(onRaise).toHaveBeenLastCalledWith(expect.objectContaining({ deskId: 'd-cs', fields: { office: 'che' } })));
@@ -482,9 +502,9 @@ describe('batch 3 (SD-1.18 … SD-1.23, SD-1.28)', () => {
     await ue.type(screen.getByRole('textbox', { name: /Your name/ }), 'Ravi');
     await ue.type(screen.getAllByRole('textbox', { name: /Your email/ })[0], 'ravi@shop.example');
     await ue.type(screen.getByRole('textbox', { name: /Subject/ }), 'Late order');
-    await ue.type(screen.getByRole('textbox', { name: /Details/ }), 'Order 88 is late');
+    await setRich(screen.getByRole('textbox', { name: /Details/ }), 'Order 88 is late');
     await ue.click(screen.getByRole('button', { name: 'Send request' }));
-    expect(onAsk).toHaveBeenCalledWith({ deskId: 'd-cs', subject: 'Late order', description: 'Order 88 is late', name: 'Ravi', email: 'ravi@shop.example' });
+    expect(onAsk).toHaveBeenCalledWith({ deskId: 'd-cs', subject: 'Late order', description: '<p>Order 88 is late</p>', name: 'Ravi', email: 'ravi@shop.example' });
     expect(await screen.findByText('Check your email and open the link to send your request.')).toBeInTheDocument();
   });
 

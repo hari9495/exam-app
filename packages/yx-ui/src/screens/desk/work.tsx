@@ -10,6 +10,7 @@ import { Select } from '../../components/select';
 import { Segment } from '../../components/segment';
 import { Dialog } from '../../components/overlay';
 import { Card, DescriptionList } from '../../components/shell';
+import { RichTextEditor, richTextIsEmpty, richTextLength } from '../../components/editor';
 import { X } from 'lucide-react';
 import { useRun } from '../org/org-kit';
 import { MessageBody, STATE_LABEL, minutesText, when } from './desk-kit';
@@ -595,14 +596,15 @@ export function ResolveDialog({ open, onOpenChange, ticket, codes, required, lin
   const [message, setMessage] = useState('');
   const { busy, error, run } = useRun();
   const active = codes.filter((c) => c.active);
-  const early = useTooEarly(
-    required
+  const early = useTooEarly([
+    ...(required
       ? [
           ...(!code ? [{ fieldId: 'res-code', message: active.length ? 'Choose the resolution code.' : 'This desk has no resolution codes yet. Ask a desk admin to add one.' }] : []),
           ...(!note.trim() ? [{ fieldId: 'res-note', message: 'Say what fixed it.' }] : []),
         ]
-      : [],
-  );
+      : []),
+    ...(richTextLength(message) > 20000 ? [{ fieldId: 'res-linked', message: 'Keep the message to 20,000 characters.' }] : []),
+  ]);
   return (
     <Dialog
       open={open}
@@ -615,7 +617,7 @@ export function ResolveDialog({ open, onOpenChange, ticket, codes, required, lin
           <Button
             variant="primary"
             loading={busy === 'resolve'}
-            onClick={() => !early.stop() && void run('resolve', async () => { await onResolve({ ...(code ? { resolutionCode: code } : {}), ...(note.trim() ? { resolutionNote: note.trim() } : {}), ...(message.trim() ? { linkedReplyHtml: html(message.trim()) } : {}) }); onOpenChange(false); })}
+            onClick={() => !early.stop() && void run('resolve', async () => { await onResolve({ ...(code ? { resolutionCode: code } : {}), ...(note.trim() ? { resolutionNote: note.trim() } : {}), ...(!richTextIsEmpty(message) ? { linkedReplyHtml: message } : {}) }); onOpenChange(false); })}
           >
             Resolve
           </Button>
@@ -631,8 +633,8 @@ export function ResolveDialog({ open, onOpenChange, ticket, codes, required, lin
           <TextArea value={note} onChange={setNote} rows={3} maxLength={2000} />
         </FormField>
         {ticket.tracker && linked > 0 && (
-          <FormField label={`Message to the ${linked} linked ticket${linked > 1 ? 's' : ''}`} optional helper="Each one gets this reply and is solved; a reply from them reopens it.">
-            <TextArea value={message} onChange={setMessage} rows={3} maxLength={20000} placeholder="The problem you reported is fixed." />
+          <FormField id="res-linked" label={`Message to the ${linked} linked ticket${linked > 1 ? 's' : ''}`} optional helper="Each one gets this reply and is solved; a reply from them reopens it." error={early.errorOf('res-linked')}>
+            <RichTextEditor value={message} onChange={setMessage} mergeFields={[]} placeholder="The problem you reported is fixed." />
           </FormField>
         )}
       </div>

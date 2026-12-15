@@ -8,6 +8,7 @@ import { ItsmService, itsmSettingsOf, noticeTarget } from './itsm.service';
 import { KbService } from './kb.service';
 import { RequesterService } from './requester.service';
 import { textToHtml } from '../common/rich-text';
+import { formatOnly, ticketHtml } from '../common/rich-text-scope';
 import { OPEN_STATES, Ticket, TicketsService } from './tickets.service';
 
 type Problem = Prisma.SdProblemGetPayload<object>;
@@ -66,7 +67,7 @@ export class ProblemsService {
       const type = await tx.sdTicketType.findFirst({ where: { organizationId: org, deskId: desk.id, kind: 'problem', active: true }, orderBy: { sortOrder: 'asc' } });
       if (!type) throw new BadRequestException('This desk has no problem type in use. Ask the desk admin to turn it on.');
       const personId = (await this.requesters.personOf(tx, { ctx: a.ctx, userId: a.userId, acting: false, user: { role: '' } }, true))!;
-      let t = await this.tickets.createIn(tx, a, { deskId: desk.id, typeId: type.id, itsm: true, ...(dto.categoryId ? { categoryId: dto.categoryId } : {}), subject: dto.title.trim(), bodyHtml: textToHtml(dto.description?.trim() || dto.title.trim()), requesterPersonId: personId, openedByUserId: a.userId, channel: 'agent', side: 'agent' });
+      let t = await this.tickets.createIn(tx, a, { deskId: desk.id, typeId: type.id, itsm: true, ...(dto.categoryId ? { categoryId: dto.categoryId } : {}), subject: dto.title.trim(), bodyHtml: dto.description?.trim() ? ticketHtml(dto.description, { label: 'what is known so far', max: 4000 }) || textToHtml(dto.title.trim()) : textToHtml(dto.title.trim()), requesterPersonId: personId, openedByUserId: a.userId, channel: 'agent', side: 'agent' });
       // A problem tracks its incidents (US-G-220): solving it answers and solves them.
       t = await tx.sdTicket.update({ where: { id: t.id }, data: { tracker: true } });
       const p = await tx.sdProblem.create({ data: { organizationId: org, deskId: desk.id, ticketId: t.id, categoryId: dto.categoryId ?? null, appId: dto.appId ?? null, createdBy: a.userId } });
@@ -135,7 +136,9 @@ export class ProblemsService {
       const { p, t } = await this.load(tx, a, id, true);
       this.version(p, dto.version);
       if (p.state === 'closed') throw new BadRequestException('This problem is closed.');
-      const workaround = dto.workaround.trim();
+      // Answer 3328: kept formatted (cleaned); the notice and the history take its words.
+      const wf = formatOnly(dto.workaround, { label: 'the workaround', min: 10, max: 4000 })!;
+      const workaround = wf.html!;
       let articleId = p.kbArticleId;
       if (dto.article && !articleId) {
         const space = dto.spaceId
@@ -143,7 +146,7 @@ export class ProblemsService {
           : await tx.sdKbSpace.findFirst({ where: { organizationId: org, status: 'active', audience: 'agents', OR: [{ deskId: p.deskId }, { deskId: null }] }, orderBy: { deskId: { sort: 'asc', nulls: 'last' } } });
         if (!space) throw new BadRequestException(dto.spaceId ? 'Choose a knowledge space of this desk.' : 'This desk has no space for agents. Add one in the knowledge base, or choose a space.');
         if (space.audience !== 'agents' && !isLead(a, p.deskId)) throw new ForbiddenException('Only an IT lead puts a known error where employees can read it.');
-        articleId = (await this.kb.draftIn(tx, a, { spaceId: space.id, title: `Known error: ${t.subject}`.slice(0, 200), summary: 'What to do until it is fixed.', bodyHtml: `<h3>What happens</h3>${textToHtml(t.subject)}<h3>What to do until it is fixed</h3>${textToHtml(workaround)}`, note: `Made from problem ${t.number}` }, t.id)).id;
+        articleId = (await this.kb.draftIn(tx, a, { spaceId: space.id, title: `Known error: ${t.subject}`.slice(0, 200), summary: 'What to do until it is fixed.', bodyHtml: `<h3>What happens</h3>${textToHtml(t.subject)}<h3>What to do until it is fixed</h3>${ticketHtml(workaround, { label: 'the workaround', max: 4000 })}`, note: `Made from problem ${t.number}` }, t.id)).id;
       }
       let bannerId = p.bannerId;
       if (dto.banner && !bannerId) {
@@ -151,11 +154,11 @@ export class ProblemsService {
         // problem itself). Answer 2056: limited to a location or an application's users as the desk asks.
         const target = await noticeTarget(tx, org, await itsmSettingsOf(tx, org, p.deskId), { locationId: dto.noticeLocationId ?? null, appId: dto.noticeAppId ?? p.appId });
         // No "Known issue:" prefix: the notice card already carries that title.
-        bannerId = (await tx.sdBanner.create({ data: { organizationId: org, deskId: p.deskId, audience: 'employees', text: `${t.subject}. Until it is fixed: ${workaround}`.slice(0, 300), severity: 'warning', ticketId: t.id, locationId: target.locationId, appId: target.appId, createdBy: a.userId } })).id;
+        bannerId = (await tx.sdBanner.create({ data: { organizationId: org, deskId: p.deskId, audience: 'employees', text: `${t.subject}. Until it is fixed: ${wf.text}`.slice(0, 300), severity: 'warning', ticketId: t.id, locationId: target.locationId, appId: target.appId, createdBy: a.userId } })).id;
         await emit(tx, org, 'helpdesk.banner.published', { bannerId, deskId: p.deskId });
       }
       const after = await this.bump(tx, p, { state: p.state === 'fixed' ? 'fixed' : 'known_error', workaround, kbArticleId: articleId, bannerId });
-      await this.tickets.event(tx, t, 'problem_known_error', p.state, after.state, { by: a.userId, reason: workaround.slice(0, 1000) });
+      await this.tickets.event(tx, t, 'problem_known_error', p.state, after.state, { by: a.userId, reason: wf.text.slice(0, 1000) });
       await emit(tx, org, 'helpdesk.problem.known_error', { ticketId: t.id, deskId: p.deskId });
       await audit(tx, a, 'desk.problem.known_error', 'sd_problem', p.id, { article: Boolean(articleId), banner: Boolean(bannerId) });
       return { version: after.version, state: after.state, articleId, bannerId };
