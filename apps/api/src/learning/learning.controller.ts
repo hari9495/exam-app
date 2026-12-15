@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
 import { memoryStorage } from 'multer';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 import { TenantContext } from '@exam-platform/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentTenant } from '../auth/current-tenant.decorator';
@@ -38,6 +38,8 @@ export class CourseDto {
   @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(80, { each: true }) skills!: string[];
   /** Answer 2672: the level each skill gives on completion, in the order of skills. */
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsInt({ each: true }) @Min(1, { each: true }) @Max(5, { each: true }) skillLevels?: number[];
+  /** Answer 3300 (11): one of the company's categories (Settings › Learning); null: none. */
+  @IsOptional() @IsString() @MaxLength(60) category?: string | null;
 }
 
 export class CourseUpdateDto extends CourseDto {
@@ -69,7 +71,9 @@ export class ItemUpdateDto {
 
 export class RuleDto {
   @IsString() @MinLength(2) @MaxLength(200) name!: string;
-  @IsUUID() courseId!: string;
+  /** One course, or (answer 3300 (11)) a plan: exactly one of the two. */
+  @ValidateIf((o: RuleDto) => !o.planId) @IsUUID() courseId?: string | null;
+  @ValidateIf((o: RuleDto) => !o.courseId) @IsUUID() planId?: string | null;
   @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) legalEntityIds!: string[];
   @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) locationIds!: string[];
   @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) departmentIds!: string[];
@@ -82,6 +86,22 @@ export class RuleDto {
 }
 
 export class RuleUpdateDto extends RuleDto {
+  @IsInt() @Min(1) version!: number;
+}
+
+/** Answer 3300 (11): one step of a learning plan. */
+export class PlanStepDto {
+  @IsUUID() courseId!: string;
+  @IsInt() @Min(1) @Max(365) dueDays!: number;
+}
+
+export class PlanDto {
+  @IsString() @MinLength(2) @MaxLength(200) name!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PlanStepDto) steps!: PlanStepDto[];
+  @IsBoolean() active!: boolean;
+}
+
+export class PlanUpdateDto extends PlanDto {
   @IsInt() @Min(1) version!: number;
 }
 
@@ -424,6 +444,33 @@ export class LearningController {
   updateRule(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RuleUpdateDto) {
     ownSession(req);
     return this.assign.update(ctx, this.user(req), id, dto);
+  }
+
+  // Answer 3300 (11): the company's course categories (the catalogue filter and the course form; no key).
+  @Get('categories')
+  categories(@CurrentTenant() ctx: TenantContext) {
+    return this.learning.categories(ctx);
+  }
+
+  // Answer 3300 (11): learning plans (ordered courses with due days), assigned by rules.
+  @Get('plans')
+  @RequirePermissions('learning.manage')
+  plans(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
+    return this.assign.plans(ctx, this.user(req));
+  }
+
+  @Post('plans')
+  @RequirePermissions('learning.manage')
+  createPlan(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: PlanDto) {
+    ownSession(req);
+    return this.assign.createPlan(ctx, this.user(req), dto);
+  }
+
+  @Patch('plans/:id')
+  @RequirePermissions('learning.manage')
+  updatePlan(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PlanUpdateDto) {
+    ownSession(req);
+    return this.assign.updatePlan(ctx, this.user(req), id, dto);
   }
 
   // ---- sessions, trainers, nominations, attendance (LRN-04, 05, 06)

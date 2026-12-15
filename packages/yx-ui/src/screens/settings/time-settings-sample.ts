@@ -718,6 +718,7 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "10"
   },
+  "learning.categories": { "label": "Course categories (comma list)", "values": [], "text": { "maxLength": 600 }, "default": "Compliance,Technical,Leadership,Soft skills,Safety,Onboarding", "scopes": ["tenant"] },
   "documents.locker.enabled": { "label": "Private locker for personal files", "values": ["off", "on"], "default": "off", "scopes": ["tenant"], "labels": { "off": "Off", "on": "On" } },
   "documents.locker.max_mb": { "label": "Private locker: space for each person (MB)", "values": ["10", "25", "50", "100"], "default": "25", "scopes": ["tenant"] },
   "payroll.pay_currency.enabled": { "label": "Pay some people in another currency", "values": ["off", "on"], "default": "off", "scopes": ["tenant", "legal_entity"] },

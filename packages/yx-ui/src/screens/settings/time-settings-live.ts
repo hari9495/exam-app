@@ -354,6 +354,8 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: 'Learning', key: 'learning.check_after_days', synonyms: ['training check', 'manager check'] },
       { section: 'Learning', key: 'learning.overdue.manager_days', synonyms: ['overdue', 'mandatory training', 'escalation'] },
       { section: 'Learning', key: 'learning.overdue.hr_days', synonyms: ['overdue', 'mandatory training', 'escalation'] },
+      // Answer 3300 (11): the course categories HR edits (the catalogue filter and the course form).
+      { section: 'Learning', key: 'learning.categories', synonyms: ['course category', 'catalogue', 'training category'], list: { columns: ['Category'], addLabel: 'Add category' } },
       // Answer 2781: SCORM upload limits.
       { section: 'Learning', key: 'learning.scorm.max_zip_mb', synonyms: ['scorm', 'package', 'upload size'] },
       { section: 'Learning', key: 'learning.scorm.max_unzipped_mb', synonyms: ['scorm', 'package', 'zip'] },

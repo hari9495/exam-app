@@ -47,6 +47,8 @@ export interface Course {
   mandatory?: boolean;
   approval?: boolean;
   certificate?: boolean;
+  /** Answer 3300 (11): one of the company's categories. */
+  category?: string | null;
 }
 
 export interface Enrolment {
