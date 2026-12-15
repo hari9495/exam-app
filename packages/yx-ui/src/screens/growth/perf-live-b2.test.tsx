@@ -127,7 +127,7 @@ describe('PRF-08 Quick feedback, live', () => {
     const type = within(drawer).getByRole('radiogroup', { name: 'Type' });
     expect(within(type).queryByRole('radio', { name: 'Suggestion' })).toBeNull();
     fireEvent.click(within(type).getByRole('radio', { name: 'Customer focus' }));
-    fireEvent.change(within(drawer).getByRole('textbox', { name: /Feedback/ }), { target: { value: 'You called the client back the same hour.' } });
+    typeRich(within(drawer).getByRole('textbox', { name: /Feedback/ }), '<p>You called the client back the same hour.</p>');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Send feedback' }));
     await waitFor(() => expect(live.onGive).toHaveBeenCalledWith(expect.objectContaining({ kind: 'customer focus' })));
   });

@@ -584,7 +584,11 @@ describe('exit cases', () => {
   it('3308 (8) negative: filters that match nothing say so, not "No open exits"', () => {
     render(<ExitCasesList rows={[{ ...EXIT_CASES[1]!, id: 'w', name: 'Withdrawn One', status: 'Withdrawn' }]} />);
     expect(screen.queryByText('Withdrawn One')).toBeNull();
-    expect(screen.getByText('No exits match these filters')).toBeTruthy();
+    // The table's own filtered message (with Clear filters), not "No open exits".
+    expect(screen.getByText('No results for these filters')).toBeTruthy();
+    expect(screen.queryByText('No open exits')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('Withdrawn One')).toBeTruthy();
   });
   it('3308 (4): an open item shows its due day from the last working day, and Overdue once it is past', () => {
     const today = new Date(2026, 11, 16);

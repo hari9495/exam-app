@@ -468,7 +468,8 @@ export function ExitCasesList({ rows, persona = 'hr', state: ownState = 'ready',
     { key: 'year', label: 'Year', type: 'multi', options: of('year').reverse() },
   ];
   // Live: the API already limits the list to the cases the viewer may see.
-  const shown = (hr || live ? rows : rows.filter((r) => r.manager === ME.name)).filter((r) => filters.every((f) => matchesFilter(facts(r)[f.key], f)));
+  const mine = hr || live ? rows : rows.filter((r) => r.manager === ME.name);
+  const shown = mine.filter((r) => filters.every((f) => matchesFilter(facts(r)[f.key], f)));
   const state = live ? (live.state === 'error' ? 'ready' : live.state) : ownState;
   const narrow = useNarrow();
   const flag = (r: ExitRow) => (r.flags ? <Badge tone={r.flagTone ?? 'warning'}>{r.flags}</Badge> : null);
@@ -485,8 +486,9 @@ export function ExitCasesList({ rows, persona = 'hr', state: ownState = 'ready',
     ...(hr ? [{ key: 'manager', header: 'Manager', value: (r: ExitRow) => r.manager, width: 160, optional: true } as TableColumn<ExitRow>] : []),
     ...(hr ? [{ key: 'flags', header: 'Flags', value: (r: ExitRow) => r.flags, render: flag, width: 170 } as TableColumn<ExitRow>] : []),
   ];
-  const filtered = filters.some((f) => f.key !== 'status' || f.type !== 'multi' || f.values.join() !== 'Open');
-  const empty = filtered ? <EmptyState title="No exits match these filters" description="Change or clear the filters to see more." /> : <EmptyState title="No open exits" description="Resignations and other exits appear here once raised." />;
+  // Cases exist but the filters (even the default Open) hide them: say so, so withdrawn or rejected ones can be found.
+  const filtered = mine.length > 0 || filters.some((f) => f.key !== 'status' || f.type !== 'multi' || f.values.join() !== 'Open');
+  const empty = filtered ? <EmptyState title="No results for these filters" description="Try removing a filter, for example Status, to see withdrawn or not accepted exits." /> : <EmptyState title="No open exits" description="Resignations and other exits appear here once raised." />;
   const bar = <FilterBar fields={fields} value={filters} onChange={setFilters} />;
   return (
     <PeopleFrame active="Exit cases" persona={persona}>
