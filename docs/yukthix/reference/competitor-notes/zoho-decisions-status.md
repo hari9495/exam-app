@@ -71,4 +71,5 @@ Builder 2 (HR core: leave, time, pay, money, performance, exit):
 6. Exit (3308, 3323 part 2)
 7. Remaining general items (3300)
 After Builder 1's list: Assess certification features without payment (exam owners and the rest, 3336). Paid booking and the YukthiX proctor service go with the plans and billing work, together with the locked view (3326), at the end.
+From Monday 21 Dec 2026 (answer 3338), YukthiX Assess list from assess-deep-REPORT-2026-12-15.md section 8, on the first builder that is free, one item at a time: A1-A13, then B1, B2, B3, B5, B7, C2, C3, C6, C7, then the D certification items (no payment first).
 Checking after all building: full walks of every area as every role, Assess first (3336).

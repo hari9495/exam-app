@@ -321,7 +321,7 @@ describe('Item 103: custom objects, part 1', () => {
     const id = (await add('special', 'kit', { who: ids.arjun, item: 'Tag', blood: 'O+' })).body.id;
     expect((await api('arjunU', 'get', `/objects/kit/records/${id}`).expect(200)).body.record.values.blood).toBe('••••'); // was "•••• O+"
     const [p] = await inA((tx) => tx.$queryRawUnsafe<{ p: string }[]>(`SELECT protected::text AS p FROM custom_records WHERE id = '${id}'`));
-    expect(p.p).not.toContain('O+');
+    expect(p.p).toContain('"enc"'); expect(p.p).not.toContain('"O+"'); // ciphertext is base64 and may itself contain O+ (flaky before)
   });
 
   it('review 6: the whole-company export leaves out deleted records, protected values and slots, through the redaction', async () => {
