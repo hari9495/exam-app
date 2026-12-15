@@ -29,6 +29,7 @@ import { RunStatusBadge, runName } from './live/runs';
 import { statuteText } from './live/setup';
 import type { LoadState } from './live/types';
 import type { CoverageRow, SetupEntity } from './live/types-5b';
+import { WageDeadlineAlert } from './wage-deadline-alert';
 import { periodsOf, type HubCard, type OffcycleKind, type PayGroupRef, type PayRun, type RunReadiness, type RunStatus, type StatutoryHub } from './live/types-5j';
 
 const monthLabel = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -243,6 +244,9 @@ function LiveHome({ live }: { live: LivePayrollHome }) {
           <li>Pay already given this tax year, if you are moving from another system mid-year</li>
         </ul>
       </Dialog>
+      {/* Answer 3314: regular runs past the wage-payment deadline (a warning, never a block). */}
+      {live.state === 'ready' &&
+        runs.filter((r) => r.runType === 'regular' && r.status !== 'void' && r.wageDeadline?.late).map((r) => <WageDeadlineAlert key={r.id} deadline={r.wageDeadline} payOn={r.payOn} what={`${monthLabel(r.month)}${groupOf(r) ? `, ${groupOf(r)}` : ''}`} />)}
       <LiveStates state={live.state} onRetry={live.onRetry} what="payroll">
         {notSetUp ? (
           // Batch E (answer 2555): the designed first-use piece, the same one the PAY-01 "payroll not set up" story shows.

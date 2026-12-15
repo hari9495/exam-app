@@ -1057,4 +1057,6 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   "roster.giveaway_notice_hours": {"label": "A shift can be dropped up to (hours before it starts)", "values": ["12", "24", "48", "72"], "default": "24", "scopes": ["tenant", "legal_entity", "location"]},
   // Answer 3311 (1) / 3335: absent this many working days in a row (no leave or fix) alerts the manager and HR, who may start the absconding process; the system never starts it.
   "attendance.absence_alert_days": {"label": "Tell the manager and HR when someone is absent this many working days in a row", "values": ["off", "2", "3", "5", "7"], "labels": {"off": "Off", "2": "2 days", "3": "3 days", "5": "5 days", "7": "7 days"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3314: a stricter wage-payment day than the law's (rule set IN.WAGEDUE); the run and the payroll home warn past it, never block.
+  "payroll.wage_deadline_day": {"label": "Warn when a month's wages are not paid by", "values": ["law", "1", "3", "5"], "labels": {"law": "The law's day", "1": "The 1st of the next month", "3": "The 3rd of the next month", "5": "The 5th of the next month"}, "default": "law", "scopes": ["tenant", "legal_entity"]},
 };

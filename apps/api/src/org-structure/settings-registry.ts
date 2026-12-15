@@ -79,6 +79,7 @@ export const PAYROLL_APPROVAL_KEYS: ReadonlySet<string> = new Set([
   'payroll.bonus.min_working_days', 'payroll.bonus.min_amount', 'payroll.bonus.allocable_percent', 'payroll.bonus.carry_years', 'payroll.bonus.year_start_month',
   'payroll.bonus.due_months', 'payroll.loan.max_gross_months', 'payroll.loan.after_probation', 'payroll.loan.interest_rate.advance', 'payroll.loan.interest_rate.loan',
   'payroll.reports_access.days',
+  'payroll.wage_deadline_day',
 ]);
 
 export const SETTINGS: Readonly<Record<string, SettingDef>> = {
@@ -823,6 +824,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Enterprise E4 (O20-O22, answers 2653-2655): accounting and costing, on Settings 4.12.
   // Enterprise E3 (answer 2651): a back-dated salary change or joining date drafts arrears worksheets by itself.
   'payroll.arrears.auto_draft': { label: 'Draft arrears by themselves after a back-dated salary change or joining date', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on', labels: { on: 'On: draft them; payroll still checks and approves each one', off: 'Off: payroll drafts them by hand' } },
+  // Answer 3314: a stricter wage-payment day than the law's (rule set IN.WAGEDUE); the run and the payroll home warn past it, never block.
+  'payroll.wage_deadline_day': { label: "Warn when a month's wages are not paid by", scopes: ['tenant', 'legal_entity'], dated: false, values: ['law', '1', '3', '5'], labels: { law: "The law's day", '1': 'The 1st of the next month', '3': 'The 3rd of the next month', '5': 'The 5th of the next month' }, default: 'law' },
   'payroll.journal.suspense': { label: 'Pay lines with no ledger account go to the suspense account', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on', labels: { on: 'On: park them there and let the journal go to the books', off: 'Off: refuse the export until every line is mapped' } },
   'payroll.costing.split': { label: 'Split each person\'s payroll cost by', scopes: ['tenant', 'legal_entity'], dated: false, values: ['cost_centre', 'project_hours'], default: 'cost_centre', labels: { cost_centre: 'Cost centre (from the job)', project_hours: 'Project hours (approved timesheets, else allocations)' } },
   'payroll.journal.format': { label: 'Journal export format', scopes: ['tenant', 'legal_entity'], dated: false, values: ['csv', 'tally', 'zoho', 'sap', 'oracle'], default: 'csv', labels: { csv: 'CSV', tally: 'Tally (XML)', zoho: 'Zoho Books (CSV)', sap: 'SAP (flat file)', oracle: 'Oracle GL (interface CSV)' } },

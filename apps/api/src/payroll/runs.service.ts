@@ -12,6 +12,7 @@ import { lapsedWorkPermits } from '../people/work-auth.service';
 import type { ScopeUser, Viewer } from '../access/scope';
 import { REDIS_CONNECTION, logBullErrors, bullOpts } from '../jobs/redis-connection';
 import { StatutoryRulesService } from '../statutory/statutory.service';
+import { wageDeadline } from './wage-deadline';
 import { MissingRuleError, StatutoryError, empDefaults, esiCovered, inForce, ptCharged, type RuleSet } from '../statutory/evaluator';
 import { asDate, dateOf, factsOn, monthRange, settingOn } from '../time/time-core';
 import { subPeriods } from './frequency';
@@ -194,7 +195,16 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
       const ids = [...new Set((await Promise.all(VIEW.map((k) => entitiesFor(tx, c, v, k)))).flat())].filter((id) => !entityId || id === entityId);
       await payScope(tx, ids);
       const rows = await tx.payrollRun.findMany({ where: { organizationId: c.organizationId, legalEntityId: { in: ids }, ...(month ? { periodStart: asDate(`${month}-01`) } : {}) }, orderBy: [{ periodStart: 'desc' }, { createdAt: 'desc' }], take: 200 });
-      return rows.map((r) => this.view(r));
+      // Answer 3314: the payroll home warns on regular runs not yet paid that are past the wage-payment deadline.
+      const open = rows.filter((r) => r.runType === 'regular' && !['paid', 'void'].includes(r.status));
+      const groups = await tx.payGroup.findMany({ where: { organizationId: c.organizationId, id: { in: [...new Set(open.map((r) => r.payGroupId))] } }, select: { id: true, payDay: true } });
+      const rules = open.length ? await this.rules.published() : [];
+      const extra = new Map<string, { payOn: string; wageDeadline: Awaited<ReturnType<typeof wageDeadline>> }>();
+      for (const r of open) {
+        const payOn = addDays(dateOf(r.periodEnd), groups.find((g) => g.id === r.payGroupId)?.payDay ?? 0);
+        extra.set(r.id, { payOn, wageDeadline: await wageDeadline(tx, c, r, rules, payOn, todayIst()) });
+      }
+      return rows.map((r) => ({ ...this.view(r), ...(extra.get(r.id) ?? {}) }));
     });
   }
 
@@ -287,6 +297,10 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
         WHERE e.organization_id = ${org}::uuid AND e.user_id = ANY(${[...new Set(runs.map((r) => r.preparedBy))]}::uuid[])`;
       const threshold = new Map<string, string>();
       for (const id of new Set(runs.map((r) => r.legalEntityId))) threshold.set(id, String(await settingFor(tx, c, 'payroll.variance_threshold_pct', { legalEntityId: id })));
+      // Answer 3314: the wage-payment deadline of each regular run (a warning on the payroll home, never a block).
+      const rules = await this.rules.published();
+      const deadlines = new Map<string, Awaited<ReturnType<typeof wageDeadline>>>();
+      for (const r of runs) deadlines.set(r.id, await wageDeadline(tx, c, r, rules, addDays(dateOf(r.periodEnd), groups.find((g) => g.id === r.payGroupId)?.payDay ?? 0), todayIst()));
       return runs.map((r) => {
         const t = (r.totals ?? {}) as { people?: number; net?: string | number };
         const payDay = groups.find((g) => g.id === r.payGroupId)?.payDay ?? 0;
@@ -307,6 +321,7 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
           preparedRole: roles.find((x) => x.user_id === r.preparedBy)?.name ?? null,
           submittedOn: requests.find((x) => x.id === r.wfRequestId)?.createdAt.toISOString() ?? null,
           variance: { flagged: flagged.find((x) => x.run_id === r.id)?.n ?? 0, threshold: threshold.get(r.legalEntityId) ?? '10' },
+          wageDeadline: deadlines.get(r.id) ?? null,
         };
       });
     });
@@ -365,8 +380,11 @@ export class PayRunsService implements OnModuleInit, OnModuleDestroy {
       // PAY-09: the sole payroll admin is asked for a reason in the publish sheet before pressing publish.
       const publishAlone = ['approved', 'paid'].includes(run.status) && !run.publishedAt && v.grants.has('payroll.payslip.publish') ? await publishesAlone(tx, c.organizationId, run.legalEntityId, v.userId!) : false;
       // PAY-29: a weekly or fortnightly group's run opens in the design's step view (its group and frequency).
-      const payGroup = await tx.payGroup.findFirst({ where: { organizationId: c.organizationId, id: run.payGroupId }, select: { name: true, frequency: true } });
-      return { ...this.view(run), entityName: e.name, preparedByMe: run.preparedBy === v.userId, approval, publishAlone, payGroup };
+      const payGroup = await tx.payGroup.findFirst({ where: { organizationId: c.organizationId, id: run.payGroupId }, select: { name: true, frequency: true, payDay: true } });
+      // Answer 3314: a regular run warns when its pay date, or today, is past the wage-payment deadline (never blocks).
+      const payOn = addDays(dateOf(run.periodEnd), payGroup?.payDay ?? 0);
+      const deadline = await wageDeadline(tx, c, run, await this.rules.published(), payOn, todayIst());
+      return { ...this.view(run), entityName: e.name, preparedByMe: run.preparedBy === v.userId, approval, publishAlone, payGroup: payGroup ? { name: payGroup.name, frequency: payGroup.frequency } : null, payOn, wageDeadline: deadline };
     });
   }
 

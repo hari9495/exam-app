@@ -31,6 +31,23 @@ const home = (over: Partial<LivePayrollHome> = {}): LivePayrollHome => ({
 });
 
 describe('PAY-01 Payroll home, live', () => {
+  // Answer 3314: the wage-payment deadline warns on the home and never blocks.
+  it('answer 3314: a run past the wage deadline warns with the law and the pay date; the run still opens', async () => {
+    const late: PayRun = { ...SEP, payOn: '2026-10-09', wageDeadline: { due: '2026-10-07', basis: 'law', citation: { statute: 'IN.WAGEDUE', jurisdiction: 'IN', version: '2025-v1', verify: true }, late: true, reason: 'pay_date' } };
+    const live = home({ runs: [late, AUG] });
+    render(<PayrollHomeScreen live={live} />);
+    expect(screen.getByText(/September 2026, Monthly staff: wages are due by 7 Oct 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/The pay date, 9 Oct 2026, is after the deadline set by the law \(IN.WAGEDUE 2025-v1, to be confirmed by your CA\)/)).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Open run workspace' }));
+    expect(live.onOpen).toHaveBeenCalledWith(late.id);
+  });
+
+  it("answer 3314 negative: on time, paid, or a company's day not yet passed: no warning", () => {
+    const onTime: PayRun = { ...SEP, wageDeadline: { due: '2026-10-07', basis: 'company', citation: { statute: 'IN.WAGEDUE', jurisdiction: 'IN', version: '2025-v1', verify: true }, late: false, reason: null } };
+    render(<PayrollHomeScreen live={home({ runs: [onTime, AUG] })} />);
+    expect(screen.queryByText(/wages are due by/)).toBeNull();
+  });
+
   it('answer 2300: settled first, it says so and one click adds it to an off-cycle run, which opens; a refusal says why', async () => {
     const onAddToOffcycle = vi.fn().mockRejectedValueOnce(new Error('This correction is already in an off-cycle run.')).mockResolvedValueOnce({ runId: 'r7' });
     const live = home({ waitingForFnf: [{ id: 'pc2', name: 'Meena S', on: '2026-08-07', month: '2026-08', fnfId: 'f2', state: 'settled' }], onAddToOffcycle });

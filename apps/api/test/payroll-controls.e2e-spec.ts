@@ -82,7 +82,9 @@ describe('Enterprise E5 payroll controls', () => {
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.is_super_admin', 'on', true)`;
       const staff = async (email: string) => (await tx.user.findFirstOrThrow({ where: { email, organizationId: null } })).id;
-      const sets = (JSON.parse(readFileSync(join(__dirname, '..', 'src', 'statutory', 'packs', 'in-bank-formats.json'), 'utf8')) as { ruleSets: RuleFileSet[] }).ruleSets;
+      const pack = (f: string) => (JSON.parse(readFileSync(join(__dirname, '..', 'src', 'statutory', 'packs', f), 'utf8')) as { ruleSets: RuleFileSet[] }).ruleSets;
+      // Answer 3314: only the wage-payment deadline set of in-run.json (the rest of that pack is not under test here).
+      const sets = [...pack('in-bank-formats.json'), ...pack('in-run.json').filter((s) => s.statute === 'IN.WAGEDUE')];
       await loadRuleSets(tx, sets, await staff('super@platform.test'), await staff('rules@platform.test'));
     });
     planId = (await prisma.plan.create({ data: { name: `e5-plan-${run}`, candidateLimit: 1, aiCreditLimit: 1, proctoringMinutesLimit: 1 } })).id;
@@ -246,6 +248,23 @@ describe('Enterprise E5 payroll controls', () => {
     expect(emp1Rows).toHaveLength(2);
     expect(emp1Rows.map((r) => r[1])).toContain(100000);
     expect(emp1Rows.reduce((t, r) => t + Number(r[1]), 0)).toBeCloseTo(Number(slip.net), 2);
+  });
+
+  it('answer 3314: the wage deadline comes from the rule set; a stricter company day warns on the run and the list, and never blocks', async () => {
+    const next = plusDays(last, 1).slice(0, 7);
+    const runOf = async () => (await api('payAdmin', 'get', `/payroll/runs/${ids.run}`).expect(200)).body;
+    // Pay day is the 5th of next month: before the law's 7th, so no warning.
+    expect(await runOf()).toMatchObject({ payOn: `${next}-05`, wageDeadline: { due: `${next}-07`, basis: 'law', late: false, reason: null, citation: { statute: 'IN.WAGEDUE' } } });
+    // The company's stricter day (the 3rd) is before the pay date: a warning on the run and on the run list.
+    const s = await inA((tx) => tx.setting.create({ data: { organizationId: org.id, scopeType: 'tenant', scopeId: org.id, key: 'payroll.wage_deadline_day', value: '3' } }));
+    expect((await runOf()).wageDeadline).toMatchObject({ due: `${next}-03`, basis: 'company', late: true, reason: 'pay_date' });
+    const listed = ((await api('payAdmin', 'get', `/payroll/runs?month=${month}`).expect(200)).body as { id: string; wageDeadline?: { late: boolean } }[]).find((r) => r.id === ids.run)!;
+    expect(listed.wageDeadline).toMatchObject({ late: true });
+    // Negative: paying on the deadline day itself is not late.
+    await inA((tx) => tx.setting.update({ where: { id: s.id }, data: { value: '5' } }));
+    expect((await runOf()).wageDeadline).toMatchObject({ due: `${next}-05`, basis: 'company', late: false });
+    await inA((tx) => tx.setting.update({ where: { id: s.id }, data: { value: 'law' } }));
+    expect((await runOf()).wageDeadline).toMatchObject({ basis: 'law', late: false });
   });
 
   it('publish before the release date: hidden from the employee; releasing early needs a reason; shown on the day (positive and negative)', async () => {
