@@ -2,6 +2,8 @@
 // Generated from the 8 Dec 2026 measurement; dynamic pages ([id] routes) are not in it.
 export const PAGE_FIT_ROUTES: string[] = [
   '/yx/admin/login-activity',
+  '/yx/analytics',
+  '/yx/analytics/ask',
   '/yx/analytics/builder',
   '/yx/analytics/explorer',
   '/yx/analytics/metrics',

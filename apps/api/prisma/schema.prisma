@@ -16779,6 +16779,26 @@ model ReportDefinition {
   @@map("report_definitions")
 }
 
+/// Answer 3336 (ANL-01, ANL-03): a saved analytics dashboard: widgets are governed-metric queries (never figures), run by
+/// each viewer with their own access. Shared with people or roles who hold every widget's metric key.
+model AnalyticsDashboard {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(100)
+  ownerUserId    String   @map("owner_user_id") @db.Uuid
+  widgets        Json     @default("[]")
+  filters        Json     @default("{}")
+  sharedUserIds  String[] @default([]) @map("shared_user_ids") @db.Uuid
+  sharedRoleIds  String[] @default([]) @map("shared_role_ids") @db.Uuid
+  homeRoleIds    String[] @default([]) @map("home_role_ids") @db.Uuid
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, ownerUserId], map: "analytics_dashboards_owner_idx")
+  @@map("analytics_dashboards")
+}
+
 /// A saved report's plan (JSON, checked by parseReport) and the metric versions it pins: frozen (a trigger refuses updates).
 model ReportVersion {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

@@ -800,6 +800,8 @@ export function buildNav(n: NavInput): NavArea[] {
     id: 'analytics',
     title: 'Analytics',
     sections: sec(undefined, [
+      // Answer 3336 (ANL-01, ANL-03, ANL-09): dashboards and Ask, for holders of a metric key, never in a support session.
+      ...when(!support && METRIC_KEYS.some(has), L('dashboards', 'Dashboards', '/yx/analytics')),
       // Report builder part 1 (ANL-04): governed metrics for holders of a metric's key, never in a support session.
       ...when(!support && METRIC_KEYS.some(has), L('metric-explorer', 'Metric explorer', '/yx/analytics/explorer')),
       // Report builder part 2 (ANL-05): build with the build key; reports shared with a role open from the library.
@@ -810,6 +812,7 @@ export function buildNav(n: NavInput): NavArea[] {
       ...when(!support && (manager || REPORT_KEYS.some(has) || METRIC_KEYS.some(has) || objectReports), L('report-library', 'Report library', '/yx/analytics/reports')),
       // Answers 2690-2692: scheduled report emails (report keys) and the export log (exports.log.view).
       ...when(!support && (REPORT_KEYS.some(has) || has('exports.log.view')), L('report-schedules', 'Schedules and exports', '/yx/analytics/schedules')),
+      ...when(!support && METRIC_KEYS.some(has), L('ask-analytics', 'Ask (AI)', '/yx/analytics/ask')),
     ]),
   };
   const areas = [home, people, time, pays, compliance, contract, hire, projects, performance, learning, helpdesk, engage, visitors, analytics, settings];

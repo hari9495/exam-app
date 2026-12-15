@@ -75,6 +75,8 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
         await tx.documentType.create({ data: { organizationId: org[k], key: `c_badge_${k.toLowerCase()}`, name: `Badge ${k}`, sensitivity: 'internal', requiresVerification: false, allowedMime: ['application/pdf'], maxMb: 5, expiryTracked: false, uploadBy: ['hr'] } });
         users[`admin${k}`] = (await tx.user.create({ data: { organizationId: org[k], email: `admin-${k.toLowerCase()}-${run}@deletion.test`, name: `Admin ${k}`, passwordHash, role: 'org_admin' } })).id;
         await AuditService.recordIn(tx, ctx, { actorUserId: users[`admin${k}`]!, action: 'organization.settings_changed', entityType: 'organization', entityId: org[k] });
+        // Answer 3336: a saved analytics dashboard goes with the company.
+        await tx.analyticsDashboard.create({ data: { organizationId: org[k], ownerUserId: users[`admin${k}`]!, name: `Board ${k}`, widgets: [{ id: 'w1', metric: 'workforce.headcount', by: 'department', period: 'last_12', compare: false, chart: 'bar' }] } });
       });
       await sup((tx) => tx.organizationProduct.create({ data: { organizationId: org[k], productCode: 'hrms' } }));
     }
@@ -175,7 +177,7 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
       storedFilesDropped: number;
     };
     expect(out.certificate.company.id).toBe(org.T);
-    expect(out.certificate.tables).toMatchObject({ settings: 1, document_types: 1, organization_products: 1, files: 1, company_exports: 1 });
+    expect(out.certificate.tables).toMatchObject({ settings: 1, document_types: 1, organization_products: 1, files: 1, company_exports: 1, analytics_dashboards: 1 });
     expect(out.certificate.tables).not.toHaveProperty('audit_logs');
     // Kept (1975): the audit log, and the rows the kept records need (the legal entity, the company's people).
     const kept = Object.fromEntries(out.certificate.kept.map((k) => [k.table, k]));

@@ -102,8 +102,11 @@ export function Widget({ title, size = 6, menu, actions, empty, bare, busy, lock
           </div>
         </div>
       )}
-      {/* inert: in edit mode nothing inside the widget can be clicked or tabbed to (React 18 has no inert prop type). */}
-      <div className="yx-widget__body" {...(locked ? ({ inert: '' } as object) : {})}>
+      {/* inert: in edit mode nothing inside the widget can be clicked or tabbed to. Set on the element: React 18 has no
+          inert prop and React 19 (the web app's runtime) reads inert="" as false, so a prop never switched it on there. */}
+      <div className="yx-widget__body" ref={(el) => {
+          el?.toggleAttribute('inert', Boolean(locked));
+        }}>
         {empty ? <EmptyState compact title={empty} /> : children}
       </div>
     </section>
@@ -174,6 +177,8 @@ export interface DashboardGridProps {
   onSizesChange?: (sizes: Record<string, WidgetSize>) => void;
   /** "Reset to company layout": given, the host forgets the person's own layout (onChange is not called for it). */
   onReset?: () => void;
+  /** A built dashboard rather than a person's home: the edit bar says this instead, with no reset or add menu. */
+  editNote?: ReactNode;
 }
 
 /** Sizes a person can pick for a widget (stat cards and pinned widgets keep theirs). */
@@ -200,6 +205,7 @@ export function DashboardGrid({
   sizes: sizesProp,
   onSizesChange,
   onReset,
+  editNote,
 }: DashboardGridProps) {
   const byId = new Map(widgets.map((w) => [w.id, w]));
   const companyIds = defaultValue ?? widgets.map((w) => w.id);
@@ -386,16 +392,24 @@ export function DashboardGrid({
     <div className="yx-dashboard" data-editing={editing || undefined} role="region" aria-label={label} aria-busy={busy || undefined}>
       {customisable &&
         (editing ? (
-          <div className="yx-dashboard__editbar" role="group" aria-label="Editing your home">
+          <div className="yx-dashboard__editbar" role="group" aria-label={editNote ? `Editing ${label}` : 'Editing your home'}>
             <p className="yx-dashboard__edittext">
-              <strong>Editing your home.</strong> Drag widgets or use ⋯ to move, resize or remove them.
-              {pinned.length > 0 && ` ${pinned.map((w) => w.title).join(' and ')} always stay${pinned.length === 1 ? 's' : ''} first.`} Changes are saved for you only.
+              {editNote ?? (
+                <>
+                  <strong>Editing your home.</strong> Drag widgets or use ⋯ to move, resize or remove them.
+                  {pinned.length > 0 && ` ${pinned.map((w) => w.title).join(' and ')} always stay${pinned.length === 1 ? 's' : ''} first.`} Changes are saved for you only.
+                </>
+              )}
             </p>
             <div className="yx-dashboard__editactions">
-              <Button size="sm" icon={RotateCcw} onClick={reset}>
-                Reset to company layout
-              </Button>
-              {addMenu}
+              {!editNote && (
+                <>
+                  <Button size="sm" icon={RotateCcw} onClick={reset}>
+                    Reset to company layout
+                  </Button>
+                  {addMenu}
+                </>
+              )}
               <Button size="sm" variant="primary" icon={Check} onClick={() => setEditing(false)}>
                 Done
               </Button>

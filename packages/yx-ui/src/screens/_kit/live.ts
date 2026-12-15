@@ -160,6 +160,10 @@ export { ReportLibraryScreen } from '../proctoring/analytics';
 export { MetricExplorerScreen } from '../proctoring/analytics';
 export { type AttritionSplit, type AttritionView, type LiveAttrition } from '../proctoring/attrition-live';
 export { type LiveMetrics, type MetricCatalogue, type MetricInfo, type MetricSeriesView } from '../proctoring/metric-explorer-live';
+// Answer 3336: Analytics home (ANL-01), dashboards (ANL-03) and Ask (ANL-09).
+export { AnalyticsHomeScreen, AskAnalyticsScreen, DashboardBuilderScreen } from '../proctoring/analytics';
+export type { AskAnswer, AskTurn, LiveAskAnalytics } from '../proctoring/ask-analytics-live';
+export { PERIOD_LABEL as DASH_PERIOD_LABEL, type DashCard, type DashChart, type DashPeriod, type DashSeries, type DashShare, type DashWidgetQuery, type LiveAnalyticsHome, type LiveDashWidget, type LiveDashboardBuilder } from '../proctoring/dashboards-live';
 // Report builder part 4 (ANL-07): the live metric catalogue and calculated metrics.
 export { MetricCatalogueScreen } from '../proctoring/analytics';
 export { type LiveMetricCatalogue, type MetricCatalogueView, type CatalogueMetric, type MetricDraftInput, type MetricPreview } from '../proctoring/metric-catalogue-live';

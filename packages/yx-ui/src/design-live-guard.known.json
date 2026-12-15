@@ -68,10 +68,7 @@
     "portals: StatusPageScreen",
     "portals: TrainerPortalScreen",
     "portals: VendorPortalScreen",
-    "proctoring: AnalyticsHomeScreen",
-    "proctoring: AskAnalyticsScreen",
     "proctoring: CandidateAppScreen",
-    "proctoring: DashboardBuilderScreen",
     "settings: MobileRewardsScreen"
   ],
   "retired": {

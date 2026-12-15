@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'next/navigation';
 import { MetricExplorerScreen, type MetricCatalogue, type MetricSeriesView } from '@yukthix/ui/frame';
 import { apiFetch } from '../../../../../lib/api-client';
 import { useAuth } from '../../../../../lib/auth-context';
@@ -14,7 +15,8 @@ export default function YxMetricExplorerPage() {
   const { accessToken } = useAuth();
   const periods = useMemo(() => attritionPeriods(todayIst()), []);
   const [period, setPeriod] = useState(periods[0]!.value);
-  const [chosen, setMetric] = useState<string | null>(null);
+  // A dashboard widget's "Open in the explorer" names its metric (answer 3336).
+  const [chosen, setMetric] = useState<string | null>(useSearchParams().get('metric'));
   const [by, setBy] = useState('department');
   const [compare, setCompare] = useState(false);
   const cat = useQuery<MetricCatalogue>({ queryKey: ['metrics', 'catalogue'], queryFn: () => apiFetch('/metrics', {}, accessToken ?? undefined), enabled: Boolean(accessToken), retry: false });
