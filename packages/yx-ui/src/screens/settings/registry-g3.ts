@@ -1096,6 +1096,8 @@ const projects: SettingsPageDef = {
         { key: 'prj.nudge_from', label: 'Home nudge when today has no hours, from', kind: 'select', value: '16:00', options: ['off', '14:00', '15:00', '16:00', '17:00', '18:00'], optionLabels: { off: 'Off', '14:00': '2 pm', '15:00': '3 pm', '16:00': '4 pm', '17:00': '5 pm', '18:00': '6 pm' }, starter: true, helper: 'On working days, for people allocated to a project, until they book hours for today.' },
         { key: 'prj.cutoff_day', label: 'Each week is due on', kind: 'select', value: 'fri', options: ['off', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], optionLabels: { off: 'No reminder', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' }, starter: true, helper: 'One reminder goes the day before to people allocated to a project whose week is not sent yet.' },
         { key: 'prj.reminder_time', label: 'The reminder goes at', kind: 'select', value: '10:00', options: ['08:00', '09:00', '10:00', '11:00', '12:00'], optionLabels: { '08:00': '8 am', '09:00': '9 am', '10:00': '10 am', '11:00': '11 am', '12:00': '12 noon' }, starter: true },
+        // Answer 3301 (3): off by default.
+        { key: 'prj.auto_submit', label: 'Send a draft week automatically at the cut-off', kind: 'toggle', value: false, starter: true, helper: 'On the due day, at the reminder time, a week still in draft with hours goes to its approver as if the person sent it. A week missing its comments stays a draft.' },
       ],
     },
     {

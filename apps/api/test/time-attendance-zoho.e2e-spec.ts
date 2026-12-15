@@ -10,6 +10,8 @@ import { EmailService } from '../src/email/email.service';
 import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { addDays } from '../src/time/time-maths';
 import { AttendanceService } from '../src/time/attendance.service';
+import { TimesheetService } from '../src/time/timesheet.service';
+import { mondayOf } from '../src/time/time-rules';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
 import { dropLeaveTypeVersions } from './fixtures/leave-versions-cleanup';
 
@@ -20,6 +22,7 @@ describe('Time attendance (Zoho answers)', () => {
   let prisma: PrismaService;
   let tenantPrisma: TenantPrismaService;
   let attendance: AttendanceService;
+  let timesheets: TimesheetService;
   const PASSWORD = 'Corr3ct-Horse-Battery';
   const run = randomUUID().slice(0, 8);
   const SUPER: TenantContext = { organizationId: null, isSuperAdmin: true };
@@ -51,6 +54,7 @@ describe('Time attendance (Zoho answers)', () => {
     prisma = moduleRef.get(PrismaService);
     tenantPrisma = moduleRef.get(TenantPrismaService);
     attendance = moduleRef.get(AttendanceService);
+    timesheets = moduleRef.get(TimesheetService);
 
     planId = (await prisma.plan.create({ data: { name: `att-zoho-plan-${run}`, candidateLimit: 1, aiCreditLimit: 1, proctoringMinutesLimit: 1 } })).id;
     for (const k of ['A', 'B'] as const) {
@@ -142,6 +146,49 @@ describe('Time attendance (Zoho answers)', () => {
       await setting('adminA', 'attendance.assumed_present_people', '').expect(200);
       await attendance.evaluateCompany(org.A.id);
       expect(await modeToday(ids.empEmp)).toBe('punch');
+    });
+  });
+
+  // ------------------------------------------------------------------ answer 3301 (3): timesheet week sent at the cut-off
+  describe('3301 (3) a draft week goes for approval at the cut-off', () => {
+    const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+    const week = mondayOf(today);
+    const k = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${week}T00:00:00Z`)) / 86_400_000;
+    const noonIst = new Date(`${today}T06:30:00Z`);
+    const words = Array.from({ length: 20 }, (_, i) => `audit${i}`).join(' ');
+    const status = (employeeId: string) => inA((tx) => tx.timesheet.findFirst({ where: { employeeId, weekStart: new Date(`${week}T00:00:00Z`) } }).then((x) => x?.status));
+
+    it('positive: on the due day from the reminder time, a draft with hours is sent as if the person pressed Submit', async () => {
+      ids.project = (await inA((tx) => tx.timesheetProject.create({ data: { organizationId: org.A.id, code: 'AUD', name: 'Audit readiness', managerUserId: users.mgr, billable: false, activities: ['Docs'] } }))).id;
+      const minutes = [0, 0, 0, 0, 0, 0, 0].map((_, i) => (i === k ? 240 : 0));
+      const comments = minutes.map((m) => (m ? words : ''));
+      await api('emp', 'put', '/time/me/timesheet').send({ week, lines: [{ projectId: ids.project, activity: 'Docs', billable: false, minutes, comments }] }).expect(200);
+      // Negative first: the peer's week has hours but no comment, so it stays a draft.
+      await api('peer', 'put', '/time/me/timesheet').send({ week, lines: [{ projectId: ids.project, activity: 'Docs', billable: false, minutes }] }).expect(200);
+      await setting('adminA', 'timesheet.reminder.cutoff_day', DAYS[k]!).expect(200);
+      await setting('adminA', 'timesheet.reminder.time', '08:00').expect(200);
+      await setting('adminA', 'timesheet.auto_submit', 'on').expect(200);
+      expect(await timesheets.autoSubmit(org.A.id, noonIst)).toBe(1);
+      expect(await status(ids.empEmp)).toBe('pending');
+      expect(await status(ids.peerEmp)).toBe('draft');
+      const log = await inA((tx) => tx.auditLog.findFirst({ where: { action: 'time.timesheet.submitted', actorUserId: users.emp } }));
+      expect(log?.metadataJson).toContain('"auto":true');
+      // A re-run sends nothing twice.
+      expect(await timesheets.autoSubmit(org.A.id, noonIst)).toBe(0);
+    });
+
+    it('negative: off (the default), another day, or before the reminder time sends nothing; the employee cannot turn it on', async () => {
+      await setting('emp', 'timesheet.auto_submit', 'on').expect(403);
+      await setting('adminA', 'timesheet.auto_submit', 'maybe').expect(400);
+      await setting('adminA', 'timesheet.reminder.time', '12:00').expect(200);
+      expect(await timesheets.autoSubmit(org.A.id, new Date(`${today}T05:00:00Z`))).toBe(0); // 10:30 India time
+      await setting('adminA', 'timesheet.reminder.cutoff_day', DAYS[(k + 1) % 7]!).expect(200);
+      expect(await timesheets.autoSubmit(org.A.id, noonIst)).toBe(0);
+      await setting('adminA', 'timesheet.reminder.cutoff_day', DAYS[k]!).expect(200);
+      await setting('adminA', 'timesheet.auto_submit', 'off').expect(200);
+      expect(await timesheets.autoSubmit(org.A.id, noonIst)).toBe(0);
+      expect(await status(ids.peerEmp)).toBe('draft');
+      expect(await timesheets.autoSubmit(org.B.id, noonIst)).toBe(0);
     });
   });
 });
