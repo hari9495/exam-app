@@ -1,4 +1,5 @@
 import { namedCodes } from './time-core';
+import { punchWatch, shiftEndMinute } from './punch-watch';
 
 // Attendance and roster (Zoho comparison answers): the pure rules of the build.
 describe('answer 3301 (2): named people by employee code', () => {
@@ -8,5 +9,35 @@ describe('answer 3301 (2): named people by employee code', () => {
   it('an empty list names nobody (negative)', () => {
     expect(namedCodes('').size).toBe(0);
     expect(namedCodes(' , \n ').size).toBe(0);
+  });
+});
+
+describe('answers 3301 (1), 3320 (1) and (4): punch reminders and auto clock-out', () => {
+  const day = { shiftStart: 540, shiftEnd: 1080 }; // 09:00-18:00
+  const base = { shift: day, hasIn: false, hasOut: false, remindAfter: 15, managerAfter: 30, autoOutHours: null };
+  it('no check-in: the person at start + 15, the manager at + 45, nothing once the shift is over', () => {
+    expect(punchWatch({ ...base, nowMin: 554 })).toEqual([]);
+    expect(punchWatch({ ...base, nowMin: 555 })).toEqual(['remind_in']);
+    expect(punchWatch({ ...base, nowMin: 585 })).toEqual(['remind_in', 'manager_in']);
+    expect(punchWatch({ ...base, nowMin: 1080 })).toEqual([]);
+  });
+  it('checked in, not out: after the end, then the manager; auto clock-out replaces both once due', () => {
+    const inside = { ...base, hasIn: true };
+    expect(punchWatch({ ...inside, nowMin: 1094 })).toEqual([]);
+    expect(punchWatch({ ...inside, nowMin: 1095 })).toEqual(['remind_out']);
+    expect(punchWatch({ ...inside, nowMin: 1125 })).toEqual(['remind_out', 'manager_out']);
+    expect(punchWatch({ ...inside, nowMin: 1320, autoOutHours: 4 })).toEqual(['auto_out']);
+    expect(punchWatch({ ...inside, nowMin: 1319, autoOutHours: 4 })).toEqual(['remind_out', 'manager_out']);
+  });
+  it('a night shift ends the next morning', () => {
+    const night = { ...base, shift: { shiftStart: 1320, shiftEnd: 360 }, hasIn: true };
+    expect(shiftEndMinute(night.shift)).toBe(1800);
+    expect(punchWatch({ ...night, nowMin: 1500 })).toEqual([]);
+    expect(punchWatch({ ...night, nowMin: 1815 })).toEqual(['remind_out']);
+  });
+  it('negative: reminders off and auto clock-out off do nothing; a day with both punches does nothing', () => {
+    expect(punchWatch({ ...base, remindAfter: null, nowMin: 700 })).toEqual([]);
+    expect(punchWatch({ ...base, hasIn: true, remindAfter: null, nowMin: 1400 })).toEqual([]);
+    expect(punchWatch({ ...base, hasIn: true, hasOut: true, autoOutHours: 1, nowMin: 1400 })).toEqual([]);
   });
 });

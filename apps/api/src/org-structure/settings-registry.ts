@@ -735,6 +735,12 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'attendance.wfh_same_day': { label: 'Clock in as work from home on the day (sent for approval)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on' },
   // Extra · My attendance today, ShiftNotStarted: check-in opens this long before the shift starts (any: no limit).
   'attendance.check_in_opens_minutes': { label: 'Check-in opens before the shift starts (minutes)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['any', '15', '30', '60', '90', '120', '180'], default: 'any' },
+  // Answers 3301 (1) / 3320 (1): a reminder this long after the shift starts with no check-in, or ends with no check-out (in-app and push, once a shift).
+  'attendance.punch_reminder_minutes': { label: 'Remind people who have not checked in or out (minutes after the shift starts or ends)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', '10', '15', '30', '60'], labels: { off: 'Off', '10': '10 minutes', '15': '15 minutes', '30': '30 minutes', '60': '1 hour' }, default: 'off' },
+  // Answers 3301 (1) / 3320 (1): the manager hears this much later if the person still has not punched.
+  'attendance.punch_reminder_manager_minutes': { label: 'Then tell the manager after a further (minutes)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['15', '30', '60', '120'], default: '30' },
+  // Answer 3320 (4): no check-out this many hours after the shift ends clocks the person out at the shift end, flagged to the manager (never overtime by itself).
+  'attendance.auto_clock_out_hours': { label: 'Clock people out automatically if they have not, hours after the shift ends', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', '2', '4', '6', '8'], labels: { off: 'Off', '2': '2 hours', '4': '4 hours', '6': '6 hours', '8': '8 hours' }, default: 'off' },
   // M02 §B2 / YX-AT-07: the least rest between two shifts of one person; the roster flags anything shorter. Founder
   // decision 9 Oct 2026: 11 hours by default, company-configurable.
   'attendance.min_rest_hours': { label: 'Least rest between shifts (hours)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['0', '8', '9', '10', '11', '12'], default: '11' },

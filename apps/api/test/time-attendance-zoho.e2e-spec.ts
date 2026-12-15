@@ -12,6 +12,10 @@ import { addDays } from '../src/time/time-maths';
 import { AttendanceService } from '../src/time/attendance.service';
 import { TimesheetService } from '../src/time/timesheet.service';
 import { mondayOf } from '../src/time/time-rules';
+import { AttendanceAlertsService } from '../src/time/attendance-alerts.service';
+import { ScheduleBook } from '../src/time/schedule';
+import { factsOn } from '../src/time/time-core';
+import { instantAt } from '../src/time/time-maths';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
 import { dropLeaveTypeVersions } from './fixtures/leave-versions-cleanup';
 
@@ -23,6 +27,7 @@ describe('Time attendance (Zoho answers)', () => {
   let tenantPrisma: TenantPrismaService;
   let attendance: AttendanceService;
   let timesheets: TimesheetService;
+  let alerts: AttendanceAlertsService;
   const PASSWORD = 'Corr3ct-Horse-Battery';
   const run = randomUUID().slice(0, 8);
   const SUPER: TenantContext = { organizationId: null, isSuperAdmin: true };
@@ -55,6 +60,7 @@ describe('Time attendance (Zoho answers)', () => {
     tenantPrisma = moduleRef.get(TenantPrismaService);
     attendance = moduleRef.get(AttendanceService);
     timesheets = moduleRef.get(TimesheetService);
+    alerts = moduleRef.get(AttendanceAlertsService);
 
     planId = (await prisma.plan.create({ data: { name: `att-zoho-plan-${run}`, candidateLimit: 1, aiCreditLimit: 1, proctoringMinutesLimit: 1 } })).id;
     for (const k of ['A', 'B'] as const) {
@@ -189,6 +195,70 @@ describe('Time attendance (Zoho answers)', () => {
       expect(await timesheets.autoSubmit(org.A.id, noonIst)).toBe(0);
       expect(await status(ids.peerEmp)).toBe('draft');
       expect(await timesheets.autoSubmit(org.B.id, noonIst)).toBe(0);
+    });
+  });
+
+  // ------------------------------------------------------------------ answers 3301 (1), 3320 (1) and (4): the punch watch
+  describe('3301 (1) / 3320 (1) punch reminders and 3320 (4) auto clock-out', () => {
+    const Z = 'Asia/Kolkata';
+    let on = '';
+    let shift = { shiftStart: 0, shiftEnd: 0 };
+    const bell = (who: Who, type: string) => inA((tx) => tx.userNotification.count({ where: { recipientUserId: users[who], type } }));
+    const watched = (employeeId: string, key: string) => inA((tx) => tx.auditLog.count({ where: { action: 'time.punch_watch', entityId: employeeId, metadataJson: { contains: `"${on}:${key}"` } } }));
+
+    it('positive: no check-in 15 minutes after the start reminds the person once, then the manager 30 minutes later', async () => {
+      // The latest working day since the joiners joined (a weekend has no shift).
+      await inA(async (tx) => {
+        const book = await ScheduleBook.load(tx, org.A.id);
+        for (let n = 0; n >= -3 && !on; n--) {
+          const s = (await book.day((await factsOn(tx, org.A.id, ids.empEmp, d(n)))!, d(n))).shift;
+          if (s) [on, shift] = [d(n), s];
+        }
+      });
+      expect(on).not.toBe('');
+      await inA((tx) => tx.punch.deleteMany({ where: { employeeId: { in: [ids.empEmp, ids.mgrEmp] }, workOn: new Date(`${on}T00:00:00Z`) } }));
+      expect(await alerts.punchWatch(org.A.id, instantAt(on, Z, shift.shiftStart + 20))).toBe(0); // off by default
+      await setting('adminA', 'attendance.punch_reminder_minutes', '15').expect(200);
+      await alerts.punchWatch(org.A.id, instantAt(on, Z, shift.shiftStart + 20));
+      expect(await watched(ids.empEmp, 'remind_in')).toBe(1);
+      expect(await bell('emp', 'time.punch_reminder')).toBe(1);
+      expect(await watched(ids.empEmp, 'manager_in')).toBe(0);
+      await alerts.punchWatch(org.A.id, instantAt(on, Z, shift.shiftStart + 50));
+      expect(await watched(ids.empEmp, 'remind_in')).toBe(1); // once a shift
+      expect(await watched(ids.empEmp, 'manager_in')).toBe(1);
+      expect(await bell('mgr', 'time.punch_reminder.manager')).toBeGreaterThanOrEqual(1);
+      // Negative: the peer is paid as present by grade (3301 (2)), so never reminded.
+      expect(await watched(ids.peerEmp, 'remind_in')).toBe(0);
+    });
+
+    it('positive: checked in and not out, 2 hours after the end clocks out at the shift end and tells the manager', async () => {
+      await inA((tx) => tx.punch.create({ data: { organizationId: org.A.id, employeeId: ids.empEmp, punchedAt: instantAt(on, Z, shift.shiftStart), workOn: new Date(`${on}T00:00:00Z`), kind: 'in', accepted: true, verdict: 'no_fence' } }));
+      const end = shift.shiftEnd > shift.shiftStart ? shift.shiftEnd : shift.shiftEnd + 1440;
+      await setting('adminA', 'attendance.auto_clock_out_hours', '2').expect(200);
+      await alerts.punchWatch(org.A.id, instantAt(on, Z, end + 100));
+      expect(await watched(ids.empEmp, 'remind_out')).toBe(1);
+      expect(await watched(ids.empEmp, 'auto_out')).toBe(0);
+      await alerts.punchWatch(org.A.id, instantAt(on, Z, end + 121));
+      const out = await inA((tx) => tx.punch.findFirstOrThrow({ where: { employeeId: ids.empEmp, workOn: new Date(`${on}T00:00:00Z`), kind: 'out' } }));
+      expect(out.punchedAt.toISOString()).toBe(instantAt(on, Z, end).toISOString());
+      expect(out.note).toContain('automatically');
+      expect(await bell('mgr', 'time.punch.auto_out')).toBe(1);
+      // Never overtime by itself: no time past the shift's end, so no open overtime for the day.
+      const day = await inA((tx) => tx.attendanceDay.findFirstOrThrow({ where: { employeeId: ids.empEmp, workOn: new Date(`${on}T00:00:00Z`) } }));
+      expect(day.lastOut?.toISOString()).toBe(out.punchedAt.toISOString());
+      // A re-run adds nothing.
+      await alerts.punchWatch(org.A.id, instantAt(on, Z, end + 200));
+      expect(await inA((tx) => tx.punch.count({ where: { employeeId: ids.empEmp, workOn: new Date(`${on}T00:00:00Z`), kind: 'out' } }))).toBe(1);
+    });
+
+    it('negative: the employee cannot turn them on, a bad value is refused, another company is untouched, off sends nothing', async () => {
+      await setting('emp', 'attendance.punch_reminder_minutes', '10').expect(403);
+      await setting('adminA', 'attendance.auto_clock_out_hours', '3').expect(400);
+      expect(await alerts.punchWatch(org.B.id, instantAt(on, Z, shift.shiftStart + 50))).toBe(0);
+      await setting('adminA', 'attendance.punch_reminder_minutes', 'off').expect(200);
+      await setting('adminA', 'attendance.auto_clock_out_hours', 'off').expect(200);
+      await inA((tx) => tx.punch.deleteMany({ where: { employeeId: ids.mgrEmp, workOn: new Date(`${on}T00:00:00Z`) } }));
+      expect(await alerts.punchWatch(org.A.id, instantAt(on, Z, shift.shiftStart + 50))).toBe(0);
     });
   });
 });

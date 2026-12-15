@@ -53,6 +53,12 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
     links: ['checkin.geofence', 'checkin.devices'],
     settings: [
       { section: 'Check-in methods', key: 'attendance.check_in_opens_minutes', synonyms: ['early check-in'] },
+      // Answers 3301 (1) / 3320 (1): a reminder this long after the shift starts with no check-in, or ends with no check-out (in-app and push, once a shift).
+      { section: 'Check-in methods', key: 'attendance.punch_reminder_minutes', synonyms: ['punch reminder', 'missed punch', 'forgot to check in'] },
+      // Answers 3301 (1) / 3320 (1): the manager hears this much later if the person still has not punched.
+      { section: 'Check-in methods', key: 'attendance.punch_reminder_manager_minutes', synonyms: ['manager alert'] },
+      // Answer 3320 (4): no check-out this many hours after the shift ends clocks the person out at the shift end, flagged to the manager (never overtime by itself).
+      { section: 'Check-in methods', key: 'attendance.auto_clock_out_hours', synonyms: ['auto clock-out', 'forgot to check out'] },
       { section: 'Device binding', key: 'attendance.phone_binding', synonyms: ['device binding', 'buddy punching'] },
       { section: 'Shared kiosk', key: 'kiosk.methods' },
       { section: 'Shared kiosk', key: 'kiosk.training_opens_minutes' },

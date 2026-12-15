@@ -1043,4 +1043,10 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   "attendance.night_hours": {"label": "Late-night hours tracked for pay", "values": ["off", "21-06", "22-06", "22-05", "23-06"], "labels": {"off": "Not tracked", "21-06": "9 pm to 6 am", "22-06": "10 pm to 6 am", "22-05": "10 pm to 5 am", "23-06": "11 pm to 6 am"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
   // Answer 3301 (2).
   "attendance.assumed_present_people": { "label": "People always paid as present (employee codes)", "values": [], "text": { "maxLength": 2000 }, "default": "", "scopes": ["tenant", "legal_entity"] },
+  // Answers 3301 (1) / 3320 (1): a reminder this long after the shift starts with no check-in, or ends with no check-out (in-app and push, once a shift).
+  "attendance.punch_reminder_minutes": {"label": "Remind people who have not checked in or out (minutes after the shift starts or ends)", "values": ["off", "10", "15", "30", "60"], "labels": {"off": "Off", "10": "10 minutes", "15": "15 minutes", "30": "30 minutes", "60": "1 hour"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answers 3301 (1) / 3320 (1): the manager hears this much later if the person still has not punched.
+  "attendance.punch_reminder_manager_minutes": {"label": "Then tell the manager after a further (minutes)", "values": ["15", "30", "60", "120"], "default": "30", "scopes": ["tenant", "legal_entity", "location"]},
+  // Answer 3320 (4): no check-out this many hours after the shift ends clocks the person out at the shift end, flagged to the manager (never overtime by itself).
+  "attendance.auto_clock_out_hours": {"label": "Clock people out automatically if they have not, hours after the shift ends", "values": ["off", "2", "4", "6", "8"], "labels": {"off": "Off", "2": "2 hours", "4": "4 hours", "6": "6 hours", "8": "8 hours"}, "default": "off", "scopes": ["tenant", "legal_entity", "location"]},
 };
