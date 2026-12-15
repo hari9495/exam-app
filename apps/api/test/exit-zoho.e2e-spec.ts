@@ -351,4 +351,23 @@ describe('Exit: Zoho follow-ups (3308, 3323 (2))', () => {
     await api('sita', 'post', '/lifecycle/me/resignation/dispute').send({ reason: 'Again' }).expect(404);
     await setting('exit.resignation.hr_recorded', 'off');
   });
+
+  it('3308 (1): with exit.death.confirm on, a death waits for another HR person before it is accepted and the nominees become payees', async () => {
+    await inA((tx) => tx.employeeNomination.createMany({ data: [{ organizationId: org.A.id, employeeId: emp.arun, scheme: 'gratuity', name: 'Lakshmi', relation: 'Mother', sharePercent: '100', source: 'hr' }] }));
+    expect((await api('hr', 'get', '/lifecycle/exits').expect(200)).body.deathConfirm).toBe(false);
+    await setting('exit.death.confirm', 'on');
+    expect((await api('hr', 'get', '/lifecycle/exits').expect(200)).body.deathConfirm).toBe(true);
+    const k = (await api('hr', 'post', '/lifecycle/exits').send({ employeeId: emp.arun, exitType: 'death', lwd: addDays(today, -1), reasonText: 'Passed away in hospital.' }).expect(201)).body;
+    expect(k.status).toBe('submitted');
+    expect(await inA((tx) => tx.exitPayee.count({ where: { exitCaseId: k.id } }))).toBe(0);
+    // Negative: the recorder has no task to confirm it; the manager neither.
+    const wf = (await inA((tx) => tx.exitCase.findFirstOrThrow({ where: { id: k.id } }))).wfRequestId!;
+    expect(await inA((tx) => tx.wfTask.count({ where: { requestId: wf, status: 'open', assigneeUserId: { in: [users.hr, users.mgr] } } }))).toBe(0);
+    expect(await inA((tx) => tx.wfTask.count({ where: { requestId: wf, status: 'open', assigneeUserId: users.hr2 } }))).toBe(1);
+    await decide('hr2');
+    const after = await inA((tx) => tx.exitCase.findFirstOrThrow({ where: { id: k.id } }));
+    expect(after.status).toBe('accepted');
+    expect(await inA((tx) => tx.exitPayee.findMany({ where: { exitCaseId: k.id }, select: { name: true } }))).toEqual([{ name: 'Lakshmi' }]);
+    await setting('exit.death.confirm', 'off');
+  });
 });

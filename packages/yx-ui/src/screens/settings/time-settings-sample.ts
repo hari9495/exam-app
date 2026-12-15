@@ -906,6 +906,8 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     "default": "30d",
     "dated": true
   },
+  // Answer 3308 (1): a second HR person confirms a death in service.
+  "exit.death.confirm": { "label": "Another HR person confirms a death in service", "values": ["on", "off"], "default": "off", "scopes": ["tenant"] },
   // Answer 3308 (6): HR records a resignation received by email or on paper.
   "exit.resignation.hr_recorded": { "label": "HR can record a resignation received by email or on paper", "values": ["on", "off"], "default": "off", "scopes": ["tenant"] },
   // Answer 3308 (4): the clearance list.

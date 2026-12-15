@@ -136,7 +136,7 @@ export interface ExitCasesScreenProps {
   onOpen: (id: string) => void;
 }
 
-export function StartExitDialog({ people, permissions, today, onClose, onStart }: { people: Choice[]; permissions: Choice[]; today: string; onClose: () => void; onStart: ExitCasesScreenProps['onStart'] }) {
+export function StartExitDialog({ people, permissions, today, onClose, onStart, deathConfirm }: { people: Choice[]; permissions: Choice[]; today: string; onClose: () => void; onStart: ExitCasesScreenProps['onStart']; /** Answer 3308 (1): another HR person confirms a death. */ deathConfirm?: boolean }) {
   const [who, setWho] = useState<string | null>(null);
   const [type, setType] = useState<Exclude<ExitType, 'resignation' | 'vrs'> | null>(null);
   const [basis, setBasis] = useState('');
@@ -153,7 +153,7 @@ export function StartExitDialog({ people, permissions, today, onClose, onStart }
       onOpenChange={(o) => !o && onClose()}
       size="md"
       title="Start an exit"
-      consequence={type === 'termination' || type === 'probation_termination' ? 'Another HR person approves this before it starts. It is refused while the person is on maternity leave.' : 'The exit starts at once: the offboarding checklist and clearance open.'}
+      consequence={type === 'termination' || type === 'probation_termination' ? 'Another HR person approves this before it starts. It is refused while the person is on maternity leave.' : type === 'death' && deathConfirm ? 'Another HR person confirms the death before the login closes and the nominees become payees.' : 'The exit starts at once: the offboarding checklist and clearance open.'}
       confirmLabel="Start exit"
       onConfirm={async () => {
         setTried(true);

@@ -484,6 +484,7 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Notice and resignation', key: 'exit.notice.confirmed', synonyms: ['notice period', 'resignation'] },
       { section: 'Notice and resignation', key: 'exit.reasons', synonyms: ['exit reason', 'resignation reason', 'attrition'], list: { columns: ['Reason', 'Voluntary or involuntary'], addLabel: 'Add reason', helper: 'People pick one when they resign, in this order. Voluntary or involuntary splits attrition. Removing a reason retires it; earlier exits keep theirs.' } },
       { section: 'Notice and resignation', key: 'exit.clearance.items', synonyms: ['clearance', 'no dues', 'exit checklist'], list: { columns: ['Item', 'Owner team', 'Due (days after the last working day)'], addLabel: 'Add item', helper: 'Each exit gets these items. Owner team is Manager, IT, Admin, Finance or HR. 0 is due on the last working day, -2 two days before it. Overdue items remind their owner, then weekly.' } },
+      { section: 'Notice and resignation', key: 'exit.death.confirm', synonyms: ['death in service', 'four eyes', 'second HR'] },
       { section: 'Notice and resignation', key: 'exit.resignation.hr_recorded', synonyms: ['resignation by email', 'resignation letter', 'paper resignation'] },
       { section: 'Notice and resignation', key: 'exit.notices', synonyms: ['clearance complete', 'alumni sign-in', 'login closes'] },
       { section: 'Notice and resignation', key: 'exit.lwd.non_working', synonyms: ['last working day', 'holiday', 'weekend'] },

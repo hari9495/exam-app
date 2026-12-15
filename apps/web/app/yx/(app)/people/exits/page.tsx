@@ -19,7 +19,7 @@ export default function YxExitsPage() {
   const { toast } = useToast();
   const perms = useYxPermissions();
   const canStart = perms.has('lifecycle.exit.manage');
-  const data = useLife<{ today: string; rows: ExitRow[]; record?: { reasons: string[] } | null }>(withParams('/lifecycle/exits?status=all', sp.entity));
+  const data = useLife<{ today: string; rows: ExitRow[]; record?: { reasons: string[] } | null; deathConfirm?: boolean }>(withParams('/lifecycle/exits?status=all', sp.entity));
   const record = data.data?.record ?? null;
   // Answer 3308 (6): the letter is uploaded as the person's document first, so the employee's person id is needed.
   const staff = usePeople<{ id: string; personId: string }[]>(record ? '/employees' : null);
@@ -46,6 +46,7 @@ export default function YxExitsPage() {
             people={places.managers}
             permissions={(ir.data?.requests ?? []).filter((r) => r.kind !== 'layoff' && r.status !== 'refused').map((r) => ({ value: r.id, label: `${r.kind} applied ${r.appliedOn} (${r.status})` }))}
             today={today}
+            deathConfirm={data.data?.deathConfirm ?? false}
             onClose={() => setStarting(false)}
             onStart={async (x) => {
               const k = await write<{ id: string }>('POST', '/lifecycle/exits', x);

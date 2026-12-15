@@ -492,7 +492,10 @@ export class ExitsService implements OnModuleInit {
       if (!emp?.personId || v.actingForOther || !(await reachesPerson(tx, c, v, 'lifecycle.exit.manage', emp.personId, own))) throw new NotFoundException('No open employment for that employee.');
       if (own.employeeId === emp.id) throw new ForbiddenException('Someone else records your own exit.');
       const k = await this.openCompanyCase(tx, c, emp, dto);
-      if (NEEDS_APPROVAL.includes(dto.exitType)) notices = await this.submitCompany(tx, c, k, emp, [c.userId]);
+      // Answer 3308 (1), setting exit.death.confirm (off): another HR person confirms a death before the login closes
+      // and the nominees become payees (both happen on acceptance).
+      const confirmDeath = dto.exitType === 'death' && (await settingFor(tx, c, 'exit.death.confirm', { legalEntityId: '' })) === 'on';
+      if (NEEDS_APPROVAL.includes(dto.exitType) || confirmDeath) notices = await this.submitCompany(tx, c, k, emp, [c.userId]);
       else await this.acceptIn(tx, c, k.id);
       return k.id;
     });
@@ -1040,7 +1043,8 @@ export class ExitsService implements OnModuleInit {
       // Answer 3308 (6): HR may record a resignation received by email or on paper, from the company's reasons.
       const canRecord = wideManage || (!v.actingForOther && v.grants.has('lifecycle.exit.manage'));
       const record = canRecord && (await settingFor(tx, c, 'exit.resignation.hr_recorded', { legalEntityId: '' })) === 'on' ? { reasons: (await this.reasons(tx, c)).map((r) => r.label) } : null;
-      return { today: todayIst(), rows: out, record };
+      const deathConfirm = (await settingFor(tx, c, 'exit.death.confirm', { legalEntityId: '' })) === 'on';
+      return { today: todayIst(), rows: out, record, deathConfirm };
     });
   }
 
