@@ -8,6 +8,7 @@ import { Card, DescriptionList } from '../../components/shell';
 import { EmptyState, InlineAlert, Meter, NoAccessState } from '../../components/feedback';
 import { FieldRow, FormField, useTooEarly } from '../../components/field';
 import { CurrencyField, TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextIsEmpty, richTextLength } from '../../components/editor';
 import { Checkbox, RadioGroup } from '../../components/choice';
 import { Select } from '../../components/select';
 import { Segment } from '../../components/segment';
@@ -445,7 +446,7 @@ function ClientTickets({ items, defaultOpen, defaultOpenId, parts }: { items: (C
   const [viewing, setViewing] = useState<ClientTicketView | null>(defaultOpenId && !parts ? SAMPLE_TICKET : null);
   const [reply, setReply] = useState('');
   const { toast } = useToast();
-  const early = useTooEarly([!cat && { fieldId: 'ct-cat', message: 'Choose a category.' }, subject.trim().length < 3 && { fieldId: 'ct-subject', message: 'Add a short subject.' }].filter(Boolean) as { fieldId: string; message: string }[]);
+  const early = useTooEarly([!cat && { fieldId: 'ct-cat', message: 'Choose a category.' }, subject.trim().length < 3 && { fieldId: 'ct-subject', message: 'Add a short subject.' }, richTextLength(details) > 4000 && { fieldId: 'ct-details', message: 'Keep the details to 4,000 characters.' }].filter(Boolean) as { fieldId: string; message: string }[]);
   const replyEarly = useTooEarly(!reply.trim() ? [{ fieldId: 'ct-reply', message: 'Write your reply first.' }] : []);
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
@@ -462,7 +463,7 @@ function ClientTickets({ items, defaultOpen, defaultOpenId, parts }: { items: (C
     if (early.stop()) return;
     if (!parts) return setOpen(false);
     void run('raise', async () => {
-      const made = await parts.onRaise({ category: cat!, subject: subject.trim(), ...(details.trim() ? { details: details.trim() } : {}) });
+      const made = await parts.onRaise({ category: cat!, subject: subject.trim(), ...(richTextIsEmpty(details) ? {} : { details }) }); // answer 3328: the editor's HTML; the server cleans it
       setOpen(false);
       setCat(null);
       setSubject('');
@@ -529,8 +530,8 @@ function ClientTickets({ items, defaultOpen, defaultOpenId, parts }: { items: (C
         <FormField id="ct-subject" label="Subject" required error={early.errorOf('ct-subject')}>
           <TextField value={subject} onChange={setSubject} maxLength={200} />
         </FormField>
-        <FormField label="Details" optional>
-          <TextArea rows={4} value={details} onChange={setDetails} maxLength={4000} />
+        <FormField id="ct-details" label="Details" optional error={early.errorOf('ct-details')}>
+          <RichTextEditor value={details} onChange={setDetails} mergeFields={[]} />
         </FormField>
       </Dialog>
       <Drawer

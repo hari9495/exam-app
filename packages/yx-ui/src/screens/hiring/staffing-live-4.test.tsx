@@ -1,7 +1,15 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
+
+// Answer 3328: the client's Details box is the rich text editor (jsdom cannot type into it); set its content directly.
+const setRich = async (el: HTMLElement, html: string) => {
+  await waitFor(() => expect((el as unknown as { editor?: unknown }).editor).toBeTruthy());
+  await act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(html, { emitUpdate: true });
+  });
+};
 import { InvoiceRecordScreen, PlacementFee, VendorInvoices, type InvoiceDetail, type LivePlacementFee } from './hiring-staffing';
 import { ClientPortalScreen, type LiveClientPortal } from '../portals/t9-business';
 import { ExportSheet } from './staffing-sheets';
@@ -176,8 +184,13 @@ describe('491: client portal tickets', () => {
     await ue.click(within(dialog).getByRole('combobox'));
     await ue.click(await screen.findByRole('option', { name: 'Billing' }));
     await ue.type(within(dialog).getByRole('textbox', { name: /Subject/ }), 'GST number wrong');
+    await setRich(within(dialog).getByRole('textbox', { name: /Details/ }), `<p>${'x'.repeat(4001)}</p>`);
     await ue.click(within(dialog).getByRole('button', { name: 'Raise ticket' }));
-    expect(k.onRaise).toHaveBeenCalledWith({ category: 'Billing', subject: 'GST number wrong' });
+    expect(k.onRaise).not.toHaveBeenCalled(); // over the limit (the words are counted)
+    expect(within(dialog).getByText('Keep the details to 4,000 characters.')).toBeInTheDocument();
+    await setRich(within(dialog).getByRole('textbox', { name: /Details/ }), '<p>The GSTIN on <strong>INV-12</strong> is wrong.</p>');
+    await ue.click(within(dialog).getByRole('button', { name: 'Raise ticket' }));
+    expect(k.onRaise).toHaveBeenCalledWith({ category: 'Billing', subject: 'GST number wrong', details: '<p>The GSTIN on <strong>INV-12</strong> is wrong.</p>' });
     expect((await screen.findAllByText('Ticket CS-8 raised')).length).toBeGreaterThan(0);
   });
   it('opens a ticket with its replies; an empty reply is stopped; a reply is sent', async () => {
