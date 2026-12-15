@@ -876,6 +876,10 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Answer 3301 (3): at the cut-off (the due day, at the reminder time) a week still in draft with hours is sent for approval.
   // Answer 3300 (6): hours on a holiday or a full day of leave: the approver is told (warn), the week is refused (block) or nothing is said (allow).
   'timesheet.off_day_hours': { label: 'Timesheet: hours on a holiday or a full day of leave', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['warn', 'block', 'allow'], default: 'warn', labels: { warn: 'Allow, and tell the approver', block: 'Refuse the week', allow: 'Allow' } },
+  // Answer 3300 (5): a week's hours under the minimum or over the maximum: off (default), told to the approver, or refused; per location.
+  'timesheet.week_hours.check': { label: 'Timesheet: a week under the minimum or over the maximum hours', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['off', 'warn', 'block'], default: 'off', labels: { off: 'Not checked', warn: 'Allow, and tell the approver', block: 'Refuse the week' } },
+  'timesheet.week_hours.min': { label: 'Timesheet: minimum hours a week (a fifth less for each weekday on holiday or leave)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['none', '20', '25', '30', '35', '37.5', '40', '45'], default: 'none', labels: { none: 'No minimum' } },
+  'timesheet.week_hours.max': { label: 'Timesheet: maximum hours a week', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['none', '40', '45', '48', '50', '55', '60', '70'], default: 'none', labels: { none: 'No maximum' } },
   'timesheet.auto_submit': { label: 'Timesheet: send a draft week with hours automatically at the cut-off', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
   'timesheet.tool_suggestions': { label: 'People may connect calendars and work tools for timesheet suggestions', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
   // Founder decision 9 Oct 2026: where the Factories Act / OSH Code covers the place (a factory), approved overtime of the

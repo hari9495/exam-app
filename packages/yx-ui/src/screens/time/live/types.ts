@@ -830,6 +830,8 @@ export interface MyTimesheet {
   noteRule?: { required: boolean; minWords: number };
   /** Answer 3300 (6): hours on a holiday or a full day of leave: told to the approver, refused, or allowed (absent: allowed). */
   offDayHours?: 'warn' | 'block' | 'allow';
+  /** Answer 3300 (5): the week's hour limits for me (the minimum already lowered for holidays and leave; absent: not checked). */
+  weekHours?: { check: 'off' | 'warn' | 'block'; min: number | null; max: number | null };
 }
 export interface TimesheetLineInput {
   projectId: string;

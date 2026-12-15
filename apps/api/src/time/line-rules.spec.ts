@@ -1,4 +1,4 @@
-import { allocationMinutes, bulkOk, commentsText, dayCommentProblems, lineApproved, reduceMinutes, sevenComments, weekOutcome, wordCount } from './line-rules';
+import { allocationMinutes, bulkOk, commentsText, dayCommentProblems, lineApproved, reduceMinutes, sevenComments, weekHoursProblem, weekOutcome, wordCount } from './line-rules';
 
 describe('line-by-line approval rules (PRJ-02, answers 1406, 1407, 1442)', () => {
   it('approved minutes follow the decision', () => {
@@ -56,5 +56,17 @@ describe('the timesheet comment per day (answer 1787)', () => {
     expect(sevenComments([' a ', null])).toEqual(['a', '', '', '', '', '', '']);
     expect(commentsText(['Fixed the build', '', 'Client call'])).toBe('Mon: Fixed the build\nWed: Client call');
     expect(commentsText([])).toBe('');
+  });
+});
+
+describe('a week under the minimum or over the maximum (answer 3300 (5))', () => {
+  it('names the limit crossed; off, or inside the limits, says nothing', () => {
+    const lim = { check: 'warn', min: 32, max: 48 };
+    expect(weekHoursProblem(30 * 60, lim)).toBe('The week has 30 h, under the 32 h minimum');
+    expect(weekHoursProblem(49.5 * 60, lim)).toBe('The week has 49.5 h, over the 48 h maximum');
+    expect(weekHoursProblem(32 * 60, lim)).toBeNull();
+    expect(weekHoursProblem(48 * 60, lim)).toBeNull();
+    expect(weekHoursProblem(1, { check: 'off', min: 40, max: null })).toBeNull();
+    expect(weekHoursProblem(100 * 60, { check: 'block', min: null, max: null })).toBeNull();
   });
 });

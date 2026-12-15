@@ -284,4 +284,35 @@ describe('Timesheet comment per day (1787)', () => {
     expect(logged.metadataJson).toMatch(/Founders day/);
     await api('admin', 'put', '/org/settings').send({ key: 'timesheet.off_day_hours', scopeType: 'tenant', value: 'warn' }).expect(want(200));
   });
+
+  // Answer 3300 (5): the week's minimum and maximum hours, off by default; warn tells the approver, block refuses; the
+  // minimum loses a fifth for each weekday on holiday (Founders day above).
+  it('3300 (5): weekly minimum and maximum hours: off by default, warn, block, lowered for a holiday', async () => {
+    const wk = addDays(week, -7);
+    const set = (key: string, value: string) => api('admin', 'put', '/org/settings').send({ key, scopeType: 'tenant', value }).expect(want(200));
+    expect((await api('peer', 'get', `/time/me/timesheet?week=${wk}`).expect(want(200))).body.weekHours).toEqual({ check: 'off', min: null, max: null });
+    await api('peer', 'put', '/org/settings').send({ key: 'timesheet.week_hours.check', scopeType: 'tenant', value: 'block' }).expect(403);
+    await api('admin', 'put', '/org/settings').send({ key: 'timesheet.week_hours.min', scopeType: 'tenant', value: '33' }).expect(400);
+    await set('timesheet.week_hours.check', 'block');
+    await set('timesheet.week_hours.min', '40');
+    // Monday is Founders day: 40 h less a fifth = 32 h.
+    expect((await api('peer', 'get', `/time/me/timesheet?week=${wk}`).expect(want(200))).body.weekHours).toEqual({ check: 'block', min: 32, max: null });
+    const sid = (await inA((tx) => tx.timesheet.findFirstOrThrow({ where: { employeeId: ids.peerEmp, weekStart: day(wk) } }))).id;
+    await api('peer', 'post', `/time/me/timesheet/${sid}/withdraw`).expect(want(200));
+    await set('timesheet.off_day_hours', 'allow');
+    const week31 = [{ projectId: ids.int, activity: null, billable: false, minutes: [0, 480, 480, 480, 420, 0, 0] }];
+    await api('peer', 'put', '/time/me/timesheet').send({ week: wk, lines: week31 }).expect(want(200));
+    const no = (await api('peer', 'post', '/time/me/timesheet/submit').send({ week: wk }).expect(400)).body;
+    expect(no).toMatchObject({ code: 'WEEK_HOURS' });
+    expect(no.message).toMatch(/^The week has 31 h, under the 32 h minimum/);
+    // Over a maximum is refused too; at the limits it goes.
+    await set('timesheet.week_hours.max', '40');
+    await api('peer', 'put', '/time/me/timesheet').send({ week: wk, lines: [{ ...week31[0], minutes: [0, 600, 600, 600, 660, 0, 0] }] }).expect(want(200));
+    expect((await api('peer', 'post', '/time/me/timesheet/submit').send({ week: wk }).expect(400)).body.message).toMatch(/^The week has 41 h, over the 40 h maximum/);
+    // Warn: the same week goes, and the person is told.
+    await set('timesheet.week_hours.check', 'warn');
+    expect((await api('peer', 'post', '/time/me/timesheet/submit').send({ week: wk }).expect(want(200))).body.warnings).toEqual(['The week has 41 h, over the 40 h maximum']);
+    await set('timesheet.week_hours.check', 'off');
+    await set('timesheet.off_day_hours', 'warn');
+  });
 });

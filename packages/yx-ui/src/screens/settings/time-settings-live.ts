@@ -110,6 +110,10 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Attendance', key: 'attendance.rollcall_hours', synonyms: ['roll-call', 'fire', 'evacuation', 'on site'] },
       // Answer 3300 (6): hours booked on a holiday or a full day of leave (per location).
       { section: 'Timesheets', key: 'timesheet.off_day_hours', synonyms: ['holiday hours', 'leave day hours', 'timesheet on leave'] },
+      // Answer 3300 (5): the week's minimum and maximum hours, off by default (per location).
+      { section: 'Timesheets', key: 'timesheet.week_hours.check', synonyms: ['minimum hours', 'maximum hours', 'weekly hours'] },
+      { section: 'Timesheets', key: 'timesheet.week_hours.min', synonyms: ['minimum hours'] },
+      { section: 'Timesheets', key: 'timesheet.week_hours.max', synonyms: ['maximum hours'] },
     ],
   },
   '3.4': { links: [], settings: [{ section: 'Location defaults', key: 'roster.min_weekly_offs', synonyms: ['weekly holiday', 'day off'] }] },

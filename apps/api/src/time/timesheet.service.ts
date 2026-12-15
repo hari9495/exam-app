@@ -11,8 +11,8 @@ import { TimesheetLineDto } from './dto';
 import { ScheduleBook, lockedDates } from './schedule';
 import { TimeSetupService } from './setup.service';
 import { LineApprovalsService } from './line-approvals.service';
-import { DAY_NAMES, dayCommentProblems, lineApproved, sevenComments } from './line-rules';
-import { asDate, dateOf, factsOn, holidaysFor, hrApprovers, leaveDays, myEmployeeId, settingOn } from './time-core';
+import { DAY_NAMES, dayCommentProblems, lineApproved, sevenComments, weekHoursProblem } from './line-rules';
+import { asDate, dateOf, factsOn, holidaysFor, hrApprovers, leaveDays, myEmployeeId, settingOn, type Facts } from './time-core';
 import { addDays } from './time-maths';
 import { settingFor } from '../people/probation';
 import { mondayOf } from './time-rules';
@@ -97,6 +97,8 @@ export class TimesheetService implements OnModuleInit {
         noteRule: await TimesheetService.noteRule(tx, c),
         // Answer 3300 (6): what happens to hours on a holiday or a full day of leave (the API checks again on submit).
         offDayHours: await settingOn(tx, c, 'timesheet.off_day_hours', f, week),
+        // Answer 3300 (5): the week's limits as they apply to me this week (the minimum lowered for holidays and leave).
+        weekHours: await TimesheetService.weekLimits(tx, c, f, week, hol, leave),
         activity: sheet ? await this.activity(tx, org, sheet.id, lines) : [],
         // Tier 3 item 94: the files on this week.
         files: sheet ? ((await TimesheetFilesService.listIn(tx, org, [sheet.id])).get(sheet.id) ?? []) : [],
@@ -392,6 +394,16 @@ export class TimesheetService implements OnModuleInit {
     return prep.out.length;
   }
 
+  /** Answer 3300 (5): the week's hour limits for the person; the minimum loses a fifth for each weekday on holiday or a full day of leave. */
+  private static async weekLimits(tx: Tx, c: CompanyContext, f: Facts, week: string, hol: Map<string, unknown>, away: Map<string, string>) {
+    const check = (await settingOn(tx, c, 'timesheet.week_hours.check', f, week)) as 'off' | 'warn' | 'block';
+    if (check === 'off') return { check, min: null, max: null };
+    const num = (v: string) => (v === 'none' ? null : Number(v));
+    const offWeekdays = Array.from({ length: 5 }, (_, k) => addDays(week, k)).filter((on) => hol.has(on) || away.get(on) === 'full').length;
+    const min = num(await settingOn(tx, c, 'timesheet.week_hours.min', f, week));
+    return { check, min: min === null ? null : Math.round(((min * (5 - offWeekdays)) / 5) * 100) / 100, max: num(await settingOn(tx, c, 'timesheet.week_hours.max', f, week)) };
+  }
+
   /** Saves the week as a draft (a rejected week becomes a draft again). Hours on locked days never change. */
   async save(ctx: TenantContext, user: ScopeUser, weekIn: string, lines: TimesheetLineDto[]) {
     if (user.impersonatorUserId || user.actingSuperAdmin) throw new ForbiddenException('Not available while acting for someone else.');
@@ -518,9 +530,9 @@ export class TimesheetService implements OnModuleInit {
       // Answer 3300 (6): hours on a holiday or a full day of leave: refused, told to the approver, or allowed.
       const offRule = await settingOn(tx, c, 'timesheet.off_day_hours', f, week);
       const warnings: string[] = [];
+      const hol = (await holidaysFor(tx, org, f.locationId, week, addDays(week, 6), me)).map;
+      const away = await leaveDays(tx, org, me, week, addDays(week, 6));
       if (offRule !== 'allow') {
-        const hol = (await holidaysFor(tx, org, f.locationId, week, addDays(week, 6), me)).map;
-        const away = await leaveDays(tx, org, me, week, addDays(week, 6));
         const off = Array.from({ length: 7 }, (_, k) => {
           const on = addDays(week, k);
           const why = hol.get(on)?.name ?? (away.get(on) === 'full' ? 'on leave' : null);
@@ -530,6 +542,11 @@ export class TimesheetService implements OnModuleInit {
         if (off.length && offRule === 'block') throw new BadRequestException({ statusCode: 400, code: 'OFF_DAY_HOURS', message: `Your company does not take hours on a holiday or a day of leave: ${off.join('; ')}. Move them to a working day or cancel the leave.` });
         if (off.length) warnings.push(`Hours on a holiday or a day of leave: ${off.join('; ')}`);
       }
+      // Answer 3300 (5): the week's minimum and maximum hours (off by default).
+      const lim = await TimesheetService.weekLimits(tx, c, f, week, hol, away);
+      const outside = weekHoursProblem(sheet.totalMinutes, lim);
+      if (outside && lim.check === 'block') throw new BadRequestException({ statusCode: 400, code: 'WEEK_HOURS', message: `${outside}. Your company does not take a week like this: change the hours before sending.` });
+      if (outside) warnings.push(outside);
       // The person never approves their own hours, even as a project's manager.
       const pms = [...new Set(projects.map((p) => p.managerUserId).filter((x): x is string => Boolean(x) && x !== c.userId))];
       const byProject = projects.map((p) => `${p.code}: ${hours(lines.filter((l) => l.projectId === p.id).reduce((s, l) => s + l.minutes.reduce((a, b) => a + b, 0), 0))}`).join(', ');
