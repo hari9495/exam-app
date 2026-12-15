@@ -97,15 +97,17 @@ describe('Time attendance (Zoho answers)', () => {
         ids[`perm${k}`] = (await tx.employmentType.create({ data: { ...o, name: 'Permanent', code: 'PERM', category: 'permanent' } })).id;
       });
     }
-    const hire = async (admin: 'adminA' | 'adminB', who: Who, manager: string | null, k: 'A' | 'B' = 'A') =>
+    // The peer is hired in a grade of its own (3301 (2) assumes that grade present); assignments are never updated directly.
+    ids.gradeA = (await inA((tx) => tx.grade.create({ data: { organizationId: org.A.id, name: 'G7', code: 'G7', rank: 7 } }))).id;
+    const hire = async (admin: 'adminA' | 'adminB', who: Who, manager: string | null, k: 'A' | 'B' = 'A', gradeId?: string) =>
       (
         await api(admin, 'post', '/people/employees')
-          .send({ legalEntityId: ids[`entity${k}`], status: 'confirmed', reason: 'Joined', givenName: who, familyName: run, joinedOn: d(-3), userId: users[who], workEmail: `${who}@attz-${run}.test`, assignment: { locationId: ids[`loc${k}`], departmentId: ids[`dept${k}`], designationId: ids[`desig${k}`], employmentTypeId: ids[`perm${k}`], managerEmployeeId: manager } })
+          .send({ legalEntityId: ids[`entity${k}`], status: 'confirmed', reason: 'Joined', givenName: who, familyName: run, joinedOn: d(-3), userId: users[who], workEmail: `${who}@attz-${run}.test`, assignment: { locationId: ids[`loc${k}`], departmentId: ids[`dept${k}`], designationId: ids[`desig${k}`], employmentTypeId: ids[`perm${k}`], managerEmployeeId: manager, ...(gradeId ? { gradeId } : {}) } })
           .expect(201)
       ).body.id as string;
     ids.mgrEmp = await hire('adminA', 'mgr', null);
     ids.empEmp = await hire('adminA', 'emp', ids.mgrEmp);
-    ids.peerEmp = await hire('adminA', 'peer', ids.mgrEmp);
+    ids.peerEmp = await hire('adminA', 'peer', ids.mgrEmp, 'A', ids.gradeA);
     ids.hrEmp = await hire('adminA', 'hrAdmin', null);
     ids.empBEmp = await hire('adminB', 'empB', null, 'B');
   }, 300_000);
@@ -138,8 +140,6 @@ describe('Time attendance (Zoho answers)', () => {
       expect(await modeToday(ids.empEmp)).toBe('assumed_present');
       expect(await modeToday(ids.peerEmp)).toBe('punch');
       // A grade of its own: the peer's grade is assumed present from the start of the month.
-      ids.gradeA = (await inA((tx) => tx.grade.create({ data: { organizationId: org.A.id, name: 'G7', code: 'G7', rank: 7 } }))).id;
-      await inA((tx) => tx.employeeAssignment.updateMany({ where: { employeeId: ids.peerEmp }, data: { gradeId: ids.gradeA } }));
       await api('adminA', 'put', '/org/settings').send({ key: 'attendance.mode', value: 'assumed_present', scopeType: 'grade', scopeId: ids.gradeA, validFrom: `${today.slice(0, 7)}-01` }).expect(200);
       await attendance.evaluateCompany(org.A.id);
       expect(await modeToday(ids.peerEmp)).toBe('assumed_present');
@@ -150,7 +150,8 @@ describe('Time attendance (Zoho answers)', () => {
       await setting('emp', 'attendance.assumed_present_people', 'X').expect(403);
       await setting('adminA', 'attendance.assumed_present_people', 'x'.repeat(2001)).expect(400);
       expect(await tenantPrisma.forTenant({ organizationId: org.B.id, isSuperAdmin: false }, (tx) => tx.setting.count({ where: { key: 'attendance.assumed_present_people' } }))).toBe(0);
-      await setting('adminA', 'attendance.assumed_present_people', '').expect(200);
+      const row = await inA((tx) => tx.setting.findFirstOrThrow({ where: { key: 'attendance.assumed_present_people' } }));
+      await api('adminA', 'delete', `/org/settings/${row.id}`).expect(204);
       await attendance.evaluateCompany(org.A.id);
       expect(await modeToday(ids.empEmp)).toBe('punch');
     });
@@ -217,7 +218,6 @@ describe('Time attendance (Zoho answers)', () => {
         }
       });
       expect(on).not.toBe('');
-      await inA((tx) => tx.punch.deleteMany({ where: { employeeId: { in: [ids.empEmp, ids.mgrEmp] }, workOn: new Date(`${on}T00:00:00Z`) } }));
       expect(await alerts.punchWatch(org.A.id, instantAt(on, Z, shift.shiftStart + 20))).toBe(0); // off by default
       await setting('adminA', 'attendance.punch_reminder_minutes', '15').expect(200);
       await alerts.punchWatch(org.A.id, instantAt(on, Z, shift.shiftStart + 20));
@@ -258,7 +258,6 @@ describe('Time attendance (Zoho answers)', () => {
       expect(await alerts.punchWatch(org.B.id, instantAt(on, Z, shift.shiftStart + 50))).toBe(0);
       await setting('adminA', 'attendance.punch_reminder_minutes', 'off').expect(200);
       await setting('adminA', 'attendance.auto_clock_out_hours', 'off').expect(200);
-      await inA((tx) => tx.punch.deleteMany({ where: { employeeId: ids.mgrEmp, workOn: new Date(`${on}T00:00:00Z`) } }));
       expect(await alerts.punchWatch(org.A.id, instantAt(on, Z, shift.shiftStart + 50))).toBe(0);
     });
   });
@@ -330,7 +329,7 @@ describe('Time attendance (Zoho answers)', () => {
     it('giveaway: dropping needs the notice, the manager decides; withdraw and the usual shift to a colleague are refused', async () => {
       const x2 = workingDays[1]!;
       await setting('adminA', 'roster.giveaway_notice_hours', '72').expect(200);
-      const tooSoon = workingDays.find((x) => x <= d(2));
+      const tooSoon = workingDays.slice(1).find((x) => x <= d(2)); // workingDays[0] was given away above
       if (tooSoon) expect((await api('emp', 'post', '/time/me/giveaways').send({ on: tooSoon, reason: 'Exam' }).expect(400)).body.message).toContain('72 hours');
       await setting('adminA', 'roster.giveaway_notice_hours', '24').expect(200);
       await api('emp', 'post', '/time/me/giveaways').send({ on: x2, colleagueEmployeeId: ids.peerEmp, reason: 'Exam' }).expect(400); // the location's usual shift has no id
@@ -363,7 +362,7 @@ describe('Time attendance (Zoho answers)', () => {
       await put(ids.peerEmp, d(-3), 'present');
       await put(ids.peerEmp, d(-2), 'absent');
       await put(ids.peerEmp, d(-1), 'absent');
-      await inA((tx) => tx.attendanceRequest.create({ data: { organizationId: org.A.id, employeeId: ids.peerEmp, workOn: new Date(`${d(-2)}T00:00:00Z`), kind: 'regularise', reason: 'Was at the client site all day', status: 'pending' } }));
+      await inA((tx) => tx.attendanceRequest.create({ data: { organizationId: org.A.id, employeeId: ids.peerEmp, workOn: new Date(`${d(-2)}T00:00:00Z`), kind: 'missed_in', reason: 'Was at the client site all day', status: 'pending' } }));
       await put(ids.mgrEmp, d(-2), 'absent');
       await put(ids.mgrEmp, d(-1), 'leave');
     });

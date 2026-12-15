@@ -392,7 +392,7 @@ export class AttendanceOpsService {
       const runs = people.length ? await AttendanceAlertsService.absenceRuns(tx, c, people.map((p) => p.id), today) : [];
       const by = new Map(people.map((p) => [p.id, p]));
       const rows = runs.map((r) => ({ id: r.employeeId, name: r.name, code: r.code, dept: by.get(r.employeeId)?.dept ?? '', location: by.get(r.employeeId)?.location ?? '', from: r.from, to: r.to, days: r.days, lastPresentOn: r.lastPresentOn }));
-      const on = !!(await tx.setting.count({ where: { organizationId: c.organizationId, key: 'attendance.absence_alert_days', NOT: { value: 'off' } } }));
+      const on = (await tx.setting.findMany({ where: { organizationId: c.organizationId, key: 'attendance.absence_alert_days' }, select: { value: true } })).some((x) => x.value !== 'off');
       return { today, scope: this.scope(v), alertsOn: on, canStart: has(v, 'lifecycle.exit.manage') && !v.actingForOther, rows: rows.sort((a, b) => b.days - a.days || a.name.localeCompare(b.name)) };
     });
   }
