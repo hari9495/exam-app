@@ -543,15 +543,16 @@ export class PayStructuresService {
     return this.run(ctx, user, async (tx, c, v) => {
       const org = c.organizationId;
       await payScope(tx, await entitiesFor(tx, c, v, 'payroll.document.issue'));
-      const pkgs = await tx.compensationPackage.findMany({ where: { organizationId: org, letterDocumentId: null }, select: { changeId: true, employeeId: true, annualCtc: true }, take: 2000 });
+      const pkgs = await tx.compensationPackage.findMany({ where: { organizationId: org, letterDocumentId: null }, select: { changeId: true, employeeId: true, employmentId: true, annualCtc: true }, take: 2000 });
       const changes = await tx.employeeChange.findMany({ where: { organizationId: org, id: { in: pkgs.map((p) => p.changeId) }, status: { in: ['scheduled', 'effective'] } }, select: { id: true, effectiveDate: true } });
-      const emps = await tx.employee.findMany({ where: { organizationId: org, id: { in: pkgs.map((p) => p.employeeId) } }, select: { id: true, userId: true, givenName: true, familyName: true, preferredName: true, employeeCode: true } });
+      const emps = await tx.employee.findMany({ where: { organizationId: org, id: { in: pkgs.map((p) => p.employeeId) } }, select: { id: true, userId: true, givenName: true, familyName: true, preferredName: true } });
+      const codes = new Map((await tx.employment.findMany({ where: { organizationId: org, id: { in: pkgs.map((p) => p.employmentId) } }, select: { id: true, employeeCode: true } })).map((x) => [x.id, x.employeeCode]));
       return pkgs
         .flatMap((p) => {
           const ch = changes.find((x) => x.id === p.changeId);
           const e = emps.find((x) => x.id === p.employeeId);
           if (!ch || !e || (v.userId && e.userId === v.userId)) return [];
-          return [{ changeId: ch.id, employeeId: e.id, name: [e.preferredName ?? e.givenName, e.familyName].filter(Boolean).join(' '), code: e.employeeCode, effectiveFrom: dateOf(ch.effectiveDate), newAnnualCtc: p.annualCtc.toFixed(2) }];
+          return [{ changeId: ch.id, employeeId: e.id, name: [e.preferredName ?? e.givenName, e.familyName].filter(Boolean).join(' '), code: codes.get(p.employmentId) ?? '', effectiveFrom: dateOf(ch.effectiveDate), newAnnualCtc: p.annualCtc.toFixed(2) }];
         })
         .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom) || a.name.localeCompare(b.name))
         .slice(0, 500);

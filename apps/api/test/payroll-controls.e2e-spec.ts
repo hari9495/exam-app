@@ -293,11 +293,11 @@ describe('Enterprise E5 payroll controls', () => {
     // A month whose pay date (the 5th after it) falls on a Saturday or Sunday.
     const weekend = (await calendar()).find((m) => [0, 6].includes(new Date(`${m.payDate}T00:00:00Z`).getUTCDay()))!;
     const dow = new Date(`${weekend.payDate}T00:00:00Z`).getUTCDay();
-    await (await save('previous')).expect(200);
+    expect((await save('previous')).status).toBe(200);
     expect((await calendar()).find((m) => m.month === weekend.month)!.payDate).toBe(plusDays(weekend.payDate, dow === 6 ? -1 : -2));
-    await (await save('next')).expect(200);
+    expect((await save('next')).status).toBe(200);
     expect((await calendar()).find((m) => m.month === weekend.month)!.payDate).toBe(plusDays(weekend.payDate, dow === 6 ? 2 : 1));
-    await (await save('sometimes')).expect(400);
+    expect((await save('sometimes')).status).toBe(400);
     expect((await groupNow()).payDayHoliday).toBe('next');
     // A new group with no rule given gets the working day before.
     const fresh = (await api('payAdmin', 'post', '/payroll/pay-groups').send({ legalEntityId: ids.entity, name: 'Weekly default', cutOffDay: 25, payDay: 5, releaseDay: 3 }).expect(201)).body.id as string;
