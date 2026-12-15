@@ -446,3 +446,33 @@ export function bradfordScore(dates: readonly string[]): { spells: number; days:
  * calendar year, even when the company does not open a window: December, for earned leave only.
  */
 export const encashByLaw = (law: string, covered: boolean, month: number): boolean => law === 'osh' && covered && month === 12;
+
+/**
+ * Answer 3299 (f): minutes of worked spans (check-in to check-out) inside the location's late-night window, e.g.
+ * '22-06' = 22:00 to 06:00 India time. A span may cross midnight; windows ending and starting around `on` both count.
+ */
+export function nightMinutes(spans: readonly { from: Date; to: Date }[], window: string, on: string): number {
+  const m = /^(\d{2})-(\d{2})$/.exec(window);
+  if (!m) return 0;
+  const [startH, endH] = [Number(m[1]), Number(m[2])];
+  const ist = (day: string, h: number) => new Date(`${day}T${String(h).padStart(2, '0')}:00:00+05:30`).getTime();
+  const shift = (day: string, n: number) => new Date(new Date(`${day}T00:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+  const windows = [-1, 0].map((k) => [ist(shift(on, k), startH), ist(shift(on, k + 1), endH)] as const);
+  let total = 0;
+  for (const s of spans) for (const [a, b] of windows) total += Math.max(0, Math.min(s.to.getTime(), b) - Math.max(s.from.getTime(), a));
+  return Math.round(total / 60_000);
+}
+
+/** Check-in / check-out pairs from a day's punches in time order (a check-in with no check-out makes no span). */
+export function workSpans(punches: readonly { kind: string; at: Date }[]): { from: Date; to: Date }[] {
+  const out: { from: Date; to: Date }[] = [];
+  let open: Date | null = null;
+  for (const p of punches) {
+    if (p.kind === 'in') open = p.at;
+    else if (p.kind === 'out' && open) {
+      out.push({ from: open, to: p.at });
+      open = null;
+    }
+  }
+  return out;
+}

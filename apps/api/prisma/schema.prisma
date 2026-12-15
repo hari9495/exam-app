@@ -7630,6 +7630,8 @@ model PayrollFeedRow {
   otWeeklyOffMinutes Int       @default(0) @map("ot_weekly_off_minutes")
   otHolidayMinutes   Int       @default(0) @map("ot_holiday_minutes")
   nightShifts        Int       @default(0) @map("night_shifts") @db.SmallInt
+  /// Answer 3299 (f): worked minutes inside the location's late-night window.
+  nightMinutes       Int       @default(0) @map("night_minutes")
   compOffDays        Decimal   @default(0) @map("comp_off_days") @db.Decimal(4, 1)
   timesheetMinutes   Int       @default(0) @map("timesheet_minutes")
   layoffDays         Decimal   @default(0) @map("layoff_days") @db.Decimal(5, 2)

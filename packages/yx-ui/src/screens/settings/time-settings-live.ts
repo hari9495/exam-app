@@ -72,6 +72,8 @@ export const TIME_SETTINGS: Record<string, { links: string[]; settings: Place[] 
       { section: 'Working-hour limits', key: 'attendance.min_rest_hours', synonyms: ['rest between shifts'] },
       { section: 'Overtime policy', key: 'attendance.overtime.pre_approval', synonyms: ['ot'] },
       { section: 'Overtime policy', key: 'standby.call_out_minimum_hours', synonyms: ['on call', 'standby'] },
+      // Answer 3299 (f).
+      { section: 'Overtime policy', key: 'attendance.night_hours', synonyms: ['night', 'late-night', 'night allowance'] },
       { section: 'Patterns and roster', key: 'roster.change_notice_hours' },
       { section: 'Patterns and roster', key: 'roster.open_shift_rule' },
       // S-7 (answer 1321): from Company rules.

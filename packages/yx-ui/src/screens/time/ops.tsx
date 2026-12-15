@@ -1553,6 +1553,8 @@ function LiveReportsScreen({ live }: { live: LiveRegisters | LivePayrollFeed }) 
     { key: 'otW', header: 'OT weekly off (h)', type: 'number', value: (r) => hoursOf(r.otWeeklyOffMinutes), total: 'sum', optional: true },
     { key: 'otH', header: 'OT holiday (h)', type: 'number', value: (r) => hoursOf(r.otHolidayMinutes), total: 'sum', optional: true },
     { key: 'night', header: 'Night shifts', type: 'number', value: (r) => r.nightShifts, total: 'sum', optional: true },
+    // Answer 3299 (f): late-night hours, where the location tracks them.
+    { key: 'nightH', header: 'Late-night (h)', type: 'number', value: (r) => hoursOf(r.nightMinutes ?? 0), total: 'sum', optional: true },
     { key: 'comp', header: 'Comp-off', type: 'number', value: (r) => r.compOffDays, total: 'sum', optional: true },
     { key: 'ts', header: 'Timesheet (h)', type: 'number', value: (r) => hoursOf(r.timesheetMinutes), total: 'sum', optional: true },
   ];

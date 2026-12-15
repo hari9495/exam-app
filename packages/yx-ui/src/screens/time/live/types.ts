@@ -855,6 +855,8 @@ export interface FeedRow {
   otWeeklyOffMinutes: number;
   otHolidayMinutes: number;
   nightShifts: number;
+  /** Answer 3299 (f): worked minutes in the location's late-night window (absent from older feeds). */
+  nightMinutes?: number;
   compOffDays: number;
   timesheetMinutes: number;
   unevaluatedDays: number;
