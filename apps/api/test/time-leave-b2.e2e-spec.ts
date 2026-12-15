@@ -341,7 +341,7 @@ describe('Time and leave batch 2', () => {
     it('answer 3300 (3): a night shift counts for the allowance only after the minimum hours worked (off by default)', async () => {
       const feedRow = async () => (await api('hrAdmin', 'get', `/time/payroll-feed?legalEntityId=${ids.entityA}&month=${today.slice(0, 7)}`).expect(200)).body.rows.find((r: { employeeId: string }) => r.employeeId === ids.empEmp);
       const day = await inA((tx) => tx.attendanceDay.findFirstOrThrow({ where: { employeeId: ids.empEmp, workOn: new Date(`${today}T00:00:00Z`) } }));
-      await inA((tx) => tx.attendanceDay.update({ where: { id: day.id }, data: { shiftId: ids.N, status: 'present', workedMinutes: 120 } }));
+      await inA((tx) => tx.attendanceDay.updateMany({ where: { employeeId: ids.empEmp, workOn: new Date(`${today}T00:00:00Z`) }, data: { shiftId: ids.N, status: 'present', workedMinutes: 120 } }));
       const before = (await feedRow()).nightShifts as number;
       expect(before).toBeGreaterThanOrEqual(1);
       await api('emp', 'put', '/org/settings').send({ key: 'attendance.shift_allowance.min_hours', scopeType: 'tenant', value: '4' }).expect(403);
@@ -349,10 +349,10 @@ describe('Time and leave batch 2', () => {
       // 2 hours worked against a 4-hour minimum: that night no longer counts; 4 hours does.
       await api('adminA', 'put', '/org/settings').send({ key: 'attendance.shift_allowance.min_hours', scopeType: 'tenant', value: '4' }).expect(200);
       expect((await feedRow()).nightShifts).toBe(before - 1);
-      await inA((tx) => tx.attendanceDay.update({ where: { id: day.id }, data: { workedMinutes: 240 } }));
+      await inA((tx) => tx.attendanceDay.updateMany({ where: { employeeId: ids.empEmp, workOn: new Date(`${today}T00:00:00Z`) }, data: { workedMinutes: 240 } }));
       expect((await feedRow()).nightShifts).toBe(before);
       await api('adminA', 'put', '/org/settings').send({ key: 'attendance.shift_allowance.min_hours', scopeType: 'tenant', value: 'off' }).expect(200);
-      await inA((tx) => tx.attendanceDay.update({ where: { id: day.id }, data: { shiftId: day.shiftId, status: day.status, workedMinutes: day.workedMinutes } }));
+      await inA((tx) => tx.attendanceDay.updateMany({ where: { employeeId: ids.empEmp, workOn: new Date(`${today}T00:00:00Z`) }, data: { shiftId: day.shiftId, status: day.status, workedMinutes: day.workedMinutes } }));
     });
   });
 
