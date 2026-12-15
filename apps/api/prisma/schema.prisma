@@ -17338,7 +17338,7 @@ model IdReview {
   refusedAt      DateTime?  @map("refused_at") @db.Timestamptz(3)
   reason         String?    @db.VarChar(500)
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  invitation     Invitation @relation(fields: [invitationId], references: [id], onDelete: Cascade, map: "id_reviews_invitation_id_fkey")
+  invitation     Invitation @relation(fields: [invitationId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "id_reviews_invitation_id_fkey")
   phoneCheckins  PhoneCheckin[]
 
   @@index([organizationId, status, createdAt], map: "id_reviews_queue_idx")
@@ -17365,8 +17365,8 @@ model PhoneCheckin {
   roomPaths      String[]   @default([]) @map("room_paths") @db.VarChar(1000)
   idReviewId     String?    @map("id_review_id") @db.Uuid
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  invitation     Invitation @relation(fields: [invitationId], references: [id], onDelete: Cascade, map: "phone_checkins_invitation_id_fkey")
-  idReview       IdReview?  @relation(fields: [idReviewId], references: [id], onDelete: SetNull, map: "phone_checkins_id_review_id_fkey")
+  invitation     Invitation @relation(fields: [invitationId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "phone_checkins_invitation_id_fkey")
+  idReview       IdReview?  @relation(fields: [idReviewId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "phone_checkins_id_review_id_fkey")
 
   @@index([invitationId, createdAt], map: "phone_checkins_invitation_idx")
   @@index([idReviewId], map: "phone_checkins_review_idx")
@@ -17391,8 +17391,8 @@ model AssessmentSlot {
   cancelledBy    String?       @map("cancelled_by") @db.Uuid
   createdBy      String?       @map("created_by") @db.Uuid
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  exam           Exam          @relation(fields: [examId], references: [id], onDelete: Cascade, map: "assessment_slots_exam_id_fkey")
-  centre         TestCentre?   @relation(fields: [centreId], references: [id], onDelete: SetNull, map: "assessment_slots_centre_id_fkey")
+  exam           Exam          @relation(fields: [examId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "assessment_slots_exam_id_fkey")
+  centre         TestCentre?   @relation(fields: [centreId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "assessment_slots_centre_id_fkey")
   bookings       SlotBooking[]
   /// Part 6: the company's own proctors rostered on this slot.
   shifts         ProctorShift[]
@@ -17414,8 +17414,8 @@ model SlotBooking {
   changes        Int            @default(0)
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   endedAt        DateTime?      @map("ended_at") @db.Timestamptz(3)
-  slot           AssessmentSlot @relation(fields: [slotId], references: [id], onDelete: Cascade, map: "slot_bookings_slot_id_fkey")
-  invitation     Invitation     @relation(fields: [invitationId], references: [id], onDelete: Cascade, map: "slot_bookings_invitation_id_fkey")
+  slot           AssessmentSlot @relation(fields: [slotId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "slot_bookings_slot_id_fkey")
+  invitation     Invitation     @relation(fields: [invitationId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "slot_bookings_invitation_id_fkey")
   checkin        SlotCheckin?
 
   @@unique([slotId, invitationId], map: "slot_bookings_slot_invitation_key")
@@ -17452,7 +17452,7 @@ model CentreInvigilator {
   removedAt      DateTime?  @map("removed_at") @db.Timestamptz(3)
   createdBy      String?    @map("created_by") @db.Uuid
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  centre         TestCentre @relation(fields: [centreId], references: [id], onDelete: Cascade, map: "centre_invigilators_centre_id_fkey")
+  centre         TestCentre @relation(fields: [centreId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "centre_invigilators_centre_id_fkey")
 
   @@map("centre_invigilators")
 }
@@ -17485,7 +17485,7 @@ model SlotCheckin {
   idAt           DateTime?   @map("id_at") @db.Timestamptz(3)
   updatedBy      String?     @map("updated_by") @db.Uuid
   updatedAt      DateTime    @default(now()) @map("updated_at") @db.Timestamptz(3)
-  booking        SlotBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade, map: "slot_checkins_booking_id_fkey")
+  booking        SlotBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "slot_checkins_booking_id_fkey")
 
   @@map("slot_checkins")
 }
@@ -17501,7 +17501,7 @@ model ProctorShift {
   removedBy      String?        @map("removed_by") @db.Uuid
   createdBy      String?        @map("created_by") @db.Uuid
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  slot           AssessmentSlot @relation(fields: [slotId], references: [id], onDelete: Cascade, map: "proctor_shifts_slot_id_fkey")
+  slot           AssessmentSlot @relation(fields: [slotId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "proctor_shifts_slot_id_fkey")
 
   @@index([organizationId], map: "proctor_shifts_organization_id_idx")
   @@map("proctor_shifts")
