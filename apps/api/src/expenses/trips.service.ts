@@ -11,7 +11,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { holdersOf, hrApprovers } from '../time/time-core';
 import { refreezeExitOf } from '../lifecycle/settlement';
 import { COMPANY_PAID, tierFor } from './checks';
-import { TRAVEL_BOOKING, openBalance, settleClaim, tripBudget, type TravelBookingAdapter } from './travel';
+import { TRAVEL_BOOKING, lateNotice, openBalance, settleClaim, tripBudget, type TravelBookingAdapter } from './travel';
 import { exchangeDifference, toPay } from './fx';
 import { fxRateFor } from './setup.service';
 import { PayrollIntakeService } from '../payroll/intake.service';
@@ -313,6 +313,13 @@ export class ExpenseTripsService implements OnModuleInit {
     });
   }
 
+  /** Answer 3303 (6): fewer days' notice than the company asks for, counted to the day the trip was sent (or today, for a draft). */
+  private async noticeOf(tx: Tx, c: CompanyContext, trip: Trip, legs: { country: string }[], sentOn: string) {
+    const international = legs.some((l) => l.country !== 'IN');
+    const needed = await settingFor(tx, c, international ? 'expense.trip.notice_days_international' : 'expense.trip.notice_days_domestic', { legalEntityId: trip.legalEntityId });
+    return lateNotice(iso(trip.fromOn), sentOn, international, needed);
+  }
+
   private async tripView(tx: Tx, c: CompanyContext, trip: Trip, a: Access) {
     const org = c.organizationId;
     const legs = await tx.tripLeg.findMany({ where: { organizationId: org, tripId: trip.id }, orderBy: { seq: 'asc' } });
@@ -329,7 +336,9 @@ export class ExpenseTripsService implements OnModuleInit {
       claims.map((x) => x.approvedTotal ?? x.claimedTotal),
     );
     const live = ['draft', 'submitted', 'approved'].includes(trip.status);
+    const sent = trip.wfRequestId ? await tx.wfRequest.findFirst({ where: { organizationId: org, id: trip.wfRequestId }, select: { submittedAt: true } }) : null;
     return {
+      lateNotice: await this.noticeOf(tx, c, trip, legs, sent?.submittedAt ? sent.submittedAt.toISOString().slice(0, 10) : todayIst()),
       ...this.tripSummary(trip, person),
       decisionNote: trip.decisionNote,
       closedAt: trip.closedAt?.toISOString() ?? null,
@@ -362,6 +371,7 @@ export class ExpenseTripsService implements OnModuleInit {
       if (trip.version !== version) throw new ConflictException('Someone else changed this trip. Reload it.');
       await this.checkAdvance(tx, c, await this.currentJob(tx, org, trip.employeeId), trip.advanceRequested, Boolean(trip.advanceCurrency));
       const today = todayIst();
+      const late = await this.noticeOf(tx, c, trip, await tx.tripLeg.findMany({ where: { organizationId: org, tripId: id }, select: { country: true } }), today);
       const steps: StepSpec[] = [{ name: 'Manager', approvers: [{ kind: 'manager' }], mode: 'any', remindAfterHours: 24, timeoutHours: 72, onTimeout: 'escalate', selfApproval: 'never' }];
       if (trip.bookingNeeded) {
         // §9.4: the travel desk approves second when it is asked to book.
@@ -378,6 +388,7 @@ export class ExpenseTripsService implements OnModuleInit {
           { label: 'Dates', value: `${iso(trip.fromOn)} to ${iso(trip.toOn)}` },
           { label: 'Estimate', value: `${trip.currency} ${trip.estimate.toFixed(2)}` },
           ...(trip.advanceRequested.gt(0) ? [{ label: 'Advance', value: `${trip.advanceCurrency ?? trip.currency} ${trip.advanceRequested.toFixed(2)}` }] : []),
+          ...(late ? [{ label: 'Late notice', value: `${late.given} days' notice; the company asks for ${late.needed} for ${late.kind} trips` }] : []),
         ],
         subjectPersonId: emp.personId,
         requesterUserId: v.userId,

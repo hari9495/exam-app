@@ -9,8 +9,12 @@ import { ApprovalsEngine, type StepSpec } from '../workflow/approvals-engine.ser
 import { FilesService } from '../documents/files.service';
 import { holdersOf, hrApprovers } from '../time/time-core';
 import { flexClaimBlockers } from '../payroll/flex.service';
-import { COMPANY_PAID, checkLimit, dupKey, gstMathsProblem, gstinProblem, itcStatusOf, merchantsAlike, mileageAmount, perDiemAmount, receiptNeed, riskOf, ruleFor, taxablePart, tierFor } from './checks';
-import type { ApproveAmountDto, ClaimDto, LineDto } from './claims-dto';
+import { COMPANY_PAID, checkLimit, dupKey, gstMathsProblem, gstinProblem, itcStatusOf, merchantsAlike, mileageAmount, perDiemAmount, perDiemSupplement, receiptNeed, riskOf, ruleFor, taxablePart, tierFor } from './checks';
+import { claimPdf } from './claim-pdf';
+import { budgetCheck } from './budgets';
+import { LineDto, type ApproveAmountDto, type ClaimDto, type ItemizeDto } from './claims-dto';
+import { issueEach } from '../documents/letters/bulk-issue';
+import { checked } from '../copilot/copilot-actions';
 import { checkEinvoiceQr, keysFromPem } from './einvoice';
 import { RECEIPT_READER, type ReceiptReader } from './ocr';
 import { lowConfidence, type OcrFields } from './ocr-parse';
@@ -18,7 +22,8 @@ import { ExpenseSetupService } from './setup.service';
 import { ExpensePaymentsService } from './payments.service';
 import { closeTripIfDone, settleAdvanceByClaim } from './trips.service';
 import { TEAM_LIST_STATUSES, isOverLimit, istMonthRange, lastMonths, payMonthFor, teamFigures, waitingOnText, type WaitingStep } from './home-rules';
-import { LOOK_ALIKE_BITS, toPay, variancePct } from './fx';
+import { LOOK_ALIKE_BITS, toPay, variancePct, withMarkup } from './fx';
+import { perDiemSegments } from './travel';
 import { fxRateFor } from './setup.service';
 
 // Expenses batch E2 (M05-BUILD-DESIGN §8, §9, §13, §15; XP-2.01 … XP-2.08): claims and lines, snap-first receipts
@@ -129,6 +134,13 @@ export class ExpenseClaimsService implements OnModuleInit {
     // Someone with no reason to see it is told it does not exist.
     if (!a.own && !a.approver && !a.finance && !a.scope) throw new NotFoundException('No such claim.');
     return { claim, a };
+  }
+
+  /** Answer 3303 (1): the company stops withdrawing a claim once any approver has approved it (default: allowed). */
+  private async withdrawLocked(tx: Tx, c: CompanyContext, claim: Claim) {
+    if (claim.status !== 'submitted' || !claim.wfRequestId) return false;
+    if ((await settingFor(tx, c, 'expense.claim.withdraw_after_approval', { legalEntityId: claim.legalEntityId })) !== 'blocked') return false;
+    return (await tx.wfTask.count({ where: { organizationId: c.organizationId, requestId: claim.wfRequestId, status: 'approved' } })) > 0;
   }
 
   /** Answer 3305 (6): the viewer added this claim for someone else (never true for the person's own claim). */
@@ -348,6 +360,9 @@ export class ExpenseClaimsService implements OnModuleInit {
       tierId: l.tierId,
       payMode: l.payMode,
       description: l.description,
+      attendees: l.attendees,
+      billGroupId: l.billGroupId,
+      billTotal: l.billTotal ? l.billTotal.toFixed(2) : null,
       hasReceipt: Boolean(l.receiptFileId),
       // Round 2: what the receipt thumbnail shows (a photo, or a PDF tile); the file itself comes from the receipt route.
       receiptType: l.receiptFileId ? (receiptMime === 'application/pdf' ? 'pdf' : 'image') : null,
@@ -361,7 +376,7 @@ export class ExpenseClaimsService implements OnModuleInit {
       mileage: l.mileage,
       perDiem: l.perDiem,
       ocr: ocr ? { adapter: ocr.adapter ?? null, fields: ocr.fields ?? {}, lowConfidence: lowConfidence(ocr.fields ?? {}), confirmed: Boolean(ocr.confirmed), einvoice: ocr.einvoice ?? null } : null,
-      fx: l.receiptCurrency ? { currency: l.receiptCurrency, amount: money(l.receiptAmount), rate: l.fxRate!.toFixed(8), source: l.fxSource, rateDate: l.fxRateDate ? iso(l.fxRateDate) : null, variancePct: money(l.fxVariancePct), hasProof: Boolean(l.fxProofFileId) } : null,
+      fx: l.receiptCurrency ? { currency: l.receiptCurrency, amount: money(l.receiptAmount), rate: l.fxRate!.toFixed(8), source: l.fxSource, rateDate: l.fxRateDate ? iso(l.fxRateDate) : null, variancePct: money(l.fxVariancePct), markupPct: l.fxMarkupPct ? l.fxMarkupPct.toString() : null, hasProof: Boolean(l.fxProofFileId) } : null,
       origin: l.origin,
       confirmed: l.confirmed,
       gst: seeGst ? { supplierGstin: l.supplierGstin, invoiceNo: l.invoiceNo, invoiceDate: l.invoiceDate ? iso(l.invoiceDate) : null, placeOfSupply: l.placeOfSupply, taxableValue: money(l.taxableValue), cgst: money(l.cgst), sgst: money(l.sgst), igst: money(l.igst), cess: money(l.cess), billedToGstin: l.billedToGstin, itcStatus: l.itcStatus, einvoiceVerified: l.einvoiceVerified } : null,
@@ -398,6 +413,12 @@ export class ExpenseClaimsService implements OnModuleInit {
     const addedBy = claim.createdBy && claim.createdBy !== owner?.userId ? ((await tx.user.findFirst({ where: { id: claim.createdBy }, select: { name: true } }))?.name ?? '') : null;
     // E3 (U62): where the money comes from, and when.
     const pay = await tx.expensePayment.findFirst({ where: { organizationId: org, claimId: claim.id }, orderBy: { createdAt: 'desc' }, select: { payMonth: true } });
+    const locked = await this.withdrawLocked(tx, c, claim);
+    const canEdit = a.own && (claim.status === 'draft' || claim.status === 'sent_back');
+    // Answer 3303 (12): the supplements the employee may add to a per diem (rates in force today).
+    const sups = canEdit ? await tx.perDiemRate.findMany({ where: { organizationId: org, supplement: { not: Prisma.DbNull }, OR: [{ validTo: null }, { validTo: { gte: asDate(todayIst()) } }] }, select: { supplement: true } }) : [];
+    // Answer 3303 (3): the per diem can come from the trip once, when the company turned it on.
+    const tripPerDiem = canEdit && Boolean(claim.tripId) && !lines.some((l) => l.origin === 'trip') && (await settingFor(tx, c, 'expense.trip.per_diem_auto', { legalEntityId: claim.legalEntityId })) === 'on';
     const route = claim.wfRequestId ? await tx.wfRequest.findFirst({ where: { organizationId: org, id: claim.wfRequestId }, select: { status: true, currentStep: true, steps: true } }) : null;
     return {
       ...this.summary(claim, person),
@@ -412,10 +433,16 @@ export class ExpenseClaimsService implements OnModuleInit {
       payment: claim.route ? { route: claim.route, month: pay?.payMonth ? iso(pay.payMonth).slice(0, 7) : null, paidOn: claim.paidAt ? iso(claim.paidAt) : null } : null,
       // EXP-03 design: who holds each step and when it was decided, for the approval timeline.
       route: route ? { status: route.status, currentStep: route.currentStep, steps: await this.routeSteps(tx, org, claim.wfRequestId!, route.steps as { name: string; state: string }[]) } : null,
+      perDiemSupplements: [...new Set(sups.map((x) => (x.supplement as { label: string }).label))],
       can: {
         own: a.own,
-        edit: a.own && (claim.status === 'draft' || claim.status === 'sent_back'),
-        withdraw: a.own && claim.status === 'submitted',
+        edit: canEdit,
+        perDiemFromTrip: tripPerDiem,
+        pdf: (a.own || a.approver || a.finance) && (await settingFor(tx, c, 'expense.claim.pdf', { legalEntityId: claim.legalEntityId })) === 'on',
+        itemize: canEdit && (await settingFor(tx, c, 'expense.itemize', { legalEntityId: claim.legalEntityId })) === 'on',
+        bulk: canEdit && (await settingFor(tx, c, 'expense.bulk_add', { legalEntityId: claim.legalEntityId })) === 'on',
+        withdraw: a.own && claim.status === 'submitted' && !locked,
+        withdrawLocked: a.own && locked,
         decide: Boolean(a.openTaskId),
         changeAmounts: Boolean(a.openTaskId) && claim.status === 'submitted',
         review: a.finance && claim.status === 'submitted',
@@ -510,6 +537,67 @@ export class ExpenseClaimsService implements OnModuleInit {
     // The virus check runs after the commit; a receipt is served only once it is clean.
     void this.files.scan(ctx.organizationId!, res.fileId).catch(() => undefined);
     return this.get(ctx, user, id);
+  }
+
+  /**
+   * Answer 3303 (10): the claim as one PDF for the audit file (lines with the GST split, the decisions, every clean
+   * bill). Off by default (expense.claim.pdf). Only the person claiming, the approvers and finance; never someone who
+   * only may view the claim (a manager's or HR's view). Made on each download, never stored; every download is audited.
+   */
+  async claimPdfFile(ctx: TenantContext, user: ScopeUser, id: string) {
+    const v = await this.viewer(user);
+    const data = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const { claim, a } = await this.claimOr404(tx, c, v, id);
+      if ((await settingFor(tx, c, 'expense.claim.pdf', { legalEntityId: claim.legalEntityId })) !== 'on') throw new ConflictException('Your company has not turned on the claim PDF.');
+      if (!a.own && !a.approver && !a.finance) throw new ForbiddenException('The claim PDF is for the person claiming, the approvers and finance.');
+      const lines = await tx.expenseLine.findMany({ where: { organizationId: org, claimId: id, removedAt: null }, orderBy: { lineNo: 'asc' } });
+      const cats = new Map((await tx.expenseCategory.findMany({ where: { organizationId: org } })).map((x) => [x.code, x.name]));
+      const files = new Map((await tx.file.findMany({ where: { organizationId: org, id: { in: lines.map((l) => l.receiptFileId).filter((x): x is string => Boolean(x)) }, scanStatus: 'clean' } })).map((f) => [f.id, f]));
+      const emp = await tx.employee.findFirstOrThrow({ where: { organizationId: org, id: claim.employeeId }, select: { givenName: true, familyName: true, preferredName: true } });
+      const job = await tx.employment.findFirst({ where: { organizationId: org, id: claim.employmentId }, select: { employeeCode: true } });
+      const company = (await tx.organization.findFirstOrThrow({ where: { id: org }, select: { name: true } })).name;
+      const entity = (await tx.legalEntity.findFirstOrThrow({ where: { organizationId: org, id: claim.legalEntityId }, select: { name: true } })).name;
+      const acts = claim.wfRequestId ? await tx.wfAction.findMany({ where: { organizationId: org, requestId: claim.wfRequestId, action: { in: ['approve', 'reject', 'send_back'] } }, orderBy: { createdAt: 'asc' } }) : [];
+      const people = new Map((await tx.user.findMany({ where: { id: { in: [...acts.map((x) => x.actorUserId), v.userId].filter((x): x is string => Boolean(x)) } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+      await audit(tx, c, 'expense.claim.pdf_downloaded', 'expense_claim', id, { lines: lines.length });
+      return {
+        company,
+        entity,
+        title: claim.title,
+        employee: [emp.preferredName || emp.givenName, emp.familyName].filter(Boolean).join(' '),
+        employeeCode: job?.employeeCode ?? null,
+        currency: claim.currency,
+        status: claim.status.replace(/_/g, ' '),
+        submittedOn: claim.submittedAt ? iso(claim.submittedAt) : null,
+        claimedTotal: claim.claimedTotal.toFixed(2),
+        approvedTotal: claim.approvedTotal?.toFixed(2) ?? null,
+        decisions: acts.map((x) => ({ step: `Step ${x.step ?? ''}`.trim(), by: people.get(x.actorUserId ?? '') ?? 'YukthiX', decision: { approve: 'approved', reject: 'rejected', send_back: 'sent back' }[x.action] ?? x.action, on: iso(x.createdAt) })),
+        lines: lines.map((l) => ({ l, f: l.receiptFileId ? files.get(l.receiptFileId) : undefined })),
+        cats,
+        madeBy: people.get(v.userId ?? '') ?? '',
+      };
+    });
+    const lines = await Promise.all(
+      data.lines.map(async ({ l, f }) => ({
+        lineNo: l.lineNo,
+        spentOn: iso(l.spentOn),
+        category: data.cats.get(l.categoryCode) ?? l.categoryCode,
+        merchant: l.merchant,
+        description: l.description,
+        claimed: l.claimed.toFixed(2),
+        approved: money(l.approved),
+        supplierGstin: l.supplierGstin,
+        invoiceNo: l.invoiceNo,
+        taxable: money(l.taxableValue),
+        cgst: money(l.cgst),
+        sgst: money(l.sgst),
+        igst: money(l.igst),
+        bill: f ? { mime: f.mime, bytes: await this.files.bytes(f) } : null,
+      })),
+    );
+    const file = await claimPdf({ ...data, lines, madeAt: new Date() });
+    return { file, name: `claim-${data.title.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40)}.pdf` };
   }
 
   async receipt(ctx: TenantContext, user: ScopeUser, id: string, lineId: string, which: 'receipt' | 'fx' = 'receipt') {
@@ -667,118 +755,234 @@ export class ExpenseClaimsService implements OnModuleInit {
     return this.saveLine(ctx, user, id, null, dto);
   }
 
+  /**
+   * Answer 3303 (3): the per diem lines of a trip claim, made from the trip's legs and city tiers (company setting, off by
+   * default). One line per place, in one go; the employee may lower the days, not raise them. The taxable part above the
+   * category's limit goes through the existing category rule (taxable 'above_limit') to payroll, as for a typed per diem.
+   */
+  async perDiemFromTrip(ctx: TenantContext, user: ScopeUser, id: string) {
+    const v = await this.viewer(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const { claim, a } = await this.claimOr404(tx, c, v, id);
+      this.editable(claim, a);
+      if (!claim.tripId) throw new BadRequestException('Only a claim for a trip gets its per diem from the trip.');
+      if ((await settingFor(tx, c, 'expense.trip.per_diem_auto', { legalEntityId: claim.legalEntityId })) !== 'on') throw new ConflictException('Your company has not turned on per diem from trips. Add the per diem as a line.');
+      if (await tx.expenseLine.count({ where: { organizationId: org, claimId: id, origin: 'trip', removedAt: null } })) throw new ConflictException('The per diem from this trip is already on the claim.');
+      const cat = await tx.expenseCategory.findFirst({ where: { organizationId: org, kind: 'per_diem', active: true }, orderBy: { code: 'asc' } });
+      if (!cat) throw new BadRequestException('Your company has no per diem category in use. Ask HR to add one.');
+      const trip = await tx.trip.findFirstOrThrow({ where: { organizationId: org, id: claim.tripId } });
+      const legs = await tx.tripLeg.findMany({ where: { organizationId: org, tripId: trip.id }, orderBy: { seq: 'asc' } });
+      const segments = perDiemSegments(iso(trip.fromOn), iso(trip.toOn), legs.map((l) => ({ fromCity: l.fromCity, toCity: l.toCity, country: l.country, departOn: iso(l.departOn) })));
+      if (!segments.length) throw new BadRequestException('The trip has no legs to work the per diem out from.');
+      let out: Awaited<ReturnType<ExpenseClaimsService['saveLineIn']>> | null = null;
+      for (const [i, s] of segments.entries())
+        out = await this.saveLineIn(tx, c, v, id, null, { categoryCode: cat.code, spentOn: s.from, city: s.city, country: s.country, payMode: 'personal', perDiem: { fullDays: s.days, partialDays: 0 } } as LineDto, { ref: `${trip.id}:${i + 1}`, maxDays: s.days });
+      await audit(tx, c, 'expense.claim.per_diem_from_trip', 'expense_claim', id, { tripId: trip.id, lines: segments.length });
+      return out;
+    });
+  }
+
+  /**
+   * Answer 3313 (2): one bill split across categories (company setting, off by default). The line becomes the first
+   * part; each other part is a new line with the same bill (receipt, date, merchant, supplier and invoice). Every part is
+   * saved like a line of its own, so it gets its own GST and policy check; the parts must add up to the bill, here and
+   * again at submit (a part edited or removed later stops the claim until they add up).
+   */
+  async itemize(ctx: TenantContext, user: ScopeUser, id: string, lineId: string, dto: ItemizeDto) {
+    const v = await this.viewer(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const org = c.organizationId;
+      const { claim, a } = await this.claimOr404(tx, c, v, id);
+      this.editable(claim, a);
+      if ((await settingFor(tx, c, 'expense.itemize', { legalEntityId: claim.legalEntityId })) !== 'on') throw new ConflictException('Your company has not turned on splitting a bill. Add each part as its own line.');
+      const l = await tx.expenseLine.findFirst({ where: { organizationId: org, id: lineId, claimId: id, removedAt: null } });
+      if (!l) throw new NotFoundException('No such line.');
+      if (dto.version !== undefined && l.version !== dto.version) throw new ConflictException('Someone else changed this line. Reload it.');
+      if (l.billGroupId) throw new ConflictException('This bill is already split. Change its parts instead.');
+      if (l.mileage || l.perDiem || l.receiptCurrency) throw new BadRequestException('Only a bill in your pay currency can be split (not mileage, a per diem or a foreign bill).');
+      const sum = dto.items.reduce((t, x) => t.add(D(x.amount)), D(0));
+      if (!sum.eq(D(dto.billTotal)))
+        throw new BadRequestException({ statusCode: 400, message: `The parts add up to ${sum.toFixed(2)}; the bill is ${D(dto.billTotal).toFixed(2)}. Make them match.`, fieldErrors: { items: 'The parts must add up to the bill.' } });
+      if (dto.items.some((x) => D(x.amount).lte(0))) throw new BadRequestException('Every part needs an amount above zero.');
+      const bill = { spentOn: iso(l.spentOn), merchant: l.merchant, city: l.city, country: l.country, payMode: l.payMode as LineDto['payMode'] };
+      const shared = { supplierGstin: l.supplierGstin, invoiceNo: l.invoiceNo, invoiceDate: l.invoiceDate ? iso(l.invoiceDate) : null, placeOfSupply: l.placeOfSupply, billedToGstin: l.billedToGstin };
+      const group = { billGroupId: l.id, billTotal: D(dto.billTotal) };
+      let out: Awaited<ReturnType<ExpenseClaimsService['saveLineIn']>> | null = null;
+      for (const [i, x] of dto.items.entries()) {
+        const part = { ...bill, categoryCode: x.categoryCode, amount: x.amount, description: x.description ?? null, justification: x.justification ?? null, attendees: x.attendees, selfDeclared: l.selfDeclared, gst: { ...shared, ...(x.gst ?? {}) } } as LineDto;
+        if (i === 0) {
+          out = await this.saveLineIn(tx, c, v, id, l.id, part);
+          await tx.expenseLine.update({ where: { id: l.id }, data: group });
+          continue;
+        }
+        out = await this.saveLineIn(tx, c, v, id, null, part);
+        const made = await tx.expenseLine.findFirstOrThrow({ where: { organizationId: org, claimId: id, removedAt: null }, orderBy: { lineNo: 'desc' }, select: { id: true } });
+        await tx.expenseLine.update({ where: { id: made.id }, data: { ...group, receiptFileId: l.receiptFileId, receiptSha256: l.receiptSha256, receiptPhash: l.receiptPhash, selfDeclared: l.selfDeclared } });
+      }
+      await audit(tx, c, 'expense.line.itemized', 'expense_claim', id, { lineId, parts: dto.items.length, billTotal: D(dto.billTotal).toFixed(2) });
+      return { ...out!, lines: (await this.view(tx, c, await tx.expenseClaim.findFirstOrThrow({ where: { id } }), a)).lines };
+    });
+  }
+
+  /**
+   * Answer 3313 (3): several lines added from a grid (company setting, off by default). Each row is checked and saved
+   * exactly as if added alone (its own transaction, the same validation and policy check); a refused row keeps its
+   * message and never stops the good rows.
+   */
+  async addLines(ctx: TenantContext, user: ScopeUser, id: string, rows: Record<string, unknown>[]) {
+    const v = await this.viewer(user);
+    await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const { claim, a } = await this.claimOr404(tx, c, v, id);
+      this.editable(claim, a);
+      if ((await settingFor(tx, c, 'expense.bulk_add', { legalEntityId: claim.legalEntityId })) !== 'on') throw new ConflictException('Your company has not turned on adding several lines at once. Add them one by one.');
+    });
+    const r = await issueEach(rows.map((row, i) => ({ row: i + 1, body: row })), async (x) => this.addLine(ctx, user, id, await checked(LineDto, x.body)), undefined, 'This line could not be added. Try it on its own.');
+    const claim = await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const { claim: fresh, a } = await this.claimOr404(tx, c, v, id);
+      if (r.issued) await audit(tx, c, 'expense.lines.bulk_added', 'expense_claim', id, { added: r.issued, refused: r.failed.length });
+      return this.view(tx, c, fresh, a);
+    });
+    return { added: r.issued, failed: r.failed.map((f) => ({ row: f.item.row, message: f.message })), claim };
+  }
+
   async updateLine(ctx: TenantContext, user: ScopeUser, id: string, lineId: string, dto: LineDto) {
     return this.saveLine(ctx, user, id, lineId, dto);
   }
 
   private async saveLine(ctx: TenantContext, user: ScopeUser, id: string, lineId: string | null, dto: LineDto) {
     const v = await this.viewer(user);
-    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
-      const org = c.organizationId;
-      const { claim, a } = await this.claimOr404(tx, c, v, id);
-      this.editable(claim, a);
-      const cat = await tx.expenseCategory.findFirst({ where: { organizationId: org, code: dto.categoryCode, active: true } });
-      if (!cat) throw new BadRequestException('Choose an expense category in use.');
-      if (dto.spentOn > todayIst()) throw new BadRequestException('A bill cannot be dated in the future.');
-      const cur = lineId ? await tx.expenseLine.findFirst({ where: { organizationId: org, id: lineId, claimId: id, removedAt: null } }) : null;
-      if (lineId && !cur) throw new NotFoundException('No such line.');
-      if (cur && dto.version !== undefined && cur.version !== dto.version) throw new ConflictException('Someone else changed this line. Reload it.');
-      // EXP-08: a line matched to the card statement was paid by the company card, so it is never paid to the employee.
-      if (cur && cur.payMode === 'company_card' && dto.payMode !== 'company_card' && (await tx.expenseCardLine.count({ where: { organizationId: org, matchedLineId: cur.id } })))
-        throw new BadRequestException('This line is on the company card statement, so it stays a company card line.');
-      const tiers = await tx.cityTier.findMany({ where: { organizationId: org } });
-      const country = dto.country ?? 'IN';
-      const tier = tierFor(tiers, dto.city ?? null, country);
-      // YX-EXP-03: mileage and per diem are worked out, never typed.
-      let amount: string;
-      let mileage: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
-      let perDiem: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
-      let fx: Awaited<ReturnType<ExpenseClaimsService['fxFor']>> | null = null;
-      if (cat.kind === 'mileage') {
-        if (!dto.mileage) throw new BadRequestException('Enter the vehicle and the distance.');
-        if (dto.amount !== undefined) throw new BadRequestException('Mileage is worked out from the distance; it cannot be typed.');
-        const rate = await tx.mileageRate.findFirst({ where: { organizationId: org, vehicle: dto.mileage.vehicle, validFrom: { lte: asDate(dto.spentOn) }, OR: [{ validTo: null }, { validTo: { gte: asDate(dto.spentOn) } }] } });
-        if (!rate) throw new BadRequestException('There is no mileage rate for that vehicle on that day.');
-        const kmThisMonth = await this.kmInMonth(tx, org, claim.employeeId, dto.spentOn, lineId);
-        const m = mileageAmount(dto.mileage.km, rate.ratePerKm.toFixed(2), rate.monthlyKmCap, kmThisMonth);
-        if ('problem' in m) throw new BadRequestException(m.problem);
-        amount = m.amount;
-        mileage = { vehicle: dto.mileage.vehicle, km: dto.mileage.km, from: dto.mileage.from ?? null, to: dto.mileage.to ?? null, ratePerKm: rate.ratePerKm.toFixed(2) };
-      } else if (cat.kind === 'per_diem') {
-        if (!dto.perDiem) throw new BadRequestException('Enter the days away.');
-        if (dto.amount !== undefined) throw new BadRequestException('Per diem is worked out from the days; it cannot be typed.');
-        if (dto.perDiem.fullDays + dto.perDiem.partialDays === 0) throw new BadRequestException('Enter at least one day.');
-        const on = asDate(dto.spentOn);
-        const inForce = { validFrom: { lte: on }, OR: [{ validTo: null }, { validTo: { gte: on } }] };
-        const rate = (tier ? await tx.perDiemRate.findFirst({ where: { organizationId: org, tierId: tier.id, ...inForce } }) : null) ?? (await tx.perDiemRate.findFirst({ where: { organizationId: org, country, ...inForce } }));
-        if (!rate) throw new BadRequestException('There is no per-diem rate for that place on that day.');
-        const meals = dto.perDiem.meals ?? {};
-        amount = perDiemAmount(rate.ratePerDay.toFixed(2), { full: dto.perDiem.fullDays, partial: dto.perDiem.partialDays }, rate.partialDayRule as 'full' | 'half_after_hours', meals, rate.mealsDeduction as Record<string, number>);
-        perDiem = { fullDays: dto.perDiem.fullDays, partialDays: dto.perDiem.partialDays, meals, ratePerDay: rate.ratePerDay.toFixed(2), currency: rate.currency, from: dto.spentOn, to: addDays(dto.spentOn, dto.perDiem.fullDays + dto.perDiem.partialDays - 1) } as unknown as Prisma.InputJsonValue;
-      } else if (dto.fx && dto.fx.currency !== claim.currency) {
-        if (dto.amount !== undefined) throw new BadRequestException('A bill in another currency is converted from its own amount; the amount in your pay currency cannot be typed.');
-        fx = await this.fxFor(tx, org, claim, dto.fx, dto.spentOn);
-        amount = toPay(dto.fx.amount, fx.fxRate);
-      } else {
-        if (dto.amount === undefined) throw new BadRequestException('Enter the amount on the bill.');
-        amount = D(dto.amount).toFixed(2);
+    return inCompany(this.tenantPrisma, ctx, (tx, c) => this.saveLineIn(tx, c, v, id, lineId, dto));
+  }
+
+  /** One line saved inside the caller's transaction. fromTrip (answer 3303 (3)): a per diem line made from the trip's legs. */
+  private async saveLineIn(tx: Tx, c: CompanyContext, v: Viewer, id: string, lineId: string | null, dto: LineDto, fromTrip?: { ref: string; maxDays: number }) {
+    const org = c.organizationId;
+    const { claim, a } = await this.claimOr404(tx, c, v, id);
+    this.editable(claim, a);
+    const cat = await tx.expenseCategory.findFirst({ where: { organizationId: org, code: dto.categoryCode, active: true } });
+    if (!cat) throw new BadRequestException('Choose an expense category in use.');
+    if (dto.spentOn > todayIst()) throw new BadRequestException('A bill cannot be dated in the future.');
+    const cur = lineId ? await tx.expenseLine.findFirst({ where: { organizationId: org, id: lineId, claimId: id, removedAt: null } }) : null;
+    if (lineId && !cur) throw new NotFoundException('No such line.');
+    if (cur && dto.version !== undefined && cur.version !== dto.version) throw new ConflictException('Someone else changed this line. Reload it.');
+    // EXP-08: a line matched to the card statement was paid by the company card, so it is never paid to the employee.
+    if (cur && cur.payMode === 'company_card' && dto.payMode !== 'company_card' && (await tx.expenseCardLine.count({ where: { organizationId: org, matchedLineId: cur.id } })))
+      throw new BadRequestException('This line is on the company card statement, so it stays a company card line.');
+    const tiers = await tx.cityTier.findMany({ where: { organizationId: org } });
+    const country = dto.country ?? 'IN';
+    const tier = tierFor(tiers, dto.city ?? null, country);
+    // YX-EXP-03: mileage and per diem are worked out, never typed.
+    let amount: string;
+    let mileage: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
+    let perDiem: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
+    let fx: Awaited<ReturnType<ExpenseClaimsService['fxFor']>> | null = null;
+    let fxMarkupPct: string | null = null;
+    if (cat.kind === 'mileage') {
+      if (!dto.mileage) throw new BadRequestException('Enter the vehicle and the distance.');
+      if (dto.amount !== undefined) throw new BadRequestException('Mileage is worked out from the distance; it cannot be typed.');
+      const rate = await tx.mileageRate.findFirst({ where: { organizationId: org, vehicle: dto.mileage.vehicle, validFrom: { lte: asDate(dto.spentOn) }, OR: [{ validTo: null }, { validTo: { gte: asDate(dto.spentOn) } }] } });
+      if (!rate) throw new BadRequestException('There is no mileage rate for that vehicle on that day.');
+      const kmThisMonth = await this.kmInMonth(tx, org, claim.employeeId, dto.spentOn, lineId);
+      const m = mileageAmount(dto.mileage.km, rate.ratePerKm.toFixed(2), rate.monthlyKmCap, kmThisMonth);
+      if ('problem' in m) throw new BadRequestException(m.problem);
+      amount = m.amount;
+      mileage = { vehicle: dto.mileage.vehicle, km: dto.mileage.km, from: dto.mileage.from ?? null, to: dto.mileage.to ?? null, ratePerKm: rate.ratePerKm.toFixed(2) };
+    } else if (cat.kind === 'per_diem') {
+      if (!dto.perDiem) throw new BadRequestException('Enter the days away.');
+      if (dto.amount !== undefined) throw new BadRequestException('Per diem is worked out from the days; it cannot be typed.');
+      if (dto.perDiem.fullDays + dto.perDiem.partialDays === 0) throw new BadRequestException('Enter at least one day.');
+      // Answer 3303 (3): a per diem made from the trip can be lowered by the employee, never raised.
+      const maxDays = fromTrip?.maxDays ?? (cur?.perDiem as { maxDays?: number } | null)?.maxDays;
+      if (maxDays !== undefined && dto.perDiem.fullDays + dto.perDiem.partialDays > maxDays) throw new BadRequestException(`The per diem from the trip covers ${maxDays} days here; you can lower it, not raise it.`);
+      const on = asDate(dto.spentOn);
+      const inForce = { validFrom: { lte: on }, OR: [{ validTo: null }, { validTo: { gte: on } }] };
+      const rate = (tier ? await tx.perDiemRate.findFirst({ where: { organizationId: org, tierId: tier.id, ...inForce } }) : null) ?? (await tx.perDiemRate.findFirst({ where: { organizationId: org, country, ...inForce } }));
+      if (!rate) throw new BadRequestException('There is no per-diem rate for that place on that day.');
+      const meals = dto.perDiem.meals ?? {};
+      amount = perDiemAmount(rate.ratePerDay.toFixed(2), { full: dto.perDiem.fullDays, partial: dto.perDiem.partialDays }, rate.partialDayRule as 'full' | 'half_after_hours', meals, rate.mealsDeduction as Record<string, number>);
+      // Answer 3303 (12): the rate's supplement, when the employee claims it.
+      const sup = rate.supplement as { label: string; pct?: number; amount?: string } | null;
+      if (dto.perDiem.supplement && !sup) throw new BadRequestException('There is no per diem supplement for that place.');
+      const supAmount = dto.perDiem.supplement && sup ? perDiemSupplement(rate.ratePerDay.toFixed(2), { full: dto.perDiem.fullDays, partial: dto.perDiem.partialDays }, rate.partialDayRule as 'full' | 'half_after_hours', sup) : null;
+      if (supAmount) amount = D(amount).add(supAmount).toFixed(2);
+      perDiem = { fullDays: dto.perDiem.fullDays, partialDays: dto.perDiem.partialDays, meals, ratePerDay: rate.ratePerDay.toFixed(2), currency: rate.currency, from: dto.spentOn, to: addDays(dto.spentOn, dto.perDiem.fullDays + dto.perDiem.partialDays - 1), ...(maxDays !== undefined ? { maxDays } : {}), ...(supAmount ? { supplement: { label: sup!.label, amount: supAmount } } : {}) } as unknown as Prisma.InputJsonValue;
+    } else if (dto.fx && dto.fx.currency !== claim.currency) {
+      if (dto.amount !== undefined) throw new BadRequestException('A bill in another currency is converted from its own amount; the amount in your pay currency cannot be typed.');
+      fx = await this.fxFor(tx, org, claim, dto.fx, dto.spentOn);
+      amount = toPay(dto.fx.amount, fx.fxRate);
+      // Answer 3303 (11): at the company rate, the employee's card also charged the bank's mark-up (an entered or advance rate already has it).
+      const markup = fx.fxSource === 'company_table' && dto.payMode === 'personal' ? await settingFor(tx, c, 'expense.fx.markup_pct', { legalEntityId: claim.legalEntityId }) : 'off';
+      if (markup !== 'off') {
+        amount = withMarkup(amount, markup);
+        fxMarkupPct = markup;
       }
-      const gstOn = (await settingFor(tx, c, 'expense.gst.capture', { legalEntityId: claim.legalEntityId })) === 'on';
-      const g = gstOn && cat.gstEligible ? (dto.gst ?? {}) : {};
-      const ours = (await tx.entityGstRegistration.findMany({ where: { organizationId: org, legalEntityId: claim.legalEntityId }, select: { gstin: true } })).map((x) => x.gstin);
-      const itc = itcStatusOf({ gstOn, gstEligible: cat.gstEligible, blocked: Boolean(cat.itcBlockedReason), supplierGstin: g.supplierGstin ?? null, invoiceNo: g.invoiceNo ?? null, billedTo: g.billedToGstin ?? null, placeOfSupply: g.placeOfSupply ?? null, ourGstins: ours });
-      const prevOcr = (cur?.ocr ?? null) as Record<string, unknown> | null;
-      // Projects P-5 (answer 1419): a line may name a project only when the company switched it on.
-      const project = dto.projectId ? await this.projectFor(tx, c, dto.projectId) : null;
-      if (dto.rebill && !project?.clientId) throw new BadRequestException('Re-billing needs a project with a client.');
-      const data = {
-        projectId: project?.id ?? null,
-        rebill: Boolean(project && dto.rebill),
-        categoryCode: cat.code,
-        spentOn: asDate(dto.spentOn),
-        merchant: dto.merchant ?? null,
-        city: dto.city ?? null,
-        country,
-        tierId: tier?.id ?? null,
-        payMode: dto.payMode,
-        description: dto.description ?? null,
-        selfDeclared: Boolean(dto.selfDeclared) && !cur?.receiptFileId,
-        claimed: amount,
-        justification: dto.justification ?? null,
-        mileage,
-        perDiem,
-        dupKey: dupKey(claim.employeeId, dto.spentOn, amount),
-        supplierGstin: g.supplierGstin ?? null,
-        invoiceNo: g.invoiceNo ?? null,
-        invoiceDate: g.invoiceDate ? asDate(g.invoiceDate) : null,
-        placeOfSupply: g.placeOfSupply ?? null,
-        taxableValue: g.taxableValue ?? null,
-        cgst: g.cgst ?? null,
-        sgst: g.sgst ?? null,
-        igst: g.igst ?? null,
-        cess: g.cess ?? null,
-        billedToGstin: g.billedToGstin ?? null,
-        itcStatus: itc,
-        receiptCurrency: fx ? dto.fx!.currency : null,
-        receiptAmount: fx ? dto.fx!.amount : null,
-        fxRate: fx?.fxRate ?? null,
-        fxSource: fx?.fxSource ?? null,
-        fxRateDate: fx?.fxRateDate ? asDate(fx.fxRateDate) : null,
-        fxVariancePct: fx?.fxVariancePct ?? null,
-        ...(fx ? {} : { fxProofFileId: null }),
-        // Saving the line is the employee confirming it (a field-day draft is paid only once confirmed, YX-EXP-16).
-        confirmed: true,
-        // Saving a read line is the employee confirming its values (nothing from OCR is used unconfirmed, Q4).
-        ...(prevOcr ? { ocr: { ...prevOcr, confirmed: true } as Prisma.InputJsonValue } : {}),
-      };
-      const line = cur
-        ? await tx.expenseLine.update({ where: { id: cur.id }, data: { ...data, version: { increment: 1 } } })
-        : await tx.expenseLine.create({ data: { organizationId: org, claimId: id, lineNo: await this.nextLineNo(tx, org, id), ...data } });
-      const policy = await this.policyCheck(tx, c, claim, line, cat);
-      await tx.expenseLine.update({ where: { id: line.id }, data: { policyResult: policy as Prisma.InputJsonValue } });
-      await this.retotal(tx, org, id);
-      return this.view(tx, c, await tx.expenseClaim.findFirstOrThrow({ where: { id } }), a);
-    });
+    } else {
+      if (dto.amount === undefined) throw new BadRequestException('Enter the amount on the bill.');
+      amount = D(dto.amount).toFixed(2);
+    }
+    // Answer 3303 (8): names of who attended, only on a category that asks.
+    // Left out, the line keeps its names (a reason saved alone does not drop them).
+    const attendees = dto.attendees === undefined ? (cur?.attendees ?? []) : dto.attendees.map((x) => x.trim()).filter(Boolean);
+    if (dto.attendees !== undefined && attendees.length && !cat.askAttendees) throw new BadRequestException(`${cat.name} does not take attendees.`);
+    const gstOn = (await settingFor(tx, c, 'expense.gst.capture', { legalEntityId: claim.legalEntityId })) === 'on';
+    const g = gstOn && cat.gstEligible ? (dto.gst ?? {}) : {};
+    const ours = (await tx.entityGstRegistration.findMany({ where: { organizationId: org, legalEntityId: claim.legalEntityId }, select: { gstin: true } })).map((x) => x.gstin);
+    const itc = itcStatusOf({ gstOn, gstEligible: cat.gstEligible, blocked: Boolean(cat.itcBlockedReason), supplierGstin: g.supplierGstin ?? null, invoiceNo: g.invoiceNo ?? null, billedTo: g.billedToGstin ?? null, placeOfSupply: g.placeOfSupply ?? null, ourGstins: ours });
+    const prevOcr = (cur?.ocr ?? null) as Record<string, unknown> | null;
+    // Projects P-5 (answer 1419): a line may name a project only when the company switched it on.
+    const project = dto.projectId ? await this.projectFor(tx, c, dto.projectId) : null;
+    if (dto.rebill && !project?.clientId) throw new BadRequestException('Re-billing needs a project with a client.');
+    const data = {
+      projectId: project?.id ?? null,
+      rebill: Boolean(project && dto.rebill),
+      categoryCode: cat.code,
+      spentOn: asDate(dto.spentOn),
+      merchant: dto.merchant ?? null,
+      city: dto.city ?? null,
+      country,
+      tierId: tier?.id ?? null,
+      payMode: dto.payMode,
+      description: dto.description ?? null,
+      attendees,
+      selfDeclared: Boolean(dto.selfDeclared) && !cur?.receiptFileId,
+      claimed: amount,
+      justification: dto.justification ?? null,
+      mileage,
+      perDiem,
+      dupKey: dupKey(claim.employeeId, dto.spentOn, amount),
+      supplierGstin: g.supplierGstin ?? null,
+      invoiceNo: g.invoiceNo ?? null,
+      invoiceDate: g.invoiceDate ? asDate(g.invoiceDate) : null,
+      placeOfSupply: g.placeOfSupply ?? null,
+      taxableValue: g.taxableValue ?? null,
+      cgst: g.cgst ?? null,
+      sgst: g.sgst ?? null,
+      igst: g.igst ?? null,
+      cess: g.cess ?? null,
+      billedToGstin: g.billedToGstin ?? null,
+      itcStatus: itc,
+      receiptCurrency: fx ? dto.fx!.currency : null,
+      receiptAmount: fx ? dto.fx!.amount : null,
+      fxRate: fx?.fxRate ?? null,
+      fxSource: fx?.fxSource ?? null,
+      fxRateDate: fx?.fxRateDate ? asDate(fx.fxRateDate) : null,
+      fxVariancePct: fx?.fxVariancePct ?? null,
+      fxMarkupPct,
+      ...(fx ? {} : { fxProofFileId: null }),
+      // Saving the line is the employee confirming it (a field-day draft is paid only once confirmed, YX-EXP-16).
+      confirmed: true,
+      ...(fromTrip ? { origin: 'trip', originRef: fromTrip.ref } : {}),
+      // Saving a read line is the employee confirming its values (nothing from OCR is used unconfirmed, Q4).
+      ...(prevOcr ? { ocr: { ...prevOcr, confirmed: true } as Prisma.InputJsonValue } : {}),
+    };
+    const line = cur
+      ? await tx.expenseLine.update({ where: { id: cur.id }, data: { ...data, version: { increment: 1 } } })
+      : await tx.expenseLine.create({ data: { organizationId: org, claimId: id, lineNo: await this.nextLineNo(tx, org, id), ...data } });
+    const policy = await this.policyCheck(tx, c, claim, line, cat);
+    await tx.expenseLine.update({ where: { id: line.id }, data: { policyResult: policy as Prisma.InputJsonValue } });
+    await this.retotal(tx, org, id);
+    return this.view(tx, c, await tx.expenseClaim.findFirstOrThrow({ where: { id } }), a);
   }
 
   async removeLine(ctx: TenantContext, user: ScopeUser, id: string, lineId: string) {
@@ -939,9 +1143,20 @@ export class ExpenseClaimsService implements OnModuleInit {
     if (!lines.length) blockers.push({ lineId: null, text: 'Add at least one bill.' });
     const cats = new Map((await tx.expenseCategory.findMany({ where: { organizationId: org } })).map((x) => [x.code, x]));
     const employment = await tx.employment.findFirstOrThrow({ where: { organizationId: org, id: claim.employmentId } });
-    const windowDays = Number(await settingFor(tx, c, 'expense.claim_window_days', { legalEntityId: claim.legalEntityId }));
+    // Answer 3303 (4): 'refuse_N' refuses a bill older than N days; a plain N sends it to the finance check (default).
+    const windowSetting = await settingFor(tx, c, 'expense.claim_window_days', { legalEntityId: claim.legalEntityId });
+    const refuseOld = windowSetting.startsWith('refuse_');
+    const windowDays = Number(windowSetting.replace('refuse_', ''));
     const fxTolerance = Number(await settingFor(tx, c, 'expense.fx_tolerance_pct', { legalEntityId: claim.legalEntityId }));
     const today = todayIst();
+    // Answer 3303 (2): the trip's dates with the company's grace days either side (off: not checked).
+    const grace = claim.tripId ? await settingFor(tx, c, 'expense.trip.date_grace_days', { legalEntityId: claim.legalEntityId }) : 'off';
+    // Answer 3303 (12): categories the per diem covers: 'per_diem_only' refuses their bills on a trip claim; 'either' refuses a bill on a day a per diem line covers.
+    const coverRule = [...cats.values()].some((x) => x.perDiemCovers) ? await settingFor(tx, c, 'expense.trip.per_diem_or_actuals', { legalEntityId: claim.legalEntityId }) : null;
+    const pdDays = coverRule === 'either'
+      ? (await tx.expenseLine.findMany({ where: { organizationId: org, removedAt: null, perDiem: { not: Prisma.DbNull }, claimId: { in: (await tx.expenseClaim.findMany({ where: { organizationId: org, employeeId: claim.employeeId, status: { notIn: ['rejected', 'withdrawn'] } }, select: { id: true } })).map((x) => x.id) } }, select: { perDiem: true } })).map((x) => x.perDiem as { from: string; to: string })
+      : [];
+    const trip = grace !== 'off' ? await tx.trip.findFirst({ where: { organizationId: org, id: claim.tripId! }, select: { fromOn: true, toOn: true } }) : null;
     for (const l of lines) {
       const cat = cats.get(l.categoryCode)!;
       const on = iso(l.spentOn);
@@ -963,6 +1178,11 @@ export class ExpenseClaimsService implements OnModuleInit {
         if (near[0].n) flags.push({ kind: 'look_alike_image', detail: `${name}: the receipt photo looks like another bill's receipt.`, lineId: l.id });
       }
       if (l.claimed.lte(0) && l.payMode !== 'company_paid') blockers.push({ lineId: l.id, text: `${name}: enter the amount.` });
+      if (coverRule && cat.perDiemCovers) {
+        if (coverRule === 'per_diem_only' && claim.tripId) blockers.push({ lineId: l.id, text: `${name}: ${cat.name} on a trip is covered by the per diem. Claim the per diem instead.` });
+        if (coverRule === 'either' && pdDays.some((p) => on >= p.from && on <= p.to)) blockers.push({ lineId: l.id, text: `${name}: the per diem already covers ${on}. Claim either the per diem or the ${cat.name} bills for that day.` });
+      }
+      if (cat.descriptionRequired && !l.description?.trim()) blockers.push({ lineId: l.id, text: `${name}: your company asks for a description on every ${cat.name} bill. Say what it was for.` });
       const p = await this.policyCheck(tx, c, claim, l, cat);
       await tx.expenseLine.update({ where: { id: l.id }, data: { policyResult: p as Prisma.InputJsonValue } });
       if (p.outcome === 'not_allowed') blockers.push({ lineId: l.id, text: `${name}: ${p.reason ?? `${cat.name} is not allowed for you in that city.`}` });
@@ -981,15 +1201,22 @@ export class ExpenseClaimsService implements OnModuleInit {
       // F7 dates.
       if (on > today) blockers.push({ lineId: l.id, text: `${name}: a bill cannot be dated in the future.` });
       if (on < iso(employment.joinedOn) || (employment.exitedOn && on > iso(employment.exitedOn))) blockers.push({ lineId: l.id, text: `${name}: the bill is dated outside your employment.` });
-      if (on < addDays(today, -windowDays)) flags.push({ kind: 'old_receipt', detail: `${name} is more than ${windowDays} days old.`, lineId: l.id });
+      if (trip && (on < addDays(iso(trip.fromOn), -Number(grace)) || on > addDays(iso(trip.toOn), Number(grace))))
+        flags.push({ kind: 'outside_trip', detail: `${name} is dated ${on}, outside the trip (${iso(trip.fromOn)} to ${iso(trip.toOn)}${grace === '0' ? '' : `, ${grace} day${grace === '1' ? '' : 's'} either side allowed`}).`, lineId: l.id });
+      if (on < addDays(today, -windowDays)) {
+        if (refuseOld) blockers.push({ lineId: l.id, text: `${name}: the bill is more than ${windowDays} days old; your company does not accept bills that old.` });
+        else flags.push({ kind: 'old_receipt', detail: `${name} is more than ${windowDays} days old.`, lineId: l.id });
+      }
       if (['local_conveyance', 'meals'].includes(cat.code)) {
         const leave = await tx.leaveRequestDay.findFirst({ where: { organizationId: org, employeeId: claim.employeeId, leaveOn: l.spentOn, active: true, part: 'full' }, select: { leaveOn: true } });
         if (leave) flags.push({ kind: 'on_leave', detail: `${name} is dated on a full day of leave.`, lineId: l.id });
       }
       // F1 the same file; F2 the same GST invoice; F3 look-alike.
-      if (l.receiptSha256 && (await this.liveLineWith(tx, org, { receiptSha256: l.receiptSha256 }, l.id))) blockers.push({ lineId: l.id, text: `${name}: this receipt is already on another claim.` });
+      // Answer 3313 (2): the other parts of the same itemized bill share its receipt and invoice.
+      const notSameBill: Prisma.ExpenseLineWhereInput = l.billGroupId ? { OR: [{ billGroupId: null }, { billGroupId: { not: l.billGroupId } }] } : {};
+      if (l.receiptSha256 && (await this.liveLineWith(tx, org, { receiptSha256: l.receiptSha256, ...notSameBill }, l.id))) blockers.push({ lineId: l.id, text: `${name}: this receipt is already on another claim.` });
       if (l.supplierGstin && l.invoiceNo) {
-        const other = await this.liveLineWith(tx, org, { supplierGstin: l.supplierGstin, invoiceNo: l.invoiceNo }, l.id);
+        const other = await this.liveLineWith(tx, org, { supplierGstin: l.supplierGstin, invoiceNo: l.invoiceNo, ...notSameBill }, l.id);
         if (other) {
           const oc = await tx.expenseClaim.findFirstOrThrow({ where: { organizationId: org, id: other.claimId }, select: { status: true, employeeId: true } });
           if (oc.status !== 'draft') blockers.push({ lineId: l.id, text: `${name}: invoice ${l.invoiceNo} from ${l.supplierGstin} is already claimed.` });
@@ -1000,7 +1227,8 @@ export class ExpenseClaimsService implements OnModuleInit {
       if (alike.some((x) => merchantsAlike(x.merchant, l.merchant) || (!x.merchant && !l.merchant))) flags.push({ kind: 'look_alike', detail: `${name} looks like another bill of the same day and amount.`, lineId: l.id });
       // F10 OCR read against the confirmed values.
       const fa = ocr?.fields?.amount?.value;
-      if (fa && Math.abs(Number(fa) - Number(l.claimed)) > Math.max(1, Number(fa) * 0.01)) flags.push({ kind: 'ocr_mismatch', detail: `${name}: the receipt reads ${fa}, the line says ${l.claimed.toFixed(2)}.`, lineId: l.id });
+      const lineTotal = Number(l.billTotal ?? l.claimed);
+      if (fa && Math.abs(Number(fa) - lineTotal) > Math.max(1, Number(fa) * 0.01)) flags.push({ kind: 'ocr_mismatch', detail: `${name}: the receipt reads ${fa}, the line says ${l.claimed.toFixed(2)}.`, lineId: l.id });
       const fd = ocr?.fields?.date?.value;
       if (fd && fd !== on && (ocr?.fields?.date?.confidence ?? 0) >= 0.8) flags.push({ kind: 'ocr_mismatch', detail: `${name}: the receipt is dated ${fd}, the line ${on}.`, lineId: l.id });
       // F11 GST.
@@ -1008,6 +1236,13 @@ export class ExpenseClaimsService implements OnModuleInit {
       const maths = gstMathsProblem({ taxableValue: money(l.taxableValue), cgst: money(l.cgst), sgst: money(l.sgst), igst: money(l.igst) });
       if (maths) flags.push({ kind: 'gst_maths', detail: `${name}: ${maths}`, lineId: l.id });
       if (ocr?.einvoice?.startsWith('unverified') && ocr.einvoice.includes('altered')) flags.push({ kind: 'einvoice_invalid', detail: `${name}: the e-invoice QR signature does not match.`, lineId: l.id });
+    }
+    // Answer 3313 (2): the parts of an itemized bill still add up to the bill.
+    const bills = new Map<string, Line[]>();
+    for (const l of lines) if (l.billGroupId) bills.set(l.billGroupId, [...(bills.get(l.billGroupId) ?? []), l]);
+    for (const parts of bills.values()) {
+      const sum = parts.reduce((t, l) => t.add(l.claimed), D(0));
+      if (!sum.eq(parts[0].billTotal!)) blockers.push({ lineId: parts[0].id, text: `${parts.length === 1 ? 'Line' : 'Lines'} ${parts.map((p) => p.lineNo).join(', ')}: the parts of this bill add up to ${sum.toFixed(2)}; the bill is ${parts[0].billTotal!.toFixed(2)}. Make them match.` });
     }
     // F5 splitting: same category and day, each within the line limit, together over it.
     const groups = new Map<string, Line[]>();
@@ -1027,6 +1262,10 @@ export class ExpenseClaimsService implements OnModuleInit {
       }
     // B8/E5 (answer 2407): a flexible-benefit category may not take the person's balance below zero.
     blockers.push(...(await flexClaimBlockers(tx, org, claim, lines)));
+    // Answer 3313 (1): budgets this claim brings to the warning percent (a flag) or over (a flag, or a blocker).
+    const bud = await budgetCheck(tx, c, claim, lines);
+    blockers.push(...bud.blockers);
+    flags.push(...bud.flags);
     return { lines, blockers, flags };
   }
 
@@ -1113,6 +1352,7 @@ export class ExpenseClaimsService implements OnModuleInit {
     await inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const { claim, a } = await this.claimOr404(tx, c, v, id);
       if (!a.own || claim.status !== 'submitted' || !claim.wfRequestId) throw new ConflictException('Only a claim waiting for approval can be withdrawn, by the person claiming.');
+      if (await this.withdrawLocked(tx, c, claim)) throw new ConflictException('An approver has already approved this claim, so your company does not let you withdraw it now. Ask your next approver to send it back if something needs changing.');
       await this.engine.withdraw(tx, c, claim.wfRequestId, v.userId, 'Withdrawn by the employee to change it');
       // Back to a draft the employee can change and submit again (P03 Q7: the chain starts again).
       await tx.expenseClaim.update({ where: { id }, data: { status: 'draft', wfRequestId: null, version: { increment: 1 } } });

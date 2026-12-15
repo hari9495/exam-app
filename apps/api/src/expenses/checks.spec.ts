@@ -1,5 +1,5 @@
 import type { FieldDef, Group } from '../rules-engine/conditions';
-import { checkLimit, dupKey, gstMathsProblem, gstinCheckChar, gstinProblem, itcStatusOf, merchantsAlike, mileageAmount, perDiemAmount, pickPolicy, receiptNeed, riskOf, ruleFor, taxablePart, tierFor, type RuleLike } from './checks';
+import { perDiemSupplement, checkLimit, dupKey, gstMathsProblem, gstinCheckChar, gstinProblem, itcStatusOf, merchantsAlike, mileageAmount, perDiemAmount, pickPolicy, receiptNeed, riskOf, ruleFor, taxablePart, tierFor, type RuleLike } from './checks';
 
 // M05-BUILD-DESIGN §7 and §13.4: XP-1.03 (policy pick), XP-1.04 (limits, mileage, per diem), XP-1.05 (GSTIN).
 
@@ -133,5 +133,13 @@ describe('claim line checks (E2, §13, §15)', () => {
     expect(taxablePart('never', '1000', '200')).toBe('0.00');
     expect(taxablePart('always', '1000', '0')).toBe('1000.00');
     expect(taxablePart('above_limit', '1000', '200')).toBe('200.00');
+  });
+});
+
+describe('answer 3303 (12): per diem supplement', () => {
+  it('a percent of the day rate or a fixed amount, per day, half on a part day under the half rule', () => {
+    expect(perDiemSupplement('1200.00', { full: 2, partial: 1 }, 'half_after_hours', { pct: 50 })).toBe('1500.00');
+    expect(perDiemSupplement('1200.00', { full: 2, partial: 1 }, 'full', { amount: '400' })).toBe('1200.00');
+    expect(perDiemSupplement('1000.00', { full: 0, partial: 1 }, 'half_after_hours', { pct: 120 })).toBe('600.00');
   });
 });

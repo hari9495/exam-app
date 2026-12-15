@@ -24,6 +24,7 @@ const ADMIN = buildNav({ ...base, has: () => true, role: 'org_admin' });
 const REGISTRY = {
   'expense.gst.capture': { label: 'Expenses: capture GST for input credit', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
   'expense.finance_audit': { label: 'Expenses: finance check of claims', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'flagged_only', 'all'], default: 'flagged_only' },
+  'expense.saved_items.reminder': { label: 'Expenses: remind people of saved spends not yet on a claim', scopes: ['tenant'], dated: false, values: ['off', 'weekly'], labels: { off: 'Off', weekly: 'Every week' }, default: 'off' },
   'notify.email.enabled': { label: 'Notifications: also send them by email (the in-app bell always shows them)', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
   'perf.goal.approval': { label: 'Performance: the manager approves a person’s goals', scopes: ['tenant'], dated: false, values: ['manager', 'none'], default: 'manager' },
   'payroll.settings.second_person': { label: 'Payroll setting changes need a second person', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
@@ -88,6 +89,17 @@ describe('Settings S-8: Expenses & travel (4.8) and Performance (6.3)', () => {
     expect(screen.queryByRole('button', { name: 'Send for approval' })).toBeNull();
     await ue.click(screen.getAllByRole('button', { name: 'Save changes' })[0]!);
     await waitFor(() => expect(calls).toEqual([['PUT /org/settings', { key: 'expense.gst.capture', value: 'on', scopeType: 'tenant' }]]));
+  });
+
+  it('answer 3303 (5): the saved-spend reminder starts Off; Every week saves the setting', async () => {
+    routes(['expense.policy.manage']);
+    show(YxFinanceSettingsPage, 'expenses-and-travel');
+    const box = await screen.findByRole('combobox', { name: /remind people of saved spends/ });
+    expect(box).toHaveTextContent('Off');
+    await ue.click(box);
+    await ue.click(screen.getByRole('option', { name: 'Every week' }));
+    await ue.click(screen.getAllByRole('button', { name: 'Save changes' })[0]!);
+    await waitFor(() => expect(calls).toEqual([['PUT /org/settings', { key: 'expense.saved_items.reminder', value: 'weekly', scopeType: 'tenant' }]]));
   });
 
   it('negative: an expense policy viewer sees 4.8 view only', async () => {

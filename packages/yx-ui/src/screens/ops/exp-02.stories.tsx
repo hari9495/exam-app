@@ -44,3 +44,18 @@ export const AddLineProject: S = {
     />
   ),
 };
+// Answers 3313 (2) and (3): a bill split into parts (Split this bill on a line), and several bills from a grid (Add several).
+const liveBase = { state: 'ready' as const, onRetry: () => {}, categories: CATEGORIES, today: '2026-09-20', onBack: () => {}, onUploadReceipt: noop, onSaveLine: noop, onRemoveLine: noop, onSubmit: noop, onWithdraw: noop, onOpenReceipt: noop, onApproveAmount: noop, onDecide: noop, onFlag: noop };
+export const SplitAndGrid: S = {
+  name: 'Split a bill into parts, and add several bills from a grid (answer 3313)',
+  render: () => (
+    <ClaimComposerScreen
+      live={{
+        ...liveBase,
+        claim: { ...DRAFT, lines: [DRAFT.lines[0]!, { ...DRAFT.lines[1]!, claimed: '7000.00', billGroupId: DRAFT.lines[1]!.id, billTotal: '9200.00' }, { ...DRAFT.lines[2]!, lineNo: 3, id: 'l2b', categoryCode: 'CAB', claimed: '2200.00', billGroupId: DRAFT.lines[1]!.id, billTotal: '9200.00' }], can: { ...DRAFT.can, itemize: true, bulk: true } },
+        onItemize: noop,
+        onAddLines: async () => ({ added: 0, failed: [] }),
+      }}
+    />
+  ),
+};

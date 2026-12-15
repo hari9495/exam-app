@@ -7,7 +7,7 @@ export { type ExpenseSetupScreenProps, type CategoryInput, type TierInput } from
 export { fromRows, toRows, sameRules, type MatrixRow, type Per } from '../../ops/expenses-matrix';
 // Round 1 of the design wiring: the designed EXP-01 home, EXP-02 composer and EXP-03 review take `live`.
 export { ExpensesHomeScreen, ClaimComposerScreen, ClaimReviewScreen } from '../../ops/expenses';
-export { EXP_LINKS, claimQuery, parseClaimQuery, type AddKind, type LiveClaim, type LiveHome, type LiveMyClaims } from '../../ops/expenses-live';
+export { EXP_LINKS, claimQuery, parseClaimQuery, type AddKind, type LiveClaim, type LiveHome, type LiveMyClaims, type WhatsappStatus } from '../../ops/expenses-live';
 // Keka ideas (2026-11): expenses saved first, claimed later.
 export { PickSavedExpenses, SavedExpensesCard, type LiveSavedExpenses, type SavedExpense, type SavedExpenseInput } from '../../ops/expenses-saved';
 export { STATUS as CLAIM_STATUS, PAYMENT as CLAIM_PAYMENT, paymentText } from '../../ops/expenses-live-data';
@@ -24,3 +24,6 @@ export { type LiveToPay, type LiveReports } from '../../ops/expenses-finance-liv
 // EXP-08 card statements: the designed CardImportScreen with `live` (finance) or `employee` (their card lines).
 export { CardImportScreen } from '../../ops/expenses-finance';
 export { type LiveCardImport, type LiveCardLines } from '../../ops/expenses-cards-live';
+// Answer 3303 (7): petty cash (EXP-10), the same screen the design story shows.
+export { PettyCashScreen, countText, type LivePettyCash } from '../../ops/expenses-petty-cash';
+export { BudgetsScreen, budgetModeText, type LiveBudgets } from '../../ops/expenses-budgets';

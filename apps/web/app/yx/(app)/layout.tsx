@@ -174,6 +174,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         ethicsDesk: counts.data?.ethicsReports !== undefined,
         icMember: counts.data?.icComplaints !== undefined,
         changesAsked: counts.data?.changesAsked !== undefined,
+        pettyCash: counts.data?.pettyCash !== undefined,
         staffing: Boolean(staffingDesk.data?.enabled),
         assessments: Boolean(assessmentsOn.data?.enabled),
         projects: Boolean(projectsOn.data?.canOpen),

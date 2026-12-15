@@ -486,6 +486,12 @@ export class WorkspaceService {
         const asked = await this.service(ChangesService).askedIds(tx, org, me);
         if (asked) out.changesAsked = await tx.sdChange.count({ where: { organizationId: org, id: { in: asked }, stage: { in: ['approval', 'scheduled', 'in_progress', 'review'] } } });
       }
+      // Answer 3303 (7): Petty cash shows once the company turned it on, to finance (top-ups waiting) and to a box's holder.
+      if (!support && (await tx.setting.findFirst({ where: { organizationId: org, key: 'expense.petty_cash', scopeType: 'tenant' }, select: { value: true } }))?.value === 'on') {
+        const holds = own ? await tx.pettyCashBox.count({ where: { organizationId: org, holderEmployeeId: own.id, status: 'open' } }) : 0;
+        if (keys.has('expense.payout.manage')) out.pettyCash = await tx.pettyCashEntry.count({ where: { organizationId: org, kind: 'top_up', status: 'pending' } });
+        else if (holds) out.pettyCash = 0;
+      }
       if (keys.has('document.manage')) out.documentsToVerify = await tx.document.count({ where: { organizationId: org, status: 'uploaded' } });
       // People menu (PPL designs): accepted offers not yet onboarded; probations whose review is due or overdue (a manager's
       // count leaves out reviews that went to HR, which only HR decides) (company-wide

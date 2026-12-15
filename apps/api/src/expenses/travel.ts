@@ -66,3 +66,30 @@ export function tripBudget(estimate: Prisma.Decimal.Value, companyPaid: Prisma.D
   const used = company.add(claims);
   return { estimate: D(estimate).toFixed(2), companyPaid: company.toFixed(2), claimed: claims.toFixed(2), used: used.toFixed(2), left: D(estimate).sub(used).toFixed(2) };
 }
+
+/** Answer 3303 (6): a trip sent with less notice than the company asks for ('off': not checked). Flagged, never blocked. */
+export function lateNotice(fromOn: string, sentOn: string, international: boolean, needed: string): { kind: 'domestic' | 'international'; needed: number; given: number } | null {
+  if (needed === 'off') return null;
+  const given = Math.round((Date.parse(`${fromOn}T00:00:00Z`) - Date.parse(`${sentOn}T00:00:00Z`)) / 86_400_000);
+  return given < Number(needed) ? { kind: international ? 'international' : 'domestic', needed: Number(needed), given } : null;
+}
+
+/**
+ * Answer 3303 (3): the per diem places of a trip, from its legs: the traveller is at a leg's destination from that leg's
+ * day (the trip's first day for the first leg) to the day before the next leg; the last leg runs to the trip's end. A last
+ * leg back to where the trip started adds its days to the place before it (the journey home).
+ */
+export function perDiemSegments(fromOn: string, toOn: string, legs: { fromCity: string; toCity: string; country: string; departOn: string }[]): { city: string; country: string; from: string; days: number }[] {
+  const day = (x: string) => Date.parse(`${x}T00:00:00Z`) / 86_400_000;
+  const out: { city: string; country: string; from: string; days: number }[] = [];
+  legs.forEach((l, i) => {
+    const start = i === 0 ? fromOn : l.departOn;
+    const end = i < legs.length - 1 ? day(legs[i + 1].departOn) - 1 : day(toOn);
+    const days = end - day(start) + 1;
+    if (days <= 0) return;
+    const home = i > 0 && i === legs.length - 1 && l.toCity.trim().toLowerCase() === legs[0].fromCity.trim().toLowerCase();
+    if (home && out.length) out[out.length - 1].days += days;
+    else out.push({ city: l.toCity, country: l.country, from: start, days });
+  });
+  return out;
+}

@@ -6,7 +6,7 @@ import type { AreaId } from '@yukthix/ui/frame';
 // hidden; a link shows only to someone who may open it (the API still checks every call). Pure, so it is unit-tested.
 
 /** Side-menu counts from GET /workspace/counts. */
-export type CountKey = 'approvals' | 'notifications' | 'documentsToVerify' | 'exitCases' | 'payslipQueries' | 'myTickets' | 'scorecardsToDo' | 'readyToOnboard' | 'probationsDue' | 'clearanceToDo' | 'possibleSamePerson' | 'declarationsDue' | 'casesOpen' | 'ethicsReports' | 'icComplaints' | 'changesAsked';
+export type CountKey = 'approvals' | 'notifications' | 'documentsToVerify' | 'exitCases' | 'payslipQueries' | 'myTickets' | 'scorecardsToDo' | 'readyToOnboard' | 'probationsDue' | 'clearanceToDo' | 'possibleSamePerson' | 'declarationsDue' | 'casesOpen' | 'ethicsReports' | 'icComplaints' | 'changesAsked' | 'pettyCash';
 
 export interface NavLink {
   id: string;
@@ -54,6 +54,8 @@ export interface NavInput {
   icMember?: boolean;
   /** Founder answer 511: on an interview panel (the server decides): Interviews shows without any hiring key. */
   panellist?: boolean;
+  /** Answer 3303 (7): petty cash is on and this person is finance or holds a box (the server decides, via the counts). */
+  pettyCash?: boolean;
   /** The company turned the staffing desk on (Settings › Staffing desk; the server decides). */
   staffing?: boolean;
   /** Answer 2001: the company has assessments on (assessments.enabled, on by default; the server decides). */
@@ -423,6 +425,9 @@ export function buildNav(n: NavInput): NavArea[] {
             ...when(employee || has('expense.payout.manage'), L('expense-advances', 'Advances', '/yx/expenses/advances')),
             ...when(has('expense.payout.manage'), L('expense-to-pay', 'To pay', '/yx/expenses/to-pay')),
             ...when(has('expense.payout.manage'), L('expense-cards', 'Card statements', '/yx/expenses/cards')),
+            ...when(Boolean(n.pettyCash), L('expense-petty-cash', 'Petty cash', '/yx/expenses/petty-cash')),
+            // Answer 3313 (1): budget against actual, for finance and managers (the API filters what each sees).
+            ...when(manager || has('expense.policy.manage') || has('expense.finance.review') || has('expense.payout.manage'), L('expense-budgets', 'Budgets', '/yx/expenses/budgets')),
             ...when(has('expense.report.view'), L('expense-reports', 'Expense reports', '/yx/expenses/reports')),
             ...when(has('expense.policy.manage') || has('expense.policy.view'), L('expense-setup', 'Expense policy', '/yx/settings/expenses')),
           ]),
