@@ -626,7 +626,7 @@ export class PerformanceReviewsService {
         goals,
         self: showSelf ? entry(self) : null,
         // 3306 (7): the files on the self review's goal answers go wherever the self review is shown.
-        selfFiles: showSelf ? (await supportingFiles(tx, org, 'self_review', [id])).map((f) => ({ id: f.id, itemId: f.itemId, name: f.name })) : [],
+        selfFiles: showSelf ? (await supportingFiles(tx, org, 'self_review', [id])).map((f) => ({ id: f.id, itemId: f.itemId, name: f.name, canRemove: a.own && open && r.stage === 'self' && self?.status !== 'submitted' && Boolean(c.userId) && f.by === c.userId })) : [],
         attachSelf: a.own && open && r.stage === 'self' && self?.status !== 'submitted' && (await settingFor(tx, c, 'perf.review.attachments', { legalEntityId: '' })) === 'on',
         selfSubmitted: self?.status === 'submitted',
         managerEntry: showManager ? entry(mgr) : null,

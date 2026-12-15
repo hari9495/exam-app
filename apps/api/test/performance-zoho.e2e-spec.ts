@@ -30,7 +30,7 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
   const token = {} as Record<Who, string>;
   const emp = {} as Record<string, string>;
   const ids: Record<string, string> = {};
-  const api = (who: Who, method: 'get' | 'post' | 'put', path: string) => request(server())[method](`/api/v1/performance${path}`).set('Authorization', `Bearer ${token[who]}`);
+  const api = (who: Who, method: 'get' | 'post' | 'put' | 'delete', path: string) => request(server())[method](`/api/v1/performance${path}`).set('Authorization', `Bearer ${token[who]}`);
   const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
   const shift = (iso: string, n: number) => new Date(new Date(`${iso}T00:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
   const inA = <T>(fn: (tx: Parameters<Parameters<TenantPrismaService['forTenant']>[1]>[0]) => Promise<T>) => tenantPrisma.forTenant({ organizationId: org.A.id, isSuperAdmin: false }, fn);
@@ -324,6 +324,23 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
     expect(after.selfFiles).toEqual([expect.objectContaining({ itemId: goals.questions[0]!.id, name: 'targets.pdf' })]);
     const audits = await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'perf.supporting_file.added' } }));
     expect(audits).toBe(2);
+    // Remove: only the uploader, while open; audited, the stored file purged; others 404, a locked review 409.
+    expect(f.canRemove).toBe(true);
+    const link = await tenantPrisma.forTenant(SUPER, (tx) => tx.perfSupportingFile.findUniqueOrThrow({ where: { id: f.id } }));
+    await api('priya', 'delete', `/supporting-files/${f.id}`).expect(404);
+    await api('sita', 'delete', `/supporting-files/${f.id}`).expect(404);
+    await api('arjun', 'delete', `/supporting-files/${f.id}`).expect(204);
+    expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.file.count({ where: { id: link.fileId } }))).toBe(0);
+    expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.perfSupportingFile.count({ where: { id: f.id } }))).toBe(0);
+    expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'perf.supporting_file.removed', entityId: checkin.id } }))).toBe(1);
+    await api('arjun', 'delete', `/supporting-files/${f.id}`).expect(404);
+    await api('arjun', 'get', `/supporting-files/${f.id}`).expect(404);
+    const selfFile = after.selfFiles[0]!;
+    await api('priya', 'delete', `/supporting-files/${selfFile.id}`).expect(404);
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.review.update({ where: { id: rid }, data: { stage: 'manager' } }));
+    await api('meena', 'delete', `/supporting-files/${selfFile.id}`).expect(409);
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.review.update({ where: { id: rid }, data: { stage: 'self' } }));
+    await api('meena', 'delete', `/supporting-files/${selfFile.id}`).expect(204);
     await setting('perf.review.attachments', 'off');
   });
 

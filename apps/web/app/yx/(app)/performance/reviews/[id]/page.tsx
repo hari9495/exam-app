@@ -54,6 +54,7 @@ export default function YxReviewPage() {
         // 3306 (7): supporting files on my self review's goal answers.
         onSelfFile: (itemId, file) => upload(`${base}/self-files`, file, { itemId }),
         onOpenFile: (fileId) => download(`/supporting-files/${encodeURIComponent(fileId)}`, 'file'),
+        onRemoveFile: (fileId) => write('DELETE', `/supporting-files/${encodeURIComponent(fileId)}`),
       }}
     />
   );

@@ -206,6 +206,16 @@ describe('PRF-05 workspace and PRF-06 acknowledgement', () => {
     const { container } = show(<SupportingFiles label="Check-in of 1 Dec" files={[]} canAdd={false} onAdd={onAdd} />);
     expect(container.querySelector('[aria-label="Check-in of 1 Dec"]')).toBeNull();
   });
+  it('3306 (7): the uploader removes their own file after confirming; files they may not remove offer no Remove', async () => {
+    const onRemove = vi.fn(async () => ({}));
+    show(<SupportingFiles label="Evidence" files={[{ id: 'f1', name: 'wrong.pdf', canRemove: true }, { id: 'f2', name: 'theirs.pdf' }]} canAdd={false} onRemove={onRemove} />);
+    expect(screen.queryByRole('button', { name: 'Remove theirs.pdf' })).toBeNull();
+    await ue.click(screen.getByRole('button', { name: 'Remove wrong.pdf' }));
+    expect(onRemove).not.toHaveBeenCalled();
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(onRemove).toHaveBeenCalledWith('f1'));
+    expect(await screen.findByText('File removed.')).toBeInTheDocument();
+  });
   it('3306 (6): a rating changed in calibration shows the change and the reason; none shows without one', () => {
     const { unmount } = show(<ReviewAcknowledgeScreen live={{ review: { ...RELEASED, calibration: { fromScore: 3.4, toScore: 3, fromBand: 'Exceeds', toBand: 'Meets', reason: 'Matched against the team distribution', at: '2026-12-01T10:00:00.000Z' } }, onAcknowledge: vi.fn(), onDisagree: vi.fn() }} />);
     expect(screen.getByText('Changed in calibration')).toBeInTheDocument();

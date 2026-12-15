@@ -86,6 +86,7 @@ export default function YxMyGoalsPage() {
         // 3306 (7): supporting files on my check-ins (the API says whether the company takes them).
         onCheckinFile: (goalId, checkinId, file) => upload(`/goals/${encodeURIComponent(goalId)}/checkins/${encodeURIComponent(checkinId)}/files`, file),
         onOpenFile: (fileId) => download(`/supporting-files/${encodeURIComponent(fileId)}`, 'file'),
+        onRemoveFile: (fileId) => write('DELETE', `/supporting-files/${encodeURIComponent(fileId)}`),
         onDrop: (id, reason) => write('POST', `/goals/${encodeURIComponent(id)}/drop`, { reason }),
         onCascade: (id, employeeIds) => write('POST', `/goals/${encodeURIComponent(id)}/cascade`, { employeeIds }),
         onDecide: (decision, reason) => write('POST', '/goals/decide', { employeeId, periodId, decision, ...(reason ? { reason } : {}) }),

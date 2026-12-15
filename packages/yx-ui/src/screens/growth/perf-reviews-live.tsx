@@ -752,6 +752,8 @@ export interface LiveReviewWorkspace {
   /** 3306 (7): a supporting file on an answer of my self review (a goal or a question), and opening one. */
   onSelfFile?: (itemId: string, file: File) => Promise<unknown>;
   onOpenFile?: (id: string) => Promise<unknown>;
+  /** 3306 (7): the uploader removes their own file while it is still open. */
+  onRemoveFile?: (id: string) => Promise<unknown>;
 }
 
 type Answers = Record<string, { rating: number | null; text: string | null }>;
@@ -967,7 +969,7 @@ function ReviewBody({ live, r }: { live: LiveReviewWorkspace; r: ReviewDetail })
                           <span className="yx-growth-meta">
                             Weight {g.weight}% · progress {Math.round(g.progress)}%
                           </span>
-                          <SupportingFiles label={`Evidence for ${g.title}`} files={(r.selfFiles ?? []).filter((f) => f.itemId === g.id)} canAdd={Boolean(r.attachSelf)} onAdd={live.onSelfFile ? (f) => live.onSelfFile!(g.id, f) : undefined} onOpen={live.onOpenFile} />
+                          <SupportingFiles label={`Evidence for ${g.title}`} files={(r.selfFiles ?? []).filter((f) => f.itemId === g.id)} canAdd={Boolean(r.attachSelf)} onAdd={live.onSelfFile ? (f) => live.onSelfFile!(g.id, f) : undefined} onOpen={live.onOpenFile} onRemove={live.onRemoveFile} />
                         </li>
                       ))}
                     </ul>
@@ -978,7 +980,7 @@ function ReviewBody({ live, r }: { live: LiveReviewWorkspace; r: ReviewDetail })
                         <div className="yx-growth-stack yx-growth-grow" data-gap="sm">
                           {!q.wholeSection && <span className="yx-growth-list__title">{q.text}</span>}
                           {selfLine(q.id)}
-                          {s.kind === 'goals' && <SupportingFiles label={`Evidence for ${q.wholeSection ? s.title : q.text}`} files={(r.selfFiles ?? []).filter((f) => f.itemId === q.id)} canAdd={Boolean(r.attachSelf)} onAdd={live.onSelfFile ? (f) => live.onSelfFile!(q.id, f) : undefined} onOpen={live.onOpenFile} />}
+                          {s.kind === 'goals' && <SupportingFiles label={`Evidence for ${q.wholeSection ? s.title : q.text}`} files={(r.selfFiles ?? []).filter((f) => f.itemId === q.id)} canAdd={Boolean(r.attachSelf)} onAdd={live.onSelfFile ? (f) => live.onSelfFile!(q.id, f) : undefined} onOpen={live.onOpenFile} onRemove={live.onRemoveFile} />}
                           {q.answer !== 'text' && <RatingScale label={q.wholeSection ? `Rating for ${s.title}` : `Rating for ${q.text}`} value={answers[q.id]?.rating ?? null} onChange={(v) => set(q.id, { rating: v })} disabled={!editable} levels={levels} />}
                           {q.answer !== 'rating' && <TextArea aria-label={q.answer === 'text' ? q.text : `Comment on ${q.wholeSection ? s.title : q.text}`} value={answers[q.id]?.text ?? ''} onChange={(t) => set(q.id, { text: t })} rows={2} maxLength={q.maxChars} disabled={!editable} />}
                         </div>

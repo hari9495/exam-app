@@ -229,7 +229,7 @@ export class PerformanceGoalsService implements OnModuleInit {
       // Aligning to a goal shows only its title and progress, never its owner's other goals.
       parent: parent ? { id: parent.id, title: parent.title, progress: num(parent.progress) } : null,
       children: children.map((x) => ({ id: x.id, title: x.title, progress: num(x.progress), owner: x.ownerType === 'person' ? (people.get(x.ownerEmployeeId!) ?? '') : x.ownerType })),
-      checkins: checkins.map((k) => ({ id: k.id, on: iso(k.on), progress: num(k.progress), confidence: k.confidence, note: k.note, values: k.values, files: files.filter((f) => f.refId === k.id).map((f) => ({ id: f.id, name: f.name })), canAttach: attach && g.status === 'active' && Boolean(c.userId) && k.byUserId === c.userId })),
+      checkins: checkins.map((k) => ({ id: k.id, on: iso(k.on), progress: num(k.progress), confidence: k.confidence, note: k.note, values: k.values, files: files.filter((f) => f.refId === k.id).map((f) => ({ id: f.id, name: f.name, canRemove: g.status === 'active' && Boolean(c.userId) && f.by === c.userId })), canAttach: attach && g.status === 'active' && Boolean(c.userId) && k.byUserId === c.userId })),
       pendingChange: g.pendingChange,
       decisionNote: g.decisionNote,
       can: {

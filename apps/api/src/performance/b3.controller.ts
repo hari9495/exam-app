@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
@@ -123,6 +123,13 @@ export class PerformanceB3Controller {
   @Get('supporting-files/:id')
   async supportingFile(@Req() req: Request, @Res({ passthrough: true }) res: Response, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
     return send(res, await this.supporting.download(ctx, this.user(req), id), 'inline');
+  }
+
+  // 3306 (7): the uploader removes their own file while the check-in or self review is open.
+  @Delete('supporting-files/:id')
+  @HttpCode(204)
+  async removeSupportingFile(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    await this.supporting.remove(ctx, this.user(req), id);
   }
 
   // ------------------------------------------------------------------------------------------ PRF-15 disputes (perf.dispute.manage)

@@ -138,7 +138,7 @@ export interface GoalDetail extends GoalSummary {
   parent: { id: string; title: string; progress: number } | null;
   children: { id: string; title: string; progress: number; owner: string }[];
   /** 3306 (7): files on a check-in; canAttach for its author while the company takes them. */
-  checkins: { id: string; on: string; progress: number; confidence: 'on_track' | 'at_risk' | 'off_track'; note: string | null; files?: { id: string; name: string }[]; canAttach?: boolean }[];
+  checkins: { id: string; on: string; progress: number; confidence: 'on_track' | 'at_risk' | 'off_track'; note: string | null; files?: { id: string; name: string; canRemove?: boolean }[]; canAttach?: boolean }[];
   pendingChange: unknown;
   decisionNote: string | null;
   can: { edit: boolean; checkIn: boolean; drop: boolean; cascade: boolean };
@@ -398,7 +398,7 @@ export interface ReviewDetail {
   /** 3306 (6): the calibration change to the rating, with its reason (the person sees it when the company tells them). */
   /** 3306 (7): I may add files to my self review's goal answers; the files, wherever the self review shows. */
   attachSelf?: boolean;
-  selfFiles?: { id: string; itemId: string | null; name: string }[];
+  selfFiles?: { id: string; itemId: string | null; name: string; canRemove?: boolean }[];
   calibration?: { fromScore: number | null; toScore: number; fromBand: string | null; toBand: string | null; reason: string; at: string } | null;
   disagreements?: { id: string; text: string; status: 'open' | 'answered' | 'upheld' | 'not_upheld'; hrNote: string | null }[];
   /** T2-C 2661 (answer 2846): the period's kudos by value; context only, never scored; reviewers never get hidden ones. */

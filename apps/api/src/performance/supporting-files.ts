@@ -6,5 +6,5 @@ export async function supportingFiles(tx: Tx, org: string, kind: 'checkin' | 'se
   if (!refIds.length) return [];
   const rows = await tx.perfSupportingFile.findMany({ where: { organizationId: org, kind, refId: { in: refIds } }, orderBy: { createdAt: 'asc' } });
   const names = new Map((await tx.file.findMany({ where: { organizationId: org, id: { in: rows.map((r) => r.fileId) } }, select: { id: true, fileName: true } })).map((f) => [f.id, f.fileName]));
-  return rows.map((r) => ({ id: r.id, refId: r.refId, itemId: r.itemId, name: names.get(r.fileId) ?? '' }));
+  return rows.map((r) => ({ id: r.id, refId: r.refId, itemId: r.itemId, name: names.get(r.fileId) ?? '', by: r.createdBy }));
 }
