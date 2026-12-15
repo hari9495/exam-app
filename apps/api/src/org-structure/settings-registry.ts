@@ -724,7 +724,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // day; the request goes to their manager as usual, and if it is not approved those punches no longer count.
   // Batch A A9 (answer 2312): each punch is office, remote or unknown; a day with both counts as office (default), remote,
   // or whichever came first.
-  'attendance.day_place_rule': { label: 'A day with both office and remote punches counts as', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['office_wins', 'remote_wins', 'first_punch'], default: 'office_wins' },
+  'attendance.day_place_rule': { label: 'A day with both office and remote punches counts as', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['office_wins', 'remote_wins', 'first_punch', 'last_punch', 'most_hours', 'office_hours'], labels: { office_wins: 'Office (any office punch)', remote_wins: 'Remote (any remote punch)', first_punch: 'Where the first punch was', last_punch: 'Where the last punch was', most_hours: 'Where most hours were worked', office_hours: 'Office once its hours reach the number below' }, default: 'office_wins' },
+  // Answer 3299 (e): with the rule "office hours reach", a mixed day is office when its office hours reach this many.
+  'attendance.day_place_office_hours': { label: 'With "office hours reach", a mixed day is office from (hours)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['2', '3', '4', '5', '6'], default: '4' },
   'attendance.wfh_same_day': { label: 'Clock in as work from home on the day (sent for approval)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on' },
   // Extra · My attendance today, ShiftNotStarted: check-in opens this long before the shift starts (any: no limit).
   'attendance.check_in_opens_minutes': { label: 'Check-in opens before the shift starts (minutes)', scopes: ['tenant', 'legal_entity', 'location'], dated: false, values: ['any', '15', '30', '60', '90', '120', '180'], default: 'any' },

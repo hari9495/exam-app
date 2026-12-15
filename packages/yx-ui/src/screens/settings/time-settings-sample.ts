@@ -300,13 +300,12 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   },
   "attendance.day_place_rule": {
     "label": "A day with both office and remote punches counts as",
-    "values": [
-      "office_wins",
-      "remote_wins",
-      "first_punch"
-    ],
+    "values": ["office_wins", "remote_wins", "first_punch", "last_punch", "most_hours", "office_hours"],
+    "labels": {"office_wins": "Office (any office punch)", "remote_wins": "Remote (any remote punch)", "first_punch": "Where the first punch was", "last_punch": "Where the last punch was", "most_hours": "Where most hours were worked", "office_hours": "Office once its hours reach the number below"},
     "default": "office_wins"
   },
+  // Answer 3299 (e).
+  "attendance.day_place_office_hours": { "label": "With \"office hours reach\", a mixed day is office from (hours)", "values": ["2", "3", "4", "5", "6"], "default": "4", "scopes": ["tenant", "legal_entity", "location"] },
   "attendance.wfh_same_day": {
     "label": "Clock in as work from home on the day (sent for approval)",
     "values": [

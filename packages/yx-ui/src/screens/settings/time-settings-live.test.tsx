@@ -65,9 +65,9 @@ describe('Time & Leave settings (S-2): every hidden setting has a field', () => 
     // the five short-hours and breaks settings on 3.5, 2629 the block-leave next-year days, 2757 comp-off from the roster, 2759 the no-leave window, tier 3 item 88 the team average, 2748 the calendar link, the fire roll-call window on 3.1); 3.11's
     // one (timesheet.tool_suggestions) is on the Projects settings page.
     // 54 with answer 3233's earned-leave law; 60 with answers 3251, 3252, 3254, 3256, 3259 (and the deduct order).
-    // 63 with answer 3311 (2)'s absence-score period; 62 with answer 3299 (a)'s absence score and its warning number.
-    expect(keys).toHaveLength(63);
-    expect(new Set(keys).size).toBe(63);
+    // 64 with answer 3299 (e)'s office hours; 63 with answer 3311 (2)'s absence-score period; 62 with answer 3299 (a)'s absence score and its warning number.
+    expect(keys).toHaveLength(64);
+    expect(new Set(keys).size).toBe(64);
     expect(TIME_SETTINGS['3.11']).toBeUndefined();
     // The one 3.11 is Projects' page: its pre-fill switch is owned by the projects API since P-3 (answer 1409).
     const v = { 'projects.enabled': 'on', 'timesheet.tool_suggestions': 'off' };
