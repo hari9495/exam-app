@@ -354,6 +354,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'perf.goal.weight_rule': { label: 'Performance: goal weights when goals go to the manager', scopes: ['tenant'], dated: false, values: ['none', 'max_100', 'exact_100'], labels: { none: 'No rule', max_100: 'At most 100', exact_100: 'Exactly 100' }, default: 'none' },
   // 3306 (7): supporting files on goal check-ins and self-review answers
   'perf.review.attachments': { label: 'Performance: supporting files on check-ins and self reviews', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'No', on: 'Yes, up to 5 per check-in or answer' }, default: 'off' },
+  // 3306 (8): one daily email per reviewer listing the reviews waiting
+  'perf.notify.reviewer_digest': { label: 'Performance: a daily email to each reviewer with every review waiting for them', scopes: ['tenant'], dated: false, values: ['off', 'on'], labels: { off: 'No', on: 'Yes, one email a day' }, default: 'off' },
   'perf.self_review.visible_to_manager': { label: 'Performance: the manager reads the self review', scopes: ['tenant'], dated: false, values: ['after_manager_draft', 'immediately'], default: 'after_manager_draft' },
   'perf.disagreement.days': { label: 'Performance: days after release to disagree with a review', scopes: ['tenant'], dated: false, values: ['7', '15', '30'], default: '15' },
   'perf.anonymity.min_responses': { label: 'Performance: fewest answers before anonymous feedback is shown (never below 3)', scopes: ['tenant'], dated: false, values: ['3', '4', '5'], default: '3' },

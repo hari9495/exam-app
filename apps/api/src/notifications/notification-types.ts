@@ -150,6 +150,7 @@ export const NOTIFICATION_TYPES: NotificationTypeDef[] = [
   // PM4: review cycles.
   { type: 'perf.cycle.launched', group: 'assignments', label: 'A review cycle started and you have a review to write' },
   { type: 'perf.review.stage_due', group: 'reminders', label: 'A review you owe is ready, due soon or overdue' },
+  { type: 'perf.review.digest', group: 'reminders', label: 'Every review waiting for you, once a day (when your company turns it on)' },
   { type: 'perf.review.released', group: 'reminders', label: 'Your review is released for you to read' },
   { type: 'perf.review.disagreed', group: 'assignments', label: 'An employee disagrees with their review (HR)' },
   // PM5: peer and 360° feedback.

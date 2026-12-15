@@ -11,11 +11,11 @@ const def = (values: string[], d: string): RegistryDef => ({ label: 'x', scopes:
 const data = (registry: Record<string, RegistryDef>, company: Record<string, string> = {}): TimeSettingsData => ({ registry, company, elsewhere: {}, limits: {}, canEdit: true, canGuard: false, lastChange: null });
 
 describe('S-8: Expenses & travel (4.8) and Performance (6.3)', () => {
-  it('the 32 expense and 28 performance choices each sit once on their page, and nowhere else', () => {
+  it('the 32 expense and 29 performance choices each sit once on their page, and nowhere else', () => {
     expect(keysOf('4.8')).toHaveLength(32); // 3313 (3) bulk grid; 3313 (2) itemized bill; 3313 (1) budgets; 3303 (13) WhatsApp; 3303 (10) claim PDF; 3303 (7) petty cash; 3303 (12) per diem or actuals; 3303 (3) per diem from the trip; 3303 (5) saved-spend reminder; 3303 (11) forex mark-up; 3303 (6) trip notice (2); 3303 (2) trip dates; T2-B item 67 added the advances switch and the advance limit; 3305 (6) claims for people without a login; 3303 (1) withdraw after approval
     expect(keysOf('4.8').filter((k) => k === 'expense.claim.on_behalf')).toHaveLength(1);
     expect(keysOf('4.8').every((k) => k.startsWith('expense.'))).toBe(true);
-    expect(keysOf('6.3')).toHaveLength(28); // 3306 (7); 3306 (6); 3306 (5); 3306 (2); 3306 (3); 3306 (1); batch F item 30: perf.goal.stale_days; T2-C item 72: the company guide (3)
+    expect(keysOf('6.3')).toHaveLength(29); // 3306 (8); 3306 (7); 3306 (6); 3306 (5); 3306 (2); 3306 (3); 3306 (1); batch F item 30: perf.goal.stale_days; T2-C item 72: the company guide (3)
     expect(keysOf('6.3').every((k) => k.startsWith('perf.'))).toBe(true);
     const all = [TIME_SETTINGS, PAY_SETTINGS, PEOPLE_SETTINGS, MORE_SETTINGS].flatMap((g) => Object.values(g).flatMap((p) => p.settings.map((s) => s.key)));
     expect(new Set(all).size).toBe(all.length);

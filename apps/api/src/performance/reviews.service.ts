@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { escapeHtml } from '../notifications/notification-email-render';
 import { supportingFiles } from './supporting-files';
 import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
@@ -1147,6 +1148,44 @@ export class PerformanceReviewsService {
     });
     await this.tell(org, sends.soon, 'perf.review.stage_due', 'A review you owe is due soon', '/yx/performance');
     await this.tell(org, sends.late, 'perf.review.stage_due', 'A review is overdue', '/yx/performance');
-    return { soon: sends.soon.filter(Boolean).length, late: sends.late.filter(Boolean).length };
+    const digests = await this.digestOrg(org, today);
+    return { soon: sends.soon.filter(Boolean).length, late: sends.late.filter(Boolean).length, digests };
+  }
+
+  /**
+   * 3306 (8): when the company turns perf.notify.reviewer_digest on, each reviewer gets one message a day listing every
+   * review waiting for them: as the manager, the skip-level manager, or a named other reviewer. Returns how many went.
+   * shortcut: sent by the daily job, so a re-run of that job on the same day sends a second one; keep a sent-on date if
+   * that ever happens in practice.
+   */
+  async digestOrg(org: string, today = todayIst()) {
+    const c: CompanyContext = { organizationId: org, isSuperAdmin: false, userId: null };
+    const lists = await this.tenantPrisma.forTenant(c, async (tx) => {
+      if ((await settingFor(tx, c, 'perf.notify.reviewer_digest', { legalEntityId: '' })) !== 'on') return [];
+      const open = await tx.review.findMany({ where: { organizationId: org, status: 'open' } });
+      const cycles = new Map((await tx.reviewCycle.findMany({ where: { organizationId: org, id: { in: [...new Set(open.map((r) => r.cycleId))] } } })).map((x) => [x.id, x]));
+      const others = await tx.reviewEntry.findMany({ where: { organizationId: org, reviewId: { in: open.map((r) => r.id) }, stage: 'other', status: { not: 'submitted' } }, select: { reviewId: true, authorEmployeeId: true } });
+      const waiting = new Map<string, { reviewId: string; employeeId: string; as: string; dueOn: string | null }[]>();
+      const add = (reviewer: string | null, r: Review, as: string) => {
+        if (!reviewer) return;
+        const dueOn = (cycles.get(r.cycleId)?.stages as StageIn[] | undefined)?.find((s) => s.key === r.stage)?.dueOn ?? null;
+        waiting.set(reviewer, [...(waiting.get(reviewer) ?? []), { reviewId: r.id, employeeId: r.employeeId, as, dueOn }]);
+      };
+      for (const r of open) {
+        if (r.stage === 'manager') add(r.managerEmployeeId, r, 'manager');
+        else if (r.stage === 'skip') add(await this.managerOf(tx, org, r.managerEmployeeId, today), r, 'skip-level manager');
+      }
+      for (const e of others) add(e.authorEmployeeId, open.find((r) => r.id === e.reviewId)!, 'other reviewer');
+      if (!waiting.size) return [];
+      const people = await this.names(tx, org, [...[...waiting.values()].flat().map((w) => w.employeeId)]);
+      const users = new Map((await tx.employee.findMany({ where: { organizationId: org, id: { in: [...waiting.keys()] } }, select: { id: true, userId: true } })).map((e) => [e.id, e.userId]));
+      return [...waiting.entries()].flatMap(([reviewer, items]) => (users.get(reviewer) ? [{ userId: users.get(reviewer)!, items: items.map((w) => ({ ...w, name: people.get(w.employeeId) ?? '' })) }] : []));
+    });
+    for (const d of lists) {
+      const text = `${d.items.length} ${d.items.length === 1 ? 'review is' : 'reviews are'} waiting for you`;
+      const rows = d.items.map((w) => `<li>${escapeHtml(w.name)} (as ${w.as}${w.dueOn ? `, due ${w.dueOn}` : ''})</li>`).join('');
+      await this.notifications.notifySystem({ organizationId: org, isSuperAdmin: false }, [d.userId], 'perf.review.digest', { entityType: 'performance', entityId: org, contextText: text, linkPath: '/yx/performance/reviews' }, { subject: text, html: `<p>${text}:</p><ul>${rows}</ul><p>Open YukthiX to write them.</p>` }).catch(() => undefined);
+    }
+    return lists.length;
   }
 }

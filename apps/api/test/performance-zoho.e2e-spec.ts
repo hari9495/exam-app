@@ -304,4 +304,20 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
     expect(audits).toBe(2);
     await setting('perf.review.attachments', 'off');
   });
+
+  it('3306 (8): one daily message per reviewer listing every review waiting; off by default', async () => {
+    const svc = app.get(PerformanceReviewsService);
+    // Meena's review waits for Priya (her manager).
+    const rid = (await inA((tx) => tx.review.findFirstOrThrow({ where: { employeeId: emp.meena, status: 'open' } }))).id;
+    await tenantPrisma.forTenant(SUPER, (tx) => tx.review.update({ where: { id: rid }, data: { stage: 'manager' } }));
+    const digests = () => tenantPrisma.forTenant(SUPER, (tx) => tx.userNotification.findMany({ where: { organizationId: org.A.id, type: 'perf.review.digest' } }));
+    expect(await svc.digestOrg(org.A.id)).toBe(0);
+    expect(await digests()).toHaveLength(0);
+    await setting('perf.notify.reviewer_digest', 'on');
+    expect(await svc.digestOrg(org.A.id)).toBe(1);
+    const got = await digests();
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ recipientUserId: users.priya, contextText: '1 review is waiting for you', linkPath: '/yx/performance/reviews' });
+    await setting('perf.notify.reviewer_digest', 'off');
+  });
 });
