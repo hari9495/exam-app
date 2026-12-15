@@ -828,6 +828,8 @@ export interface MyTimesheet {
   files?: SheetFile[];
   /** Answer 1787: the company's comment rule, per day with hours (absent from an older API: none asked). */
   noteRule?: { required: boolean; minWords: number };
+  /** Answer 3300 (6): hours on a holiday or a full day of leave: told to the approver, refused, or allowed (absent: allowed). */
+  offDayHours?: 'warn' | 'block' | 'allow';
 }
 export interface TimesheetLineInput {
   projectId: string;

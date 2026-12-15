@@ -159,3 +159,27 @@ describe('the submit-opens line is shown once', () => {
     expect(screen.getByText(/^Opens Thu 1 Oct/)).toBeInTheDocument();
   });
 });
+
+// Answer 3300 (6): hours on a holiday or a full day of leave: warn (default), block or allow, as the company chose.
+describe('hours on a holiday or a day of leave (3300 (6))', () => {
+  const offWeek = (rule: 'warn' | 'block' | 'allow'): MyTimesheet => ({ ...MY_TIMESHEET, offDayHours: rule, days: MY_TIMESHEET.days.map((x, k) => (k === 0 ? { ...x, holiday: 'Pongal' } : x)) });
+  it('warn: the week shows the days and still goes', async () => {
+    const live = sheet(offWeek('warn'));
+    show(live);
+    expect(screen.getByText('Hours on a holiday or a day of leave')).toBeInTheDocument();
+    expect(screen.getByText(/\(Pongal\): you can send the week/)).toBeInTheDocument();
+    await ue.click(screen.getByRole('button', { name: 'Submit week' }));
+    await waitFor(() => expect(live.onSubmit).toHaveBeenCalled());
+  });
+  it('block: the week is not sent and says which days to move', async () => {
+    const live = sheet(offWeek('block'));
+    show(live);
+    await ue.click(screen.getByRole('button', { name: 'Submit week' }));
+    expect(await screen.findByText(/does not take hours on a holiday or a day of leave: move the hours on .*\(Pongal\)/)).toBeInTheDocument();
+    expect(live.onSubmit).not.toHaveBeenCalled();
+  });
+  it('allow, or no hours on the holiday: nothing is said', () => {
+    show(sheet(offWeek('allow')));
+    expect(screen.queryByText('Hours on a holiday or a day of leave')).toBeNull();
+  });
+});

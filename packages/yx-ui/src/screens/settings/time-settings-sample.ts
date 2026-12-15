@@ -314,6 +314,7 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     ],
     "default": "on"
   },
+  "timesheet.off_day_hours": { "label": "Timesheet: hours on a holiday or a full day of leave", "values": ["warn", "block", "allow"], "default": "warn", "labels": { "warn": "Allow, and tell the approver", "block": "Refuse the week", "allow": "Allow" }, "scopes": ["tenant", "legal_entity", "location"] },
   "attendance.rollcall_hours": { "label": "Fire roll-call: a check-in with no check-out counts as on site for (hours)", "values": ["8", "12", "16", "24", "36", "48"], "default": "24", "scopes": ["tenant", "location"] },
   "attendance.presence": {
     "label": "Presence-based attendance on work-from-home days",

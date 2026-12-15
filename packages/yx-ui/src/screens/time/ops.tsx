@@ -840,8 +840,11 @@ function LiveTimesheetScreen({ live, phone }: { live: LiveTimesheet; phone?: boo
         : 'Nothing to copy: the open days already have hours, or last week has none for your current projects.',
     });
   };
+  // Answer 3300 (6): the days with hours that are a holiday or a full day of leave, as the company treats them.
+  const offDays = (d?.days ?? []).flatMap((x, k) => (x.holiday || x.leave === 'full') && lines.some((l) => (l.hours[k] ?? 0) > 0) ? [`${isoDate(x.on)} (${x.holiday ?? 'on leave'})`] : []);
+  const offRule = d?.offDayHours ?? 'allow';
   const send = () => {
-    const p = checkTimesheet(lines, 24, noteRule).map((x) => x.message);
+    const p = [...checkTimesheet(lines, 24, noteRule).map((x) => x.message), ...(offRule === 'block' && offDays.length ? [`Your company does not take hours on a holiday or a day of leave: move the hours on ${offDays.join(', ')} to a working day`] : [])];
     setProblems(p);
     if (p.length || !d) return;
     void run('submit', async () => {
@@ -885,6 +888,11 @@ function LiveTimesheetScreen({ live, phone }: { live: LiveTimesheet; phone?: boo
             submitAction={editable ? <Button variant="primary" loading={busy === 'submit'} onClick={send}>{st === 'sent_back' ? 'Resubmit week' : 'Submit week'}</Button> : undefined}
           />
           {editable && problems.length > 0 && <InlineAlert tone="danger" title="Fix these before sending">{problems.join('. ')}.</InlineAlert>}
+          {editable && offRule === 'warn' && offDays.length > 0 && (
+            <InlineAlert tone="warning" title="Hours on a holiday or a day of leave">
+              {offDays.join(', ')}: you can send the week; the approver sees these days marked.
+            </InlineAlert>
+          )}
           {st === 'submitted' && (
             <div className="yx-tim-row">
               <span className="yx-tim-muted">Waiting for the project manager.</span>

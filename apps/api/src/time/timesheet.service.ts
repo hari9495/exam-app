@@ -95,6 +95,8 @@ export class TimesheetService implements OnModuleInit {
         }),
         recent: recent.map((s) => ({ id: s.id, week: dateOf(s.weekStart), status: s.status, totalMinutes: s.totalMinutes })),
         noteRule: await TimesheetService.noteRule(tx, c),
+        // Answer 3300 (6): what happens to hours on a holiday or a full day of leave (the API checks again on submit).
+        offDayHours: await settingOn(tx, c, 'timesheet.off_day_hours', f, week),
         activity: sheet ? await this.activity(tx, org, sheet.id, lines) : [],
         // Tier 3 item 94: the files on this week.
         files: sheet ? ((await TimesheetFilesService.listIn(tx, org, [sheet.id])).get(sheet.id) ?? []) : [],
@@ -513,6 +515,21 @@ export class TimesheetService implements OnModuleInit {
       // T2-D 58 (2869): a project may require daily comments, or not, whatever the company rule.
       const short = lines.flatMap((l) => dayCommentProblems({ ...rule, required: projects.find((p) => p.id === l.projectId)?.notesRequired ?? rule.required }, l.minutes, l.dayComments).map((x) => `${projects.find((p) => p.id === l.projectId)?.code ?? 'A row'}${l.activity ? ` · ${l.activity}` : ''}, ${DAY_NAMES[x.day]} ${fmt(addDays(week, x.day))}: write at least ${rule.minWords} words (${x.words} so far)`));
       if (short.length) throw new BadRequestException({ statusCode: 400, code: 'NOTE_TOO_SHORT', message: short.join('; ') + '.' });
+      // Answer 3300 (6): hours on a holiday or a full day of leave: refused, told to the approver, or allowed.
+      const offRule = await settingOn(tx, c, 'timesheet.off_day_hours', f, week);
+      const warnings: string[] = [];
+      if (offRule !== 'allow') {
+        const hol = (await holidaysFor(tx, org, f.locationId, week, addDays(week, 6), me)).map;
+        const away = await leaveDays(tx, org, me, week, addDays(week, 6));
+        const off = Array.from({ length: 7 }, (_, k) => {
+          const on = addDays(week, k);
+          const why = hol.get(on)?.name ?? (away.get(on) === 'full' ? 'on leave' : null);
+          const mins = lines.reduce((s, l) => s + (l.minutes[k] ?? 0), 0);
+          return why && mins > 0 ? `${DAY_NAMES[k]} ${fmt(on)} (${why}, ${hours(mins)})` : null;
+        }).filter((x): x is string => !!x);
+        if (off.length && offRule === 'block') throw new BadRequestException({ statusCode: 400, code: 'OFF_DAY_HOURS', message: `Your company does not take hours on a holiday or a day of leave: ${off.join('; ')}. Move them to a working day or cancel the leave.` });
+        if (off.length) warnings.push(`Hours on a holiday or a day of leave: ${off.join('; ')}`);
+      }
       // The person never approves their own hours, even as a project's manager.
       const pms = [...new Set(projects.map((p) => p.managerUserId).filter((x): x is string => Boolean(x) && x !== c.userId))];
       const byProject = projects.map((p) => `${p.code}: ${hours(lines.filter((l) => l.projectId === p.id).reduce((s, l) => s + l.minutes.reduce((a, b) => a + b, 0), 0))}`).join(', ');
@@ -520,8 +537,8 @@ export class TimesheetService implements OnModuleInit {
       // Projects P-2 (1406): with Projects on, each line goes to its own approver on PRJ-02, never the whole week.
       if (await LineApprovalsService.on(tx, c)) {
         const approvers = await this.lineApprovals.startLines(tx, c, sheet, f);
-        await audit(tx, c, 'time.timesheet.submitted', 'timesheet', sheet.id, { week, totalMinutes: sheet.totalMinutes, byLines: true, ...(auto ? { auto: true } : {}) });
-        return { id: sheet.id, status: 'pending', approvers, name: f.name };
+        await audit(tx, c, 'time.timesheet.submitted', 'timesheet', sheet.id, { week, totalMinutes: sheet.totalMinutes, byLines: true, ...(auto ? { auto: true } : {}), ...(warnings.length ? { warnings } : {}) });
+        return { id: sheet.id, status: 'pending', approvers, name: f.name, warnings };
       }
       const sub = await this.engine.submit(tx, c, {
         type: TIMESHEET,
@@ -532,6 +549,8 @@ export class TimesheetService implements OnModuleInit {
           { label: 'Week', value: `${fmt(week)} to ${fmt(addDays(week, 6))}` },
           { label: 'Hours', value: hours(sheet.totalMinutes) },
           { label: 'By project', value: byProject.slice(0, 300) },
+          // Answer 3300 (6): what the approver should look at.
+          ...warnings.map((w) => ({ label: 'Check', value: w.slice(0, 300) })),
           // Tier 3 item 94: how many files the week has, so the approver knows to open them.
           ...(await tx.timesheetFile.count({ where: { organizationId: org, timesheetId: sheet.id } }).then((n) => (n ? [{ label: 'Files', value: `${n} attached` }] : []))),
         ],
@@ -545,15 +564,15 @@ export class TimesheetService implements OnModuleInit {
       });
       notices.push(...sub.notices);
       await tx.timesheet.update({ where: { id: sheet.id }, data: { wfRequestId: sub.id } });
-      await audit(tx, c, 'time.timesheet.submitted', 'timesheet', sheet.id, { week, totalMinutes: sheet.totalMinutes, ...(auto ? { auto: true } : {}) });
-      return { id: sheet.id, status: (await tx.timesheet.findFirstOrThrow({ where: { id: sheet.id } })).status, approvers: [] as string[], name: f.name };
+      await audit(tx, c, 'time.timesheet.submitted', 'timesheet', sheet.id, { week, totalMinutes: sheet.totalMinutes, ...(auto ? { auto: true } : {}), ...(warnings.length ? { warnings } : {}) });
+      return { id: sheet.id, status: (await tx.timesheet.findFirstOrThrow({ where: { id: sheet.id } })).status, approvers: [] as string[], name: f.name, warnings };
     });
     await this.engine.send(ctx, notices);
     if (res.approvers.length)
       await this.notifications
         .notifySystem(ctx, res.approvers, 'time.timesheet.lines', { entityType: 'timesheet', entityId: res.id, contextText: `${res.name}: timesheet for the week of ${fmt(week)} is waiting for you`, linkPath: '/yx/projects/approvals' }, { subject: `Timesheet to approve: ${res.name}, week of ${fmt(week)}`, html: `<p>${escapeHtml(res.name)} submitted the week of ${escapeHtml(fmt(week))}. Approve, reduce or reject your project's lines in Projects › Timesheet approvals.</p>` })
         .catch(() => undefined);
-    return { id: res.id, status: res.status };
+    return { id: res.id, status: res.status, warnings: res.warnings };
   }
 
   async withdraw(ctx: TenantContext, user: ScopeUser, id: string) {
