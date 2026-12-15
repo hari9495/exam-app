@@ -134,6 +134,27 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
     await app.close();
   });
 
+  it('3306 (1): the goal weight rule is checked when goals go to the manager; off (no rule) by default', async () => {
+    ids.period = (await api('adminA', 'post', '/goal-periods').send({ name: `H2 ${run}`, fromOn: shift(today, -30), toOn: shift(today, 150) }).expect(201)).body.id;
+    const add = (who: Who, title: string, weight: number) => api(who, 'post', '/goals').send({ periodId: ids.period, ownerType: 'person', kind: 'kpi', title, weight, keyResults: [] }).expect(201);
+    // Default: no rule, 60 goes as today.
+    await add('arjun', 'Close the books on time', 60);
+    await api('arjun', 'post', '/goals/submit').send({ periodId: ids.period }).expect(200);
+    // Exactly 100: Priya's 70 is refused with the sum, then 70 + 30 goes.
+    await setting('perf.goal.weight_rule', 'exact_100');
+    await add('priya', 'Grow revenue', 70);
+    expect((await api('priya', 'post', '/goals/submit').send({ periodId: ids.period }).expect(400)).body.message).toMatch(/add up to 70; they must add up to exactly 100/);
+    await add('priya', 'Hire two people', 30);
+    await api('priya', 'post', '/goals/submit').send({ periodId: ids.period }).expect(200);
+    // At most 100: Meena's 120 is refused; the waiting and active goals count too.
+    await setting('perf.goal.weight_rule', 'max_100');
+    await add('meena', 'Open two new accounts', 80);
+    await api('meena', 'post', '/goals/submit').send({ periodId: ids.period }).expect(200);
+    await add('meena', 'Train the new joiner', 40);
+    expect((await api('meena', 'post', '/goals/submit').send({ periodId: ids.period }).expect(400)).body.message).toMatch(/add up to 120; they can be at most 100/);
+    await setting('perf.goal.weight_rule', 'none');
+  });
+
   it('3306 (4), 3323 (1): people serving notice are left out by default with the reason; probation is a per-cycle switch; HR puts one back with a reason', async () => {
     const all = { id: 'root', join: 'and', items: [{ id: 'c1', field: 'department_id', operator: 'is', value: ids.sales }] };
     // Negative: only skip or include.

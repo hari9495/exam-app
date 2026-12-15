@@ -350,6 +350,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Batch F item 30 (answer 2575): a goal with no check-in for this many days shows as "not updated" to the manager.
   'perf.goal.stale_days': { label: 'Performance: a goal shows as not updated after this many days without a check-in', scopes: ['tenant'], dated: false, values: ['14', '30', '45', '60'], default: '30' },
   'perf.goal.approval': { label: 'Performance: the manager approves a person’s goals', scopes: ['tenant'], dated: false, values: ['manager', 'none'], default: 'manager' },
+  // 3306 (1): goal weight rule, checked when goals go to the manager
+  'perf.goal.weight_rule': { label: 'Performance: goal weights when goals go to the manager', scopes: ['tenant'], dated: false, values: ['none', 'max_100', 'exact_100'], labels: { none: 'No rule', max_100: 'At most 100', exact_100: 'Exactly 100' }, default: 'none' },
   'perf.self_review.visible_to_manager': { label: 'Performance: the manager reads the self review', scopes: ['tenant'], dated: false, values: ['after_manager_draft', 'immediately'], default: 'after_manager_draft' },
   'perf.disagreement.days': { label: 'Performance: days after release to disagree with a review', scopes: ['tenant'], dated: false, values: ['7', '15', '30'], default: '15' },
   'perf.anonymity.min_responses': { label: 'Performance: fewest answers before anonymous feedback is shown (never below 3)', scopes: ['tenant'], dated: false, values: ['3', '4', '5'], default: '3' },

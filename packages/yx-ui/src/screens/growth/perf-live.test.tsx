@@ -86,6 +86,16 @@ describe('PRF-02 my goals', () => {
     await waitFor(() => expect(submit).toHaveBeenCalled());
     expect(await screen.findByText('Goals sent')).toBeInTheDocument();
   });
+  it('3306 (1): when the company weight rule refuses the set, the dialog says why and stays open', async () => {
+    const submit = vi.fn(async () => {
+      throw new Error('Your goal weights add up to 70; they must add up to exactly 100. Change the weights first.');
+    });
+    show(<MyGoalsScreen live={{ ...MY_GOALS, onSubmit: submit }} />);
+    await ue.click(screen.getByRole('button', { name: 'Send to my manager' }));
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send' }));
+    expect(await within(screen.getByRole('dialog')).findByText(/must add up to exactly 100/)).toBeInTheDocument();
+    expect(screen.queryByText('Goals sent')).toBeNull();
+  });
   it('the manager cannot approve when weights don’t add up: it says why and nothing is sent', async () => {
     const decide = vi.fn(async () => ({}));
     show(<MyGoalsScreen live={{ ...MANAGER_GOALS, goals: MANAGER_GOALS.goals.slice(0, 2), onDecide: decide }} />);

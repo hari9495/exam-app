@@ -402,6 +402,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
     links: ['perf.templates', 'perf.comp_matrix', 'perf.competencies'],
     settings: [
       { section: 'Goals and reviews', key: 'perf.goal.approval', synonyms: ['goal approval'] },
+      { section: 'Goals and reviews', key: 'perf.goal.weight_rule', synonyms: ['weightage', 'kra weight'] },
       { section: 'Goals and reviews', key: 'perf.goal.checkin_days', synonyms: ['check-in'] },
       // Batch F item 30 (answer 2575): when a goal shows as not updated to the manager.
       { section: 'Goals and reviews', key: 'perf.goal.stale_days', synonyms: ['not updated', 'stale goals'] },

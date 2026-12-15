@@ -631,6 +631,14 @@ export class PerformanceGoalsService implements OnModuleInit {
       await this.openPeriod(tx, org, periodId);
       const drafts = await tx.goal.findMany({ where: { organizationId: org, periodId, ownerType: 'person', ownerEmployeeId: me.id, status: 'draft' } });
       if (!drafts.length) throw new BadRequestException('There are no draft goals to send.');
+      // 3306 (1): the company's weight rule, over every live goal of the set (drafts, waiting and active).
+      const rule = await settingFor(tx, c, 'perf.goal.weight_rule', { legalEntityId: '' });
+      if (rule !== 'none') {
+        const set = await tx.goal.findMany({ where: { organizationId: org, periodId, ownerType: 'person', ownerEmployeeId: me.id, status: { in: ['draft', 'submitted', 'active'] } }, select: { weight: true } });
+        const sum = Math.round(set.reduce((t, g) => t + num(g.weight), 0) * 100) / 100;
+        if (rule === 'max_100' && sum > 100) throw new BadRequestException(`Your goal weights add up to ${sum}; they can be at most 100. Lower some weights first.`);
+        if (rule === 'exact_100' && sum !== 100) throw new BadRequestException(`Your goal weights add up to ${sum}; they must add up to exactly 100. Change the weights first.`);
+      }
       if ((await settingFor(tx, c, 'perf.goal.approval', { legalEntityId: '' })) === 'none') {
         await tx.goal.updateMany({ where: { organizationId: org, id: { in: drafts.map((g) => g.id) } }, data: { status: 'active', decisionNote: null, version: { increment: 1 } } });
         await audit(tx, c, 'perf.goal.activated', 'employee', me.id, { goals: drafts.length });
