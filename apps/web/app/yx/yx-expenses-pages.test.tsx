@@ -177,6 +177,19 @@ describe('Expenses claims (EXP-01 … 03, the designed screens with live data)',
     expect(screen.getAllByText('Who attended')).toHaveLength(1);
   });
 
+  it("answer 3303 (11): a foreign bill shows the company's forex mark-up when one was added; none when not", async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const LINE = { id: 'l1', lineNo: 1, categoryCode: 'meals', spentOn: '2026-10-01', merchant: 'Souk', city: 'Dubai', country: 'AE', tierId: null, payMode: 'personal', description: null, hasReceipt: false, selfDeclared: true, claimed: '235.46', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: null, ocr: null, gst: null, version: 1, fx: { currency: 'AED', amount: '10.00', rate: '22.75000000', source: 'company_table', rateDate: '2026-09-28', variancePct: null, markupPct: '3.5', hasProof: false } };
+    route({ 'GET /expenses/claims/c1': { ...CLAIM, lines: [LINE] }, 'GET /expenses/categories': [] });
+    const { unmount } = wrap(<YxClaimPage />);
+    expect(await screen.findByText(/plus the company's 3.5 % forex mark-up/)).toBeInTheDocument();
+    unmount();
+    route({ 'GET /expenses/claims/c1': { ...CLAIM, lines: [{ ...LINE, claimed: '227.50', fx: { ...LINE.fx, markupPct: null } }] }, 'GET /expenses/categories': [] });
+    wrap(<YxClaimPage />);
+    expect(await screen.findByText(/company rate/)).toBeInTheDocument();
+    expect(screen.queryByText(/forex mark-up/)).toBeNull();
+  });
+
   it('answer 3303 (2): the approver sees a line outside the trip dates; a line inside shows no such check', async () => {
     (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
     const LINE = { id: 'l1', lineNo: 1, categoryCode: 'meals', spentOn: '2026-10-01', merchant: 'Cafe', city: 'Pune', country: 'IN', tierId: null, payMode: 'personal', description: null, hasReceipt: false, selfDeclared: true, claimed: '300.00', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: null, ocr: null, gst: null, version: 1 };

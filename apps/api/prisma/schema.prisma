@@ -10653,6 +10653,8 @@ model ExpenseLine {
   spentOn          DateTime  @map("spent_on") @db.Date
   merchant         String?   @db.VarChar(120)
   city             String?   @db.VarChar(60)
+  /// Answer 3303 (11): the company's forex mark-up added to a bill converted at the company rate.
+  fxMarkupPct      Decimal?  @map("fx_markup_pct") @db.Decimal(5, 2)
   /// Answer 3303 (8): who attended (names), when the category asks.
   attendees        String[]  @default([])
   country          String    @default("IN") @db.Char(2)

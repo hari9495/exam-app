@@ -272,4 +272,25 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
       await setting('expense.trip.notice_days_international', 'off').expect(200);
     }
   });
+
+  it("answer 3303 (11): the company's forex mark-up is added to a foreign bill the employee paid at the company rate, and only there", async () => {
+    type FxLine = { claimed: string; fx: { source: string; markupPct: string | null } };
+    const add = async (body: Record<string, unknown>) => {
+      const c = (await api('ravi', 'post', '/claims').send({ title: `Dubai ${randomUUID().slice(0, 4)}` }).expect(201)).body as Claim;
+      return ((await api('ravi', 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'meals', spentOn: d(-2), merchant: 'Souk', payMode: 'personal', selfDeclared: true, ...body }).expect(201)).body.lines as FxLine[])[0];
+    };
+    // Off by default: 10 AED at 22.75.
+    expect(await add({ fx: { currency: 'AED', amount: '10.00' } })).toMatchObject({ claimed: '227.50', fx: { source: 'company_table', markupPct: null } });
+    try {
+      await setting('expense.fx.markup_pct', '3.5').expect(200);
+      expect(await add({ fx: { currency: 'AED', amount: '10.00' } })).toMatchObject({ claimed: '235.46', fx: { markupPct: '3.5' } });
+      // A rate typed from the card statement already has the bank's mark-up in it.
+      expect(await add({ fx: { currency: 'AED', amount: '10.00', rate: '23.00' } })).toMatchObject({ claimed: '230.00', fx: { source: 'manual', markupPct: null } });
+      // The company paid it: the employee bore no mark-up.
+      expect(await add({ payMode: 'company_paid', fx: { currency: 'AED', amount: '10.00' } })).toMatchObject({ claimed: '227.50', fx: { markupPct: null } });
+      await setting('expense.fx.markup_pct', '7').expect(400);
+    } finally {
+      await setting('expense.fx.markup_pct', 'off').expect(200);
+    }
+  });
 });

@@ -576,7 +576,7 @@ function LiveLineCard({ line: l, claim, categories, editable, act, busy, onEdit,
           />
           {l.fx && (
             <p className="yx-ops-muted">
-              {money(l.fx.currency, l.fx.amount)} at {Number(l.fx.rate).toLocaleString('en-IN', { maximumFractionDigits: 4 })} ({l.fx.source === 'manual' ? 'your card or bank rate' : 'company rate'}{l.fx.rateDate ? `, ${formatDate(day(l.fx.rateDate))}` : ''})
+              {money(l.fx.currency, l.fx.amount)} at {Number(l.fx.rate).toLocaleString('en-IN', { maximumFractionDigits: 4 })} ({l.fx.source === 'manual' ? 'your card or bank rate' : 'company rate'}{l.fx.rateDate ? `, ${formatDate(day(l.fx.rateDate))}` : ''}){l.fx.markupPct ? `, plus the company's ${l.fx.markupPct} % forex mark-up` : ''}
             </p>
           )}
           {l.fx?.source === 'manual' && l.fx.variancePct !== null && paise(l.fx.variancePct) !== 0 && <InlineAlert tone="warning">Your rate is {l.fx.variancePct} % from the reference rate. Your approver will see both. Attach the statement.</InlineAlert>}

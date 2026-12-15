@@ -257,6 +257,14 @@ describe('EXP-02 composer', () => {
     await ue.click(screen.getByRole('button', { name: 'Add line' }));
     await waitFor(() => expect(q.onSaveLine).toHaveBeenCalledWith(null, expect.not.objectContaining({ attendees: expect.anything() })));
   });
+  it("answer 3303 (11): a foreign bill at the company rate names the company's forex mark-up; without one it says nothing of it", () => {
+    const fx = { currency: 'AED', amount: '1200.00', rate: '22.75000000', source: 'company_table', rateDate: '2026-09-10', variancePct: null, hasProof: false };
+    const { unmount } = show(<ClaimComposerScreen live={claim({ claim: { ...DRAFT, lines: [{ ...LINES[2]!, fx: { ...fx, markupPct: '3.5' } }] } })} />);
+    expect(screen.getAllByText(/plus the company's 3.5 % forex mark-up/).length).toBeGreaterThan(0);
+    unmount();
+    show(<ClaimComposerScreen live={claim({ claim: { ...DRAFT, lines: [{ ...LINES[2]!, fx: { ...fx, markupPct: null } }] } })} />);
+    expect(screen.queryByText(/forex mark-up/)).toBeNull();
+  });
   it('answer 3303 (9): without the category asking, the description stays optional', async () => {
     const p = claim({ categories: [CATEGORIES[2]!] });
     show(<ClaimComposerScreen live={{ ...p, startAdd: 'bill' }} />);

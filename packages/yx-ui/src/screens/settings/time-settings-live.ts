@@ -364,6 +364,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
     settings: [
       { section: 'Receipts, OCR and GST', key: 'expense.gst.capture', synonyms: ['GST', 'input tax credit', 'GSTIN'] },
       { section: 'Receipts, OCR and GST', key: 'expense.fx_tolerance_pct', synonyms: ['forex', 'currency', 'exchange rate'] },
+      { section: 'Receipts, OCR and GST', key: 'expense.fx.markup_pct', synonyms: ['forex mark-up', 'bank charges'] },
       { section: 'Approval and finance check', key: 'expense.cc_owner_above', synonyms: ['cost centre owner'] },
       { section: 'Approval and finance check', key: 'expense.finance_audit', synonyms: ['finance check', 'audit'] },
       { section: 'Approval and finance check', key: 'expense.claim_window_days', synonyms: ['old bills'] },

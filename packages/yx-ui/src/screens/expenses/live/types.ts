@@ -218,7 +218,8 @@ export interface ClaimLine {
   ocr: { adapter: string | null; fields: Partial<Record<'amount' | 'date' | 'merchant' | 'gstin' | 'invoiceNo' | 'taxableValue' | 'cgst' | 'sgst' | 'igst', Suggested>>; lowConfidence: string[]; confirmed: boolean; einvoice: string | null } | null;
   gst: { supplierGstin: string | null; invoiceNo: string | null; invoiceDate: string | null; placeOfSupply: string | null; taxableValue: string | null; cgst: string | null; sgst: string | null; igst: string | null; cess: string | null; billedToGstin: string | null; itcStatus: string | null; einvoiceVerified: boolean } | null;
   /** E5: a bill in another currency, and how it became the pay-currency amount. */
-  fx?: { currency: string; amount: string | null; rate: string; source: string | null; rateDate: string | null; variancePct: string | null; hasProof: boolean } | null;
+  /** markupPct (answer 3303 (11)): the company's forex mark-up added on top of the company rate. */
+  fx?: { currency: string; amount: string | null; rate: string; source: string | null; rateDate: string | null; variancePct: string | null; markupPct?: string | null; hasProof: boolean } | null;
   /** E5: 'field_day' lines are drafts from a field-force duty day, paid only once confirmed. */
   origin?: 'employee' | 'field_day';
   confirmed?: boolean;

@@ -317,6 +317,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // Expenses round 2 (founder 3 Nov 2026): a rate the employee typed is flagged for the approver when it is further than
   // this from the company rate (was FX_TOLERANCE_PCT = 3 in code).
   'expense.fx_tolerance_pct': { label: 'Expenses: flag a typed exchange rate this far (%) from the company rate', scopes: ['tenant', 'legal_entity'], dated: false, values: ['1', '2', '3', '5', '10'], default: '3' },
+  // Answer 3303 (11): the forex mark-up (bank mark-up plus GST, %) added to a foreign bill the employee paid, converted at the company rate. Off: none.
+  'expense.fx.markup_pct': { label: 'Expenses: forex mark-up (bank mark-up plus GST, %) added to foreign bills paid by the employee at the company rate', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', '1', '1.5', '2', '2.5', '3', '3.5', '4', '5'], labels: { off: 'None' }, default: 'off' },
   'expense.gst.capture': { label: 'Expenses: capture GST for input credit', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'on'], default: 'off' },
   // EXP-08 card statements (founder answer 3 Nov 2026): how close a claim line must be to a card line to be suggested,
   // how often an employee is reminded about a card line to explain, and how personal spend is recovered from salary.

@@ -18,7 +18,7 @@ import { ExpenseSetupService } from './setup.service';
 import { ExpensePaymentsService } from './payments.service';
 import { closeTripIfDone, settleAdvanceByClaim } from './trips.service';
 import { TEAM_LIST_STATUSES, isOverLimit, istMonthRange, lastMonths, payMonthFor, teamFigures, waitingOnText, type WaitingStep } from './home-rules';
-import { LOOK_ALIKE_BITS, toPay, variancePct } from './fx';
+import { LOOK_ALIKE_BITS, toPay, variancePct, withMarkup } from './fx';
 import { fxRateFor } from './setup.service';
 
 // Expenses batch E2 (M05-BUILD-DESIGN §8, §9, §13, §15; XP-2.01 … XP-2.08): claims and lines, snap-first receipts
@@ -369,7 +369,7 @@ export class ExpenseClaimsService implements OnModuleInit {
       mileage: l.mileage,
       perDiem: l.perDiem,
       ocr: ocr ? { adapter: ocr.adapter ?? null, fields: ocr.fields ?? {}, lowConfidence: lowConfidence(ocr.fields ?? {}), confirmed: Boolean(ocr.confirmed), einvoice: ocr.einvoice ?? null } : null,
-      fx: l.receiptCurrency ? { currency: l.receiptCurrency, amount: money(l.receiptAmount), rate: l.fxRate!.toFixed(8), source: l.fxSource, rateDate: l.fxRateDate ? iso(l.fxRateDate) : null, variancePct: money(l.fxVariancePct), hasProof: Boolean(l.fxProofFileId) } : null,
+      fx: l.receiptCurrency ? { currency: l.receiptCurrency, amount: money(l.receiptAmount), rate: l.fxRate!.toFixed(8), source: l.fxSource, rateDate: l.fxRateDate ? iso(l.fxRateDate) : null, variancePct: money(l.fxVariancePct), markupPct: l.fxMarkupPct ? l.fxMarkupPct.toString() : null, hasProof: Boolean(l.fxProofFileId) } : null,
       origin: l.origin,
       confirmed: l.confirmed,
       gst: seeGst ? { supplierGstin: l.supplierGstin, invoiceNo: l.invoiceNo, invoiceDate: l.invoiceDate ? iso(l.invoiceDate) : null, placeOfSupply: l.placeOfSupply, taxableValue: money(l.taxableValue), cgst: money(l.cgst), sgst: money(l.sgst), igst: money(l.igst), cess: money(l.cess), billedToGstin: l.billedToGstin, itcStatus: l.itcStatus, einvoiceVerified: l.einvoiceVerified } : null,
@@ -704,6 +704,7 @@ export class ExpenseClaimsService implements OnModuleInit {
       let mileage: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
       let perDiem: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
       let fx: Awaited<ReturnType<ExpenseClaimsService['fxFor']>> | null = null;
+      let fxMarkupPct: string | null = null;
       if (cat.kind === 'mileage') {
         if (!dto.mileage) throw new BadRequestException('Enter the vehicle and the distance.');
         if (dto.amount !== undefined) throw new BadRequestException('Mileage is worked out from the distance; it cannot be typed.');
@@ -729,6 +730,12 @@ export class ExpenseClaimsService implements OnModuleInit {
         if (dto.amount !== undefined) throw new BadRequestException('A bill in another currency is converted from its own amount; the amount in your pay currency cannot be typed.');
         fx = await this.fxFor(tx, org, claim, dto.fx, dto.spentOn);
         amount = toPay(dto.fx.amount, fx.fxRate);
+        // Answer 3303 (11): at the company rate, the employee's card also charged the bank's mark-up (an entered or advance rate already has it).
+        const markup = fx.fxSource === 'company_table' && dto.payMode === 'personal' ? await settingFor(tx, c, 'expense.fx.markup_pct', { legalEntityId: claim.legalEntityId }) : 'off';
+        if (markup !== 'off') {
+          amount = withMarkup(amount, markup);
+          fxMarkupPct = markup;
+        }
       } else {
         if (dto.amount === undefined) throw new BadRequestException('Enter the amount on the bill.');
         amount = D(dto.amount).toFixed(2);
@@ -780,6 +787,7 @@ export class ExpenseClaimsService implements OnModuleInit {
         fxSource: fx?.fxSource ?? null,
         fxRateDate: fx?.fxRateDate ? asDate(fx.fxRateDate) : null,
         fxVariancePct: fx?.fxVariancePct ?? null,
+        fxMarkupPct,
         ...(fx ? {} : { fxProofFileId: null }),
         // Saving the line is the employee confirming it (a field-day draft is paid only once confirmed, YX-EXP-16).
         confirmed: true,
