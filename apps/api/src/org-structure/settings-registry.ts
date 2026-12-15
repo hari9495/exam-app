@@ -292,7 +292,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // M05 E2 (§9): when finance checks claims, how old a bill may be before it needs that check, and above what claim
   // total the cost-centre owner approves too.
   'expense.finance_audit': { label: 'Expenses: finance check of claims', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'flagged_only', 'all', 'sample_10pct'], default: 'flagged_only' },
-  'expense.claim_window_days': { label: 'Expenses: bills older than this many days need the finance check', scopes: ['tenant', 'legal_entity'], dated: false, values: ['30', '60', '90', '180'], default: '60' },
+  // Answer 3303 (4): 'refuse_N' refuses a bill older than N days instead (keeps GST input credit inside the return window).
+  'expense.claim_window_days': { label: 'Expenses: bills older than this many days need the finance check', scopes: ['tenant', 'legal_entity'], dated: false, values: ['30', '60', '90', '180', 'refuse_30', 'refuse_60', 'refuse_90', 'refuse_180'], labels: { '30': '30 days: finance check', '60': '60 days: finance check', '90': '90 days: finance check', '180': '180 days: finance check', refuse_30: '30 days: refused', refuse_60: '60 days: refused', refuse_90: '90 days: refused', refuse_180: '180 days: refused' }, default: '60' },
   // Answer 3305 (6): finance may add a claim for someone without a login (off: everyone claims for themselves).
   'expense.claim.on_behalf': { label: 'Expenses: finance adds claims for people without a login', scopes: ['tenant', 'legal_entity'], dated: false, values: ['off', 'no_login'], default: 'off' },
   // Answer 3303 (1): whether the employee may still withdraw a claim once an approver has approved it (allowed: today's behaviour).

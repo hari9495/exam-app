@@ -139,6 +139,20 @@ describe('Expenses claims (EXP-01 … 03, the designed screens with live data)',
     await waitFor(() => expect(sent).toEqual([{ decision: 'approve' }]));
   });
 
+  it('answer 3303 (4): a claim with a bill older than the company accepts is refused with the reason; a recent one goes', async () => {
+    (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
+    const LINE = { id: 'l1', lineNo: 1, categoryCode: 'meals', spentOn: '2026-08-01', merchant: 'Cafe', city: 'Pune', country: 'IN', tierId: null, payMode: 'personal', description: null, hasReceipt: false, selfDeclared: true, claimed: '300.00', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: null, ocr: null, gst: null, version: 1 };
+    const text = 'Line 1: the bill is more than 60 days old; your company does not accept bills that old.';
+    let refuse = true;
+    route({ 'GET /expenses/claims/c1': { ...CLAIM, lines: [LINE] }, 'GET /expenses/categories': [], 'POST /expenses/claims/c1/submit': () => { if (refuse) throw Object.assign(new Error(text), { status: 400, body: { blockers: [{ lineId: 'l1', text }] } }); return { ...CLAIM, status: 'submitted' }; } });
+    wrap(<YxClaimPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit claim' }));
+    expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+    refuse = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Submit claim' }));
+    expect(await screen.findByText('Claim submitted')).toBeInTheDocument();
+  });
+
   it('answer 3303 (2): the approver sees a line outside the trip dates; a line inside shows no such check', async () => {
     (useParams as jest.Mock).mockReturnValue({ id: 'c1' });
     const LINE = { id: 'l1', lineNo: 1, categoryCode: 'meals', spentOn: '2026-10-01', merchant: 'Cafe', city: 'Pune', country: 'IN', tierId: null, payMode: 'personal', description: null, hasReceipt: false, selfDeclared: true, claimed: '300.00', approved: null, reduceReason: null, justification: null, policy: null, flags: [], mileage: null, perDiem: null, ocr: null, gst: null, version: 1 };

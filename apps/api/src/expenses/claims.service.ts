@@ -948,7 +948,10 @@ export class ExpenseClaimsService implements OnModuleInit {
     if (!lines.length) blockers.push({ lineId: null, text: 'Add at least one bill.' });
     const cats = new Map((await tx.expenseCategory.findMany({ where: { organizationId: org } })).map((x) => [x.code, x]));
     const employment = await tx.employment.findFirstOrThrow({ where: { organizationId: org, id: claim.employmentId } });
-    const windowDays = Number(await settingFor(tx, c, 'expense.claim_window_days', { legalEntityId: claim.legalEntityId }));
+    // Answer 3303 (4): 'refuse_N' refuses a bill older than N days; a plain N sends it to the finance check (default).
+    const windowSetting = await settingFor(tx, c, 'expense.claim_window_days', { legalEntityId: claim.legalEntityId });
+    const refuseOld = windowSetting.startsWith('refuse_');
+    const windowDays = Number(windowSetting.replace('refuse_', ''));
     const fxTolerance = Number(await settingFor(tx, c, 'expense.fx_tolerance_pct', { legalEntityId: claim.legalEntityId }));
     const today = todayIst();
     // Answer 3303 (2): the trip's dates with the company's grace days either side (off: not checked).
@@ -995,7 +998,10 @@ export class ExpenseClaimsService implements OnModuleInit {
       if (on < iso(employment.joinedOn) || (employment.exitedOn && on > iso(employment.exitedOn))) blockers.push({ lineId: l.id, text: `${name}: the bill is dated outside your employment.` });
       if (trip && (on < addDays(iso(trip.fromOn), -Number(grace)) || on > addDays(iso(trip.toOn), Number(grace))))
         flags.push({ kind: 'outside_trip', detail: `${name} is dated ${on}, outside the trip (${iso(trip.fromOn)} to ${iso(trip.toOn)}${grace === '0' ? '' : `, ${grace} day${grace === '1' ? '' : 's'} either side allowed`}).`, lineId: l.id });
-      if (on < addDays(today, -windowDays)) flags.push({ kind: 'old_receipt', detail: `${name} is more than ${windowDays} days old.`, lineId: l.id });
+      if (on < addDays(today, -windowDays)) {
+        if (refuseOld) blockers.push({ lineId: l.id, text: `${name}: the bill is more than ${windowDays} days old; your company does not accept bills that old.` });
+        else flags.push({ kind: 'old_receipt', detail: `${name} is more than ${windowDays} days old.`, lineId: l.id });
+      }
       if (['local_conveyance', 'meals'].includes(cat.code)) {
         const leave = await tx.leaveRequestDay.findFirst({ where: { organizationId: org, employeeId: claim.employeeId, leaveOn: l.spentOn, active: true, part: 'full' }, select: { leaveOn: true } });
         if (leave) flags.push({ kind: 'on_leave', detail: `${name} is dated on a full day of leave.`, lineId: l.id });

@@ -174,4 +174,28 @@ describe('Expenses: Zoho hands-on items (answers 3303, 3313)', () => {
       await setting('expense.trip.date_grace_days', 'off').expect(200);
     }
   });
+
+  it('answer 3303 (4): an old bill goes to the finance check by default; with "refused" the claim cannot be sent', async () => {
+    const old = async () => {
+      const c = (await api('ravi', 'post', '/claims').send({ title: `Old lunch ${randomUUID().slice(0, 4)}` }).expect(201)).body as Claim;
+      return (await api('ravi', 'post', `/claims/${c.id}/lines`).send({ categoryCode: 'meals', spentOn: d(-70), merchant: 'Cafe', amount: '300.00', payMode: 'personal', selfDeclared: true }).expect(201)).body as Claim;
+    };
+    // Default (60 days, finance check): flagged, and it still goes.
+    const a = await old();
+    const r = (await api('ravi', 'post', `/claims/${a.id}/check`).expect(200)).body as { blockers: { text: string }[]; flags: { kind: string }[] };
+    expect(r.flags.map((f) => f.kind)).toContain('old_receipt');
+    expect(r.blockers).toEqual([]);
+    try {
+      await setting('expense.claim_window_days', 'refuse_60').expect(200);
+      const b = await old();
+      const res = await api('ravi', 'post', `/claims/${b.id}/submit`).send({ version: b.version }).expect(400);
+      expect(res.body.blockers[0].text).toBe("Line 1: the bill is more than 60 days old; your company does not accept bills that old.");
+      expect(((await api('ravi', 'post', `/claims/${b.id}/check`).expect(200)).body.flags as { kind: string }[]).map((f) => f.kind)).not.toContain('old_receipt');
+      // A recent bill under "refused" still goes.
+      expect((await send('ravi', await meal('ravi', 'Lunch'))).status).toBe('submitted');
+      await setting('expense.claim_window_days', 'refuse_45').expect(400);
+    } finally {
+      await setting('expense.claim_window_days', '60').expect(200);
+    }
+  });
 });

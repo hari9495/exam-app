@@ -29,6 +29,12 @@ describe('S-8: Expenses & travel (4.8) and Performance (6.3)', () => {
     expect(f('exp.policy_matrix_editor')).toMatchObject({ kind: 'link' });
   });
 
+  it('answer 3303 (4): the old-bill choice reads its finance-check and refused labels', () => {
+    const reg = { 'expense.claim_window_days': { ...def(['60', 'refuse_60'], '60'), labels: { '60': '60 days: finance check', refuse_60: '60 days: refused' } } as RegistryDef };
+    const f = allSettings(timeSettingsPage(pageOf('4.8'), data(reg, { 'expense.claim_window_days': 'refuse_60' }), new Set())).find((d) => d.key === 'expense.claim_window_days')!;
+    expect(f).toMatchObject({ value: 'refuse_60', optionLabels: { '60': '60 days: finance check', refuse_60: '60 days: refused' } });
+  });
+
   it('negative: a drawn sample field never shows live; a link the viewer cannot open is left out', () => {
     const reg = { 'perf.goal.approval': def(['manager', 'none'], 'manager') };
     const page = timeSettingsPage(pageOf('6.3'), data(reg), new Set());
