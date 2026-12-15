@@ -323,7 +323,8 @@ describe('Exit: Zoho follow-ups (3308, 3323 (2))', () => {
     await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send({ ...body, documentId: randomUUID() }).expect(400);
     await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send({ ...body, reasonCode: 'Bored' }).expect(400);
     await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send({ ...body, receivedVia: 'fax' }).expect(400);
-    await api('adminB', 'post', '/lifecycle/exits/recorded-resignation').send(body).expect(404);
+    // Another company: its own setting is off, so it is refused before any lookup (nothing about company A shows).
+    await api('adminB', 'post', '/lifecycle/exits/recorded-resignation').send(body).expect(403);
     email.send.mockClear();
     const caseId = (await api('hr', 'post', '/lifecycle/exits/recorded-resignation').send(body).expect(201)).body.id as string;
     const k = await inA((tx) => tx.exitCase.findFirstOrThrow({ where: { id: caseId } }));
