@@ -157,7 +157,7 @@ export class PerformanceReviewsService {
       if (!t) throw new BadRequestException('Choose an active review template.');
       if (t.kind !== dto.kind) throw new BadRequestException(`That template is for ${t.kind.replace('_', '-')} reviews.`);
       const plan = dto.calibration === undefined ? undefined : await this.checkPlan(tx, org, dto.calibration);
-      const data = { name: dto.name, kind: dto.kind, periodFrom: asDate(dto.periodFrom), periodTo: asDate(dto.periodTo), templateId: t.id, scaleId: t.scaleId, population: population ? asJson(population) : Prisma.DbNull, stages: asJson(dto.stages.map((s) => ({ key: s.key, dueOn: s.dueOn, optional: Boolean(s.optional) }))), eligibilityRules: asJson({ cutoffMonths: dto.eligibilityRules.cutoffMonths, rateLeavers: dto.eligibilityRules.rateLeavers }), ...(plan !== undefined ? { calibrationPlan: plan.length ? asJson(plan) : Prisma.DbNull } : {}) };
+      const data = { name: dto.name, kind: dto.kind, periodFrom: asDate(dto.periodFrom), periodTo: asDate(dto.periodTo), templateId: t.id, scaleId: t.scaleId, population: population ? asJson(population) : Prisma.DbNull, stages: asJson(dto.stages.map((s) => ({ key: s.key, dueOn: s.dueOn, optional: Boolean(s.optional) }))), eligibilityRules: asJson({ cutoffMonths: dto.eligibilityRules.cutoffMonths, rateLeavers: dto.eligibilityRules.rateLeavers, notice: dto.eligibilityRules.notice ?? DEFAULT_RULES.notice, probation: dto.eligibilityRules.probation ?? DEFAULT_RULES.probation }), ...(plan !== undefined ? { calibrationPlan: plan.length ? asJson(plan) : Prisma.DbNull } : {}) };
       if (!id) {
         const x = await tx.reviewCycle.create({ data: { organizationId: org, ...data, createdBy: v.userId } });
         await audit(tx, c, 'perf.cycle.created', 'review_cycle', x.id, { name: dto.name });
@@ -217,12 +217,16 @@ export class PerformanceReviewsService {
   /** The people of the company on the period, with today's job facts, joining and leaving dates and protected leave. */
   private async candidates(tx: Tx, org: string, x: Cycle) {
     const today = todayIst();
-    return tx.$queryRaw<{ employee_id: string; employment_id: string; legal_entity_id: string; location_id: string; department_id: string; grade_id: string | null; designation_id: string; employment_type_id: string; manager_employee_id: string | null; joined_on: string; exited_on: string | null; protected_leave: boolean }[]>`
+    return tx.$queryRaw<{ employee_id: string; employment_id: string; legal_entity_id: string; location_id: string; department_id: string; grade_id: string | null; designation_id: string; employment_type_id: string; manager_employee_id: string | null; joined_on: string; exited_on: string | null; protected_leave: boolean; serving_notice: boolean; on_probation: boolean }[]>`
       SELECT DISTINCT ON (m.employee_id) m.employee_id::text, m.id::text AS employment_id, a.legal_entity_id::text, a.location_id::text, a.department_id::text,
              a.grade_id::text, a.designation_id::text, a.employment_type_id::text, a.manager_employee_id::text, m.joined_on::text, m.exited_on::text,
              EXISTS (SELECT 1 FROM leave_requests l JOIN leave_types lt ON lt.organization_id = l.organization_id AND lt.id = l.leave_type_id
                      WHERE l.organization_id = m.organization_id AND l.employee_id = m.employee_id AND l.status = 'approved'
-                       AND lt.kind IN ('maternity', 'paternity') AND l.from_on <= ${x.periodTo} AND l.to_on >= ${x.periodFrom}) AS protected_leave
+                       AND lt.kind IN ('maternity', 'paternity') AND l.from_on <= ${x.periodTo} AND l.to_on >= ${x.periodFrom}) AS protected_leave,
+             EXISTS (SELECT 1 FROM exit_cases x WHERE x.organization_id = m.organization_id AND x.employment_id = m.id AND x.exit_type = 'resignation'
+                       AND x.status IN ('accepted', 'cleared') AND COALESCE(x.approved_lwd, x.standard_lwd) >= ${today}::date) AS serving_notice,
+             EXISTS (SELECT 1 FROM employment_status_periods s WHERE s.organization_id = m.organization_id AND s.employment_id = m.id AND s.superseded_at IS NULL
+                       AND s.status = 'probation' AND s.valid_from <= ${today}::date AND (s.valid_to IS NULL OR s.valid_to >= ${today}::date)) AS on_probation
       FROM employments m
       JOIN employee_assignments a ON a.organization_id = m.organization_id AND a.employment_id = m.id AND a.superseded_at IS NULL
         AND a.valid_from <= LEAST(${today}::date, COALESCE(m.exited_on, ${today}::date)) AND (a.valid_to IS NULL OR a.valid_to >= LEAST(${today}::date, COALESCE(m.exited_on, ${today}::date)))
@@ -238,7 +242,7 @@ export class PerformanceReviewsService {
     const out: { c: Awaited<ReturnType<PerformanceReviewsService['candidates']>>[number]; e: NonNullable<ReturnType<typeof eligibilityFor>> }[] = [];
     for (const c of await this.candidates(tx, org, x)) {
       if (population && !evaluate(population, { legal_entity_id: c.legal_entity_id, location_id: c.location_id, department_id: c.department_id, grade_id: c.grade_id, designation_id: c.designation_id, employment_type_id: c.employment_type_id }, APPLIES_FIELDS).pass) continue;
-      const e = eligibilityFor({ joinedOn: c.joined_on, exitedOn: c.exited_on, periodFrom: iso(x.periodFrom), periodTo: iso(x.periodTo), today, protectedLeave: c.protected_leave }, rules);
+      const e = eligibilityFor({ joinedOn: c.joined_on, exitedOn: c.exited_on, periodFrom: iso(x.periodFrom), periodTo: iso(x.periodTo), today, protectedLeave: c.protected_leave, servingNotice: c.serving_notice, onProbation: c.on_probation }, rules);
       if (e) out.push({ c, e });
     }
     return out;
@@ -293,7 +297,7 @@ export class PerformanceReviewsService {
       if (!x) throw new NotFoundException('No such cycle.');
       const { problems, rows } = await this.problems(tx, c.organizationId, x);
       const count = (rule: string) => rows.filter((r) => r.e.rule === rule).length;
-      return { problems, reviewed: rows.filter((r) => r.e.reviewed).length, excluded: rows.filter((r) => !r.e.reviewed).length, protectedLeave: count('protected_leave'), leavers: count('leaver') };
+      return { problems, reviewed: rows.filter((r) => r.e.reviewed).length, excluded: rows.filter((r) => !r.e.reviewed).length, protectedLeave: count('protected_leave'), leavers: count('leaver'), notice: count('notice'), probation: count('probation') };
     });
   }
 

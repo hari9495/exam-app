@@ -274,7 +274,7 @@ export interface ReviewCycle {
   /** A P19 condition group; null = everyone in the company. */
   population: unknown;
   stages: CycleStage[];
-  eligibilityRules: { cutoffMonths: number; rateLeavers: boolean };
+  eligibilityRules: { cutoffMonths: number; rateLeavers: boolean; notice?: 'skip' | 'include'; probation?: 'skip' | 'include' };
   /** PM5: feedback from colleagues; null = off. */
   peerFeedback?: PeerConfig | null;
   /** PRF-04: calibration sessions planned in the wizard (made at launch). */
@@ -292,7 +292,7 @@ export interface CycleInput {
   templateId: string;
   population: unknown;
   stages: CycleStage[];
-  eligibilityRules: { cutoffMonths: number; rateLeavers: boolean };
+  eligibilityRules: { cutoffMonths: number; rateLeavers: boolean; notice?: 'skip' | 'include'; probation?: 'skip' | 'include' };
   /** PRF-04: calibration sessions planned in the wizard. */
   calibration?: { name: string; facilitatorUserId: string; departmentIds: string[] }[];
   version?: number;
@@ -304,13 +304,17 @@ export interface Preflight {
   excluded: number;
   protectedLeave: number;
   leavers: number;
+  /** 3323 (1): left out while serving notice. */
+  notice?: number;
+  /** 3306 (4): left out while on probation. */
+  probation?: number;
 }
 
 export interface EligibilityRow {
   id: string;
   employeeId: string;
   name: string;
-  rule: 'included' | 'excluded_cutoff' | 'leaver' | 'transfer_split' | 'protected_leave' | 'override';
+  rule: 'included' | 'excluded_cutoff' | 'leaver' | 'transfer_split' | 'protected_leave' | 'override' | 'notice' | 'probation';
   eligibleMonths: number;
   proration: number;
   reviewed: boolean;

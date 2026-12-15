@@ -91,6 +91,8 @@ export function LiveCycleSetupScreen({ live, defaultStep }: { live: LiveCycleSet
   const [depts, setDepts] = useState<string[]>(departmentsOf(x?.population));
   const [cutoff, setCutoff] = useState<number | null>(x?.eligibilityRules.cutoffMonths ?? 3);
   const [rateLeavers, setRateLeavers] = useState(x?.eligibilityRules.rateLeavers ?? false);
+  const [notice, setNotice] = useState<'skip' | 'include'>(x?.eligibilityRules.notice ?? 'skip');
+  const [probation, setProbation] = useState<'skip' | 'include'>(x?.eligibilityRules.probation ?? 'include');
   const [templateId, setTemplateId] = useState<string | null>(x?.templateId ?? null);
   const [withSelf, setWithSelf] = useState(x ? Boolean(stage('self')) : true);
   const [selfDue, setSelfDue] = useState<Date | null>(fromDay(stage('self')?.dueOn));
@@ -136,7 +138,7 @@ export function LiveCycleSetupScreen({ live, defaultStep }: { live: LiveCycleSet
     templateId: templateId!,
     population: depts.length ? { id: 'root', join: 'and', items: [{ id: 'dept', field: 'department_id', operator: 'one_of', value: depts }] } : null,
     stages: [...(withSelf ? [{ key: 'self' as const, dueOn: toDay(selfDue)! }] : []), { key: 'manager' as const, dueOn: toDay(mgrDue)! }, ...(withSkip ? [{ key: 'skip' as const, dueOn: toDay(skipDue)! }] : [])],
-    eligibilityRules: { cutoffMonths: cutoff ?? 0, rateLeavers },
+    eligibilityRules: { cutoffMonths: cutoff ?? 0, rateLeavers, notice, probation },
     calibration: withCal ? sessions : [],
     ...(version !== null ? { version } : {}),
   });
@@ -263,6 +265,10 @@ export function LiveCycleSetupScreen({ live, defaultStep }: { live: LiveCycleSet
                 <FormField label="Leavers">
                   <RadioGroup aria-label="Leavers" value={rateLeavers ? 'rate' : 'close'} onChange={(v) => setRateLeavers(v === 'rate')} options={[{ value: 'close', label: 'Closed without a rating' }, { value: 'rate', label: 'Rated like everyone else' }]} />
                 </FormField>
+                <FieldRow>
+                  <Segment<'skip' | 'include'> label="People serving notice" value={notice} onChange={setNotice} options={[{ value: 'skip', label: 'Skip' }, { value: 'include', label: 'Include' }]} />
+                  <Segment<'skip' | 'include'> label="People on probation" value={probation} onChange={setProbation} options={[{ value: 'include', label: 'Include' }, { value: 'skip', label: 'Skip' }]} />
+                </FieldRow>
                 <Text size="sm" tone="secondary">
                   Mid-cycle joiners are reviewed for the months they served, and the increment is prorated. A person who moves team is reviewed by their manager on the day the review starts; the earlier manager can be asked for input.
                 </Text>
@@ -274,9 +280,11 @@ export function LiveCycleSetupScreen({ live, defaultStep }: { live: LiveCycleSet
                   {preflight ? (
                     <ul>
                       <li>{preflight.reviewed} people reviewed</li>
-                      <li>{preflight.excluded} left out (served fewer than {cutoff} months, or left)</li>
+                      <li>{preflight.excluded} left out (served fewer than {cutoff} months, left, or skipped below)</li>
                       <li>{preflight.protectedLeave} on protected leave (counted as served)</li>
                       <li>{preflight.leavers} leavers {rateLeavers ? 'rated' : 'closed without a rating'}</li>
+                      {preflight.notice ? <li>{preflight.notice} left out while serving notice</li> : null}
+                      {preflight.probation ? <li>{preflight.probation} left out while on probation</li> : null}
                     </ul>
                   ) : (
                     <Text size="sm">Count them once the steps are filled in. The draft is saved to count.</Text>
@@ -400,7 +408,7 @@ export interface LiveControlRoom {
   calibration?: ReactNode;
 }
 
-const RULE: Record<EligibilityRow['rule'], string> = { included: 'Included', excluded_cutoff: 'Joined after the cut-off', leaver: 'Left', transfer_split: 'Moved team', protected_leave: 'Protected leave (counted as served)', override: 'Changed by HR' };
+const RULE: Record<EligibilityRow['rule'], string> = { included: 'Included', excluded_cutoff: 'Joined after the cut-off', leaver: 'Left', transfer_split: 'Moved team', protected_leave: 'Protected leave (counted as served)', override: 'Changed by HR', notice: 'Serving notice', probation: 'On probation' };
 const DISAGREEMENT: Record<Disagreement['status'], { label: string; tone: 'warning' | 'info' | 'success' | 'neutral' }> = { open: { label: 'Waiting for HR', tone: 'warning' }, answered: { label: 'Answered', tone: 'info' }, upheld: { label: 'Upheld', tone: 'success' }, not_upheld: { label: 'Not upheld', tone: 'neutral' } };
 const STAGE_NAME: Record<string, string> = { self: 'Self review', manager: 'Manager review', skip: 'Skip-level review' };
 

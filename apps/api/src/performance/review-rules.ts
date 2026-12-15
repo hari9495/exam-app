@@ -11,10 +11,14 @@ export type EligibilityRules = {
   cutoffMonths: number;
   /** Leavers are closed without a rating unless the company opts in. */
   rateLeavers: boolean;
+  /** 3306 (4), 3323 (1): people serving notice (an accepted resignation, exit date ahead) are left out unless HR includes them. */
+  notice: 'skip' | 'include';
+  /** 3306 (4): people on probation today are reviewed unless HR skips them for this cycle. */
+  probation: 'skip' | 'include';
 };
-export const DEFAULT_RULES: EligibilityRules = { cutoffMonths: 3, rateLeavers: false };
+export const DEFAULT_RULES: EligibilityRules = { cutoffMonths: 3, rateLeavers: false, notice: 'skip', probation: 'include' };
 
-export type EligibilityRule = 'included' | 'excluded_cutoff' | 'leaver' | 'protected_leave';
+export type EligibilityRule = 'included' | 'excluded_cutoff' | 'leaver' | 'protected_leave' | 'notice' | 'probation';
 export type Eligibility = { rule: EligibilityRule; eligibleMonths: number; proration: number; reviewed: boolean };
 
 /** Calendar months from the first day to the day after the last (1 Jul–31 Mar is 9), to one decimal. */
@@ -47,7 +51,7 @@ export function stagesProblem(stages: readonly StageIn[], launchOn: string): str
  * start to the earlier of leaving and its end. Protected leave (maternity, paternity) counts as served and is never a
  * reason to leave someone out or rate them down (YX-PERF-21): it is marked so the reviewers see it.
  */
-export function eligibilityFor(p: { joinedOn: string; exitedOn: string | null; periodFrom: string; periodTo: string; today: string; protectedLeave: boolean }, rules: EligibilityRules): Eligibility | null {
+export function eligibilityFor(p: { joinedOn: string; exitedOn: string | null; periodFrom: string; periodTo: string; today: string; protectedLeave: boolean; servingNotice?: boolean; onProbation?: boolean }, rules: EligibilityRules): Eligibility | null {
   if (p.joinedOn > p.periodTo || (p.exitedOn !== null && p.exitedOn < p.periodFrom)) return null;
   const from = p.joinedOn > p.periodFrom ? p.joinedOn : p.periodFrom;
   const to = p.exitedOn !== null && p.exitedOn < p.periodTo ? p.exitedOn : p.periodTo;
@@ -56,6 +60,8 @@ export function eligibilityFor(p: { joinedOn: string; exitedOn: string | null; p
   const proration = Math.round((served / total) * 10_000) / 10_000;
   if (p.exitedOn !== null && p.exitedOn <= p.today) return { rule: 'leaver', eligibleMonths: served, proration, reviewed: rules.rateLeavers };
   if (served < rules.cutoffMonths) return { rule: 'excluded_cutoff', eligibleMonths: served, proration, reviewed: false };
+  if (p.servingNotice && rules.notice === 'skip') return { rule: 'notice', eligibleMonths: served, proration, reviewed: false };
+  if (p.onProbation && rules.probation === 'skip') return { rule: 'probation', eligibleMonths: served, proration, reviewed: false };
   return { rule: p.protectedLeave ? 'protected_leave' : 'included', eligibleMonths: served, proration, reviewed: true };
 }
 

@@ -147,6 +147,27 @@ describe('PRF-04 set-up and control room', () => {
     await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave out' }));
     await waitFor(() => expect(override).toHaveBeenCalledWith('x1', false, 'Moved to the sister company'));
   });
+  it('3323 (1): a person serving notice shows the reason and comes back in only with a reason', async () => {
+    const override = vi.fn(async () => ({}));
+    show(<CycleControlRoomScreen live={{ ...CONTROL, onOverride: override }} defaultTab="people" />);
+    const row = screen.getByText('Kiran Das').closest('tr')!;
+    expect(within(row).getByText('Serving notice')).toBeTruthy();
+    await ue.click(within(row).getByRole('button', { name: 'Include' }));
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Include' }));
+    expect(override).not.toHaveBeenCalled();
+    await ue.type(within(screen.getByRole('dialog')).getByRole('textbox'), 'Notice withdrawn verbally; HR confirms');
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Include' }));
+    await waitFor(() => expect(override).toHaveBeenCalledWith('x4', true, 'Notice withdrawn verbally; HR confirms'));
+  });
+  it('3306 (4): the wizard sets notice (skip) and probation (include) per cycle and counts who is left out', async () => {
+    const save = vi.fn(async () => CYCLE);
+    show(<CycleSetupScreen live={{ ...SETUP, onSave: save }} defaultStep="population" />);
+    const g = screen.getByRole('radiogroup', { name: 'People on probation' });
+    await ue.click(within(g).getByRole('radio', { name: 'Skip' }));
+    await ue.click(screen.getByRole('button', { name: 'Count who is included' }));
+    expect(await screen.findByText('2 left out while serving notice')).toBeTruthy();
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ eligibilityRules: expect.objectContaining({ notice: 'skip', probation: 'skip' }) }));
+  });
 });
 
 describe('PRF-05 workspace and PRF-06 acknowledgement', () => {

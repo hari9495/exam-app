@@ -44,6 +44,14 @@ export class EligibilityRulesDto {
 
   @IsBoolean()
   rateLeavers!: boolean;
+
+  @IsOptional()
+  @IsIn(['skip', 'include'])
+  notice?: 'skip' | 'include';
+
+  @IsOptional()
+  @IsIn(['skip', 'include'])
+  probation?: 'skip' | 'include';
 }
 
 export class CycleDto {
