@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
@@ -11,6 +11,7 @@ import { StatutoryRulesService } from '../statutory/statutory.service';
 import { StatutoryError, empDefaults, inForce, type RuleSet } from '../statutory/evaluator';
 import { asDate, dateOf } from '../time/time-core';
 import { addDays } from '../time/time-maths';
+import { issueEach } from '../documents/letters/bulk-issue';
 import { PayDocumentsService } from './documents.service';
 import { CompensationChangeDto, CompensationInputDto, ComponentDto, FormulaCheckDto, LetterDto, StatutoryProfileDto, TemplateDto, TemplateVersionDto } from './dto-5b';
 import { entitiesFor, payScope, payViewer, requireEntity, requireSelf } from './pay-access';
@@ -565,16 +566,9 @@ export class PayStructuresService {
     const ids = [...new Set(dto.changeIds)];
     const phrase = `ISSUE ${ids.length} RL`;
     if (dto.confirmation.phrase !== phrase) throw new BadRequestException(`Type ${phrase} to confirm.`);
-    const out = { issued: 0, failed: [] as { changeId: string; message: string }[] };
-    for (const id of ids) {
-      try {
-        await this.run(ctx, user, (tx, c, v) => this.issueLetter(tx, c, v, id, dto));
-        out.issued++;
-      } catch (e) {
-        out.failed.push({ changeId: id, message: e instanceof HttpException ? e.message : 'The letter could not be made.' });
-      }
-    }
-    return out;
+    // The letters bulk loop (documents/letters/bulk-issue.ts); each letter is a DSC-signed pay document in its own transaction.
+    const out = await issueEach(ids, (id) => this.run(ctx, user, (tx, c, v) => this.issueLetter(tx, c, v, id, dto)));
+    return { issued: out.issued, failed: out.failed.map((f) => ({ changeId: f.item, message: f.message })) };
   }
 
   private async issueLetter(tx: Tx, c: CompanyContext, v: Viewer, changeId: string, dto: LetterDto) {
