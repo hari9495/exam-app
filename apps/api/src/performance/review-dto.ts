@@ -463,10 +463,18 @@ export class BudgetsDto {
 }
 
 export class ProposalDto {
+  /** One of the two: the % or (3306 (9), when the company allows it and the caller may see the pay) the yearly amount. */
+  @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(100)
-  meritPct!: number;
+  meritPct?: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1_000_000_000)
+  meritAmount?: number;
 
   @IsOptional()
   @IsUUID()

@@ -366,6 +366,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'perf.calibration.guide_shares': { label: 'Performance: the company calibration guide (rating and share)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 400 }, default: 'Outstanding:10,Exceeds:20,Meets:55,Partly meets:10,Needs improvement:5' },
   'perf.calibration.guide_tolerance': { label: 'Performance: the company guide allows a band to differ by (points)', scopes: ['tenant'], dated: false, values: ['5', '10', '15', '20'], default: '10' },
   'perf.comp.budget_overrun': { label: 'Performance: a comp proposal over budget', scopes: ['tenant', 'legal_entity'], dated: false, values: ['extra_approval', 'block'], default: 'extra_approval' },
+  // 3306 (9): a hike entered as an amount, turned into a %
+  'perf.comp.entry': { label: 'Performance: how a merit increase is entered', scopes: ['tenant'], dated: false, values: ['pct', 'pct_or_amount'], labels: { pct: 'As a % only', pct_or_amount: 'As a % or an amount' }, default: 'pct' },
   'perf.pay_band.visible': { label: 'Performance: employees see their own pay band', scopes: ['tenant', 'legal_entity'], dated: false, values: ['on', 'off'], default: 'on' },
   'perf.pay_equity.flag_pct': { label: 'Performance: flag pay below the grade-and-role median by more than (%)', scopes: ['tenant', 'legal_entity'], dated: false, values: ['5', '10', '15'], default: '10' },
   // PRF-08 / PRF-11 / PRF-12 (performance designs, builder 2): the choice each form starts with.

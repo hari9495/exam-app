@@ -194,6 +194,33 @@ describe('Performance batch PM7', () => {
     expect(hrSheet.proposals.some((x) => typeof x.score === 'number')).toBe(true);
   });
 
+  it('3306 (9): a hike as an amount, for people who see the pay, when the company allows it; a manager without pay access enters the %', async () => {
+    const entry = (value: string) => inA(async (tx) => {
+      const n = await tx.setting.updateMany({ where: { organizationId: org.A.id, scopeType: 'tenant', key: 'perf.comp.entry' }, data: { value } });
+      if (!n.count) await tx.setting.create({ data: { organizationId: org.A.id, scopeType: 'tenant', scopeId: org.A.id, key: 'perf.comp.entry', value } });
+    });
+    type Row = { id: string; employeeId: string; currentCtc: number; version: number; amountEntry: boolean; meritPct: number };
+    const sheetOf = async (who: Who) => (await api(who, 'get', `/comp-cycles/${ids.comp}/sheet`).expect(200)).body.proposals as Row[];
+    // Default (% only): nobody gets the amount, and an amount is refused.
+    expect((await sheetOf('hr')).every((p) => p.amountEntry === false)).toBe(true);
+    const meena = (await sheetOf('hr')).find((p) => p.employeeId === emp.meena)!;
+    await api('hr', 'put', `/comp-proposals/${meena.id}`).send({ meritAmount: 1000, justification: 'Typed as an amount here', version: meena.version }).expect(403);
+    await entry('pct_or_amount');
+    // HR holds employee.salary.view: the amount goes in and becomes the % of the current pay.
+    const hrRow = (await sheetOf('hr')).find((p) => p.employeeId === emp.meena)!;
+    expect(hrRow.amountEntry).toBe(true);
+    await api('hr', 'put', `/comp-proposals/${hrRow.id}`).send({ meritPct: 5, meritAmount: 1000, version: hrRow.version }).expect(400);
+    const amount = Math.round(hrRow.currentCtc * 0.08);
+    const saved = (await api('hr', 'put', `/comp-proposals/${hrRow.id}`).send({ meritAmount: amount, justification: 'Entered as a yearly amount for the test', version: hrRow.version }).expect(200)).body;
+    expect(saved.meritAmount).toBe(amount);
+    expect(saved.meritPct).toBeCloseTo((amount / hrRow.currentCtc) * 100, 2);
+    // Priya (manager) has no salary access: % only, and an amount is refused.
+    const mine = (await sheetOf('priya')).find((p) => p.employeeId === emp.meena)!;
+    expect(mine.amountEntry).toBe(false);
+    await api('priya', 'put', `/comp-proposals/${mine.id}`).send({ meritAmount: amount, justification: 'Typed as an amount here', version: mine.version }).expect(403);
+    await entry('pct');
+  });
+
   it('security review F8: HR never sets their own raise; another person in the chain does (negative and positive)', async () => {
     // Arjun is given the HR comp key for this test: the sheet lets him in as HR, but his own proposal stays closed to him.
     const profile = await inA((tx) => tx.user.findFirstOrThrow({ where: { id: users.arjun }, select: { permissionProfileId: true } }));

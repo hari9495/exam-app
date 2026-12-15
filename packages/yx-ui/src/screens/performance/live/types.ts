@@ -593,6 +593,8 @@ export interface CompProposal {
   cell: { band: string; minPct: number; targetPct: number; maxPct: number } | null;
   meritPct: number | null;
   meritAmount: number | null;
+  /** 3306 (9): this viewer may enter the hike as an amount (company allows it and they see this person's pay). */
+  amountEntry?: boolean;
   promotionToGradeId: string | null;
   promotionToDesignationId: string | null;
   promotionAmount: number | null;

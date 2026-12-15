@@ -422,6 +422,7 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
       { section: '360° and calibration', key: 'perf.calibration.guide_tolerance', synonyms: ['bell curve tolerance'] },
       { section: '360° and calibration', key: 'perf.calibration.tell_employee', synonyms: ['calibration notice', 'calibrated rating'] },
       { section: 'Compensation review and PIP', key: 'perf.comp.budget_overrun', synonyms: ['comp budget', 'increment budget'] },
+      { section: 'Compensation review and PIP', key: 'perf.comp.entry', synonyms: ['hike amount', 'increment amount'] },
       { section: 'Compensation review and PIP', key: 'perf.pay_band.visible', synonyms: ['pay band'] },
       { section: 'Compensation review and PIP', key: 'perf.pay_equity.flag_pct', synonyms: ['pay equity'] },
       { section: 'Compensation review and PIP', key: 'perf.comp.market_stale_months', synonyms: ['market data'] },

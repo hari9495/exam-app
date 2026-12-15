@@ -380,6 +380,22 @@ describe('PRF-10 Comp review sheet, live', () => {
     await waitFor(() => expect(live.onPropose).toHaveBeenCalledWith('p1', expect.objectContaining({ meritPct: 20, justification: 'Well below peers after a late promotion.' })));
   });
 
+  it('3306 (9): with pay access the hike goes in as an amount and shows its %; without it only the % is offered', async () => {
+    const live = compLive();
+    const { unmount } = render(<CompReviewScreen persona="mgr" rows={[row({ amountEntry: true })]} budget={[]} benchmark={null} live={live} justifyFor="p1" />);
+    let drawer = screen.getByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('radio', { name: 'Amount' }));
+    fireEvent.change(within(drawer).getByLabelText(/Merit increase \(₹ a year\)/), { target: { value: '102000' } });
+    expect(within(drawer).getByText(/^12% of/)).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save justification' }));
+    await waitFor(() => expect(live.onPropose).toHaveBeenCalledWith('p1', expect.objectContaining({ meritAmount: 102000, meritPct: 12 })));
+    unmount();
+    render(<CompReviewScreen persona="mgr" rows={[row()]} budget={[]} benchmark={null} live={compLive()} justifyFor="p1" />);
+    drawer = screen.getByRole('dialog');
+    expect(within(drawer).queryByRole('radio', { name: 'Amount' })).toBeNull();
+    expect(within(drawer).getByLabelText(/Merit increase \(%\)/)).toBeInTheDocument();
+  });
+
   it('HR or finance approve from the sheet; sending back needs what to change', async () => {
     const live = compLive({ can: { submit: false, decide: true, budgets: false, open: false, apply: false }, equity: [{ dimension: 'Female', before: '6.0%', after: '2.0%' }] });
     render(<CompReviewScreen persona="hr" rows={[row()]} budget={[]} benchmark={null} live={live} />);
