@@ -128,7 +128,7 @@ const IMPLICIT: Record<string, string[]> = {
   PerformancePipsController: ['list', 'propose', 'get', 'acknowledge', 'checkin'],
   // PRF-13: the new manager's own hand-overs (or HR, checked again); PRF-15: the employee's own dispute; PRF-16: my coach
   // card and the 1:1's manager; PRF-17: the review's current manager. The service decides per record (404 otherwise).
-  PerformanceB3Controller: ['handoverMine', 'handoverOptions', 'handoverDecide', 'myDispute', 'raise', 'addFile', 'coach', 'optOut', 'dismiss', 'agenda', 'assistant', 'draft', 'check', 'flag'],
+  PerformanceB3Controller: ['handoverMine', 'handoverOptions', 'handoverDecide', 'myDispute', 'raise', 'addFile', 'addCheckinFile', 'addSelfFile', 'supportingFile', 'coach', 'optOut', 'dismiss', 'agenda', 'assistant', 'draft', 'check', 'flag'],
   // People › Import, buddies, union register and succession: every route has its key.
   EmployeeImportController: [],
   PoliciesAdminController: [],

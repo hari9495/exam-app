@@ -11869,6 +11869,23 @@ model PerfDisputeFile {
   @@map("perf_dispute_files")
 }
 
+/// Answer 3306 (7): a supporting file on a goal check-in (ref = the check-in) or a self-review answer (ref = the review,
+/// item = the goal or question).
+model PerfSupportingFile {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// checkin · self_review
+  kind           String   @db.VarChar(12)
+  refId          String   @map("ref_id") @db.Uuid
+  itemId         String?  @map("item_id") @db.VarChar(60)
+  fileId         String   @map("file_id") @db.Uuid
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, kind, refId], map: "perf_supporting_files_ref_idx")
+  @@map("perf_supporting_files")
+}
+
 model PerfDisputeExport {
   id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId  String   @map("organization_id") @db.Uuid

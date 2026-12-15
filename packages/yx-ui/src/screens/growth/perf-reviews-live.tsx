@@ -26,7 +26,7 @@ import { dayKey } from '../../lib/dates';
 import type { Choice, CycleInput, CycleStage, Disagreement, EligibilityRow, EntryInput, PeerConfig, PeerGroups, Preflight, ReviewCycle, ReviewDetail, ReviewEntry, TemplateKind } from '../performance/live/types';
 import { CalibrationPlan, ConfidentialTag, PotentialChoice, GrowthFrame, RatingScale, ScoreBand, SplitLayout, StageTrack, type PlannedSession } from './growth-kit';
 import { reviewStages, reviewScore } from './growth-logic';
-import { PerfReasonDialog, PERF_LINKS } from './perf-goals-live';
+import { PerfReasonDialog, PERF_LINKS, SupportingFiles } from './perf-goals-live';
 import { day, type LoadState } from './perf-live-data';
 import { ReviewAssistantPanel, type LiveReviewAssistant } from './perf-assistant';
 import { ReviewKudosPanel } from './review-kudos';
@@ -749,6 +749,9 @@ export interface LiveReviewWorkspace {
   onDownload?: () => Promise<unknown>;
   /** T2-C 2661: the person hides one kudos from the review (or shows it again) until the manager submits. */
   onHideKudos?: (kudosId: string, hidden: boolean) => Promise<unknown>;
+  /** 3306 (7): a supporting file on an answer of my self review (a goal or a question), and opening one. */
+  onSelfFile?: (itemId: string, file: File) => Promise<unknown>;
+  onOpenFile?: (id: string) => Promise<unknown>;
 }
 
 type Answers = Record<string, { rating: number | null; text: string | null }>;
@@ -964,6 +967,7 @@ function ReviewBody({ live, r }: { live: LiveReviewWorkspace; r: ReviewDetail })
                           <span className="yx-growth-meta">
                             Weight {g.weight}% · progress {Math.round(g.progress)}%
                           </span>
+                          <SupportingFiles label={`Evidence for ${g.title}`} files={(r.selfFiles ?? []).filter((f) => f.itemId === g.id)} canAdd={Boolean(r.attachSelf)} onAdd={live.onSelfFile ? (f) => live.onSelfFile!(g.id, f) : undefined} onOpen={live.onOpenFile} />
                         </li>
                       ))}
                     </ul>
@@ -974,6 +978,7 @@ function ReviewBody({ live, r }: { live: LiveReviewWorkspace; r: ReviewDetail })
                         <div className="yx-growth-stack yx-growth-grow" data-gap="sm">
                           {!q.wholeSection && <span className="yx-growth-list__title">{q.text}</span>}
                           {selfLine(q.id)}
+                          {s.kind === 'goals' && <SupportingFiles label={`Evidence for ${q.wholeSection ? s.title : q.text}`} files={(r.selfFiles ?? []).filter((f) => f.itemId === q.id)} canAdd={Boolean(r.attachSelf)} onAdd={live.onSelfFile ? (f) => live.onSelfFile!(q.id, f) : undefined} onOpen={live.onOpenFile} />}
                           {q.answer !== 'text' && <RatingScale label={q.wholeSection ? `Rating for ${s.title}` : `Rating for ${q.text}`} value={answers[q.id]?.rating ?? null} onChange={(v) => set(q.id, { rating: v })} disabled={!editable} levels={levels} />}
                           {q.answer !== 'rating' && <TextArea aria-label={q.answer === 'text' ? q.text : `Comment on ${q.wholeSection ? s.title : q.text}`} value={answers[q.id]?.text ?? ''} onChange={(t) => set(q.id, { text: t })} rows={2} maxLength={q.maxChars} disabled={!editable} />}
                         </div>

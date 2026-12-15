@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { supportingFiles } from './supporting-files';
 import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
@@ -218,6 +219,9 @@ export class PerformanceGoalsService implements OnModuleInit {
     const people = await this.names(tx, org, [g.ownerEmployeeId, ...children.map((x) => x.ownerEmployeeId)]);
     const dept = g.ownerDepartmentId ? await tx.department.findFirst({ where: { organizationId: org, id: g.ownerDepartmentId }, select: { name: true } }) : null;
     const editable = g.status === 'draft' || g.status === 'active';
+    // 3306 (7): files on check-ins; the check-in's author adds them while the company takes them.
+    const attach = (await settingFor(tx, c, 'perf.review.attachments', { legalEntityId: '' })) === 'on';
+    const files = await supportingFiles(tx, org, 'checkin', checkins.map((k) => k.id));
     return {
       ...this.summary(g, g.ownerType === 'person' ? (people.get(g.ownerEmployeeId!) ?? '') : g.ownerType === 'team' ? (dept?.name ?? '') : 'Company'),
       description: g.description,
@@ -225,7 +229,7 @@ export class PerformanceGoalsService implements OnModuleInit {
       // Aligning to a goal shows only its title and progress, never its owner's other goals.
       parent: parent ? { id: parent.id, title: parent.title, progress: num(parent.progress) } : null,
       children: children.map((x) => ({ id: x.id, title: x.title, progress: num(x.progress), owner: x.ownerType === 'person' ? (people.get(x.ownerEmployeeId!) ?? '') : x.ownerType })),
-      checkins: checkins.map((k) => ({ id: k.id, on: iso(k.on), progress: num(k.progress), confidence: k.confidence, note: k.note, values: k.values })),
+      checkins: checkins.map((k) => ({ id: k.id, on: iso(k.on), progress: num(k.progress), confidence: k.confidence, note: k.note, values: k.values, files: files.filter((f) => f.refId === k.id).map((f) => ({ id: f.id, name: f.name })), canAttach: attach && g.status === 'active' && Boolean(c.userId) && k.byUserId === c.userId })),
       pendingChange: g.pendingChange,
       decisionNote: g.decisionNote,
       can: {

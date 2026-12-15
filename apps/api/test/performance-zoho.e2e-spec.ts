@@ -263,4 +263,45 @@ describe('Performance: Zoho follow-ups (3306, 3323)', () => {
     await lapi('ravi', 'get', `/skills/people/${emp.meena}/evidence/${skill}`).expect(404);
     await setting('perf.skill.raise_evidence', 'off');
   });
+
+  it('3306 (7): supporting files on my check-in and my self review goal answers; off by default; read by who may read the record', async () => {
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n');
+    // Arjun's goal (from test (1)) approved by Priya, then a check-in.
+    await api('priya', 'post', '/goals/decide').send({ employeeId: emp.arjun, periodId: ids.period, decision: 'approve' }).expect(200);
+    const goalId = (await inA((tx) => tx.goal.findFirstOrThrow({ where: { periodId: ids.period, ownerEmployeeId: emp.arjun } }))).id;
+    const g1 = (await api('arjun', 'post', `/goals/${goalId}/checkins`).send({ values: [], progress: 40, confidence: 'on_track', note: 'Ledger closed for Q3' }).expect(201)).body;
+    const checkin = g1.checkins[0];
+    expect(checkin.canAttach).toBe(false);
+    // Off (default): refused.
+    await api('arjun', 'post', `/goals/${goalId}/checkins/${checkin.id}/files`).attach('file', pdf, 'ledger.pdf').expect(409);
+    await setting('perf.review.attachments', 'on');
+    // Negative: someone else's check-in, no file, a file that is not a document.
+    await api('priya', 'post', `/goals/${goalId}/checkins/${checkin.id}/files`).attach('file', pdf, 'ledger.pdf').expect(403);
+    await api('ravi', 'post', `/goals/${goalId}/checkins/${checkin.id}/files`).attach('file', pdf, 'ledger.pdf').expect(404);
+    await api('arjun', 'post', `/goals/${goalId}/checkins/${checkin.id}/files`).expect(400);
+    await api('arjun', 'post', `/goals/${goalId}/checkins/${checkin.id}/files`).attach('file', Buffer.from('MZ not a pdf'), 'tool.pdf').expect(400);
+    const g2 = (await api('arjun', 'post', `/goals/${goalId}/checkins/${checkin.id}/files`).attach('file', pdf, 'ledger.pdf').expect(201)).body;
+    const f = g2.checkins[0].files[0];
+    expect(f).toMatchObject({ name: 'ledger.pdf' });
+    // Read: Arjun and his manager; not a colleague (404).
+    let got = 0;
+    for (let i = 0; i < 60 && got !== 200; i++) got = (await api('arjun', 'get', `/supporting-files/${f.id}`)).status;
+    expect(got).toBe(200);
+    await api('priya', 'get', `/supporting-files/${f.id}`).expect(200);
+    await api('sita', 'get', `/supporting-files/${f.id}`).expect(404);
+    // Self review: Meena's goal answer takes a file; Priya (manager) cannot add to it; a question of another section is refused.
+    const mine = (await api('meena', 'get', '/reviews?view=mine').expect(200)).body as { id: string }[];
+    const rid = mine[0]!.id;
+    const rv = (await api('meena', 'get', `/reviews/${rid}`).expect(200)).body as Review & { attachSelf: boolean };
+    expect(rv.attachSelf).toBe(true);
+    const goals = rv.template.sections.find((x) => (x as Section & { kind: string }).kind === 'goals')!;
+    const other = rv.template.sections.find((x) => (x as Section & { kind: string }).kind !== 'goals')!;
+    await api('meena', 'post', `/reviews/${rid}/self-files`).field('itemId', other.questions[0]!.id).attach('file', pdf, 'x.pdf').expect(400);
+    await api('priya', 'post', `/reviews/${rid}/self-files`).field('itemId', goals.questions[0]!.id).attach('file', pdf, 'x.pdf').expect(403);
+    const after = (await api('meena', 'post', `/reviews/${rid}/self-files`).field('itemId', goals.questions[0]!.id).attach('file', pdf, 'targets.pdf').expect(201)).body as { selfFiles: { id: string; itemId: string; name: string }[] };
+    expect(after.selfFiles).toEqual([expect.objectContaining({ itemId: goals.questions[0]!.id, name: 'targets.pdf' })]);
+    const audits = await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'perf.supporting_file.added' } }));
+    expect(audits).toBe(2);
+    await setting('perf.review.attachments', 'off');
+  });
 });

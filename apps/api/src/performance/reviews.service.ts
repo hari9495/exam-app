@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { supportingFiles } from './supporting-files';
 import { Prisma } from '@prisma/client';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { CompanyContext, Tx, audit, inCompany } from '../org-structure/org-structure.service';
@@ -623,6 +624,9 @@ export class PerformanceReviewsService {
         },
         goals,
         self: showSelf ? entry(self) : null,
+        // 3306 (7): the files on the self review's goal answers go wherever the self review is shown.
+        selfFiles: showSelf ? (await supportingFiles(tx, org, 'self_review', [id])).map((f) => ({ id: f.id, itemId: f.itemId, name: f.name })) : [],
+        attachSelf: a.own && open && r.stage === 'self' && self?.status !== 'submitted' && (await settingFor(tx, c, 'perf.review.attachments', { legalEntityId: '' })) === 'on',
         selfSubmitted: self?.status === 'submitted',
         managerEntry: showManager ? entry(mgr) : null,
         // After calibration the released score is the calibrated one (YX-PERF-08); the manager's stays visible to them.

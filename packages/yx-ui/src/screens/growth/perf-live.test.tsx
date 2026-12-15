@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { reviewStages } from './growth-logic';
 import { CompanyGoalMapScreen, MyGoalsScreen, PerformanceHomeScreen } from './perf-goals';
-import { goalMapCsv } from './perf-goals-live';
+import { SupportingFiles, goalMapCsv } from './perf-goals-live';
 import { CycleControlRoomScreen, CycleSetupScreen, ReviewAcknowledgeScreen, ReviewWorkspaceScreen } from './perf-reviews';
 import { scoreSoFar } from './perf-reviews-live';
 import { toGoal } from './perf-live-data';
@@ -191,6 +191,20 @@ describe('PRF-05 workspace and PRF-06 acknowledgement', () => {
     await ue.type(within(screen.getByRole('dialog')).getByRole('textbox'), 'Goal 2 needs evidence');
     await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send back' }));
     await waitFor(() => expect(skip).toHaveBeenCalledWith(false, 'Goal 2 needs evidence'));
+  });
+  it('3306 (7): supporting files open; Add a file needs a file first; nothing shows when there is none and none may be added', async () => {
+    const onAdd = vi.fn(async () => ({}));
+    const onOpen = vi.fn(async () => ({}));
+    const { unmount } = show(<SupportingFiles label="Check-in of 1 Dec" files={[{ id: 'f1', name: 'ledger.pdf' }]} canAdd onAdd={onAdd} onOpen={onOpen} />);
+    await ue.click(screen.getByRole('button', { name: 'ledger.pdf' }));
+    expect(onOpen).toHaveBeenCalledWith('f1');
+    await ue.click(screen.getByRole('button', { name: 'Add a file' }));
+    await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Attach' }));
+    expect(await within(screen.getByRole('dialog')).findByText('Choose a file.')).toBeInTheDocument();
+    expect(onAdd).not.toHaveBeenCalled();
+    unmount();
+    const { container } = show(<SupportingFiles label="Check-in of 1 Dec" files={[]} canAdd={false} onAdd={onAdd} />);
+    expect(container.querySelector('[aria-label="Check-in of 1 Dec"]')).toBeNull();
   });
   it('3306 (6): a rating changed in calibration shows the change and the reason; none shows without one', () => {
     const { unmount } = show(<ReviewAcknowledgeScreen live={{ review: { ...RELEASED, calibration: { fromScore: 3.4, toScore: 3, fromBand: 'Exceeds', toBand: 'Meets', reason: 'Matched against the team distribution', at: '2026-12-01T10:00:00.000Z' } }, onAcknowledge: vi.fn(), onDisagree: vi.fn() }} />);
