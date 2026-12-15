@@ -169,14 +169,14 @@ describe('PRF-04 set-up and control room', () => {
     await ue.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Include' }));
     await waitFor(() => expect(override).toHaveBeenCalledWith('x4', true, 'Notice withdrawn verbally; HR confirms'));
   });
-  it('3306 (4): the wizard sets notice (skip) and probation (include) per cycle and counts who is left out', async () => {
+  it('3306 (4): the wizard sets notice and probation per cycle and counts who is left out', async () => {
     const save = vi.fn(async () => CYCLE);
     show(<CycleSetupScreen live={{ ...SETUP, onSave: save }} defaultStep="population" />);
     const g = screen.getByRole('radiogroup', { name: 'People on probation' });
     await ue.click(within(g).getByRole('radio', { name: 'Skip' }));
     await ue.click(screen.getByRole('button', { name: 'Count who is included' }));
     expect(await screen.findByText('2 left out while serving notice')).toBeTruthy();
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({ eligibilityRules: expect.objectContaining({ notice: 'skip', probation: 'skip' }) }));
+    expect((save.mock.calls[0] as unknown[])[0]).toEqual(expect.objectContaining({ eligibilityRules: expect.objectContaining({ notice: 'skip', probation: 'skip' }) }));
   });
 });
 

@@ -77,7 +77,7 @@ describe('Answer 2673: a skill I add waits for my manager', () => {
     await ue.click(await screen.findByRole('option', { name: 'Level 3' }));
     await ue.type(within(d).getByRole('textbox', { name: /How you know it/ }), 'Two years on the line');
     await ue.click(within(d).getByRole('button', { name: 'Send to my manager' }));
-    expect(onAddOwn).toHaveBeenCalledWith('s3', 3, 'Two years on the line');
+    expect(onAddOwn).toHaveBeenCalledWith('s3', 3, 'Two years on the line', null);
     expect((await screen.findAllByText('Sent to your manager to confirm.')).length).toBeGreaterThan(0);
   });
 

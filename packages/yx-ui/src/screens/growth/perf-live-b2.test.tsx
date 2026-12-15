@@ -134,7 +134,7 @@ describe('PRF-08 Quick feedback, live', () => {
     expect(screen.getByText(/Week of 14 Dec 2026/)).toBeInTheDocument();
     expect(screen.queryByText('Meera Iyer')).toBeNull();
     // Negative: an answer to a request is never anonymous, so the switch is not offered there.
-    fireEvent.click(screen.getByRole('tab', { name: /Requests/ }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Requests/ })); // Radix tabs switch on mouse down
     fireEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Give feedback' }));
     expect(within(screen.getByRole('dialog')).queryByRole('checkbox', { name: /anonymously/ })).toBeNull();
   });
