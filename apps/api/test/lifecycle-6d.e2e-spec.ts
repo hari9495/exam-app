@@ -166,7 +166,7 @@ describe('Lifecycle batch 6d', () => {
     await api('ravi', 'get', '/lifecycle/me/resignation').expect(401);
     expect((await inA((tx) => tx.user.findFirstOrThrow({ where: { id: users.ravi } }))).status).toBe('deactivated');
     expect((await inA((tx) => tx.wfDelegation.findFirstOrThrow({ where: { userId: users.ravi } }))).revokedAt).not.toBeNull();
-    expect(await steps(k.id)).toEqual({ 'workflow.reassign': 'done', 'journey.tasks': 'done', 'auth.sessions': 'done', 'auth.login': 'done', 'workflow.delegations': 'done', 'desk.seats': 'done', 'letters.relieving': 'done', 'letters.experience': 'done' });
+    expect(await steps(k.id)).toEqual({ 'workflow.reassign': 'done', 'journey.tasks': 'done', 'notice.login': 'done', 'auth.sessions': 'done', 'auth.login': 'done', 'workflow.delegations': 'done', 'desk.seats': 'done', 'letters.relieving': 'done', 'letters.experience': 'done' });
     const letters = await inA((tx) => tx.letterIssue.findMany({ where: { subjectId: k.id }, select: { letterType: true, status: true } }));
     expect(letters.map((l) => `${l.letterType}:${l.status}`).sort()).toEqual(['experience:issued', 'relieving:issued']);
     // Answer 3307 positive: a living leaver still gets "your letter is ready" for each letter (bell; the email too).

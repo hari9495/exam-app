@@ -483,6 +483,7 @@ export const PEOPLE_SETTINGS: Record<string, { links: string[]; settings: Place[
       { section: 'Notice and resignation', key: 'exit.notice.probation', synonyms: ['notice period', 'resignation'] },
       { section: 'Notice and resignation', key: 'exit.notice.confirmed', synonyms: ['notice period', 'resignation'] },
       { section: 'Notice and resignation', key: 'exit.reasons', synonyms: ['exit reason', 'resignation reason', 'attrition'], list: { columns: ['Reason', 'Voluntary or involuntary'], addLabel: 'Add reason', helper: 'People pick one when they resign, in this order. Voluntary or involuntary splits attrition. Removing a reason retires it; earlier exits keep theirs.' } },
+      { section: 'Notice and resignation', key: 'exit.notices', synonyms: ['clearance complete', 'alumni sign-in', 'login closes'] },
       { section: 'Notice and resignation', key: 'exit.lwd.non_working', synonyms: ['last working day', 'holiday', 'weekend'] },
       { section: 'Company lifecycle policies', key: 'retirement.age', synonyms: ['superannuation'] },
       { section: 'Company lifecycle policies', key: 'retirement.alert_months' },

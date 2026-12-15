@@ -271,6 +271,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   // uses the policy in force on the day it is submitted (YX-LC-04). Starter values: probation 15 days, confirmed 30.
   'exit.notice.probation': { label: 'Notice period during probation', scopes: ['tenant', 'legal_entity', 'employment_type', 'grade'], dated: true, values: ['0d', '7d', '15d', '30d', '45d', '60d', '90d', '1m', '2m', '3m'], default: '15d' },
   'exit.notice.confirmed': { label: 'Notice period once confirmed', scopes: ['tenant', 'legal_entity', 'employment_type', 'grade'], dated: true, values: ['0d', '7d', '15d', '30d', '45d', '60d', '90d', '1m', '2m', '3m'], default: '30d' },
+  // Answer 3308 (7): "clearance complete" to the leaver, manager and HR, and the last-day alumni sign-in notice.
+  'exit.notices': { label: 'Exit notices (clearance complete; staff login closes, use the alumni sign-in)', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
   // Answer 3308 (2): the company's exit reasons, each voluntary or involuntary (attrition splits by it); order as listed.
   'exit.reasons': { label: 'Exit reasons (reason and voluntary or involuntary)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 1500 }, default: 'A better opportunity:voluntary,Higher studies:voluntary,Moving to another city:voluntary,Family reasons:voluntary,Health:voluntary,A change of career:voluntary,My manager:voluntary,The work or the team:voluntary,Pay and benefits:voluntary,Something else:voluntary' },
   // Answer 3323 (2): a standard last working day on a weekend or holiday (the person's calendar) moves; HR can still edit it.

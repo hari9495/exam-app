@@ -906,6 +906,8 @@ export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
     "default": "30d",
     "dated": true
   },
+  // Answer 3308 (7): exit notices.
+  "exit.notices": { "label": "Exit notices (clearance complete; staff login closes, use the alumni sign-in)", "values": ["on", "off"], "default": "on", "scopes": ["tenant"] },
   // Answer 3308 (2): the company's exit reasons.
   "exit.reasons": { "label": "Exit reasons (reason and voluntary or involuntary)", "values": [], "text": { "maxLength": 1500 }, "default": "A better opportunity:voluntary,Higher studies:voluntary,Moving to another city:voluntary,Family reasons:voluntary,Health:voluntary,A change of career:voluntary,My manager:voluntary,The work or the team:voluntary,Pay and benefits:voluntary,Something else:voluntary", "scopes": ["tenant"] },
   // Answer 3323 (2): a last working day on a weekend or holiday.

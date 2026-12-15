@@ -11,6 +11,7 @@ import { ROLE_TEMPLATES } from '../src/access/role-templates';
 import { addDays } from '../src/lifecycle/journey-rules';
 import { createFakeBlobStorage } from './fixtures/fake-blob-storage';
 import { lwdOnWorkingDay } from '../src/lifecycle/exit-rules';
+import { LastDayService } from '../src/lifecycle/last-day.service';
 
 // Exit follow-ups from the Zoho People hands-on (answers 3308 and 3323 (2)), end to end against the real database
 // (forced RLS, the app role). Each rule is a company setting with a default; positive and negative cases per item.
@@ -183,5 +184,32 @@ describe('Exit: Zoho follow-ups (3308, 3323 (2))', () => {
     await api('hr', 'get', '/lifecycle/exits?exitType=holiday').expect(400);
     await api('hr', 'get', '/lifecycle/exits?year=nineteen').expect(400);
     expect(((await api('ravi', 'get', '/lifecycle/exits?status=all').expect(200)).body.rows as unknown[]).length).toBe(0);
+  });
+
+  it('3308 (7): "clearance complete" goes to the leaver, manager and HR; on the last day the leaver hears the staff login closes (alumni sign-in); off sends neither', async () => {
+    const lastDay = app.get(LastDayService);
+    const mails = (to: Who) => email.send.mock.calls.map((c) => JSON.stringify(c)).filter((c) => c.includes(`${to}@exitz-${run}.test`));
+    const resign = async (who: Who) => (await api(who, 'post', '/lifecycle/me/resignation').send({ reasonCode: 'Own venture', reasonText: 'Moving on.' }).expect(201)).body.id as string;
+    const meena = await resign('meena');
+    email.send.mockClear();
+    await lastDay.runStepsOf(org.A.id, meena, ['cleared', 'at_lwd']);
+    expect(mails('meena').some((m) => m.includes('Your exit clearance is complete'))).toBe(true);
+    expect(mails('mgr').some((m) => m.includes('Clearance complete for Meena'))).toBe(true);
+    expect(mails('hr').some((m) => m.includes('Clearance complete for Meena'))).toBe(true);
+    expect(mails('meena').some((m) => m.includes('Your staff login closes after your last day') && m.includes(`/yx/alumni/${org.A.slug}`))).toBe(true);
+    // Once only: a second run sends nothing more.
+    email.send.mockClear();
+    await lastDay.runStepsOf(org.A.id, meena, ['cleared', 'at_lwd']);
+    expect(mails('meena')).toEqual([]);
+    // Negative: notices off.
+    await setting('exit.notices', 'off');
+    const kiran = await resign('kiran');
+    email.send.mockClear();
+    await lastDay.runStepsOf(org.A.id, kiran, ['cleared', 'at_lwd']);
+    expect([...mails('kiran'), ...mails('mgr')].filter((m) => m.includes('Clearance complete') || m.includes('clearance is complete') || m.includes('staff login closes'))).toEqual([]);
+    const handlers = ((await api('hr', 'get', `/lifecycle/exits/${kiran}/steps`).expect(200)).body as { handler: string }[]).map((x) => x.handler);
+    expect(handlers.filter((h) => h.startsWith('notice.'))).toEqual([]);
+    await api('adminA', 'put', '/org/settings').send({ key: 'exit.notices', scopeType: 'tenant', value: 'sometimes' }).expect(400);
+    await setting('exit.notices', 'on');
   });
 });
