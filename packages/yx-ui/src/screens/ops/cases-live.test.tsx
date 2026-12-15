@@ -1,10 +1,16 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { CaseListScreen, CaseWorkspaceScreen, EthicsDeskScreen, MyCasesScreen } from './cases';
 import { ReportMisconductScreen } from './cases-live';
 import { DRAFT_REPORTS, liveReportMisconduct, disciplinaryCase, ethicsCase, icReport, liveCaseList, liveEthics, liveMyCases, liveWorkspace, poshCase, reporterCase, respondentCase, showCauseCase } from './cases-live-samples';
+
+// Answer 3328: these boxes are the rich text editor (jsdom cannot type into it); set its content as a paragraph.
+const typeRich = async (el: HTMLElement, text: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(`<p>${text}</p>`, { emitUpdate: true });
+  });
 
 // HLP-07 My cases, HLP-08 Cases and HLP-09 Ethics desk, live (the designed screens with records in the server's shapes).
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
@@ -325,9 +331,9 @@ describe('HLP-08 disciplinary show-cause cases (live, answer 34)', () => {
     await ue.click(within(d).getByRole('combobox', { name: /Employee/ }));
     await ue.click(await screen.findByRole('option', { name: /Manoj Kumar/ }));
     await ue.type(within(d).getByRole('textbox', { name: /^Misconduct/ }), 'Absence without leave');
-    await ue.type(within(d).getByRole('textbox', { name: /Facts relied on/ }), 'Absent five working days without leave.');
+    await typeRich(within(d).getByRole('textbox', { name: /Facts relied on/ }), 'Absent five working days without leave.');
     await ue.click(within(d).getByRole('button', { name: 'Open the case' }));
-    expect(onRaise).toHaveBeenCalledWith({ employeeUserId: 'p-manoj', misconduct: 'Absence without leave', facts: 'Absent five working days without leave.' });
+    expect(onRaise).toHaveBeenCalledWith({ employeeUserId: 'p-manoj', misconduct: 'Absence without leave', facts: '<p>Absent five working days without leave.</p>' });
     expect(onOpen).toHaveBeenCalledWith('k9');
   });
 
@@ -381,9 +387,9 @@ describe('HLP-08 answers 55 and 56 (live)', () => {
     await ue.click(screen.getByRole('combobox', { name: /About/ }));
     await ue.click(await screen.findByRole('option', { name: /Manoj Kumar/ }));
     await ue.type(screen.getByRole('textbox', { name: /What happened, in short/ }), 'Rude to a customer');
-    await ue.type(screen.getByRole('textbox', { name: /^Facts/ }), 'Shouted at a customer on 2 Nov.');
+    await typeRich(screen.getByRole('textbox', { name: /^Facts/ }), 'Shouted at a customer on 2 Nov.');
     await ue.click(screen.getByRole('button', { name: 'Send to HR' }));
-    expect(onFile).toHaveBeenCalledWith({ employeeUserId: 'p-manoj', misconduct: 'Rude to a customer', facts: 'Shouted at a customer on 2 Nov.' });
+    expect(onFile).toHaveBeenCalledWith({ employeeUserId: 'p-manoj', misconduct: 'Rude to a customer', facts: '<p>Shouted at a customer on 2 Nov.</p>' });
     expect((await screen.findAllByText('Sent to HR')).length).toBeGreaterThan(0);
   });
 

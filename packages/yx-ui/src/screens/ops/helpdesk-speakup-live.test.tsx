@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
@@ -6,10 +6,16 @@ import { CheckReportScreen, SpeakUpScreen } from './cases';
 import { SpeakUpSetupScreen, anonymousFor } from './helpdesk-speakup-live';
 import { FILED_ANON, FILED_NAMED, REPORTER_VIEW, SU_FORM, liveCheck, liveSetup, liveSpeakUp } from './helpdesk-speakup-live-samples';
 
+// Answer 3328: these boxes are the rich text editor (jsdom cannot type into it); set its content as a paragraph.
+const typeRich = async (el: HTMLElement, text: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(`<p>${text}</p>`, { emitUpdate: true });
+  });
+
 // HLP-06 Speak-up filing, live (the designed screens with real records).
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
 const show = (ui: React.ReactElement) => render(<ToastProvider>{ui}</ToastProvider>);
-const writeIt = (text = 'The night shift cab skipped my stop three times.') => ue.type(screen.getByRole('textbox', { name: /What happened/ }), text);
+const writeIt = (text = 'The night shift cab skipped my stop three times.') => typeRich(screen.getByRole('textbox', { name: /What happened/ }), text);
 
 describe('HLP-06 rules (screen)', () => {
   it('anonymous follows the company setting; POSH never', () => {
@@ -31,7 +37,7 @@ describe('HLP-06 Speak up (live)', () => {
     await writeIt();
     await ue.click(screen.getByRole('checkbox', { name: /worried about retaliation/ }));
     await ue.click(screen.getByRole('button', { name: 'File report' }));
-    expect(onFile).toHaveBeenCalledWith({ kind: 'grievance', summary: 'The night shift cab skipped my stop three times.', retaliationWorry: true }, 'named');
+    expect(onFile).toHaveBeenCalledWith({ kind: 'grievance', summary: '<p>The night shift cab skipped my stop three times.</p>', retaliationWorry: true }, 'named');
     expect(await screen.findByText('Grievance GRV-0146 is filed')).toBeInTheDocument();
     expect(screen.getByText('Decision by the committee')).toBeInTheDocument();
   });

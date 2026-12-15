@@ -1,9 +1,15 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/notify';
 import { IcConsoleScreen, PoshComplaintScreen } from './posh';
 import { IC_NO_EXTERNAL, IC_TWO_COMMITTEES, IC_WRONG, liveIcConsole, livePoshFiling } from './posh-live-samples';
+
+// Answer 3328: these boxes are the rich text editor (jsdom cannot type into it); set its content as a paragraph.
+const typeRich = async (el: HTMLElement, text: string) =>
+  act(() => {
+    (el as unknown as { editor: { commands: { setContent: (h: string, o: { emitUpdate: boolean }) => void } } }).editor.commands.setContent(`<p>${text}</p>`, { emitUpdate: true });
+  });
 
 // Batch F item 13: CMP-10 POSH complaint and CMP-11 Internal Committee console, live. Positive and negative.
 const ue = userEvent.setup({ pointerEventsCheck: 0 });
@@ -14,7 +20,7 @@ async function fill(place: string, about: string, what: string) {
   await ue.click(screen.getByRole('combobox', { name: /Workplace/ }));
   await ue.click(await screen.findByRole('option', { name: place }));
   await ue.type(screen.getByRole('textbox', { name: /Who is the complaint about/ }), about);
-  await ue.type(screen.getByRole('textbox', { name: /What happened/ }), what);
+  await typeRich(screen.getByRole('textbox', { name: /What happened/ }), what);
 }
 
 describe('CMP-10 POSH complaint (live)', () => {
@@ -49,7 +55,7 @@ describe('CMP-10 POSH complaint (live)', () => {
     await fill('Bengaluru head office', 'A visitor', 'Unwelcome touching at the reception.');
     await ue.click(screen.getByRole('button', { name: 'File complaint' }));
     expect(await screen.findByText(/Reference SPK-0013/)).toBeInTheDocument();
-    expect(onFile).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Unwelcome touching at the reception.', onBehalfName: 'Meena', onBehalfRelation: 'Sister' }));
+    expect(onFile).toHaveBeenCalledWith(expect.objectContaining({ summary: '<p>Unwelcome touching at the reception.</p>', onBehalfName: 'Meena', onBehalfRelation: 'Sister' }));
   });
 
   it('more than 6 months ago is refused before sending, with a way to raise a grievance', async () => {

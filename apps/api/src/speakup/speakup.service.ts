@@ -15,6 +15,7 @@ import { settingFor } from '../people/probation';
 import { safeName } from '../service-desk/attachments.service';
 import { SPEAKUP_TEAMS, type AnnualReportStepDto, type AnonymousReportDto, type AwarenessSessionDto, type EditMemberDto, type ReportDto, type SpeakupKind, type SpeakupTeam, type TeamMemberDto } from './dto';
 import { isoDay } from '../cases/case-rules';
+import { formatOnly } from '../common/rich-text-scope';
 import { jobsToday } from '../learning/learning-core';
 import { addDays, anonymousAllowed, caseNumber, newReplyCode, poshLate, readCode, route, showCode } from './speakup-rules';
 
@@ -177,7 +178,7 @@ export class SpeakupService {
         reporterEmployeeId: 'codeHash' in who ? null : who.employeeId,
         replyCodeHash: 'codeHash' in who ? who.codeHash : null,
         category: dto.category || null,
-        summary: dto.summary,
+        summary: formatOnly(dto.summary, { label: 'what happened', min: 10, max: 10_000 })!.html!,
         happenedOn: dto.happenedOn ? day(dto.happenedOn) : null,
         locationId: dto.locationId ?? null,
         involved: dto.involved || null,

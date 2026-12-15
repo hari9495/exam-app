@@ -14,6 +14,7 @@ import { Drawer } from '../../components/drawer';
 import { EmptyState, ErrorState, InlineAlert, Skeleton } from '../../components/feedback';
 import { FieldRow, FormField, useTooEarly } from '../../components/field';
 import { NumberField, TextArea, TextField } from '../../components/inputs';
+import { RichTextEditor, richTextLength, richTextPlain } from '../../components/editor';
 import { Select } from '../../components/select';
 import { Segment } from '../../components/segment';
 import { DatePicker } from '../../components/date';
@@ -264,7 +265,7 @@ function LiveDisputeWorkspace({ live, d }: { live: LiveDispute; d: DisputeDetail
         { label: 'Signed', value: day(s.terms.signedOn) },
         { label: 'Effective', value: s.terms.effectiveTo ? `${day(s.terms.effectiveFrom)} to ${day(s.terms.effectiveTo)}` : `From ${day(s.terms.effectiveFrom)}` },
         { label: 'Covered categories', value: s.terms.covered },
-        { label: 'Terms', value: s.terms.terms },
+        { label: 'Terms', value: <RichTextEditor readOnly value={s.terms.terms} aria-label="Terms" /> },
         { label: 'Pay terms (arrears)', value: s.terms.rates.map((r) => `${CATEGORY_LABEL[r.category]} +${formatINR(Number(r.monthlyIncrease))} a month`).join(', ') },
         { label: 'Signed copy', value: s.terms.paper ? <PaperButton p={s.terms.paper} onOpen={live.onOpenFile} /> : '—' },
         { label: 'Authority copy', value: d.filed ? `Filed ${day(d.filed.on)}${d.filed.ref ? ` (${d.filed.ref})` : ''}` : 'Not filed yet' },
@@ -376,7 +377,7 @@ function LiveDisputeWorkspace({ live, d }: { live: LiveDispute; d: DisputeDetail
         <StatusTrail steps={TRAIL.map((label) => ({ label }))} current={trailAt(d)} label="Dispute stages" />
         {d.closed && (
           <InlineAlert tone="info" title={`Closed ${day(d.closed.on)}: ${d.closed.how === 'withdrawn' ? 'withdrawn' : 'no settlement'}`}>
-            {d.closed.note}
+            {richTextPlain(d.closed.note)}
           </InlineAlert>
         )}
         <Workspace
@@ -426,7 +427,7 @@ function LiveDisputeWorkspace({ live, d }: { live: LiveDispute; d: DisputeDetail
                           <span>{day(m.on)}</span>
                         </span>
                         <p className="yx-ops-msg__body">
-                          {m.minutes} Attended: {m.attended}
+                          {richTextPlain(m.minutes)} Attended: {m.attended}
                           {m.officer ? `; conciliation officer ${m.officer}` : ''}.{m.nextOn ? ` Next meeting ${day(m.nextOn)}.` : ''}
                         </p>
                         {m.paper && <PaperButton p={m.paper} onOpen={live.onOpenFile} />}
@@ -550,12 +551,12 @@ function MeetingDialog({ live, d, open, onClose }: { live: LiveDispute; d: Dispu
     ...(!on ? [{ fieldId: 'mt-on', message: 'Choose the day it was held.' }] : []),
     ...(kind === 'conciliation' && !officer.trim() ? [{ fieldId: 'mt-officer', message: 'Name the conciliation officer.' }] : []),
     ...(attended.trim().length < 2 ? [{ fieldId: 'mt-attended', message: 'Say who attended.' }] : []),
-    ...(minutes.trim().length < 10 ? [{ fieldId: 'mt-minutes', message: 'Write what was discussed (10 letters or more).' }] : []),
+    ...(richTextLength(minutes) < 10 ? [{ fieldId: 'mt-minutes', message: 'Write what was discussed (10 letters or more).' }] : richTextLength(minutes) > 5000 ? [{ fieldId: 'mt-minutes', message: 'Keep the minutes to 5,000 characters.' }] : []),
     ...(on && nextOn && nextOn <= on ? [{ fieldId: 'mt-next', message: 'The next meeting comes after this one.' }] : []),
   ]);
   const save = async () => {
     if (early.stop()) return;
-    const input: MeetingInput = { kind, on: isoDay(on!), ...(kind === 'conciliation' ? { officer: officer.trim() } : {}), attended: attended.trim(), minutes: minutes.trim(), ...(paperId ? { paperId } : {}), ...(nextOn ? { nextOn: isoDay(nextOn) } : {}) };
+    const input: MeetingInput = { kind, on: isoDay(on!), ...(kind === 'conciliation' ? { officer: officer.trim() } : {}), attended: attended.trim(), minutes, ...(paperId ? { paperId } : {}), ...(nextOn ? { nextOn: isoDay(nextOn) } : {}) };
     if (await act(() => live.onMeeting(input), 'Meeting logged', nextOn ? `Next meeting ${formatDate(nextOn)}.` : undefined)) (setOn(null), setAttended(''), setMinutes(''), setPaperId(null), setNextOn(null), early.reset(), onClose());
   };
   return (
@@ -581,7 +582,7 @@ function MeetingDialog({ live, d, open, onClose }: { live: LiveDispute; d: Dispu
           <TextField value={attended} onChange={setAttended} maxLength={500} />
         </FormField>
         <FormField id="mt-minutes" label="What was discussed" required error={early.errorOf('mt-minutes')}>
-          <TextArea rows={3} value={minutes} onChange={setMinutes} maxLength={5000} />
+          <RichTextEditor value={minutes} onChange={setMinutes} mergeFields={[]} />
         </FormField>
         <PaperField id="mt-paper" label="Minutes (signed copy)" helper="PDF, JPG or PNG, up to 10 MB. Its fingerprint is kept so any change shows." title={`Minutes, ${MEETING_LABEL[kind].toLowerCase()}${on ? ` ${isoDay(on)}` : ''}`} onPaper={live.onPaper} onDone={setPaperId} />
       </div>
@@ -608,14 +609,14 @@ function SettlementDialog({ live, d, open, onClose }: { live: LiveDispute; d: Di
     ...(!from ? [{ fieldId: 'st-from', message: 'Choose the day it takes effect.' }] : []),
     ...(from && to && to < from ? [{ fieldId: 'st-to', message: 'It ends after it starts.' }] : []),
     ...(covered.trim().length < 3 ? [{ fieldId: 'st-covered', message: 'Say which workers it covers.' }] : []),
-    ...(terms.trim().length < 10 ? [{ fieldId: 'st-terms', message: 'Write the agreed terms (10 letters or more).' }] : []),
+    ...(richTextLength(terms) < 10 ? [{ fieldId: 'st-terms', message: 'Write the agreed terms (10 letters or more).' }] : richTextLength(terms) > 5000 ? [{ fieldId: 'st-terms', message: 'Keep the agreed terms to 5,000 characters.' }] : []),
     ...(rates.some((r) => !r.category || !r.amount || r.amount <= 0) ? [{ fieldId: 'st-rates', message: 'Give each worker category and its monthly increase.' }] : []),
     ...(new Set(cats).size !== cats.length ? [{ fieldId: 'st-rates', message: 'Each worker category once.' }] : []),
     ...(!paperId ? [{ fieldId: 'st-paper', message: 'Add the signed copy.' }] : []),
   ]);
   const save = async () => {
     if (early.stop()) return;
-    const input: SettlementInput = { kind, signedOn: isoDay(signedOn!), effectiveFrom: isoDay(from!), ...(to ? { effectiveTo: isoDay(to) } : {}), covered: covered.trim(), terms: terms.trim(), rates: rates.map((r) => ({ category: r.category!, monthlyIncrease: String(r.amount) })), paperId: paperId! };
+    const input: SettlementInput = { kind, signedOn: isoDay(signedOn!), effectiveFrom: isoDay(from!), ...(to ? { effectiveTo: isoDay(to) } : {}), covered: covered.trim(), terms, rates: rates.map((r) => ({ category: r.category!, monthlyIncrease: String(r.amount) })), paperId: paperId! };
     if (await act(() => live.onPropose(input), 'Settlement recorded', 'A second IR member approves it; then its pay terms go to payroll arrears.')) (early.reset(), onClose());
   };
   const setRate = (i: number, p: Partial<(typeof rates)[number]>) => setRates(rates.map((r, j) => (j === i ? { ...r, ...p } : r)));
@@ -640,7 +641,7 @@ function SettlementDialog({ live, d, open, onClose }: { live: LiveDispute; d: Di
           <TextField value={covered} onChange={setCovered} maxLength={300} />
         </FormField>
         <FormField id="st-terms" label="Agreed terms" required error={early.errorOf('st-terms')}>
-          <TextArea rows={3} value={terms} onChange={setTerms} maxLength={5000} />
+          <RichTextEditor value={terms} onChange={setTerms} mergeFields={[]} />
         </FormField>
         <FormField id="st-rates" label="Pay terms for payroll arrears" required helper="The monthly increase per worker category; payroll works out each worker's arrears from the day it takes effect." error={early.errorOf('st-rates')}>
           <div className="yx-ops-stack" data-gap="sm">
@@ -709,10 +710,10 @@ function CloseDialog({ live, open, onClose }: { live: LiveDispute; open: boolean
   const [how, setHow] = useState<'withdrawn' | 'no-settlement' | null>(null);
   const [note, setNote] = useState('');
   const { busy, act, alert, clear } = useAct();
-  const early = useTooEarly([...(!how ? [{ fieldId: 'cl-how', message: 'Choose how it ended.' }] : []), ...(note.trim().length < 5 ? [{ fieldId: 'cl-note', message: 'Say what happened (5 letters or more).' }] : [])]);
+  const early = useTooEarly([...(!how ? [{ fieldId: 'cl-how', message: 'Choose how it ended.' }] : []), ...(richTextLength(note) < 5 ? [{ fieldId: 'cl-note', message: 'Say what happened (5 letters or more).' }] : richTextLength(note) > 1000 ? [{ fieldId: 'cl-note', message: 'Keep it to 1,000 characters.' }] : [])]);
   const save = async () => {
     if (early.stop()) return;
-    if (await act(() => live.onClose({ how: how!, note: note.trim() }), 'Dispute closed', 'The record stays; nothing can be added now.')) (early.reset(), onClose());
+    if (await act(() => live.onClose({ how: how!, note }), 'Dispute closed', 'The record stays; nothing can be added now.')) (early.reset(), onClose());
   };
   return (
     <Dialog open={open} onOpenChange={(o) => !o && (clear(), onClose())} size="sm" title="Close without a settlement" notice={alert} footer={<Footer busy={busy} label="Close dispute" onCancel={onClose} onSave={() => void save()} />}>
@@ -721,7 +722,7 @@ function CloseDialog({ live, open, onClose }: { live: LiveDispute; open: boolean
           <Segment label="How it ended" value={how} onChange={setHow} options={[{ value: 'withdrawn', label: 'Withdrawn' }, { value: 'no-settlement', label: 'No settlement' }]} />
         </FormField>
         <FormField id="cl-note" label="What happened" required helper="A failure report or a reference to the tribunal is kept outside the app for now." error={early.errorOf('cl-note')}>
-          <TextArea rows={3} value={note} onChange={setNote} maxLength={1000} />
+          <RichTextEditor value={note} onChange={setNote} mergeFields={[]} />
         </FormField>
       </div>
     </Dialog>

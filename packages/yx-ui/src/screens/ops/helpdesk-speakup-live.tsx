@@ -19,6 +19,7 @@ import {
 } from "../../components/feedback";
 import { FieldRow, FormField, useTooEarly } from "../../components/field";
 import { TextArea, TextField } from "../../components/inputs";
+import { RichTextEditor, richTextLength } from "../../components/editor";
 import { Checkbox, RadioGroup, Switch } from "../../components/choice";
 import { Select } from "../../components/select";
 import { Segment } from "../../components/segment";
@@ -208,11 +209,11 @@ function LiveSpeakUpForm({
       ? when < monthsBefore(live.today, f.posh.filingMonths)
       : false;
   const early = useTooEarly(
-    summary.trim().length < 10
+    richTextLength(summary) < 10 || richTextLength(summary) > 10_000
       ? [
           {
             fieldId: "su-summary",
-            message: "Say what happened (10 letters or more).",
+            message: richTextLength(summary) > 10_000 ? "Keep it to 10,000 characters." : "Say what happened (10 letters or more).",
           },
         ]
       : [],
@@ -237,7 +238,7 @@ function LiveSpeakUpForm({
     try {
       const input: SpeakUpInput = {
         kind: sk,
-        summary: summary.trim(),
+        summary,
         ...(category ? { category } : {}),
         ...(when ? { happenedOn: toIso(when) } : {}),
         ...(where ? { locationId: where } : {}),
@@ -284,12 +285,7 @@ function LiveSpeakUpForm({
         helper="Facts, dates and amounts help most. Avoid guesses about motives."
         error={early.errorOf("su-summary")}
       >
-        <TextArea
-          rows={5}
-          value={summary}
-          onChange={setSummary}
-          maxLength={10_000}
-        />
+        <RichTextEditor value={summary} onChange={setSummary} mergeFields={[]} />
       </FormField>
       <FieldRow>
         <FormField label="When did it happen?">
