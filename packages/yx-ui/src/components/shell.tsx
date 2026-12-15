@@ -1332,9 +1332,10 @@ export function FillPage({ children }: { children: ReactNode }) {
  * In a FillPage, everything under the header when the designed screen is taller than the laptop: it scrolls inside,
  * in the designed order, and the header with its actions stays put. It can take focus so the keyboard can scroll it.
  */
-export function FillBody({ label, children }: { label: string; children: ReactNode }) {
+/** `id` lets a tab row above (tabs with no panels of their own) point its aria-controls at this body. */
+export function FillBody({ label, children, id }: { label: string; children: ReactNode; id?: string }) {
   return (
-    <section className="yx-fill__body yx-fill__scroll" aria-label={label} tabIndex={0}>
+    <section id={id} className="yx-fill__body yx-fill__scroll" aria-label={label} tabIndex={0}>
       {children}
     </section>
   );

@@ -465,7 +465,6 @@ export const PAGE_FIT_STILL_TO_FIX: Record<'employee' | 'manager' | 'admin', str
     '/yx/desk/speakup',
     '/yx/desk/speakup-setup',
     '/yx/engage/announcements/new',
-    '/yx/engage/surveys/new',
     '/yx/expenses/cards',
     '/yx/expenses/reports',
     '/yx/expenses/to-pay',
