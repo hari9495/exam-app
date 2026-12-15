@@ -2022,6 +2022,7 @@ model CandidateEmail {
   toEmail         String                  @map("to_email") @db.VarChar(1000)
   subject         String                  @db.Text
   renderedBody    String                  @map("rendered_body") @db.Text
+  renderedHtml    String?                 @map("rendered_html") @db.Text // cleaned HTML of an editor email; null for plain
   status          String                  @db.VarChar(1000) // 'sent' | 'failed'
   source          String                  @db.VarChar(1000) // 'manual' | 'stage_prompt' | 'stage_auto'
   sentByUserId    String?                 @map("sent_by_user_id") @db.Uuid
