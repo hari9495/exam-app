@@ -23,7 +23,7 @@ describe('Candidate app (live, PRC-31)', () => {
     const onStart = vi.fn();
     render(<CandidateAppScreen live={{ view: 'tests', portal: livePortal({ onStart }), laptopOnly: true, onReadiness: vi.fn() }} />);
     expect(screen.getByText('Laptop only')).toBeInTheDocument();
-    expect(screen.getByText(/This test records your screen, so it can't be taken on a phone/)).toBeInTheDocument();
+    expect(screen.getByText(/This test records your screen or runs in the lockdown browser, so it can't be taken on a phone/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start the test' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Run readiness check' })).not.toBeInTheDocument();
   });

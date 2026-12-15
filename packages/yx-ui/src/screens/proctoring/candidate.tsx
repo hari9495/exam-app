@@ -2434,7 +2434,7 @@ function LiveCandidateAppScreen({ live }: { live: LiveCandidateApp }) {
       <CandidatePhoneContext.Provider value>
         {live.view === 'tests' && current && live.laptopOnly && (
           <Card title={current.testTitle} actions={<Badge>Laptop only</Badge>}>
-            <p className="yx-prc-small">This test records your screen, so it can't be taken on a phone. Open the invite on a laptop; your attempt is not used up.</p>
+            <p className="yx-prc-small">This test records your screen or runs in the lockdown browser, so it can't be taken on a phone. Open the invite on a laptop; your attempt is not used up.</p>
           </Card>
         )}
         {live.view === 'tests' && current && !live.laptopOnly && live.onReadiness && (
