@@ -22,7 +22,7 @@ import { tenantWide, type ScopeUser } from '../access/scope';
 import { ACTION_TOOLS, type ActionTool, type ActServices, type Actor, type Preview } from './copilot-actions';
 import { ASSISTANT_NAME, HOW_TO, LIMITS, argsHash, buildPrompt, checkArgs, parseStep, resultText, stepTool } from './copilot-core';
 import { READ_TOOLS, type HelpReply, type ReadTool, type ToolServices } from './copilot-tools';
-import { PROVIDERS_DEFAULT, PROVIDERS_KEY, parseProviders, providerHost } from './copilot-settings';
+import { PROVIDERS_DEFAULT, PROVIDERS_KEY, parseAllowedRoles, parseProviders, providerHost } from './copilot-settings';
 import { CARD_INTRO, CHANNEL_WORDS, CHAT_REPLY, chatSafe, isChat, toolsFor, type Channel, type ChatChannel } from './copilot-channels';
 
 /** The signed-in person (their own session: refused while acting for someone else or in a support session). */
@@ -95,12 +95,28 @@ export class CopilotService implements ChatAsk {
   /** On for the company, and its AI provider on YukthiX's approved list (in India when the company asks for India only). */
   private async availability(tx: Tx, c: CompanyContext): Promise<Availability> {
     if ((await companySetting(tx, c, 'copilot.enabled')) !== 'on') return { on: false, reason: `Your company has not switched on ${ASSISTANT_NAME} for your own leave, attendance and requests. A System Admin can, in Settings › AI.` };
+    if (!(await this.allowed(tx, c))) return { on: false, reason: `Your company has kept ${ASSISTANT_NAME} for some roles, so it answers only how-to questions for you.` };
     const org = await tx.organization.findUnique({ where: { id: c.organizationId }, select: { aiProvider: true, aiBaseUrl: true } });
     const host = org ? providerHost(org) : null;
     const region = host ? (await this.approved()).get(host) : undefined;
     if (!host || !region) return { on: false, reason: `Your company's AI provider is not on YukthiX's list of approved providers (no training on your data), so ${ASSISTANT_NAME} answers only how-to questions.` };
     if ((await companySetting(tx, c, 'copilot.india_only')) === 'on' && region !== 'IN') return { on: false, reason: `Your company allows only AI providers that process in India, and its provider does not. ${ASSISTANT_NAME} answers only how-to questions until one does.` };
     return { on: true, provider: { host, region } };
+  }
+
+  /** Answer 3300 (12): this person is in the company's allowed roles (everyone by default). */
+  private async allowed(tx: Tx, c: CompanyContext): Promise<boolean> {
+    const a = parseAllowedRoles(await companySetting(tx, c, 'copilot.allowed_roles'));
+    // A saved value is checked on save; one that no longer parses falls back to the default (everyone).
+    if ('problem' in a || a.everyone) return true;
+    if (!c.userId) return false;
+    const u = await tx.user.findFirst({ where: { organizationId: c.organizationId, id: c.userId }, select: { permissionProfileId: true } });
+    if (u?.permissionProfileId && a.roles.includes(u.permissionProfileId)) return true;
+    const today = new Date(`${todayIst()}T00:00:00Z`);
+    if (a.roles.length && (await tx.roleGrant.count({ where: { organizationId: c.organizationId, userId: c.userId, permissionProfileId: { in: a.roles }, status: 'active', revokedAt: null, validFrom: { lte: today }, OR: [{ validTo: null }, { validTo: { gte: today } }] } }))) return true;
+    if (!a.managers) return false;
+    const me = await tx.employee.findFirst({ where: { organizationId: c.organizationId, userId: c.userId }, select: { id: true } });
+    return Boolean(me && (await tx.employeeAssignment.count({ where: { organizationId: c.organizationId, managerEmployeeId: me.id, supersededAt: null, validFrom: { lte: today }, OR: [{ validTo: null }, { validTo: { gte: today } }] } })));
   }
 
   private async limits(tx: Tx, c: CompanyContext) {
@@ -173,7 +189,7 @@ export class CopilotService implements ChatAsk {
       }
       const earlier = conversation ? await tx.copilotMessage.findMany({ where: { organizationId: c.organizationId, conversationId: conversation.id }, orderBy: { createdAt: 'desc' }, take: LIMITS.history, select: { role: true, text: true } }) : [];
       // Part 3 (3098): a chat app is offered only the chat-safe tools.
-      return { full: a.on, conversation, tools: toolsFor(await this.tools(tx, c), channel), history: earlier.reverse().map((m) => ({ role: m.role as 'user' | 'assistant', text: m.text })) };
+      return { full: a.on, conversation, tools: toolsFor(await this.tools(tx, c), channel), history: earlier.reverse().map((m) => ({ role: m.role as 'user' | 'assistant', text: m.text })), instructions: await companySetting(tx, c, 'copilot.instructions') };
     });
 
     const key = `${me.organizationId}:${me.userId}`;
@@ -185,7 +201,7 @@ export class CopilotService implements ChatAsk {
     let turn: Awaited<ReturnType<CopilotService['turn']>>;
     try {
       // Part 4: plans on the web and the phone; a chat app is never offered one (3098: leave applications only there).
-      turn = prep.full ? await this.turn({ ctx: me, user }, question, prep.tools, prep.history, prep.conversation?.id ?? null, started, !isChat(channel)) : await this.howTo(me, question);
+      turn = prep.full ? await this.turn({ ctx: me, user }, question, prep.tools, prep.history, prep.conversation?.id ?? null, started, !isChat(channel), prep.instructions) : await this.howTo(me, question);
     } catch (e) {
       // Credits used up (402) on the first call: nothing was spent; the turn is given back and the panel says so.
       await this.giveBack(me, day, hour);
@@ -263,7 +279,7 @@ export class CopilotService implements ChatAsk {
    * The step loop (section 6): at most 6 look-ups or prepared actions, then an answer; 60 seconds; every reply checked
    * before use. An action tool only prepares (at most 3 in a turn); the model is told it waits for the person's Confirm.
    */
-  private async turn(a: Actor, question: string, tools: { read: ReadTool[]; act: ActionTool[] }, history: { role: 'user' | 'assistant'; text: string }[], conversationId: string | null, started: number, plans = false) {
+  private async turn(a: Actor, question: string, tools: { read: ReadTool[]; act: ActionTool[] }, history: { role: 'user' | 'assistant'; text: string }[], conversationId: string | null, started: number, plans = false, instructions = '') {
     const ctx = a.ctx;
     const today = todayIst();
     const all = [...tools.read, ...tools.act];
@@ -277,7 +293,7 @@ export class CopilotService implements ChatAsk {
       if (Date.now() - started > LIMITS.seconds * 1000) return done('That took too long to look up. Ask a narrower question.', 'limit');
       let raw: unknown;
       try {
-        raw = await this.ai.run(ctx, { source: 'copilot', sourceId: conversationId }, (p) => p.generateStructured({ modelTier: 'standard', maxTokens: 4000, prompt: buildPrompt({ today, tools: all, history, lookups, question, plans }), tool: stepTool(names, plans ? tools.act.map((t) => t.name) : []) }));
+        raw = await this.ai.run(ctx, { source: 'copilot', sourceId: conversationId }, (p) => p.generateStructured({ modelTier: 'standard', maxTokens: 4000, prompt: buildPrompt({ today, tools: all, history, lookups, question, plans, instructions }), tool: stepTool(names, plans ? tools.act.map((t) => t.name) : []) }));
         credits++;
       } catch (e) {
         if (e instanceof HttpException && e.getStatus() === NO_CREDITS && credits === 0) throw e;

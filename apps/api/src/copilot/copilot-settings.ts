@@ -3,7 +3,20 @@
  * System Admin switches it on, 3091), copilot.turns_per_hour / turns_per_day (30 / 150, 3096), copilot.keep_days (30,
  * 7-90, 3094) and copilot.india_only (3104). The platform keeps the list of approved AI providers (3104).
  */
-export const COPILOT_KEYS = ['copilot.enabled', 'copilot.turns_per_hour', 'copilot.turns_per_day', 'copilot.keep_days', 'copilot.india_only'] as const;
+export const COPILOT_KEYS = ['copilot.enabled', 'copilot.turns_per_hour', 'copilot.turns_per_day', 'copilot.keep_days', 'copilot.india_only', 'copilot.instructions', 'copilot.allowed_roles'] as const;
+
+/**
+ * Answer 3300 (12): who may use the company assistant: "everyone" (default), "managers" (people with reports) and role
+ * (permission profile) ids, comma separated. Anyone else gets only how-to answers. Ids are checked against the company.
+ */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function parseAllowedRoles(raw: string): { everyone: boolean; managers: boolean; roles: string[] } | { problem: string } {
+  const parts = [...new Set(raw.split(',').map((x) => x.trim()).filter(Boolean))];
+  if (!parts.length) return { problem: 'Who may use Ask YukthiX: choose everyone, managers or at least one role.' };
+  const bad = parts.find((p) => p !== 'everyone' && p !== 'managers' && !UUID.test(p));
+  if (bad) return { problem: `Who may use Ask YukthiX: "${bad.slice(0, 40)}" is not everyone, managers or a role.` };
+  return { everyone: parts.includes('everyone'), managers: parts.includes('managers'), roles: parts.filter((p) => UUID.test(p)).map((p) => p.toLowerCase()) };
+}
 
 /**
  * Answer 3104: YukthiX's list of approved AI providers, each with a data agreement that bars training on the data, and

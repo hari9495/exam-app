@@ -184,6 +184,9 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'copilot.turns_per_hour': { label: 'Ask YukthiX: questions per person per hour', scopes: ['tenant'], dated: false, values: ['10', '20', '30', '45', '60'], default: '30' },
   'copilot.turns_per_day': { label: 'Ask YukthiX: questions per person per day', scopes: ['tenant'], dated: false, values: ['50', '100', '150', '200', '300'], default: '150' },
   'copilot.keep_days': { label: 'Ask YukthiX: keep conversations for (days after the last message)', scopes: ['tenant'], dated: false, values: ['7', '14', '30', '60', '90'], default: '30' },
+  // Answer 3300 (12): the company's own instructions (tone and house rules, never above the fixed rules) and who may use it.
+  'copilot.instructions': { label: 'Ask YukthiX: company instructions (tone and house rules)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 1000 }, default: '', guard: 'access.role.manage' },
+  'copilot.allowed_roles': { label: 'Ask YukthiX: who may use it (everyone, managers, or chosen roles)', scopes: ['tenant'], dated: false, values: [], text: { maxLength: 2000 }, default: 'everyone', guard: 'access.role.manage' },
   'copilot.india_only': { label: 'Ask YukthiX: only AI providers that process in India', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', guard: 'access.role.manage' },
   // Report builder part 1 (answer 3074): metrics show no number for a group of fewer people than this; never below 5.
   'analytics.min_group': { label: 'Reports: hide groups smaller than (people)', scopes: ['tenant'], dated: false, values: ['5', '6', '7', '8', '9', '10'], default: '5' },
