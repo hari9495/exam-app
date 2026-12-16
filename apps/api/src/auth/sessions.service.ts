@@ -33,6 +33,7 @@ import {
 } from '../email/account-emails';
 import { buildPaginatedResponse, resolvePaginationParams } from '../common/paginated-response';
 import { ANY_COMPANY, LoginProtectionService } from './login-protection.service';
+import { ATTEST_EVERY_MS, REFRESH_PROOF_WINDOW_S, attestationResult, devAttestationOn, publicKeyOf, refreshProofMessage, signatureOk } from '../time/device-key';
 
 // Who is signing in from where. `deviceId` is the raw value of the long-lived device cookie;
 // only its sha256 is ever stored.
@@ -235,11 +236,34 @@ export class SessionsService {
   // The live session behind a refresh token, or null (revoked, expired, idle, unknown, or a
   // pre-sessions token whose family has no session row). Super-admin context: the caller holds a
   // signed refresh token, not a tenant session -- same reasoning as touchStaffSession.
-  async findLive(sessionId: string, userId: string): Promise<{ id: string; absoluteExpiresAt: Date } | null> {
+  async findLive(sessionId: string, userId: string): Promise<{ id: string; absoluteExpiresAt: Date; deviceKeyId?: string | null } | null> {
     if (!isUuid(sessionId) || !isUuid(userId)) return null;
     return this.tenantPrisma.forTenant(SUPER, (tx) =>
-      tx.session.findFirst({ where: { id: sessionId, userId, ...liveWhere() }, select: { id: true, absoluteExpiresAt: true } }),
+      tx.session.findFirst({ where: { id: sessionId, userId, ...liveWhere() }, select: { id: true, absoluteExpiresAt: true, deviceKeyId: true } }),
     );
+  }
+
+  /**
+   * Answer 3347 (b): a session signed in on the store app with a bound phone key refreshes only with the phone's
+   * signature over the token's hash and the time (2 minutes either way). A phone no longer active (reported lost,
+   * signed out) ends it.
+   */
+  async deviceProof(deviceKeyId: string, refreshToken: string, proof: { sig?: string; ts?: string; attestKind?: string }, now = Date.now()): Promise<'ok' | 'missing' | 'bad' | 'device_gone' | 'attest_due' | 'attest_unavailable'> {
+    const device = await this.tenantPrisma.forTenant(SUPER, (tx) => tx.timeDevice.findFirst({ where: { id: deviceKeyId }, select: { status: true, publicKey: true, attestedAt: true } }));
+    if (!device || device.status !== 'active' || !device.publicKey) return 'device_gone';
+    if (!proof.sig || !proof.ts || !/^\d{10}$/.test(proof.ts)) return 'missing';
+    const ts = Number(proof.ts);
+    if (Math.abs(now / 1000 - ts) > REFRESH_PROOF_WINDOW_S) return 'bad';
+    const key = publicKeyOf(device.publicKey);
+    if (!key || !signatureOk(key, refreshProofMessage(refreshToken, ts), proof.sig)) return 'bad';
+    // Once a day the phone attests again (Play Integrity / App Attest) with the refresh.
+    if (!device.attestedAt || now - device.attestedAt.getTime() > ATTEST_EVERY_MS) {
+      if (!proof.attestKind) return 'attest_due';
+      const r = attestationResult(proof.attestKind, devAttestationOn());
+      if (r !== 'ok') return r === 'unavailable' ? 'attest_unavailable' : 'attest_due';
+      await this.tenantPrisma.forTenant(SUPER, (tx) => tx.timeDevice.update({ where: { id: deviceKeyId }, data: { attestedAt: new Date(now) } }));
+    }
+    return 'ok';
   }
 
   // Ends one session on behalf of its own holder (logout / refresh-token reuse).

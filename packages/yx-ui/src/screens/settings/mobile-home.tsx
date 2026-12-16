@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   FileText,
+  Fingerprint,
   Gift,
   Globe2,
   HandCoins,
@@ -23,6 +24,7 @@ import {
   Timer,
   Users,
   WalletCards,
+  WifiOff,
 } from 'lucide-react';
 import { Avatar, Badge, PersonLabel } from '../../components/display';
 import { Button, IconButton } from '../../components/button';
@@ -71,14 +73,85 @@ export interface LiveFirstRun {
   push?: { state: 'on' | 'off' | 'blocked' | 'unsupported' | 'ios-install'; onAllow: () => Promise<unknown> };
   /** Add to Home Screen: the browser's own prompt where it offers one; on an iPhone, how to do it. */
   install: { canPrompt: boolean; ios: boolean; onInstall: () => Promise<unknown> };
+  /** Answer 3347: in the store app, link this phone for check-in (its own key); left out in a browser. */
+  device?: LiveDeviceLink;
   /** Finished or skipped: both count, and it is not shown again (kept on the server for the person). */
   onDone: (status: 'completed' | 'skipped') => Promise<unknown>;
 }
 
-const LIVE_STEPS = ['language', 'notifications', 'install'] as const;
+/** Answer 3347: this phone's check-in link. Waiting: HR approves it (phone binding on); lost: reported lost, never checks in. */
+export type DeviceLinkState = 'unlinked' | 'waiting' | 'approved' | 'lost';
+export interface LiveDeviceLink {
+  state: DeviceLinkState;
+  /** The company links check-in to one approved phone (attendance.phone_binding). */
+  restricted: boolean;
+  model: string;
+  onLink: () => Promise<unknown>;
+  onWithdraw: () => Promise<unknown>;
+}
+
+/** The "This phone" step, sample and live alike (MOB-01 device binding, with the waiting, approved and lost states). */
+function DeviceLinkStep({ link, restricted, model, sub, busy, onLink, onWithdraw, onNext, skip }: { link: DeviceLinkState; restricted: boolean; model: string; sub: string; busy?: boolean; onLink?: () => void; onWithdraw?: () => void; onNext?: () => void; skip?: ReactNode }) {
+  return (
+    <>
+      <h2 className="yx-m-card__title">{link === 'lost' ? 'This phone cannot check in' : 'Use this phone for check-in'}</h2>
+      {link === 'unlinked' &&
+        (restricted ? (
+          <InlineAlert tone="warning" title="Your company links check-in to one phone">
+            HR approves the phone you link. If you change phones, link the new one and say the old one is lost or replaced.
+          </InlineAlert>
+        ) : (
+          <p>Linking this phone lets you check in with your location. You can unlink it in Me › Settings › Devices.</p>
+        ))}
+      {link === 'waiting' && (
+        <InlineAlert tone="info" title="Waiting for HR to approve this phone">
+          You can use the app for everything else now. Check-in from this phone starts once HR approves it.
+        </InlineAlert>
+      )}
+      {link === 'approved' && (
+        <InlineAlert tone="success" title="This phone is linked for check-in">
+          Every check-in from it is signed by this phone, also when you are offline.
+        </InlineAlert>
+      )}
+      {link === 'lost' && (
+        <InlineAlert tone="danger" title="This phone was reported lost">
+          It cannot check in, and check-ins saved on it offline are not accepted. Use your new phone or a kiosk. If this is a mistake, ask HR.
+        </InlineAlert>
+      )}
+      <MCard>
+        <MRow nav={false} icon={Smartphone} title={`This phone · ${model}`} sub={sub} end={link === 'waiting' ? <Badge tone="info">Waiting</Badge> : link === 'approved' ? <Badge tone="success">Linked</Badge> : link === 'lost' ? <Badge tone="danger">Lost</Badge> : undefined} />
+      </MCard>
+      <MPin>
+        {link === 'unlinked' && (
+          <Button variant="primary" fullWidth loading={busy} onClick={onLink}>
+            Link this phone
+          </Button>
+        )}
+        {link === 'waiting' && (
+          <>
+            <Button variant="primary" fullWidth disabled={busy} onClick={onNext}>
+              Continue
+            </Button>
+            <Button fullWidth loading={busy} onClick={onWithdraw}>
+              Withdraw the request
+            </Button>
+          </>
+        )}
+        {(link === 'approved' || link === 'lost') && (
+          <Button variant="primary" fullWidth disabled={busy} onClick={onNext}>
+            Continue
+          </Button>
+        )}
+        {link === 'unlinked' && !restricted && skip}
+      </MPin>
+    </>
+  );
+}
+
+const LIVE_STEPS = ['language', 'notifications', 'device', 'install'] as const;
 
 function LiveFirstRunScreen({ live }: { live: LiveFirstRun }) {
-  const steps = LIVE_STEPS.filter((s) => (s === 'language' ? Boolean(live.language) : s === 'notifications' ? Boolean(live.push) && live.push!.state !== 'unsupported' : true));
+  const steps = LIVE_STEPS.filter((s) => (s === 'language' ? Boolean(live.language) : s === 'notifications' ? Boolean(live.push) && live.push!.state !== 'unsupported' : s === 'device' ? Boolean(live.device) : true));
   const [i, setI] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -101,7 +174,7 @@ function LiveFirstRunScreen({ live }: { live: LiveFirstRun }) {
   return (
     <PhoneFrame tab="home" title={live.company} hideTabs>
       <p className="yx-m-muted">
-        Step {i + 1} of {steps.length} · {step === 'language' ? 'Language' : step === 'notifications' ? 'Notifications' : 'Add to home screen'}
+        Step {i + 1} of {steps.length} · {step === 'language' ? 'Language' : step === 'notifications' ? 'Notifications' : step === 'device' ? 'This phone' : 'Add to home screen'}
       </p>
       {failed && <InlineAlert tone="danger" title="Not saved">{failed}</InlineAlert>}
       {step === 'language' && live.language && (
@@ -145,6 +218,23 @@ function LiveFirstRunScreen({ live }: { live: LiveFirstRun }) {
           </MPin>
         </>
       )}
+      {step === 'device' && live.device && (
+        <DeviceLinkStep
+          link={live.device.state}
+          restricted={live.device.restricted}
+          model={live.device.model}
+          sub={live.device.restricted ? 'Check-in only from the phone HR approved' : 'Check in with your location'}
+          busy={busy}
+          onLink={() => void go(live.device!.onLink, () => undefined)}
+          onWithdraw={() => void go(live.device!.onWithdraw, () => undefined)}
+          onNext={next}
+          skip={
+            <Button fullWidth disabled={busy} onClick={next}>
+              Skip for now
+            </Button>
+          }
+        />
+      )}
       {step === 'install' && (
         <>
           <h2 className="yx-m-card__title">You're all set, {live.firstName}</h2>
@@ -167,12 +257,12 @@ function LiveFirstRunScreen({ live }: { live: LiveFirstRun }) {
   );
 }
 
-export function MobileFirstRunScreen({ step = 'otp', otpError, restricted, live }: { step?: FirstRunStep; otpError?: boolean; restricted?: boolean; live?: LiveFirstRun }) {
+export function MobileFirstRunScreen({ step = 'otp', otpError, restricted, link = 'unlinked', live }: { step?: FirstRunStep; otpError?: boolean; restricted?: boolean; /** Answer 3347: the device step's state. */ link?: DeviceLinkState; live?: LiveFirstRun }) {
   if (live) return <LiveFirstRunScreen live={live} />;
-  return <SampleFirstRunScreen step={step} otpError={otpError} restricted={restricted} />;
+  return <SampleFirstRunScreen step={step} otpError={otpError} restricted={restricted} link={link} />;
 }
 
-function SampleFirstRunScreen({ step, otpError, restricted }: { step: FirstRunStep; otpError?: boolean; restricted?: boolean }) {
+function SampleFirstRunScreen({ step, otpError, restricted, link }: { step: FirstRunStep; otpError?: boolean; restricted?: boolean; link: DeviceLinkState }) {
   const [lang, setLang] = useState('English');
   const idx = FIRST_RUN.findIndex((s) => s.id === step);
   return (
@@ -226,27 +316,7 @@ function SampleFirstRunScreen({ step, otpError, restricted }: { step: FirstRunSt
           </MPin>
         </>
       )}
-      {step === 'device' && (
-        <>
-          <h2 className="yx-m-card__title">Use this phone for check-in</h2>
-          {restricted ? (
-            <InlineAlert tone="warning" title="Your company links check-in to one phone">
-              Plant staff at Hosur check in only from their linked phone. If you change phones, ask HR to move the link.
-            </InlineAlert>
-          ) : (
-            <p>Linking this phone lets you check in with your location. You can unlink it in Me › Settings › Devices.</p>
-          )}
-          <MCard>
-            <MRow nav={false} icon={Smartphone} title="This phone" sub="Android 15 · added 29 Sep 2026" />
-          </MCard>
-          <MPin>
-            <Button variant="primary" fullWidth>
-              Link this phone
-            </Button>
-            {!restricted && <Button fullWidth>Skip for now</Button>}
-          </MPin>
-        </>
-      )}
+      {step === 'device' && <DeviceLinkStep link={link} restricted={Boolean(restricted)} model="Redmi Note 13" sub="Android 15 · added 29 Sep 2026" skip={<Button fullWidth>Skip for now</Button>} />}
       {step === 'install' && (
         <>
           <h2 className="yx-m-card__title">You're all set, {ME.name.split(' ')[0]}</h2>
@@ -259,6 +329,108 @@ function SampleFirstRunScreen({ step, otpError, restricted }: { step: FirstRunSt
           </MPin>
         </>
       )}
+    </PhoneFrame>
+  );
+}
+
+/* ============================== Store app (answer 3347) ============================== */
+
+/** Answer 3347: the store app opens locked; fingerprint or face (checked by the phone itself) unlocks it. */
+export interface LiveAppLock {
+  company: string;
+  onUnlock: () => Promise<boolean>;
+  /** Signs out of this phone (the person then signs in with their password or code). */
+  onSignOut: () => Promise<unknown>;
+}
+
+export function MobileAppLockScreen({ failed: failedInit = false, company = COMPANY.shortName, live }: { failed?: boolean; company?: string; live?: LiveAppLock }) {
+  const [failed, setFailed] = useState(failedInit);
+  const [busy, setBusy] = useState(false);
+  const unlock = async () => {
+    if (!live) return;
+    setBusy(true);
+    try {
+      setFailed(!(await live.onUnlock()));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <PhoneFrame tab="home" title={live?.company ?? company} hideTabs>
+      <h2 className="yx-m-card__title">Unlock {live?.company ?? company}</h2>
+      <p>Use your fingerprint or face to open the app. It is checked on this phone; nothing about it is sent to us.</p>
+      {failed && (
+        <InlineAlert tone="warning" title="Not recognised">
+          Try again, or sign out and sign in with your password.
+        </InlineAlert>
+      )}
+      <MPin>
+        <Button variant="primary" fullWidth icon={Fingerprint} loading={busy} onClick={() => void unlock()}>
+          {failed ? 'Try again' : 'Unlock'}
+        </Button>
+        <Button fullWidth disabled={busy} onClick={() => void live?.onSignOut()}>
+          Sign out of this phone
+        </Button>
+      </MPin>
+    </PhoneFrame>
+  );
+}
+
+/** A check-in taken offline, waiting on this phone until it can be sent. */
+export interface QueuedPunch {
+  id: string;
+  kind: 'in' | 'out';
+  at: Date;
+  /** Older than the company allows (attendance.offline_max_hours): it will be refused; ask for a regularisation. */
+  tooOld?: boolean;
+}
+
+const OFFLINE_QUEUE: QueuedPunch[] = [
+  { id: 'q1', kind: 'in', at: new Date(2026, 9, 12, 9, 18) },
+  { id: 'q2', kind: 'out', at: new Date(2026, 9, 12, 18, 41) },
+];
+
+const clock12 = (t: Date) => t.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true });
+
+/**
+ * Answer 3347: the store app's own check-in when our servers cannot be reached. Each punch is signed by this phone and
+ * kept on it, then sent in order when the phone is back online (the server checks the signature, the order and the
+ * phone's clock). shortcut: the bundled page that runs this waits for the founder's OK to add the native SQLite plugin.
+ */
+export function MobileOfflineCheckInScreen({ queue = OFFLINE_QUEUE, maxHours = 72, now = new Date(2026, 9, 12, 18, 45), onPunch }: { queue?: QueuedPunch[]; maxHours?: number; now?: Date; onPunch?: (kind: 'in' | 'out') => void }) {
+  const last = queue[queue.length - 1];
+  const next: 'in' | 'out' = last?.kind === 'in' ? 'out' : 'in';
+  const old = queue.filter((q) => q.tooOld);
+  return (
+    <PhoneFrame tab="time" title="Check in" hideTabs>
+      <InlineAlert tone="warning" title="You are offline">
+        Check-ins are saved on this phone and sent when you are back online. Send them within {maxHours} hours.
+      </InlineAlert>
+      <MCard title="Now">
+        <p className="yx-m-card__title">{clock12(now)}</p>
+        <p className="yx-m-muted">{formatDate(now)} · location from this phone</p>
+        <MPin>
+          <Button variant="primary" fullWidth icon={next === 'in' ? Clock : Timer} onClick={() => onPunch?.(next)}>
+            {next === 'in' ? 'Check in' : 'Check out'}
+          </Button>
+        </MPin>
+      </MCard>
+      {old.length > 0 && (
+        <InlineAlert tone="danger" title={old.length === 1 ? 'One check-in is too old to send' : `${old.length} check-ins are too old to send`}>
+          Ask your manager to fix those days as a regularisation.
+        </InlineAlert>
+      )}
+      <MSection title="Waiting to sync">
+        {queue.length ? (
+          <MList>
+            {queue.map((q) => (
+              <MRow key={q.id} nav={false} icon={WifiOff} title={q.kind === 'in' ? 'Check in' : 'Check out'} sub={`${formatDate(q.at)}, ${clock12(q.at)}`} end={q.tooOld ? <Badge tone="danger">Too old</Badge> : <Badge tone="warning">Pending sync</Badge>} />
+            ))}
+          </MList>
+        ) : (
+          <EmptyState title="Nothing waiting" description="Check-ins you make while offline show here until they are sent." />
+        )}
+      </MSection>
     </PhoneFrame>
   );
 }

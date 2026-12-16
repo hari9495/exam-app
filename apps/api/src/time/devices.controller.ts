@@ -8,7 +8,7 @@ import { PermissionsGuard } from '../rbac/permissions.guard';
 import { RequirePermissions } from '../rbac/permissions.decorator';
 import { MODERATE_UPLOAD_THROTTLE, STRICT_AUTH_THROTTLE } from '../rate-limit-tiers';
 import type { ScopeUser } from '../access/scope';
-import { BindRequestDto, FaceConsentDto, PhonePunchDto, PhoneSyncDto, PinDto, ReasonDto, RegisterKioskDto, TrainingPeopleQueryDto, TrainingSessionDto, TrainingSessionEditDto, WebApprovalDto } from './devices.dto';
+import { BindKeyDto, BindRequestDto, FaceConsentDto, KeyChallengeDto, PhonePunchDto, PhoneSyncDto, PinDto, ReasonDto, RegisterKioskDto, TrainingPeopleQueryDto, TrainingSessionDto, TrainingSessionEditDto, WebApprovalDto } from './devices.dto';
 import { DevicesService } from './devices.service';
 
 // TIM-14 Devices and kiosks (HR) and the person's own devices (TIM-12 phone, TIM-13 kiosk PIN / card / face).
@@ -82,6 +82,20 @@ export class DevicesController {
     return this.devices.revokeKiosk(ctx, this.user(req), id, dto.reason);
   }
 
+  /** Answer 3347 (b): phone punches HR must look at (a lost phone, a bad signature, a moved clock, a mock location). */
+  @Get('flags')
+  @RequirePermissions('leave.settings.manage')
+  flags(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query('all') all?: string) {
+    return this.devices.flags(ctx, this.user(req), all === 'true');
+  }
+
+  @Post('flags/:id/review')
+  @HttpCode(200)
+  @RequirePermissions('leave.settings.manage')
+  reviewFlag(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.devices.reviewFlag(ctx, this.user(req), id);
+  }
+
   @Post('phones/:id/approve')
   @HttpCode(200)
   @RequirePermissions('leave.settings.manage')
@@ -142,8 +156,24 @@ export class DevicesController {
   // ------------------------------------------------------------------------------------------ me
 
   @Get('me')
-  mine(@Req() req: Request, @CurrentTenant() ctx: TenantContext) {
-    return this.devices.mine(ctx, this.user(req));
+  mine(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Query('installId') installId?: string) {
+    // Answer 3347: the store app also asks how its own phone stands (installId is hashed, never stored as sent).
+    return this.devices.mine(ctx, this.user(req), typeof installId === 'string' && installId.length >= 8 && installId.length <= 200 ? installId : undefined);
+  }
+
+  /** Answer 3347 (b): the store app binds its key to this phone (a challenge first, then the signed proof). */
+  @Post('me/key/challenge')
+  @HttpCode(200)
+  @Throttle(STRICT_AUTH_THROTTLE)
+  keyChallenge(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: KeyChallengeDto) {
+    return this.devices.keyChallenge(ctx, this.user(req), dto.installId);
+  }
+
+  @Post('me/key')
+  @HttpCode(200)
+  @Throttle(STRICT_AUTH_THROTTLE)
+  bindKey(@Req() req: Request, @CurrentTenant() ctx: TenantContext, @Body() dto: BindKeyDto) {
+    return this.devices.bindKey(ctx, req.user as ScopeUser & { sessionId?: string }, dto);
   }
 
   @Post('me/bind')

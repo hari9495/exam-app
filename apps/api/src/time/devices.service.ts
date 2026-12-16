@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import * as argon2 from 'argon2';
@@ -14,7 +14,8 @@ import { AttendanceService } from './attendance.service';
 import { TimeSetupService } from './setup.service';
 import { Facts, factsOn, myEmployeeId, settingOn, todayIn } from './time-core';
 import { localDate } from './time-maths';
-import { BindRequestDto, DevicePunchDto, FaceConsentDto, PhonePunchDto, PhonePunchItemDto, PhoneSyncDto, RegisterKioskDto, TrainingSessionDto, TrainingSessionEditDto, WebApprovalDto } from './devices.dto';
+import { BindKeyDto, BindRequestDto, DevicePunchDto, FaceConsentDto, PhonePunchDto, PhonePunchItemDto, PhoneSyncDto, RegisterKioskDto, TrainingSessionDto, TrainingSessionEditDto, WebApprovalDto } from './devices.dto';
+import { attestationResult, challengeFor, challengeOk, clockFlag, devAttestationOn, headAfter, publicKeyOf, punchMessage, signatureOk } from './device-key';
 import { SETUP_CODE_MS, kioskHealth, newSetupCode, normalSetupCode, phoneInactive, pinProblem, punchTimeProblem, sha256 } from './device-rules';
 import { FACE_MATCH, type FaceMatchProvider } from './providers/face-match';
 
@@ -29,6 +30,8 @@ import { FACE_MATCH, type FaceMatchProvider } from './providers/face-match';
 export type PunchResult = { accepted: boolean; duplicate: boolean; kind: string; at: string; verdict: string; message: string; distanceM: number | null; punchId: string | null; repeat?: boolean };
 export type SyncResult = ({ clientRef: string; ok: true } & PunchResult) | { clientRef: string; ok: false; status: number; message: string };
 
+/** Answer 3347: how the store app's own phone stands (GET me?installId). */
+const THIS_PHONE: Record<string, 'approved' | 'waiting' | 'lost'> = { active: 'approved', pending: 'waiting', lost: 'lost' };
 const CARD_AUDIENCE = 'yx-kiosk-card';
 const WEB_APPROVAL = 'attendance.web_device_approval';
 const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
@@ -42,7 +45,12 @@ export class DevicesService {
     private readonly crypto: OrgSecretsCryptoService,
     private readonly settings: OrgSettingsService,
     @Optional() @Inject(FACE_MATCH) private readonly face: FaceMatchProvider | null,
-  ) {}
+  ) {
+    // Answer 3347 (4): throws (the API does not start) when switched on with NODE_ENV=production.
+    this.devAttestation = devAttestationOn();
+  }
+
+  private readonly devAttestation: boolean;
 
   /** The per-company signing key for one purpose (derived from the server's master key; never stored). */
   key(org: string, purpose: string): Uint8Array {
@@ -442,7 +450,7 @@ export class DevicesService {
   }
 
   /** TIM-12 "Device · not bound" and the kiosk set-up of the person: binding, my phone, my request, PIN and face. */
-  mine(ctx: TenantContext, user: ScopeUser) {
+  mine(ctx: TenantContext, user: ScopeUser, installId?: string) {
     this.self(user);
     return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
       const org = c.organizationId;
@@ -453,11 +461,16 @@ export class DevicesService {
         tx.kioskFaceEnrolment.findFirst({ where: { organizationId: org, employeeId: f.employeeId } }),
       ]);
       const phone = phones.find((p) => p.status === 'active') ?? null;
+      const here = installId ? phones.find((p) => p.installHash === sha256(installId) && p.status in THIS_PHONE) : undefined;
       const request = phones.find((p) => p.status === 'pending') ?? null;
       const decided = phones.find((p) => p.status === 'rejected' && p.decidedBy !== c.userId) ?? null;
       const now = new Date();
       return {
         binding: await settingOn(tx, c, 'attendance.phone_binding', f, today),
+        // Answer 3347: this phone (the store app): linked, waiting for HR, reported lost or not linked; and whether its key is bound.
+        // Answer 3347: the store app's lock (on at open, and again after this many minutes away).
+        appLock: { on: (await settingOn(tx, c, 'attendance.app_biometric', f, today)) === 'on', minutes: Number(await settingOn(tx, c, 'attendance.app_lock_minutes', f, today)) },
+        ...(installId ? { thisPhone: { status: here ? THIS_PHONE[here.status] : 'unlinked', keyBound: Boolean(here?.publicKey) } } : {}),
         phone: phone && { id: phone.id, model: phone.model, appVersion: phone.appVersion, approvedAt: phone.decidedAt, lastSeenAt: phone.lastSeenAt },
         request: request && { id: request.id, model: request.model, reason: request.requestReason, oldPhoneLost: request.replacesLost, raisedAt: request.createdAt },
         lastRefusal: decided && (!request || decided.createdAt > request.createdAt) ? { model: decided.model, reason: decided.decisionReason, decidedAt: decided.decidedAt } : null,
@@ -469,6 +482,64 @@ export class DevicesService {
           faceAvailable: Boolean(this.face),
         },
       };
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------ the store app's key (3347)
+
+  private bindSecret(org: string) {
+    return Buffer.from(this.key(org, 'bind-challenge')).toString('hex');
+  }
+
+  /** A challenge for binding the app's key on this phone: 5 minutes, for this person and this phone only. */
+  keyChallenge(ctx: TenantContext, user: ScopeUser, installId: string) {
+    this.self(user);
+    const c = companyContext(ctx);
+    return { challenge: challengeFor(this.bindSecret(c.organizationId), `${c.userId}.${sha256(installId)}`) };
+  }
+
+  /**
+   * Binds the store app's P-256 key to the person's phone (their approved phone with phone binding on; with it off, the
+   * phone they use). The app proves it holds the private half by signing the challenge; the key's attestation shows
+   * it lives in the phone's chip. From then on every punch from this phone must be signed, and the session signed in on
+   * it is tied to it (a refresh must be signed by the phone; a lost phone's session cannot refresh).
+   */
+  bindKey(ctx: TenantContext, user: ScopeUser & { sessionId?: string }, dto: BindKeyDto) {
+    this.self(user);
+    return inCompany(this.tenantPrisma, ctx, async (tx, c) => {
+      const { f } = await this.me(tx, c);
+      if (!challengeOk(this.bindSecret(c.organizationId), `${c.userId}.${sha256(dto.installId)}`, dto.challenge)) throw new BadRequestException('The binding challenge has expired. Try again.');
+      const key = publicKeyOf(dto.publicKey);
+      if (!key) throw new BadRequestException('The phone key must be a P-256 public key.');
+      if (!signatureOk(key, `yx-bind-v1.${dto.challenge}`, dto.proof)) throw new BadRequestException('The phone did not prove it holds this key.');
+      const attested = attestationResult(dto.attestationKind, this.devAttestation);
+      if (attested === 'refused') throw new BadRequestException('Development attestation is not accepted here.');
+      if (attested === 'unavailable') throw new ServiceUnavailableException('Phone attestation is not set up on this server yet. Ask your administrator.');
+      if (dto.signals?.length && (await settingOn(tx, c, 'attendance.device_integrity', f, todayIn(f.zone))) === 'refuse') throw new ForbiddenException({ statusCode: 403, code: 'DEVICE_INTEGRITY', message: 'Your company does not link a rooted or modified phone for check-in. Use a kiosk, or ask HR.' });
+      const device = await this.phoneFor(tx, c, f, dto.installId);
+      const row = await tx.timeDevice.findUniqueOrThrow({ where: { id: device.id } });
+      if (row.publicKey && row.publicKey !== dto.publicKey) throw new ConflictException('This phone already has a key. If the app was reinstalled, report the old phone lost and bind again.');
+      await tx.timeDevice.update({ where: { id: device.id }, data: { publicKey: dto.publicKey, keyAttestation: dto.attestationKind, keyBoundAt: row.keyBoundAt ?? new Date(), chainHead: row.publicKey ? row.chainHead : null, integritySignals: dto.signals ?? [], attestedAt: new Date(), version: { increment: 1 } } });
+      if (user.sessionId) await tx.session.updateMany({ where: { id: user.sessionId, userId: c.userId! }, data: { deviceKeyId: device.id } });
+      await audit(tx, c, 'time.phone.key_bound', 'time_device', device.id, { employeeId: f.employeeId, attestation: dto.attestationKind, sessionBound: Boolean(user.sessionId), signals: dto.signals ?? [] });
+      return { deviceId: device.id, chainHead: row.publicKey ? row.chainHead : null };
+    });
+  }
+
+  /** HR (TIM-14): phone punches to look at, newest first; open ones unless `all`. */
+  flags(ctx: TenantContext, user: ScopeUser, all: boolean) {
+    return this.setup.run(ctx, user, false, async (tx, c) => {
+      const rows = await tx.devicePunchFlag.findMany({ where: { organizationId: c.organizationId, ...(all ? {} : { reviewedAt: null }) }, orderBy: { createdAt: 'desc' }, take: 500 });
+      return rows.map((r) => ({ id: r.id, deviceId: r.deviceId, employeeId: r.employeeId, kind: r.kind, punchedAt: r.punchedAt.toISOString(), reason: r.reason, accepted: r.accepted, punchId: r.punchId, createdAt: r.createdAt.toISOString(), reviewedAt: r.reviewedAt?.toISOString() ?? null }));
+    });
+  }
+
+  reviewFlag(ctx: TenantContext, user: ScopeUser, id: string) {
+    return this.setup.run(ctx, user, true, async (tx, c) => {
+      const n = await tx.devicePunchFlag.updateMany({ where: { organizationId: c.organizationId, id, reviewedAt: null }, data: { reviewedAt: new Date(), reviewedBy: c.userId ?? null } });
+      if (!n.count) throw new NotFoundException('No such open flag.');
+      await audit(tx, c, 'time.phone.flag_reviewed', 'device_punch_flag', id, {});
+      return { id, reviewed: true };
     });
   }
 
@@ -564,7 +635,11 @@ export class DevicesService {
    * One device punch, once (rule 14): the device's own id for the punch (client_ref) keys a receipt written in the same
    * transaction; a repeat returns the first result and never makes a second punch, also when two arrive at once.
    */
-  async punchOnce(c: CompanyContext, item: DevicePunchDto, resolve: (tx: Tx) => Promise<{ deviceId: string; f: Facts; source: 'kiosk' | 'mobile'; pin?: { lat: number; lng: number; accuracyM?: number } | null; wifi?: string | null; ip?: string | null; device?: string | null; kioskLocationId?: string }>): Promise<PunchResult> {
+  async punchOnce(
+    c: CompanyContext,
+    item: DevicePunchDto,
+    resolve: (tx: Tx) => Promise<{ deviceId: string; f: Facts; source: 'kiosk' | 'mobile'; pin?: { lat: number; lng: number; accuracyM?: number } | null; wifi?: string | null; ip?: string | null; device?: string | null; kioskLocationId?: string; after?: (tx: Tx, result: PunchResult) => Promise<void>; maxAgeHours?: number }>,
+  ): Promise<PunchResult> {
     let deviceId: string | null = null;
     const read = () => this.tenantPrisma.forTenant(c, (tx) => tx.devicePunchReceipt.findUnique({ where: { organizationId_deviceId_clientRef: { organizationId: c.organizationId, deviceId: deviceId!, clientRef: item.clientRef } } }));
     try {
@@ -575,11 +650,14 @@ export class DevicesService {
         const seen = await tx.devicePunchReceipt.findUnique({ where: { organizationId_deviceId_clientRef: { organizationId: c.organizationId, deviceId: r.deviceId, clientRef: item.clientRef } } });
         if (seen) return { ...(seen.result as unknown as PunchResult), repeat: true };
         const at = new Date(item.punchedAt);
-        const problem = punchTimeProblem(at);
-        if (problem) throw new BadRequestException(problem);
-        const out = await this.attendance.record(tx, c, r.f, { kind: item.kind, at, source: r.source, pin: r.pin ?? null, wifi: r.wifi ?? null, ip: r.ip ?? null, device: r.device ?? null, kioskLocationId: r.kioskLocationId });
-        const result: PunchResult = { accepted: out.accepted, duplicate: out.duplicate, kind: out.kind, at: out.at.toISOString(), verdict: out.verdict, message: out.message, distanceM: out.distanceM, punchId: out.punchId };
-        await tx.devicePunchReceipt.create({ data: { organizationId: c.organizationId, deviceId: r.deviceId, clientRef: item.clientRef, punchId: out.duplicate ? null : out.punchId, result: result as unknown as Prisma.InputJsonValue } });
+        const problem = punchTimeProblem(at, new Date(), r.maxAgeHours);
+        // A signed (chained) punch that is refused still has its receipt and moves the chain on: the phone's chain has it.
+        if (problem && !r.after) throw new BadRequestException(problem);
+        const result: PunchResult = problem
+          ? { accepted: false, duplicate: false, kind: item.kind, at: item.punchedAt, verdict: 'refused', message: problem, distanceM: null, punchId: null }
+          : await this.attendance.record(tx, c, r.f, { kind: item.kind, at, source: r.source, pin: r.pin ?? null, wifi: r.wifi ?? null, ip: r.ip ?? null, device: r.device ?? null, kioskLocationId: r.kioskLocationId }).then((out) => ({ accepted: out.accepted, duplicate: out.duplicate, kind: out.kind, at: out.at.toISOString(), verdict: out.verdict, message: out.message, distanceM: out.distanceM, punchId: out.punchId }));
+        await tx.devicePunchReceipt.create({ data: { organizationId: c.organizationId, deviceId: r.deviceId, clientRef: item.clientRef, punchId: result.duplicate ? null : result.punchId, result: result as unknown as Prisma.InputJsonValue } });
+        if (r.after) await r.after(tx, result);
         return result;
       });
     } catch (e) {
@@ -612,7 +690,7 @@ export class DevicesService {
    * Off: any phone of theirs; a phone seen for the first time becomes their phone (the previous one is replaced),
    * so its offline punches still have a receipt. A phone reported lost never punches.
    */
-  private async phoneFor(tx: Tx, c: CompanyContext, f: Facts, installId: string): Promise<string> {
+  private async phoneFor(tx: Tx, c: CompanyContext, f: Facts, installId: string, item?: PhonePunchItemDto): Promise<{ id: string; publicKey: string | null; chainHead: string | null }> {
     const org = c.organizationId;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`device:${org}:${f.employeeId}`}))`;
     const hash = sha256(installId);
@@ -621,25 +699,78 @@ export class DevicesService {
     const active = rows.find((p) => p.status === 'active');
     if (active) {
       if (!active.lastSeenAt || Date.now() - active.lastSeenAt.getTime() > 60_000) await tx.timeDevice.update({ where: { id: active.id }, data: { lastSeenAt: new Date() } });
-      return active.id;
+      return active;
     }
-    if (rows.some((p) => p.status === 'lost')) throw new ForbiddenException({ statusCode: 403, code: 'PHONE_LOST', message: 'This phone was reported lost, so it cannot record check-ins. Use your new phone or a kiosk.' });
+    const lost = rows.find((p) => p.status === 'lost');
+    if (lost) {
+      // Answer 3347 (3): a punch the server already took before the loss report gives its first result again; any other
+      // punch of a lost phone is refused, also one taken offline before the report and sent after. Signed by the lost
+      // phone's key, it goes to HR as a flag (never recorded as attendance).
+      if (item && (await tx.devicePunchReceipt.findUnique({ where: { organizationId_deviceId_clientRef: { organizationId: org, deviceId: lost.id, clientRef: item.clientRef } } }))) return lost;
+      if (item?.sig && lost.publicKey) {
+        const key = publicKeyOf(lost.publicKey);
+        if (key && signatureOk(key, punchMessage({ ...item, installId, prev: item.prev ?? null }), item.sig)) await this.flagApart(c, lost.id, f.employeeId, item, 'lost_device');
+      }
+      throw new ForbiddenException({ statusCode: 403, code: 'PHONE_LOST', message: 'This phone was reported lost, so it cannot record check-ins. Use your new phone or a kiosk.' });
+    }
     if (binding === 'on') throw new ForbiddenException({ statusCode: 403, code: 'PHONE_NOT_APPROVED', message: 'Check-in from a phone needs an approved phone. Ask to bind this phone; HR approves it.' });
     await tx.timeDevice.updateMany({ where: { organizationId: org, kind: 'phone', employeeId: f.employeeId, status: 'active' }, data: { status: 'revoked', decisionReason: 'Replaced (phone binding is off)', decidedAt: new Date(), version: { increment: 1 } } });
     const p = await tx.timeDevice.create({ data: { organizationId: org, kind: 'phone', employeeId: f.employeeId, installHash: hash, status: 'active', decidedAt: new Date(), decisionReason: 'Phone binding is off', lastSeenAt: new Date(), createdBy: c.userId ?? null } });
     await audit(tx, c, 'time.phone.auto_bound', 'time_device', p.id, { employeeId: f.employeeId });
-    return p.id;
+    return p;
   }
 
-  private phoneResolve(c: CompanyContext, installId: string, item: PhonePunchItemDto, ip: string | null, ua: string | null) {
+  /** A flag on a refused punch: its own transaction, so it stays when the punch's transaction is rolled back. */
+  private async flagApart(c: CompanyContext, deviceId: string, employeeId: string, item: PhonePunchItemDto, reason: 'lost_device' | 'bad_signature' | 'broken_chain' | 'integrity') {
+    await this.tenantPrisma.forTenant(c, (tx) => tx.devicePunchFlag.createMany({ data: [{ organizationId: c.organizationId, deviceId, employeeId, clientRef: item.clientRef, kind: item.kind, punchedAt: new Date(item.punchedAt), reason, accepted: false }], skipDuplicates: true }));
+  }
+
+  /**
+   * Answer 3347 (b): a phone with a bound key signs every punch and chains it to the one before. An unsigned punch, a
+   * bad signature or a punch out of order is refused (the last two flagged for HR); a punch the server already took
+   * comes back as its first result before any check. Accepted ones move the chain on, with a flag for HR when the
+   * clock moved, the time cannot be checked (the phone restarted) or the location was a mock.
+   */
+  private async signedCheck(tx: Tx, c: CompanyContext, f: Facts, device: { id: string; publicKey: string | null; chainHead: string | null }, installId: string, item: PhonePunchItemDto, sync: { nowElapsedMs?: number; nowBootId?: string } | null) {
+    if (!device.publicKey) return undefined;
+    if (await tx.devicePunchReceipt.findUnique({ where: { organizationId_deviceId_clientRef: { organizationId: c.organizationId, deviceId: device.id, clientRef: item.clientRef } } })) return undefined;
+    if (!item.sig) throw new BadRequestException({ statusCode: 400, code: 'PUNCH_UNSIGNED', message: 'This phone signs its check-ins. Update the YukthiX app and try again.' });
+    const message = punchMessage({ ...item, installId, prev: item.prev ?? null });
+    const key = publicKeyOf(device.publicKey);
+    if (!key || !signatureOk(key, message, item.sig)) {
+      await this.flagApart(c, device.id, f.employeeId, item, 'bad_signature');
+      throw new BadRequestException({ statusCode: 400, code: 'PUNCH_BAD_SIGNATURE', message: "This check-in's signature does not match this phone. It was not recorded; HR can see it." });
+    }
+    if ((item.prev ?? null) !== device.chainHead) {
+      await this.flagApart(c, device.id, f.employeeId, item, 'broken_chain');
+      throw new ConflictException({ statusCode: 409, code: 'PUNCH_OUT_OF_ORDER', message: 'This check-in does not follow the last one this phone sent, so it was not recorded; HR can see it.' });
+    }
+    if (item.signals?.length && (await settingOn(tx, c, 'attendance.device_integrity', f, todayIn(f.zone))) === 'refuse') {
+      await this.flagApart(c, device.id, f.employeeId, item, 'integrity');
+      throw new ForbiddenException({ statusCode: 403, code: 'DEVICE_INTEGRITY', message: 'Your company does not take check-ins from a rooted or modified phone. Use a kiosk, or ask HR.' });
+    }
+    const doubts: ('clock_moved' | 'time_unchecked' | 'mock_location' | 'integrity')[] = [];
+    if (item.signals?.length) doubts.push('integrity');
+    const clock = sync ? clockFlag({ punchedAt: item.punchedAt, elapsedMs: item.elapsedMs, bootId: item.bootId }, { nowElapsedMs: sync.nowElapsedMs, bootId: sync.nowBootId }) : Math.abs(Date.now() - Date.parse(item.punchedAt)) > 5 * 60_000 ? 'clock_moved' : null;
+    if (clock) doubts.push(clock);
+    if (item.mock) doubts.push('mock_location');
+    return async (t: Tx, result: PunchResult) => {
+      await t.timeDevice.update({ where: { id: device.id }, data: { chainHead: headAfter(message) } });
+      if (doubts.length) await t.devicePunchFlag.createMany({ data: doubts.map((reason) => ({ organizationId: c.organizationId, deviceId: device.id, employeeId: f.employeeId, clientRef: item.clientRef, kind: item.kind, punchedAt: new Date(item.punchedAt), reason, accepted: result.accepted, punchId: result.punchId })), skipDuplicates: true });
+    };
+  }
+
+  private phoneResolve(c: CompanyContext, installId: string, item: PhonePunchItemDto, ip: string | null, ua: string | null, sync: { nowElapsedMs?: number; nowBootId?: string } | null) {
     return async (tx: Tx) => {
       const id = await myEmployeeId(tx, c.organizationId, c.userId);
       const on = localDate(new Date(item.punchedAt), 'Asia/Kolkata');
       const f = await factsOn(tx, c.organizationId, id, on);
       if (!f) throw new NotFoundException('You had no job assignment on that day. Ask HR to check your record.');
       if ((item.lat === undefined) !== (item.lng === undefined)) throw new BadRequestException('Send both latitude and longitude, or neither.');
-      const deviceId = await this.phoneFor(tx, c, f, installId);
-      return { deviceId, f, source: 'mobile' as const, pin: item.lat !== undefined ? { lat: item.lat, lng: item.lng!, accuracyM: item.accuracyM } : null, wifi: item.wifi ?? null, ip, device: ua };
+      const device = await this.phoneFor(tx, c, f, installId, item);
+      const after = await this.signedCheck(tx, c, f, device, installId, item, sync);
+      const maxAgeHours = Number(await settingOn(tx, c, 'attendance.offline_max_hours', f, todayIn(f.zone)));
+      return { deviceId: device.id, f, after, maxAgeHours, source: 'mobile' as const, pin: item.lat !== undefined ? { lat: item.lat, lng: item.lng!, accuracyM: item.accuracyM } : null, wifi: item.wifi ?? null, ip, device: ua };
     };
   }
 
@@ -647,13 +778,13 @@ export class DevicesService {
   phonePunch(ctx: TenantContext, user: ScopeUser, dto: PhonePunchDto, ip: string | null, ua: string | null) {
     this.self(user);
     const c = companyContext(ctx);
-    return this.punchOnce(c, dto, this.phoneResolve(c, dto.installId, dto, ip, ua));
+    return this.punchOnce(c, dto, this.phoneResolve(c, dto.installId, dto, ip, ua, dto.nowElapsedMs !== undefined || dto.nowBootId ? { nowElapsedMs: dto.nowElapsedMs, nowBootId: dto.nowBootId } : null));
   }
 
   /** TIM-12 "waiting to sync": the phone's offline punches, each with its own result. */
   phoneSync(ctx: TenantContext, user: ScopeUser, dto: PhoneSyncDto, ip: string | null, ua: string | null) {
     this.self(user);
     const c = companyContext(ctx);
-    return this.each(dto.items, (item) => this.punchOnce(c, item, this.phoneResolve(c, dto.installId, item, ip, ua)));
+    return this.each(dto.items, (item) => this.punchOnce(c, item, this.phoneResolve(c, dto.installId, item, ip, ua, { nowElapsedMs: dto.nowElapsedMs, nowBootId: dto.nowBootId })));
   }
 }

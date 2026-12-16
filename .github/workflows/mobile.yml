@@ -1,0 +1,43 @@
+name: Mobile
+
+# Answer 3347 (5): macOS minutes cost 10x once the repo is private, so the phone app's checks run only by hand
+# (workflow_dispatch) and on pull requests into main, never on every push.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths: ['apps/mobile/**', '.github/workflows/mobile.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  config-and-android-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: No secrets in apps/mobile (gitleaks, MIT)
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 detect --source=/repo/apps/mobile --no-git --redact --exit-code 1
+      - name: App config (our origin only, no cleartext)
+        run: node --test apps/mobile/config.test.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Android origin guard (another origin cannot call DeviceKey)
+        working-directory: apps/mobile/android-plugin/src
+        run: |
+          mkdir -p ../build/guard
+          javac -d ../build/guard main/java/com/yukthix/devicekey/OriginGuard.java test/java/com/yukthix/devicekey/OriginGuardTest.java
+          java -ea -cp ../build/guard com.yukthix.devicekey.OriginGuardTest
+
+  ios-guard:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: iOS origin guard (another origin cannot call DeviceKey)
+        working-directory: apps/mobile/ios-plugin
+        run: swift test

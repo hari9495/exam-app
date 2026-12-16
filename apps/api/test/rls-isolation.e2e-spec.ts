@@ -148,6 +148,8 @@ const LATER_SUPPORT_EXCLUDED = [
   // Answers 3316 (1), 3317 (4): metric alert rules and their followers.
   'metric_alerts',
   'metric_alert_subscriptions',
+  // Answer 3347 (b): phone punches HR must look at.
+  'device_punch_flags',
   // Answer 3332: custom buttons on record pages.
   'custom_buttons',
   // Answer 3332 (2): public web forms and the entries they received (HR reviews them).

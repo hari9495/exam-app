@@ -1,5 +1,6 @@
 'use client';
 
+import { refreshProofHeaders } from './native';
 import { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiFetch, setUnauthorizedHandler, signInPath, STAFF_SESSION_KEY } from './api-client';
@@ -125,7 +126,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const promise = (async () => {
       try {
-        const result = await apiFetch('/auth/refresh', { method: 'POST', body: JSON.stringify({}) });
+        // Answer 3347: inside the store app a session tied to the phone key carries the phone's signature.
+        const result = await apiFetch('/auth/refresh', { method: 'POST', body: JSON.stringify({}), headers: await refreshProofHeaders() });
         // Refresh returns the BASE session token. If the user was acting into an org, re-enter it so
         // the acting session (and the org sidebar / results it grants) survives the refresh.
         const actingOrgId = typeof window !== 'undefined' ? window.sessionStorage.getItem(ACTING_ORG_STORAGE_KEY) : null;

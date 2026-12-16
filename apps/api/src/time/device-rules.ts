@@ -32,10 +32,11 @@ export function kioskHealth(k: { setUp: boolean; lastSeenAt: Date | null }, now 
 export const phoneInactive = (lastSeenAt: Date | null, since: Date, now = new Date()) => now.getTime() - (lastSeenAt ?? since).getTime() >= PHONE_INACTIVE_AFTER_MS;
 
 /** Why a device punch time is refused, or null when it is inside the window. */
-export function punchTimeProblem(at: Date, now = new Date()): string | null {
+export function punchTimeProblem(at: Date, now = new Date(), maxAgeHours = 72): string | null {
   if (Number.isNaN(at.getTime())) return 'The punch time is not a valid time.';
   if (at.getTime() - now.getTime() > MAX_PUNCH_AHEAD_MS) return "The punch time is in the future. Check the device's clock and try again.";
-  if (now.getTime() - at.getTime() > MAX_PUNCH_AGE_MS) return 'This punch is more than 72 hours old, so it cannot be synced. Ask your manager to fix the day as a regularisation.';
+  const hours = Math.min(maxAgeHours, MAX_PUNCH_AGE_MS / 3_600_000);
+  if (now.getTime() - at.getTime() > hours * 3_600_000) return `This punch is more than ${hours} hours old, so it cannot be synced. Ask your manager to fix the day as a regularisation.`;
   return null;
 }
 
