@@ -419,7 +419,7 @@ describe('Payroll batch 5c', () => {
     await set('payAdmin', 'usd').expect(400);
     await set('emp1', 'USD').expect(403);
     await set('payAdminB', 'USD').expect(404);
-    await inA((tx) => tx.fxRate.create({ data: { organizationId: org.A.id, source: 'manual', base: 'USD', quote: 'INR', rateDate: new Date(`${first}T00:00:00Z`), rate: '83.2' } }));
+    await inA((tx) => tx.fxRate.create({ data: { organizationId: org.A.id, source: 'company', base: 'USD', quote: 'INR', rateDate: new Date(`${first}T00:00:00Z`), rate: '83.2' } }));
     expect((await set('payAdmin', 'USD').expect(200)).body).toMatchObject({ payCurrency: 'USD', changed: true });
     expect(await inA((tx) => tx.auditLog.count({ where: { action: 'payroll.pay_currency.changed', entityId: ids.emp1 } }))).toBe(1);
     await recalc();

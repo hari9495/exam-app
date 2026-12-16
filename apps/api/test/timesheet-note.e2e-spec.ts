@@ -133,7 +133,8 @@ describe('Timesheet comment per day (1787)', () => {
     ids.kav = await project('KAV', { billingModel: 'time_material', clientId: ids.ka, managerUserId: users.pmB, clientApprovesHours: true });
     ids.int = await project('INT', { billingModel: 'non_billable' });
     for (const [pid, percent] of [['nrp', 50], ['kav', 50], ['int', 10]] as const) await api('pmA', 'post', `/projects/${ids[pid]}/allocations`).send({ employeeId: ids.empEmp, fromOn: week, percent }).expect(want(201));
-    await api('pmA', 'post', `/projects/${ids.int}/allocations`).send({ employeeId: ids.peerEmp, fromOn: week, percent: 10 }).expect(want(201));
+    // From the week before: the 3300 (5)/(6) tests log hours in it.
+    await api('pmA', 'post', `/projects/${ids.int}/allocations`).send({ employeeId: ids.peerEmp, fromOn: addDays(week, -7), percent: 10 }).expect(want(201));
   }, 300_000);
 
   afterAll(async () => {
