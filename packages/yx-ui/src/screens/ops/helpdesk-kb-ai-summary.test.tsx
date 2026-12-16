@@ -38,7 +38,7 @@ describe('AI summary in the article editor', () => {
 
   it('the company switch shows in Settings and saves', async () => {
     const onChange = vi.fn(async () => undefined);
-    render(<ToastProvider><KbEditorScreen live={liveKb({ start: { tab: 'settings' }, aiSummary: { value: false, onChange } })} /></ToastProvider>);
+    render(<ToastProvider><KbEditorScreen live={liveKb({ start: { tab: 'rules' }, aiSummary: { value: false, onChange } })} /></ToastProvider>);
     await ue.click(screen.getByRole('switch', { name: /offer an AI-drafted summary/i }));
     expect(onChange).toHaveBeenCalledWith(true);
   });

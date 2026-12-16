@@ -77,7 +77,7 @@ export function articleStatus(a: Pick<KbArticle, 'state' | 'reviewOverdue'>): { 
   return { label: ARTICLE_STATE_LABEL[a.state], tone: ARTICLE_TONE[a.state] };
 }
 
-export type KbTab = 'articles' | 'categories' | 'blocks' | 'templates' | 'gaps' | 'settings' | 'bin';
+export type KbTab = 'articles' | 'categories' | 'blocks' | 'templates' | 'gaps' | 'settings' | 'rules' | 'bin';
 export type KbDialog = 'new-article' | 'new-space' | 'edit-space' | 'preview' | 'compare' | 'details' | 'publish' | 'send-back' | 'flag' | 'delete';
 
 export interface LiveKb {
@@ -189,7 +189,9 @@ export function LiveKbEditor({ live }: { live: LiveKb }) {
 
 function KbHome({ live }: { live: LiveKb }) {
   const { toast } = useToast();
-  const hasSettings = !!(live.searchWords || live.reviewMonths || live.pageHelp || live.publicApproval || live.aiSummary);
+  const hasSettings = !!(live.searchWords || live.reviewMonths);
+  // The company's on/off rules have their own tab, so both tabs fit a laptop screen without a page scroll.
+  const hasRules = !!(live.pageHelp || live.publicApproval || live.aiSummary || live.outsideShareRule);
   const [tab, setTab] = useState<KbTab>(live.start?.tab ?? 'articles');
   const [dialog, setDialog] = useState<KbDialog | null>(live.start?.dialog ?? null);
   const space = live.spaces.find((s) => s.id === live.spaceId) ?? null;
@@ -236,6 +238,7 @@ function KbHome({ live }: { live: LiveKb }) {
           {writer && <TabsTrigger value="templates">Templates</TabsTrigger>}
           {live.canSeeGaps && <TabsTrigger value="gaps">Content gaps</TabsTrigger>}
           {hasSettings && <TabsTrigger value="settings">Settings</TabsTrigger>}
+          {hasRules && <TabsTrigger value="rules">Company rules</TabsTrigger>}
           {live.bin && <TabsTrigger value="bin">Recycle bin</TabsTrigger>}
         </TabsList>
         <TabsContent value="articles">
@@ -267,41 +270,47 @@ function KbHome({ live }: { live: LiveKb }) {
         )}
         {hasSettings && (
           <TabsContent value="settings">
-            {/* Answer 1991: the three settings side by side, so the tab fits a laptop screen without a page scroll. */}
-            <div className="yx-ops-split" data-cols="3">
+            {/* Answer 1991: the settings side by side, so the tab fits a laptop screen without a page scroll. */}
+            <div className="yx-ops-split" data-cols="2">
               {live.searchWords && <SearchWordsCard key={live.searchWords.value} {...live.searchWords} />}
-              {(live.reviewMonths || live.outsideShareRule) && (
-                <div className="yx-ops-stack">
-                  {live.reviewMonths && <KbReviewRule key={live.reviewMonths.value} value={live.reviewMonths.value} onSave={live.reviewMonths.onSave} />}
-                  {live.outsideShareRule && <OutsideShareRule {...live.outsideShareRule} />}
-                </div>
-              )}
-              {(live.pageHelp || live.publicApproval || live.aiSummary) && (
-                <div className="yx-ops-stack">
-                  {live.pageHelp && <PageHelpRule value={live.pageHelp.value} onChange={live.pageHelp.onChange} />}
-                  {live.publicApproval && (
-                    <SettingSwitchCard
-                      title="Public help spaces"
-                      label="Second approver before a space goes public"
-                      description="For the whole company. Off: a space goes public as soon as its manager saves it."
-                      onText="A second space manager now approves a space going public."
-                      offText="A space now goes public when its manager saves it."
-                      {...live.publicApproval}
-                    />
-                  )}
-                  {live.aiSummary && (
-                    <SettingSwitchCard
-                      title="AI summaries"
-                      label="Offer an AI-drafted summary"
-                      description="For the whole company. The editor offers a summary drafted from the answer; the author checks it before saving. Uses your company's AI key."
-                      onText="Authors are now offered an AI-drafted summary."
-                      offText="AI summaries are no longer offered."
-                      {...live.aiSummary}
-                    />
-                  )}
-                </div>
-              )}
+              {live.reviewMonths && <KbReviewRule key={live.reviewMonths.value} value={live.reviewMonths.value} onSave={live.reviewMonths.onSave} />}
             </div>
+          </TabsContent>
+        )}
+        {hasRules && (
+          <TabsContent value="rules">
+            <Card title="For the whole company">
+              <div className="yx-ops-split" data-cols="2">
+                    {live.pageHelp && (
+                      <SwitchRow
+                        label="Show page help"
+                        description="The Help drawer's This page tab lists the articles tagged for the page someone is on."
+                        onText="Page help is shown in the Help drawer."
+                        offText="Page help is hidden from the Help drawer."
+                        {...live.pageHelp}
+                      />
+                    )}
+                    {live.publicApproval && (
+                      <SwitchRow
+                        label="Second approver before a space goes public"
+                        description="Off: a space goes public as soon as its manager saves it."
+                        onText="A second space manager now approves a space going public."
+                        offText="A space now goes public when its manager saves it."
+                        {...live.publicApproval}
+                      />
+                    )}
+                    {live.aiSummary && (
+                      <SwitchRow
+                        label="Offer an AI-drafted summary"
+                        description="The author checks it before saving. Uses your company's AI key."
+                        onText="Authors are now offered an AI-drafted summary."
+                        offText="AI summaries are no longer offered."
+                        {...live.aiSummary}
+                      />
+                    )}
+                    {live.outsideShareRule && <OutsideShareRule {...live.outsideShareRule} />}
+                  </div>
+            </Card>
           </TabsContent>
         )}
         {live.bin && (
@@ -1429,31 +1438,6 @@ const REVIEW_CHOICES = [3, 6, 12, 24];
 
 /** Registry setting desk.kb.review_months: one value for the company, not per desk. */
 /** Help H-1 (answer 942): the Help drawer's "This page" tab, for the whole company. Takes effect at once (a switch). */
-function PageHelpRule({ value, onChange }: { value: boolean; onChange: (on: boolean) => Promise<unknown> }) {
-  const [on, setOn] = useState(value);
-  const { error, run } = useRun();
-  const { toast } = useToast();
-  return (
-    <Card title="Page help in the Help drawer">
-      <div className="yx-ops-stack">
-        {error && <InlineAlert tone="danger" title="It was not saved">{error}</InlineAlert>}
-        <Switch
-          checked={on}
-          onChange={(next) =>
-            void run('page-help', async () => {
-              await onChange(next);
-              setOn(next);
-              toast({ tone: 'success', title: next ? 'Page help is shown in the Help drawer.' : 'Page help is hidden from the Help drawer.' });
-            })
-          }
-          label="Show page help"
-          description="For the whole company. The Help drawer's This page tab lists the help articles tagged with the page someone is on (Show in Help on these pages, on each article)."
-        />
-      </div>
-    </Card>
-  );
-}
-
 /** Answer 3310 (2): "Make it public" waits for a second space manager; the one who asked may withdraw. */
 function PublicRequestAlert({ space, onDecide }: { space: KbSpace; onDecide?: (spaceId: string, approve: boolean) => Promise<unknown> }) {
   const { busy, error, run } = useRun();
@@ -1490,28 +1474,26 @@ function PublicRequestAlert({ space, onDecide }: { space: KbSpace; onDecide?: (s
 }
 
 /** A company on/off setting of the knowledge base (answer 3310 (2) public approval, (7) AI summaries). Takes effect at once. */
-function SettingSwitchCard({ title, label, description, onText, offText, value, onChange }: { title: string; label: string; description: string; onText: string; offText: string; value: boolean; onChange: (on: boolean) => Promise<unknown> }) {
+function SwitchRow({ label, description, onText, offText, value, onChange }: { label: string; description: string; onText: string; offText: string; value: boolean; onChange: (on: boolean) => Promise<unknown> }) {
   const [on, setOn] = useState(value);
   const { error, run } = useRun();
   const { toast } = useToast();
   return (
-    <Card title={title}>
-      <div className="yx-ops-stack">
-        {error && <InlineAlert tone="danger" title="It was not saved">{error}</InlineAlert>}
-        <Switch
-          checked={on}
-          onChange={(next) =>
-            void run('switch', async () => {
-              await onChange(next);
-              setOn(next);
-              toast({ tone: 'success', title: next ? onText : offText });
-            })
-          }
-          label={label}
-          description={description}
-        />
-      </div>
-    </Card>
+    <div className="yx-ops-stack">
+      {error && <InlineAlert tone="danger" title="It was not saved">{error}</InlineAlert>}
+      <Switch
+        checked={on}
+        onChange={(next) =>
+          void run('switch', async () => {
+            await onChange(next);
+            setOn(next);
+            toast({ tone: 'success', title: next ? onText : offText });
+          })
+        }
+        label={label}
+        description={description}
+      />
+    </div>
   );
 }
 
@@ -1521,8 +1503,7 @@ function OutsideShareRule({ on: on0, maxDays: max0, onChange }: { on: boolean; m
   const { error, run } = useRun();
   const { toast } = useToast();
   return (
-    <Card title="Sharing outside">
-      <div className="yx-ops-stack">
+    <div className="yx-ops-stack">
         {error && <InlineAlert tone="danger" title="It was not saved">{error}</InlineAlert>}
         <Switch
           checked={on}
@@ -1534,7 +1515,7 @@ function OutsideShareRule({ on: on0, maxDays: max0, onChange }: { on: boolean; m
             })
           }
           label="Share an article or policy outside by link"
-          description="For the whole company. The link needs a password or an emailed code; every open is recorded. Off stops every link at once."
+          description="The link needs a password or an emailed code; every open is recorded. Off stops every link at once."
         />
         {on && (
           <Segment
@@ -1550,8 +1531,7 @@ function OutsideShareRule({ on: on0, maxDays: max0, onChange }: { on: boolean; m
             options={[1, 7, 30].map((d) => ({ value: d, label: d === 1 ? '1 day' : `${d} days` }))}
           />
         )}
-      </div>
-    </Card>
+    </div>
   );
 }
 

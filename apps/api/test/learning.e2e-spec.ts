@@ -936,6 +936,16 @@ describe('Learning: courses, rules, completion, certificates, reminders, complia
     expect((await put('ldA', 'course', catalogue.id, []).expect(200)).body).toEqual([]);
     expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'content.tags_set', entityId: catalogue.id } }))).toBe(2);
   });
+  it('answer 3310 (8): two writers adding the same new tag at the same moment both succeed, with one tag', async () => {
+    const ids = await Promise.all([1, 2].map(async (n) => (await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: `Race ${n} ${runId}` }).expect(201)).body.id as string));
+    const name = `Race tag ${runId}`;
+    const both = await Promise.all(ids.map((refId, i) => api('ldA', 'put', '/content-tags/of').send({ kind: 'course', refId, names: [i ? name.toUpperCase() : name] })));
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    const rows = await tenantPrisma.forTenant(SUPER, (tx) => tx.contentTag.findMany({ where: { organizationId: org.A.id, name: { equals: name, mode: 'insensitive' } }, include: { _count: { select: { links: true } } } }));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!._count.links).toBe(2);
+  });
+
   it('answers 3310 (4), (8): deleting an article, course, policy or document removes its Saved entries and tag links (no orphans)', async () => {
     const courseId = (await api('ldA', 'post', '/learning/admin/courses').send({ ...course, title: `Orphan ${runId}` }).expect(201)).body.id as string;
     const refs = await tenantPrisma.forTenant(SUPER, async (tx) => {

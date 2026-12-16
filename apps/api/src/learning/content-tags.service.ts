@@ -101,8 +101,11 @@ export class ContentTagsService {
       const before = await this.namesOf(tx, org, dto.kind, dto.refId);
       const tags = [];
       for (const name of names) {
+        // Two writers adding the same new tag at once: ON CONFLICT waits for the other insert, then both read the one tag
+        // (a caught P2002 would abort this transaction).
+        await tx.$executeRaw`INSERT INTO content_tags (organization_id, name, created_by) VALUES (${org}::uuid, ${name}, ${c.userId ?? null}::uuid) ON CONFLICT (organization_id, lower(name)) DO NOTHING`;
         const found = await tx.$queryRaw<{ id: string }[]>`SELECT id::text FROM content_tags WHERE organization_id = ${org}::uuid AND lower(name) = lower(${name}) LIMIT 1`;
-        tags.push(found[0]?.id ?? (await tx.contentTag.create({ data: { organizationId: org, name, createdBy: c.userId ?? null } })).id);
+        tags.push(found[0]!.id);
       }
       await tx.contentTagLink.deleteMany({ where: { organizationId: org, kind: dto.kind, refId: dto.refId, tagId: { notIn: tags } } });
       await tx.contentTagLink.createMany({ data: tags.map((tagId) => ({ organizationId: org, tagId, kind: dto.kind, refId: dto.refId, createdBy: c.userId ?? null })), skipDuplicates: true });

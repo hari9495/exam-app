@@ -32,7 +32,7 @@ describe('public help spaces: second approver', () => {
 
   it('the company switch shows in Settings and saves', async () => {
     const onChange = vi.fn(async () => undefined);
-    render(<ToastProvider><KbEditorScreen live={liveKb({ start: { tab: 'settings' }, publicApproval: { value: false, onChange } })} /></ToastProvider>);
+    render(<ToastProvider><KbEditorScreen live={liveKb({ start: { tab: 'rules' }, publicApproval: { value: false, onChange } })} /></ToastProvider>);
     await ue.click(screen.getByRole('switch', { name: /second approver before a space goes public/i }));
     expect(onChange).toHaveBeenCalledWith(true);
   });
