@@ -121,7 +121,7 @@ describe('IdentityProvidersScreen', () => {
     expect(within(drawer).queryByText(/second step/i)).toBeNull();
     await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(props.onSave).toHaveBeenCalled());
-    expect(props.onSave.mock.calls[0][1]).not.toHaveProperty('mfaTrusted');
+    expect(vi.mocked(props.onSave).mock.calls[0][1]).not.toHaveProperty('mfaTrusted');
   });
 
   it('shows the no-access state on a 403', () => {

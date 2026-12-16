@@ -860,7 +860,7 @@ describe('/yx/settings/identity-providers', () => {
     await waitFor(() =>
       expect(api).toHaveBeenCalledWith(
         '/security/identity-providers',
-        { method: 'POST', body: JSON.stringify({ name: 'Kaveri Google', domains: [], jitEnabled: false, mfaTrusted: false, type: 'oidc_google', oidcClientId: 'client-1', oidcClientSecret: 's3cret' }) },
+        { method: 'POST', body: JSON.stringify({ name: 'Kaveri Google', domains: [], jitEnabled: false, type: 'oidc_google', oidcClientId: 'client-1', oidcClientSecret: 's3cret' }) },
         'tok',
       ),
     );
