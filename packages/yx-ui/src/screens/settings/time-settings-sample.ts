@@ -5,6 +5,13 @@ import type { RegistryDef } from './time-settings-live';
 export const TIME_REGISTRY_SAMPLE: Record<string, RegistryDef> = {
   // Report builder part 1 (answer 3074): Settings 2.2, metrics hide groups smaller than this (never below 5).
   "analytics.min_group": { "label": "Reports: hide groups smaller than (people)", "values": ["5", "6", "7", "8", "9", "10"], "default": "5", "scopes": ["tenant"] },
+  // Answers 3315 (1), (3) and 3317 (1): Settings 2.2.
+  "analytics.early_turnover_months": { "label": "Reports: early turnover means leaving within the first (months)", "values": ["3", "6", "9", "12"], "default": "6", "scopes": ["tenant"] },
+  "analytics.age_bands": { "label": "Reports: age bands start at (years)", "values": ["25,35,45,55", "20,30,40,50,60", "30,40,50", "25,30,35,40,45,50,55,60"], "default": "25,35,45,55", "scopes": ["tenant"], "labels": { "25,35,45,55": "Under 25, 25–34, 35–44, 45–54, 55 and over", "20,30,40,50,60": "Under 20, 20–29, 30–39, 40–49, 50–59, 60 and over", "30,40,50": "Under 30, 30–39, 40–49, 50 and over", "25,30,35,40,45,50,55,60": "Five-year bands from 25 to 60" } },
+  "analytics.service_bands": { "label": "Reports: length-of-service bands start at (years)", "values": ["1,3,5,10", "1,2,5,10", "0.5,1,2,5", "1,5,10,20"], "default": "1,3,5,10", "scopes": ["tenant"], "labels": { "1,3,5,10": "Under 1 year, 1–3, 3–5, 5–10, 10 years and over", "1,2,5,10": "Under 1 year, 1–2, 2–5, 5–10, 10 years and over", "0.5,1,2,5": "Under 6 months, 6 months–1 year, 1–2, 2–5, 5 years and over", "1,5,10,20": "Under 1 year, 1–5, 5–10, 10–20, 20 years and over" } },
+  "exit.regrettable": { "label": "Reports: split exits by regrettable or not (HR’s tick on the exit, HR-only)", "values": ["off", "on"], "default": "off", "scopes": ["tenant"] },
+  "analytics.alerts": { "label": "Reports: metric alerts (HR sets a level; each subscriber is checked with their own access)", "values": ["off", "on"], "default": "off", "scopes": ["tenant"] },
+  "hiring.idle_job_days": { "label": "Reports: an open job is idle after this many days with no candidate activity", "values": ["7", "14", "21", "30"], "default": "14", "scopes": ["tenant"] },
   // DSAR part 1 (answers 3164-3173): Settings 2.2 Data requests.
   "privacy.dsar.enabled": { "label": "Data requests: track requests about personal data", "values": ["off", "on"], "default": "off", "guard": "access.role.manage", "scopes": ["tenant"] },
   "privacy.dsar.due_days": { "label": "Data requests: days to answer access, correction, erasure and consent requests", "values": ["7", "15", "30"], "default": "30", "scopes": ["tenant"] },

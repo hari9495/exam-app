@@ -3,6 +3,7 @@
 export const PAGE_FIT_ROUTES: string[] = [
   '/yx/admin/login-activity',
   '/yx/analytics',
+  '/yx/analytics/alerts',
   '/yx/analytics/ask',
   '/yx/analytics/builder',
   '/yx/analytics/explorer',

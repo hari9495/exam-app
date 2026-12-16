@@ -7,6 +7,8 @@ import { randomUUID } from 'crypto';
 import { PrismaService, TenantContext, TenantPrismaService } from '@exam-platform/shared';
 import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/email/email.service';
+import { MetricAlertsService } from '../src/metrics/metric-alerts.service';
+import { ShownSetsService } from '../src/metrics/shown-sets.service';
 import { markSteppedUp } from './fixtures/step-up';
 import { giveStaffRoles } from './fixtures/staff-roles';
 
@@ -31,7 +33,7 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
   let planId: string;
   let staffId: string;
   const org = { A: { id: '', slug: '' }, B: { id: '', slug: '' } };
-  type Who = 'admin' | 'admin2' | 'hirer' | 'analyst' | 'opsAnalyst' | 'emp' | 'adminB' | 'entAdmin';
+  type Who = 'admin' | 'admin2' | 'hirer' | 'analyst' | 'opsAnalyst' | 'emp' | 'adminB' | 'entAdmin' | 'hr3' | 'exitAnalyst' | 'analyst2';
   const token: Record<string, string> = {};
   const users: Partial<Record<Who, string>> = {};
   const ids: Record<string, string> = {};
@@ -416,4 +418,231 @@ describe('Report builder part 1: the metric layer and the metric explorer', () =
     await api('admin', 'patch', `/metrics/definitions/${c5.id}`).send({ name: 'Exit share kept', formula: 'workforce.exits ÷ workforce.headcount', unit: 'number', sensitivity: 'Internal', version: now.rowVersion }).expect(200);
     expect((await act('admin', c5.id, 'publish', { version: now.rowVersion + 1 }).expect(200)).body.status).toBe('waiting');
   });
+
+  it('answers 3315 (1), (3) and 3317 (1), (3): hires, growth, retention, early turnover, probation, length of service, leaving reasons, regrettable and leave utilisation', async () => {
+    const o = { organizationId: org.A.id };
+    const setting = (key: string, value: string) => api('hr3', 'put', '/org/settings').send({ key, scopeType: 'tenant', value }).expect(200);
+    // People with fewer keys: exits but not the confidential exit key; and people analytics alone.
+    const exitRole = await tenantPrisma.forTenant(asA(), (tx) => tx.permissionProfile.create({ data: { ...o, name: `Exit analyst ${run}`, permissionsJson: JSON.stringify(['people.analytics.view', 'lifecycle.exit.view']) } }));
+    // A second HR admin of its own, so the hourly run cap of the earlier checks is not reached.
+    for (const [who, role, profileId] of [['hr3', 'org_admin', null], ['exitAnalyst', 'panel', exitRole.id], ['analyst2', 'panel', ids.analystRole]] as const) {
+      users[who] = (await tenantPrisma.forTenant(asA(), async (tx) => tx.user.create({ data: { ...o, email: `${who}-${run}@rb1.test`, name: `${who} ${run}`, passwordHash: await argon2.hash(PASSWORD), role, permissionProfileId: profileId } }))).id;
+      token[who] = (await request(server()).post('/api/v1/auth/staff/login').send({ organizationSlug: org.A.slug, email: `${who}-${run}@rb1.test`, password: PASSWORD }).expect(200)).body.accessToken;
+    }
+    // Exits in March: five in Sales (pay; four regretted) and five in Operations (their manager; none regretted); Quality's
+    // February leaver gave health. Five in Operations on probation all quarter; leave given and taken there in January.
+    await tenantPrisma.forTenant(asA(), async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.lifecycle_confidential', 'on', true)`;
+      const leave = async (e: string, day: string, reasonCode: string, regretted: boolean | null) => {
+        const em = (await tx.employment.findFirst({ where: { ...o, employeeId: e } }))!;
+        await tx.employment.update({ where: { id: em.id }, data: { exitedOn: new Date(`${day}T00:00:00Z`) } });
+        const k = await tx.exitCase.create({ data: { ...o, employmentId: em.id, employeeId: e, personId: (await tx.employee.findUniqueOrThrow({ where: { id: e } })).personId, exitType: 'resignation', initiatedBy: 'employee', submittedOn: new Date('2026-01-05T00:00:00Z'), noticePeriod: '30d', standardLwd: new Date(`${day}T00:00:00Z`), approvedLwd: new Date(`${day}T00:00:00Z`), status: 'exited', reasonCode } });
+        if (regretted !== null) await tx.exitCaseHr.create({ data: { ...o, exitCaseId: k.id, regretted } });
+      };
+      for (const [i, e] of people.sales!.slice(0, 5).entries()) await leave(e, '2026-03-10', 'compensation', i < 4);
+      for (const e of people.ops!.slice(7, 12)) await leave(e, '2026-03-20', 'manager', false);
+      const qa0 = (await tx.employment.findFirst({ where: { ...o, employeeId: people.qa![0]! } }))!;
+      await tx.exitCase.create({ data: { ...o, employmentId: qa0.id, employeeId: people.qa![0]!, personId: (await tx.employee.findUniqueOrThrow({ where: { id: people.qa![0]! } })).personId, exitType: 'resignation', initiatedBy: 'employee', submittedOn: new Date('2026-01-05T00:00:00Z'), noticePeriod: '30d', standardLwd: new Date('2026-02-15T00:00:00Z'), approvedLwd: new Date('2026-02-15T00:00:00Z'), status: 'exited', reasonCode: 'health' } });
+      const el = await tx.leaveType.create({ data: { ...o, code: `EL${run.slice(0, 6).toUpperCase()}`, name: 'Earned leave', kind: 'earned' } });
+      ids.el = el.id;
+      for (const e of people.ops!.slice(2, 7)) {
+        const em = (await tx.employment.findFirst({ where: { ...o, employeeId: e } }))!;
+        await tx.probation.create({ data: { ...o, employmentId: em.id, startOn: new Date('2025-06-01T00:00:00Z'), originalEndOn: new Date('2026-12-31T00:00:00Z'), plannedEndOn: new Date('2026-12-31T00:00:00Z') } });
+        await tx.leaveLedgerEntry.create({ data: { ...o, employeeId: e, leaveTypeId: el.id, entryOn: new Date('2026-01-01T00:00:00Z'), kind: 'opening', days: 10, reason: 'Opening' } });
+        await tx.leaveLedgerEntry.create({ data: { ...o, employeeId: e, leaveTypeId: el.id, entryOn: new Date('2026-01-20T00:00:00Z'), kind: 'taken', days: -3, reason: 'Taken' } });
+      }
+    });
+    const value = async (metric: string, q: Record<string, string> = {}) => ((await series('hr3', { metric, ...q })).body as Series).total.value;
+    // (1) Joiners: all 21 joined in June 2025. Heads 21, 18 and 8 at the three month-ends; 13 exits.
+    expect(await value('workforce.hires', { from: '2025-06', to: '2025-06' })).toBe(21);
+    expect(await value('workforce.hires')).toBe(0);
+    expect(await value('workforce.exits')).toBe(13); // joiners are never counted as exits
+    expect(await value('workforce.net_growth_rate')).toBe(-83);
+    expect(await value('workforce.retention_rate')).toBe(38.1);
+    // Early turnover follows the company's months: nobody left within 6 months; all within 12.
+    expect(await value('workforce.early_turnover')).toBe(0);
+    await setting('analytics.early_turnover_months', '12');
+    expect(await value('workforce.early_turnover')).toBe(100);
+    await setting('analytics.early_turnover_months', '6');
+    expect(await value('workforce.on_probation')).toBe(5);
+    // (3) Length of service, by the company's bands (8 to 10 months of service in the quarter).
+    const service = (await series('hr3', { metric: 'workforce.headcount', by: 'service' })).body as Series;
+    expect(shown(service)).toEqual({ 'Under 1 year': 15.7 });
+    await setting('analytics.service_bands', '0.5,1,2,5');
+    expect(shown((await series('hr3', { metric: 'workforce.headcount', by: 'service' })).body as Series)).toEqual({ '6 months–1 year': 15.7 });
+    await setting('analytics.service_bands', '1,3,5,10');
+    await api('hr3', 'put', '/org/settings').send({ key: 'analytics.service_bands', scopeType: 'tenant', value: '3,1' }).expect(400);
+    // 3317 (1): leaving reasons, each over the whole headcount; reasons with fewer than 5 leavers show no number.
+    const why = (await series('hr3', { metric: 'workforce.exits', by: 'exit_reason' })).body as Series;
+    expect(shown(why)).toEqual({ 'My manager': 5, 'Pay and benefits': 5 });
+    expect(hidden(why)).toEqual(['Health', 'Not set']);
+    expect(why.groups.find((g) => g.name === 'Pay and benefits')!.size).toBe(5); // sized by its leavers
+    // An exit split is refused on other figures and as a filter; it needs an exit key.
+    expect((await series('hr3', { metric: 'workforce.headcount', by: 'exit_reason' }, 400)).body.message).toMatch(/Leaving reason splits only exits/);
+    expect((await series('hr3', { metric: 'workforce.exits', where: 'exit_reason:Pay and benefits' }, 400)).body.message).toMatch(/a split, not a filter/);
+    const dimsOf = async (who: string) => ((await api(who, 'get', '/metrics').expect(200)).body.dims as { key: string }[]).map((d) => d.key);
+    expect(await dimsOf('analyst2')).not.toContain('exit_reason');
+    await series('analyst2', { metric: 'workforce.exits', by: 'exit_reason' }, 400);
+    // Regrettable: off unless the company turns it on; then only with the confidential exit key.
+    expect(await dimsOf('hr3')).not.toContain('regrettable');
+    await series('hr3', { metric: 'workforce.exits', by: 'regrettable' }, 400);
+    await setting('exit.regrettable', 'on');
+    // Being the company admin is not enough: the confidential exit facts need their own key.
+    expect(await dimsOf('hr3')).not.toContain('regrettable');
+    const exitHr = await tenantPrisma.forTenant(asA(), (tx) => tx.permissionProfile.create({ data: { ...o, name: `Exit HR ${run}`, permissionsJson: JSON.stringify(['lifecycle.exit.view', 'lifecycle.exit.confidential.view']) } }));
+    await tenantPrisma.forTenant(asA(), (tx) => tx.roleGrant.create({ data: { ...o, userId: users.hr3!, permissionProfileId: exitHr.id, validFrom: new Date('2025-01-01T00:00:00Z'), status: 'active', reason: 'Exit HR', scopeType: 'tenant' } }));
+    expect(await dimsOf('hr3')).toContain('regrettable');
+    const reg = (await series('hr3', { metric: 'workforce.exits', by: 'regrettable' })).body as Series;
+    expect(shown(reg)).toEqual({ 'Not regrettable': 6 });
+    expect(hidden(reg)).toEqual(['Not set', 'Regrettable']); // 4 regretted leavers is fewer than 5
+    expect(await dimsOf('exitAnalyst')).toEqual(expect.arrayContaining(['exit_reason']));
+    expect(await dimsOf('exitAnalyst')).not.toContain('regrettable');
+    await series('exitAnalyst', { metric: 'workforce.exits', by: 'regrettable' }, 400);
+    await setting('exit.regrettable', 'off');
+    // 3317 (3): leave utilisation by leave type (15 of 50 days).
+    const used = (await series('hr3', { metric: 'leave.utilisation_rate', by: 'leave_type', from: '2026-01', to: '2026-01' })).body as Series;
+    expect(used.total.value).toBe(30);
+    expect(shown(used)).toEqual({ 'Earned leave': 30 });
+    // Records an exit (and the setting) as company settings: never for someone without the settings key.
+    await api('analyst2', 'put', '/org/settings').send({ key: 'exit.regrettable', scopeType: 'tenant', value: 'on' }).expect(403);
+  });
+
+  it('answer 3315 (2): the same period last year beside the figure, each group and each report figure, hidden by the same rules', async () => {
+    // Last year's figures are the very figures of June 2025 asked for on their own (all 21 joined in June 2025).
+    const june = { from: '2026-06', to: '2026-06' };
+    const before = { from: '2025-06', to: '2025-06' };
+    type G = { name: string; hidden: boolean; value?: number | null; lastYear?: number | null };
+    type LySeries = Omit<Series, 'groups'> & { lastYear: { hidden: boolean; value?: number } | null; groups: G[]; findings: string[] };
+    const now = (await series('hr3', { metric: 'workforce.headcount', by: 'department', ...june })).body as LySeries;
+    const then = (await series('hr3', { metric: 'workforce.headcount', by: 'department', ...before })).body as LySeries;
+    expect(then.total.value).toBe(21);
+    const s1 = (await series('hr3', { metric: 'workforce.headcount', by: 'department', compare: 'last_year', ...june })).body as LySeries;
+    expect(s1.total.value).toBe(now.total.value);
+    expect(s1.lastYear).toMatchObject({ hidden: false, value: 21 });
+    const thenOf = (name: string) => then.groups.find((x) => x.name === name && !x.hidden)?.value ?? null;
+    const shownNow = s1.groups.filter((x) => !x.hidden);
+    expect(shownNow.length).toBeGreaterThan(0);
+    for (const x of shownNow) expect(x.lastYear).toBe(thenOf(x.name));
+    // A hidden group carries nothing of last year.
+    for (const x of s1.groups.filter((y) => y.hidden)) expect(x).not.toHaveProperty('lastYear');
+    // Answer 3316 (2): the findings say the change, and never name a hidden group.
+    const d = (now.total.value ?? 0) - 21;
+    expect(s1.findings).toContain(d === 0 ? 'The same as the same period last year.' : `${d > 0 ? 'Up' : 'Down'} ${Math.abs(d)} on the same period last year (21).`);
+    for (const x of s1.groups.filter((y) => y.hidden)) expect(s1.findings.join(' ')).not.toContain(x.name);
+    // Without the comparison nothing of last year is sent.
+    expect(now.lastYear).toBeNull();
+    expect(now.groups.every((x) => !('lastYear' in x))).toBe(true);
+    // A governed split is not carried to last year (its gate was for this period's people): no group figures of last year.
+    const g = (await series('hr3', { metric: 'workforce.headcount', by: 'gender', compare: 'last_year', ...june })).body as { groups: object[] };
+    expect(g.groups.every((x) => !('lastYear' in x))).toBe(true);
+    // The report builder: the figure and each shown group beside last year; rows are never compared.
+    await forget('hr3');
+    const plan = { v: 1, source: 'people.employees', kind: 'grouped', measures: ['workforce.headcount'], groupBy: ['department'], period: june, chart: 'table', compare: 'last_year' };
+    const r = (await api('hr3', 'post', '/analytics/reports/run').send({ plan }).expect(200)).body as { lastYear: { values: Record<string, number> }; groups: { names: string[]; lastYear: Record<string, number> | null }[]; findings: string[] };
+    expect(r.lastYear.values['workforce.headcount']).toBe(21);
+    expect(r.groups.length).toBeGreaterThan(0);
+    for (const x of r.groups) expect(x.lastYear?.['workforce.headcount'] ?? null).toBe(thenOf(x.names[0]!));
+    expect(r.findings.length).toBeGreaterThan(0);
+    expect((await api('hr3', 'post', '/analytics/reports/run').send({ plan: { ...plan, kind: 'detail', measures: [], groupBy: [], columns: ['employee'] } }).expect(400)).body.message).toMatch(/Rows are not compared/);
+  });
+
+  it('answer 3315 (2): last year never costs a view the person could see before; it is left out with a note', async () => {
+    const NOTE = 'Last year not shown: groups too small to compare safely.';
+    const june = { from: '2026-06', to: '2026-06' };
+    const get = (q: Record<string, string>) => api('hr3', 'get', `/metrics/series?${new URLSearchParams({ ...P, ...q })}`).expect(200);
+    await forget('hr3');
+    // An earlier result this person saw: last June's Operations but one (11 of the 12 who joined in June 2025). Last
+    // June's Operations group is then 1 person from it, under the minimum of 5, so last year may not be shown beside it.
+    const shownSets = app.get(ShownSetsService);
+    const plant = () => tenantPrisma.forTenant(asA(), (tx) => shownSets.guard(tx as never, { organizationId: org.A.id, isSuperAdmin: false, userId: users.hr3! }, { planted: run }, [{ people: people.ops!.slice(1), span: '2025-06..2025-06' }], 5));
+    await plant();
+    const lastJuneSets = () => tenantPrisma.forTenant(asA(), (tx) => tx.analyticsShownSet.count({ where: { organizationId: org.A.id, userId: users.hr3!, span: '2025-06..2025-06' } }));
+    const recorded = await lastJuneSets();
+    // The view without last year (as before the comparison was added) still passes.
+    const plain = (await get({ metric: 'workforce.headcount', by: 'department', ...june })).body;
+    expect(plain.compareNote).toBeNull();
+    // With the comparison: the same figures, no last year, and the note; never a refusal.
+    const s = (await get({ metric: 'workforce.headcount', by: 'department', compare: 'last_year', ...june })).body;
+    expect(s.total).toEqual(plain.total);
+    expect(s.groups).toEqual(plain.groups);
+    expect(s.lastYear).toBeNull();
+    expect(s.compare).toBeNull();
+    expect(s.compareNote).toBe(NOTE);
+    // The refused try with last year recorded nothing (no June 2025 set was added): only the figures actually shown are
+    // remembered, so later views needing only this period's figures still pass.
+    expect(await lastJuneSets()).toBe(recorded);
+    expect((await get({ metric: 'workforce.headcount', by: 'department', ...june })).body.groups).toEqual(plain.groups);
+    expect((await get({ metric: 'workforce.headcount', by: 'department', compare: 'last_year', ...june })).body.compareNote).toBe(NOTE);
+    expect(await lastJuneSets()).toBe(recorded);
+    // The report builder the same way: the figures stay, last year goes, the note says why. (A fresh history with only
+    // the planted result, so the report is not compared with the explorer views above.)
+    await forget('hr3');
+    await plant();
+    const plan = { v: 1, source: 'people.employees', kind: 'grouped', measures: ['workforce.headcount'], groupBy: ['department'], period: june, chart: 'table' };
+    const before = (await api('hr3', 'post', '/analytics/reports/run').send({ plan }).expect(200)).body;
+    const rr = await api('hr3', 'post', '/analytics/reports/run').send({ plan: { ...plan, compare: 'last_year' } });
+    expect([rr.status, rr.body.message]).toEqual([200, undefined]);
+    const r = rr.body;
+    expect(r.total).toEqual(before.total);
+    expect(r.groups).toEqual(before.groups);
+    expect(r.lastYear).toBeNull();
+    expect(r.compareNote).toBe(NOTE);
+    expect(await lastJuneSets()).toBe(recorded);
+  });
+
+  it('answers 3316 (1) and 3317 (4): metric alerts: off by default, HR sets them, people follow what they see, a hidden figure never alerts', async () => {
+    const setting = (key: string, value: string) => api('hr3', 'put', '/org/settings').send({ key, scopeType: 'tenant', value }).expect(200);
+    const rule = { name: 'Headcount check', metric: 'workforce.headcount', period: 'last_1', operator: 'above', threshold: 0, checkDay: 'daily', checkHour: 8, onlyIfChanged: true };
+    const del = (who: string, path: string) => request(server()).delete(`/api/v1${path}`).set('Authorization', `Bearer ${token[who]}`);
+    // Off by default: nothing can be set.
+    expect((await api('hr3', 'get', '/analytics/alerts').expect(200)).body.enabled).toBe(false);
+    expect((await api('hr3', 'post', '/analytics/alerts').send(rule).expect(400)).body.message).toMatch(/turned off/);
+    await setting('analytics.alerts', 'on');
+    // Only the metrics manage key sets rules; a bad rule is refused; no metric key, no alerts at all.
+    await api('analyst2', 'post', '/analytics/alerts').send(rule).expect(403);
+    await api('hr3', 'post', '/analytics/alerts').send({ ...rule, operator: 'equal' }).expect(400);
+    await api('emp', 'get', '/analytics/alerts').expect(403);
+    // HR may add only people who can see the metric (the Operations attendance analyst cannot see headcount).
+    expect((await api('hr3', 'post', '/analytics/alerts').send({ ...rule, userIds: [users.opsAnalyst] }).expect(400)).body.message).toMatch(/cannot see Headcount/);
+    const made = (await api('hr3', 'post', '/analytics/alerts').send({ ...rule, userIds: [users.analyst2] }).expect(201)).body.id as string;
+    // Per-user: someone without the metric's key neither sees the rule nor follows it.
+    expect(((await api('opsAnalyst', 'get', '/analytics/alerts').expect(200)).body.rules as { id: string }[]).map((r) => r.id)).not.toContain(made);
+    await api('opsAnalyst', 'post', `/analytics/alerts/${made}/subscription`).expect(403);
+    // An Operations-only rule for the attendance analyst: their figure covers Operations only, under a raised minimum.
+    const absent = (await api('hr3', 'post', '/analytics/alerts').send({ ...rule, name: 'Absence check', metric: 'time.absent_days', threshold: -1, onlyIfChanged: false }).expect(201)).body.id as string;
+    await api('opsAnalyst', 'post', `/analytics/alerts/${absent}/subscription`).expect(201);
+    const followers = (id: string) => tenantPrisma.forTenant(asA(), (tx) => tx.metricAlertSubscription.findMany({ where: { alertId: id } }));
+    expect((await followers(absent)).map((x) => x.userId)).toEqual([users.opsAnalyst]);
+    await setting('analytics.min_group', '10');
+    // Due now, checked as of 10 April 2026 (so March 2026 is read).
+    const due = () => tenantPrisma.forTenant(asA(), (tx) => tx.metricAlert.updateMany({ where: { organizationId: org.A.id }, data: { nextCheckAt: new Date('2026-04-10T00:00:00Z') } }));
+    const bell = (who: Who, id: string) => tenantPrisma.forTenant(asA(), (tx) => tx.userNotification.count({ where: { recipientUserId: users[who]!, type: 'analytics.metric.alert', entityId: id } }));
+    await Promise.all(['analyst2', 'opsAnalyst'].map(forget));
+    await due();
+    await app.get(MetricAlertsService).checkDue(new Date('2026-04-10T04:00:00Z'));
+    // The company-wide headcount is shown, so it alerts; Operations alone is under 10 people, so it never does.
+    expect(await bell('analyst2', made)).toBe(1);
+    expect(await bell('opsAnalyst', absent)).toBe(0);
+    expect((await followers(absent))[0]).toMatchObject({ lastValue: null, lastAlertedAt: null });
+    expect((await followers(made))[0]!.lastValue).toBeGreaterThan(0);
+    // "Only if it changed": the same figure on the next check does not alert again.
+    await Promise.all(['analyst2', 'opsAnalyst'].map(forget));
+    await due();
+    await app.get(MetricAlertsService).checkDue(new Date('2026-04-10T05:00:00Z'));
+    expect(await bell('analyst2', made)).toBe(1);
+    // Turned off: nothing is checked (the rule stays).
+    await setting('analytics.alerts', 'off');
+    await due();
+    expect(await app.get(MetricAlertsService).checkDue(new Date('2026-04-10T06:00:00Z'))).toBe(0);
+    await setting('analytics.alerts', 'on');
+    await setting('analytics.min_group', '5');
+    // A follower leaves; HR ends the rule; another company sees none of it.
+    await del('analyst2', `/analytics/alerts/${made}/subscription`).expect(200);
+    expect(((await api('hr3', 'get', '/analytics/alerts').expect(200)).body.rules as { id: string; subscribers: number }[]).find((r) => r.id === made)!.subscribers).toBe(0);
+    await del('analyst2', `/analytics/alerts/${made}`).expect(403);
+    await del('hr3', `/analytics/alerts/${made}`).expect(200);
+    expect((await api('adminB', 'get', '/analytics/alerts').expect(200)).body.rules).toEqual([]);
+    await del('adminB', `/analytics/alerts/${absent}`).expect(404);
+  });
 });
+

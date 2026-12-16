@@ -68,6 +68,7 @@ describe('ScheduledSweepsWorkerService', () => {
       signInHistory: { prune: jest.fn().mockResolvedValue(0) },
       dataRequests: { overdueSweep: jest.fn().mockResolvedValue(0) },
       phoneCheckins: { sweep: jest.fn().mockResolvedValue(0) },
+      metricAlerts: { checkDue: jest.fn().mockResolvedValue(0) },
     };
     const service = new ScheduledSweepsWorkerService(
       connection as never,
@@ -121,6 +122,7 @@ describe('ScheduledSweepsWorkerService', () => {
       services.signInHistory as never,
       services.dataRequests as never,
       services.phoneCheckins as never,
+      services.metricAlerts as never,
     );
     return { service, queue, connection, services };
   };
@@ -198,6 +200,7 @@ describe('ScheduledSweepsWorkerService', () => {
       'report-snapshots': services.reportSnapshots.nightly,
       'sign-in-history-retention': services.signInHistory.prune,
       'privacy-dsar-overdue': services.dataRequests.overdueSweep,
+      'metric-alerts': services.metricAlerts.checkDue,
     };
     for (const { id } of SWEEP_SCHEDULE) {
       await mockWorker.processor!({ name: id });
