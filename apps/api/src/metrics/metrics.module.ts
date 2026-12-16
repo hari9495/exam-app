@@ -6,6 +6,11 @@ import { FieldAccessModule } from '../field-access/field-access.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { CalcMetricsController } from './calc-metrics.controller';
 import { CalcMetricsService } from './calc-metrics.service';
+import { AskAnalyticsController } from './ask-analytics.controller';
+import { AskAnalyticsService } from './ask-analytics.service';
+import { ASK_CLIENT, askClientFromEnv } from '../help/assistant/assistant-client';
+import { DashboardsController } from './dashboards.controller';
+import { DashboardsService } from './dashboards.service';
 import { MetricsController } from './metrics.controller';
 import { MetricsService } from './metrics.service';
 import { ReportsController } from './reports.controller';
@@ -20,11 +25,15 @@ import { ReportSnapshotsService } from './snapshots';
 // and calculated metrics; part 6: queued runs and snapshots (report-builder-design.md).
 @Module({
   imports: [AuthModule, CryptoModule, FieldAccessModule, NotificationsModule, CustomObjectsModule],
-  controllers: [MetricsController, CalcMetricsController, ReportsController],
+  controllers: [MetricsController, CalcMetricsController, ReportsController, DashboardsController, AskAnalyticsController],
   providers: [
     MetricsService,
     CalcMetricsService,
     ReportsService,
+    DashboardsService,
+    // Answer 3336: Ask analytics through YukthiX's own AI key (null when not set: Ask says it needs the AI provider).
+    AskAnalyticsService,
+    { provide: ASK_CLIENT, useFactory: () => askClientFromEnv() },
     ShownSetsService,
     // Part 6: queued runs and the nightly snapshots.
     { provide: REDIS_CONNECTION, useFactory: createRedisConnection },

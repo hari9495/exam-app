@@ -143,6 +143,12 @@ const LATER_SUPPORT_EXCLUDED = [
   'late_mark_waivers', 'late_mark_waiver_requests',
   // Batch F item 32: private notes about a colleague (author only, also a RESTRICTIVE author_only policy).
   'perf_person_notes',
+  // Answer 3336: saved analytics dashboards (widget queries only, never figures).
+  'analytics_dashboards',
+  // Answer 3332: custom buttons on record pages.
+  'custom_buttons',
+  // Answer 3332 (2): public web forms and the entries they received (HR reviews them).
+  'web_forms', 'web_form_entries',
   // Batch G1 answer 2593: the Internal Committee's awareness log and annual report (also RESTRICTIVE ic_member_only).
   'posh_awareness_sessions', 'posh_annual_reports',
   // Batch G2 item 12 (M09 Engage): feed posts and who read / acknowledged them.

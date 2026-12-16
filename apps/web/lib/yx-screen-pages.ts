@@ -29,6 +29,10 @@ export const SCREEN_PAGES: Record<string, string> = {
   'PLT-56': '/yx/settings/workflows/templates',
   'PLT-38': '/yx/settings/jobs',
   'PLT-62': '/yx/settings/workflows/ai',
+  // Answer 3332: custom buttons.
+  'PLT-66': '/yx/settings/custom-buttons',
+  // Answer 3332 (2): web forms.
+  'PLT-67': '/yx/settings/web-forms',
   // People
   'PPL-01': '/yx/people/directory',
   'PPL-02': '/yx/people/org-chart',

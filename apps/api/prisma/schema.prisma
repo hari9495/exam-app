@@ -6023,6 +6023,9 @@ model WorkflowRun {
   dismissedAt    DateTime? @map("dismissed_at") @db.Timestamptz(3)
   dismissedBy    String?   @map("dismissed_by") @db.Uuid
   dismissReason  String?   @map("dismiss_reason") @db.VarChar(300)
+  /// Answer 3332: who pressed the custom button that started it, and the fields they could see then.
+  startedByUserId String?  @map("started_by_user_id") @db.Uuid
+  context         Json?
 
   @@unique([organizationId, id], map: "workflow_runs_org_id_key")
   @@index([organizationId, workflowId, status], map: "workflow_runs_open_idx")
@@ -16973,6 +16976,88 @@ model ReportDefinition {
   @@unique([organizationId, id], map: "report_definitions_org_id_key")
   @@index([organizationId, ownerUserId], map: "report_definitions_owner_idx")
   @@map("report_definitions")
+}
+
+/// Answer 3336 (ANL-01, ANL-03): a saved analytics dashboard: widgets are governed-metric queries (never figures), run by
+/// each viewer with their own access. Shared with people or roles who hold every widget's metric key.
+model AnalyticsDashboard {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(100)
+  ownerUserId    String   @map("owner_user_id") @db.Uuid
+  widgets        Json     @default("[]")
+  filters        Json     @default("{}")
+  sharedUserIds  String[] @default([]) @map("shared_user_ids") @db.Uuid
+  sharedRoleIds  String[] @default([]) @map("shared_role_ids") @db.Uuid
+  homeRoleIds    String[] @default([]) @map("home_role_ids") @db.Uuid
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, ownerUserId], map: "analytics_dashboards_owner_idx")
+  @@map("analytics_dashboards")
+}
+
+/// Answer 3332 (1): a button on a record page that starts one published manual workflow on that record.
+model CustomButton {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  label          String   @db.VarChar(40)
+  workflowId     String   @map("workflow_id") @db.Uuid
+  profileIds     String[] @default([]) @map("profile_ids") @db.Uuid
+  confirmText    String?  @map("confirm_text") @db.VarChar(300)
+  active         Boolean  @default(true)
+  createdBy      String   @map("created_by") @db.Uuid
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, workflowId], map: "custom_buttons_workflow_idx")
+  @@map("custom_buttons")
+}
+
+/// Answer 3332 (2): a public web form (link or website embed) that sends entries for a custom object or a request type.
+model WebForm {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String    @db.VarChar(80)
+  targetKind     String    @map("target_kind") @db.VarChar(20)
+  targetId       String    @map("target_id") @db.Uuid
+  fieldKeys      String[]  @default([]) @map("field_keys")
+  consentText    String    @map("consent_text") @db.VarChar(1000)
+  privacyText    String    @map("privacy_text") @db.VarChar(4000)
+  endsOn         DateTime? @map("ends_on") @db.Date
+  responseLimit  Int?      @map("response_limit")
+  token          String    @unique(map: "web_forms_token_key") @db.VarChar(64)
+  active         Boolean   @default(true)
+  createdBy      String    @map("created_by") @db.Uuid
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId], map: "web_forms_org_idx")
+  @@map("web_forms")
+}
+
+/// One entry sent through a web form: "to review" until HR accepts (the real record is made) or rejects it.
+model WebFormEntry {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  formId         String    @map("form_id") @db.Uuid
+  answers        Json      @default("{}")
+  fileIds        String[]  @default([]) @map("file_ids") @db.Uuid
+  status         String    @default("to_review") @db.VarChar(12)
+  consentAt      DateTime  @map("consent_at") @db.Timestamptz(3)
+  ipHash         String    @map("ip_hash") @db.VarChar(64)
+  reviewedBy     String?   @map("reviewed_by") @db.Uuid
+  reviewedAt     DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  resultId       String?   @map("result_id") @db.Uuid
+  rejectReason   String?   @map("reject_reason") @db.VarChar(300)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, formId, createdAt], map: "web_form_entries_form_idx")
+  @@index([organizationId, status], map: "web_form_entries_status_idx")
+  @@map("web_form_entries")
 }
 
 /// A saved report's plan (JSON, checked by parseReport) and the metric versions it pins: frozen (a trigger refuses updates).

@@ -6,6 +6,7 @@ import { AlertTriangle, Download, FileText, History, IdCard, Landmark, Mail, Mes
 import { PhoneFrame } from '../_kit/frames';
 import { Button, IconButton } from '../../components/button';
 import { Breadcrumbs, Card, FillBody, FillPage, ObjectHeader, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/shell';
+import { CustomButtonBar, type RecordButton } from '../platform-b/custom-buttons-screens';
 import { Badge, type BadgeTone } from '../../components/display';
 import { EmptyState, ErrorState, InlineAlert, Meter, NoAccessState, Skeleton } from '../../components/feedback';
 import { MenuItem } from '../../components/menu';
@@ -233,6 +234,8 @@ export interface LiveRecord {
   onStartChange?: () => void;
   /** Header "Message": writes to the person (their work email). Not on one's own record. */
   onMessage?: () => void;
+  /** Answer 3332: the custom buttons this person sees on this record (the API checks each press again). */
+  customButtons?: { buttons: RecordButton[]; onPress: (id: string) => Promise<unknown> };
   /** PPL-46: the salary account abroad (HR menu, or the person's Pay tab). */
   onBankAbroad?: () => void;
   /** PPL-46 OnPayTab: the account abroad and the split, shown on the Pay tab when either is on file (read only). */
@@ -345,6 +348,7 @@ export function PersonWorkspace({ persona, relation, today, defaultTab = 'overvi
   // Message writes to the person at their work email (there is no in-app chat).
   const actions = live ? (
     <>
+      {live.customButtons && <CustomButtonBar buttons={live.customButtons.buttons} onPress={live.customButtons.onPress} />}
       {live.onMessage && (
         <Button icon={MessageSquare} onClick={live.onMessage}>
           Message

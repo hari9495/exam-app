@@ -165,7 +165,7 @@ export const SETTINGS_PAGE_EDITORS: Record<string, string[]> = {
   '1.4': ['/yx/settings/structure'],
   '1.5': [...morePage('1.5'), '/yx/settings/custom-fields'],
   '1.6': ['/yx/settings/setup-hub', ...morePage('1.6'), `${SETTINGS_HOME}/modules`],
-  '1.8': [...morePage('1.8'), '/yx/settings/automations', '/yx/settings/workflows'],
+  '1.8': [...morePage('1.8'), '/yx/settings/automations', '/yx/settings/workflows', '/yx/settings/custom-buttons', '/yx/settings/web-forms'],
   '2.1': ['/yx/settings/access', ...peoplePage('2.1')],
   '2.2': [...peoplePage('2.2'), DATA_REQUESTS],
   '2.3': ['/yx/settings/security', ...peoplePage('2.3'), '/yx/settings/identity-providers', '/yx/settings/support-access'],
@@ -737,6 +737,10 @@ export function buildNav(n: NavInput): NavArea[] {
         ...when(settingsAdmin && !support, L('run-log', 'Run log', '/yx/settings/automations/runs')),
         // Workflow runner part 1 (3062): multi-step workflows (drafts and versions), System admins.
         ...when(settingsAdmin && !support, L('workflows', 'Workflows', '/yx/settings/workflows')),
+        // Answer 3332: buttons on record pages that start a manual workflow, System admins.
+        ...when(settingsAdmin && !support, L('custom-buttons', 'Custom buttons', '/yx/settings/custom-buttons')),
+        // Answer 3332 (2): public web forms and the entries waiting for review, settings admins.
+        ...when(settingsAdmin && !support, L('web-forms', 'Web forms', '/yx/settings/web-forms')),
         // Workflow runner part 4 (PLT-38): everything that failed in the background, with Retry where safe.
         ...when(settingsAdmin && !support, L('jobs', 'Jobs & errors', '/yx/settings/jobs')),
         ...when(settingsAdmin && !support, L('lookup-tables', 'Lookup tables', '/yx/settings/lookup-tables')),
@@ -805,6 +809,8 @@ export function buildNav(n: NavInput): NavArea[] {
     id: 'analytics',
     title: 'Analytics',
     sections: sec(undefined, [
+      // Answer 3336 (ANL-01, ANL-03, ANL-09): dashboards and Ask, for holders of a metric key, never in a support session.
+      ...when(!support && METRIC_KEYS.some(has), L('dashboards', 'Dashboards', '/yx/analytics')),
       // Report builder part 1 (ANL-04): governed metrics for holders of a metric's key, never in a support session.
       ...when(!support && METRIC_KEYS.some(has), L('metric-explorer', 'Metric explorer', '/yx/analytics/explorer')),
       // Report builder part 2 (ANL-05): build with the build key; reports shared with a role open from the library.
@@ -815,6 +821,7 @@ export function buildNav(n: NavInput): NavArea[] {
       ...when(!support && (manager || REPORT_KEYS.some(has) || METRIC_KEYS.some(has) || objectReports), L('report-library', 'Report library', '/yx/analytics/reports')),
       // Answers 2690-2692: scheduled report emails (report keys) and the export log (exports.log.view).
       ...when(!support && (REPORT_KEYS.some(has) || has('exports.log.view')), L('report-schedules', 'Schedules and exports', '/yx/analytics/schedules')),
+      ...when(!support && METRIC_KEYS.some(has), L('ask-analytics', 'Ask (AI)', '/yx/analytics/ask')),
     ]),
   };
   const areas = [home, people, time, pays, compliance, contract, hire, projects, performance, learning, helpdesk, engage, visitors, analytics, settings];

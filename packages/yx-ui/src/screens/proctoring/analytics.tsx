@@ -28,6 +28,8 @@ import { LiveMetricExplorer, type LiveMetrics } from './metric-explorer-live';
 import { LiveReportBuilderScreen, type LiveReportBuilder } from './report-builder-live';
 import { LiveReportSchedulesScreen, type LiveReportSchedules } from './report-schedules-live';
 import { LiveMetricCatalogueScreen, type LiveMetricCatalogue } from './metric-catalogue-live';
+import { LiveAnalyticsHomeScreen, LiveDashboardBuilderScreen, type LiveAnalyticsHome, type LiveDashboardBuilder } from './dashboards-live';
+import { LiveAskAnalyticsScreen, type LiveAskAnalytics } from './ask-analytics-live';
 
 const DEPTS = ['Engineering', 'Operations', 'Finance', 'People', 'Sales', 'Quality'];
 const SENS_TONE: Record<Sensitivity, 'neutral' | 'warning' | 'danger'> = { Internal: 'neutral', Confidential: 'warning', Special: 'danger' };
@@ -188,7 +190,12 @@ function SampleRoleDashboard({ role = 'executive', loading = false }: { role?: R
 /* ANL-01 · Analytics home                                             */
 /* ================================================================== */
 
-export function AnalyticsHomeScreen({ firstUse = false }: { firstUse?: boolean }) {
+/** ANL-01. With `live`, the person's own and shared dashboards, templates from metrics they hold, and the library (answer 3336). */
+export function AnalyticsHomeScreen(props: { firstUse?: boolean } | { live: LiveAnalyticsHome }) {
+  return 'live' in props ? <LiveAnalyticsHomeScreen live={props.live} /> : <AnalyticsHomeDesign {...props} />;
+}
+
+function AnalyticsHomeDesign({ firstUse = false }: { firstUse?: boolean }) {
   // ANL-01
   const mine = firstUse ? [] : [{ name: 'Hosur plant weekly', desc: '6 widgets · edited 26 Sep' }, { name: 'Campus drive tracker', desc: '5 widgets · shared with 3 people' }];
   const shared = firstUse ? [] : [{ name: 'Leadership monthly', desc: 'From Lakshmi Venkatesan · you see your own scope' }];
@@ -266,7 +273,13 @@ export function AnalyticsHomeScreen({ firstUse = false }: { firstUse?: boolean }
 
 const CHARTS = ['Number', 'Trend', 'Bar', 'Stacked bar', 'Table', 'Funnel', 'Gauge'];
 
-export function DashboardBuilderScreen({ wizard = true, step = 'chart', share = false, noSalaryAccess = false }: { wizard?: boolean; step?: 'metric' | 'dimension' | 'period' | 'chart'; share?: boolean; noSalaryAccess?: boolean }) {
+type DashboardBuilderDesignProps = { wizard?: boolean; step?: 'metric' | 'dimension' | 'period' | 'chart'; share?: boolean; noSalaryAccess?: boolean };
+/** ANL-03. With `live`, a saved dashboard of governed-metric widgets, each run with the viewer's own access (answer 3336). */
+export function DashboardBuilderScreen(props: DashboardBuilderDesignProps | { live: LiveDashboardBuilder }) {
+  return 'live' in props ? <LiveDashboardBuilderScreen live={props.live} /> : <DashboardBuilderDesign {...props} />;
+}
+
+function DashboardBuilderDesign({ wizard = true, step = 'chart', share = false, noSalaryAccess = false }: DashboardBuilderDesignProps) {
   // ANL-03
   const [metric, setMetric] = useState('workforce.attrition_rate');
   const [dim, setDim] = useState('Department');
@@ -294,7 +307,7 @@ export function DashboardBuilderScreen({ wizard = true, step = 'chart', share = 
           </>
         }
       />
-      <div className="yx-prc-row">
+      <div className="yx-prc-row" data-filters>
         <Select aria-label="Entity" value="all" onChange={() => {}} options={[{ value: 'all', label: 'Entity: all' }]} size="sm" />
         <Select aria-label="Location" value="hosur" onChange={() => {}} options={[{ value: 'hosur', label: 'Location: Hosur plant' }]} size="sm" />
         <Select aria-label="Period" value="p" onChange={() => {}} options={[{ value: 'p', label: 'Period: last 6 months' }]} size="sm" />
@@ -345,7 +358,7 @@ export function DashboardBuilderScreen({ wizard = true, step = 'chart', share = 
           </div>
         </Card>
       )}
-      <DashboardGrid label="Hosur plant weekly" widgets={widgets} defaultEditing />
+      <DashboardGrid label="Hosur plant weekly" widgets={widgets} defaultEditing editNote={<><strong>Editing this dashboard.</strong> Drag widgets or use ⋯ to move, resize or remove them, then save the dashboard.</>} />
       <Dialog
         open={shareOpen}
         onOpenChange={setShare}
@@ -754,7 +767,12 @@ function SampleSchedules({ tab = 'schedules', dialog = false, persona = 'HR' }: 
 /* ANL-09 · Ask analytics (AI)                                         */
 /* ================================================================== */
 
-export function AskAnalyticsScreen({ variant = 'answer' }: { variant?: 'empty' | 'answer' | 'refused' | 'generating' }) {
+/** ANL-09. With `live`, answers from governed metrics run with the asker's own access (answer 3336). */
+export function AskAnalyticsScreen(props: { variant?: 'empty' | 'answer' | 'refused' | 'generating' } | { live: LiveAskAnalytics }) {
+  return 'live' in props ? <LiveAskAnalyticsScreen live={props.live} /> : <AskAnalyticsDesign {...props} />;
+}
+
+function AskAnalyticsDesign({ variant = 'answer' }: { variant?: 'empty' | 'answer' | 'refused' | 'generating' }) {
   // ANL-09
   const answer: AssistantMessage[] = [
     { id: 'q1', role: 'user', text: 'What was attrition in Chennai sales in the last 6 months?' },
