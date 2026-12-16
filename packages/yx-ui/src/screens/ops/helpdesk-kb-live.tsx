@@ -5,7 +5,7 @@
 // recycle bin) are drawn in the same look. Four eyes: an author sends a version for review, a publisher who did not
 // write it publishes it. The server checks every rule again; article text is cleaned by its allow-list.
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, BookOpen, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Download, Plus } from 'lucide-react';
 import { Button, IconButton } from '../../components/button';
 import { Badge, type BadgeTone } from '../../components/display';
 import { Drawer } from '../../components/drawer';
@@ -103,6 +103,10 @@ export interface LiveKb {
   /** desk.task.work. */
   canMakeTask: boolean;
   onLoadGaps: (from: string, to: string) => Promise<KbGaps>;
+  /** Answer 3310 (5): this space's activity in 90 days, counts only (nobody named). */
+  activity?: { days: number; views: number; searches: number; solved: number; helpful: number; notHelpful: number } | null;
+  /** Answer 3310 (6): download the article list (this space and filters) as CSV; the download is audited. */
+  onExport?: () => Promise<void>;
   onGapTask: (deskId: string, query: string) => Promise<void>;
   /**
    * Answers 1642, 1681: the company's search words that mean the same, on their own tab (the company's Service Desk
@@ -168,6 +172,7 @@ export function LiveKbEditor({ live }: { live: LiveKb }) {
 // ---------------------------------------------------------------- the knowledge base: articles and set-up
 
 function KbHome({ live }: { live: LiveKb }) {
+  const { toast } = useToast();
   const hasSettings = !!(live.searchWords || live.reviewMonths || live.pageHelp);
   const [tab, setTab] = useState<KbTab>(live.start?.tab ?? 'articles');
   const [dialog, setDialog] = useState<KbDialog | null>(live.start?.dialog ?? null);
@@ -179,9 +184,20 @@ function KbHome({ live }: { live: LiveKb }) {
       <PageHeader
         title="Knowledge base"
         description="Answers for your agents and the people you help. A second person checks every change before it goes live."
-        facts={space ? `${live.articles.length} ${live.articles.length === 1 ? 'article' : 'articles'} in ${space.name} · ${AUDIENCE_LABEL[space.audience]}` : undefined}
+        facts={
+          space
+            ? `${live.articles.length} ${live.articles.length === 1 ? 'article' : 'articles'} in ${space.name} · ${AUDIENCE_LABEL[space.audience]}${
+                live.activity ? ` · last ${live.activity.days} days: ${live.activity.views} views, ${live.activity.searches} searches, ${live.activity.solved} solved, ${live.activity.helpful} helpful, ${live.activity.notHelpful} not helpful` : ''
+              }`
+            : undefined
+        }
         actions={
           <>
+            {live.onExport && space && (
+              <Button icon={Download} onClick={() => void live.onExport!().catch((e: unknown) => toast({ tone: 'error', title: e instanceof Error ? e.message : 'The export did not download.' }))}>
+                Export CSV
+              </Button>
+            )}
             {live.canCreateSpace && (
               <Button icon={Plus} onClick={() => setDialog('new-space')}>
                 New space

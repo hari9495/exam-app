@@ -69,6 +69,13 @@ export function renderBlocks(html: string, blocks: ReadonlyMap<string, string>):
 }
 
 /** A health score 0–100 from use, feedback and flags (US-G-023). */
+/** Answer 3310 (3): starter article templates (SOP, how-to, onboarding page); each article from them is a draft first. */
+export const STARTER_TEMPLATES = [
+  { name: 'Standard operating procedure (SOP)', bodyHtml: '<h2>Purpose</h2><p>What this procedure is for.</p><h2>Who it applies to</h2><p>Teams, roles and locations.</p><h2>Steps</h2><ol><li>First step.</li><li>Next step.</li></ol><h2>If something goes wrong</h2><p>Who to tell and what to do.</p><h2>Owner and review</h2><p>Who keeps this page up to date.</p>' },
+  { name: 'How-to guide', bodyHtml: '<h2>Before you start</h2><p>What you need.</p><h2>Steps</h2><ol><li>First step.</li><li>Next step.</li></ol><h2>Check it worked</h2><p>What you should see.</p><h2>Still stuck?</h2><p>Raise a request with the help desk.</p>' },
+  { name: 'Onboarding page', bodyHtml: '<h2>Welcome</h2><p>A short hello from the team.</p><h2>Your first week</h2><ul><li>Day 1: …</li><li>Day 2: …</li></ul><h2>People to meet</h2><ul><li>Name, role: why.</li></ul><h2>Useful links</h2><ul><li>Policies, tools and help pages.</li></ul>' },
+];
+
 export function healthScore(x: { views: number; solved: number; yes: number; no: number; outdated: boolean; reviewOverdue: boolean }): number {
   const votes = x.yes + x.no;
   const ratio = votes ? x.yes / votes : 0.5;
@@ -296,6 +303,43 @@ export class KbService {
         health: healthScore({ ...(stats.get(r.id) ?? { views: 0, solved: 0, yes: 0, no: 0 }), outdated: r.outdated, reviewOverdue: Boolean(r.reviewDueOn && r.reviewDueOn.toISOString().slice(0, 10) < today) }),
         updatedAt: r.updatedAt,
       }));
+    });
+  }
+
+  /** Answer 3310 (6): the article list as CSV columns and rows (the same filters and reading rights), audited. */
+  async exportList(a: DeskActor, q: KbListQueryDto) {
+    const rows = await this.list(a, q);
+    return this.tx(a, async (tx) => {
+      const org = a.ctx.organizationId;
+      const [spaces, stats] = await Promise.all([
+        tx.sdKbSpace.findMany({ where: { organizationId: org, id: { in: [...new Set(rows.map((r) => r.spaceId))] } }, select: { id: true, name: true } }),
+        this.stats(tx, org, rows.map((r) => r.id)),
+      ]);
+      await audit(tx, a, 'desk.kb.articles_exported', 'sd_kb_space', q.spaceId ?? org, { rows: rows.length, state: q.state ?? null, search: q.search ?? null });
+      const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : '');
+      return {
+        columns: ['Number', 'Title', 'Space', 'Language', 'State', 'Audience', 'Owner', 'Views (90 days)', 'Solved', 'Helpful', 'Not helpful', 'Health', 'Review due', 'Updated'],
+        rows: rows.map((r) => {
+          const s = stats.get(r.id) ?? { views: 0, solved: 0, yes: 0, no: 0 };
+          return [`KB-${r.number}`, r.title, spaces.find((x) => x.id === r.spaceId)?.name ?? '', r.language, r.state, r.audience, r.owner ?? '', s.views, s.solved, s.yes, s.no, r.health, day(r.reviewDueOn), day(r.updatedAt)];
+        }),
+      };
+    });
+  }
+
+  /** Answer 3310 (5): knowledge activity for one space (90 days), counts only: nobody who read or searched is named. */
+  async activity(a: DeskActor, spaceId: string) {
+    return this.tx(a, async (tx) => {
+      const org = a.ctx.organizationId;
+      const space = await tx.sdKbSpace.findFirst({ where: { organizationId: org, id: spaceId } });
+      if (!space || !this.canRead(a, space)) throw new NotFoundException('No such space.');
+      const since = new Date(Date.now() - 90 * 86_400_000);
+      const counts = await tx.sdKbEvent.groupBy({ by: ['kind'], where: { organizationId: org, spaceId, createdAt: { gt: since } }, _count: { _all: true } });
+      const n = (k: string) => counts.find((c) => c.kind === k)?._count._all ?? 0;
+      const inSpace = (await tx.sdKbArticle.findMany({ where: { organizationId: org, spaceId }, select: { id: true } })).map((x) => x.id);
+      const feedback = await tx.sdKbFeedback.groupBy({ by: ['helpful'], where: { organizationId: org, createdAt: { gt: since }, articleId: { in: inSpace } }, _count: { _all: true } });
+      const f = (h: boolean) => feedback.find((x) => x.helpful === h)?._count._all ?? 0;
+      return { days: 90, views: n('view'), searches: n('search'), solved: n('solved'), helpful: f(true), notHelpful: f(false) };
     });
   }
 
@@ -762,7 +806,13 @@ export class KbService {
 
   async listTemplates(a: DeskActor) {
     this.requireAuthorAnywhere(a);
-    return this.tx(a, (tx) => tx.sdKbTemplate.findMany({ where: { organizationId: a.ctx.organizationId }, orderBy: { name: 'asc' } })).then((rows) => rows.map((t) => ({ id: t.id, name: t.name, bodyHtml: t.bodyHtml })));
+    return this.tx(a, async (tx) => {
+      const org = a.ctx.organizationId;
+      // Answer 3310 (3): a company with no templates starts with the three starters, which publishers then change.
+      // shortcut: only companies with no templates at all get them; offer an "add the starters" button if asked.
+      if (!(await tx.sdKbTemplate.count({ where: { organizationId: org } }))) await tx.sdKbTemplate.createMany({ data: STARTER_TEMPLATES.map((t) => ({ organizationId: org, ...t })), skipDuplicates: true });
+      return tx.sdKbTemplate.findMany({ where: { organizationId: org }, orderBy: { name: 'asc' } });
+    }).then((rows) => rows.map((t) => ({ id: t.id, name: t.name, bodyHtml: t.bodyHtml })));
   }
 
   async saveTemplate(a: DeskActor, id: string | null, dto: TemplateDto) {

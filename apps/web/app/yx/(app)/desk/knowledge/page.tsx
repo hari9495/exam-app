@@ -7,7 +7,7 @@ import { KbEditorScreen, type BinItem, type DeskSummary, type KbArticle, type Kb
 import { apiFetch } from '../../../../../lib/api-client';
 import { useAuth } from '../../../../../lib/auth-context';
 import { useYxPermissions } from '../../../../../lib/yx-org';
-import { deskState, useDesk, useDeskWrite } from '../../../../../lib/yx-desk';
+import { deskState, useDesk, useDeskDownload, useDeskWrite } from '../../../../../lib/yx-desk';
 
 const id = encodeURIComponent;
 
@@ -42,6 +42,9 @@ function Knowledge() {
   const bin = useDesk<BinItem[]>(perms.has('desk.kb.publish') || perms.has('desk.desk.create') || perms.has('desk.settings.manage') || perms.has('desk.ticket.view') ? '/recycle-bin' : null);
   const desks = useDesk<DeskSummary[]>('/desks');
   const write = useDeskWrite();
+  const downloadFile = useDeskDownload();
+  // Answer 3310 (5): the space's activity (counts only).
+  const activity = useDesk<{ days: number; views: number; searches: number; solved: number; helpful: number; notHelpful: number }>(spaceId ? `/kb/spaces/${id(spaceId)}/activity` : null);
   // Answers 1642, 1681: the company's search words, for its Service Desk owner.
   const words = useDesk<{ synonyms: string; synonymsDefault: string; reviewMonths: number; pageHelp?: boolean }>(perms.has('desk.desk.create') ? '/kb/settings' : null);
   const open = (a: string | null) => router.replace(a ? `/yx/desk/knowledge?article=${id(a)}` : '/yx/desk/knowledge');
@@ -76,6 +79,9 @@ function Knowledge() {
         reviewMonths: words.data ? { value: words.data.reviewMonths, onSave: (reviewMonths) => write('/kb/settings', 'PUT', { reviewMonths }) } : null,
         pageHelp: words.data && words.data.pageHelp != null ? { value: words.data.pageHelp, onChange: (pageHelp) => write('/kb/settings', 'PUT', { pageHelp }) } : null,
         canMakeTask: perms.has('desk.task.work'),
+        // Answer 3310 (6): the article list as CSV (audited on the server).
+        activity: activity.data ?? null,
+        onExport: () => downloadFile(`/kb/articles/export?${query}`, 'knowledge-articles.csv'),
         onLoadGaps: (from, to) => apiFetch(`/desk/kb/gaps?from=${id(from)}&to=${id(to)}`, {}, token) as Promise<KbGaps>,
         onGapTask: async (deskId, text) => {
           await write('/kb/gaps/task', 'POST', { deskId, query: text.slice(0, 150) });

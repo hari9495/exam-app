@@ -128,6 +128,24 @@ export class DeskInsightsController {
     return this.kb.list(await this.actor(req, t), q);
   }
 
+  // Answer 3310 (5): a space's knowledge activity, counts only (readers never named).
+  @Get('kb/spaces/:id/activity')
+  @RequireAnyPermission(...KB_READ)
+  async kbActivity(@Req() req: Request, @CurrentTenant() t: TenantContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.kb.activity(await this.actor(req, t), id);
+  }
+
+  // Answer 3310 (6): the article list as a formula-safe CSV, audited (before kb/articles/:id).
+  @Get('kb/articles/export')
+  @RequireAnyPermission(...KB_READ)
+  async exportArticles(@Req() req: Request, @CurrentTenant() t: TenantContext, @Query() q: KbListQueryDto, @Res({ passthrough: true }) res: Response) {
+    assertOwnSession(req);
+    const out = await this.kb.exportList(await this.actor(req, t), q);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="knowledge-articles-${new Date().toISOString().slice(0, 10)}.csv"`);
+    return toCsv(out.columns, out.rows);
+  }
+
   @Post('kb/articles')
   @RequirePermissions('desk.kb.author')
   async addArticle(@Req() req: Request, @CurrentTenant() t: TenantContext, @Body() dto: ArticleDto) {

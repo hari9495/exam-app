@@ -252,4 +252,41 @@ describe('Service Desk HLP-04 Knowledge base editor: keywords, assistant use, ma
       await inLang('fr').expect(400);
     });
   });
+
+  describe('answer 3310 (3), (5), (6): starter templates, activity counts, the article list as CSV', () => {
+    it('a company with no templates gets the three starters, once', async () => {
+      const names = async () => ((await api('agent', 'get', '/desk/kb/templates').expect(200)).body as { name: string }[]).map((t) => t.name);
+      expect(await names()).toEqual(['How-to guide', 'Onboarding page', 'Standard operating procedure (SOP)']);
+      expect(await names()).toHaveLength(3);
+      await api('divya', 'get', '/desk/kb/templates').expect(403);
+    });
+
+    it('the CSV has the list with counts, is formula-safe and audited; readers only, never another company', async () => {
+      const res = await api('agent', 'get', `/desk/kb/articles/export?spaceId=${ids.space}`).expect(200);
+      expect(res.headers['content-type']).toMatch(/text\/csv/);
+      expect(res.headers['content-disposition']).toMatch(/knowledge-articles-.*\.csv/);
+      const lines = (res.text as string).trim().split(/\r?\n/);
+      expect(lines[0]).toContain('Views (90 days)');
+      expect(lines.some((l) => l.includes(`Connect to the office network ${run}`))).toBe(true);
+      expect(await tenantPrisma.forTenant(SUPER, (tx) => tx.auditLog.count({ where: { organizationId: org.A.id, action: 'desk.kb.articles_exported' } }))).toBe(1);
+      await api('divya', 'get', `/desk/kb/articles/export?spaceId=${ids.space}`).expect(403);
+      expect(((await api('agentB', 'get', `/desk/kb/articles/export?spaceId=${ids.space}`).expect(200)).text as string).trim().split(/\r?\n/)).toHaveLength(1);
+    });
+
+    it('activity is counts only for 90 days; another company sees no space', async () => {
+      const before = (await api('agent', 'get', `/desk/kb/spaces/${ids.space}/activity`).expect(200)).body;
+      await tenantPrisma.forTenant(SUPER, (tx) => tx.sdKbEvent.createMany({ data: [
+        { organizationId: org.A.id, spaceId: ids.space, articleId: ids.art, kind: 'view', source: 'help' },
+        { organizationId: org.A.id, spaceId: ids.space, articleId: ids.art, kind: 'view', source: 'help' },
+        { organizationId: org.A.id, spaceId: ids.space, kind: 'search', source: 'help', query: 'vpn', results: 1 },
+        { organizationId: org.A.id, spaceId: ids.space, articleId: ids.art, kind: 'view', source: 'help', createdAt: new Date(Date.now() - 100 * 86_400_000) },
+      ] }));
+      const body = (await api('agent', 'get', `/desk/kb/spaces/${ids.space}/activity`).expect(200)).body;
+      // Earlier tests searched and read too: the two views and one search inside 90 days add on; the old view does not.
+      expect(body).toEqual({ ...before, views: before.views + 2, searches: before.searches + 1 });
+      expect(Object.keys(body).sort()).toEqual(['days', 'helpful', 'notHelpful', 'searches', 'solved', 'views']);
+      await api('divya', 'get', `/desk/kb/spaces/${ids.space}/activity`).expect(403);
+      await api('agentB', 'get', `/desk/kb/spaces/${ids.space}/activity`).expect(404);
+    });
+  });
 });
