@@ -1,5 +1,7 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import type { Tx } from '../org-structure/org-structure.service';
+import { Prisma } from '@prisma/client';
+import type { CompanyContext, Tx } from '../org-structure/org-structure.service';
+import { recentRecordIds, recordRef } from '../custom-objects/records.repository';
 import { RuleError, type FieldDef } from '../rules-engine/conditions';
 import { AutomationService, type Action, type Loaded, type RecordTypeHandler } from '../rules-engine/automation.service';
 
@@ -82,9 +84,10 @@ export class ObjectRecordType extends ManualOnly implements RecordTypeHandler, O
   async fields(): Promise<FieldDef[]> {
     return [];
   }
-  private async row(tx: Tx, org: string, id: string) {
-    const [r] = await tx.$queryRaw<{ object_id: string; person_id: string | null }[]>`SELECT object_id, person_id FROM custom_records WHERE organization_id = ${org}::uuid AND id = ${id}::uuid AND deleted_at IS NULL`;
-    return r ?? null;
+  // Item 103: custom_records only through the repository. The engine runs as the system for the company (no viewer),
+  // so the scope predicate is TRUE, as for the other system paths of custom objects.
+  private row(tx: Tx, org: string, id: string) {
+    return recordRef(tx, { organizationId: org } as CompanyContext, id, Prisma.sql`TRUE`);
   }
   async load(tx: Tx, org: string, id: string): Promise<Loaded | null> {
     const r = await this.row(tx, org, id);
@@ -92,7 +95,7 @@ export class ObjectRecordType extends ManualOnly implements RecordTypeHandler, O
   }
   async recent(tx: Tx, org: string, scopeId: string | null, limit: number) {
     if (!scopeId) return [];
-    return (await tx.$queryRaw<{ id: string }[]>`SELECT id FROM custom_records WHERE organization_id = ${org}::uuid AND object_id = ${scopeId}::uuid AND deleted_at IS NULL ORDER BY created_at DESC LIMIT ${limit}`).map((r) => r.id);
+    return recentRecordIds(tx, { organizationId: org } as CompanyContext, scopeId, Prisma.sql`TRUE`, limit);
   }
   async personOf(tx: Tx, org: string, id: string) {
     return (await this.row(tx, org, id))?.person_id ?? null;
