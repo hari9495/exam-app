@@ -91,6 +91,7 @@ import { AssistantModule } from './help/assistant/assistant.module';
 import { CopilotModule } from './copilot/copilot.module';
 import { PeopleModule } from './people/people.module';
 import { MetricsModule } from './metrics/metrics.module';
+import { CustomButtonsModule } from './custom-buttons/custom-buttons.module';
 import { PositionsModule } from './positions/positions.module';
 import { WorkspaceModule } from './workspace/workspace.module';
 import { FieldPermissionsModule } from './field-permissions/field-permissions.module';
@@ -215,6 +216,7 @@ import { SentryShutdownFlush } from './sentry-shutdown.provider';
     GlobalModule,
     PeopleModule,
     MetricsModule,
+    CustomButtonsModule,
     PositionsModule,
     ServiceDeskModule,
     AccessModule,

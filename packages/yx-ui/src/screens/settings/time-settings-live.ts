@@ -299,8 +299,12 @@ export const MORE_SETTINGS: Record<string, { links: string[]; settings: Place[];
   '1.8': {
     // The drawn summary also names rule approvals and limits, which have no live part here yet.
     summary: 'Lookup tables, validation rules, automations and Workflow Studio, and whether your company’s AI may draft workflows.',
-    links: ['rules.lookup_tables', 'rules.validation', 'rules.automations', 'wfs.studio'],
-    settings: [{ section: 'Workflow Studio', key: 'workflow.ai_build', synonyms: ['AI assistant', 'AI draft', 'draft with AI'] }],
+    links: ['rules.lookup_tables', 'rules.validation', 'rules.automations', 'wfs.studio', 'wfs.custom_buttons'],
+    settings: [
+      { section: 'Workflow Studio', key: 'workflow.ai_build', synonyms: ['AI assistant', 'AI draft', 'draft with AI'] },
+      // Answer 3332: custom buttons on record pages, off by default.
+      { section: 'Workflow Studio', key: 'workflow.custom_buttons', synonyms: ['custom button', 'record button'] },
+    ],
   },
   '5.7': {
     links: [],

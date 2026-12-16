@@ -29,6 +29,7 @@ import { Timeline } from '../../components/timeline';
 import { PhoneFrame } from '../_kit/frames';
 import { ListPage, Tile, Workspace } from './platform-kit';
 import { sensitiveCategory, apiNameFrom } from './custom';
+import { CustomButtonBar, type RecordButton } from '../platform-b/custom-buttons-screens';
 
 type LoadState = 'loading' | 'ready' | 'error' | 'no-access';
 export type ObjectFieldType = 'text' | 'textarea' | 'number' | 'email' | 'phone' | 'url' | 'date' | 'choice' | 'multi_choice' | 'checkbox' | 'person' | 'location' | 'cost_centre' | 'record' | 'file';
@@ -693,6 +694,8 @@ export interface LiveObjectRecords {
   onPick?: (field: string, q: string, page: number) => Promise<{ options: { value: string; label: string }[]; more: boolean }>;
   /** The record open (null: the list). */
   open: (LiveObjectRecord & { canDelete: boolean }) | null;
+  /** Answer 3332: the custom buttons this person sees on the open record (the API checks each press again). */
+  customButtons?: { buttons: RecordButton[]; onPress: (id: string) => Promise<unknown> };
   onOpen: (id: string | null) => void;
   onCreate: (values: Record<string, unknown>) => Promise<unknown>;
   onUpdate: (id: string, values: Record<string, unknown>, version: number) => Promise<unknown>;
@@ -1131,6 +1134,7 @@ export function LiveObjectRecordsBody({ live }: { live: LiveObjectRecords }) {
             actions={
               <>
                 <Button onClick={() => live.onOpen(null)}>Back to the list</Button>
+                {live.customButtons && <CustomButtonBar buttons={live.customButtons.buttons} onPress={live.customButtons.onPress} />}
                 {r.canDelete && <Button onClick={() => setConfirmDelete(true)}>Delete</Button>}
                 {r.canEdit && <Button variant="primary" onClick={editRecord}>Edit</Button>}
               </>

@@ -103,6 +103,8 @@ export { DevelopersScreen, IntegrationsScreen, type LiveConnectKind, type LiveDe
 export { AiBuildPanelScreen, RunDetailScreen, RunLogScreen, TemplateGalleryScreen, WorkflowStudioScreen, WorkflowVersionsScreen, type LiveRunDetail, type LiveRunLog, type LiveRunRow } from '../platform-b/studio-screens';
 export { LiveWorkflowsScreen, type LiveTemplates, type LiveWorkflowStudio, type LiveWorkflowVersions, type LiveWorkflows, type WorkflowDryRun, type WorkflowRecord, type WorkflowRow, type WorkflowRecordType } from '../platform-b/workflows-live';
 export type { FlowLayout, ServerDefinition } from '../../lib/workflow-flow';
+// Answer 3332: custom buttons (Settings › Custom buttons, and the bar on record pages).
+export { CustomButtonBar, CustomButtonsScreen, type CustomButton, type CustomButtonInput, type CustomButtonsProps, type RecordButton } from '../platform-b/custom-buttons-screens';
 export { AccessStatePhone, AccessStateScreen, type LiveAccessState } from '../platform-a/shell-home';
 export { ModulesScreen, type LiveModules, type ModuleRow, type ModulesChange, type ModulesScreenProps } from '../platform-a/modules';
 // Learning (the core): My learning and catalogue, the player, courses and the builder, assignment rules, compliance, the team.

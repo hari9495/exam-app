@@ -9,6 +9,7 @@ import { useAuth } from '../../../../../lib/auth-context';
 import { rulesState } from '../../../../../lib/yx-rules-admin';
 import { usePhone } from '../../../../../lib/yx-phone';
 import { useObjects, useObjectsDownload, useObjectsWrite } from '../../../../../lib/yx-objects';
+import { useRecordButtons } from '../../../../../lib/yx-custom-buttons';
 
 type Layouts = Record<'desk' | 'phone', { sections: LiveLayoutSection[]; rules?: LiveObjectRecords['layoutRules'] }>;
 type Page = { canCreate: boolean; canRestore?: boolean; unlocked?: boolean; object: { key: string; label: string; pluralLabel: string }; fields: (LiveObjectField & { options?: { value: string; label: string }[] })[]; form: { sections: { fields: { key: string; required?: boolean; options?: { value: string; label: string }[] }[] }[] }; rows: LiveObjectRecord[]; total: number; layouts?: Layouts };
@@ -38,6 +39,8 @@ export default function YxObjectRecordsPage() {
   }).toString();
   const list = useObjects<Page>(`${base}${qs ? `?${qs}` : ''}`, true);
   const one = useObjects<One>(id ? `${base}/${encodeURIComponent(id)}` : null);
+  // Answer 3332: the custom buttons this person sees on the open record.
+  const customButtons = useRecordButtons('object_record', one.data ? id : null);
   const write = useObjectsWrite();
   const download = useObjectsDownload();
   const people = useQuery<{ rows: { id: string; name: string }[] }>({ queryKey: ['objects', 'people'], queryFn: () => apiFetch('/people/workforce', {}, accessToken ?? undefined), enabled: Boolean(accessToken), retry: false });
@@ -68,6 +71,7 @@ export default function YxObjectRecordsPage() {
         layoutRules: list.data?.layouts?.[phone ? 'phone' : 'desk'].rules,
         phone: Boolean(phone),
         open: one.data ? { ...one.data.record, canDelete: one.data.canDelete } : null,
+        ...(customButtons ? { customButtons } : {}),
         related: one.data?.related,
         activity: one.data?.activity,
         history: one.data?.history,

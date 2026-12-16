@@ -368,6 +368,7 @@ export const LONG_TEXT: Record<string, LongText> = {
   "platform-b/lookups-validation-live.tsx › Message shown to the person": { kind: 'plain', why: "a one-line or short note" },
   "platform-b/region-agent-screens.tsx › Legal basis": { kind: 'plain', why: "a one-line or short note" },
   "platform-b/rules-screens.tsx › Message shown to the person": { kind: 'plain', why: "a one-line or short note" },
+  "platform-b/custom-buttons-screens.tsx › Are you sure? text": { kind: 'plain', why: "a one-line or short note" },
   "platform-b/workflows-live.tsx › Change note": { kind: 'plain', why: "a one-line or short note" },
   "portals/board-notice.tsx › Note": { kind: 'plain', why: "a one-line or short note" },
   "portals/console-cs-live.tsx › Message": { kind: 'plain', why: "a one-line or short note" },

@@ -33,6 +33,12 @@ export const WF_LIMITS = {
   bytes: 64_000,
 } as const;
 
+/**
+ * Answer 3332: the trigger every record type has. It never fires from an event or a timer: only a custom button on the
+ * record page starts it, for the person who pressed it (custom-buttons.service).
+ */
+export const MANUAL_TRIGGER = { key: 'manual', label: 'A person presses a custom button on the record' } as const;
+
 export const STEP_KINDS = ['condition', 'action', 'wait', 'wait_for', 'approval', 'end'] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
@@ -114,10 +120,10 @@ export async function parseWorkflow(input: unknown, ctx: ParseContext, strict: b
     if (!isObj(input.trigger)) throw new RuleError('Choose what starts the workflow.');
     const t = input.trigger;
     only(t, ['type', 'hours', 'fields'], 'The trigger');
-    const def = ctx.handler.triggers.find((d) => d.key === t.type);
+    const def = t.type === MANUAL_TRIGGER.key ? MANUAL_TRIGGER : ctx.handler.triggers.find((d) => d.key === t.type);
     if (!def) throw new RuleError('Choose what starts the workflow from the list.');
     trigger = { type: def.key };
-    if (def.time) {
+    if ('time' in def && def.time) {
       if (!Number.isInteger(t.hours) || (t.hours as number) < 1 || (t.hours as number) > 24 * 90) throw new RuleError('Say after how many hours (1 to 2,160).');
       trigger.hours = t.hours as number;
     }

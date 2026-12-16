@@ -6019,6 +6019,9 @@ model WorkflowRun {
   dismissedAt    DateTime? @map("dismissed_at") @db.Timestamptz(3)
   dismissedBy    String?   @map("dismissed_by") @db.Uuid
   dismissReason  String?   @map("dismiss_reason") @db.VarChar(300)
+  /// Answer 3332: who pressed the custom button that started it, and the fields they could see then.
+  startedByUserId String?  @map("started_by_user_id") @db.Uuid
+  context         Json?
 
   @@unique([organizationId, id], map: "workflow_runs_org_id_key")
   @@index([organizationId, workflowId, status], map: "workflow_runs_open_idx")
@@ -16797,6 +16800,24 @@ model AnalyticsDashboard {
 
   @@index([organizationId, ownerUserId], map: "analytics_dashboards_owner_idx")
   @@map("analytics_dashboards")
+}
+
+/// Answer 3332 (1): a button on a record page that starts one published manual workflow on that record.
+model CustomButton {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  label          String   @db.VarChar(40)
+  workflowId     String   @map("workflow_id") @db.Uuid
+  profileIds     String[] @default([]) @map("profile_ids") @db.Uuid
+  confirmText    String?  @map("confirm_text") @db.VarChar(300)
+  active         Boolean  @default(true)
+  createdBy      String   @map("created_by") @db.Uuid
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organizationId, workflowId], map: "custom_buttons_workflow_idx")
+  @@map("custom_buttons")
 }
 
 /// A saved report's plan (JSON, checked by parseReport) and the metric versions it pins: frozen (a trigger refuses updates).

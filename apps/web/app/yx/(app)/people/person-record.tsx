@@ -18,6 +18,7 @@ import { usePerf } from '../../../../lib/yx-performance';
 import { reportErrors } from './report-errors';
 import { useLearning } from '../../../../lib/yx-learning';
 import { usePhone } from '../../../../lib/yx-phone';
+import { useRecordButtons } from '../../../../lib/yx-custom-buttons';
 
 /** Item 106: the personal form's fields and the governed field each belongs to. */
 const GOVERNED_PERSONAL: Record<string, string> = { dateOfBirth: 'dateOfBirth', gender: 'gender', personalEmail: 'personalEmail', personalPhone: 'personalPhone', addressLine1: 'address', addressLine2: 'address', city: 'address', stateCode: 'address', postalCode: 'address', country: 'address' };
@@ -79,6 +80,8 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
   const today = todayIst();
   const me = usePeople<{ employeeId: string }>('/me');
   const personId = personParam ?? me.data?.employeeId ?? null;
+  // Answer 3332: the custom buttons this person sees here.
+  const customButtons = useRecordButtons('person', personId);
   const asOfParam = params.get('asOf');
   const hr = perms.has('employee.profile.view');
   const canChange = perms.has('employee.change.manage');
@@ -315,6 +318,7 @@ export function PersonRecord({ personParam, path }: { personParam: string | null
     ...(!canChange && !self && !hr && perms.has('request.raise_on_behalf') ? { onStartChange: () => router.push(`/yx/people/changes?person=${p}`) } : {}),
     // Message: the person's work email in the viewer's mail app (there is no in-app chat).
     ...(!self && workEmail ? { onMessage: () => window.location.assign(`mailto:${workEmail}`) } : {}),
+    ...(customButtons ? { customButtons } : {}),
     // PPL-46: the salary account abroad goes to approval like any bank change (HR with identity change rights, or the person).
     ...(prof?.can.requestChange ? { onBankAbroad: () => router.push(self ? '/yx/me/bank-abroad' : `/yx/people/directory/${p}/bank-abroad`) } : {}),
     ...(prof?.can.editWork ? { onEditWorkPhone: () => setPhoneOpen(true) } : {}),

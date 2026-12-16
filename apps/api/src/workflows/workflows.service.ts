@@ -5,7 +5,7 @@ import { buildViewer, tenantWide, type ScopeUser } from '../access/scope';
 import { CompanyContext, Tx, inCompany } from '../org-structure/org-structure.service';
 import { AutomationService, type Action, type RecordTypeHandler, type Trigger } from '../rules-engine/automation.service';
 import { RuleError, evaluate } from '../rules-engine/conditions';
-import { WF_LIMITS, parseWorkflow, stepCount, type Definition, type Step } from './definition';
+import { MANUAL_TRIGGER, WF_LIMITS, parseWorkflow, stepCount, type Definition, type Step } from './definition';
 import { OPEN_RUN } from './ledger';
 import { WorkflowRunner } from './runner.service';
 import { WORKFLOW_TEMPLATES } from './templates';
@@ -109,7 +109,7 @@ export class WorkflowsService {
     const fields = await h.fields(tx, org, scopeId);
     const parseAction = async (a: Record<string, unknown>, trigger: Trigger): Promise<Action> => {
       try {
-        return (await this.engine.parse(tx, org, h, scopeId, { trigger, condition: null, actions: [a] }, can)).actions[0];
+        return (await this.engine.parse(tx, org, h, scopeId, { trigger, condition: null, actions: [a] }, { ...can, manual: true })).actions[0];
       } catch (e) {
         if (e instanceof HttpException && e.getStatus() === 400) throw new RuleError(String((e.getResponse() as { message?: string }).message ?? e.message));
         throw e;
@@ -127,7 +127,7 @@ export class WorkflowsService {
   private async schema(tx: Tx, org: string, h: RecordTypeHandler, scopeId: string | null) {
     await h.system(tx);
     const fields = await h.fields(tx, org, scopeId);
-    return { triggers: h.triggers.map((t) => ({ value: t.key, label: t.label, time: Boolean(t.time) })), fields: fields.map((f) => ({ key: f.key, label: f.label, type: f.type, ...(f.options ? { options: f.options } : {}) })), ...(await studioHints(tx, org, h, scopeId)) };
+    return { triggers: [...h.triggers.map((t) => ({ value: t.key, label: t.label, time: Boolean(t.time) })), { value: MANUAL_TRIGGER.key, label: MANUAL_TRIGGER.label, time: false }], fields: fields.map((f) => ({ key: f.key, label: f.label, type: f.type, ...(f.options ? { options: f.options } : {}) })), ...(await studioHints(tx, org, h, scopeId)) };
   }
 
   /** The record types a workflow can be about, with their scopes (the "new workflow" picker). */
@@ -384,10 +384,8 @@ export class WorkflowsService {
       if (w.status === status) throw new ConflictException(to === 'active' ? 'It is already on.' : to === 'paused' ? 'It is already paused.' : 'It is already off.');
       if (to === 'paused' && w.status !== 'active') throw new ConflictException('Only a workflow that is on can be paused.');
       if (to === 'active') {
+        // Answer 3332: webhook steps run now (the engine's signed delivery), so every published version may switch on.
         if (!w.currentVersion) throw new ConflictException('Publish a version first.');
-        const v = await tx.workflowVersion.findFirstOrThrow({ where: { organizationId: org, workflowId: id, version: w.currentVersion } });
-        const steps = (v.definition as unknown as Definition).steps;
-        if (steps.some((s) => s.kind === 'action' && s.action.type === 'webhook')) throw new ConflictException('Webhook steps run in a later release: this workflow cannot be switched on yet.');
       }
       // The runner's lock order (workflow, then run, then its moves): a move running now waits for this change instead of
       // deadlocking with it (a 500 on CI 7703d3860), and no run starts in between unseen.

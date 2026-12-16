@@ -38,6 +38,7 @@ import { useAuth } from '../../../../../../lib/auth-context';
 import { useCurrentUser } from '../../../../../../lib/hooks/useCurrentUser';
 import { deskState, useDesk, useDeskFile, useDeskUpload, useDeskWrite } from '../../../../../../lib/yx-desk';
 import { setDeskPaletteTicket } from '../../../../../../lib/yx-desk-palette';
+import { useRecordButtons } from '../../../../../../lib/yx-custom-buttons';
 
 // Helpdesk › Tickets › one ticket: the designed HLP-03 workspace with `live` (Helpdesk design wiring, round 3). Reply,
 // note, assign, files, time, the requester's other tickets, who else is on it (YX-SD-07, every 15 seconds); the side
@@ -52,6 +53,8 @@ export default function YxDeskTicketPage() {
   const me = useCurrentUser();
   const path = `/tickets/${encodeURIComponent(id)}`;
   const ticket = useDesk<TicketDetail>(path, { refetchInterval: 20_000 });
+  // Answer 3332: the custom buttons this agent sees on the ticket.
+  const customButtons = useRecordButtons('desk.ticket', id);
   const deskId = ticket.data?.deskId ?? null;
   const detail = useDesk<DeskDetail>(deskId ? `/desks/${deskId}` : null);
   const canned = useDesk<CannedResponse[]>(deskId ? `/desks/${deskId}/canned-responses` : null);
@@ -119,6 +122,7 @@ export default function YxDeskTicketPage() {
     <>
       <TicketWorkspaceScreen
         live={{
+        ...(customButtons ? { customButtons } : {}),
         state: deskState(ticket),
         onRetry: () => void ticket.refetch(),
         ticket: t ?? null,

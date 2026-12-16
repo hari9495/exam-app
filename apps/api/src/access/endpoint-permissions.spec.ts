@@ -41,6 +41,7 @@ import { ApprovalPoliciesController } from '../workflow/approval-policies.contro
 import { TimeController } from '../time/time.controller';
 import { TimeOpsController } from '../time/time-ops.controller';
 import { CalendarFeedController, PublicCalendarFeedController } from '../time/calendar-feed.controller';
+import { CustomButtonsController } from '../custom-buttons/custom-buttons.controller';
 import { PUBLIC_API_THROTTLE } from '../rate-limit-tiers';
 
 // P02 YX-SEC-01: every HR endpoint declares its permission. The only exceptions are the routes open to the
@@ -166,10 +167,13 @@ const IMPLICIT: Record<string, string[]> = {
   ],
   // Tier 3 item 90: one's own calendar link (the service and the owner-only RLS policy keep it to the person).
   CalendarFeedController: ['myFeed', 'makeFeed', 'turnOffFeed'],
+  // Answer 3332: the buttons on a record page and a press. The service shows and runs only a button of one of the
+  // caller's roles, on a record they can open, with every right the workflow needs (404 or 403 otherwise).
+  CustomButtonsController: ['forRecord', 'press'],
 };
 
 describe('every HR endpoint declares a permission (P02 YX-SEC-01)', () => {
-  for (const controller of [PeopleController, EmployeeHistoryController, OrgStructureController, AccessController, LifecycleController, DocumentsController, ReverificationController, RestructureController, EmployeeImportController, PeopleRegistersController, LettersController, ExitsController, SpecialCasesController, ExpensesController, ExpenseClaimsController, ExpenseTripsController, ExpenseReportsController, PerformanceSetupController, PerformanceGoalsController, PerformanceFeedbackController, PerformanceReviewsController, PerformancePeerController, PerformanceCalibrationController, PerformanceCompController, PerformancePipsController, PerformanceB3Controller, PerformanceHomeController, PersonPanelsController, BfsiController, PoliciesAdminController, MyPoliciesController, SpeakupController, AnnouncementsController, MyEngageController, ModerationController, SurveysController, CasesController, EthicsController, MyCasesController, MisconductReportsController, LearningController, LibraryController, PositionsController, ApprovalPoliciesController, TimeController, CalendarFeedController]) {
+  for (const controller of [CustomButtonsController, PeopleController, EmployeeHistoryController, OrgStructureController, AccessController, LifecycleController, DocumentsController, ReverificationController, RestructureController, EmployeeImportController, PeopleRegistersController, LettersController, ExitsController, SpecialCasesController, ExpensesController, ExpenseClaimsController, ExpenseTripsController, ExpenseReportsController, PerformanceSetupController, PerformanceGoalsController, PerformanceFeedbackController, PerformanceReviewsController, PerformancePeerController, PerformanceCalibrationController, PerformanceCompController, PerformancePipsController, PerformanceB3Controller, PerformanceHomeController, PersonPanelsController, BfsiController, PoliciesAdminController, MyPoliciesController, SpeakupController, AnnouncementsController, MyEngageController, ModerationController, SurveysController, CasesController, EthicsController, MyCasesController, MisconductReportsController, LearningController, LibraryController, PositionsController, ApprovalPoliciesController, TimeController, CalendarFeedController]) {
     it(`${controller.name}`, () => {
       const proto = controller.prototype as unknown as Record<string, unknown>;
       const handlers = Object.getOwnPropertyNames(proto).filter((m) => m !== 'constructor' && typeof proto[m] === 'function' && Reflect.getMetadata(PATH_METADATA, proto[m] as object) !== undefined);

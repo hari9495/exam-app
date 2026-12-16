@@ -77,6 +77,9 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
         await AuditService.recordIn(tx, ctx, { actorUserId: users[`admin${k}`]!, action: 'organization.settings_changed', entityType: 'organization', entityId: org[k] });
         // Answer 3336: a saved analytics dashboard goes with the company.
         await tx.analyticsDashboard.create({ data: { organizationId: org[k], ownerUserId: users[`admin${k}`]!, name: `Board ${k}`, widgets: [{ id: 'w1', metric: 'workforce.headcount', by: 'department', period: 'last_12', compare: false, chart: 'bar' }] } });
+        // Answer 3332: a custom button (and the workflow it starts) goes with the company.
+        const wf = await tx.workflow.create({ data: { organizationId: org[k], name: `Send ${k}`, recordType: 'person', ownerModule: 'people' } });
+        await tx.customButton.create({ data: { organizationId: org[k], label: `Send ${k}`, workflowId: wf.id, profileIds: [randomUUID()], createdBy: users[`admin${k}`]! } });
       });
       await sup((tx) => tx.organizationProduct.create({ data: { organizationId: org[k], productCode: 'hrms' } }));
     }
@@ -177,7 +180,7 @@ describe('Deleting a closed company (1882, 1972, 1973, 1975)', () => {
       storedFilesDropped: number;
     };
     expect(out.certificate.company.id).toBe(org.T);
-    expect(out.certificate.tables).toMatchObject({ settings: 1, document_types: 1, organization_products: 1, files: 1, company_exports: 1, analytics_dashboards: 1 });
+    expect(out.certificate.tables).toMatchObject({ settings: 1, document_types: 1, organization_products: 1, files: 1, company_exports: 1, analytics_dashboards: 1, custom_buttons: 1 });
     expect(out.certificate.tables).not.toHaveProperty('audit_logs');
     // Kept (1975): the audit log, and the rows the kept records need (the legal entity, the company's people).
     const kept = Object.fromEntries(out.certificate.kept.map((k) => [k.table, k]));

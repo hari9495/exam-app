@@ -190,12 +190,13 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
   // ------------------------------------------------------------------------------------------ saving rules
 
   /** Checks a rule from outside against the record type's allow-listed fields, triggers and actions. */
-  async parse(tx: Tx, org: string, h: RecordTypeHandler, scopeId: string | null, input: Pick<RuleInput, 'trigger' | 'condition' | 'actions'>, can: { integrations: boolean }) {
+  async parse(tx: Tx, org: string, h: RecordTypeHandler, scopeId: string | null, input: Pick<RuleInput, 'trigger' | 'condition' | 'actions'>, can: { integrations: boolean; manual?: boolean }) {
     try {
       const fields = await h.fields(tx, org, scopeId);
       if (!isObj(input.trigger)) throw new RuleError('Choose when the rule runs.');
       const t = input.trigger;
-      const def = h.triggers.find((d) => d.key === t.type);
+      // Answer 3332: a workflow's step is checked with its 'manual' trigger (a rule never has one).
+      const def = can.manual && t.type === 'manual' ? { key: 'manual', time: false } : h.triggers.find((d) => d.key === t.type);
       if (!def) throw new RuleError('Choose when the rule runs.');
       for (const k of Object.keys(t)) if (!['type', 'hours', 'fields'].includes(k)) throw new RuleError(`The trigger has an unknown part "${k.slice(0, 20)}".`);
       const trigger: Trigger = { type: def.key };
@@ -493,12 +494,18 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Signed POST (HMAC-SHA256 over "timestamp.body"), pinned to a public address, no redirects, 10 s limit. */
-  private async deliver(job: Job<{ org: string; runId: string; webhookId: string; index: number; body: Record<string, unknown> }>) {
-    const { org, runId, webhookId, index, body } = job.data;
+  /** Answer 3332: a workflow's webhook step, delivered like a rule's; the result is written on the workflow step. */
+  async queueWorkflowHook(org: string, x: { stepRowId: string; webhookId: string; body: Record<string, unknown> }) {
+    await this.hooks.add('deliver', { org, runId: '', webhookId: x.webhookId, index: 0, body: x.body, stepRowId: x.stepRowId }, { attempts: 3, backoff: { type: 'exponential', delay: 30_000 }, removeOnComplete: true, removeOnFail: 100 });
+  }
+
+  private async deliver(job: Job<{ org: string; runId: string; webhookId: string; index: number; body: Record<string, unknown>; stepRowId?: string }>) {
+    const { org, runId, webhookId, index, body, stepRowId } = job.data;
     const ctx = { organizationId: org, isSuperAdmin: false };
     const hook = await this.tenantPrisma.forTenant(ctx, (tx) => tx.automationWebhook.findFirst({ where: { organizationId: org, id: webhookId } }));
     const note = (result: string) =>
       this.tenantPrisma.forTenant(ctx, async (tx) => {
+        if (stepRowId) return void (await tx.workflowRunStep.updateMany({ where: { organizationId: org, id: stepRowId }, data: { result: result.slice(0, 300) } }));
         const run = await tx.automationRun.findFirst({ where: { organizationId: org, id: runId } });
         if (!run) return;
         const acts = run.actions as unknown as { type: string; result: string }[];

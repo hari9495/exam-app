@@ -32,9 +32,12 @@ import { TicketPlaceCard } from '../desk/facilities';
 import type { PickOption } from '../desk/esm-types';
 import type { Attachment, CannedResponse, CostLineInput, DeskDetail, LoadState, Person, Presence, RequesterContext, TicketChange, TicketDetail, TicketWork, TimelineEntry } from '../desk/types';
 import { OpsDesk, SlaBadge, Workspace, useSay } from './ops-kit';
+import { CustomButtonBar, type RecordButton } from '../platform-b/custom-buttons-screens';
 
 export interface LiveTicket {
   state: LoadState;
+  /** Answer 3332: the custom buttons this agent sees on this ticket (the API checks each press again). */
+  customButtons?: { buttons: RecordButton[]; onPress: (id: string) => Promise<unknown> };
   onRetry: () => void;
   ticket: TicketDetail | null;
   detail: DeskDetail | null;
@@ -200,6 +203,7 @@ export function LiveTicketWorkspace({ live }: { live: LiveTicket }) {
         actions={
           work ? (
             <>
+              {live.customButtons && <CustomButtonBar buttons={live.customButtons.buttons} onPress={live.customButtons.onPress} />}
               {t.assigneeUserId !== live.meId && (
                 <Button loading={busy === 'take'} onClick={() => void run('take', async () => (await live.onAssign(live.meId), toast({ tone: 'success', title: `${t.number} is now yours.` })))}>
                   Assign to me

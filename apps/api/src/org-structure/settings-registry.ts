@@ -178,6 +178,8 @@ export const SETTINGS: Readonly<Record<string, SettingDef>> = {
   'approval.escalate_hours': { label: 'Approvals: escalate to the approver\u2019s manager after (hours)', scopes: ['tenant'], dated: false, values: ['24', '48', '72', '96', '120'], default: '48' },
   // Workflow runner part 5 (PLT-62): admins may ask the company's AI to draft a workflow (a person still publishes it).
   'workflow.ai_build': { label: 'Workflows: draft workflows with the company\u2019s AI', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'on' },
+  // Answer 3332: custom buttons on record pages start a chosen manual workflow; off until a System Admin switches it on.
+  'workflow.custom_buttons': { label: 'Workflows: show custom buttons on record pages', scopes: ['tenant'], dated: false, values: ['off', 'on'], default: 'off' },
   // Copilot part 1 (answers 3091, 3094, 3096, 3104): off until a System Admin switches it on; the turns per person;
   // how long conversations stay; and "India only" (no copilot until an India-hosted provider is on YukthiX's list).
   'copilot.enabled': { label: 'Ask YukthiX: answers about a person’s own leave, attendance, requests and policies, and prepares actions', scopes: ['tenant'], dated: false, values: ['on', 'off'], default: 'off', guard: 'access.role.manage' },
