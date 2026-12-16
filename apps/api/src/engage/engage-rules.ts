@@ -69,3 +69,12 @@ export function reminderDue(publishedOn: string, today: string, sent: number): b
   if (day === undefined) return false;
   return Date.parse(`${today}T00:00:00Z`) - Date.parse(`${publishedOn}T00:00:00Z`) >= day * 86_400_000;
 }
+
+/** Answer 3324 (4): the pin's last day (YYYY-MM-DD), or null when it stays pinned until removed. */
+export const pinEnd = (p: { pinnedUntil: Date | null }): string | null => p.pinnedUntil?.toISOString().slice(0, 10) ?? null;
+
+/** Pinned today: pinned, and the last pinned day (India) not yet passed. */
+export function pinnedNow(p: { pinned: boolean; pinnedUntil: Date | null }, today: string = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10)): boolean {
+  const end = pinEnd(p);
+  return p.pinned && (!end || end >= today);
+}

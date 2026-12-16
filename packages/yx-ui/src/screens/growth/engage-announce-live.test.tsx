@@ -41,6 +41,21 @@ describe('ENG-03 announcements (live)', () => {
     expect(await screen.findByText(/^12 people right now/)).toBeInTheDocument();
   });
 
+  // Answer 3324 (4): a pin can end on a day; the list says until when.
+  it('the pin end date shows only once pinning is on, and the list says until when', async () => {
+    show(<AnnouncementScreen live={liveAnnouncements({ view: 'compose' })} />);
+    expect(screen.queryByText('Pinned until')).toBeNull();
+    await ue.click(screen.getByRole('switch', { name: /Pin to the top of the feed/ }));
+    expect(screen.getByText('Pinned until')).toBeInTheDocument();
+    expect(screen.getByText('Leave empty to keep it pinned until you remove it.')).toBeInTheDocument();
+  });
+
+  it('negative: no end date keeps the plain Pinned badge', () => {
+    show(<AnnouncementScreen live={liveAnnouncements({ list: [{ ...liveAnnouncements().list![0], pinnedUntil: '2026-10-31' }, { ...liveAnnouncements().list![0], id: 'a9', title: 'Always on top', pinnedUntil: null }] })} />);
+    expect(screen.getByText('Pinned until 31 Oct 2026')).toBeInTheDocument();
+    expect(screen.getByText('Pinned')).toBeInTheDocument();
+  });
+
   it('an amount in the title cannot go by email', async () => {
     show(<AnnouncementScreen live={liveAnnouncements({ view: 'compose' })} />);
     await ue.type(screen.getByRole('textbox', { name: /Title/ }), 'September bonus: ₹12,000 credited');

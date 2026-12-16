@@ -14279,6 +14279,7 @@ model EngPost {
   ackRequired   Boolean   @default(false) @map("ack_required")
   ackDueOn      DateTime? @map("ack_due_on") @db.Date
   pinned        Boolean   @default(false)
+  pinnedUntil   DateTime? @map("pinned_until") @db.Date
   state         String    @default("published") @db.VarChar(10)
   publishAt     DateTime  @default(now()) @map("publish_at") @db.Timestamptz(3)
   notifiedAt    DateTime? @map("notified_at") @db.Timestamptz(3)

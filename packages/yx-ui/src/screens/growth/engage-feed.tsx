@@ -448,6 +448,10 @@ function AnnouncementDesign({ view, rows = [], sensitive, state = 'ready' }: Ann
             <div className="yx-growth-stack">
               <RadioGroup aria-label="When" defaultValue="now" options={[{ value: 'now', label: 'Publish now' }, { value: 'later', label: 'Schedule for later' }]} />
             <Switch defaultChecked label="Pin to the top of the feed" />
+            {/* Answer 3324 (4): the pin drops off by itself after this day. */}
+            <FormField label="Pinned until" optional helper="Leave empty to keep it pinned until you remove it.">
+              <DatePicker value={null} onChange={() => {}} min={TODAY} />
+            </FormField>
             <Switch label="Mirror to the plant chat channel" description="Title and a link back; comments stay in YukthiX." />
             </div>
           </Card>

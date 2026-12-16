@@ -318,6 +318,11 @@ export class AnnouncementDto extends AudienceDto {
   @IsBoolean()
   pinned!: boolean;
 
+  /** Answer 3324 (4): the last day it stays pinned (YYYY-MM-DD); left out, it stays pinned until removed. */
+  @IsOptional()
+  @IsDateString({ strict: true })
+  pinnedUntil?: string;
+
   /** Later publishing (an ISO time); left out to publish now. */
   @IsOptional()
   @IsDateString()

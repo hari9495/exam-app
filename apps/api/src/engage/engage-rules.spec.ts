@@ -1,4 +1,4 @@
-import { blockedWord, carriesAmount, reminderDue } from './engage-rules';
+import { blockedWord, carriesAmount, pinnedNow, reminderDue } from './engage-rules';
 
 describe('engage rules', () => {
   it('spots an amount meant to stay in the app', () => {
@@ -20,5 +20,17 @@ describe('engage rules', () => {
     expect(reminderDue('2026-11-01', '2026-11-05', 1)).toBe(false);
     expect(reminderDue('2026-11-01', '2026-11-06', 1)).toBe(true);
     expect(reminderDue('2026-11-01', '2026-12-01', 2)).toBe(false);
+  });
+});
+
+describe('answer 3324 (4) pinned until a date', () => {
+  const on = (pinned: boolean, until: string | null) => ({ pinned, pinnedUntil: until ? new Date(`${until}T00:00:00Z`) : null });
+  it('stays pinned through its last day, and drops off the day after', () => {
+    expect(pinnedNow(on(true, '2026-12-20'), '2026-12-20')).toBe(true);
+    expect(pinnedNow(on(true, '2026-12-20'), '2026-12-21')).toBe(false);
+  });
+  it('no date: pinned until removed; not pinned is never pinned', () => {
+    expect(pinnedNow(on(true, null), '2030-01-01')).toBe(true);
+    expect(pinnedNow(on(false, null), '2026-12-20')).toBe(false);
   });
 });

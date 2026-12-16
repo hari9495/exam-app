@@ -164,6 +164,27 @@ describe('Batch G2 Engage', () => {
       expect(sent.filter((m) => m.to === `emp2@eng-${run}.test`)).toEqual([]);
     });
 
+    // Answer 3324 (4): a pin can end on a day; the day after, it drops off by itself (no date: pinned until removed).
+    it('pinned until a date: pinned first through that day, then not; refused without a pin, before publishing or past a year', async () => {
+      const post = (extra: object) => api('hr', 'post', '/engage/announcements').send({ ...ANN, ackRequired: false, locationIds: [ids.HSRA], ...extra });
+      expect((await post({ pinned: false, pinnedUntil: shift(3) }).expect(400)).body.message).toMatch(/needs “Pin to the top/);
+      expect((await post({ pinned: true, pinnedUntil: shift(-1) }).expect(400)).body.message).toMatch(/on or after the day it is published/);
+      expect((await post({ pinned: true, pinnedUntil: shift(400) }).expect(400)).body.message).toMatch(/a year at most/);
+      await post({ pinned: true, pinnedUntil: '2026-13-01' }).expect(400);
+      const a = (await post({ title: 'Pinned for three days', pinned: true, pinnedUntil: shift(3) }).expect(201)).body;
+      const mineOf = async () => ((await api('emp1', 'get', '/engage/my/announcements').expect(200)).body as { id: string; pinned: boolean }[]);
+      expect((await mineOf()).find((x) => x.id === a.id)).toMatchObject({ pinned: true });
+      expect((await api('hr', 'get', '/engage/announcements').expect(200)).body.find((x: { id: string }) => x.id === a.id)).toMatchObject({ pinned: true, pinnedUntil: shift(3) });
+      expect(await inA((tx) => tx.auditLog.count({ where: { action: 'engage.announcement.created', entityId: a.id } }))).toBe(1);
+      // The last pinned day passes: no longer pinned anywhere, and no longer sorted first.
+      await inA((tx) => tx.engPost.update({ where: { id: a.id }, data: { pinnedUntil: new Date(`${shift(-1)}T00:00:00Z`) } }));
+      const after = await mineOf();
+      expect(after.find((x) => x.id === a.id)).toMatchObject({ pinned: false });
+      expect((await api('hr', 'get', `/engage/announcements/${a.id}`).expect(200)).body).toMatchObject({ pinned: false, pinnedUntil: shift(-1) });
+      // The database never keeps an end date without a pin.
+      await expect(inA((tx) => tx.engPost.update({ where: { id: a.id }, data: { pinned: false, pinnedUntil: new Date() } }))).rejects.toThrow(/pinned_until_check/);
+    });
+
     it('an announcement that does not ask for acknowledgement cannot be acknowledged or reminded', async () => {
       const a = (await api('hr', 'post', '/engage/announcements').send({ ...ANN, ackRequired: false }).expect(201)).body;
       await api('emp2', 'post', `/engage/my/announcements/${a.id}/acknowledge`).expect(400);
