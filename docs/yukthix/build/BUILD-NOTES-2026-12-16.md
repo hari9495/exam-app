@@ -141,3 +141,6 @@ Build in parts, with a security review of each part before merge: API, then BI f
 
 ## 7. Migrations on real-looking data (3357)
 With the security scanners: a CI job seeds a database with the full demo data plus sample rows for every table (including company-card expense lines), then applies every migration added since main, so a migration that breaks on existing rows fails the build. Found when 1105 (expense origin check without 'card') failed on the dev database on 16 Dec; 1105 is fixed.
+
+## 8. Assess as its own product (3358)
+A0, first on Mon 21 Dec before A1-A13: Assess gets its own left-menu icon, pages and Settings group, separate from Hire (the ATS); old links redirect; Hire keeps Send a test and the results panel (A8). Access by role, as today; the plans work later can sell Assess alone.
