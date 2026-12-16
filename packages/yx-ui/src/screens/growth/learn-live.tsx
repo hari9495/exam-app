@@ -353,6 +353,8 @@ export interface LivePlayerItem {
   done: boolean;
   /** Answer 3310 (11): in a course done in order, the item waits for the ones before it. */
   locked?: boolean;
+  /** Answer 3310 (14): the help article or policy it pointed to is no longer published. */
+  removed?: boolean;
   url: string | null;
   /** Answer 2781: a SCORM package's state and launch link. */
   scorm?: LiveScormState | null;
@@ -427,7 +429,7 @@ export function LiveCoursePlayerScreen({ live }: { live: LivePlayer }) {
           <span>{item.kind === 'SCORM' ? 'SCORM package runs in a sandboxed frame' : item.kind === 'Video' ? `Video · ${item.minutes} min` : `${item.kind} · ${item.minutes} min`}</span>
           <Button
             icon={item.kind === 'Video' ? Play : ExternalLink}
-            disabled={item.locked || (item.kind === 'SCORM' && !scorm?.launchUrl)}
+            disabled={item.locked || item.removed || (item.kind === 'SCORM' && !scorm?.launchUrl)}
             onClick={() => (item.kind === 'SCORM' ? scorm?.launchUrl && setPlaying({ id: item.id, url: scorm.launchUrl, version: scorm.version }) : live.onOpenItem(item))}
           >
             {item.kind === 'Video' ? 'Play' : 'Open'}
@@ -438,6 +440,11 @@ export function LiveCoursePlayerScreen({ live }: { live: LivePlayer }) {
         <InlineAlert tone={scorm.status === 'failed' ? 'danger' : scorm.status === 'completed' ? 'success' : 'info'} title={`Package reports: ${scorm.status}${scorm.score ? ` · score ${scorm.score}` : ''}`}>
           Completion and score come from the package.{' '}
           {scorm.status === 'failed' ? 'Retake the package to complete this item.' : scorm.status === 'completed' ? 'This item is done.' : scorm.launchUrl || d.enrolment.status === 'Requested' ? 'Finish the last screen of the package to complete it. You can stop and carry on later where you left off.' : 'The SCORM player is not set up on this server yet. Tell your admin.'}
+        </InlineAlert>
+      )}
+      {item.removed && (
+        <InlineAlert tone="warning" title="This item was removed">
+          The {item.kind === 'Policy' ? 'policy' : 'help article'} it pointed to is no longer published. You can mark it done. Your training team sees in the course builder that it needs replacing.
         </InlineAlert>
       )}
       {d.enrolment.status === 'Requested' ? (
@@ -695,6 +702,8 @@ export interface BuilderLiveItem {
   required: boolean;
   url: string | null;
   file: string | null;
+  /** Answer 3310 (14): the linked help article or policy is no longer published. */
+  removed?: boolean;
 }
 export interface LiveBuilder {
   state: LoadState;
@@ -823,6 +832,7 @@ export function LiveCourseBuilderScreen({ live }: { live: LiveBuilder }) {
                                 {it.kind}
                                 {it.scormVersion ? ` ${it.scormVersion}` : ''} · {it.minutes} min{it.file ? ` · ${it.file}` : it.url ? ` · ${it.url}` : ''}
                               </span>
+                              {it.removed && <Badge tone="warning">{it.kind === 'Policy' ? 'Policy' : 'Article'} no longer published: replace or remove</Badge>}
                             </div>
                             <Checkbox checked={it.required} onChange={(c) => void live.onItem(it, { required: c })} label="Required" />
                             <IconButton icon={ArrowUp} label={`Move ${it.title} up`} size="sm" disabled={i === 0} onClick={() => void live.onItem(it, { move: 'up' })} />
