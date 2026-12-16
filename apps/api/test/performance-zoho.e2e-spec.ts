@@ -1,3 +1,4 @@
+process.env.SD_SCANNER = 'dev-fake'; // the evidence and supporting files must pass the (fake) virus check; CI has no .env
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
